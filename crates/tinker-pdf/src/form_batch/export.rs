@@ -17,7 +17,7 @@ use crate::{field_flags, ButtonFace, ChoiceOption, Document};
 
 /// The most that is written of a form, in bytes: any number of widgets may have the one caption,
 /// or the one state, and it is written with each.
-const MAX_EXPORT_BYTES: usize = 1 << 28;
+pub(super) const MAX_EXPORT_BYTES: usize = 1 << 28;
 
 /// What the type of a field is called that has none, or one that there is none of.
 const UNKNOWN: &str = "unknown";
@@ -633,13 +633,13 @@ fn attribute(out: &mut String, name: &str, value: &str) -> Option<()> {
 }
 
 /// An object of JSON as it is written.
-struct ObjectWriter<'o> {
+pub(super) struct ObjectWriter<'o> {
     out: &'o mut String,
     is_first: bool,
 }
 
 impl ObjectWriter<'_> {
-    fn of(out: &mut String) -> ObjectWriter<'_> {
+    pub(super) fn of(out: &mut String) -> ObjectWriter<'_> {
         out.push('{');
         ObjectWriter {
             out,
@@ -648,7 +648,7 @@ impl ObjectWriter<'_> {
     }
 
     /// Writes `key`, and gives what its value is to be written to.
-    fn key(&mut self, key: &str) -> &mut String {
+    pub(super) fn key(&mut self, key: &str) -> &mut String {
         if !std::mem::take(&mut self.is_first) {
             self.out.push(',');
         }
@@ -657,7 +657,12 @@ impl ObjectWriter<'_> {
         self.out
     }
 
-    fn end(self) {
+    /// How long the text is that it is written to.
+    pub(super) fn len(&self) -> usize {
+        self.out.len()
+    }
+
+    pub(super) fn end(self) {
         self.out.push('}');
     }
 }
@@ -674,7 +679,7 @@ fn list<T>(out: &mut String, items: impl IntoIterator<Item = T>, write: impl Fn(
     out.push(']');
 }
 
-fn json_value(out: &mut String, value: &FieldValue) {
+pub(super) fn json_value(out: &mut String, value: &FieldValue) {
     match value {
         FieldValue::Text(text) | FieldValue::State(text) => json_string(out, text),
         several => list(out, texts_of(several), |out, text| json_string(out, text)),

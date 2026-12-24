@@ -1229,8 +1229,9 @@ so the caps are properties of inputs, not of machines.
 
 - **`tpdf`** (`tools/tpdf`): the CLI over the facade. Its read commands are
   `info`, `text`, `grep`, `render`, `fields`, `fonts`, `images`, `outline`,
-  `bookmarks get`, `labels get`, `metadata get`, `annots list`, `attachments list`
-  and `attachments extract`, `objects`, `revisions`, `compare`, `check` and `probe`,
+  `bookmarks get`, `labels get`, `metadata get`, `annots list`, `attachments list`,
+  `attachments extract`, `forms list`, `forms export`, `objects`, `revisions`,
+  `compare`, `check` and `probe`,
   and its write commands `create`, `merge`, `convert`, `split`, `collate`, `rotate`,
   `encrypt`, `decrypt`, `attach`, `stamp`, `overlay`, `impose`, `sanitise`, `clean`,
   `repair`, `outline-text`, `recolour`, `trim`, `optimise`, `redact`, `header-footer`,

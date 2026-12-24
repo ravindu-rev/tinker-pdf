@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use render_support::{raw_pdf, raw_stream, SpotSpaces};
 use tinker_pdf::bookmarks::{self, GenerateOptions};
+use tinker_pdf::form_batch::{export, ExportFormat};
 use tinker_pdf::form_data::{self, FormData};
 use tinker_pdf::geometry::{self, Insets, PaperSize, Resize};
 use tinker_pdf::portfolio::{PortfolioDetail, PortfolioValue, PortfolioView};
@@ -235,6 +236,9 @@ fn readings(document: &Document) -> Readings {
         say("button face", told(&document.button_face(*widget)));
     }
     say("needs looks", told(&needs_appearances(document.cos())));
+    for format in [ExportFormat::Csv, ExportFormat::Json, ExportFormat::Xml] {
+        say("form as a text", told(&export(document, format)));
+    }
     say("calculation order", told(&document.calculation_order()));
     say("scripts", told(&document.document_scripts()));
     say("catalog scripts", told(&document.catalog_scripts()));

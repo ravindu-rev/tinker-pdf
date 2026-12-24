@@ -104,6 +104,9 @@ usage:
   tpdf attachments extract <file.pdf> --out DIR [--folders]
                           [--name NAME | --page N | --pages LIST]
                           [--number LIST] [--password P]
+  tpdf forms list <file.pdf>... [--password P]
+  tpdf forms list <file.pdf> --csv | --json | --xml [--password P]
+  tpdf forms export <copy.pdf>... [--json] [--password P]
   tpdf objects <file.pdf> [--object N [--stream [--raw]]] [--password P]
   tpdf revisions <file.pdf>... [--diff M,N] [--password P]
   tpdf revisions <file.pdf> --extract N | --roll-back N --out FILE
@@ -311,12 +314,16 @@ options:
   --json       with text, the structured text as JSON: pages, blocks, lines,
                spans with their font and size, and characters with their boxes;
                with compare, the report as JSON, each change with its quads;
-               with bookmarks get, the outline as JSON
+               with bookmarks get, the outline as JSON; with forms list and forms
+               export, the fields or the table of the copies as JSON
   --headings   with bookmarks, not the outline the file has but the one its
                headings make: those its tags state, or on pages without any the
                ones inferred from how large and bold their text is, which is said
   --levels N   with --headings, how many levels of them there are (default 6)
-  --xml        the same model as XML
+  --xml        with text, the same model as XML; with forms list, the fields as
+               XML
+  --csv        with forms list, the fields as comma-separated values, a record
+               for each
   --html       the same model as an HTML page that shows each line where the
                page puts it
   --order stream|stated|inferred
@@ -972,6 +979,15 @@ the outline says beside it, such as a script that an entry runs, is named on sta
 error. The title, the author and the rest are in a file twice where it has a packet of
 XMP, and `metadata set` changes the one it is given and says that the other may differ.
 
+`forms list` prints a line for each field of a form: its name, its type, its flags,
+what it has and what a reset leaves it with, and under it what there is to choose.
+With one of `--csv`, `--json` and `--xml` it prints them for a program, of one form,
+and the JSON is a description of the form's fields. `forms export` prints what the
+fields of copies of a form have as one table: a row for each file, in the order they
+are given, and a column for each field, as comma-separated values or with `--json`.
+`forms fill --data` takes the table back. A file that cannot be read, or has no
+fields, is named, and no table is printed that is short of it.
+
 `forms fill` writes a form with its fields filled in and drawn so. Of a table each
 row is a file, `<stem>-NNNN.pdf` by its number, in the directory that `--out` is, or
 with `--join` a copy among the others in one document. Where a row has nothing for a
@@ -1119,6 +1135,8 @@ fn main() -> ExitCode {
         "annots list" => run(&options, annots::list),
         "attachments list" => run(&options, attachments::list),
         "attachments extract" => writing::print(&options, attachments::extract(&options)),
+        "forms list" => forms::list(&options),
+        "forms export" => forms::export(&options),
         "bookmarks get" => settings::bookmarks(&options),
         "labels get" => run(&options, settings::labels),
         "metadata get" => settings::metadata(&options),
@@ -1177,7 +1195,7 @@ const FAMILIES: [(&str, &[&str]); 6] = [
     ("annots", &["list", "remove", "flatten"]),
     ("attachments", &["list", "add", "remove", "extract"]),
     ("bookmarks", &["get", "set"]),
-    ("forms", &["fill", "reset", "flatten"]),
+    ("forms", &["list", "export", "fill", "reset", "flatten"]),
     ("labels", &["get", "set"]),
     ("metadata", &["get", "set"]),
 ];
@@ -1426,7 +1444,7 @@ struct Options {
     settings: settings::Settings,
     /// The flags of `redact`: what goes, and from where.
     redaction: redact::Redaction,
-    /// The flags of `forms fill` and `forms reset`: what the fields of a form are given.
+    /// The flags of the commands of `forms`: what the fields of a form are given.
     forms: forms::Forms,
     /// `--files`, with `images --out`: each image written as the file the
     /// facade hands back (`Page::image_files`) rather than its samples;

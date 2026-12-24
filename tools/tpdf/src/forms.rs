@@ -1,35 +1,41 @@
-//! `tpdf forms fill` and `tpdf forms reset`: the fields of a form given values, and given
-//! back those they began with.
+//! `tpdf forms list`, `forms export`, `forms fill` and `forms reset`: what the fields of a form
+//! are, what those of its copies have, and the fields given values and given back those they
+//! began with.
 //!
-//! Wrappers over the facade (ruling 11). `fill` is [`form_batch`]'s: a copy of the form with
-//! the values the command line has or a file of form data, or one for each row of a table,
-//! each in a file of its own or all of them in one document. `reset` performs what a button
-//! of a form does it by, [`Action::ResetForm`]. Each saves as every writing command does
-//! (`writing`'s documentation) and sets [`WriteOptions::garbage_collect`]: what a field
-//! showed before is not left in the file.
+//! Wrappers over the facade (ruling 11), and all but the last over [`form_batch`]. `list` says
+//! of each field what there is to know of it, for a person or in one of the texts
+//! [`form_batch::export`] writes. `export` gathers what copies of a form have into a table,
+//! and `fill` makes such copies: one with the values the command line has or a file of form
+//! data, or one for each row of a table, each in a file of its own or all of them in one
+//! document. `reset` performs what a button of a form does it by, [`Action::ResetForm`]. The
+//! two that write a document save as every writing command does (`writing`'s documentation)
+//! and set [`WriteOptions::garbage_collect`]: what a field showed before is not left in the
+//! file.
 //!
-//! Neither writes less than it was asked for. A field that is not there, or refuses what it
-//! is given, is told of, and nothing of that copy is written; the other rows of a table are,
-//! each under its own number, but where they are to be one document.
+//! None gives less than it was asked for. A field that is not there, or refuses what it is
+//! given, is told of, and nothing of that copy is written; the other rows of a table are, each
+//! under its own number, but where they are to be one document. Nor is there a table short of
+//! a copy that cannot be read.
 
 use std::collections::BTreeSet;
 use std::fmt::Display;
+use std::io::Write as _;
 use std::path::Path;
 
 use tinker_pdf::form_actions::{ActionTarget, Applied, FieldSelection, Performed};
-use tinker_pdf::form_batch::{self, fill_each, join, Filled, FormTable};
+use tinker_pdf::form_batch::{self, fill_each, join, ExportFormat, Filled, FormTable};
 use tinker_pdf::form_data::{read_fdf, read_xfdf, FieldData, FormData, FormDataError};
 use tinker_pdf::{
-    Action, Document, DocumentEditor, FieldValue, FillRejection, MergeOptions, OutlineMode,
-    SkippedWidget, WriteOptions,
+    field_flags, Action, Document, DocumentEditor, Field, FieldValue, FillRejection, MergeOptions,
+    OutlineMode, SkippedWidget, TextFormat, WriteOptions,
 };
 
 use crate::annots::is_given;
 use crate::writing::{
     check, collected, merged_lines, needs_out, only_input, open_input, pages, plural, save_to,
-    stem, takes,
+    stem, takes, takes_only,
 };
-use crate::Options;
+use crate::{open, run, sound, Options, Reads};
 
 /// The flags of this module's commands, as they were given.
 #[derive(Clone, Debug, Default)]
@@ -52,11 +58,177 @@ impl Forms {
             "--data" => self.data = Some(value()?),
             "--field" => self.fields.push(value()?),
             // Whether one was given is read from the flags there were.
-            "--join" | "--calculate" => {}
+            "--join" | "--calculate" | "--csv" => {}
             _ => return Ok(false),
         }
         Ok(true)
     }
+}
+
+/// `tpdf forms list <file.pdf>... [--csv | --json | --xml]`: every field of a form, with its
+/// type, its value, its flags and what there is to choose, for a person or as the text of
+/// [`form_batch::export`].
+pub(crate) fn list(options: &Options) -> Result<(), String> {
+    const COMMAND: &str = "forms list";
+    const FORMATS: [(&str, ExportFormat); 3] = [
+        ("--csv", ExportFormat::Csv),
+        ("--json", ExportFormat::Json),
+        ("--xml", ExportFormat::Xml),
+    ];
+    let formats = FORMATS.map(|(flag, _)| flag);
+    takes_only(
+        options,
+        COMMAND,
+        &[&formats[..], &["--quiet", "--password"]].concat(),
+    )?;
+    let mut asked = FORMATS.iter().filter(|(flag, _)| is_given(options, flag));
+    let Some((flag, format)) = asked.next() else {
+        return run(options, |_, path, doc| {
+            let lines = listed(path, doc);
+            sound()?;
+            for line in lines {
+                println!("{line}");
+            }
+            Ok(())
+        });
+    };
+    if asked.next().is_some() {
+        return Err("choose one of --csv, --json and --xml".to_string());
+    }
+    match &options.files[..] {
+        [path] => print(&described(options, path, *format)?),
+        files => Err(format!(
+            "{COMMAND} {flag} prints the fields of one form and was given {}",
+            files.len()
+        )),
+    }
+}
+
+/// The fields of the form at `path` in `format`.
+fn described(options: &Options, path: &str, format: ExportFormat) -> Result<String, String> {
+    let text = form_batch::export(&read(options, path)?, format);
+    text.map_err(|no| format!("{path}: {no}"))
+}
+
+/// What `list` prints for a person: a line for each field, and under it one for each option of
+/// a choice field and each state that a button turns on.
+fn listed(path: &str, doc: &Document) -> Vec<String> {
+    let fields = doc.form_fields();
+    let mut lines = vec![match fields.len() {
+        0 => format!("{path}: no form fields"),
+        count => format!("{path}: {}", plural(count, "field", "fields")),
+    }];
+    for field in &fields {
+        let kind = format!("{:?}", field.kind).to_lowercase();
+        let mut line = format!("  {}: {kind}", field.name);
+        let flags = flags_of(field);
+        if !flags.is_empty() {
+            line.push_str(&format!(" [{}]", flags.join(", ")));
+        }
+        if let Some(length) = field.max_len {
+            line.push_str(&format!(", of at most {length} characters"));
+        }
+        let (value, default) = (field.exported_value(), field.exported_default());
+        if value != FieldValue::None {
+            line.push_str(&format!(" = {}", said(&value)));
+        }
+        if default != value && default != FieldValue::None {
+            line.push_str(&format!(", reset to {}", said(&default)));
+        }
+        lines.push(line);
+        let choices = form_batch::choices(doc, field).into_iter();
+        lines.extend(choices.map(|choice| match choice.export {
+            Some(export) => format!("    {:?}, exported as {export:?}", choice.text),
+            None => format!("    {:?}", choice.text),
+        }));
+    }
+    lines
+}
+
+/// The names of the flags of `field`, a flag there is no name for by its place, but for the
+/// one that says what is said already: of which type it is.
+fn flags_of(field: &Field) -> Vec<String> {
+    let of_types = field_flags::RADIO | field_flags::PUSH_BUTTON | field_flags::COMBO;
+    let mut left = match field.kind {
+        tinker_pdf::FieldKind::Text | tinker_pdf::FieldKind::Unknown => field.flags,
+        _ => field.flags & !of_types,
+    };
+    let mut flags = Vec::new();
+    for (name, flag) in field_flags::named(field.kind) {
+        if left & flag != 0 {
+            flags.push(name.to_owned());
+            left &= !flag;
+        }
+    }
+    let places = (1..=32).filter(|place| left >> (place - 1) & 1 == 1);
+    flags.extend(places.map(|place| place.to_string()));
+    flags
+}
+
+/// `value` as a person reads it.
+fn said(value: &FieldValue) -> String {
+    match value {
+        FieldValue::Many(texts) if texts.is_empty() => "nothing selected".to_owned(),
+        FieldValue::Many(texts) => {
+            let texts: Vec<String> = texts.iter().map(|text| format!("{text:?}")).collect();
+            texts.join(" and ")
+        }
+        one => format!("{:?}", one.as_text()),
+    }
+}
+
+/// `tpdf forms export <copy.pdf>... [--json]`: what the fields of copies of a form have, as the
+/// table `forms fill --data` reads: a column for each field and a row for each copy.
+pub(crate) fn export(options: &Options) -> Result<(), String> {
+    takes_only(
+        options,
+        "forms export",
+        &["--json", "--quiet", "--password"],
+    )?;
+    print(&gathered(options)?)
+}
+
+/// The table of what the copies have.
+fn gathered(options: &Options) -> Result<String, String> {
+    let mut table = FormTable::default();
+    let mut unread = Vec::new();
+    for path in &options.files {
+        // One that is no copy is named, and so is every other there is.
+        match read(options, path) {
+            Ok(copy) if copy.form_fields().is_empty() => {
+                unread.push(format!("{path} has no form fields"));
+            }
+            Ok(copy) if unread.is_empty() && !table.push_copy(&copy) => {
+                return Err(format!("{path}: the table has no room for more"));
+            }
+            Ok(_) => {}
+            Err(no) => unread.push(no),
+        }
+    }
+    if !unread.is_empty() {
+        let count = plural(unread.len(), "file is", "files are");
+        return Err(format!(
+            "{count} no copy of a form:\n  {}",
+            unread.join("\n  ")
+        ));
+    }
+    match options.format {
+        Some(TextFormat::Json) => table.to_json().map_err(|no| no.to_string()),
+        _ => Ok(table.to_csv()),
+    }
+}
+
+/// The document at `path`, read whole: what a command is given of it is all there is of it.
+fn read(options: &Options, path: &str) -> Result<Document, String> {
+    let password = options.password.as_deref();
+    let (doc, _) = open(path, Reads::Whole, password, None, options.metric_matching)?;
+    Ok(doc)
+}
+
+fn print(text: &str) -> Result<(), String> {
+    let mut out = std::io::stdout().lock();
+    let written = out.write_all(text.as_bytes());
+    written.map_err(|e| format!("writing the fields: {e}"))
 }
 
 /// What `fill` puts into a form.
@@ -428,6 +600,19 @@ mod tests {
         save(editor, &options).bytes
     }
 
+    /// `testdata/form-fields.pdf` with values, as a file of its own, `name` in `dir`.
+    fn filled(dir: &str, name: &str, values: &[(&str, &str)]) -> String {
+        let source = fixture("form-fields.pdf");
+        let mut editor = reopen(&source, None).editor();
+        for (field, value) in values {
+            editor.fill_field(field, value).expect(field);
+        }
+        let bytes = saved(&mut editor, false);
+        let before = std::fs::read(&source).expect("the fixture");
+        rewritten("the form, filled in", before, &bytes);
+        write(dir, name, &bytes)
+    }
+
     /// What the field `name` of the file at `path` has.
     fn value(path: &str, name: &str) -> FieldValue {
         let fields = reopen(path, None).form_fields();
@@ -437,6 +622,146 @@ mod tests {
 
     fn text(text: &str) -> FieldValue {
         FieldValue::Text(text.to_owned())
+    }
+
+    /// Every field of the fixtures is on a line, with all that there is to know of it, and the
+    /// three formats are the facade's own.
+    #[test]
+    fn list_prints_the_facades_fields() {
+        let dir = scratch("forms-list");
+        let path = filled(&dir, "filled.pdf", &[("name", "Ada"), ("colour", "blue")]);
+        let doc = reopen(&path, None);
+        assert_eq!(
+            listed(&path, &doc),
+            [
+                &format!("{path}: 4 fields"),
+                "  name: text, of at most 32 characters = \"Ada\"",
+                "  agree: checkbox",
+                "    \"On\"",
+                "  colour: radio = \"blue\"",
+                "    \"red\"",
+                "    \"blue\"",
+                "  notes: text, of at most 64 characters",
+            ]
+        );
+        let options = parse(&[&path]);
+        for format in [ExportFormat::Csv, ExportFormat::Json, ExportFormat::Xml] {
+            let text = described(&options, &path, format).expect("it is written");
+            assert_eq!(Ok(text), form_batch::export(&doc, format));
+        }
+
+        let plain = fixture("annotations.pdf");
+        let lines = listed(&plain, &reopen(&plain, None));
+        assert_eq!(lines, [format!("{plain}: no form fields")]);
+
+        // What the fixture has none of: flags, defaults, options, and several selected.
+        let widget = "/Type /Annot /Subtype /Widget /F 4";
+        let bodies = [
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 5 0 R 6 0 R] >> >>"
+                .to_owned(),
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 99 99] /Resources << >> \
+             /Annots [4 0 R 5 0 R 6 0 R] >>"
+                .to_owned(),
+            format!(
+                "<< {widget} /FT /Tx /T (net) /Ff 134217731 /Rect [0 0 40 9] /V (40) /DV (10) >>"
+            ),
+            format!(
+                "<< {widget} /FT /Ch /Ff 2097152 /T (days) /Rect [50 0 90 40] \
+                 /Opt [[(mon) (Monday)] (Friday)] /V [(Monday) (Friday)] /DV (Monday) >>"
+            ),
+            format!("<< {widget} /FT /Btn /Ff 65536 /T (send) /Rect [0 50 40 59] >>"),
+        ];
+        let bodies = bodies.map(String::into_bytes);
+        let path = write(&dir, "flags.pdf", &crate::tests::file_of(&bodies));
+        assert_eq!(
+            listed(&path, &reopen(&path, None))[1..],
+            [
+                "  net: text [ReadOnly, Required, 28] = \"40\", reset to \"10\"",
+                "  days: listbox [MultiSelect] = \"mon\" and \"Friday\", reset to \"mon\"",
+                "    \"Monday\", exported as \"mon\"",
+                "    \"Friday\"",
+                "  send: pushbutton",
+            ]
+        );
+    }
+
+    /// What the copies have is a row each of the facade's table, which `fill` makes the same
+    /// copies of; a file that is no copy is named, and there is no table without it.
+    #[test]
+    fn export_prints_the_facades_table() {
+        let dir = scratch("forms-export");
+        let source = fixture("form-fields.pdf");
+        let copies = [
+            filled(
+                &dir,
+                "one.pdf",
+                &[("name", "Ada"), ("notes", "Before noon, or after")],
+            ),
+            filled(&dir, "two.pdf", &[("agree", "On"), ("colour", "red")]),
+            source.clone(),
+        ];
+        let mut table = FormTable::default();
+        for copy in &copies {
+            assert!(table.push_copy(&reopen(copy, None)));
+        }
+        let copies: Vec<&str> = copies.iter().map(String::as_str).collect();
+        let csv = gathered(&parse(&copies)).expect("a table");
+        assert_eq!(csv, table.to_csv());
+        assert_eq!(
+            csv,
+            "name,agree,colour,notes\r\n\
+             Ada,,Off,\"Before noon, or after\"\r\n\
+             ,On,red,\r\n\
+             ,,Off,\r\n"
+        );
+        let json = gathered(&parse(&[&copies[..], &["--json"]].concat())).expect("a table");
+        assert_eq!(Ok(&json), table.to_json().as_ref());
+
+        for (name, text) in [("rows.csv", csv), ("rows.json", json)] {
+            let rows = write(&dir, name, text.as_bytes());
+            let out = format!("{dir}/of-{name}");
+            fill(&parse(&[&source, "--data", &rows, "--out", &out])).expect("they are filled in");
+            for (at, copy) in copies.iter().enumerate() {
+                let again = format!("{out}/form-fields-000{}.pdf", at + 1);
+                for field in table.columns() {
+                    assert_eq!(value(&again, field), value(copy, field), "{again}, {field}");
+                }
+            }
+        }
+
+        let (plain, none) = (fixture("annotations.pdf"), format!("{dir}/none.pdf"));
+        let refused = gathered(&parse(&[copies[0], &plain, copies[1], &none]));
+        let refused = refused.expect_err("two are no copies");
+        let expected = format!("2 files are no copy of a form:\n  {plain} has no form fields\n");
+        assert!(refused.starts_with(&expected), "{refused}");
+        assert!(refused.contains(&none), "{refused}");
+    }
+
+    /// A program is given the fields of one form in one format.
+    #[test]
+    fn a_listing_for_a_program_is_of_one_form() {
+        let path = fixture("form-fields.pdf");
+        for (args, refused) in [
+            (
+                &["--csv", "--json"][..],
+                "choose one of --csv, --json and --xml",
+            ),
+            (&["--html"], "forms list takes no --html"),
+            (
+                &["--csv", &path],
+                "forms list --csv prints the fields of one form and was given 2",
+            ),
+        ] {
+            let args = [&[path.as_str()], args].concat();
+            assert_eq!(
+                list(&parse(&args)).err().as_deref(),
+                Some(refused),
+                "{args:?}"
+            );
+        }
+        let refused = export(&parse(&[&path, "--xml"]));
+        assert_eq!(refused, Err("forms export takes no --xml".to_owned()));
     }
 
     /// **`fill` writes what the facade does**, byte for byte: a copy with the values of its
@@ -598,15 +923,8 @@ mod tests {
     #[test]
     fn reset_writes_what_the_facade_does() {
         let dir = scratch("forms-reset");
-        let source = fixture("form-fields.pdf");
-        let mut editor = reopen(&source, None).editor();
-        for (name, value) in [("name", "Ada"), ("notes", "Before noon"), ("agree", "On")] {
-            editor.fill_field(name, value).expect(name);
-        }
-        let bytes = saved(&mut editor, false);
-        let before = std::fs::read(&source).expect("the fixture");
-        rewritten("the form, filled in", before, &bytes);
-        let source = write(&dir, "filled.pdf", &bytes);
+        let values = [("name", "Ada"), ("notes", "Before noon"), ("agree", "On")];
+        let source = filled(&dir, "filled.pdf", &values);
         let named = |names: &[&str]| -> Vec<ActionTarget> {
             let names = names.iter().map(|name| (*name).to_owned());
             names.map(ActionTarget::Field).collect()

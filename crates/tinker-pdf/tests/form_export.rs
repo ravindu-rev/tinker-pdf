@@ -1,8 +1,11 @@
 //! The fields of a form written as a text (`tinker_pdf::form_batch::export`), in each of its
-//! formats: held to what the fields are, and read back into another copy of the form.
+//! formats: held to what the fields are, and read back into another copy of the form. And what
+//! many copies have as one table: held to the table that they were filled from.
 
-use tinker_pdf::form_batch::{export, fields_from_json, fill, import, ExportError, ExportFormat};
-use tinker_pdf::form_data::FormData;
+use tinker_pdf::form_batch::{
+    export, fields_from_json, fill, fill_each, import, ExportError, ExportFormat, FormTable,
+};
+use tinker_pdf::form_data::{FieldData, FormData};
 use tinker_pdf::{
     field_flags, ButtonFace, ChoiceOption, Document, DocumentBuilder, FieldKind, FieldValue,
     NewField, NewFieldKind, RadioButton, Rect, WriteOptions,
@@ -487,4 +490,172 @@ fn a_character_that_a_format_has_not_is_refused_with_the_field() {
         let text = export(&document, format).expect("written");
         assert_eq!(import(&text, format).as_ref(), Ok(&expected));
     }
+}
+
+/// What the copy at `at` of the form of [`fields`] has in each field that can have something,
+/// as data exported of it has it: no two copies the same, and each field with and without a
+/// value where it can be without one.
+fn row(at: usize) -> FormData {
+    let text = |text: &str| FieldValue::Text(text.to_owned());
+    let state = |state: &str| FieldValue::State(state.to_owned());
+    let every = |nth: usize, value: FieldValue| match at % nth {
+        0 => FieldValue::None,
+        _ => value,
+    };
+    let days = ["mon", "\"Tuesday\"", "fri\nlate", ""];
+    let mut selected = days.iter().enumerate();
+    let selected = selected.by_ref().filter(|(day, _)| at >> day & 1 == 1);
+    let mut selected: Vec<String> = selected.map(|(_, day)| (*day).to_owned()).collect();
+    let selected = match selected.len() {
+        0 => FieldValue::None,
+        1 => FieldValue::Text(selected.remove(0)),
+        _ => FieldValue::Many(selected),
+    };
+    let values = [
+        (
+            "person.name",
+            text(&format!("Copy \"{at}\", the {}th", at + 1)),
+        ),
+        ("notes", every(3, text(&format!("line\r\nline {at}\n")))),
+        ("spaced", every(4, text(&" ".repeat(at)))),
+        ("empty", every(2, text(""))),
+        ("none", FieldValue::None),
+        ("code", text(&format!("{:05}", at * 7_919 % 100_000))),
+        ("agree", state(["Off", "Yes & <No>"][at % 2])),
+        ("later", state(["Yes", "Off"][at % 2])),
+        ("size", state(["S", "M, <i>", "\"L\"", "Off"][at % 4])),
+        ("other size", state("Off")),
+        ("town", every(3, text(["London", "PAR"][at % 2]))),
+        ("any town", every(2, text(&format!("Town no. {at}")))),
+        ("no town", FieldValue::None),
+        ("days", selected),
+        ("a day", every(2, text(days[at % 4]))),
+        ("a quoted day", text("\"Tuesday\"")),
+        ("no exported day", every(3, text(""))),
+        ("no day", FieldValue::None),
+    ];
+    let fields = values.map(|(name, value)| FieldData {
+        name: name.to_owned(),
+        value,
+    });
+    FormData {
+        fields: fields.to_vec(),
+        ..FormData::default()
+    }
+}
+
+/// AN-22.2: the copies of a form that are filled from a table come to that table again, each
+/// to its row, and either text of it makes the same copies.
+#[test]
+fn copies_aggregate_into_the_table() {
+    let empty = form("a blank form", &blank(fields()));
+    let mut table = FormTable::default();
+    for at in 0..16 {
+        assert!(table.push(&row(at)));
+    }
+    let gathered = |table: &FormTable| {
+        let mut gathered = FormTable::default();
+        for (at, copy) in fill_each(&empty, table).enumerate() {
+            let copy = copy.unwrap_or_else(|no| panic!("row {at}: {no}"));
+            let copy = copy.editor.save(&WriteOptions::default());
+            assert!(gathered.push_copy(&authored("a returned copy", copy)));
+        }
+        gathered
+    };
+    assert_eq!(gathered(&table), table);
+
+    let csv = table.to_csv();
+    let csv = FormTable::from_csv(&csv).unwrap_or_else(|no| panic!("{no}\n{csv}"));
+    assert_eq!(gathered(&csv), table);
+    let json = table.to_json().expect("it is written");
+    let json = FormTable::from_json(&json).unwrap_or_else(|no| panic!("{no}\n{json}"));
+    assert_eq!(gathered(&json), table);
+
+    // A copy of another edition of the form has a column more, and lacks one.
+    let mut other = blank(fields());
+    other.remove(0);
+    other[0].name = "remarks".to_owned();
+    let other = form("another edition", &other);
+    assert!(table.push_copy(&other));
+    let columns = table.columns();
+    assert_eq!(columns.len(), row(0).fields.len() + 1);
+    assert_eq!(columns.last().map(String::as_str), Some("remarks"));
+    let last = table.row(16).expect("its row").fields;
+    let last: Vec<&str> = last.iter().map(|field| field.name.as_str()).collect();
+    assert_eq!(
+        last,
+        ["agree", "later", "size", "other size"],
+        "what is off"
+    );
+}
+
+/// The two texts of a table, written out here by their formats (RFC 4180, RFC 8259).
+#[test]
+fn a_table_is_written_as_it_is_read() {
+    let text = |text: &str| FieldValue::Text(text.to_owned());
+    let several = |texts: &[&str]| {
+        let texts = texts.iter().map(|text| (*text).to_owned());
+        FieldValue::Many(texts.collect())
+    };
+    let of = |rows: &[&[(&str, FieldValue)]]| {
+        let mut table = FormTable::default();
+        for row in rows {
+            let fields = row.iter().map(|(name, value)| FieldData {
+                name: (*name).to_owned(),
+                value: value.clone(),
+            });
+            let row = FormData {
+                fields: fields.collect(),
+                ..FormData::default()
+            };
+            assert!(table.push(&row));
+        }
+        table
+    };
+    let table = of(&[
+        &[
+            ("b", FieldValue::None),
+            ("a, \"x\"", text("1")),
+            ("c", several(&["mon", "fri\nlate", ""])),
+        ],
+        &[("c", several(&[])), ("b", text(""))],
+        &[],
+        // There is no filling in a field that has no name.
+        &[("", text("nameless")), ("d", text(" On"))],
+    ]);
+    assert_eq!(table.columns(), ["b", "a, \"x\"", "c", "d"]);
+
+    let csv = [
+        "b,\"a, \"\"x\"\"\",c,d",
+        ",1,\"mon\n\"\"fri\\nlate\"\"\n\"\"\"\"\",",
+        "\"\",,\"\",",
+        ",,,",
+        ",,,\" On\"",
+        "",
+    ];
+    assert_eq!(table.to_csv(), csv.join("\r\n"));
+    let read = FormTable::from_csv(&table.to_csv()).expect("a table");
+    let lines = text("mon\n\"fri\\nlate\"\n\"\"");
+    let expected = of(&[
+        &[
+            ("b", FieldValue::None),
+            ("a, \"x\"", text("1")),
+            ("c", lines),
+            ("d", FieldValue::None),
+        ],
+        &[("b", text("")), ("c", text(""))],
+        &[],
+        &[("d", text(" On"))],
+    ]);
+    assert_eq!(read, expected);
+
+    let json = r#"[
+{"b":null,"a, \"x\"":"1","c":["mon","fri\nlate",""],"d":null},
+{"c":[],"b":""},
+{},
+{"d":" On"}
+]
+"#;
+    assert_eq!(table.to_json().as_deref(), Ok(json));
+    assert_eq!(FormTable::from_json(json).as_ref(), Ok(&table));
 }

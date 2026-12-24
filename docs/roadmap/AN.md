@@ -151,18 +151,6 @@ rows. Form JavaScript has its own tier, next.
 | AN-19.2 | build | The rest of the submit flags: coordinates, incremental appends, annotations and canonical dates. | `crates/tinker-pdf/src/form_actions.rs` (new), `crates/tinker-pdf/tests/submit.rs` (new) | `every_flag_shapes_the_payload`: each flag's payload equals the test's computation. | AN-19.1, AN-08.3 |
 | AN-19.3 | build | Reset with field lists, and import data applied from an FDF the host supplies. | `crates/tinker-pdf/src/form_actions.rs` (new), `crates/tinker-pdf/tests/submit.rs` (new) | `reset_and_import`: values after reset and import equal the test's computation. | AN-19.1 |
 
-## AN-22 — Form data export and aggregation
-
-**Form data export and aggregation**: every field with type, options and flags to CSV, JSON or XML; many returned copies merged into one table
-
-**Exit criterion.** export re-imported reproduces the values; aggregation of generated copies equals the generated table; `tpdf forms list` and `export` runs it on `testdata/` fixtures
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| AN-22.2 | build | Many returned copies merged into one table, and `tpdf forms list` and `export`. | `crates/tinker-pdf/src/form_batch.rs` (new), `crates/tinker-pdf/tests/form_export.rs` (new), `tools/tpdf/src/main.rs` | `copies_aggregate_into_the_table`: generated copies aggregate to the generated table; both commands run over `testdata/` fixtures. | — |
-
 ## AN-23 — The rest of FDF and XFDF
 
 **The rest of FDF and XFDF**: page templates, JavaScript, appearances, flags and rich text; encrypted FDF

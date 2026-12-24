@@ -400,6 +400,16 @@ a field by its name goes on asking for the first copy's, which `Merged::warnings
 tells of; what a form works out is therefore worked out in each copy, with
 `recalculate`, before they are joined.
 
+**Returned copies as one table.** `FormTable::push_copy(document)` adds a row of what
+the fields of a copy have, a column for each field that can have a value: so the copies
+that were filled from a table come to that table again, one after another, and no more of
+them are held than the host keeps (`copies_aggregate_into_the_table`). A copy that has a
+field more, one of another edition of the form, adds a column to all of them. `to_csv`
+and `to_json` write a table as `from_csv` and `from_json` read it. What is selected in a
+list box is a line each in a value of comma-separated values, one that is empty, begins
+with a quotation mark or has a control character in it as a string of JSON, and a list in
+JSON.
+
 **A form from its description.** `fields_from_json` reads the fields a form is to
 have from JSON, and `DocumentEditor::add_fields` creates them, all or none, as
 `add_field` does each. The text is an object of `format`, `tinker-pdf/form`, its
@@ -447,7 +457,12 @@ the states are only their places (12.7.4.2.3).
 `ExportFormat::of(text)` tells which of the three a text is
 (`exports_re_import_to_the_values`, `a_form_is_made_again_of_its_export`).
 
-**On the command line** (`tools/tpdf/src/forms.rs`). `tpdf forms fill` fills a form with
+**On the command line** (`tools/tpdf/src/forms.rs`). `tpdf forms list` prints a line for
+each field with its type, its flags, what it has and what a reset leaves it with, and
+under it what there is to choose; or, with `--csv`, `--json` or `--xml`, what `export`
+writes. `tpdf forms export` prints the table of the copies it is given, in either text,
+and names one that cannot be read or has no fields rather than print a table short of it
+(`export_prints_the_facades_table`). `tpdf forms fill` fills a form with
 what each `--field NAME=VALUE` gives, or with what a file has that `--data` names: an
 `.fdf` or an `.xfdf` file is one copy's, and a `.csv` or a `.json` file is a table, whose
 rows are a file each, `<stem>-NNNN.pdf` by the number of the row, or with `--join` one
@@ -709,10 +724,10 @@ form_data::apply(&mut editor, &form_data::read_xfdf(xfdf.as_bytes())?)?;
 ```
 
 Filling by the batch lives in `tinker_pdf::form_batch`: `FormTable::{from_csv,
-from_json, push, columns, len, is_empty, row}`, `fill(&template, &data)`,
-`fill_each(&template, &table)`, `join(copies, options)` with the merge's own
-`MergeOptions`, `fields_from_json(&text)`, `export(&document, format)` and
-`import(&text, format)` with an `ExportFormat`, `choices(&document, &field)`, the
+from_json, push, push_copy, to_csv, to_json, columns, len, is_empty, row}`,
+`fill(&template, &data)`, `fill_each(&template, &table)`, `join(copies, options)` with
+the merge's own `MergeOptions`, `fields_from_json(&text)`, `export(&document, format)`
+and `import(&text, format)` with an `ExportFormat`, `choices(&document, &field)`, the
 types `Filled`, `Joined` and `JoinedCopy`, and the errors `ImportError`, with its line
 and its `ImportDefect`, `ExportError` and `JoinError`.
 
@@ -804,6 +819,7 @@ let bytes = editor.save(&WriteOptions::default());
 | A description of a form with a key there is none of for a field of its type, or without one that is needed, or a value that is not of its key | `form_batch::ImportError`, with the line and an `ImportDefect` | what is passed over would be a form other than the one described | — |
 | The fields of a form read back from a text that says no name or no type of one, or a type there is none of | `form_batch::ImportError`, with the line and an `ImportDefect` | a value is a text, a state or a list by the type of its field | — |
 | A form with a character XML 1.0 cannot carry, exported as XML | `form_batch::ExportError::NotRepresentable`, naming the field | written any other way it would come back different; the other two formats carry it | — |
+| A table that is more than 2^28 bytes as JSON | `ExportError::TooLarge` from `FormTable::to_json` | each row has the names of its fields, so a small table can be terabytes; `to_csv` has them once | [ruling 1](../rulings.md) |
 | A form whose fields are more than 2^28 bytes of text, exported | `ExportError::TooLarge` | any number of widgets may share one caption or one state, so a small file can ask for terabytes; part of a form is another form | [ruling 1](../rulings.md) |
 | A row with a value that its field refuses, or for a field the form has not | `FillRejection`, naming the field, for that row alone | a copy with part of its row is another's, and the other rows are not the worse for it | — |
 | A widget missing 12.5.2 Table 164's `/Rect` | `SkippedWidget` with `WidgetDefect::RectMissing` | the value is written and drawable widgets drawn; the damage is named, never silent (rulings 2, 10) | [rulings](../rulings.md) |
@@ -920,7 +936,12 @@ first, whether the values are what a reset gives or not. A small form's three te
 written out whole in the test. A form is made again of its JSON and exports as the same text.
 What no field is made with is exported from a file built in the test: several widgets, one
 that no page has, states that are the places of the buttons, a type that there is none of, no
-name, one name twice, and a flag that has no name. The units hold each defect of such a text to its line.
+name, one name twice, and a flag that has no name. The units hold each defect of such a text to its line. Sixteen copies of
+that form are filled there from a table that has each field with a value and without one,
+saved, held clean and gathered into a table, which is the first, and again from either text
+of it; a small table's two texts are written out whole. The tests of
+`tools/tpdf/src/forms.rs` hold what `forms list` and `forms export` print of
+`testdata/form-fields.pdf` to the facade's.
 
 `crates/tinker-pdf/tests/page_templates.rs` lists the templates of a document from both
 trees, the hidden ones marked by the page tree, and of one whose pages an editor has moved.

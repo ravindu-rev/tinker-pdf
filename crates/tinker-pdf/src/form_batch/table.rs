@@ -1,14 +1,17 @@
-//! The table a batch is filled from, and the texts it is read from.
+//! The table that a batch is filled from and that copies are gathered in, and the texts it is
+//! read from and written as.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::mem::size_of;
 
-use tinker_pdf_cos::{limits, FieldValue};
+use tinker_pdf_cos::{limits, FieldKind, FieldValue};
 
-use super::csv;
-use super::{not_json, wrong, ImportDefect, ImportError};
+use super::export::{json_value, ObjectWriter, MAX_EXPORT_BYTES};
+use super::{csv, lines_of, not_json, wrong, ExportError, ImportDefect, ImportError};
 use crate::form_data::{FieldData, FormData, MAX_FORM_DATA_BYTES};
 use crate::json::{self, Json, Value};
+use crate::Document;
 
 /// How many values a table has room for, a row one for each of its columns whether or not it
 /// has something there: a file of comma-separated values has a comma for each.
@@ -263,8 +266,116 @@ impl FormTable {
         self.rows.len().saturating_mul(self.columns.names.len()) <= MAX_TABLE_VALUES
     }
 
+    /// The table as comma-separated values (RFC 4180), as [`FormTable::from_csv`] reads them:
+    /// a record of the names of the fields, and one for each row.
+    ///
+    /// Several selections are a line each of their value; one of them that is empty, begins
+    /// with a quotation mark or has a control character in it is written as a string of JSON,
+    /// which [`fill`](super::fill) takes for what it says. Where a row has nothing the value is
+    /// empty, and a text of no characters is two quotation marks. Of a table without a column
+    /// there is nothing to write.
+    #[must_use]
+    pub fn to_csv(&self) -> String {
+        let mut out = String::new();
+        let names = &self.columns.names;
+        if names.is_empty() {
+            return out;
+        }
+        let first = names.iter().map(|name| Some(Cow::Borrowed(name.as_str())));
+        csv::write_record(&mut out, first);
+        let mut cells = vec![None; names.len()];
+        for row in &self.rows {
+            for (column, value) in row {
+                if let Some(cell) = cells.get_mut(*column) {
+                    *cell = match value {
+                        FieldValue::Text(text) | FieldValue::State(text) => {
+                            Some(Cow::Borrowed(text.as_str()))
+                        }
+                        FieldValue::Many(texts) => Some(Cow::Owned(lines_of(texts))),
+                        FieldValue::None => None,
+                    };
+                }
+            }
+            csv::write_record(&mut out, cells.iter_mut().map(Option::take));
+        }
+        out
+    }
+
+    /// The table as JSON (RFC 8259), as [`FormTable::from_json`] reads it: a list of an object
+    /// for each row, whose members are the fields that the row has something for, each with
+    /// its text or the list of those that are selected. The first says of every other field
+    /// that it has nothing for it, so that no column is lost, nor its place.
+    ///
+    /// # Errors
+    ///
+    /// [`ExportError::TooLarge`], where that is more than 2^28 bytes: each row has the names of
+    /// its fields. [`FormTable::to_csv`] has them once.
+    pub fn to_json(&self) -> Result<String, ExportError> {
+        self.json_within(MAX_EXPORT_BYTES)
+    }
+
+    /// [`FormTable::to_json`], of a text of `most` bytes at most.
+    fn json_within(&self, most: usize) -> Result<String, ExportError> {
+        let mut out = String::from("[");
+        // What the first row has in each column.
+        let mut first = vec![None; self.columns.names.len()];
+        for (column, value) in self.rows.first().into_iter().flatten() {
+            if let Some(cell) = first.get_mut(*column) {
+                *cell = Some(value);
+            }
+        }
+        let first = self.columns.names.iter().map(String::as_str).zip(first);
+        for at in 0..self.rows.len() {
+            out.push_str(if at == 0 { "\n" } else { ",\n" });
+            let mut object = ObjectWriter::of(&mut out);
+            let mut write = |name: &str, value: Option<&FieldValue>| {
+                let to = object.key(name);
+                match value {
+                    Some(value) => json_value(to, value),
+                    None => to.push_str("null"),
+                }
+                (object.len() <= most).then_some(())
+            };
+            let written = match at {
+                0 => first
+                    .clone()
+                    .try_for_each(|(name, value)| write(name, value)),
+                _ => self
+                    .values(at)
+                    .try_for_each(|(name, value)| write(name, Some(value))),
+            };
+            written.ok_or(ExportError::TooLarge)?;
+            object.end();
+        }
+        out.push_str(if self.rows.is_empty() { "]\n" } else { "\n]\n" });
+        match out.len() > most {
+            true => Err(ExportError::TooLarge),
+            false => Ok(out),
+        }
+    }
+
+    /// Adds a row of what the fields of `copy` have, a form that was filled in, as data
+    /// exported of it has them ([`Field::exported_value`](crate::Field::exported_value)): how
+    /// many returned copies come to one table, whose columns are the fields of the form, and
+    /// those besides that any of them has.
+    ///
+    /// A push button and a signature field have no column: the one never has a value, and that
+    /// of the other is no text (12.7.4.2.2, 12.7.4.5).
+    ///
+    /// False, and nothing was added, where the table has no room for it ([`FormTable::push`]).
+    #[must_use = "a copy there is no room for is not added"]
+    pub fn push_copy(&mut self, copy: &Document) -> bool {
+        let mut fields = copy.form_fields();
+        fields.retain(|field| {
+            let has_none = [FieldKind::PushButton, FieldKind::Signature];
+            !has_none.contains(&field.kind)
+        });
+        self.push(&FormData::from_fields(&fields))
+    }
+
     /// Adds a row of what `data` has, with a column for each field that there was none for.
-    /// Of a field that `data` has twice, the row has what it has last.
+    /// Of a field that `data` has twice, the row has what it has last, and one with no name is
+    /// passed over.
     ///
     /// False, and nothing was added, where the table has no room for it: for more than 2^26
     /// values, a row having one for each column, or for more of the fields' names than
@@ -275,7 +386,8 @@ impl FormTable {
         let mut row: Vec<(usize, FieldValue)> = Vec::new();
         let mut places = HashMap::new();
         let mut is_held = true;
-        for FieldData { name, value } in &data.fields {
+        let named = data.fields.iter().filter(|field| !field.name.is_empty());
+        for FieldData { name, value } in named {
             let node = self.columns.walk(0, name);
             let Some(column) = node.and_then(|node| self.columns.at(node, name)) else {
                 is_held = false;
@@ -411,6 +523,36 @@ mod tests {
         assert_eq!(one_more, (1, ImportDefect::TooLarge));
         assert!(!full.push(&FormData::default()));
         assert_eq!(full.len(), SIDE);
+    }
+
+    /// A row says its fields in its own order, and the first of a table may say them in another
+    /// than its columns have; and what is written as JSON is all of it or nothing.
+    #[test]
+    fn a_table_is_written_by_its_columns() {
+        let mut table = FormTable::from_csv("a,b\n").expect("a table");
+        assert_eq!(table.to_csv(), "a,b\r\n");
+        assert_eq!(table.to_json().as_deref(), Ok("[]\n"));
+        let fields = [("b", "1"), ("a", "2")].map(|(name, value)| FieldData {
+            name: name.to_owned(),
+            value: FieldValue::Text(value.to_owned()),
+        });
+        let row = FormData {
+            fields: fields.to_vec(),
+            ..FormData::default()
+        };
+        assert!(table.push(&row) && table.push(&row));
+        assert_eq!(table.to_csv(), "a,b\r\n2,1\r\n2,1\r\n");
+        let json = "[\n{\"a\":\"2\",\"b\":\"1\"},\n{\"b\":\"1\",\"a\":\"2\"}\n]\n";
+        assert_eq!(table.to_json().as_deref(), Ok(json));
+        assert!(table.json_within(json.len()).is_ok());
+        for most in [json.len() - 1, 20, 2] {
+            assert_eq!(
+                table.json_within(most),
+                Err(ExportError::TooLarge),
+                "{most}"
+            );
+        }
+        assert_eq!(FormTable::default().to_csv(), "");
     }
 
     /// The names that a group is said for are as long as they are many: a megabyte that two
