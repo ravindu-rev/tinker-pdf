@@ -188,7 +188,19 @@ impl DocumentEditor {
         if self.gone_pages().is_empty() && !self.sheds_loose {
             return None;
         }
-        let mut settled = DocumentEditor {
+        let mut settled = self.twin();
+        settled.forget_removed_pages();
+        if self.sheds_loose {
+            settled.delete_loose();
+        }
+        Some(settled)
+    }
+
+    /// Another editor over the same document that holds the same edits, for a
+    /// save to write what it makes of them. It keeps no journal, and what
+    /// nothing leads to it leaves where it is.
+    pub(super) fn twin(&self) -> DocumentEditor {
+        DocumentEditor {
             doc: Arc::clone(&self.doc),
             overlay: self.overlay.clone(),
             deleted: self.deleted.clone(),
@@ -210,12 +222,7 @@ impl DocumentEditor {
             rich_texts: self.rich_texts.clone(),
             note: None,
             journal: None,
-        };
-        settled.forget_removed_pages();
-        if self.sheds_loose {
-            settled.delete_loose();
         }
-        Some(settled)
     }
 
     /// The pages a page operation took out that are not back, by their

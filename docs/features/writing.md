@@ -448,6 +448,14 @@ of the first-page section and `/T` the offset of the main table's first
 entry. Hints are advisory and most viewers ignore them; the practical win is
 HTTP range serving.
 
+The hint tables say of a page what holds of the run of objects that its own
+begins (F.4.1), so a file laid out so has a page at one place. A document may
+list one page at several (7.7.3), and a save then gives each place after the
+first a page of its own, as `DocumentEditor::part_page` does: with the same
+content and resources, and with annotations of its own
+(`a_page_at_several_places_is_laid_out_at_each`). The editor that is saved keeps
+the one it has.
+
 **The numbering is F.3.1's and not this writer's convenience.** Parts 7, 8
 and 9 — the remaining pages, the shared objects, everything no page
 reaches — are numbered sequentially starting at 1, which is what makes
@@ -1159,6 +1167,7 @@ of the page before the edit, by the rectangle the edit changed
 | --- | --- | --- | --- |
 | Linearizing an incremental update | none — `linearize` is quietly dropped, documented on the field | an update appends to whatever layout the original had; claiming `/Linearized` over it would be a lie a reader believes | 7.5.6, Annex F |
 | Linearizing a document with no catalog or no pages | none — `linearize` returns no layout and the ordinary rewrite is emitted; `tpdf linearize`, which is asked for nothing else, refuses the document (`a_document_with_no_page_is_not_linearized`) | there is no first page to put first, and a file claiming `/Linearized` falsely is worse than an ordinary one | Annex F |
+| Linearizing a document that lists its pages again at more than 1 024 places, or pages with more on them than 16 MiB for all of the copies | none — the ordinary rewrite is emitted, as for a document without pages, and `tpdf linearize` refuses the document (`a_page_listed_too_often_is_written_plainly`) | each place takes a page of its own, and a few bytes of a file list one as often as they like | F.4.1 |
 | `object_streams` under `linearize` | none — ignored when linearization succeeds | packing page one's objects into a container with everything else is the opposite of the layout's point | 7.5.7 |
 | Re-compressing a stream that declares a `/Filter`, in a save that does not undo filters | none — handed through untouched, asserted in both directions | the dictionary is the only signal the bytes are already encoded; wrapping them again yields a stream no reader can undo | [filters](filters.md) |
 | Undoing the filters of a stream whose data they do not say whole: one of them is none this build has, a decode of it stops short or guesses, or an image codec stands before another | none — written with the filters, the parameters and the bytes it came with, and named with the reason in `Saved::filters` (`a_bad_stream_is_kept_and_warned`) | what one reader makes of a damaged stream another may not, and a reading written in its place would leave no other | 7.4 |

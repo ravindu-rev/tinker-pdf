@@ -8,6 +8,7 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
+use super::shared::Part;
 use super::{without, DocumentEditor};
 use crate::limits;
 use crate::name::Name;
@@ -49,6 +50,12 @@ const OF_THE_WIDGET: [&[u8]; 23] = [
 /// in a field that is its own widget is the widget's.
 const OF_THE_FIELD: [&[u8]; 4] = [b"K", b"F", b"V", b"C"];
 
+/// How many places a save gives a page of its own each, and how many bytes the
+/// objects of all of them may come to: a few bytes of a file list a page as often
+/// as they like, whatever is on it.
+const MOST_PLACES: usize = 1 << 10;
+const MOST_OF_THEM: usize = 1 << 24;
+
 impl DocumentEditor {
     /// Makes the page at `index` a page of its own, where the document has the
     /// same page object at another place too. What is changed on the page at
@@ -88,6 +95,36 @@ impl DocumentEditor {
             }
         }
         Some(if first { page } else { own })
+    }
+
+    /// This editor as a linearized file is written of it where the document has
+    /// a page at several places: one over the same document, holding the same
+    /// edits, that has a page of its own at each
+    /// ([`DocumentEditor::part_page`]).
+    ///
+    /// `None` where every page is at one place, and where there is too much to
+    /// make ([`MOST_PLACES`], [`MOST_OF_THEM`]): then there is no such file of
+    /// the document, and a save writes an ordinary one.
+    pub(super) fn with_pages_apart(&self) -> Option<DocumentEditor> {
+        let order = self.page_refs();
+        let mut met = HashSet::with_capacity(order.len());
+        let again = (0u32..).zip(&order);
+        let again = again.filter(|(_, page)| !met.insert(**page));
+        let again: Vec<u32> = again
+            .map(|(place, _)| place)
+            .take(MOST_PLACES + 1)
+            .collect();
+        if again.is_empty() || again.len() > MOST_PLACES {
+            return None;
+        }
+        let mut apart = self.twin();
+        for place in again {
+            apart.part_page(place)?;
+            if apart.overlay.map().beyond(Some(self.overlay.map())) > MOST_OF_THEM {
+                return None;
+            }
+        }
+        Some(apart)
     }
 
     /// A copy of `page`, whose dictionary is `dict`, that is a page as well.

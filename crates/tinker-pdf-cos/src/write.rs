@@ -148,7 +148,7 @@ pub struct WriteOptions {
     /// practical win is HTTP range serving and the workflows that check "fast
     /// web view" as a box.
     ///
-    /// It is a request, not a guarantee, and it is quietly dropped in two
+    /// It is a request, not a guarantee, and it is quietly dropped in three
     /// cases — each because the alternative is a file that claims
     /// `/Linearized` and is not, which is worse than an ordinary file because
     /// a reader will believe it:
@@ -159,12 +159,16 @@ pub struct WriteOptions {
     ///   dictionary goes stale and validators say so.)
     /// - **A document with no catalog or no pages**, which has no first page
     ///   to put first.
+    /// - **A document that has a page at several places**, where the file would
+    ///   say where the objects of one of them are (F.4.1). A save of an editor
+    ///   gives each place a page of its own
+    ///   ([`crate::DocumentEditor::part_page`]), and drops the layout only of
+    ///   a document that lists its pages again more than a thousand times, or
+    ///   ones with more on them than a save copies.
     ///
-    /// Both are definitions rather than limitations. Encryption used to be a
-    /// third case and is not one any more: the linearized writer encrypts each
-    /// object as it serialises it and measures the layout from the ciphertext,
-    /// so the padding AES-256-CBC adds is inside every offset the file
-    /// declares.
+    /// Encryption is no such case: the linearized writer encrypts each object
+    /// as it serialises it and measures the layout from the ciphertext, so the
+    /// padding AES-256-CBC adds is inside every offset the file declares.
     ///
     /// `object_streams` is ignored when this succeeds: packing objects into a
     /// container would put the first page's objects in the same blob as
@@ -711,7 +715,8 @@ pub(crate) fn rewrite_sealed(
 
     if options.linearize {
         // A document with no catalog or no pages has no first page to put
-        // first; the ordinary layout is then the only honest one, rather than
+        // first, and one with a page at two places no run of objects for
+        // each; the ordinary layout is then the only honest one, rather than
         // a file claiming /Linearized and not being.
         //
         // Encryption used to be a second reason to fall through here, and the

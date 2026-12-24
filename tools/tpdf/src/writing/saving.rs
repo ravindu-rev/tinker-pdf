@@ -196,8 +196,9 @@ fn roles(raw: &str) -> Option<StreamRoles> {
 /// arrive first (Annex F), so that a reader that is sent it piece by piece shows that
 /// page before it has the rest; and written as the flags of this module say.
 ///
-/// A save drops the layout for a document it finds no first page in. Here that is
-/// refused, since it is all that was asked for.
+/// A save drops the layout for a document it finds no first page in, and for one that
+/// lists its pages again more often than it copies them. Here that is refused, since it
+/// is all that was asked for.
 pub(crate) fn linearize(options: &Options) -> Result<Vec<String>, String> {
     const COMMAND: &str = "linearize";
     takes(options, COMMAND, &WRITTEN)?;
@@ -215,9 +216,11 @@ pub(crate) fn linearize(options: &Options) -> Result<Vec<String>, String> {
     let asked = save_options(options, write)?;
     let saved = save(&mut editor, &asked);
     if !is_linearized(&saved.bytes) {
-        return Err(format!(
-            "{path} has no page that a file could be laid out for"
-        ));
+        let why = match doc.page_count() {
+            0 => "has no page that a file could be laid out for",
+            _ => "has a page at more places than a file can be laid out for",
+        };
+        return Err(format!("{path} {why}"));
     }
     let count = doc.page_count();
     let mut lines = vec![format!(

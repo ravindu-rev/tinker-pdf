@@ -1001,6 +1001,136 @@ trailer\n<< /Size 2 /Root 1 0 R >>\n%%EOF\n";
     assert!(CosDocument::open(written).is_ok(), "and it still opens");
 }
 
+/// A document of `count` pages, each with `marks` annotations, whose tree lists the ones at `places`
+/// and then all of them as many times as `more` says, under a node that it lists so often.
+fn listed_again(count: usize, places: &[usize], more: usize, marks: usize) -> Arc<CosDocument> {
+    let page = |at: usize| 4 + at * (2 + marks);
+    let list = |numbers: &mut dyn Iterator<Item = usize>| -> String {
+        numbers.map(|number| format!("{number} 0 R ")).collect()
+    };
+    let named = places.iter().map(|at| page(*at));
+    let kids = list(&mut named.chain(vec![3; more]));
+    let whole = places.len() + more * count;
+    let under = list(&mut (0..count).map(page));
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+        format!("<< /Type /Pages /Kids [{kids}] /Count {whole} /MediaBox [0 0 90 90] >>"),
+        format!("<< /Type /Pages /Parent 2 0 R /Kids [{under}] /Count {count} >>"),
+    ];
+    for at in 0..count {
+        let contents = page(at) + 1;
+        let marked = list(&mut (contents + 1..=contents + marks));
+        let content = format!("{at} 0 9 9 re f");
+        objects.push(format!(
+            "<< /Type /Page /Parent 3 0 R /Resources << >> /Contents {contents} 0 R \
+             /Annots [{marked}] >>"
+        ));
+        objects.push(format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        ));
+        objects.extend(
+            (0..marks)
+                .map(|side| format!("<< /Type /Annot /Subtype /Square /Rect [0 0 9 {side}] >>")),
+        );
+    }
+
+    let mut file = String::from("%PDF-1.7\n");
+    let size = objects.len() + 1;
+    let mut table = format!("xref\n0 {size}\n0000000000 65535 f \n");
+    for (at, object) in objects.iter().enumerate() {
+        table.push_str(&format!("{:010} 00000 n \n", file.len()));
+        file.push_str(&format!("{} 0 obj\n{object}\nendobj\n", at + 1));
+    }
+    let start = file.len();
+    file.push_str(&format!(
+        "{table}trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n"
+    ));
+    let doc = CosDocument::open(file.into_bytes()).expect("it opens");
+    assert_eq!(pages::collect(&doc).len(), whole);
+    Arc::new(doc)
+}
+
+/// F.4.1: the hint tables say of a page what is true of the objects from its own on, so a page
+/// that the tree has at several places is written as one at each: the file counts as many as a
+/// reader finds, each looks as it did, and each has its own annotations. The document that is
+/// saved keeps the one it has.
+#[test]
+fn a_page_at_several_places_is_laid_out_at_each() {
+    let doc = listed_again(3, &[1, 0, 1, 2], 2, 2);
+    let editor = DocumentEditor::new(Arc::clone(&doc));
+    let options = WriteOptions {
+        mode: WriteMode::Rewrite,
+        linearize: true,
+        object_streams: false,
+        ..WriteOptions::default()
+    };
+    let bytes = held_save("a page at several places", &editor, &options);
+    assert_eq!(parameter(&bytes, "N"), 10);
+    assert!(!editor.is_dirty(), "the document is as it was");
+
+    let written = CosDocument::open(bytes).expect("it opens");
+    let read = |doc: &CosDocument| -> Vec<(Vec<u8>, usize)> {
+        let annots = doc.intern(b"Annots");
+        let of = |page: &pages::Page| {
+            let dict = doc.get(page.reference).expect("a page");
+            let dict = dict.as_dict().expect("a dictionary");
+            let list = doc.resolve_key(dict, annots);
+            let list = list.as_array().unwrap_or_default().len();
+            (pages::content_bytes(doc, page), list)
+        };
+        pages::collect(doc).iter().map(of).collect()
+    };
+    assert_eq!(read(&written), read(&doc));
+    let own = |list: fn(&CosDocument, &pages::Page) -> Vec<ObjRef>| {
+        let pages = pages::collect(&written);
+        let all: Vec<ObjRef> = pages.iter().flat_map(|page| list(&written, page)).collect();
+        let apart: std::collections::BTreeSet<ObjRef> = all.iter().copied().collect();
+        (all.len(), apart.len())
+    };
+    assert_eq!(own(|_, page| vec![page.reference]), (10, 10));
+    let annotations = own(|doc, page| {
+        let dict = doc.get(page.reference).expect("a page");
+        let list = dict
+            .as_dict()
+            .map(|page| doc.resolve_key(page, doc.intern(b"Annots")));
+        let list = list.expect("a dictionary");
+        let list = list.as_array().unwrap_or_default();
+        list.iter().filter_map(Object::as_objref).collect()
+    });
+    assert_eq!(
+        annotations,
+        (20, 20),
+        "one annotation is on one page (12.5.2)"
+    );
+}
+
+/// A few bytes list a page as often as they like, and what is on it with it. A document that
+/// lists its pages again more often than a save copies them, or ones with more on them, is
+/// written in the ordinary layout, as it is.
+#[test]
+fn a_page_listed_too_often_is_written_plainly() {
+    for (what, more, links) in [("too often", 1_025, 0), ("with too much on it", 60, 2_000)] {
+        let doc = listed_again(1, &[0], more, links);
+        let editor = DocumentEditor::new(Arc::clone(&doc));
+        let options = WriteOptions {
+            mode: WriteMode::Rewrite,
+            linearize: true,
+            ..WriteOptions::default()
+        };
+        let bytes = held_save(what, &editor, &options);
+        let ordinary = WriteOptions {
+            linearize: false,
+            ..options
+        };
+        assert!(bytes == held_save(what, &editor, &ordinary), "{what}");
+        assert_eq!(
+            pages::count(&CosDocument::open(bytes).expect("it opens")),
+            1 + more as u32
+        );
+    }
+}
+
 /// Turning it off gives the ordinary layout, which is the default.
 #[test]
 fn linearization_is_off_by_default() {

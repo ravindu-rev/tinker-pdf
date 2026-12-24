@@ -323,7 +323,7 @@ impl DocumentEditor {
         work: Option<&Work>,
         undone: usize,
     ) -> (Vec<u8>, BTreeMap<u32, KeptFilters>) {
-        let settled = self.without_removed_pages();
+        let settled = self.to_be_saved(options);
         let editor = settled.as_ref().unwrap_or(self);
         let kept = write::Kept::default();
         let passes = write::Passes {
@@ -333,6 +333,18 @@ impl DocumentEditor {
         };
         let bytes = editor.save_with(options, write::Sealing::from_options(options), passes);
         (bytes, kept.into_streams())
+    }
+
+    /// This editor as a save with `options` writes it, where that is not as it is: without
+    /// what the document says of pages that are gone
+    /// ([`DocumentEditor::without_removed_pages`]), and in a linearized file with a page at
+    /// one place alone ([`DocumentEditor::with_pages_apart`]).
+    fn to_be_saved(&self, options: &WriteOptions) -> Option<DocumentEditor> {
+        let settled = self.without_removed_pages();
+        let is_linearized = options.linearize && options.mode == WriteMode::Rewrite;
+        let editor = settled.as_ref().unwrap_or(self);
+        let apart = is_linearized.then(|| editor.with_pages_apart()).flatten();
+        apart.or(settled)
     }
 
     /// The update an incremental save of these edits appends, **alone**: the
@@ -485,7 +497,7 @@ impl DocumentEditor {
         if options.encryption.is_some() {
             return Err(crate::pubsec::SealError::PasswordAlsoRequested);
         }
-        let settled = self.without_removed_pages();
+        let settled = self.to_be_saved(options);
         Ok(settled.as_ref().unwrap_or(self).save_with(
             options,
             Some(write::Sealing::PublicKey(sealed)),

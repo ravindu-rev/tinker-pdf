@@ -141,8 +141,11 @@ const FIELD_WIDTH: usize = 10;
 /// to linearize around.
 ///
 /// A document with no catalog or no pages cannot be linearized — there is no
-/// "first page" to put first — and the caller falls back to an ordinary
-/// rewrite rather than emitting a file that claims `/Linearized` and is not.
+/// "first page" to put first — and neither can one whose page tree has a page
+/// at several places: what the hint tables say of a page is said of the run of
+/// objects its own begins (F.4.1), and one object begins one run. The caller
+/// falls back to an ordinary rewrite rather than emitting a file that claims
+/// `/Linearized` and is not.
 #[must_use]
 pub fn linearize(
     objects: &ObjectSet,
@@ -337,7 +340,7 @@ impl Plan {
         let catalog = dict_of(objects, root.num)?;
         let pages_ref = catalog.get_ref(Name::PAGES)?;
 
-        let pages = collect_pages(objects, pages_ref.num);
+        let pages = collect_pages(objects, pages_ref.num)?;
         if pages.is_empty() {
             return None;
         }
@@ -1380,37 +1383,48 @@ fn entry_refs(entry: &Written) -> Vec<ObjRef> {
     }
 }
 
-/// The page objects, in order, from a page tree.
-fn collect_pages(objects: &ObjectSet, tree: u32) -> Vec<u32> {
+/// The page objects, in order, from a page tree; `None` where what it lists it
+/// lists at several places.
+fn collect_pages(objects: &ObjectSet, tree: u32) -> Option<Vec<u32>> {
     let mut out = Vec::new();
-    let mut seen = BTreeSet::new();
-    walk_pages(objects, tree, &mut out, &mut seen, 0);
-    out
+    let mut met = BTreeSet::new();
+    let is_once = walk_pages(objects, tree, &mut out, &mut met, &mut Vec::new());
+    is_once.then_some(out)
 }
 
+/// Adds the pages of `node`, which is under the nodes `above`, to `out`, and
+/// what it lists to `met`. Returns whether that is listed there alone.
+///
+/// A node under itself is not entered again, as a reader does not enter it.
 fn walk_pages(
     objects: &ObjectSet,
     node: u32,
     out: &mut Vec<u32>,
-    seen: &mut BTreeSet<u32>,
-    depth: u32,
-) {
-    if depth > crate::limits::MAX_NEST_DEPTH || !seen.insert(node) {
-        return;
+    met: &mut BTreeSet<u32>,
+    above: &mut Vec<u32>,
+) -> bool {
+    if above.len() > crate::limits::MAX_NEST_DEPTH as usize || above.contains(&node) {
+        return true;
     }
     let Some(dict) = dict_of(objects, node) else {
-        return;
+        return true;
     };
+    if !met.insert(node) {
+        return false;
+    }
     let Some((through, kids)) = kids_of(objects, &dict) else {
         out.push(node);
-        return;
+        return true;
     };
-    // The kids of a list that another node named have been seen.
-    if through.last().is_none_or(|list| seen.insert(*list)) {
-        for kid in kids.iter().filter_map(Object::as_objref) {
-            walk_pages(objects, kid.num, out, seen, depth + 1);
-        }
+    // Two nodes that name one list have what is in it at two places.
+    if through.last().is_some_and(|list| !met.insert(*list)) {
+        return false;
     }
+    above.push(node);
+    let mut kids = kids.iter().filter_map(Object::as_objref);
+    let is_once = kids.all(|kid| walk_pages(objects, kid.num, out, met, above));
+    above.pop();
+    is_once
 }
 
 /// The list of kids that `dict`, a node of the page tree, has, and the objects
@@ -1924,15 +1938,64 @@ mod tests {
     #[test]
     fn a_tree_whose_kids_are_an_object_of_their_own_has_the_same_pages() {
         let (mut objects, _, _) = a_document(3, false);
-        let pages = collect_pages(&objects, 2);
+        let pages = collect_pages(&objects, 2).expect("each at one place");
         assert_eq!(pages.len(), 3);
         let mut tree = dict_of(&objects, 2).expect("a page tree");
         let kids = tree.get(Name::KIDS).cloned().expect("its kids");
         tree.insert(Name::KIDS, Object::Ref(ObjRef::new(90, 0)));
         objects.insert(2, Object::Dict(tree));
         objects.insert(90, kids);
-        assert_eq!(collect_pages(&objects, 2), pages);
+        assert_eq!(collect_pages(&objects, 2), Some(pages));
         assert_eq!(page_tree_nodes(&objects, 2), BTreeSet::from([2, 90]));
+    }
+
+    /// F.4.1: what is said of a page is said of the objects from its own on, so a tree
+    /// that has one at two places is laid out as any file is: whether it lists the page
+    /// twice, a node over it, or has two nodes with one list. A node under itself is in
+    /// the tree once, as a reader has it.
+    #[test]
+    fn a_page_at_two_places_begins_no_run_of_objects() {
+        let at = |num: u32| Object::Ref(ObjRef::new(num, 0));
+        let node = |kids: Object| {
+            let mut dict = Dict::new();
+            dict.insert(Name::KIDS, kids);
+            Object::Dict(dict)
+        };
+        for (what, kids, others) in [
+            ("a page twice", vec![at(5), at(7), at(5)], vec![]),
+            (
+                "a node twice",
+                vec![at(90), at(90)],
+                vec![(90, node(Object::Array(vec![at(5)])))],
+            ),
+            (
+                "one list of two nodes",
+                vec![at(90), at(91)],
+                vec![
+                    (90, node(at(92))),
+                    (91, node(at(92))),
+                    (92, Object::Array(vec![at(5), at(7)])),
+                ],
+            ),
+        ] {
+            let (mut objects, trailer, names) = a_document(3, true);
+            objects.insert(2, node(Object::Array(kids)));
+            for (number, object) in others {
+                objects.insert(number, object);
+            }
+            assert_eq!(collect_pages(&objects, 2), None, "{what}");
+            assert!(Plan::build(&objects, &trailer, &names, None).is_none());
+        }
+
+        let (mut objects, trailer, names) = a_document(3, true);
+        let pages = collect_pages(&objects, 2).expect("each at one place");
+        let mut tree = dict_of(&objects, 2).expect("a page tree");
+        let kids = tree.get_array(Name::KIDS).expect("its kids");
+        let kids = [at(2)].into_iter().chain(kids.iter().cloned());
+        tree.insert(Name::KIDS, Object::Array(kids.collect()));
+        objects.insert(2, Object::Dict(tree));
+        assert_eq!(collect_pages(&objects, 2), Some(pages));
+        assert!(Plan::build(&objects, &trailer, &names, None).is_some());
     }
 
     /// 7.3.10: a reference to an object there is none of is one to null, so it is no
@@ -2031,7 +2094,7 @@ mod tests {
                 )
             };
             let before = laid(&objects);
-            let pages = collect_pages(&objects, 2);
+            let pages = collect_pages(&objects, 2).expect("each at one place");
             let name = |name: &[u8]| Object::Name(names.intern(name));
             let link = |page: &u32| {
                 let entries = [
