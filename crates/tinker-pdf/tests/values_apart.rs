@@ -15,15 +15,19 @@ use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 
 use render_support::{raw_pdf, raw_stream, SpotSpaces};
+use tinker_pdf::bookmarks::{self, GenerateOptions};
 use tinker_pdf::geometry::{self, Insets, PaperSize, Resize};
+use tinker_pdf::portfolio::{PortfolioDetail, PortfolioValue, PortfolioView};
 use tinker_pdf::recolour::{self, DeviceSpace, RecolourOptions};
 use tinker_pdf::thumbnails::{self, ThumbnailOptions};
+use tinker_pdf::write::{ContentPolicy, Standard14Programs};
 use tinker_pdf::{
     clean, impose, outline_text, redact, structure, trim, write, BilevelCodec, Bitmap,
     ContinuousCodec, Dict, Document, DocumentEditor, ExportOptions, FieldKind, FlattenPolicy,
-    ImagePolicy, ImageRecoding, InferenceOptions, MathOptions, Merge, MergeOptions, Name, NewField,
-    NewFieldKind, ObjRef, Object, OpenOptions, PageTransition, Rect, RenderOptions, Sanitise,
-    SaveOptions, SvgOptions, TableOptions, TableSource, TransitionStyle, WriteMode, WriteOptions,
+    HtmlBox, ImagePolicy, ImageRecoding, InferenceOptions, MarkInfo, MathOptions, Merge,
+    MergeOptions, Name, NewField, NewFieldKind, ObjRef, Object, OpenOptions, PageArrangement,
+    PageMode, PageTransition, Rect, RenderOptions, Sanitise, SaveOptions, SvgOptions, TableOptions,
+    TableSource, TransitionStyle, WriteMode, WriteOptions,
 };
 use tinker_pdf_cos::form::needs_appearances;
 use written_support::Handed;
@@ -167,6 +171,15 @@ fn told(value: &impl Debug) -> String {
     out + rest
 }
 
+/// What `findings` say, sorted. A validator goes from object to object, so which of them
+/// comes first is told by which object holds what is found, and that is no difference
+/// between a document and its twin.
+fn found(findings: &[impl Debug]) -> String {
+    let mut said: Vec<String> = findings.iter().map(told).collect();
+    said.sort();
+    said.join("\n")
+}
+
 /// Everything a document says and draws.
 fn readings(document: &Document) -> Readings {
     let mut out = Readings::new();
@@ -187,10 +200,23 @@ fn readings(document: &Document) -> Readings {
     say("viewer", told(&document.viewer_preferences()));
     say("extensions", told(&document.extensions()));
     say("outline", told(&document.outline()));
+    say("bookmarks", told(&bookmarks::of(document)));
+    let headings = bookmarks::generate(document, &GenerateOptions::default());
+    say("headings", told(&headings));
     say("articles", told(&document.article_threads()));
     say("labels", told(&document.page_labels()));
     say("label ranges", told(&document.page_label_ranges()));
     say("attachments", told(&document.attachments()));
+    say("portfolio", told(&document.portfolio()));
+    say("its files", told(&document.portfolio_files()));
+    say("templates", told(&document.page_templates()));
+    let editor = document.editor();
+    let elsewhere = editor.external_streams(true).into_iter();
+    let elsewhere = elsewhere.map(|stream| editor.check_internalise(stream));
+    say(
+        "streams of other files",
+        told(&elsewhere.collect::<Vec<_>>()),
+    );
     say("associated files", told(&document.associated_files()));
     say("intents", told(&document.output_intents()));
     say("layers", told(&document.layers()));
@@ -216,9 +242,9 @@ fn readings(document: &Document) -> Readings {
         signature.contents_at = None;
         say("signature", told(&signature));
     }
-    say("archive", told(&document.validate_pdfa().findings));
-    say("accessibility", told(&document.validate_pdfua().findings));
-    say("printing", told(&document.validate_pdfx().findings));
+    say("archive", found(&document.validate_pdfa().findings));
+    say("accessibility", found(&document.validate_pdfua().findings));
+    say("printing", found(&document.validate_pdfx().findings));
     say("structure", told(&document.structure()));
     say("structure check", told(&structure::check(document)));
     let export = document.export(&ExportOptions::default());
@@ -242,7 +268,13 @@ fn readings(document: &Document) -> Readings {
         say("presentation", told(&shown));
         say("links", told(&page.links()));
         say("annotations", told(&page.annotations()));
+        let listed = page.annotation_list();
+        say("annotation list", told(&listed));
+        say("artworks", told(&page.artworks()));
         say("viewports", told(&page.viewports()));
+        say("scale", told(&page.scale_at(20.0, 20.0)));
+        let measured = (0..listed.annotations.len()).map(|index| page.scale_of(index));
+        say("scales", told(&measured.collect::<Vec<_>>()));
         say("files", told(&page.associated_files()));
         say("text", told(&page.text()));
         say("structured text", told(&page.structured_text()));
@@ -411,8 +443,13 @@ fn of_everything() -> Vec<u8> {
              /Extensions << /ADBE << /BaseVersion /1.7 /ExtensionLevel 3 >> >> \
              /PageLabels << /Nums [0 << /S /r /St 3 /P (intro ) >> 1 << /S /D /St 10 >>] >> \
              /Names << /Dests << /Names [(here) [4 0 R /XYZ 10 200 1.5]] >> \
-             /EmbeddedFiles << /Names [(notes.txt) 40 0 R] >> \
+             /EmbeddedFiles << /Names [(<1>plan.txt) 6 0 R (notes.txt) 40 0 R] >> \
+             /Pages << /Names [(FIRST) 3 0 R] >> /Templates << /Names [(SLIP) 9 0 R] >> \
              /JavaScript << /Names [(open) << /S /JavaScript /JS (app.beep\\(0\\)) >>] >> >> \
+             /Collection << /Type /Collection /View /T /D (<1>plan.txt) /Folders 5 0 R \
+             /Sort << /S [/Topic /Size] /A [false true] >> /Schema << /Type /CollectionSchema \
+             /Topic << /Type /CollectionField /Subtype /S /N (Topic) /O 2 /E true >> \
+             /Size << /Type /CollectionField /Subtype /Size /N (Size) /O 1 /V false >> >> >> \
              /OpenAction [3 0 R /FitH 250] /Outlines 10 0 R /StructTreeRoot 20 0 R \
              /AcroForm 30 0 R /Perms << /DocMDP 39 0 R >> /Metadata 43 0 R \
              /OCProperties << /OCGs [50 0 R 51 0 R] \
@@ -459,7 +496,31 @@ fn of_everything() -> Vec<u8> {
              /Function << /FunctionType 3 /Domain [0 1] /Bounds [0.5] /Encode [0 1 0 1] \
              /Functions [<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 1 0] /N 1 >> \
              << /FunctionType 2 /Domain [0 1] /C0 [0 1 0] /C1 [0 0 1] /N 2 >>] >> >> >> >> \
-             /XObject << /X1 74 0 R /I1 75 0 R /I2 77 0 R >> >> >>",
+             /XObject << /X1 74 0 R /I1 75 0 R /I2 77 0 R /I3 17 0 R >> >> >>",
+        ),
+        // The folders of its portfolio, and a file that is in one of them.
+        (5, "<< /Type /Folder /ID 0 /Name (All) /Child 8 0 R >>"),
+        (
+            6,
+            "<< /Type /Filespec /F (plan.txt) /UF (plan.txt) /EF << /F 7 0 R >> \
+             /CI << /Type /CollectionItem \
+             /Topic << /Type /CollectionSubitem /D (Harbour) /P (The ) >> >> >>",
+        ),
+        (
+            8,
+            "<< /Type /Folder /ID 1 /Name (Plans) /Parent 5 0 R /Desc (To come) \
+             /CreationDate (D:20260301120000+02'00') /CI << /Topic (All) >> >>",
+        ),
+        // A page that is a template alone, with a field on it.
+        (
+            9,
+            "<< /Type /Template /MediaBox [0 0 200 100] /Contents 15 0 R /Annots [16 0 R] \
+             /Resources << /Font << /F1 60 0 R >> >> >>",
+        ),
+        (
+            16,
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (slip) /V (CAB) /F 4 /P 9 0 R \
+             /Rect [20 60 120 80] >>",
         ),
         (10, "<< /Type /Outlines /First 11 0 R /Last 12 0 R /Count 3 >>"),
         (
@@ -510,7 +571,7 @@ fn of_everything() -> Vec<u8> {
         ),
         (
             30,
-            "<< /Fields [31 0 R 32 0 R 33 0 R 34 0 R 35 0 R 38 0 R 48 0 R 52 0 R] \
+            "<< /Fields [16 0 R 31 0 R 32 0 R 33 0 R 34 0 R 35 0 R 38 0 R 48 0 R 52 0 R] \
              /NeedAppearances true /DA (/F1 10 Tf 0 g) /Q 1 /SigFlags 3 /CO [35 0 R] \
              /DR << /Font << /F1 60 0 R /ZaDb 61 0 R >> /ProcSet [/PDF /Text] >> >>",
         ),
@@ -708,6 +769,15 @@ fn of_everything() -> Vec<u8> {
     ];
     let form = "/Type /XObject /Subtype /Form";
     let streams: &[(usize, &str, &str)] = &[
+        (7, "/Type /EmbeddedFile /Params << /Size 4 >>", "plan"),
+        (15, "", "BT /F1 12 Tf 20 40 Td (CAB) Tj ET"),
+        (
+            17,
+            "/Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 \
+             /ColorSpace /DeviceRGB /F << /Type /Filespec /F (sky.bin) /UF (sky.bin) >> \
+             /FFilter [/ASCIIHexDecode] /FDecodeParms [null]",
+            "",
+        ),
         (
             41,
             "/Type /EmbeddedFile /Subtype /text#2Fplain /Params << /Size 5 >> \
@@ -740,7 +810,7 @@ fn of_everything() -> Vec<u8> {
              /Two cs 1 sc 140 20 20 20 re f /Spot cs 0.7 sc 165 20 20 20 re f\n\
              /Pattern cs /P1 scn 20 70 60 40 re f /P2 scn 200 20 60 40 re f\n\
              q 1 0 0 1 100 60 cm /X1 Do Q q 40 0 0 40 160 60 cm /I1 Do Q\n\
-             q 40 0 0 40 210 70 cm /I2 Do Q\n\
+             q 40 0 0 40 210 70 cm /I2 Do Q q 20 0 0 20 265 90 cm /I3 Do Q\n\
              BT /T3 10 Tf 20 120 Td (abab) Tj /F1 12 Tf 60 0 Td (CACA) Tj ET",
         ),
         (
@@ -1068,6 +1138,55 @@ const EDITS: &[Edit] = &[
     ("mend the structure tree", |_, editor| {
         told(&structure::repair(editor))
     }),
+    ("state its settings", |_, editor| {
+        let marks = MarkInfo {
+            suspects: Some(true),
+            ..MarkInfo::default()
+        };
+        told(&[
+            editor.set_language(Some("nb")),
+            editor.set_page_mode(Some(PageMode::UseThumbs)),
+            editor.set_page_layout(Some(PageArrangement::SinglePage)),
+            editor.set_mark_info(&marks),
+        ])
+    }),
+    ("write its outline again", |document, editor| {
+        told(&editor.set_outline(&bookmarks::of(document).entries))
+    }),
+    ("list its files another way", |document, editor| {
+        let mut portfolio = document.portfolio().unwrap_or_default();
+        portfolio.view = PortfolioView::Details;
+        portfolio.fields.reverse();
+        portfolio.sort.reverse();
+        let mut done = vec![told(&editor.set_portfolio(Some(&portfolio)))];
+        let topic = PortfolioValue::Text("Tide".to_owned());
+        let topic = [PortfolioDetail::new("Topic", topic)];
+        for filed in document.portfolio_files() {
+            let name = filed.file.name.as_str();
+            done.push(told(&editor.set_portfolio_details(name, &topic)));
+            done.push(told(&editor.move_portfolio_file(name, Some(1))));
+        }
+        done.join("\n")
+    }),
+    ("take its portfolio away", |_, editor| {
+        told(&editor.set_portfolio(None))
+    }),
+    ("make pages of its templates", |document, editor| {
+        let templates = document.page_templates();
+        let made = templates
+            .iter()
+            .map(|template| editor.spawn_page(&template.name, 1));
+        told(&made.collect::<Vec<_>>())
+    }),
+    ("take in what is in other files", |_, editor| {
+        let elsewhere = editor.external_streams(true).into_iter();
+        let taken = elsewhere.map(|stream| editor.internalise_stream(stream, b"3399FF>".to_vec()));
+        told(&taken.collect::<Vec<_>>())
+    }),
+    ("put HTML on a page", |_, editor| {
+        let laid = HtmlBox::new([20.0, 20.0, 200.0, 120.0]).lay_out("<p>Two <b>words</b></p>", "");
+        told(&laid.map(|laid| laid.place(editor, &[0])))
+    }),
     ("take the files out", |document, editor| {
         let files = document.attachments();
         let files = files
@@ -1148,7 +1267,26 @@ fn a_structure_tree_is_mended_the_same_with_the_values_apart() {
     assert!(out.is_empty(), "{} differ:\n{}", out.len(), out.join("\n"));
 }
 
-/// A save that cuts the fonts and codes the pictures again does the same to both.
+/// A file that is read again from its objects alone says the same of both.
+#[test]
+fn a_document_is_repaired_the_same_with_the_values_apart() {
+    let mut out = Vec::new();
+    for (name, bytes) in edited() {
+        let twin = apart(&name, &bytes);
+        let plain = rewrite(&opened(&bytes).editor());
+        written_support::rewritten(&name, &bytes, &plain);
+        let [one, other] = [&plain, &twin].map(|bytes| {
+            let repaired = opened(bytes).repaired().expect("it has objects");
+            readings(&repaired)
+        });
+        let differ = differences(&one, &other).into_iter();
+        out.extend(differ.map(|line| format!("{name}: {line}")));
+    }
+    assert!(out.is_empty(), "{} differ:\n{}", out.len(), out.join("\n"));
+}
+
+/// A save that cuts the fonts, codes the pictures again and writes the content in fewer
+/// bytes does the same to both.
 #[test]
 fn a_save_recodes_the_same_with_the_values_apart() {
     let mut out = Vec::new();
@@ -1163,6 +1301,9 @@ fn a_save_recodes_the_same_with_the_values_apart() {
                 ContinuousCodec::Flate,
                 BilevelCodec::CcittG4,
             )),
+            content: ContentPolicy::MinifyWithin(0.05),
+            standard_14: Standard14Programs::Drop,
+            unify_fonts: true,
             ..SaveOptions::default()
         };
         let [one, other] = [&bytes, &twin].map(|bytes| {
@@ -1173,6 +1314,8 @@ fn a_save_recodes_the_same_with_the_values_apart() {
             let mut out = vec![
                 ("fonts cut".to_owned(), told(&saved.fonts)),
                 ("pictures".to_owned(), told(&saved.images)),
+                ("standard fonts".to_owned(), told(&saved.standard_14)),
+                ("content".to_owned(), told(&saved.content)),
             ];
             out.extend(readings(&document));
             out
