@@ -207,7 +207,7 @@ impl HtmlBox {
     }
 
     /// A content document laid out in the box.
-    fn laid<R: Resources>(
+    pub(crate) fn laid<R: Resources>(
         &self,
         dom: Dom,
         stylesheet: &str,

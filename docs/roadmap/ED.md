@@ -298,7 +298,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-44.2 | build | Paragraph, division, image and break built into the layout crate's box tree. | `crates/tinker-pdf/src/layout_api.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/layout_api.rs` (new) | `layout_api.rs` (new) `blocks_equal_their_html`: each reftest pair (API, HTML) renders identically. | ED-44.1 |
 | ED-44.3 | build | Lists and tables, row and column spans included. | `crates/tinker-pdf/src/layout_api.rs` (new), `crates/tinker-pdf/tests/layout_api.rs` (new) | `lists_and_tables_equal_their_html`: each reftest pair renders identically. | ED-44.2 |
 | ED-44.4 | build | Pagination: repeating table headers and footers, keep-together and keep-with-next. | `crates/tinker-pdf/src/layout_api.rs` (new), `crates/tinker-pdf/tests/layout_api.rs` (new) | `pagination_equals_its_html`: reftest pairs breaking across pages render identically page by page. | ED-44.3 |
 | ED-44.5 | build | Floats and columns. | `crates/tinker-pdf/src/layout_api.rs` (new), `crates/tinker-pdf/tests/layout_api.rs` (new) | `floats_and_columns_equal_their_html`: each reftest pair renders identically. | ED-44.2 |

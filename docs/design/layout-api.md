@@ -88,8 +88,11 @@ collapses as CSS says, unless the style keeps it, so a line break is
 A picture is its file's bytes, a face its program's. The tree names each by a name
 only this module makes, and the module answers for it when the engine asks; the
 same bytes have one name, so a logo on every row is one image of the document.
-A reference that a declaration makes to anything else is missing and named, but
-for a `data:` URL, as `FromHtml::from_html` has it.
+A body with no margin is a `<body>` whose attributes say so (HTML §15.3.4), which a
+rule of the caller's sheet holds over.
+A reference that a declaration makes to anything else is for the provider that
+`Layout::pages_with` is given, as `FromHtml::from_html_with` has it, and without one
+is missing and named, but for a `data:` URL.
 
 ### Styles
 

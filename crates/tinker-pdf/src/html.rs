@@ -337,7 +337,7 @@ impl FromHtml for DocumentBuilder {
 }
 
 /// A builder holding the pages that a content document is laid out into.
-fn pages_of<R: Resources>(
+pub(crate) fn pages_of<R: Resources>(
     dom: Dom,
     stylesheet: &str,
     page: PageBox,

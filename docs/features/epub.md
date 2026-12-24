@@ -382,7 +382,10 @@ where there is none — which everything inside them inherits; only
 (HTML §15.3.5). `:dir()` is handed `auto` as written, and matches neither
 keyword there. A cut piece is drawn at the level its line resolved it at, so
 the space and `!` that end a right-to-left paragraph are drawn `! ` and not
-` !`.
+` !`. A `<body>`'s margins are such hints as well: `marginwidth`,
+`marginheight` and the four attributes of one side (HTML §15.3.4), over the
+eight pixels of the user agent's sheet and under every rule of the document's
+own.
 
 **`text-justify`** (`css-text-3` §6.4) is read at its four values — `auto`,
 its initial value, `none`, `inter-word` and `inter-character` — and the

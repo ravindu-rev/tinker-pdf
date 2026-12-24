@@ -87,6 +87,7 @@ mod images;
 pub mod impose;
 mod json;
 pub mod layers;
+pub mod layout_api;
 mod layout_text;
 mod links;
 pub mod markdown;

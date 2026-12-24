@@ -118,6 +118,33 @@ side by side are one text. What no markup can spell is refused by a typed `HtmlT
 and changes nothing: an element inside itself or inside a text, a name with a space in it,
 and a node of another tree.
 
+**A layout made in code.** `tinker_pdf::layout_api` takes what a program has as values and
+not as markup, a letter's paragraphs and a report's pictures
+([design](../design/layout-api.md)). An element is made, given what is in it and how it
+looks by methods that return it, and added to another, and a `Layout` is all of them.
+
+- A `Paragraph`, or a heading of one of six levels, holds text, `Span`s, `Image`s and
+  line breaks. A `Span` is a part of the text with a style of its own, or a link to a URI
+  or to an element of the layout. A `Division` holds blocks, which all of these are, text
+  by itself among them, and `Break::Page` ends the page. Text is characters: a `<` begins
+  nothing.
+- A `Style` is declarations of CSS: a method for each that documents use, with lengths in
+  points or as a `Length` of another kind, and `declare(property, value)` for any other. One
+  that CSS does not have is `LayoutError::Style`, whichever element has it; one that this
+  engine does not have is passed over and counted in the report. An element's `id` and
+  classes are for `Layout::stylesheet`, whose rules its own style holds over.
+- An `Image` is a picture file's bytes and a `Font` a font program's, and each is in the
+  document once, whatever number of elements it is on. The report names a picture that
+  cannot be read.
+- `Layout::pages(PageBox)` lays it out into a builder, from the page's margin on with no
+  other round it, and `Layout::in_box(&HtmlBox)` into a box on a page that is there.
+  `pages_with` and `in_box_with` take a provider for the URLs that styles name.
+
+Each element is written into the tree that markup is read into, and what is laid out is that
+tree, so a layout is the document that the markup which says the same is, to the byte: its
+pages, its structure tree and its report. What is nested deeper than markup is read is in
+the deepest element there is, as it is of markup, and the report says so.
+
 **Pages.** `add_page(width, height, |page| ...)` hands a `PageBuilder` to a
 closure; the page's `/MediaBox` is the given size, and `set_crop_box`,
 `set_bleed_box` and `set_trim_box` add the 14.11.2 boxes of what is shown, of what
@@ -802,6 +829,30 @@ b.set_info(b"Author", "Accounts");
 let pdf = b.finish();
 ```
 
+A layout made in code is `layout_api::Layout` (`new`, `title`, `language`, `style`,
+`stylesheet`, `font`, `add`, `add_all`, `pages`, `pages_with`, `in_box`, `in_box_with`), of
+`Paragraph`, `Division`, `Image` and `Break`, each a `Block`, and of `Span`, text and
+`Inline::line_break`, each an `Inline`:
+
+```rust
+use tinker_pdf::layout_api::{Image, Layout, Paragraph, Rule, Span, Style};
+use tinker_pdf::PageBox;
+
+let total = Span::new("120.00").style(Style::new().bold());
+let letter = Layout::new()
+    .title("Invoice 1047")
+    .language("en")
+    .add(Image::new(logo).alt("House of Paper").style(Style::new().width(90.0)))
+    .add(Paragraph::heading(1, "Invoice 1047"))
+    .add(
+        Paragraph::new("To be paid: ")
+            .add(total)
+            .style(Style::new().padding(6.0).border(Rule::solid(0.5))),
+    );
+let (builder, report) = letter.pages(PageBox::new(595.0, 842.0))?;
+let pdf = builder.finish();
+```
+
 HTML in a box is `HtmlBox` (`new`, `turned`, `lay_out`, `lay_out_with`, `lay_out_tree`,
 `lay_out_tree_with`; its settings are its fields), `LaidHtml` (`scale`, `overflow`, `elements`, `on_page`, `report`, `place`),
 `LaidElement` (`name`, `id`, `attribute`, `rects`) and `HtmlBoxError`:
@@ -985,7 +1036,8 @@ outside any `/AF` sequence, and the call answers `false`
 | --- | --- | --- | --- |
 | A raster coded as anything but deflate | `Rgb8` and `Gray8` are deflated, and so are the samples of a picture file that no filter reads; a fax's rows alone are coded as a fax | the builder is given samples and no word of whether they may lose any, or are black and white and would be smaller as JBIG2: `write::save`'s image policy is where a caller says so, over the document this one makes ([writing](writing.md)) | [filters](filters.md) |
 | A `Target::Uri` with nothing in it, or with a character no IRI has: a control character, a noncharacter, U+FFFD | `link` and `set_outline` return `false` | it stands for no URI (RFC 3987 2.2), and an unwritable target writes nothing rather than a plausible-and-wrong action | [document-model](document-model.md) |
-| Layout on the builder's own methods | none — positions are the caller's | a programmatic layout API is [ROADMAP](../ROADMAP.md) ED-44; [epub](epub.md)'s layout engine is a *consumer* of this API, and `FromHtml` is where a caller reaches it: a constructor in the facade, because ruling 8 keeps the layout engine out of `tinker-pdf-cos` | — |
+| Layout on the builder's own methods | none — positions are the caller's | [epub](epub.md)'s layout engine is a *consumer* of this API, and `FromHtml` and `layout_api` are where a caller reaches it: in the facade, because ruling 8 keeps the layout engine out of `tinker-pdf-cos` | — |
+| Lists and tables made in code, floats, columns and justified text, and what of it stays on one page | no method makes one; `Style::declare` takes the properties | they are the steps of a programmatic layout API that are not built | [design/layout-api.md](../design/layout-api.md), [ROADMAP](../ROADMAP.md) ED-44 |
 | A cascade or layout cap spent | `HtmlError::{StyleRefused, LayoutRefused}` | a book keeps the page as a placeholder; a creation call has no page count to keep, so it is refused by which half refused it | [epub](epub.md) |
 | A barcode symbology other than Intelligent Mail, Australia Post's and Japan Post's | there is no encoder of its name, and `tpdf barcode` names the ones there are | each is held to its specification's own worked examples, and waits for that specification | [design/barcodes.md](../design/barcodes.md), [ROADMAP](../ROADMAP.md) ED-49 |
 | Everything an `ArchivalProfile` forbids | the call returns `false` and pushes a typed `ArchivalRefusal` naming its clause; `finish_archival` returns `Err` for what only a finished document can be judged on | a builder that emitted what the validator rejects would make the validator the last line of defence rather than the second | [pdfa](pdfa.md) |
@@ -1132,6 +1184,14 @@ outside any `/AF` sequence, and the call answers `false`
   parser makes there, a picture's and a formula's parts among them (`html_tree.rs`'s unit
   tests); selectors find what they select, inside an element too; and each edit that no
   markup could spell is refused and changes nothing.
+- `crates/tinker-pdf/tests/layout_api.rs` holds a **layout made in code** to markup written
+  as its author would write it, with its rules in a sheet: the two finished documents are
+  the same bytes, on pages and in a box, with the same report
+  (`blocks_equal_their_html`, `what_a_layout_is_set_in_equals_its_html`), and one that says
+  something else is not. Beside them: where each element of a layout is, worked out by hand
+  in points; each declaration that CSS does not have refused wherever it is, and one that
+  this engine does not have counted; one picture on five elements in the document once;
+  and divisions nested three thousand deep with none of their text lost.
 - `crates/tinker-pdf/tests/barcodes.rs` draws each symbology's symbol at
   several scales, with its text above, below and left out, and reads the page
   back: one path filled once in black, its rectangles the symbol's bars at that

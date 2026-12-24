@@ -2239,6 +2239,35 @@ fn list_attributes_are_presentational_hints() {
     );
 }
 
+/// **HTML §15.3.4's page margins, which a `<body>` states in its attributes**: a side
+/// by the first of its two that is there, and by the user agent's sheet where neither
+/// is or the one that is there is no length.
+#[test]
+fn a_bodys_margins_are_presentational_hints() {
+    use tinker_pdf_css::Element;
+    for (attributes, expected) in [
+        ("", None),
+        (
+            "marginwidth=\"0\" marginheight=\" 12px\"",
+            Some("margin-top: 12px; margin-right: 0px; margin-bottom: 12px; margin-left: 0px"),
+        ),
+        (
+            "leftmargin=\"3\" topmargin=\"4\" rightmargin=\"-1\"",
+            Some("margin-top: 4px; margin-left: 3px"),
+        ),
+        ("marginwidth=\"none\" leftmargin=\"5\"", None),
+        (
+            "bottommargin=\"6\" dir=\"rtl\"",
+            Some("margin-bottom: 6px; direction: rtl; unicode-bidi: isolate"),
+        ),
+    ] {
+        let tree = dom(&format!("<body {attributes}><p>text</p></body>"));
+        let body = tree.nodes.iter().find(|node| node.name == "body");
+        let hints = body.expect("a body").presentational_hints();
+        assert_eq!(hints.as_deref(), expected, "<body {attributes}>");
+    }
+}
+
 /// **HTML §15.3.5's `dir`, as presentational hints**: `ltr` and `rtl` set
 /// `direction` and isolate, `auto` and a bare `<bdi>` isolate with the
 /// direction their content's first strong character gives them (`c` and `e`

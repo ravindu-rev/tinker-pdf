@@ -205,9 +205,9 @@ impl CssElement for Node {
         &self.user_agent
     }
 
-    /// HTML §15.3.8's list numbering and §15.3.5's bidirectional text, as
-    /// the presentational hints they state, and for a MathML element its own
-    /// ([`super::mathml::hints`]).
+    /// HTML §15.3.8's list numbering, §15.3.5's bidirectional text and §15.3.4's
+    /// page margins, as the presentational hints they state, and for a MathML
+    /// element its own ([`super::mathml::hints`]).
     ///
     /// `<ol start="n">` is `counter-reset: list-item n−1` and `<li value="n">`
     /// is `counter-set: list-item n`, parsed by HTML's *rules for parsing
@@ -217,12 +217,13 @@ impl CssElement for Node {
     /// counts it against `counter-reset` on the element, rather than the list
     /// being numbered upwards with nothing to say so.
     ///
-    /// The bidirectional half is [`bidi_hints`]'s.
+    /// The bidirectional half is [`bidi_hints`]'s, and the margins are
+    /// [`page_margins`]'.
     fn presentational_hints(&self) -> Option<String> {
         if self.is_mathml() {
             return super::mathml::hints(self);
         }
-        let list = match self.name.as_str() {
+        let own = match self.name.as_str() {
             "ol" if self.attr("reversed").is_some() => {
                 Some("counter-reset: reversed(list-item)".to_owned())
             }
@@ -234,11 +235,12 @@ impl CssElement for Node {
                 .attr("value")
                 .and_then(html_integer)
                 .map(|value| format!("counter-set: list-item {value}")),
+            "body" if self.is_html() => page_margins(self),
             _ => None,
         };
-        match (list, bidi_hints(self)) {
-            (Some(list), Some(bidi)) => Some(format!("{list}; {bidi}")),
-            (list, bidi) => list.or_else(|| bidi.map(str::to_owned)),
+        match (own, bidi_hints(self)) {
+            (Some(own), Some(bidi)) => Some(format!("{own}; {bidi}")),
+            (own, bidi) => own.or_else(|| bidi.map(str::to_owned)),
         }
     }
 
@@ -356,6 +358,25 @@ impl CssElement for Node {
             }),
         }
     }
+}
+
+/// HTML §15.3.4's page margins, which the attributes of a `<body>` state in pixels:
+/// each side by the first of its two that the element has. A side with neither, or
+/// with one that is no length, has the eight pixels of the user agent's sheet.
+fn page_margins(body: &Node) -> Option<String> {
+    const SIDES: [(&str, [&str; 2]); 4] = [
+        ("top", ["marginheight", "topmargin"]),
+        ("right", ["marginwidth", "rightmargin"]),
+        ("bottom", ["marginheight", "bottommargin"]),
+        ("left", ["marginwidth", "leftmargin"]),
+    ];
+    let hint = |(side, attributes): (&str, [&str; 2])| {
+        let stated = attributes.iter().find_map(|name| body.attr(name))?;
+        let margin = html_integer(stated).filter(|margin| *margin >= 0)?;
+        Some(format!("margin-{side}: {margin}px"))
+    };
+    let hints: Vec<String> = SIDES.into_iter().filter_map(hint).collect();
+    (!hints.is_empty()).then(|| hints.join("; "))
 }
 
 /// `css-text-3`'s document white space: the five characters a producer's
