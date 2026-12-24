@@ -2969,7 +2969,8 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                 }
             }
 
-            // 8.5.3 path painting
+            // 8.5.3 path painting. `s`, `b` and `b*` are `h` and the painter that
+            // closes nothing (Table 59).
             b"S" | b"s" => {
                 if op == b"s" {
                     self.push_segment(PathSegment::Close);
@@ -2979,6 +2980,9 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                 self.apply_pending_clip(&path);
             }
             b"f" | b"F" | b"f*" | b"B" | b"B*" | b"b" | b"b*" => {
+                if matches!(op, b"b" | b"b*") {
+                    self.push_segment(PathSegment::Close);
+                }
                 let even_odd = op.ends_with(b"*");
                 let path = std::mem::take(&mut self.path);
                 // 11.7.4.4: the fill and the stroke of `B` and its kind are
@@ -7578,6 +7582,24 @@ mod tests {
             vec![(0, true), (1, false), (0, true), (0, true)],
             "and their stroking twin"
         );
+    }
+
+    /// **`s`, `b` and `b*` close the path they paint** (8.5.3.1, Table 59): a
+    /// device is told of each what it is told of an `h` and the painter that
+    /// closes nothing, so that a stroke has the side which goes back to where
+    /// the last subpath began, and no other subpath has one more.
+    #[test]
+    fn a_painter_that_closes_the_path_closes_it_before_it_paints() {
+        let told = |painter: &str| {
+            let mut d = RecordingDevice::new();
+            let content = format!("0 0 m 9 0 l 9 9 l 20 0 m 29 0 l 29 9 l {painter}");
+            interpret(content.as_bytes(), Matrix::IDENTITY, &mut d, &Simple);
+            d.into_events()
+        };
+        for (closing, painter) in [("s", "S"), ("b", "B"), ("b*", "B*")] {
+            assert_eq!(told(closing), told(&format!("h {painter}")), "`{closing}`");
+            assert_ne!(told(closing), told(painter), "`{closing}`");
+        }
     }
 
     /// **`B` and its kind are one object to a device compositing colorants**

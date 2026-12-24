@@ -78,7 +78,8 @@ not painted, which is what a scanned page's OCR layer is. Every stroke
 parameter reaches the device: `w` `J` `j` `M` `d` (8.4.3), with a dash array
 of zeros or negatives meaning a solid line rather than an invisible one.
 Paths accumulate through `m` `l` `c` `v` `y` `h` `re` (8.5.2), paint through
-`S` `s` `f` `f*` `B` `B*` `b` `b*` `n` (8.5.3), and `W`/`W*` clips take
+`S` `s` `f` `f*` `B` `B*` `b` `b*` `n` (8.5.3), of which `s`, `b` and `b*`
+close it first, and `W`/`W*` clips take
 effect at the painting operator that ends the path (8.5.4). `sh` forwards as
 a shading event (8.7.4.2). Colour operators (8.6.8) resolve device spaces
 immediately and named spaces through the resource seam, including `scn`'s
