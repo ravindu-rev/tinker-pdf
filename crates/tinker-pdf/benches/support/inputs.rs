@@ -87,6 +87,14 @@ mod plates;
 #[allow(unused_imports, reason = "the render group reads them and no other")]
 pub use plates::{overprint_page, separations_page, spots_page};
 
+/// The report made in code and its markup, which `determinism.rs` takes alone to hash
+/// the bytes the layout group times.
+#[path = "made.rs"]
+mod made;
+
+#[allow(unused_imports, reason = "the layout group reads them and no other")]
+pub use made::{written as made_in_code, Files as ReportFiles, PAGES as MADE_PAGES};
+
 /// The faces and font programs the fonts group's capability rows read,
 /// written byte by byte through this file's own table writers.
 #[path = "faces.rs"]
@@ -3212,6 +3220,18 @@ pub fn html_report() -> String {
         ),
         body = body
     )
+}
+
+/// The files the report made in code is made of ([`made_in_code`]): Liberation Serif's
+/// regular and bold faces, and a plate of the committed books' source.
+pub fn report_files() -> ReportFiles {
+    let plate = in_tree("tests/epub/source/figures/plate-a.png");
+    ReportFiles {
+        regular: serif(),
+        bold: liberation("LiberationSerif-Bold.ttf"),
+        seal: std::fs::read(&plate)
+            .unwrap_or_else(|error| panic!("the committed plate {}: {error}", plate.display())),
+    }
 }
 
 /// The sections of [`html_report`], each markup of a `<div>` on one line: what the

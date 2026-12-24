@@ -298,8 +298,7 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-44.7 | measure | A 10 000-row table streamed through the layout API onto ED-38's streaming writer, its peak memory held in an MS-05 band. | `crates/tinker-pdf/src/layout_api.rs` (new), `crates/tinker-pdf/tests/layout_api.rs` (new) | The 10 000-row table's peak lies in the same committed MS-05 band as a 1 000-row table's. | ED-44.4, ED-38.3, MS-05 |
-| ED-44.8 | measure | The API's speed row and fingerprint, and its feature doc. | `crates/tinker-pdf/benches/layout.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/creation.md` | A 20-page generated layout runs in the benchmark set; its bytes are fingerprinted on every K-07 target. | ED-44.5, ED-44.6, MS-04, K-07 |
+| ED-44.7 | measure | A 10 000-row table streamed through the layout API onto ED-38's streaming writer, its peak memory held in an MS-05 band. | `crates/tinker-pdf/src/layout_api.rs`, `crates/tinker-pdf/tests/layout_api.rs` | The 10 000-row table's peak lies in the same committed MS-05 band as a 1 000-row table's. | ED-44.4, ED-38.3, MS-05 |
 
 ## ED-49 — Vector barcodes
 

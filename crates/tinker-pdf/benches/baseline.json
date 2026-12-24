@@ -480,6 +480,8 @@
           "per_iteration": 20, "calls": 1, "gate": { "floor": 1 } },
         { "name": "the 20-page Markdown document to PDF", "unit": "pages",
           "per_iteration": 60, "calls": 3, "gate": { "calibrated_ms": 50 } },
+        { "name": "the 20-page report made in code to PDF", "unit": "pages",
+          "per_iteration": 60, "calls": 3, "gate": { "floor": 1 } },
         { "name": "open each SVG fixture, render page 1", "unit": "pages",
           "per_iteration": 68, "calls": 4,
           "gate": { "floor": 1, "relations": [
@@ -963,6 +965,7 @@
         "layout/the 20-page HTML report to PDF",
         "layout/a section of HTML in a box on each of 20 pages",
         "layout/the 20-page Markdown document to PDF",
+        "layout/the 20-page report made in code to PDF",
         "layout/open each SVG fixture, render page 1",
         "layout/render each SVG fixture's synthesised PDF",
         "layout/open each XPS fixture, render page 1",

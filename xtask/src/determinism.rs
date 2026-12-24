@@ -839,6 +839,13 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "every_type_of_field_is_the_same_on_every_target",
     },
+    // The bytes of a report of twenty pages made in code, and the pixels of its first
+    // chapter: a floated picture, justified text, lists, columns, and a table whose header
+    // and footer are on each of its pages.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "a_layout_made_in_code_is_the_same_on_every_target",
+    },
 ];
 
 /// `cargo xtask determinism`: the roster against its files.

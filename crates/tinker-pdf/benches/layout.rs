@@ -6,7 +6,8 @@
 //! in this order. Each input is asserted before its operation is timed:
 //! every committed book paginates and renders every page, each generated book has
 //! a page a chapter, the hyphenated one ends a line at an automatic point, the
-//! HTML and Markdown documents have their 20 pages, and every container
+//! HTML and Markdown documents and the report made in code have their 20 pages, and
+//! every container
 //! fixture's first page renders, from the container and from its synthesised
 //! PDF.
 //!
@@ -809,6 +810,31 @@ fn layout(c: &mut Criterion) {
                     Document::open_markdown(markdown.as_bytes().to_vec(), &OpenOptions::default())
                         .expect("it lays out"),
                 );
+            }
+        });
+    });
+
+    // A report of twenty pages made in code (ED-44.8): its elements made, laid out
+    // and written, three times an iteration. The planning baseline, which has no
+    // layout API, lays out the markup that says the same in its place.
+    group.operation("the 20-page report made in code to PDF", |op| {
+        let files = inputs::ReportFiles {
+            regular: store.bytes("report-regular.ttf", || inputs::report_files().regular),
+            bold: store.bytes("report-bold.ttf", || inputs::report_files().bold),
+            seal: store.bytes("report-seal.png", || inputs::report_files().seal),
+        };
+        let page_box = inputs::default_box();
+        let (_, laid) = inputs::made_in_code(&files, page_box);
+        if cfg!(tinker_planning_baseline) {
+            assert!(laid.pages() > 0, "the report made in code paginates");
+        } else {
+            assert_eq!(laid.pages(), inputs::MADE_PAGES, "the report's pages");
+            assert!(laid.warnings().is_empty(), "{:?}", laid.warnings());
+        }
+        op.per(Per::Pages(3 * 20));
+        op.iter(move || {
+            for _ in 0..3 {
+                black_box(inputs::made_in_code(&files, page_box));
             }
         });
     });

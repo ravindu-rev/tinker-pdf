@@ -99,6 +99,10 @@ use render_support::{
 #[allow(dead_code, reason = "the bench reads inputs this file does not")]
 #[path = "../benches/support/plates.rs"]
 mod plates;
+
+/// The report made in code that the layout group times, and its markup.
+#[path = "../benches/support/made.rs"]
+mod made;
 use plates::overprint_page;
 // The predefined CMaps the substituted CJK page reads its collection through
 // are the `cmap-predefined` feature's; a build without them reports and never
@@ -15235,5 +15239,73 @@ fn every_type_of_field_is_the_same_on_every_target() {
          determinism bug; if how a field is made, laid out, written or drawn changed on \
          purpose, look at the page first, then paste:\n\n\
          const FIELD_TYPES: &str = \"{hash}\";\n"
+    );
+}
+
+// ---- a layout made in code (ED-44) ------------------------------------------------
+
+/// What `a_layout_made_in_code_is_the_same_on_every_target` hashes: the document and
+/// the pixels of its first chapter, recorded from the first target it runs on, which
+/// prints the line to paste, and held on every other.
+const LAYOUT_MADE_IN_CODE: &str =
+    "a405d1038bd8115d559b4d05240d305f5083bb7696086425993c016ba44dc310";
+
+/// **A layout made in code is the same bytes and the same pixels on every target**
+/// (ED-44.8): the report of twenty pages that the benchmark set lays out, in two embedded
+/// faces, with a picture that floats, justified text whose words are broken at soft
+/// hyphens, lists, columns with a rule between them, and a table over pages in each
+/// chapter, its header and its footer on each of them. Before it hashes, it holds that the
+/// report is the document its markup is, to the byte, and that a table is read once.
+#[test]
+fn a_layout_made_in_code_is_the_same_on_every_target() {
+    let files = made::Files {
+        regular: include_bytes!(
+            "../../tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf"
+        )
+        .to_vec(),
+        bold: include_bytes!("../../tinker-pdf-font/data/liberation/LiberationSerif-Bold.ttf")
+            .to_vec(),
+        seal: include_bytes!("epub/source/figures/plate-a.png").to_vec(),
+    };
+    let (width, height) = OpenOptions::default().page;
+    let page = tinker_pdf::PageBox::new(width, height);
+    let (bytes, report) = made::written(&files, page);
+    assert_eq!(report.warnings(), []);
+    assert_eq!(report.pages(), made::PAGES);
+    let (markup, _) = made::from_markup(&files, page);
+    assert!(bytes == markup, "it is not the document that its markup is");
+
+    let document = written_support::authored("the report made in code", bytes.clone());
+    let pages = made::PAGES / 5;
+    let text: Vec<String> = (0..)
+        .take(pages)
+        .map(|index| document.page(index).expect("a page").text().plain_text())
+        .collect();
+    let read = |what: &str| {
+        text.iter()
+            .map(|page| page.matches(what).count())
+            .sum::<usize>()
+    };
+    assert_eq!(
+        (read("Depot 1"), read("December"), read("Depot 2")),
+        (1, 1, 0)
+    );
+
+    let mut hashed = bytes;
+    for index in (0..).take(pages) {
+        let bitmap = document
+            .page(index)
+            .expect("a page")
+            .render(&RenderOptions::default());
+        assert_eq!((bitmap.width, bitmap.height), (432, 648));
+        hashed.extend_from_slice(&bitmap.data);
+    }
+    let hash = sha(&hashed);
+    assert_eq!(
+        hash, LAYOUT_MADE_IN_CODE,
+        "the layout made in code is not what it was. If two targets disagree, this is a \
+         determinism bug; if how it is laid out, written or drawn changed on purpose, read \
+         the pages first, then paste:\n\n\
+         const LAYOUT_MADE_IN_CODE: &str = \"{hash}\";\n"
     );
 }

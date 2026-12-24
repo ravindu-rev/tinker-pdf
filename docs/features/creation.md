@@ -1223,7 +1223,10 @@ outside any `/AF` sequence, and the call answers `false`
   and in the text and the structure tree once; each declaration that CSS does not have
   refused wherever it is, and one that this engine does not have counted; one picture on
   five elements in the document once; and divisions nested three thousand deep with none of
-  their text lost.
+  their text lost. A report of twenty pages with all of these in it is its markup's
+  document too, its bytes and the pixels of a chapter of it are fingerprinted on every
+  target (`determinism.rs`'s `a_layout_made_in_code_is_the_same_on_every_target`), and the
+  benchmark set lays it out.
 - `crates/tinker-pdf/tests/barcodes.rs` draws each symbology's symbol at
   several scales, with its text above, below and left out, and reads the page
   back: one path filled once in black, its rectangles the symbol's bars at that
