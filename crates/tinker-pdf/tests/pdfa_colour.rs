@@ -1131,6 +1131,42 @@ fn a_transfer_function_is_forbidden_and_tr2_default_is_the_one_exception() {
     assert_eq!(state("").findings(), Vec::<FindingKind>::new());
 }
 
+/// **A graphics state may stand in the resource dictionary itself** (7.3.10),
+/// as producers often write one: what it may not say is found in it as in one
+/// that is an object, and the finding names the page.
+#[test]
+fn a_graphics_state_that_stands_in_the_resources_is_judged_as_an_object_is() {
+    for (part, state) in [
+        ("2", "/TR /Identity"),
+        ("2", "/TR2 /Identity"),
+        ("1", "/ca 0.5"),
+        ("1", "/BM /Multiply"),
+        ("1", "/SMask << /S /Alpha >>"),
+        ("2", "/RenderingIntent /Wrong"),
+    ] {
+        let mut fixture = conforming();
+        fixture.part = part.to_string();
+        fixture.content = "/Gs gs 0.5 g 10 10 50 50 re f /Gs gs".to_string();
+        fixture.resources = "<< /ExtGState << /Gs 7 0 R >> >>".to_string();
+        fixture.extra = vec![(7, format!("<< {state} >>").into_bytes())];
+        let object = located(&fixture);
+        fixture.resources = format!("<< /ExtGState << /Gs << {state} >> >> >>");
+        fixture.extra = Vec::new();
+        let in_place = located(&fixture);
+        assert_eq!((object.len(), in_place.len()), (1, 1), "{state}");
+        assert_eq!((object[0].1, in_place[0].1), (Some(7), Some(3)), "{state}");
+        assert_eq!(
+            (&object[0].0, &object[0].2),
+            (&in_place[0].0, &in_place[0].2)
+        );
+    }
+
+    let mut plain = conforming();
+    plain.content = "/Gs gs 0.5 g 10 10 50 50 re f".to_string();
+    plain.resources = "<< /ExtGState << /Gs << /TR2 /Default /ca 0.5 >> >> >>".to_string();
+    assert_eq!(plain.findings(), Vec::<FindingKind>::new());
+}
+
 /// A prohibited entry on an XObject **nothing draws** is not reported.
 ///
 /// "Used for rendering" is this group's own qualifier and it decides answers

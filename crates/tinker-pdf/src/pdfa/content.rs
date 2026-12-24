@@ -24,13 +24,15 @@
 //! validator that rendered every file to answer a question about a name would
 //! be paying for a picture nobody looks at.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use std::sync::Arc;
 use tinker_pdf_content::{Token, Tokenizer, MAX_OPERANDS};
 
 use tinker_pdf_cos::appearance::streams_of;
-use tinker_pdf_cos::{CosDocument, Dict, ObjRef, Object};
+use tinker_pdf_cos::{CosDocument, Dict, Name, ObjRef, Object, Resolve};
+
+use crate::copies::{followed, value};
 
 /// How many pages the walk visits.
 const MAX_PAGES: usize = 1 << 14;
@@ -69,7 +71,24 @@ pub(crate) struct Op<'a> {
     /// the form XObject or appearance stream otherwise (ruling 10's object
     /// for a finding about an operator).
     pub(crate) container: ObjRef,
+    /// Which dictionary `resources` is.
+    scope: Option<Scope>,
 }
+
+/// Which resource dictionary is in scope, so that two streams which read one
+/// are told from two which each have their own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Scope {
+    /// One the page tree gives its pages, by where the walk holds it.
+    Page(*const Dict),
+    /// An object of its own that a form names.
+    Object(ObjRef),
+    /// One that stands in the form.
+    Form(ObjRef),
+}
+
+/// A resource dictionary, and which one it is.
+type Scoped<'a> = (&'a Dict, Scope);
 
 impl Op<'_> {
     /// The last operand, when it is a name: what an operator that takes one reads.
@@ -95,9 +114,12 @@ pub(crate) fn walk(
         streams: MAX_STREAMS,
         visited: BTreeSet::new(),
     };
-    for page in crate::stats::pages_upto(doc, MAX_PAGES, work) {
-        let resources = page.resources.as_deref();
-        let content = crate::stats::content(doc, &page, work);
+    for page in &crate::stats::pages_upto(doc, MAX_PAGES, work) {
+        let resources = page
+            .resources
+            .as_ref()
+            .map(|shared| (&**shared, Scope::Page(Arc::as_ptr(shared))));
+        let content = crate::stats::content(doc, page, work);
         walker.stream(&content, page.reference, resources, 0, 0.0, visit);
 
         // 12.5.5: an annotation's appearance stream is drawn by the reader and
@@ -130,16 +152,125 @@ pub(crate) fn walk(
     }
 }
 
-/// A named resource's indirect reference, through the resource dictionary's
-/// own sub-dictionary.
-pub(crate) fn lookup(
-    doc: &CosDocument,
-    resources: &Dict,
-    category: &[u8],
-    name: &[u8],
-) -> Option<ObjRef> {
-    let category = doc.resolve_key(resources, doc.intern(category));
-    category.as_dict()?.get_ref(doc.intern(name))
+/// The XObject a resource dictionary has under `name`: a stream, and so an
+/// object of its own (7.3.8).
+pub(crate) fn xobject(doc: &CosDocument, resources: &Dict, name: &[u8]) -> Option<ObjRef> {
+    let mut held = None;
+    let table = value(doc, resources, b"XObject", &mut held)?.as_dict()?;
+    doc.stream_named(table.get(doc.intern(name))?)
+}
+
+/// The dictionaries the content names among its resources of one kind, each of
+/// them once.
+///
+/// Any resource but a stream may stand in the resource dictionary itself
+/// (7.3.10), and has no number of its own there. Such a one is told by the
+/// dictionary it stands in and the name it has there, and what is found wrong
+/// with it names the object whose content first used it.
+#[derive(Default)]
+pub(crate) struct Named {
+    /// Those that are objects of their own.
+    objects: BTreeSet<ObjRef>,
+    /// Those that are not, in the order the walk met them, each with the object
+    /// whose content it was met in.
+    within: Vec<(Dict, ObjRef)>,
+    /// What each name met so far stands for in each dictionary of names.
+    met: BTreeMap<Table, BTreeMap<Vec<u8>, Which>>,
+}
+
+/// One dictionary of a [`Named`]. The objects come before the others, in the
+/// order of their numbers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Which {
+    /// The object it is.
+    Object(ObjRef),
+    /// Its place among those that are none.
+    Within(usize),
+}
+
+/// The dictionary that gives the resources of one kind their names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Table {
+    /// An object of its own, which any number of resource dictionaries name.
+    Object(ObjRef),
+    /// One that stands in a resource dictionary.
+    In(Scope),
+}
+
+impl Named {
+    /// Takes in what `op`'s resources of the kind `category` have under `name`,
+    /// and says which one it is; `None` where that is no dictionary.
+    pub(crate) fn meet(
+        &mut self,
+        doc: &CosDocument,
+        op: &Op<'_>,
+        category: Name,
+        name: &[u8],
+    ) -> Option<Which> {
+        let stated = op.resources?.get(category)?;
+        let table = match doc.object_named(stated) {
+            Some(object) => Table::Object(object),
+            None => Table::In(op.scope?),
+        };
+        let met = self.met.get(&table).and_then(|names| names.get(name));
+        if let Some(which) = met {
+            return Some(*which);
+        }
+        let mut held = None;
+        let entry = followed(doc, stated, &mut held)
+            .as_dict()?
+            .get(doc.intern(name))?;
+        let which = match doc.object_named(entry) {
+            Some(object) => self.meet_object(doc, object)?,
+            None => {
+                self.within.push((entry.as_dict()?.clone(), op.container));
+                Which::Within(self.within.len() - 1)
+            }
+        };
+        self.met
+            .entry(table)
+            .or_default()
+            .insert(name.to_vec(), which);
+        Some(which)
+    }
+
+    /// Takes in the dictionary that is the object `object`.
+    pub(crate) fn meet_object(&mut self, doc: &CosDocument, object: ObjRef) -> Option<Which> {
+        doc.get(object).ok()?.as_dict()?;
+        self.objects.insert(object);
+        Some(Which::Object(object))
+    }
+
+    /// Calls `visit` with every dictionary and the object a finding about it
+    /// names, in the order of [`Which`].
+    pub(crate) fn each(&self, doc: &CosDocument, mut visit: impl FnMut(&Dict, ObjRef)) {
+        for object in &self.objects {
+            self.read(doc, Which::Object(*object), &mut visit);
+        }
+        for (dict, container) in &self.within {
+            visit(dict, *container);
+        }
+    }
+
+    /// What `read` makes of one of them and of the object a finding about it
+    /// names.
+    pub(crate) fn read<T>(
+        &self,
+        doc: &CosDocument,
+        which: Which,
+        read: impl FnOnce(&Dict, ObjRef) -> T,
+    ) -> Option<T> {
+        match which {
+            Which::Object(object) => {
+                let held = doc.get(object).ok()?;
+                held.as_dict().map(|dict| read(dict, object))
+            }
+            Which::Within(place) => {
+                let (dict, container) = self.within.get(place)?;
+                Some(read(dict, *container))
+            }
+        }
+    }
 }
 
 struct Walker<'a> {
@@ -158,7 +289,7 @@ impl Walker<'_> {
     fn appearance(
         &mut self,
         slot: &Object,
-        inherited: Option<&Dict>,
+        inherited: Option<Scoped<'_>>,
         visit: &mut impl FnMut(&Op<'_>),
     ) {
         for (_, stream) in streams_of(self.doc, slot) {
@@ -171,7 +302,7 @@ impl Walker<'_> {
     fn form(
         &mut self,
         reference: ObjRef,
-        inherited: Option<&Dict>,
+        inherited: Option<Scoped<'_>>,
         depth: u32,
         mode: f64,
         visit: &mut impl FnMut(&Op<'_>),
@@ -185,15 +316,19 @@ impl Walker<'_> {
         let Some(stream) = object.as_stream() else {
             return;
         };
-        let own = self
-            .doc
-            .resolve_key(&stream.dict, self.doc.intern(b"Resources"));
-        let own = own.as_dict().cloned();
+        let mut held = None;
+        let own = stream.dict.get(Name::RESOURCES).and_then(|stated| {
+            let scope = match self.doc.object_named(stated) {
+                Some(object) => Scope::Object(object),
+                None => Scope::Form(reference),
+            };
+            let dict = followed(self.doc, stated, &mut held).as_dict()?;
+            Some((dict, scope))
+        });
         let Ok(bytes) = crate::stats::decoded(self.doc, reference, self.work) else {
             return;
         };
-        let resources = own.as_ref().or(inherited);
-        self.stream(&bytes, reference, resources, depth, mode, visit);
+        self.stream(&bytes, reference, own.or(inherited), depth, mode, visit);
     }
 
     /// Tokenizes one content stream, tracking the text state.
@@ -206,7 +341,7 @@ impl Walker<'_> {
         &mut self,
         bytes: &[u8],
         container: ObjRef,
-        resources: Option<&Dict>,
+        scoped: Option<Scoped<'_>>,
         depth: u32,
         start_mode: f64,
         visit: &mut impl FnMut(&Op<'_>),
@@ -215,6 +350,7 @@ impl Walker<'_> {
             return;
         }
         self.streams -= 1;
+        let (resources, scope) = scoped.unzip();
 
         let mut tokenizer = Tokenizer::new(bytes);
         let mut operands: Vec<Token> = Vec::new();
@@ -287,11 +423,12 @@ impl Walker<'_> {
                 mode,
                 font: font.as_deref(),
                 container,
+                scope,
             });
 
             if operator.as_slice() == b"Do" {
                 if let (Some(Token::Name(name)), Some(resources)) = (operands.last(), resources) {
-                    if let Some(reference) = lookup(self.doc, resources, b"XObject", name) {
+                    if let Some(reference) = xobject(self.doc, resources, name) {
                         let is_form = self
                             .doc
                             .get(reference)
@@ -307,8 +444,7 @@ impl Walker<'_> {
                             })
                             .unwrap_or(false);
                         if is_form {
-                            let owned = resources.clone();
-                            self.form(reference, Some(&owned), depth + 1, mode, visit);
+                            self.form(reference, scoped, depth + 1, mode, visit);
                         }
                     }
                 }

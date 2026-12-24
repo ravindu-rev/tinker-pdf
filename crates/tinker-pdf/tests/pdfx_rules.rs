@@ -999,6 +999,22 @@ fn transparency_is_forbidden() {
     clean_under_both(with_state(
         "<< /Type /ExtGState /ca 1 /CA 1 /SMask /None >>",
     ));
+    // The state may stand in the resource dictionary itself (7.3.10).
+    let in_place = |state: &'static str| {
+        move |fixture: &mut X| {
+            fixture.resources = format!("<< /ExtGState << /G {state} >> >>");
+            fixture.content = "/G gs 0 0 0 1 k 20 20 100 100 re f".to_string();
+        }
+    };
+    under_both(
+        in_place("<< /ca 0.5 >>"),
+        "6.16",
+        "AN 2.25",
+        &FindingKind::TransparencyForbidden {
+            feature: "ca".to_string(),
+        },
+    );
+    clean_under_both(in_place("<< /ca 1 >>"));
 }
 
 // ---- AN 2.26 PostScript ---------------------------------------------------
@@ -1088,6 +1104,22 @@ fn every_font_used_is_embedded() {
         0,
     ));
     clean_under_both(drawing_text(bare, 3));
+    // The font may stand in the resource dictionary itself (7.3.10).
+    let in_place = |mode: u8| {
+        move |fixture: &mut X| {
+            drawing_text(bare, mode)(fixture);
+            fixture.resources = format!("<< /Font << /F1 << {bare} >> >> >>");
+        }
+    };
+    under_both(
+        in_place(0),
+        "6.3",
+        "AN 2.18",
+        &FindingKind::FontNotEmbedded {
+            subtype: "TrueType".to_string(),
+        },
+    );
+    clean_under_both(in_place(3));
 }
 
 // ---- the citations ----------------------------------------------------------

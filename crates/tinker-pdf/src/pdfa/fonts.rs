@@ -58,9 +58,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use tinker_pdf_cos::{CosDocument, Dict, ObjRef, Object};
+use tinker_pdf_cos::font::Font;
+use tinker_pdf_cos::{CosDocument, Dict, Name, ObjRef, Object, Resolve};
 
-use super::content;
+use super::content::{self, Named, Op, Which};
 
 use super::{clauses, FindingKind, Flavour, Level, Machinery, Part, Raw, RuleGroup};
 use crate::stats::Work;
@@ -116,15 +117,9 @@ pub(crate) fn run(
 ) {
     widths(doc, work, out);
     let mut budget = MAX_PROGRAM_PARSES;
-    for reference in usage(doc, work) {
-        let Ok(object) = doc.get(reference) else {
-            continue;
-        };
-        let Some(dict) = object.as_dict() else {
-            continue;
-        };
-        font(doc, flavour, dict, reference, &mut budget, work, out);
-    }
+    usage(doc, work).each(doc, |dict, at| {
+        font(doc, flavour, dict, at, &mut budget, work, out);
+    });
 }
 
 /// The embedding rule alone, over the fonts the pages draw with: no program
@@ -139,30 +134,24 @@ pub(crate) fn run(
 /// programs closed.
 pub(crate) fn embedding(doc: &CosDocument, work: Option<&Arc<Work>>, out: &mut Vec<Raw>) {
     let mut budget = 0usize;
-    for reference in usage(doc, work) {
-        let Ok(object) = doc.get(reference) else {
-            continue;
-        };
-        let Some(dict) = object.as_dict() else {
-            continue;
-        };
+    usage(doc, work).each(doc, |dict, at| {
         let subtype = name_of(doc, dict, b"Subtype").unwrap_or_default();
         let (descriptor_owner, at, program_subtype) = match subtype.as_slice() {
-            b"Type3" => continue,
+            b"Type3" => return,
             b"Type0" => {
                 let descendants = doc.resolve_key(dict, doc.intern(b"DescendantFonts"));
                 let Some(first) = descendants.as_array().and_then(|values| values.first()) else {
-                    continue;
+                    return;
                 };
-                let at = first.as_objref().unwrap_or(reference);
+                let at = doc.object_named(first).unwrap_or(at);
                 let resolved = doc.resolve(first);
                 let Some(descendant) = resolved.as_dict() else {
-                    continue;
+                    return;
                 };
                 let descendant_subtype = name_of(doc, descendant, b"Subtype").unwrap_or_default();
                 (descendant.clone(), at, descendant_subtype)
             }
-            _ => (dict.clone(), reference, subtype.clone()),
+            _ => (dict.clone(), at, subtype.clone()),
         };
         let descriptor = doc.resolve_key(&descriptor_owner, doc.intern(b"FontDescriptor"));
         match descriptor.as_dict() {
@@ -185,7 +174,7 @@ pub(crate) fn embedding(doc: &CosDocument, work: Option<&Arc<Work>>, out: &mut V
                 },
             }),
         }
-    }
+    });
 }
 
 // ---- what the file actually draws with ------------------------------------
@@ -193,11 +182,12 @@ pub(crate) fn embedding(doc: &CosDocument, work: Option<&Arc<Work>>, out: &mut V
 /// Every font a text-showing operator drew with at a visible rendering mode.
 ///
 /// The walk itself is [`super::content`], shared with the colour group; this
-/// is the visitor over it. Returned as an ordered set so the findings come out
-/// in object-number order whatever order the pages happened to reach them in —
-/// a verdict is compared by tests and read by people, and both want it stable.
-pub(crate) fn usage(doc: &CosDocument, work: Option<&Arc<Work>>) -> BTreeSet<ObjRef> {
-    let mut rendered = BTreeSet::new();
+/// is the visitor over it. The findings come out in object-number order
+/// whatever order the pages happened to reach the fonts in — a verdict is
+/// compared by tests and read by people, and both want it stable — and those
+/// of the fonts that are no objects after them.
+fn usage(doc: &CosDocument, work: Option<&Arc<Work>>) -> Named {
+    let mut rendered = Named::default();
     content::walk(doc, work, &mut |op| {
         if !matches!(op.operator, b"Tj" | b"TJ" | b"'" | b"\"") {
             return;
@@ -205,16 +195,20 @@ pub(crate) fn usage(doc: &CosDocument, work: Option<&Arc<Work>>) -> BTreeSet<Obj
         if op.mode == content::RENDER_MODE_INVISIBLE {
             return;
         }
-        let (Some(name), Some(resources)) = (op.font, op.resources) else {
-            return;
-        };
-        // The scope's `/Font` entry, or the object a reserved name a
-        // graphics state gave spells (`fonts::text_font`).
-        if let Some((_, Some(reference))) = crate::fonts::text_font(doc, resources, name) {
-            rendered.insert(reference);
-        }
+        font_of(doc, op, &mut rendered);
     });
     rendered
+}
+
+/// The font `op` shows its text in, taken into `fonts`: what its resources have
+/// under the name in force, or the object that a reserved name a graphics state
+/// gave spells (`fonts::reserved_reference`).
+pub(crate) fn font_of(doc: &CosDocument, op: &Op<'_>, fonts: &mut Named) -> Option<Which> {
+    let name = op.font?;
+    fonts.meet(doc, op, Name::FONT, name).or_else(|| {
+        let object = crate::fonts::reserved_reference(name)?;
+        fonts.meet_object(doc, object)
+    })
 }
 
 // ---- the rules ------------------------------------------------------------
@@ -301,12 +295,13 @@ fn embedded_program(
 ) {
     let mut embedded = false;
     for key in [&b"FontFile"[..], b"FontFile2", b"FontFile3"] {
-        // `get_ref` rather than `resolve_key`, and deliberately: a stream is
-        // an indirect object by construction (7.3.8), so an entry that is not
-        // a reference is not a program. One corpus fixture writes
-        // `/FontFile3 null`, which is a key present and a program absent —
-        // and reading that as "embedded" was the defect this line avoids.
-        let Some(program_ref) = descriptor.get_ref(doc.intern(key)) else {
+        // A stream is an indirect object by construction (7.3.8), so an entry
+        // that refers to none is not a program. One corpus fixture writes
+        // `/FontFile3 null`, which is a key present and a program absent.
+        let program = descriptor
+            .get(doc.intern(key))
+            .and_then(|entry| doc.stream_named(entry));
+        let Some(program_ref) = program else {
             continue;
         };
         let Some(program) = doc.get(program_ref).ok() else {
@@ -711,7 +706,7 @@ fn composite(
     let Some(first) = values.first() else {
         return;
     };
-    let reference = first.as_objref().unwrap_or(at);
+    let reference = doc.object_named(first).unwrap_or(at);
     let resolved = doc.resolve(first);
     let Some(descendant) = resolved.as_dict() else {
         return;
@@ -864,7 +859,8 @@ struct Drawn {
 /// are addressed by name rather than by a glyph index, is not judged; nor is
 /// a Type 3 font, which has no program.
 fn widths(doc: &Arc<CosDocument>, work: Option<&Arc<Work>>, out: &mut Vec<Raw>) {
-    let mut drawn: BTreeMap<ObjRef, Drawn> = BTreeMap::new();
+    let mut fonts = Named::default();
+    let mut drawn: BTreeMap<Which, Drawn> = BTreeMap::new();
     content::walk(doc, work, &mut |op| {
         if !matches!(op.operator, b"Tj" | b"TJ" | b"'" | b"\"")
             || op.mode == content::RENDER_MODE_INVISIBLE
@@ -874,15 +870,15 @@ fn widths(doc: &Arc<CosDocument>, work: Option<&Arc<Work>>, out: &mut Vec<Raw>) 
         let (Some(name), Some(resources)) = (op.font, op.resources) else {
             return;
         };
-        let Some((_, Some(reference))) = crate::fonts::text_font(&**doc, resources, name) else {
+        let Some(which) = font_of(doc, op, &mut fonts) else {
             return;
         };
-        if !drawn.contains_key(&reference) {
+        if !drawn.contains_key(&which) {
             if drawn.len() >= MAX_WIDTH_FONTS {
                 return;
             }
             drawn.insert(
-                reference,
+                which,
                 Drawn {
                     scope: crate::resources::PageResources::from_dict_in(
                         doc,
@@ -895,7 +891,7 @@ fn widths(doc: &Arc<CosDocument>, work: Option<&Arc<Work>>, out: &mut Vec<Raw>) 
                 },
             );
         }
-        let Some(entry) = drawn.get_mut(&reference) else {
+        let Some(entry) = drawn.get_mut(&which) else {
             return;
         };
         for token in op.operands {
@@ -911,51 +907,51 @@ fn widths(doc: &Arc<CosDocument>, work: Option<&Arc<Work>>, out: &mut Vec<Raw>) 
         }
     });
 
-    for (reference, entry) in &drawn {
-        let Some(font) = tinker_pdf_cos::font::at(doc, *reference) else {
-            continue;
-        };
-        let Some(program) = font.program() else {
-            continue;
-        };
-        let Ok(bytes) = crate::stats::decoded(doc, program.stream, work) else {
-            continue;
-        };
-        let Some(metrics) = ProgramMetrics::read(&bytes) else {
-            continue;
-        };
-        let id = tinker_pdf_content::FontSource::font_id(&entry.scope, &entry.name);
-        for code in &entry.codes {
-            let (dictionary, stated) = font.width_of(*code);
-            if !stated {
-                continue;
-            }
-            let Some(selection) = entry.scope.selection(id, *code) else {
-                continue;
-            };
-            if !selection.stated || selection.glyph == 0 {
-                continue;
-            }
-            let Some(program) = metrics.advance(selection.glyph) else {
-                continue;
-            };
-            if (program - dictionary).abs() > WIDTH_TOLERANCE {
+    for (which, entry) in &drawn {
+        fonts.read(doc, *which, |dict, at| {
+            let font = tinker_pdf_cos::font::read(doc, dict);
+            if let Some(kind) = width_disagreement(doc, &font, entry, work) {
                 out.push(Raw {
                     rule: clauses::FONT_METRICS,
-                    object: Some(*reference),
-                    kind: FindingKind::GlyphWidthInconsistent {
-                        code: *code,
-                        dictionary: dictionary.round() as i64,
-                        program: program.round() as i64,
-                    },
+                    object: Some(at),
+                    kind,
                 });
-                // One per font: the first disagreement says the dictionary
-                // and the program describe different faces, and a finding
-                // per glyph would be the same statement many times.
-                break;
             }
-        }
+        });
     }
+}
+
+/// The first code of `drawn` whose width in the font dictionary is another than
+/// in the program, as what [`widths`] finds. One per font: it says that the
+/// dictionary and the program describe different faces, and a finding per glyph
+/// would be the same statement many times.
+fn width_disagreement(
+    doc: &CosDocument,
+    font: &Font,
+    drawn: &Drawn,
+    work: Option<&Arc<Work>>,
+) -> Option<FindingKind> {
+    let bytes = crate::stats::decoded(doc, font.program()?.stream, work).ok()?;
+    let metrics = ProgramMetrics::read(&bytes)?;
+    let id = tinker_pdf_content::FontSource::font_id(&drawn.scope, &drawn.name);
+    drawn.codes.iter().find_map(|code| {
+        let (dictionary, stated) = font.width_of(*code);
+        if !stated {
+            return None;
+        }
+        let selection = drawn.scope.selection(id, *code)?;
+        if !selection.stated || selection.glyph == 0 {
+            return None;
+        }
+        let program = metrics.advance(selection.glyph)?;
+        ((program - dictionary).abs() > WIDTH_TOLERANCE).then(|| {
+            FindingKind::GlyphWidthInconsistent {
+                code: *code,
+                dictionary: dictionary.round() as i64,
+                program: program.round() as i64,
+            }
+        })
+    })
 }
 
 /// A font program's advances in 1/1000 em, whichever outline format it is:
@@ -1197,7 +1193,8 @@ pub(crate) fn cmap_findings(
         }
         Object::Stream(stream) => {
             // 7.3.8: a stream is indirect, so the entry is a reference.
-            let reference = font.get_ref(key).unwrap_or(at);
+            let named = font.get(key).and_then(|entry| doc.stream_named(entry));
+            let reference = named.unwrap_or(at);
             let program = crate::stats::decoded(doc, reference, work).unwrap_or_default();
             let (program_mode, used) = cmap_program(&program);
             let dictionary_mode = doc

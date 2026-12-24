@@ -542,6 +542,10 @@ pub(crate) fn reserved_name(reference: ObjRef) -> Vec<u8> {
 }
 
 /// The object a reserved name spells, or `None` for any other name.
+///
+/// Every reader of the text font asks the scope's `/Font` for a name first and
+/// this only for one it does not bind, so no name that resolves through `/Font`
+/// resolves differently.
 pub(crate) fn reserved_reference(name: &[u8]) -> Option<ObjRef> {
     let rest = name.strip_prefix(&[RESERVED])?;
     let (num, gen) = core::str::from_utf8(rest).ok()?.split_once(' ')?;
@@ -556,36 +560,6 @@ pub(crate) fn shown(name: &[u8]) -> Vec<u8> {
         Some(reference) => format!("{} {} R", reference.num, reference.gen).into_bytes(),
         None => name.to_vec(),
     }
-}
-
-/// The font a text-font name stands for in a scope, as a font dictionary and
-/// its reference: the scope's `/Font` entry for the name; else, for a reserved
-/// name, the object it spells; else nothing, the missing font it is. The scope
-/// is asked first, so no name that resolves through `/Font` resolves
-/// differently.
-pub(crate) fn text_font<R: Resolve + ?Sized>(
-    doc: &R,
-    resources: &Dict,
-    name: &[u8],
-) -> Option<(Dict, Option<ObjRef>)> {
-    let table = doc.resolve_key(resources, Name::FONT);
-    if let Some(entry) = table
-        .as_dict()
-        .and_then(|table| table.get(doc.intern(name)))
-    {
-        let reference = entry.as_objref();
-        return doc
-            .resolve(entry)
-            .as_dict()
-            .cloned()
-            .map(|dict| (dict, reference));
-    }
-    let reference = reserved_reference(name)?;
-    let object = doc.get(reference).ok()?;
-    object
-        .as_dict()
-        .cloned()
-        .map(|dict| (dict, Some(reference)))
 }
 
 /// A reserved name's font id: its reference with the top bit set, which no

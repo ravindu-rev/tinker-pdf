@@ -113,7 +113,10 @@ annotations carry, tracking the rendering mode and the selected font through
 `q` and `Q` — a font a `gs` selects by reference (8.4.5's `/Font`) as a `Tf`
 selects one — and the font and colour groups are visitors over it. An operator
 has the operands the interpreter gives it, every string of a long `TJ` array
-among them.
+among them. A font or a graphics state may be an object of its own or stand in
+the resource dictionary itself (7.3.10); each dictionary there is is judged once
+either way, and a finding about one that is no object names the page, form or
+appearance stream whose content first used it.
 
 **The writer refuses at the call.** Under an `ArchivalProfile`,
 `add_base_font` and `add_named_font` return false because the standard 14 have

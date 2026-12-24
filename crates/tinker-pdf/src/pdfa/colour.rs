@@ -51,8 +51,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use tinker_pdf_color::icc;
-use tinker_pdf_cos::{CosDocument, Dict, ObjRef, Object};
+use tinker_pdf_cos::{CosDocument, Dict, Name, ObjRef, Object};
 
+use super::content::Named;
 use super::{clauses, content, FindingKind, Flavour, Machinery, Part, Raw, RuleGroup};
 use crate::stats::Work;
 
@@ -672,7 +673,7 @@ pub(crate) struct Used {
     /// Rendering intents named, by the `ri` operator or an `/ExtGState`.
     intents: BTreeMap<Vec<u8>, Option<ObjRef>>,
     /// Extended graphics states the pages selected.
-    ext_g_states: BTreeSet<ObjRef>,
+    ext_g_states: Named,
     /// Form XObjects the pages invoked.
     pub(crate) forms: BTreeSet<ObjRef>,
     /// Image XObjects the pages drew.
@@ -779,18 +780,15 @@ pub(crate) fn scan(doc: &CosDocument, work: Option<&Arc<Work>>, used: &mut Used)
                 }
             }
             b"gs" => {
-                let (Some(name), Some(resources)) = (op.name(), op.resources) else {
-                    return;
-                };
-                if let Some(reference) = content::lookup(doc, resources, b"ExtGState", name) {
-                    used.ext_g_states.insert(reference);
+                if let Some(name) = op.name() {
+                    used.ext_g_states.meet(doc, op, Name::EXT_G_STATE, name);
                 }
             }
             b"Do" => {
                 let (Some(name), Some(resources)) = (op.name(), op.resources) else {
                     return;
                 };
-                let Some(reference) = content::lookup(doc, resources, b"XObject", name) else {
+                let Some(reference) = content::xobject(doc, resources, name) else {
                     return;
                 };
                 let Ok(object) = doc.get(reference) else {
@@ -1473,17 +1471,11 @@ fn xobject_entries(doc: &CosDocument, used: &Used, out: &mut Vec<Raw>) {
 /// is admitted. So `/TR /Default` is a finding and `/TR2 /Default` is not,
 /// which no reading of "other than Default" alone would have given.
 fn transfer_functions(doc: &CosDocument, used: &Used, out: &mut Vec<Raw>) {
-    for reference in &used.ext_g_states {
-        let Ok(object) = doc.get(*reference) else {
-            continue;
-        };
-        let Some(state) = object.as_dict() else {
-            continue;
-        };
+    used.ext_g_states.each(doc, |state, at| {
         if !doc.resolve_key(state, doc.intern(b"TR")).is_null() {
             out.push(Raw {
                 rule: clauses::GRAPHICS_STATE,
-                object: Some(*reference),
+                object: Some(at),
                 kind: FindingKind::TransferFunctionForbidden {
                     key: "TR".to_string(),
                 },
@@ -1498,14 +1490,14 @@ fn transfer_functions(doc: &CosDocument, used: &Used, out: &mut Vec<Raw>) {
             if !default {
                 out.push(Raw {
                     rule: clauses::GRAPHICS_STATE,
-                    object: Some(*reference),
+                    object: Some(at),
                     kind: FindingKind::TransferFunctionForbidden {
                         key: "TR2".to_string(),
                     },
                 });
             }
         }
-    }
+    });
 }
 
 // ---- 6.4 Transparency, in part 1 only -------------------------------------
@@ -1592,13 +1584,7 @@ pub(crate) fn transparency(
         }
     }
 
-    for reference in &used.ext_g_states {
-        let Ok(object) = doc.get(*reference) else {
-            continue;
-        };
-        let Some(state) = object.as_dict() else {
-            continue;
-        };
+    used.ext_g_states.each(doc, |state, at| {
         let mask = doc.resolve_key(state, doc.intern(b"SMask"));
         let none = mask
             .as_name()
@@ -1607,7 +1593,7 @@ pub(crate) fn transparency(
         if !mask.is_null() && !none {
             out.push(Raw {
                 rule: clauses::TRANSPARENCY,
-                object: Some(*reference),
+                object: Some(at),
                 kind: FindingKind::TransparencyForbidden {
                     feature: "SMask".to_string(),
                 },
@@ -1644,7 +1630,7 @@ pub(crate) fn transparency(
         {
             out.push(Raw {
                 rule: clauses::TRANSPARENCY,
-                object: Some(*reference),
+                object: Some(at),
                 kind: FindingKind::TransparencyForbidden {
                     feature: "BM".to_string(),
                 },
@@ -1657,7 +1643,7 @@ pub(crate) fn transparency(
                 if alpha < 1.0 - ALPHA_TOLERANCE {
                     out.push(Raw {
                         rule: clauses::TRANSPARENCY,
-                        object: Some(*reference),
+                        object: Some(at),
                         kind: FindingKind::TransparencyForbidden {
                             feature: String::from_utf8_lossy(key).into_owned(),
                         },
@@ -1665,7 +1651,7 @@ pub(crate) fn transparency(
                 }
             }
         }
-    }
+    });
 }
 
 // ---- 6.2.10 / 6.2.9: transparency needs a blending space ------------------
@@ -1789,16 +1775,14 @@ fn name_of(doc: &CosDocument, dict: &Dict, key: &[u8]) -> Option<Vec<u8>> {
 /// rules rather than inside the walk, because what a state dictionary means is
 /// this group's business and not the walker's.
 fn gather_state_intents(doc: &CosDocument, used: &mut Used) {
-    let states: Vec<ObjRef> = used.ext_g_states.iter().copied().collect();
-    for reference in states {
-        let Ok(object) = doc.get(reference) else {
-            continue;
-        };
-        let Some(state) = object.as_dict() else {
-            continue;
-        };
+    let Used {
+        ext_g_states,
+        intents,
+        ..
+    } = used;
+    ext_g_states.each(doc, |state, at| {
         if let Some(intent) = name_of(doc, state, b"RenderingIntent") {
-            used.intents.entry(intent).or_insert(Some(reference));
+            intents.entry(intent).or_insert(Some(at));
         }
-    }
+    });
 }

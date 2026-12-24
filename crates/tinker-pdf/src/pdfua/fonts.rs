@@ -39,11 +39,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use tinker_pdf_content::Token;
-use tinker_pdf_cos::{CosDocument, ObjRef, Object};
+use tinker_pdf_cos::{CosDocument, Dict, ObjRef, Resolve};
 
 use super::{clauses, UaClauses, UaPart, UaRaw};
+use crate::pdfa::content::{self, Named, Which};
+use crate::pdfa::fonts::font_of;
 use crate::pdfa::FindingKind;
-use crate::pdfa::{content, Flavour, Level, Machinery, Part, RuleGroup};
+use crate::pdfa::{Flavour, Level, Machinery, Part, RuleGroup};
 use crate::stats::Work;
 
 /// How many bytes of drawn strings the `/ToUnicode` value check holds
@@ -105,9 +107,12 @@ pub(super) fn rules(
         }
     }
 
-    for (reference, codes) in &drawn_codes(doc, work) {
+    let drawn = drawn_codes(doc, work);
+    for (which, codes) in &drawn.codes {
         if let Some(codes) = codes {
-            unicode_values(doc, *reference, codes, work, out);
+            drawn.fonts.read(doc, *which, |dict, at| {
+                unicode_values(doc, dict, at, codes, work, out);
+            });
         }
     }
 }
@@ -142,61 +147,60 @@ pub(super) fn ua_clause_of(kind: &FindingKind) -> Option<UaClauses> {
 /// veraPDF's statement of 7.21.7-2 says the requirement holds "regardless of
 /// their rendering mode usage". Invisible OCR text is exactly the text a
 /// screen reader reads.
-fn drawn_codes(
-    doc: &CosDocument,
-    work: Option<&std::sync::Arc<Work>>,
-) -> BTreeMap<ObjRef, Option<Codes>> {
+fn drawn_codes(doc: &CosDocument, work: Option<&std::sync::Arc<Work>>) -> Drawn {
     let mut drawn = Drawn::default();
     content::walk(doc, work, &mut |op| {
         if !matches!(op.operator, b"Tj" | b"TJ" | b"'" | b"\"") {
             return;
         }
-        let (Some(name), Some(resources)) = (op.font, op.resources) else {
-            return;
-        };
-        let Some(reference) = content::lookup(doc, resources, b"Font", name) else {
+        let Some(which) = font_of(doc, op, &mut drawn.fonts) else {
             return;
         };
         for token in op.operands {
             if let Token::String(bytes) = token {
-                drawn.add(doc, reference, bytes);
+                drawn.add(doc, which, bytes);
             }
         }
     });
     drawn.flush(doc);
-    drawn.codes
+    drawn
 }
 
 /// The walk's state: the codes found so far, and the strings drawn since
 /// they were last split into codes.
 #[derive(Default)]
 struct Drawn {
+    /// The fonts themselves.
+    fonts: Named,
     /// Every font met, up to [`MAX_FONTS`].
-    codes: BTreeMap<ObjRef, Option<Codes>>,
+    codes: BTreeMap<Which, Option<Codes>>,
     /// Distinct strings not yet split, by font.
-    pending: BTreeMap<ObjRef, BTreeSet<Vec<u8>>>,
+    pending: BTreeMap<Which, BTreeSet<Vec<u8>>>,
     /// What `pending` holds, as [`MAX_PENDING_BYTES`] counts it.
     pending_bytes: usize,
 }
 
 impl Drawn {
-    /// One string drawn with the font at `reference`.
-    fn add(&mut self, doc: &CosDocument, reference: ObjRef, bytes: &[u8]) {
-        let judged = match self.codes.get(&reference) {
+    /// One string drawn with the font `which`.
+    fn add(&mut self, doc: &CosDocument, which: Which, bytes: &[u8]) {
+        let judged = match self.codes.get(&which) {
             Some(codes) => codes.is_some(),
             None => {
                 if self.codes.len() >= MAX_FONTS {
                     return;
                 }
-                let judged = to_unicode_of(doc, reference).is_some();
-                self.codes.insert(reference, judged.then(Codes::default));
+                let to_unicode = self
+                    .fonts
+                    .read(doc, which, |dict, _| to_unicode_of(doc, dict));
+                let judged = to_unicode.flatten().is_some();
+                self.codes.insert(which, judged.then(Codes::default));
                 judged
             }
         };
         if !judged {
             return;
         }
-        let strings = self.pending.entry(reference).or_default();
+        let strings = self.pending.entry(which).or_default();
         if strings.contains(bytes) {
             return;
         }
@@ -213,17 +217,16 @@ impl Drawn {
     /// (a simple font's bytes, a composite font's CMap), and lets it go. A
     /// font is read once a flush, and only a font with strings held.
     fn flush(&mut self, doc: &CosDocument) {
-        for (reference, strings) in std::mem::take(&mut self.pending) {
-            let Some(Some(codes)) = self.codes.get_mut(&reference) else {
+        for (which, strings) in std::mem::take(&mut self.pending) {
+            let Some(Some(codes)) = self.codes.get_mut(&which) else {
                 continue;
             };
-            let Ok(object) = doc.get(reference) else {
+            let font = self
+                .fonts
+                .read(doc, which, |dict, _| tinker_pdf_cos::font::read(doc, dict));
+            let Some(font) = font else {
                 continue;
             };
-            let Some(dict) = object.as_dict() else {
-                continue;
-            };
-            let font = tinker_pdf_cos::font::read(doc, dict);
             for string in &strings {
                 for decoded in font.decode(string) {
                     codes.insert(decoded.code);
@@ -276,12 +279,9 @@ impl Codes {
     }
 }
 
-/// The font's `/ToUnicode` stream, when it has one by reference.
-fn to_unicode_of(doc: &CosDocument, reference: ObjRef) -> Option<ObjRef> {
-    let object = doc.get(reference).ok()?;
-    let dict = object.as_dict()?;
-    let to_unicode = dict.get_ref(doc.intern(b"ToUnicode"))?;
-    matches!(doc.get(to_unicode).as_deref(), Ok(Object::Stream(_))).then_some(to_unicode)
+/// The font's `/ToUnicode` stream, when it has one.
+fn to_unicode_of(doc: &CosDocument, font: &Dict) -> Option<ObjRef> {
+    doc.stream_named(font.get(doc.intern(b"ToUnicode"))?)
 }
 
 /// ISO 14289-1 7.21.7, second sentence, as veraPDF's 7.21.7-2 states it:
@@ -291,12 +291,13 @@ fn to_unicode_of(doc: &CosDocument, reference: ObjRef) -> Option<ObjRef> {
 /// a `/ToUnicode` may carry entries for codes nothing shows.
 fn unicode_values(
     doc: &CosDocument,
-    reference: ObjRef,
+    font: &Dict,
+    at: ObjRef,
     codes: &Codes,
     work: Option<&std::sync::Arc<Work>>,
     out: &mut Vec<UaRaw>,
 ) {
-    let Some(to_unicode) = to_unicode_of(doc, reference) else {
+    let Some(to_unicode) = to_unicode_of(doc, font) else {
         return;
     };
     let Ok(bytes) = crate::stats::decoded(doc, to_unicode, work) else {
@@ -318,7 +319,7 @@ fn unicode_values(
             reported += 1;
             out.push(UaRaw {
                 rule: clauses::UNICODE_MAPPING,
-                object: Some(reference),
+                object: Some(at),
                 kind: FindingKind::ToUnicodeValueForbidden {
                     code,
                     value: u32::from(bad),

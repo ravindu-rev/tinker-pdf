@@ -596,6 +596,47 @@ fn an_unembedded_font_is_reported_under_each_parts_number() {
     }
 }
 
+/// A font may stand in the resource dictionary itself (7.3.10): it is judged as
+/// the font that is an object, and the finding names the page.
+#[test]
+fn a_font_that_stands_in_the_resources_is_judged_as_one_that_is_an_object() {
+    for part in ["1", "2"] {
+        let mut unembedded = Ua::new(part);
+        unembedded.font = "/Type /Font /Subtype /Type1 /BaseFont /Helvetica \
+                           /Encoding /WinAnsiEncoding"
+            .to_string();
+        unembedded.descriptor = String::new();
+        unembedded.program = None;
+        for mut fixture in [unembedded, mapped(part, &[(0x41, "FEFF")])] {
+            let object = fixture.one_finding();
+            fixture.resources = format!("<< /Font << /F1 << {} >> >> >>", fixture.font);
+            assert_eq!(fixture.one_finding(), object, "part {part}");
+            let verdict = Document::open(fixture.build())
+                .expect("the fixture opens")
+                .validate_pdfua();
+            let named = verdict.findings[0].object.map(|object| object.num);
+            assert_eq!(named, Some(3), "part {part}");
+        }
+    }
+}
+
+/// The values a code maps to are judged in a font that a graphics state selects
+/// (8.4.5's `/Font [font size]`) as in one that `Tf` does, whether the resources
+/// name the font or not.
+#[test]
+fn a_code_drawn_in_a_graphics_states_font_is_judged() {
+    let selected = mapped("1", &[(0x41, "FEFF")]).one_finding();
+    for resources in [
+        "<< /ExtGState << /G << /Font [5 0 R 12] >> >> >>",
+        "<< /Font << /F1 5 0 R >> /ExtGState << /G << /Font [5 0 R 12] >> >> >>",
+    ] {
+        let mut fixture = mapped("1", &[(0x41, "FEFF")]);
+        fixture.resources = resources.to_string();
+        fixture.content = "/P << /MCID 0 >> BDC /G gs BT 10 10 Td (A) Tj ET EMC".to_string();
+        assert_eq!(fixture.one_finding(), selected, "{resources}");
+    }
+}
+
 // ---- milestone 2: the PDF/A font group, run for a PDF/UA claim ---------------
 //
 // Each of these is a rule `pdfa_fonts.rs` already holds under ISO 19005's

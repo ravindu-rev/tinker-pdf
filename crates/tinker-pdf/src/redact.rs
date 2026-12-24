@@ -1092,7 +1092,7 @@ impl<'a> ReservedFonts<'a> {
 /// [`rewrite`]: whether a graphics state sets a soft mask ([`Followed`]), the
 /// text font and size one sets (`fonts::font_of_state`), and the font a
 /// text-font name the scopes' `/Font` maps lack stands for — a reserved name
-/// a graphics state gave (`fonts::text_font`).
+/// a graphics state gave (`fonts::reserved_reference`).
 struct ScopeAnswers<'a> {
     sets_mask: &'a dyn Fn(&[u8]) -> bool,
     /// Whether a pattern is a tiling one, whose cell what paints with it draws.
@@ -2697,7 +2697,7 @@ struct Cutter<'a> {
 
 impl Cutter<'_> {
     /// The font a text-font name stands for: the scopes' `/Font` maps, then a
-    /// reserved name's object (`fonts::text_font`).
+    /// reserved name's object (`fonts::reserved_reference`).
     fn find_font(&self, name: &[u8]) -> Option<Arc<RunFont>> {
         self.fonts
             .iter()

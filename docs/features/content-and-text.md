@@ -50,9 +50,11 @@ own name for the object where its `/Font` binds one, so the state and its
 the object's numbers, which no conforming `/Font` binds and no conforming `Tf`
 writes — that means the same object in every scope, whose glyphs carry the
 reference with the top bit set as their font id and whose warnings call it
-`5 0 R`. Every reader of the text font resolves a name the same way
-(`fonts::text_font`): rendering, extraction, the display list, SVG output,
-subsetting on save, redaction, PDF/A's walk and `Document::fonts`. `/CA` `/ca` `/BM` and
+`5 0 R`. Every reader of the text font resolves a name the same way, through the
+scope's `/Font` first and as the object a reserved name spells
+(`fonts::reserved_reference`) after that: rendering, extraction, the display
+list, SVG output, subsetting on save, redaction, PDF/A's walk and
+`Document::fonts`. `/CA` `/ca` `/BM` and
 `/SMask` set the alphas, the blend mode and the soft mask (11.3.5, 11.6.5.1),
 the mask last; and `/RI` `/FL` `/SM` `/SA` `/OP` `/op` `/OPM` `/AIS` `/TK`
 `/UseBlackPtComp`, the functions `/TR` `/TR2` `/BG` `/BG2` `/UCR` `/UCR2`

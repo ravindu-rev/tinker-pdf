@@ -67,6 +67,9 @@ struct Fixture {
     level: Option<String>,
     /// The page's `/Resources`, as written.
     resources: String,
+    /// More pages, each the number it has and its `/Resources`, with the first
+    /// one's content.
+    pages: Vec<(u32, String)>,
     /// The page's content stream.
     content: String,
     /// The font dictionary, object 5, without its enclosing `<< >>`.
@@ -92,6 +95,7 @@ impl Fixture {
             part: part.to_string(),
             level: level.map(str::to_string),
             resources: "<< /Font << /F1 5 0 R >> >>".to_string(),
+            pages: Vec::new(),
             content: "BT /F1 12 Tf 10 10 Td (A) Tj ET".to_string(),
             font: "/Type /Font /Subtype /TrueType /BaseFont /ABCDEF+Acme \
                    /Encoding /WinAnsiEncoding /FirstChar 65 /LastChar 65 \
@@ -108,21 +112,29 @@ impl Fixture {
 
     fn build(&self) -> Vec<u8> {
         let packet = packet(&self.part, self.level.as_deref());
+        let page = |resources: &str| {
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] \
+                 /Resources {resources} /Contents 9 0 R >>"
+            )
+            .into_bytes()
+        };
+        let more: String = self
+            .pages
+            .iter()
+            .map(|(number, _)| format!(" {number} 0 R"))
+            .collect();
+        let count = 1 + self.pages.len();
         let mut objects: Vec<(u32, Vec<u8>)> = vec![
             (
                 1,
                 b"<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R >>".to_vec(),
             ),
-            (2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec()),
             (
-                3,
-                format!(
-                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] \
-                     /Resources {} /Contents 9 0 R >>",
-                    self.resources
-                )
-                .into_bytes(),
+                2,
+                format!("<< /Type /Pages /Kids [3 0 R{more}] /Count {count} >>").into_bytes(),
             ),
+            (3, page(&self.resources)),
             (
                 4,
                 stream("/Type /Metadata /Subtype /XML", packet.as_bytes()),
@@ -137,6 +149,9 @@ impl Fixture {
         }
         if let Some((entries, bytes)) = &self.program {
             objects.push((7, stream(entries, bytes)));
+        }
+        for (number, resources) in &self.pages {
+            objects.push((*number, page(resources)));
         }
         objects.extend(self.extra.iter().cloned());
         objects.sort_by_key(|(num, _)| *num);
@@ -395,6 +410,159 @@ fn an_unembedded_font_reached_only_by_gs_is_reported_as_its_tf_twin() {
             "{label}"
         );
     }
+}
+
+// ---- fonts that are no objects of their own -------------------------------
+
+impl Fixture {
+    /// This document with its font written where the page's resources name it.
+    fn with_its_font_in_place(&self) -> Fixture {
+        let mut fixture = self.clone_shallow();
+        fixture.resources = format!("<< /Font << /F1 << {} >> >> >>", self.font);
+        fixture.font = String::new();
+        fixture
+    }
+
+    /// Every finding and the number of the object it names.
+    fn located(&self) -> Vec<(FindingKind, Option<u32>)> {
+        Document::open(self.build())
+            .expect("the fixture opens")
+            .validate_pdfa()
+            .findings
+            .into_iter()
+            .map(|finding| (finding.kind, finding.object.map(|object| object.num)))
+            .collect()
+    }
+}
+
+/// **Any resource but a stream may stand in the resource dictionary itself**
+/// (7.3.10), and a font there is used for rendering as any other: each rule
+/// finds in it what it finds in one that is an object, and names the page,
+/// whose dictionary it stands in.
+#[test]
+fn a_font_that_stands_in_the_resources_is_judged_as_one_that_is_an_object() {
+    let with = |change: &dyn Fn(&mut Fixture)| {
+        let mut fixture = conforming();
+        change(&mut fixture);
+        fixture
+    };
+    let unembedded = with(&|fixture| {
+        fixture.descriptor = String::new();
+        fixture.program = None;
+        fixture.font = "/Type /Font /Subtype /Type1 /BaseFont /Helvetica".to_string();
+    });
+    let unreadable = with(&|fixture| fixture.program = Some((String::new(), b"no".to_vec())));
+    let tagged = with(&|fixture| fixture.font = fixture.font.replace("ABCDEF+", "AB+"));
+    let encoded = with(&|fixture| {
+        fixture.font = fixture.font.replace("WinAnsiEncoding", "StandardEncoding");
+    });
+    let mut unmapped = Fixture::new("2", Some("U"));
+    unmapped.font = composite().font.replace("/ToUnicode 10 0 R", "");
+    unmapped.content = composite().content;
+    unmapped.extra = composite().extra;
+
+    assert_eq!(conforming().with_its_font_in_place().located(), []);
+    for fixture in [
+        unembedded,
+        unreadable,
+        tagged,
+        encoded,
+        unmapped,
+        measured("2", 600, "500"),
+    ] {
+        let found = fixture.one_finding();
+        assert_eq!(
+            fixture.with_its_font_in_place().located(),
+            [(found, Some(3))]
+        );
+    }
+}
+
+/// A composite font's own dictionary may stand in the resources with its CIDFont
+/// an object, and with that one in its array too: what is found in the CIDFont
+/// names the object where there is one, and the page where there is none.
+#[test]
+fn a_cid_font_is_judged_wherever_its_font_and_it_stand() {
+    let mut fixture = composite();
+    let cid_font = String::from_utf8_lossy(&fixture.extra[0].1).replace("/CIDToGIDMap", "/Other");
+    fixture.extra[0].1 = cid_font.clone().into_bytes();
+    let missing = FindingKind::CidToGidMapMalformed {
+        declared: String::new(),
+    };
+    assert_eq!(fixture.located(), [(missing.clone(), Some(8))]);
+    assert_eq!(
+        fixture.with_its_font_in_place().located(),
+        [(missing.clone(), Some(8))]
+    );
+    fixture.font = fixture.font.replace("8 0 R", &cid_font);
+    assert_eq!(fixture.located(), [(missing.clone(), Some(5))]);
+    assert_eq!(
+        fixture.with_its_font_in_place().located(),
+        [(missing, Some(3))]
+    );
+}
+
+/// Each font dictionary there is in the file is judged once: one of each page's
+/// own for each page, one in a dictionary that pages share for all of them, the
+/// first of which it names, and one that a content stream shows any number of
+/// texts in once.
+#[test]
+fn a_font_in_place_is_judged_once_for_each_dictionary_there_is() {
+    let font = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>";
+    let found = |own: &str, extra: Vec<(u32, Vec<u8>)>| {
+        let mut fixture = conforming();
+        fixture.font = String::new();
+        fixture.descriptor = String::new();
+        fixture.program = None;
+        fixture.resources = own.to_string();
+        fixture.pages = vec![(20, own.to_string()), (21, own.to_string())];
+        fixture.content = "BT /F1 12 Tf (A) Tj (B) Tj /F1 9 Tf (C) Tj ET".to_string();
+        fixture.extra = extra;
+        let kind = FindingKind::FontNotEmbedded {
+            subtype: "Type1".to_string(),
+        };
+        fixture
+            .located()
+            .into_iter()
+            .map(|(found, object)| {
+                assert_eq!(found, kind);
+                object
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let own = format!("<< /Font << /F1 {font} >> >>");
+    assert_eq!(found(&own, Vec::new()), [Some(3), Some(20), Some(21)]);
+    let shared = vec![(22, own.clone().into_bytes())];
+    assert_eq!(found("22 0 R", shared), [Some(3)]);
+    let names = vec![(22, format!("<< /F1 {font} >>").into_bytes())];
+    assert_eq!(found("<< /Font 22 0 R >>", names), [Some(3)]);
+    let object = vec![(22, font.as_bytes().to_vec())];
+    assert_eq!(found("<< /Font << /F1 22 0 R >> >>", object), [Some(22)]);
+}
+
+/// A form's own resources are read as a page's: a font in place in each of two
+/// forms is one of each, and one in a dictionary both name is one, whose finding
+/// names the form it was met in.
+#[test]
+fn a_font_in_place_in_a_forms_resources_is_judged() {
+    let own = "<< /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >>";
+    let found = |resources: &str| {
+        let mut fixture = conforming();
+        fixture.resources = "<< /XObject << /X1 20 0 R /X2 21 0 R >> >>".to_string();
+        fixture.content = "/X1 Do /X2 Do /X1 Do".to_string();
+        let entries =
+            format!("/Type /XObject /Subtype /Form /BBox [0 0 9 9] /Resources {resources}");
+        let form = stream(&entries, b"BT /F1 12 Tf (A) Tj ET");
+        fixture.extra = vec![(20, form.clone()), (21, form), (22, own.into())];
+        let located = fixture.located();
+        located
+            .into_iter()
+            .map(|(_, object)| object)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(found(own), [Some(20), Some(21)]);
+    assert_eq!(found("22 0 R"), [Some(20)]);
 }
 
 /// A descriptor with no font-file key at all, and the near-miss: a descriptor
@@ -759,6 +927,7 @@ impl Fixture {
             part: self.part.clone(),
             level: self.level.clone(),
             resources: self.resources.clone(),
+            pages: self.pages.clone(),
             content: self.content.clone(),
             font: self.font.clone(),
             descriptor: self.descriptor.clone(),

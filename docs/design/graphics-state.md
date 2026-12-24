@@ -353,13 +353,13 @@ unchanged.
    names, and one set on the page and inherited into a form with resources
    of its own still resolves there.
 
-**The resolution.** `fonts::text_font` answers what a text-font name stands
-for in a scope, as a font dictionary and its reference: the scope's `/Font`
-entry for the name, as now; else, when the name is the reserved spelling, the
-object it spells, which each reader reads as it reads a font the scope names
-(`PageResources` through `cos::font::read_in`, in `PageResources::scope_font`;
-redaction through the editor); else nothing, which is the missing font it is
-now. The scope's own binding is asked first, so no name that resolves now
+**The resolution.** What a text-font name stands for in a scope is the scope's
+`/Font` entry for the name, as now; else, when the name is the reserved
+spelling, the object it spells (`fonts::reserved_reference`), which each reader
+reads as it reads a font the scope names (`PageResources` through
+`cos::font::read_in`, in `PageResources::scope_font`; redaction through the
+editor; PDF/A's walk in `pdfa/fonts.rs`'s `font_of`); else nothing, which is the
+missing font it is now. The scope's own binding is asked first, so no name that resolves now
 resolves differently. `PageResources` reads a reserved name's font as it reads
 every name's, into the scope's font table on the first question about it
 (`docs/design/performance.md`, P-02), and every path that reads a font by its
@@ -380,9 +380,10 @@ sets one, as at a `Tf` (`crates/tinker-pdf/src/drawers.rs`), and redaction's
 a `Tf` from the operands (`crates/tinker-pdf/src/redact.rs`), each looking a name
 its scope's map (`fonts_in`) lacks up by the reference a reserved name spells
 (`fonts::reserved_reference`). PDF/A's walk sets its tracked font at a `gs` as at a `Tf`
-(`crates/tinker-pdf/src/pdfa/content.rs:250`, `Op::font` at `:65`), and
-`pdfa/fonts.rs`'s `usage` and `widths` resolve it through `text_font` rather
-than `content::lookup(…, b"Font", …)` (`pdfa/fonts.rs:193-197`, `:855-858`).
+(`Op::font` in `crates/tinker-pdf/src/pdfa/content.rs`), and `pdfa/fonts.rs`'s
+`usage` and `widths` and `pdfua/fonts.rs`'s `drawn_codes` resolve it through
+`font_of`, which takes a font that stands in the resource dictionary itself as
+one that is an object.
 `Document::fonts` lists a font a scope's graphics state names, as its contract
 ("what an interpreter could bind", `crates/tinker-pdf/src/lib.rs:1907`) then
 requires; its `resource_names` are the `/Font` names that reach it, none for a
@@ -499,8 +500,8 @@ what a render shows, is its applying row's.
    stream, and `/HTO`. Exit: `display.rs`'s `every_halftone_key_is_stored`;
    `ext_gstate.rs` `every_halftone_key_draws_as_the_page_without_it`.
 4. **K-01.5: the font by reference, for every reader at once.**
-   `fonts::state_font` and `fonts::text_font`, the reserved name and its id,
-   and every reader above in one change. Exit: `ext_gstate.rs`
+   `fonts::state_font` and `fonts::reserved_reference`, the reserved name and
+   its id, and every reader above in one change. Exit: `ext_gstate.rs`
    `a_font_set_by_gs_draws_and_reads_as_tf` (renders, extracts, subsets and is
    listed as its `Tf` twin, and so does the page whose `/Font` does not name
    the object); `display.rs`'s `gs_twins_record_the_same_events` with the
