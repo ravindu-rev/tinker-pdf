@@ -10,7 +10,7 @@ use super::Redaction;
 ///
 /// An artifact (14.8.2.2): no part of what the page says, which a tagged document tells
 /// apart from what it does.
-pub(super) fn marks(areas: &[Redaction], media: Rect) -> Option<Vec<u8>> {
+pub(super) fn blacked(areas: &[Redaction], media: Rect) -> Option<Vec<u8>> {
     let marked = areas.iter().filter(|area| area.mark);
     let shown = marked.filter_map(|area| area.rect().intersect(&media));
     let mut rectangles = Vec::new();
@@ -106,7 +106,7 @@ trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n",
             y1: 300.0,
         };
         let text = |area: Redaction| {
-            let drawn = marks(&[area], media)?;
+            let drawn = blacked(&[area], media)?;
             let text = String::from_utf8(drawn).expect("text");
             let line = text.lines().find(|line| line.ends_with("re f"));
             Some(line.expect("a rectangle").to_owned())

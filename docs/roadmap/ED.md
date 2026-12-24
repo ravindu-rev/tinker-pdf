@@ -189,7 +189,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-36d.1 | build | `/Redact` annotations created and listed through AN-06's creation: quads, overlay text, `/Repeat`, fill colour, cross-out appearance and redaction codes. | `crates/tinker-pdf/src/redact.rs`, `crates/tinker-pdf/src/annotations.rs`, `crates/tinker-pdf/tests/redact_marks.rs` (new), `docs/features/editing.md` | `redact_marks.rs` (new) `marks_round_trip`: every property written reads back as written and the saved file validates strictly. | AN-06.1, AN-02.4 |
 | ED-36d.2 | build | Applying marks: each `/Redact` applied as the direct redaction of its areas, then its overlay drawn (fill and overlay text, repeated where `/Repeat` asks), and the mark removed. | `crates/tinker-pdf/src/redact.rs`, `crates/tinker-pdf/tests/redact_marks.rs` (new) | `applying_marks_equals_direct_redaction_plus_the_overlay`: the applied page's content and render equal direct redaction with the same rectangles plus the overlay the test draws. | ED-36d.1 |
 | ED-36d.3 | build | `tpdf redact` by area and by search, marking (writing `/Redact` annotations) and applying. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | CLI tests mark by area and by search, then apply, over `testdata/` fixtures to the facade's output. | ED-36d.2, ED-36b |
 

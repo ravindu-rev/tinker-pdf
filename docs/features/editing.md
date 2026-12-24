@@ -3959,6 +3959,19 @@ document is, and neither its earlier revisions nor the streams that its objects 
 it was (7.5.6): what went is in nothing that a viewer shows of the last revision, and in the file
 yet (`an_incremental_save_has_what_went_in_the_file_yet`).
 
+*A redaction can be marked first*, for someone to look over (12.5.6.23). A mark is an
+`Annotation` as any other is: `Annotation::redact` makes one over the quadrilaterals of some
+text, `Annotation::redact_rect` one over a rectangle, and `annotate` puts it on a page, changes
+it and takes it off. It draws each of its regions outlined and crossed in its colour, and fills
+none, so what would go is there to be read. Its payload says what is to stand over them once
+that is gone: a fill (`/IC`), words and what they are set in (`/OverlayText`, `/DA` and `/Q`),
+repeated until they fill each region (`/Repeat`), or a form (`/RO`), which stands for all of
+those. `Annotation::set_redaction_codes` has those words be the codes of the reasons, with commas
+between, and `Annotation::redaction_codes` reads them again, whatever program wrote them:
+`redact::FOIA_CODES` and `redact::PRIVACY_ACT_CODES` have the exemptions of the two laws of the
+United States that most of them are of. `redact::marks(&editor, page)` lists the marks of a page
+(`marks_round_trip`, `codes_are_the_words_of_a_mark`; `redact/marks.rs`).
+
 *What cannot be measured is named* in
 `RedactionReport::warnings`, because a redaction that silently fails to redact is
 worse than one that
@@ -4403,7 +4416,8 @@ asking `check_save` of what has been put in so far, and `finish()` — with
 `MergeOptions`, `Renaming`, `OutlineMode`, `MergeError`, `Merged`, `Renamed`,
 `NameKind`, `MergeWarning` and `MergeWarningKind`.
 `redact::{Redaction, RedactionOptions, TextMode, ImageMode, LineArtMode, Residue,
-RedactionReport, Scrubbed, RedactionWarning, apply, apply_with}`
+RedactionReport, Scrubbed, RedactionWarning, apply, apply_with, marks, FOIA_CODES,
+PRIVACY_ACT_CODES}`
 and the two caps `redact::{MAX_PLACEMENTS, MAX_FORM_COPY_BYTES}` live in the facade
 (`apply` is `apply_with` with the default `RedactionOptions`, which remove, and both
 return `Option<RedactionReport>`, `None` for a page that does not

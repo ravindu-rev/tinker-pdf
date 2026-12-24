@@ -151,6 +151,7 @@ mod files;
 mod images;
 mod line_art;
 mod marked;
+mod marks;
 mod markup;
 mod overlay;
 mod places;
@@ -193,7 +194,8 @@ use elsewhere::Elsewhere;
 use images::{inline_blanked, Covered};
 use line_art::{nib_of_state, shading_box, Drawing, Nib, Paths};
 use marked::{opening, quieted, telling, Fate, Part, Sequences};
-use overlay::marks;
+pub use marks::{marks, FOIA_CODES, PRIVACY_ACT_CODES};
+use overlay::blacked;
 use procedures::{cell_says, DrawnBy, GoneGlyphs};
 use residue::{shed_document, shed_page};
 pub use residue::{Residue, Scrubbed};
@@ -1174,9 +1176,9 @@ fn apply_reading(
 
     // Painted last, so they cover whatever remains beneath them, and in the state the
     // page began in: its content may end in a space of its own, or in a clip.
-    let marks = media.and_then(|media| marks(areas, media));
-    if let Some(marks) = marks {
-        data = drawn_over(&data, &marks);
+    let black = media.and_then(|media| blacked(areas, media));
+    if let Some(black) = black {
+        data = drawn_over(&data, &black);
     }
 
     let content_ref = content_to_write(editor, &mut shares, &existing, &mut report);
