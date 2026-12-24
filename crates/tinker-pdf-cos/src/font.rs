@@ -750,7 +750,8 @@ impl Font {
     /// read by where it names none (9.6.5.1, Table 112) — or, for a composite
     /// font with no `/ToUnicode` that reads as a CMap, the character its
     /// descendant's collection gives the code's CID (9.10.2). `None` where none
-    /// of them gives any.
+    /// of them gives any, as at the codes ASCII has for its control characters:
+    /// no encoding of Annex D names a glyph there.
     ///
     /// Unlike [`Font::text_of`], a reading of last resort is not taken: a
     /// code of a symbolic font — by the descriptor's flag — through the
@@ -773,8 +774,9 @@ impl Font {
                 Some(_) => self.program.is_none(),
                 None => !self.symbolic,
             };
-            let encoded =
-                implied || self.base_encoding_named || self.differences.contains_key(&code);
+            let has_a_base = implied || self.base_encoding_named;
+            let is_control = matches!(code, 0x00..=0x1F | 0x7F);
+            let encoded = (has_a_base && !is_control) || self.differences.contains_key(&code);
             encoded.then(|| self.encoded_text(code)).flatten()
         })
     }

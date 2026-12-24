@@ -1509,6 +1509,41 @@ fn a_name_of_the_symbol_set_reads_as_its_character() {
     }
 }
 
+/// **No encoding of Annex D names a glyph at the codes of ASCII's control
+/// characters**, so a font states nothing for one of them, whatever a reader
+/// makes of it, but where the document names a glyph or a text for it itself.
+#[test]
+fn the_code_of_a_control_character_states_no_text() {
+    let to_unicode = stream(
+        b"1 begincodespacerange <00> <FF> endcodespacerange\n\
+          1 beginbfchar <1F> <0042> endbfchar\n",
+    );
+    let font = |rest: &str| {
+        let dict = format!("<< /Type /Font /Subtype /TrueType /BaseFont /F {rest} >>");
+        font_at(&document(&[dict.into_bytes(), to_unicode.clone()]), 3)
+    };
+    let codes = [0x00, 0x09, 0x1F, 0x7F];
+    for rest in [
+        "",
+        "/Encoding /WinAnsiEncoding",
+        "/Encoding /MacRomanEncoding",
+    ] {
+        let font = font(rest);
+        assert_eq!(
+            codes.map(|code| font.stated_text(code)),
+            [const { None }; 4],
+            "{rest}"
+        );
+        assert_eq!(font.text_of(0x09), "\t", "{rest}");
+        assert_eq!(font.stated_text(0x20).as_deref(), Some(" "), "{rest}");
+        assert_eq!(font.stated_text(0x7E).as_deref(), Some("~"), "{rest}");
+    }
+    let named = font("/Encoding << /Differences [9 /A] >> /ToUnicode 4 0 R");
+    let stated = codes.map(|code| named.stated_text(code));
+    let known = [None, Some("A"), Some("B"), None].map(|text| text.map(String::from));
+    assert_eq!(stated, known);
+}
+
 /// **Symbol's and ZapfDingbats' codes read by the encodings the two have of
 /// their own** (Annex D.5, D.6), where the document names no other: a code
 /// neither table lists stands for nothing, and neither does a radical's bar. A
