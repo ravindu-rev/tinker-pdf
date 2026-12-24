@@ -1,5 +1,5 @@
-//! Multimedia (ISO 32000-1 13.2): what a document has for its host to play, and how
-//! it asks for that to be played.
+//! Multimedia (ISO 32000-1 13.2 and 13.3): what a document has for its host to play,
+//! and how it asks for that to be played.
 //!
 //! **Nothing here plays, opens or fetches anything.** What the document has is read
 //! into types, and the bytes of a file that it holds itself are handed over by
@@ -12,7 +12,9 @@
 //! [`RenditionAction`](crate::form_actions::RenditionAction) names a rendition, which
 //! [`Document::rendition`] reads, and the annotation it is played on. A [`Rendition`] is
 //! a medium with how and where it is to be played, or a choice of several, of which
-//! [`Rendition::choose`] finds the one a host is to play.
+//! [`Rendition::choose`] finds the one a host is to play. A [`Sound`] is samples, which
+//! [`Sound::samples`] decodes and [`Sound::wave`] makes a file of; [`Document::sound`]
+//! reads the one that the action of a sound names.
 //!
 //! ```
 //! use tinker_pdf::media::{MediaContent, MediaSource};
@@ -98,6 +100,7 @@
 
 mod reader;
 mod rendition;
+mod sound;
 
 use tinker_pdf_cos::{trees, Action, ObjRef, Object};
 
@@ -113,6 +116,7 @@ pub use rendition::{
     PlayParameters, PlayWindow, Players, Rendition, RenditionKind, Resizing, ScreenParameters,
     Software, SoftwareIdentifier, TemporaryFiles, WindowAnchor, WindowPosition,
 };
+pub use sound::{Samples, Sound, SoundEncoding, SoundError};
 
 /// An annotation that media play on, and what it has for its host to play.
 #[derive(Clone, Debug, PartialEq)]
@@ -136,6 +140,9 @@ pub struct MediaAnnotation {
 pub enum MediaContent {
     /// `/Screen` (12.5.6.18): what its actions play.
     Screen(Screen),
+    /// `/Sound` (12.5.6.16): the sound that its `/Sound` is, which activating it plays, or
+    /// `None` where that names none.
+    Sound(Option<Sound>),
 }
 
 /// A screen annotation (12.5.6.18 Table 187): a part of a page that media play on.
@@ -208,7 +215,7 @@ pub struct NamedRendition {
 }
 
 /// A file that a medium is (7.11.3).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct MediaFile {
     /// The file specification, where it is an object of its own.

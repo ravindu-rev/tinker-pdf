@@ -43,6 +43,7 @@ use tinker_pdf_cos::{DocumentEditor, InternaliseError, ObjRef, Object, Resolve};
 
 use crate::epub::Limits;
 use crate::host_resources::{HostRefusal, HostResources, ResourceName, ResourceProvider};
+use crate::Document;
 
 /// What a save does with the streams whose bytes are in other files.
 #[derive(Clone, Debug, Default)]
@@ -207,6 +208,20 @@ pub(crate) fn apply(
         }
     }
     report
+}
+
+/// What `stream` of `document` holds, whose bytes are in one of `files`: the file, with what
+/// `/FFilter` says of it undone, and `None` for that where it does not decode. `None` for all of it
+/// where the stream has its bytes in the document.
+pub(crate) fn read(
+    document: &Document,
+    files: &ExternalFiles,
+    stream: ObjRef,
+) -> Option<Result<Option<Vec<u8>>, ExternalRefusal>> {
+    let mut editor = DocumentEditor::new(document.inner.clone());
+    let specification = editor.external_specification(stream)?;
+    let taken = take(&mut editor, &mut files.host(), stream, &specification);
+    Some(taken.map(|_| editor.stream_bytes(stream)))
 }
 
 /// Writes `stream` with the bytes of the file `specification` is of.

@@ -2916,6 +2916,21 @@ copies at most `MAX_ANNOTATION_BYTES`, follows renditions and clips in one anoth
 deep as `MAX_RESOLVE_DEPTH` and none into itself, and marks what it cut `incomplete`
 (`what_leads_back_is_cut_and_what_is_copied_is_bounded`).
 
+A sound (13.3) is a sound annotation's, or one that a sound action names, which
+`Document::sound` reads: a `media::Sound` with its rate, how many channels it has, how
+many bits a sample has and how one is written, as the stream states them or by the
+defaults of Table 294 (`a_sound_is_what_its_dictionary_states`). `Sound::samples`
+decodes them, as they are asked for, to whole numbers with silence at nought: unsigned
+and signed ones of 1 to 32 bits, the most significant first and none on a byte of its
+own, and those of the µ-law and the A-law of ITU-T G.711, whose 14 and 13 bits are at
+the top of 16 (`sounds_decode_by_the_codec_formulas`). `Sound::wave` makes a WAVE file
+of them, for a host whose player takes one, no longer than `MAX_DECODED_STREAM`
+(`a_wave_file_has_the_samples`). A sound whose stream has a `/F` is in that file, which
+says itself what it holds: `Sound::file_data` has the file, from the document where
+that embeds it and from the host otherwise, asked as a save asks for the bytes of any
+stream that is in another file ([writing](writing.md))
+(`a_sound_in_another_file_is_the_file`).
+
 **A font's text** (9.10.3). `add_to_unicode(font, texts)` has a font state the
 text of codes it states none of. The font is given a `/ToUnicode` CMap of its
 own, since another may name the one it had, in the codespace of its encoding;
@@ -4723,9 +4738,9 @@ NamedRendition, MediaFile, LanguageTexts, Rendition, RenditionKind, MediaRenditi
 NonViable, Criteria, MinimumDepth, MinimumSize, Monitor, MediaClip, ClipSection,
 MediaOffset, ClipData, MediaSource, TemporaryFiles, Players, Software,
 SoftwareIdentifier, PlayParameters, Fit, PlayDuration, ScreenParameters, PlayWindow,
-FloatingWindow, WindowAnchor, WindowPosition, Offscreen, Resizing}` are on the facade,
-with `Page::media()`, `Document::media()`, `Document::rendition()` and
-`Document::renditions()`.
+FloatingWindow, WindowAnchor, WindowPosition, Offscreen, Resizing, Sound, SoundEncoding,
+Samples, SoundError}` are on the facade, with `Page::media()`, `Document::media()`,
+`Document::rendition()`, `Document::renditions()` and `Document::sound()`.
 
 `subset::{SubsetReport, Subsetted, Joined, Apart, ApartReason, Type3Subsetted, Untouched, UntouchedReason, apply}`
 are on the facade too, and with them
@@ -5082,6 +5097,8 @@ no file is written (`what_cannot_be_told_is_refused`).
 | The scene of 3D artwork in another format than U3D | `ArtworkError::Format`, naming it (`an_artwork_that_is_not_read_says_why`); the annotation and its views are read all the same | PRC is read by its standard, ISO 14739-1, and the `/STEP` of ISO/TS 24064 by that one. **Not permanent** for PRC: [ROADMAP](../ROADMAP.md) AN-11a | 13.6.3 |
 | Playing a medium, opening a player or a window for it, fetching a file that it names outside the document, or writing one for a player | never done: `Page::media` and `Document::rendition` say what is asked, and `Document::embedded_file_data` has the bytes of a file that is in the document | which players there are, whose windows and whose network they are, and what a person wants to see and hear, are the host's to know. Permanent | 13.2 |
 | A rendition that is not to be played whatever its host has | `Rendition::non_viable` says why, the first reason there is, and `Rendition::choose` passes it by; what it states is read all the same (`what_has_to_be_honoured_has_to_be_known`) | what an `/MH` asks has to be honoured, and nothing says how to honour what no table has. Permanent | 13.2.2 |
+| The samples of a sound that a `/CO` compresses, that is written in a way Table 294 does not have, or whose samples have no bits or more than 32 | `SoundError`, naming what the dictionary says (`a_sound_without_samples_says_why`) | no standard values have been defined for `/CO`, and what no table has cannot be read. Permanent | 13.3 |
+| The samples of a sound that is in a file of its own | `SoundError::External`; the file is `Sound::file_data`'s, as it is | it is an AIFF, a WAVE or an AU file, whichever its host's player reads, and nothing in the document says what it holds. Permanent | 13.3 |
 | The square of a cross-section as wide as the artwork gets while its motions play | it is as wide as the diagonal of the box round the artwork at rest (`a_square_is_as_wide_as_all_there_is`) | a scene's motions are read, and nothing lays them on its nodes yet. **Not permanent**: [ROADMAP](../ROADMAP.md) AN-11c | 13.6.4.6 |
 | A text down a column, a run's or a placeholder's value, with a character neither the run's font nor any face at hand shows | `EditError::NoCode` and `NoGlyph`, and nothing written (`a_value_nothing_shows_changes_nothing`) | along a line it would go in a standard font under its name, and a simple font writes down no column. A face that has it, handed over, shows it | 9.7.4.3 |
 | Embedding a face for a value from a program that is no `sfnt`, a bare CFF or a Type 1, or one whose licence keeps it out of a document | the face is passed over for the next at hand, and `FaceWarning` names the one that was used | the shaper reads an `sfnt`'s tables; what the licence of a face forbids is not this engine's to do | 9.9.1 |
@@ -5761,8 +5778,12 @@ no file is written (`what_cannot_be_told_is_refused`).
   section of a section of an embedded file, whose bytes are the ones that were written;
   the defaults; every value and entry of an `/MH` that is not known, and the same in a
   `/BE`; the order in which a choice asks its host; players by lists, versions, systems
-  and names; languages and permissions; and renditions and clips that are in themselves,
-  lie too deep, or copy one text too often.
+  and names; languages and permissions; renditions and clips that are in themselves,
+  lie too deep, or copy one text too often; and sounds: every character signal of the
+  two laws of G.711 against the decision values of its tables, which are written out
+  there, numbers of every size from 1 to 32 bits in up to nine channels, the WAVE file
+  read by its header, sounds in files of a host's and of the document's own, and what
+  has no samples.
 - `crates/tinker-pdf/tests/portfolio.rs` — a portfolio with a field of every kind,
   folders in folders and files in them reads back as it was handed over by both save
   modes, every file byte for byte, and one handed back as it reads is the same; files

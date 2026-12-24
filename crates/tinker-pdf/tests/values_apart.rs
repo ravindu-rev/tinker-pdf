@@ -30,6 +30,7 @@ use tinker_pdf::form_batch::{export, ExportFormat};
 use tinker_pdf::form_data::{self, FormData};
 use tinker_pdf::form_detect::create_fields;
 use tinker_pdf::geometry::{self, Insets, PaperSize, Resize};
+use tinker_pdf::media::MediaContent;
 use tinker_pdf::page_objects::{self, ObjectKind};
 use tinker_pdf::portfolio::{PortfolioDetail, PortfolioValue, PortfolioView};
 use tinker_pdf::recolour::{self, DeviceSpace, RecolourOptions};
@@ -338,7 +339,19 @@ fn readings(document: &Document) -> Readings {
         let listed = page.annotation_list();
         say("annotation list", told(&listed));
         say("artworks", told(&page.artworks()));
-        say("media", told(&page.media()));
+        let media = page.media();
+        say("media", told(&media));
+        let sounds = media
+            .iter()
+            .filter_map(|annotation| match &annotation.content {
+                MediaContent::Sound(sound) => sound.as_ref(),
+                _ => None,
+            });
+        let sounds = sounds.map(|sound| {
+            let samples = sound.samples(document);
+            (samples.map(Vec::from_iter), sound.wave(document))
+        });
+        say("sounds", told(&sounds.collect::<Vec<_>>()));
         say("viewports", told(&page.viewports()));
         say("scale", told(&page.scale_at(20.0, 20.0)));
         let measured = (0..listed.annotations.len()).map(|index| page.scale_of(index));
@@ -577,7 +590,7 @@ fn of_everything() -> Vec<u8> {
              /ArtBox [20 20 280 280] \
              /Group << /Type /Group /S /Transparency /CS /DeviceRGB /I true /K false >> \
              /Annots [80 0 R 81 0 R 82 0 R 83 0 R 84 0 R 85 0 R 86 0 R 87 0 R 88 0 R 92 0 R \
-             93 0 R 94 0 R 95 0 R 96 0 R 54 0 R 63 0 R] /B [47 0 R] \
+             93 0 R 94 0 R 95 0 R 96 0 R 54 0 R 63 0 R 18 0 R] /B [47 0 R] \
              /Resources << /Font << /F1 60 0 R /F2 62 0 R /T3 64 0 R >> \
              /ExtGState << /G1 72 0 R >> /Properties << /L0 50 0 R /L1 51 0 R >> \
              /ColorSpace << /Lab [/Lab << /WhitePoint [0.9505 1 1.089] /Range [-100 100 -100 \
@@ -786,6 +799,11 @@ fn of_everything() -> Vec<u8> {
              << /S /GoToE /F (other.pdf) /D [1 /Fit] /T << /R /C /P 0 /A (clip) \
              /T << /R /P >> >> >>] >> >>",
         ),
+        (
+            18,
+            "<< /Type /Annot /Subtype /Sound /Rect [230 275 250 285] /F 4 /Name /Mic \
+             /Sound 19 0 R >>",
+        ),
         // A font of the form's that has its program, which rich text is set in.
         (
             55,
@@ -961,6 +979,11 @@ fn of_everything() -> Vec<u8> {
              xmlns:x='adobe:ns:meta/'><rdf:RDF \
              xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'/></x:xmpmeta>\
              <?xpacket end='w'?>",
+        ),
+        (
+            19,
+            "/Type /Sound /R 11025 /C 2 /B 12 /E /Signed /Filter /ASCIIHexDecode",
+            "123FED 800 7FF>",
         ),
         (65, "", "12 0 0 0 10 10 d1 0 0 10 10 re f"),
         (66, "", "8 0 d0 1 0 0 rg 0 0 4 10 re f"),

@@ -1,14 +1,18 @@
-//! Multimedia (ISO 32000-1 13.2): what a document has for its host to play. Every document here
-//! is written out in its test, and what is expected of it is what the test wrote.
+//! Multimedia (ISO 32000-1 13.2 and 13.3): what a document has for its host to play. Every
+//! document here is written out in its test, and what is expected of it is what the test wrote,
+//! or what a formula that the test writes out makes of that.
+
+use std::sync::Arc;
 
 use tinker_pdf::form_actions::{NamedFile, RenditionOperation};
 use tinker_pdf::media::{
     AnnotationEvent, Asked, ClipData, Fit, MediaAnnotation, MediaContent, MediaOffset,
     MediaRendition, MediaSource, Monitor, NonViable, Offscreen, PlayDuration, PlayWindow,
-    Rendition, RenditionKind, Resizing, Screen, Software, SoftwareIdentifier, TemporaryFiles,
-    WindowAnchor, WindowPosition,
+    Rendition, RenditionKind, Resizing, Screen, Software, SoftwareIdentifier, Sound, SoundEncoding,
+    SoundError, TemporaryFiles, WindowAnchor, WindowPosition,
 };
-use tinker_pdf::{Action, Document, ObjRef, Object, Permissions};
+use tinker_pdf::write::{ExternalFiles, ExternalRefusal};
+use tinker_pdf::{Action, Document, ObjRef, Object, Permissions, ResourceName, ResourceProvider};
 
 /// An object of a file.
 fn object(text: &str) -> Vec<u8> {
@@ -831,4 +835,393 @@ fn what_leads_back_is_cut_and_what_is_copied_is_bounded() {
     };
     let whole = renditions.iter().filter(|rendition| !rendition.incomplete);
     assert!(read.incomplete && (60..64).contains(&whole.count()));
+}
+
+/// The middles of the intervals that a law of G.711 cuts what it codes into, from nought up, where
+/// it has so many of each width one after another. The first of all is nought itself where it is one
+/// wide, as Table 2 has it.
+fn middles(widths: &[(usize, i32)]) -> Vec<i32> {
+    let widths = widths
+        .iter()
+        .flat_map(|(count, width)| vec![*width; *count]);
+    let mut from = 0;
+    let middles = widths.map(|width| {
+        from += width;
+        (2 * from - width) / 2
+    });
+    middles.collect()
+}
+
+/// What each of the 256 character signals of a law stands for, `scale` times. `of` says which one
+/// the interval at a place has, where the sign is 128 above nought and 0 below it.
+fn signals(middles: &[i32], scale: i32, of: impl Fn(u8, u8) -> u8) -> Vec<i32> {
+    let mut values = vec![i32::MAX; 256];
+    for (place, middle) in (0..).zip(middles) {
+        values[usize::from(of(place, 128))] = middle * scale;
+        values[usize::from(of(place, 0))] = -middle * scale;
+    }
+    values
+}
+
+/// `values` of `bits` bits each, the most significant first and none on a byte of its own.
+fn packed(values: &[u32], bits: usize) -> Vec<u8> {
+    let of = |value: &u32| {
+        let value = *value;
+        (0..bits).rev().map(move |at| (value >> at) & 1)
+    };
+    let all: Vec<u32> = values
+        .iter()
+        .flat_map(|value| of(value).collect::<Vec<_>>())
+        .collect();
+    let bytes = all.chunks(8).map(|byte| {
+        let bits = byte.iter().chain(&[0; 7]).take(8);
+        bits.fold(0, |byte, bit| byte << 1 | *bit as u8)
+    });
+    bytes.collect()
+}
+
+/// The sound that is object 5, whose dictionary has these entries.
+#[track_caller]
+fn sound(entries: &str, data: &[u8]) -> (Document, Sound) {
+    let doc = opened("", "[]", &[stream(entries, data)]);
+    let sound = doc.sound(named(5)).expect("a sound");
+    (doc, sound)
+}
+
+/// AN-12.2: the samples of each encoding are what its formulas say they are, for every character
+/// signal of the two laws of ITU-T G.711, whose decision values (Tables 1 and 2 of it) are written
+/// out here, and for unsigned and signed numbers of every size in any number of channels.
+#[test]
+fn sounds_decode_by_the_codec_formulas() {
+    // Table 2: the interval n above nought has the signal 255 - n, and below it 127 - n.
+    let mu_law = middles(&[
+        (1, 1),
+        (15, 2),
+        (16, 4),
+        (16, 8),
+        (16, 16),
+        (16, 32),
+        (16, 64),
+        (16, 128),
+        (16, 256),
+    ]);
+    assert_eq!((mu_law[0], mu_law[1], mu_law[127]), (0, 2, 8031));
+    // Its values are of 14 bits.
+    let mu_law = signals(&mu_law, 4, |n, sign| 127 + sign - n);
+    // Table 1: 128 + n and n, and then every second bit is the other one. They are of 13.
+    let a_law = middles(&[
+        (32, 2),
+        (16, 4),
+        (16, 8),
+        (16, 16),
+        (16, 32),
+        (16, 64),
+        (16, 128),
+    ]);
+    assert_eq!((a_law[0], a_law[1], a_law[127]), (1, 3, 4032));
+    let a_law = signals(&a_law, 8, |n, sign| (sign + n) ^ 0b0101_0101);
+    let every: Vec<u8> = (0..=255).collect();
+    for (name, values) in [("muLaw", mu_law), ("ALaw", a_law)] {
+        // A signal is of eight bits, whatever the dictionary says.
+        for size in ["", "/B 8", "/B 16"] {
+            let (doc, sound) = sound(&format!("/R 8000 /E /{name} {size}"), &every);
+            let samples = sound.samples(&doc).expect("samples");
+            assert_eq!((samples.bits(), samples.len()), (16, 256));
+            assert_eq!(samples.collect::<Vec<_>>(), values, "{name} {size}");
+        }
+    }
+
+    // Numbers, from the least one to the greatest: as many bits of these as there are.
+    for bits in 1..=32_usize {
+        let mask = u32::MAX >> (32 - bits);
+        let stored = [
+            0,
+            1,
+            mask,
+            mask >> 1,
+            (mask >> 1) + 1,
+            0x9E37_79B9,
+            0x3C6E_F372,
+        ];
+        let stored = stored.map(|value: u32| value & mask);
+        let half = 1_i64 << (bits - 1);
+        let unsigned = stored.map(|value| (i64::from(value) - half) as i32);
+        let signed = stored.map(|value| {
+            let value = i64::from(value);
+            (if value < half {
+                value
+            } else {
+                value - 2 * half
+            }) as i32
+        });
+        for (encoding, values) in [
+            ("", unsigned),
+            ("/E /Raw", unsigned),
+            ("/E /Signed", signed),
+        ] {
+            for channels in 1..=9_usize {
+                let entries = format!("/R 11025 /B {bits} /C {channels} {encoding}");
+                let (doc, sound) = sound(&entries, &packed(&stored, bits));
+                let samples = sound.samples(&doc).expect("samples");
+                assert_eq!(samples.bits() as usize, bits);
+                // What fills the last byte is more of them where it is as long as they are, and
+                // what is not a sample of every channel is none.
+                let whole = (7 * bits).div_ceil(8) * 8 / bits / channels * channels;
+                assert_eq!(samples.len(), whole, "{entries}");
+                let read: Vec<i32> = samples.collect();
+                let written = whole.min(values.len());
+                assert_eq!(read[..written], values[..written], "{entries}");
+            }
+        }
+    }
+}
+
+/// The sound of an annotation and of an action, what its dictionary states and the defaults of
+/// Table 294, and why there may be no samples.
+#[test]
+fn a_sound_is_what_its_dictionary_states() {
+    let doc = opened(
+        "",
+        "[<< /Subtype /Sound /Rect [1 2 3 4] /Sound 5 0 R >> \
+            << /Subtype /Sound /Rect [0 0 9 9] /Sound << /R 8000 >> >>]",
+        &[
+            stream(
+                "/Type /Sound /R 22050.5 /C 2 /B 16 /E /Signed",
+                b"\0\x01\xFF\xFE",
+            ),
+            stream("/R (fast) /C 2.5 /B /Eight /E (Signed)", b"\x80\x7F"),
+            object("<< /R 8000 >>"),
+            object("<< /S /Sound /Sound 6 0 R >>"),
+        ],
+    );
+    let listed = doc.page(0).expect("a page").media();
+    let sounds: Vec<_> = listed
+        .iter()
+        .map(|annotation| &annotation.content)
+        .collect();
+    let [MediaContent::Sound(Some(sound)), MediaContent::Sound(None)] = sounds[..] else {
+        panic!("{sounds:?}");
+    };
+    assert_eq!((sound.stream, sound.rate), (named(5), Some(22050.5)));
+    assert_eq!((sound.channels, sound.bits), (2, 16));
+    assert_eq!(sound.encoding, SoundEncoding::Signed);
+    assert_eq!((&sound.compression, &sound.file), (&None, &None));
+    let samples = sound.samples(&doc).expect("samples");
+    assert_eq!(samples.collect::<Vec<_>>(), [1, -2]);
+
+    // The one that an action names, whose entries are not what their table has them be.
+    let actions = doc.action_chain(&Object::Ref(named(8)));
+    let [Action::Sound {
+        sound: Some(sound), ..
+    }] = &actions[..]
+    else {
+        panic!("{actions:?}");
+    };
+    let sound = doc.sound(*sound).expect("a sound");
+    assert_eq!((sound.rate, sound.channels, sound.bits), (None, 1, 8));
+    assert_eq!(sound.encoding, SoundEncoding::Raw);
+    let samples = sound.samples(&doc).expect("samples");
+    assert_eq!(samples.collect::<Vec<_>>(), [0, -1]);
+    assert_eq!(doc.sound(named(7)), None, "a dictionary is no sound");
+    assert_eq!(doc.sound(named(70)), None);
+}
+
+/// Why there are no samples, or no file of them: the first thing of a sound that nothing says how to
+/// read, or that a WAVE file has no room for.
+#[test]
+fn a_sound_without_samples_says_why() {
+    let why = |entries: &str, data: &[u8]| {
+        let (doc, sound) = sound(entries, data);
+        let samples = sound
+            .samples(&doc)
+            .map(|samples| samples.collect::<Vec<_>>());
+        (samples, sound.wave(&doc).map(|file| file.len()))
+    };
+    let both = |refusal: SoundError| (Err(refusal.clone()), Err(refusal));
+    let four = [0x80, 0x81, 0x82, 0x83];
+    assert_eq!(
+        why("/R 8000 /CO /ADPCM", &four),
+        both(SoundError::Compressed("ADPCM".to_owned()))
+    );
+    assert_eq!(
+        why("/R 8000 /E /MP3", &four),
+        both(SoundError::Encoding("MP3".to_owned()))
+    );
+    for bits in [0, -8, 33, i64::MAX] {
+        let entries = format!("/R 8000 /B {bits}");
+        assert_eq!(why(&entries, &four), both(SoundError::Bits(bits)));
+    }
+    for channels in [0, -1, i64::MIN] {
+        let entries = format!("/R 8000 /C {channels}");
+        assert_eq!(why(&entries, &four), both(SoundError::Channels(channels)));
+    }
+    assert_eq!(
+        why(
+            "/R 8000 /Filter /FlateDecode /DecodeParms << /Predictor 15 /Columns 0 >>",
+            &four
+        ),
+        both(SoundError::Unreadable)
+    );
+    // Samples there are, and no file of them.
+    let read = Ok(vec![0, 1, 2, 3]);
+    for rate in ["", "/R 0", "/R -8000", "/R 0.4", "/R 5000000000"] {
+        assert_eq!(why(rate, &four), (read.clone(), Err(SoundError::Rate)));
+    }
+    let many = 40_000;
+    let entries = format!("/R 8000 /B 16 /C {many}");
+    assert_eq!(
+        why(&entries, &four),
+        (Ok(vec![]), Err(SoundError::Channels(many)))
+    );
+    assert_eq!(
+        SoundError::Bits(33).to_string(),
+        "it says that a sample has 33 bits"
+    );
+}
+
+/// The WAVE file of a sound: what its header says, and the samples as such a file has them, which
+/// are unsigned in one byte and signed in more, the least byte first and as loud as they were.
+#[test]
+fn a_wave_file_has_the_samples() {
+    let file = |entries: &str, data: &[u8]| {
+        let (doc, sound) = sound(entries, data);
+        sound.wave(&doc).expect("a file")
+    };
+    let short = |file: &[u8], at: usize| u32::from(file[at]) | u32::from(file[at + 1]) << 8;
+    let long = |file: &[u8], at: usize| short(file, at) | short(file, at + 2) << 16;
+    let check = |file: &[u8], [channels, rate, bytes]: [u32; 3], data: &[u8]| {
+        assert_eq!((&file[..4], &file[8..16]), (&b"RIFF"[..], &b"WAVEfmt "[..]));
+        assert_eq!(long(file, 4) as usize, file.len() - 8);
+        assert_eq!((long(file, 16), short(file, 20)), (16, 1), "PCM");
+        assert_eq!((short(file, 22), long(file, 24)), (channels, rate));
+        assert_eq!(long(file, 28), channels * rate * bytes);
+        assert_eq!(
+            (short(file, 32), short(file, 34)),
+            (channels * bytes, 8 * bytes)
+        );
+        assert_eq!(
+            (&file[36..40], long(file, 40) as usize),
+            (&b"data"[..], data.len())
+        );
+        assert_eq!(file[44..44 + data.len()], *data);
+        // A chunk of an odd length has a byte more, that is none of it.
+        assert_eq!(file.len(), 44 + data.len() + data.len() % 2);
+        assert!(file[44 + data.len()..].iter().all(|byte| *byte == 0));
+    };
+    check(
+        &file("/R 11025", &[0x00, 0x80, 0xFF]),
+        [1, 11025, 1],
+        &[0x00, 0x80, 0xFF],
+    );
+    check(
+        &file("/R 22050 /C 2 /E /Signed", &[0x00, 0x80, 0x7F, 0xFF, 0x01]),
+        [2, 22050, 1],
+        &[0x80, 0x00, 0xFF, 0x7F],
+    );
+    check(
+        &file(
+            "/R 44099.6 /B 16 /C 2 /E /Signed",
+            &[0x12, 0x34, 0xFE, 0xDC],
+        ),
+        [2, 44100, 2],
+        &[0x34, 0x12, 0xDC, 0xFE],
+    );
+    check(
+        &file("/R 8000 /B 16", &[0x80, 0x01, 0x00, 0x00]),
+        [1, 8000, 2],
+        &[0x01, 0x00, 0x00, 0x80],
+    );
+    // 0x123 and 0xFED, of twelve bits.
+    check(
+        &file("/R 8000 /B 12 /E /Signed", &[0x12, 0x3F, 0xED]),
+        [1, 8000, 2],
+        &[0x30, 0x12, 0xD0, 0xFE],
+    );
+    check(
+        &file("/R 96000 /B 24 /E /Signed", &[0x12, 0x34, 0x56]),
+        [1, 96000, 3],
+        &[0x56, 0x34, 0x12],
+    );
+    // -8031, the farthest that the law goes, of fourteen bits.
+    check(
+        &file("/R 8000 /E /muLaw", &[0x00]),
+        [1, 8000, 2],
+        &(-8031_i16 * 4).to_le_bytes(),
+    );
+}
+
+/// A sound in a file of its own is the file, as its host has it or as the document has it, and none
+/// of its samples are read.
+#[test]
+fn a_sound_in_another_file_is_the_file() {
+    struct Shelf;
+    impl ResourceProvider for Shelf {
+        fn resource(&self, name: &ResourceName) -> Option<Vec<u8>> {
+            let ResourceName::Beside(path) = name else {
+                return None;
+            };
+            match path.as_str() {
+                "sounds/bell.wav" => Some(b"RIFF of a bell".to_vec()),
+                "sounds/bell.hex" => Some(b"52 49 46 46>".to_vec()),
+                "sounds/bell.zip" => Some(b"none of it".to_vec()),
+                _ => None,
+            }
+        }
+    }
+    let files = ExternalFiles::new(Arc::new(Shelf));
+    let had = |entries: &str| {
+        let objects = [
+            stream(entries, b"what a reader passes over"),
+            stream("/Type /EmbeddedFile", b".snd of a bell"),
+        ];
+        let doc = opened("", "[]", &objects);
+        let sound = doc.sound(named(5)).expect("a sound");
+        let data = sound.file_data(&doc, &files);
+        let file = sound.file.clone();
+        let samples = sound.samples(&doc).map(drop);
+        assert_eq!(samples, sound.wave(&doc).map(drop));
+        (file, samples, data)
+    };
+
+    let (file, samples, data) = had("/F (sounds/bell.wav) /R 8000 /E /None");
+    let file = file.expect("a file");
+    assert_eq!(
+        (file.filename.as_deref(), file.stream),
+        (Some("sounds/bell.wav"), None)
+    );
+    assert_eq!(samples, Err(SoundError::External));
+    assert_eq!(data.as_deref(), Ok(&b"RIFF of a bell"[..]));
+
+    let (_, _, data) = had("/F (sounds/bell.hex) /FFilter /ASCIIHexDecode");
+    assert_eq!(data.as_deref(), Ok(&b"RIFF"[..]));
+
+    let (_, _, data) = had("/F (sounds/bell.zip) /FFilter /FlateDecode \
+            /FDecodeParms << /Predictor 15 /Columns 0 >>");
+    assert_eq!(data, Err(SoundError::Unreadable));
+
+    let (file, samples, data) = had("/F << /F (bell.au) /EF << /F 6 0 R >> >>");
+    assert_eq!(file.and_then(|file| file.stream), Some(named(6)));
+    assert_eq!(samples, Err(SoundError::External));
+    assert_eq!(data.as_deref(), Ok(&b".snd of a bell"[..]));
+
+    let name = ResourceName::Beside("no.wav".to_owned());
+    let (_, _, data) = had("/F (no.wav)");
+    assert_eq!(
+        data,
+        Err(SoundError::File(ExternalRefusal::Missing { name }))
+    );
+    let (file, samples, data) = had("/F 7");
+    assert_eq!(
+        file.map(|file| (file.stream, file.outside)),
+        Some((None, None))
+    );
+    assert_eq!(samples, Err(SoundError::External));
+    assert_eq!(data, Err(SoundError::File(ExternalRefusal::Unnamed)));
+
+    // One that is in the document is in no other file.
+    let (file, samples, data) = had("/F null /R 8000");
+    assert_eq!(
+        (file, samples, data),
+        (None, Ok(()), Err(SoundError::Internal))
+    );
 }

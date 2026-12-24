@@ -89,8 +89,8 @@ const RESIZINGS: [Resizing; 3] = [Resizing::None, Resizing::KeepingShape, Resizi
 
 /// Reads what media there are, and pays for what it copies out of the document.
 pub(super) struct Reader<'r> {
-    doc: &'r CosDocument,
-    copies: Copies,
+    pub(super) doc: &'r CosDocument,
+    pub(super) copies: Copies,
     /// How many dictionaries lay deeper than is followed.
     cut: usize,
     /// The renditions and clips that what is being read is in, `None` for one that is not
@@ -121,7 +121,7 @@ impl<'r> Reader<'r> {
 
     /// Pays for reading `dict` into `size` bytes: for those, and for its entries, all of
     /// which are looked through for each that is read.
-    fn pays(&mut self, dict: &Dict, size: usize) -> bool {
+    pub(super) fn pays(&mut self, dict: &Dict, size: usize) -> bool {
         let entries = dict.len().saturating_mul(size_of::<(Name, Object)>());
         self.copies.charge(size.saturating_add(entries))
     }
@@ -143,12 +143,19 @@ impl<'r> Reader<'r> {
         dict: &Dict,
     ) -> Option<MediaAnnotation> {
         let lost = self.lost();
-        let content = match &*name_of(self.doc, dict, b"Subtype")? {
-            b"Screen" if self.pays(dict, size_of::<MediaAnnotation>()) => {
-                MediaContent::Screen(self.screen(dict))
-            }
-            _ => return None,
-        };
+        let read: fn(&mut Self, &Dict) -> MediaContent =
+            match &*name_of(self.doc, dict, b"Subtype")? {
+                b"Screen" => |reader, dict| MediaContent::Screen(reader.screen(dict)),
+                b"Sound" => |reader, dict| {
+                    let sound = dict.get(reader.doc.intern(b"Sound"));
+                    MediaContent::Sound(sound.and_then(|sound| reader.sound(sound)))
+                },
+                _ => return None,
+            };
+        if !self.pays(dict, size_of::<MediaAnnotation>()) {
+            return None;
+        }
+        let content = read(self, dict);
         Some(MediaAnnotation {
             annotation,
             rect: rect_of(self.doc, dict),
@@ -187,8 +194,14 @@ impl<'r> Reader<'r> {
         Screen { title, actions }
     }
 
-    /// The file that `entry` specifies.
-    fn file(&mut self, entry: &Object) -> Option<MediaFile> {
+    /// The file that `entry` specifies, where that says which one it is.
+    pub(super) fn file(&mut self, entry: &Object) -> Option<MediaFile> {
+        let file = self.specified(entry)?;
+        (file.stream.is_some() || file.outside.is_some()).then_some(file)
+    }
+
+    /// What `entry` says of a file, which may be nothing. `None` where it cannot be paid for.
+    pub(super) fn specified(&mut self, entry: &Object) -> Option<MediaFile> {
         let doc = self.doc;
         let mut held = None;
         let object = followed(doc, entry, &mut held);
@@ -212,14 +225,13 @@ impl<'r> Reader<'r> {
             };
             self.copies.charge(cost)
         });
-        let file = MediaFile {
+        Some(MediaFile {
             specification: entry.as_objref().filter(|_| object.as_dict().is_some()),
             filename,
             description: self.text(dict, b"Desc"),
             stream: embedded_stream(doc, dict),
             outside,
-        };
-        (file.stream.is_some() || file.outside.is_some()).then_some(file)
+        })
     }
 
     /// The text that the array at `key` has in several languages.

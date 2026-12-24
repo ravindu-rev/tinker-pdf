@@ -23,6 +23,7 @@
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 
+use tinker_pdf::media::MediaContent;
 use tinker_pdf::{Document, RenderOptions};
 
 fuzz_target!(|data: &[u8]| {
@@ -108,8 +109,13 @@ fuzz_target!(|data: &[u8]| {
     }
     // 13.2's media: what the page's annotations have for a host to play, and the
     // renditions the document names, copied within a budget of the listing's, as
-    // deep in one another as the input has them.
-    let _ = page.media();
+    // deep in one another as the input has them; and 13.3's sounds, decoded.
+    for annotation in page.media() {
+        if let MediaContent::Sound(Some(sound)) = annotation.content {
+            let _ = sound.samples(&doc).map(|samples| samples.take(1 << 20).last());
+            let _ = sound.wave(&doc);
+        }
+    }
     for named in doc.renditions() {
         let _ = named.rendition.choose(&mut |_| true);
     }

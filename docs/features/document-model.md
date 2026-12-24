@@ -263,8 +263,8 @@ what its table lists (`every_action_type_reads_into_its_arm`), in the types that
   names put into the form by `import_data` ([forms](forms.md));
 - `JavaScript` has a script, read within the bounds of the form's ([forms](forms.md)).
 
-What a rendition action plays is read by `Document::rendition`
-([editing](editing.md), "Multimedia").
+What a rendition action plays is read by `Document::rendition`, and the sound of a
+sound action by `Document::sound` ([editing](editing.md), "Multimedia").
 
 An entry that is not there, or is not what its table has it be, is the default the table
 states, and `None` where it states none. An action of another type is `Action::Other` with
@@ -725,10 +725,10 @@ as a `FileSpec` — `/UF` before `/F`, `/Desc`, the embedded stream), `Sound`
 `Page::media()`'s, [editing](editing.md)), `Widget` (188), `PrinterMark`,
 `TrapNet`, `Watermark` (190), `Redact` (191), `ThreeD` (13.6.2), and ISO
 32000-2's `Projection` and `RichMedia`. What is referenced rather than read —
-a sound, a movie, 3D artwork (`Page::artworks()` reads it,
-[editing](editing.md)), rich media, a redaction's overlay — is a
-`Linked`: the reference, or `Direct` for one written inline. Geometry that is
-not what its table says is not half read: a partial quad, an odd vertex, a
+a sound (`Page::media()` reads it, [editing](editing.md)), a movie, 3D artwork
+(`Page::artworks()` reads it, [editing](editing.md)), rich media, a redaction's
+overlay — is a `Linked`: the reference, or `Direct` for one written inline. Geometry
+that is not what its table says is not half read: a partial quad, an odd vertex, a
 non-number in an ink path, a `/L` of three numbers, a `/Path` with a step of three
 each come back as nothing.
 `carries_required()` says whether the entries the family's table marks

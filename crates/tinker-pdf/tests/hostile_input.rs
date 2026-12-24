@@ -18,6 +18,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use tinker_pdf::media::{MediaContent, Sound};
 use tinker_pdf::three_d::scene::Budget;
 use tinker_pdf::three_d::ArtworkRendering;
 use tinker_pdf::{Action, Document, RenderOptions, RenderWarning, ShreddedSource, SliceSource};
@@ -360,15 +361,27 @@ fn exercise(bytes: Vec<u8>) {
         }
         // 13.2: what the page's annotations have for a host to play, each by itself
         // too, and the renditions that their actions name, with the medium of each that
-        // a host is to play that can play them all.
+        // a host is to play that can play them all; and 13.3's sounds, decoded.
+        let play = |sound: Option<Sound>| {
+            let decoded = sound.map(|sound| (sound.samples(&doc), sound.wave(&doc)));
+            // As many as a small file does not have.
+            let samples = decoded.and_then(|(samples, _)| samples.ok());
+            let _ = samples.map(|samples| samples.take(1 << 20).last());
+        };
         for media in page.media() {
             let _ = media.annotation.and_then(|r| doc.media(r));
             for action in media.annotation.map_or(Vec::new(), |r| doc.actions_of(r)) {
-                let Action::Rendition(action) = action else {
-                    continue;
-                };
-                let rendition = action.rendition.and_then(|of| doc.rendition(&of));
-                let _ = rendition.is_some_and(|of| of.choose(&mut |_| true).is_some());
+                match action {
+                    Action::Rendition(action) => {
+                        let rendition = action.rendition.and_then(|of| doc.rendition(&of));
+                        let _ = rendition.is_some_and(|of| of.choose(&mut |_| true).is_some());
+                    }
+                    Action::Sound { sound, .. } => play(sound.and_then(|of| doc.sound(of))),
+                    _ => {}
+                }
+            }
+            if let MediaContent::Sound(sound) = media.content {
+                play(sound);
             }
         }
         // 13.6: what the page's 3D annotations show, and their artwork decoded
