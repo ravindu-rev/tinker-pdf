@@ -3791,10 +3791,15 @@ found first, their glyph sets unioned, and the stream left whole if any one of
 those fonts is one this pass will not bound. The fonts are found among the
 objects the editor has, a page brought in from another document as well as the
 file's own, by the `/Type /Font` that 9.5 requires of one or by a resource
-dictionary that names them as one. Two streams that hold one program are one
-as well: pages brought in one by one from a document each bring a copy of the
-faces they share, and every font of the copies then names the first of them,
-the others going and `SubsetReport::joined` naming them
+dictionary that names them as one. A composite font may have its descendant
+written in its own array (Table 121), and a descriptor, which has to be an
+object, is read where it is none: either is made an object of its own first, so
+that the font is cut, named and counted among those of a program like any other
+(`a_font_with_a_part_inside_it_is_cut_like_any_other`,
+`a_program_is_cut_for_a_font_with_a_part_inside_it_as_well`). Two streams that
+hold one program are one as well: pages brought in one by one from a document
+each bring a copy of the faces they share, and every font of the copies then
+names the first of them, the others going and `SubsetReport::joined` naming them
 (`the_programs_of_pages_brought_in_are_cut_and_equal_ones_are_one`).
 
 **Each stream is decoded once a pass.** The walk and the cut are one

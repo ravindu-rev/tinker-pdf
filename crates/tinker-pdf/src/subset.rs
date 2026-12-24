@@ -1774,16 +1774,29 @@ struct Job {
 }
 
 /// The programs that the fonts among the objects `numbers` name, each with what
-/// the walk says is drawn through it; those `written` aside.
+/// the walk says is drawn through it; those `written` aside. A font with a part
+/// of it inside it has that set apart ([`set_apart`]), and is one like any other
+/// from then on.
 fn jobs_of(
-    editor: &DocumentEditor,
+    editor: &mut DocumentEditor,
     doc: &Arc<CosDocument>,
     numbers: &[u32],
     usage: &Usage,
     written: &BTreeSet<ObjRef>,
 ) -> BTreeMap<ObjRef, Job> {
+    let mut found = sweep(editor, doc, numbers, &usage.seen);
+    if !found.inline.is_empty() {
+        for font in &found.inline {
+            set_apart(editor, *font);
+        }
+        let inline: Vec<u32> = found.inline.iter().map(|font| font.num).collect();
+        let apart = sweep(editor, doc, &inline, &usage.seen);
+        found.sites.extend(apart.sites);
+        crate::sort::by_key(&mut found.sites, |site| site.font.num);
+    }
+    let editor = &*editor;
     let mut jobs: BTreeMap<ObjRef, Job> = BTreeMap::new();
-    for site in sweep(editor, doc, numbers, &usage.seen) {
+    for site in found.sites {
         let Some(program) = program_of(editor, doc, &site) else {
             continue;
         };
@@ -2133,6 +2146,15 @@ fn says_font(editor: &DocumentEditor, dict: &Dict) -> bool {
     named_at(editor, dict, b"Type").as_deref() == Some(b"Font".as_slice())
 }
 
+/// The fonts that embed a program, as [`sweep`] finds them.
+#[derive(Default)]
+struct Swept {
+    sites: Vec<Site>,
+    /// Those whose descendant or descriptor is written inside the dictionary
+    /// that has it, so that there is no object of it to name.
+    inline: Vec<ObjRef>,
+}
+
 /// Every font dictionary among `numbers` that embeds a program: each object
 /// that says it is a font, and each of `seen`, which a resource dictionary
 /// names as one.
@@ -2145,8 +2167,8 @@ fn sweep(
     doc: &Arc<CosDocument>,
     numbers: &[u32],
     seen: &BTreeSet<ObjRef>,
-) -> Vec<Site> {
-    let mut sites: Vec<Site> = Vec::new();
+) -> Swept {
+    let mut found = Swept::default();
     let mut descendants: HashSet<u32> = HashSet::new();
 
     for &number in numbers {
@@ -2168,39 +2190,42 @@ fn sweep(
 
         // 9.7.6: a Type 0 font has no descriptor of its own; the descendant
         // carries it, and both dictionaries name the face.
-        let descendant = if subtype.as_deref() == Some(b"Type0".as_slice()) {
-            let array = editor.resolve_key(dict, doc.intern(b"DescendantFonts"));
-            array
-                .as_array()
-                .and_then(|items| items.first().and_then(Object::as_objref))
+        let stated = if subtype.as_deref() == Some(b"Type0".as_slice()) {
+            let array = editor.resolve_key(dict, Name::DESCENDANT_FONTS);
+            array.as_array().and_then(<[Object]>::first).cloned()
         } else {
             None
         };
+        let descendant = stated.as_ref().and_then(|of| editor.object_named(of));
         if let Some(descendant) = descendant {
             descendants.insert(descendant.num);
         }
 
-        let holder = match descendant {
-            Some(descendant) => match editor.get(descendant).and_then(|o| o.as_dict().cloned()) {
-                Some(dict) => dict,
+        let holder = stated.as_ref().map(|of| editor.resolve(of));
+        let holder = match &holder {
+            Some(holder) => match holder.as_dict() {
+                Some(holder) => holder,
                 None => continue,
             },
-            None => dict.clone(),
+            None => dict,
         };
-        let Some(descriptor) = holder.get_ref(doc.intern(b"FontDescriptor")) else {
+        let Some(descriptor) = holder.get(Name::FONT_DESCRIPTOR) else {
             continue;
         };
-        let face = named_at(editor, &holder, b"BaseFont");
+        let face = named_at(editor, holder, b"BaseFont");
         let face = face.map_or_else(|| base_font.clone(), |name| name.to_vec());
-        let Some(descriptor_dict) = editor.get(descriptor).and_then(|o| o.as_dict().cloned())
-        else {
+        let described = editor.resolve(descriptor);
+        let Some(key) = described.as_dict().and_then(|of| program_key(doc, of)) else {
             continue;
         };
-        let Some(key) = program_key(doc, &descriptor_dict) else {
+        let descriptor = editor.object_named(descriptor);
+        let is_apart = descendant.is_some() == stated.is_some();
+        let Some(descriptor) = descriptor.filter(|_| is_apart) else {
+            found.inline.push(reference);
             continue;
         };
 
-        sites.push(Site {
+        found.sites.push(Site {
             font: reference,
             descendant,
             descriptor,
@@ -2213,8 +2238,62 @@ fn sweep(
     // A descendant CIDFont is a font dictionary in its own right and was swept
     // as one. It is not a font any resource dictionary names, so keeping it
     // would make every composite font's program `ScopeNotWalked`.
-    sites.retain(|site| !descendants.contains(&site.font.num));
-    sites
+    let is_named = |font: &ObjRef| !descendants.contains(&font.num);
+    found.sites.retain(|site| is_named(&site.font));
+    found.inline.retain(is_named);
+    found
+}
+
+/// Makes the descendant and the descriptor of the font at `font` objects of
+/// their own, where they stand inside the dictionary that has them
+/// ([`Swept::inline`]), and has that name them.
+///
+/// Table 121 has the descendant in an array, by a reference or not; a
+/// descriptor has to be an object (Tables 111 and 117), and is read where it
+/// is none. The program such a font names is cut for what it shows as well, and
+/// the font takes the name of the cut.
+fn set_apart(editor: &mut DocumentEditor, font: ObjRef) {
+    let dict_at = |editor: &DocumentEditor, at: ObjRef| match editor.get(at) {
+        Some(Object::Dict(dict)) => Some(dict),
+        _ => None,
+    };
+    let Some(mut dict) = dict_at(editor, font) else {
+        return;
+    };
+    let subtype = named_at(editor, &dict, b"Subtype");
+    let is_composite = subtype.as_deref() == Some(b"Type0".as_slice());
+    let mut holder = font;
+    let stated = dict.get(Name::DESCENDANT_FONTS).cloned();
+    if let Some(stated) = stated.filter(|_| is_composite) {
+        let array = editor.resolve(&stated);
+        let mut array = array.as_array().map(<[Object]>::to_vec).unwrap_or_default();
+        match array.first_mut() {
+            Some(first @ Object::Dict(_)) => {
+                holder = editor.allocate();
+                let descendant = std::mem::replace(first, Object::Ref(holder));
+                editor.put_stated(holder, descendant);
+                match editor.object_named(&stated) {
+                    Some(list) => editor.put(list, Object::Array(array)),
+                    None => {
+                        dict.insert(Name::DESCENDANT_FONTS, Object::Array(array));
+                        editor.put(font, Object::Dict(dict));
+                    }
+                }
+            }
+            Some(first) => holder = editor.object_named(first).unwrap_or(font),
+            None => {}
+        }
+    }
+    let Some(mut dict) = dict_at(editor, holder) else {
+        return;
+    };
+    let descriptor = dict.get(Name::FONT_DESCRIPTOR);
+    if let Some(descriptor @ Object::Dict(_)) = descriptor.cloned() {
+        let at = editor.allocate();
+        editor.put_stated(at, descriptor);
+        dict.insert(Name::FONT_DESCRIPTOR, Object::Ref(at));
+        editor.put(holder, Object::Dict(dict));
+    }
 }
 
 /// Font programs the document embeds that no font dictionary reaches.
@@ -2835,7 +2914,7 @@ impl Sites {
     fn with(editor: &DocumentEditor, silent: BTreeSet<ObjRef>) -> Sites {
         let doc = editor.shared_document();
         let mut by_program: BTreeMap<ObjRef, Vec<Site>> = BTreeMap::new();
-        for site in sweep(editor, &doc, &objects(editor), &silent) {
+        for site in sweep(editor, &doc, &objects(editor), &silent).sites {
             if let Some(program) = program_of(editor, &doc, &site) {
                 by_program.entry(program).or_default().push(site);
             }
@@ -4796,6 +4875,164 @@ mod identity_and_naming {
         for (_, dict) in font_dicts(&doc) {
             let name = base_font(&doc, &dict);
             assert_eq!(String::from_utf8_lossy(&name), named);
+        }
+    }
+}
+
+/// A composite font may have its descendant written in its `/DescendantFonts`
+/// (Table 121), and a descriptor, which has to be an object, is read where it is
+/// none. Of either there is no object for the pass to name, so it makes one.
+#[cfg(test)]
+mod parts_inside_a_font {
+    use super::tests_support::*;
+    use super::*;
+
+    use tinker_pdf_cos::Glyph;
+
+    /// How many references lead to the array that has the descendant, to the
+    /// descendant and to the descriptor: none where a part is written where it
+    /// is stated, and more than one where an object names the object.
+    type Leading = [usize; 3];
+
+    const SHAPES: [Leading; 5] = [[0, 0, 1], [0, 0, 0], [0, 1, 0], [2, 0, 0], [0, 2, 2]];
+
+    /// `value` as its holder is to state it, for so many references to lead to it.
+    fn stated(editor: &mut DocumentEditor, value: Object, leading: usize) -> Object {
+        (0..leading).fold(value, |value, _| {
+            let at = editor.allocate();
+            editor.put(at, value);
+            Object::Ref(at)
+        })
+    }
+
+    fn dict_at(editor: &DocumentEditor, at: ObjRef) -> Dict {
+        match editor.get(at) {
+            Some(Object::Dict(dict)) => dict,
+            other => panic!("a dictionary, not {other:?}"),
+        }
+    }
+
+    /// The font at `font` with its parts led to as `leading` says, and the objects
+    /// they were.
+    fn led_to(
+        editor: &mut DocumentEditor,
+        font: ObjRef,
+        [list, descendant, descriptor]: Leading,
+    ) -> (Dict, Vec<ObjRef>) {
+        let mut dict = dict_at(editor, font);
+        let descendants = editor.resolve_key(&dict, Name::DESCENDANT_FONTS);
+        let of = descendants
+            .as_array()
+            .and_then(|of| of.first()?.as_objref());
+        let mut holder = of.map_or_else(|| dict.clone(), |of| dict_at(editor, of));
+        let described = holder.get_ref(Name::FONT_DESCRIPTOR).expect("a descriptor");
+        let own = Object::Dict(dict_at(editor, described));
+        holder.insert(Name::FONT_DESCRIPTOR, stated(editor, own, descriptor));
+        let Some(of) = of else {
+            return (holder, vec![described]);
+        };
+        let of_the_font = stated(editor, Object::Dict(holder), descendant);
+        let array = stated(editor, Object::Array(vec![of_the_font]), list);
+        dict.insert(Name::DESCENDANT_FONTS, array);
+        (dict, vec![of, described])
+    }
+
+    /// A page that shows `text` in a composite font over the whole face.
+    #[track_caller]
+    fn page_of(face: &[u8], text: &str) -> DocumentEditor {
+        let mut builder = DocumentBuilder::new();
+        builder.set_subset_fonts(false);
+        assert!(builder.add_cid_font(b"F0", b"LiberationSerif", face));
+        let letters: Vec<String> = text.chars().map(String::from).collect();
+        let glyphs = letters
+            .iter()
+            .zip(text.chars())
+            .map(|(text, letter)| Glyph {
+                id: glyph_of(face, letter),
+                text,
+            });
+        let glyphs: Vec<Glyph<'_>> = glyphs.collect();
+        builder.add_page(300.0, 100.0, |page| {
+            assert!(page.glyphs(b"F0", 24.0, 20.0, 60.0, &glyphs));
+        });
+        let bytes = builder.finish();
+        written_support::authored("a page in a composite font", &bytes);
+        DocumentEditor::new(open(bytes))
+    }
+
+    fn composite(editor: &DocumentEditor) -> ObjRef {
+        let doc = editor.document();
+        let mut fonts = font_dicts(doc).into_iter();
+        let font = fonts.find(|(_, dict)| dict.contains_key(Name::DESCENDANT_FONTS));
+        font.expect("a composite font").0
+    }
+
+    /// The document `own` with its fonts cut: one program for `glyphs` glyphs,
+    /// nothing left whole, every font of it under one tag, and the same picture.
+    #[track_caller]
+    fn cut_for(own: Vec<u8>, glyphs: usize, case: &str) {
+        let (after, report) = subset(own.clone());
+        assert_eq!(report.untouched, [], "{case}");
+        let [cut] = report.subsetted.as_slice() else {
+            panic!("one program, {case}: {report:?}");
+        };
+        assert_eq!(cut.glyphs, glyphs, "{case}");
+        assert!(cut.after * 4 < cut.before, "{case}: {cut:?}");
+        let (is, was) = (render(after.clone()), render(own));
+        assert!(is.data == was.data, "{case}: it draws something else");
+        assert!(was.data.iter().any(|byte| *byte < 200), "{case}: no ink");
+        let doc = open(after);
+        let tag = &cut.base_font.as_bytes()[..7];
+        for (at, dict) in font_dicts(&doc) {
+            let name = base_font(&doc, &dict);
+            assert!(name.starts_with(tag), "{case}: {at:?} is another cut");
+        }
+    }
+
+    /// A program that two fonts name is cut for what both show, however the parts
+    /// of one of them are stated.
+    #[test]
+    fn a_program_is_cut_for_a_font_with_a_part_inside_it_as_well() {
+        let face = face();
+        for leading in SHAPES {
+            let mut editor = page_of(&face, "agate");
+            let first = composite(&editor);
+            let (dict, _) = led_to(&mut editor, first, leading);
+            let other = editor.allocate();
+            editor.put(other, Object::Dict(dict));
+            let name = editor.add_resource(0, b"Font", b"F", Object::Ref(other));
+            let name = String::from_utf8(name.expect("a name")).expect("ASCII");
+            let codes = "onyx".chars().map(|letter| glyph_of(&face, letter));
+            let codes: String = codes.map(|code| format!("{code:04X}")).collect();
+            let shown = format!("BT /{name} 24 Tf 20 20 Td <{codes}> Tj ET");
+            assert!(editor.append_content(0, shown.as_bytes()));
+            cut_for(saved(&editor), 8, &format!("{leading:?}"));
+        }
+    }
+
+    /// The program that such a font alone names is cut for what it shows.
+    #[test]
+    fn a_font_with_a_part_inside_it_is_cut_like_any_other() {
+        let face = face();
+        for leading in SHAPES {
+            let mut editor = page_of(&face, "agate");
+            let font = composite(&editor);
+            let (dict, were) = led_to(&mut editor, font, leading);
+            editor.put(font, Object::Dict(dict));
+            for part in were {
+                editor.delete(part);
+            }
+            cut_for(saved(&editor), 4, &format!("{leading:?}"));
+        }
+        for descriptor in [0, 2] {
+            let mut editor = DocumentEditor::new(open(whole_face_document(&[(40.0, "agate")])));
+            let font = only_font(editor.document());
+            let (dict, were) = led_to(&mut editor, font, [0, 0, descriptor]);
+            editor.put(font, Object::Dict(dict));
+            for part in were {
+                editor.delete(part);
+            }
+            cut_for(saved(&editor), 4, &format!("a simple font, {descriptor}"));
         }
     }
 }
