@@ -570,7 +570,7 @@ pub(super) fn split_by(options: &Options, by: &str) -> Result<Vec<String>, Strin
         let saved = piece.save(&doc, &save);
         let saved = saved.map_err(|error| format!("{path}: {error}"))?;
         let file = format!("{dir}/{stem}-{}.pdf", piece.name);
-        lines.extend(write_saved(&file, piece.pages.len(), &saved)?);
+        lines.extend(write_saved(&save, &file, piece.pages.len(), &saved)?);
     }
     Ok(lines)
 }

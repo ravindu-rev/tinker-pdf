@@ -828,6 +828,11 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "html_in_a_box_is_the_same_on_every_target",
     },
+    // ED-24.6: the file of one page written by the preset that leaves the least.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "an_optimised_document_is_the_same_bytes_on_every_target",
+    },
 ];
 
 /// `cargo xtask determinism`: the roster against its files.

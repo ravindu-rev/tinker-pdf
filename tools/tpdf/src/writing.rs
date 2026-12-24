@@ -1,9 +1,9 @@
 //! The write half: `merge`, `convert`, `split`, `collate`, `rotate`,
 //! `encrypt`, `decrypt`, `attach`, `stamp`, `overlay`, `impose`, `sanitise`,
-//! `clean`, `repair`, `outline-text`, `recolour`, `trim`, `header-footer`,
-//! `bates` and `watermark` — the commands that write a document out again — and
-//! `create`, which writes one that was not there. `header-footer`, `bates` and
-//! `watermark` are in a module of their own, [`furniture`], and `collate`,
+//! `clean`, `repair`, `outline-text`, `recolour`, `trim`, `optimise`,
+//! `header-footer`, `bates` and `watermark` — the commands that write a document out
+//! again — and `create`, which writes one that was not there. `header-footer`, `bates`
+//! and `watermark` are in a module of their own, [`furniture`], and `collate`,
 //! `overlay` and `impose` are in [`assembly`].
 //!
 //! Each is a wrapper over the facade (ruling 11): what a command decides,
@@ -18,7 +18,8 @@
 //! [`Document::repaired`] with [`tinker_pdf::structure::repair`],
 //! [`tinker_pdf::outline_text::apply`], [`tinker_pdf::recolour::apply`],
 //! [`tinker_pdf::trim::apply`] or [`tinker_pdf::trim::auto_crop`], or
-//! none at all for the two that only change the cipher — and saves through
+//! none at all for the two that only change the cipher and for `optimise`, whose
+//! [`Preset`] is save options — and saves through
 //! [`tinker_pdf::write::save`], the facade's save door. That door is the one
 //! that carries the font policy, so **every one of these takes
 //! `--font-policy`**, and subsets by default because the facade does: the
@@ -30,7 +31,8 @@
 //!
 //! The same door carries the image policy, and so every command takes that
 //! too — `--images`, `--bilevel` and `--max-ppi`, [`image_policy`] — off
-//! unless one is given, as the facade's [`ImagePolicy::Keep`] is.
+//! unless one is given, as the facade's [`ImagePolicy::Keep`] is, or under
+//! `optimise` what its preset has.
 //!
 //! `create` has no document to edit: it is [`DocumentBuilder`], and what the
 //! builder makes is what it writes. The font policy is the builder's own then,
@@ -51,7 +53,8 @@
 //! The price is the one a rewrite always has: a signature over the original
 //! bytes no longer covers the new ones.
 //!
-//! Some of the commands set one more [`WriteOptions`] field. `split` sets
+//! `optimise` writes with what its preset sets. Some of the others set one more
+//! [`WriteOptions`] field. `split` sets
 //! [`WriteOptions::garbage_collect`]: a rewrite keeps objects nothing reaches
 //! unless asked otherwise, so without it every piece would carry every
 //! page's content, unreferenced and readable by anyone who scans the file,
@@ -103,7 +106,9 @@ use tinker_pdf::outline_text::OutlineOptions;
 use tinker_pdf::page_ranges::{PageRangeProblem, PageRanges};
 use tinker_pdf::recolour::RecolourOptions;
 use tinker_pdf::trim::{self, CropOptions, TrimArea, TrimOptions};
-use tinker_pdf::write::{save, SaveOptions, Saved};
+use tinker_pdf::write::{
+    save, ContentPolicy, Preset, SaveOptions, Saved, Standard14Outcome, Standard14Programs,
+};
 use tinker_pdf::{
     BilevelCodec, ContinuousCodec, Document, DocumentBuilder, DocumentEditor, EmbeddedFile,
     Encryption, EntryHolder, FontPolicy, ImageOutcome, ImagePolicy, ImageRecoding, JpegHuffman,
@@ -1253,6 +1258,49 @@ pub(crate) fn trim(options: &Options) -> Result<Vec<String>, String> {
     Ok(lines)
 }
 
+/// `tpdf optimise <file.pdf> --preset screen|ebook|print|prepress --out FILE [--within P]
+/// [--drop-standard-14]`: the file written by the facade's [`Preset`] of that name.
+///
+/// What the flags of every writing command say stands in the place of what the preset
+/// says of the same thing, `--font-policy` of its fonts and [`image_policy`]'s of its
+/// images.
+pub(crate) fn optimise(options: &Options) -> Result<Vec<String>, String> {
+    const COMMAND: &str = "optimise";
+    takes(
+        options,
+        COMMAND,
+        &["--preset", "--within", "--drop-standard-14"],
+    )?;
+    let mut asked = options.preset.map(Preset::options).ok_or_else(|| {
+        let names = Preset::ALL.map(Preset::name);
+        format!("{COMMAND} needs --preset {}", names.join("|"))
+    })?;
+    if options.given.iter().any(|flag| flag == "--font-policy") {
+        asked.fonts = options.font_policy;
+    }
+    asked.images = image_policy(options, asked.images)?;
+    if let Some(within) = options.within {
+        asked.content = ContentPolicy::MinifyWithin(within);
+    }
+    if options.drop_standard_14 {
+        asked.standard_14 = Standard14Programs::Drop;
+    }
+    let out = needs_out(options, COMMAND, "FILE")?;
+    let path = only_input(options, COMMAND)?;
+    let doc = open_input(path, options)?;
+    let mut editor = doc.editor();
+    let inputs = [(path, doc.is_encrypted())];
+    check(&editor, &asked.write, &inputs, "optimising it")?;
+
+    let mut lines = vec![format!(
+        "  {path}: {}, {} bytes",
+        pages(doc.page_count()),
+        doc.cos().bytes().len()
+    )];
+    lines.extend(save_by(&asked, &mut editor, out)?);
+    Ok(lines)
+}
+
 /// The options `outline-text`, `recolour` and `trim` write with: what nothing names any
 /// more is not written.
 fn collected() -> WriteOptions {
@@ -1271,16 +1319,14 @@ pub(crate) fn rewrite() -> WriteOptions {
     }
 }
 
-/// Saves through the facade's door with the font and image policies asked
-/// for, writes the file, and says what was written and what each pass did.
+/// [`save_by`] with the font and image policies asked for.
 pub(crate) fn save_to(
     options: &Options,
     editor: &mut DocumentEditor,
     out: &str,
     write: WriteOptions,
 ) -> Result<Vec<String>, String> {
-    let saved = save(editor, &save_options(options, write)?);
-    write_saved(out, editor.page_refs().len(), &saved)
+    save_by(&save_options(options, write)?, editor, out)
 }
 
 /// What a command saves with: `write`, and the font and image policies asked
@@ -1289,28 +1335,47 @@ fn save_options(options: &Options, write: WriteOptions) -> Result<SaveOptions, S
     Ok(SaveOptions {
         write,
         fonts: options.font_policy,
-        images: image_policy(options)?,
+        images: image_policy(options, ImagePolicy::Keep)?,
         ..SaveOptions::default()
     })
 }
 
-/// Writes a document of so many pages that was saved as `out`, and says what was
-/// written and what each pass did.
-fn write_saved(out: &str, count: usize, saved: &Saved) -> Result<Vec<String>, String> {
+/// Saves through the facade's door, writes the file, and says what was written and what
+/// each pass did.
+fn save_by(
+    asked: &SaveOptions,
+    editor: &mut DocumentEditor,
+    out: &str,
+) -> Result<Vec<String>, String> {
+    let saved = save(editor, asked);
+    write_saved(asked, out, editor.page_refs().len(), &saved)
+}
+
+/// Writes a document of so many pages that a save by `asked` has made as `out`, and says
+/// what was written and what each pass did.
+fn write_saved(
+    asked: &SaveOptions,
+    out: &str,
+    count: usize,
+    saved: &Saved,
+) -> Result<Vec<String>, String> {
     std::fs::write(out, &saved.bytes).map_err(|e| format!("writing {out}: {e}"))?;
     let mut lines = vec![format!(
         "wrote {out} ({}, {} bytes)",
         pages(count),
         saved.bytes.len()
     )];
+    lines.extend(content_line(asked, saved));
+    lines.extend(standard_14_lines(&saved.standard_14));
     lines.extend(font_lines(&saved.fonts));
     lines.extend(image_lines(&saved.images));
     Ok(lines)
 }
 
 /// `--images`, `--bilevel` and `--max-ppi` as the facade's [`ImagePolicy`]:
-/// [`ImagePolicy::Keep`], its default, when none of the three is given, and
-/// otherwise a recoding whose unnamed kind is kept as stored. What says how one
+/// `otherwise` when none of the three is given, and else a recoding with what they
+/// say, each in the place of what `otherwise` has of it; [`ImagePolicy::Keep`], the
+/// facade's default, has each kind kept as stored. What says how one
 /// of them is done — `--jpeg-*` of `--images jpeg`, `--resample` and
 /// `--threshold-ppi` of `--max-ppi` — is refused without it.
 ///
@@ -1319,7 +1384,7 @@ fn write_saved(out: &str, count: usize, saved: &Saved) -> Result<Vec<String>, St
 /// table this command chose would be a default of its own (ruling 11). A table
 /// the encoder will not take — a zero entry — is the facade's to refuse, image
 /// by image, in the report.
-fn image_policy(options: &Options) -> Result<ImagePolicy, String> {
+fn image_policy(options: &Options, otherwise: ImagePolicy) -> Result<ImagePolicy, String> {
     let jpeg = options.images == Some(Continuous::Jpeg);
     if let Some(flag) = options
         .given
@@ -1336,28 +1401,32 @@ fn image_policy(options: &Options) -> Result<ImagePolicy, String> {
         }
     }
     if options.images.is_none() && options.bilevel.is_none() && options.max_ppi.is_none() {
-        return Ok(ImagePolicy::Keep);
+        return Ok(otherwise);
     }
-    let continuous = match options.images {
-        None | Some(Continuous::Keep) => ContinuousCodec::Keep,
-        Some(Continuous::Flate) => ContinuousCodec::Flate,
-        Some(Continuous::Jpeg) => ContinuousCodec::Jpeg(jpeg_tables(options)?),
+    let mut recoding = match otherwise {
+        ImagePolicy::Keep => ImageRecoding::new(ContinuousCodec::Keep, BilevelCodec::Keep),
+        ImagePolicy::Recode(recoding) => recoding,
     };
-    let mut recoding =
-        ImageRecoding::new(continuous, options.bilevel.unwrap_or(BilevelCodec::Keep));
+    if let Some(continuous) = options.images {
+        recoding.continuous = match continuous {
+            Continuous::Keep => ContinuousCodec::Keep,
+            Continuous::Flate => ContinuousCodec::Flate,
+            Continuous::Jpeg => ContinuousCodec::Jpeg(jpeg_tables(options)?),
+        };
+    }
+    if let Some(bilevel) = options.bilevel {
+        recoding.bilevel = bilevel;
+    }
     if options.jpeg_progressive {
-        recoding = recoding.with_jpeg_process(JpegProcess::Progressive);
+        recoding.jpeg_process = JpegProcess::Progressive;
     }
     if options.jpeg_optimised {
-        recoding = recoding.with_jpeg_huffman(JpegHuffman::Optimised);
+        recoding.jpeg_huffman = JpegHuffman::Optimised;
     }
-    if let Some(ppi) = options.max_ppi {
-        recoding = recoding
-            .with_max_ppi(ppi)
-            .with_resampling(options.resampling.unwrap_or_default());
-    }
-    if let Some(ppi) = options.threshold_ppi {
-        recoding = recoding.with_threshold_ppi(ppi);
+    if options.max_ppi.is_some() {
+        recoding.max_ppi = options.max_ppi;
+        recoding.resampling = options.resampling.unwrap_or_default();
+        recoding.threshold_ppi = options.threshold_ppi;
     }
     Ok(ImagePolicy::Recode(recoding))
 }
@@ -1403,6 +1472,46 @@ fn jpeg_tables(options: &Options) -> Result<JpegTables, String> {
         chrominance,
         subsampled: options.jpeg_subsampled,
     })
+}
+
+/// What the content pass did in totals: nothing to say when it did not run, and how many
+/// streams were rounded where that was asked for.
+fn content_line(asked: &SaveOptions, saved: &Saved) -> Option<String> {
+    let report = saved.content.report()?;
+    let minified = &report.minified;
+    let rounded = match asked.content {
+        ContentPolicy::MinifyWithin(_) => {
+            let rounded = minified.iter().filter(|stream| stream.is_rounded).count();
+            format!(" ({rounded} rounded)")
+        }
+        _ => String::new(),
+    };
+    Some(format!(
+        "  content: {} written in fewer bytes{rounded}, {} left as stored; {} bytes of content \
+         before, {} after",
+        plural(minified.len(), "stream", "streams"),
+        report.kept.len(),
+        minified.iter().map(|stream| stream.before).sum::<usize>(),
+        minified.iter().map(|stream| stream.after).sum::<usize>()
+    ))
+}
+
+/// What was done with the programs of the standard fonts: nothing to say when it was not
+/// asked for, and otherwise a line for each that went, and for each that stays with the
+/// facade's reason (ruling 10).
+fn standard_14_lines(outcome: &Standard14Outcome) -> Vec<String> {
+    let Some(report) = outcome.report() else {
+        return Vec::new();
+    };
+    if report.dropped.is_empty() && report.kept.is_empty() {
+        return vec!["  fonts: no program of a standard font".to_string()];
+    }
+    let dropped = report.dropped.iter().map(|gone| {
+        let (name, bytes) = (&gone.base_font, gone.bytes);
+        format!("  fonts: /{name} is the reader's own; its program of {bytes} bytes is gone")
+    });
+    let kept = report.kept.iter().map(|kept| format!("  fonts: {kept}"));
+    dropped.chain(kept).collect()
 }
 
 /// What the image pass did: nothing to say when it did not run, and
@@ -1462,9 +1571,7 @@ fn image_lines(outcome: &ImageOutcome) -> Vec<String> {
 /// left whole, with the reason the facade gives (ruling 10).
 fn font_lines(outcome: &SubsetOutcome) -> Vec<String> {
     let Some(report) = outcome.report() else {
-        return vec![
-            "  fonts: every program written through as it arrived (--font-policy keep)".to_string(),
-        ];
+        return vec!["  fonts: every program written through as it arrived".to_string()];
     };
     let measured = report.subsetted.len()
         + report.untouched.len()
@@ -1480,8 +1587,20 @@ fn font_lines(outcome: &SubsetOutcome) -> Vec<String> {
         report.bytes_before(),
         report.bytes_after()
     )];
+    if !report.joined.is_empty() {
+        lines.push(format!(
+            "  fonts: {} gone, whose glyphs another holds",
+            plural(report.joined.len(), "program", "programs")
+        ));
+    }
     for whole in &report.untouched {
         lines.push(format!("  fonts: {whole}"));
+    }
+    for kept in &report.unconverted {
+        lines.push(format!("  fonts: {kept}"));
+    }
+    for apart in &report.apart {
+        lines.push(format!("  fonts: {apart}"));
     }
     for whole in &report.type3_untouched {
         lines.push(format!("  fonts: Type 3 {whole}"));
@@ -1714,6 +1833,10 @@ pub(crate) mod tests {
     use tinker_pdf::bates::BatesNumbering;
     use tinker_pdf::pagination::{BatesCounter, HeaderFooter, PageSet, Parity, Tokens};
     use tinker_pdf::recolour::DeviceSpace;
+    use tinker_pdf::subset::{
+        Apart, ApartReason, DroppedProgram, Joined, KeptProgram, KeptReason, Standard14Report,
+        SubsetReport, Unconverted, UnconvertedReason, Untouched, UntouchedReason,
+    };
     use tinker_pdf::trim::TrimMargins;
     use tinker_pdf::typeset::{TextFont, TextStyle};
     use tinker_pdf::watermark::{Carrier, Occasion, Scale, Watermark, WatermarkSource};
@@ -3243,6 +3366,7 @@ pub(crate) mod tests {
             ("outline-text", outline_text(&with(&[]))),
             ("recolour", recolour(&with(&["--to", "gray"]))),
             ("trim", trim(&with(&["--auto"]))),
+            ("optimise", optimise(&with(&["--preset", "screen"]))),
         ] {
             assert!(
                 refused
@@ -3420,6 +3544,12 @@ pub(crate) mod tests {
             (
                 refused(repair(&parse(&[&source, "--pages", "1", "--out", &out]))),
                 "repair takes no --pages",
+            ),
+            (
+                refused(optimise(&parse(&[
+                    &source, "--preset", "print", "--margin", "9", "--out", &out,
+                ]))),
+                "optimise takes no --margin",
             ),
         ] {
             assert_eq!(got, want);
@@ -4510,6 +4640,250 @@ pub(crate) mod tests {
         }
     }
 
+    /// **`optimise` writes what the facade does** (ED-24.6): the file a save by each preset
+    /// is, byte for byte, with content rounded and standard programs dropped or without,
+    /// and with what the flags of every command say in the place of what the preset does;
+    /// and it says how large the file was and is, and what each pass did.
+    #[test]
+    fn optimise_writes_the_bytes_the_facade_does() {
+        let dir = scratch("optimise");
+        let out = format!("{dir}/out.pdf");
+        let faced = write(&dir, "face.pdf", &whole_face_document());
+        let pictured = write(&dir, "pictures.pdf", &two_images().0);
+        // Two subsets of one face, each cut to a line of its own, and coordinates with more
+        // decimals than anybody sees.
+        let lined = {
+            let mut builder = DocumentBuilder::new();
+            for name in [b"F0", b"F1"] {
+                assert!(builder.add_embedded_font(name, b"LiberationSerif", &face()));
+            }
+            builder.add_page(300.0, 100.0, |page| {
+                page.text(b"F0", 24.0, 20.0, 40.0, "Hello");
+                page.text(b"F1", 24.0, 20.0, 70.0, "World");
+                page.raw(b"9.123456 9.234567 m 99.345678 9.456789 l 9.123456 30.123456 l f");
+            });
+            let bytes = builder.finish();
+            authored("two subsets of one face", &bytes);
+            write(&dir, "lines.pdf", &bytes)
+        };
+        let run = |source: &str, preset: Preset, flags: &[&str], asked: &SaveOptions| {
+            let mut args = vec![source, "--preset", preset.name(), "--out", &out];
+            args.extend(flags);
+            let lines = optimise(&parse(&args)).expect("it is optimised");
+            let before = reopen(source, None);
+            let facade = save(&mut before.editor(), asked);
+            let written = std::fs::read(&out).expect("the output");
+            assert!(written == facade.bytes, "{source} {preset:?} {flags:?}");
+            let count = pages(before.page_count());
+            let sizes = [
+                format!("  {source}: {count}, {} bytes", before.cos().bytes().len()),
+                format!("wrote {out} ({count}, {} bytes)", written.len()),
+            ];
+            assert_eq!(lines[..2], sizes);
+            assert_eq!(texts(&reopen(&out, None)), texts(&before), "{source}");
+            held("an optimised file", (source, None), &out, None);
+            (written, lines)
+        };
+        let sources = [
+            fixture("simple-text.pdf"),
+            fixture("form-fields.pdf"),
+            fixture("outline-3level.pdf"),
+            faced.clone(),
+            pictured.clone(),
+            lined.clone(),
+        ];
+        for source in &sources {
+            for preset in Preset::ALL {
+                run(source, preset, &[], &preset.options());
+                let asked = SaveOptions {
+                    content: ContentPolicy::MinifyWithin(0.01),
+                    standard_14: Standard14Programs::Drop,
+                    ..preset.options()
+                };
+                let flags = ["--within", ".01", "--drop-standard-14"];
+                run(source, preset, &flags, &asked);
+            }
+        }
+
+        // What a flag says stands in the place of what the preset has of the same thing,
+        // and the rest is the preset's.
+        let with = |preset: Preset, change: &dyn Fn(&mut ImageRecoding)| {
+            let mut asked = preset.options();
+            let mut recoding = match asked.images {
+                ImagePolicy::Keep => ImageRecoding::new(ContinuousCodec::Keep, BilevelCodec::Keep),
+                ImagePolicy::Recode(recoding) => recoding,
+            };
+            change(&mut recoding);
+            asked.images = ImagePolicy::Recode(recoding);
+            asked
+        };
+        let (screen, prepress) = (Preset::Screen, Preset::Prepress);
+        let fonts = |preset: Preset, fonts| SaveOptions {
+            fonts,
+            ..preset.options()
+        };
+        let brought_down = |recoding: &mut ImageRecoding| {
+            recoding.max_ppi = Some(36.0);
+            recoding.threshold_ppi = None;
+            recoding.resampling = Default::default();
+        };
+        let cases: [(&str, Preset, &[&str], SaveOptions); 7] = [
+            (
+                &faced,
+                screen,
+                &["--font-policy", "keep"],
+                fonts(screen, tinker_pdf::FontPolicy::Keep),
+            ),
+            (
+                &faced,
+                prepress,
+                &["--font-policy", "subset"],
+                fonts(prepress, tinker_pdf::FontPolicy::Subset),
+            ),
+            (
+                &pictured,
+                screen,
+                &["--bilevel", "g4"],
+                with(screen, &|recoding| recoding.bilevel = BilevelCodec::CcittG4),
+            ),
+            (
+                &pictured,
+                screen,
+                &["--images", "keep"],
+                with(screen, &|recoding| {
+                    recoding.continuous = ContinuousCodec::Keep;
+                }),
+            ),
+            (
+                &pictured,
+                prepress,
+                &["--images", "flate"],
+                with(prepress, &|recoding| {
+                    recoding.continuous = ContinuousCodec::Flate;
+                }),
+            ),
+            (
+                &pictured,
+                screen,
+                &["--max-ppi", "36"],
+                with(screen, &brought_down),
+            ),
+            (
+                &pictured,
+                prepress,
+                &["--max-ppi", "36"],
+                with(prepress, &brought_down),
+            ),
+        ];
+        for (source, preset, flags, asked) in &cases {
+            let (alone, _) = run(source, *preset, &[], &preset.options());
+            let (written, _) = run(source, *preset, flags, asked);
+            assert!(written != alone, "{source} {preset:?} {flags:?}");
+        }
+
+        let (_, lines) = run(&lined, screen, &[], &screen.options());
+        let starts = |lines: &[String], start: &str| lines.iter().any(|l| l.starts_with(start));
+        assert!(
+            starts(
+                &lines,
+                "  content: 1 stream written in fewer bytes, 0 left as stored; "
+            ),
+            "{lines:?}"
+        );
+        let joined = "  fonts: 1 program gone, whose glyphs another holds".to_string();
+        assert!(lines.contains(&joined), "{lines:?}");
+        let asked = SaveOptions {
+            content: ContentPolicy::MinifyWithin(0.5),
+            standard_14: Standard14Programs::Drop,
+            ..screen.options()
+        };
+        let flags = ["--drop-standard-14", "--within", "0.5"];
+        let (_, lines) = run(&lined, screen, &flags, &asked);
+        assert!(
+            starts(
+                &lines,
+                "  content: 1 stream written in fewer bytes (1 rounded), 0 left "
+            ),
+            "{lines:?}"
+        );
+        let none = "  fonts: no program of a standard font".to_string();
+        assert!(lines.contains(&none), "{lines:?}");
+
+        for (flag, value, why) in [
+            (
+                "--preset",
+                "Screen",
+                "`--preset Screen`: the presets are `screen`, `ebook`, `print`, `prepress`",
+            ),
+            ("--within", "0", "`--within 0` is not a length in points"),
+        ] {
+            let args = ["x.pdf", flag, value, "--out", &out].map(String::from);
+            assert_eq!(Options::parse(&args).err().as_deref(), Some(why));
+        }
+    }
+
+    /// Every program that stays whole, of its own kind or apart is named with why, and so
+    /// is each of a standard font, that went or that stays (ruling 10).
+    #[test]
+    fn what_was_done_with_a_font_s_program_is_said() {
+        let (program, base_font) = (ObjRef::new(9, 0), "ABCDEF+Face".to_string());
+        let report = SubsetReport {
+            untouched: vec![Untouched {
+                program,
+                base_font: base_font.clone(),
+                bytes: 500,
+                reason: UntouchedReason::SubsetNotSmaller,
+            }],
+            unconverted: vec![Unconverted {
+                program,
+                base_font: base_font.clone(),
+                reason: UnconvertedReason::NotSmaller,
+            }],
+            joined: vec![Joined {
+                program: ObjRef::new(7, 0),
+                into: program,
+                base_font: base_font.clone(),
+                bytes: 400,
+            }],
+            apart: vec![Apart {
+                program,
+                base_font,
+                reason: ApartReason::NotSmaller,
+            }],
+            ..SubsetReport::default()
+        };
+        let named = [
+            "1 program gone, whose glyphs another holds".to_string(),
+            report.untouched[0].to_string(),
+            report.unconverted[0].to_string(),
+            report.apart[0].to_string(),
+        ];
+        let lines = font_lines(&SubsetOutcome::Cut(report));
+        assert_eq!(lines[1..], named.map(|line| format!("  fonts: {line}")));
+
+        let report = Standard14Report {
+            dropped: vec![DroppedProgram {
+                program: ObjRef::new(7, 0),
+                base_font: "Helvetica".to_string(),
+                bytes: 1234,
+            }],
+            kept: vec![KeptProgram {
+                program: ObjRef::new(9, 0),
+                base_font: "ABCDEF+Courier".to_string(),
+                reason: KeptReason::Unreadable,
+            }],
+        };
+        let kept = format!("  fonts: {}", report.kept[0]);
+        assert_eq!(
+            standard_14_lines(&Standard14Outcome::Dropped(report)),
+            [
+                "  fonts: /Helvetica is the reader's own; its program of 1234 bytes is gone",
+                &kept
+            ]
+        );
+        assert!(standard_14_lines(&Standard14Outcome::Kept).is_empty());
+    }
+
     /// A single-input command given two files refuses rather than write them
     /// both to one `--out`, and each says what it is missing.
     #[test]
@@ -4537,6 +4911,10 @@ pub(crate) mod tests {
             (outline_text(&bare), "outline-text needs --out FILE"),
             (recolour(&bare), "recolour needs --to gray|rgb|cmyk"),
             (trim(&bare), "trim needs --area AREA or --auto"),
+            (
+                optimise(&bare),
+                "optimise needs --preset screen|ebook|print|prepress",
+            ),
         ] {
             assert_eq!(refused.err().as_deref(), Some(why));
         }

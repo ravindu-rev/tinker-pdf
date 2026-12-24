@@ -107,18 +107,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-23.4 | build | A vector overlay diff: the two pages' objects (ED-01) matched by kind and geometry, and added, removed and moved objects reported as regions. | `crates/tinker-pdf/src/compare.rs`, `crates/tinker-pdf/tests/compare_visual.rs` (new) | `vector_changes_are_found`: generated pairs with known added, removed and moved paths, images and text runs report exactly those objects' regions. | ED-23.1, ED-01.7, ED-01.17, ED-01.18 |
 | ED-23.5 | build | `tpdf compare --visual` and a fingerprint of one overlay. | `tools/tpdf/src/compare.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/rendering.md` | `tpdf compare --visual` runs over `testdata/` fixture pairs to the facade's report; the fingerprint holds on every K-07 target. | ED-23.2, ED-23.3, ED-23.4, K-07 |
 
-## ED-24 — Optimisation presets and font unification
-
-**Optimisation presets and font unification**: screen, ebook, print and prepress presets; identical-but-differently-subset fonts across merged documents unified; embedded standard-14 programs dropped on request; content minified (number precision, operator coalescing)
-
-**Exit criterion.** each preset's output validates and renders within its stated tolerance; unification leaves one program per face; savings recorded on the committed fixtures; `tpdf optimise` runs it on `testdata/` fixtures
-
-**Doc:** [design/optimisation.md](../design/optimisation.md) · **Depends on:** FT-11
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-24.6 | measure | `tpdf optimise --preset`, the savings on the committed fixtures recorded in the feature doc, and a fingerprint of one preset's output. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `docs/features/writing.md`, `crates/tinker-pdf/tests/determinism.rs` | `tpdf optimise` runs every preset over `testdata/` fixtures; the feature doc quotes each preset's measured savings; the fingerprint holds on every K-07 target. | ED-24.2, ED-24.3, ED-24.4, ED-24.5b, K-07 |
-
 ## ED-25 — Image recompression remainder
 
 **Image recompression remainder**: (1) images stored through an image codec recoded, once the read side hands their samples in their own colour space; (2) images drawn only by a pattern cell, a Type 3 glyph or a soft mask resampled; average and bicubic resampling and a threshold resolution beside the box filter

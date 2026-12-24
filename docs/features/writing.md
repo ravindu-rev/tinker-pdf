@@ -702,7 +702,8 @@ From the command line, every `tpdf` command that writes takes the policy, but
 for `create`, which makes a document and rewrites none:
 `--images keep|flate|jpeg` for the continuous kind, `--bilevel
 keep|flate|g4|jbig2|jbig2-symbols` for the one-bit kind, and `--max-ppi N`,
-none of them meaning `ImagePolicy::Keep`. `--max-ppi` takes `--resample
+none of them meaning `ImagePolicy::Keep`, or under `optimise` the preset's own.
+`--max-ppi` takes `--resample
 box|average|bicubic` and `--threshold-ppi N` beside it, each refused without
 it. `--images jpeg` needs its tables, because this door takes the caller's and
 the CLI chooses none (ruling 11): `--jpeg-preset NAME`, a preset by the name
@@ -892,6 +893,20 @@ brought down has at every place a value between the least and the greatest that
 the document had within the distance in the table, three samples at the
 resolution kept. Outside the images coded again a page draws the same bytes.
 
+How many bytes each writes the documents of the tree in is a table beside the tests,
+`crates/tinker-pdf/tests/optimise_savings.tsv`. A small one may grow where its objects
+are not packed: it gains what every file this engine writes has, the identifier of
+7.5.5 among it, and the entry that names a stream's coding, which is not weighed
+against what the coding saves.
+
+From the command line, `tpdf optimise FILE --preset screen|ebook|print|prepress
+--out FILE` is a save by those options. `--within P` asks for content rounded by
+that many points (`MinifyWithin`) and `--drop-standard-14` for the programs of the
+standard fonts to go; `--font-policy` and the image flags, `--images`, `--bilevel`
+and `--max-ppi` with what says how, each stand in the place of what the preset has
+of the same thing. It prints how large the file was and is, and of each pass what it
+did and what it left, with the reason.
+
 **Appended and read back, on a third door.**
 `tinker_pdf::write::append(&document, &editor, &AppendOptions) ->
 Result<Appended, AppendError>` writes an editor's edits as the update section
@@ -975,7 +990,10 @@ masked ones among them (`each_preset_validates_and_renders_within_its_tolerance`
 each is strictly valid under each preset, draws the same pixels wherever no
 image was brought down, has in every sample of one that was a value between
 those it is made of, and on the pages of pictures in every pixel one between
-those the document has within the distance above.
+those the document has within the distance above. The table of what they save is
+weighed again there where the document is a PDF of `testdata/`
+(`the_savings_table_is_the_censuss`), and `determinism.rs` pins the file of one
+page under `Screen` ([determinism](determinism.md)).
 
 `crates/tinker-pdf/tests/brotli_write.rs` holds the Brotli coding over the
 documents the tree commits, the PDFs and what the books and fixed documents

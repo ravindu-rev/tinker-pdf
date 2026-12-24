@@ -765,6 +765,15 @@ curve reach is read from their points by products and sums, and a run is placed 
 matrices the page has. Before it hashes, it holds the page to how much of it was taken
 out.
 
+**An optimised document is pinned as a file.**
+`an_optimised_document_is_the_same_bytes_on_every_target` writes one page by the preset
+that leaves the least, `Preset::Screen` ([writing](writing.md)), and holds the saved
+document the same way (`OPTIMISED_DOCUMENT`): content that states its numbers at length,
+two subsets of one face that become one program and a Type 1 program that becomes a CFF,
+a picture brought down with its soft mask, each sample weighed by its opacity, and a
+one-bit image coded by its symbols. Before it hashes, it holds the save to what each pass
+did.
+
 **An annotation's text is pinned by its JSON.**
 `annotation_text_is_stable_across_targets` reads every annotation of the
 subtype fixture page `annotation_text.rs` reads — one of each subtype but

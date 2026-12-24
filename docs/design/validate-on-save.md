@@ -423,7 +423,7 @@ entry point:
 | the facade's save door | `write::save` or `SaveOptions` |
 | the cos crate's lower entry points | `incremental_update(` or `linearize::linearize` |
 | the C ABI | `tpdf_builder_finish` or `tpdf_editor_save` |
-| the CLI | a writing command of `tools/tpdf/src/writing.rs` — `create`, `merge`, `convert`, `split`, `collate`, `rotate`, `encrypt`, `decrypt`, `attach`, `stamp`, `overlay`, `impose`, `sanitise`, `clean`, `repair`, `outline_text`, `recolour`, `trim`, `header_footer`, `bates`, `watermark` — called through `writing::`, or as a free call, not a method of the same name, from the test module of a file that defines them |
+| the CLI | a writing command of `tools/tpdf/src/writing.rs` — `create`, `merge`, `convert`, `split`, `collate`, `rotate`, `encrypt`, `decrypt`, `attach`, `stamp`, `overlay`, `impose`, `sanitise`, `clean`, `repair`, `outline_text`, `recolour`, `trim`, `optimise`, `header_footer`, `bates`, `watermark` — called through `writing::`, or as a free call, not a method of the same name, from the test module of a file that defines them |
 | a conversion | `open_markdown`, `.archive()`, or a conversion fixture module — `epub_support`, `xps_support`, `cbz_support` — in a unit that names `Document` |
 
 The entry points are the public functions that hand back a document's
@@ -437,7 +437,7 @@ bytes: `DocumentBuilder::finish`, `finish_reporting` and `finish_archival`
 (`crates/tinker-pdf-cos/src/write.rs:824`,
 `crates/tinker-pdf-cos/src/linearize.rs:144`); `tpdf_editor_save` and
 `tpdf_builder_finish` (`crates/tinker-pdf-ffi/src/lib.rs:2822`, `:4537`);
-and the CLI's commands, which all write through `save_to`
+and the CLI's commands, which all write through `write_saved`
 (`tools/tpdf/src/writing.rs:556`). The pairings keep a name that is not a
 writer from counting: `corrupt.rs`'s hand-built `b.finish("/Root 1 0 R")`
 (`crates/tinker-pdf-cos/tests/corrupt.rs:152`) and a digest's `.finish()`

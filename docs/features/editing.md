@@ -4118,7 +4118,9 @@ how many more there are (`repair_writes_the_bytes_the_facade_does`,
 `--area` names, a rectangle or a box of the page with the margins of `--margin`,
 kept or with `--exclude` taken out, and `trim::auto_crop` with `--auto`, each a page
 at a time where `--page` or `--pages` names some
-(`trim_writes_the_bytes_the_facade_does`), `header-footer` is
+(`trim_writes_the_bytes_the_facade_does`), `optimise` edits nothing and saves by a
+preset ([writing](writing.md), `optimise_writes_the_bytes_the_facade_does`),
+`header-footer` is
 `HeaderFooter::add`, and with `--update` or `--remove` the `replace` or the
 `remove` of what `recorded` finds, `bates` is one `BatesNumbering` over its files
 in the order they are given, or with `--remove` the `remove` of what its
@@ -4160,8 +4162,8 @@ are [document-model](document-model.md)'s.)
 `create` alone edits nothing: it makes a document of the text of its pages
 ([creation](creation.md)). Every other one saves through `write::save` as a
 rewrite and takes `--font-policy subset|keep`, defaulting to the facade's
-subset and printing the report above, a program left whole named with its
-reason; the image policy is there too, off unless asked
+subset, or to the preset's under `optimise`, and printing the report above, a
+program left whole named with its reason; the image policy is there too, off unless asked
 ([writing](writing.md)). `split`, `outline-text`, `recolour`, `trim --area`, `annots remove`,
 `attachments remove` and the three that flatten set `garbage_collect`, the
 option that the documentation of what each calls pairs with it, and `merge`, `convert --insert` and `collate` of two

@@ -70,8 +70,8 @@ pub const HELPER: [&str; 3] = [
 pub const DOORS: [&str; 4] = ["authored", "rewritten", "expecting", "synthesised"];
 
 /// The CLI's writing commands: `create` writes what the builder makes, and
-/// every other one through `save_to`.
-pub const COMMANDS: [&str; 21] = [
+/// every other one through `write_saved`.
+pub const COMMANDS: [&str; 22] = [
     "create",
     "merge",
     "convert",
@@ -90,6 +90,7 @@ pub const COMMANDS: [&str; 21] = [
     "outline_text",
     "recolour",
     "trim",
+    "optimise",
     "header_footer",
     "bates",
     "watermark",

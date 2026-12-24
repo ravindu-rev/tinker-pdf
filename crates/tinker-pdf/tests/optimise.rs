@@ -15,8 +15,12 @@
 //! written in fewer bytes. So are the two no preset asks for: one takes out the
 //! programs of the standard fonts, the other rounds what content draws by a
 //! distance on the page.
+//!
+//! What each preset saves is a table beside this file, `optimise_savings.tsv`,
+//! which `optimise_savings` writes.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use tinker_pdf::subset::{ApartReason, KeptProgram, KeptReason, UntouchedReason};
 use tinker_pdf::write::{
@@ -336,6 +340,101 @@ fn pixels_between(
             );
         }
     }
+}
+
+// ---- what they save -------------------------------------------------------
+
+/// The table [`optimise_savings`] writes, committed beside this file: ruling 16
+/// puts a measured figure in data, and `docs/features/writing.md` points here.
+const SAVINGS: &str = include_str!("optimise_savings.tsv");
+
+/// The table's header: a document, its bytes, and those of a save under each preset.
+const SAVINGS_HEADER: &str = "document\tas it is\tscreen\tebook\tprint\tprepress";
+
+/// One document's row: its bytes, or those of the PDF it is converted to, and
+/// how many each preset writes it in.
+fn savings_of(name: &str) -> Vec<usize> {
+    let source = Source::open(name);
+    let mut row = vec![source.bytes.len()];
+    row.extend(Preset::ALL.map(|preset| {
+        let saved = save(&mut source.doc.editor(), &preset.options());
+        saved.bytes.len()
+    }));
+    row
+}
+
+/// The table's rows, each a document and its figures.
+fn savings_table() -> Vec<(&'static str, Vec<usize>)> {
+    let mut lines = SAVINGS.lines();
+    assert_eq!(lines.next(), Some(SAVINGS_HEADER));
+    lines
+        .map(|line| {
+            let (name, figures) = line.split_once('\t').expect("a document and its figures");
+            let figures = figures.split('\t').map(|n| n.parse().expect("a number"));
+            (name, figures.collect())
+        })
+        .collect()
+}
+
+/// **The census of what the presets save**: every committed document weighed
+/// under each ([`savings_of`]) and their total, written to
+/// `optimise_savings.tsv`, where they are committed. Run it again when a
+/// converted document or what a pass writes changes:
+///
+/// ```text
+/// cargo test -p tinker-pdf --test optimise -- --ignored optimise_savings --exact
+/// ```
+#[test]
+#[ignore = "the census: writes optimise_savings.tsv, which is committed"]
+fn optimise_savings() {
+    let mut table = format!("{SAVINGS_HEADER}\n");
+    let mut total = vec![0; 1 + Preset::ALL.len()];
+    let mut add = |name: &str, row: &[usize]| {
+        let figures: Vec<String> = row.iter().map(usize::to_string).collect();
+        println!("optimise-savings {name}: {}", figures.join(", "));
+        table.push_str(&format!("{name}\t{}\n", figures.join("\t")));
+    };
+    for name in committed() {
+        let row = savings_of(&name);
+        for (total, figure) in total.iter_mut().zip(&row) {
+            *total += figure;
+        }
+        add(&name, &row);
+    }
+    add("total", &total);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/optimise_savings.tsv");
+    std::fs::write(&path, table).expect("the table is written beside this file");
+}
+
+/// The committed table is the census's: a row for each committed document in
+/// its order and their total, `testdata/`'s weighed again here. A preset that
+/// packs a document's objects writes each in fewer bytes than it has, and every
+/// preset does so of them all, one that keeps less of the images in no more.
+#[test]
+fn the_savings_table_is_the_censuss() {
+    let mut rows = savings_table();
+    let (name, total) = rows.pop().expect("a total");
+    assert_eq!(name, "total");
+    let names: Vec<&str> = rows.iter().map(|(name, _)| *name).collect();
+    assert_eq!(names, committed());
+
+    let mut sum = vec![0; 1 + Preset::ALL.len()];
+    for (name, row) in &rows {
+        assert_eq!(row.len(), sum.len(), "{name}");
+        for (preset, bytes) in Preset::ALL.iter().zip(&row[1..]) {
+            let packed = preset.options().write.object_streams;
+            assert!(!packed || *bytes < row[0], "{name}, {preset:?}");
+        }
+        for (sum, figure) in sum.iter_mut().zip(row) {
+            *sum += figure;
+        }
+        if name.starts_with("testdata/") {
+            assert_eq!(*row, savings_of(name), "{name}");
+        }
+    }
+    assert_eq!(sum, total);
+    assert!(total[1..].iter().all(|bytes| *bytes < total[0]));
+    assert!(total[1..].is_sorted(), "{total:?}");
 }
 
 // ---- pages of pictures ----------------------------------------------------

@@ -5,9 +5,10 @@
 //! failure; it is the thing a corpus runner invokes, so every capability the
 //! runner needs has to be reachable from here; and its write half (`writing`)
 //! is how a person merges, converts, splits, rotates, encrypts, decrypts,
-//! attaches to, stamps, sanitises, cleans, repairs, recolours, trims and puts headers,
-//! footers, Bates numbers and watermarks on a document, draws its text as outlines, and
-//! makes one out of the text of its pages, without writing Rust either — each a
+//! attaches to, stamps, sanitises, cleans, repairs, recolours, trims, optimises and puts
+//! headers, footers, Bates numbers and watermarks on a document, draws its text as
+//! outlines, and makes one out of the text of its pages, without writing Rust either —
+//! each a
 //! wrapper over the facade (ruling 11), with the two refusals of its own that
 //! `writing`'s documentation names and the facade does not make yet — `annots`
 //! is how they see what a document is marked up with and take it out,
@@ -54,6 +55,7 @@ use tinker_pdf::clean::CleanOptions;
 use tinker_pdf::page_ranges::{PageNumber, PageRangeProblem, PageRanges};
 use tinker_pdf::recolour::DeviceSpace;
 use tinker_pdf::trim::{TrimArea, TrimMargins};
+use tinker_pdf::write::Preset;
 use tinker_pdf::{
     BilevelCodec, Bitmap, ComparedDocument, CosDocument, Dict, Document, FlattenUsage, FontPolicy,
     FontProvider, HeaderEvidence, InferenceOptions, InferredOrder, InferredTable, JpegPreset,
@@ -185,6 +187,8 @@ takes the image flags too):
   tpdf trim     <file.pdf> --auto --out FILE [--margin M]
                            [--page N | --pages LIST] [--fonts PATH]
                            [--metric-matching on|off]
+  tpdf optimise <file.pdf> --preset screen|ebook|print|prepress --out FILE
+                           [--within P] [--drop-standard-14]
   tpdf annots remove <file.pdf> --out FILE [--page N | --pages LIST]
                            [--number LIST] [--subtype LIST] [--all]
   tpdf annots flatten <file.pdf> --out FILE [--page N | --pages LIST]
@@ -612,6 +616,15 @@ writing options:
   --margin M|LEFT,BOTTOM,RIGHT,TOP
                with trim and a box of the page or --auto, how many points around
                it each side is, or inside it where that is negative (default 0)
+  --preset screen|ebook|print|prepress
+               with optimise, what the file is made ready for: images left at 96,
+               150 or 300 samples an inch and font programs cut, or both as they
+               are for a press
+  --within P   with optimise, the coordinates in content rounded too, each to
+               within P points of where it was on the page (default: none is)
+  --drop-standard-14
+               with optimise, the programs of fonts that every reader has taken
+               out, where the standard font has the glyphs and the widths drawn
 
 impose options:
   --n-up N     that many pages on each side of the paper, as large as fits: as
@@ -937,6 +950,13 @@ whole, so `trim` is not a redaction. With `--auto` the page's crop box is set to
 what the page draws. It prints how much was taken out, or each page's box, and
 what stays that it could not judge with the reason.
 
+`optimise` writes the file smaller by the library's preset of the name `--preset`
+gives, which loses nothing but resolution: content in fewer bytes, images deflated
+and brought down, the subsets of one face made one program, programs cut to the
+glyphs drawn, identical streams written once and what nothing reaches left out.
+`--font-policy` and the image flags stand in the place of what the preset says of
+the same thing. It prints how large the file was and is, and what each pass did.
+
 `collate` puts the two sides of a stack of sheets together that a scanner read
 one side at a time: every front, and after them every back, in one file, or the
 fronts in one file and the backs in another. There may be one back fewer than
@@ -1051,6 +1071,7 @@ fn main() -> ExitCode {
         "outline-text" => writing::print(&options, writing::outline_text(&options)),
         "recolour" => writing::print(&options, writing::recolour(&options)),
         "trim" => writing::print(&options, writing::trim(&options)),
+        "optimise" => writing::print(&options, writing::optimise(&options)),
         "annots remove" => writing::print(&options, annots::remove(&options)),
         "annots flatten" => writing::print(&options, flatten::annotations(&options)),
         "forms flatten" => writing::print(&options, flatten::forms(&options)),
@@ -1281,6 +1302,13 @@ struct Options {
     exclude: bool,
     /// `--auto`, for `trim`: the crop box set to what the page draws.
     auto: bool,
+    /// `--preset`, for `optimise`: what the file is made ready for.
+    preset: Option<Preset>,
+    /// `--within P`, for `optimise`: how far on the page, in points, a coordinate in
+    /// content may go for fewer decimals.
+    within: Option<f64>,
+    /// `--drop-standard-14`, for `optimise`.
+    drop_standard_14: bool,
     /// `--images`, for every writing command: how a continuous-tone image is
     /// coded on the way out. With `--bilevel` and `--max-ppi`, the image
     /// policy; none of the three is the facade's default, keep every image.
@@ -1513,6 +1541,9 @@ impl Options {
             margins: None,
             exclude: false,
             auto: false,
+            preset: None,
+            within: None,
+            drop_standard_14: false,
             images: None,
             bilevel: None,
             max_ppi: None,
@@ -1716,21 +1747,23 @@ impl Options {
                 }
                 "--tables" => options.tables = true,
                 "--layout" => options.layout = true,
-                // A pitch or a leading the facade would compute instead — not
-                // a finite positive number — is refused here: a person who
-                // typed one asked for something.
-                "--pitch" | "--leading" => {
+                // A pitch or a leading the facade would compute instead, or a
+                // distance it would round nothing by — not a finite positive
+                // number — is refused here: a person who typed one asked for
+                // something.
+                "--pitch" | "--leading" | "--within" => {
                     let raw = value()?;
                     let points: f64 = raw
                         .parse()
                         .ok()
                         .filter(|p: &f64| p.is_finite() && *p > 0.0)
                         .ok_or_else(|| format!("`{arg} {raw}` is not a length in points"))?;
-                    if arg == "--pitch" {
-                        options.pitch = Some(points);
-                    } else {
-                        options.leading = Some(points);
-                    }
+                    let asked = match arg {
+                        "--pitch" => &mut options.pitch,
+                        "--leading" => &mut options.leading,
+                        _ => &mut options.within,
+                    };
+                    *asked = Some(points);
                 }
                 // The three endings `LineEnding` names, refused otherwise.
                 "--eol" => {
@@ -1885,6 +1918,14 @@ impl Options {
                 }
                 "--exclude" => options.exclude = true,
                 "--auto" => options.auto = true,
+                "--preset" => {
+                    let raw = value()?;
+                    options.preset = Some(Preset::named(&raw).ok_or_else(|| {
+                        let names = Preset::ALL.map(|preset| format!("`{}`", preset.name()));
+                        format!("`--preset {raw}`: the presets are {}", names.join(", "))
+                    })?);
+                }
+                "--drop-standard-14" => options.drop_standard_14 = true,
                 // The codings `ContinuousCodec` and `BilevelCodec` have, by
                 // their names, and refused otherwise for `--font-policy`'s
                 // reason.

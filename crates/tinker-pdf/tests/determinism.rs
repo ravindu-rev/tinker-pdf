@@ -14883,3 +14883,154 @@ fn html_in_a_box_is_the_same_on_every_target() {
          const HTML_IN_A_BOX: &str = \"{hash}\";\n"
     );
 }
+
+/// What `an_optimised_document_is_the_same_bytes_on_every_target` hashes: the saved file,
+/// recorded from the first target it runs on, which prints the line to paste, and held on
+/// every other.
+const OPTIMISED_DOCUMENT: &str = "e903703b438f3cbd0a7fdc05a98410e7f600341dcca565d2fa4b82f120fe36d3";
+
+/// **An optimised document is the same bytes on every target** (ED-24.6): one page written
+/// by the preset that leaves the least, by the SHA-256 of the file it is saved in. Every
+/// pass has something to do there: content that states its numbers at length, two
+/// subsets of one face and a Type 1 program, a picture and its soft mask that are finer
+/// than the preset leaves one, and a one-bit one of a few shapes that come again. Before it
+/// hashes, it holds the save to what each pass did, so one that does nothing fails rather
+/// than becoming the pin.
+#[test]
+fn an_optimised_document_is_the_same_bytes_on_every_target() {
+    use render_support::{raw_pdf, raw_stream};
+    use tinker_pdf::write::{save, Preset};
+    use tinker_pdf::ImageCoding;
+
+    // How many samples a side the picture and its mask have, and the one-bit image.
+    const SIDE: u32 = 58;
+    const SHAPES: u32 = 240;
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 60] /Contents 4 0 R /Resources << \
+          /Font << /F0 5 0 R /F1 9 0 R /F2 13 0 R >> \
+          /XObject << /Seen 16 0 R /Shapes 18 0 R >> >> >>"
+            .to_vec(),
+        raw_stream(
+            "",
+            b"q 1.000 0.000 0.000 1.000 0.000 0.000 cm q Q 0.500000 0.2500 0.750 rg \
+              5.0000 5.00 20.500 10.2500 re f 30.10 5.0 m 45.123456 5.0 l 45.123456 15.654321 l h f Q \
+              BT /F0 12.0 Tf 5.00 45.0 Td <0006> Tj <0007> Tj ET \
+              BT /F1 12.0 Tf 45.00 45.0 Td <00080009> Tj ET \
+              BT /F2 12.0 Tf 85.00 45.0 Td (A) Tj (B) Tj ET \
+              q 12.0 0 0 12.0 5.0 25.0 cm /Seen Do Q q 18.0 0 0 18.0 25.0 22.0 cm /Shapes Do Q",
+        ),
+    ];
+    // One face in two fonts, each with what a page of its own showed of it.
+    let face = embed_support::sans();
+    for (at, tag, glyphs) in [(5, "ABCDEF", [6, 7]), (9, "GHIJKL", [8, 9])] {
+        let program = tinker_pdf_font::subset(&face.truetype(), &glyphs.into_iter().collect());
+        let program = program.expect("the face is cut");
+        let (cid_font, descriptor, stream) = (at + 1, at + 2, at + 3);
+        objects.extend([
+            format!(
+                "<< /Type /Font /Subtype /Type0 /BaseFont /{tag}+Sans /Encoding /Identity-H \
+                 /DescendantFonts [{cid_font} 0 R] >>"
+            )
+            .into_bytes(),
+            format!(
+                "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{tag}+Sans /CIDSystemInfo \
+                 << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> \
+                 /CIDToGIDMap /Identity /DW 600 /FontDescriptor {descriptor} 0 R >>"
+            )
+            .into_bytes(),
+            format!(
+                "<< /Type /FontDescriptor /FontName /{tag}+Sans /Flags 4 \
+                 /FontBBox [0 -200 1000 800] /ItalicAngle 0 /Ascent 800 /Descent -200 \
+                 /CapHeight 700 /StemV 80 /FontFile2 {stream} 0 R >>"
+            )
+            .into_bytes(),
+            raw_stream(&format!("/Length1 {}", program.len()), &program),
+        ]);
+    }
+    let program = type1_support::program(
+        &[
+            (".notdef", type1_support::rect(500, 0, 0, 10, 10)),
+            ("A", type1_support::rect(700, 50, 0, 600, 710)),
+            ("B", type1_support::rect(650, 60, -20, 510, 680)),
+            ("C", type1_support::rect(600, 40, 0, 500, 500)),
+        ],
+        &[],
+        &[(65, "A"), (66, "B"), (67, "C")],
+    );
+    objects.extend([
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Boxes /FirstChar 65 /LastChar 67 \
+          /Widths [700 650 600] /FontDescriptor 14 0 R >>"
+            .to_vec(),
+        b"<< /Type /FontDescriptor /FontName /Boxes /Flags 4 /FontBBox [0 -20 700 710] \
+          /ItalicAngle 0 /Ascent 710 /Descent -20 /CapHeight 700 /StemV 80 /FontFile 15 0 R >>"
+            .to_vec(),
+        type1_support::font_file(&program),
+    ]);
+    let image = |side: u32, keys: &str, data: &[u8]| {
+        let size = format!("/Type /XObject /Subtype /Image /Width {side} /Height {side}");
+        raw_stream(&format!("{size} {keys}"), data)
+    };
+    let places = |side: u32| (0..side).flat_map(move |y| (0..side).map(move |x| (x, y)));
+    let seen: Vec<u8> = places(SIDE)
+        .flat_map(|(x, y)| [4 * x, 4 * y, (x * y) % 251].map(|level| level as u8))
+        .collect();
+    let mask: Vec<u8> = places(SIDE).map(|(x, y)| (2 * (x + y)) as u8).collect();
+    // Three shapes of eight samples a side, one of them in each cell of twelve.
+    let shapes = [
+        [0x3C, 0x42, 0x81, 0x81, 0x81, 0x81, 0x42, 0x3C],
+        [0xFF, 0x81, 0x81, 0xFF, 0x80, 0x80, 0x80, 0x80],
+        [0x18, 0x18, 0x18, 0xFF, 0xFF, 0x18, 0x18, 0x18],
+    ];
+    let mut bits = vec![0xFF; (SHAPES / 8 * SHAPES) as usize];
+    for (x, y) in places(SHAPES) {
+        let (column, row) = (x % 12, y % 12);
+        let shape: [u8; 8] = shapes[((x / 12 + 2 * (y / 12)) % 3) as usize];
+        if column < 8 && row < 8 && shape[row as usize] & (0x80 >> column) != 0 {
+            bits[(y * SHAPES / 8 + x / 8) as usize] &= !(0x80 >> (x % 8));
+        }
+    }
+    objects.extend([
+        image(
+            SIDE,
+            "/BitsPerComponent 8 /ColorSpace /DeviceRGB /SMask 17 0 R",
+            &seen,
+        ),
+        image(SIDE, "/BitsPerComponent 8 /ColorSpace /DeviceGray", &mask),
+        image(SHAPES, "/BitsPerComponent 1 /ColorSpace /DeviceGray", &bits),
+    ]);
+    let input = raw_pdf(&objects);
+
+    let document = Document::open(input.clone()).expect("it opens");
+    let saved = save(&mut document.editor(), &Preset::Screen.options());
+    let content = saved.content.report().expect("content is minified");
+    assert_eq!((content.minified.len(), content.kept.len()), (1, 0));
+    let fonts = saved.fonts.report().expect("the programs are cut");
+    let count = (fonts.subsetted.len(), fonts.joined.len());
+    assert_eq!(count, (2, 1), "{fonts:?}");
+    assert_eq!((&*fonts.untouched, &*fonts.apart), (&[][..], &[][..]));
+    assert_eq!(fonts.unconverted, [], "a Type 1 program becomes a CFF");
+    let images = saved.images.report().expect("images are coded again");
+    let recoded: Vec<_> = images
+        .recoded
+        .iter()
+        .map(|one| (one.image.num, one.resized, one.coding))
+        .collect();
+    let expected = [
+        (16, (16, 16), ImageCoding::Flate),
+        (17, (16, 16), ImageCoding::Flate),
+        (18, (SHAPES, SHAPES), ImageCoding::Jbig2Symbols),
+    ];
+    assert_eq!(recoded, expected, "{images:?}");
+
+    written_support::rewritten("an optimised document", &input, saved.bytes.clone());
+    let hash = sha(&saved.bytes);
+    assert_eq!(
+        hash, OPTIMISED_DOCUMENT,
+        "the optimised document is not the bytes it was. If two targets disagree, \
+         this is a determinism bug; if what a preset writes changed on purpose, \
+         read the document first, then paste:\n\n\
+         const OPTIMISED_DOCUMENT: &str = \"{hash}\";\n"
+    );
+}
