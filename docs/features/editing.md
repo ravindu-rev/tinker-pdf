@@ -327,8 +327,12 @@ the page tree's). `page_contents` lists the streams a page's `/Contents` names,
 in order, as the editor has the page, whether the entry is one stream or an
 array and whether either stands behind a reference
 (`appended_content_keeps_what_an_indirect_array_draws`). Page operations
-apply to whichever object set the save mode builds — rewrite or incremental
-— so a reordered `/Kids` reaches the file either way.
+apply to whichever object set the save mode builds — rewrite or incremental — so
+a reordered `/Kids` reaches the file either way. A document whose catalog names
+no page tree gets one with its first page, and a catalog where it has none
+(`a_page_put_into_a_document_without_a_page_tree_is_in_the_file`); one whose
+catalog names a page, which is then the whole document, gets a root over it
+(`a_page_that_is_the_whole_page_tree_takes_others_beside_it`).
 
 What a save writes leads to no page that `delete_page` or `keep_pages` took out
 (`no_removed_page_is_reachable`). What the document says of such a page is left

@@ -108,10 +108,41 @@ impl DocumentEditor {
         self.changes();
         if self.page_order.is_none() {
             let order = self.page_refs();
+            self.root_for(&order);
             self.share_resources_of_nodes(&order);
             self.page_order = Some(Arc::new(order));
         }
         Arc::make_mut(self.page_order.get_or_insert_default())
+    }
+
+    /// Sees that the catalog names a node for a save to write the pages of
+    /// `order` under (7.7.2).
+    ///
+    /// A damaged document may have none, and no page then, or no catalog; and
+    /// one whose catalog names a page is read as that page alone, which can
+    /// have no other beside it. Each is given what it lacks.
+    fn root_for(&mut self, order: &[ObjRef]) {
+        let named = self.catalog();
+        let named = named.and_then(|catalog| catalog.get_ref(Name::PAGES));
+        let is_node = |root| !order.contains(&root) && self.reading(root, |_| ()).is_some();
+        if named.is_some_and(is_node) {
+            return;
+        }
+        let mut node = Dict::new();
+        node.insert(Name::TYPE, Object::Name(Name::PAGES));
+        let root = self.allocate();
+        self.put(root, Object::Dict(over(node, order)));
+        let name_it = |catalog: &mut Dict| {
+            catalog.insert(Name::PAGES, Object::Ref(root));
+        };
+        if !self.update_catalog(name_it) {
+            let mut catalog = Dict::new();
+            catalog.insert(Name::TYPE, Object::Name(self.intern(b"Catalog")));
+            name_it(&mut catalog);
+            let at = self.allocate();
+            self.put(at, Object::Dict(catalog));
+            Arc::make_mut(&mut self.trailer).insert(Name::ROOT, Object::Ref(at));
+        }
     }
 
     /// Gives the resources a node between the page tree's root and the pages

@@ -96,6 +96,106 @@ fn an_inserted_page_names_its_parent() {
     assert!(parent.is_some(), "the inserted page has a parent");
 }
 
+/// `editor` saved each way there is, and opened again.
+fn saved_both_ways(label: &str, editor: &DocumentEditor) -> [CosDocument; 2] {
+    [WriteMode::Rewrite, WriteMode::Incremental].map(|mode| {
+        let options = WriteOptions {
+            mode,
+            ..WriteOptions::default()
+        };
+        CosDocument::open(held_save(label, editor, &options)).expect("it reopens")
+    })
+}
+
+/// 7.7.2: the catalog names the root of the page tree. A document that has no such node, or no
+/// catalog, has no page, and gets both with the first that is put into it: what it is saved as
+/// has the pages it was given.
+#[test]
+fn a_page_put_into_a_document_without_a_page_tree_is_in_the_file() {
+    let source = document(2, "source");
+    for (what, objects, trailer) in [
+        (
+            "no page tree",
+            &["<< /Type /Catalog /Lang (en) >>"][..],
+            "/Root 1 0 R",
+        ),
+        (
+            "a page tree there is none of",
+            &["<< /Type /Catalog /Pages 9 0 R /Lang (en) >>"],
+            "/Root 1 0 R",
+        ),
+        (
+            "a page tree that is none",
+            &["<< /Type /Catalog /Pages 2 0 R /Lang (en) >>", "[1 2]"],
+            "/Root 1 0 R",
+        ),
+        (
+            "a page tree that no reference names",
+            &["<< /Type /Catalog /Pages << /Type /Pages /Kids [] /Count 0 >> /Lang (en) >>"],
+            "/Root 1 0 R",
+        ),
+        ("no catalog", &["<< /Producer (none) >>"], "/Info 1 0 R"),
+    ] {
+        let doc = CosDocument::open(file_with(objects, trailer)).expect("it opens");
+        assert_eq!(pages::count(&doc), 0, "{what}");
+        let mut editor = DocumentEditor::new(Arc::new(doc));
+        assert!(editor.insert_page(0, 300.0, 400.0).is_some(), "{what}");
+        assert!(editor.import_page(&source, 1, 1).is_some(), "{what}");
+        for out in saved_both_ways(what, &editor) {
+            let read = pages::collect(&out);
+            assert_eq!(read.len(), 2, "{what}");
+            assert_eq!(read[0].media_box.height(), 400.0, "{what}");
+            assert!(text_of(&out, 1).contains("source page 1"), "{what}");
+            let lang = out.catalog().and_then(|catalog| {
+                let lang = out.resolve_key(&catalog, out.intern(b"Lang"));
+                lang.as_string().map(|lang| lang.bytes.clone())
+            });
+            let had = objects[0].contains("/Lang");
+            assert_eq!(lang.is_some(), had, "{what}: the rest of the catalog");
+        }
+    }
+}
+
+/// 7.7.3.3: a node without kids is a page, so a document whose catalog names a page is that
+/// page. Others go beside it and it goes itself, under a root that the document gets.
+#[test]
+fn a_page_that_is_the_whole_page_tree_takes_others_beside_it() {
+    let lone = || {
+        let bytes = file(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Page /MediaBox [0 0 90 80] /Rotate 90 >>",
+        ]);
+        Arc::new(CosDocument::open(bytes).expect("it opens"))
+    };
+    let boxes = |doc: &CosDocument| -> Vec<(f64, u16)> {
+        let pages = pages::collect(doc);
+        pages
+            .iter()
+            .map(|page| (page.media_box.width(), page.rotation))
+            .collect()
+    };
+    assert_eq!(boxes(&lone()), [(90.0, 90)]);
+
+    let mut editor = DocumentEditor::new(lone());
+    editor.insert_page(1, 70.0, 80.0).expect("after it");
+    editor.insert_page(0, 60.0, 80.0).expect("before it");
+    for out in saved_both_ways("pages beside the only one", &editor) {
+        assert_eq!(boxes(&out), [(60.0, 0), (90.0, 90), (70.0, 0)]);
+    }
+    assert!(editor.delete_page(1));
+    for out in saved_both_ways("pages in place of the only one", &editor) {
+        assert_eq!(boxes(&out), [(60.0, 0), (70.0, 0)]);
+        removed_support::none_is_left("pages in place of the only one", &out);
+    }
+
+    // Turned, it is what it was: that is no change of the tree.
+    let mut editor = DocumentEditor::new(lone());
+    assert!(editor.rotate_page(0, 90));
+    for out in saved_both_ways("the only page turned", &editor) {
+        assert_eq!(boxes(&out), [(90.0, 180)]);
+    }
+}
+
 /// The merge half: a page from another document, with everything it reaches.
 #[test]
 fn a_page_can_be_imported_from_another_document() {
@@ -1655,6 +1755,11 @@ fn a_tree_whose_kids_are_an_object_of_their_own_keeps_its_pages() {
 
 /// `objects` as a file of its own, numbered from one, the first the catalog.
 fn file(objects: &[&str]) -> Vec<u8> {
+    file_with(objects, "/Root 1 0 R")
+}
+
+/// `objects` as a file of its own, numbered from one, with `trailer` in its trailer.
+fn file_with(objects: &[&str], trailer: &str) -> Vec<u8> {
     let mut out = b"%PDF-1.7\n".to_vec();
     let mut offsets = Vec::new();
     for (index, body) in objects.iter().enumerate() {
@@ -1668,7 +1773,7 @@ fn file(objects: &[&str]) -> Vec<u8> {
         out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
     }
     out.extend_from_slice(
-        format!("trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
+        format!("trailer\n<< /Size {size} {trailer} >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
     );
     out
 }
