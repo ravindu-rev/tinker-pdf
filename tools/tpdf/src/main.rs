@@ -181,7 +181,13 @@ takes the image flags too):
                            [--page N | --pages RANGE] [--odd | --even]
                            [--update | --remove]
   tpdf clean    <file.pdf> --out FILE [--normalise] [--balance] [--colours]
-                           [--isolate]
+                           [--isolate] [the other flags of linearize]
+  tpdf linearize <file.pdf> --out FILE [--decompress]
+                           [--compress [--coding flate|brotli]
+                            [--effort fast|ratio|dense]] [--streams LIST]
+                           [--syntax plain|pretty|compact] [--ascii]
+                           [--keep-metadata]
+                           [--identifier revised|kept|regenerated]
   tpdf repair   <file.pdf> --out FILE [--structure]
   tpdf outline-text <file.pdf> --out FILE [--fonts PATH]
                            [--metric-matching on|off]
@@ -639,6 +645,35 @@ writing options:
                every operator on a line of its own in its shortest form; every
                `q` given its `Q`; the colours nothing is painted in taken out;
                and what a page's content leaves set or open closed at its end
+  --decompress
+               with linearize and clean, the filters each stream came with undone,
+               so that its data can be read in the file; with --compress, each
+               stream compressed anew, where that is shorter than what it came
+               with. A stream that will not decode is written as it came, and named
+               with the reason
+  --compress   with the same, every stream compressed that has no filter
+  --coding flate|brotli
+               with --compress, what in: Flate (the default), which every reader
+               decodes, or Brotli, which is smaller and which few do yet: a reader
+               without it shows nothing of such a stream
+  --effort fast|ratio|dense
+               with --compress, how hard it looks for what makes a stream smaller
+               (default ratio); dense takes many times as long
+  --streams LIST
+               with --compress and --decompress, only the streams that are fonts,
+               images or others, `fonts,images`
+  --syntax plain|pretty|compact
+               with linearize and clean, how the objects are spelled: as every
+               command spells them (the default), a line for each entry, or with no
+               more white space than it takes to read them
+  --ascii      with the same, the file as text: what is not text in its streams and
+               its strings in hexadecimal digits, two for a byte
+  --keep-metadata
+               with the same, the document's XMP and its information dictionary as
+               the file has them, byte for byte
+  --identifier revised|kept|regenerated
+               with the same, the two strings a file is known by: the first kept and
+               the second made anew (the default), both kept, or both made anew
   --to gray|rgb|cmyk
                with recolour, the device space every colour is stated in
   --remove-output-intents
@@ -1010,6 +1045,11 @@ need to read. Of a file with nothing wrong the tables are kept. `--structure`
 holds its structure tree to what a structure tree is, too, and lists what was
 wrong with that by the element it was wrong with.
 
+`linearize` lays a file out for its first page to arrive first, the web's fast
+view: a reader that is sent the file piece by piece shows that page before it has
+the rest. It changes nothing that is in the file, and takes the flags that say how
+it is written, as `clean` does.
+
 `outline-text` draws the text of every page, and of all that the pages draw, as
 the outlines of its glyphs: the file shows the same, reads as no text and holds
 no font but those its form fields are filled in with. Text whose font the file
@@ -1161,6 +1201,7 @@ fn main() -> ExitCode {
         "bates" => writing::print(&options, writing::bates(&options)),
         "watermark" => writing::print(&options, writing::watermark(&options)),
         "clean" => writing::print(&options, writing::clean(&options)),
+        "linearize" => writing::print(&options, writing::linearize(&options)),
         "repair" => writing::print(&options, writing::repair(&options)),
         "outline-text" => writing::print(&options, writing::outline_text(&options)),
         "recolour" => writing::print(&options, writing::recolour(&options)),
@@ -1439,6 +1480,9 @@ struct Options {
     furniture: writing::Furniture,
     /// The flags of `collate`: how a document is put together of pages.
     assembly: writing::Assembly,
+    /// The flags of `linearize`, which `clean` has too: how a file is written
+    /// rather than what is in it.
+    saving: writing::Saving,
     /// The flags of `bookmarks`, `labels` and `metadata`: what a document says of
     /// the whole of it.
     settings: settings::Settings,
@@ -1658,6 +1702,7 @@ impl Options {
             jpeg_optimised: false,
             furniture: writing::Furniture::default(),
             assembly: writing::Assembly::default(),
+            saving: writing::Saving::default(),
             settings: settings::Settings::default(),
             redaction: redact::Redaction::default(),
             forms: forms::Forms::default(),
@@ -2186,6 +2231,7 @@ impl Options {
                 _ if arg.starts_with("--") => {
                     let known = options.furniture.take(arg, &mut value)?
                         || options.assembly.take(arg, &mut value)?
+                        || options.saving.take(arg, &mut value)?
                         || options.settings.take(command, arg, &mut value)?
                         || options.forms.take(arg, &mut value)?;
                     if !known {

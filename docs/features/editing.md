@@ -4503,9 +4503,11 @@ large on paper as it is by itself, and then `stamp` per page, `overlay` is one
 `sanitise` is
 `sanitise` with each flag one `Sanitise` field and `--all` `Sanitise::ALL` (no
 flag at all is refused, since the facade's `Sanitise::default()` is nothing),
-`clean` is `clean::apply` with each flag one
+`clean` is `clean::apply` with a flag for each
 `CleanOptions` field and none of them the default, which is all four
-(`clean_writes_the_bytes_the_facade_does`), `outline-text` is `outline_text::apply`
+(`clean_writes_the_bytes_the_facade_does`), `linearize` is a save of the document as
+it is under `WriteOptions::linearize`, and the two have the flags that say how the
+file is written ([writing](writing.md)), `outline-text` is `outline_text::apply`
 with the faces of `--fonts` and `--metric-matching`
 (`outline_text_writes_the_bytes_the_facade_does`), `repair` is a save of
 `Document::repaired`, or, where `first_repair` finds nothing, of the document as it

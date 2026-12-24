@@ -71,7 +71,7 @@ pub const DOORS: [&str; 4] = ["authored", "rewritten", "expecting", "synthesised
 
 /// The CLI's writing commands: `create` writes what the builder makes, and
 /// every other one through `write_saved`.
-pub const COMMANDS: [&str; 22] = [
+pub const COMMANDS: [&str; 23] = [
     "create",
     "merge",
     "convert",
@@ -86,6 +86,7 @@ pub const COMMANDS: [&str; 22] = [
     "impose",
     "sanitise",
     "clean",
+    "linearize",
     "repair",
     "outline_text",
     "recolour",
@@ -97,9 +98,10 @@ pub const COMMANDS: [&str; 22] = [
 ];
 
 /// The files whose own test modules call [`COMMANDS`] as free functions.
-const CLI_WRITING: [&str; 2] = [
+const CLI_WRITING: [&str; 3] = [
     "tools/tpdf/src/writing.rs",
     "tools/tpdf/src/writing/assembly.rs",
+    "tools/tpdf/src/writing/saving.rs",
 ];
 
 /// One entry point, as code names it.

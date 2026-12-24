@@ -1234,10 +1234,10 @@ so the caps are properties of inputs, not of machines.
   `compare`, `check` and `probe`,
   and its write commands `create`, `merge`, `convert`, `split`, `collate`, `rotate`,
   `encrypt`, `decrypt`, `attach`, `stamp`, `overlay`, `impose`, `sanitise`, `clean`,
-  `repair`, `outline-text`, `recolour`, `trim`, `optimise`, `redact`, `header-footer`,
-  `bates`, `watermark`, `annots remove`, `annots flatten`, `forms fill`, `forms reset`,
-  `forms flatten`, `bake`, `attachments add`, `attachments remove`, `bookmarks set`,
-  `labels set`, `metadata set` and `barcode`.
+  `linearize`, `repair`, `outline-text`, `recolour`, `trim`, `optimise`, `redact`,
+  `header-footer`, `bates`, `watermark`, `annots remove`, `annots flatten`,
+  `forms fill`, `forms reset`, `forms flatten`, `bake`, `attachments add`,
+  `attachments remove`, `bookmarks set`, `labels set`, `metadata set` and `barcode`.
   `check --strict` runs the validator and exits by its verdict; `probe` is what the
   corpus runner spawns, and its record carries the strict pass.
   `render` writes `<stem>-NNNN.png` through `Bitmap::to_png`, or the portable
@@ -1258,8 +1258,9 @@ so the caps are properties of inputs, not of machines.
   a stamp's text over or under the page's, and each thing `sanitise` takes out
   gone from every stream — each of its flags alone taking out only what it
   names, and no flag at all refused — `clean` writing the bytes the facade's
-  cleaning saves, whole and a flag at a time, `repair` those of the document the
-  facade repairs, naming what was wrong, `outline-text` those its
+  cleaning saves, whole and a flag at a time, `linearize` those of its linearized
+  save, and the two of them with every flag that says how a file is written, `repair`
+  those of the document the facade repairs, naming what was wrong, `outline-text` those its
   conversion does, in the faces it is given, `recolour` those of the facade's
   recolouring to each space, with the output intents and without them, `trim` those
   of its trimming to a rectangle and to boxes of the page, and of its auto-crop,

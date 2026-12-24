@@ -210,18 +210,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-36e.4 | fix | Document-level residue: outline titles, named destinations and attachments that reference redacted content scrubbed. | `crates/tinker-pdf/src/redact.rs`, `crates/tinker-pdf/tests/redact_residue.rs` (new) | Every case of `no_residue_anywhere` passes. | ED-36e.2, ED-36e.3 |
 | ED-36e.5 | build | The scrub on by default in `tpdf redact`, and a fingerprint of one scrubbed document. | `tools/tpdf/src/writing.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/editing.md` | `tpdf redact` with no option scrubs every place over `testdata/` fixtures; the fingerprint holds on every K-07 target; the feature doc's residue limit is removed. | ED-36e.4, ED-36b, K-07 |
 
-## ED-37 — Write-option parity
-
-**Write-option parity**: decompress everything, recompress already-filtered streams (Flate at a higher effort, Brotli), compression effort, compress only fonts or only images, ASCII-hex armour, pretty and compact object syntax, keep metadata untouched, continue on error, regenerate or keep `/ID`
-
-**Exit criterion.** each option held to fixtures; outputs validate strictly and render identically; `tpdf linearize` and `tpdf clean` runs it on `testdata/` fixtures
-
-**Doc:** — · **Depends on:** FO-18
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-37.8 | build | `tpdf linearize`, and the options on it and on `tpdf clean`. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | CLI tests run each option through both commands over `testdata/` fixtures to the facade's output. | ED-37.3, ED-37.4, ED-37.5, ED-37.6, ED-37.7, ED-04.6 |
-
 ## ED-38 — Streaming write
 
 **Streaming write**: finished pages flushed to the sink; memory proportional to the largest object

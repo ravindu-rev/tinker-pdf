@@ -463,6 +463,22 @@ is a tail read before a streaming reader can decrypt anything at all. The
 parameter dictionary stays clear, sound because it contains no strings,
 which a test asserts rather than assumes.
 
+**From the command line** `tpdf linearize` writes a file laid out so, and it and
+`tpdf clean` have a flag for each of the fields above that say how the streams and
+the objects of a file are written (`tools/tpdf/src/writing/saving.rs`):
+`--decompress` is `undo_filters`, and `--compress` is `compress`, with `--coding
+flate|brotli` and `--effort fast|ratio|dense` beside it, the effort that of
+whichever coding is asked for. `--streams` is `roles`, one of `fonts`, `images` and
+`others` or several, `--syntax plain|pretty|compact` is `syntax`, `--ascii` is
+`armour`, `--keep-metadata` is `verbatim_metadata`, and `--identifier
+revised|kept|regenerated` is `identifier`. Each command writes what a save with
+those fields does, to the byte
+(`linearize_and_clean_write_the_bytes_the_facade_does_with_each_option`). A flag
+that would say nothing, an effort where nothing is compressed, is refused
+(`a_flag_that_would_say_nothing_is_refused`), and each stream that keeps the
+filters it came with is printed with its reason
+(`a_stream_that_keeps_its_filters_is_named`).
+
 ## API
 
 Everything goes through the facade (ruling 11, [rulings](../rulings.md)):
@@ -1113,7 +1129,7 @@ of the page before the edit, by the rectangle the edit changed
 | What | Typed variant | Why (one line) | See |
 | --- | --- | --- | --- |
 | Linearizing an incremental update | none — `linearize` is quietly dropped, documented on the field | an update appends to whatever layout the original had; claiming `/Linearized` over it would be a lie a reader believes | 7.5.6, Annex F |
-| Linearizing a document with no catalog or no pages | none — `linearize` returns no layout and the ordinary rewrite is emitted | there is no first page to put first, and a file claiming `/Linearized` falsely is worse than an ordinary one | Annex F |
+| Linearizing a document with no catalog or no pages | none — `linearize` returns no layout and the ordinary rewrite is emitted; `tpdf linearize`, which is asked for nothing else, refuses the document (`a_document_with_no_page_is_not_linearized`) | there is no first page to put first, and a file claiming `/Linearized` falsely is worse than an ordinary one | Annex F |
 | `object_streams` under `linearize` | none — ignored when linearization succeeds | packing page one's objects into a container with everything else is the opposite of the layout's point | 7.5.7 |
 | Re-compressing a stream that declares a `/Filter`, in a save that does not undo filters | none — handed through untouched, asserted in both directions | the dictionary is the only signal the bytes are already encoded; wrapping them again yields a stream no reader can undo | [filters](filters.md) |
 | Undoing the filters of a stream whose data they do not say whole: one of them is none this build has, a decode of it stops short or guesses, or an image codec stands before another | none — written with the filters, the parameters and the bytes it came with, and named with the reason in `Saved::filters` (`a_bad_stream_is_kept_and_warned`) | what one reader makes of a damaged stream another may not, and a reading written in its place would leave no other | 7.4 |

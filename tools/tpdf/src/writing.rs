@@ -1,10 +1,11 @@
 //! The write half: `merge`, `convert`, `split`, `collate`, `rotate`,
 //! `encrypt`, `decrypt`, `attach`, `stamp`, `overlay`, `impose`, `sanitise`,
-//! `clean`, `repair`, `outline-text`, `recolour`, `trim`, `optimise`,
-//! `header-footer`, `bates` and `watermark` — the commands that write a document out
-//! again — and `create`, which writes one that was not there. `header-footer`, `bates`
-//! and `watermark` are in a module of their own, [`furniture`], and `collate`,
-//! `overlay` and `impose` are in [`assembly`].
+//! `clean`, `linearize`, `repair`, `outline-text`, `recolour`, `trim`,
+//! `optimise`, `header-footer`, `bates` and `watermark` — the commands that write
+//! a document out again — and `create`, which writes one that was not there.
+//! `header-footer`, `bates` and `watermark` are in a module of their own,
+//! [`furniture`], `collate`, `overlay` and `impose` are in [`assembly`], and
+//! `linearize` is in [`saving`].
 //!
 //! Each is a wrapper over the facade (ruling 11): what a command decides,
 //! the facade decides, the two refusals about an encrypted input included
@@ -18,8 +19,8 @@
 //! [`Document::repaired`] with [`tinker_pdf::structure::repair`],
 //! [`tinker_pdf::outline_text::apply`], [`tinker_pdf::recolour::apply`],
 //! [`tinker_pdf::trim::apply`] or [`tinker_pdf::trim::auto_crop`], or
-//! none at all for the two that only change the cipher and for `optimise`, whose
-//! [`Preset`] is save options — and saves through
+//! none at all for the three that only change the cipher or the layout of the
+//! file and for `optimise`, whose [`Preset`] is save options — and saves through
 //! [`tinker_pdf::write::save`], the facade's save door. That door is the one
 //! that carries the font policy, so **every one of these takes
 //! `--font-policy`**, and subsets by default because the facade does: the
@@ -67,7 +68,9 @@
 //! --insert` and `collate` of two files: a [`Merge`], as
 //! [`DocumentEditor::import_pages`] does, copies what the pages of one
 //! document share once, and a face or a picture that two documents hold
-//! arrives with each of them.
+//! arrives with each of them. `linearize` sets [`WriteOptions::linearize`], and
+//! it and `clean` have the flags of [`saving`], each of which is a field that
+//! says how the streams and the objects of the file are written.
 //!
 //! # An encrypted input
 //!
@@ -107,7 +110,8 @@ use tinker_pdf::page_ranges::{PageRangeProblem, PageRanges};
 use tinker_pdf::recolour::RecolourOptions;
 use tinker_pdf::trim::{self, CropOptions, TrimArea, TrimOptions};
 use tinker_pdf::write::{
-    save, ContentPolicy, Preset, SaveOptions, Saved, Standard14Outcome, Standard14Programs,
+    save, ContentPolicy, FilterReport, Preset, SaveOptions, Saved, Standard14Outcome,
+    Standard14Programs,
 };
 use tinker_pdf::{
     BilevelCodec, ContinuousCodec, Document, DocumentBuilder, DocumentEditor, EmbeddedFile,
@@ -121,8 +125,10 @@ use crate::{open, prepared, read_file, Options, Reads};
 
 mod assembly;
 mod furniture;
+mod saving;
 pub(crate) use assembly::{collate, impose, overlay, Assembly};
 pub(crate) use furniture::{bates, date, header_footer, read, watermark, Furniture};
+pub(crate) use saving::{linearize, Saving};
 
 /// Where `encrypt` reads its 48 bytes of randomness when `--entropy` names
 /// no file: the operating system's own source.
@@ -909,21 +915,24 @@ fn removal(what: &Removal) -> String {
 /// --out FILE`: the content of every page, and of every stream the pages name,
 /// written so that it draws what it drew.
 ///
-/// Each flag is one [`CleanOptions`] field. With none of them the facade's
-/// default is done, which is all four.
+/// Each of those flags is one [`CleanOptions`] field. With none of them the
+/// facade's default is done, which is all four. The flags of [`saving`] say how
+/// the file is written.
 pub(crate) fn clean(options: &Options) -> Result<Vec<String>, String> {
+    let of_content = ["--normalise", "--balance", "--colours", "--isolate"];
     takes(
         options,
         "clean",
-        &["--normalise", "--balance", "--colours", "--isolate"],
+        &[&of_content[..], &saving::WRITTEN].concat(),
     )?;
     let out = needs_out(options, "clean", "FILE")?;
     let path = only_input(options, "clean")?;
+    let write = options.saving.write()?;
     let doc = open_input(path, options)?;
     let mut editor = doc.editor();
     check(
         &editor,
-        &rewrite(),
+        &write,
         &[(path, doc.is_encrypted())],
         "cleaning it",
     )?;
@@ -958,7 +967,7 @@ pub(crate) fn clean(options: &Options) -> Result<Vec<String>, String> {
             left.num, left.gen
         ));
     }
-    lines.extend(save_to(options, &mut editor, out, rewrite())?);
+    lines.extend(save_to(options, &mut editor, out, write)?);
     Ok(lines)
 }
 
@@ -1365,11 +1374,31 @@ fn write_saved(
         pages(count),
         saved.bytes.len()
     )];
+    lines.extend(filter_lines(saved.filters.as_ref()));
     lines.extend(content_line(asked, saved));
     lines.extend(standard_14_lines(&saved.standard_14));
     lines.extend(font_lines(&saved.fonts));
     lines.extend(image_lines(&saved.images));
     Ok(lines)
+}
+
+/// What came of undoing the filters of the streams
+/// ([`WriteOptions::undo_filters`]): nothing to say where nobody asked for it, and
+/// otherwise a line for each stream that was written with the filters it came
+/// with, with the facade's reason (ruling 10).
+fn filter_lines(report: Option<&FilterReport>) -> Vec<String> {
+    let Some(report) = report else {
+        return Vec::new();
+    };
+    let mut lines = vec![match report.kept.len() {
+        0 => "  filters: undone".to_string(),
+        kept => format!(
+            "  filters: undone, but for those of {}",
+            plural(kept, "stream", "streams")
+        ),
+    }];
+    lines.extend(report.kept.iter().map(|kept| format!("  filters: {kept}")));
+    lines
 }
 
 /// `--images`, `--bilevel` and `--max-ppi` as the facade's [`ImagePolicy`]:
@@ -3363,6 +3392,7 @@ pub(crate) mod tests {
             ("stamp", stamp(&with(&["--stamp", &plain]))),
             ("sanitise", sanitise(&with(&["--javascript"]))),
             ("clean", clean(&with(&[]))),
+            ("linearize", linearize(&with(&[]))),
             ("repair", repair(&with(&[]))),
             ("outline-text", outline_text(&with(&[]))),
             ("recolour", recolour(&with(&["--to", "gray"]))),
@@ -3519,6 +3549,10 @@ pub(crate) mod tests {
             (
                 refused(clean(&parse(&[&source, "--pages", "1", "--out", &out]))),
                 "clean takes no --pages",
+            ),
+            (
+                refused(linearize(&parse(&[&source, "--normalise", "--out", &out]))),
+                "linearize takes no --normalise",
             ),
             (
                 refused(outline_text(&parse(&[
@@ -4909,6 +4943,7 @@ pub(crate) mod tests {
             (bates(&bare), "bates needs --out DIR"),
             (watermark(&bare), "watermark needs --out FILE"),
             (clean(&bare), "clean needs --out FILE"),
+            (linearize(&bare), "linearize needs --out FILE"),
             (outline_text(&bare), "outline-text needs --out FILE"),
             (recolour(&bare), "recolour needs --to gray|rgb|cmyk"),
             (trim(&bare), "trim needs --area AREA or --auto"),
