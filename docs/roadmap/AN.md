@@ -163,9 +163,8 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-21.1 | build | A template filled from CSV or JSON rows into one document per row, or into one document of all copies with fields renamed per copy. | `crates/tinker-pdf/src/form_batch.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/form_batch.rs` (new), `docs/features/forms.md` | `form_batch.rs` (new) `n_rows_make_n_filled_documents`: N rows produce N documents (or N copies) whose field values equal the rows. | — |
-| AN-21.2 | build | A form created from a JSON description of its fields. | `crates/tinker-pdf/src/form_batch.rs` (new), `crates/tinker-pdf/tests/form_batch.rs` (new) | `a_form_from_json_re_reads_to_its_description`: the created form's fields re-read to the description and validate strictly. | AN-21.1 |
-| AN-21.3 | build | `tpdf forms fill` and `reset`. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | Both commands run over `testdata/` fixtures to the facade's output. | AN-21.1 |
+| AN-21.2 | build | A form created from a JSON description of its fields. | `crates/tinker-pdf/src/form_batch.rs` (new), `crates/tinker-pdf/tests/form_batch.rs` (new) | `a_form_from_json_re_reads_to_its_description`: the created form's fields re-read to the description and validate strictly. | — |
+| AN-21.3 | build | `tpdf forms fill` and `reset`. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | Both commands run over `testdata/` fixtures to the facade's output. | — |
 
 ## AN-22 — Form data export and aggregation
 
@@ -177,7 +176,7 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-22.1 | build | Every field exported with its type, options and flags to CSV, JSON or XML. *Note:* Export joins AN-21.1's filling in `form_batch.rs`, and the test re-imports through it. | `crates/tinker-pdf/src/form_batch.rs` (new), `crates/tinker-pdf/tests/form_export.rs` (new), `docs/features/forms.md` | `form_export.rs` (new) `exports_re_import_to_the_values`: each format re-imported reproduces every field's value. | AN-21.1 |
+| AN-22.1 | build | Every field exported with its type, options and flags to CSV, JSON or XML. *Note:* Export joins the filling in `form_batch.rs`, and the test re-imports through it. | `crates/tinker-pdf/src/form_batch.rs` (new), `crates/tinker-pdf/tests/form_export.rs` (new), `docs/features/forms.md` | `form_export.rs` (new) `exports_re_import_to_the_values`: each format re-imported reproduces every field's value. | — |
 | AN-22.2 | build | Many returned copies merged into one table, and `tpdf forms list` and `export`. | `crates/tinker-pdf/src/form_batch.rs` (new), `crates/tinker-pdf/tests/form_export.rs` (new), `tools/tpdf/src/main.rs` | `copies_aggregate_into_the_table`: generated copies aggregate to the generated table; both commands run over `testdata/` fixtures. | AN-22.1 |
 
 ## AN-23 — The rest of FDF and XFDF

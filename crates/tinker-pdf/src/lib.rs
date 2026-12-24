@@ -75,6 +75,7 @@ mod font_metrics;
 pub mod fontlist;
 pub mod fonts;
 pub mod form_actions;
+pub mod form_batch;
 pub mod form_data;
 pub mod geo;
 pub mod geometry;

@@ -63,6 +63,7 @@
 //! the walk extends and truncates, not a string per level, so the walk itself
 //! holds one name however deep it goes.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::mem::size_of;
 use std::sync::Arc;
@@ -655,39 +656,72 @@ pub fn apply(
     editor: &mut DocumentEditor,
     data: &FormData,
 ) -> Result<Vec<SkippedWidget>, FillRejection> {
+    let values = data.fields.iter();
+    let values = values.map(|field| (field.name.as_str(), &field.value));
+    put_all(editor, values, |_, _, value| Cow::Borrowed(value))
+}
+
+/// Gives the fields of these names these values, all of them or none, each as `read` has it
+/// for the field.
+pub(crate) fn put_all<'d>(
+    editor: &mut DocumentEditor,
+    values: impl Iterator<Item = (&'d str, &'d FieldValue)>,
+    read: for<'v> fn(&DocumentEditor, &Field, &'v FieldValue) -> Cow<'v, FieldValue>,
+) -> Result<Vec<SkippedWidget>, FillRejection> {
     editor.transaction(|editor| {
         let fields = editor.fields();
-        let mut choices: HashMap<&str, &Field> = HashMap::new();
+        let mut named: HashMap<&str, &Field> = HashMap::new();
         for field in &fields {
             // The first of a name is the one it addresses.
-            choices.entry(&field.name).or_insert(field);
+            named.entry(&field.name).or_insert(field);
         }
-        choices.retain(|_, field| matches!(field.kind, FieldKind::ComboBox | FieldKind::ListBox));
+        let mut given = HashSet::new();
         let mut skipped = Vec::new();
-        for FieldData { name, value } in &data.fields {
-            let values = match value {
-                FieldValue::Text(text) | FieldValue::State(text) => std::slice::from_ref(text),
-                FieldValue::Many(values) => values.as_slice(),
-                _ => continue,
-            };
-            let choice = choices.get(name.as_str());
-            let places = choice.and_then(|choice| {
-                let places = values.iter().map(|value| choice.option_exported_as(value));
-                places.collect::<Option<Vec<usize>>>()
+        for (name, value) in values {
+            if matches!(value, FieldValue::None) {
+                continue;
+            }
+            let field = named.get(name).filter(|_| !name.is_empty());
+            let filled = field.ok_or(FillError::NoSuchField).and_then(|field| {
+                // One that is there twice is read again, as the first has left it.
+                let again = (!given.insert(name))
+                    .then(|| editor.fields().into_iter().find(|field| field.name == name))
+                    .flatten();
+                let field = again.as_ref().unwrap_or(field);
+                let value = read(editor, field, value);
+                put_in(editor, field, &value)
             });
-            let filled = match (places, values) {
-                _ if name.is_empty() => Err(FillError::NoSuchField),
-                (Some(places), _) => editor.select_options(name, &places),
-                (None, [value]) => editor.fill_field(name, value),
-                (None, _) => Err(FillError::ValueRefused),
-            };
             skipped.extend(filled.map_err(|reason| FillRejection {
-                field: name.clone(),
+                field: name.to_owned(),
                 reason,
             })?);
         }
         Ok(skipped)
     })
+}
+
+/// Gives `field`, one of `editor`'s, a value of a form data file: of a choice field the
+/// options that are exported as it, where all of it are.
+fn put_in(
+    editor: &mut DocumentEditor,
+    field: &Field,
+    value: &FieldValue,
+) -> Result<Vec<SkippedWidget>, FillError> {
+    let values = match value {
+        FieldValue::Text(text) | FieldValue::State(text) => std::slice::from_ref(text),
+        FieldValue::Many(values) => values.as_slice(),
+        _ => return Ok(Vec::new()),
+    };
+    if matches!(field.kind, FieldKind::ComboBox | FieldKind::ListBox) {
+        let places = values.iter().map(|value| field.option_exported_as(value));
+        if let Some(places) = places.collect::<Option<Vec<usize>>>() {
+            return editor.select_in(field, &places);
+        }
+    }
+    match values {
+        [value] => editor.fill_in(field, value),
+        _ => Err(FillError::ValueRefused),
+    }
 }
 
 // ---- the name tree both writers share ------------------------------------

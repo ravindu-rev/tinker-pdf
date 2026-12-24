@@ -1,0 +1,362 @@
+//! Forms by the batch: a template filled once for each row of a table, into a document each or
+//! all into one.
+//!
+//! Feature documentation: `docs/features/forms.md`.
+//!
+//! ```
+//! # use tinker_pdf::{Document, DocumentBuilder, NewField, NewFieldKind, Rect};
+//! # let mut builder = DocumentBuilder::new();
+//! # builder.add_page(200.0, 100.0, |_| {});
+//! # let blank = Document::open(builder.finish())?;
+//! # let mut editor = blank.editor();
+//! # for (name, y0) in [("name", 60.0), ("town", 20.0)] {
+//! #     let rect = Rect { x0: 20.0, y0, x1: 180.0, y1: y0 + 20.0 };
+//! #     let kind = NewFieldKind::Text { page: 0, rect, value: None, max_len: None };
+//! #     editor.add_field(&NewField::new(name, kind))?;
+//! # }
+//! # let template = Document::open(editor.save(&WriteOptions::default()))?;
+//! use tinker_pdf::form_batch::{fill_each, join, FormTable};
+//! use tinker_pdf::{MergeOptions, WriteOptions};
+//!
+//! let table = FormTable::from_csv("name,town\r\nAda,London\r\nCharles,\r\n")?;
+//! let copies = fill_each(&template, &table).collect::<Result<Vec<_>, _>>()?;
+//! for copy in &copies {
+//!     let bytes = copy.editor.save(&WriteOptions::default());
+//!     assert_eq!(Document::open(bytes)?.page_count(), 1);
+//! }
+//!
+//! let all = join(copies, MergeOptions::default())?;
+//! assert_eq!(all.editor.page_count(), 2);
+//! assert_eq!(all.copies[1].field_name("town"), "town_2");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+mod csv;
+mod table;
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::fmt;
+use std::ops::Range;
+
+use tinker_pdf_cos::{
+    DocumentEditor, Field, FieldKind, FieldValue, FillRejection, SkippedWidget, WriteOptions,
+};
+
+use crate::form_data::{self, FormData};
+use crate::json;
+use crate::merge::{NameKind, OutlineMode};
+use crate::{field_flags, Document, Merge, MergeError, MergeOptions, Merged, OpenError};
+
+pub use table::FormTable;
+
+/// Why a text could not be read ([`FormTable::from_csv`], [`FormTable::from_json`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImportError {
+    /// The line it is wrong on, counted from 1.
+    pub line: u32,
+    /// What is wrong there.
+    pub defect: ImportDefect,
+}
+
+/// What is wrong on a line of a text that could not be read ([`ImportError`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ImportDefect {
+    /// It is not of the format: what was to be there.
+    Syntax(String),
+    /// A row has more values than there are columns, or fewer, so that there is no telling
+    /// which field each is for.
+    Width {
+        /// How many values it has.
+        values: usize,
+        /// How many columns there are.
+        columns: usize,
+    },
+    /// A field is there twice, among the columns or in a row.
+    Twice(String),
+    /// A field has no name.
+    Unnamed,
+    /// What is there for the field of this name is no value: a list in a list.
+    Value(String),
+    /// The table has more than 2^26 values, a row having one for each column, or more of the
+    /// fields' names than [`form_data::MAX_FORM_DATA_BYTES`].
+    TooLarge,
+}
+
+impl fmt::Display for ImportError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "line {}: ", self.line)?;
+        match &self.defect {
+            ImportDefect::Syntax(what) => write!(f, "{what} was to be there"),
+            ImportDefect::Width { values, columns } => {
+                write!(
+                    f,
+                    "a row of {values} values, where there are {columns} columns"
+                )
+            }
+            ImportDefect::Twice(name) => write!(f, "`{name}` is there twice"),
+            ImportDefect::Unnamed => f.write_str("a field has no name"),
+            ImportDefect::Value(name) => write!(f, "`{name}` cannot be that"),
+            ImportDefect::TooLarge => f.write_str("the table is larger than one is read to be"),
+        }
+    }
+}
+
+impl std::error::Error for ImportError {}
+
+fn wrong(line: u32, defect: ImportDefect) -> ImportError {
+    ImportError { line, defect }
+}
+
+fn not_json(no: json::NotJson) -> ImportError {
+    wrong(
+        no.line,
+        ImportDefect::Syntax(match no.defect {
+            json::Defect::Expected(what) => what.to_owned(),
+            json::Defect::TooDeep => "a value in fewer lists and objects".to_owned(),
+        }),
+    )
+}
+
+/// A template with values in its fields ([`fill`], [`fill_each`]).
+pub struct Filled {
+    /// The document as it is then, to be saved or edited further. Nothing the form works out
+    /// is worked out: [`DocumentEditor::recalculate`] does that.
+    pub editor: DocumentEditor,
+    /// What the copy is called where the document of several has a name for each ([`join`]):
+    /// its item in the outline ([`OutlineMode::PerDocument`]), or what its names have before
+    /// them ([`Renaming::Named`](crate::Renaming::Named)). Empty, unless it is given one.
+    pub name: String,
+    /// The widgets that have the value and could not be drawn with it.
+    pub skipped: Vec<SkippedWidget>,
+}
+
+/// Fills `template` with `data`, all of it or, where a field refuses what it is given, none.
+///
+/// Each value is taken as [`form_data::apply`] takes it, and further
+///
+/// - `true` and `false`, in capitals or not, tick a check box and clear it, unless it has a
+///   state of that name;
+/// - a text of several lines selects what each says in a list box that has no option of the
+///   whole text, a line that is a string of JSON being what that says;
+/// - an empty text selects nothing in a choice field that has no empty option.
+///
+/// # Errors
+///
+/// [`FillRejection`], with the field that refused, or the name there is no field of.
+pub fn fill(template: &Document, data: &FormData) -> Result<Filled, FillRejection> {
+    let values = data.fields.iter();
+    filled(
+        template,
+        values.map(|field| (field.name.as_str(), &field.value)),
+    )
+}
+
+/// Fills `template` once for each row of `table`, as [`fill`] does, one after another as they
+/// are asked for.
+///
+/// A row that cannot be filled in is [`FillRejection`], and the others are not the worse for
+/// it.
+pub fn fill_each<'t>(
+    template: &'t Document,
+    table: &'t FormTable,
+) -> impl Iterator<Item = Result<Filled, FillRejection>> + 't {
+    (0..table.len()).map(|at| filled(template, table.values(at)))
+}
+
+fn filled<'v>(
+    template: &Document,
+    values: impl Iterator<Item = (&'v str, &'v FieldValue)>,
+) -> Result<Filled, FillRejection> {
+    let mut editor = template.editor();
+    let skipped = form_data::put_all(&mut editor, values, as_given)?;
+    Ok(Filled {
+        editor,
+        name: String::new(),
+        skipped,
+    })
+}
+
+/// `value`, which a text says for `field`, as the field takes it ([`fill`]).
+fn as_given<'v>(
+    editor: &DocumentEditor,
+    field: &Field,
+    value: &'v FieldValue,
+) -> Cow<'v, FieldValue> {
+    let FieldValue::Text(text) = value else {
+        return Cow::Borrowed(value);
+    };
+    match field.kind {
+        FieldKind::Checkbox => {
+            let is_on = text.eq_ignore_ascii_case("true");
+            if !is_on && !text.eq_ignore_ascii_case("false") {
+                return Cow::Borrowed(value);
+            }
+            match editor.on_state(field) {
+                Some(state) if state == *text => Cow::Borrowed(value),
+                Some(state) if is_on => Cow::Owned(FieldValue::State(state)),
+                _ if is_on => Cow::Borrowed(value),
+                _ => Cow::Owned(FieldValue::State("Off".to_owned())),
+            }
+        }
+        FieldKind::ListBox | FieldKind::ComboBox => {
+            let is_typed = field.flags & field_flags::EDIT != 0;
+            if is_typed || field.option_exported_as(text).is_some() {
+                return Cow::Borrowed(value);
+            }
+            match text.is_empty() {
+                true => Cow::Owned(FieldValue::Many(Vec::new())),
+                false => Cow::Owned(FieldValue::Many(selections(text))),
+            }
+        }
+        _ => Cow::Borrowed(value),
+    }
+}
+
+/// The texts that the lines of `text` say, one that is a string of JSON what it is of.
+fn selections(text: &str) -> Vec<String> {
+    let lines = text.split('\n').flat_map(|line| {
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        line.split('\r')
+    });
+    lines
+        .map(|line| match json::quoted(line) {
+            Ok((said, "")) => said,
+            _ => line.to_owned(),
+        })
+        .collect()
+}
+
+/// One document of several copies of a form ([`join`]).
+pub struct Joined {
+    /// The document, to be saved or edited further.
+    pub editor: DocumentEditor,
+    /// Where each copy is in it, in their order.
+    pub copies: Vec<JoinedCopy>,
+    /// What else is called otherwise in it, and what it has not that a copy had. The first
+    /// copy is document 0 there, which the others are put into.
+    pub merged: Merged,
+}
+
+/// A copy of a form in a document of several ([`Joined`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct JoinedCopy {
+    /// The indices of its pages.
+    pub pages: Range<u32>,
+    /// The first parts of the names of its fields that are others here, with those.
+    renamed: HashMap<String, String>,
+}
+
+impl JoinedCopy {
+    /// What the field `name` of the form is called in this copy.
+    #[must_use]
+    pub fn field_name(&self, name: &str) -> String {
+        let (first, rest) = match name.find('.') {
+            Some(at) => name.split_at(at),
+            None => (name, ""),
+        };
+        let first = self.renamed.get(first).map_or(first, String::as_str);
+        [first, rest].concat()
+    }
+}
+
+/// Why copies were not joined ([`join`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum JoinError {
+    /// There are none, and a document of nothing is no document.
+    NoCopies,
+    /// One could not be put in.
+    Refused {
+        /// Which, counted from 0.
+        copy: usize,
+        /// Why.
+        error: MergeError,
+    },
+    /// One is no document once it is saved.
+    Unreadable {
+        /// Which, counted from 0.
+        copy: usize,
+        /// Why.
+        error: OpenError,
+    },
+}
+
+impl fmt::Display for JoinError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            JoinError::NoCopies => f.write_str("there is no copy"),
+            JoinError::Refused { copy, error } => write!(f, "copy {}: {error}", copy + 1),
+            JoinError::Unreadable { copy, error } => write!(f, "copy {}: {error}", copy + 1),
+        }
+    }
+}
+
+impl std::error::Error for JoinError {}
+
+/// Puts copies of a form into one document, in their order, each with its fields.
+///
+/// A field of one name is one field to a reader (12.7.3.2), so those of every copy but the
+/// first are called otherwise, as `options` has it: [`JoinedCopy::field_name`] says what. A
+/// script that asks for a field by its name goes on asking for the first copy's, which
+/// [`Merged::warnings`] tells of; what the form is to work out is worked out in each copy
+/// before ([`DocumentEditor::recalculate`]).
+///
+/// Where the outline has an item for each and [`OutlineMode::PerDocument`] has no name for
+/// the first, it is called what the first copy is.
+///
+/// # Errors
+///
+/// [`JoinError`], where there is no copy, or one cannot be put in.
+pub fn join(
+    copies: impl IntoIterator<Item = Filled>,
+    mut options: MergeOptions,
+) -> Result<Joined, JoinError> {
+    let mut copies = copies.into_iter();
+    let first = copies.next().ok_or(JoinError::NoCopies)?;
+    if let OutlineMode::PerDocument { first: called } = &mut options.outline {
+        if called.is_empty() {
+            *called = first.name;
+        }
+    }
+    let mut editor = first.editor;
+    let mut places = vec![JoinedCopy {
+        pages: 0..editor.page_count(),
+        renamed: HashMap::new(),
+    }];
+    // What a copy is saved as is read once, and the document it goes into compresses it.
+    let plain = WriteOptions {
+        compress: false,
+        ..WriteOptions::default()
+    };
+    let mut merge = Merge::new(&mut editor, options);
+    for (before, filled) in copies.enumerate() {
+        let copy = before + 1;
+        let refused = |error| JoinError::Refused { copy, error };
+        let held = filled.editor.document().hold_whole();
+        held.map_err(|miss| refused(miss.into()))?;
+        let document = Document::open(filled.editor.save(&plain));
+        let document = document.map_err(|error| JoinError::Unreadable { copy, error })?;
+        let pages = merge.append(&document, &filled.name).map_err(refused)?;
+        places.push(JoinedCopy {
+            pages,
+            renamed: HashMap::new(),
+        });
+    }
+    let merged = merge.finish();
+    for renamed in &merged.renamed {
+        if renamed.kind != NameKind::Field {
+            continue;
+        }
+        if let Some(place) = places.get_mut(renamed.document) {
+            let (old, new) = (renamed.old_text(), renamed.new_text());
+            place.renamed.insert(old, new);
+        }
+    }
+    Ok(Joined {
+        editor,
+        copies: places,
+        merged,
+    })
+}

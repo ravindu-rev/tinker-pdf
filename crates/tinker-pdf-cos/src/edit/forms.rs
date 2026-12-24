@@ -1,7 +1,7 @@
 //! Creating, filling, resetting and recalculating interactive form fields
 //! (12.7).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::{without, Applied, DocumentEditor};
 use crate::appearance::{
@@ -48,6 +48,8 @@ impl core::fmt::Display for FillError {
     }
 }
 
+impl std::error::Error for FillError {}
+
 /// Who is writing a field value.
 ///
 /// The distinction exists for exactly one rule — ReadOnly (12.7.4.1 table
@@ -76,6 +78,8 @@ impl core::fmt::Display for FillRejection {
         write!(f, "{}: {}", self.field, self.reason)
     }
 }
+
+impl std::error::Error for FillRejection {}
 
 /// What is wrong with a widget that could not be given an appearance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -277,27 +281,55 @@ impl DocumentEditor {
         value: &str,
         writer: Writer,
     ) -> Result<Vec<SkippedWidget>, FillError> {
-        let Some(field) = self.fields().into_iter().find(|f| f.name == name) else {
-            return Err(FillError::NoSuchField);
-        };
+        let field = self.fields().into_iter().find(|f| f.name == name);
+        self.write_in(&field.ok_or(FillError::NoSuchField)?, value, writer)
+    }
+
+    /// [`DocumentEditor::fill_field`] of `field`, one of [`DocumentEditor::fields`], for a
+    /// caller that has them and fills many: each is looked for among all of them otherwise.
+    #[doc(hidden)]
+    pub fn fill_in(
+        &mut self,
+        field: &form::Field,
+        value: &str,
+    ) -> Result<Vec<SkippedWidget>, FillError> {
+        self.write_in(field, value, Writer::User)
+    }
+
+    /// The state that `field`, a check box, has where it is on (12.7.4.2.3): the one of its
+    /// first widget. `None` where nothing shows it, or its name is no text.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn on_state(&self, field: &form::Field) -> Option<String> {
+        let state = form::on_state_in(self, *field.widgets.first()?)?;
+        String::from_utf8(self.doc.name_bytes(state)?.to_vec()).ok()
+    }
+
+    /// [`DocumentEditor::write_field`] of a field that is at hand.
+    fn write_in(
+        &mut self,
+        field: &form::Field,
+        value: &str,
+        writer: Writer,
+    ) -> Result<Vec<SkippedWidget>, FillError> {
         if writer == Writer::User
             && matches!(
                 field.kind,
                 form::FieldKind::Checkbox | form::FieldKind::Radio
             )
         {
-            return self.write_button(&field, value);
+            return self.write_button(field, value);
         }
         let allowed = match writer {
-            Writer::User => fill::accepts(&field, value),
-            Writer::Calculation => fill::accepts_value(&field, value),
+            Writer::User => fill::accepts(field, value),
+            Writer::Calculation => fill::accepts_value(field, value),
         };
         if !allowed {
             return Err(FillError::ValueRefused);
         }
         let option = field.option_of(value).filter(|_| field.kind.is_choice());
         if let Some(option) = option {
-            return self.write_selection(field, vec![option]);
+            return self.write_selection(field.clone(), vec![option]);
         }
         let Some(Object::Dict(mut dict)) = self.get(field.reference) else {
             return Err(FillError::FieldUnreadable);
@@ -313,7 +345,7 @@ impl DocumentEditor {
         let mut dict = without(&dict, self.intern(b"I"));
         self.say_rich(&mut dict, Some(value), field.flags);
         self.put(field.reference, Object::Dict(dict));
-        let skipped = self.regenerate_value(&field, value);
+        let skipped = self.regenerate_value(field, value);
         self.clear_need_appearances();
         Ok(skipped)
     }
@@ -387,7 +419,17 @@ impl DocumentEditor {
         options: &[usize],
     ) -> Result<Vec<SkippedWidget>, FillError> {
         let field = self.fields().into_iter().find(|field| field.name == name);
-        let field = field.ok_or(FillError::NoSuchField)?;
+        self.select_in(&field.ok_or(FillError::NoSuchField)?, options)
+    }
+
+    /// [`DocumentEditor::select_options`] of `field`, one of [`DocumentEditor::fields`], as
+    /// [`DocumentEditor::fill_in`] fills one.
+    #[doc(hidden)]
+    pub fn select_in(
+        &mut self,
+        field: &form::Field,
+        options: &[usize],
+    ) -> Result<Vec<SkippedWidget>, FillError> {
         let selected = in_order(options);
         let most = if field.flags & flags::MULTI_SELECT != 0 {
             field.options.len()
@@ -398,7 +440,7 @@ impl DocumentEditor {
         if !field.kind.is_choice() || field.is_read_only() || !is_there || selected.len() > most {
             return Err(FillError::ValueRefused);
         }
-        self.write_selection(field, selected)
+        self.write_selection(field.clone(), selected)
     }
 
     /// Has `field`, a choice field, say that its options at `selected` are the
@@ -580,17 +622,24 @@ impl DocumentEditor {
         writer: Writer,
     ) -> Result<Vec<SkippedWidget>, FillRejection> {
         self.transaction(|tx| {
+            // Looked up once for all of them.
+            let fields = tx.fields();
+            let mut named = HashMap::new();
+            for field in &fields {
+                // The first of a name is the one it addresses.
+                named.entry(field.name.as_str()).or_insert(Some(field));
+            }
             let mut skipped = Vec::new();
             for (name, value) in values {
-                match tx.write_field(name, value, writer) {
-                    Ok(widgets) => skipped.extend(widgets),
-                    Err(reason) => {
-                        return Err(FillRejection {
-                            field: (*name).to_string(),
-                            reason,
-                        })
-                    }
-                }
+                // One that is there twice is read again as the first left it.
+                let written = match named.insert(*name, None) {
+                    Some(Some(field)) => tx.write_in(field, value, writer),
+                    _ => tx.write_field(name, value, writer),
+                };
+                skipped.extend(written.map_err(|reason| FillRejection {
+                    field: (*name).to_string(),
+                    reason,
+                })?);
             }
             Ok(skipped)
         })

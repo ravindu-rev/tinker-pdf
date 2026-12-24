@@ -497,7 +497,7 @@ fn from_json(text: &str) -> Result<Vec<OutlineEntry>, ImportError> {
         met.meet(&key).map_err(|defect| wrong(value.line, defect))?;
         match (key.as_str(), value.value) {
             ("format", Value::Text(_)) => {}
-            ("version", Value::Number(number)) => version = Some(number),
+            ("version", Value::Number(number)) => version = Some(number.value),
             ("items", Value::List(list)) => items = Some(list),
             ("format" | "version" | "items", _) => {
                 return Err(wrong(value.line, ImportDefect::Value(key)));
@@ -691,7 +691,7 @@ impl Value {
     /// The number, or `null` as none.
     fn number(self) -> Option<Option<f64>> {
         match self {
-            Value::Number(number) if number.is_finite() => Some(Some(number)),
+            Value::Number(number) if number.value.is_finite() => Some(Some(number.value)),
             Value::Null => Some(None),
             _ => None,
         }

@@ -10,8 +10,9 @@ page is still tagged.
 
 The merge is the facade's (`crates/tinker-pdf/src/merge/`), over the editor's
 grafts ([editing](../features/editing.md)). Inserting any opened document into a
-PDF is this merge at an index, since every format opens as a PDF, and mail merge
-(AN-21) is this merge of one form's filled copies.
+PDF is this merge at an index, since every format opens as a PDF, and one document of
+a form filled once for each row of a table ([forms](../features/forms.md)) is this merge
+of its copies.
 
 ## Scope
 
@@ -425,7 +426,6 @@ so is an outline deeper or longer than `Document::outline` reads.
 
 ### What the rows that wait on this one take from it
 
-- **AN-21** takes `append` of one form's copies and the field policy.
 - **SD-14** takes the document parts, which are reported here and not carried.
 
 ## Milestones

@@ -14,11 +14,19 @@ pub(crate) struct Json {
 pub(crate) enum Value {
     Null,
     Bool(bool),
-    Number(f64),
+    Number(Number),
     Text(String),
     List(Vec<Json>),
     /// The members in the order they are written, a name written twice twice.
     Object(Vec<(String, Json)>),
+}
+
+/// A number, and the characters it is written in: an account's digits are a number to JSON,
+/// and more of them than an `f64` holds.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Number {
+    pub(crate) value: f64,
+    pub(crate) written: String,
 }
 
 /// Why a text is no JSON, and the line it is none on.
@@ -211,7 +219,7 @@ impl Reader<'_> {
         }
     }
 
-    fn number(&mut self) -> Result<f64, NotJson> {
+    fn number(&mut self) -> Result<Number, NotJson> {
         let bytes = self.left.as_bytes();
         let mut end = 0;
         let digits = |end: &mut usize| {
@@ -238,11 +246,14 @@ impl Reader<'_> {
             }
             is_one &= digits(&mut end) > 0;
         }
-        let (number, rest) = self.left.split_at_checked(end).unwrap_or(("", self.left));
-        let number = number.parse().ok().filter(|_| is_one);
-        let number = number.ok_or(self.expected("a number"))?;
+        let (written, rest) = self.left.split_at_checked(end).unwrap_or(("", self.left));
+        let value = written.parse().ok().filter(|_| is_one);
+        let value = value.ok_or(self.expected("a number"))?;
         self.left = rest;
-        Ok(number)
+        Ok(Number {
+            value,
+            written: written.to_owned(),
+        })
     }
 
     fn string(&mut self) -> Result<String, NotJson> {
@@ -322,6 +333,13 @@ mod tests {
             .map_err(|no| (no.line, no.defect))
     }
 
+    fn number(value: f64, written: &str) -> Value {
+        Value::Number(Number {
+            value,
+            written: written.to_owned(),
+        })
+    }
+
     #[test]
     fn a_text_of_every_kind_of_value_is_read() {
         let of = |line, value| Json { line, value };
@@ -339,8 +357,8 @@ mod tests {
                         of(
                             1,
                             Value::List(vec![
-                                of(1, Value::Number(1.0)),
-                                of(1, Value::Number(-50.0)),
+                                of(1, number(1.0, "1")),
+                                of(1, number(-50.0, "-0.5e2")),
                                 of(2, Value::Bool(true)),
                                 of(2, Value::Bool(false)),
                                 of(2, Value::Null),
@@ -390,8 +408,9 @@ mod tests {
             ("1e3", 1000.0),
             ("2.5E-1", 0.25),
             ("9007199254740991", 9_007_199_254_740_991.0),
+            ("9007199254740993", 9_007_199_254_740_992.0),
         ] {
-            assert_eq!(line(text), Ok(Value::Number(expected)), "{text}");
+            assert_eq!(line(text), Ok(number(expected, text)), "{text}");
         }
         for text in ["-", "01", "-01", "1.", "1.e3", "1e", "1e+", "--1"] {
             let expected = Err((1, Defect::Expected("a number")));

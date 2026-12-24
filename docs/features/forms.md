@@ -369,6 +369,37 @@ feed. A name with an empty partial name (`.x`, `a..b`) is written whole, and
 a name deeper than a quarter of the object parser's nesting bound keeps its
 tail in the deepest `/T`, so every name reads back as the name it was.
 
+**Filling by the batch** (`tinker_pdf::form_batch`). A `FormTable` has a column
+for a field, by its fully qualified name, and a row for each copy of the form
+there is to be. `from_csv` reads comma-separated values as RFC 4180 has them, the
+names first: a value that is empty is none and leaves the field as the template
+has it, and one that is empty in quotation marks is a text of no characters.
+`from_json` reads a list of objects, or the object of one row: a number is the
+text it is written as, so that an account's digits are kept, a list is what is
+selected in a list box, and an object has the fields of a group. `push` adds a row
+of what a `FormData` has. Each refuses a text that is no table with the line it is
+none on, and a row that has more values than there are columns, or fewer, since
+there is then no telling which field each is for.
+
+`fill_each(template, table)` fills the template once for each row, one after
+another as they are asked for, so that no more of them are held than the host
+keeps. Each is a `Filled`, an editor to be saved in either mode or edited
+further, or the `FillRejection` of its row, which is filled whole or not at all and
+leaves the others as they are; `fill` is the same for one `FormData`. A value is
+taken as `form_data::apply` takes it. A text says besides, since a table has nothing
+else to say it by: `true` and `false` tick a check box and clear it, the lines of
+one select an option each in a list box, and one of no characters selects none
+(`a_text_is_taken_as_the_field_has_it`).
+
+`join(copies, options)` makes one document of the copies, by the merge that
+[design/merge.md](../design/merge.md) describes. Fields of one name are one field
+to a reader (12.7.3.2), so those of every copy but the first are called otherwise,
+by the merge's own policy, `name_2` or a word of the host's before the name, and
+`JoinedCopy::field_name` says what a field is called in a copy. A script that asks for
+a field by its name goes on asking for the first copy's, which `Merged::warnings`
+tells of; what a form works out is therefore worked out in each copy, with
+`recalculate`, before they are joined.
+
 **Transactions.** `DocumentEditor::transaction` snapshots the editor's
 whole mutable state — overlay, deletions, page order, trailer entries and the
 object-number counter — runs a closure, and restores everything on `Err`. A closure
@@ -614,6 +645,22 @@ let xfdf = data.to_xfdf()?;                      // or data.to_fdf()
 let mut editor = other.editor();
 form_data::apply(&mut editor, &form_data::read_xfdf(xfdf.as_bytes())?)?;
 ```
+
+Filling by the batch lives in `tinker_pdf::form_batch`: `FormTable::{from_csv,
+from_json, push, columns, len, is_empty, row}`, `fill(&template, &data)`,
+`fill_each(&template, &table)`, `join(copies, options)` with the merge's own
+`MergeOptions`, the types `Filled`, `Joined` and `JoinedCopy`, and the errors
+`ImportError`, with its line and its `ImportDefect`, and `JoinError`.
+
+```rust
+let table = FormTable::from_csv(&text)?;
+for copy in fill_each(&template, &table) {
+    let mut copy = copy?;
+    copy.editor.recalculate()?;
+    let bytes = copy.editor.save(&WriteOptions::default());
+}
+```
+
 `recalculate_under` takes a `ScriptPolicy`; `formatted_value`, `keystroke`
 and `validate` take one too, and are the format event and the two event entry
 points. The free functions behind them are
@@ -688,6 +735,9 @@ let bytes = editor.save(&WriteOptions::default());
 | An FDF or XFDF that asks for more than 64 MiB of names, values and warnings | `FormDataError::TooLarge` (`MAX_FORM_DATA_BYTES`) | each copy repeats something the file says once, so a small file can ask for terabytes; part of a form's data imports as a different form | [ruling 1](../rulings.md) |
 | An entry with no name, read or imported — no `/T` or `name` anywhere up its tree | `FormDataWarning::Unnamed` when read; `FillError::NoSuchField` from `apply` | `""` addresses whichever of the document's nameless fields comes first, not the one the data meant | — |
 | A value XML 1.0 cannot carry, written as XFDF | `FormDataError::NotRepresentable`, naming the field | written any other way it would come back different; FDF carries it | — |
+| A table to fill a form from with a row of more values than there are columns, or fewer, a field that has no name or is there twice, or a list in a list | `form_batch::ImportError`, with the line and an `ImportDefect` | there is no telling which field a value is for, and a copy filled with another's is worse than none | — |
+| A table of more than 2^26 values, a row having one for each column, or of more than 64 MiB of its fields' names | `ImportDefect::TooLarge`; `FormTable::push` answers `false` and adds nothing | a row may be two characters and a group's name is in that of each of its fields, so a small text can ask for terabytes | [ruling 1](../rulings.md) |
+| A row with a value that its field refuses, or for a field the form has not | `FillRejection`, naming the field, for that row alone | a copy with part of its row is another's, and the other rows are not the worse for it | — |
 | A widget missing 12.5.2 Table 164's `/Rect` | `SkippedWidget` with `WidgetDefect::RectMissing` | the value is written and drawable widgets drawn; the damage is named, never silent (rulings 2, 10) | [rulings](../rulings.md) |
 | Shaping a value against a symbolic or non-TrueType simple `/DA` font, a vertical CMap over a CFF, a CFF with no `/ToUnicode`, or in a vertical comb field | `WarningKind::FieldCharacterUnrepresentable { character }` per character; the single-byte path draws `?` | a symbolic font's codes name glyphs rather than characters; the wrapper reads codes from `/ToUnicode` and a column from an sfnt; 12.7.4.3 lays comb cells across the box | [design/shaping.md](../design/shaping.md) |
 | Shaping a value under a **registry CMap** in a build without `cmap-predefined` | `WarningKind::PredefinedCMapApproximate(name)` against the field, then the per-character warnings | the code-to-CID tables that would be inverted were never compiled in — a capability that depends on a feature has to say so | [fonts.md](fonts.md) |
@@ -780,6 +830,15 @@ small to past it by `hostile_input.rs`'s
 returns; a nameless entry is neither read nor imported; and a unit test
 beside the writer counts that writing names back into a tree compares each
 partial name with one sibling at most.
+
+`crates/tinker-pdf/tests/form_batch.rs` fills a template that has a field of every type
+that takes a value from the same rows as comma-separated values and as JSON, both written in
+the test by the rules of the two: as many documents as there are rows, and one of all of
+them, each saved, held clean by the strict validator, read again and held to the rows, and
+in the one each copy's fields under the names it is said to have and on its own pages. A
+row that is refused leaves the others; what a text says of a field of every type, and how
+the copies are named, are asserted besides. The units beside the code read RFC 4180 rule by
+rule, hold each defect to its line, and fill a table to its bounds and past them.
 
 `crates/tinker-pdf/tests/page_templates.rs` lists the templates of a document from both
 trees, the hidden ones marked by the page tree, and of one whose pages an editor has moved.
