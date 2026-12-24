@@ -3617,9 +3617,9 @@ stays one where it goes, and paints nothing, unless the rectangles cover that wh
 clip that lets nothing be seen stands in its place then, for the outlines of a word can be
 a clip. One that is a plain box stays, and a path that is neither painted nor a clip goes
 where a rectangle touches it. What is painted *with* is judged by what is
-painted: the paths of a tiling pattern's cell stay, and those of a glyph's procedure, and
-in the group of a soft mask, through which what stands beside the rectangles is painted
-too, a path goes where they cover it and not where they only touch it
+painted: the paths of a tiling pattern's cell stay, and those of a glyph's procedure that text
+shows yet, and in the group of a soft mask, through which what stands beside the rectangles is
+painted too, a path goes where they cover it and not where they only touch it
 (`a_mask_and_a_pattern_keep_what_shows_beside_the_rectangle`). In an appearance that keeps
 its size however far a viewer zooms, text and images are measured at any zoom, and line
 art at magnification 1: a word is told from its own place, and a path is told from
@@ -3627,24 +3627,45 @@ nothing, so the icon of a note above a rectangle and to the left of it, which so
 shows under it, stays
 (`the_icon_of_a_note_is_judged_at_its_own_size`).
 
-*A Type 3 glyph whose
-procedure draws text or an image* (9.6.5) is measured through the
+*A Type 3 glyph goes whole, and its words with it.* One whose
+procedure draws text or an image (9.6.5) is measured through the
 procedure, under the transform the interpreter runs it with, because the
 procedure can draw far outside the glyph's own box; a use whose procedure
-draws under a rectangle is removed whole, as a partly covered glyph is, and
-the procedure is left as it was — it is the font's, and every other use of
-that glyph runs it (`glyph_procedures`, which also follows a procedure into
-a form it draws and bounds one that shows its own glyph). A procedure is
-measured in the scope that showed the glyph, where this engine runs it, and
+draws under a rectangle is removed whole, as a partly covered glyph is
+(`glyph_procedures`, which also follows a procedure into
+a form it draws and bounds one that shows its own glyph). So is one that paints under a
+rectangle with a pattern whose cell shows text or draws an image, wherever in the cell that
+stands: a lattice has no end, and what is seen of it is what is painted with it. A procedure
+is measured in the scope that showed the glyph, and
 in the font's own `/Resources`, where 9.6.5 puts what it names — each way
 round, so a name only one has resolves and one they bind differently is
 measured as each binds it (`a_procedure_is_measured_in_the_fonts_own_resources_too`).
+
+The procedure is the font's, and draws the same glyph for every other use, on any page. So
+its words go from all of it, and what they looked like stays where text shows the glyph yet:
+they become the outlines of their glyphs, as `outline_text` has them, in the procedure and in
+copies of the forms and of the groups of masks that it draws
+(`covered_words_leave_every_procedure_stream`). Those copies
+are named in the font's own `/Resources`, which a font that has none is given
+(`redact/procedures.rs`). Where no text shows the glyph any more its procedure draws nothing,
+`0 0 d0` (`a_procedure_is_as_the_text_that_is_left_has_it`). What it drew them by, a form, a
+group or a cell, is not cut: the refusal table below says which of them is named. What shows a
+glyph is found by a run over everything that the pages draw (`redact/showings.rs`), which is
+made where such a glyph went and nowhere else. A procedure of paths, or of an image that is written into it, says
+no more than the shape of a letter: it stays, for the subset below to take out.
+
+Some words cannot stay as outlines: those of a face that this build has no outlines for, those
+that `outline_text` leaves, and those that come out as two things at two uses, for the text
+around them sets what the procedure goes by. They are drawn nowhere from then on, at the uses
+that no rectangle covers as well, with all else that the procedure draws as it was, and
+`RedactionWarning::LostGlyph` names the font
+(`a_glyph_that_is_shown_in_two_ways_loses_its_words`).
 
 *What cannot be measured is named* in
 `RedactionReport::warnings`, because a redaction that silently fails to redact is
 worse than one that
 refuses: the caller believes the content is gone and distributes the file. Two of
-that type's eight classes are a run that is left whole, one a stream of more XObjects
+that type's nine classes are a run that is left whole, one a stream of more XObjects
 than one stream's walk follows; the others are of a cut wider than the rectangles
 ask for and of what a glyph procedure paints with, all of them in the refusal table
 below.
@@ -3702,9 +3723,8 @@ appearance counts too: the flag is a viewer's instruction, and clearing it is
 one bit.
 
 **Type 3 fonts** have no program to cut: a glyph is a procedure in
-`/CharProcs`, and the procedures are the face's outlines — and can show text
-besides, which is what a redaction leaves in one when it removes a glyph's
-use rather than rewriting the procedure every use shares. So the same pass
+`/CharProcs`, and the procedures are the face's outlines. A redaction takes the words out of
+one that says any, and leaves the shape of a letter where it was. So the same pass
 empties every procedure nothing the document shows still runs, writing
 `0 0 d0` over the stream in place and leaving the font dictionary as it was.
 A procedure is a stream (9.6.4 Table 110): a `/CharProcs` entry that names
@@ -4405,8 +4425,8 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
 | A place on a map whose coordinate system is stated by its EPSG code alone, by a definition with a projection the [design](../design/geospatial.md) does not list, or on a datum whose way to WGS 84 is a grid of differences | `GeoError::Code`, `Definition` or `NoTransformation` from the calls that need it; the system is handed back as the file states it, and what the file's own numbers answer is answered (`a_system_that_is_not_understood_says_so_and_answers_the_rest`) | the registry and the grids are data beside the document, under terms ruling 18 does not admit. Permanent | ISO 32000-2 12.10 |
 | Writing a measure of a subtype other than `/RL` and `/GEO` | `MeasureError::Invalid` with `Subtype`, nothing written; one the file has stays as it stands | a dictionary this engine cannot say the meaning of is one it cannot write | 12.9 |
 | An annotation without `/AP` whose dictionary has an entry that is present and not what its table says — coordinates or colours that are not finite numbers within Annex C's real limit or not the count Table 175, 177, 178, 180 or 182 asks for, an `/RD` Table 177 forbids, a dash 8.4.3.6 refuses, a `/BS /S` Table 166 does not name, an `/LE` name Table 176 does not list, a negative `/LLE` or `/LLO`, a `/CA`, `/ca` or `/LL` that is not a number, a `/Q` other than 0, 1 or 2, a negative `/DA` size, a movie's `/Rotate` or a screen's `/R` that is no quarter turn, a `/Poster` that refers to no image, an `/I` that is no form XObject with a size, an `/IF` name Table 247 does not list, a `/3DV` that names no view of its artwork, a `/BE` whose `/S` Table 167 does not name or whose `/I` is not a number, a `/Cap` that is no boolean and under a true one a `/CP` Table 175 does not name or a `/CO` that is not two numbers, a `/Sy` Table 180 does not name | no appearance is synthesised (`a_malformed_entry_declines_the_appearance`) | what would be drawn from what is left is a shape the producer did not write: one bad element of `/L` re-paired moves every later coordinate, and a forbidden `/RD` read past puts the shape somewhere else. Declining repairs nothing, so no warning is emitted; the annotation is left as it came | 12.5.6 |
-| Rewriting a Type 3 glyph's procedure when it draws under a rectangle | the **use** is removed whole and the procedure is left byte for byte (`a_glyph_whose_procedure_shows_text_under_a_rectangle_is_removed_at_that_use`), so a procedure that shows the covered words still says them in `/CharProcs` while any use of it is left; once none is, `subset::apply` — the default save — empties it (`a_procedure_whose_last_use_was_redacted_is_emptied_by_the_default_save`). What the procedure draws is left with it: a form it invokes is not cut, nor a soft mask's group it sets, and emptying the procedure removes neither from the file; a group is named `PatternOrMask` when it shows text or an image under a rectangle at a use, whatever removed the use (the row above), and a form is not named | the procedure is the font's: every use of the glyph on every page runs it, so cutting it would cut every use, and there is no copy to give the uncovered ones short of a new glyph in the font. Of the two branches this row has, removal at the use with `subset::apply`'s emptying is the one that holds; [ruling 23](../rulings.md) (H-11) asks for the other, no covered words in a procedure that an uncovered use still runs, which is [ROADMAP](../ROADMAP.md) ED-35 | 9.6.5 |
-| Measuring a glyph procedure that shows glyphs whose procedures show glyphs, past `MAX_PLACEMENTS` streams for one use | the use is removed as though covered, and `RedactionWarning::UnboundedProcedure` names the font and counts the uses (`a_glyph_procedure_that_shows_its_own_glyph_ends_and_errs_toward_removal`). It names the font as well whenever what the procedure draws past where the budget stopped is in no group named for it, whatever removed the use — the glyph's own box included (`a_covered_use_whose_measurement_ran_out_says_so`), since a group set there is not cut and was never read | a procedure can show its own glyph, and a face that branches makes the measurement exponential; the budget is per use (`every_use_of_a_glyph_has_a_budget_of_its_own`), so only such a face reaches it | ruling 1 |
+| Drawing the words of a Type 3 glyph's procedure as they were, at a use that no rectangle covers, where the glyph goes at another and they cannot become outlines that are the same for every use: in a face that this build has no outlines for, in a text object that `outline_text` leaves, shown without a text object of their own, or by text that sets two states which they go by | they go from the procedure, and so from every use; what else it draws stays, and `RedactionWarning::LostGlyph` names the font (`a_glyph_that_is_shown_in_two_ways_loses_its_words`) | the procedure is the font's: every use of the glyph on every page runs it, and it is not to say what a covered use drew ([ruling 23](../rulings.md), H-11). A glyph for each use would be another code in every string that shows it, in a font that has 256 | 9.6.5 |
+| Measuring a glyph procedure that shows glyphs whose procedures show glyphs, past `MAX_PLACEMENTS` streams for one use | the use is removed as though covered, and `RedactionWarning::UnboundedProcedure` names the font and counts the uses (`a_glyph_procedure_that_shows_its_own_glyph_ends_and_errs_toward_removal`). It names the font as well whenever what the procedure draws past where the budget stopped is in no group named for it, whatever removed the use — the glyph's own box included (`a_covered_use_whose_measurement_ran_out_says_so`); a mask's group that the budget cut short, or left nothing to measure with, is named `PatternOrMask` by the state that sets it (`a_group_after_a_naming_that_spent_the_budget_is_named`) | a procedure can show its own glyph, and a face that branches makes the measurement exponential; the budget is per use (`every_use_of_a_glyph_has_a_budget_of_its_own`), so only such a face reaches it | ruling 1 |
 | Removing an annotation's own text — `/Contents`, a rich-text `/RC`, a field's `/V` — when its appearance is cut | left as it was; only what the annotation draws is cut | what a redaction measures is what a page draws, and these have no position to compare with a rectangle. Deleting an annotation outright is the caller's decision, through the editor | 12.5 |
 | Subsetting a program `tinker_pdf_font::subset` or `subset_type1` will not rebuild — a CFF whose charstrings can be neither renumbered nor flattened without guessing, a Type 1 program refused by one of `Type1Refusal`'s names, bytes that are no sfnt, CFF or Type 1 program | the program is written through exactly as it arrived, `UntouchedReason::ProgramNotRebuildable` | ruling 2: a document that renders is worth more than one that is small | [fonts](fonts.md) |
 | A subset that comes out no smaller than the face | whole face, `SubsetNotSmaller` (`a_subset_that_is_no_smaller_is_refused_and_named`) | the face is both smaller and the one the producer tested — the same reason the builder refuses it | [fonts](fonts.md) |
@@ -5161,10 +5181,15 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   was, and one with no `/Resources` measured in the page's.
   `glyph_procedures`: a Type 3 glyph whose procedure shows text, draws an
   inline image or draws a form, removed at the use that draws under a
-  rectangle and kept at the others with the procedure byte for byte; one
+  rectangle and drawn at the others as it was, by a procedure that does not say it; one
   that shows its own glyph ending; every use with a budget of its own; a
   procedure's text in a font no scope has reported; and a glyph in a form
   drawn twice measured at each placement.
+- What the procedures of Type 3 glyphs say is in `crates/tinker-pdf/tests/redact_type3.rs`:
+  one glyph shown under a rectangle and beside it, whose words are shown by every operator, in
+  the font's names and in the page's and in the state of the text around them, the other use on
+  the page, on another, and in each thing that a page draws; every stream searched, and every
+  pixel beside the rectangle compared.
 - What becomes of paths, and that text stays that is asked to, is in
   `crates/tinker-pdf/tests/redact_line_art.rs`: paths and
   shadings each known by a number, filled, stroked, clipped, turned, through a clip and as
@@ -5226,7 +5251,7 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   into the resources, left whole and listed; and `removed()` false over the
   first and true once it is walked. `redact.rs`'s `glyph_procedures` carries
   the disclosure half: a procedure whose last use was redacted is the empty
-  one after the default save. `tests/subset_breadth.rs` saves Type 1 fonts
+  one from then on. `tests/subset_breadth.rs` saves Type 1 fonts
   written byte by byte in the test through the default save: every page
   drawing pixel for pixel as before from a program holding exactly the drawn
   glyphs, `.notdef` and an accent's components; the strict validator empty;

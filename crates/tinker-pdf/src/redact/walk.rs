@@ -16,12 +16,13 @@ use tinker_pdf_render::MAX_PATTERN_DEPTH;
 
 use super::cells::{resolve_tiling_cell, Lattice};
 use super::images::{under, Covered, Readers};
+use super::procedures::GoneGlyphs;
 use super::{
     carries, cut_stream, fonts_in, form_box, form_matrix, named_beside, note, placement_key,
     quad_meets_rect, resolve_mask_group, resolve_xobject, scrub_image, state_key, AppearanceAt,
     GoneBy, ImageMode, LineArtMode, Matrix, Named, Parts, Pen, PlacementKey, Redaction,
-    RedactionOptions, RedactionReport, RedactionWarning, StateKey, StreamPass, XObjectUse,
-    MAX_FORM_COPY_BYTES, MAX_FORM_DEPTH, MAX_PLACEMENTS,
+    RedactionOptions, RedactionReport, RedactionWarning, StateKey, StreamPass, TextMode,
+    XObjectUse, MAX_FORM_COPY_BYTES, MAX_FORM_DEPTH, MAX_PLACEMENTS,
 };
 use crate::content_filter::{bounds_of, corners, inverse, Bounds, EVERYWHERE};
 use crate::drawers::Way;
@@ -106,6 +107,33 @@ impl Frame {
                 .unwrap_or(EVERYWHERE)
         });
         seen.collect()
+    }
+
+    /// One whose rectangle is all there is.
+    pub(super) fn of_everything(&self) -> Frame {
+        Frame {
+            readers: Rc::clone(&self.readers),
+            gone_by: Rc::clone(&self.gone_by),
+            ..Frame::page(&[Redaction::everywhere()], self.page, &self.options)
+        }
+    }
+
+    /// This, for whatever is painted where a rectangle touches it, whatever becomes of that.
+    pub(super) fn of_all_that_is_painted(&self) -> Frame {
+        Frame {
+            views: self.views.clone(),
+            about: self.about,
+            areas: Rc::clone(&self.areas),
+            page: self.page,
+            line_art: OnceCell::new(),
+            options: RedactionOptions {
+                text: TextMode::Remove,
+                images: ImageMode::Remove,
+                line_art: LineArtMode::Touched,
+            },
+            gone_by: Rc::default(),
+            readers: Rc::clone(&self.readers),
+        }
     }
 
     pub(super) fn gone_by(&self) -> &GoneBy {
@@ -404,6 +432,8 @@ pub(super) struct Walk {
     scrubbed: HashSet<u32>,
     /// What those named beside their samples ([`named_beside`]).
     pub(super) beside: Vec<ObjRef>,
+    /// What the glyphs were drawn by that went.
+    pub(super) gone: GoneGlyphs,
     /// The memory every cut held in [`Drawn::cuts`] takes, against
     /// [`MAX_FORM_COPY_BYTES`].
     held: usize,
@@ -425,6 +455,7 @@ impl Walk {
             by_views: HashMap::from([((vec![placement_key(Matrix::IDENTITY)], None), PAGE)]),
             scrubbed: HashSet::new(),
             beside: Vec::new(),
+            gone: GoneGlyphs::default(),
             held: 0,
         }
     }
@@ -851,6 +882,8 @@ impl Walk {
             report: pass,
             uses,
             goes_by,
+            gone,
+            ..
         } = cut_stream(
             editor,
             &resources,
@@ -860,6 +893,7 @@ impl Walk {
             &at.begins,
             &mut report.warnings,
         );
+        self.gone.join(gone);
         for warning in &pass.warnings {
             note(&mut report.warnings, warning.clone());
         }

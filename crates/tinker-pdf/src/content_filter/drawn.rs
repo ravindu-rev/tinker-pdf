@@ -19,6 +19,9 @@
 //! What the names of a stream stand for in its resources a filter has at hand
 //! ([`Objects`]), and may have them name something else, or an object that is no content
 //! be something else where it is drawn.
+//!
+//! One stream can be run alone too, a procedure in the state that some text shows its glyph
+//! in, and be written by who has it run ([`ByThemselves`]).
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -30,9 +33,9 @@ use std::sync::Arc;
 use tinker_pdf_content::filter::Edits;
 use tinker_pdf_content::splice::{self, splice, Replacement, MAX_REPLACED_BYTES};
 use tinker_pdf_content::{
-    interpret_appearance, is_colour_operator, write_operation, AppearanceForm, Device,
-    DeviceDefaults, FontSource, Glyph, GraphicsState, Group, ImageRef, MaskGroup, Matrix,
-    NestedSpending, Operation, PathSegment, Token, MAX_SAVED_STATES,
+    interpret_from, is_colour_operator, write_operation, Device, DeviceDefaults, FontSource, Glyph,
+    GraphicsState, Group, ImageRef, MaskGroup, Matrix, NestedSpending, Operation, PathSegment,
+    Token, MAX_SAVED_STATES,
 };
 use tinker_pdf_cos::pages::{self as cos_pages, Contents};
 use tinker_pdf_cos::{
@@ -170,6 +173,12 @@ pub(crate) trait DrawnFilter {
     /// that brings no resources is run once then, whatever its names mean on each page.
     fn leaves_alone(&self) -> bool {
         false
+    }
+
+    /// Whether a pattern's cell that brings no resources is run over those of what paints
+    /// with it. Its names stand for nothing otherwise.
+    fn lends_to_cells(&self) -> bool {
+        self.reaches_all()
     }
 
     /// The procedure of a glyph has ended that the operator at hand of `around` shows:
@@ -416,7 +425,8 @@ pub(super) struct Versions {
 
 /// What draws the streams that a pass runs beside what it writes.
 pub(super) struct Others {
-    drawers: Drawers,
+    /// `None` where each is drawn by something else.
+    drawers: Option<Drawers>,
     /// The page a pass over one is over.
     page: Option<ObjRef>,
 }
@@ -427,9 +437,12 @@ impl Others {
     /// any text that still shows it.
     fn draw(&mut self, stream: ObjRef) -> bool {
         let is_run = |way| way != Way::Glyph;
+        let Some(drawers) = &mut self.drawers else {
+            return true;
+        };
         let is_drawn = match self.page {
-            Some(page) => self.drawers.elsewhere(stream, page, is_run),
-            None => self.drawers.beyond(stream, is_run),
+            Some(page) => drawers.elsewhere(stream, page, is_run),
+            None => drawers.beyond(stream, is_run),
         };
         is_drawn.unwrap_or(true)
     }
@@ -495,6 +508,8 @@ struct Root<'a> {
     names: Arc<PageResources>,
     /// What its names stand in as it begins.
     scope: Scope,
+    /// The state it begins in.
+    begins: GraphicsState,
 }
 
 /// What the names of a stream that runs by itself stand for ([`Root`]).
@@ -569,7 +584,7 @@ impl Pass<'_> {
             }
         }
         let others = (has_glyphs && !filter.reaches_all()).then(|| Others {
-            drawers: Drawers::read(self.editor),
+            drawers: Some(Drawers::read(self.editor)),
             page: None,
         });
         let mut versions = Versions::new(&view, most, others);
@@ -683,7 +698,7 @@ impl Pass<'_> {
         let mut alone = Nested::default().reached(self.editor, page);
         alone.retain(|reached| matches!(reached.way, Way::Cell | Way::Appearance));
         let others = Others {
-            drawers: Drawers::read(self.editor),
+            drawers: Some(Drawers::read(self.editor)),
             page: Some(page),
         };
         let mut versions = Versions::new(&view, MAX_DRAWN_BYTES, Some(others));
@@ -745,6 +760,7 @@ impl Pass<'_> {
             identity: 0,
             names,
             scope: versions.scope(self.editor, resources.unwrap_or_default()),
+            begins: GraphicsState::new(Matrix::IDENTITY),
         };
         let (with, scope) = self.run_root(view, &root, filter, versions, applied);
         // Where that is refused the run was.
@@ -786,7 +802,7 @@ impl Pass<'_> {
     ) {
         let stream = reached.stream;
         // An appearance has the page's always, as it is drawn in them.
-        let has_those = filter.reaches_all() || reached.way == Way::Appearance;
+        let has_those = filter.lends_to_cells() || reached.way == Way::Appearance;
         let around = reached.around.as_ref().filter(|_| has_those);
         let around = around.and_then(|around| around.as_dict());
         let resources = self.brings(stream).or_else(|| {
@@ -913,6 +929,7 @@ impl Pass<'_> {
             identity: packed(stream),
             names: named.names,
             scope: named.scope,
+            begins: GraphicsState::new(Matrix::IDENTITY),
         };
         let (with, scope) = self.run_root(view, &root, filter, versions, applied);
         let named = Named {
@@ -1068,12 +1085,17 @@ impl Pass<'_> {
             is_copied: false,
             is_over: false,
         };
-        let form = AppearanceForm {
-            stream: root.identity,
-            ..AppearanceForm::default()
-        };
-        let (space, work) = (Matrix::IDENTITY, work.as_deref());
-        interpret_appearance(root.content, space, &form, &mut drawing, &*root.names, work);
+        let (place, work) = ((Matrix::IDENTITY, Matrix::IDENTITY), work.as_deref());
+        let (content, begins, names) = (root.content, &root.begins, &*root.names);
+        interpret_from(
+            content,
+            begins,
+            place,
+            root.identity,
+            &mut drawing,
+            names,
+            work,
+        );
         let Drawing {
             root: running,
             spending,
@@ -1100,6 +1122,125 @@ impl Pass<'_> {
             made: made.filter(|_| !is_over).filter(fits),
             scope: running.scope,
         }
+    }
+}
+
+/// Runs streams by themselves, one after another, of which it writes none: what each comes
+/// to is its caller's to write. What they draw is written as it comes out, each stream that
+/// comes to something else in an object of its own, for what else draws it.
+pub(crate) struct ByThemselves<'e> {
+    pass: Pass<'e>,
+    view: Arc<CosDocument>,
+    faces: Option<Arc<Faces>>,
+    versions: Versions,
+    /// What the names in resources stand for by now, by what those were, spelled.
+    scopes: HashMap<Vec<u8>, Scope>,
+    written: Vec<ObjRef>,
+}
+
+/// What a stream comes to that ran by itself.
+pub(crate) struct CameOut {
+    pub(crate) content: Vec<u8>,
+    /// Its resources, where they are to be others than they were.
+    pub(crate) resources: Option<Dict>,
+    scope: Scope,
+}
+
+impl<'e> ByThemselves<'e> {
+    /// Over the document as `editor` has it, whose text without a program is drawn in
+    /// `faces`.
+    pub(crate) fn new(
+        editor: &'e mut DocumentEditor,
+        faces: Option<Arc<Faces>>,
+    ) -> Result<ByThemselves<'e>, FilterError> {
+        let mut pass = Pass::new(editor);
+        let view = pass.view()?;
+        let others = Others {
+            drawers: None,
+            page: None,
+        };
+        Ok(ByThemselves {
+            versions: Versions::new(&view, MAX_DRAWN_BYTES, Some(others)),
+            pass,
+            view,
+            faces,
+            scopes: HashMap::new(),
+            written: Vec::new(),
+        })
+    }
+
+    /// Runs `filter` over `stream`, as `how` says and begun in `begins`, its names standing
+    /// in `resources`, and over what it draws: what it comes to, and `None` where it is not
+    /// read.
+    pub(crate) fn run<F: DrawnFilter>(
+        &mut self,
+        (stream, how): (ObjRef, How),
+        resources: &Dict,
+        begins: GraphicsState,
+        filter: &mut F,
+    ) -> Option<CameOut> {
+        let view = Arc::clone(&self.view);
+        let work = self.pass.editor.work().cloned();
+        let content = view.stream_decoded_counted(stream, work.as_deref()).ok()?;
+        let brought = Some(Arc::new(resources.clone()));
+        let faces = self.faces.as_ref();
+        let named = self.pass.named(&view, how, brought, faces, &self.versions);
+        let scope = self.scopes.get(&spelled(resources)).cloned();
+        let root = Root {
+            of: stream,
+            how,
+            content: &content,
+            joints: Vec::new(),
+            identity: packed(stream),
+            names: named.names,
+            scope: scope.unwrap_or(named.scope),
+            begins,
+        };
+        let (mut applied, versions) = (Applied::default(), &mut self.versions);
+        let ran = self
+            .pass
+            .run_root(&view, &root, filter, versions, &mut applied);
+        self.written.append(&mut applied.written);
+        let (with, scope) = ran;
+        let scope = Rc::try_unwrap(scope)
+            .map_or_else(|shared| shared.borrow().clone(), RefCell::into_inner);
+        let made = Made::of(self.pass.editor, content, &with, Some(&scope))?;
+        Some(CameOut {
+            content: made.data,
+            resources: made.resources,
+            scope,
+        })
+    }
+
+    /// Has what is run in `resources` from here on find in them what `came_out` was given.
+    pub(crate) fn keeps(&mut self, resources: &Dict, came_out: &CameOut) {
+        let scope = came_out.scope.clone();
+        self.scopes.insert(spelled(resources), scope);
+    }
+
+    /// Writes `content` in `stream`, which is what that comes to.
+    pub(crate) fn writes(&mut self, stream: ObjRef, content: Vec<u8>) {
+        self.put(stream, stream, content, None);
+    }
+
+    fn put(&mut self, of: ObjRef, to: ObjRef, data: Vec<u8>, resources: Option<Dict>) {
+        let made = Made {
+            data,
+            resources,
+            is_changed: true,
+            added: Vec::new(),
+        };
+        put(self.pass.editor, &self.view, of, to, made);
+    }
+
+    /// The document as it is written so far.
+    pub(crate) fn editor(&mut self) -> &mut DocumentEditor {
+        self.pass.editor
+    }
+
+    /// The objects that were written, but for the streams that were run.
+    pub(crate) fn written(self) -> Vec<ObjRef> {
+        self.written
     }
 }
 
@@ -1365,6 +1506,17 @@ impl<H> Running<H> {
 
     pub(crate) fn names(&self) -> &Arc<PageResources> {
         &self.names
+    }
+
+    /// Of a glyph's procedure, whether its font brings resources, in which its names stand.
+    pub(crate) fn has_the_fonts(&self) -> bool {
+        self.procedure.as_ref().is_some_and(Procedure::has_own)
+    }
+
+    /// The object it is, once its first operator is reported: `None` of a page, and of
+    /// what is written into another.
+    pub(crate) fn stream(&self) -> Option<ObjRef> {
+        self.stream
     }
 
     /// The stream it is, where something else draws it and it has its resources itself, which

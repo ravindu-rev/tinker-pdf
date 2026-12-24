@@ -1736,15 +1736,20 @@ pub fn interpret_counted<D: Device, F: FontSource>(
 /// they leave and where they leave the two, a `q` of theirs with no `Q` still
 /// open. What the run read counts into `work`, where there is one, as
 /// [`interpret_counted`] counts it.
+///
+/// `stream` is the object they are the content of, as [`AppearanceForm::stream`]
+/// says it, and `0` where they are none's.
 pub fn interpret_from<D: Device, F: FontSource>(
     content: &[u8],
     state: &GraphicsState,
     place: (Matrix, Matrix),
+    stream: u64,
     device: &mut D,
     fonts: &F,
     work: Option<&Work>,
 ) -> (GraphicsState, (Matrix, Matrix)) {
     let mut interp = Interpreter::new(device, fonts, state.ctm, content.len());
+    interp.begins_in(stream);
     interp.gs = state.clone();
     (interp.text_matrix, interp.line_matrix) = place;
     interp.run(content);
@@ -1770,7 +1775,7 @@ pub fn state_after<F: FontSource>(
 ) -> (GraphicsState, (Matrix, Matrix)) {
     struct Nowhere;
     impl Device for Nowhere {}
-    interpret_from(content, state, place, &mut Nowhere, fonts, work)
+    interpret_from(content, state, place, 0, &mut Nowhere, fonts, work)
 }
 
 /// What one interpretation read.
@@ -1801,10 +1806,7 @@ fn interpret_steps<F: FontSource>(
     fonts: &F,
 ) -> Steps {
     let mut interp = Interpreter::new(device, fonts, initial, content.len());
-    if form.stream != 0 {
-        interp.streams.push(form.stream);
-        interp.running = form.stream;
-    }
+    interp.begins_in(form.stream);
     let (clip, composition) = (interp.bbox_quad(form.bbox), form.composition);
     let framed = clip.is_some() || composition.is_some();
     if framed {
@@ -3610,6 +3612,15 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
         if !self.depth_told {
             self.depth_told = true;
             self.device.depth_refused();
+        }
+    }
+
+    /// Has the content that is about to run be that of the object `stream`, which is
+    /// not run again by what it draws; `0` of content that is none's.
+    fn begins_in(&mut self, stream: u64) {
+        if stream != 0 {
+            self.streams.push(stream);
+            self.running = stream;
         }
     }
 
@@ -6708,7 +6719,7 @@ mod tests {
         let mut device = RecordingDevice::new();
         let work = Work::new();
         let (after, (pen, line)) =
-            interpret_from(content, &state, place, &mut device, &Simple, Some(&work));
+            interpret_from(content, &state, place, 0, &mut device, &Simple, Some(&work));
         let counted = work.stats();
         assert_eq!((counted.content_tokens_read, counted.operators_run), (7, 4));
         let shown: Vec<f64> = device.glyphs().map(|glyph| glyph.transform.e).collect();

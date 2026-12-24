@@ -272,7 +272,7 @@ pub(super) fn taken(content: &[u8], state: &GraphicsState, names: &Arc<PageResou
     let begun = taking.begun.clone();
     let place = (Matrix::IDENTITY, Matrix::IDENTITY);
     let work = names.work().map(|work| &**work);
-    interpret_from(content, &begun, place, &mut taking, &**names, work);
+    interpret_from(content, &begun, place, 0, &mut taking, &**names, work);
     taking.taken
 }
 

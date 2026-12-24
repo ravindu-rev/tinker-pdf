@@ -706,7 +706,7 @@ impl Tally {
 
 /// What is held of one stream.
 #[derive(Default)]
-struct Held {
+pub(crate) struct Held {
     /// How many saves are open where the operator at hand stands.
     saves: usize,
     /// How many `BT` are open, and how many were at each save open here. A restore
@@ -762,11 +762,16 @@ struct Held {
 
 /// The conversion, as the run over what is drawn hears it.
 #[derive(Default)]
-struct Outlines {
+pub(crate) struct Outlines {
     tally: Tally,
 }
 
 impl Outlines {
+    /// Whether text stays of all that it was run over.
+    pub(crate) fn leaves_text(&self) -> bool {
+        !self.tally.left.is_empty()
+    }
+
     fn report(self, written: Vec<ObjRef>) -> OutlineReport {
         let each = self.tally.glyphs.values();
         OutlineReport {
@@ -781,14 +786,15 @@ impl Outlines {
 /// Whether the glyphs of a text object are painted as one in `state` in a way that
 /// shows (9.3.8): where `/TK` has them and the paint lets through what is under it.
 pub(crate) fn knocks_out(state: &GraphicsState, paint: Paint) -> bool {
-    if !paint.paints() {
-        return false;
-    }
-    let lets_through = state.soft_masked
+    paint.paints() && lets_through(state, paint) && state.stored_parameters().text_knockout
+}
+
+/// Whether what is painted so in `state` lets through what is under it.
+pub(crate) fn lets_through(state: &GraphicsState, paint: Paint) -> bool {
+    state.soft_masked
         || state.blend != BlendMode::Normal
         || paint.fills && state.fill_alpha < 1.0
-        || paint.strokes && state.stroke_alpha < 1.0;
-    lets_through && state.stored_parameters().text_knockout
+        || paint.strokes && state.stroke_alpha < 1.0
 }
 
 /// Whether `operation` names a graphics state that says another way of painting a text

@@ -108,6 +108,11 @@ impl Procedure {
         self.is_plain &= is_plain && operation.complete;
     }
 
+    /// Whether its font has resources of its own.
+    pub(super) fn has_own(&self) -> bool {
+        self.resources.is_some()
+    }
+
     /// It draws an image that is no stencil mask, whose colours stand in the spaces of
     /// its own resources.
     pub(super) fn draws_colours(&mut self) {

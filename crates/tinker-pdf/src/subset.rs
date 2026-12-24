@@ -1936,7 +1936,7 @@ fn rewrite(
 /// first (9.6.5) and nothing after it, so a code that still reached it
 /// would draw nothing and advance by `/Widths`, which is what a Type 3
 /// glyph always advances by.
-const EMPTY_PROCEDURE: &[u8] = b"0 0 d0";
+pub(crate) const EMPTY_PROCEDURE: &[u8] = b"0 0 d0";
 
 /// Empties every Type 3 glyph procedure nothing the document shows runs.
 ///

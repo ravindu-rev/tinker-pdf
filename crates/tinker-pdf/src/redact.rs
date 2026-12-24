@@ -103,10 +103,13 @@
 //! 9.6.5: a Type 3 glyph is drawn by running its procedure, which can show text in
 //! another font or draw an image anywhere, not only inside the box the glyph is
 //! measured by. A use of a glyph whose procedure can draw either is measured through
-//! it, and one whose procedure draws under a rectangle is **removed whole**. The
-//! procedure itself is every use's and is left as it was ([`cut_stream`] says why), and
-//! so is what it draws; a soft mask's group it sets that shows anything under a
-//! rectangle, and a cell it paints with, are named ([`RedactionWarning::PatternOrMask`]).
+//! it, and one whose procedure draws under a rectangle is **removed whole**. What the
+//! procedure says is in the file yet, and every other use says it: there the words are the
+//! outlines of their glyphs from then on, and where text shows the glyph no more it is
+//! emptied ([`procedures`]). A glyph whose words have no outlines loses them everywhere, and
+//! is named ([`RedactionWarning::LostGlyph`]). What the procedure draws is not cut: a soft
+//! mask's group it sets that shows anything under a rectangle, and a cell it paints with, are
+//! named ([`RedactionWarning::PatternOrMask`]).
 //!
 //! # What cannot be measured is named
 //!
@@ -122,10 +125,10 @@
 //! # What this module does not remove
 //!
 //! The outline of a removed glyph, in the font program the document embeds, and the
-//! procedure of a Type 3 glyph nothing shows any more. [`crate::subset::apply`] cuts
-//! both out, and [`crate::write::save`] runs it unless it is asked not to, so the
-//! ordinary way of writing a redacted document out does not carry them
-//! ([`crate::SubsetOutcome::removed`] tells). Saving through
+//! procedure of a Type 3 glyph nothing shows any more, where that is a shape and says
+//! nothing. [`crate::subset::apply`] cuts both out, and [`crate::write::save`] runs it unless
+//! it is asked not to, so the ordinary way of writing a redacted document out does not carry
+//! them ([`crate::SubsetOutcome::removed`] tells). Saving through
 //! [`tinker_pdf_cos::DocumentEditor::save`] does not run it.
 //!
 //! Nor an annotation's own text — `/Contents`, a rich-text `/RC`, a field's `/V` —
@@ -135,12 +138,15 @@ mod cells;
 mod images;
 mod line_art;
 mod overlay;
+mod procedures;
 mod settle;
 mod shares;
+mod showings;
 mod state;
 mod walk;
 
 use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::ops::Range;
@@ -168,6 +174,7 @@ use cells::resolve_tiling_cell;
 use images::{inline_blanked, Covered};
 use line_art::{nib_of_state, shading_box, Drawing, Nib, Paths};
 use overlay::marks;
+use procedures::{cell_says, DrawnBy, GoneGlyphs};
 use settle::{renames_of, with_names, Settling, Target};
 use shares::Shares;
 use state::{state_key, GoneBy, Parts, StateKey};
@@ -330,6 +337,8 @@ pub struct RedactionOptions {
 /// [`RedactionWarning::WholeImage`], an image that could not be blanked in part.
 /// [`RedactionWarning::PatternOrMask`] is of a cell that was cut without its
 /// tiles being told, and of what a glyph's procedure paints with, which is not cut.
+/// [`RedactionWarning::LostGlyph`] is of glyphs that lost what they say beside the
+/// rectangles too.
 ///
 /// Warnings with the same cause and the same resource are merged, so a page of text in a
 /// font that is not in scope yields one entry per font rather than one per operator.
@@ -420,12 +429,12 @@ pub enum RedactionWarning {
     /// or its `/Matrix`, `/BBox` or steps place no lattice. The cell is cut as if a
     /// rectangle covered it whole, so nothing it shows is left.
     ///
-    /// And what a **Type 3 glyph's procedure** paints with, which is not cut, as the
-    /// procedure is not ([`cut_stream`]): a cell that shows text or draws an image, and the
-    /// group of a soft mask, under the `/ExtGState` name that set it, when it shows text or
-    /// an image under a rectangle at a use of the glyph. That use is removed and the group
-    /// stays in the file, whatever removed the use. A group whose measurement ran past what
-    /// one use may run ([`RedactionWarning::UnboundedProcedure`]) is named as well.
+    /// And what a **Type 3 glyph's procedure** paints with, which is not cut: a cell that
+    /// shows text or draws an image, and the group of a soft mask, under the `/ExtGState` name
+    /// that set it, when it shows text or an image under a rectangle at a use of the glyph.
+    /// That use is removed and the group stays in the file, whatever removed the use. A group
+    /// whose measurement ran past what one use may run
+    /// ([`RedactionWarning::UnboundedProcedure`]) is named as well.
     PatternOrMask {
         /// The `/Pattern` or `/ExtGState` resource name.
         resource: Vec<u8>,
@@ -450,6 +459,16 @@ pub enum RedactionWarning {
     UnmeasuredPaths {
         /// How many, summed over every pass.
         paths: usize,
+    },
+    /// What glyphs of a Type 3 font say went with some that a rectangle covers, or may have,
+    /// and is gone **wherever they are shown**. Its words become the outlines of their glyphs
+    /// in a procedure that text goes on showing (9.6.5), and these have none: their font is
+    /// not embedded and no face of this build stands for it, they are shown in a way that no
+    /// path repeats, or in more ways than are told apart. Or something of the document could
+    /// not be read, and whether that shows the glyphs is not known.
+    LostGlyph {
+        /// The resource name of the font.
+        font: Vec<u8>,
     },
     /// An image that was to lose what is under the rectangles and no more
     /// ([`ImageMode::Blank`]) went **whole**: its samples or those of a mask of it could not
@@ -476,7 +495,8 @@ impl RedactionWarning {
         match self {
             RedactionWarning::UnknownFont { font, .. }
             | RedactionWarning::UnmeasurableFrame { font, .. }
-            | RedactionWarning::UnboundedProcedure { font, .. } => font,
+            | RedactionWarning::UnboundedProcedure { font, .. }
+            | RedactionWarning::LostGlyph { font } => font,
             RedactionWarning::RepeatedForm { .. }
             | RedactionWarning::TooManyXObjects { .. }
             | RedactionWarning::PatternOrMask { .. }
@@ -520,6 +540,7 @@ impl RedactionWarning {
             | RedactionWarning::TooManyXObjects { .. }
             | RedactionWarning::PatternOrMask { .. }
             | RedactionWarning::UnboundedProcedure { .. }
+            | RedactionWarning::LostGlyph { .. }
             | RedactionWarning::UnmeasuredPaths { .. }
             | RedactionWarning::WholeImage { .. } => 0,
         }
@@ -578,9 +599,9 @@ impl RedactionWarning {
                     *images = images.saturating_add(*more);
                 }
             }
-            // A name, and nothing to count: one entry says the resource was
-            // not read, however many times it was painted with.
-            RedactionWarning::PatternOrMask { .. } => {}
+            // A name, and nothing to count: one entry says it of the resource, however
+            // often that is drawn.
+            RedactionWarning::PatternOrMask { .. } | RedactionWarning::LostGlyph { .. } => {}
         }
     }
 }
@@ -643,6 +664,11 @@ impl fmt::Display for RedactionWarning {
                 f,
                 "/{name} is painted with at places that could not be told: a pattern's cell was \
                  cut whole, and what a glyph is painted with was left"
+            ),
+            RedactionWarning::LostGlyph { .. } => write!(
+                f,
+                "words that glyphs of the font /{name} say went wherever those are shown, or \
+                 may have: they could not be drawn as outlines there"
             ),
             RedactionWarning::UnboundedProcedure { uses, .. } => {
                 let glyphs = one(*uses, "glyph", "glyphs");
@@ -963,6 +989,7 @@ fn apply_reading(
         data,
         mut report,
         uses,
+        gone,
         ..
     } = cut_stream(
         editor,
@@ -976,6 +1003,7 @@ fn apply_reading(
     for warning in measured {
         note(&mut report.warnings, warning);
     }
+    walk.gone.join(gone);
 
     // 8.10: a form XObject holds content like any other, and a redaction that
     // stops at the page stream leaves whatever a form drew exactly where it
@@ -1075,12 +1103,20 @@ fn apply_reading(
     }
     editor.put_stated(reference, Object::Dict(dict));
 
-    // A save writes every object there is, named or not.
     walk.beside.extend(beside);
+    let is_shared_yet = !walk.gone.is_empty();
+    if is_shared_yet {
+        let cut_loose = procedures::see_to(editor, &walk.gone, &mut report.warnings);
+        walk.beside.extend(cut_loose);
+    }
+    // A save writes every object there is, named or not.
     editor.delete_unreached(&walk.beside);
 
-    shares.update(editor, reference, &existing, &written);
-    editor.leave_note(shares);
+    // What the procedures draw by now is read anew.
+    if !is_shared_yet {
+        shares.update(editor, reference, &existing, &written);
+        editor.leave_note(shares);
+    }
     Some(report)
 }
 
@@ -1202,17 +1238,24 @@ struct RunFont {
     /// here, because nothing it draws is anything a redaction removes.
     procedures: GlyphProcedures,
     /// A Type 3 font's own `/Resources`, when it has any entry: where 9.6.5
-    /// puts what a glyph procedure names, and where a reader that follows
-    /// it looks — this engine's interpreter looks in the enclosing scope
-    /// instead, so a procedure is measured in both ([`procedure_draws_under`]).
+    /// puts what a glyph procedure names, and where this engine's interpreter
+    /// looks. A reader may look in the scope that shows the glyph instead, so a
+    /// procedure is measured in both ([`procedure_draws_under`]).
     own: Option<Dict>,
     /// The fonts `own` puts in scope, read the first time a procedure of
     /// this font is measured there.
     own_fonts: OnceLock<HashMap<Vec<u8>, Arc<RunFont>>>,
 }
 
-/// A Type 3 font's glyph procedures, decoded, by the code that shows each.
-type GlyphProcedures = HashMap<u32, Arc<[u8]>>;
+/// A Type 3 font's glyph procedures, by the code that shows each.
+type GlyphProcedures = HashMap<u32, GlyphProcedure>;
+
+/// A glyph's procedure: the object it is, and its content.
+#[derive(Clone)]
+struct GlyphProcedure {
+    stream: ObjRef,
+    content: Arc<[u8]>,
+}
 
 /// A Type 3 font's glyph space (9.6.5): where its `/Widths` are measured and
 /// its glyph procedures draw, and the matrix that carries both into text
@@ -1508,10 +1551,11 @@ fn carrying_procedures<R: Resolve + ?Sized>(doc: &R, font: &Dict) -> GlyphProced
                 if code <= 0xff && named.insert(code) {
                     let content = procs
                         .get_ref(*name)
-                        .and_then(|r| doc.stream_decoded(r).ok());
+                        .and_then(|r| Some((r, doc.stream_decoded(r).ok()?)));
                     let every = RedactionOptions::default();
-                    if let Some(content) = content.filter(|c| carries(c, &every)) {
-                        out.insert(code, Arc::from(content.as_slice()));
+                    if let Some((stream, content)) = content.filter(|(_, c)| carries(c, &every)) {
+                        let content = Arc::from(content.as_slice());
+                        out.insert(code, GlyphProcedure { stream, content });
                     }
                 }
                 code = code.saturating_add(1);
@@ -1524,7 +1568,7 @@ fn carrying_procedures<R: Resolve + ?Sized>(doc: &R, font: &Dict) -> GlyphProced
 
 /// Whether content shows text, draws an image, or paints with a pattern or
 /// a graphics state that might: an operator this module would have to
-/// measure, or name ([`unread`]), were it in a page. What the `options` keep is none.
+/// measure, were it in a page. What the `options` keep is none.
 ///
 /// `scn` and `SCN` count only with a name last, which is a pattern
 /// (8.6.6.2) — a colour's components are numbers, and a glyph that sets one
@@ -1559,79 +1603,6 @@ fn carries(content: &[u8], options: &RedactionOptions) -> bool {
         }
     }
     false
-}
-
-/// Names every tiling pattern a glyph procedure paints with whose cell
-/// [`carries`] text or an image ([`RedactionWarning::PatternOrMask`]).
-///
-/// A procedure is measured rather than cut ([`cut_stream`]), and a cell it
-/// paints with is not measured for it; a page's or a form's cells are cut ([`Walk`]).
-///
-/// A pattern is selected by the name `scn` or `SCN` ends with (8.6.6.2), its
-/// cell the pattern's own stream (8.7.3.1), resolved in `scope`, the
-/// resources of the stream that painted, through the editor. Only when there
-/// is a rectangle, as every warning here is; each name is resolved once.
-fn unread(
-    editor: &DocumentEditor,
-    scope: &Dict,
-    content: &[u8],
-    frame: &Frame,
-    warnings: &mut Vec<RedactionWarning>,
-) {
-    if frame.is_empty() {
-        return;
-    }
-    let mut asked: HashSet<Vec<u8>> = HashSet::new();
-    let mut tokens = Tokenizer::new(content);
-    let mut operands: Vec<Token> = Vec::new();
-    while let Some(token) = tokens.next_token() {
-        let Token::Operator(op) = &token else {
-            operands.push(token);
-            continue;
-        };
-        let pattern = match op.as_slice() {
-            // 8.9.7: the samples are not tokens.
-            b"BI" => {
-                let consumed = skip_inline_image(tokens.rest());
-                tokens.seek(tokens.position().saturating_add(consumed));
-                false
-            }
-            b"scn" | b"SCN" => true,
-            _ => false,
-        };
-        if let (true, Some(Token::Name(name))) = (pattern, operands.last()) {
-            // Asked once each, while there are few enough names to remember
-            // (ruling 1); past that a new name is asked every time, which
-            // costs a lookup and not memory, and `note` merges what it finds.
-            let key = name.clone();
-            let fresh = if asked.len() < MAX_XOBJECT_USES {
-                asked.insert(key)
-            } else {
-                !asked.contains(&key)
-            };
-            if fresh {
-                let drawn = tiling_cell(editor, scope, name);
-                if drawn.is_some_and(|content| carries(&content, &frame.options)) {
-                    note(
-                        warnings,
-                        RedactionWarning::PatternOrMask {
-                            resource: name.clone(),
-                        },
-                    );
-                }
-            }
-        }
-        operands.clear();
-    }
-}
-
-/// The cell of the pattern `name` selects in `scope`, decoded: a pattern's
-/// stream, which only a tiling pattern has (8.7.3.1) — a shading pattern is
-/// a dictionary, and answers `None`.
-fn tiling_cell(editor: &DocumentEditor, scope: &Dict, name: &[u8]) -> Option<Vec<u8>> {
-    let table = Resolve::resolve_key(editor, scope, editor.intern(b"Pattern"));
-    let reference = table.as_dict()?.get_ref(editor.intern(name))?;
-    editor.stream_bytes(reference)
 }
 
 /// The group of the soft mask the graphics state `name` sets in `scope`
@@ -1714,7 +1685,7 @@ fn form_box(editor: &DocumentEditor, dict: &Dict) -> Option<Rect> {
 /// with every Type 3 glyph removed whose procedure draws text or an image under a
 /// rectangle.
 ///
-/// # A glyph procedure is measured per use, and is not rewritten
+/// # A glyph goes whole, and its procedure is seen to afterwards
 ///
 /// 9.6.5: a Type 3 glyph is drawn by running its procedure, and the
 /// procedure can show text in a font of its own or draw an image — anywhere,
@@ -1724,25 +1695,19 @@ fn form_box(editor: &DocumentEditor, dict: &Dict) -> Option<Rect> {
 /// draws under a rectangle is **removed whole**, the way a glyph partly under
 /// one is.
 ///
-/// The procedure itself is left exactly as it is, and that is the decision
-/// this is written down for. A procedure is the font's: every use of that
-/// glyph, on this page and every other, runs the same stream. Cutting the
-/// covered text out of it would cut it out of every one of those, with nowhere to put
-/// a copy short of a new glyph in the font. Worse, a bitmap face draws each glyph as
-/// an inline image a shade larger than its advance, so a rectangle beside a
-/// word would have blanked that letter throughout the document. Removed per
-/// use, what goes is what the rectangle covers at that use and nothing else.
-/// What that leaves is the procedure's own bytes in the font, as an embedded
-/// program keeps its outlines — see the module's "What this module does not
-/// remove".
+/// Nothing is cut out of the procedure for that. A procedure is the font's: every use of
+/// that glyph, on this page and every other, runs the same stream, and what is cut out of
+/// it is gone at every one of those. A bitmap face draws each glyph as an inline image a
+/// shade larger than its advance, so a rectangle beside a word would blank that letter
+/// throughout the document. Removed per use, what goes is what the rectangle covers at that
+/// use and nothing else. What the procedure says is still in the font then, and what goes
+/// of that is said by all that went on the page together ([`GoneGlyphs`],
+/// [`procedures`]).
 ///
 /// A use its own box put under a rectangle is gone after [`rewrite`]
-/// whatever its procedure draws, and is measured all the same: what the
-/// procedure draws with — a soft mask's group, a tiling pattern's cell — is
-/// not cut either, and the measurement is what names it
-/// ([`RedactionWarning::PatternOrMask`]). It decides nothing about the use,
-/// and what the budget cut short of it is named as at any other use
-/// ([`Budget`]).
+/// whatever its procedure draws, and is measured all the same: what it is drawn by goes
+/// with it. That decides nothing about the use, and what the budget cut short of it is
+/// named as at any other use ([`Budget`]).
 ///
 /// The stream begins in the state `begins`, whose transform is its own space to its
 /// root's.
@@ -1794,25 +1759,40 @@ fn cut_stream(
         scopes: vec![scope],
         fonts: vec![fonts],
         frame,
+        cells: 0,
+        paints: false,
     };
-    let mut drop = HashSet::new();
+    let of_paint = OnceCell::new();
+    let (mut drop, mut gone) = (HashSet::new(), GoneGlyphs::default());
     for glyph in &procedures.found {
         // Per use: one glyph's procedures cannot spend another's.
-        let mut budget = Budget {
-            left: MAX_PLACEMENTS,
-            spent: false,
-            unnamed: false,
-        };
-        let drawn = procedure_draws_under(&measure, glyph, warnings, &mut budget);
+        let mut budget = Budget::of_one_use();
+        let mut drawn = procedure_draws_under(&measure, glyph, warnings, &mut budget);
+        if !drawn && !glyph.covered && budget.paints_words {
+            // What a cell says is under a rectangle where anything is that is painted with
+            // it, for all that is known.
+            let painted = Measure {
+                scopes: measure.scopes.clone(),
+                fonts: measure.fonts.clone(),
+                frame: of_paint.get_or_init(|| frame.of_all_that_is_painted()),
+                paints: true,
+                ..measure
+            };
+            let mut budget = Budget::of_one_use();
+            drawn = procedure_draws_under(&painted, glyph, &mut Vec::new(), &mut budget);
+        }
         let removed = drawn && !glyph.covered;
         if removed {
             drop.insert(glyph.index);
+        }
+        if drawn || glyph.covered {
+            gone.takes(budget.drawn, &glyph.font_name);
         }
         // Named when the use was removed because the measurement could not
         // finish, not because anything was found under a rectangle — wider
         // than asked — and when what its procedure draws went unmeasured
         // past where the budget stopped, in no group named for it, whatever
-        // removed the use: a group set there is in the file unread.
+        // removed the use: what is drawn there was not met, and stays.
         if (removed && budget.spent) || budget.unnamed {
             note(
                 warnings,
@@ -1824,7 +1804,7 @@ fn cut_stream(
         }
     }
     if drop.is_empty() && paths.is_none() {
-        return first;
+        return StreamPass { gone, ..first };
     }
     let mut again = Procedures {
         drop,
@@ -1833,6 +1813,7 @@ fn cut_stream(
     let mut last = pass(&mut again, &mut paths.unwrap_or_default());
     // What the paths were judged by was asked in the pass that judged them.
     last.goes_by |= first.goes_by;
+    last.gone = gone;
     last
 }
 
@@ -1840,13 +1821,18 @@ fn cut_stream(
 /// procedure is measured, and whether it ran out.
 ///
 /// Nothing a measurement spends is given back: the budget is what bounds the
-/// work (ruling 1), so a measurement made only to name what a use paints
-/// with spends it as one that decides the use does, and whatever is
+/// work (ruling 1), so a measurement made only for what a use is drawn by
+/// spends it as one that decides the use does, and whatever is
 /// measured after the budget is gone is measured against nothing. That is
 /// said, never absorbed: a soft mask's group the budget cut short is named
 /// ([`RedactionWarning::PatternOrMask`], [`draws_under`]), and anything
 /// else it cut short is `unnamed`.
 struct Budget {
+    /// What the use is drawn by, as far as it was measured.
+    drawn: DrawnBy,
+    /// Whether anything is painted with a pattern whose cell says something
+    /// ([`cell_says`]).
+    paints_words: bool,
     left: usize,
     /// The budget ran out, and the answer *covered* was given for that
     /// reason rather than for anything measured.
@@ -1859,12 +1845,23 @@ struct Budget {
 }
 
 impl Budget {
+    fn of_one_use() -> Budget {
+        Budget {
+            drawn: DrawnBy::default(),
+            paints_words: false,
+            left: MAX_PLACEMENTS,
+            spent: false,
+            unnamed: false,
+        }
+    }
+
     /// Whether the budget is gone, marking that it was found so: a stream
     /// that would run now is measured against nothing.
     fn exhausted(&mut self) -> bool {
         if self.left == 0 {
             self.spent = true;
             self.unnamed = true;
+            self.drawn.says = true;
             return true;
         }
         false
@@ -1884,22 +1881,27 @@ impl Budget {
 struct Measure<'a> {
     editor: &'a DocumentEditor,
     /// The resource dictionaries a name is resolved in, the first that has
-    /// it winning: the scope that showed the glyph, which is where this
-    /// engine's interpreter runs a procedure, and — for a procedure of a
-    /// Type 3 font with `/Resources` of its own — those too, in the order
+    /// it winning: the scope that showed the glyph, and — for a procedure of a
+    /// Type 3 font with `/Resources` of its own, which is where this engine's
+    /// interpreter runs it — those too, in the order
     /// [`procedure_draws_under`] says.
     scopes: Vec<&'a Dict>,
     /// The fonts the same scopes put in scope, in the same order.
     fonts: Vec<&'a HashMap<Vec<u8>, Arc<RunFont>>>,
     frame: &'a Frame,
+    /// How many cells of patterns it is in, inside the glyph.
+    cells: u32,
+    /// Whether a path counts that is under a rectangle, and what a cell is painted with does
+    /// not.
+    paints: bool,
 }
 
 /// Whether one use of a Type 3 glyph draws under a rectangle, its procedure
 /// measured where either reader of 9.6.5 runs it.
 ///
-/// This engine's interpreter runs a procedure in the scope that showed the
-/// glyph; 9.6.5 (Table 112) puts a procedure's resources in the font's own
-/// `/Resources`, and a reader that follows it looks there. So a font with
+/// 9.6.5 (Table 112) puts a procedure's resources in the font's own
+/// `/Resources`, and this engine's interpreter runs it there where the font has
+/// them; a reader may run it in the scope that shows the glyph. So a font with
 /// `/Resources` of its own has each procedure measured twice — names
 /// resolved in the enclosing scope first and then the font's, and then the
 /// other way round — and a use either measurement finds under a rectangle
@@ -1909,9 +1911,8 @@ struct Measure<'a> {
 /// The second pass reads the same names as the first, so a warning it
 /// raises for a cause and a resource the first already named is dropped
 /// rather than counted twice. It runs even when the first decided the use:
-/// a soft mask's group the font's own resources bind is measured there and
-/// nowhere else, and it is named for what it shows under a rectangle
-/// whatever removed the use ([`draws_under`]).
+/// what the font's own resources bind is met there and nowhere else, and
+/// goes with the use ([`GoneGlyphs`]).
 ///
 /// The first pass is held one stream short of the budget, so the second
 /// always reads the procedure itself — a group it sets there is measured,
@@ -1924,8 +1925,10 @@ fn procedure_draws_under(
     warnings: &mut Vec<RedactionWarning>,
     budget: &mut Budget,
 ) -> bool {
+    let content = &glyph.procedure.content;
+    budget.drawn.procedures.insert(glyph.procedure.stream);
     let Some(own) = glyph.font.own.as_ref() else {
-        return draws_under(measure, &glyph.procedure, &glyph.begins, warnings, budget);
+        return draws_under(measure, content, &glyph.begins, warnings, budget);
     };
     let own_fonts = glyph
         .font
@@ -1937,15 +1940,14 @@ fn procedure_draws_under(
     let mut fonts = measure.fonts.clone();
     fonts.push(own_fonts);
     let enclosing = Measure {
-        editor: measure.editor,
         scopes,
         fonts,
-        frame: measure.frame,
+        ..*measure
     };
     let reserve = budget.left.min(1);
     budget.left -= reserve;
     let begins = &glyph.begins;
-    let first = draws_under(&enclosing, &glyph.procedure, begins, warnings, budget);
+    let first = draws_under(&enclosing, content, begins, warnings, budget);
     budget.left += reserve;
     // Whether the answer is already one given for want of budget; a second
     // pass run only to name what it finds decides nothing, so the budget it
@@ -1958,13 +1960,12 @@ fn procedure_draws_under(
     let mut fonts = vec![own_fonts];
     fonts.extend(measure.fonts.iter().copied());
     let theirs = Measure {
-        editor: measure.editor,
         scopes,
         fonts,
-        frame: measure.frame,
+        ..*measure
     };
     let mut more = Vec::new();
-    let drawn = draws_under(&theirs, &glyph.procedure, begins, &mut more, budget);
+    let drawn = draws_under(&theirs, content, begins, &mut more, budget);
     if first {
         budget.spent = spent;
     }
@@ -1982,7 +1983,8 @@ fn procedure_draws_under(
 /// Text and inline images are what [`rewrite`] measures; an XObject is
 /// followed as the walk follows one — an image by its unit square, a form
 /// into its content — and a Type 3 glyph the content shows into its own
-/// procedure.
+/// procedure. A cell it paints with is asked what it says, wherever it is
+/// ([`cell_says`]).
 ///
 /// Every stream run spends one of `budget`, which [`cut_stream`] sets to
 /// [`MAX_PLACEMENTS`] for each use of a glyph: procedures that show glyphs
@@ -1999,13 +2001,12 @@ fn procedure_draws_under(
 /// only a face that recurses ever reaches it.
 ///
 /// Once the answer is *yes* nothing decides more, but what the content
-/// paints with is still measured, because it is named and not cut: every
-/// soft mask's group it sets, and every form and glyph procedure it draws,
-/// for a group set inside one. So a group is named whatever comes before it
-/// in the content.
+/// draws is still followed, because it goes with the use as well
+/// ([`Budget::drawn`]): every form, soft mask's group, cell and glyph
+/// procedure, whatever comes before it in the content.
 ///
-/// A group the budget cut short is named too, measured against nothing as
-/// it was ([`Budget`]): it stays in the file, and was not measured whole.
+/// A group the budget cut short is named, measured against nothing as
+/// it was ([`Budget`]): what it draws was not met.
 fn draws_under(
     measure: &Measure<'_>,
     content: &[u8],
@@ -2028,42 +2029,67 @@ fn draws_under(
             .iter()
             .find_map(|scope| crate::fonts::font_of_state(measure.editor, scope, name))
     };
+    let is_cell = |name: &[u8]| {
+        let mut scopes = measure.scopes.iter();
+        scopes.any(|scope| resolve_tiling_cell(measure.editor, scope, name).is_some())
+    };
+    // Only where a path of it is looked at.
+    let of_paths = || measure.scopes.iter().filter(|_| measure.paints);
+    let state_nib = |name: &[u8]| {
+        let mut nibs = of_paths().map(|scope| nib_of_state(measure.editor, scope, name));
+        let nib = nibs.find(|nib| nib.iter().any(Option::is_some));
+        nib.unwrap_or_default()
+    };
+    let box_of_shading =
+        |name: &[u8]| of_paths().find_map(|scope| shading_box(measure.editor, scope, name));
     let reserved = ReservedFonts::new(measure.editor);
     let text_font = |name: &[u8]| reserved.get(name);
     let answers = ScopeAnswers {
         sets_mask: &sets_mask,
-        // Named and not followed ([`unread`]).
-        is_cell: &|_| false,
+        is_cell: &is_cell,
         state_font: &state_font,
-        // No path of it is looked at.
-        state_nib: &|_| [None; 4],
-        shading_box: &|_| None,
+        state_nib: &state_nib,
+        shading_box: &box_of_shading,
         // The use goes, and none of it is written.
         inline_image: &|_, _| Some(Vec::new()),
         text_font: &text_font,
     };
-    let mut procedures = Procedures::default();
+    let (mut procedures, mut paths) = (Procedures::default(), Paths::default());
     let StreamPass {
-        report: pass, uses, ..
+        report: pass,
+        uses,
+        shows_text,
+        ..
     } = rewrite(
         content,
         measure.frame,
         &measure.fonts,
         begins,
         &mut procedures,
-        &mut Paths::default(),
+        &mut paths,
         &answers,
     );
     for warning in pass.warnings {
         note(warnings, warning);
     }
-    for scope in &measure.scopes {
-        unread(measure.editor, scope, content, measure.frame, warnings);
-    }
+    budget.drawn.says |= shows_text;
     let mut drawn = pass.glyphs > 0 || pass.images > 0;
+    drawn |= measure.paints && paths.found().is_some();
 
     for XObjectUse { named, pen } in &uses {
         let (name, is_mask) = (&named.name, named.way == Way::Masks);
+        if named.way == Way::Cell {
+            if !measure.paints && cell_says(measure, name, warnings, budget) {
+                budget.paints_words = true;
+                note(
+                    warnings,
+                    RedactionWarning::PatternOrMask {
+                        resource: name.clone(),
+                    },
+                );
+            }
+            continue;
+        }
         let resolved = measure.scopes.iter().find_map(|scope| {
             if is_mask {
                 resolve_mask_group(measure.editor, scope, name)
@@ -2092,7 +2118,10 @@ fn draws_under(
         let found = match subtype.as_deref() {
             // An image paints with nothing, so after the answer it has
             // nothing left to say.
-            Some(b"Image") => !decided && !measure.frame.goes_of_image(pen).is_nothing(),
+            Some(b"Image") => {
+                budget.drawn.says = true;
+                !decided && !measure.frame.goes_of_image(pen).is_nothing()
+            }
             Some(b"Form") => {
                 // With no stream left the form is measured against nothing,
                 // as `draws_under` would say, without decoding it or loading
@@ -2120,10 +2149,9 @@ fn draws_under(
                             Some(resources) => {
                                 let fonts = fonts_in(measure.editor, resources);
                                 let inner = Measure {
-                                    editor: measure.editor,
                                     scopes: vec![resources],
                                     fonts: vec![&fonts],
-                                    frame: measure.frame,
+                                    ..*measure
                                 };
                                 draws_under(&inner, &inner_content, begins, warnings, budget)
                             }
@@ -2135,13 +2163,10 @@ fn draws_under(
             _ => false,
         };
         if is_mask {
-            // A mask's group is the procedure's, as what the procedure shows
-            // is: the use goes, and the group is not cut, since every other
-            // use of the glyph draws it too ([`cut_stream`]'s decision). So
-            // what it showed under the rectangle is still in the file, and
-            // that is named, as a cell a procedure paints with is, whatever
-            // removed the use — and so is a group the budget cut short,
-            // which may show anything there.
+            // A mask's group is the procedure's, and is not cut: when it shows
+            // anything under a rectangle the use goes, whatever else decides it,
+            // and the group is named, for it stays in the file. One the budget
+            // cut short may show anything, and is named as well.
             if found || budget.unnamed {
                 note(
                     warnings,
@@ -2161,7 +2186,7 @@ fn draws_under(
     }
 
     // A glyph this content shows draws what its procedure draws, measured
-    // the same way: after the answer, only for what it paints with.
+    // the same way: after the answer, only for what it is drawn by.
     for glyph in &procedures.found {
         let decided = drawn;
         let spent = budget.spent;
@@ -3119,7 +3144,7 @@ struct Procedures {
 /// then the transform in force — where the interpreter runs it.
 struct GlyphUse {
     index: usize,
-    procedure: Arc<[u8]>,
+    procedure: GlyphProcedure,
     begins: Pen,
     /// The font, for its own `/Resources` ([`procedure_draws_under`]).
     font: Arc<RunFont>,
@@ -3127,10 +3152,9 @@ struct GlyphUse {
     /// it.
     font_name: Vec<u8>,
     /// The glyph's own box met a rectangle, so the pass removed the use
-    /// already. Its procedure is measured all the same, for what it leaves
-    /// in the file — a soft mask's group or a pattern's cell it draws with,
-    /// neither of which is cut — and the measurement decides nothing about
-    /// the use ([`cut_stream`]).
+    /// already. Its procedure is measured all the same, for what it draws
+    /// with, which is to go as well ([`procedures`]), and the measurement
+    /// decides nothing about the use ([`cut_stream`]).
     covered: bool,
 }
 
@@ -3143,6 +3167,10 @@ struct StreamPass {
     uses: Vec<XObjectUse>,
     /// What it goes by itself of the state it began in.
     goes_by: Parts,
+    /// Whether it shows text, by however little.
+    shows_text: bool,
+    /// What the glyphs that went of it were drawn by.
+    gone: GoneGlyphs,
 }
 
 /// Rewrites a content stream that begins in the state `begins`, with redacted glyphs
@@ -3176,6 +3204,7 @@ fn rewrite(
         words: TextObjects::default(),
         report: RedactionReport::default(),
         goes_by: Parts::NONE,
+        shows_text: false,
     };
     // What the font in force is called names one of the stream's own to the renderer; and
     // where that has none, it is what it was where it was set.
@@ -3192,6 +3221,7 @@ fn rewrite(
         followed,
         mut report,
         goes_by,
+        shows_text,
         paths,
         ..
     } = cutter;
@@ -3219,6 +3249,8 @@ fn rewrite(
         report,
         uses: followed.uses,
         goes_by,
+        shows_text,
+        gone: GoneGlyphs::default(),
     }
 }
 
@@ -3246,6 +3278,8 @@ struct Cutter<'a> {
     report: RedactionReport,
     /// What of the state it began in the stream has gone by so far.
     goes_by: Parts,
+    /// Whether it has shown any text.
+    shows_text: bool,
 }
 
 /// The glyphs a text object has shown that are a clip from its end on (9.3.6), which what is
@@ -3272,6 +3306,7 @@ impl Cutter<'_> {
 
     /// What is left of `bytes`, a string that is shown here.
     fn shown(&mut self, bytes: &[u8]) -> Cut {
+        self.shows_text |= !bytes.is_empty();
         self.reads(Parts::GLYPH);
         let measured = self.procedures.next;
         let cut = redact_string(bytes, &self.pen, self.frame, self.procedures);
@@ -3783,8 +3818,8 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
         // 9.6.5: the procedure is what the glyph draws, and it can draw
         // beyond the box — text in a font of its own, an image. A use whose
         // procedure draws under a rectangle goes whole, as a glyph partly
-        // under one does; the procedure itself, which every use of the glyph
-        // shares, is left as it is.
+        // under one does; what the procedure says itself, which every use of
+        // the glyph shares, is seen to once the page is written.
         if let (Some(space), Some(procedure)) =
             (selected.glyph_space, selected.procedures.get(&code.code))
         {
@@ -3794,9 +3829,8 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
                 inside = true;
             } else {
                 // A use its own box put under a rectangle is recorded too:
-                // it goes whatever its procedure draws, but what the
-                // procedure draws with — a soft mask's group, a pattern's
-                // cell — is not cut, and its measurement is what names it.
+                // it goes whatever its procedure draws, and with it goes what
+                // that says, which its measurement tells.
                 let placed = Matrix {
                     a: pen.size * pen.horizontal_scale,
                     b: 0.0,
@@ -3807,7 +3841,7 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
                 };
                 procedures.found.push(GlyphUse {
                     index,
-                    procedure: Arc::clone(procedure),
+                    procedure: procedure.clone(),
                     begins: Pen {
                         along: *origin,
                         ctm: space.matrix.then(placed).then(frame),
@@ -7767,6 +7801,34 @@ pub(crate) mod tests_support {
         differ
     }
 
+    /// How far apart two renders of one page are at most outside a page-space rectangle, in
+    /// levels of 255.
+    ///
+    /// What was text and is its outlines is drawn less than a twentieth of a pixel from where
+    /// it was (`docs/features/editing.md`), and what was left alone is where it was.
+    pub fn farthest_outside(
+        before: &crate::Bitmap,
+        after: &crate::Bitmap,
+        page_height: f64,
+        area: Rect,
+    ) -> u8 {
+        let size = (before.width, before.height, before.stride);
+        assert_eq!(size, (after.width, after.height, after.stride), "one page");
+        let mut farthest = 0;
+        for (at, (one, other)) in before.data.iter().zip(&after.data).enumerate() {
+            let column = at % before.stride / before.components();
+            let (px, py) = (
+                column as f64 + 0.5,
+                page_height - ((at / before.stride) as f64 + 0.5),
+            );
+            let is_in = (area.x0..=area.x1).contains(&px) && (area.y0..=area.y1).contains(&py);
+            if !is_in {
+                farthest = farthest.max(one.abs_diff(*other));
+            }
+        }
+        farthest
+    }
+
     /// A one-page document, `width` by 200 points, whose one font `/F0` is a
     /// Type 3 face in the glyph space `font_matrix` declares.
     ///
@@ -9523,6 +9585,9 @@ mod glyph_procedures {
         Redaction { area, mark: false }
     }
 
+    /// How far apart text and its outlines are at most here, in levels of 255.
+    const CLOSE: u8 = 40;
+
     /// Each glyph's procedure, by its name in `/CharProcs`, in code order
     /// from 65 (`A`).
     const PROCEDURES: [(&str, &[u8]); 9] = [
@@ -9689,8 +9754,8 @@ mod glyph_procedures {
     ///
     /// That use is removed — one glyph, gone from the extractor and the
     /// render — and the other use of the same glyph, and `B`, are not. The
-    /// procedure, which both uses of `A` run, is byte for byte what it was:
-    /// the decision in [`cut_stream`]'s doc, pinned.
+    /// procedure, which both uses of `A` run, says the word no more: the other use
+    /// draws it as outlines, where it stood, and `B`'s is byte for byte what it was.
     #[test]
     fn a_glyph_whose_procedure_shows_text_under_a_rectangle_is_removed_at_that_use() {
         let bytes = document("BT /T3 1 Tf 10 50 Td (B) Tj 0 75 Td (A) Tj 0 75 Td (A) Tj ET");
@@ -9714,21 +9779,25 @@ mod glyph_procedures {
 
         assert_eq!(
             lines_of(after.clone()),
-            vec![(50.0, "PUBLIC".to_string()), (200.0, "SECRET".to_string())]
+            vec![(50.0, "PUBLIC".to_string())],
+            "the other use of A is no text any more"
         );
         let rendered = render(after.clone());
         assert_eq!(ink_in(&rendered, 300.0, over), 0, "no ink under the band");
+        let cut = area(9.0, 120.0, 60.0, 140.0);
+        assert!(farthest_outside(&before, &rendered, 300.0, cut) < CLOSE);
         assert_eq!(
-            differing_outside(&before, &rendered, 300.0, area(9.0, 120.0, 60.0, 140.0)),
+            differing_outside(&before, &rendered, 300.0, area(9.0, 60.0, 400.0, 300.0)),
             0,
-            "the other SECRET and PUBLIC render exactly as they did"
+            "PUBLIC renders exactly as it did"
         );
         let reopened = CosDocument::open(after).expect("it reopens");
-        assert_eq!(
-            procedure(&reopened, "secret"),
-            PROCEDURES[0].1,
-            "the procedure every use of A runs is left as it was"
+        let secret = String::from_utf8(procedure(&reopened, "secret")).expect("it is ASCII");
+        assert!(
+            secret.starts_with("1000 0 d0") && secret.contains(" c\n") && !secret.contains("Tj"),
+            "{secret}"
         );
+        assert_eq!(procedure(&reopened, "public"), PROCEDURES[1].1);
     }
 
     /// `C`'s procedure draws a twelve-point square as an inline image, the
@@ -9776,7 +9845,8 @@ mod glyph_procedures {
     }
 
     /// `D`'s procedure draws a form, and the form shows `SECRET`: measured
-    /// through the form, under the transform the procedure draws it with.
+    /// through the form, under the transform the procedure draws it with. The other use
+    /// of `D` draws a copy of the form, in which the word is outlines.
     #[test]
     fn a_glyph_whose_procedure_draws_a_form_is_measured_through_the_form() {
         let bytes = document("BT /T3 1 Tf 10 50 Td (D) Tj 0 150 Td (D) Tj ET");
@@ -9785,18 +9855,23 @@ mod glyph_procedures {
             vec![(50.0, "SECRET".to_string()), (200.0, "SECRET".to_string())]
         );
         let over = area(20.0, 45.0, 80.0, 65.0);
+        let before = render(bytes.clone());
         let (after, report) = redact(open(bytes), &[band(over)]);
         assert_eq!(report.glyphs, 1);
         assert!(report.warnings.is_empty(), "{:?}", report.warnings);
-        assert_eq!(lines_of(after.clone()), vec![(200.0, "SECRET".to_string())]);
-        assert_eq!(ink_in(&render(after), 300.0, over), 0);
+        assert_eq!(lines_of(after.clone()), Vec::new());
+        let rendered = render(after);
+        assert_eq!(ink_in(&rendered, 300.0, over), 0);
+        let cut = area(9.0, 45.0, 60.0, 65.0);
+        assert!(farthest_outside(&before, &rendered, 300.0, cut) < CLOSE);
     }
 
     /// `E`'s procedure shows `E` twice, so measuring it never bottoms out.
     /// It ends — the budget is spent — and the use is removed, which is the
     /// direction a measurement that could not finish errs in, and named,
     /// because a caller cannot tell that removal from a covered one by
-    /// `glyphs`. A face that draws itself is not one a reader is looking at.
+    /// `glyphs`. A face that draws itself is not one a reader is looking at, and
+    /// what is left of it, which no text shows, draws nothing.
     #[test]
     fn a_glyph_procedure_that_shows_its_own_glyph_ends_and_errs_toward_removal() {
         let bytes = document("BT /T3 1 Tf 10 50 Td (E) Tj 100 0 Td (B) Tj ET");
@@ -9816,7 +9891,7 @@ mod glyph_procedures {
             "B's PUBLIC is still read"
         );
         let reopened = CosDocument::open(after).expect("it reopens");
-        assert_eq!(procedure(&reopened, "itself"), PROCEDURES[4].1);
+        assert_eq!(procedure(&reopened, "itself"), b"0 0 d0");
     }
 
     /// `F`'s procedure shows text in `/Nowhere`, which no scope has: its run
@@ -9870,19 +9945,21 @@ mod glyph_procedures {
         }
     }
 
-    /// The decision's cost, paid by the default save: the procedure a
-    /// redaction leaves in the font is emptied once the redaction removed its
-    /// last use. `A` is shown once, under the band, and `B` once beside it;
-    /// after [`crate::write::save`] with its defaults `A`'s procedure is the
-    /// empty one and no longer says `SECRET`, `B`'s still says `PUBLIC`, and
-    /// the page reads as the redaction left it.
+    /// A procedure is emptied once a redaction removed its last use. `A` is shown
+    /// once, under the band, and `B` once beside it: `A`'s procedure is the empty one
+    /// and no longer says `SECRET`, `B`'s still says `PUBLIC`, and the page reads as
+    /// the redaction left it. [`crate::write::save`] with its defaults empties those
+    /// that nothing showed before.
     #[test]
-    fn a_procedure_whose_last_use_was_redacted_is_emptied_by_the_default_save() {
+    fn a_procedure_whose_last_use_was_redacted_is_emptied() {
         let bytes = document("BT /T3 1 Tf 10 50 Td (B) Tj 0 75 Td (A) Tj ET");
         let mut editor = DocumentEditor::new(open(bytes));
         let report = apply(&mut editor, 0, &[band(area(20.0, 120.0, 80.0, 140.0))])
             .expect("the page exists");
         assert_eq!(report.glyphs, 1);
+        let redacted = CosDocument::open(saved_whole(&editor)).expect("it reopens");
+        assert_eq!(procedure(&redacted, "secret"), b"0 0 d0");
+        assert_eq!(procedure(&redacted, "itself"), PROCEDURES[4].1);
         let saved = crate::write::save(&mut editor, &crate::SaveOptions::default());
         super::tests_support::held(&editor, &saved.bytes);
         let subset = saved.fonts.report().expect("the pass ran");
@@ -9893,7 +9970,9 @@ mod glyph_procedures {
         );
 
         let reopened = CosDocument::open(saved.bytes.clone()).expect("it reopens");
-        assert_eq!(procedure(&reopened, "secret").trim_ascii_end(), b"0 0 d0");
+        for glyph in ["secret", "itself"] {
+            assert_eq!(procedure(&reopened, glyph).trim_ascii_end(), b"0 0 d0");
+        }
         assert_eq!(procedure(&reopened, "public"), PROCEDURES[1].1);
         assert_eq!(lines_of(saved.bytes), vec![(50.0, "PUBLIC".to_string())]);
     }
@@ -9949,10 +10028,15 @@ mod glyph_procedures {
         );
 
         let over = area(20.0, 195.0, 80.0, 215.0);
+        let before = render(bytes.clone());
         let (after, report) = redact(open(bytes), &[band(over)]);
         assert_eq!(report.glyphs, 1, "the upper placement's A");
         assert!(report.warnings.is_empty(), "{:?}", report.warnings);
-        assert_eq!(lines_of(after), vec![(50.0, "SECRET".to_string())]);
+        assert_eq!(lines_of(after.clone()), Vec::new(), "the lower is outlines");
+        let rendered = render(after);
+        assert_eq!(ink_in(&rendered, 300.0, over), 0);
+        let cut = area(9.0, 195.0, 60.0, 215.0);
+        assert!(farthest_outside(&before, &rendered, 300.0, cut) < CLOSE);
     }
 }
 
