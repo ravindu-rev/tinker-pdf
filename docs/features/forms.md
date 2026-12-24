@@ -546,6 +546,30 @@ has, which fields do not take the value that is there for them and so keep their
 what of the file is not read. What a server answers a submission with is imported the same
 (`reset_and_import`).
 
+**Spell checking** (`tinker_pdf::spelling`). `spelling::of(&document, &dictionary)` finds the
+words in the values of a form's fields that a dictionary of the host's does not know, and
+`spelling::over(&editor, &dictionary)` finds them in a form that is being filled. A
+`Dictionary` says whether it knows a word in a language: a set of words is one, and so is a
+closure, and the engine has no words of its own. What is checked is what people type, which
+is the value of a text field and that of an editable combo box where it is none of the
+options, and not a password, the path of a file, or the value of a field with the
+DoNotSpellCheck flag (12.7.4.3 Table 228, 12.7.4.4 Table 230). Each value that has such words
+is a `Misspelled`: the field's name with its widgets, the value, and the words by their bytes
+in it, in its order (`fields_flag_exactly_the_planted_misspellings`).
+
+A word is what the default word boundaries of Unicode make one (UAX #29), where it has a
+letter in it. One with a digit is none that a dictionary is asked for, and neither is what is
+in the address of a page, of a mailbox or of a file, or text of a script that is written
+without a space between its words. A word that the dictionary does not know as it stands is
+asked for as a list of words may have it: in small letters where a sentence or a heading may
+be why it has capitals, without a soft hyphen and with a typewriter's apostrophe and hyphen,
+with a letter and the marks on it as one character, and with the full stop after it. Of one
+with a full stop, a colon or a low line inside it, each part is; and the words that hyphens
+join, as one. The language that the dictionary is asked in is the one that the value says
+inside itself (7.9.2.2), or else the `/Lang` of the field's widget, or else the document's
+(14.9.2). `spelling::misspelled(text, language, &dictionary)` checks any text by the same
+rules, such as one that is being typed.
+
 **Transactions.** `DocumentEditor::transaction` snapshots the editor's
 whole mutable state — overlay, deletions, page order, trailer entries and the
 object-number counter — runs a closure, and restores everything on `Err`. A closure
@@ -877,6 +901,19 @@ say ([document model](document-model.md)): `submission(&editor, &action, &sender
 `import_data(&mut editor, &file)`, which answers with `ImportedData`, or with the
 `FormDataError` of a file that is no FDF file.
 
+Spell checking lives in `tinker_pdf::spelling`: `of(&document, &dictionary)`,
+`over(&editor, &dictionary)`, `misspelled(text, language, &dictionary)`, the trait
+`Dictionary`, and the types `Spelling`, `Misspelled` and `Place`.
+
+```rust
+let known: HashSet<String> = my_words();
+for text in spelling::of(&document, &known).texts {
+    for word in &text.words {
+        println!("{:?}: {}", text.place, &text.text[word.clone()]);
+    }
+}
+```
+
 `recalculate_under` takes a `ScriptPolicy`; `formatted_value`, `keystroke`
 and `validate` take one too, and are the format event and the two event entry
 points. The free functions behind them are
@@ -966,6 +1003,7 @@ let bytes = editor.save(&WriteOptions::default());
 | The boxes of a flat form that lines make which divide the page more finely than millimetre paper | `form_detect::DetectionWarning::TooManySlots`; the page's other places are found | the slots of a net are the square of its lines, so a small file can ask for any number | [design](../design/form-detection.md) |
 | The characters of a value upright in a field that is made of a place on a form written down the page | they lie on their sides, and the value runs down the place | a field is made in Helvetica, which has no vertical writing, and a comb's cells run across its box (12.7.4.3) | [design](../design/form-detection.md) |
 | The places of a scanned form, a box to tick that is round, and what a value should be, such as a date | not found: a scan and a circle leave no place, and a place for a date is a text | a scan is an image; that only one of several boxes may be ticked, or how a date is written, is said in words | [design](../design/form-detection.md) |
+| The words that a misspelled one may be meant for, and the words of a script that is written without spaces, such as Chinese, Japanese or Thai | not offered: `Spelling` has the misspelled words, and what is in such a script is not asked for | only a list of words tells, and the engine has none | UAX #29 |
 | A widget missing 12.5.2 Table 164's `/Rect` | `SkippedWidget` with `WidgetDefect::RectMissing` | the value is written and drawable widgets drawn; the damage is named, never silent (rulings 2, 10) | [rulings](../rulings.md) |
 | Shaping a value against a symbolic or non-TrueType simple `/DA` font, a vertical CMap over a CFF, a CFF with no `/ToUnicode`, or in a vertical comb field | `WarningKind::FieldCharacterUnrepresentable { character }` per character; the single-byte path draws `?` | a symbolic font's codes name glyphs rather than characters; the wrapper reads codes from `/ToUnicode` and a column from an sfnt; 12.7.4.3 lays comb cells across the box | [design/shaping.md](../design/shaping.md) |
 | Shaping a value under a **registry CMap** in a build without `cmap-predefined` | `WarningKind::PredefinedCMapApproximate(name)` against the field, then the per-character warnings | the code-to-CID tables that would be inverted were never compiled in — a capability that depends on a feature has to say so | [fonts.md](fonts.md) |
@@ -1107,6 +1145,15 @@ one with a file, file specifications, dates by their patterns, and that what is 
 an FDF file is there once. Resets of every kind of field by lists of several shapes, and an
 import after one, leave what the test works out, in the form that is saved and opened again
 too, and what is sent of one copy makes the same of another.
+
+`crates/tinker-pdf/tests/spelling.rs` checks a form of every type of field whose value is
+typed, or is not, with words planted in the values that a dictionary of two languages does
+not know: in capitals, joined, in a value that says its language, in one that is a stream and
+in one that two widgets show. The words that are found are those and no others, in the file,
+over an editor that fills it, and in what that saves. The units in `spelling.rs` hold which
+spellings of a word are asked for, what no dictionary is asked for, and that a long text is
+gone over once; `determinism.rs` holds the words of a form in many scripts, with their
+languages, to one hash on every target.
 
 `crates/tinker-pdf/tests/page_templates.rs` lists the templates of a document from both
 trees, the hidden ones marked by the page tree, and of one whose pages an editor has moved.

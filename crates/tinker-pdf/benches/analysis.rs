@@ -7,7 +7,8 @@
 //! its display list, and its grey test; a page's paths as data, clustered into
 //! drawings (FT-26.4); a hundred pages of tables, read, joined across the
 //! pages and written out (FT-32); and a hundred pages, tagged and not, exported
-//! with their structure and written as Markdown and in chunks (FT-25).
+//! with their structure and written as Markdown and in chunks (FT-25); and the
+//! values of a form of a thousand fields checked for spelling (AN-26).
 //!
 //! The harness, the sampling and the rules every name here keeps are
 //! `support/mod.rs`'s; `baseline.json`'s `analysis` list names these
@@ -15,17 +16,19 @@
 //! inside the set's 20-300 ms window on the hosted runner
 //! (`docs/design/performance.md`); the redaction and the validators, shorter,
 //! repeat inside an iteration, their unit counting every call. The
-//! mathematics, the page analysis rows, the vector data's, the tables' and the
-//! export's have no target in tier P's table and no run has timed them, so the
-//! design's analysis table gives their window as untimed; the planning baseline,
-//! which has none of the answers, reads the text of the pages of mathematics in
-//! the first one's place, renders the same page in the next two's, records the
-//! paths' display list in the fourth's, in the tables' infers each page's by
-//! itself and writes its text, and in the export's writes each page's text.
+//! mathematics, the page analysis rows, the vector data's, the tables', the
+//! export's and the spelling's have no target in tier P's table and no run has
+//! timed them, so the design's analysis table gives their window as untimed;
+//! the planning baseline, which has none of the answers, reads the text of the
+//! pages of mathematics in the first one's place, renders the same page in the
+//! next two's, records the paths' display list in the fourth's, in the tables'
+//! infers each page's by itself and writes its text, in the export's writes each
+//! page's text, and in the spelling's looks up what is between two spaces.
 
 mod support;
 
 use std::cell::LazyCell;
+use std::collections::HashSet;
 use std::hint::black_box;
 
 use criterion::{criterion_group, criterion_main, Criterion};
@@ -33,9 +36,11 @@ use support::{inputs, Group, Op, Per};
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf::export::{ChunkOptions, Export, ExportBlock, ExportOptions};
 use tinker_pdf::redact::{self, Redaction};
+#[cfg(not(tinker_planning_baseline))]
+use tinker_pdf::spelling;
 use tinker_pdf::{
-    Bitmap, DisplayList, Document, InferenceOptions, Page, PageTables, Rect, RenderOptions,
-    TableSource,
+    Bitmap, DisplayList, Document, FieldValue, InferenceOptions, Page, PageTables, Rect,
+    RenderOptions, TableSource,
 };
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf::{
@@ -355,6 +360,50 @@ fn exports(op: &mut Op<'_>, tagged: bool) {
     op.iter(move || black_box(exported(&doc)));
 }
 
+/// The fields of the form whose values are checked.
+const FIELDS: usize = 1_000;
+
+/// How many of the words of a form's values are none of `known`.
+#[cfg(not(tinker_planning_baseline))]
+fn misspelled(form: &Document, known: &HashSet<&str>) -> usize {
+    let texts = spelling::of(form, known).texts;
+    texts.iter().map(|text| text.words.len()).sum()
+}
+
+/// The planning baseline checks no spelling: it takes what is between two spaces for a word.
+#[cfg(tinker_planning_baseline)]
+fn misspelled(form: &Document, known: &HashSet<&str>) -> usize {
+    let is_unknown = |word: &&str| !known.contains(word.to_lowercase().as_str());
+    let words = |value: &str| value.split_whitespace().filter(is_unknown).count();
+    values_of(form).iter().map(|value| words(value)).sum()
+}
+
+/// The values of a form's text fields.
+fn values_of(form: &Document) -> Vec<String> {
+    let fields = form.form_fields().into_iter();
+    fields
+        .filter_map(|field| match field.value {
+            FieldValue::Text(value) => Some(value),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Before its runs, the words found are the one that every tenth field has.
+#[cfg(not(tinker_planning_baseline))]
+fn holds_the_spelling(form: &Document, known: &HashSet<&str>) {
+    let texts = spelling::of(form, known).texts;
+    assert_eq!(texts.len(), FIELDS / 10, "every tenth field");
+    for text in &texts {
+        let words = text.words.iter().map(|word| &text.text[word.clone()]);
+        assert_eq!(words.collect::<Vec<_>>(), [inputs::MISSPELLED]);
+    }
+}
+
+/// The planning baseline finds no more than what is between two spaces.
+#[cfg(tinker_planning_baseline)]
+fn holds_the_spelling(_form: &Document, _known: &HashSet<&str>) {}
+
 /// A render's pixels, as many times as an iteration draws it.
 fn pixels_of(bitmap: &Bitmap, times: u64) -> Per {
     Per::Pixels(u64::from(bitmap.width) * u64::from(bitmap.height) * times)
@@ -596,6 +645,26 @@ fn analysis(c: &mut Criterion) {
     group.operation(
         "100 untagged pages exported as Markdown and in chunks",
         |op| exports(op, false),
+    );
+
+    // ---- a form's spelling (AN-26) --------------------------------------
+
+    // The words of every value found and looked up, in a set of those the values are made of.
+    group.operation(
+        "the values of 1000 form fields checked for spelling",
+        |op| {
+            let written = || inputs::form(FIELDS);
+            let form = Document::open(inputs::store().bytes("form-1000.pdf", written))
+                .expect("the form opens");
+            let words = inputs::WORDS.into_iter();
+            let known: HashSet<&str> = words
+                .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
+                .collect();
+            holds_the_spelling(&form, &known);
+            let bytes: usize = values_of(&form).iter().map(String::len).sum();
+            op.per(Per::Bytes(bytes as u64));
+            op.iter(move || black_box(misspelled(&form, &known)));
+        },
     );
 
     group.finish();

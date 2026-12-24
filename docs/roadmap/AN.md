@@ -182,7 +182,6 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-26.1 | build | Spell checking of field values against a host-supplied dictionary: words split at the layout crate's word boundaries, misspellings reported with their field and position. | `crates/tinker-pdf/src/spelling.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/spelling.rs` (new), `docs/features/forms.md` | `spelling.rs` (new) `fields_flag_exactly_the_planted_misspellings`: a host dictionary flags exactly the misspellings planted in field fixtures. | — |
 | AN-26.2 | build | Comments checked the same way: annotations' `/Contents` and rich text. | `crates/tinker-pdf/src/spelling.rs` (new), `crates/tinker-pdf/tests/spelling.rs` (new) | `comments_flag_exactly_the_planted_misspellings`: planted misspellings in comments are flagged exactly. | AN-26.1, AN-16.1 |
 
 ## AN-27 — XFA read

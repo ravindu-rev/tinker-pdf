@@ -11,6 +11,7 @@ mod region_support;
 mod render_support;
 mod written_support;
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
@@ -28,6 +29,7 @@ use tinker_pdf::page_objects::{self, ObjectKind};
 use tinker_pdf::portfolio::{PortfolioDetail, PortfolioValue, PortfolioView};
 use tinker_pdf::recolour::{self, DeviceSpace, RecolourOptions};
 use tinker_pdf::review::{self, State, Summary};
+use tinker_pdf::spelling;
 use tinker_pdf::thumbnails::{self, ThumbnailOptions};
 use tinker_pdf::typeset::{TextFont, TextStyle};
 use tinker_pdf::write::{ContentPolicy, Standard14Programs};
@@ -246,6 +248,15 @@ fn readings(document: &Document) -> Readings {
         say("field look", told(&document.field_look(*widget)));
         say("button face", told(&document.button_face(*widget)));
     }
+    let asked = RefCell::new(Vec::new());
+    let nothing = |word: &str, language: Option<&str>| {
+        asked
+            .borrow_mut()
+            .push((word.to_owned(), language.map(str::to_owned)));
+        false
+    };
+    say("spelling", told(&spelling::of(document, &nothing)));
+    say("words", told(&asked.into_inner()));
     say("needs looks", told(&needs_appearances(document.cos())));
     for format in [ExportFormat::Csv, ExportFormat::Json, ExportFormat::Xml] {
         say("form as a text", told(&export(document, format)));
@@ -650,7 +661,8 @@ fn of_everything() -> Vec<u8> {
         ),
         (
             31,
-            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /TU (Your name) /V (Ada) \
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /TU (Your name) \
+             /V (Ada) /Lang (de) \
              /DV (Nobody) /MaxLen 12 /Ff 2 /F 4 /Rect [10 200 110 220] /P 3 0 R \
              /MK << /BC [0 0 1] /BG [0.9 0.9 1] >> /BS << /W 2 /S /D /D [3 2] >> \
              /StructParent 1 >>",

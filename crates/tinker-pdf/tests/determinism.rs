@@ -15612,6 +15612,80 @@ fn rich_fields_are_drawn_the_same_on_every_target() {
     );
 }
 
+// ---- spell checking (AN-26) ---------------------------------------------------------
+
+/// What [`spell_checking_is_the_same_on_every_target`] hashes: what is asked of a dictionary of
+/// a form, and what is misspelled in it.
+const SPELLING: &str = "9300ab666f202ea756d16baaa299adb4e0691039eb619ebae6e86724f0452811";
+
+/// **The same words are misspelled on every target** (AN-26.1): the values of a form that are in
+/// many scripts, in small letters and in capitals, joined and cut short, each word that is asked
+/// for in the order that it is, with its language, and where those are that a dictionary does not
+/// know which knows a third of them. What it holds is where the words of a text are, and which other
+/// spellings of one there are.
+#[test]
+fn spell_checking_is_the_same_on_every_target() {
+    use tinker_pdf::{spelling, NewField, NewFieldKind, Rect};
+
+    let values = [
+        "The Quick brown FOX, e.g. a red-brown one, can\u{2019}t jump; it's 3rd in line.",
+        "\u{1B}de\u{1B}Die STRASSE ist gro\u{DF}, \u{1B}frCA\u{1B}l\u{2019}\u{E9}cole d\u{E9}j\u{E0} vu",
+        "\u{39F} \u{39F}\u{394}\u{39F}\u{3A3} \u{3B5}\u{3AF}\u{3BD}\u{3B1}\u{3B9} \u{39C}\u{3B1}\u{3BA}\u{3C1}\u{3CD}\u{3C2}.",
+        "\u{41F}\u{420}\u{418}\u{412}\u{415}\u{422}, \u{41C}\u{43E}\u{441}\u{43A}\u{432}\u{430} \u{438} co\u{AD}op",
+        "\u{645}\u{6CC}\u{200C}\u{62E}\u{648}\u{627}\u{647}\u{645} \u{5E6}\u{5D4}\u{5F4}\u{5DC} \u{5D2}\u{5F3}\u{5D9}\u{5E8}\u{5E4}\u{5D4}",
+        "\u{915}\u{94D}\u{937}\u{924}\u{94D}\u{930}\u{93F}\u{92F} \u{CA8}\u{CAE}\u{CB8}\u{CCD}\u{C95}\u{CBE}\u{CB0}",
+        "\u{D55C}\u{AD6D}\u{C5B4} \u{B9D0}, \u{65E5}\u{672C}\u{8A9E}\u{306E} text \u{E44}\u{E17}\u{E22} end.End_of",
+        "\u{1C5}amija \u{130}stanbul \u{FB01}nal a\u{308}ber na\u{308}her www.example.invalid x@y.z",
+    ];
+    let mut builder = DocumentBuilder::new();
+    builder.add_page(300.0, 300.0, |_| {});
+    let blank = written_support::authored("a page for a form", builder.finish());
+    let mut editor = blank.editor();
+    for (number, value) in values.into_iter().enumerate() {
+        let y = 10.0 + 30.0 * number as f64;
+        let field = NewFieldKind::Text {
+            page: 0,
+            rect: Rect {
+                x0: 10.0,
+                y0: y,
+                x1: 290.0,
+                y1: y + 20.0,
+            },
+            value: Some(value.to_owned()),
+            max_len: None,
+        };
+        let field = editor.add_field(&NewField::new(format!("field {number}"), field));
+        field.expect("the field is made");
+    }
+
+    let said = std::cell::RefCell::new(String::new());
+    let third = |word: &str, language: Option<&str>| {
+        let known = word.chars().map(u32::from).sum::<u32>() % 3 == 0;
+        let line = format!("{word:?} {language:?} {known}\n");
+        said.borrow_mut().push_str(&line);
+        known
+    };
+    let spelling = spelling::over(&editor, &third);
+    let mut said = said.into_inner();
+    assert_eq!(
+        spelling.texts.len(),
+        values.len(),
+        "each has a word that is not known: {said}"
+    );
+    for text in &spelling.texts {
+        said.push_str(&format!("{:?} {:?}\n", text.place, text.words));
+    }
+
+    let hash = sha(said.as_bytes());
+    assert_eq!(
+        hash, SPELLING,
+        "the words of a form are not what they were. If two targets disagree, this is a \
+         determinism bug; if where a word ends or how it may be spelled changed on purpose, read \
+         what is asked for first, then paste:\n\n\
+         const SPELLING: &str = \"{hash}\";\n\n{said}"
+    );
+}
+
 // ---- a layout made in code (ED-44) ------------------------------------------------
 
 /// What `a_layout_made_in_code_is_the_same_on_every_target` hashes: the document and

@@ -1059,6 +1059,33 @@ pub fn hangul_decomposition(c: char) -> Option<(char, char, Option<char>)> {
     Some((lead, vowel, trail))
 }
 
+/// The Hangul syllable that a leading consonant, a vowel and maybe a trailing consonant are, or
+/// that one without a trailing consonant and the one it takes are: what
+/// [`hangul_decomposition`] takes apart, by the same arithmetic. `None` for any other
+/// characters.
+#[must_use]
+pub fn hangul_composition(jamo: &[char]) -> Option<char> {
+    let index = |c: char, base: u32, count: u32| {
+        u32::from(c)
+            .checked_sub(base)
+            .filter(|index| *index < count)
+    };
+    // The trailing consonants are counted from one: none is zero.
+    let last = |c: char| Some(1 + index(c, 0x11A8, 27)?);
+    let open = |lead: char, vowel: char| {
+        Some((index(lead, 0x1100, 19)? * 21 + index(vowel, 0x1161, 21)?) * 28)
+    };
+    let of = match *jamo {
+        [lead, vowel, end] => open(lead, vowel)? + last(end)?,
+        [first, second] => match index(first, 0xAC00, 11_172) {
+            Some(of) => of + last(second).filter(|_| of % 28 == 0)?,
+            None => open(first, second)?,
+        },
+        _ => return None,
+    };
+    char::from_u32(0xAC00 + of)
+}
+
 include!(concat!(env!("OUT_DIR"), "/ucd.rs"));
 
 /// A code point's value in a sorted `(first, last, value)` table.
@@ -1613,6 +1640,32 @@ mod tests {
         }
         // And the canonical table holds none, which is why this is separate.
         assert_eq!(super::canonical_decomposition('\u{D4DB}'), None);
+    }
+
+    /// The syllables of Hangul by the arithmetic of the Unicode Standard's §3.12, the
+    /// first and the last of it, and no other three characters.
+    #[test]
+    fn jamo_make_the_syllable_they_spell() {
+        use super::{hangul_composition, hangul_decomposition};
+        for (jamo, want) in [
+            (&['\u{1100}', '\u{1161}'][..], Some('\u{AC00}')),
+            (&['\u{1100}', '\u{1161}', '\u{11A8}'], Some('\u{AC01}')),
+            (&['\u{1112}', '\u{1175}', '\u{11C2}'], Some('\u{D7A3}')),
+            (&['\u{AC00}', '\u{11A8}'], Some('\u{AC01}')),
+            (&['\u{AC01}', '\u{11A8}'], None),
+            (&['\u{AC00}', '\u{1161}'], None),
+            (&['\u{1100}'], None),
+            (&['\u{1100}', '\u{11A8}'], None),
+            (&['\u{1100}', '\u{1161}', '\u{11A7}'], None),
+            (&['a', 'b'], None),
+        ] {
+            assert_eq!(hangul_composition(jamo), want, "{jamo:?}");
+        }
+        for syllable in '\u{AC00}'..='\u{D7A3}' {
+            let (lead, vowel, trail) = hangul_decomposition(syllable).expect("it has its letters");
+            let jamo: Vec<char> = [lead, vowel].into_iter().chain(trail).collect();
+            assert_eq!(hangul_composition(&jamo), Some(syllable));
+        }
     }
 
     /// `text`'s characters, each with its byte offset as its cluster: what

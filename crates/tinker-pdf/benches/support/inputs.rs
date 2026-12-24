@@ -618,7 +618,7 @@ pub const BOOKEND: &str = "neither jam nor quince";
 /// The words a dense page is drawn from: about eighty distinct glyphs with
 /// a few accented letters, each in `WinAnsiEncoding`, so the standard-14
 /// pages [`producer`] writes draw the same text.
-const WORDS: [&str; 64] = [
+pub const WORDS: [&str; 64] = [
     "the", "of", "and", "a", "to", "in", "is", "that", "it", "was", "for", "on", "are", "as",
     "with", "his", "they", "at", "be", "this", "from", "have", "or", "by", "one", "had", "not",
     "but", "what", "all", "were", "when", "we", "there", "can", "an", "your", "which", "their",
@@ -3284,6 +3284,46 @@ pub fn rich_notes() -> Vec<String> {
         body
     };
     (1..=20).map(note).collect()
+}
+
+/// The word that some fields of [`form`] have, which is none of [`WORDS`].
+pub const MISSPELLED: &str = "raeder";
+
+/// A form of `fields` text fields (12.7.4.3) over one page, whose values are each a
+/// [`paragraph`], and in every tenth of them [`MISSPELLED`] after it.
+pub fn form(fields: usize) -> Vec<u8> {
+    let mut words = Seeded::new(24);
+    let first = 4;
+    let named: String = (first..first + fields)
+        .map(|at| format!("{at} 0 R "))
+        .collect();
+    let mut objects = vec![
+        format!(
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [{named}] /DA (/F0 9 Tf 0 g) \
+             /DR << /Font << /F0 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> \
+             >> >>"
+        ),
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_owned(),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << >> \
+             /Annots [{named}] >>"
+        ),
+    ];
+    for at in 0..fields {
+        let mut value = paragraph(&mut words);
+        if at % 10 == 0 {
+            value.push_str(&format!(" {MISSPELLED}"));
+        }
+        let units = std::iter::once(0xFEFF).chain(value.encode_utf16());
+        let value: Vec<u8> = units.flat_map(u16::to_be_bytes).collect();
+        objects.push(format!(
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /Ff 4096 /T (field {at}) \
+             /Rect [36 36 559 806] /F 4 /P 3 0 R /V {} >>",
+            hex_string(&value)
+        ));
+    }
+    let objects: Vec<Vec<u8>> = objects.into_iter().map(String::into_bytes).collect();
+    raw_document(&objects)
 }
 
 /// The page box the HTML report is laid out in: the default box a book opens

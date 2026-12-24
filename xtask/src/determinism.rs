@@ -874,6 +874,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "rich_fields_are_drawn_the_same_on_every_target",
     },
+    // AN-26.1: the words of a form's values in many scripts, each as a dictionary is asked
+    // for it, and where those are that it does not know.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "spell_checking_is_the_same_on_every_target",
+    },
     // The bytes of a report of twenty pages made in code, and the pixels of its first
     // chapter: a floated picture, justified text, lists, columns, and a table whose header
     // and footer are on each of its pages.

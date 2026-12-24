@@ -22,9 +22,9 @@ use tinker_pdf_font::{
 use tinker_pdf_shape::bidi::{mirror, BaseDirection, Level, Paragraph};
 use tinker_pdf_shape::shape::{itemize, Run};
 use tinker_pdf_shape::unicode::{
-    bidi_class, canonical_composite, default_ignorable, indic_positional, indic_syllabic,
-    joining_type, mark_category, BidiClass, IndicPositional, IndicSyllabic, JoiningType,
-    MarkCategory,
+    bidi_class, canonical_composite, default_ignorable, hangul_composition, indic_positional,
+    indic_syllabic, joining_type, mark_category, BidiClass, IndicPositional, IndicSyllabic,
+    JoiningType, MarkCategory,
 };
 use tinker_pdf_shape::Plans;
 use tinker_pdf_unicode::grapheme::Units;
@@ -256,7 +256,7 @@ pub(super) fn codes_for(
         line.advance += advance;
         line.advance
     };
-    let whole = canonical_composite(&shown).or_else(|| syllable(&shown));
+    let whole = canonical_composite(&shown).or_else(|| hangul_composition(&shown));
     if let Some(code) = whole.and_then(code_of) {
         place(code, 0.0, code.advance);
         return Some(line);
@@ -283,31 +283,6 @@ pub(super) fn codes_for(
         base = code.advance;
     }
     Some(line)
-}
-
-/// The Hangul syllable a leading consonant, a vowel and a final consonant are, or a
-/// syllable without a final consonant and the one it takes, by the Unicode Standard's
-/// §3.12.
-fn syllable(jamo: &[char]) -> Option<char> {
-    let index = |c: char, base: u32, count: u32| {
-        u32::from(c)
-            .checked_sub(base)
-            .filter(|index| *index < count)
-    };
-    // The final consonants are counted from one: none is zero.
-    let last = |c: char| Some(1 + index(c, 0x11A8, 27)?);
-    let open = |lead: char, vowel: char| {
-        Some((index(lead, 0x1100, 19)? * 21 + index(vowel, 0x1161, 21)?) * 28)
-    };
-    let of = match *jamo {
-        [lead, vowel, end] => open(lead, vowel)? + last(end)?,
-        [first, second] => match index(first, 0xAC00, 11_172) {
-            Some(of) => of + last(second).filter(|_| of % 28 == 0)?,
-            None => open(first, second)?,
-        },
-        _ => return None,
-    };
-    char::from_u32(0xAC00 + of)
 }
 
 /// `run` of `text` in a font asked for a character at a time.
@@ -1218,26 +1193,6 @@ mod tests {
         // UAX #9's L4: a bracket faces the way the text around it reads.
         let (mirrored, _) = placed("(", Level::RTL, "()").expect("it is drawn");
         assert_eq!(mirrored, [(')', 0.0)]);
-    }
-
-    /// The syllables of Hangul by the arithmetic of the Unicode Standard's §3.12, the
-    /// first and the last of it, and no other three characters.
-    #[test]
-    fn jamo_make_the_syllable_they_spell() {
-        for (jamo, want) in [
-            (&['\u{1100}', '\u{1161}'][..], Some('\u{AC00}')),
-            (&['\u{1100}', '\u{1161}', '\u{11A8}'], Some('\u{AC01}')),
-            (&['\u{1112}', '\u{1175}', '\u{11C2}'], Some('\u{D7A3}')),
-            (&['\u{AC00}', '\u{11A8}'], Some('\u{AC01}')),
-            (&['\u{AC01}', '\u{11A8}'], None),
-            (&['\u{AC00}', '\u{1161}'], None),
-            (&['\u{1100}'], None),
-            (&['\u{1100}', '\u{11A8}'], None),
-            (&['\u{1100}', '\u{1161}', '\u{11A7}'], None),
-            (&['a', 'b'], None),
-        ] {
-            assert_eq!(syllable(jamo), want, "{jamo:?}");
-        }
     }
 
     /// A word whose letters join is one unit, and anything else a cluster to a unit.
