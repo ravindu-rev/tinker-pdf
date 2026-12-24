@@ -67,6 +67,13 @@ struct Node {
 }
 
 impl Fields {
+    /// The field that lists `r` under it, the first where several do.
+    pub(super) fn above(&self, r: ObjRef) -> Option<ObjRef> {
+        let node = self.nodes.get(*self.at.get(&r.num)?)?;
+        let above = self.nodes.get(*node.parents.first()?)?;
+        Some(above.r)
+    }
+
     /// Which of the nodes are no more once those that `leave` are no widgets: they
     /// themselves, where they have nothing under them, and whatever is left with nothing.
     fn gone(&self, leave: &HashSet<u32>) -> HashSet<usize> {

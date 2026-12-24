@@ -212,6 +212,31 @@ none where it is hidden. That is told by the page tree, so one that is filed und
 out (`templates_are_listed`). `DocumentEditor::page_templates()` lists them as the
 document is edited.
 
+`DocumentEditor::spawn_page(name, index)` makes a page of a template and puts it before the
+page at `index`, or after the last. It is drawn by the template's content and resources,
+and has a copy of each of its annotations and of the fields that their widgets are of. What
+goes to the template there, or is done to it, goes to the page and is done to it here
+(`a_page_is_what_its_template_is`). It says which template it is of
+(`/TemplateInstantiated`), and is none itself.
+
+A field is found by its name, so each of the page's has one that no other has, by the
+scheme that a viewer renames the fields of an FDF file's template by (12.7.8.3.3,
+`/Rename`): in front of what it is called on the template stands `P5.REPEAT_0.`, for a page
+that is the fifth and a template that is called `REPEAT`. The last number is the least that
+no field has yet, so **a second page of one template has fields of its own**, called
+`P5.REPEAT_1.` where it is made the fifth page too and `P6.REPEAT_0.` where it is made the
+sixth. The name is given when the page is made and stays when pages are moved.
+`SpawnedPage` has the page and what stands in front.
+
+- A field has the value that the template's has until one of the two is filled in, and what
+  is filled into one is in no other (`spawned_fields_are_named_and_fill_independently`).
+- An action that resets, sends or hides fields of the template does that to the page's, and
+  the lock of a signature field is on the page's. A field that is signed on the template is
+  one to sign on the page (`a_signed_field_is_one_to_sign_on_the_page`).
+- A field that is calculated is so after those that were before (`/CO`). A script is not
+  edited, and one that says what a field of the template is called goes on asking for that:
+  `SpawnedPage::scripts` counts them.
+
 **Exchanging form data: FDF and XFDF** (`tinker_pdf::form_data`). Both
 directions, through one model: a `FormData` is a list of `FieldData` —
 a fully qualified name and the `FieldValue` the field-tree reader already
@@ -474,7 +499,8 @@ more than one surface under one total. `page_templates()` lists the document's
 `PageTemplate`s, and a `DocumentEditor`'s its own.
 
 Mutation goes through `Document::editor()`, a `DocumentEditor`:
-`add_field`, `fill_field`, `set_field_values`, `set_field_value`,
+`add_field`, `spawn_page`, which answers a `SpawnedPage` or a `SpawnError`,
+`fill_field`, `set_field_values`, `set_field_value`,
 `set_checkbox`, `select_radio`, `reset_form`, `transaction`, `recalculate`,
 and `set_calculated_values` for a host that computes values itself.
 `add_field` takes a `NewField` — a fully qualified name, a `NewFieldKind`
@@ -562,6 +588,10 @@ let bytes = editor.save(&WriteOptions::default());
 | A value the field will not take — over `/MaxLen`, not an option, ReadOnly against a user write, a button state no widget offers | `FillError::ValueRefused` (in a multi-field apply, `FillRejection` names the field) | refusing beats truncating, which hides a data error in a file that looks filled | — |
 | The rest of a field tree past `MAX_NEST_DEPTH` levels, `MAX_PAGES` fields or `MAX_FIELD_BYTES` of their names, values, options and default appearances, or whose fields list each other in more ways than `MAX_KIDS_FOLLOWED_AGAIN` lets a walk follow | `WarningKind::FieldTreeTruncated` | bounded truncation beats an unbounded walk over hostile input | [ruling 1](../rulings.md) |
 | Creating a field under a name that is taken, or beneath a terminal field | `AddFieldError::NameTaken` / `AncestorIsTerminal` | two fields answering to one name are one field a filler cannot address; a terminal field's kids are widgets | — |
+| Making a page of a template that the document does not have, or past its end | `SpawnError::NoSuchTemplate`, `PastTheEnd`, nothing written | a template is found by the bytes of its name | 12.7.7 |
+| Making a page whose fields would be under one that is there to fill in, such as one called `P5` | `SpawnError::NameTaken`, naming it, nothing written (`a_page_that_cannot_be_made_is_refused`) | a terminal field's kids are widgets | 12.7.3.2 |
+| A part for a page that is made of a template in the structure tree and in the articles the template is in | it has none: what it draws is claimed by no element, and no bead is on it | an element and a bead are of one page, and the template's are the template's | 14.7, 12.4.3 |
+| Making a page of a template with its fields under the names they have there, or laid over a page that is there | not offered | two fields of one name are one field, and a page is laid over another by `overlay` ([editing](editing.md)) | 12.7.3.2 |
 | Creating a field whose flags decide a different kind, or a list box marked editable | `AddFieldError::FlagsContradictKind` | Radio, Pushbutton, Combo and Edit are what `NewFieldKind` says, and a second answer to that question is a field that reads back as something else | — |
 | A button export value that is empty, `Off`, repeated, or not a name | `AddFieldError::ExportUnusable` | 12.7.4.2.3 reserves `Off`, and two buttons answering to one state are one button | — |
 | XFDF beyond the commonly documented core, and FDF beyond `/Fields` and `/F` — annotations, page templates, JavaScript, appearances, flags, rich text | `FormDataWarning::NotRead`, naming the key or element and the field | ISO 19444-1 was not available to this build, and a skipped construct would read as one that was not there | — |
@@ -649,6 +679,13 @@ partial name with one sibling at most.
 
 `crates/tinker-pdf/tests/page_templates.rs` lists the templates of a document from both
 trees, the hidden ones marked by the page tree, and of one whose pages an editor has moved.
+It makes two pages of one template and fills them in: the fields are called what the scheme
+has for them, each value is in the one field, and the template and the pages there were are
+drawn as before, in both save modes. A page is drawn as the same file is that has the
+template for a page, and its links, its pop-up windows, its buttons and what is calculated
+are its own. A template that is signed, one whose name has full stops or is written in two
+bytes a character, every refusal, and fields and actions that lead back to themselves are
+each asserted.
 
 `crates/tinker-pdf/tests/shaped_forms.rs`, run in the default build and in a
 `--no-default-features` build (where the registry pair swap places), holds up

@@ -86,6 +86,7 @@ pub use sanitise::{DeletedObject, Removal, RemovedEntry, Sanitise, SanitiseRepor
 pub use save::SaveRefusal;
 pub use space::PageLayout;
 pub use stamp::{PageForm, StampPlacement, NEUTRAL as NEUTRAL_OPERATORS};
+pub use templates::{SpawnError, SpawnedPage};
 pub use to_unicode::{ToUnicodeAdded, ToUnicodeError};
 
 /// A copy of `dict` with one key gone.

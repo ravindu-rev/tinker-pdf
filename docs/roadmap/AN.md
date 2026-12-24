@@ -154,18 +154,6 @@ rows. Form JavaScript has its own tier, next.
 | AN-17.1 | build | A signature field signed from the form layer: an empty field found by name and signed through SG-06's path, its widget given the signature's appearance. | `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/src/signature.rs`, `crates/tinker-pdf/tests/signature_fields.rs` (new), `docs/features/forms.md` | `signature_fields.rs` (new) `a_field_signed_through_the_form_layer_verifies`: a field created, signed and verified through the form layer gives the verdict the signing path gives. | SG-06.6, AN-14.3 |
 | AN-17.2 | build | Clearing a signature field from the form layer through SG-17's operation, retiring the refusal in the forms doc. | `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/signature_fields.rs` (new), `docs/features/forms.md` | `a_cleared_field_signs_again`: the cleared field carries no value, earlier signatures still verify, and it signs again. | AN-17.1, SG-17.1 |
 
-## AN-18 — Page templates
-
-**Page templates** (12.7.6): the `/Templates` tree, spawning with field renaming, hidden templates
-
-**Exit criterion.** a spawned page's fields are named by the 12.7.6 scheme and fill independently
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| AN-18.2 | build | Spawning: a template instantiated as a new page, its fields renamed by 12.7.6's scheme. | `crates/tinker-pdf-cos/src/edit/page_ops.rs`, `crates/tinker-pdf/tests/page_templates.rs` (new), `docs/features/forms.md` | `spawned_fields_are_named_and_fill_independently`: a template spawned twice gives fields named by the scheme that fill independently. | — |
-
 ## AN-19 — Submit, reset and import as payloads
 
 **Submit, reset and import as payloads**: every submit flag (include/exclude, empty fields, HTML-form, FDF, XFDF or PDF format, GET, coordinates, incremental appends, annotations, canonical dates) producing the exact bytes, URL and method for the host to send; reset with field lists; import data

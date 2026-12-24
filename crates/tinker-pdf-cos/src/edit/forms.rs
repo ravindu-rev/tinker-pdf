@@ -798,7 +798,7 @@ const KIND_BITS: i64 = FF_RADIO | FF_PUSHBUTTON | FF_COMBO | FF_EDIT;
 const DEFAULT_FONT: &[u8] = b"Helv";
 
 /// Annex C's limit on a name's length, which an export value becomes.
-const MAX_NAME_BYTES: usize = 127;
+pub(super) const MAX_NAME_BYTES: usize = 127;
 
 /// One button of a radio group [`DocumentEditor::add_field`] creates.
 #[derive(Clone, Debug, PartialEq)]
@@ -1076,7 +1076,8 @@ impl DocumentEditor {
         // Everything that can refuse has been checked; from here on the
         // field is built.
         self.ensure_default_font();
-        let parent = self.field_ancestors(ancestors)?;
+        let parent = self.field_ancestors(ancestors);
+        let parent = parent.map_err(AddFieldError::AncestorIsTerminal)?;
         let field_ref = self.allocate();
         let da = Object::String(crate::object::PdfString::literal(
             format!(
@@ -1368,7 +1369,8 @@ impl DocumentEditor {
 
     /// Joins or creates the non-terminal fields `ancestors` names, from the
     /// root down, and returns the deepest.
-    fn field_ancestors(&mut self, ancestors: &[&str]) -> Result<Option<ObjRef>, AddFieldError> {
+    /// The error is the name of the first of them that is a terminal field.
+    pub(super) fn field_ancestors(&mut self, ancestors: &[&str]) -> Result<Option<ObjRef>, String> {
         let t = self.intern(b"T");
         let widget = self.intern(b"Widget");
         let subtype = self.intern(b"Subtype");
@@ -1388,9 +1390,7 @@ impl DocumentEditor {
                 Some((_, dict))
                     if Resolve::resolve_key(self, &dict, subtype).as_name() == Some(widget) =>
                 {
-                    return Err(AddFieldError::AncestorIsTerminal(
-                        ancestors[..=depth].join("."),
-                    ));
+                    return Err(ancestors[..=depth].join("."));
                 }
                 Some((kid, _)) => kid,
                 None => {
@@ -1417,7 +1417,7 @@ impl DocumentEditor {
     /// Appends `child` to `parent`'s `/Kids`, or to the form's `/Fields`
     /// when there is no parent — through the array's own object where it
     /// is one.
-    fn attach_field(&mut self, parent: Option<ObjRef>, child: ObjRef) {
+    pub(super) fn attach_field(&mut self, parent: Option<ObjRef>, child: ObjRef) {
         match parent {
             Some(parent) => {
                 let Some(Object::Dict(mut dict)) = self.get(parent) else {

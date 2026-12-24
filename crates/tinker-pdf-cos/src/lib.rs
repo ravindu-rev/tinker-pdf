@@ -150,7 +150,7 @@ pub use edit::{
     annot, AddFieldError, DocumentEditor, EditCheckpoint, FillError, FillRejection, NewField,
     NewFieldKind, RadioButton, SkippedWidget, WidgetDefect,
 };
-pub use edit::{ToUnicodeAdded, ToUnicodeError};
+pub use edit::{SpawnError, SpawnedPage, ToUnicodeAdded, ToUnicodeError};
 
 pub use edit::{
     LayerUsage, PageElement, PageForm, PageLayout, PrintElement, StampPlacement, NEUTRAL_OPERATORS,

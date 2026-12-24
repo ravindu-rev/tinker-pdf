@@ -565,8 +565,6 @@ pub use tinker_pdf_cos::appearance::{StandIn, StandInAsked, StandIns};
 /// Why [`write::append`]'s reopen read the whole document again rather than
 /// its update alone ([`Appended::full_open`]).
 pub use tinker_pdf_cos::FullOpen;
-/// The page templates of a document (12.7.7), as [`Document::page_templates`] lists them.
-pub use tinker_pdf_cos::PageTemplate;
 /// Writing: creation, editing and saving.
 ///
 /// Without these on the facade a caller depending only on this crate could
@@ -896,6 +894,9 @@ pub use tinker_pdf_cos::{
 /// its text; and what they refuse. A path starts at an [`EntryHolder`] and its
 /// steps are [`PathStep`]s, as a [`RemovedEntry`]'s are.
 pub use tinker_pdf_cos::{ObjectPath, ObjectPathError};
+/// The page templates of a document (12.7.7), as [`Document::page_templates`] lists them,
+/// and what [`DocumentEditor::spawn_page`] makes of one, or why it makes nothing.
+pub use tinker_pdf_cos::{PageTemplate, SpawnError, SpawnedPage};
 /// How a page comes to the screen in a presentation (12.4.4): what
 /// [`Page::transition`] reads and [`DocumentEditor::set_page_transition`] takes.
 pub use tinker_pdf_cos::{
@@ -4199,7 +4200,8 @@ impl Document {
     /// its page templates, those that it shows before those that are hidden, each by its
     /// name.
     ///
-    /// An editor lists its own, [`DocumentEditor::page_templates`].
+    /// [`DocumentEditor::spawn_page`] makes a page of one, and
+    /// [`DocumentEditor::page_templates`] lists those of a document that is edited.
     #[must_use]
     pub fn page_templates(&self) -> Vec<PageTemplate> {
         tinker_pdf_cos::templates::page_templates(&self.inner)
