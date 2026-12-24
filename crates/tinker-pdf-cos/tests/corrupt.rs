@@ -742,6 +742,54 @@ fn object_streams_are_found_again_after_a_rescan() {
     assert_eq!(count_pages(&doc), 1);
 }
 
+/// Of several definitions of an object a rescan reads the last in the file, as the
+/// tables of a file that was saved more than once would have it (7.5.6), whether that is
+/// in an object stream or an object of its own.
+#[test]
+fn a_rescan_reads_the_newest_definition_of_an_object() {
+    let packed = |members: &[(u32, &str)]| {
+        let (mut pairs, mut bodies) = (String::new(), String::new());
+        for (num, body) in members {
+            pairs += &format!("{num} {} ", bodies.len());
+            bodies += body;
+            bodies.push(' ');
+        }
+        let dict = format!("/Type /ObjStm /N {} /First {}", members.len(), pairs.len());
+        (dict, pairs + &bodies)
+    };
+    let mut b = Builder::new();
+    b.obj(1, b"<< /Type /Catalog /Pages 2 0 R >>");
+    b.obj(2, b"<< /Type /Pages /Count 0 /Kids [] >>");
+    b.obj(10, b"(first)");
+    b.raw(b"13 1 obj\n(kept)\nendobj\n");
+    let (dict, data) = packed(&[(11, "(first)"), (12, "(first)"), (14, "(kept)")]);
+    b.stream(20, &dict, data.as_bytes());
+    b.obj(11, b"(last)");
+    // An object of a higher generation, and one with a number of the stream's own.
+    let (dict, data) = packed(&[
+        (10, "(last)"),
+        (12, "(last)"),
+        (13, "(older)"),
+        (20, "null"),
+    ]);
+    b.stream(21, &dict, data.as_bytes());
+    b.raw(b"trailer\n<< /Root 1 0 R /Size 22 >>\nstartxref\n999999\n%%EOF\n");
+
+    let doc = CosDocument::open(b.buf.clone()).expect("opens");
+    assert_eq!(doc.ladder_level(), LadderLevel::Rescan);
+    for (num, gen, says) in [
+        (10, 0, "last"),
+        (11, 0, "last"),
+        (12, 0, "last"),
+        (13, 1, "kept"),
+        (14, 0, "kept"),
+    ] {
+        let object = doc.get(ObjRef::new(num, gen)).expect("it is there");
+        let text = object.as_string().map(|text| text.bytes.clone());
+        assert_eq!(text.as_deref(), Some(says.as_bytes()), "{num}");
+    }
+}
+
 #[test]
 fn a_broken_object_stream_header_still_yields_its_objects() {
     let mut b = Builder::new();

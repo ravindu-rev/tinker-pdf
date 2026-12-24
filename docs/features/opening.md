@@ -354,7 +354,10 @@ with no `trailer` after its objects, as one whose cross-reference sections
 are streams has none, is looked through once rather than once an object.
 Level 3 (`Rescan`) discards the tables
 entirely: no usable `startxref`, an unlocatable `/Root`, or four-plus
-validation failures that are also a majority. The scan index becomes truth
+validation failures that are also a majority. The scan index becomes truth, the
+definition of an object that is last in the file being the one that counts, in an
+object stream or out of one, as it is the newest in a file that was saved again
+(7.5.6; `a_rescan_reads_the_newest_definition_of_an_object`),
 and a trailer is synthesised if the file's own is gone. The ladder is
 deterministic — same bytes, same path, same warnings ([determinism](determinism.md)).
 

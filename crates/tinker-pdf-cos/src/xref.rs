@@ -140,8 +140,9 @@ impl XrefTable {
         }
     }
 
-    /// Overwrites the entry for `num`, for a level-2 repair replacing an
-    /// offset the file lied about.
+    /// Overwrites the entry for `num`, or enters it: for a level-2 repair replacing
+    /// an offset the file lied about, and for a rescan that finds a newer definition
+    /// in an object stream.
     pub(crate) fn replace(&mut self, num: u32, entry: XrefEntry) {
         match usize::try_from(num) {
             Ok(i) if i < limits::MAX_XREF_SLOTS => {

@@ -26,7 +26,7 @@
 
 use core::fmt;
 use core::ops::Range;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
@@ -2855,25 +2855,42 @@ impl CosDocument {
         }
     }
 
+    /// Enters what is in the object streams that the scan found (7.5.7).
+    ///
+    /// Of two definitions of an object the one later in the file is the newer
+    /// (7.5.6), and one in an object stream is as late as that. An object of a higher
+    /// generation than none is in no object stream, so it is newer than any that is;
+    /// and no stream is in one either, so what has the number of an object stream does
+    /// not take its place.
     fn expand_object_streams(&mut self, work: Option<&Work>) {
         let Some(scan) = self.scan.read_lock().clone() else {
             return;
         };
         let mut sink = WarningSink::new();
-        let mut additions = Vec::new();
+        let streams: HashSet<u32> = scan.object_streams().iter().copied().collect();
+        let mut newest: BTreeMap<u32, (u64, XrefEntry)> = BTreeMap::new();
         for &stream_num in scan.object_streams() {
             let mut ctx = ResolveCtx::new();
             let Some(stm) = self.object_stream(stream_num, &mut ctx, &mut sink) else {
                 continue;
             };
+            let at = scan.get(stream_num).map_or(0, |hit| hit.offset);
             for (idx, (num, _)) in stm.entries.iter().enumerate() {
+                let is_older = streams.contains(num)
+                    || scan
+                        .get(*num)
+                        .is_some_and(|hit| hit.gen > 0 || hit.offset > at)
+                    || newest.get(num).is_some_and(|(newer, _)| *newer >= at);
+                if is_older {
+                    continue;
+                }
                 if let Ok(idx) = u32::try_from(idx) {
-                    additions.push((*num, XrefEntry::InStream { stream_num, idx }));
+                    newest.insert(*num, (at, XrefEntry::InStream { stream_num, idx }));
                 }
             }
         }
-        for (num, entry) in additions {
-            self.xref.insert_new(num, entry);
+        for (num, (_, entry)) in newest {
+            self.xref.replace(num, entry);
         }
         if let Some(work) = work {
             sink.steps().tally(work);
