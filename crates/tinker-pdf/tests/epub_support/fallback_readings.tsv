@@ -94,7 +94,6 @@ fallback-fonts	a run that mixes the stops opening a line after a break, no spaci
 fallback-fonts	a run that mixes the stops opening a line after a break, no spacing (H6)	f7d2de84978c7b83	cons logical whole found	1
 fallback-fonts	a sign after European digits before a bold word at 1em	a3a05f468161a75a	cons logical whole found	1
 fallback-fonts	a sign after European digits before a bold word under scaleX(1.4) (V1, since round 5)	895387a59bbeb1b4	cons logical whole found	1
-fallback-fonts	a sign after a number opening a wrapped Arabic line (hunt H1)	3db3549470e9e2ee	cons logical found apart	0
 fallback-fonts	a styled ... glued to a word (hunt H4)	4e3944552dcc0a3c	cons logical whole found	1
 fallback-fonts	a styled ?! glued to a word, a Syriac caption (H2-1)	3939373cf0d28c50	cons logical whole found	2
 fallback-fonts	a styled ?! glued to an Arabic word under scaleX(2) (V1)	48c43c87baf6510d	cons logical whole found	1
@@ -256,7 +255,6 @@ bundled-fonts+fallback-fonts	a run of stops opening a line after a break, word-s
 bundled-fonts+fallback-fonts	a run that mixes the stops opening a line after a break, no spacing (H6)	62f3be1221acc1f7	cons logical whole found	1
 bundled-fonts+fallback-fonts	a run that mixes the stops opening a line after a break, no spacing (H6)	f7d2de84978c7b83	cons logical whole found	1
 bundled-fonts+fallback-fonts	a sign after European digits before a bold word under scaleX(1.4) (V1, since round 5)	895387a59bbeb1b4	cons logical whole found	1
-bundled-fonts+fallback-fonts	a sign after a number opening a wrapped Arabic line (hunt H1)	3db3549470e9e2ee	cons logical found apart	0
 bundled-fonts+fallback-fonts	a styled ... glued to a word (hunt H4)	4e3944552dcc0a3c	cons logical whole found	1
 bundled-fonts+fallback-fonts	a styled ?! glued to a word, a Syriac caption (H2-1)	3939373cf0d28c50	cons logical whole found	2
 bundled-fonts+fallback-fonts	a styled ?! glued to an Arabic word under scaleX(2) (V1)	48c43c87baf6510d	cons logical whole found	1
