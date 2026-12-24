@@ -3285,11 +3285,13 @@ impl<'a> Fonts<'a> {
     /// Whether `b` follows `a` on one line in one embedded face, so that each
     /// is the other's shaping context.
     ///
-    /// **On one line, and touching**, which is what [`visual_lines`] calls a
-    /// line: baselines within the larger font size, which a `vertical-align`
-    /// may move them by, and `b` starting where `a` ends — or ending where `a`
-    /// starts, a right-to-left neighbour once [`visual_lines`] has laid the
-    /// line out. The baseline alone is not enough, and it was all this asked
+    /// **On one line of one paragraph, and touching**, which is what
+    /// [`visual_lines`] calls a line: baselines within the larger font size,
+    /// which a `vertical-align` may move them by, and `b` starting where `a`
+    /// ends — or ending where `a` starts, a right-to-left neighbour once
+    /// [`visual_lines`] has laid the line out. The next table cell's text is no
+    /// context, however near it stands, as it was none where the run was
+    /// measured. The baseline alone is not enough, and it was all this asked
     /// first: at a `line-height` of 1 or less the **next line's** baseline is
     /// within a font size too, so the word ending one line was shaped with
     /// the word starting the next as its context, and an Arabic letter was
@@ -3301,6 +3303,9 @@ impl<'a> Fonts<'a> {
     /// position against either.
     fn continues(&self, a: &TextRun, b: &TextRun) -> bool {
         if a.generated || b.generated || (a.y - b.y).abs() > a.font_size.max(b.font_size) {
+            return false;
+        }
+        if a.paragraph != b.paragraph {
             return false;
         }
         if !near(a.x + a.width, b.x) && !near(b.x + b.width, a.x) {
@@ -7275,12 +7280,14 @@ pub fn hyphenate(runs: &mut [TextRun]) {
 /// Layout places a line's runs **contiguously** — each `x` is the previous
 /// one's `x` plus its width, computed in that order (`flow.rs`'s alignment
 /// pass) — on baselines a `vertical-align` may move by at most a few ems. So
-/// consecutive runs whose ends meet, and whose baselines are within the larger
-/// font size of each other, are one line; a new line starts at the left edge
-/// again and does not meet the last one's end, and two table cells on one
-/// baseline are separated by their cells' own edges. An `outside` list
-/// marker is not part of any line's reordering: it sits where the list put
-/// it ([`beside_the_line`]). Nor is a run a formula drew
+/// consecutive runs of one paragraph ([`TextRun::paragraph`]) whose ends meet,
+/// and whose baselines are within the larger font size of each other, are one
+/// line; a new line starts at the left edge again and does not meet the last
+/// one's end. Two paragraphs on one baseline, table cells set touching or a
+/// float beside a line, are two lines even where their ends meet: L2 orders a
+/// line of one paragraph, and ordered together they would change places. An
+/// `outside` list marker is not part of any line's reordering: it sits where
+/// the list put it ([`beside_the_line`]). Nor is a run a formula drew
 /// ([`TextRun::math`]): the formula has placed it, and as a whole is an atomic
 /// inline of the line it is in.
 ///
@@ -7667,11 +7674,11 @@ fn set_objects(page: &mut LayoutPage, atomics: &Atomics) {
 /// ([`TextRun::paragraph`]), across pages, and each paragraph is resolved
 /// once over its whole text ([`paragraphs`]); a line then takes its
 /// characters' levels from [`Paragraph::line`], which applies L1 — trailing
-/// whitespace back to the paragraph's level — at that line's end. Two limits
-/// stand: the white space a line's end hangs is in no run, so it is not in
-/// the resolved text either — a neutral, which L1 resets anyway — and a line
-/// whose runs are not all of one paragraph (an inline block's own text
-/// touching the line it sits in) is resolved by itself, as before.
+/// whitespace back to the paragraph's level — at that line's end. The white
+/// space a line's end hangs is in no run, so it is not in the resolved text
+/// either: a neutral, which L1 resets anyway. A line is of one paragraph
+/// ([`visual_lines`]): an inline block's own text, or a table cell's, is a
+/// line of its own however near it stands to the text beside it.
 ///
 /// # The pieces' widths are the run's, partitioned
 ///
@@ -8955,6 +8962,9 @@ fn near(p: f64, q: f64) -> bool {
 /// Whether `b` continues the line `a` is on. See [`visual_lines`].
 fn same_line(a: &TextRun, b: &TextRun) -> bool {
     if beside_the_line(a) || beside_the_line(b) || a.math.is_some() || b.math.is_some() {
+        return false;
+    }
+    if a.paragraph != b.paragraph {
         return false;
     }
     let end = a.x + a.width;

@@ -263,8 +263,10 @@ first and joined across both span boundaries. The levels are the
 paragraph `flow.rs` set the runs in (`TextRun::paragraph`), across pages,
 and only L1 and L2 per line, so where a line wraps does not change the order
 inside it — `abc (de` in a right-to-left paragraph draws `(de` on its second
-line, as it does unwrapped. A line whose runs are not all of one paragraph
-is resolved by itself.
+line, as it does unwrapped. A line is of one paragraph: a table cell's
+text, or a float's, is put in order and shaped by itself however near the text
+beside it stands, so two right-to-left cells set touching keep their places
+(`two_paragraphs_whose_ends_meet_are_two_lines`).
 
 **`hyphens`** (`css-text-3` §5.3) is read at all three values. Under
 `manual`, the initial value, a soft hyphen (U+00AD) stays in a run's text,

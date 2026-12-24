@@ -2089,6 +2089,73 @@ fn the_block_and_not_the_first_letter_decides_a_paragraphs_direction() {
     );
 }
 
+/// **Two paragraphs whose ends meet are two lines**, each ordered and shaped
+/// by itself: UAX #9 orders the lines of a paragraph, and each table cell and
+/// each float is a paragraph of its own.
+///
+/// The first cell of a table without padding or spacing holds `بح` and the
+/// second `م!`, each two glyphs wide, so the second starts where the first
+/// ends. Level 0 for both: `ب` and `ح` are raised to 1 and L2 reverses them,
+/// `ح` first; `م` is raised to 1 and stands alone, and the `!` between it and
+/// the paragraph's end takes the embedding level, 0, by N2 and follows it.
+/// Ordered as one line the row would be `م`, `ح`, `ب`, `!`, the cells' texts
+/// changed about. In a table of right-to-left cells, whose columns this layout
+/// sets from the left as any table's, the `!` is at level 1 and stands left of
+/// its `م`. A float beside a line stands as the first cell does.
+///
+/// `ح` ends its word and `م` is a word, so no letter is joined to one of the
+/// other cell: `ح` is drawn in its final form and `م` in none.
+#[test]
+fn two_paragraphs_whose_ends_meet_are_two_lines() {
+    let face = bidi_face();
+    let program = face.build();
+    let table = |attributes: &str| {
+        let cell = "<td style=\"padding: 0\"><p>";
+        format!(
+            "</p><table{attributes} style=\"border-spacing: 0\"><tr>{cell}\u{628}\u{62D}</p></td>\
+             {cell}\u{645}!</p></td></tr></table><p>"
+        )
+    };
+    let float = "<span style=\"float: left\">\u{628}\u{62D}</span>\u{645}!";
+    let (beh, hah, meem) = ("\u{628}", "\u{62D}", "\u{645}");
+    for (what, body, order) in [
+        ("a table", table(""), [hah, beh, meem, "!"]),
+        (
+            "a table of right-to-left cells",
+            table(" dir=\"rtl\""),
+            [hah, beh, "!", meem],
+        ),
+        ("a float", float.to_owned(), [hah, beh, meem, "!"]),
+    ] {
+        let book = faces_book_with(&[("Fixture Bidi", &program)], 24, "", &body);
+        let doc = synthesised(
+            "two paragraphs whose ends meet are two lines",
+            Document::open(book).expect("a book"),
+        );
+        let lines = page_lines(&doc, 0);
+        let expected: Vec<(&str, f64)> = order
+            .into_iter()
+            .zip([0.0, 1.0, 2.0, 3.0].map(|at| LEFT + at * GLYPH))
+            .collect();
+        assert!(
+            matches!(&lines[..], [line] if at(line, &expected)),
+            "{what}: not {order:?} from the left edge: {lines:?}"
+        );
+        for (letter, form, times) in [
+            ('\u{62D}', Form::Final, 1),
+            ('\u{62D}', Form::Medial, 0),
+            ('\u{645}', Form::Final, 0),
+        ] {
+            let glyph = face.form_glyph(letter, form).expect("the face joins");
+            assert_eq!(
+                times_shown(&doc, glyph),
+                times,
+                "{what}: {letter:?} in its {form:?} form"
+            );
+        }
+    }
+}
+
 /// **`unicode-bidi: plaintext` on a block: each paragraph takes its
 /// direction from its own first strong character, and its start side with
 /// it** (`css-writing-modes-3` §2.2).
