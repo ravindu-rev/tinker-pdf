@@ -854,6 +854,32 @@ fn a_box_that_cannot_be_used_is_refused() {
     assert!(!editor.is_dirty());
 }
 
+/// **A box is read as its markup on pages is**: the marker of a list item and the shadow
+/// of a text are drawn, and are no part of what is read. No mark in the box's form names
+/// an element of a structure, which the document has none of.
+#[test]
+fn a_box_is_read_as_its_markup_on_pages_is() {
+    let markup = "<ol><li>one</li><li>two</li></ol><p>shaded</p>";
+    let shaded = "p { text-shadow: 2px 2px #888888 }";
+    let alone = by_itself(markup, shaded, (220.0, 220.0));
+    let made = laid(&HtmlBox::new(PLACE), markup, shaded);
+    let made = placed("a list in a box", &sheet(None), &made, 0);
+    for (how, document) in [("on a page", &alone), ("in a box", &made)] {
+        let read = document.page(0).expect("a page").text().plain_text();
+        assert_eq!(read, "one\ntwo\nshaded\n", "{how}");
+    }
+    let cos = made.cos();
+    let streams = (1..=cos.max_object_number())
+        .filter_map(|number| cos.stream_decoded(ObjRef::new(number, 0)).ok());
+    let mut marks = 0;
+    for stream in streams {
+        let stream = String::from_utf8_lossy(&stream);
+        assert!(!stream.contains("/MCID"), "{stream}");
+        marks += stream.matches("/Artifact BMC").count();
+    }
+    assert_eq!(marks, 3, "two markers and a shadow");
+}
+
 /// **What the document claims of itself stays true**: what its part of ISO 19005, or
 /// ISO 14289-1, does not allow on its pages is refused, and with anything else in a
 /// box it breaks no rule that it kept.

@@ -88,7 +88,8 @@ pictures it is drawn with, and one other form that puts that in its place for al
 that are shown alike, as a watermark's does ([editing](editing.md), "Watermarks and
 backgrounds"). A link in it is live on each page: one to a place in the markup goes to the
 page it is on. Where the document's content is marked (14.7.1) the box is an artifact,
-since its structure says nothing of it. A box whose numbers nothing can be laid out or
+since its structure says nothing of it; elsewhere it is read as its markup on pages is,
+without the markers of its lists and the shadows of its text. A box whose numbers nothing can be laid out or
 drawn with is refused by the one that is wrong; and what the document's own claim does
 not allow on its pages is refused by name and leaves them as they were: under PDF/A what
 `ArchivalProfile` refuses of a page placed in a new document, and blending and a layer

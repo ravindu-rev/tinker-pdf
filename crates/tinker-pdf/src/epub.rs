@@ -2266,12 +2266,14 @@ fn write_chapters<R: read::Resources + ?Sized>(
         refused_effects.text_shadow += refused.text_shadow;
         refused_effects.transform += refused.transform;
         refused_effects.background_image += refused.background_image;
+        // The elements a structure is written of: none of a box that is put on
+        // the pages of another document, whose structure says nothing of it.
+        let boxed = !chapter.paginated && !chapter.fixed;
+        let tagged = chapter.reading.as_ref().filter(|_| !boxed);
         // Where each picture reads among the text, over the whole chapter
         // rather than per page: a picture's neighbours in reading order may be
         // on the page before.
-        let figures = chapter
-            .reading
-            .as_ref()
+        let figures = tagged
             .map(|reading| tagging::figure_orders(&reading.dom, &chapter.pages))
             .unwrap_or_default();
         // Every `<a>` of this chapter that will hold a link annotation, which
@@ -2286,16 +2288,12 @@ fn write_chapters<R: read::Resources + ?Sized>(
                 .filter(|(rect, _, _)| tagging::is_link_rect(*rect))
                 .map(|(_, _, element)| *element),
         );
-        let cells = chapter
-            .reading
-            .as_ref()
+        let cells = tagged
             .map(|reading| tagging::table_cells(&reading.dom, &chapter.pages, &pictures[spine_at]))
             .unwrap_or_default();
         // The direction each element declares, over the whole chapter, so
         // both halves of an element broken over a page declare alike.
-        let modes = chapter
-            .reading
-            .as_ref()
+        let modes = tagged
             .map(|reading| tagging::writing_modes(&reading.dom, &chapter.pages, &chapter.bases))
             .unwrap_or_default();
         let path = chapter.path.as_deref().unwrap_or(chapter.name.as_str());
@@ -2303,9 +2301,7 @@ fn write_chapters<R: read::Resources + ?Sized>(
             named: roles,
             mathml,
             unmapped,
-        } = chapter
-            .reading
-            .as_ref()
+        } = tagged
             .map(|reading| tagging::register_roles(builder, &reading.dom))
             .unwrap_or_default();
         if unmapped > 0 {
@@ -2314,7 +2310,7 @@ fn write_chapters<R: read::Resources + ?Sized>(
                 names: unmapped,
             });
         }
-        let structure = chapter.reading.as_ref().map(|reading| tagging::Tagging {
+        let structure = tagged.map(|reading| tagging::Tagging {
             dom: &reading.dom,
             // **A base per content document.** Both an element index and a
             // reading-order stamp restart at every spine item, so two

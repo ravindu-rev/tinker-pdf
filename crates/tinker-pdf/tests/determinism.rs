@@ -14800,7 +14800,7 @@ fn archived_pictures_are_the_same_on_every_target() {
 /// What `html_in_a_box_is_the_same_on_every_target` hashes: the saved document and
 /// the pixels of its page, recorded from the first target it runs on, which prints
 /// the line to paste, and held on every other.
-const HTML_IN_A_BOX: &str = "311afb19cf8e6b18f8fca4af9a367e3b8adbb4aa7a15d55a8d0bbd95ca00eba5";
+const HTML_IN_A_BOX: &str = "5d9ecca5746100a708e4269d3f552a83a64f23319901c49d20942b1cf4c24523";
 
 /// **HTML in a box is the same bytes and the same pixels on every target**
 /// (ED-43.1): a table and a paragraph with a link, in an embedded face, too long for

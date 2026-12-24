@@ -18,7 +18,7 @@ use tinker_pdf_cos::dest::{self, Action, DestKind};
 use tinker_pdf_cos::pages::{self, Page};
 use tinker_pdf_cos::{
     ArchivalPart, ArchivalRefusal, CosDocument, Dict, DocumentEditor, Name, ObjRef, Object,
-    OpenError, PageForm, Resolve, StampPlacement,
+    OpenError, PageForm, Resolve, StampPlacement, StreamData,
 };
 
 use crate::annotate;
@@ -538,9 +538,7 @@ impl LaidHtml {
             crate::sort::ascending(&mut places);
             places.dedup();
             part_pages(editor, &places);
-            let forms = editor.import_pages_as_forms(&self.made, &[self.form(editor)]);
-            let shown = forms.and_then(|forms| forms.first().copied());
-            let shown = shown.ok_or(HtmlBoxError::Page)?;
+            let shown = self.shown(editor, &box_page).ok_or(HtmlBoxError::Page)?;
             let mut forms: HashMap<[u64; 6], ObjRef> = HashMap::new();
             for (place, page) in &placed {
                 let form = match forms.entry(alike(page)) {
@@ -568,6 +566,26 @@ impl LaidHtml {
             }
             Ok(())
         })
+    }
+
+    /// The form in `editor` of `page`, the one that it was laid out on.
+    ///
+    /// It has the content of that page with its artifacts marked. What is drawn of
+    /// another document's page leaves those marks behind, since it may be drawn as an
+    /// element's content ([`DocumentEditor::import_pages_as_forms`]); a box is drawn as an
+    /// artifact, or on a page that marks nothing, and nothing in it is marked as an
+    /// element's. Without them the markers of its lists would be read, and each text that
+    /// has a shadow once more.
+    fn shown(&self, editor: &mut DocumentEditor, page: &Page) -> Option<ObjRef> {
+        let form = self.form(editor);
+        let forms = editor.import_pages_as_forms(&self.made, &[form])?;
+        let form = *forms.first()?;
+        let Some(Object::Dict(dict)) = editor.get(form) else {
+            return None;
+        };
+        let data = pages::content_bytes(&self.made, page);
+        editor.put_stream_stated(form, StreamData { dict, data });
+        Some(form)
     }
 
     /// `shown`, the form of it that is `size` wide and high, where `matrix` takes it
