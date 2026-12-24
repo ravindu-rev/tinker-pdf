@@ -850,6 +850,8 @@ fn push_token_content(
     }
     let mut block = ComputedStyle::inherit_from(style);
     block.display = Display::Block;
+    // The token's line goes with its text (CSS 2.2 §16.3.1), which is this box's here.
+    block.text_decoration = style.text_decoration;
     out.push(boxed(BoxNode::element(block, content)));
 }
 

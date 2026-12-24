@@ -875,8 +875,9 @@ pub struct TextRun {
     pub hyphenated: bool,
     /// `color`.
     pub color: Color,
-    /// `text-decoration`.
-    pub decoration: TextDecoration,
+    /// The lines that are drawn with the run, `text-decoration`'s: those of the element it
+    /// is in and of all that go on through what is in them, the outermost element's first.
+    pub decorations: Arc<[Decoration]>,
     /// Whether the run is painted at all. A `visibility: hidden` box is laid
     /// out and not drawn, which is a different thing from `display: none` and
     /// moves nothing.
@@ -939,6 +940,23 @@ pub struct TextRun {
     /// the formula as a whole is what stands among the line's runs
     /// ([`AtomicFragment`]).
     pub math: Option<MathRun>,
+}
+
+/// A line that is drawn with a run of text (CSS 2.2 §16.3.1).
+///
+/// It is of the element that asks for it, whose letters it goes by, and not of the run's:
+/// under a paragraph whose words are of many sizes and colours there is one straight line of
+/// one colour.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Decoration {
+    /// Which line it is; never `none`.
+    pub line: TextDecoration,
+    /// Its colour.
+    pub color: Color,
+    /// The `font-size` that its place and its thickness go by, in CSS pixels.
+    pub font_size: f64,
+    /// How far the baseline that it goes by is below the run's own, in CSS pixels.
+    pub y: f64,
 }
 
 /// What a run drawn by a formula is ([`TextRun::math`]).

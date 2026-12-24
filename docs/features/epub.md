@@ -141,6 +141,17 @@ takes. A box that a block inside it breaks is on both sides of the block what it
 (`an_inline_box_is_aligned_by_the_box_that_it_is_in`,
 `what_is_in_a_box_aligned_with_an_edge_goes_there_as_one`,
 `sup_and_sub_are_the_styles_that_html_states_for_them`).
+**A line drawn with text, `text-decoration`'s, is the element's that asks for it**
+(§16.3.1). It goes with all the text that is in the element's flow, in the element's
+colour, as thick and as far from the element's baseline as the element's own letters have
+it: one straight line, whatever the size, the colour and the height of the words over it.
+A block's goes with its lines of text and with those of the blocks, the table's cells and
+the flex items in it, as the letters of each have it. A float, a box that is positioned
+absolutely and an atomic inline-level box have none of the lines round them, and the
+shadow of a text has the text's in its own colour
+(`a_line_goes_with_all_that_is_in_the_element`,
+`a_line_stops_at_what_is_out_of_the_flow_and_at_what_is_one_box`,
+`a_line_is_drawn_by_the_element_that_asks_for_it`).
 Line breaking is **UAX #14** over vendored Unicode 17.0.0 data, checked
 against every case of Unicode's own `LineBreakTest.txt`
 (`tinker-pdf-unicode/tests/uax14_conformance.rs`). **No line breaks inside a

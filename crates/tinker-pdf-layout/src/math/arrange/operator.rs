@@ -1,7 +1,9 @@
 //! Operators, and how one grows to the size of what it stands beside (MathML
 //! Core 3.2.4.3, 3.3.1.1, 3.4.2.2).
 
-use tinker_pdf_css::property::{Direction, MathStyle, TextDecoration};
+use std::sync::Arc;
+
+use tinker_pdf_css::property::{Direction, MathStyle};
 
 use super::stretch::{along, build, display_size, shape, Shaped};
 use super::{extents, Core, Drawn, Engine, Ink, Item, Kid, Laid, Properties, Size};
@@ -202,7 +204,7 @@ impl Engine<'_> {
             font_size: run.font_size * scale,
             letter_spacing: 0.0,
             word_spacing: 0.0,
-            decoration: TextDecoration::None,
+            decorations: Arc::default(),
             ..run
         };
         (run, math)

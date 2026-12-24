@@ -606,6 +606,6 @@ fn a_grown_operator_is_drawn_as_its_element_is() {
     let run = &laid(&tree).pages[0].runs[0];
     assert!(!run.painted);
     assert_eq!((run.anchor, run.letter_spacing), (Some(5), 0.0));
-    assert_eq!(run.decoration, TextDecoration::None);
+    assert_eq!(run.decorations[..], []);
     assert!(near(run.width, 20.0));
 }

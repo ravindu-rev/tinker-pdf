@@ -132,8 +132,8 @@ use tinker_pdf_layout::metrics::{
     ShapingContext, Vertical, CONTEXT_BYTES,
 };
 use tinker_pdf_layout::{
-    BackgroundLayer, BoxFragment, BoxNode, ClipFragment, Content, Embedding, EmbeddingKind,
-    FrameKind, MathRun, Page as LayoutPage, ReplacedFragment, TextRun,
+    BackgroundLayer, BoxFragment, BoxNode, ClipFragment, Content, Decoration, Embedding,
+    EmbeddingKind, FrameKind, MathRun, Page as LayoutPage, ReplacedFragment, TextRun,
 };
 use tinker_pdf_shape::bidi::{
     drawn_direction, order_units, reorder, BaseDirection, Level, Paragraph,
@@ -5483,6 +5483,11 @@ fn draw_sheet(
                 a: u8::MAX,
                 ..*colour
             };
+            let lines = run.decorations.iter().map(|line| Decoration {
+                color: shadow.color,
+                ..*line
+            });
+            shadow.decorations = lines.collect();
             page.raw(b"/Artifact BMC");
             let opened = effects.open(page, run.anchor, true);
             if colour.a < u8::MAX {
@@ -10658,30 +10663,30 @@ fn flush_object(
     }
 }
 
-/// `text-decoration`, as a filled rectangle at the position CSS 2.2 §16.3.1
-/// leaves to the user agent.
+/// The lines that are drawn with a run, `text-decoration`'s, each as a filled
+/// rectangle at the position CSS 2.2 §16.3.1 leaves to the user agent: from the
+/// baseline, in the colour and by the letters of the element that asks for it.
 fn decorate(page: &mut PageBuilder, run: &TextRun, frame: &Frame, end_px: f64) {
-    if run.decoration == TextDecoration::None {
-        return;
-    }
     let width = (end_px - run.x).max(0.0) * PX_TO_PT;
     if width <= 0.0 {
         return;
     }
-    let size = run.font_size * PX_TO_PT;
-    let thickness = (size / 14.0).max(0.4);
-    let baseline = frame.y(run.y);
-    let y = match run.decoration {
-        // A tenth of an em below the baseline clears a descender's stem
-        // without crossing it, which is what a reading system's own underline
-        // does.
-        TextDecoration::Underline => baseline - size * 0.1 - thickness,
-        TextDecoration::Overline => baseline + size * 0.75,
-        TextDecoration::LineThrough => baseline + size * 0.25,
-        TextDecoration::None => return,
-    };
-    set_fill(page, run.color);
-    fill(page, frame.x(run.x), y, width, thickness);
+    for decoration in run.decorations.iter() {
+        let size = decoration.font_size * PX_TO_PT;
+        let thickness = (size / 14.0).max(0.4);
+        let baseline = frame.y(run.y + decoration.y);
+        let y = match decoration.line {
+            // A tenth of an em below the baseline clears a descender's stem
+            // without crossing it, which is what a reading system's own underline
+            // does.
+            TextDecoration::Underline => baseline - size * 0.1 - thickness,
+            TextDecoration::Overline => baseline + size * 0.75,
+            TextDecoration::LineThrough => baseline + size * 0.25,
+            TextDecoration::None => continue,
+        };
+        set_fill(page, decoration.color);
+        fill(page, frame.x(run.x), y, width, thickness);
+    }
 }
 
 /// A rectangle a link annotation covers, in PDF points.

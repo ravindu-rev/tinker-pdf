@@ -62,7 +62,7 @@ use tinker_pdf_cos::build::{
     TransparencyGroup,
 };
 use tinker_pdf_css::property::{
-    Color, FontFamily, FontKerning, FontOpticalSizing, FontStyle, FontVariant, TextDecoration,
+    Color, FontFamily, FontKerning, FontOpticalSizing, FontStyle, FontVariant,
 };
 use tinker_pdf_filters::{picture_shown, ImageOrientation, Limits as FilterLimits};
 use tinker_pdf_font::Sfnt;
@@ -2068,7 +2068,7 @@ fn note_nodes(nodes: &[Node], fonts: &mut Fonts<'_>) {
             bidi_line_rtl: false,
             hyphenated: false,
             color: Color::BLACK,
-            decoration: TextDecoration::None,
+            decorations: Default::default(),
             painted: true,
             letter_spacing: 0.0,
             word_spacing: 0.0,

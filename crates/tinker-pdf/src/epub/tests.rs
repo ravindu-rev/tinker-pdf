@@ -1481,10 +1481,9 @@ fn a_paragraph_does_not_pay_its_own_margin_twice() {
     assert_eq!(inline.background_color, Color::TRANSPARENT);
     // Inherited, because §7.2 says so.
     assert_eq!(inline.font_size, 24.0);
-    // And §16.3.1's decoration, which is **not** inherited and propagates
-    // anyway: an `<a>`'s underline has to reach its own text, and a build that
-    // dropped it here would underline nothing anywhere.
-    assert_eq!(inline.text_decoration, TextDecoration::Underline);
+    // Nor has it §16.3.1's line, which is the paragraph's: layout has that go with
+    // the text, and one that the text had as well would be drawn over it.
+    assert_eq!(inline.text_decoration, TextDecoration::None);
 }
 
 /// `rel` is a token list, and two of its tokens decide whether a sheet is
@@ -1653,9 +1652,7 @@ fn the_encoding_covers_what_it_covers_and_says_so() {
 #[test]
 fn an_unencodable_character_gets_one_stable_code() {
     use super::paint::{Chosen, Coded, Face, Fonts, Generic, OVERFLOW_FIRST};
-    use tinker_pdf_css::property::{
-        FontFamily, FontKerning, FontStyle, FontVariant, TextDecoration,
-    };
+    use tinker_pdf_css::property::{FontFamily, FontKerning, FontStyle, FontVariant};
     use tinker_pdf_layout::TextRun;
 
     let run = |text: &str| TextRun {
@@ -1681,7 +1678,7 @@ fn an_unencodable_character_gets_one_stable_code() {
         bidi_line_rtl: false,
         hyphenated: false,
         color: tinker_pdf_css::property::Color::BLACK,
-        decoration: TextDecoration::None,
+        decorations: Default::default(),
         painted: true,
         letter_spacing: 0.0,
         word_spacing: 0.0,
@@ -1776,9 +1773,7 @@ fn an_unencodable_character_gets_one_stable_code() {
 #[test]
 fn characters_past_the_overflow_font_are_counted() {
     use super::paint::{Fonts, OVERFLOW_CODES};
-    use tinker_pdf_css::property::{
-        Color, FontFamily, FontKerning, FontStyle, FontVariant, TextDecoration,
-    };
+    use tinker_pdf_css::property::{Color, FontFamily, FontKerning, FontStyle, FontVariant};
     use tinker_pdf_layout::TextRun;
 
     // 300 distinct CJK ideographs, of which 224 fit.
@@ -1810,7 +1805,7 @@ fn characters_past_the_overflow_font_are_counted() {
         bidi_line_rtl: false,
         hyphenated: false,
         color: Color::BLACK,
-        decoration: TextDecoration::None,
+        decorations: Default::default(),
         painted: true,
         letter_spacing: 0.0,
         word_spacing: 0.0,
@@ -1880,9 +1875,7 @@ fn an_east_asian_character_is_one_em_wide() {
 #[test]
 fn a_run_cut_in_a_piece_per_character_finds_each_glyphs_piece_by_search() {
     use super::paint::{cut_run, BookMetrics, STEPS};
-    use tinker_pdf_css::property::{
-        Color, FontFamily, FontKerning, FontStyle, FontVariant, TextDecoration,
-    };
+    use tinker_pdf_css::property::{Color, FontFamily, FontKerning, FontStyle, FontVariant};
     use tinker_pdf_layout::metrics::{Metrics, ShapingContext};
     use tinker_pdf_layout::TextRun;
     use tinker_pdf_shape::bidi::Level;
@@ -1921,7 +1914,7 @@ fn a_run_cut_in_a_piece_per_character_finds_each_glyphs_piece_by_search() {
         bidi_line_rtl: false,
         hyphenated: false,
         color: Color::BLACK,
-        decoration: TextDecoration::None,
+        decorations: Default::default(),
         painted: true,
         letter_spacing: 0.0,
         word_spacing: 0.0,
@@ -2524,9 +2517,7 @@ fn a_gradients_angle_is_turned_by_the_deterministic_sine() {
 #[test]
 fn the_public_draw_page_still_tags_a_page_from_its_element_tree() {
     use super::paint::{draw_page, Effects, Fonts, Frame};
-    use tinker_pdf_css::property::{
-        FontFamily, FontKerning, FontStyle, FontVariant, TextDecoration,
-    };
+    use tinker_pdf_css::property::{FontFamily, FontKerning, FontStyle, FontVariant};
     use tinker_pdf_layout::{Page as LayoutPage, TextRun};
 
     let dom = super::xhtml::read(
@@ -2562,7 +2553,7 @@ fn the_public_draw_page_still_tags_a_page_from_its_element_tree() {
         bidi_line_rtl: false,
         hyphenated: false,
         color: tinker_pdf_css::property::Color::BLACK,
-        decoration: TextDecoration::None,
+        decorations: Default::default(),
         painted: true,
         letter_spacing: 0.0,
         word_spacing: 0.0,
@@ -2637,9 +2628,7 @@ fn the_public_draw_page_still_tags_a_page_from_its_element_tree() {
 #[test]
 fn a_run_is_drawn_from_its_plan_by_its_place_in_the_page() {
     use super::paint::{artifact_or_run, Effects, Fonts, Frame, UNPLANNED};
-    use tinker_pdf_css::property::{
-        Color, FontFamily, FontKerning, FontStyle, FontVariant, TextDecoration,
-    };
+    use tinker_pdf_css::property::{Color, FontFamily, FontKerning, FontStyle, FontVariant};
     use tinker_pdf_layout::{Page as LayoutPage, TextRun};
 
     let run = |x: f64, width: f64, text: &str, order: usize| TextRun {
@@ -2665,7 +2654,7 @@ fn a_run_is_drawn_from_its_plan_by_its_place_in_the_page() {
         bidi_line_rtl: true,
         hyphenated: false,
         color: Color::BLACK,
-        decoration: TextDecoration::None,
+        decorations: Default::default(),
         painted: true,
         letter_spacing: 0.0,
         word_spacing: 0.0,

@@ -858,6 +858,66 @@ fn a_text_shadow_is_the_run_again_under_the_text_and_is_not_read_twice() {
     assert_eq!(read.trim(), "Shadowed", "read once");
 }
 
+/// Every rectangle filled on the first page, with its colour, as `[x, y, width, height]`.
+fn bars(doc: &Document) -> Vec<([f64; 3], [f64; 4])> {
+    let words = tokens(doc);
+    let number = |at: usize| words[at].parse().expect("a number");
+    let mut colour = [0.0; 3];
+    let mut out = Vec::new();
+    for (at, word) in words.iter().enumerate() {
+        if word == "rg" {
+            colour = [at - 3, at - 2, at - 1].map(number);
+        } else if word == "re" && words.get(at + 1).is_some_and(|next| next == "f") {
+            out.push((colour, [at - 4, at - 3, at - 2, at - 1].map(number)));
+        }
+    }
+    out
+}
+
+/// **A line drawn with text is the element's that asks for it** (CSS 2.2 §16.3.1): in its
+/// colour, as thick and as far from its baseline as its own letters have it, all along what
+/// is in it, however the words in it are set and wherever they stand. A shadow's is where
+/// the shadow is, in the shadow's colour.
+#[test]
+fn a_line_is_drawn_by_the_element_that_asks_for_it() {
+    let style = "p { font-size: 20px; line-height: 40px } u { color: #ff0000 } \
+                 b { color: #0000ff; font-size: 10px } sup { font-size: 10px }";
+    let body = "<p>a<u>b<b>c</b><sup>d</sup>e</u>f</p>";
+    let doc = open(style, body);
+    let words = tokens(&doc);
+    let baseline = words.iter().position(|word| word == "Td").expect("a run") - 1;
+    let baseline: f64 = words[baseline].parse().expect("a number");
+    let size = 20.0 * PX;
+    let thickness = size / 14.0;
+    let lines = bars(&doc);
+    assert_eq!(lines.len(), 4, "b, c, d and e: {lines:?}");
+    for (colour, [_, y, width, height]) in &lines {
+        assert_eq!(*colour, [1.0, 0.0, 0.0]);
+        assert!(*width > 0.0);
+        assert!((height - thickness).abs() < 1e-9);
+        assert!((y - (baseline - size * 0.1 - thickness)).abs() < 1e-9);
+    }
+    for pair in lines.windows(2) {
+        let [(_, [x, _, width, _]), (_, [next, ..])] = pair else {
+            unreachable!()
+        };
+        assert!((x + width - next).abs() < 1e-6, "one line: {lines:?}");
+    }
+
+    let shadowed = bars(&open(
+        &format!("{style} u {{ text-shadow: 2px 3px #00ff00 }}"),
+        body,
+    ));
+    assert_eq!(shadowed.len(), 8);
+    assert_eq!(shadowed[4..], lines[..]);
+    for ((colour, shadow), (_, line)) in shadowed.iter().zip(&lines) {
+        assert_eq!(*colour, [0.0, 1.0, 0.0]);
+        assert!((shadow[0] - line[0] - 2.0 * PX).abs() < 1e-9);
+        assert!((shadow[1] - line[1] + 3.0 * PX).abs() < 1e-9);
+        assert_eq!(shadow[2..], line[2..]);
+    }
+}
+
 /// **A translucent shadow's alpha is its colour's times its element's
 /// opacity**, because an `/ExtGState`'s `/ca` replaces the one in force: a
 /// half-transparent shadow in a half-opaque box is a quarter.

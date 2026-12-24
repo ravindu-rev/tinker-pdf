@@ -13,9 +13,10 @@ use tinker_pdf_css::cascade::ComputedStyle;
 use tinker_pdf_css::property::{
     AlignContent, AlignItems, AlignSelf, BorderCollapse, BorderStyle, BoxSizing, Clear, Color,
     ColumnCount, ColumnFill, ColumnSpan, ColumnWidth, Direction, Display, FlexDirection, FlexWrap,
-    Float, Gap, Hyphens, Inset, JustifyContent, LengthPercentage, LineHeight, ListStyleType,
-    MarginValue, MaxSize, MinSize, Overflow, OverflowWrap, PageBreak, PageBreakInside, Position,
-    Side, Sides, Size, TextAlign, UnicodeBidi, VerticalAlign, Visibility, WhiteSpace, ZIndex,
+    Float, Gap, Hyphens, Inset, JustifyContent, LengthPercentage, LineHeight, ListStylePosition,
+    ListStyleType, MarginValue, MaxSize, MinSize, Overflow, OverflowWrap, PageBreak,
+    PageBreakInside, Position, Side, Sides, Size, TextAlign, TextDecoration, UnicodeBidi,
+    VerticalAlign, Visibility, WhiteSpace, ZIndex,
 };
 
 use crate::flex;
@@ -7078,6 +7079,310 @@ fn an_inline_box_that_a_block_breaks_is_still_round_its_text() {
     assert!(close(runs[5].y - runs[4].y, step), "in the outer box alone");
     let levels: Vec<usize> = runs.iter().map(|run| run.embeddings.len()).collect();
     assert_eq!(levels, [0, 1, 0, 1, 0, 0]);
+}
+
+// ---- CSS 2.2 §16.3.1, the lines drawn with text -----------------------------
+
+const RED: Color = Color {
+    r: 200,
+    g: 0,
+    b: 0,
+    a: 255,
+};
+const BLUE: Color = Color {
+    r: 0,
+    g: 0,
+    b: 200,
+    a: 255,
+};
+
+/// `node`, whose own text and all that is in it has a line of a colour drawn with it.
+fn ruled(mut node: BoxNode, line: TextDecoration, colour: Color) -> BoxNode {
+    node.style.text_decoration = line;
+    node.style.color = colour;
+    node
+}
+
+/// A plain inline box of ten-point letters.
+fn span(children: Vec<BoxNode>) -> BoxNode {
+    span_at(10.0, VerticalAlign::Baseline, children)
+}
+
+type Ruled = (TextDecoration, Color, f64, f64);
+
+/// The lines drawn with the run that reads `body`: which, in what colour, by letters of what
+/// size, and how far below the run's baseline.
+fn lines_with(laid: &Layout, body: &str) -> Vec<Ruled> {
+    let runs = laid.pages.iter().flat_map(|page| page.runs.iter());
+    let mut runs = runs.filter(|run| run.text == body);
+    let run = runs
+        .next()
+        .unwrap_or_else(|| panic!("no run reads {body:?}"));
+    let lines = run.decorations.iter();
+    lines
+        .map(|line| (line.line, line.color, line.font_size, line.y))
+        .collect()
+}
+
+/// §16.3.1: the line is the element's that asks for it and goes on through all that is in
+/// it, in that element's colour and by the size of its letters; and not past it.
+#[test]
+fn a_line_goes_with_all_that_is_in_the_element() {
+    let mut small = inline_at("b", 5.0, VerticalAlign::Baseline);
+    small.style.color = BLUE;
+    let inner = span_at(5.0, VerticalAlign::Baseline, vec![small]);
+    let element = ruled(
+        span_at(
+            20.0,
+            VerticalAlign::Baseline,
+            vec![inline_at("a", 20.0, VerticalAlign::Baseline), inner],
+        ),
+        TextDecoration::Underline,
+        RED,
+    );
+    let laid = run(
+        &BoxNode::element(block(), vec![element, text("c")]),
+        400.0,
+        400.0,
+    );
+    let line = (TextDecoration::Underline, RED, 20.0, 0.0);
+    assert_eq!(lines_with(&laid, "a"), [line]);
+    assert_eq!(lines_with(&laid, "b"), [line]);
+    assert_eq!(lines_with(&laid, "c"), []);
+    // A text box has its own as well, for a tree that says so of the text itself.
+    let own = ruled(text("d"), TextDecoration::LineThrough, BLUE);
+    let laid = run(&BoxNode::element(block(), vec![own]), 400.0, 400.0);
+    let line = (TextDecoration::LineThrough, BLUE, 10.0, 0.0);
+    assert_eq!(lines_with(&laid, "d"), [line]);
+}
+
+/// The line is straight: it goes by the baseline of the element that asks for it, and what
+/// is raised in the element, or is aligned with an edge of the line, moves away from it.
+#[test]
+fn a_line_stays_on_its_elements_baseline() {
+    let raise = VerticalAlign::Length(LengthPercentage::Px(4.0));
+    let raised = |body: &str| {
+        span_at(
+            5.0,
+            raise,
+            vec![inline_at(body, 5.0, VerticalAlign::Baseline)],
+        )
+    };
+    let topped = inline_at("d", 5.0, VerticalAlign::Top);
+    let outer = ruled(
+        span(vec![text("a"), raised("b"), topped]),
+        TextDecoration::Underline,
+        RED,
+    );
+    let within = ruled(raised("c"), TextDecoration::Underline, BLUE);
+    let laid = run(
+        &BoxNode::element(block(), vec![outer, within]),
+        400.0,
+        400.0,
+    );
+    let ys = baselines(&laid, 0);
+    let below = |body| lines_with(&laid, body)[0].3;
+    assert!(close(below("a"), 0.0));
+    assert!(close(below("b"), 4.0), "raised out of the line's element");
+    assert!(close(below("c"), 0.0), "raised with it");
+    // A five-point box four and a half over its baseline, at the top of a line that is
+    // nine over its own.
+    assert_eq!(page_text(&laid, 0), "abdc");
+    assert!(close(ys[0] - ys[2], 4.5), "{ys:?}");
+    assert!(close(below("d"), 4.5));
+}
+
+/// What is in two elements that ask for a line has both, the outer one's first, so that the
+/// inner one's is drawn over it. Where nothing of the outer one's would be seen under it, the
+/// outer one's is not drawn.
+#[test]
+fn what_is_in_two_elements_has_the_lines_of_both() {
+    let both = |line: TextDecoration, size: f64, colour: Color| {
+        let letters = inline_at("b", size, VerticalAlign::Baseline);
+        let inner = span_at(size, VerticalAlign::Baseline, vec![letters]);
+        let outer = span(vec![ruled(inner, line, colour)]);
+        let outer = ruled(outer, TextDecoration::Underline, RED);
+        let laid = run(&BoxNode::element(block(), vec![outer]), 400.0, 400.0);
+        lines_with(&laid, "b")
+    };
+    let outer = (TextDecoration::Underline, RED, 10.0, 0.0);
+    let through = (TextDecoration::LineThrough, BLUE, 10.0, 0.0);
+    let lines = both(TextDecoration::LineThrough, 10.0, BLUE);
+    assert_eq!(lines, [outer, through]);
+    let smaller = (TextDecoration::Underline, BLUE, 5.0, 0.0);
+    let lines = both(TextDecoration::Underline, 5.0, BLUE);
+    assert_eq!(lines, [outer, smaller]);
+    let over = (TextDecoration::Underline, BLUE, 10.0, 0.0);
+    assert_eq!(both(TextDecoration::Underline, 10.0, BLUE), [over]);
+    // The outer one's is seen through one that is not opaque.
+    let glass = Color { a: 128, ..BLUE };
+    let through = (TextDecoration::Underline, glass, 10.0, 0.0);
+    let lines = both(TextDecoration::Underline, 10.0, glass);
+    assert_eq!(lines, [outer, through]);
+
+    // Two blocks' lines are of the same lines of text, whatever the size of their letters.
+    let blocks = |colour: Color| {
+        let mut outer = BoxNode::element(block(), vec![ruled(para("b"), over.0, colour)]);
+        outer.style.font_size = 20.0;
+        let laid = run(&ruled(outer, TextDecoration::Underline, RED), 400.0, 400.0);
+        lines_with(&laid, "b")
+    };
+    assert_eq!(blocks(BLUE), [over]);
+    assert_eq!(blocks(glass), [outer, through]);
+}
+
+/// A block's line goes with the text of the blocks in it, by the letters of the block whose
+/// lines of text they are: a list item's inside marker, a cell, an item of a flex box and
+/// what is in columns among them.
+#[test]
+fn a_blocks_line_goes_with_the_blocks_in_it() {
+    let line = |size: f64| [(TextDecoration::Underline, RED, size, 0.0)];
+    let inside = |node: BoxNode| {
+        let mut outer = BoxNode::element(block(), vec![node, para("z")]);
+        outer.style.font_size = 20.0;
+        let laid = run(&ruled(outer, TextDecoration::Underline, RED), 400.0, 400.0);
+        assert_eq!(lines_with(&laid, "z"), line(10.0));
+        laid
+    };
+    assert_eq!(lines_with(&inside(para("a")), "a"), line(10.0));
+    // A text of the block itself is an anonymous block's, whose letters are the block's.
+    assert_eq!(lines_with(&inside(text("a")), "a"), line(20.0));
+    // And one that is all there is in its block.
+    let alone = BoxNode::text(block(), "a");
+    assert_eq!(lines_with(&inside(alone), "a"), line(10.0));
+
+    let table = table_of(vec![row_of(vec![cell_of("a")])]);
+    assert_eq!(lines_with(&inside(table), "a"), line(10.0));
+    let mut item = block();
+    item.display = Display::ListItem;
+    item.list_style_position = ListStylePosition::Inside;
+    for children in [vec![text("a")], vec![para("a")]] {
+        let laid = inside(BoxNode::element(item.clone(), children));
+        let marker = laid.pages[0].runs.iter().find(|run| run.generated);
+        let marker = marker.expect("the marker").text.clone();
+        assert_eq!(lines_with(&laid, &marker), line(10.0));
+        assert_eq!(lines_with(&laid, "a"), line(10.0));
+    }
+    let flex = BoxNode::element(
+        styled(Display::Flex),
+        vec![flex_item("a", 1.0, 1.0, Size::Auto)],
+    );
+    assert_eq!(lines_with(&inside(flex), "a"), line(10.0));
+    let columns = BoxNode::element(multicol(Some(2), None, None), vec![para("a"), para("b")]);
+    assert_eq!(lines_with(&inside(columns), "b"), line(10.0));
+}
+
+/// A row's line and a row group's go with their cells, and with no other's.
+#[test]
+fn a_rows_line_goes_with_its_cells() {
+    let line = |colour| [(TextDecoration::Underline, colour, 10.0, 0.0)];
+    let row = ruled(
+        row_of(vec![cell_of("a"), cell_of("b")]),
+        TextDecoration::Underline,
+        RED,
+    );
+    let group = group_of(Display::TableRowGroup, vec![row_of(vec![cell_of("c")])]);
+    let group = ruled(group, TextDecoration::Underline, BLUE);
+    let tree = table_of(vec![row, group, row_of(vec![cell_of("d")])]);
+    let laid = run(&BoxNode::element(block(), vec![tree]), 400.0, 400.0);
+    assert_eq!(lines_with(&laid, "a"), line(RED));
+    assert_eq!(lines_with(&laid, "b"), line(RED));
+    assert_eq!(lines_with(&laid, "c"), line(BLUE));
+    assert_eq!(lines_with(&laid, "d"), []);
+}
+
+/// §16.3.1: the lines *"are not propagated to floating and absolutely positioned
+/// descendants, nor to the contents of atomic inline-level descendants"*, whose own do go
+/// with what is in them.
+#[test]
+fn a_line_stops_at_what_is_out_of_the_flow_and_at_what_is_one_box() {
+    let mut apart = block();
+    apart.position = Position::Absolute;
+    let inline = |node: BoxNode| {
+        let outer = ruled(span(vec![text("a"), node]), TextDecoration::Underline, RED);
+        run(&BoxNode::element(block(), vec![outer]), 400.0, 400.0)
+    };
+    let blocks = |node: BoxNode| {
+        let outer = BoxNode::element(block(), vec![para("a"), node]);
+        let outer = ruled(outer, TextDecoration::Underline, RED);
+        run(&BoxNode::element(block(), vec![outer]), 400.0, 400.0)
+    };
+    let set: [&dyn Fn() -> BoxNode; 3] = [
+        &|| float_box(Float::Left, 50.0, "b"),
+        &|| BoxNode::element(apart.clone(), vec![text("b")]),
+        &|| inline_block(Some(50.0), "b"),
+    ];
+    for node in set {
+        for laid in [inline(node()), blocks(node())] {
+            assert_eq!(lines_with(&laid, "a").len(), 1);
+            assert_eq!(lines_with(&laid, "b"), []);
+        }
+        let own = ruled(node(), TextDecoration::Overline, BLUE);
+        let line = (TextDecoration::Overline, BLUE, 10.0, 0.0);
+        assert_eq!(lines_with(&inline(own.clone()), "b"), [line]);
+        assert_eq!(lines_with(&blocks(own), "b"), [line]);
+    }
+}
+
+/// An inline box that a block breaks draws its line with the text on both sides of the block
+/// and with the block's, §16.3.1's *"any block-level boxes that split the inline"*.
+#[test]
+fn a_box_that_a_block_breaks_has_its_line_with_all_of_it() {
+    let inner = ruled(
+        span(vec![text("b"), para("c"), text("d")]),
+        TextDecoration::LineThrough,
+        BLUE,
+    );
+    let outer = ruled(
+        span(vec![text("a"), inner, text("e")]),
+        TextDecoration::Underline,
+        RED,
+    );
+    let tree = BoxNode::element(block(), vec![outer, text("f")]);
+    let laid = run(&tree, 400.0, 400.0);
+    let under = (TextDecoration::Underline, RED, 10.0, 0.0);
+    let through = (TextDecoration::LineThrough, BLUE, 10.0, 0.0);
+    for body in ["b", "c", "d"] {
+        assert_eq!(lines_with(&laid, body), [under, through], "{body}");
+    }
+    for body in ["a", "e"] {
+        assert_eq!(lines_with(&laid, body), [under], "{body}");
+    }
+    assert_eq!(lines_with(&laid, "f"), []);
+}
+
+/// What is in many boxes has a line of each to be drawn with every run, which no count of
+/// the boxes or of the characters says: it is charged to the budget.
+#[test]
+fn the_lines_of_nested_boxes_are_charged_to_the_budget() {
+    let tree = |sizes: usize| {
+        let mut node = text(&"a ".repeat(200));
+        for at in 0..100 {
+            let size = 10.0 + (at % sizes) as f64;
+            let round = span_at(size, VerticalAlign::Baseline, vec![node]);
+            node = ruled(round, TextDecoration::Underline, RED);
+        }
+        BoxNode::element(block(), vec![node])
+    };
+    let limits = Limits {
+        max_layout_work: 10_000,
+        ..Limits::DEFAULT
+    };
+    let laid = |sizes| {
+        let options = Options::new(10.0, 1.0e6);
+        layout(&tree(sizes), &METRICS, &options, &limits)
+    };
+    // A hundred lines at one place are one.
+    let one = laid(1).expect("one line a run");
+    assert!(one.pages[0]
+        .runs
+        .iter()
+        .all(|run| run.decorations.len() == 1));
+    let refused = laid(100);
+    assert!(
+        matches!(refused, Err(Refusal::TooMuchLayoutWork { .. })),
+        "{refused:?}"
+    );
 }
 
 // ---- §17.5.3, `vertical-align` on a table cell ------------------------------

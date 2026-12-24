@@ -675,18 +675,12 @@ pub fn applies_as_stylesheet(rel: &str) -> bool {
 /// CSS 2.2 §9.2.2.1's anonymous inline box: the parent's inherited values and
 /// nothing else.
 ///
-/// `text-decoration` is copied across although it is not an inherited
-/// property, which is §16.3.1's rule rather than an exception invented here:
-/// the decoration is drawn by the element that declared it **across its
-/// in-flow descendants**, so an `<a>`'s underline reaches its text and a
-/// `<div>`'s reaches every line in it. A build that dropped it would underline
-/// nothing anywhere, since a decoration is only ever declared on an ancestor
-/// of the text it marks.
+/// Not its `text-decoration` either, which the text shows all the same: the line
+/// is the element's that declares it, and the layout has it go with all that is
+/// in the element's flow (§16.3.1), this box with it.
 #[must_use]
 pub fn inline_box(parent: &ComputedStyle) -> ComputedStyle {
-    let mut style = ComputedStyle::inherit_from(parent);
-    style.text_decoration = parent.text_decoration;
-    style
+    ComputedStyle::inherit_from(parent)
 }
 
 /// One `<img>` this build can put on a page, with the bytes it will put there.

@@ -70,8 +70,8 @@ use tinker_pdf_css::property::{
     AlignItems, BorderCollapse, BorderStyle, BoxSizing, Clear, Color, ColumnCount, ColumnFill,
     ColumnSpan, ColumnWidth, Direction, Display, Float, Hyphens, Inset, LengthPercentage,
     ListStylePosition, ListStyleType, MarginValue, OverflowWrap, PageBreak, PageBreakInside,
-    Position, Side, Sides, Size, TableLayout, TextAlign, TextJustify, UnicodeBidi, VerticalAlign,
-    ZIndex,
+    Position, Side, Sides, Size, TableLayout, TextAlign, TextDecoration, TextJustify, UnicodeBidi,
+    VerticalAlign, ZIndex,
 };
 
 use crate::flex;
@@ -90,8 +90,8 @@ use crate::text::{self, Collapser};
 use crate::uax14;
 use crate::unicode;
 use crate::{
-    BoxFragment, BoxNode, Budget, Content, Embedding, EmbeddingKind, Intrinsic, Justified, Limits,
-    Options, Refusal, TextRun, Warning,
+    BoxFragment, BoxNode, Budget, Content, Decoration, Embedding, EmbeddingKind, Intrinsic,
+    Justified, Limits, Options, Refusal, TextRun, Warning,
 };
 
 /// Slack for the comparisons a float's geometry and a line's fit need, in
@@ -864,6 +864,9 @@ struct Builder<'a, M: Metrics> {
     embeddings: EmbeddingStack,
     /// How many aligned subtrees the inline boxes met so far have begun ([`Subtree`]).
     subtrees: usize,
+    /// The lines that go with the text of what is laid out next (CSS 2.2 §16.3.1), those of
+    /// the outermost box first.
+    decorations: Arc<[Decorating]>,
     /// Whether this is a trial whose lines are measured and thrown away
     /// ([`Builder::measure_content`]).
     trial: bool,
@@ -1313,6 +1316,31 @@ struct Piece {
     embeddings: Arc<[Embedding]>,
     /// Where it stands on its line.
     level: Level,
+    /// The lines that go with it.
+    decorations: Arc<[Decorating]>,
+}
+
+/// A line that a box draws with its text and with all the text that is in its flow, CSS 2.2
+/// §16.3.1's `text-decoration`.
+///
+/// It is the **box's**: of its colour, as thick and as far from its baseline as its letters
+/// have it, whatever the letters over it are like. A block container's is that of the lines
+/// in it, which are of its own children as well as of its text.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Decorating {
+    line: TextDecoration,
+    color: Color,
+    font_size: f64,
+    /// Where the box's baseline is on the line.
+    level: Level,
+}
+
+impl Decorating {
+    /// Whether nothing of it is seen where `over` is drawn over it.
+    fn hidden_by(&self, over: &Self) -> bool {
+        let color = over.color;
+        color.a == u8::MAX && *over == Self { color, ..*self }
+    }
 }
 
 /// Where an inline-level box stands on its line, CSS 2.2 §10.8.1.
@@ -1382,11 +1410,12 @@ struct Around<'a> {
 }
 
 /// An inline box whose content is being gathered ([`Builder::open_inline`]).
-#[derive(Clone, Copy)]
 struct OpenInline {
     level: Level,
     /// Whether it opened a bidi level.
     embedded: bool,
+    /// The lines that go with the text round it, where it has one of its own.
+    round: Option<Arc<[Decorating]>>,
 }
 
 /// A block container's children, each inline box that has a block in it taken apart
@@ -1576,6 +1605,7 @@ pub(crate) fn build<M: Metrics>(
         inside_marker: None,
         embeddings: EmbeddingStack::default(),
         subtrees: 0,
+        decorations: Arc::default(),
         trial: false,
         measured: None,
         measure: None,
@@ -1855,6 +1885,7 @@ impl<M: Metrics> Builder<'_, M> {
         self.ceiling_box = self.ceiling_box.max(self.y + self.pending.value());
 
         self.open.push(block);
+        let round = self.decorate([node])?;
         if style.page_break_inside == PageBreakInside::Avoid {
             self.open_avoid.push(block);
         }
@@ -1950,6 +1981,7 @@ impl<M: Metrics> Builder<'_, M> {
             )?;
         }
         self.disarm_marker();
+        self.undecorate(round);
         self.content_top = outer_top;
         if contained {
             self.leave_context(&style);
@@ -2814,6 +2846,7 @@ impl<M: Metrics> Builder<'_, M> {
                         }
                         let end = table::misparented_run(children, index);
                         self.budget.spend_box()?;
+                        let round = self.decorate_broken(&flattened, index)?;
                         self.misparented(
                             node,
                             &children[index..end],
@@ -2822,6 +2855,7 @@ impl<M: Metrics> Builder<'_, M> {
                             depth,
                             avoid,
                         )?;
+                        self.undecorate(round);
                         wrapped_until = end;
                         continue;
                     }
@@ -2860,7 +2894,9 @@ impl<M: Metrics> Builder<'_, M> {
                         if child_style.display == Display::ListItem {
                             ordinal += 1;
                         }
+                        let round = self.decorate_broken(&flattened, index)?;
                         self.block(child, content_width, content_x, depth + 1, avoid, here)?;
+                        self.undecorate(round);
                     } else {
                         run.push(index);
                     }
@@ -2895,6 +2931,7 @@ impl<M: Metrics> Builder<'_, M> {
     ) -> Result<(), Refusal> {
         let mut pieces = Vec::new();
         let mut collapser = Collapser::new();
+        let round = self.decorate_lines(style)?;
         self.lead_with_marker(&mut pieces);
         let text = collapser.push_transformed(source, style.white_space, style.text_transform);
         pieces.push(Piece {
@@ -2906,7 +2943,9 @@ impl<M: Metrics> Builder<'_, M> {
             generated: false,
             embeddings: Arc::default(),
             level: Level::default(),
+            decorations: Arc::clone(&self.decorations),
         });
+        self.decorations = round;
         self.lines(&pieces, style, block, content_x, content_width)
     }
 
@@ -2920,7 +2959,8 @@ impl<M: Metrics> Builder<'_, M> {
     /// of their own, and the block is a block between them. The text keeps its
     /// own computed style and anchor, and each child is kept with the boxes
     /// that it was in, which its parts of the line are still in
-    /// ([`Builder::inline_context`]); what is lost is the inline box's own box — a
+    /// ([`Builder::inline_context`]) and whose lines go with the text of the
+    /// block as well; what is lost is the inline box's own box — a
     /// background, border or horizontal margin on the `<span>` — which this
     /// build does not draw on an inline box in any case.
     ///
@@ -3039,6 +3079,7 @@ impl<M: Metrics> Builder<'_, M> {
         depth: usize,
     ) -> Result<(), Refusal> {
         let mut pieces = Vec::new();
+        let round = self.decorate_lines(style)?;
         self.lead_with_marker(&mut pieces);
         let mut collapser = Collapser::new();
         let mut opened: Vec<(usize, Box<Consumed>, OpenInline)> = Vec::new();
@@ -3057,7 +3098,7 @@ impl<M: Metrics> Builder<'_, M> {
                         continue;
                     };
                     let own = self.consumed_apart(node);
-                    let open = self.open_inline(&own, node.anchor, around(&opened, style));
+                    let open = self.open_inline(&own, node.anchor, around(&opened, style))?;
                     opened.push((broken, own, open));
                 }
             }
@@ -3077,7 +3118,100 @@ impl<M: Metrics> Builder<'_, M> {
         for (.., open) in opened.into_iter().rev() {
             self.close_inline(open);
         }
+        self.decorations = round;
         self.lines(&pieces, style, block, content_x, content_width)
+    }
+
+    /// The lines that go with what is laid out next with `own` over them.
+    fn with_line(&mut self, own: Decorating) -> Result<Arc<[Decorating]>, Refusal> {
+        let others = self.decorations.iter().copied();
+        let others = others.filter(|other| !other.hidden_by(&own));
+        let now: Arc<[Decorating]> = others.chain([own]).collect();
+        self.budget.spend_layout(now.len() - 1)?;
+        Ok(now)
+    }
+
+    /// What is laid out next is in the block-level or internal table `boxes` too, the
+    /// outermost first, or in inline ones that a block has broken: their lines go with its
+    /// text. What went with it is handed back, for [`Builder::undecorate`]; `None` where no
+    /// box has a line.
+    #[inline(never)]
+    fn decorate<'n>(
+        &mut self,
+        boxes: impl IntoIterator<Item = &'n BoxNode>,
+    ) -> Result<Option<Arc<[Decorating]>>, Refusal> {
+        let mut round = None;
+        for node in boxes {
+            if node.style.text_decoration == TextDecoration::None {
+                continue;
+            }
+            let now = self.with_line(Decorating {
+                line: node.style.text_decoration,
+                color: node.style.color,
+                // That of the block container whose lines of text they are
+                // ([`Builder::decorate_lines`]).
+                font_size: 0.0,
+                level: Level::default(),
+            })?;
+            let before = std::mem::replace(&mut self.decorations, now);
+            round.get_or_insert(before);
+        }
+        Ok(round)
+    }
+
+    /// The same, of the inline boxes that the one at `at` of `children` breaks.
+    #[inline(never)]
+    fn decorate_broken(
+        &mut self,
+        children: &Flattened<'_>,
+        at: usize,
+    ) -> Result<Option<Arc<[Decorating]>>, Refusal> {
+        let chain = children.chain(children.within(at));
+        self.budget.spend_layout(chain.len())?;
+        let broken = chain.iter().filter_map(|&at| children.broken.get(at));
+        self.decorate(broken.map(|(node, _)| *node))
+    }
+
+    /// What was laid out in the boxes of a [`Builder::decorate`] is done with.
+    fn undecorate(&mut self, round: Option<Arc<[Decorating]>>) {
+        if let Some(round) = round {
+            self.decorations = round;
+        }
+    }
+
+    /// The lines of text of a block `container` begin: what the blocks round them draw is
+    /// drawn as the letters of the `container` have it. What went with what is round them is
+    /// handed back.
+    fn decorate_lines(&mut self, container: &Consumed) -> Result<Arc<[Decorating]>, Refusal> {
+        if self.decorations.is_empty() {
+            return Ok(Arc::default());
+        }
+        self.budget.spend_layout(self.decorations.len() - 1)?;
+        let own = self.decorations.iter().map(|block| Decorating {
+            font_size: container.font_size,
+            ..*block
+        });
+        let own = own.collect();
+        Ok(std::mem::replace(&mut self.decorations, own))
+    }
+
+    /// The lines that go with what is in an inline box of `style` that stands at `level`,
+    /// where it has one of its own.
+    fn decorated(
+        &mut self,
+        style: &Consumed,
+        level: Level,
+    ) -> Result<Option<Arc<[Decorating]>>, Refusal> {
+        if style.text_decoration == TextDecoration::None {
+            return Ok(None);
+        }
+        let own = Decorating {
+            line: style.text_decoration,
+            color: style.color,
+            font_size: style.font_size,
+            level,
+        };
+        self.with_line(own).map(Some)
     }
 
     /// An inline box is opened round what is gathered next, in the box `around` it: what is
@@ -3086,13 +3220,14 @@ impl<M: Metrics> Builder<'_, M> {
     ///
     /// Neither is so of a box that is no inline one. A block container's `embed` and
     /// `isolate` do nothing and its `plaintext` is its paragraphs' (see [`Builder::line`]),
-    /// and the `vertical-align` of a cell is of the cell in its row.
+    /// and the `vertical-align` of a cell is of the cell in its row. The line that the box
+    /// draws goes with all of its text.
     fn open_inline(
         &mut self,
         style: &Consumed,
         anchor: Option<u32>,
         around: Around<'_>,
-    ) -> OpenInline {
+    ) -> Result<OpenInline, Refusal> {
         let embedding = (!style.is_block_level())
             .then(|| embedding_of(style, anchor))
             .flatten()
@@ -3100,13 +3235,16 @@ impl<M: Metrics> Builder<'_, M> {
         if let Some(embedding) = embedding {
             self.embeddings.push(embedding);
         }
-        OpenInline {
-            level: match style.display {
-                Display::Inline => self.level_of(style, None, around),
-                _ => around.level,
-            },
+        let level = match style.display {
+            Display::Inline => self.level_of(style, None, around),
+            _ => around.level,
+        };
+        let now = self.decorated(style, level)?;
+        Ok(OpenInline {
+            level,
             embedded: embedding.is_some(),
-        }
+            round: now.map(|now| std::mem::replace(&mut self.decorations, now)),
+        })
     }
 
     /// An inline box is closed ([`Builder::open_inline`]).
@@ -3114,6 +3252,7 @@ impl<M: Metrics> Builder<'_, M> {
         if open.embedded {
             self.embeddings.pop();
         }
+        self.undecorate(open.round);
     }
 
     /// Where an inline-level box of `style` stands on its line, from where the box `around`
@@ -3247,9 +3386,11 @@ impl<M: Metrics> Builder<'_, M> {
             // its `display` is `inline`, `inline-block` or anything else the
             // block dispatch did not claim first, and every formula.
             Content::Replaced(_) | Content::Math(_) => {}
-            Content::Text(source) => self.gather_text(node, source, style, around, out, collapser),
+            Content::Text(source) => {
+                self.gather_text(node, source, style, around, out, collapser)?;
+            }
             Content::Children(children) => {
-                let open = self.open_inline(&style, node.anchor, around);
+                let open = self.open_inline(&style, node.anchor, around)?;
                 let inside = Around {
                     style: &style,
                     level: open.level,
@@ -3290,12 +3431,14 @@ impl<M: Metrics> Builder<'_, M> {
         around: Around<'_>,
         out: &mut Vec<Piece>,
         collapser: &mut Collapser,
-    ) {
+    ) -> Result<(), Refusal> {
         let text = collapser.push_transformed(source, style.white_space, style.text_transform);
         if text.is_empty() {
-            return;
+            return Ok(());
         }
         let level = self.level_of(&style, None, around);
+        let decorations = self.decorated(&style, level)?;
+        let decorations = decorations.unwrap_or_else(|| self.decorations.clone());
         out.push(Piece {
             text,
             style: *style,
@@ -3305,7 +3448,9 @@ impl<M: Metrics> Builder<'_, M> {
             generated: false,
             embeddings: self.embeddings.shared(),
             level,
+            decorations,
         });
+        Ok(())
     }
 
     /// The next document-order stamp. See [`Builder::sequence`].
@@ -3404,7 +3549,7 @@ impl<M: Metrics> Builder<'_, M> {
         }
         let outer_width = self.float_width(node, style, containing, depth, avoid, false)?;
         self.holder = self.holds(containing);
-        let sub = self.sublayout(node, outer_width, depth, avoid)?;
+        let sub = self.apart(node, outer_width, depth, avoid)?;
         self.place_float(style, sub, outer_width, (cb_left, containing))
     }
 
@@ -3561,7 +3706,7 @@ impl<M: Metrics> Builder<'_, M> {
 
         self.placed = true;
         self.holder = Some(Holder::Wide(against.width));
-        let sub = self.sublayout(node, outer_width, depth, avoid)?;
+        let sub = self.apart(node, outer_width, depth, avoid)?;
         self.place_positioned(style, sub, outer_width, &against, x);
         Ok(())
     }
@@ -3683,6 +3828,8 @@ impl<M: Metrics> Builder<'_, M> {
             generated: false,
             embeddings: self.embeddings.shared(),
             level: self.level_of(style, Some(&atomic), around),
+            // What is in it has the lines of the boxes that are in it, and no others.
+            decorations: Arc::default(),
             atomic: Some(atomic),
         });
     }
@@ -3696,7 +3843,7 @@ impl<M: Metrics> Builder<'_, M> {
         width: f64,
         depth: usize,
     ) -> Result<Atomic, Refusal> {
-        let sub = self.sublayout(node, width, depth, false)?;
+        let sub = self.apart(node, width, depth, false)?;
         Ok(one_thing(sub, style.is_flex(), width))
     }
 
@@ -3971,6 +4118,23 @@ impl<M: Metrics> Builder<'_, M> {
         avoid: bool,
     ) -> Result<Sublayout, Refusal> {
         self.subflow(node, None, None, measure, depth, avoid)
+    }
+
+    /// [`Builder::sublayout`], of what the lines of the text round it do not go with: a float,
+    /// what is out of the flow and what stands in it as one box. CSS 2.2 §16.3.1: they *"are
+    /// not propagated to floating and absolutely positioned descendants, nor to the contents
+    /// of atomic inline-level descendants"*.
+    fn apart(
+        &mut self,
+        node: &BoxNode,
+        measure: f64,
+        depth: usize,
+        avoid: bool,
+    ) -> Result<Sublayout, Refusal> {
+        let round = std::mem::take(&mut self.decorations);
+        let laid = self.sublayout(node, measure, depth, avoid);
+        self.decorations = round;
+        laid
     }
 
     /// The same, for a box whose **own** box model has already been paid.
@@ -4334,14 +4498,18 @@ impl<M: Metrics> Builder<'_, M> {
         let mut laid: Vec<Option<Sublayout>> = (0..grid.slots.len()).map(|_| None).collect();
         for &at in &document {
             let slot = grid.slots[at];
-            let cell = &tree.groups[slot.group].rows[slot.row].cells[slot.cell];
+            let group = &tree.groups[slot.group];
+            let row = &group.rows[slot.row];
+            let cell = &row.cells[slot.cell];
             let width = span_width(&slot);
             self.cell = Some(CellPass {
                 width: Some(width),
                 borders: borders[at],
             });
             self.holder = self.holds(content_width);
+            let round = self.decorate(group.node.into_iter().chain(row.node))?;
             laid[at] = Some(self.sublayout(cell.content.node(), width, depth + 1, avoid)?);
+            self.undecorate(round);
         }
 
         // **§17.5.3's `vertical-align`, which is where the property does most
@@ -6054,12 +6222,15 @@ impl<M: Metrics> Builder<'_, M> {
             generated: true,
             embeddings: Arc::default(),
             level: Level::default(),
+            decorations: Arc::default(),
         });
     }
 
-    /// The armed `inside` marker, at the head of an inline formatting context.
+    /// The armed `inside` marker, at the head of an inline formatting context, with whose
+    /// first line the lines of the blocks round it go as well.
     fn lead_with_marker(&mut self, pieces: &mut Vec<Piece>) {
-        if let Some(marker) = self.inside_marker.take() {
+        if let Some(mut marker) = self.inside_marker.take() {
+            marker.decorations = Arc::clone(&self.decorations);
             pieces.insert(0, marker);
         }
     }
@@ -6073,10 +6244,11 @@ impl<M: Metrics> Builder<'_, M> {
         content_x: f64,
         content_width: f64,
     ) -> Result<(), Refusal> {
-        let Some(marker) = self.inside_marker.take() else {
-            return Ok(());
-        };
-        self.lines(&[marker], style, block, content_x, content_width)
+        let mut pieces = Vec::new();
+        let round = self.decorate_lines(style)?;
+        self.lead_with_marker(&mut pieces);
+        self.decorations = round;
+        self.lines(&pieces, style, block, content_x, content_width)
     }
 
     /// A `list-item`'s marker, on the first line of its own box.
@@ -6141,7 +6313,7 @@ impl<M: Metrics> Builder<'_, M> {
                         bidi_line_rtl: false,
                         hyphenated: false,
                         color: style.color,
-                        decoration: style.text_decoration,
+                        decorations: own_decoration(style),
                         painted: style.visible,
                         letter_spacing: 0.0,
                         word_spacing: 0.0,
@@ -6309,7 +6481,7 @@ impl<M: Metrics> Builder<'_, M> {
             let hyphenated = !hard
                 && end < content.len()
                 && ends_in_hyphen(&content, &spans, pieces, &automatic, end);
-            self.line(
+            let drawn = self.line(
                 &content,
                 &spans,
                 pieces,
@@ -6321,6 +6493,7 @@ impl<M: Metrics> Builder<'_, M> {
                 (justify, (paragraph, paragraph_number), hyphenated),
                 lines_here,
             );
+            self.budget.spend_layout(drawn)?;
             lines_here += 1;
             first_line = false;
             paragraph_starts = hard
@@ -6943,7 +7116,8 @@ impl<M: Metrics> Builder<'_, M> {
         (start + offset, start + length)
     }
 
-    /// Emits one line box.
+    /// Emits one line box. How many lines are drawn with its text beyond the one that each
+    /// run has as a rule is handed back.
     #[allow(clippy::too_many_arguments)]
     fn line(
         &mut self,
@@ -6957,7 +7131,7 @@ impl<M: Metrics> Builder<'_, M> {
         (start, end): (usize, usize),
         (justify, (paragraph, paragraph_number), hyphenated): (bool, (Option<bool>, usize), bool),
         index_in_block: usize,
-    ) {
+    ) -> usize {
         // CSS 2.2 §10.8.1's strut: every line box carries the block
         // container's own font and `line-height`, whether or not any text on it
         // uses them. Without it an empty line has no height and a line of small
@@ -6974,7 +7148,7 @@ impl<M: Metrics> Builder<'_, M> {
         // the shift a run knows now goes into `TextRun::y`, which [`LineBox`]
         // documents as relative to the baseline, and that of what is in a box
         // which has one of the two is decided below.
-        let mut levels: Vec<Level> = Vec::new();
+        let mut placed: Vec<&Piece> = Vec::new();
         let mut subtrees = OnLine::default();
         // §9.2.2's atomic boxes, gathered beside the runs and given their `x`
         // in the same pass that gives the runs theirs.
@@ -7026,7 +7200,7 @@ impl<M: Metrics> Builder<'_, M> {
                 }
                 Some(subtree) => subtrees.reach(subtree, over - shift, under + shift),
             }
-            levels.push(level);
+            placed.push(&pieces[*index]);
             // An atomic box is placed, not set: no run, no glyph, and a width
             // that is the box's. Its `x` is filled in by the alignment pass
             // below, in the same order the runs are.
@@ -7110,10 +7284,27 @@ impl<M: Metrics> Builder<'_, M> {
                 true => above = above.max(over + under - below),
             }
         }
-        for (run, level) in runs.iter_mut().zip(&levels) {
-            if let Some(subtree) = level.subtree {
-                run.y = subtrees.baseline(subtree, above, below) + level.shift;
+        let baseline = |level: Level| match level.subtree {
+            Some(subtree) => subtrees.baseline(subtree, above, below) + level.shift,
+            None => level.shift,
+        };
+        let mut drawn = 0;
+        for (run, piece) in runs.iter_mut().zip(&placed) {
+            run.y = baseline(piece.level);
+            if piece.decorations.is_empty() {
+                continue;
             }
+            drawn += piece.decorations.len() - 1;
+            run.decorations = piece
+                .decorations
+                .iter()
+                .map(|decorating| Decoration {
+                    line: decorating.line,
+                    color: decorating.color,
+                    font_size: decorating.font_size,
+                    y: baseline(decorating.level) - run.y,
+                })
+                .collect();
         }
 
         // §6's alignment. Justification distributes the slack over the spaces
@@ -7243,6 +7434,7 @@ impl<M: Metrics> Builder<'_, M> {
         // rise above a line box that already holds earlier content.
         self.ceiling_line = self.ceiling_line.max(self.y);
         self.emit(height, ItemKind::Line(Box::new(line)), true);
+        drawn
     }
 }
 
@@ -8655,8 +8847,22 @@ pub(crate) fn restamp(items: &mut [Item], after: usize) -> usize {
     last - first + 1
 }
 
+/// The line that an element's own style draws with its text, on the text's baseline and as its
+/// letters have it: that of what no other box's lines go with.
+pub(crate) fn own_decoration(style: &Consumed) -> Arc<[Decoration]> {
+    match style.text_decoration {
+        TextDecoration::None => Arc::default(),
+        line => Arc::new([Decoration {
+            line,
+            color: style.color,
+            font_size: style.font_size,
+            y: 0.0,
+        }]),
+    }
+}
+
 /// A run of `text`, `width` wide, in an element's style: at nought, on its
-/// baseline, in no paragraph, and no element's.
+/// baseline, in no paragraph, and no element's, with no line drawn with it.
 pub(crate) fn run_of(style: &Consumed, text: String, width: f64) -> TextRun {
     TextRun {
         x: 0.0,
@@ -8681,7 +8887,7 @@ pub(crate) fn run_of(style: &Consumed, text: String, width: f64) -> TextRun {
         bidi_line_rtl: false,
         hyphenated: false,
         color: style.color,
-        decoration: style.text_decoration,
+        decorations: Arc::default(),
         painted: style.visible,
         letter_spacing: style.letter_spacing,
         word_spacing: style.word_spacing,

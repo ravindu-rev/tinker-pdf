@@ -595,7 +595,10 @@ impl Engine<'_> {
             decorate(node, &style, content, &edges, (x, y), out);
         }
         for ink in ink {
-            let run = |text: String| crate::flow::run_of(&style, text, ink.width);
+            let run = |text: String| TextRun {
+                decorations: crate::flow::own_decoration(&style),
+                ..crate::flow::run_of(&style, text, ink.width)
+            };
             let (run, math) = match ink.drawn {
                 Drawn::Text(text) => (run(text), MathRun::Text),
                 Drawn::Unseen(text) => {
