@@ -401,7 +401,7 @@ fn texts_beside<'t>(kids: &'t [StructKid], out: &mut Vec<&'t StructKid>) {
 }
 
 /// The character of `text` at `at`.
-fn char_at(text: &TextPage, at: TextPosition) -> Option<&TextChar> {
+pub(crate) fn char_at(text: &TextPage, at: TextPosition) -> Option<&TextChar> {
     text.blocks()
         .get(at.block)
         .and_then(|block| block.lines.get(at.line))

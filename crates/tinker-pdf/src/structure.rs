@@ -28,6 +28,7 @@
 mod repair;
 pub use repair::{check, repair, StructureCheck, StructureFault, StructureFaultKind};
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -743,7 +744,7 @@ impl StructureTree {
 
     /// The characters of `page`, the text of page `index`, for the content
     /// references that claim them.
-    pub(crate) fn claims(&self, index: u32, page: &TextPage) -> Claims {
+    pub(crate) fn claims<'p>(&self, index: u32, page: &'p TextPage) -> Claims<'p> {
         let mut drawn: BTreeMap<SequenceKey, Vec<TextPosition>> = BTreeMap::new();
         for (block, lines) in page.blocks().iter().enumerate() {
             for (line, chars) in lines.lines.iter().enumerate() {
@@ -760,6 +761,7 @@ impl StructureTree {
         Claims {
             index,
             unpaged_is_here: self.page_count <= 1,
+            page,
             drawn: Sequences::of(drawn),
         }
     }
@@ -2834,17 +2836,29 @@ impl<T> Sequences<T> {
 
 /// The characters of a page for the content references that claim them: which
 /// glyphs an element is drawn with, whatever it states they say.
-pub(crate) struct Claims {
+pub(crate) struct Claims<'p> {
     index: u32,
     unpaged_is_here: bool,
+    page: &'p TextPage,
+    /// What each sequence draws: nothing where a reference has claimed it.
     drawn: Sequences<Vec<TextPosition>>,
 }
 
-impl Claims {
-    /// The characters the content reference `kid` claims, in the page's order:
-    /// none where another claimed them before it, since a sequence is one
-    /// element's (14.7.4.2), and `None` where it names another page.
-    pub(crate) fn take(&mut self, kid: &StructKid) -> Option<Vec<TextPosition>> {
+/// What a content reference claims of a page.
+#[derive(Default)]
+pub(crate) struct Claimed<'p> {
+    /// The characters its sequence draws, in the page's order.
+    pub(crate) drawn: Vec<TextPosition>,
+    /// What the sequence's property list states that it says (14.9.4), where no
+    /// character it draws has that: one drawn by lines, or by an image.
+    pub(crate) stated: Option<&'p str>,
+}
+
+impl<'p> Claims<'p> {
+    /// What the content reference `kid` claims: nothing where another claimed it
+    /// before, since a sequence is one element's (14.7.4.2), and `None` where it
+    /// names another page.
+    pub(crate) fn take(&mut self, kid: &StructKid) -> Option<Claimed<'p>> {
         let StructKid::Content {
             page,
             mcid,
@@ -2852,19 +2866,25 @@ impl Claims {
             stream_owner,
         } = kid
         else {
-            return Some(Vec::new());
+            return Some(Claimed::default());
         };
         if *page != Some(self.index) && !(page.is_none() && self.unpaged_is_here) {
             return None;
         }
         let (key, _) = self.drawn.named(*mcid, *stream, *stream_owner);
-        Some(
-            self.drawn
-                .held
-                .get_mut(&key)
-                .map(std::mem::take)
-                .unwrap_or_default(),
-        )
+        let held = self.drawn.held.entry(key);
+        let is_claimed = matches!(&held, Entry::Occupied(held) if held.get().is_empty());
+        let drawn = std::mem::take(held.or_default());
+        let (owner, stream, mcid) = key;
+        let list = self.page.mcid_props.get(&(stream, mcid));
+        let list = list.filter(|_| owner == 0 && !is_claimed);
+        let has_it =
+            |at: &TextPosition| math::char_at(self.page, *at).is_some_and(|c| c.stated.is_some());
+        let stated = list.and_then(|list| list.actual_text.as_deref());
+        Some(Claimed {
+            stated: stated.filter(|_| !drawn.iter().any(has_it)),
+            drawn,
+        })
     }
 }
 
@@ -3838,13 +3858,13 @@ trailer\n<< /Size 14 /Root 1 0 R >>\n%%EOF\n",
                     .text
                     .clone()
             };
-            Some(claims.take(kid)?.iter().map(of).collect())
+            Some(claims.take(kid)?.drawn.iter().map(of).collect())
         };
         let found: Vec<Option<String>> = references.iter().map(&mut read).collect();
         let expected = ["ab", "cd", "fg", "h", ""].map(|text| Some(text.to_owned()));
         assert_eq!(found, expected);
         assert_eq!(read(&references[0]), Some(String::new()));
-        assert_eq!(tree.claims(1, &text).take(references[0]), None);
+        assert!(tree.claims(1, &text).take(references[0]).is_none());
     }
 
     /// One walk of the tree gives each sequence its place, in the order the

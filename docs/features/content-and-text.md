@@ -3177,18 +3177,19 @@ the page draws, and `MathOptions::hide_structure` reads them all so.
 Its `tree` is the formula as Presentation MathML, a `MathElement` of a name,
 attributes and either text or children from its `math` down, and
 `MathZone::mathml()` the same as markup. A stated formula's is what its elements
-state. An inferred one's is built from the glyphs' sizes and places: its tokens,
-each letter in the style of its face; the scripts that hang on them, after a
-base or before it, one over the other, and scripts of scripts; what a delimiter
-and its partner enclose; fractions, and radicals with their index; the limits
-over and under a large operator, a function's name or anything else; the marks,
-arrows, braces and lines over a letter or a row and under it; and between two
-delimiters as tall as their rows, or after one that nothing closes, a matrix,
-the cases of a value and a row over another with no bar, as a binomial has. Each
-of them nests in any other. A formula with a bar that is part of nothing, or of
-several rows that no delimiter stands about, has no `tree`. `math::canonical`
-writes MathML in a form that is the same for two formulas drawn alike, and names
-what it leaves out to do so.
+state, a sign that is drawn by lines and no glyph what its marked content's
+`/ActualText` says it is. An inferred one's is built from the glyphs' sizes and
+places: its tokens, each letter in the style of its face; the scripts that hang
+on them, after a base or before it, one over the other, and scripts of scripts;
+what a delimiter and its partner enclose; fractions, and radicals with their
+index; the limits over and under a large operator, a function's name or anything
+else; the marks, arrows, braces and lines over a letter or a row and under it;
+and between two delimiters as tall as their rows, or after one that nothing
+closes, a matrix, the cases of a value and a row over another with no bar, as a
+binomial has. Each of them nests in any other. A formula with a bar that is part
+of nothing, or of several rows that no delimiter stands about, has no `tree`.
+`math::canonical` writes MathML in a form that is the same for two formulas
+drawn alike, and names what it leaves out to do so.
 
 `MathZone::latex()` writes that form as LaTeX, between `\[` and `\]` where the
 formula is displayed and `\(` and `\)` where it is not, so a formula its page

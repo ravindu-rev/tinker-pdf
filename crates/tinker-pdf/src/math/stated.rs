@@ -8,7 +8,7 @@ use tinker_pdf_content::{TextPage, TextPosition};
 use super::element::{is_token, MathElement, Nested};
 use super::units::mathematical;
 use super::{char_at, is_beside};
-use crate::structure::{Claims, StructElement, StructKid};
+use crate::structure::{Claimed, Claims, StructElement, StructKid};
 use crate::MATHML_NAMESPACE;
 
 /// What a page has of a formula its structure tree states.
@@ -29,12 +29,13 @@ pub(super) fn read(
     formula: &StructElement,
     math: &StructElement,
     text: &TextPage,
-    claims: &mut Claims,
+    claims: &mut Claims<'_>,
 ) -> Statement {
     let mut reader = Reader {
         text,
         claims,
         here: Vec::new(),
+        found: 0,
         elsewhere: 0,
         deep: false,
     };
@@ -55,20 +56,22 @@ pub(super) fn read(
     }
 }
 
-struct Reader<'a> {
+struct Reader<'a, 'p> {
     text: &'a TextPage,
-    claims: &'a mut Claims,
+    claims: &'a mut Claims<'p>,
     /// The characters claimed so far.
     here: Vec<TextPosition>,
+    /// How many references have been to something of the page.
+    found: usize,
     /// How many references have been to other pages.
     elsewhere: usize,
     deep: bool,
 }
 
-impl Reader<'_> {
+impl Reader<'_, '_> {
     /// `element` and what it holds; `None` where other pages draw all of it.
     fn element(&mut self, element: &StructElement) -> Option<Nested> {
-        let before = (self.here.len(), self.elsewhere);
+        let before = (self.found, self.elsewhere);
         let known =
             element.namespace.as_deref() == Some(MATHML_NAMESPACE) && is_name(&element.raw_type);
         // What is no element of the language groups what it holds.
@@ -107,8 +110,8 @@ impl Reader<'_> {
                 }
             }
         }
-        let (here, elsewhere) = before;
-        if self.here.len() == here && self.elsewhere > elsewhere {
+        let (found, elsewhere) = before;
+        if self.found == found && self.elsewhere > elsewhere {
             return None;
         }
         Some(if name == "math" {
@@ -132,7 +135,8 @@ impl Reader<'_> {
     }
 
     /// What `kids` say, added to `out`: the characters they draw on the page,
-    /// or what an element states they are (14.9.4).
+    /// or what an element, or a sequence's property list, states they are
+    /// (14.9.4).
     fn characters(&mut self, kids: &[StructKid], out: &mut String) {
         for kid in kids {
             match kid {
@@ -142,10 +146,14 @@ impl Reader<'_> {
                     out.push_str(element.actual_text.as_ref().unwrap_or(&drawn));
                 }
                 StructKid::Content { .. } => match self.claims.take(kid) {
-                    Some(places) => {
-                        let read = places.iter().filter_map(|at| char_at(self.text, *at));
-                        out.extend(read.map(|c| mathematical(&c.text)));
-                        self.here.extend(places);
+                    Some(Claimed { drawn, stated }) => {
+                        let read = drawn.iter().filter_map(|at| char_at(self.text, *at));
+                        match stated {
+                            Some(stated) => out.push_str(&mathematical(stated)),
+                            None => out.extend(read.map(|c| mathematical(&c.text))),
+                        }
+                        self.found += usize::from(stated.is_some() || !drawn.is_empty());
+                        self.here.extend(drawn);
                     }
                     None => self.elsewhere += 1,
                 },

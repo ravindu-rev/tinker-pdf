@@ -1821,6 +1821,33 @@ fn a_formula_over_two_pages_is_read_on_each() {
     );
 }
 
+/// A structure element of the page of [`tagged`].
+fn element(kind: &str, kids: &str, entries: &str) -> String {
+    format!("<< /Type /StructElem /S /{kind} /Pg 3 0 R /K [{kids}] {entries} >>")
+}
+
+/// One of MathML's.
+fn mathml(kind: &str, kids: &str, entries: &str) -> String {
+    element(kind, kids, &format!("/NS 7 0 R {entries}"))
+}
+
+/// A page that draws `content`, with a font `R`, and whose structure tree is `tree`.
+fn tagged(content: &str, tree: &str) -> Document {
+    file(&[
+        b"<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /StructTreeRoot 6 0 R >>"
+            .to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R \
+          /Resources << /Font << /R 5 0 R >> >> >>"
+            .to_vec(),
+        stream("", content.as_bytes()),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>"
+            .to_vec(),
+        format!("<< /Type /StructTreeRoot /K [{tree}] /Namespaces [7 0 R] >>").into_bytes(),
+        b"<< /Type /Namespace /NS (http://www.w3.org/1998/Math/MathML) >>".to_vec(),
+    ])
+}
+
 /// What stands beside the mathematics in a formula's element as a text of its
 /// own, the number of an equation or its caption, is none of its characters, and
 /// a formula in that text is one by itself. Whatever else stands there draws it.
@@ -1831,12 +1858,6 @@ fn a_formulas_number_and_caption_are_none_of_its_characters() {
                    100 0 Td /Lbl << /MCID 3 >> BDC (\\(7\\)) Tj EMC \
                    -100 -20 Td /Caption << /MCID 4 >> BDC (the value of ) Tj EMC \
                    /mi << /MCID 5 >> BDC (y) Tj EMC ET";
-    let element = |kind: &str, kids: &str, entries: &str| {
-        format!("<< /Type /StructElem /S /{kind} /Pg 3 0 R /K [{kids}] {entries} >>")
-    };
-    let mathml = |kind: &str, kids: &str, entries: &str| {
-        element(kind, kids, &format!("/NS 7 0 R {entries}"))
-    };
     let tokens = [
         mathml("mi", "0", ""),
         mathml("mo", "1", ""),
@@ -1851,19 +1872,7 @@ fn a_formulas_number_and_caption_are_none_of_its_characters() {
         element("Caption", &format!("4 {inner}"), ""),
     ];
     let tree = element("Formula", &kids.concat(), "");
-    let document = file(&[
-        b"<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /StructTreeRoot 6 0 R >>"
-            .to_vec(),
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R \
-          /Resources << /Font << /R 5 0 R >> >> >>"
-            .to_vec(),
-        stream("", content.as_bytes()),
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>"
-            .to_vec(),
-        format!("<< /Type /StructTreeRoot /K {tree} /Namespaces [7 0 R] >>").into_bytes(),
-        b"<< /Type /Namespace /NS (http://www.w3.org/1998/Math/MathML) >>".to_vec(),
-    ]);
+    let document = tagged(content, &tree);
     assert_eq!(
         stated_trees(&document, 0),
         [
@@ -1877,6 +1886,31 @@ fn a_formulas_number_and_caption_are_none_of_its_characters() {
     assert_eq!(drawn, ["x=1", "y"]);
     let (_, _, right, _) = zones[0].quad.bounds();
     assert!(right < 172.0, "its number is drawn at 172, not {right}");
+}
+
+/// A sign that lines draw, and no glyph, says what its sequence's property list
+/// states of it, once however often it is claimed; a glyph that has a stated text
+/// says that text and no more.
+#[test]
+fn a_sign_drawn_by_lines_says_what_its_sequence_states() {
+    let content = "BT /R 12 Tf 72 700 Td /mi << /MCID 0 >> BDC (x) Tj EMC ET \
+                   /mo << /MCID 1 /ActualText (=) >> BDC 80 702 6 .5 re 80 705 6 .5 re f EMC \
+                   BT /R 12 Tf 90 700 Td /mn << /MCID 2 >> BDC (1) Tj EMC \
+                   /mo << /MCID 3 /ActualText <FEFF2264> >> BDC (!) Tj EMC \
+                   /mi << /MCID 4 >> BDC (y) Tj EMC ET";
+    let tokens = [
+        mathml("mi", "0", ""),
+        mathml("mo", "1 1", ""),
+        mathml("mn", "2", ""),
+        mathml("mo", "3 1", ""),
+        mathml("mi", "4", ""),
+    ];
+    let formula = element("Formula", &mathml("math", &tokens.concat(), ""), "");
+    let document = tagged(content, &formula);
+    assert_eq!(
+        stated_trees(&document, 0),
+        ["<math><mi>x</mi><mo>=</mo><mn>1</mn><mo>≤</mo><mi>y</mi></math>"]
+    );
 }
 
 /// Glyphs heaped on one another are not compared for ever: the page's
