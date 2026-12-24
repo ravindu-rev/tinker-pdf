@@ -286,15 +286,16 @@ impl Treatment {
         let Some(mut stages) = stages(&stream.dict, names, lookup) else {
             return treatment;
         };
-        let at = crypt.and_then(|crypt| stages.iter().position(|stage| stage.name == crypt));
         let mut is_named = false;
-        if let Some((at, stage)) = at.and_then(|at| Some((at, stages.get(at)?))) {
+        let is_crypt = |stage: &Stage| Some(stage.name) == crypt;
+        if let Some(stage) = stages.iter().find(|stage| is_crypt(stage)) {
             if is_identity(stage, names, lookup) {
                 treatment.clear = treatment.clear.max(Clear::Data);
             } else if enclosing.has_named {
                 is_named = true;
             } else {
-                stages.remove(at);
+                // With any after it, the first of which would speak in its place.
+                stages.retain(|stage| !is_crypt(stage));
                 treatment.is_restated = true;
             }
         }
@@ -473,6 +474,13 @@ mod tests {
             ),
             (
                 format!("/Filter{theirs}"),
+                without(Clear::Nothing, 1),
+                without(Clear::Nothing, 1),
+                kept(Clear::Nothing),
+            ),
+            // One that names a filter speaks for any after it, and goes with them.
+            (
+                "/Filter[/Crypt/FlateDecode/Crypt]/DecodeParms[<</Name/Theirs>>]".to_string(),
                 without(Clear::Nothing, 1),
                 without(Clear::Nothing, 1),
                 kept(Clear::Nothing),

@@ -911,7 +911,8 @@ mod tests {
     }
 
     /// A file that seals its streams tells one it leaves in the clear by the
-    /// `/Crypt` filter on it, which therefore stays when the rest are undone.
+    /// `/Crypt` filter on it, which therefore stays when the rest are undone:
+    /// first, as 7.4.10 has it, wherever it stood.
     #[test]
     fn a_crypt_filter_stays_in_a_file_that_seals_its_streams() {
         let table = names();
@@ -921,10 +922,20 @@ mod tests {
             undo_filters: true,
             ..WriteOptions::default()
         };
-        let given = "<</Filter[/Crypt/FlateDecode]/DecodeParms[<</Name/Identity>>null]>>";
-        let (dict, bytes) = made(&table, stream(&table, given, &zlib), &undo, true);
-        assert_eq!(dict, "<</Filter /Crypt/DecodeParms <</Name /Identity>>>>");
-        assert!(bytes == text);
+        for (given, wanted) in [
+            (
+                "<</Filter[/Crypt/FlateDecode]/DecodeParms[<</Name/Identity>>null]>>",
+                "<</Filter /Crypt/DecodeParms <</Name /Identity>>>>",
+            ),
+            (
+                "<</Filter[/FlateDecode/JPXDecode/Crypt/Crypt]>>",
+                "<</Filter [/Crypt /JPXDecode]>>",
+            ),
+        ] {
+            let (dict, bytes) = made(&table, stream(&table, given, &zlib), &undo, true);
+            assert_eq!(dict, wanted, "{given}");
+            assert!(bytes == text, "{given}");
+        }
     }
 
     /// A write that undoes and compresses codes a stream anew, and keeps what

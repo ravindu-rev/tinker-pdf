@@ -186,8 +186,8 @@ its filters, its parameters and its bytes, where a filter is none this build
 has, where what a filter leaves is not all of the data or is a guess at some of
 it, and where the data is in a file of its own (7.3.8.2)
 (`a_save_that_undoes_filters_leaves_the_data`). In a file that is encrypted a
-`/Crypt` filter stays, for it says that its stream is in the clear (7.4.10); in
-one that is not it says nothing and goes.
+`/Crypt` filter stays, for it says that its stream is in the clear, and stands
+first as 7.4.10 has it; in one that is not it says nothing and goes.
 
 An image codec codes samples, and to write those takes a reader of images, which
 `tinker-pdf-cos` has not: `DocumentEditor::save` undoes the filters before a

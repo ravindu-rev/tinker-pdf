@@ -25,7 +25,9 @@ impl Undoing {
     ///
     /// An image codec stays, the last of them, with what it is given: what it codes is
     /// samples, and undoing it takes knowing which (8.9.5). So does a `/Crypt` filter where
-    /// the file seals its streams, which is what leaves this one unsealed.
+    /// the file seals its streams, which is what leaves this one unsealed: the first there
+    /// is, which is the one a reader goes by, and ahead of the rest wherever it stood, as
+    /// 7.4.10 has it.
     pub(super) fn of(
         dict: &Dict,
         stages: &[Stage],
@@ -35,32 +37,28 @@ impl Undoing {
         if is_external(dict, how) {
             return None;
         }
-        let mut undoing = Undoing {
-            chain: Vec::with_capacity(stages.len()),
-            left: Vec::new(),
-        };
-        let mut stages = stages.iter().peekable();
-        while let Some(stage) = stages.next() {
+        let (mut undone, mut crypt, mut codec) = (Vec::with_capacity(stages.len()), None, None);
+        for stage in stages {
             if stage.name == chain.crypt {
-                if how.enclosing.is_sealed {
-                    undoing.left.push(stage.clone());
-                }
+                crypt = crypt.or(how.enclosing.is_sealed.then_some(stage));
                 continue;
             }
             let filter = chain.filter(how.names, stage.name)?;
-            if filter.image_codec().is_none() {
-                let parms = how.lookup.look(&stage.parms);
-                let mut scalar = |object: &Object| scalar(object, how.lookup);
-                undoing
-                    .chain
-                    .push(spec(filter, parms.as_dict(), chain, &mut scalar));
-            } else if stages.all(|after| after.name == chain.crypt) {
-                undoing.left.push(stage.clone());
-            } else {
+            if codec.is_some() {
                 return None;
             }
+            if filter.image_codec().is_some() {
+                codec = Some(stage);
+                continue;
+            }
+            let parms = how.lookup.look(&stage.parms);
+            let mut scalar = |object: &Object| scalar(object, how.lookup);
+            undone.push(spec(filter, parms.as_dict(), chain, &mut scalar));
         }
-        Some(undoing)
+        Some(Undoing {
+            chain: undone,
+            left: crypt.into_iter().chain(codec).cloned().collect(),
+        })
     }
 
     /// `data`, the bytes of stream `num`, with the filters undone. `None` where that is not
