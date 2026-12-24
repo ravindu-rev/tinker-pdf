@@ -122,6 +122,10 @@ pub(crate) struct BlockRecord {
     pub first: Option<usize>,
     /// One past the last.
     pub last: usize,
+    /// How many of the items after those are in the box, though it is as high as those
+    /// alone: what is in a table's cell or a flex item, whose record is of a spacer as
+    /// high as the row or the line has it.
+    pub tail: usize,
     /// `background-color`.
     pub background: Color,
     /// `border-*-width`.
@@ -261,6 +265,8 @@ pub(crate) struct LineBox {
     /// Rule D: this line's block container, or one of its ancestors, has
     /// `page-break-inside: avoid`.
     pub avoid_inside: bool,
+    /// Whether a clip above it cut it away whole ([`hide`]).
+    pub hidden: bool,
 }
 
 /// What a formula adds to its line ([`LineBox::math`]).
@@ -1344,6 +1350,7 @@ impl<M: Metrics> Builder<'_, M> {
             width: border_box_width,
             first: None,
             last: 0,
+            tail: 0,
             background: style.background_color,
             border_width: border,
             border_style: style.border_style,
@@ -3074,6 +3081,7 @@ impl<M: Metrics> Builder<'_, M> {
             orphans: style.orphans,
             widows: style.widows,
             avoid_inside: !self.open_avoid.is_empty(),
+            hidden: false,
         };
         self.commit_margin();
         self.ceiling_line = self.ceiling_line.max(self.y);
@@ -4118,6 +4126,7 @@ impl<M: Metrics> Builder<'_, M> {
                     width: style.column_rule_width,
                     first: Some(spacer),
                     last: spacer + 1,
+                    tail: 0,
                     background: style.column_rule_color,
                     border_width: Sides::all(0.0),
                     border_style: Sides::all(BorderStyle::None),
@@ -5018,12 +5027,14 @@ impl<M: Metrics> Builder<'_, M> {
                     kind: ItemKind::Edge,
                 });
                 let base = items.len();
+                let tail = inner.len() + items_of(&floats);
                 for (index, mut record) in records.into_iter().enumerate() {
                     if index == 0 {
                         record.x = cell_x;
                         record.width = cell_width;
                         record.first = Some(spacer);
                         record.last = spacer + 1;
+                        record.tail = tail;
                     } else if let Some(first) = record.first {
                         record.first = Some(first + base);
                         record.last += base;
@@ -6354,6 +6365,7 @@ impl<M: Metrics> Builder<'_, M> {
             // holds exactly the enclosing boxes that avoid, which is the
             // question rule D asks.
             avoid_inside: !self.open_avoid.is_empty(),
+            hidden: false,
         };
         // A line box is content, so every margin adjoining above it is
         // committed here. That is what stops a parent's top margin collapsing
@@ -6715,6 +6727,7 @@ fn decorate(node: &BoxNode, x: f64, width: f64) -> BlockRecord {
         width,
         first: None,
         last: 0,
+        tail: 0,
         background: style.background_color,
         border_width: style.border_width,
         border_style: style.border_style,
@@ -6741,6 +6754,7 @@ fn hide(items: &mut [Item], blocks: &mut [BlockRecord], at: Option<f64>) {
         record.painted = false;
         record.replaced = None;
         record.clip = Clip::NONE;
+        record.first = None;
     }
     for item in items {
         if let Some(y) = at {
@@ -6749,6 +6763,7 @@ fn hide(items: &mut [Item], blocks: &mut [BlockRecord], at: Option<f64>) {
         }
         match &mut item.kind {
             ItemKind::Line(line) => {
+                line.hidden = true;
                 for run in &mut line.runs {
                     run.painted = false;
                 }
@@ -7465,10 +7480,12 @@ fn place_flex_item(
         kind: ItemKind::Edge,
     });
     let base = band.items.len();
+    let tail = inner.len() + items_of(&floats);
     for (index, mut record) in records.into_iter().enumerate() {
         if index == 0 {
             record.first = Some(spacer);
             record.last = spacer + 1;
+            record.tail = tail;
         } else if let Some(first) = record.first {
             record.first = Some(first + base);
             record.last += base;
@@ -7491,6 +7508,11 @@ fn place_flex_item(
         }
         band.items.extend(float.items);
     }
+}
+
+/// How many items the floats of a cell or a flex item come to in the band it is in.
+fn items_of(floats: &[FloatRecord]) -> usize {
+    floats.iter().map(|float| float.items.len()).sum()
 }
 
 fn anonymous_table(parent: &ComputedStyle, run: &[&BoxNode]) -> BoxNode {

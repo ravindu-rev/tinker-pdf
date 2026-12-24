@@ -45,8 +45,8 @@
 use crate::flow::{Abreast, BlockRecord, FloatRecord, Flow, Item, ItemKind, LineBox};
 use crate::style::BoxPaint;
 use crate::{
-    AtomicFragment, BoxFragment, ClipFragment, Layout, Limits, Options, Page, Refusal,
-    ReplacedFragment, Warning,
+    AtomicFragment, BoxFragment, ClipFragment, FrameFragment, Layout, Limits, Options, Page,
+    Refusal, ReplacedFragment, Warning,
 };
 use tinker_pdf_css::property::LengthPercentage;
 
@@ -262,7 +262,7 @@ pub(crate) fn paginate(flow: Flow, options: &Options, limits: &Limits) -> Result
         // A book with nothing in it is one empty page rather than none: a
         // caller that got zero pages would have to invent one, and inventing
         // one is where a page of the wrong size comes from.
-        pages.push(Page::default());
+        pages.push(blank(options));
         return Ok(Layout { pages, warnings });
     }
 
@@ -359,7 +359,9 @@ pub(crate) fn paginate(flow: Flow, options: &Options, limits: &Limits) -> Result
                     from: if from > 0.0 { from } else { f64::NEG_INFINITY },
                     to: end,
                 };
-                let mut built = page(&flow, cursor, at + 1, top, Cutting { at, slice: window });
+                let mut built = blank(options);
+                let cutting = Cutting { at, slice: window };
+                page(&flow, cursor, at + 1, top, cutting, &mut built);
                 outside(
                     &flow,
                     &mut floats,
@@ -417,7 +419,8 @@ pub(crate) fn paginate(flow: Flow, options: &Options, limits: &Limits) -> Result
         } else {
             Cutting::NONE
         };
-        let mut built = page(&flow, cursor, cut.end, top, rest);
+        let mut built = blank(options);
+        page(&flow, cursor, cut.end, top, rest, &mut built);
         // Where the next page's column begins -- and **infinity on the last
         // one**, because there is no next column for a float to belong to and
         // a float below the last line still belongs to the book.
@@ -460,7 +463,7 @@ pub(crate) fn paginate(flow: Flow, options: &Options, limits: &Limits) -> Result
     // exists for, and it renders beautifully.
     let mut top = after;
     while unfinished(&floats, &flow.floats) || unfinished(&placed, &flow.positioned) {
-        let mut built = Page::default();
+        let mut built = blank(options);
         outside(
             &flow,
             &mut floats,
@@ -747,22 +750,115 @@ fn permitted(flow: &Flow, index: usize, tier: Tier) -> Option<Cut> {
     }
 }
 
-/// Builds one page out of a half-open range of flow items.
+/// A page with nothing on it, which has a list of its frames where `options`
+/// ask for one: every function that draws on a page adds to it then.
+fn blank(options: &Options) -> Page {
+    Page {
+        frames: options.framed.then(Vec::new),
+        ..Page::default()
+    }
+}
+
+/// Draws a half-open range of the column's items on one page.
 ///
 /// `cutting` names the one band this page draws only part of, if there is
 /// one, which is the only item a half-open **index** range cannot describe.
-fn page(flow: &Flow, start: usize, end: usize, top: f64, cutting: Cutting) -> Page {
-    let mut out = Page::default();
-    emit(
-        &flow.items,
-        &flow.blocks,
-        start,
-        end,
-        -top,
-        cutting,
-        &mut out,
-    );
-    out
+fn page(flow: &Flow, start: usize, end: usize, top: f64, cutting: Cutting, out: &mut Page) {
+    emit(&flow.items, &flow.blocks, start, end, -top, cutting, out);
+}
+
+/// The box a line is in, for the line's frame.
+#[derive(Clone, Copy, Debug, Default)]
+struct Within {
+    /// The [`BlockRecord::anchor`] of the innermost box with one.
+    anchor: Option<u32>,
+    /// The left edge of the innermost box.
+    x: f64,
+    /// How far its ink is from its place ([`BlockRecord::dy`]).
+    dy: f64,
+}
+
+/// The innermost of `blocks` that each of the items from `start` to `end` is
+/// in, or `outer`, the box they are all in; nothing for a page that says
+/// nothing of its frames.
+fn within(
+    blocks: &[BlockRecord],
+    (start, end): (usize, usize),
+    outer: Within,
+    out: &Page,
+) -> Vec<Within> {
+    if out.frames.is_none() {
+        return Vec::new();
+    }
+    let mut inside = vec![outer; end.saturating_sub(start)];
+    // In tree order, so a box comes after every box that it is in.
+    for block in blocks {
+        let Some(head) = block.first else {
+            continue;
+        };
+        let from = head.max(start) - start;
+        let to = (block.last + block.tail).min(end).saturating_sub(start);
+        for slot in inside.get_mut(from..to).unwrap_or_default() {
+            *slot = Within {
+                anchor: block.anchor.or(slot.anchor),
+                x: block.x,
+                dy: block.dy,
+            };
+        }
+    }
+    inside
+}
+
+/// Lists a line box whose top is at `y` on the page, as far across as what is on
+/// it reaches, and what a formula set on it paints.
+fn frame_line(line: &LineBox, (y, height): (f64, f64), within: Within, out: &mut Page) {
+    let Some(frames) = out.frames.as_mut().filter(|_| !line.hidden) else {
+        return;
+    };
+    let y = y + within.dy;
+    let (mut from, mut to) = (f64::INFINITY, f64::NEG_INFINITY);
+    let mut reach = |x: f64, width: f64| {
+        from = from.min(x).min(x + width);
+        to = to.max(x).max(x + width);
+    };
+    for run in &line.runs {
+        reach(run.x, run.width);
+    }
+    match &line.math {
+        Some(formula) => {
+            reach(formula.right, 0.0);
+            let baseline = y - within.dy + line.baseline;
+            for decoration in &formula.decorations {
+                reach(decoration.x, decoration.width);
+                frames.push(FrameFragment {
+                    x: decoration.x,
+                    y: decoration.y + baseline,
+                    width: decoration.width,
+                    height: decoration.height,
+                    anchor: decoration.anchor,
+                    line: false,
+                });
+            }
+        }
+        None => {
+            for placed in &line.boxes {
+                reach(placed.unit.x, placed.unit.width);
+            }
+        }
+    }
+    let (x, width) = match from <= to {
+        true => (from, to - from),
+        // A line broken before anything was on it.
+        false => (within.x, 0.0),
+    };
+    frames.push(FrameFragment {
+        x,
+        y,
+        width,
+        height,
+        anchor: within.anchor,
+        line: true,
+    });
 }
 
 /// Draws a half-open range of one flow's items at a stated offset.
@@ -782,7 +878,7 @@ fn emit(
     // Decorations first and in tree order, so an ancestor's background is
     // under its descendants'.
     for block in blocks {
-        if !block.painted && block.replaced.is_none() && !block.clip.any() {
+        if out.frames.is_none() && !draws(block) {
             continue;
         }
         let Some(head) = block.first else {
@@ -810,6 +906,7 @@ fn emit(
         // one, or is cut inside its last.
         let cut_top = from > head || box_top > head_y;
         let cut_bottom = to < block.last || box_bottom < tail.y + tail.height;
+        frame_box(block, box_top + offset, box_bottom - box_top, out);
         if block.clip.any() {
             clip(
                 block,
@@ -865,9 +962,14 @@ fn emit(
             }
         }
     }
+    let inside = within(blocks, (start, end), Within::default(), out);
     for (at, item) in items[start..end].iter().enumerate() {
+        let within = inside.get(at).copied().unwrap_or_default();
         match &item.kind {
-            ItemKind::Line(line) => draw_line(line, item.y + offset + line.baseline, out),
+            ItemKind::Line(line) => {
+                frame_line(line, (item.y + offset, item.height), within, out);
+                draw_line(line, item.y + offset + line.baseline, out);
+            }
             // A band is a flow of its own at the band's origin, and it is cut
             // by height where this one is cut by index -- so it has its own
             // function rather than this one recursing. One function still, and
@@ -876,10 +978,31 @@ fn emit(
             // backgrounds cannot quietly stop being drawn and a cut band's
             // cannot quietly stop being clipped.
             ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
-                draw_band(band, item.y + offset, cutting.of(start + at), out);
+                draw_band(band, item.y + offset, cutting.of(start + at), within, out);
             }
             ItemKind::Margin(_) | ItemKind::Edge => {}
         }
+    }
+}
+
+/// Whether anything of a box is on the page: its decorations, its picture or its
+/// clip.
+fn draws(block: &BlockRecord) -> bool {
+    block.painted || block.replaced.is_some() || block.clip.any()
+}
+
+/// Lists the border box of `block` on this page, its top at `y` but for its
+/// relative offset.
+fn frame_box(block: &BlockRecord, y: f64, height: f64, out: &mut Page) {
+    if let Some(frames) = &mut out.frames {
+        frames.push(FrameFragment {
+            x: block.x,
+            y: y + block.dy,
+            width: block.width,
+            height: height.max(0.0),
+            anchor: block.anchor,
+            line: false,
+        });
     }
 }
 
@@ -1079,10 +1202,11 @@ pub(crate) fn corner_radii(
 ///
 /// `offset` puts the band's local origin in the page's coordinates. A band
 /// that began on an earlier page gets a **negative** one, which is what lands
-/// the item at band-local `window.from` on this page's top edge.
-fn draw_band(band: &Abreast, offset: f64, window: Slice, out: &mut Page) {
+/// the item at band-local `window.from` on this page's top edge. `outer` is the
+/// box the band is in.
+fn draw_band(band: &Abreast, offset: f64, window: Slice, outer: Within, out: &mut Page) {
     for block in &band.blocks {
-        if !block.painted && block.replaced.is_none() && !block.clip.any() {
+        if out.frames.is_none() && !draws(block) {
             continue;
         }
         let Some(head) = block.first else {
@@ -1099,6 +1223,7 @@ fn draw_band(band: &Abreast, offset: f64, window: Slice, out: &mut Page) {
         }
         let cut_top = box_top > band.items[head].y;
         let cut_bottom = box_bottom < tail.y + tail.height;
+        frame_box(block, box_top + offset, box_bottom - box_top, out);
         if block.clip.any() {
             clip(
                 block,
@@ -1151,12 +1276,17 @@ fn draw_band(band: &Abreast, offset: f64, window: Slice, out: &mut Page) {
             }
         }
     }
-    for item in &band.items {
+    let inside = within(&band.blocks, (0, band.items.len()), outer, out);
+    for (at, item) in band.items.iter().enumerate() {
         if !window.holds(item.y) {
             continue;
         }
+        let within = inside.get(at).copied().unwrap_or_default();
         match &item.kind {
-            ItemKind::Line(line) => draw_line(line, item.y + offset + line.baseline, out),
+            ItemKind::Line(line) => {
+                frame_line(line, (item.y + offset, item.height), within, out);
+                draw_line(line, item.y + offset + line.baseline, out);
+            }
             // A band inside a band is atomic here for a line box's reason:
             // this cut is one height across every cell of the outer band, and
             // the inner one has cells of its own that the same height would
@@ -1164,7 +1294,7 @@ fn draw_band(band: &Abreast, offset: f64, window: Slice, out: &mut Page) {
             // top is on -- and if that overflows, [`slice`] has already said
             // so by name.
             ItemKind::Rows(inner) | ItemKind::FlexLine(inner) | ItemKind::Columns(inner) => {
-                draw_band(inner, item.y + offset, Slice::WHOLE, out);
+                draw_band(inner, item.y + offset, Slice::WHOLE, within, out);
             }
             ItemKind::Margin(_) | ItemKind::Edge => {}
         }

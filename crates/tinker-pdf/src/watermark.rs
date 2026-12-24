@@ -34,9 +34,10 @@ use tinker_pdf_cos::{
 use crate::marks::{self, DrawnBy, Entries, Mark, RecordedStyle, Said, Set};
 use crate::pagination::PageSet;
 use crate::pdfua::{self, UaPart};
-use crate::placing::{are_parts, Placing};
+use crate::placing::{are_parts, turn, Placing};
 use crate::stamps::{
-    builder_for, form_around, part_pages, profile_of, shown_in, stamp_over, turned, SHOWN,
+    alike, builder_for, form_around, part_pages, profile_of, shown_in, stamp_over, turned, InPlace,
+    SHOWN,
 };
 use crate::typeset::TextStyle;
 use crate::{Alignment, Artwork, Document, RenderOptions};
@@ -908,22 +909,6 @@ impl Watermark {
     }
 }
 
-/// The cosine and the sine of so many degrees: exact for quarters of a turn.
-fn turn(degrees: f64) -> (f64, f64) {
-    // What is less than nothing by next to nothing comes to a whole turn.
-    let degrees = degrees.rem_euclid(360.0) % 360.0;
-    let quarters = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)];
-    let quarter = (0u8..).zip(quarters);
-    let mut exact = quarter.filter(|(quarter, _)| f64::from(*quarter) * 90.0 == degrees);
-    exact.next().map_or_else(
-        || {
-            let angle = tinker_pdf_math::to_radians(degrees);
-            (tinker_pdf_math::cos(angle), tinker_pdf_math::sin(angle))
-        },
-        |(_, turn)| turn,
-    )
-}
-
 /// A set of watermarks being laid.
 struct Laying<'a> {
     settings: &'a Watermark,
@@ -936,8 +921,7 @@ struct Laying<'a> {
     text: Option<String>,
     /// The optional content group of its layer.
     group: Option<ObjRef>,
-    /// The form of every page that is shown as another is, by the crop box, the
-    /// turn and the unit of one.
+    /// The form of every page that is shown as another is ([`alike`]).
     forms: HashMap<[u64; 6], ObjRef>,
     /// What the pages name no longer.
     gone: Vec<ObjRef>,
@@ -946,40 +930,19 @@ struct Laying<'a> {
 impl Laying<'_> {
     /// The form that has it in its `place` on `page`.
     fn form(&mut self, editor: &mut DocumentEditor, page: &Page, place: &Place) -> ObjRef {
-        let crop = page.crop_box;
-        let [x0, y0, x1, y1] = [crop.x0, crop.y0, crop.x1, crop.y1].map(f64::to_bits);
-        let unit = page.user_unit.to_bits();
-        let shown = [x0, y0, x1, y1, u64::from(page.rotation), unit];
+        let shown = alike(page);
         if let Some(form) = self.forms.get(&shown) {
             return *form;
         }
-        let opacity = self.settings.opacity;
-        let faded = opacity < 1.0;
-        let [a, b, c, d, e, f] = place.matrix;
-        let state = if faded { "/Faded gs " } else { "" };
-        let content = format!("{state}{a} {b} {c} {d} {e} {f} cm ").into_bytes();
-        let record = marks::record(editor, self.set, KIND, self.settings.date);
-        let more = |form: &mut Entries<'_>| {
-            form.numbers(b"Matrix", &shown_in(crop, page.rotation));
-            if let Some(group) = self.group {
-                form.put(b"OC", Object::Ref(group));
-            }
-            for (key, value) in record.iter() {
-                form.dict.insert(*key, value.clone());
-            }
+        let place = InPlace {
+            shown: self.drawn,
+            matrix: place.matrix,
+            bounds: place.around,
+            opacity: self.settings.opacity,
+            group: self.group,
+            entries: marks::record(editor, self.set, KIND, self.settings.date),
         };
-        let resources = |resources: &mut Entries<'_>| {
-            if faded {
-                resources.within(b"ExtGState", |states| {
-                    states.within(b"Faded", |state| {
-                        state.name(b"Type", b"ExtGState");
-                        state.put(b"ca", Object::Real(opacity));
-                        state.put(b"CA", Object::Real(opacity));
-                    });
-                });
-            }
-        };
-        let form = form_around(editor, self.drawn, place.around, content, more, resources);
+        let form = place.form(editor, page);
         self.forms.insert(shown, form);
         form
     }

@@ -592,10 +592,13 @@ fn laid_out(
         &mut builder,
         "",
         content,
-        sheet,
-        epub::PAGE_MARGIN,
+        &epub::Sheet {
+            author: sheet,
+            layout: *layout,
+            margin: epub::PAGE_MARGIN,
+            paginated: true,
+        },
         &limits,
-        layout,
     );
     let pdf = builder.finish();
     if pdf.len() > limits.max_synthesised {

@@ -51,6 +51,40 @@ and `from_html` lays it out, with what the translation did — raw HTML other th
 a `<math>` set as text, a container past the nesting cap — first in the report as
 `ArchiveWarning::Translation` ([opening](opening.md)).
 
+**HTML in a box.** A note in a margin, an address on a letter and a table in the
+space that a form leaves for one are markup too, and the page they go on is there
+already. `HtmlBox::new([left, bottom, right, top])` is a box on a page, in points from
+the lower left corner of the page as it is shown, whatever its `/Rotate`, its crop box
+and its `/UserUnit`. `lay_out(markup, stylesheet)`, or `lay_out_with` and a caller's
+`epub::read::Resources`, lays markup out in it by the passes `from_html` takes
+(`epub::compose` and `Composed::write`, which are `epub::lay_out_one`), on a page as large
+as the box that has no margin, and `LaidHtml::place(&mut editor, &[0, 4])` puts it on those
+pages of an opened document. The box is one page, so a forced break in it does nothing,
+and what is longer than it is cut at its edges.
+
+- **What does not fit is made smaller** where `least_scale` is under 1, and no smaller
+  than it says. Markup made smaller is laid out again in a box as much larger, so its
+  lines are broken for the length they are; the scale is the largest of 1024 between the
+  least and a whole one at which no box, line or picture reaches further past an edge than
+  it does at the least (`LaidHtml::scale`). The markup's references are asked for once.
+- `rotation` turns the box about its middle, and `turned(quarters)` turns what is in it
+  and leaves the box where it was, for a line that runs up a margin.
+- `placement` has it over what the page draws or under it; `opacity` has it seen through
+  as one thing, a transparency group of its own; and in a `layer`, which
+  `DocumentEditor::add_layer` makes, it comes and goes with that, its links too.
+
+What it writes is a form XObject, once on however many pages it is put, with the fonts and
+pictures it is drawn with, and one other form that puts that in its place for all the pages
+that are shown alike, as a watermark's does ([editing](editing.md), "Watermarks and
+backgrounds"). A link in it is live on each page: one to a place in the markup goes to the
+page it is on. Where the document's content is marked (14.7.1) the box is an artifact,
+since its structure says nothing of it. A box whose numbers nothing can be laid out or
+drawn with is refused by the one that is wrong; and what the document's own claim does
+not allow on its pages is refused by name and leaves them as they were: under PDF/A what
+`ArchivalProfile` refuses of a page placed in a new document, and blending and a layer
+under part 1; and under PDF/UA-1 a link, which has no place in the document's
+structure.
+
 **Pages.** `add_page(width, height, |page| ...)` hands a `PageBuilder` to a
 closure; the page's `/MediaBox` is the given size, and `set_crop_box`,
 `set_bleed_box` and `set_trim_box` add the 14.11.2 boxes of what is shown, of what
@@ -735,6 +769,21 @@ b.set_info(b"Author", "Accounts");
 let pdf = b.finish();
 ```
 
+HTML in a box is `HtmlBox` (`new`, `turned`, `lay_out`, `lay_out_with`; its settings are
+its fields), `LaidHtml` (`scale`, `report`, `place`) and `HtmlBoxError`:
+
+```rust
+use tinker_pdf::{Document, HtmlBox, WriteOptions};
+
+let document = Document::open(std::fs::read("letter.pdf")?)?;
+let mut editor = document.editor();
+let mut note = HtmlBox::new([36.0, 36.0, 236.0, 96.0]);
+note.least_scale = 0.5;
+note.lay_out("<p>Paid on <b>9 March</b>.</p>", "body { margin: 0 }")?
+    .place(&mut editor, &[0])?;
+std::fs::write("paid.pdf", editor.save(&WriteOptions::default()))?;
+```
+
 Text in a font of the caller's is `tinker_pdf::typeset`: `TextFont` (`new`,
 `at`, `name`, `ascent`, `descent`, `line_gap`, `covers`) and `TextFontError`,
 `TextStyle` (`new`, `or`, `with_direction`, `with_leading`, `line`, `fill`,
@@ -1011,6 +1060,15 @@ outside any `/AF` sequence, and the call answers `false`
   and the caller's own sheet past its rule or byte cap — and a provider
   answering a `<link>`. `hostile_input.rs` runs `from_html` over its damaged
   markup.
+- `crates/tinker-pdf/tests/html_in_a_box.rs` puts markup on a page and holds
+  the page to the same markup laid out by itself, at the box's size, drawn there
+  through a matrix worked out in the test
+  (`placed_html_renders_as_its_own_layout`): pixel for pixel upright, and turned, by
+  quarters, made smaller, seen through, under the page's own drawing and in a layer
+  turned on and off; on a page turned each way with a crop box and a unit of its
+  own; the scale of lines counted out to fit, and what is as small as it may be; what
+  is past the edge; a link's rectangle, corners and target on each page; what is
+  written once; each setting refused; and PDF/A and PDF/UA claims kept or refused.
 - `crates/tinker-pdf/tests/barcodes.rs` draws each symbology's symbol at
   several scales, with its text above, below and left out, and reads the page
   back: one path filled once in black, its rectangles the symbol's bars at that

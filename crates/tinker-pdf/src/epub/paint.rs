@@ -4844,22 +4844,15 @@ impl OnPage<'_> {
     /// matrix, `cm`'d after the ones above it, and the page's matrix at the
     /// fragment is their product without a matrix ever being inverted.
     pub(crate) fn open(&self, page: &mut PageBuilder, anchor: Option<u32>, inside: bool) -> bool {
-        let chain = self.chain(anchor, inside);
-        let turns = self.effects.turns(&self.locals, anchor);
+        let order = self.order(anchor, inside);
         let steps = self.effects.steps(anchor);
         let translucent = f64::from(steps) < ALPHA_STEPS;
-        if chain.is_empty() && turns.is_empty() && !translucent {
+        if order.is_empty() && !translucent {
             return false;
         }
         page.raw(b"q");
-        let mut order: Vec<(u32, bool)> = turns
-            .iter()
-            .map(|element| (*element, false))
-            .chain(chain.iter().map(|element| (*element, true)))
-            .collect();
-        // `false` before `true`: an element's own transform before its clip.
-        crate::sort::ascending(&mut order);
-        for (element, clips) in order {
+        for (element, clips) in &order {
+            let (element, clips) = (*element, *clips);
             if clips {
                 self.clip_to(page, element);
                 continue;
@@ -4878,15 +4871,121 @@ impl OnPage<'_> {
         // False when the resource was refused at registration — an archival
         // profile's — and then the fragment is drawn opaque rather than the
         // page naming a resource it does not carry.
-        if !translucent
-            || page.set_ext_gstate(&alpha_name(steps))
-            || !chain.is_empty()
-            || !turns.is_empty()
-        {
+        if !translucent || page.set_ext_gstate(&alpha_name(steps)) || !order.is_empty() {
             return true;
         }
         page.raw(b"Q");
         false
+    }
+
+    /// The elements whose transform moves a fragment anchored here, each with
+    /// `false`, and those whose clip cuts it, with `true`, **outermost first**.
+    fn order(&self, anchor: Option<u32>, inside: bool) -> Vec<(u32, bool)> {
+        let turns = self.effects.turns(&self.locals, anchor).into_iter();
+        let chain = self.chain(anchor, inside).into_iter();
+        let turns = turns.map(|element| (element, false));
+        let mut order: Vec<(u32, bool)> =
+            turns.chain(chain.map(|element| (element, true))).collect();
+        // `false` before `true`: an element's own transform before its clip.
+        crate::sort::ascending(&mut order);
+        order
+    }
+
+    /// The corners, in page points, of what is left on the page of a rectangle
+    /// of a fragment anchored here — its left, its top, its width and its height
+    /// as layout has them — once each clip above it has cut it and each
+    /// transform moved it: none where nothing is. `inside` is as
+    /// [`OnPage::open`] says.
+    pub(crate) fn shown(
+        &self,
+        anchor: Option<u32>,
+        inside: bool,
+        [x, y, width, height]: [f64; 4],
+    ) -> Vec<(f64, f64)> {
+        let frame = self.frame;
+        let (left, right) = (frame.x(x), frame.x(x + width));
+        let (top, bottom) = (frame.y(y), frame.y(y + height));
+        let mut shape = vec![(left, bottom), (right, bottom), (right, top), (left, top)];
+        // Innermost first: a clip is in the space of the transforms above it.
+        for (element, clips) in self.order(anchor, inside).into_iter().rev() {
+            if clips {
+                // Nothing of it on this page is nothing in it; an edge that cuts
+                // nothing is no number.
+                let mut edges = [
+                    f64::INFINITY,
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                    f64::NEG_INFINITY,
+                ];
+                for clip in self.clips.iter().filter(|clip| clip.anchor == element) {
+                    let ends = |from: f64, extent: f64| (from, from + extent);
+                    let across = ends(clip.x, clip.width);
+                    let down = ends(clip.y, clip.height);
+                    let numbers = |(from, to): (f64, f64)| from.is_finite() && to.is_finite();
+                    let (left, right) = match numbers(across) {
+                        true => (frame.x(across.0), frame.x(across.1)),
+                        false => (f64::NEG_INFINITY, f64::INFINITY),
+                    };
+                    let (top, bottom) = match numbers(down) {
+                        true => (frame.y(down.0), frame.y(down.1)),
+                        false => (f64::INFINITY, f64::NEG_INFINITY),
+                    };
+                    edges = [
+                        edges[0].min(left),
+                        edges[1].min(bottom),
+                        edges[2].max(right),
+                        edges[3].max(top),
+                    ];
+                }
+                shape = within(shape, edges);
+                continue;
+            }
+            match self.locals.get(&element).copied().flatten() {
+                Some([a, b, c, d, e, f]) => {
+                    for (x, y) in &mut shape {
+                        (*x, *y) = (a * *x + c * *y + e, b * *x + d * *y + f);
+                    }
+                }
+                None => return Vec::new(),
+            }
+        }
+        shape
+    }
+
+    /// How far what is on the page reaches past its left, its bottom, its right
+    /// and its top edge, in points, and nothing where it does not: `css-overflow-3`
+    /// §2.2's scrollable overflow, which is the border box of each box and the line
+    /// boxes, as the clips above them cut them and the transforms move them, and
+    /// neither a margin nor a shadow or an outline.
+    ///
+    /// `root` is the document's element, whose box holds the margins at its two ends
+    /// with all the rest, and counts only where it has a border to show what it
+    /// holds. For a page that says where its boxes are ([`LayoutPage::frames`]).
+    pub(crate) fn overflow(&self, laid: &LayoutPage, root: Option<usize>) -> [f64; 4] {
+        let root = root.and_then(|root| u32::try_from(root).ok());
+        let bordered = |fragment: &BoxFragment| {
+            let width = fragment.border_width;
+            let sides = [width.top, width.right, width.bottom, width.left];
+            fragment.anchor == root && sides.iter().any(|side| *side > 0.0)
+        };
+        let root = root.filter(|_| !laid.boxes.iter().any(bordered));
+        let (width, height) = self.frame.page;
+        let mut past = [0.0f64; 4];
+        for frame in laid.frames.iter().flatten() {
+            let nothing = frame.width <= 0.0 || frame.height <= 0.0;
+            if nothing || (!frame.line && frame.anchor.is_some() && frame.anchor == root) {
+                continue;
+            }
+            let place = [frame.x, frame.y, frame.width, frame.height];
+            for (x, y) in self.shown(frame.anchor, frame.line, place) {
+                let sides = [-x, -y, x - width, y - height];
+                for (past, side) in past.iter_mut().zip(sides) {
+                    *past = past.max(side);
+                }
+            }
+        }
+        // What is less than a page can say is what adding up came to.
+        past.map(|side| if side > NEAR { side } else { 0.0 })
     }
 
     /// The matrix a fragment anchored here is drawn under on the page: the
@@ -4954,6 +5053,42 @@ impl OnPage<'_> {
         path.push_str(" W n");
         page.raw(path.as_bytes());
     }
+}
+
+/// How far apart two places on a page are that are one: the writer has six
+/// decimals of a number.
+const NEAR: f64 = 1e-6;
+
+/// What of a convex shape is in a rectangle, by its left, its bottom, its right
+/// and its top: each edge cuts off what is beyond it.
+fn within(mut shape: Vec<(f64, f64)>, [left, bottom, right, top]: [f64; 4]) -> Vec<(f64, f64)> {
+    // How far a corner is inside each edge.
+    let edges: [&dyn Fn((f64, f64)) -> f64; 4] = [
+        &|(x, _)| x - left,
+        &|(_, y)| y - bottom,
+        &|(x, _)| right - x,
+        &|(_, y)| top - y,
+    ];
+    for inside in edges {
+        let mut kept = Vec::with_capacity(shape.len() + 1);
+        for (at, corner) in shape.iter().enumerate() {
+            let next = shape.get(at + 1).or(shape.first()).copied();
+            let next = next.unwrap_or(*corner);
+            let (from, to) = (inside(*corner), inside(next));
+            if from >= 0.0 {
+                kept.push(*corner);
+            }
+            if (from >= 0.0) != (to >= 0.0) {
+                let part = from / (from - to);
+                kept.push((
+                    corner.0 + (next.0 - corner.0) * part,
+                    corner.1 + (next.1 - corner.1) * part,
+                ));
+            }
+        }
+        shape = kept;
+    }
+    shape
 }
 
 /// One clip's padding box as a path in page points: a rectangle, or the
@@ -7257,8 +7392,8 @@ fn level_lines(runs: &[TextRun], levels: &[Option<u32>]) -> Vec<Vec<usize>> {
 }
 
 /// Moves everything set in each atomic inline `shift` names by its distance:
-/// the runs, box fragments, pictures and clips anchored in it, through every
-/// atomic inline it is set in ([`Atomics::chain`]).
+/// the runs, box fragments, pictures, clips and frames anchored in it, through
+/// every atomic inline it is set in ([`Atomics::chain`]).
 fn carry(page: &mut LayoutPage, atomics: &Atomics, shift: &BTreeMap<u32, f64>) {
     let by = |anchor: Option<u32>| -> f64 {
         atomics
@@ -7288,6 +7423,12 @@ fn carry(page: &mut LayoutPage, atomics: &Atomics, shift: &BTreeMap<u32, f64>) {
         let dx = by(Some(clip.anchor));
         if dx != 0.0 {
             clip.x += dx;
+        }
+    }
+    for frame in page.frames.iter_mut().flatten() {
+        let dx = by(frame.anchor);
+        if dx != 0.0 {
+            frame.x += dx;
         }
     }
 }

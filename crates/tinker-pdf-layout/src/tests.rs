@@ -9408,3 +9408,150 @@ fn a_block_inside_nested_inlines_splits_every_level() {
     .expect_err("past the depth cap");
     assert!(matches!(refusal, Refusal::TooDeep { .. }));
 }
+
+// ---- where the boxes of a page are ------------------------------------------
+
+/// `tree` laid out with its frames told of, and each frame's whose, whether it
+/// is a line's, and its left, top, width and height.
+#[allow(clippy::type_complexity)]
+fn framed(tree: &BoxNode, options: Options) -> Vec<Vec<(Option<u32>, bool, (f64, f64, f64, f64))>> {
+    let laid =
+        |options| layout(tree, &METRICS, &options, &Limits::DEFAULT).expect("under the caps");
+    let (plain, told) = (laid(options), laid(options.framed()));
+    assert_eq!(plain.pages.len(), told.pages.len());
+    for (plain, told) in plain.pages.iter().zip(&told.pages) {
+        assert!(plain.frames.is_none(), "nobody asked for them");
+        assert_eq!(plain.boxes, told.boxes);
+        assert_eq!(plain.runs, told.runs);
+        assert_eq!(plain.replaced, told.replaced);
+        assert_eq!(plain.clips, told.clips);
+    }
+    let pages = told.pages.iter().map(|page| {
+        let frames = page.frames.iter().flatten();
+        let of = frames.map(|frame| {
+            let place = (frame.x, frame.y, frame.width, frame.height);
+            (frame.anchor, frame.line, place)
+        });
+        of.collect()
+    });
+    pages.collect()
+}
+
+/// **A page that is asked says where every box of it is, painted or not, and
+/// where every line is**: a box by its border box, moved as `position: relative`
+/// moves it, and a line by how far what is on it reaches; and no box is
+/// elsewhere, or painted otherwise, for being asked.
+#[test]
+fn a_page_says_where_its_boxes_and_its_lines_are() {
+    let mut padded = block();
+    padded.margin.top = px(10.0);
+    padded.padding = Sides::all(LengthPercentage::Px(5.0));
+    let mut moved = block();
+    moved.position = Position::Relative;
+    moved.inset.top = Inset::Length(LengthPercentage::Px(3.0));
+    moved.inset.left = Inset::Length(LengthPercentage::Px(4.0));
+    let mut tall = block();
+    tall.height = Size::Length(LengthPercentage::Px(7.0));
+    let tree = BoxNode::element(
+        block(),
+        vec![
+            BoxNode::element(padded, vec![text("aaaaa bbbbb ccccc ddddd")]).with_anchor(1),
+            BoxNode::element(moved, vec![text("x")]).with_anchor(2),
+            BoxNode::element(tall, Vec::new()).with_anchor(3),
+        ],
+    )
+    .with_anchor(0);
+    let boxes = [
+        (Some(0), false, (0.0, 10.0, 200.0, 53.0)),
+        (Some(1), false, (0.0, 10.0, 200.0, 34.0)),
+        (Some(2), false, (4.0, 47.0, 200.0, 12.0)),
+        (Some(3), false, (0.0, 56.0, 200.0, 7.0)),
+    ];
+    let lines = [
+        (Some(1), true, (5.0, 15.0, 170.0, 12.0)),
+        (Some(1), true, (5.0, 27.0, 50.0, 12.0)),
+        (Some(2), true, (4.0, 47.0, 10.0, 12.0)),
+    ];
+    let whole = framed(&tree, Options::new(200.0, 400.0));
+    assert_eq!(whole, [[&boxes[..], &lines[..]].concat()]);
+
+    // One that is cut has a part on each page.
+    let cut = framed(&tree, Options::new(200.0, 30.0));
+    let of = |page: usize, whose: u32| {
+        let frames = cut[page].iter();
+        let of = frames.filter(|(anchor, line, _)| *anchor == Some(whose) && !line);
+        of.map(|(_, _, place)| (place.1, place.3))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        (of(0, 1), of(1, 1)),
+        (vec![(10.0, 17.0)], vec![(0.0, 17.0)])
+    );
+}
+
+/// What is beside the column, in a band or on a line as one box is told of as
+/// what is in the column is, and what a clip hides whole is told of nowhere.
+#[test]
+fn what_is_out_of_the_column_is_told_of_as_well() {
+    let anchored = |style: ComputedStyle, body: &str, anchor: u32| {
+        BoxNode::element(style, vec![text(body)]).with_anchor(anchor)
+    };
+    let mut float = block();
+    float.float = Float::Left;
+    float.width = Size::Length(LengthPercentage::Px(50.0));
+    let mut atomic = base();
+    atomic.display = Display::InlineBlock;
+    let item = block();
+    let mut hidden = overflowing(tinker_pdf_css::property::Overflow::Hidden);
+    hidden.height = Size::Length(LengthPercentage::Px(12.0));
+    let lines = BoxNode::element(
+        hidden,
+        vec![
+            para("one").with_anchor(7),
+            para("two and more").with_anchor(8),
+        ],
+    );
+    let tree = BoxNode::element(
+        block(),
+        vec![
+            anchored(float, "f", 1),
+            BoxNode::element(block(), vec![text("c"), anchored(atomic, "yy", 3)]).with_anchor(2),
+            BoxNode::element(
+                flex_container(FlexDirection::Row, FlexWrap::NoWrap),
+                vec![anchored(item.clone(), "g", 5), anchored(item, "h", 6)],
+            )
+            .with_anchor(4),
+            lines,
+            table_of(vec![row_of(vec![cell_of("k").with_anchor(9)])]),
+        ],
+    );
+    let pages = framed(&tree, Options::new(200.0, 400.0));
+    let of = |whose: u32| {
+        let frames = pages[0].iter();
+        let of = frames.filter(|(anchor, ..)| *anchor == Some(whose));
+        of.map(|(_, line, place)| (*line, *place))
+            .collect::<Vec<_>>()
+    };
+    let both = |place| vec![(false, place), (true, place)];
+    let float = [
+        (false, (0.0, 0.0, 50.0, 12.0)),
+        (true, (0.0, 0.0, 10.0, 12.0)),
+    ];
+    assert_eq!(of(1), float);
+    // Beside the float: a character, and a box of two.
+    let line = [
+        (false, (0.0, 0.0, 200.0, 12.0)),
+        (true, (50.0, 0.0, 30.0, 12.0)),
+    ];
+    assert_eq!(of(2), line);
+    assert_eq!(of(3), both((60.0, 0.0, 20.0, 12.0)));
+    assert_eq!(of(5), both((0.0, 12.0, 10.0, 12.0)));
+    assert_eq!(of(6), both((10.0, 12.0, 10.0, 12.0)));
+    let first = [
+        (false, (0.0, 24.0, 200.0, 12.0)),
+        (true, (0.0, 24.0, 30.0, 12.0)),
+    ];
+    assert_eq!(of(7), first);
+    assert!(of(8).is_empty());
+    assert_eq!(of(9), both((0.0, 36.0, 10.0, 12.0)));
+}

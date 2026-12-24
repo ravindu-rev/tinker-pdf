@@ -822,6 +822,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "archived_pictures_are_the_same_on_every_target",
     },
+    // The bytes of a page with a table and a paragraph of HTML in a box on it,
+    // made smaller to fit, turned and seen through, and the pixels it draws.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "html_in_a_box_is_the_same_on_every_target",
+    },
 ];
 
 /// `cargo xtask determinism`: the roster against its files.

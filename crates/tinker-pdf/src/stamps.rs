@@ -294,6 +294,65 @@ pub(crate) fn form_around(
     form
 }
 
+/// Something in its place on a page, by the form that draws it there
+/// ([`InPlace::form`]).
+pub(crate) struct InPlace {
+    /// The form of what it is.
+    pub(crate) shown: ObjRef,
+    /// What takes that to its place on the page as it is shown, in units of the
+    /// page's own space.
+    pub(crate) matrix: [f64; 6],
+    /// The box of what it draws there, in the same units.
+    pub(crate) bounds: [f64; 4],
+    /// How much it hides of what is under it: all of it at 1.
+    pub(crate) opacity: f64,
+    /// The optional content group of the layer it is in.
+    pub(crate) group: Option<ObjRef>,
+    /// What else the dictionary of the form has.
+    pub(crate) entries: Dict,
+}
+
+impl InPlace {
+    /// The form that draws it on `page`, and on every page that is shown
+    /// [`alike`].
+    pub(crate) fn form(&self, editor: &mut DocumentEditor, page: &Page) -> ObjRef {
+        let faded = self.opacity < 1.0;
+        let [a, b, c, d, e, f] = self.matrix;
+        let state = if faded { "/Faded gs " } else { "" };
+        let content = format!("{state}{a} {b} {c} {d} {e} {f} cm ").into_bytes();
+        let more = |form: &mut Entries<'_>| {
+            form.numbers(b"Matrix", &shown_in(page.crop_box, page.rotation));
+            if let Some(group) = self.group {
+                form.put(b"OC", Object::Ref(group));
+            }
+            for (key, value) in self.entries.iter() {
+                form.dict.insert(*key, value.clone());
+            }
+        };
+        let resources = |resources: &mut Entries<'_>| {
+            if faded {
+                resources.within(b"ExtGState", |states| {
+                    states.within(b"Faded", |state| {
+                        state.name(b"Type", b"ExtGState");
+                        state.put(b"ca", Object::Real(self.opacity));
+                        state.put(b"CA", Object::Real(self.opacity));
+                    });
+                });
+            }
+        };
+        form_around(editor, self.shown, self.bounds, content, more, resources)
+    }
+}
+
+/// What two pages have in common on which one thing is in its place by the same
+/// form: the crop box, the turn and the unit.
+pub(crate) fn alike(page: &Page) -> [u64; 6] {
+    let crop = page.crop_box;
+    let [x0, y0, x1, y1] = [crop.x0, crop.y0, crop.x1, crop.y1].map(f64::to_bits);
+    let turn = u64::from(page.rotation);
+    [x0, y0, x1, y1, turn, page.user_unit.to_bits()]
+}
+
 /// Whether `document` says that its content is marked (14.7.1), or has a
 /// structure: what is drawn on its pages is an artifact then, as everything
 /// outside the structure is (14.8.2.2).

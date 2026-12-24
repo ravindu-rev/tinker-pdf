@@ -1,0 +1,712 @@
+//! HTML in a box on a page that is there already
+//! (`docs/features/creation.md`, *HTML in a box*).
+//!
+//! What a box shows is held to the picture of the same markup laid out by
+//! itself, on a page of the box's size with no margin, drawn where the box is
+//! through a matrix worked out from where the corners of that page land.
+
+mod epub_support;
+mod pagination_support;
+mod pdfa_support;
+mod render_support;
+mod written_support;
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use pagination_support::{content, drawn, report, saved, SIZE};
+use render_support::{ink, pixel, raw_pdf, raw_stream, same_picture};
+use tinker_pdf::epub::read::{Resources, Unavailable};
+use tinker_pdf::epub::Limits;
+use tinker_pdf::{
+    Action, ArchivalLevel, ArchivalPart, ArchivalProfile, ArchivalRefusal, ArchiveWarning, Artwork,
+    Bitmap, Destination, DeviceSpace, Document, DocumentBuilder, FromHtml, HtmlBox, HtmlBoxError,
+    HtmlError, LaidHtml, LayerOptions, LayerUsage, ObjRef, PageBox, RenderOptions, StampPlacement,
+    WriteMode,
+};
+use written_support::authored;
+
+/// A box's rectangle on a page of [`SIZE`].
+const PLACE: [f64; 4] = [40.0, 90.0, 260.0, 310.0];
+
+/// Something of everything that a page of HTML is made of, each in its place and
+/// none of it past the edge of a box of [`PLACE`]'s size.
+const MARKUP: &str = r##"<html><head><link rel="stylesheet" href="box.css"></head><body>
+<h1>Paid in full</h1>
+<p>The sum of <b>120</b> was received on 9 March, and with it the
+<a href="https://example.org/terms">terms</a> of the letter are met.</p>
+<p class="set">Nothing more is owed by either of the two that signed it, whatever was
+said before of the matter by one of them.</p>
+<ul><li>one</li><li>two</li></ul>
+<table><tr><td>March</td><td>60</td></tr><tr><td rowspan="1">April</td><td>60</td></tr></table>
+<img src="seal.png" style="width: 40px; height: 20px">
+<div class="ground"></div>
+</body></html>"##;
+
+const SHEET: &str = "@font-face { font-family: Own; src: url(serif.ttf) }
+body { margin: 6px; font-family: Own; font-size: 12px; line-height: 15px; color: #203040;
+background: #f4f0e0 }
+h1 { font-size: 20px; line-height: 24px; margin: 0 0 6px; border-bottom: 2px solid #a02020 }
+p { margin: 0 0 6px } .set { text-align: justify } ul { margin: 0; padding-left: 20px }
+table { border-collapse: collapse } td { border: 1px solid #208040; padding: 2px 4px }
+.ground { height: 20px; border-radius: 6px; background: linear-gradient(90deg, #2060c0, #e0e040) }";
+
+/// What markup may name, and how often it was asked for each.
+#[derive(Default)]
+struct Shelf {
+    asked: BTreeMap<String, usize>,
+}
+
+/// A face for the text of a page, which not every build has one for.
+fn serif() -> Vec<u8> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf");
+    std::fs::read(path).expect("a committed face")
+}
+
+/// A picture of four colours, two of them seen through.
+fn seal() -> Vec<u8> {
+    let mut builder = DocumentBuilder::new();
+    builder.add_page(8.0, 4.0, |page| {
+        page.raw(b"1 0 0 rg 0 0 2 4 re f 0 0.6 0 rg 2 0 3 4 re f 0 0 1 rg 5 0 2 4 re f\n");
+    });
+    drawn(&authored("a seal", builder.finish()), 0)
+        .to_png()
+        .expect("a picture")
+}
+
+impl Resources for Shelf {
+    fn fetch(
+        &mut self,
+        _: &str,
+        reference: &str,
+        _: &Limits,
+    ) -> Result<(String, Vec<u8>), Unavailable> {
+        *self.asked.entry(reference.to_owned()).or_default() += 1;
+        let bytes = match reference {
+            "box.css" => SHEET.as_bytes().to_vec(),
+            "serif.ttf" => serif(),
+            "seal.png" => seal(),
+            _ => return Err(Unavailable::Missing),
+        };
+        Ok((reference.to_owned(), bytes))
+    }
+}
+
+/// `markup` as the pages it makes by itself, `width` by `height`.
+fn by_itself(markup: &str, sheet: &str, (width, height): (f64, f64)) -> Document {
+    let page = PageBox::new(width, height).with_margin(0.0);
+    let made = DocumentBuilder::from_html_with(markup, sheet, page, &mut Shelf::default());
+    let (builder, _) = made.expect("it is laid out");
+    authored("the markup by itself", builder.finish())
+}
+
+fn laid(how: &HtmlBox, markup: &str, sheet: &str) -> LaidHtml {
+    let laid = how.lay_out_with(markup, sheet, &mut Shelf::default());
+    laid.expect("it is laid out")
+}
+
+/// A page of [`SIZE`] with something on it, and `thing` through `matrix` over it or
+/// under it where one is given.
+fn sheet(thing: Option<(&Document, StampPlacement, [f64; 6])>) -> Document {
+    let mut builder = DocumentBuilder::new();
+    let mut size = (0.0, 0.0);
+    if let Some((thing, _, _)) = thing {
+        let thing = Artwork::page(thing, 0).expect("a page");
+        size = thing.size();
+        assert!(thing.add_to(&mut builder, b"Thing"));
+    }
+    let mut page = builder.begin_page(SIZE.0, SIZE.1);
+    for placement in [StampPlacement::Under, StampPlacement::Over] {
+        if let Some((_, _, matrix)) = thing.filter(|(_, how, _)| *how == placement) {
+            let [a, b, c, d, e, f] = matrix;
+            page.raw(format!("q {a} {b} {c} {d} {e} {f} cm\n").as_bytes());
+            page.image(b"Thing", 0.0, 0.0, size.0, size.1);
+            page.raw(b"Q\n");
+        }
+        if placement == StampPlacement::Under {
+            page.fill_rect(0.0, 180.0, 300.0, 24.0, 0.8);
+            page.raw(b"0 0 1 RG 6 w 20 20 m 280 380 l S\n");
+        }
+    }
+    builder.push_page(page);
+    authored("a page with a thing on it", builder.finish())
+}
+
+/// What takes a page of `size` that is made `times` as large to the middle of
+/// `rect`, turned by `degrees` against the clock.
+fn matrix(rect: [f64; 4], degrees: f64, times: f64, size: (f64, f64)) -> [f64; 6] {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let whole = |value: f64| if value.abs() < 1e-12 { 0.0 } else { value };
+    let (sin, cos) = (times * whole(sin), times * whole(cos));
+    let [left, bottom, right, top] = rect;
+    let (x, y) = ((left + right) / 2.0, (bottom + top) / 2.0);
+    let (across, up) = (size.0 / 2.0, size.1 / 2.0);
+    let e = x - (cos * across - sin * up);
+    let f = y - (sin * across + cos * up);
+    [cos, sin, -sin, cos, e, f]
+}
+
+/// How far two pictures of one size are apart at the most, in a channel.
+fn apart(a: &Bitmap, b: &Bitmap) -> u8 {
+    assert_eq!((a.width, a.height), (b.width, b.height));
+    let pairs = a.data.iter().zip(&b.data);
+    pairs.map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0)
+}
+
+/// `document` with `laid` on the page at `index`.
+#[track_caller]
+fn placed(what: &str, document: &Document, laid: &LaidHtml, index: u32) -> Document {
+    let mut editor = document.editor();
+    laid.place(&mut editor, &[index]).expect("it is put there");
+    saved(what, document, &editor, WriteMode::Rewrite)
+}
+
+/// **What a box shows is what the markup shows by itself, laid out as large as the
+/// box**: upright, turned, over the page or under it, made smaller, seen through and
+/// in a layer.
+#[test]
+fn placed_html_renders_as_its_own_layout() {
+    let plain = sheet(None);
+    let page = drawn(&plain, 0);
+    let upright = HtmlBox::new(PLACE);
+
+    // Upright, it is that page pixel for pixel, and nothing outside it: here with
+    // nothing under it, which shows where the markup has no ground.
+    let mut builder = DocumentBuilder::new();
+    builder.add_page(SIZE.0, SIZE.1, |page| {
+        page.fill_rect(10.0, 330.0, 200.0, 20.0, 0.5)
+    });
+    let marked = authored("a page with a mark over the box", builder.finish());
+    let around = drawn(&marked, 0);
+    let (left, top) = (40u32, 90u32);
+    let alone = by_itself(MARKUP, "", (220.0, 220.0));
+    assert_eq!(alone.page_count(), 1, "the markup has room in the box");
+    let alone = drawn(&alone, 0);
+    assert!(ink(&alone) > 20_000, "it is seen");
+    let made = placed("a page with a box", &marked, &laid(&upright, MARKUP, ""), 0);
+    let found = drawn(&made, 0);
+    for y in 0..found.height {
+        for x in 0..found.width {
+            let inside = (left..left + 220).contains(&x) && (top..top + 220).contains(&y);
+            let expected = match inside {
+                true => pixel(&alone, x - left, y - top),
+                false => pixel(&around, x, y),
+            };
+            assert_eq!(pixel(&found, x, y), expected, "at {x}, {y}");
+        }
+    }
+
+    type Setting = fn(&mut HtmlBox);
+    let settings: [(&str, Setting); 9] = [
+        ("as it is", |_| {}),
+        ("under", |how| how.placement = StampPlacement::Under),
+        ("turned", |how| how.rotation = 30.0),
+        ("turned the other way", |how| how.rotation = -135.0),
+        ("a quarter", |how| *how = how.clone().turned(1)),
+        ("three quarters", |how| *how = how.clone().turned(-1)),
+        ("upside down", |how| *how = how.clone().turned(2)),
+        ("a wide one, a quarter", |how| {
+            how.rect = [60.0, 40.0, 240.0, 360.0];
+            *how = how.clone().turned(1);
+        }),
+        ("smaller", |how| {
+            how.rect = [60.0, 100.0, 190.0, 215.0];
+            how.least_scale = 0.25;
+            how.rotation = 10.0;
+        }),
+    ];
+    for (what, set) in settings {
+        let mut how = upright.clone();
+        set(&mut how);
+        let laid_out = laid(&how, MARKUP, "");
+        let [left, bottom, right, top] = how.rect;
+        let times = laid_out.scale();
+        assert_eq!(times < 1.0, what == "smaller", "{what}: {times}");
+        let size = ((right - left) / times, (top - bottom) / times);
+        let alone = by_itself(MARKUP, "", size);
+        assert_eq!(alone.page_count(), 1, "{what}");
+        let matrix = matrix(how.rect, how.rotation, times, size);
+        let twin = drawn(&sheet(Some((&alone, how.placement, matrix))), 0);
+        assert!(apart(&twin, &page) > 40, "{what} is not seen");
+
+        let made = placed(what, &plain, &laid_out, 0);
+        let opaque = drawn(&made, 0);
+        assert!(apart(&opaque, &twin) <= 1, "{what}");
+
+        // Seen through, it is as far on the way from the page without it to the
+        // page with it, whatever it draws twice.
+        how.opacity = 0.3;
+        let faded = drawn(&placed(what, &plain, &laid(&how, MARKUP, ""), 0), 0);
+        let both = page.data.iter().zip(&opaque.data);
+        for (at, ((without, with), found)) in both.zip(&faded.data).enumerate() {
+            let (without, with) = (f64::from(*without), f64::from(*with));
+            let expected = without + 0.3 * (with - without);
+            let off = (f64::from(*found) - expected).abs();
+            assert!(off <= 2.0, "{what}: {found} for {expected} at {at}");
+        }
+
+        // In a layer it comes and goes with that.
+        how.opacity = 1.0;
+        let mut editor = plain.editor();
+        let layer = editor.add_layer("A note", true, &LayerUsage::default());
+        how.layer = Some(layer);
+        let laid_out = laid(&how, MARKUP, "");
+        laid_out.place(&mut editor, &[0]).expect("it is put there");
+        let made = saved(what, &plain, &editor, WriteMode::Rewrite);
+        let group = made.layers().first().expect("the layer").reference;
+        let shown = |on: bool| {
+            let options = RenderOptions {
+                layers: LayerOptions {
+                    overrides: vec![(group, on)],
+                    ..LayerOptions::default()
+                },
+                ..RenderOptions::default()
+            };
+            made.page(0).expect("the page").render(&options)
+        };
+        same_picture(shown(true), opaque, what);
+        same_picture(shown(false), drawn(&plain, 0), what);
+    }
+}
+
+/// It stands as the page is shown, whatever turn, crop box and unit the page has.
+#[test]
+fn a_box_stands_as_the_page_is_shown() {
+    let how = HtmlBox {
+        rotation: 20.0,
+        ..HtmlBox::new(PLACE)
+    };
+    let laid = laid(&how, MARKUP, "");
+    let blank = |crop: [f64; 4], turn: u32, unit: f64| {
+        let [left, bottom, right, top] = crop.map(|side| side / unit);
+        let page = format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [-50 -50 900 900] /Rotate {turn} \
+             /CropBox [{left} {bottom} {right} {top}] /UserUnit {unit} /Contents 4 0 R >>"
+        );
+        let objects = [
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+            page.into_bytes(),
+            raw_stream("", b""),
+        ];
+        Document::open(raw_pdf(&objects)).expect("it opens")
+    };
+    let (width, height) = SIZE;
+    let twin = blank([0.0, 0.0, width, height], 0, 1.0);
+    let twin = drawn(&placed("a page upright", &twin, &laid, 0), 0);
+    assert!(ink(&twin) > 20_000, "it is seen");
+    for turn in [0, 90, 180, 270] {
+        let (across, up) = match turn {
+            0 | 180 => (width, height),
+            _ => (height, width),
+        };
+        for unit in [1.0, 2.0] {
+            let what = format!("a page turned by {turn}, a unit of {unit}");
+            let page = blank([10.0, 25.0, 10.0 + across, 25.0 + up], turn, unit);
+            let found = drawn(&placed(&what, &page, &laid, 0), 0);
+            assert!(apart(&found, &twin) <= 1, "{what}");
+        }
+    }
+}
+
+/// Text of `count` lines, each 15 points high.
+fn lines(count: usize) -> String {
+    let lines: Vec<String> = (1..=count).map(|line| format!("line {line}")).collect();
+    format!("<body><p>{}</p></body>", lines.join("<br>"))
+}
+
+const LINES: &str = "@font-face { font-family: Own; src: url(serif.ttf) }
+body, p { margin: 0 } p { font-family: Own; font-size: 12px; line-height: 20px }";
+
+/// **What does not fit is made smaller, and no smaller than it has to be**: for the
+/// box it is laid out in then, whose lines are longer. The markup is read again for
+/// each scale that is tried, and what it names is asked for once.
+#[test]
+fn what_does_not_fit_is_made_smaller() {
+    // A box 200 wide and 90 high has six such lines at a scale of 1.
+    let mut how = HtmlBox::new([20.0, 20.0, 220.0, 110.0]);
+    let least = 0.25;
+    for (count, expected) in [
+        (1usize, 1.0),
+        (6, 1.0),
+        (7, 6.0 / 7.0),
+        (20, 0.3),
+        (24, 0.25),
+    ] {
+        how.least_scale = 1.0;
+        assert_eq!(
+            laid(&how, &lines(count), LINES).scale(),
+            1.0,
+            "{count} lines"
+        );
+        how.least_scale = least;
+        let found = laid(&how, &lines(count), LINES).scale();
+        // The largest of the scales there are, a thousandth apart, that is no more.
+        let step = (1.0 - least) / 1024.0;
+        assert!(found <= expected + 1e-9, "{count} lines: {found}");
+        assert!(found > expected - step, "{count} lines: {found}");
+    }
+    // With no room for all of it at the least one it is as small as it may be.
+    assert_eq!(laid(&how, &lines(60), LINES).scale(), least);
+    // A word that nothing brings into the box makes it no smaller, and does not
+    // keep the rest from being made to fit.
+    let above = r#"<p style="position: absolute; top: -40px">above</p>"#;
+    for (count, smaller) in [(6, false), (12, true)] {
+        let markup = lines(count).replace("<body>", &format!("<body>{above}"));
+        let scale = laid(&how, &markup, LINES).scale();
+        assert_eq!(scale < 1.0, smaller, "{count} lines: {scale}");
+        assert!(!smaller || scale > 0.49, "{count} lines: {scale}");
+    }
+
+    // What is as wide as the box is as wide as the larger one.
+    let words = "word ".repeat(120);
+    let markup = format!("<p>{words}</p>");
+    let laid_out = laid(&how, &markup, LINES);
+    let scale = laid_out.scale();
+    assert!((least..1.0).contains(&scale), "{scale}");
+    let (width, height) = laid_out.report().layout().page;
+    assert!((width * scale - 200.0).abs() < 1e-9 && (height * scale - 90.0).abs() < 1e-9);
+    let set = by_itself(&markup, LINES, (width, height));
+    assert_eq!(set.page_count(), 1, "it has room for all of it");
+
+    let mut shelf = Shelf::default();
+    how.rect = [60.0, 100.0, 190.0, 215.0];
+    let laid = how.lay_out_with(MARKUP, "", &mut shelf);
+    assert!(laid.expect("it is laid out").scale() < 1.0);
+    let once = ["box.css", "seal.png", "serif.ttf"].map(|name| (name.to_owned(), 1));
+    assert_eq!(shelf.asked, BTreeMap::from(once));
+}
+
+/// What is longer than the box is cut at its edge, and what it says of itself is
+/// what a page of its size says.
+#[test]
+fn what_is_past_the_edge_is_cut_there() {
+    let how = HtmlBox::new([20.0, 20.0, 220.0, 110.0]);
+    let markup = r#"<p style="background: #c00">over</p><img src="none.png">"#;
+    let sheet = "body, p { margin: 0 } p { height: 400px; width: 900px }";
+    let laid = laid(&how, markup, sheet);
+    let plain = report("a page to put it on", 1, false);
+    let found = drawn(&placed("a box that is too small", &plain, &laid, 0), 0);
+    for (x, y, inside) in [
+        (20, 290, true),
+        (219, 379, true),
+        (19, 340, false),
+        (220, 340, false),
+        (120, 289, false),
+        (120, 380, false),
+    ] {
+        let red = pixel(&found, x, y) == (0xcc, 0, 0);
+        assert_eq!(red, inside, "at {x}, {y}");
+    }
+    let report = laid.report();
+    assert_eq!((report.pages(), report.margin()), (1, 0.0));
+    let missing =
+        |warning: &ArchiveWarning| matches!(warning, ArchiveWarning::ImageNotDrawn { .. });
+    assert!(
+        report.warnings().iter().any(missing),
+        "{:?}",
+        report.warnings()
+    );
+}
+
+/// A link in a box is live where it is seen, on each page the box is put on: over
+/// the corners it has there, and to where it went.
+#[test]
+fn a_link_in_a_box_is_live() {
+    let markup = r##"<p>See <a href="https://example.org/terms">the terms</a> and
+<a href="#end">the end</a>, or <a href="https://example.org/away">away</a>.</p>
+<p id="end">The end.</p>"##;
+    let css = format!("{LINES} a:last-child {{ position: absolute; left: 900px }}");
+    let document = report("a page to link from", 3, false);
+    for (turn, least) in [(0.0, 1.0), (90.0, 1.0), (30.0, 1.0)] {
+        let how = HtmlBox {
+            rotation: turn,
+            least_scale: least,
+            ..HtmlBox::new(PLACE)
+        };
+        let laid = laid(&how, markup, &css);
+        let mut editor = document.editor();
+        laid.place(&mut editor, &[2, 1]).expect("it is put there");
+        let made = saved("pages with links", &document, &editor, WriteMode::Rewrite);
+        let alone = by_itself(markup, &css, (220.0, 220.0));
+        let own = alone.page(0).expect("the page").links();
+        let matrix = matrix(PLACE, turn, 1.0, (220.0, 220.0));
+        assert_eq!(made.page(0).expect("a page").links().len(), 0);
+        for index in [1, 2] {
+            let links = made.page(index).expect("a page").links();
+            // The last of its own is past the edge of the box.
+            assert_eq!((links.len(), own.len()), (2, 3), "{turn}");
+            for (link, own) in links.iter().zip(&own) {
+                match (link.target.as_ref(), own.target.as_ref()) {
+                    (Some(Action::Uri(there)), Some(Action::Uri(address))) => {
+                        assert_eq!(there, address);
+                    }
+                    (Some(Action::GoTo(there)), Some(Action::GoTo(_))) => {
+                        let page = match there {
+                            Destination::Explicit { page_index, .. } => *page_index,
+                            other => panic!("{other:?}"),
+                        };
+                        assert_eq!(page, Some(index));
+                    }
+                    other => panic!("{other:?}"),
+                }
+                let [a, b, c, d, e, f] = matrix;
+                let (r, s) = (own.rect, link.rect);
+                let corners = [(r.x0, r.y0), (r.x1, r.y0), (r.x1, r.y1), (r.x0, r.y1)];
+                let corners = corners.map(|(x, y)| (a * x + c * y + e, b * x + d * y + f));
+                let sides = corners.iter().fold([1e9, 1e9, -1e9, -1e9f64], |s, (x, y)| {
+                    [s[0].min(*x), s[1].min(*y), s[2].max(*x), s[3].max(*y)]
+                });
+                for (found, expected) in [s.x0, s.y0, s.x1, s.y1].iter().zip(sides) {
+                    assert!(
+                        (found - expected).abs() < 2e-6,
+                        "{turn}: {s:?} for {sides:?}"
+                    );
+                }
+            }
+        }
+        // One that is not square with the page says which part of its rectangle it
+        // is over.
+        let text = String::from_utf8_lossy(made.cos().bytes()).into_owned();
+        assert_eq!(text.contains("/QuadPoints"), turn == 30.0, "{turn}");
+    }
+}
+
+/// It is written once on however many pages it is put, and pages that are shown alike
+/// share the form that puts it in its place.
+#[test]
+fn a_box_is_written_once() {
+    let document = report("pages to put a box on", 4, false);
+    let mut editor = document.editor();
+    assert!(editor.rotate_page(3, 90));
+    let document = saved(
+        "one of them on its side",
+        &document,
+        &editor,
+        WriteMode::Rewrite,
+    );
+    let laid = laid(&HtmlBox::new(PLACE), MARKUP, "");
+    // A form, a face and a picture are each one object.
+    let kinds = |document: &Document| {
+        let cos = document.cos();
+        let of = |number| {
+            let object = cos.get(ObjRef::new(number, 0)).ok()?;
+            let dict = object.as_dict()?;
+            let kind = cos.resolve_key(dict, tinker_pdf_cos::Name::SUBTYPE);
+            let kind = cos.name_bytes(kind.as_name()?)?;
+            [&b"Form"[..], b"Type0", b"Image"]
+                .into_iter()
+                .position(|name| *name == *kind)
+        };
+        let mut counts = [0; 3];
+        for kind in (1..=cos.max_object_number()).filter_map(of) {
+            counts[kind] += 1;
+        }
+        counts
+    };
+    for (on, places) in [
+        (&[][..], 0),
+        (&[0], 1),
+        (&[0, 1, 2], 1),
+        (&[3, 3], 1),
+        (&[0, 3, 1], 2),
+    ] {
+        let mut editor = document.editor();
+        laid.place(&mut editor, on).expect("it is put there");
+        let made = saved("pages with a box", &document, &editor, WriteMode::Rewrite);
+        for index in 0..4 {
+            let times = on.iter().filter(|on| **on == index).count();
+            let content = content(&made, index);
+            assert_eq!(
+                content.matches(" Do").count(),
+                times,
+                "page {index} of {on:?}"
+            );
+            assert_eq!(made.page(index).expect("a page").links().len(), times);
+        }
+        let once = usize::from(places > 0);
+        assert_eq!(kinds(&made), [places + once, once, once], "{on:?}");
+    }
+}
+
+/// What nothing can be laid out or drawn with is refused by its name, and nothing is
+/// changed.
+#[test]
+fn a_box_that_cannot_be_used_is_refused() {
+    type Setting = (&'static str, fn(&mut HtmlBox));
+    let settings: [Setting; 13] = [
+        ("rect", |how| how.rect = [10.0, 10.0, 10.5, 90.0]),
+        ("rect", |how| how.rect = [90.0, 10.0, 10.0, 90.0]),
+        ("rect", |how| how.rect = [0.0, 0.0, 90.0, 14_401.0]),
+        ("rect", |how| how.rect[2] = f64::INFINITY),
+        ("rect", |how| how.rect[1] = f64::NAN),
+        ("font size", |how| how.font_size = 0.0),
+        ("font size", |how| how.font_size = f64::NAN),
+        ("least scale", |how| how.least_scale = 0.0),
+        ("least scale", |how| how.least_scale = 1.5),
+        ("least scale", |how| how.least_scale = f64::NAN),
+        ("rotation", |how| how.rotation = f64::INFINITY),
+        ("opacity", |how| how.opacity = 1.1),
+        ("opacity", |how| how.opacity = f64::NAN),
+    ];
+    for (which, set) in settings {
+        let mut how = HtmlBox::new(PLACE);
+        set(&mut how);
+        match how.lay_out("<p>text</p>", "") {
+            Err(HtmlBoxError::Setting(found)) => assert_eq!(found, which, "{how:?}"),
+            other => panic!("{other:?} for {how:?}"),
+        }
+    }
+    let deep = "a { } ".repeat(200_000);
+    let refused = HtmlBox::new(PLACE).lay_out("<p>text</p>", &deep);
+    let caps = [HtmlError::StyleRefused, HtmlError::LayoutRefused];
+    assert!(
+        matches!(&refused, Err(HtmlBoxError::Html(why)) if caps.contains(why)),
+        "{refused:?}"
+    );
+
+    let document = report("a page left as it is", 1, false);
+    let mut editor = document.editor();
+    let laid_out = laid(&HtmlBox::new(PLACE), "<p>text</p>", "");
+    let refused = laid_out.place(&mut editor, &[0, 1]);
+    assert!(matches!(refused, Err(HtmlBoxError::Page)), "{refused:?}");
+    for layer in [ObjRef::new(1, 0), ObjRef::new(9_999, 0)] {
+        let how = HtmlBox {
+            layer: Some(layer),
+            ..HtmlBox::new(PLACE)
+        };
+        let refused = laid(&how, "<p>text</p>", "").place(&mut editor, &[0]);
+        let which = match refused {
+            Err(HtmlBoxError::Setting(which)) => which,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(which, "layer");
+    }
+    laid_out.place(&mut editor, &[]).expect("nothing to do");
+    assert!(!editor.is_dirty());
+}
+
+/// **What the document claims of itself stays true**: what its part of ISO 19005, or
+/// ISO 14289-1, does not allow on its pages is refused, and with anything else in a
+/// box it breaks no rule that it kept.
+#[test]
+fn a_box_keeps_what_the_document_claims() {
+    let archival = |part: ArchivalPart| {
+        let mut builder = DocumentBuilder::archival(ArchivalProfile {
+            part,
+            level: (part != ArchivalPart::Four).then_some(ArchivalLevel::B),
+            destination_profile: pdfa_support::srgb_like(),
+            destination_space: DeviceSpace::Rgb,
+            output_condition: "Custom".to_owned(),
+            language: None,
+        });
+        builder.add_page(SIZE.0, SIZE.1, |page| {
+            page.fill_rect(9.0, 9.0, 9.0, 9.0, 0.5)
+        });
+        let made = builder.finish_archival().expect("nothing is refused");
+        authored("an archival page", made)
+    };
+    let put = |document: &Document, how: &HtmlBox, markup: &str, layered: bool| {
+        let mut editor = document.editor();
+        let mut how = how.clone();
+        if layered {
+            how.layer = Some(editor.add_layer("A note", true, &LayerUsage::default()));
+        }
+        let dirty = editor.is_dirty();
+        let done = laid(&how, markup, "").place(&mut editor, &[0]);
+        if let Err(refusal) = done {
+            assert_eq!(editor.is_dirty(), dirty);
+            return Err(match refusal {
+                HtmlBoxError::Refused(refusals) => refusals,
+                other => panic!("{other}"),
+            });
+        }
+        let made = saved("an archival page", document, &editor, WriteMode::Rewrite);
+        let verdict = made.validate_pdfa();
+        assert!(verdict.findings.is_empty(), "{:?}", verdict.findings);
+        Ok(())
+    };
+    let upright = HtmlBox::new(PLACE);
+    let through = HtmlBox {
+        opacity: 0.5,
+        ..upright.clone()
+    };
+    let transparent = |feature| vec![ArchivalRefusal::Transparency { feature }];
+    use ArchivalPart::{Four, One, Three, Two};
+    for (part, how, layered, expected) in [
+        (One, &upright, false, Ok(())),
+        (One, &through, false, Err(transparent("ca"))),
+        (
+            One,
+            &upright,
+            true,
+            Err(vec![ArchivalRefusal::OptionalContent]),
+        ),
+        (Two, &upright, false, Ok(())),
+        (Two, &through, true, Ok(())),
+        (Three, &through, false, Ok(())),
+        (Four, &through, true, Ok(())),
+    ] {
+        let found = put(&archival(part), how, MARKUP, layered);
+        assert_eq!(found, expected, "{part:?}, {:?}, {layered}", how.opacity);
+    }
+    // A shadow that fades is seen through, and is in the box itself.
+    let faded = r#"<div style="height: 9px; box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.5)"></div>"#;
+    let found = put(&archival(One), &upright, faded, false);
+    let both = ["ca", "CA"].map(|feature| ArchivalRefusal::Transparency { feature });
+    assert_eq!(found, Err(both.to_vec()));
+    // Text whose face nothing says is in one of the standard 14, which a document
+    // names and does not hold.
+    let found = put(&archival(Two), &upright, "<p>text</p>", false);
+    let unembedded = |why: &[_]| matches!(why, [ArchivalRefusal::UnembeddedFont { .. }]);
+    assert!(matches!(&found, Err(why) if unembedded(why)), "{found:?}");
+
+    // Every link of a document that claims to be PDF/UA-1 is in its structure, and
+    // what is no part of what it says is in none.
+    let document = accessible();
+    let kinds = |document: &Document| {
+        let findings = document.validate_pdfua().findings.into_iter();
+        findings.map(|finding| finding.kind).collect::<Vec<_>>()
+    };
+    assert!(kinds(&document).is_empty(), "{:?}", kinds(&document));
+    let mut editor = document.editor();
+    let refused = laid(&upright, MARKUP, "").place(&mut editor, &[0]);
+    let clause = match refused {
+        Err(HtmlBoxError::Claim { standard, clause }) => format!("{standard} {clause}"),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(clause, "ISO 14289-1 7.18.5");
+    assert!(!editor.is_dirty());
+    let unlinked = MARKUP.replace("<a ", "<i ").replace("</a>", "</i>");
+    let made = placed(
+        "an accessible page",
+        &document,
+        &laid(&upright, &unlinked, ""),
+        0,
+    );
+    assert!(kinds(&made).is_empty(), "{:?}", kinds(&made));
+    assert!(content(&made, 0).contains("/Artifact"));
+}
+
+/// A page that keeps to PDF/UA-1, and claims to.
+fn accessible() -> Document {
+    let packet = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF
+ xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about=""
+ xmlns:pdfuaid="http://www.aiim.org/pdfua/ns/id/" xmlns:dc="http://purl.org/dc/elements/1.1/"
+ pdfuaid:part="1"><dc:title><rdf:Alt><rdf:li xml:lang="x-default">A page</rdf:li>
+</rdf:Alt></dc:title></rdf:Description></rdf:RDF></x:xmpmeta>"#;
+    let objects = [
+        b"<< /Type /Catalog /Pages 2 0 R /Metadata 5 0 R /StructTreeRoot 6 0 R \
+          /MarkInfo << /Marked true >> /Lang (en) \
+          /ViewerPreferences << /DisplayDocTitle true >> >>"
+            .to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Contents 4 0 R >>".to_vec(),
+        raw_stream("", b"/Artifact BMC 20 20 40 40 re f EMC"),
+        raw_stream("/Type /Metadata /Subtype /XML", packet.as_bytes()),
+        b"<< /Type /StructTreeRoot /K 7 0 R >>".to_vec(),
+        b"<< /Type /StructElem /S /Document /P 6 0 R >>".to_vec(),
+    ];
+    Document::open(raw_pdf(&objects)).expect("it opens")
+}

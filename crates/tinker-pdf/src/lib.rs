@@ -80,6 +80,7 @@ pub mod geometry;
 mod glyph_match;
 pub mod host_resources;
 pub mod html;
+mod html_box;
 mod icc_destination;
 mod images;
 pub mod impose;
@@ -203,6 +204,7 @@ pub use host_resources::{HostRefusal, HostResources, HostTally, ResourceName, Re
 /// `DocumentBuilder::from_html(markup, stylesheet, page)` lays markup out
 /// through the EPUB reader's cascade, layout and painter.
 pub use html::{FromHtml, HtmlError, HtmlReport, PageBox};
+pub use html_box::{HtmlBox, HtmlBoxError, LaidHtml};
 pub use layers::{LayerConfiguration, LayerNode, LayerTree, OptionalGroup};
 /// The encodings layout text is written in ([`TextEncoding`]): the Encoding
 /// Standard's single-byte and multi-byte encodings, by name, re-exported so a

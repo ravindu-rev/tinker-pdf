@@ -14794,3 +14794,92 @@ fn archived_pictures_are_the_same_on_every_target() {
          const ARCHIVED_PICTURES: &str = \"{hash}\";\n"
     );
 }
+
+// ---- HTML in a box (ED-43) --------------------------------------------------------
+
+/// What `html_in_a_box_is_the_same_on_every_target` hashes: the saved document and
+/// the pixels of its page, recorded from the first target it runs on, which prints
+/// the line to paste, and held on every other.
+const HTML_IN_A_BOX: &str = "311afb19cf8e6b18f8fca4af9a367e3b8adbb4aa7a15d55a8d0bbd95ca00eba5";
+
+/// **HTML in a box is the same bytes and the same pixels on every target**
+/// (ED-43.1): a table and a paragraph with a link, in an embedded face, too long for
+/// their box and made smaller until they fit, turned by no quarter, seen through, on
+/// a cropped page that is shown on its side. What it holds is the scale that the
+/// lines' lengths choose, where the box stands by the turn's own sine and cosine, and
+/// the link's corners there. Before it hashes, it holds that the text was made
+/// smaller and is read back.
+#[test]
+fn html_in_a_box_is_the_same_on_every_target() {
+    use tinker_pdf::epub::read::{Resources, Unavailable};
+    use tinker_pdf::HtmlBox;
+
+    /// Answers every reference with a face.
+    struct Own;
+    impl Resources for Own {
+        fn fetch(
+            &mut self,
+            _: &str,
+            reference: &str,
+            _: &tinker_pdf::epub::Limits,
+        ) -> Result<(String, Vec<u8>), Unavailable> {
+            let face =
+                include_bytes!("../../tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf");
+            Ok((reference.to_owned(), face.to_vec()))
+        }
+    }
+
+    let mut builder = DocumentBuilder::new();
+    let mut page = builder.begin_page(240.0, 160.0);
+    page.fill_rect(60.0, 50.0, 80.0, 30.0, 0.4);
+    page.set_crop_box(20.0, 10.0, 220.0, 150.0);
+    builder.push_page(page);
+    let input = built("the page to put a box on", builder);
+    let document = Document::open(input.clone()).expect("it opens");
+    let mut editor = document.editor();
+    assert!(editor.rotate_page(0, 90));
+
+    let mut how = HtmlBox::new([20.0, 50.0, 120.0, 130.0]);
+    how.least_scale = 0.3;
+    how.rotation = 33.0;
+    how.opacity = 0.7;
+    let laid = how.lay_out_with(
+        "<table><tr><th>Due</th><td>9 March</td></tr><tr><th>Paid</th><td>120</td></tr></table>\
+         <p>Of what was <a href=\"https://example.org/owed\">owed</a> nothing is left to be paid \
+         by either of the two that signed for it.</p>",
+        "@font-face { font-family: Own; src: url(serif.ttf) }
+         body { margin: 4px; font-family: Own; font-size: 14px; line-height: 18px;
+         background: #eef4d0 }
+         table { border-collapse: collapse; width: 100% } p { margin: 6px 0 0 }
+         th, td { border: 1px solid #406020; padding: 2px 4px; text-align: left }",
+        &mut Own,
+    );
+    let laid = laid.expect("it is laid out");
+    assert!((0.3..1.0).contains(&laid.scale()), "{}", laid.scale());
+    laid.place(&mut editor, &[0]).expect("it is put there");
+
+    let saved = editor.save(&tinker_pdf::WriteOptions::default());
+    let made = written_support::rewritten("the page with a box on it", &input, &saved);
+    let page = made.page(0).expect("the page");
+    assert_eq!(page.links().len(), 1);
+    let text = page.text().plain_text().replace('\n', " ");
+    assert!(text.contains("signed for it."), "{text:?}");
+    let bitmap = page.render(&RenderOptions {
+        scale: 2.0,
+        ..RenderOptions::default()
+    });
+    assert_eq!((bitmap.width, bitmap.height), (280, 400));
+    let mut hashed = saved;
+    hashed.extend_from_slice(&bitmap.width.to_be_bytes());
+    hashed.extend_from_slice(&bitmap.height.to_be_bytes());
+    hashed.extend_from_slice(&bitmap.data);
+
+    let hash = sha(&hashed);
+    assert_eq!(
+        hash, HTML_IN_A_BOX,
+        "HTML in a box is not what it was. If two targets disagree, this is a \
+         determinism bug; if how it is laid out, made to fit, placed or drawn changed \
+         on purpose, read the page first, then paste:\n\n\
+         const HTML_IN_A_BOX: &str = \"{hash}\";\n"
+    );
+}

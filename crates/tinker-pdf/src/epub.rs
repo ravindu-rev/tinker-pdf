@@ -736,6 +736,10 @@ struct Chapter {
     /// declarations — the book's and the itemref's — and a second caller
     /// resolving it again is a second chance to resolve it differently.
     fixed: bool,
+    /// Whether its flow is cut into pages at the frame's height: of one that is
+    /// not, a pre-paginated one or a box on a page, there is one page, which
+    /// cuts what goes past it.
+    paginated: bool,
     /// The container path the content document was read from, or the `idref`
     /// or `href` that named nothing.
     name: String,
@@ -999,6 +1003,7 @@ pub fn synthesise(
         chapters.push(Chapter {
             frame,
             fixed,
+            paginated: !fixed,
             name,
             path,
             defect,
@@ -1089,16 +1094,16 @@ pub fn synthesise(
         }
         None => None,
     };
+    let passed = lay_chapters(&mut chapters, &faces, &options, limits, &mut layout_budget);
     let (pages, total_pages) = write_chapters(
         book,
         &mut builder,
         &mut chapters,
         &faces,
         &census,
-        &options,
+        &passed,
         layout.page,
         limits,
-        &mut layout_budget,
         &mut warnings,
         language,
     );
@@ -1484,6 +1489,23 @@ pub(crate) enum Loose<'a> {
     Svg(&'a [u8]),
 }
 
+/// What a loose content document is laid out on.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Sheet<'a> {
+    /// A stylesheet the caller supplies, applied ahead of every sheet the
+    /// document links (see [`read::Context::author`]).
+    pub author: &'a str,
+    /// The page, and the size an unstyled paragraph is set at.
+    pub layout: BookLayout,
+    /// The margin inside the page for a reflowable document, and ignored for an
+    /// SVG, which is its own page.
+    pub margin: f64,
+    /// Whether a reflowable document goes on on another page where one is full,
+    /// or is one box, which is not cut and says where all that is in it is
+    /// ([`Composed::overflow`]).
+    pub paginated: bool,
+}
+
 /// What laying one loose content document out wrote and tolerated.
 pub(crate) struct Laid {
     /// Everything tolerated, in the order it happened.
@@ -1524,7 +1546,94 @@ fn spread_without_joining(style: &ComputedStyle, text: &str) -> bool {
 }
 
 /// One content document, read and laid out as a book whose spine is one item
-/// long, and written into `builder`.
+/// long, and written into `builder`: [`compose`], and [`Composed::write`].
+pub(crate) fn lay_out_one<R: read::Resources + ?Sized>(
+    resources: &mut R,
+    builder: &mut DocumentBuilder,
+    name: &str,
+    content: Loose<'_>,
+    sheet: &Sheet<'_>,
+    limits: &Limits,
+) -> Laid {
+    compose(resources, name, content, sheet, limits).write(resources, builder, limits)
+}
+
+/// One content document read and laid out, and written nowhere yet.
+pub(crate) struct Composed {
+    /// Everything tolerated so far.
+    warnings: Vec<ArchiveWarning>,
+    /// The document, as the one chapter of a book.
+    chapters: Vec<Chapter>,
+    faces: FaceSet,
+    census: read::Census,
+    passed: Passed,
+    /// The page a placeholder is drawn at.
+    page: (f64, f64),
+    /// What it has spent against the caps that bound it.
+    cost: BookCost,
+}
+
+impl Composed {
+    /// Why the document is a placeholder page rather than itself, if it is.
+    pub(crate) fn defect(&self) -> Option<SpineDefect> {
+        self.chapters.first().and_then(|chapter| chapter.defect)
+    }
+
+    /// How far what is in a box that is not cut into pages
+    /// ([`Sheet::paginated`]) reaches past its left, its bottom, its right and
+    /// its top, in points ([`paint::OnPage::overflow`]).
+    pub(crate) fn overflow(&self) -> [f64; 4] {
+        let chapter = self.chapters.first();
+        let laid = chapter.and_then(|chapter| {
+            let reading = chapter.reading.as_ref()?;
+            Some((chapter, reading, chapter.pages.first()?))
+        });
+        let Some((chapter, reading, page)) = laid else {
+            return [0.0; 4];
+        };
+        let effects = paint::Effects::of(&reading.dom, &reading.styles, &chapter.pages);
+        let on = effects.on(page, &chapter.frame, 0);
+        on.overflow(page, reading.dom.root)
+    }
+
+    /// Writes it into `builder`: pass 4 of [`synthesise`], and the pages.
+    pub(crate) fn write<R: read::Resources + ?Sized>(
+        mut self,
+        resources: &mut R,
+        builder: &mut DocumentBuilder,
+        limits: &Limits,
+    ) -> Laid {
+        let (pages, total_pages) = write_chapters(
+            resources,
+            builder,
+            &mut self.chapters,
+            &self.faces,
+            &self.census,
+            &self.passed,
+            self.page,
+            limits,
+            &mut self.warnings,
+            // A loose document has no package to state a document language: its
+            // own `<html lang>` reaches the elements at its top instead.
+            None,
+        );
+        let (shaping_plans, shaping_indexes) = shaping_built(&self.faces);
+        Laid {
+            defect: self.defect(),
+            warnings: self.warnings,
+            pages,
+            cost: BookCost {
+                pages: total_pages,
+                shaping_plans,
+                shaping_indexes,
+                ..self.cost
+            },
+        }
+    }
+}
+
+/// One content document, read and laid out as a book whose spine is one item
+/// long.
 ///
 /// **The same three passes as [`synthesise`] and the same functions**, and that
 /// is the whole design: a loose XHTML file, markup handed to a creation call,
@@ -1538,25 +1647,20 @@ fn spread_without_joining(style: &ComputedStyle, text: &str) -> bool {
 /// `name` is both the path the document's own references resolve against and
 /// the item every warning about it names; the first `<base href>` of the
 /// markup moves what they resolve against first
-/// ([`read::Resources::rebase`]). `author` is a stylesheet the caller
-/// supplies, applied ahead of every sheet the document links (see
-/// [`read::Context::author`]); `margin` is the margin inside `layout.page` for
-/// a reflowable document, and ignored for an SVG, which is its own page.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the resources and the builder a chapter is read and written with, and the \
-              six inputs each of its callers decides for itself"
-)]
-pub(crate) fn lay_out_one<R: read::Resources + ?Sized>(
+/// ([`read::Resources::rebase`]).
+pub(crate) fn compose<R: read::Resources + ?Sized>(
     resources: &mut R,
-    builder: &mut DocumentBuilder,
     name: &str,
     content: Loose<'_>,
-    author: &str,
-    margin: f64,
+    sheet: &Sheet<'_>,
     limits: &Limits,
-    layout: &BookLayout,
-) -> Laid {
+) -> Composed {
+    let Sheet {
+        author,
+        layout,
+        margin,
+        paginated,
+    } = *sheet;
     let mut warnings: Vec<ArchiveWarning> = Vec::new();
     let reflowable = Frame {
         page: layout.page,
@@ -1564,7 +1668,10 @@ pub(crate) fn lay_out_one<R: read::Resources + ?Sized>(
     };
     let (content_width, content_height) = reflowable.content_px();
     let media = MediaContext::screen(content_width, content_height);
-    let options = LayoutOptions::new(content_width, content_height);
+    let options = LayoutOptions {
+        framed: !paginated,
+        ..LayoutOptions::new(content_width, content_height)
+    };
     let mut css_budget = CssBudget::new(&limits.css);
     let mut layout_budget = LayoutBudget::new(&limits.layout);
     let ua = ua_sheet(&media, &limits.css, &mut css_budget);
@@ -1658,6 +1765,7 @@ pub(crate) fn lay_out_one<R: read::Resources + ?Sized>(
     let mut chapters = vec![Chapter {
         frame,
         fixed,
+        paginated: paginated && !fixed,
         name: name.to_owned(),
         path: Some(name.to_owned()),
         defect,
@@ -1706,77 +1814,49 @@ pub(crate) fn lay_out_one<R: read::Resources + ?Sized>(
         );
     }
 
-    let (pages, total_pages) = write_chapters(
-        resources,
-        builder,
-        &mut chapters,
-        &faces,
-        &census,
-        &options,
-        layout.page,
-        limits,
-        &mut layout_budget,
-        &mut warnings,
-        // A loose document has no package to state a document language: its
-        // own `<html lang>` reaches the elements at its top instead.
-        None,
-    );
-    let (shaping_plans, shaping_indexes) = shaping_built(&faces);
-    let cost = BookCost {
-        manifest_items: 0,
-        spine_items: 1,
-        css_tokens: css_budget.tokens(),
-        css_rules: css_budget.rules(),
-        css_declarations: css_budget.declarations(),
-        selector_matches: css_budget.matches(),
-        boxes: layout_budget.boxes(),
-        break_work: layout_budget.breaks(),
-        layout_work: layout_budget.layout(),
-        pages: total_pages,
-        shaping_plans,
-        shaping_indexes,
-    };
-    Laid {
+    let passed = lay_chapters(&mut chapters, &faces, &options, limits, &mut layout_budget);
+    Composed {
         warnings,
-        pages,
-        cost,
-        defect: chapters.first().and_then(|chapter| chapter.defect),
+        chapters,
+        faces,
+        census,
+        passed,
+        page: layout.page,
+        cost: BookCost {
+            manifest_items: 0,
+            spine_items: 1,
+            css_tokens: css_budget.tokens(),
+            css_rules: css_budget.rules(),
+            css_declarations: css_budget.declarations(),
+            selector_matches: css_budget.matches(),
+            boxes: layout_budget.boxes(),
+            break_work: layout_budget.breaks(),
+            layout_work: layout_budget.layout(),
+            pages: 0,
+            shaping_plans: 0,
+            shaping_indexes: 0,
+        },
     }
 }
 
-/// Passes 3 and 4 of [`synthesise`], and the writing: every chapter laid out,
-/// every character given a code, the caller told what the book cost, and the
-/// pages written into `builder`.
-///
-/// **One function for a book and for a single content document**, which is
-/// tier 5's formats row's reason for it existing at all. A loose XHTML file and
-/// a creation call handed markup are a book of one chapter; a second copy of
-/// this pass for them would be a second painter, and the two would disagree
-/// about the first thing either of them changed. What differs between the
-/// callers is decided before this runs — which chapters there are, which
-/// faces were declared, what the document information says — and after it —
-/// an outline, the container's own warnings.
-///
-/// `builder` arrives with whatever document information the caller has already
-/// set, and leaves holding every page; `page` is the box a placeholder page is
-/// drawn at. Returns where each page came from and how many there are.
-/// `language` is what the catalog's `/Lang` says, when the caller set one.
-#[allow(clippy::too_many_arguments)]
-fn write_chapters<R: read::Resources + ?Sized>(
-    resources: &mut R,
-    builder: &mut DocumentBuilder,
+/// What laying chapters out met ([`lay_chapters`]).
+#[derive(Debug, Default)]
+struct Passed {
+    /// What layout tolerated, each with how often.
+    warnings: Vec<(LayoutWarning, usize)>,
+    /// How many characters each pre-paginated chapter has below its viewport.
+    clipped: Vec<(String, usize)>,
+}
+
+/// Pass 3 of [`synthesise`]: every chapter laid out.
+fn lay_chapters(
     chapters: &mut [Chapter],
     faces: &FaceSet,
-    census: &read::Census,
     options: &LayoutOptions,
-    page: (f64, f64),
     limits: &Limits,
     layout_budget: &mut LayoutBudget,
-    warnings: &mut Vec<ArchiveWarning>,
-    language: Option<&str>,
-) -> (Vec<PageOrigin>, usize) {
+) -> Passed {
     let mut layout_warnings: Vec<(LayoutWarning, usize)> = Vec::new();
-    // ---- pass 3: lay every chapter out -------------------------------------
     let metrics = BookMetrics::with(faces);
     let mut clipped: Vec<(String, usize)> = Vec::new();
     for chapter in chapters.iter_mut() {
@@ -1787,7 +1867,9 @@ fn write_chapters<R: read::Resources + ?Sized>(
         // reflowable one is the caller's and for a pre-paginated one is its
         // §8.2.2.6 viewport.
         let (chapter_width, chapter_height) = chapter.frame.content_px();
-        let chapter_options = if chapter.fixed {
+        let chapter_options = if chapter.paginated {
+            *options
+        } else {
             // EPUB RS 3.3 §8.1: *"exactly one page per spine itemref"*, and
             // §8.1.2: the viewport is the initial containing block and what
             // falls outside it is **clipped**. Both sentences are in this one
@@ -1800,9 +1882,12 @@ fn write_chapters<R: read::Resources + ?Sized>(
             // overflows by exactly the strut's descender (CSS 2.2 §10.8.1), so
             // that reading lost the whole of every page of every comic — see
             // `epub_fixed_layout.rs`.
-            LayoutOptions::new(chapter_width, chapter_height).unpaginated()
-        } else {
-            *options
+            LayoutOptions {
+                width: chapter_width,
+                height: chapter_height,
+                paginate: false,
+                ..*options
+            }
         };
         match layout_with(
             &reading.tree,
@@ -1876,7 +1961,42 @@ fn write_chapters<R: read::Resources + ?Sized>(
             }
         }
     }
+    Passed {
+        warnings: layout_warnings,
+        clipped,
+    }
+}
 
+/// Pass 4 of [`synthesise`], and the writing: every character given a code, the
+/// caller told what the book cost, and the pages written into `builder`.
+///
+/// **One function for a book and for a single content document**, which is
+/// tier 5's formats row's reason for it existing at all. A loose XHTML file and
+/// a creation call handed markup are a book of one chapter; a second copy of
+/// this pass for them would be a second painter, and the two would disagree
+/// about the first thing either of them changed. What differs between the
+/// callers is decided before this runs — which chapters there are, which
+/// faces were declared, what the document information says — and after it —
+/// an outline, the container's own warnings.
+///
+/// `builder` arrives with whatever document information the caller has already
+/// set, and leaves holding every page; `page` is the box a placeholder page is
+/// drawn at. Returns where each page came from and how many there are.
+/// `language` is what the catalog's `/Lang` says, when the caller set one.
+#[allow(clippy::too_many_arguments)]
+fn write_chapters<R: read::Resources + ?Sized>(
+    resources: &mut R,
+    builder: &mut DocumentBuilder,
+    chapters: &mut [Chapter],
+    faces: &FaceSet,
+    census: &read::Census,
+    passed: &Passed,
+    page: (f64, f64),
+    limits: &Limits,
+    warnings: &mut Vec<ArchiveWarning>,
+    language: Option<&str>,
+) -> (Vec<PageOrigin>, usize) {
+    let metrics = BookMetrics::with(faces);
     let mut at = 0usize;
     for chapter in chapters.iter_mut() {
         chapter.first_page = at;
@@ -1964,13 +2084,13 @@ fn write_chapters<R: read::Resources + ?Sized>(
     for (property, elements) in census.ranked() {
         warnings.push(ArchiveWarning::UnimplementedProperty { property, elements });
     }
-    for (warning, count) in &layout_warnings {
+    for (warning, count) in &passed.warnings {
         warnings.push(ArchiveWarning::Layout {
             warning: warning.clone(),
             count: *count,
         });
     }
-    for (item, characters) in &clipped {
+    for (item, characters) in &passed.clipped {
         warnings.push(ArchiveWarning::FixedLayoutContentClipped {
             item: item.clone(),
             characters: *characters,

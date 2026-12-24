@@ -12,13 +12,13 @@ use std::collections::HashMap;
 
 use tinker_pdf_cos::pages::{self, Page};
 use tinker_pdf_cos::{
-    ArchivalPart, ArchivalRefusal, Dict, DocumentEditor, LayerUsage, ObjRef, Object, OpenError,
+    ArchivalPart, ArchivalRefusal, Dict, DocumentEditor, LayerUsage, ObjRef, OpenError,
     PageElement, StampPlacement,
 };
 
 use crate::page_ranges::{PageNumber, PageRangeError, PageRanges};
 use crate::placing::{are_parts, Placing};
-use crate::stamps::{form_around, is_marked, part_pages, profile_of, shown_in, turned};
+use crate::stamps::{alike, is_marked, part_pages, profile_of, turned, InPlace};
 use crate::Document;
 
 pub use crate::placing::Scale;
@@ -325,26 +325,16 @@ impl Overlay {
         {
             return None;
         }
-        let [a, b, c, d, e, f] = matrix;
-        let state = format!("{a} {b} {c} {d} {e} {f} cm ").into_bytes();
-        let own = shown_in(page.crop_box, page.rotation);
-        let more = |form: &mut crate::marks::Entries<'_>| {
-            form.numbers(b"Matrix", &own);
-            if let Some(group) = group {
-                form.put(b"OC", Object::Ref(group));
-            }
+        let place = InPlace {
+            shown,
+            matrix,
+            bounds,
+            opacity: 1.0,
+            group,
+            entries: Dict::new(),
         };
-        Some(form_around(editor, shown, bounds, state, more, |_| {}))
+        Some(place.form(editor, page))
     }
-}
-
-/// What two pages have in common on which a page is laid by the same form: the
-/// crop box, the turn and the unit.
-fn alike(page: &Page) -> [u64; 6] {
-    let crop = page.crop_box;
-    let [x0, y0, x1, y1] = [crop.x0, crop.y0, crop.x1, crop.y1].map(f64::to_bits);
-    let turn = u64::from(page.rotation);
-    [x0, y0, x1, y1, turn, page.user_unit.to_bits()]
 }
 
 /// Why no page was laid on another, and nothing was changed.

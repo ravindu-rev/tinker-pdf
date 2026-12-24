@@ -1,0 +1,651 @@
+//! HTML in a box on pages that are there already.
+//!
+//! Feature documentation: `docs/features/creation.md`, *HTML in a box*.
+//!
+//! [`crate::FromHtml`] makes a document of markup. An address on a letter, a
+//! note in a margin and a table in the space that a form leaves for one are
+//! markup too, and the page they go on is there: [`HtmlBox`] says where on it
+//! they are, [`HtmlBox::lay_out`] lays them out there by the same reader, the
+//! same cascade, the same layout and the same painter, and [`LaidHtml::place`]
+//! puts them on it.
+
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+use tinker_pdf_cos::build::Target;
+use tinker_pdf_cos::dest::{self, Action, DestKind};
+use tinker_pdf_cos::pages::{self, Page};
+use tinker_pdf_cos::{
+    ArchivalPart, ArchivalRefusal, CosDocument, Dict, DocumentEditor, Name, ObjRef, Object,
+    OpenError, PageForm, Resolve, StampPlacement,
+};
+
+use crate::annotate;
+use crate::annotations::{Annotation, Linked};
+use crate::epub::read::{NoResources, Resources, Unavailable};
+use crate::epub::{self, BookLayout, Composed, Loose, Sheet, DEFAULT_FONT_SIZE, MAX_PAGE_SIDE};
+use crate::html::{refused, HtmlError, HtmlReport};
+use crate::pdfua::{self, UaPart};
+use crate::placing::{about, turn};
+use crate::stamps::{alike, as_shown, is_marked, part_pages, profile_of, turned, InPlace};
+use crate::standalone::DataUrls;
+
+/// The shortest side of a box, in points: what is laid out is at least as wide
+/// and as high.
+const LEAST_SIDE: f64 = 1.0;
+
+/// How many scales there are from the least to a whole one: a number of them that
+/// ten questions choose from.
+const SCALES: u32 = 1024;
+
+/// How much further than another something reaches that reaches as far, in points.
+const NEAR: f64 = 1e-6;
+
+/// A box on a page that HTML is laid out in, and how it is drawn there.
+///
+/// Everything is said of the page as it is shown, whatever its `/Rotate`, its crop
+/// box and its `/UserUnit`: in points, from the corner at its lower left.
+///
+/// ```
+/// use tinker_pdf::{Document, DocumentBuilder, HtmlBox, WriteOptions};
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// # let mut made = DocumentBuilder::new();
+/// # made.add_page(400.0, 300.0, |_| {});
+/// let document = Document::open(made.finish())?;
+/// let mut editor = document.editor();
+/// let mut note = HtmlBox::new([36.0, 36.0, 236.0, 96.0]);
+/// // Smaller, down to half as large, where it would not fit.
+/// note.least_scale = 0.5;
+/// let laid = note.lay_out("<p>Paid on <b>9 March</b>.</p>", "body { margin: 0 }")?;
+/// assert_eq!(laid.scale(), 1.0);
+/// laid.place(&mut editor, &[0])?;
+/// let saved = Document::open(editor.save(&WriteOptions::default()))?;
+/// # assert!(saved.page(0).is_some_and(|page| page.text().plain_text().contains("9 March")));
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub struct HtmlBox {
+    /// Its left, its bottom, its right and its top, as it is before it is turned.
+    /// It is from one point to [`MAX_PAGE_SIDE`] of them wide, and as high.
+    pub rect: [f64; 4],
+    /// The size `1rem` and an unstyled paragraph resolve to, in points, where
+    /// what is in it is as large as it is by itself.
+    pub font_size: f64,
+    /// How small what does not fit may be made for it to fit: half as large at
+    /// 0.5, and at 1 no smaller, so that what does not fit is cut at its edges.
+    ///
+    /// Something that is made smaller is laid out in a box that is as much
+    /// larger, so its lines are broken for that one: it is as large as it can be
+    /// ([`LaidHtml::scale`]), and all of it is in the box where it has room for
+    /// all of it at the least scale. What nothing brings into it, a word above its
+    /// top edge, is left out of that.
+    pub least_scale: f64,
+    /// How far it is turned about its middle, with what is in it, in degrees
+    /// against the clock ([`HtmlBox::turned`]).
+    pub rotation: f64,
+    /// Whether it is over what the pages draw, or under it, which hides it where a
+    /// page paints a ground of its own, as a scanned one does.
+    pub placement: StampPlacement,
+    /// How much it hides of what is under it: all of it at 1, and nothing at 0. It
+    /// is one thing to that, so what is drawn twice in it is no darker.
+    pub opacity: f64,
+    /// The layer (8.11) that it is in, its links with it: one that
+    /// [`DocumentEditor::add_layer`] adds, or one the document has
+    /// ([`crate::Document::layers`]). `None` for no layer.
+    pub layer: Option<ObjRef>,
+}
+
+impl HtmlBox {
+    /// A box over what the pages draw, upright and in no layer, that hides what it
+    /// draws on, with a twelve-point base size, and with what does not fit cut at
+    /// its edges.
+    #[must_use]
+    pub fn new(rect: [f64; 4]) -> HtmlBox {
+        HtmlBox {
+            rect,
+            font_size: DEFAULT_FONT_SIZE,
+            least_scale: 1.0,
+            rotation: 0.0,
+            placement: StampPlacement::Over,
+            opacity: 1.0,
+            layer: None,
+        }
+    }
+
+    /// The same place on the page with what is in it turned by so many quarters
+    /// against the clock: a box as wide as this one is high where that is an odd
+    /// number of them, so that a line runs up the page, or down it.
+    #[must_use]
+    pub fn turned(mut self, quarters: i32) -> HtmlBox {
+        let quarters = quarters.rem_euclid(4);
+        if quarters % 2 == 1 {
+            let [middle, high] = self.middle();
+            let (width, height) = self.size();
+            self.rect = [
+                middle - height / 2.0,
+                high - width / 2.0,
+                middle + height / 2.0,
+                high + width / 2.0,
+            ];
+        }
+        self.rotation += 90.0 * f64::from(quarters);
+        self
+    }
+
+    /// Lays `markup` out in the box, with `stylesheet` as an author sheet ahead of
+    /// every sheet the markup links: read and laid out as
+    /// [`crate::FromHtml::from_html`] does it for a page of the box's size with no
+    /// margin, but that what is longer than the box goes on past its edge.
+    ///
+    /// HTML's own `body { margin: 8px }` applies in it, so a sheet that has the
+    /// text begin at the box's edge says `body { margin: 0 }`. A reference to
+    /// anything but a `data:` URL is missing, and [`HtmlReport::warnings`] says so;
+    /// [`HtmlBox::lay_out_with`] is where a caller says what one means.
+    ///
+    /// # Errors
+    ///
+    /// [`HtmlBoxError::Setting`] and [`HtmlBoxError::Html`].
+    pub fn lay_out(
+        &self,
+        markup: impl AsRef<[u8]>,
+        stylesheet: &str,
+    ) -> Result<LaidHtml, HtmlBoxError> {
+        self.lay_out_with(markup, stylesheet, &mut NoResources)
+    }
+
+    /// [`HtmlBox::lay_out`], with `resources` answering every reference the markup
+    /// and its sheets make that is not a `data:` URL, as
+    /// [`crate::FromHtml::from_html_with`] says. It is asked for each once.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`HtmlBox::lay_out`].
+    pub fn lay_out_with<R: Resources>(
+        &self,
+        markup: impl AsRef<[u8]>,
+        stylesheet: &str,
+        resources: &mut R,
+    ) -> Result<LaidHtml, HtmlBoxError> {
+        self.check()?;
+        let limits = epub::Limits::DEFAULT;
+        let mut reading = Reading {
+            dom: epub::xhtml::read_markup_or_html(markup.as_ref(), &limits.xml),
+            stylesheet,
+            how: self,
+            resources: DataUrls(Once::new(resources)),
+            limits,
+        };
+        let (scale, composed) = reading.fitted().map_err(HtmlBoxError::Html)?;
+        let mut builder = epub::builder_for([&reading.dom]);
+        let laid = composed.write(&mut reading.resources, &mut builder, &limits);
+        let report = HtmlReport::of(laid, &reading.sheet(scale));
+        let made = CosDocument::open(builder.finish()).map_err(HtmlBoxError::Unreadable)?;
+        Ok(LaidHtml {
+            how: self.clone(),
+            scale,
+            report,
+            made: Arc::new(made),
+        })
+    }
+
+    /// Whether every setting is a number a box can be laid out and drawn with.
+    fn check(&self) -> Result<(), HtmlBoxError> {
+        let (width, height) = self.size();
+        let long = LEAST_SIDE..=MAX_PAGE_SIDE;
+        let settings = [
+            (
+                "rect",
+                self.rect.iter().all(|side| side.is_finite())
+                    && long.contains(&width)
+                    && long.contains(&height),
+            ),
+            (
+                "font size",
+                self.font_size > 0.0 && self.font_size <= MAX_PAGE_SIDE,
+            ),
+            (
+                "least scale",
+                self.least_scale > 0.0 && self.least_scale <= 1.0,
+            ),
+            ("rotation", self.rotation.is_finite()),
+            ("opacity", (0.0..=1.0).contains(&self.opacity)),
+        ];
+        match settings.into_iter().find(|(_, usable)| !usable) {
+            Some((which, _)) => Err(HtmlBoxError::Setting(which)),
+            None => Ok(()),
+        }
+    }
+
+    /// How wide and how high it is.
+    fn size(&self) -> (f64, f64) {
+        let [left, bottom, right, top] = self.rect;
+        (right - left, top - bottom)
+    }
+
+    /// The middle of it, about which it is turned.
+    fn middle(&self) -> [f64; 2] {
+        let [left, bottom, right, top] = self.rect;
+        [(left + right) / 2.0, (bottom + top) / 2.0]
+    }
+}
+
+/// Markup being laid out in a box.
+struct Reading<'a, R> {
+    dom: epub::xhtml::Dom,
+    stylesheet: &'a str,
+    how: &'a HtmlBox,
+    resources: DataUrls<Once<R>>,
+    limits: epub::Limits,
+}
+
+impl<'a, R: Resources> Reading<'a, R> {
+    /// What it is laid out on so many times as large as by itself: a page that is as
+    /// many times smaller than the box.
+    fn sheet(&self, scale: f64) -> Sheet<'a> {
+        let (width, height) = self.how.size();
+        Sheet {
+            author: self.stylesheet,
+            layout: BookLayout {
+                page: (width / scale, height / scale),
+                font_size: self.how.font_size,
+            },
+            margin: 0.0,
+            paginated: false,
+        }
+    }
+
+    /// It laid out so many times as large as by itself.
+    fn at(&mut self, scale: f64) -> Result<Composed, HtmlError> {
+        let sheet = self.sheet(scale);
+        let markup = Loose::Markup(self.dom.clone());
+        let composed = epub::compose(&mut self.resources, "", markup, &sheet, &self.limits);
+        refused(composed.defect())?;
+        Ok(composed)
+    }
+
+    /// It laid out as large as it fits, and no smaller than it may be made: what
+    /// the least scale leaves outside is outside at any.
+    fn fitted(&mut self) -> Result<(f64, Composed), HtmlError> {
+        let least = self.how.least_scale;
+        let whole = self.at(1.0)?;
+        let past = whole.overflow();
+        if least >= 1.0 || past == [0.0; 4] {
+            return Ok((1.0, whole));
+        }
+        let mut found = (least, self.at(least)?);
+        let left = found.1.overflow();
+        let fits = |past: [f64; 4]| {
+            let sides = past.iter().zip(left);
+            sides.into_iter().all(|(past, left)| *past <= left + NEAR)
+        };
+        if fits(past) {
+            return Ok((1.0, whole));
+        }
+        // The first of these fits, and the second does not.
+        let (mut low, mut high) = (0, SCALES);
+        while high - low > 1 {
+            let part = low + (high - low) / 2;
+            let scale = least + (1.0 - least) * f64::from(part) / f64::from(SCALES);
+            let laid = self.at(scale)?;
+            if fits(laid.overflow()) {
+                found = (scale, laid);
+                low = part;
+            } else {
+                high = part;
+            }
+        }
+        Ok(found)
+    }
+}
+
+/// The corners of a rectangle that may be turned, from the lower left one against the
+/// clock.
+type Corners = [(f64, f64); 4];
+
+/// What came of a reference: the media type and the bytes, or why there are none.
+type Answer = Result<(String, Vec<u8>), Unavailable>;
+
+/// A provider that is asked for each thing once, however many times the markup is
+/// laid out to find the scale it fits at.
+struct Once<R> {
+    resources: R,
+    /// What came of each reference, by the document that made it.
+    answers: BTreeMap<(String, String), Answer>,
+    /// Whether it was told what the markup's references resolve against.
+    based: bool,
+}
+
+impl<R> Once<R> {
+    fn new(resources: R) -> Once<R> {
+        Once {
+            resources,
+            answers: BTreeMap::new(),
+            based: false,
+        }
+    }
+}
+
+impl<R: Resources> Resources for Once<R> {
+    fn fetch(
+        &mut self,
+        referring: &str,
+        reference: &str,
+        limits: &epub::Limits,
+    ) -> Result<(String, Vec<u8>), Unavailable> {
+        let asked = (referring.to_owned(), reference.to_owned());
+        let answer = self.answers.entry(asked);
+        let answer = answer.or_insert_with(|| self.resources.fetch(referring, reference, limits));
+        answer.clone()
+    }
+
+    fn rebase(&mut self, href: Option<&str>, limits: &epub::Limits) {
+        if !std::mem::replace(&mut self.based, true) {
+            self.resources.rebase(href, limits);
+        }
+    }
+}
+
+/// HTML laid out in a box ([`HtmlBox::lay_out`]), to be put on pages.
+#[derive(Clone)]
+pub struct LaidHtml {
+    how: HtmlBox,
+    scale: f64,
+    report: HtmlReport,
+    /// A document of one page: the box as it is before it is scaled and turned.
+    made: Arc<CosDocument>,
+}
+
+impl core::fmt::Debug for LaidHtml {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("LaidHtml")
+            .field("how", &self.how)
+            .field("scale", &self.scale)
+            .field("report", &self.report)
+            .finish_non_exhaustive()
+    }
+}
+
+impl LaidHtml {
+    /// How large it is of what it is by itself: 1, or as much less as had it fit
+    /// ([`HtmlBox::least_scale`]).
+    #[must_use]
+    pub fn scale(&self) -> f64 {
+        self.scale
+    }
+
+    /// What laying it out tolerated, and what it cost. Its page is the box as it was
+    /// laid out: larger than on the page by as much as it is made smaller there.
+    #[must_use]
+    pub fn report(&self) -> &HtmlReport {
+        &self.report
+    }
+
+    /// Puts it on the pages of `editor`'s document at the places `on`, counted from
+    /// zero: on one that is named twice, twice.
+    ///
+    /// It is a form XObject (8.10) that is written once, with its fonts and its
+    /// pictures, on however many pages it is put, and cut at the box's edges. A link
+    /// in it is live on each: one to an address goes there, and one to a place in
+    /// the markup to the page it is on. In a document that marks its content
+    /// (14.7.1) the box is an artifact, since nothing in the document's structure
+    /// says what it is.
+    ///
+    /// # Errors
+    ///
+    /// [`HtmlBoxError`], and then nothing was changed.
+    pub fn place(&self, editor: &mut DocumentEditor, on: &[u32]) -> Result<(), HtmlBoxError> {
+        let view = editor.view().map_err(HtmlBoxError::Unreadable)?;
+        let placed = on.iter().map(|index| {
+            let page = pages::at(&view, *index).ok_or(HtmlBoxError::Page)?;
+            Ok((*index, page))
+        });
+        let placed = placed.collect::<Result<Vec<(u32, Page)>, HtmlBoxError>>()?;
+        let box_page = pages::at(&self.made, 0).ok_or(HtmlBoxError::Page)?;
+        let links = self.links(&box_page);
+        self.allowed(&view, links.is_empty())?;
+        if self.how.layer.is_some_and(|layer| !is_layer(editor, layer)) {
+            return Err(HtmlBoxError::Setting("layer"));
+        }
+        if placed.is_empty() {
+            return Ok(());
+        }
+
+        let (width, height) = box_page.size();
+        let turn = turn(self.how.rotation);
+        let matrix = about(self.how.middle(), self.scale, turn, [width, height]);
+        let marked = is_marked(&view).then(Dict::new);
+        editor.transaction(|editor| {
+            let mut places: Vec<u32> = placed.iter().map(|(place, _)| *place).collect();
+            crate::sort::ascending(&mut places);
+            places.dedup();
+            part_pages(editor, &places);
+            let forms = editor.import_pages_as_forms(&self.made, &[self.form(editor)]);
+            let shown = forms.and_then(|forms| forms.first().copied());
+            let shown = shown.ok_or(HtmlBoxError::Page)?;
+            let mut forms: HashMap<[u64; 6], ObjRef> = HashMap::new();
+            for (place, page) in &placed {
+                let form = match forms.entry(alike(page)) {
+                    Entry::Occupied(form) => *form.get(),
+                    Entry::Vacant(free) => {
+                        let place = self.in_place(shown, page, matrix, [width, height]);
+                        *free.insert(place.ok_or(HtmlBoxError::Page)?.form(editor, page))
+                    }
+                };
+                let marked = marked.as_ref().map(|list| (&b"Artifact"[..], list));
+                let drawn = editor.stamp_marked(*place, form, self.how.placement, marked);
+                drawn.ok_or(HtmlBoxError::Page)?;
+                for (corners, address) in &links {
+                    let link = self.link(page, corners.map(|corner| through(matrix, corner)));
+                    let target = match address {
+                        Some(address) => Target::Uri(address.clone()),
+                        None => Target::Page {
+                            index: *place,
+                            view: DestKind::Fit,
+                        },
+                    };
+                    annotate::add_link(editor, *place, &link, &target)
+                        .map_err(|_| HtmlBoxError::Page)?;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// `shown`, the form of it that is `size` wide and high, where `matrix` takes it
+    /// on `page` as it is shown. `None` where no number says that in the page's
+    /// units.
+    fn in_place(
+        &self,
+        shown: ObjRef,
+        page: &Page,
+        matrix: [f64; 6],
+        [width, height]: [f64; 2],
+    ) -> Option<InPlace> {
+        // In points, of which a unit of the page's own space is `/UserUnit`.
+        let matrix = matrix.map(|number| number / page.user_unit);
+        // What is laid is cut at its own edges, and this leaves it alone.
+        let [left, bottom, right, top] = turned([0.0, 0.0, width, height], matrix);
+        let bounds = [left.floor(), bottom.floor(), right.ceil(), top.ceil()];
+        let mut numbers = matrix.iter().chain(&bounds);
+        numbers.all(|number| number.is_finite()).then(|| InPlace {
+            shown,
+            matrix,
+            bounds,
+            opacity: self.how.opacity,
+            group: self.how.layer,
+            entries: Dict::new(),
+        })
+    }
+
+    /// What it is made of the page it was laid out on: a group of its own (11.4)
+    /// where it is seen through, which is what makes one thing of it.
+    fn form(&self, editor: &DocumentEditor) -> PageForm {
+        let mut entries = Dict::new();
+        if self.how.opacity < 1.0 {
+            let mut group = Dict::new();
+            let transparency = Object::Name(editor.intern(b"Transparency"));
+            group.insert(editor.intern(b"S"), transparency);
+            group.insert(editor.intern(b"I"), Object::Bool(true));
+            entries.insert(editor.intern(b"Group"), Object::Dict(group));
+        }
+        PageForm {
+            page: 0,
+            matrix: None,
+            entries,
+        }
+    }
+
+    /// Whether what `document` claims of itself allows it to be put on its pages.
+    fn allowed(&self, document: &Arc<CosDocument>, unlinked: bool) -> Result<(), HtmlBoxError> {
+        if let Some(profile) = profile_of(document) {
+            let first = profile.part == ArchivalPart::One;
+            let mut refusals = Vec::new();
+            // Without an output intent nothing says what colours a page of these
+            // parts is blended in (ISO 19005-2, 6.2.10), and part 1 has no blending
+            // at all.
+            if self.how.opacity < 1.0 && (first || profile.destination_profile.is_empty()) {
+                refusals.push(ArchivalRefusal::Transparency { feature: "ca" });
+            }
+            if self.how.layer.is_some() && first {
+                refusals.push(ArchivalRefusal::OptionalContent);
+            }
+            for refusal in profile.refusals_of_page(&self.made, 0) {
+                if !refusals.contains(&refusal) {
+                    refusals.push(refusal);
+                }
+            }
+            if !refusals.is_empty() {
+                return Err(HtmlBoxError::Refused(refusals));
+            }
+        }
+        // ISO 14289-1 wants a link in the document's structure, where what is no
+        // part of its content has no place.
+        if !unlinked && pdfua::claimed_part(document) == Some(UaPart::One) {
+            return Err(HtmlBoxError::Claim {
+                standard: "ISO 14289-1",
+                clause: "7.18.5",
+            });
+        }
+        Ok(())
+    }
+
+    /// The links in the box: what each is over, and the address it goes to, or none
+    /// for a place in the box.
+    fn links(&self, page: &Page) -> Vec<(Corners, Option<String>)> {
+        let edges = page.crop_box;
+        let links = dest::links(&self.made, page.reference).into_iter();
+        let links = links.filter_map(|link| {
+            let address = match link.target? {
+                Action::Uri(address) => Some(String::from_utf8(address).ok()?),
+                Action::GoTo(_) => None,
+                _ => return None,
+            };
+            let (left, right) = (link.rect.x0.max(edges.x0), link.rect.x1.min(edges.x1));
+            let (bottom, top) = (link.rect.y0.max(edges.y0), link.rect.y1.min(edges.y1));
+            let corners = [(left, bottom), (right, bottom), (right, top), (left, top)];
+            (left < right && bottom < top).then_some((corners, address))
+        });
+        links.collect()
+    }
+
+    /// A link over `corners`, which are on `page` as it is shown.
+    fn link(&self, page: &Page, corners: Corners) -> Annotation {
+        let own = as_shown(page);
+        let millionth = |number: f64| (number * 1e6).round() / 1e6 + 0.0;
+        let corners = corners.map(|corner| {
+            let (x, y) = through(own, corner);
+            (millionth(x), millionth(y))
+        });
+        let [first, others @ ..] = corners;
+        let mut rect = (first.0, first.1, first.0, first.1);
+        for (x, y) in others {
+            rect = (rect.0.min(x), rect.1.min(y), rect.2.max(x), rect.3.max(y));
+        }
+        let mut link = Annotation::link(rect);
+        // Its rectangle says where one that is square with the page is.
+        let (cos, sin) = turn(self.how.rotation);
+        if cos != 0.0 && sin != 0.0 {
+            if let Some(quads) = link.quads_mut() {
+                let [(a, b), (c, d), (e, f), (g, h)] = corners;
+                quads.push([a, b, c, d, e, f, g, h]);
+            }
+        }
+        link.optional_content = self.how.layer.map(Linked::Object);
+        link
+    }
+}
+
+/// A point through a matrix.
+fn through([a, b, c, d, e, f]: [f64; 6], (x, y): (f64, f64)) -> (f64, f64) {
+    (a * x + c * y + e, b * x + d * y + f)
+}
+
+/// Whether `layer` is what an `/OC` names (8.11.2.1): an optional content group of
+/// `editor`'s document, or a membership dictionary.
+fn is_layer(editor: &DocumentEditor, layer: ObjRef) -> bool {
+    let layer = Resolve::resolve(editor, &Object::Ref(layer));
+    let kind = layer.as_dict().and_then(|layer| {
+        let kind = editor.resolve_key(layer, Name::TYPE);
+        editor.name_bytes(kind.as_name()?)
+    });
+    matches!(kind.as_deref(), Some(b"OCG" | b"OCMD"))
+}
+
+/// Why HTML was not laid out in a box, or not put on a document's pages, and
+/// nothing of the document was changed.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum HtmlBoxError {
+    /// A setting is no number a box can be laid out or drawn with, is outside what it
+    /// may be, or, for `layer`, is no layer of the document's: which one.
+    Setting(&'static str),
+    /// The markup or its stylesheet was refused.
+    Html(HtmlError),
+    /// The document claims to be PDF/A, and what was to be put on its pages is not
+    /// allowed in one: each reason.
+    Refused(Vec<ArchivalRefusal>),
+    /// The document claims to keep to a standard that does not allow this on its
+    /// pages: a link that the document's structure says nothing of.
+    Claim {
+        /// The standard, `ISO 14289-1`.
+        standard: &'static str,
+        /// The clause of it that says so, `7.18.5`.
+        clause: &'static str,
+    },
+    /// The document as the editor has it could not be read.
+    Unreadable(OpenError),
+    /// A page is not there, or could not be drawn on.
+    Page,
+}
+
+impl core::fmt::Display for HtmlBoxError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            HtmlBoxError::Setting(which) => {
+                write!(f, "HTML cannot be put in a box with this {which}")
+            }
+            HtmlBoxError::Html(error) => write!(f, "{error}"),
+            HtmlBoxError::Refused(refusals) => {
+                f.write_str("the document's archival profile refuses what is in the box")?;
+                for refusal in refusals {
+                    write!(f, "; {refusal}")?;
+                }
+                Ok(())
+            }
+            HtmlBoxError::Claim { standard, clause } => write!(
+                f,
+                "the document claims to keep to {standard}, whose {clause} does not allow what is \
+                 in the box"
+            ),
+            HtmlBoxError::Unreadable(error) => {
+                write!(f, "the document cannot be read: {error}")
+            }
+            HtmlBoxError::Page => f.write_str("a page cannot be drawn on"),
+        }
+    }
+}
+
+impl std::error::Error for HtmlBoxError {}

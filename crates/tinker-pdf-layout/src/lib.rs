@@ -456,6 +456,13 @@ pub struct Options {
     /// containing block, which a `position: absolute; bottom: 0` box is placed
     /// against — so the two questions stay separate.
     pub paginate: bool,
+    /// Whether each page says where its boxes and its lines are
+    /// ([`Page::frames`]), whatever of them is painted.
+    ///
+    /// `false` as [`Options::new`] makes it: a painter needs what is painted.
+    /// A caller that asks how far its content reaches, or where on a page an
+    /// element of it is, needs the rest.
+    pub framed: bool,
 }
 
 impl Options {
@@ -466,6 +473,7 @@ impl Options {
             width,
             height,
             paginate: true,
+            framed: false,
         }
     }
 
@@ -475,6 +483,16 @@ impl Options {
     pub fn unpaginated(self) -> Self {
         Self {
             paginate: false,
+            ..self
+        }
+    }
+
+    /// The same box, each page of it saying where its boxes and its lines are.
+    /// See [`Options::framed`].
+    #[must_use]
+    pub fn framed(self) -> Self {
+        Self {
+            framed: true,
             ..self
         }
     }
@@ -521,6 +539,33 @@ pub struct Page {
     /// empty one and one its margins set apart included, since a line places
     /// every atomic box it holds, painted or not.
     pub atomics: Vec<AtomicFragment>,
+    /// Every box and every line box of this page, painted or not, where the
+    /// caller asked for them ([`Options::framed`]); `None` where it did not.
+    pub frames: Option<Vec<FrameFragment>>,
+}
+
+/// Where one box, or one line box, is on a page.
+///
+/// What an `overflow` above it clips away whole has none, being nowhere on the
+/// page, and neither has a box of no height with nothing in it, which the flow
+/// has no place for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FrameFragment {
+    /// The left edge: a box's border edge, or where the first thing on a line
+    /// begins.
+    pub x: f64,
+    /// The top edge: a box's border edge on this page, or the line box's top.
+    pub y: f64,
+    /// How wide a box's border box is, or how far what is on a line reaches,
+    /// which may be past the box whose line it is.
+    pub width: f64,
+    /// How high it is on this page.
+    pub height: f64,
+    /// The [`BoxNode::anchor`] of the box, or of the innermost box with one
+    /// that the line is in.
+    pub anchor: Option<u32>,
+    /// Whether it is a line box.
+    pub line: bool,
 }
 
 /// A block box's decoration on one page.

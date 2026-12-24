@@ -3200,25 +3200,7 @@ const REPORT_SECTIONS: usize = 20;
 /// page long — so it lays out into 20 pages at the default box: the
 /// HTML-to-PDF operation's input.
 pub fn html_report() -> String {
-    let mut words = Seeded::new(20);
-    let mut body = String::new();
-    for section in 1..=REPORT_SECTIONS {
-        body.push_str(&format!(
-            r#"<div class="section"><h2>Section {section}</h2>"#
-        ));
-        for _ in 0..2 {
-            body.push_str(&format!("<p>{}</p>", paragraph(&mut words)));
-        }
-        body.push_str("<table><tr><th>Item</th><th>Count</th><th>Note</th></tr>");
-        for row in 1..=5 {
-            let note = WORDS[words.below(WORDS.len())];
-            let count = words.below(1000);
-            body.push_str(&format!(
-                "<tr><td>{section}.{row}</td><td>{count}</td><td>{note}</td></tr>"
-            ));
-        }
-        body.push_str("</table></div>");
-    }
+    let body = report_sections().concat();
     format!(
         concat!(
             r#"<?xml version="1.0" encoding="utf-8"?>"#,
@@ -3231,6 +3213,33 @@ pub fn html_report() -> String {
         body = body
     )
 }
+
+/// The sections of [`html_report`], each markup of a `<div>` on one line: what the
+/// layout group puts in a box on a page each, under [`SECTION_SHEET`].
+pub fn report_sections() -> Vec<String> {
+    let mut words = Seeded::new(20);
+    let section = |section: usize| {
+        let mut body = format!(r#"<div class="section"><h2>Section {section}</h2>"#);
+        for _ in 0..2 {
+            body.push_str(&format!("<p>{}</p>", paragraph(&mut words)));
+        }
+        body.push_str("<table><tr><th>Item</th><th>Count</th><th>Note</th></tr>");
+        for row in 1..=5 {
+            let note = WORDS[words.below(WORDS.len())];
+            let count = words.below(1000);
+            body.push_str(&format!(
+                "<tr><td>{section}.{row}</td><td>{count}</td><td>{note}</td></tr>"
+            ));
+        }
+        body.push_str("</table></div>");
+        body
+    };
+    (1..=REPORT_SECTIONS).map(section).collect()
+}
+
+/// How a section's table is ruled where it is by itself, as the report's are.
+pub const SECTION_SHEET: &str = "table { border-collapse: collapse; margin: 6pt 0 } \
+    td, th { border: 0.5pt solid black; padding: 2pt 6pt }";
 
 /// The page box the HTML report is laid out in: the default box a book opens
 /// at, which is the one Markdown is laid out in too.

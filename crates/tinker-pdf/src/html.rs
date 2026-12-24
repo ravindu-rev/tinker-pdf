@@ -103,6 +103,17 @@ pub struct HtmlReport {
 }
 
 impl HtmlReport {
+    /// What laying one document out on `sheet` came to.
+    pub(crate) fn of(laid: epub::Laid, sheet: &epub::Sheet<'_>) -> HtmlReport {
+        HtmlReport {
+            pages: laid.pages.len(),
+            warnings: laid.warnings,
+            layout: sheet.layout,
+            margin: sheet.margin,
+            cost: laid.cost,
+        }
+    }
+
     /// Everything tolerated, in the order it happened — the vocabulary a
     /// book's [`crate::ArchiveReport`] speaks, because it is the same reader.
     #[must_use]
@@ -160,6 +171,16 @@ impl core::fmt::Display for HtmlError {
 }
 
 impl std::error::Error for HtmlError {}
+
+/// What a creation call answers for a document that is a placeholder page
+/// instead of itself.
+pub(crate) fn refused(defect: Option<SpineDefect>) -> Result<(), HtmlError> {
+    match defect {
+        Some(SpineDefect::NotStyled) => Err(HtmlError::StyleRefused),
+        Some(_) => Err(HtmlError::LayoutRefused),
+        None => Ok(()),
+    }
+}
 
 /// Markup and a stylesheet, laid out into pages (tier 5's formats row).
 ///
@@ -292,36 +313,24 @@ impl FromHtml for DocumentBuilder {
         if let Some(title) = dom.title() {
             builder.set_info(b"Title", &title);
         }
+        let sheet = epub::Sheet {
+            author: stylesheet,
+            layout,
+            margin,
+            paginated: true,
+        };
         let laid = epub::lay_out_one(
             &mut DataUrls(resources),
             &mut builder,
             "",
             Loose::Markup(dom),
-            stylesheet,
-            margin,
+            &sheet,
             &limits,
-            &layout,
         );
-        match laid.defect {
-            Some(SpineDefect::NotStyled) => return Err(HtmlError::StyleRefused),
-            Some(_) => return Err(HtmlError::LayoutRefused),
-            None => {}
-        }
-        let mut warnings: Vec<ArchiveWarning> = unusable
-            .into_iter()
-            .map(ArchiveWarning::UnusableOption)
-            .collect();
-        warnings.extend(laid.warnings);
-        let pages = laid.pages.len();
-        Ok((
-            builder,
-            HtmlReport {
-                warnings,
-                pages,
-                layout,
-                margin,
-                cost: laid.cost,
-            },
-        ))
+        refused(laid.defect)?;
+        let mut report = HtmlReport::of(laid, &sheet);
+        let unusable = unusable.into_iter().map(ArchiveWarning::UnusableOption);
+        report.warnings.splice(0..0, unusable);
+        Ok((builder, report))
     }
 }

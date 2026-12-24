@@ -51,10 +51,14 @@ use std::sync::Arc;
 use criterion::{criterion_group, criterion_main, Criterion};
 use support::cli::Cli;
 use support::{inputs, Group, Op, Per};
+#[cfg(tinker_planning_baseline)]
+use tinker_pdf::PageBox;
 use tinker_pdf::{
     Document, DocumentBuilder, FontProvider, FromHtml, OpenOptions, RenderOptions, RenderWarning,
     SimpleFontProvider,
 };
+#[cfg(not(tinker_planning_baseline))]
+use tinker_pdf::{HtmlBox, WriteOptions};
 
 /// The box a book is opened at here: the default, 432 × 648 pt.
 fn at_box() -> OpenOptions {
@@ -414,6 +418,59 @@ fn synthesised_pdfs(pdfs: Vec<inputs::Fixture>, count: usize) -> Vec<inputs::Fix
     pdfs
 }
 
+/// `document` saved with each line of `sections`, which are markup, in a box of 240 by
+/// 200 points on a page of its own.
+#[cfg(not(tinker_planning_baseline))]
+fn boxed(document: &Document, sections: &str) -> Vec<u8> {
+    let mut place = HtmlBox::new([40.0, 60.0, 280.0, 260.0]);
+    place.least_scale = 0.25;
+    let mut editor = document.editor();
+    for (page, section) in (0u32..).zip(sections.lines()) {
+        let laid = place.lay_out(section, inputs::SECTION_SHEET);
+        let laid = laid.expect("the section is laid out");
+        laid.place(&mut editor, &[page]).expect("it is put there");
+    }
+    editor.save(&WriteOptions::default())
+}
+
+/// The planning baseline puts no HTML on a page that is there: each section is a
+/// document of its own, of pages as large as the box, and what they are end to end is
+/// what it answers.
+#[cfg(tinker_planning_baseline)]
+fn boxed(_: &Document, sections: &str) -> Vec<u8> {
+    let mut written = Vec::new();
+    for section in sections.lines() {
+        let page_box = PageBox::new(240.0, 200.0).with_margin(0.0);
+        let (builder, _) = DocumentBuilder::from_html(section, inputs::SECTION_SHEET, page_box)
+            .expect("the section lays out");
+        written.extend(builder.finish());
+    }
+    written
+}
+
+/// Before its runs, every page of `saved` has its section whole beside its own line.
+#[cfg(not(tinker_planning_baseline))]
+fn holds_the_sections(saved: &[u8]) {
+    let document = Document::open(saved.to_vec()).expect("the document opens");
+    assert_eq!(document.page_count(), 20, "a page a section");
+    for (number, page) in (1..).zip(document.pages()) {
+        let text = page.text().plain_text();
+        for said in [
+            format!("Page {}, line 0", number - 1),
+            format!("Section {number}"),
+            format!("{number}.5"),
+        ] {
+            assert!(text.contains(&said), "page {number} has {said}: {text}");
+        }
+    }
+}
+
+/// The planning baseline's sections are documents of their own.
+#[cfg(tinker_planning_baseline)]
+fn holds_the_sections(saved: &[u8]) {
+    assert!(!saved.is_empty(), "the sections lay out");
+}
+
 fn layout(c: &mut Criterion) {
     let calibre_book_cover = LazyCell::new(|| committed("calibre-book-cover.epub"));
     let calibre_book_nocover = LazyCell::new(|| committed("calibre-book-nocover.epub"));
@@ -720,6 +777,20 @@ fn layout(c: &mut Criterion) {
                 black_box(builder.finish());
             }
         });
+    });
+    // The report's sections in a box on a page each (ED-43.1): each laid out at the
+    // largest scale that all of it is in the box at, and put on its page through the
+    // editor, the document saved. The planning baseline, which puts no HTML on a page
+    // that is there, lays each section out as a document of its own.
+    group.operation("a section of HTML in a box on each of 20 pages", |op| {
+        let pages = store.bytes("small-20.pdf", || inputs::small(20));
+        let sections = store.text("report-sections.html", || {
+            inputs::report_sections().join("\n")
+        });
+        let document = Document::open(pages).expect("the pages open");
+        holds_the_sections(&boxed(&document, &sections));
+        op.per(Per::Pages(20));
+        op.iter(move || black_box(boxed(&document, &sections)));
     });
     group.calibrated("the 20-page Markdown document to PDF", |op| {
         let markdown = store.text("report.md", inputs::markdown);
