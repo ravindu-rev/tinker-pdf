@@ -68,8 +68,8 @@ mod unstamp;
 mod view;
 
 pub use forms::{
-    AddFieldError, FillError, FillRejection, NewField, NewFieldKind, RadioButton, SkippedWidget,
-    WidgetDefect,
+    AddFieldError, ChoiceOption, FillError, FillRejection, NewField, NewFieldKind, RadioButton,
+    SkippedWidget, WidgetDefect,
 };
 
 pub use articles::ArticleError;

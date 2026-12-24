@@ -3,9 +3,11 @@
 
 use super::{without, DocumentEditor};
 use crate::appearance::{
-    self, operator, ButtonFace, ButtonStyle, FieldBorderStyle, FieldBox, FieldLook, Icon, FILLING,
+    self, operator, ButtonFace, ButtonStyle, FieldBorderStyle, FieldBox, FieldLook, Icon, Rows,
+    FILLING,
 };
 use crate::build::{number, FormXObject};
+use crate::form::flags;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object, PdfString};
 use crate::pages::Rect;
@@ -110,6 +112,52 @@ pub struct SkippedWidget {
 impl core::fmt::Display for SkippedWidget {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "{}: {}", self.widget, self.reason)
+    }
+}
+
+/// A widget as it is drawn.
+struct WidgetBox {
+    at: ObjRef,
+    dict: Dict,
+    place: FieldBox,
+    /// Its `/DA`.
+    da: Vec<u8>,
+}
+
+/// What a form and one of its fields say of how the field's text is set.
+struct FormText {
+    resources: Option<Dict>,
+    quadding: i64,
+    multiline: bool,
+    comb: Option<i64>,
+    field: ObjRef,
+}
+
+impl FormText {
+    /// Read through the overlay: a widget, a form or a `/DR` font that `editor`
+    /// has changed or added is drawn as it now is.
+    fn of(editor: &DocumentEditor, field: &form::Field) -> FormText {
+        let comb = field.flags & fill::COMB != 0;
+        FormText {
+            resources: form::default_resources_in(editor),
+            quadding: fill::quadding_in(editor, field),
+            multiline: field.flags & fill::MULTILINE != 0,
+            comb: field.max_len.filter(|_| comb),
+            field: field.reference,
+        }
+    }
+
+    fn layout<'a>(&'a self, da: &'a [u8]) -> fill::TextLayout<'a> {
+        fill::TextLayout {
+            da,
+            quadding: self.quadding,
+            multiline: self.multiline,
+            comb: self.comb,
+            resources: self.resources.as_ref(),
+            // Ruling 10: a character the `/DA` font cannot draw is reported
+            // against the field it was written into.
+            field: Some(self.field),
+        }
     }
 }
 
@@ -244,6 +292,10 @@ impl DocumentEditor {
         if !allowed {
             return Err(FillError::ValueRefused);
         }
+        let option = field.option_of(value).filter(|_| field.kind.is_choice());
+        if let Some(option) = option {
+            return self.write_selection(field, vec![option]);
+        }
         let Some(Object::Dict(mut dict)) = self.get(field.reference) else {
             return Err(FillError::FieldUnreadable);
         };
@@ -254,10 +306,121 @@ impl DocumentEditor {
             self.intern(b"V"),
             fill::value_object_in(value, self.text_version()),
         );
+        // What `/I` said was selected is not what is there now.
+        let dict = without(&dict, self.intern(b"I"));
         self.put(field.reference, Object::Dict(dict));
-        let skipped = self.regenerate_text(&field, value);
+        let skipped = self.regenerate_value(&field, value);
         self.clear_need_appearances();
         Ok(skipped)
+    }
+
+    /// Selects those of a choice field's options that are at `options`, places
+    /// among [`form::Field::options`], and none but those: no place selects
+    /// none.
+    ///
+    /// The value is the text of the option, or a list of them where several are
+    /// selected, and `/I` says which they are in a field that may have several
+    /// (12.7.4.4 Table 231). A list box is scrolled as far as shows the first of
+    /// them where it does not already.
+    ///
+    /// # Errors
+    ///
+    /// [`FillError::ValueRefused`] where the field is no choice field, is
+    /// read-only, has no option at one of the places, or is given several and
+    /// takes one (12.7.4.4 Table 230: [`form::flags::MULTI_SELECT`]); the rest as
+    /// [`DocumentEditor::fill_field`] answers. Nothing is then written.
+    pub fn select_options(
+        &mut self,
+        name: &str,
+        options: &[usize],
+    ) -> Result<Vec<SkippedWidget>, FillError> {
+        let field = self.fields().into_iter().find(|field| field.name == name);
+        let field = field.ok_or(FillError::NoSuchField)?;
+        let selected = in_order(options);
+        let most = if field.flags & flags::MULTI_SELECT != 0 {
+            field.options.len()
+        } else {
+            1
+        };
+        let is_there = selected.iter().all(|at| *at < field.options.len());
+        if !field.kind.is_choice() || field.is_read_only() || !is_there || selected.len() > most {
+            return Err(FillError::ValueRefused);
+        }
+        self.write_selection(field, selected)
+    }
+
+    /// Has `field`, a choice field, say that its options at `selected` are the
+    /// ones selected, and show them.
+    fn write_selection(
+        &mut self,
+        mut field: form::Field,
+        selected: Vec<usize>,
+    ) -> Result<Vec<SkippedWidget>, FillError> {
+        let Some(Object::Dict(mut dict)) = self.get(field.reference) else {
+            return Err(FillError::FieldUnreadable);
+        };
+        field.selected = selected;
+        let texts = field
+            .selected
+            .iter()
+            .filter_map(|at| field.options.get(*at));
+        let value = self.choice_value(texts.map(String::as_str));
+        let v = self.intern(b"V");
+        match value {
+            Some(value) => {
+                dict.insert(v, value);
+            }
+            None => dict = without(&dict, v),
+        }
+        self.say_places(&mut dict, &field.selected, field.flags);
+        self.put(field.reference, Object::Dict(dict));
+        if field.selected.is_empty() {
+            self.say_no_value(field.reference);
+        }
+        let shown = field.selected.first().and_then(|at| field.options.get(*at));
+        let shown = shown.cloned().unwrap_or_default();
+        let skipped = self.regenerate_value(&field, &shown);
+        self.clear_need_appearances();
+        Ok(skipped)
+    }
+
+    /// The value of a choice field whose options of these texts are selected
+    /// (12.7.4.4): the text of one, a list of them for several, none for none.
+    fn choice_value<'t>(&self, texts: impl Iterator<Item = &'t str>) -> Option<Object> {
+        let version = self.text_version();
+        let texts = texts.map(|text| fill::value_object_in(text, version));
+        let mut texts: Vec<Object> = texts.collect();
+        match texts.len() {
+            0 | 1 => texts.pop(),
+            _ => Some(Object::Array(texts)),
+        }
+    }
+
+    /// Has `dict`, a choice field's of `flags`, say in `/I` that the options at
+    /// `places` are the ones selected, where it is a field that takes several,
+    /// and nothing where it is not (12.7.4.4 Table 231).
+    fn say_places(&self, dict: &mut Dict, places: &[usize], flags: i64) {
+        let key = self.intern(b"I");
+        if flags & flags::MULTI_SELECT != 0 && !places.is_empty() {
+            let places = places.iter().map(|at| place_object(*at));
+            dict.insert(key, Object::Array(places.collect()));
+        } else {
+            *dict = without(dict, key);
+        }
+    }
+
+    /// Has the field at `reference`, which was given no value, have none where
+    /// the one it is under has one for it (12.7.3.1): an empty list.
+    fn say_no_value(&mut self, reference: ObjRef) {
+        let v = self.intern(b"V");
+        let is_there = |value: &Object| !value.is_null();
+        if form::inherited_in(self, reference, v, is_there).is_none() {
+            return;
+        }
+        if let Some(Object::Dict(mut dict)) = self.get(reference) {
+            dict.insert(v, Object::Array(Vec::new()));
+            self.put(reference, Object::Dict(dict));
+        }
     }
 
     /// A check box or radio group, set to the state `value` names.
@@ -618,6 +781,10 @@ impl DocumentEditor {
                     dict = without(&dict, v);
                 }
             }
+            if field.kind.is_choice() {
+                field.selected = form::places_of(&field, &field.default, Vec::new());
+                self.say_places(&mut dict, &field.selected, field.flags);
+            }
             self.put(field.reference, Object::Dict(dict));
 
             match field.kind {
@@ -660,7 +827,12 @@ impl DocumentEditor {
                                 })
                         })
                         .unwrap_or_default();
-                    skipped.extend(self.regenerate_text(&field, &value));
+                    // A default that is an option's export value shows as the option.
+                    let is_typed = field.flags & flags::EDIT != 0;
+                    let chosen = field.selected.first().filter(|_| !is_typed);
+                    let chosen = chosen.and_then(|at| field.options.get(*at)).cloned();
+                    let value = chosen.unwrap_or(value);
+                    skipped.extend(self.regenerate_value(&field, &value));
                 }
             }
         }
@@ -673,6 +845,52 @@ impl DocumentEditor {
     fn regenerate_text(&mut self, field: &form::Field, value: &str) -> Vec<SkippedWidget> {
         self.draw_widgets(field, |editor, _, place, layout| {
             fill::text_appearance_in(editor, place, value, layout)
+        })
+    }
+
+    /// Rewrites the appearance of a field whose value is a text, or that of a
+    /// choice field, for a value already stored, returning the widgets it could
+    /// not draw. A list box is redrawn with the options of `field` that are
+    /// selected, scrolled to the first of them.
+    fn regenerate_value(&mut self, field: &form::Field, value: &str) -> Vec<SkippedWidget> {
+        if field.kind != form::FieldKind::ListBox {
+            return self.regenerate_text(field, value);
+        }
+        let mut first = field.top_index;
+        if let Some(selected) = field.selected.first().copied() {
+            let rows = self.rows_of(field);
+            if selected < first {
+                first = selected;
+            } else if selected >= first.saturating_add(rows) {
+                first = selected + 1 - rows;
+            }
+        }
+        if first != field.top_index {
+            if let Some(Object::Dict(mut dict)) = self.get(field.reference) {
+                dict.insert(self.intern(b"TI"), place_object(first));
+                self.put(field.reference, Object::Dict(dict));
+            }
+        }
+        self.regenerate_list(field, first)
+    }
+
+    /// How many options of `field`, a list box, each of its widgets has room for.
+    fn rows_of(&self, field: &form::Field) -> usize {
+        let (boxes, _) = self.boxes_of(field);
+        let form = FormText::of(self, field);
+        let rows = boxes.iter().map(|widget| {
+            let layout = form.layout(&widget.da);
+            Rows::of(self, &widget.place, &field.options, &layout).whole()
+        });
+        rows.min().unwrap_or(1)
+    }
+
+    /// Rewrites a list box's appearance with the option at `first` at its head,
+    /// returning the widgets it could not draw.
+    fn regenerate_list(&mut self, field: &form::Field, first: usize) -> Vec<SkippedWidget> {
+        self.draw_widgets(field, |editor, _, place, layout| {
+            let rows = Rows::of(editor, place, &field.options, layout);
+            rows.draw(editor, &field.options, &field.selected, first)
         })
     }
 
@@ -691,15 +909,22 @@ impl DocumentEditor {
         field: &form::Field,
         drawn: impl Fn(&DocumentEditor, &Dict, &FieldBox, &fill::TextLayout<'_>) -> StreamData,
     ) -> Vec<SkippedWidget> {
-        // Read through the overlay: a widget, a form or a `/DR` font this
-        // editor has changed or added is drawn as it now is.
-        let resources = form::default_resources_in(self);
-        let quadding = fill::quadding_in(self, field);
-        let multiline = field.flags & fill::MULTILINE != 0;
-        let comb = (field.flags & fill::COMB != 0)
-            .then_some(field.max_len)
-            .flatten();
+        let form = FormText::of(self, field);
+        let (boxes, skipped) = self.boxes_of(field);
+        for widget in boxes {
+            let layout = form.layout(&widget.da);
+            let stream = drawn(self, &widget.dict, &widget.place, &layout);
+            let form_ref = self.allocate();
+            self.put_stream(form_ref, stream);
+            self.set_normal_appearance(widget.at, Object::Ref(form_ref));
+        }
+        skipped
+    }
 
+    /// The box of each widget of `field` that has one to draw in, and those
+    /// that have none.
+    fn boxes_of(&self, field: &form::Field) -> (Vec<WidgetBox>, Vec<SkippedWidget>) {
+        let mut boxes = Vec::with_capacity(field.widgets.len());
         let mut skipped = Vec::new();
         for widget in &field.widgets {
             let Some(rect) = fill::widget_rect_in(self, *widget) else {
@@ -715,24 +940,14 @@ impl DocumentEditor {
             let object = self.get(*widget);
             let dict = object.as_ref().and_then(Object::as_dict);
             let dict = dict.cloned().unwrap_or_default();
-            let place = FieldBox::of(self, &dict, rect);
-            let da = fill::appearance_string_in(self, field, *widget);
-            let layout = fill::TextLayout {
-                da: &da,
-                quadding,
-                multiline,
-                comb,
-                resources: resources.as_ref(),
-                // Ruling 10: a character the `/DA` font cannot draw is
-                // reported against the field it was written into.
-                field: Some(field.reference),
-            };
-            let stream = drawn(self, &dict, &place, &layout);
-            let form_ref = self.allocate();
-            self.put_stream(form_ref, stream);
-            self.set_normal_appearance(*widget, Object::Ref(form_ref));
+            boxes.push(WidgetBox {
+                at: *widget,
+                place: FieldBox::of(self, &dict, rect),
+                da: fill::appearance_string_in(self, field, *widget),
+                dict,
+            });
         }
-        skipped
+        (boxes, skipped)
     }
 
     /// Points a widget's `/AP` `/N` at something.
@@ -845,17 +1060,9 @@ impl DocumentEditor {
 
 // ---- creating fields (12.7.3, 12.7.4) --------------------------------------
 
-/// 12.7.4.2.1 Table 226: a button that is one of a radio group.
-const FF_RADIO: i64 = 1 << 15;
-/// 12.7.4.2.1 Table 226: a button that only acts.
-const FF_PUSHBUTTON: i64 = 1 << 16;
-/// 12.7.4.4 Table 230: a choice field that drops down.
-const FF_COMBO: i64 = 1 << 17;
-/// 12.7.4.4 Table 230: a combo box whose text may be typed as well as picked.
-const FF_EDIT: i64 = 1 << 18;
 /// The `/Ff` bits that decide what a field *is* rather than how it behaves.
 /// [`NewFieldKind`] says that, so a caller's own flags may not.
-const KIND_BITS: i64 = FF_RADIO | FF_PUSHBUTTON | FF_COMBO | FF_EDIT;
+const KIND_BITS: i64 = flags::RADIO | flags::PUSH_BUTTON | flags::COMBO | flags::EDIT;
 
 /// The resource name a created field's `/DA` names in the form's `/DR`.
 const DEFAULT_FONT: &[u8] = b"Helv";
@@ -874,6 +1081,36 @@ pub struct RadioButton {
     pub page: u32,
     /// Where on that page, in default user space.
     pub rect: Rect,
+}
+
+/// An option of a choice field (12.7.4.4 Table 231).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChoiceOption {
+    /// What a user sees of it, and what the field's value is while it is the
+    /// one selected.
+    pub text: String,
+    /// What it is in data exported of the form, its text where this is `None`.
+    pub export: Option<String>,
+}
+
+impl ChoiceOption {
+    /// An option that is exported as its text.
+    #[must_use]
+    pub fn new(text: impl Into<String>) -> ChoiceOption {
+        ChoiceOption {
+            text: text.into(),
+            export: None,
+        }
+    }
+
+    /// The same option, with the export value `export`.
+    #[must_use]
+    pub fn exported_as(self, export: impl Into<String>) -> ChoiceOption {
+        ChoiceOption {
+            export: Some(export.into()),
+            ..self
+        }
+    }
 }
 
 /// What [`DocumentEditor::add_field`] creates, and where its widgets go.
@@ -925,8 +1162,38 @@ pub enum NewFieldKind {
         /// an image, such as [`DocumentEditor::add_image`] does.
         face: ButtonFace,
     },
-    /// A choice field (12.7.4.4), merged with its one widget: a combo box or
-    /// a list box.
+    /// A list box (12.7.4.4), merged with its one widget: its options in a
+    /// column, as many as its box has room for. [`flags::MULTI_SELECT`] has it
+    /// take any number of them at once.
+    ListBox {
+        /// The zero-based page the widget is drawn on.
+        page: u32,
+        /// Where on that page, in default user space.
+        rect: Rect,
+        /// `/Opt`: what there is to choose from.
+        options: Vec<ChoiceOption>,
+        /// Which of `options` start selected, by their places among them.
+        selected: Vec<usize>,
+        /// The place of the option that is shown first, `/TI`.
+        top: usize,
+    },
+    /// A combo box (12.7.4.4), merged with its one widget: the text of the
+    /// option that is chosen.
+    ComboBox {
+        /// The zero-based page the widget is drawn on.
+        page: u32,
+        /// Where on that page, in default user space.
+        rect: Rect,
+        /// `/Opt`: what there is to choose from.
+        options: Vec<ChoiceOption>,
+        /// Whether its text may be typed as well as chosen.
+        editable: bool,
+        /// The initial selection, if any: the text of one of `options`, or its
+        /// export value, unless the text may be typed.
+        value: Option<String>,
+    },
+    /// A choice field (12.7.4.4) whose options have no export values of their
+    /// own, merged with its one widget: a combo box or a list box.
     Choice {
         /// The zero-based page the widget is drawn on.
         page: u32,
@@ -954,11 +1221,9 @@ pub struct NewField {
     pub name: String,
     /// What kind of field, and where its widgets go.
     pub kind: NewFieldKind,
-    /// `/Ff` bits the caller adds — ReadOnly `1`, Required `2`, NoExport `4`
-    /// (12.7.4.1 Table 227), Multiline `1 << 12` and the rest of the
-    /// kind's own table. The four bits that decide the kind — Radio,
-    /// Pushbutton, Combo and Edit — are [`NewFieldKind`]'s to set and are
-    /// refused here.
+    /// `/Ff` bits the caller adds, those that [`flags`] names. The four that
+    /// decide the kind — Radio, Pushbutton, Combo and Edit — are
+    /// [`NewFieldKind`]'s to set and are refused here.
     pub flags: i64,
     /// The `/DA` font size of a text or choice field, or of a push button's
     /// caption; `0` auto-sizes (12.7.4.3).
@@ -1028,6 +1293,9 @@ pub enum AddFieldError {
     /// `/MaxLen`, not among a list's options, or not one of the radio
     /// group's export values.
     ValueRefused,
+    /// An option that is to start selected or be shown first and that a list box
+    /// does not have, or several to start selected in one that takes one.
+    SelectionUnusable,
     /// Flags that contradict the kind: one of the four bits the kind decides,
     /// or Edit on a list box.
     FlagsContradictKind,
@@ -1060,6 +1328,9 @@ impl core::fmt::Display for AddFieldError {
             }
             AddFieldError::NoButtons => f.write_str("a radio group needs a button"),
             AddFieldError::ValueRefused => f.write_str("the field would refuse that value"),
+            AddFieldError::SelectionUnusable => {
+                f.write_str("the list has no such option, or takes one and not several")
+            }
             AddFieldError::FlagsContradictKind => {
                 f.write_str("the flags contradict the kind of field")
             }
@@ -1156,10 +1427,123 @@ struct Placement<'a> {
     export: Option<&'a str>,
 }
 
+/// A place among the options of a choice field, as its dictionary has it.
+fn place_object(at: usize) -> Object {
+    Object::Int(i64::try_from(at).unwrap_or(i64::MAX))
+}
+
+/// `places` in ascending order, each once.
+fn in_order(places: &[usize]) -> Vec<usize> {
+    let mut places = places.to_vec();
+    places.sort_unstable();
+    places.dedup();
+    places
+}
+
+/// A choice field to create, whichever kind it is given as.
+struct NewChoice<'a> {
+    /// The text of each option, and its export value where it has one.
+    options: Vec<(&'a str, Option<&'a str>)>,
+    /// Those that are selected, in ascending order.
+    selected: Vec<usize>,
+    /// The text of a combo box that is none of its options'.
+    typed: Option<&'a str>,
+    top: usize,
+    /// The flags the kind has besides the caller's.
+    flags: i64,
+}
+
+impl<'a> NewChoice<'a> {
+    /// The choice field that `spec` is of, `None` where it is of another type.
+    fn of(spec: &'a NewField) -> Result<Option<NewChoice<'a>>, AddFieldError> {
+        let own = |options: &'a [ChoiceOption]| -> Vec<(&'a str, Option<&'a str>)> {
+            let options = options.iter();
+            let options = options.map(|option| (option.text.as_str(), option.export.as_deref()));
+            options.collect()
+        };
+        let (options, value, is_combo, is_editable) = match &spec.kind {
+            NewFieldKind::ListBox {
+                options,
+                selected,
+                top,
+                ..
+            } => {
+                let selected = in_order(selected);
+                let is_there = |at: &usize| *at < options.len();
+                let is_multiple = spec.flags & flags::MULTI_SELECT != 0;
+                if !selected.iter().all(is_there)
+                    || (*top > 0 && !is_there(top))
+                    || (selected.len() > 1 && !is_multiple)
+                {
+                    return Err(AddFieldError::SelectionUnusable);
+                }
+                return Ok(Some(NewChoice {
+                    options: own(options),
+                    selected,
+                    typed: None,
+                    top: *top,
+                    flags: 0,
+                }));
+            }
+            NewFieldKind::ComboBox {
+                options,
+                editable,
+                value,
+                ..
+            } => (own(options), value, true, *editable),
+            NewFieldKind::Choice {
+                options,
+                combo,
+                editable,
+                value,
+                ..
+            } => {
+                let options = options.iter().map(|option| (option.as_str(), None));
+                (options.collect(), value, *combo, *editable)
+            }
+            _ => return Ok(None),
+        };
+        if is_editable && !is_combo {
+            return Err(AddFieldError::FlagsContradictKind);
+        }
+        let mut choice = NewChoice {
+            options,
+            selected: Vec::new(),
+            typed: None,
+            top: 0,
+            flags: 0,
+        };
+        for (is_set, flag) in [(is_combo, flags::COMBO), (is_editable, flags::EDIT)] {
+            choice.flags |= if is_set { flag } else { 0 };
+        }
+        if let Some(value) = value.as_deref() {
+            let mut options = choice.options.iter();
+            let place = options.position(|(text, _)| *text == value);
+            let mut options = choice.options.iter();
+            let place = place.or_else(|| options.position(|(_, export)| *export == Some(value)));
+            match place {
+                Some(place) => choice.selected.push(place),
+                None if is_editable => choice.typed = Some(value),
+                None => return Err(AddFieldError::ValueRefused),
+            }
+        }
+        Ok(Some(choice))
+    }
+
+    /// The text of the option that is selected, or the one that was typed.
+    fn text(&self) -> &'a str {
+        let selected = self.selected.first().and_then(|at| self.options.get(*at));
+        let selected = selected.map(|(text, _)| *text);
+        selected.or(self.typed).unwrap_or_default()
+    }
+}
+
 /// What a new field is drawn with, once it is in the tree.
 enum Shown {
     /// The text of its value.
     Value(String),
+    /// The options of a list box, from the one it says is the first.
+    List,
     /// A push button's face.
     Face,
 }
@@ -1206,6 +1590,7 @@ impl DocumentEditor {
         }
         usable_look(&spec.look)?;
         let placements = self.placements(&spec.kind)?;
+        let choice = NewChoice::of(spec)?;
 
         let below = format!("{}.", spec.name);
         for field in self.fields() {
@@ -1254,37 +1639,22 @@ impl DocumentEditor {
                 widgets.push((field_ref, place.page));
                 shown = Some(Shown::Value(value.clone().unwrap_or_default()));
             }
-            NewFieldKind::Choice {
-                options,
-                combo,
-                editable,
-                value,
-                ..
-            } => {
+            NewFieldKind::ListBox { .. }
+            | NewFieldKind::ComboBox { .. }
+            | NewFieldKind::Choice { .. } => {
                 let place = placements.first().ok_or(AddFieldError::RectUnusable)?;
-                let mut flags = spec.flags;
-                if *combo {
-                    flags |= FF_COMBO;
-                }
-                if *editable {
-                    flags |= FF_EDIT;
-                }
+                let choice = choice.ok_or(AddFieldError::ValueRefused)?;
                 let mut dict = self.widget_dict(place, &spec.look);
+                let flags = spec.flags | choice.flags;
                 self.field_entries(&mut dict, b"Ch", last, parent, flags);
                 dict.insert(self.intern(b"DA"), da);
-                let opt = options
-                    .iter()
-                    .map(|o| Object::String(encode_text_string(o, version)))
-                    .collect();
-                dict.insert(self.intern(b"Opt"), Object::Array(opt));
-                if let Some(value) = value {
-                    let v = fill::value_object_in(value, version);
-                    dict.insert(self.intern(b"V"), v.clone());
-                    dict.insert(self.intern(b"DV"), v);
-                }
+                self.choice_entries(&mut dict, &choice, flags);
                 self.put(field_ref, Object::Dict(dict));
                 widgets.push((field_ref, place.page));
-                shown = Some(Shown::Value(value.clone().unwrap_or_default()));
+                shown = Some(match &spec.kind {
+                    NewFieldKind::ListBox { .. } => Shown::List,
+                    _ => Shown::Value(choice.text().to_owned()),
+                });
             }
             NewFieldKind::Checkbox { checked, .. } => {
                 let place = placements.first().ok_or(AddFieldError::RectUnusable)?;
@@ -1325,7 +1695,7 @@ impl DocumentEditor {
                     widgets.push((widget, place.page));
                 }
                 let mut dict = Dict::new();
-                self.field_entries(&mut dict, b"Btn", last, parent, spec.flags | FF_RADIO);
+                self.field_entries(&mut dict, b"Btn", last, parent, spec.flags | flags::RADIO);
                 if let Some(da) = mark_da {
                     dict.insert(self.intern(b"DA"), da);
                 }
@@ -1337,7 +1707,13 @@ impl DocumentEditor {
             NewFieldKind::PushButton { face, .. } => {
                 let place = placements.first().ok_or(AddFieldError::RectUnusable)?;
                 let mut dict = self.widget_dict(place, &spec.look);
-                self.field_entries(&mut dict, b"Btn", last, parent, spec.flags | FF_PUSHBUTTON);
+                self.field_entries(
+                    &mut dict,
+                    b"Btn",
+                    last,
+                    parent,
+                    spec.flags | flags::PUSH_BUTTON,
+                );
                 dict.insert(self.intern(b"DA"), da);
                 self.face_entries(&mut dict, face)?;
                 self.put(field_ref, Object::Dict(dict));
@@ -1357,7 +1733,8 @@ impl DocumentEditor {
             let mut fields = self.fields().into_iter();
             if let Some(field) = fields.find(|field| field.reference == field_ref) {
                 match shown {
-                    Shown::Value(value) => self.regenerate_text(&field, &value),
+                    Shown::Value(value) => self.regenerate_value(&field, &value),
+                    Shown::List => self.regenerate_list(&field, field.top_index),
                     Shown::Face => self.regenerate_face(&field),
                 };
             }
@@ -1428,24 +1805,9 @@ impl DocumentEditor {
                 }
                 Ok(out)
             }
-            NewFieldKind::Choice {
-                page,
-                rect,
-                options,
-                combo,
-                editable,
-                value,
-            } => {
-                if *editable && !*combo {
-                    return Err(AddFieldError::FlagsContradictKind);
-                }
-                if let Some(value) = value {
-                    if !(*editable || options.iter().any(|o| o == value)) {
-                        return Err(AddFieldError::ValueRefused);
-                    }
-                }
-                Ok(vec![place(*page, *rect, None)?])
-            }
+            NewFieldKind::ListBox { page, rect, .. }
+            | NewFieldKind::ComboBox { page, rect, .. }
+            | NewFieldKind::Choice { page, rect, .. } => Ok(vec![place(*page, *rect, None)?]),
         }
     }
 
@@ -1498,6 +1860,29 @@ impl DocumentEditor {
             dict.insert(self.intern(b"MK"), Object::Dict(looks));
         }
         dict
+    }
+
+    /// What the field dictionary of `choice` says of its options and of those that
+    /// are selected (12.7.4.4 Table 231), its flags being `flags`.
+    fn choice_entries(&self, dict: &mut Dict, choice: &NewChoice<'_>, flags: i64) {
+        let version = self.text_version();
+        let text = |text: &str| Object::String(encode_text_string(text, version));
+        let options = choice.options.iter().map(|(shown, export)| match export {
+            Some(export) => Object::Array(vec![text(export), text(shown)]),
+            None => text(shown),
+        });
+        dict.insert(self.intern(b"Opt"), Object::Array(options.collect()));
+        let options = choice.selected.iter();
+        let options = options.filter_map(|at| choice.options.get(*at));
+        let options = options.map(|(shown, _)| *shown);
+        if let Some(value) = self.choice_value(options.chain(choice.typed)) {
+            dict.insert(self.intern(b"V"), value.clone());
+            dict.insert(self.intern(b"DV"), value);
+        }
+        self.say_places(dict, &choice.selected, flags);
+        if choice.top > 0 {
+            dict.insert(self.intern(b"TI"), place_object(choice.top));
+        }
     }
 
     /// Has `widget`, a push button's, show `face` (Table 189): its caption, its

@@ -552,6 +552,18 @@ border has a black frame, so that one that is off still shows where it is.
   to its capitals, from one to twelve units, and beside an icon in no more than half
   of the room.
 
+**A list box** has its options in rows, each 1.15 of the size high, from the one its
+`/TI` says is the first at the head of the room text has, for as far as that goes: the
+last is cut off by its foot. An option stands 0.85 of the size below the top of its row,
+and along it where `/Q` has it.
+
+- A row goes from one side of the border to the other. That of an option that is
+  selected is a band, a quarter of the way from the ground, or from white without one,
+  to the colour of the text, or to black where that is no colour of a device's.
+- A `/DA` that leaves the size open has it be the largest that all the options fit
+  across at, from one to twelve units, so a list is as large wherever it is scrolled to.
+- In a font that writes columns, the rows are columns, from the right.
+
 ## What has no look
 
 - **`Widget`** (12.5.6.19), from the annotation alone: it would say something

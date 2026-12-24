@@ -35,8 +35,15 @@ reading one is [signatures](signatures.md) — and `Unknown` for an `/FT` this
 build does not know. A button's on state is discovered from its `/AP` `/N`
 dictionary, never assumed to be `/Yes`. Values decode per type
 (`Text`/`State`/`Many`/`None` — a button with no `/V` is `Off`, which is a
-state rather than an absence), and choice options come from `/Opt` in both
-its string and `[export, display]` forms (12.7.4.4).
+state rather than an absence). A choice field's options come from `/Opt` in both
+its string and `[export, display]` forms (12.7.4.4 Table 231): `Field::options`
+has the text of each, `Field::export_of` says what one is exported as (its
+export value, or its text where it has none), `Field::selected` has the places
+of those that the value names, by their texts or else by their export values,
+and `Field::top_index` is the place of the one a list box shows first. `/I`
+tells options of one name apart, and is not heeded where the value is not of the
+options it lists (`the_options_of_a_choice_field_and_which_are_selected`). The
+flags a field has are named in `field_flags`.
 
 **Creating.** `DocumentEditor::add_field(&NewField)` makes a text field, a
 check box, a radio group, a choice field (a combo box or a list box) or a push
@@ -70,6 +77,12 @@ XObject of the editor's or the document's, or an image XObject, which is given a
 that draws it, since Table 189 has every icon be one. It has no value, so no `/V` and
 no `/DV`. What a click does is the widget's `/A` to say, which `add_field` does not
 write. `Document::button_face`, and the editor's, read a face back off a widget.
+
+**A choice field** (12.7.4.4) is a `ListBox` or a `ComboBox` of `ChoiceOption`s, each a
+text that is shown and, where it has one, the value it is exported as; `Choice` is
+either, of texts alone. A list box shows its options in a column from the one at `top`
+on, those that are selected on bands, and takes any number of them at once with
+`field_flags::MULTI_SELECT`. Which start selected is said by their places.
 
 **The look of a field** is `NewField::look`: a ground (`/MK /BG`), a border in its own
 colour, width and style (`/MK /BC` and `/BS`), and the colour of its text or its mark
@@ -210,7 +223,14 @@ A value
 the field refuses — over `/MaxLen`, not among a non-editable list's
 options, or written by a user into a ReadOnly field (12.7.4.1 Table 227) —
 is refused whole, because truncating hides a data error inside a file that
-then looks correctly filled. Checkboxes and radio groups set `/V` and every
+then looks correctly filled. A choice field takes the text of an option or its
+export value, and `/V` is given the text, as 12.7.4.4 has it; what is typed into
+an editable combo box and is no option's text is kept as it is typed.
+`select_options` selects options by their places, several in a field that takes
+several, or none. `/I` is written with them in a field that takes several and in
+no other, so it never tells of a value that is gone, and a list box that does not
+show the first of them is scrolled as far as does, `/TI` with it
+(`options_are_selected_by_their_places`). Checkboxes and radio groups set `/V` and every
 widget's `/AS` together, all widgets or none — through `set_checkbox` and
 `select_radio`, or through `fill_field` and `set_field_values` given the
 *name* of the state to show (`On`, `blue`, `Off`), which is what an FDF or
@@ -267,10 +287,13 @@ a fully qualified name and the `FieldValue` the field-tree reader already
 uses — plus the source document's name and the warnings. `FormData::from_fields`
 exports from `Document::form_fields()` or `DocumentEditor::fields()`, the
 walk that joins `/T` with periods and inherits `/V`; `apply(editor, &data)`
-imports through `set_field_values`, so a name resolves against the same
+imports through `fill_field`, so a name resolves against the same
 walk, a value a field would refuse from a user is refused, and the first
 refusal rolls back every field before it. A check box or radio group takes
-the name of its state, as the filling paragraph above says. FDF (12.7.8) is
+the name of its state, as the filling paragraph above says. A choice field is
+exported as the export values of the options it has selected (12.7.4.4 Table
+231), and takes them, or the options' texts, with `select_options`: all of
+several, and none for an empty list. FDF (12.7.8) is
 read by the same object reader every PDF is: the `/FDF` dictionary's
 `/Fields` tree, `/T` partial names joined as 12.7.3.2 joins them, `/V` as a
 text string, a name or an array of either, and `/F`; `/Kids` is walked with
@@ -609,7 +632,7 @@ let bytes = editor.save(&WriteOptions::default());
 | A script that does not terminate cheaply, or outgrows the size caps | `ScriptError::OutOfSteps` / `TooDeep` / `TooManyTokens` / `StringTooLong` / `ArrayTooLong` / `TooManyVars` | three independent bounds — depth, work, size — because none substitutes for another | — |
 | Script source past 64 KiB, or past what one read of the document has left of its 4 MiB `ScriptBudget` | `Script::Oversize(len)`; running it is `ScriptError::TooLong` | truncated source means something different from what the file says (ruling 10) | — |
 | More than 4 096 calculating fields in one pass | `CalcError::TooManyFields` | refused rather than truncated, for the same reason a failing script refuses the pass | — |
-| A value the field will not take — over `/MaxLen`, not an option, ReadOnly against a user write, a button state no widget offers | `FillError::ValueRefused` (in a multi-field apply, `FillRejection` names the field) | refusing beats truncating, which hides a data error in a file that looks filled | — |
+| A value the field will not take — over `/MaxLen`, not an option, several for a field that takes one, ReadOnly against a user write, a button state no widget offers | `FillError::ValueRefused` (in a multi-field apply, `FillRejection` names the field) | refusing beats truncating, which hides a data error in a file that looks filled | — |
 | The rest of a field tree past `MAX_NEST_DEPTH` levels, `MAX_PAGES` fields or `MAX_FIELD_BYTES` of their names, values, options and default appearances, or whose fields list each other in more ways than `MAX_KIDS_FOLLOWED_AGAIN` lets a walk follow | `WarningKind::FieldTreeTruncated` | bounded truncation beats an unbounded walk over hostile input | [ruling 1](../rulings.md) |
 | Creating a field under a name that is taken, or beneath a terminal field | `AddFieldError::NameTaken` / `AncestorIsTerminal` | two fields answering to one name are one field a filler cannot address; a terminal field's kids are widgets | — |
 | Making a page of a template that the document does not have, or past its end | `SpawnError::NoSuchTemplate`, `PastTheEnd`, nothing written | a template is found by the bytes of its name | 12.7.7 |
@@ -617,12 +640,12 @@ let bytes = editor.save(&WriteOptions::default());
 | A part for a page that is made of a template in the structure tree and in the articles the template is in | it has none: what it draws is claimed by no element, and no bead is on it | an element and a bead are of one page, and the template's are the template's | 14.7, 12.4.3 |
 | Making a page of a template with its fields under the names they have there, or laid over a page that is there | not offered | two fields of one name are one field, and a page is laid over another by `overlay` ([editing](editing.md)) | 12.7.3.2 |
 | Creating a field whose flags decide a different kind, or a list box marked editable | `AddFieldError::FlagsContradictKind` | Radio, Pushbutton, Combo and Edit are what `NewFieldKind` says, and a second answer to that question is a field that reads back as something else | — |
+| Creating a list box that starts with an option it does not have, or with several where it takes one | `AddFieldError::SelectionUnusable` | a value that names no option reads back as one that was never chosen | — |
 | A button export value that is empty, `Off`, repeated, or not a name | `AddFieldError::ExportUnusable` | 12.7.4.2.3 reserves `Off`, and two buttons answering to one state are one button | — |
 | XFDF beyond the commonly documented core, and FDF beyond `/Fields` and `/F` — annotations, page templates, JavaScript, appearances, flags, rich text | `FormDataWarning::NotRead`, naming the key or element and the field | ISO 19444-1 was not available to this build, and a skipped construct would read as one that was not there | — |
 | An encrypted FDF | `FormDataError::Encrypted` | reading one needs a key, and this reader takes none | — |
 | An FDF or XFDF that asks for more than 64 MiB of names, values and warnings | `FormDataError::TooLarge` (`MAX_FORM_DATA_BYTES`) | each copy repeats something the file says once, so a small file can ask for terabytes; part of a form's data imports as a different form | [ruling 1](../rulings.md) |
 | An entry with no name, read or imported — no `/T` or `name` anywhere up its tree | `FormDataWarning::Unnamed` when read; `FillError::NoSuchField` from `apply` | `""` addresses whichever of the document's nameless fields comes first, not the one the data meant | — |
-| A multiple selection imported into a field | `FillError::ValueRefused` through `FillRejection` | this build fills one value per field; half a selection is a different answer | — |
 | A value XML 1.0 cannot carry, written as XFDF | `FormDataError::NotRepresentable`, naming the field | written any other way it would come back different; FDF carries it | — |
 | A widget missing 12.5.2 Table 164's `/Rect` | `SkippedWidget` with `WidgetDefect::RectMissing` | the value is written and drawable widgets drawn; the damage is named, never silent (rulings 2, 10) | [rulings](../rulings.md) |
 | Shaping a value against a symbolic or non-TrueType simple `/DA` font, a vertical CMap over a CFF, a CFF with no `/ToUnicode`, or in a vertical comb field | `WarningKind::FieldCharacterUnrepresentable { character }` per character; the single-byte path draws `?` | a symbolic font's codes name glyphs rather than characters; the wrapper reads codes from `/ToUnicode` and a column from an sfnt; 12.7.4.3 lays comb cells across the box | [design/shaping.md](../design/shaping.md) |
@@ -646,8 +669,9 @@ oversize refusal), in `fill.rs` (the `/DA` split and its names' escapes,
 quadding and where it is inherited from, multiline, auto-size shrink, comb
 cells and their overflow, escaping, UTF-16BE values, what an appearance has
 of the `/DR`, the box a value is set in, `/MaxLen` and ReadOnly refusals), in
-`appearance/field.rs` and `face.rs` (each style of border, each turn, the room of a
-caption and an icon under each `/TP`, what a malformed entry reads as), and in `script.rs`
+`appearance/field.rs`, `face.rs` and `list_box.rs` (each style of border, each turn, the
+room of a caption and an icon under each `/TP`, what a malformed entry reads as, the rows of
+a list), and in `script.rs`
 (arithmetic through the AF helpers, each excluded construct refused by name,
 the inert `app.*` stubs, the policy defaults, and the document-level name
 table — arity, frames, recursion, the function cap and a hostile document
@@ -683,7 +707,9 @@ the editor clean. `crates/tinker-pdf/tests/field_types.rs` covers each type a fi
 can be made as: a push button of every layout, with a form and with an image for its
 icon, and a ground and a border on a field of every type, each saved both ways, held
 clean, read back as it was given, and drawn with its caption, its icon, its border and
-its ground where the layout has them.
+its ground where the layout has them; and list boxes of one selection, of several and of
+none, made, filled, given another's data and reset, each row read off the page by the length
+of its option and the band it is on.
 
 `crates/tinker-pdf/tests/form_data.rs` covers the exchange: export then
 import reproduces every terminal field's value,

@@ -1317,14 +1317,7 @@ pub(crate) fn text_appearance_in<R: Resolve + ?Sized>(
             } else {
                 (room.x0 + room.x1) / 2.0
             };
-            // /Q, read down the column: 0 starts at the top, 1 centres the column in the
-            // box, 2 ends it at the bottom.
-            let top = match quadding {
-                1 => (room.y0 + room.y1 + length) / 2.0,
-                2 => room.y0 + length,
-                _ => room.y1,
-            };
-            text.write(&mut content, line, x, top.min(room.y1));
+            text.write(&mut content, line, x, headed(quadding, room, length));
         }
     } else {
         for (index, line) in lines.iter().enumerate() {
@@ -1356,6 +1349,17 @@ pub(crate) fn quadded(quadding: i64, room: Rect, length: f64) -> f64 {
         _ => room.x0,
     }
     .max(room.x0)
+}
+
+/// Where down `room` a column `length` long starts by `/Q`: 0 is the head, 1 has it in the
+/// middle, 2 at the foot. One longer than the room is starts where that does.
+pub(crate) fn headed(quadding: i64, room: Rect, length: f64) -> f64 {
+    match quadding {
+        1 => (room.y0 + room.y1 + length) / 2.0,
+        2 => room.y0 + length,
+        _ => room.y1,
+    }
+    .min(room.y1)
 }
 
 /// The baseline of a line by itself in the middle of `room`, by its capitals.
@@ -1524,10 +1528,7 @@ pub(crate) fn quadding_in<R: Resolve + ?Sized>(doc: &R, field: &form::Field) -> 
         .unwrap_or(0)
 }
 
-/// 12.7.4.3 table 231: a text field that wraps.
-pub const MULTILINE: i64 = 1 << 12;
-/// A text field whose characters sit in fixed cells.
-pub const COMB: i64 = 1 << 24;
+pub use crate::form::flags::{COMB, MULTILINE};
 
 /// Whether a value is one the field will accept from a user.
 ///
@@ -1558,10 +1559,9 @@ pub fn accepts_value(field: &form::Field, value: &str) -> bool {
             .is_none_or(|max| max <= 0 || value.chars().count() as i64 <= max),
         FieldKind::ComboBox | FieldKind::ListBox => {
             // An editable combo takes anything; a list takes what it offers.
-            const EDIT: i64 = 1 << 18;
-            field.flags & EDIT != 0
+            field.flags & form::flags::EDIT != 0
                 || field.options.is_empty()
-                || field.options.iter().any(|o| o == value)
+                || field.option_of(value).is_some()
         }
         _ => false,
     }
@@ -2248,6 +2248,9 @@ trailer\n<< /Size 21 /Root 1 0 R >>\n%%EOF\n";
             flags: 0,
             widgets: Vec::new(),
             options: Vec::new(),
+            exports: Vec::new(),
+            selected: Vec::new(),
+            top_index: 0,
             max_len: Some(3),
             default_appearance: None,
             scripts: form::FieldScripts::default(),
@@ -2270,6 +2273,9 @@ trailer\n<< /Size 21 /Root 1 0 R >>\n%%EOF\n";
             flags: 1,
             widgets: Vec::new(),
             options: Vec::new(),
+            exports: Vec::new(),
+            selected: Vec::new(),
+            top_index: 0,
             scripts: form::FieldScripts::default(),
             max_len: None,
             default_appearance: None,

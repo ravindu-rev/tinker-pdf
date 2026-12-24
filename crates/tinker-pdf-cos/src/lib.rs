@@ -147,8 +147,8 @@ pub use decrypt::{CryptFilterParams, Decryptor, EncryptParams, IdentityDecryptor
 pub use dest::{links, Action, DestKind, Destination, Link, Resolver};
 pub use doc::{CosDocument, CosError, FullOpen, LadderLevel, OpenError, Reopened};
 pub use edit::{
-    annot, AddFieldError, DocumentEditor, EditCheckpoint, FillError, FillRejection, NewField,
-    NewFieldKind, RadioButton, SkippedWidget, WidgetDefect,
+    annot, AddFieldError, ChoiceOption, DocumentEditor, EditCheckpoint, FillError, FillRejection,
+    NewField, NewFieldKind, RadioButton, SkippedWidget, WidgetDefect,
 };
 pub use edit::{SpawnError, SpawnedPage, ToUnicodeAdded, ToUnicodeError};
 

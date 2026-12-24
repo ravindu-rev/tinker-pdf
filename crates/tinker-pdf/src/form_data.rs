@@ -68,8 +68,8 @@ use std::mem::size_of;
 use std::sync::Arc;
 
 use tinker_pdf_cos::{
-    decode_text_string, encode_text_string, limits, CosDocument, DocumentEditor, Field, FieldValue,
-    FillError, FillRejection, Name, Object, PdfString, SkippedWidget,
+    decode_text_string, encode_text_string, limits, CosDocument, DocumentEditor, Field, FieldKind,
+    FieldValue, FillError, FillRejection, Name, Object, PdfString, SkippedWidget,
 };
 // 7.3.5's one spelling of a name, for the content streams the colour glyphs
 // write as for the FDF values here.
@@ -234,7 +234,8 @@ impl std::error::Error for FormDataError {}
 impl FormData {
     /// The data a document's fields hold, in the tree's order: every
     /// terminal field with a name, its value as the field-tree reader reads
-    /// it.
+    /// it, and of a choice field what the options that are selected are
+    /// exported as (12.7.4.4 Table 231).
     ///
     /// A field with no name — no `/T` anywhere up its tree — cannot be
     /// addressed by an import and is left out.
@@ -246,7 +247,7 @@ impl FormData {
                 .filter(|field| !field.name.is_empty())
                 .map(|field| FieldData {
                     name: field.name.clone(),
-                    value: field.value.clone(),
+                    value: field.exported_value(),
                 })
                 .collect(),
             source: None,
@@ -629,12 +630,15 @@ fn value_cost(value: &FieldValue) -> usize {
 /// Imports form data into an editor: every field with a value, all of them
 /// or none of them.
 ///
-/// Through [`DocumentEditor::set_field_values`], so a name resolves against
-/// the same field tree export walked, a value a field would refuse from a
-/// user is refused, and the first refusal rolls back every field before it.
-/// A text or a state goes in as it is — a check box takes the name of the
-/// state to show — and a multiple selection of one goes in as that one. A
-/// field the data names with no value is left alone.
+/// Through [`DocumentEditor::fill_field`], so a name resolves against the same
+/// field tree export walked, a value a field would refuse from a user is
+/// refused, and the first refusal rolls back every field before it. A text or a
+/// state goes in as it is — a check box takes the name of the state to show —
+/// and several values of a field that has one go in where they are one. A choice
+/// field has the options selected that the values are the export values of, or
+/// the texts: all of them, or none for an empty list
+/// ([`DocumentEditor::select_options`]). A field the data names with no value is
+/// left alone.
 ///
 /// # Errors
 ///
@@ -644,37 +648,46 @@ fn value_cost(value: &FieldValue) -> usize {
 /// walk gives `""` to every field with no `/T` up its tree, so it addresses
 /// whichever of them comes first rather than a field the data meant — the
 /// readers never produce one ([`FormDataWarning::Unnamed`]), and a
-/// [`FormData`] built by hand is held to the same rule. A selection of more
-/// than one value is [`FillError::ValueRefused`], because this build fills
-/// one value per field.
+/// [`FormData`] built by hand is held to the same rule. Several values are
+/// [`FillError::ValueRefused`] where the field has one, or where one of them is
+/// no option of it.
 pub fn apply(
     editor: &mut DocumentEditor,
     data: &FormData,
 ) -> Result<Vec<SkippedWidget>, FillRejection> {
-    let mut pairs: Vec<(&str, &str)> = Vec::new();
-    for field in &data.fields {
-        let value = match &field.value {
-            FieldValue::Text(text) | FieldValue::State(text) => text.as_str(),
-            FieldValue::Many(values) => match values.as_slice() {
-                [one] => one.as_str(),
-                _ => {
-                    return Err(FillRejection {
-                        field: field.name.clone(),
-                        reason: FillError::ValueRefused,
-                    })
-                }
-            },
-            _ => continue,
-        };
-        if field.name.is_empty() {
-            return Err(FillRejection {
-                field: String::new(),
-                reason: FillError::NoSuchField,
-            });
+    editor.transaction(|editor| {
+        let fields = editor.fields();
+        let mut choices: HashMap<&str, &Field> = HashMap::new();
+        for field in &fields {
+            // The first of a name is the one it addresses.
+            choices.entry(&field.name).or_insert(field);
         }
-        pairs.push((field.name.as_str(), value));
-    }
-    editor.set_field_values(&pairs)
+        choices.retain(|_, field| matches!(field.kind, FieldKind::ComboBox | FieldKind::ListBox));
+        let mut skipped = Vec::new();
+        for FieldData { name, value } in &data.fields {
+            let values = match value {
+                FieldValue::Text(text) | FieldValue::State(text) => std::slice::from_ref(text),
+                FieldValue::Many(values) => values.as_slice(),
+                _ => continue,
+            };
+            let choice = choices.get(name.as_str());
+            let places = choice.and_then(|choice| {
+                let places = values.iter().map(|value| choice.option_exported_as(value));
+                places.collect::<Option<Vec<usize>>>()
+            });
+            let filled = match (places, values) {
+                _ if name.is_empty() => Err(FillError::NoSuchField),
+                (Some(places), _) => editor.select_options(name, &places),
+                (None, [value]) => editor.fill_field(name, value),
+                (None, _) => Err(FillError::ValueRefused),
+            };
+            skipped.extend(filled.map_err(|reason| FillRejection {
+                field: name.clone(),
+                reason,
+            })?);
+        }
+        Ok(skipped)
+    })
 }
 
 // ---- the name tree both writers share ------------------------------------

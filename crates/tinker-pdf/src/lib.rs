@@ -570,6 +570,9 @@ pub use tinker_pdf_cos::appearance::{
 /// takes, what it is asked and what it answers with. [`Document::editor`]'s editors
 /// have the build's own.
 pub use tinker_pdf_cos::appearance::{StandIn, StandInAsked, StandIns};
+/// The flags a form's fields are of, by their names: what [`NewField`]'s flags are made
+/// of, and [`Field`]'s say.
+pub use tinker_pdf_cos::form::flags as field_flags;
 /// Why [`write::append`]'s reopen read the whole document again rather than
 /// its update alone ([`Appended::full_open`]).
 pub use tinker_pdf_cos::FullOpen;
@@ -662,7 +665,8 @@ pub use tinker_pdf_cos::{
 /// are here for the same reason: a variant whose payload cannot be named is a
 /// variant nobody outside this workspace can build.
 pub use tinker_pdf_cos::{
-    AddFieldError, NewField, NewFieldKind, RadioButton, Rect, SignatureAppearance, SignatureImage,
+    AddFieldError, ChoiceOption, NewField, NewFieldKind, RadioButton, Rect, SignatureAppearance,
+    SignatureImage,
 };
 /// The articles of a document (12.4.3): what [`Document::article_threads`] reads
 /// and [`DocumentEditor::set_article_threads`] takes, and why it may refuse them.

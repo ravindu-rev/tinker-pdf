@@ -9,6 +9,8 @@
 //!
 //! Filling lives in [`crate::edit`]; this module only reads.
 
+pub mod flags;
+
 use std::collections::HashMap;
 use std::mem::size_of;
 
@@ -42,15 +44,12 @@ pub enum FieldKind {
     Unknown,
 }
 
-/// 12.7.4.2 table 228: the flags that change what a field is, rather than how
-/// it behaves.
-const RADIO: i64 = 1 << 15;
-const PUSHBUTTON: i64 = 1 << 16;
-const COMBO: i64 = 1 << 17;
-
-/// 12.7.4.1 table 227: flags that apply to every field.
-const READ_ONLY: i64 = 1;
-const REQUIRED: i64 = 1 << 1;
+impl FieldKind {
+    /// Whether it is chosen from options (12.7.4.4).
+    pub(crate) fn is_choice(self) -> bool {
+        matches!(self, FieldKind::ComboBox | FieldKind::ListBox)
+    }
+}
 
 /// A field's value.
 #[derive(Clone, Debug, PartialEq)]
@@ -251,6 +250,15 @@ pub struct Field {
     pub widgets: Vec<ObjRef>,
     /// A choice field's options, as the text a user sees.
     pub options: Vec<String>,
+    /// The export value of each of the options (12.7.4.4 Table 231) that has one
+    /// of its own, as far as the last that does: [`Field::export_of`].
+    pub(crate) exports: Vec<Option<String>>,
+    /// Which of the options are selected, by their places among them, in
+    /// ascending order: those that the value names. `/I` tells options of one
+    /// name apart, and says nothing where the value is not of those it lists.
+    pub selected: Vec<usize>,
+    /// The place of the option that a list box shows first, its `/TI`.
+    pub top_index: usize,
     /// `/MaxLen`, when a text field caps its length.
     pub max_len: Option<i64>,
     /// The default appearance string, inherited if the field does not carry
@@ -266,13 +274,69 @@ impl Field {
     /// Whether the field refuses to be filled.
     #[must_use]
     pub fn is_read_only(&self) -> bool {
-        self.flags & READ_ONLY != 0
+        self.flags & flags::READ_ONLY != 0
     }
 
     /// Whether the field must be filled before submitting.
     #[must_use]
     pub fn is_required(&self) -> bool {
-        self.flags & REQUIRED != 0
+        self.flags & flags::REQUIRED != 0
+    }
+
+    /// The place, among the options of a choice field, of the one that a user
+    /// means by `value`: the one it is the text of, or, where it is no option's,
+    /// the export value of. What is typed into a combo box that takes any text
+    /// ([`flags::EDIT`]) is that text, and no export value.
+    #[must_use]
+    pub fn option_of(&self, value: &str) -> Option<usize> {
+        let shown = self.options.iter().position(|option| option == value);
+        let is_typed = self.kind == FieldKind::ComboBox && self.flags & flags::EDIT != 0;
+        shown.or_else(|| self.exported(value).filter(|_| !is_typed))
+    }
+
+    /// The place of the option that `value` stands for in data exported of the
+    /// form (12.7.4.4 Table 231): the one it is the export value of, or, where it
+    /// is none's, the text of.
+    #[must_use]
+    pub fn option_exported_as(&self, value: &str) -> Option<usize> {
+        let exported = self.exported(value);
+        exported.or_else(|| self.options.iter().position(|option| option == value))
+    }
+
+    fn exported(&self, value: &str) -> Option<usize> {
+        let mut exports = self.exports.iter();
+        exports.position(|export| export.as_deref() == Some(value))
+    }
+
+    /// What the option at `place` is in data exported of the form: its export
+    /// value, or its text where it has none.
+    #[must_use]
+    pub fn export_of(&self, place: usize) -> Option<&str> {
+        let export = self.exports.get(place).and_then(Option::as_deref);
+        export.or_else(|| self.options.get(place).map(String::as_str))
+    }
+
+    /// The field's value as data exported of the form has it: of a choice field,
+    /// what each option that is selected is exported as.
+    #[must_use]
+    pub fn exported_value(&self) -> FieldValue {
+        let count = match &self.value {
+            FieldValue::Text(_) => 1,
+            FieldValue::Many(values) => values.len(),
+            FieldValue::State(_) | FieldValue::None => 0,
+        };
+        if self.selected.is_empty() || self.selected.len() != count {
+            return self.value.clone();
+        }
+        let exports = self.selected.iter().filter_map(|at| self.export_of(*at));
+        let mut exports: Vec<String> = exports.map(str::to_owned).collect();
+        match (&self.value, exports.pop()) {
+            (FieldValue::Text(_), Some(export)) => FieldValue::Text(export),
+            (_, last) => {
+                exports.extend(last);
+                FieldValue::Many(exports)
+            }
+        }
     }
 }
 
@@ -599,19 +663,42 @@ fn read_field<R: Resolve + ?Sized>(
             room.takes(bytes.len()).then(|| bytes.clone())
         })
     };
-    let field = Field {
+    let value = read_value(doc, inherited.value, kind, room);
+    let (options, exports) = options(doc, dict, room);
+    let mut field = Field {
         reference,
         name,
         kind,
-        value: read_value(doc, inherited.value, kind, room),
+        value,
         default: read_value(doc, inherited.default, kind, room),
         flags: inherited.flags,
         widgets,
-        options: options(doc, dict, room),
+        options,
+        exports,
+        selected: Vec::new(),
+        top_index: 0,
         max_len: inherited.max_len,
         default_appearance: inherited.appearance.and_then(|it| appearance(room, it)),
         scripts: field_scripts(doc, dict, &mut reading.scripts),
     };
+    if kind.is_choice() {
+        // Places that are as many as the values are read, and no others: any
+        // number of fields may name one array of them.
+        let count = match &field.value {
+            FieldValue::Text(_) => 1,
+            FieldValue::Many(values) => values.len(),
+            FieldValue::State(_) | FieldValue::None => 0,
+        };
+        let mut held = None;
+        let stated = array_at(doc, dict, doc.intern(b"I"), &mut held);
+        let stated = stated.map(|(_, places)| places);
+        let stated = stated.filter(|places| places.len() == count);
+        let stated = stated.unwrap_or_default().iter();
+        let stated = stated.filter_map(|at| place(doc, at)).collect();
+        field.selected = places_of(&field, &field.value, stated);
+        let top = doc.resolve_key(dict, doc.intern(b"TI"));
+        field.top_index = place(doc, &top).unwrap_or(0);
+    }
     if reading.room.is_spent() {
         reading.walked.cut();
         return;
@@ -630,16 +717,16 @@ pub(crate) fn classify<R: Resolve + ?Sized>(doc: &R, kind: Name, flags: i64) -> 
         b"Btn" => {
             // The flags decide, and their order matters: a push button is
             // never a radio, whatever else is set.
-            if flags & PUSHBUTTON != 0 {
+            if flags & flags::PUSH_BUTTON != 0 {
                 FieldKind::PushButton
-            } else if flags & RADIO != 0 {
+            } else if flags & flags::RADIO != 0 {
                 FieldKind::Radio
             } else {
                 FieldKind::Checkbox
             }
         }
         b"Ch" => {
-            if flags & COMBO != 0 {
+            if flags & flags::COMBO != 0 {
                 FieldKind::ComboBox
             } else {
                 FieldKind::ListBox
@@ -696,28 +783,49 @@ fn read_value<R: Resolve + ?Sized>(
 }
 
 /// A choice field's `/Opt`, which is either strings or `[export, display]`
-/// pairs (12.7.4.4), as far as there is `room` for it.
-fn options<R: Resolve + ?Sized>(doc: &R, dict: &Dict, room: &mut Room) -> Vec<String> {
+/// pairs (12.7.4.4), as far as there is `room` for it: the text of each, and
+/// the export values as far as the last that has one.
+fn options<R: Resolve + ?Sized>(
+    doc: &R,
+    dict: &Dict,
+    room: &mut Room,
+) -> (Vec<String>, Vec<Option<String>>) {
+    let (mut texts, mut exports) = (Vec::new(), Vec::new());
     let Some(value) = dict.get(doc.intern(b"Opt")) else {
-        return Vec::new();
+        return (texts, exports);
     };
     let text =
         |value: &Object, room: &mut Room| behind(doc, value, |value| room.text(value.as_string()?));
     let option = |item: &Object, room: &mut Room| {
         behind(doc, item, |item| match item {
-            Object::String(own) => room.text(own),
+            Object::String(own) => Some((room.text(own)?, None)),
             // The display text is the second entry when there is one,
             // because that is what a user picks by.
-            Object::Array(pair) => pair.iter().rev().take(2).find_map(|item| text(item, room)),
+            Object::Array(pair) => {
+                let mut pair = pair.iter().rev().take(2);
+                let display = pair.find_map(|item| text(item, room))?;
+                Some((display, pair.next().and_then(|item| text(item, room))))
+            }
             _ => None,
         })
     };
     behind(doc, value, |value| {
-        let items = value.as_array().unwrap_or_default();
-        texts(items, room, |item, room| {
-            Some(option(item, room).unwrap_or_default())
-        })
-    })
+        for item in value.as_array().unwrap_or_default() {
+            if !room.takes(size_of::<String>()) {
+                break;
+            }
+            let (text, export) = option(item, room).unwrap_or_default();
+            // One takes a place for itself and for each before it that has none.
+            let places = texts.len() + 1 - exports.len();
+            if export.is_some() && room.takes(places * size_of::<Option<String>>()) {
+                exports.resize(texts.len(), None);
+                exports.push(export);
+            }
+            texts.push(text);
+        }
+        Some(())
+    });
+    (texts, exports)
 }
 
 /// What `read` makes of each of `items`, as many as there is `room` for: a list that many
@@ -736,6 +844,47 @@ fn texts(
         texts.extend(read(item, room));
     }
     texts
+}
+
+/// A place in an array, `None` for what is none.
+fn place<R: Resolve + ?Sized>(doc: &R, at: &Object) -> Option<usize> {
+    behind(doc, at, |at| usize::try_from(at.as_int()?).ok())
+}
+
+/// The places, in ascending order, of the options of `field` that `value` names: those that
+/// are `stated` where the value is of them, and otherwise the first option that has each
+/// name, or, where none has it, that is exported as it.
+pub(crate) fn places_of(field: &Field, value: &FieldValue, mut stated: Vec<usize>) -> Vec<usize> {
+    fn sorted(mut names: Vec<&str>) -> Vec<&str> {
+        names.sort_unstable();
+        names
+    }
+    let values = sorted(match value {
+        FieldValue::Text(text) => vec![text],
+        FieldValue::Many(values) => values.iter().map(String::as_str).collect(),
+        FieldValue::State(_) | FieldValue::None => return Vec::new(),
+    });
+    stated.sort_unstable();
+    stated.dedup();
+    let texts = stated.iter().filter_map(|at| field.options.get(*at));
+    let exports = stated.iter().filter_map(|at| field.export_of(*at));
+    if sorted(texts.map(String::as_str).collect()) == values || sorted(exports.collect()) == values
+    {
+        return stated;
+    }
+    let mut found = vec![None; values.len()];
+    let texts = field.options.iter().map(|text| Some(text.as_str()));
+    let exports = field.exports.iter().map(Option::as_deref);
+    for (at, name) in texts.enumerate().chain(exports.enumerate()) {
+        let value = name.and_then(|name| values.binary_search(&name).ok());
+        if let Some(place) = value.and_then(|value| found.get_mut(value)) {
+            place.get_or_insert(at);
+        }
+    }
+    let mut found: Vec<usize> = found.into_iter().flatten().collect();
+    found.sort_unstable();
+    found.dedup();
+    found
 }
 
 /// The scripts of one walk. Any number of actions may name one stream, which is decoded for
@@ -1284,6 +1433,92 @@ trailer\n<< /Size 12 /Root 1 0 R >>\n%%EOF\n";
         let size = objects.len() + 3;
         bytes.push_str(&format!("trailer\n<< /Size {size} /Root 1 0 R >>\n%%EOF\n"));
         CosDocument::open(bytes.into_bytes()).expect("it opens")
+    }
+
+    /// The one field of a form whose first object after the page is `field`.
+    fn choice(field: &str) -> Field {
+        let doc = a_form("3 0 R", &[field.to_owned()]);
+        fields(&doc).pop().expect("a field")
+    }
+
+    /// An option has a text and may have an export value; those that are selected are found by
+    /// the one or the other, and by `/I` where the value is of those it lists.
+    #[test]
+    fn the_options_of_a_choice_field_and_which_are_selected() {
+        let options =
+            "/FT /Ch /T (c) /Opt [(red) [(b) (blue)] [(r) (red)] [(g) (green)] [(only)] 4]";
+        let field = choice(&format!("<< {options} /TI 2 >>"));
+        assert_eq!(field.options, ["red", "blue", "red", "green", "only", ""]);
+        let exports = [None, Some("b"), Some("r"), Some("g")];
+        assert_eq!(
+            field.exports,
+            exports.map(|export| export.map(str::to_owned))
+        );
+        assert_eq!((field.top_index, field.selected.len()), (2, 0));
+        assert_eq!(field.option_of("blue"), Some(1));
+        assert_eq!(field.option_of("b"), Some(1));
+        assert_eq!(field.option_of("grey"), None);
+        assert_eq!(field.export_of(0), Some("red"));
+        assert_eq!(field.export_of(3), Some("g"));
+        assert_eq!(field.export_of(9), None);
+
+        for (value, selected, exported) in [
+            ("/V (green)", vec![3], FieldValue::Text("g".to_owned())),
+            ("/V (g)", vec![3], FieldValue::Text("g".to_owned())),
+            // The first of that name, but for `/I`, which is not read for another name.
+            ("/V (red)", vec![0], FieldValue::Text("red".to_owned())),
+            ("/V (red) /I [2]", vec![2], FieldValue::Text("r".to_owned())),
+            (
+                "/V (red) /I [1]",
+                vec![0],
+                FieldValue::Text("red".to_owned()),
+            ),
+            (
+                "/V (red) /I [0 2]",
+                vec![0],
+                FieldValue::Text("red".to_owned()),
+            ),
+            (
+                "/V (red) /I [77]",
+                vec![0],
+                FieldValue::Text("red".to_owned()),
+            ),
+            (
+                "/V [(red) (blue)] /I [1 2]",
+                vec![1, 2],
+                FieldValue::Many(vec!["b".to_owned(), "r".to_owned()]),
+            ),
+            (
+                "/V [(green) (red)] /I [0 1]",
+                vec![0, 3],
+                FieldValue::Many(vec!["red".to_owned(), "g".to_owned()]),
+            ),
+            // One that is no option's is said as it is.
+            ("/V (grey)", vec![], FieldValue::Text("grey".to_owned())),
+            (
+                "/V [(blue) (grey)]",
+                vec![1],
+                FieldValue::Many(vec!["blue".to_owned(), "grey".to_owned()]),
+            ),
+            ("/I [1]", vec![], FieldValue::None),
+        ] {
+            let field = choice(&format!("<< {options} {value} >>"));
+            assert_eq!(field.selected, selected, "{value}");
+            assert_eq!(field.exported_value(), exported, "{value}");
+        }
+    }
+
+    /// A value that is the text of one option and the export value of another is the first's
+    /// where a user gives it, and the other's in what was exported.
+    #[test]
+    fn a_value_is_an_options_text_or_its_export_value() {
+        let field = choice("<< /FT /Ch /T (c) /Opt [[(1) (2)] [(2) (1)]] >>");
+        assert_eq!(field.option_of("1"), Some(1));
+        assert_eq!(field.option_exported_as("1"), Some(0));
+        // No other type of field has options to select.
+        let text = choice("<< /FT /Tx /T (c) /V (a) /I [0] /TI 3 /Opt [(a)] >>");
+        assert_eq!((text.selected.len(), text.top_index), (0, 0));
+        assert_eq!(text.exported_value(), FieldValue::Text("a".to_owned()));
     }
 
     /// How often the document says that some of its field tree is left out.

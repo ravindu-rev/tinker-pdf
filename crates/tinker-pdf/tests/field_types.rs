@@ -10,8 +10,9 @@
 use std::sync::Arc;
 
 use tinker_pdf::{
-    Bitmap, ButtonFace, CaptionPlace, Dict, Document, DocumentBuilder, DocumentEditor, FieldBorder,
-    FieldBorderStyle, FieldKind, FieldLook, FormXObject, ImageData, NewField, NewFieldKind, ObjRef,
+    field_flags, form_data, AddFieldError, Bitmap, ButtonFace, CaptionPlace, ChoiceOption, Dict,
+    Document, DocumentBuilder, DocumentEditor, Field, FieldBorder, FieldBorderStyle, FieldKind,
+    FieldLook, FieldValue, FillError, FormXObject, ImageData, NewField, NewFieldKind, ObjRef,
     RadioButton, Rect, RenderOptions, SimpleFontProvider,
 };
 
@@ -117,12 +118,11 @@ fn coloured() -> FieldLook {
 const YELLOW: (u8, u8, u8) = (255, 255, 0);
 const GREEN: (u8, u8, u8) = (0, 128, 0);
 
-/// The widgets of the field `name`, and its kind.
-fn field(document: &Document, name: &str) -> (Vec<ObjRef>, FieldKind) {
-    let fields = document.form_fields().into_iter();
-    let field = fields.into_iter().find(|field| field.name == name);
-    let field = field.unwrap_or_else(|| panic!("{name} is a field"));
-    (field.widgets, field.kind)
+/// The field `name`.
+fn field(document: &Document, name: &str) -> Field {
+    let mut fields = document.form_fields().into_iter();
+    let field = fields.find(|field| field.name == name);
+    field.unwrap_or_else(|| panic!("{name} is a field"))
 }
 
 /// A form that is a red square ten units wide.
@@ -169,7 +169,7 @@ fn push_buttons_create_and_draw() {
 
     for document in saved("push buttons", &editor) {
         for (at, face) in faces.iter().enumerate() {
-            let (widgets, kind) = field(&document, &format!("button{at}"));
+            let Field { widgets, kind, .. } = field(&document, &format!("button{at}"));
             assert_eq!((widgets.len(), kind), (1, FieldKind::PushButton));
             assert_eq!(document.button_face(widgets[0]).as_ref(), Some(face));
             assert_eq!(document.field_look(widgets[0]), Some(coloured()));
@@ -229,7 +229,7 @@ fn an_image_is_an_icon() {
     let made = editor.add_field(&NewField::new("picture", kind));
     made.expect("a button is made");
     for document in saved("an image on a button", &editor) {
-        let widget = field(&document, "picture").0[0];
+        let widget = field(&document, "picture").widgets[0];
         let Some(ButtonFace::Icon(form)) = document.button_face(widget) else {
             panic!("an icon is read back");
         };
@@ -297,7 +297,7 @@ fn every_field_has_a_ground_and_a_border() {
     }
     for document in saved("fields with grounds and borders", &editor) {
         for at in 0..kinds.len() {
-            for widget in field(&document, &format!("field{at}")).0 {
+            for widget in field(&document, &format!("field{at}")).widgets {
                 assert_eq!(document.field_look(widget), Some(coloured()), "field{at}");
                 assert_eq!(document.button_face(widget), None, "field{at}");
             }
@@ -319,4 +319,189 @@ fn every_field_has_a_ground_and_a_border() {
             }
         }
     }
+}
+
+/// The options of a list, each a letter longer than the one before it, so that how long a row
+/// is says which option it shows.
+fn options() -> Vec<ChoiceOption> {
+    let option = |letters: usize| {
+        let option = ChoiceOption::new("A".repeat(letters));
+        option.exported_as(format!("option {letters}"))
+    };
+    (1..=8).map(option).collect()
+}
+
+/// How high a row is at a size of ten units (`docs/design/annotation-looks.md`).
+const ROW: f64 = 11.5;
+/// How many rows the lists of this suite have room for.
+const ROWS: usize = 4;
+/// A quarter of the way from yellow to blue.
+const BAND: (u8, u8, u8) = (191, 191, 64);
+
+/// What each row of the list box at `place` shows, [`coloured`] as it is: how many letters the
+/// option has, and whether it is on a band.
+fn rows(drawn: &Drawn, place: Rect) -> Vec<(usize, bool)> {
+    let row = |row: usize| {
+        let top = place.y1 - 4.0 - ROW * row as f64;
+        let text = drawn.find(rect(place.x0, top - ROW, place.x1, top), is_blue);
+        let text = text.unwrap_or_else(|| panic!("row {row} is empty"));
+        let letters = (text.x1 - place.x0 - 4.0) / 6.67;
+        let beside = drawn.at(place.x1 - 3.0, top - ROW / 2.0);
+        assert!([BAND, YELLOW].contains(&beside), "row {row}: {beside:?}");
+        (letters.round() as usize, beside == BAND)
+    };
+    (0..ROWS).map(row).collect()
+}
+
+/// A choice field by its name, with its value, the places of what is selected, that of its
+/// first row, and what it is exported as.
+type Chosen = (&'static str, FieldValue, Vec<usize>, usize, FieldValue);
+
+/// AN-14.2: a list box has its options in a column, those that are selected on bands, from the
+/// one it says is the first. What is selected is said as the options' texts, told apart by
+/// `/I`, and exported as their export values (12.7.4.4 Table 231).
+#[test]
+fn list_boxes_create_fill_and_draw() {
+    let place = |at: usize| {
+        let y = 10.0 + 70.0 * at as f64;
+        rect(10.0, y, 110.0, y + 8.0 + ROW * ROWS as f64)
+    };
+    let list = |at: usize, selected: &[usize], top: usize| NewFieldKind::ListBox {
+        page: 0,
+        rect: place(at),
+        options: options(),
+        selected: selected.to_vec(),
+        top,
+    };
+    let make = |name: &str, kind: NewFieldKind, flags: i64| {
+        let mut field = NewField::new(name, kind);
+        field.look = coloured();
+        field.font_size = 10.0;
+        field.flags = flags;
+        field
+    };
+    let mut editor = blank().editor();
+    let several = field_flags::MULTI_SELECT;
+    for (field, refused) in [
+        (
+            make("list", list(0, &[8], 0), 0),
+            AddFieldError::SelectionUnusable,
+        ),
+        (
+            make("list", list(0, &[], 8), 0),
+            AddFieldError::SelectionUnusable,
+        ),
+        (
+            make("list", list(0, &[0, 1], 0), 0),
+            AddFieldError::SelectionUnusable,
+        ),
+        (
+            make("list", list(0, &[0], 0), field_flags::EDIT),
+            AddFieldError::FlagsContradictKind,
+        ),
+    ] {
+        assert_eq!(editor.add_field(&field), Err(refused));
+        assert!(!editor.is_dirty());
+    }
+    let combo = NewFieldKind::ComboBox {
+        page: 0,
+        rect: rect(150.0, 10.0, 250.0, 30.0),
+        options: options(),
+        editable: false,
+        value: Some("option 3".to_owned()),
+    };
+    for field in [
+        make("one", list(0, &[1], 0), 0),
+        make("many", list(1, &[4, 2], 2), several),
+        make("none", list(2, &[], 5), 0),
+        make("combo", combo, 0),
+    ] {
+        editor.add_field(&field).expect("a field is made");
+    }
+
+    let text = |letters: usize| FieldValue::Text("A".repeat(letters));
+    let export = |letters: usize| FieldValue::Text(format!("option {letters}"));
+    let texts = |letters: [usize; 2]| FieldValue::Many(letters.map(|l| "A".repeat(l)).to_vec());
+    let exports = |letters: [usize; 2]| {
+        FieldValue::Many(letters.map(|letters| format!("option {letters}")).to_vec())
+    };
+    let made: [Chosen; 4] = [
+        ("one", text(2), vec![1], 0, export(2)),
+        ("many", texts([3, 5]), vec![2, 4], 2, exports([3, 5])),
+        ("none", FieldValue::None, vec![], 5, FieldValue::None),
+        ("combo", text(3), vec![2], 0, export(3)),
+    ];
+    let shown = [
+        [(1, false), (2, true), (3, false), (4, false)],
+        [(3, true), (4, false), (5, true), (6, false)],
+    ];
+    let holds = |label: &str,
+                 editor: &DocumentEditor,
+                 said: &[Chosen; 4],
+                 shown: &[[(usize, bool); ROWS]; 2]| {
+        let documents = saved(label, editor);
+        for document in &documents {
+            for (name, value, selected, top, exported) in said {
+                let is = field(document, name);
+                let texts: Vec<String> = options().into_iter().map(|is| is.text).collect();
+                assert_eq!(is.options, texts, "{name}");
+                assert_eq!(is.export_of(0), Some("option 1"), "{name}");
+                assert_eq!((&is.value, &is.selected), (value, selected), "{name}");
+                assert_eq!(
+                    (is.top_index, &is.exported_value()),
+                    (*top, exported),
+                    "{name}"
+                );
+            }
+        }
+        let [_, rewritten] = documents;
+        let drawn = Drawn::of(rewritten.clone());
+        for (at, shown) in shown.iter().enumerate() {
+            assert_eq!(rows(&drawn, place(at)), *shown, "{label}: {at}");
+        }
+        rewritten
+    };
+    let document = holds("list boxes", &editor, &made, &shown);
+
+    // What is not in sight is brought there, by no more than it takes: the first of those
+    // selected to the foot of the list, or to its head.
+    let mut editor = document.editor();
+    assert_eq!(editor.fill_field("one", "option 7"), Ok(Vec::new()));
+    assert_eq!(editor.select_options("many", &[7, 1]), Ok(Vec::new()));
+    assert_eq!(editor.fill_field("none", "AAAAAA"), Ok(Vec::new()));
+    assert_eq!(editor.select_options("combo", &[]), Ok(Vec::new()));
+    let refused = Err(FillError::ValueRefused);
+    assert_eq!(editor.select_options("one", &[0, 1]), refused);
+    assert_eq!(editor.select_options("many", &[8]), refused);
+    assert_eq!(editor.fill_field("none", "option 9"), refused);
+    let filled = [
+        ("one", text(7), vec![6], 3, export(7)),
+        ("many", texts([2, 8]), vec![1, 7], 1, exports([2, 8])),
+        ("none", text(6), vec![5], 5, export(6)),
+        ("combo", FieldValue::None, vec![], 0, FieldValue::None),
+    ];
+    let scrolled = [
+        [(4, false), (5, false), (6, false), (7, true)],
+        [(2, true), (3, false), (4, false), (5, false)],
+    ];
+    let filled = holds("filled list boxes", &editor, &filled, &scrolled);
+
+    // The data of the one goes into the other, several values and all, and a reset puts back
+    // what each was made with. A list is scrolled no further than it was where that shows it.
+    let data = form_data::FormData::from_fields(&document.form_fields());
+    let mut editor = filled.editor();
+    form_data::apply(&mut editor, &data).expect("it is taken");
+    let mut back = made;
+    back[0].3 = 1;
+    back[1].3 = 1;
+    let shown = [
+        [(2, true), (3, false), (4, false), (5, false)],
+        [(2, false), (3, true), (4, false), (5, true)],
+    ];
+    let mut imported = back.clone();
+    imported[2] = ("none", text(6), vec![5], 5, export(6));
+    let imported = holds("imported list boxes", &editor, &imported, &shown);
+    let mut editor = imported.editor();
+    assert!(editor.reset_form().is_empty());
+    holds("reset list boxes", &editor, &back, &shown);
 }

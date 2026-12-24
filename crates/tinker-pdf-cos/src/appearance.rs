@@ -110,6 +110,7 @@ mod free_text;
 mod icons;
 mod lettering;
 mod line;
+mod list_box;
 mod markup;
 mod own;
 mod paint;
@@ -142,6 +143,7 @@ pub(crate) use art::{Art, Frame};
 pub(crate) use entries::{blend_of, rect_of};
 pub(crate) use face::{push_button, Icon};
 pub(crate) use field::{operator, FieldBox, FILLING};
+pub(crate) use list_box::Rows;
 pub(crate) use placed::{
     box_and_matrix, corners, covering, fit, is_blank, matrix_of, normal_form, painted_by,
     stands_in, then, unsaid, Matrix, PaintedBy, IDENTITY,

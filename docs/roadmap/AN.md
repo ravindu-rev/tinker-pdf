@@ -103,9 +103,8 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-14.2 | build | List boxes, single and multiple selection, with export values and top index. | `crates/tinker-pdf-cos/src/edit/forms.rs`, `crates/tinker-pdf/tests/field_types.rs` (new) | `list_boxes_create_fill_and_draw`: created, filled through the editor, re-read and drawn. | — |
 | AN-14.3 | build | Empty signature fields, and file-select, password, rich-text and comb text fields. | `crates/tinker-pdf-cos/src/edit/forms.rs`, `crates/tinker-pdf-cos/src/fill.rs`, `crates/tinker-pdf/tests/field_types.rs` (new) | `special_text_fields_create_fill_and_draw`: each is created, filled, re-read and drawn (comb cells as computed), and validates strictly. | — |
-| AN-14.4 | build | Unique names generated from a prefix across the field hierarchy, and a fingerprint of one page of every field type. | `crates/tinker-pdf-cos/src/edit/forms.rs`, `crates/tinker-pdf/tests/field_types.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `names_are_unique`: generated names never collide with existing ones; the fingerprint holds on every K-07 target. | AN-14.2, AN-14.3, K-07 |
+| AN-14.4 | build | Unique names generated from a prefix across the field hierarchy, and a fingerprint of one page of every field type. | `crates/tinker-pdf-cos/src/edit/forms.rs`, `crates/tinker-pdf/tests/field_types.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `names_are_unique`: generated names never collide with existing ones; the fingerprint holds on every K-07 target. | AN-14.3, K-07 |
 
 ## AN-15 — An interactive form-filling session
 

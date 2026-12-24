@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use render_support::{raw_pdf, raw_stream, SpotSpaces};
 use tinker_pdf::bookmarks::{self, GenerateOptions};
+use tinker_pdf::form_data::{self, FormData};
 use tinker_pdf::geometry::{self, Insets, PaperSize, Resize};
 use tinker_pdf::portfolio::{PortfolioDetail, PortfolioValue, PortfolioView};
 use tinker_pdf::recolour::{self, DeviceSpace, RecolourOptions};
@@ -467,7 +468,7 @@ fn of_everything() -> Vec<u8> {
         (
             3,
             "<< /Type /Page /Parent 2 0 R /Contents 70 0 R /StructParents 0 /Tabs /S \
-             /Annots [31 0 R 32 0 R 34 0 R 35 0 R 36 0 R 37 0 R 38 0 R 49 0 R 52 0 R] \
+             /Annots [31 0 R 32 0 R 34 0 R 35 0 R 36 0 R 37 0 R 38 0 R 49 0 R 52 0 R 53 0 R] \
              /UserUnit 1.5 /B [45 0 R] /Thumb 97 0 R /Dur 4 \
              /Trans << /Type /Trans /S /Fly /D 2.5 /M /O /Di /None /SS 0.5 /B true >> \
              /VP [<< /Type /Viewport /BBox [0 0 150 150] /Name (Plan) \
@@ -571,7 +572,7 @@ fn of_everything() -> Vec<u8> {
         ),
         (
             30,
-            "<< /Fields [16 0 R 31 0 R 32 0 R 33 0 R 34 0 R 35 0 R 38 0 R 48 0 R 52 0 R] \
+            "<< /Fields [16 0 R 31 0 R 32 0 R 33 0 R 34 0 R 35 0 R 38 0 R 48 0 R 52 0 R 53 0 R] \
              /NeedAppearances true /DA (/F1 10 Tf 0 g) /Q 1 /SigFlags 3 /CO [35 0 R] \
              /DR << /Font << /F1 60 0 R /ZaDb 61 0 R >> /ProcSet [/PDF /Text] >> >>",
         ),
@@ -662,6 +663,13 @@ fn of_everything() -> Vec<u8> {
              /Rect [150 60 250 90] /DA (/F1 8 Tf 0 0 1 rg) /BS << /W 1 /S /B >> \
              /MK << /R 180 /BC [0 0.5 0] /BG [0.9] /CA (Send) /I 90 0 R /TP 5 \
              /IF << /SW /B /S /A /A [0 1] /FB true >> >> >>",
+        ),
+        (
+            53,
+            "<< /Type /Annot /Subtype /Widget /FT /Ch /Ff 2097152 /T (tongues) /F 4 /P 3 0 R \
+             /Rect [150 10 250 50] /DA (/F1 8 Tf 0 g) /MK << /BG [0.9] >> \
+             /Opt [[(en) (English)] (French) [(de) (German)] [(d) (German)]] \
+             /V [(German) (French)] /I [1 3] /DV [(English) (French)] /TI 1 >>",
         ),
         (
             60,
@@ -1009,6 +1017,11 @@ const EDITS: &[Edit] = &[
         done.join("\n")
     }),
     ("reset the form", |_, editor| told(&editor.reset_form())),
+    ("choose from a list", |document, editor| {
+        let chosen = editor.select_options("tongues", &[0, 2]);
+        let data = FormData::from_fields(&document.form_fields());
+        told(&(chosen, form_data::apply(editor, &data)))
+    }),
     ("add a field to a group", |_, editor| {
         let kind = NewFieldKind::Text {
             page: 0,

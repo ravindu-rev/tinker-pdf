@@ -1909,6 +1909,162 @@ fn a_look_that_cannot_be_written_is_refused() {
     }
 }
 
+/// A document whose form has a list of six options that takes several, one that takes one and
+/// a combo box, each with a value and what `/I` says of it, under a field that has a value.
+fn choice_document() -> Arc<CosDocument> {
+    let widget = "/Type /Annot /Subtype /Widget /FT /Ch /F 4 /P 3 0 R /Parent 10 0 R";
+    let options = "/Opt [[(a) (one)] [(b) (two)] (three) (four) (five) (six)]";
+    let field = |entries: &str| format!("<< {widget} {options} {entries} >>");
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [10 0 R] /DA (/Helv 10 Tf 0 g) \
+         /DR << /Font << /Helv 4 0 R >> >> >> >>"
+            .to_owned(),
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] \
+         /Annots [11 0 R 12 0 R 13 0 R] >>"
+            .to_owned(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+        "null".to_owned(),
+        "null".to_owned(),
+        "null".to_owned(),
+        "null".to_owned(),
+        "null".to_owned(),
+        "<< /T (all) /V (three) /Kids [11 0 R 12 0 R 13 0 R] >>".to_owned(),
+        field(
+            "/T (many) /Ff 2097152 /V [(one) (six)] /I [0 5] /DV [(two) (three)] \
+             /Rect [10 10 110 48]",
+        ),
+        field("/T (one) /V (six) /I [5] /TI 4 /DV (one) /Rect [10 60 110 98]"),
+        field("/T (combo) /Ff 393216 /V (two) /I [1] /Rect [10 110 110 126]"),
+    ];
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, object) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{object}\nendobj\n", index + 1).as_bytes());
+    }
+    let xref = out.len();
+    let count = objects.len() + 1;
+    out.extend_from_slice(format!("xref\n0 {count}\n0000000000 65535 f \n").as_bytes());
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    let trailer = format!("trailer\n<< /Size {count} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+    out.extend_from_slice(trailer.as_bytes());
+    Arc::new(CosDocument::open(out).expect("the fixture opens"))
+}
+
+/// The field `name`, and what its dictionary says under each of `keys`, as it is written.
+fn says(doc: &CosDocument, name: &str, keys: &[&[u8]]) -> (form::Field, Vec<String>) {
+    let fields = form::fields(doc).into_iter();
+    let field = fields.into_iter().find(|field| field.name == name);
+    let field = field.expect("the field");
+    let object = doc.get(field.reference).expect("its dictionary");
+    let dict = object.as_dict().expect("one");
+    let said = keys.iter().map(|key| {
+        let value = dict.get(doc.intern(key));
+        value.map_or(String::new(), |value| {
+            let mut out = Vec::new();
+            crate::write::write_object(&mut out, value, doc.names_table());
+            String::from_utf8(out).expect("text")
+        })
+    });
+    let said = said.collect();
+    (field, said)
+}
+
+/// Options are selected by where they are: `/V` has their texts, `/I` where they are in a
+/// field that may have several, and a list box is scrolled no further than it has to be.
+#[test]
+fn options_are_selected_by_their_places() {
+    let doc = choice_document();
+    let keys: [&[u8]; 3] = [b"V", b"I", b"TI"];
+    for (name, places, value, stated, top, selected) in [
+        // Two whole rows: the first of those selected is brought to the foot, or the head.
+        (
+            "all.many",
+            vec![4, 1, 4],
+            "[(two) (five)]",
+            "[1 4]",
+            "",
+            vec![1, 4],
+        ),
+        ("all.many", vec![3], "(four)", "[3]", "2", vec![3]),
+        ("all.many", vec![], "[]", "", "", vec![]),
+        ("all.one", vec![0], "(one)", "", "0", vec![0]),
+        ("all.one", vec![5], "(six)", "", "4", vec![5]),
+        ("all.combo", vec![3], "(four)", "", "", vec![3]),
+    ] {
+        let mut editor = DocumentEditor::new(Arc::clone(&doc));
+        assert_eq!(
+            editor.select_options(name, &places),
+            Ok(Vec::new()),
+            "{name}"
+        );
+        let saved = reopen(&editor, WriteMode::Incremental);
+        let (field, said) = says(&saved, name, &keys);
+        assert_eq!(said, [value, stated, top], "{name} {places:?}");
+        assert_eq!(field.selected, selected, "{name} {places:?}");
+    }
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    for (name, places) in [
+        ("all.many", &[6][..]),
+        ("all.one", &[0, 1]),
+        ("all.combo", &[0, 1]),
+    ] {
+        let refused = editor.select_options(name, places);
+        assert_eq!(refused, Err(FillError::ValueRefused), "{name}");
+    }
+    let nowhere = editor.select_options("many", &[0]);
+    assert_eq!(nowhere, Err(FillError::NoSuchField));
+    assert!(!editor.is_dirty());
+
+    let form = form_document();
+    let mut editor = DocumentEditor::new(form);
+    let not_a_choice = editor.select_options("name", &[]);
+    assert_eq!(not_a_choice, Err(FillError::ValueRefused));
+}
+
+/// A choice field is filled with an option's text or its export value, and its value is the
+/// text. What `/I` said of the value before goes with it.
+#[test]
+fn a_choice_field_is_filled_by_text_or_export_value() {
+    let doc = choice_document();
+    let keys: [&[u8]; 2] = [b"V", b"I"];
+    for (name, value, written) in [
+        ("all.many", "two", ["(two)", "[1]"]),
+        ("all.many", "a", ["(one)", "[0]"]),
+        ("all.one", "b", ["(two)", ""]),
+        // What is typed is its own text, whatever it would be the export value of.
+        ("all.combo", "a", ["(a)", ""]),
+        ("all.combo", "typed", ["(typed)", ""]),
+    ] {
+        let mut editor = DocumentEditor::new(Arc::clone(&doc));
+        assert_eq!(editor.fill_field(name, value), Ok(Vec::new()), "{name}");
+        let saved = reopen(&editor, WriteMode::Incremental);
+        assert_eq!(says(&saved, name, &keys).1, written, "{name} {value}");
+    }
+    let mut editor = DocumentEditor::new(doc);
+    let refused = editor.fill_field("all.one", "seven");
+    assert_eq!(refused, Err(FillError::ValueRefused));
+}
+
+/// A reset selects the options that `/DV` names, all of them.
+#[test]
+fn a_reset_selects_the_options_of_the_default() {
+    let doc = choice_document();
+    let mut editor = DocumentEditor::new(doc);
+    assert!(editor.reset_form().is_empty());
+    let saved = reopen(&editor, WriteMode::Incremental);
+    let keys: [&[u8]; 3] = [b"V", b"I", b"TI"];
+    let (many, said) = says(&saved, "all.many", &keys);
+    assert_eq!(said, ["[(two) (three)]", "[1 2]", ""]);
+    assert_eq!(many.selected, [1, 2]);
+    let (one, said) = says(&saved, "all.one", &keys);
+    assert_eq!(said, ["(one)", "", "0"]);
+    assert_eq!(one.selected, [0]);
+}
+
 /// A field that is filled keeps the box its widget says it has, and its text the way round
 /// that `/R` has it.
 #[test]
