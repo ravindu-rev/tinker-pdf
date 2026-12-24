@@ -43,7 +43,7 @@ mod update;
 mod xref;
 
 use chain::Lookup;
-pub(crate) use chain::{Clear, Enclosing};
+pub(crate) use chain::{stating_filters, Clear, Enclosing};
 pub(crate) use coding::Codings;
 pub use coding::{Coder, StreamCoding};
 pub(crate) use metadata::{holders, Metadata, Stated};
@@ -461,6 +461,22 @@ impl ObjectSet {
                     .dict
                     .values_mut()
                     .for_each(|value| round_reals(value, &[])),
+            }
+        }
+    }
+
+    /// States the filters of every stream in its own dictionary, where they are
+    /// objects of their own among these ([`stating_filters`]).
+    pub(crate) fn state_filters(&mut self, names: &NameTable) {
+        let streams = self.entries.iter().filter_map(|(num, entry)| match entry {
+            Written::Stream(stream) => Some((*num, &stream.dict)),
+            Written::Object(_) => None,
+        });
+        let stated =
+            streams.filter_map(|(num, dict)| Some((num, stating_filters(dict, names, self)?)));
+        for (num, dict) in stated.collect::<Vec<_>>() {
+            if let Some(Written::Stream(stream)) = self.entries.get_mut(&num) {
+                stream.dict = dict;
             }
         }
     }

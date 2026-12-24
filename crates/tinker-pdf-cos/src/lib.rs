@@ -129,10 +129,10 @@ pub use build::{
     ImageFilter, ImagePages, ImagePagesError, ImagePagesProblem, Jbig2Image, LayerId,
     LayoutWritingMode, LineCap, LineJoin, ListAttributes, ListNumbering, MaskKind, NamespaceId,
     NewAssociatedFile, NewOutputIntent, OutlineEntry, PageBuilder, Path, PathStyle, PieceText,
-    PlacedGlyph, Shading, ShadingPattern, SoftMask, StateMask, StatedGlyphs, Stroke, SubsetRefusal,
-    TableAttributes, TableScope, Tag, Target, TextPiece, TilingPattern, TilingType,
-    TransparencyGroup, MATHML_NAMESPACE, PDF_1_7_NAMESPACE, PDF_2_0_NAMESPACE, QUARTER_ARC,
-    STANDARD_STRUCTURE_TYPES,
+    PlacedGlyph, Shading, ShadingPattern, SoftMask, StateMask, StatedGlyphs, StreamedBuilder,
+    Stroke, SubsetRefusal, TableAttributes, TableScope, Tag, Target, TextPiece, TilingPattern,
+    TilingType, TransparencyGroup, MATHML_NAMESPACE, PDF_1_7_NAMESPACE, PDF_2_0_NAMESPACE,
+    QUARTER_ARC, STANDARD_STRUCTURE_TYPES,
 };
 pub use build_text::{ContentTextError, ContentTextProblem};
 // `calc::keystroke` and `calc::validate` are deliberately *not* re-exported
@@ -254,8 +254,8 @@ pub use work::{Counter, Stats, Work};
 #[doc(hidden)]
 pub use write::{Coder, KeptFilters};
 pub use write::{
-    Encryption, FileIdentifier, ObjectSet, ObjectSyntax, StreamCoding, StreamData, StreamRoles,
-    WriteMode, WriteOptions, Written,
+    Encryption, FileIdentifier, ObjectSet, ObjectSyntax, SinkRefusal, StreamCoding, StreamData,
+    StreamRoles, WriteMode, WriteOptions, Written,
 };
 pub use xref::{Revision, XrefEntry, XrefTable};
 

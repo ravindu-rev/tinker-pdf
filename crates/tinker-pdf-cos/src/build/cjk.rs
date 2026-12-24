@@ -463,6 +463,7 @@ impl DocumentBuilder {
     /// Writes every CJK font the document names (9.7.6, 9.7.4, 9.8).
     pub(super) fn write_cjk_fonts(&mut self) {
         for held in std::mem::take(&mut self.cjk_fonts) {
+            self.flush();
             self.write_cjk_font(&held);
         }
     }

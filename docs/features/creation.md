@@ -828,6 +828,39 @@ the two dates, an unembedded standard font) is still written when asked for.
 — the same writer every edited document goes through, so a built document
 gets object streams, compression and every other writer property for free.
 
+**A document written as it is built.** `stream_to(sink, &options)` makes a
+`StreamedBuilder`, whose sink is any `std::io::Write`: the pages there are go to it at
+once, and each after that as it is added, with what was registered since the last. It is
+used as the builder it was made of is — it derefs to one, so whatever adds pages to a
+builder adds them to it — and `finish()` writes the rest and gives back the sink. What is
+in memory is then what the pages share, however many there are
+([design/streaming-open.md](../design/streaming-open.md), *Streaming write*).
+
+*The file is the one that `finish()` returns*, but for the numbers of its objects, the
+order they are in, the page tree, which has more levels past thirty-two pages, and a page
+none of whose links leads anywhere, whose `/Annots` is empty where the other has none: it
+draws, reads and validates alike (`streamed_documents_match`).
+
+*What is held to the end* is what is not finished before it: the fonts, which are cut down
+to what was drawn with them; the elements of a tagged document; and a link to a page that
+is not there yet, to a name that is not registered or of an element that comes later, which
+is written once that has come (`a_link_waits_for_what_it_leads_to`). An image, a form or a
+pattern is written with the page after it. Images of each page's own are taken off the
+resources of the ones after it by `clear_image_resources`, as in any document.
+
+*The options are the writer's own* — compression, its effort, the syntax, text alone,
+encryption, threads — but for the version, which is the one the document is built for. One
+that takes a document that is all there is refused by a `SinkRefusal` before anything is
+written ([writing](writing.md), *A file written as it is made*); the file is opened and
+saved with it. What a placed page brings states its filters in its own streams, where its
+document has them as objects of their own.
+
+*A sink that fails* is given nothing more: pages are taken and let go, `finish()` has the
+first error, and `error()` says it before that
+(`a_sink_that_fails_says_so_at_the_end`). Whether an archival document keeps its profile is
+asked of `archival_refusal()` once its pages are there, which is what `finish_archival()`
+asks before it writes.
+
 ## API
 
 ```rust
@@ -992,6 +1025,22 @@ let pages = b.add_content_text(&text, |file| std::fs::read(Path::new("letters").
 let pdf = b.finish();
 ```
 
+A long document, written to a file as it is built:
+
+```rust
+use tinker_pdf::{DocumentBuilder, WriteOptions};
+
+let mut b = DocumentBuilder::new();
+b.add_embedded_font(b"F", b"MyFace", &ttf_bytes);
+let options = WriteOptions { compress: true, ..WriteOptions::default() };
+let file = std::io::BufWriter::new(std::fs::File::create("ledger.pdf")?);
+let mut b = b.stream_to(file, &options)?;
+for row in ledger {
+    b.add_page(612.0, 792.0, |page| page.text(b"F", 12.0, 72.0, 720.0, &row));
+}
+b.finish()?;
+```
+
 A logo and a page of another document, placed:
 
 ```rust
@@ -1098,8 +1147,18 @@ outside any `/AF` sequence, and the call answers `false`
 | A barcode symbology other than Intelligent Mail, Australia Post's and Japan Post's | there is no encoder of its name, and `tpdf barcode` names the ones there are | each is held to its specification's own worked examples, and waits for that specification | [design/barcodes.md](../design/barcodes.md), [ROADMAP](../ROADMAP.md) ED-49 |
 | Everything an `ArchivalProfile` forbids | the call returns `false` and pushes a typed `ArchivalRefusal` naming its clause; `finish_archival` returns `Err` for what only a finished document can be judged on | a builder that emitted what the validator rejects would make the validator the last line of defence rather than the second | [pdfa](pdfa.md) |
 
+| A streamed document in object streams, linearized, or with anything else that takes all of it | `SinkRefusal`, from `stream_to`, before anything is written | see [writing](writing.md) | [design/streaming-open.md](../design/streaming-open.md) |
+
 ## Verified
 
+- `crates/tinker-pdf/tests/streaming_write.rs` builds documents of every kind a page can
+  be of whole, into a sink from their start, and into one from their middle, compressed,
+  sealed and on threads: fonts of each kind, images that share segments, links back,
+  forward and nowhere, layers, files and output intents, a tagged document whose elements
+  go on from page to page, an archival one, placed pages and a page tree of several levels
+  (`streamed_documents_match`). `crates/tinker-pdf-cos/src/build/stream.rs`'s own tests
+  count the objects the builder holds as each of some thousands of pages ends
+  (`a_page_leaves_the_builder_as_it_is_added`).
 - `crates/tinker-pdf-cos/src/build.rs` carries its unit tests beside the
   code; `crates/tinker-pdf/tests/writer_graphics.rs` and
   `writer_navigation.rs` exercise ExtGStates, patterns, shadings, forms,

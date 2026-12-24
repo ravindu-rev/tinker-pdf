@@ -1,13 +1,11 @@
 //! Adding annotations to a page, where its links go, and the regions they already make
 //! live.
 
-use std::collections::BTreeMap;
-
 use super::looks::Look;
 use super::{without, DocumentEditor};
 use crate::appearance::{subtype_of, Appearance, Turned};
 use crate::build::Target;
-use crate::dest::{areas_stated, link_areas, no_border, uri_action, DestKind};
+use crate::dest::{areas_stated, link_areas, no_border, uri_action};
 use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
@@ -308,26 +306,11 @@ impl DocumentEditor {
         if subtype.as_name() != Some(self.intern(b"Link")) || !target.is_writable() {
             return false;
         }
-        let own = match target {
-            // The page alone, for one page not to cost a list of them all.
-            Target::Page { index, view } => self.page_ref(*index).map(|page| {
-                let view = *view;
-                (Target::Page { index: 0, view }, vec![page])
-            }),
-            other => Some((other.clone(), Vec::new())),
-        };
-        let Some((target, pages)) = own else {
-            return false;
-        };
-        let live = match &target {
-            Target::Named(name) if self.has_named_destination(name) => {
-                BTreeMap::from([(name.clone(), (0, DestKind::Fit))])
-            }
-            _ => BTreeMap::new(),
-        };
+        let page = |index| self.page_ref(index);
+        let is_live = |name: &[u8]| self.has_named_destination(name);
         let keys = [self.intern(b"A"), self.intern(b"Dest")];
         let mut link = keys.iter().fold(link, |link, key| without(&link, *key));
-        target.write(self.doc.names_table(), &pages, &live, &mut link);
+        target.write(self.doc.names_table(), &page, &is_live, &mut link);
         let goes = keys.iter().any(|key| link.contains_key(*key));
         if goes {
             self.put_stated(r, Object::Dict(link));
@@ -378,6 +361,7 @@ mod tests {
 
     use super::*;
     use crate::build::DocumentBuilder;
+    use crate::dest::DestKind;
     use crate::doc::CosDocument;
     use crate::written_support::authored;
 

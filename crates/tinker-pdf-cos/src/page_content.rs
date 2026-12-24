@@ -8,6 +8,7 @@
 //! `docs/features/editing.md`, *Stamps and watermarks*.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use crate::appearance::{painted_by, unsaid, PaintedBy};
 use crate::build::BlendMode;
@@ -85,7 +86,11 @@ impl PageContent {
         data.extend_from_slice(&contained(&content).unwrap_or(content));
 
         let resources = page.resources.clone().unwrap_or_default();
-        let mut resources = copies.dict(into, source, &resources, 0)?;
+        let mut resources = Taken {
+            copy: copies.dict(into, source, &resources, 0)?,
+            source,
+            own: resources,
+        };
         let own = source.get(page.reference).ok();
         let own = own.as_deref().and_then(Object::as_dict);
         let annotations = own.map(|own| source.resolve_key(own, source.intern(b"Annots")));
@@ -124,11 +129,11 @@ impl PageContent {
                     copy
                 }
             };
-            let name = name_among(into, &mut resources, b"XObject", b"Annotation", form);
+            let name = resources.name(into, copies, b"XObject", b"Annotation", form);
             let known = states.iter().position(|(mode, _)| *mode == shown.mode);
             if blends && known.is_none() {
                 let state = on_page::blend_state(shown.mode, |name| into.symbol(name));
-                let state = name_among(into, &mut resources, b"ExtGState", b"Blend", state);
+                let state = resources.name(into, copies, b"ExtGState", b"Blend", state);
                 states.push((shown.mode, state));
             }
             let state = states.iter().find(|(mode, _)| *mode == shown.mode);
@@ -136,7 +141,7 @@ impl PageContent {
             let layer = match &shown.layer {
                 Some(layer) => {
                     let layer = copies.value(into, source, layer, 0)?;
-                    let layer = name_among(into, &mut resources, b"Properties", b"Layer", layer);
+                    let layer = resources.name(into, copies, b"Properties", b"Layer", layer);
                     Some(layer)
                 }
                 None => None,
@@ -146,7 +151,7 @@ impl PageContent {
         }
         Some(PageContent {
             data,
-            resources,
+            resources: resources.copy,
             group: own.and_then(|own| copies.group_of(into, source, own)),
         })
     }
@@ -167,30 +172,53 @@ pub(crate) fn upright(page: &Page) -> [f64; 6] {
     matrix.map(|number| number * page.user_unit)
 }
 
-/// Puts `value` into a category of `resources` under a name nothing in it
-/// has: `prefix` and the smallest number that makes it new.
-fn name_among<T: CopyInto>(
-    into: &T,
-    resources: &mut Dict,
-    category: &[u8],
-    prefix: &[u8],
-    value: Object,
-) -> Vec<u8> {
-    let key = into.symbol(category);
-    // One the page names by reference was copied to a number of its own.
-    let table = match resources.get(key) {
-        Some(Object::Ref(at)) => into.written(*at).cloned(),
-        Some(Object::Dict(table)) => Some(table.clone()),
-        _ => None,
-    };
-    let mut table = table.unwrap_or_default();
-    let numbered = |n: usize| [prefix, n.to_string().as_bytes()].concat();
-    let taken = |name: &[u8]| table.get(into.symbol(name)).is_some();
-    let free = (0..=table.len()).map(numbered).find(|name| !taken(name));
-    let name = free.unwrap_or_default();
-    table.insert(into.symbol(&name), value);
-    resources.insert(key, Object::Dict(table));
-    name
+/// What a page draws with, as it is taken into another document.
+struct Taken<'a> {
+    source: &'a CosDocument,
+    /// What the page has.
+    own: Arc<Dict>,
+    /// What the other document has of it.
+    copy: Dict,
+}
+
+impl Taken<'_> {
+    /// Puts `value` into a category of the copy under a name nothing in it
+    /// has: `prefix` and the smallest number that makes it new.
+    fn name<T: CopyInto>(
+        &mut self,
+        into: &mut T,
+        copies: &mut Copies,
+        category: &[u8],
+        prefix: &[u8],
+        value: Object,
+    ) -> Vec<u8> {
+        let key = into.symbol(category);
+        let table = match self.copy.get(key) {
+            // One the page names by reference was copied to a number of its own.
+            // Where that is written and gone, it is the page's that is copied
+            // again: what it refers to has its copies already.
+            Some(Object::Ref(at)) => match into.written(*at) {
+                Some(table) => Some(table.clone()),
+                None => {
+                    let own = self.source.intern(category);
+                    match &*self.source.resolve_key(&self.own, own) {
+                        Object::Dict(own) => copies.dict(into, self.source, own, 0),
+                        _ => None,
+                    }
+                }
+            },
+            Some(Object::Dict(table)) => Some(table.clone()),
+            _ => None,
+        };
+        let mut table = table.unwrap_or_default();
+        let numbered = |n: usize| [prefix, n.to_string().as_bytes()].concat();
+        let taken = |name: &[u8]| table.get(into.symbol(name)).is_some();
+        let free = (0..=table.len()).map(numbered).find(|name| !taken(name));
+        let name = free.unwrap_or_default();
+        table.insert(into.symbol(&name), value);
+        self.copy.insert(key, Object::Dict(table));
+        name
+    }
 }
 
 #[cfg(test)]
@@ -198,24 +226,47 @@ mod tests {
     use super::*;
     use crate::build::DocumentBuilder;
 
-    /// A name a page already draws by is not taken for something else.
+    /// A name a page already draws by is not taken for something else, whether the
+    /// table that has it is the page's own, was copied to a number of its own, or was
+    /// written from there and is gone.
     #[test]
     fn what_is_added_takes_a_name_of_its_own() {
-        let builder = DocumentBuilder::new();
-        let mut resources = Dict::new();
-        let mut taken = Dict::new();
-        taken.insert(builder.symbol(b"Layer0"), Object::Null);
-        resources.insert(builder.symbol(b"Properties"), Object::Dict(taken));
-        let mut add = || {
-            name_among(
-                &builder,
-                &mut resources,
-                b"Properties",
-                b"Layer",
-                Object::Null,
-            )
+        let bytes = b"%PDF-1.7\n1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n\
+            2 0 obj\n<</Type/Pages/Count 0/Kids[]>>\nendobj\n\
+            3 0 obj\n<</Layer0 null/Other 1>>\nendobj\n\
+            trailer\n<</Size 4/Root 1 0 R>>\n";
+        let source = CosDocument::open(bytes.to_vec()).expect("it is found again");
+        let at = Object::Ref(crate::object::ObjRef::new(3, 0));
+        let own = |table| {
+            [(source.intern(b"Properties"), table)]
+                .into_iter()
+                .collect()
         };
-        assert_eq!(add(), b"Layer1");
-        assert_eq!(add(), b"Layer2");
+        let direct = Object::clone(&source.resolve(&at));
+        for (own, is_gone) in [
+            (own(direct), false),
+            (own(at.clone()), false),
+            (own(at), true),
+        ] {
+            let mut builder = DocumentBuilder::new();
+            let mut copies = Copies::default();
+            let copy = copies.dict(&mut builder, &source, &own, 0).expect("a copy");
+            if is_gone {
+                builder.forget();
+            }
+            let mut resources = Taken {
+                source: &source,
+                own: Arc::new(own),
+                copy,
+            };
+            let (into, copies) = (&mut builder, &mut copies);
+            for expected in [&b"Layer1"[..], b"Layer2"] {
+                let name = resources.name(into, copies, b"Properties", b"Layer", Object::Null);
+                assert_eq!(name, expected, "{is_gone}");
+            }
+            let table = resources.copy.get(into.symbol(b"Properties"));
+            let table = table.and_then(Object::as_dict).expect("the table");
+            assert!(table.contains_key(into.symbol(b"Other")), "{is_gone}");
+        }
     }
 }

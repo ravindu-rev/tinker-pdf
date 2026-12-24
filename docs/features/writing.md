@@ -498,7 +498,8 @@ dictionary where it has one (7.4.10). A number is written once, and a second obj
 is an error that leaves the file as it was. A sink that fails is given nothing more, and each
 call after that answers with an error of its kind
 (`a_sink_that_failed_is_given_nothing_more`). A file longer than the ten digits of a classic
-table reach has a cross-reference stream.
+table reach has a cross-reference stream. The builder writes through it
+([creation](creation.md), *A document written as it is built*).
 
 **From the command line** `tpdf linearize` writes a file laid out so, and it and
 `tpdf clean` have a flag for each of the fields above that say how the streams and

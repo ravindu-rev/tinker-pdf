@@ -1,6 +1,6 @@
 //! Named destinations (12.3.2.3) on an existing document.
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use super::DocumentEditor;
 use crate::dest::DestKind;
@@ -107,15 +107,12 @@ impl DocumentEditor {
     }
 
     /// The names the catalog's `/Names /Dests` tree holds as this editor has
-    /// it, in the shape [`crate::build::Target::write`] asks for.
-    ///
-    /// Only the keys are consulted there: a named target is written when its
-    /// name is held and dropped as dangling when it is not, the rule
-    /// [`crate::build::DocumentBuilder`] applies to its own tree. The page and
-    /// view filed beside each key here are placeholders for that reason.
-    pub(super) fn live_destination_names(&self) -> BTreeMap<Vec<u8>, (u32, DestKind)> {
+    /// it. A named target is written when its name is among them and dropped as
+    /// dangling when it is not, the rule [`crate::build::DocumentBuilder`]
+    /// applies to its own tree.
+    pub(super) fn live_destination_names(&self) -> BTreeSet<Vec<u8>> {
         let Some(catalog) = self.catalog() else {
-            return BTreeMap::new();
+            return BTreeSet::new();
         };
         let names_key = self.intern(b"Names");
         let dests_key = self.intern(b"Dests");
@@ -131,10 +128,6 @@ impl DocumentEditor {
         };
         let entries = names.get(dests_key);
         let entries = entries.map_or(Vec::new(), |root| trees::name_tree_of(self, root));
-        crate::sort::map(
-            entries
-                .into_iter()
-                .map(|(key, _)| (key, (0, DestKind::Fit))),
-        )
+        crate::sort::set(entries.into_iter().map(|(key, _)| key))
     }
 }

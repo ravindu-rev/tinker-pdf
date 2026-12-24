@@ -1159,9 +1159,9 @@ is there, and otherwise when that is; one that leads past the last page is writt
 without a destination at the end, as it is in a document built whole. A link by a
 name is written once the name is registered and its page is there; a name that has
 no page at the end has its links written nowhere, so until that is known a page
-that has one names its `/Annots` by reference, and the array waits with it. A page
-that is all links to later ones therefore stays in memory, as annotations, until
-those are added.
+that has one names its `/Annots` by reference, and the array waits with it, to be
+an empty one where no link of the page is written. A page that is all links to
+later ones therefore stays in memory, as annotations, until those are added.
 
 #### What is held to the end
 

@@ -706,6 +706,7 @@ impl DocumentBuilder {
     /// composite ones, which have embedded the programs the two share.
     pub(super) fn write_simple_fonts(&mut self) {
         for font in std::mem::take(&mut self.simple_fonts) {
+            self.flush();
             let Some((resource, font_ref)) = &font.registered else {
                 continue;
             };

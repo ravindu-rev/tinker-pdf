@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::sync::Arc;
 
+use tinker_pdf_crypto::sha2::sha256;
 use tinker_pdf_filters::{CcittParams, ImageOrientation};
 use tinker_pdf_font::cmap::CodespaceRange;
 use tinker_pdf_font::variation::Instance;
@@ -31,11 +32,14 @@ mod image_pages;
 mod layers;
 mod placed;
 mod shown;
+mod stream;
 mod text;
 
 pub use cjk::{CjkFont, CjkFontError};
 pub use draw::{Fill, LineCap, LineJoin, Path, PathStyle, Stroke, QUARTER_ARC};
 pub use image_pages::{ImagePages, ImagePagesError, ImagePagesProblem};
+pub use stream::StreamedBuilder;
+use stream::{Keyed, PageFonts, Pages, TaggedPage};
 use text::{text_width, Code, SimpleFont, TextRun};
 
 /// Image data to embed.
@@ -5300,6 +5304,7 @@ impl PageBuilder {
             rect,
             target: target.clone(),
             owner,
+            is_held: false,
             files: Vec::new(),
         });
         true
@@ -5531,21 +5536,21 @@ impl Target {
     /// kind of target rather than by a flag, so the malformed shape is not
     /// expressible.
     ///
-    /// `live` is the set of names the document's `/Dests` tree holds. A name
-    /// outside it is dangling and writes nothing, for the reason the type's
-    /// own documentation gives.
+    /// `page` has the object of the page at an index, and `is_live` whether the
+    /// document's `/Dests` tree holds a name. One outside it is dangling and
+    /// writes nothing, for the reason the type's own documentation gives.
     pub(crate) fn write(
         &self,
         names: &NameTable,
-        pages: &[ObjRef],
-        live: &BTreeMap<Vec<u8>, (u32, DestKind)>,
+        page: &dyn Fn(u32) -> Option<ObjRef>,
+        is_live: &dyn Fn(&[u8]) -> bool,
         dict: &mut Dict,
     ) {
         match self {
             Target::Page { index, view } => {
                 // An index past the end writes nothing; see the type's own
                 // documentation for why that is the answer.
-                if let Some(&page) = pages.get(*index as usize) {
+                if let Some(page) = page(*index) {
                     dict.insert(
                         names.intern(b"Dest"),
                         crate::dest::destination_array(names, page, view),
@@ -5562,7 +5567,7 @@ impl Target {
             // strings. A name *object* is the pre-1.2 `/Dests` dictionary's
             // spelling, which this writer does not emit.
             Target::Named(name) => {
-                if live.contains_key(name) {
+                if is_live(name) {
                     dict.insert(
                         names.intern(b"Dest"),
                         Object::String(PdfString::literal(name.clone())),
@@ -5573,7 +5578,8 @@ impl Target {
     }
 }
 
-/// One link annotation on a page, held until `finish` (12.5.6.5).
+/// One link annotation on a page, held until the page is written, or what the
+/// link leads to where that comes later (12.5.6.5).
 struct LinkAnnotation {
     /// `/Rect`, already normalised to 7.9.5's corner order.
     rect: [f64; 4],
@@ -5582,6 +5588,9 @@ struct LinkAnnotation {
     /// The key of the structure element it belongs to, for one added by
     /// [`PageBuilder::link_for`].
     owner: Option<u64>,
+    /// Whether an element of its own page has it among its kids, as it is
+    /// found once the page is pushed.
+    is_held: bool,
     /// Its `/AF`, from [`PageBuilder::associate_file_with_link`].
     files: Vec<NewAssociatedFile>,
 }
@@ -6227,7 +6236,7 @@ impl core::fmt::Display for ArchivalRefusal {
 
 /// Assembles a document.
 pub struct DocumentBuilder {
-    names: NameTable,
+    names: Arc<NameTable>,
     objects: ObjectSet,
     next: u32,
     pages: Vec<PageBuilder>,
@@ -6239,9 +6248,9 @@ pub struct DocumentBuilder {
     /// The documents pages are placed from
     /// ([`DocumentBuilder::add_placed_page`]).
     placed: Vec<placed::Placed>,
-    /// The object of each run of segments JBIG2 images share (7.4.7), by its
-    /// bytes.
-    jbig2_globals: BTreeMap<Vec<u8>, ObjRef>,
+    /// The object of each run of segments JBIG2 images share (7.4.7), by the
+    /// digest of its bytes.
+    jbig2_globals: BTreeMap<[u8; 32], ObjRef>,
     /// Which font resources are composite, and the code each one's glyphs are
     /// drawn by.
     composite: BTreeMap<Vec<u8>, Composite>,
@@ -6344,6 +6353,10 @@ pub struct DocumentBuilder {
     /// The catalog's `/Extensions` (7.12), empty until something is declared.
     /// See [`DocumentBuilder::declare_extension`].
     extensions: Dict,
+    /// Where the document goes as it is built, where it does
+    /// ([`DocumentBuilder::stream_to`]): it has none of [`Self::pages`] then,
+    /// and of [`Self::objects`] those since the last page.
+    stream: Option<Box<stream::Stream>>,
 }
 
 impl Default for DocumentBuilder {
@@ -6357,7 +6370,7 @@ impl DocumentBuilder {
     #[must_use]
     pub fn new() -> DocumentBuilder {
         DocumentBuilder {
-            names: NameTable::new(),
+            names: Arc::new(NameTable::new()),
             objects: ObjectSet::new(),
             // 1 and 2 are reserved for the catalog and the page tree.
             next: 3,
@@ -6398,6 +6411,7 @@ impl DocumentBuilder {
             associated: Vec::new(),
             structure_associated: Vec::new(),
             extensions: Dict::new(),
+            stream: None,
         }
     }
 
@@ -8998,6 +9012,7 @@ impl DocumentBuilder {
         let empty = BTreeSet::new();
 
         for font in embedded {
+            self.flush();
             let characters = used.get(&font.font_ref.num).unwrap_or(&empty);
             let text: String = characters.iter().copied().collect();
 
@@ -9251,6 +9266,7 @@ impl DocumentBuilder {
         let empty = BTreeMap::new();
 
         for font in fonts {
+            self.flush();
             let mapping = drawn.get(&font.font_ref.num).unwrap_or(&empty);
 
             // 9.7.4.2: glyph 0 is `.notdef` and a font without it is a font a
@@ -9423,6 +9439,7 @@ impl DocumentBuilder {
         let faces = std::mem::take(&mut self.colour_fonts);
         for face in &faces {
             for part in &face.parts {
+                self.flush();
                 self.write_colour_part(face, part);
             }
         }
@@ -9743,16 +9760,17 @@ impl DocumentBuilder {
     /// The object that holds `segments`, of which one document has one however
     /// many of its images name it.
     fn shared_segments(&mut self, segments: Vec<u8>) -> ObjRef {
-        if let Some(held) = self.jbig2_globals.get(&segments) {
+        let digest = sha256(&segments);
+        if let Some(held) = self.jbig2_globals.get(&digest) {
             return *held;
         }
         let reference = self.allocate();
         let stream = StreamData {
             dict: Dict::new(),
-            data: segments.clone(),
+            data: segments,
         };
         self.objects.insert_stream(reference.num, stream);
-        self.jbig2_globals.insert(segments, reference);
+        self.jbig2_globals.insert(digest, reference);
         reference
     }
 
@@ -9913,7 +9931,7 @@ impl DocumentBuilder {
             let found = self.shown_in(&page.content, read, |name| page.resources.font(name));
             self.note_shown(found);
         }
-        self.pages.push(page);
+        self.stream_pages(vec![page]);
     }
 
     /// What `content` shows, which a caller wrote, `named` answering which font
@@ -10053,6 +10071,7 @@ impl DocumentBuilder {
             return false;
         }
         self.destinations.insert(name.to_vec(), (index, view));
+        self.note_destination(name);
         true
     }
 
@@ -10119,15 +10138,8 @@ impl DocumentBuilder {
     /// later page resolves, which is why this reports rather than refuses.
     #[must_use]
     pub fn dangling_destinations(&self) -> Vec<Vec<u8>> {
-        let resolves = |name: &[u8]| {
-            self.destinations
-                .get(name)
-                .is_some_and(|(index, _)| (*index as usize) < self.pages.len())
-        };
-        let mut used: Vec<&[u8]> = Vec::new();
-        for page in &self.pages {
-            used.extend(page.links.iter().filter_map(|link| link.target.name()));
-        }
+        let pages = self.pages_there();
+        let mut used: Vec<&[u8]> = self.linked_names().collect();
         let mut stack: Vec<&[OutlineEntry]> = vec![&self.outline];
         while let Some(level) = stack.pop() {
             for entry in level {
@@ -10137,7 +10149,7 @@ impl DocumentBuilder {
         }
         let dangling: BTreeSet<Vec<u8>> = crate::sort::set(
             used.into_iter()
-                .filter(|name| !resolves(name))
+                .filter(|name| !self.resolves(name, pages))
                 .map(<[u8]>::to_vec),
         );
         dangling.into_iter().collect()
@@ -10197,7 +10209,7 @@ impl DocumentBuilder {
             for kid in &node.kids {
                 match kid {
                     MergedKid::Content { page, mcid, .. } => {
-                        if let Some(slots) = walk.claims.get_mut(*page) {
+                        if let Some(slots) = walk.claims.get_mut(page) {
                             if let Some(slot) = slots.get_mut(*mcid as usize) {
                                 *slot = Some(reference);
                             }
@@ -10207,7 +10219,7 @@ impl DocumentBuilder {
                         } else {
                             let mut mcr = Dict::new();
                             mcr.insert(Name::TYPE, Object::Name(self.names.intern(b"MCR")));
-                            mcr.insert(self.names.intern(b"Pg"), Object::Ref(walk.pages[*page]));
+                            mcr.insert(self.names.intern(b"Pg"), walk.pages.object(*page));
                             mcr.insert(self.names.intern(b"MCID"), Object::Int(i64::from(*mcid)));
                             written.push(Object::Dict(mcr));
                         }
@@ -10215,13 +10227,7 @@ impl DocumentBuilder {
                     MergedKid::Object { page, link, .. } => {
                         // An annotation `finish` did not write — a link naming
                         // a dangling destination — has nothing to refer to.
-                        let Some(annotation) = walk
-                            .annotations
-                            .get(*page)
-                            .and_then(|links| links.get(*link))
-                            .copied()
-                            .flatten()
-                        else {
+                        let Some(annotation) = walk.pages.annotations.get(&(*page, *link)) else {
                             continue;
                         };
                         walk.objects.insert((*page, *link), reference);
@@ -10230,8 +10236,8 @@ impl DocumentBuilder {
                         // the annotation has no default page to lend it.
                         let mut objr = Dict::new();
                         objr.insert(Name::TYPE, Object::Name(self.names.intern(b"OBJR")));
-                        objr.insert(self.names.intern(b"Pg"), Object::Ref(walk.pages[*page]));
-                        objr.insert(self.names.intern(b"Obj"), Object::Ref(annotation));
+                        objr.insert(self.names.intern(b"Pg"), walk.pages.object(*page));
+                        objr.insert(self.names.intern(b"Obj"), Object::Ref(*annotation));
                         written.push(Object::Dict(objr));
                     }
                     MergedKid::Element(_) => {
@@ -10253,7 +10259,7 @@ impl DocumentBuilder {
             );
             element.insert(self.names.intern(b"P"), Object::Ref(parent));
             if let Some(page) = default {
-                element.insert(self.names.intern(b"Pg"), Object::Ref(walk.pages[page]));
+                element.insert(self.names.intern(b"Pg"), walk.pages.object(page));
             }
             // `/K` is optional (Table 323) and an element kept empty states
             // none, rather than an empty array that says the same thing in
@@ -10281,6 +10287,7 @@ impl DocumentBuilder {
                 }
             }
             self.objects.insert(reference.num, Object::Dict(element));
+            self.flush_many();
             out.push(Object::Ref(reference));
         }
         out
@@ -10496,11 +10503,7 @@ impl DocumentBuilder {
         // does not.
         let mut seen: BTreeMap<Vec<u8>, BTreeSet<(u8, u64)>> = BTreeMap::new();
         let mut anonymous = 0u64;
-        let mut stack: Vec<&TaggedNode> = self
-            .pages
-            .iter()
-            .flat_map(|page| page.tag_roots.iter())
-            .collect();
+        let mut stack: Vec<&TaggedNode> = self.tagged().collect();
         while let Some(node) = stack.pop() {
             if let Some(id) = node.props.as_ref().and_then(|props| props.id.as_ref()) {
                 let identity = match node.key {
@@ -10539,54 +10542,64 @@ impl DocumentBuilder {
     /// resource was not, how big it is, and why — which is what makes
     /// "it wrote" and "it wrote a small file" distinguishable without
     /// measuring the output and guessing.
+    ///
+    /// Of a builder that a [`StreamedBuilder`] stood for and was replaced in,
+    /// the bytes are empty: the document goes to its sink, and is ended there.
     #[must_use]
     pub fn finish_reporting(mut self) -> (Vec<u8>, Vec<EmbeddedWhole>) {
-        let page_refs: Vec<ObjRef> = (0..self.pages.len()).map(|_| self.allocate()).collect();
-        let pages_ref = ObjRef::new(2, 0);
-
+        if self.stream.is_some() {
+            // What the sink answers is for whoever has it to ask.
+            let _ = self.end_stream();
+            return (Vec::new(), std::mem::take(&mut self.embedded_whole));
+        }
         let pages = std::mem::take(&mut self.pages);
+        let mut to = Pages::whole();
+        self.number_pages(pages.len(), &mut to);
+        for page in &pages {
+            to.fonts.take(page);
+        }
+        self.write_fonts(std::mem::take(&mut to.fonts));
+        if pages.iter().any(|page| !page.tag_roots.is_empty()) {
+            to.struct_root = Some(self.allocate());
+        }
+        self.write_pages(pages, &mut to);
+        let trailer = self.write_document(to);
 
-        // The named destinations whose page arrived. Anything naming one that
-        // is not here is dangling and is written with no destination at all
-        // (see `Target`), the rule an index past the last page already follows.
-        let live: BTreeMap<Vec<u8>, (u32, DestKind)> = crate::sort::map(
-            std::mem::take(&mut self.destinations)
-                .into_iter()
-                .filter(|(_, (index, _))| (*index as usize) < page_refs.len()),
-        );
+        // 6.1.2: each part is defined on a version of PDF and requires the
+        // header to say which. An unprofiled document declares the version it
+        // was built with, which is the writer's default unless
+        // `with_version` said otherwise, so nothing that was byte-stable
+        // before this moved.
+        let options = WriteOptions {
+            version: self.declared_version(),
+            ..WriteOptions::default()
+        };
+        // Every number here is one the builder was given or worked out, and is
+        // stated to six decimals.
+        self.objects.round_reals();
+        let bytes = rewrite(&self.objects, &trailer, &options, &self.names);
+        (bytes, std::mem::take(&mut self.embedded_whole))
+    }
 
-        // Every character every page drew, per font. Gathered before
-        // anything is written because the embedded programs are subset to it.
-        let mut used: BTreeMap<FontNumber, BTreeSet<char>> = BTreeMap::new();
+    /// Writes every font, which nothing is drawn with after, cut down to what
+    /// was: what `pages` have of it, and the runs and content of the document's
+    /// own.
+    fn write_fonts(&mut self, pages: PageFonts) {
+        let PageFonts {
+            mut used,
+            drawn: by_pages,
+        } = pages;
         // The runs written into streams this builder does not own go in first,
         // so that first-non-empty-wins is decided by the order the caller drew
         // them in and not by whether a run happened to reach a `PageBuilder`.
-        let mut drawn: BTreeMap<FontNumber, BTreeMap<u16, String>> =
-            std::mem::take(&mut self.drawn);
-        for page in &pages {
-            for (resource, characters) in &page.used {
-                // A page draws nothing in a font it does not name.
-                if let Some(font) = page.resources.font(resource) {
-                    used.entry(font)
-                        .or_default()
-                        .extend(characters.iter().copied());
-                }
-            }
-            // The first non-empty text a glyph is drawn with stands, across
-            // the document as well as within a page — `/ToUnicode` is one
-            // function from code to text and a glyph drawn twice with two
-            // meanings has to resolve to one of them.
-            for (font, glyphs) in &page.drawn {
-                let silent = self.silent.get(font);
-                let into = drawn.entry(*font).or_default();
-                for (id, text) in glyphs {
-                    let slot = into.entry(*id).or_default();
-                    if slot.is_empty()
-                        && !text.is_empty()
-                        && !silent.is_some_and(|silent| silent.contains(id))
-                    {
-                        slot.clone_from(text);
-                    }
+        let mut drawn = std::mem::take(&mut self.drawn);
+        for (font, glyphs) in by_pages {
+            let silent = self.silent.get(&font);
+            let into = drawn.entry(font).or_default();
+            for (id, text) in glyphs {
+                let slot = into.entry(id).or_default();
+                if slot.is_empty() && !silent.is_some_and(|silent| silent.contains(&id)) {
+                    *slot = text;
                 }
             }
         }
@@ -10617,76 +10630,45 @@ impl DocumentBuilder {
         self.write_simple_fonts();
         self.write_cjk_fonts();
         self.write_colour_fonts();
+    }
 
-        // 14.7.4.4: the `/ParentTree` entry for each page, and the elements
-        // that claim each of its marked-content ids. Filled as the pages are
-        // written and turned into a number tree afterwards, because an
-        // element names its page and its page names its key.
-        let struct_root = if pages.iter().any(|page| !page.tag_roots.is_empty()) {
-            Some(self.allocate())
-        } else {
-            None
-        };
-        // Which pages carry tagged content, in page order; their position
-        // here is their `/StructParents` key.
-        let mut tagged_pages: Vec<usize> = Vec::new();
-
-        // A link whose named destination dangles is not written (see
-        // `Target`), and nothing may refer to it.
-        let writable = |at: usize, link: usize| {
-            pages
-                .get(at)
-                .and_then(|page| page.links.get(link))
-                .is_some_and(|link| {
-                    link.target
-                        .name()
-                        .is_none_or(|name| live.contains_key(name))
-                })
-        };
-        // **The document's tree, folded before any page is written**, because
-        // a link annotation that is a content item of an element carries a
-        // `/StructParent` key of its own (14.7.4.4), and which annotations those
-        // are is a fact about the merged tree. Merging allocates nothing, so
-        // a document with no annotation in its tree is numbered as before.
-        let (arena, roots) = match struct_root {
-            Some(_) => merge_tree(&pages, &writable),
-            None => (Vec::new(), Vec::new()),
-        };
-        // The annotations' keys come after every page's: a page with marked
-        // content takes the next key in page order, so their count is known
-        // here, and an annotation's key is that count plus its place in page
-        // and link order.
-        let page_keys = pages.iter().filter(|page| page.next_mcid > 0).count();
-        let mut held: BTreeSet<(usize, usize)> = BTreeSet::new();
-        for merged in &arena {
-            for kid in &merged.kids {
-                if let MergedKid::Object { page, link, .. } = kid {
-                    if writable(*page, *link) {
-                        held.insert((*page, *link));
-                    }
+    /// Writes `pages`, which come after those of `to` that are written, and
+    /// notes there what is written after them for them to have a part in.
+    fn write_pages(&mut self, mut pages: Vec<PageBuilder>, to: &mut Pages) {
+        self.number_pages(pages.len(), to);
+        let first = to.written;
+        to.written += pages.len();
+        for (at, page) in (first..).zip(&mut pages) {
+            to.take_structure(at, page);
+        }
+        // 14.7.4.4: a page with marked content has a key of the `/ParentTree`,
+        // and so has a link annotation that is a content item of an element.
+        // Those come after the pages', in page and link order. One whose named
+        // destination dangles is not written (see `Target`), and has none.
+        for (at, page) in (first..).zip(&pages) {
+            if page.next_mcid > 0 {
+                to.keys.of(Keyed::Page(at));
+            }
+        }
+        for (at, page) in (first..).zip(&pages) {
+            for (index, link) in page.links.iter().enumerate() {
+                if to.holds(link) && self.leads(link, to) {
+                    to.keys.of(Keyed::Link(at, index));
                 }
             }
         }
-        let annotation_keys: BTreeMap<(usize, usize), i64> = crate::sort::map(
-            held.iter()
-                .enumerate()
-                .map(|(at, held)| (*held, (page_keys + at) as i64)),
-        );
-        let mut annotations: Vec<Vec<Option<ObjRef>>> = pages
-            .iter()
-            .map(|page| vec![None; page.links.len()])
-            .collect();
 
-        // Each page-level destination profile written, by its bytes and
-        // components, so pages naming one condition share one stream.
-        let mut intent_profiles: BTreeMap<(&[u8], u32), ObjRef> = BTreeMap::new();
-        for (at, (page, reference)) in pages.iter().zip(page_refs.iter()).enumerate() {
+        for (at, mut page) in (first..).zip(pages) {
+            let Some(reference) = to.page(at) else {
+                continue;
+            };
+            let parent = to.tree.parent(|| self.allocate());
             let content_ref = self.allocate();
             self.objects.insert_stream(
                 content_ref.num,
                 StreamData {
                     dict: Dict::new(),
-                    data: page.content.clone(),
+                    data: std::mem::take(&mut page.content),
                 },
             );
 
@@ -10711,7 +10693,7 @@ impl DocumentBuilder {
 
             let mut dict = Dict::new();
             dict.insert(Name::TYPE, Object::Name(self.names.intern(b"Page")));
-            dict.insert(Name::PARENT, Object::Ref(pages_ref));
+            dict.insert(Name::PARENT, Object::Ref(parent));
             let media_box = match page.media_box {
                 Some(corners) => corners.map(Object::Real).to_vec(),
                 None => vec![
@@ -10779,7 +10761,8 @@ impl DocumentBuilder {
                     );
                     if let Some((bytes, space)) = &intent.destination_profile {
                         let components = space.components();
-                        let reference = match intent_profiles.get(&(bytes.as_slice(), components)) {
+                        let profile = (sha256(bytes), components);
+                        let reference = match to.profiles.get(&profile) {
                             Some(reference) => *reference,
                             None => {
                                 let reference = self.allocate();
@@ -10797,7 +10780,7 @@ impl DocumentBuilder {
                                         data: bytes.clone(),
                                     },
                                 );
-                                intent_profiles.insert((bytes.as_slice(), components), reference);
+                                to.profiles.insert(profile, reference);
                                 reference
                             }
                         };
@@ -10816,56 +10799,9 @@ impl DocumentBuilder {
                 dict.insert(self.names.intern(b"AF"), af);
             }
 
-            // 12.5.2: the page's annotations, each an indirect object. `/Annots`
-            // is written only when there are some — an empty array is a
-            // statement where its absence is not, the same rule `/CropBox`
-            // above follows.
-            let mut annots = Vec::with_capacity(page.links.len());
-            for (index, link) in page.links.iter().enumerate() {
-                // A dangling name is refused whole: see `Target`.
-                if !writable(at, index) {
-                    continue;
-                }
-                let mut annot = Dict::new();
-                annot.insert(Name::TYPE, Object::Name(self.names.intern(b"Annot")));
-                annot.insert(
-                    self.names.intern(b"Subtype"),
-                    Object::Name(self.names.intern(b"Link")),
-                );
-                annot.insert(
-                    self.names.intern(b"Rect"),
-                    Object::Array(link.rect.iter().map(|v| Object::Real(*v)).collect()),
-                );
-                annot.insert(self.names.intern(b"Border"), crate::dest::no_border());
-                // 12.5.3 bit position 3: an annotation without it exists on
-                // screen and not on paper, which is `edit::annot`'s rule for
-                // every annotation it builds and is this one's too.
-                annot.insert(self.names.intern(b"F"), Object::Int(4));
-                link.target
-                    .write(&self.names, &page_refs, &live, &mut annot);
-                // 14.7.4.4: an annotation that is a content item in its own
-                // right finds its element through its own key.
-                if let Some(key) = annotation_keys.get(&(at, index)) {
-                    annot.insert(self.names.intern(b"StructParent"), Object::Int(*key));
-                }
-                // ISO 32000-2 14.13: the files associated with the annotation.
-                if !link.files.is_empty() {
-                    let af = self.write_associated_files(&link.files);
-                    annot.insert(self.names.intern(b"AF"), af);
-                }
-
-                let annot_ref = self.allocate();
-                self.objects.insert(annot_ref.num, Object::Dict(annot));
-                annots.push(Object::Ref(annot_ref));
-                if let Some(slot) = annotations
-                    .get_mut(at)
-                    .and_then(|links| links.get_mut(index))
-                {
-                    *slot = Some(annot_ref);
-                }
-            }
-            if !annots.is_empty() {
-                dict.insert(self.names.intern(b"Annots"), Object::Array(annots));
+            let links = std::mem::take(&mut page.links);
+            if let Some(annots) = self.write_links(at, links, to) {
+                dict.insert(self.names.intern(b"Annots"), annots);
             }
 
             // 14.7.4.4. Written only on a page that has marked content, for
@@ -10880,29 +10816,41 @@ impl DocumentBuilder {
             // it holds an element: an element kept empty is an element with no
             // marked content, and a page holding only such elements has no
             // sequence for a `/ParentTree` array to index.
-            if struct_root.is_some() && page.next_mcid > 0 {
-                let key = tagged_pages.len() as i64;
-                tagged_pages.push(at);
+            if page.next_mcid > 0 {
+                let key = to.keys.of(Keyed::Page(at));
                 dict.insert(self.names.intern(b"StructParents"), Object::Int(key));
             }
 
             self.objects.insert(reference.num, Object::Dict(dict));
+            to.tree.add(reference);
+            while let Some((node, parent)) = to.tree.full() {
+                self.write_page_node(&node, Some(parent));
+            }
         }
+    }
 
-        // The page tree.
-        let mut tree = Dict::new();
-        tree.insert(Name::TYPE, Object::Name(self.names.intern(b"Pages")));
-        tree.insert(
-            Name::KIDS,
-            Object::Array(page_refs.iter().map(|r| Object::Ref(*r)).collect()),
+    /// Writes what is left once every page is written, `pages` being what they
+    /// left behind, and gives the trailer.
+    fn write_document(&mut self, mut pages: Pages) -> Dict {
+        // The named destinations whose page arrived. Anything naming one that
+        // is not here is dangling and is written with no destination at all
+        // (see `Target`), the rule an index past the last page already follows.
+        let live: BTreeMap<Vec<u8>, (u32, DestKind)> = crate::sort::map(
+            std::mem::take(&mut self.destinations)
+                .into_iter()
+                .filter(|(_, (index, _))| (*index as usize) < pages.numbers.len()),
         );
-        tree.insert(Name::COUNT, Object::Int(page_refs.len() as i64));
-        self.objects.insert(2, Object::Dict(tree));
+
+        // What is left of the page tree.
+        while let Some((node, parent)) = pages.tree.last() {
+            self.write_page_node(&node, Some(parent));
+        }
+        self.write_page_node(&pages.tree.root, None);
 
         // The catalog, and the outline if there is one.
         let mut catalog = Dict::new();
         catalog.insert(Name::TYPE, Object::Name(self.names.intern(b"Catalog")));
-        catalog.insert(Name::PAGES, Object::Ref(pages_ref));
+        catalog.insert(Name::PAGES, Object::Ref(pages.tree.root.at));
 
         // ---- the archival profile's own three objects ---------------------
         //
@@ -11001,11 +10949,14 @@ impl DocumentBuilder {
         // `/Document` element holds every page's roots, which is the shape
         // ISO 19005 Level A asks for and costs a document with one page
         // nothing it would not otherwise have.
+        let is_tagged = pages.tagged.iter().any(|page| !page.roots.is_empty());
+        let struct_root = pages.struct_root;
+        let struct_root = struct_root.or_else(|| is_tagged.then(|| self.allocate()));
         if let Some(root) = struct_root {
             let document = self.allocate();
 
-            // **One tree for the document, folded out of the pages' nodes**
-            // above. Elements the caller named are merged across every page
+            // **One tree for the document, folded out of the pages' nodes.**
+            // Elements the caller named are merged across every page
             // they were opened on, then every kid list is put into the
             // caller's order — which is the source document's, and is not page
             // order the moment anything was drawn on a page other than the one
@@ -11014,13 +10965,15 @@ impl DocumentBuilder {
             // One claims array per **page**, not per element: `/ParentTree` is
             // indexed by the page's `/StructParents` key and then by the id,
             // and an id now belongs to an element that may be owned anywhere.
+            let tagged = std::mem::take(&mut pages.tagged);
+            let (arena, roots) = merge_tree(&tagged, &pages);
+            let claims = tagged.iter();
+            let claims = claims.map(|page| (page.at, vec![None; page.sequences as usize]));
+            let claims = crate::sort::map(claims);
+            drop(tagged);
             let mut walk = StructWalk {
-                pages: &page_refs,
-                annotations: &annotations,
-                claims: pages
-                    .iter()
-                    .map(|page| vec![None; page.next_mcid as usize])
-                    .collect(),
+                pages: &pages,
+                claims,
                 objects: BTreeMap::new(),
                 ids: BTreeMap::new(),
                 // Numbered before any element, so every `/NS` has a
@@ -11038,39 +10991,32 @@ impl DocumentBuilder {
             if walk.mathml {
                 self.declare_extension(&DeveloperExtension::namespace_inclusion());
             }
-            let mut parent_tree: Vec<Object> = tagged_pages
+            // Each key's entry, in key order: a page's is an array of what
+            // claims each of its ids, and for an object that is a content item
+            // in its own right the value is a reference to its parent element,
+            // not an array (14.7.4.4).
+            let claimed = |claim: Option<&ObjRef>| match claim {
+                Some(reference) => Object::Ref(*reference),
+                // An id no element claims cannot happen from this builder —
+                // `tagged` opens both together — nor an annotation the walk
+                // does not reach, so a null here is a defect in this writer
+                // rather than in the caller's document. It is written rather
+                // than skipped so the array stays indexed by id, and the keys
+                // contiguous.
+                None => Object::Null,
+            };
+            let parent_tree: Vec<Object> = pages
+                .keys
+                .list
                 .iter()
-                .map(|at| {
-                    Object::Array(
-                        walk.claims[*at]
-                            .iter()
-                            .map(|claim| match claim {
-                                Some(reference) => Object::Ref(*reference),
-                                // An id no element claims cannot happen from
-                                // this builder — `tagged` opens both together —
-                                // so a null here is a defect in this writer
-                                // rather than in the caller's document. It is
-                                // written rather than skipped so the array
-                                // stays indexed by id.
-                                None => Object::Null,
-                            })
-                            .collect(),
-                    )
+                .map(|key| match key {
+                    Keyed::Page(at) => {
+                        let claims = walk.claims.get(at).into_iter().flatten();
+                        Object::Array(claims.map(|claim| claimed(claim.as_ref())).collect())
+                    }
+                    Keyed::Link(page, link) => claimed(walk.objects.get(&(*page, *link))),
                 })
                 .collect();
-            // Then each annotation's entry, in key order: for an object that
-            // is a content item in its own right the value is a reference to
-            // its parent element, not an array (14.7.4.4).
-            for held in annotation_keys.keys() {
-                // Every held annotation was written and is reached by the walk,
-                // so the lookup answers; were it not to, the entry is null
-                // rather than absent, keeping the keys contiguous.
-                parent_tree.push(
-                    walk.objects
-                        .get(held)
-                        .map_or(Object::Null, |element| Object::Ref(*element)),
-                );
-            }
 
             let mut element = Dict::new();
             element.insert(Name::TYPE, Object::Name(self.names.intern(b"StructElem")));
@@ -11232,7 +11178,7 @@ impl DocumentBuilder {
         let outline = std::mem::take(&mut self.outline);
         if !outline.is_empty() {
             let root = self.allocate();
-            let children = self.write_outline(&outline, &page_refs, &live, root);
+            let children = self.write_outline(&outline, &pages, &live, root);
             let mut dict = Dict::new();
             dict.insert(Name::TYPE, Object::Name(self.names.intern(b"Outlines")));
             if let Some((first, last, visible)) = children {
@@ -11261,10 +11207,10 @@ impl DocumentBuilder {
             let entries: Vec<(Vec<u8>, Object)> = live
                 .iter()
                 .filter_map(|(name, (index, view))| {
-                    let page = page_refs.get(*index as usize)?;
+                    let page = pages.page(*index as usize)?;
                     Some((
                         name.clone(),
-                        crate::dest::destination_array(&self.names, *page, view),
+                        crate::dest::destination_array(&self.names, page, view),
                     ))
                 })
                 .collect();
@@ -11304,21 +11250,7 @@ impl DocumentBuilder {
             self.objects.insert(info_ref.num, Object::Dict(info));
             trailer.insert(Name::INFO, Object::Ref(info_ref));
         }
-
-        // 6.1.2: each part is defined on a version of PDF and requires the
-        // header to say which. An unprofiled document declares the version it
-        // was built with, which is the writer's default unless
-        // `with_version` said otherwise, so nothing that was byte-stable
-        // before this moved.
-        let options = WriteOptions {
-            version: self.declared_version(),
-            ..WriteOptions::default()
-        };
-        // Every number here is one the builder was given or worked out, and is
-        // stated to six decimals.
-        self.objects.round_reals();
-        let bytes = rewrite(&self.objects, &trailer, &options, &self.names);
-        (bytes, std::mem::take(&mut self.embedded_whole))
+        trailer
     }
 
     /// Writes one level of outline entries, returning `(first, last, visible)`.
@@ -11336,7 +11268,7 @@ impl DocumentBuilder {
     fn write_outline(
         &mut self,
         entries: &[OutlineEntry],
-        pages: &[ObjRef],
+        pages: &Pages,
         live: &BTreeMap<Vec<u8>, (u32, DestKind)>,
         parent: ObjRef,
     ) -> Option<(ObjRef, ObjRef, i64)> {
@@ -11366,7 +11298,9 @@ impl DocumentBuilder {
             // of the defect that made the engine being replaced turn "#page=2"
             // into a dead named destination.
             if let Some(target) = &entry.target {
-                target.write(&self.names, pages, live, &mut dict);
+                let page = |index: u32| pages.page(index as usize);
+                let is_live = |name: &[u8]| live.contains_key(name);
+                target.write(&self.names, &page, &is_live, &mut dict);
             }
             entry.style.write(&self.names, &mut dict);
 
@@ -11461,37 +11395,45 @@ impl DocumentBuilder {
     /// refused: `finish_archival` on an ordinary builder is a caller asking
     /// for bytes, and there is no standard for it to fail.
     pub fn finish_archival(self) -> Result<Vec<u8>, ArchivalRefusal> {
-        if let Some(profile) = &self.profile {
-            match profile.level {
-                Some(level) if !profile.part.allows(level) => {
-                    return Err(ArchivalRefusal::LevelNotInPart);
-                }
-                None if profile.part != ArchivalPart::Four => {
-                    return Err(ArchivalRefusal::LevelMissing);
-                }
-                _ => {}
+        match self.archival_refusal() {
+            Some(refusal) => Err(refusal),
+            None => Ok(self.finish()),
+        }
+    }
+
+    /// What [`DocumentBuilder::finish_archival`] would refuse the document for
+    /// if it ended now, and `None` for one it would write, a document with no
+    /// profile among them. A document that is streamed
+    /// ([`DocumentBuilder::stream_to`]) is asked this before it is ended.
+    #[must_use]
+    pub fn archival_refusal(&self) -> Option<ArchivalRefusal> {
+        let profile = self.profile.as_ref()?;
+        match profile.level {
+            Some(level) if !profile.part.allows(level) => {
+                return Some(ArchivalRefusal::LevelNotInPart);
             }
-            if profile.destination_profile.is_empty() {
-                return Err(ArchivalRefusal::DestinationProfileMissing);
+            None if profile.part != ArchivalPart::Four => {
+                return Some(ArchivalRefusal::LevelMissing);
             }
-            if profile.level == Some(ArchivalLevel::A) {
-                if profile.language.is_none() {
-                    return Err(ArchivalRefusal::LanguageMissing);
-                }
-                // 6.8.2: level A is a tagged structure tree, and a page with
-                // no marked content contributes nothing to one. Caught here
-                // rather than at `push_page` because a caller may legitimately
-                // draw into a page after pushing nothing, and because the page
-                // that matters is the one that reached the document.
-                if let Some(page) = self.pages.iter().position(|p| p.tag_roots.is_empty()) {
-                    return Err(ArchivalRefusal::UntaggedPage { page });
-                }
+            _ => {}
+        }
+        if profile.destination_profile.is_empty() {
+            return Some(ArchivalRefusal::DestinationProfileMissing);
+        }
+        if profile.level == Some(ArchivalLevel::A) {
+            if profile.language.is_none() {
+                return Some(ArchivalRefusal::LanguageMissing);
             }
-            if let Some(refusal) = self.refused_order() {
-                return Err(refusal);
+            // 6.8.2: level A is a tagged structure tree, and a page with no
+            // marked content contributes nothing to one. Caught here rather
+            // than at `push_page` because a caller may legitimately draw into
+            // a page after pushing nothing, and because the page that matters
+            // is the one that reached the document.
+            if let Some(page) = self.untagged() {
+                return Some(ArchivalRefusal::UntaggedPage { page });
             }
         }
-        Ok(self.finish())
+        self.refused_order()
     }
 
     /// Records a refusal and answers `true`, so a call site reads
@@ -11735,13 +11677,10 @@ struct Merged {
 
 /// What the walk writing the structure elements reads and fills.
 struct StructWalk<'a> {
-    /// Every page's object.
-    pages: &'a [ObjRef],
-    /// Every page's link annotations as written, by index; `None` for one
-    /// `finish` did not write.
-    annotations: &'a [Vec<Option<ObjRef>>],
+    /// Every page's object, and the annotations their links were written as.
+    pages: &'a Pages,
     /// Per page, per marked-content id: the element that claims it.
-    claims: Vec<Vec<Option<ObjRef>>>,
+    claims: BTreeMap<usize, Vec<Option<ObjRef>>>,
     /// Per `(page, link)`: the element that holds the annotation.
     objects: BTreeMap<(usize, usize), ObjRef>,
     /// Each identifier, and the first element in reading order to carry it —
@@ -11785,25 +11724,22 @@ impl MergedKid {
 /// caller's order, with each [`PageBuilder::link_for`] annotation appended to
 /// the element its key names.
 ///
-/// `writable` says whether a page's link at an index will be written at all —
-/// a link naming a dangling destination is not, and an `/OBJR` to it would be
-/// a reference into nothing.
+/// `written` has the annotations that links were written as: a link naming a
+/// dangling destination was not, and an `/OBJR` to it would be a reference into
+/// nothing.
 ///
 /// **Linear in the elements and links**, which it was not: a keyed element
 /// looked for its sibling, and a keyed link for its element and for where
 /// that element's kids reach, by walking them, and an EPUB keys every
 /// element and attaches every link by key — so a paragraph of n `<span>`s
 /// cost n squared here. Each is now an index built as the tree is.
-fn merge_tree(
-    pages: &[PageBuilder],
-    writable: &dyn Fn(usize, usize) -> bool,
-) -> (Vec<Merged>, Vec<MergedKid>) {
+fn merge_tree(pages: &[TaggedPage], written: &Pages) -> (Vec<Merged>, Vec<MergedKid>) {
     let mut arena: Vec<Merged> = Vec::new();
     let mut roots: Vec<MergedKid> = Vec::new();
     let mut keyed = BTreeMap::new();
-    for (at, page) in pages.iter().enumerate() {
-        for node in &page.tag_roots {
-            absorb(&mut arena, &mut roots, None, &mut keyed, node, at);
+    for page in pages {
+        for node in &page.roots {
+            absorb(&mut arena, &mut roots, None, &mut keyed, node, page.at);
         }
     }
     order_kids(&mut arena);
@@ -11821,12 +11757,10 @@ fn merge_tree(
     // asks. An annotation appended takes exactly that order, so it never
     // moves the answer for the next one.
     let mut reach: Vec<Option<u64>> = vec![None; arena.len()];
-    for (at, page) in pages.iter().enumerate() {
-        for (link, annotation) in page.links.iter().enumerate() {
-            let Some(key) = annotation.owner else {
-                continue;
-            };
-            if !writable(at, link) {
+    for page in pages {
+        let at = page.at;
+        for &(link, key) in &page.owned {
+            if !written.annotations.contains_key(&(at, link)) {
                 continue;
             }
             let Some(&element) = first_with.get(&key) else {
@@ -12110,7 +12044,13 @@ mod tests {
         assert!(second.link_for(7, 0.0, 0.0, 1.0, 1.0, &target));
         let third = page_with(b"P", 1, 20);
 
-        let (arena, roots) = merge_tree(&[first, second, third], &|_, _| true);
+        let mut pages = Pages::whole();
+        for (at, page) in [first, second, third].iter_mut().enumerate() {
+            pages.take_structure(at, page);
+        }
+        // The one link there is, written as an annotation of the second page.
+        pages.annotations.insert((1, 0), ObjRef::new(9, 0));
+        let (arena, roots) = merge_tree(&pages.tagged, &pages);
         let tags: Vec<&[u8]> = arena.iter().map(|merged| merged.tag.as_slice()).collect();
         assert_eq!(tags, [&b"P"[..], b"Span", b"Div", b"Span"]);
         assert!(matches!(

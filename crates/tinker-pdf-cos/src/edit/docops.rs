@@ -9,11 +9,10 @@
 //! read is an equality rather than a translation. A setter that refuses writes
 //! nothing: every check runs before the first object is put.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use super::{without, DocumentEditor};
 use crate::build::{is_language_tag, outline_is_writable, OutlineEntry};
-use crate::dest::DestKind;
 use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
@@ -28,8 +27,8 @@ use crate::viewer::{self, ViewerPreferences};
 struct OutlineWriter {
     /// The pages, for a target by its place.
     pages: Vec<ObjRef>,
-    /// The names a target can have, each with where it goes.
-    live: BTreeMap<Vec<u8>, (u32, DestKind)>,
+    /// The names a target can have.
+    live: BTreeSet<Vec<u8>>,
     /// The version the titles are encoded for.
     version: (u8, u8),
 }
@@ -545,7 +544,9 @@ impl DocumentEditor {
             );
             dict.insert(Name::PARENT, Object::Ref(parent));
             if let Some(target) = &entry.target {
-                target.write(names, &with.pages, &with.live, &mut dict);
+                let page = |index: u32| with.pages.get(index as usize).copied();
+                let is_live = |name: &[u8]| with.live.contains(name);
+                target.write(names, &page, &is_live, &mut dict);
             }
             entry.style.write(names, &mut dict);
             if let Some(&previous) = index.checked_sub(1).and_then(|i| refs.get(i)) {

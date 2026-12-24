@@ -24,7 +24,7 @@ use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::operators::contained;
-use crate::write::StreamData;
+use crate::write::{stating_filters, StreamData};
 
 /// The document copies are written into.
 pub(crate) trait CopyInto {
@@ -50,6 +50,12 @@ pub(crate) trait CopyInto {
     /// Whether `object` of `source` is an object of its own already.
     fn has(&self, _source: &CosDocument, _object: ObjRef) -> bool {
         false
+    }
+
+    /// Whether what a stream refers to is looked up when the stream is written. Where it
+    /// is not, a stream states in its own dictionary what its filters are.
+    fn looks_up(&self) -> bool {
+        true
     }
 
     /// What it has in the place of `value` of `source`, a dictionary or a reference,
@@ -248,7 +254,11 @@ impl Copies {
             }
         }
         let data = source.stream_raw(r).unwrap_or_default();
-        let dict = self.dict(into, source, dict, depth)?;
+        let stated = match into.looks_up() {
+            true => None,
+            false => stating_filters(dict, source.names_table(), source),
+        };
+        let dict = self.dict(into, source, stated.as_ref().unwrap_or(dict), depth)?;
         Some(StreamData { dict, data })
     }
 }

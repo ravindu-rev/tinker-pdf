@@ -161,7 +161,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-38.3 | build | The builder's streaming mode: each finished page's own objects flushed, shared resources and the subset fonts written once every page is done. | `crates/tinker-pdf-cos/src/build.rs`, `crates/tinker-pdf-cos/tests/streaming_write.rs` (new), `docs/features/creation.md` | `streamed_documents_match`: generated documents built streaming validate strictly and render identically to their whole builds; a `cfg(test)` count of the objects the builder holds at each page's end stays at that page's own and the shared ones. | ED-38.2 |
 | ED-38.4 | measure | Peak memory of a streamed 10 000-page generated document, held in an MS-05 band that does not grow with page count. | `crates/tinker-pdf-cos/tests/streaming_write.rs` (new) | The 10 000-page write's peak lies in the same MS-05 band as the 1 000-page write's, and the band is committed. | ED-38.3, MS-05 |
 
 ## ED-44 — A programmatic layout API

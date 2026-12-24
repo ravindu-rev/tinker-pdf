@@ -54,6 +54,10 @@ impl CopyInto for DocumentBuilder {
             _ => None,
         }
     }
+
+    fn looks_up(&self) -> bool {
+        self.stream.is_none()
+    }
 }
 
 impl DocumentBuilder {

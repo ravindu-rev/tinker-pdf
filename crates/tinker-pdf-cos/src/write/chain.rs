@@ -91,6 +91,23 @@ impl Lookup for DocumentEditor {
     }
 }
 
+/// What a document has.
+impl Lookup for CosDocument {
+    fn look<'a>(&'a self, object: &'a Object) -> Looked<'a> {
+        match object {
+            Object::Ref(_) => Looked::Shared(self.resolve(object)),
+            direct => Looked::Held(direct),
+        }
+    }
+
+    fn generation(&self, r: ObjRef) -> u16 {
+        match CosDocument::generation(self, r.num) {
+            0 => r.gen,
+            at => at,
+        }
+    }
+}
+
 /// The most filters of one stream that a write reads: far past what any has. A longer list
 /// is left as it is.
 const MOST_FILTERS: usize = 32;
@@ -219,6 +236,35 @@ pub(super) fn restated(dict: &Dict, stages: Vec<Stage>, names: &NameTable) -> Di
         Some(short) if out.contains_key(short) => crate::edit::without(&out, short),
         _ => out,
     }
+}
+
+/// `dict`, that of a stream, with its filters and what they are given stated in it, where
+/// any of that is an object of its own which `lookup` finds: for a write that looks nowhere
+/// but in the dictionary. `None` where it is all there, and where it is more than a write
+/// reads.
+pub(crate) fn stating_filters(dict: &Dict, names: &NameTable, lookup: &dyn Lookup) -> Option<Dict> {
+    let is_elsewhere = |object: &Object| matches!(object, Object::Ref(_));
+    let keys = [
+        Some(Name::FILTER),
+        Some(Name::DECODE_PARMS),
+        names.lookup(b"DP"),
+    ];
+    let mut stated = keys.into_iter().flatten().filter_map(|key| dict.get(key));
+    let any = stated.any(|value| match value {
+        Object::Array(items) => items.iter().any(is_elsewhere),
+        value => is_elsewhere(value),
+    });
+    if !any {
+        return None;
+    }
+    let mut stages = stages(dict, names, lookup)?;
+    for stage in &mut stages {
+        let mut left = MOST_PARAMETERS;
+        let parms = lookup.look(&stage.parms);
+        let parms = fits(&parms, &mut left).then(|| parms.clone())?;
+        stage.parms = parms;
+    }
+    Some(restated(dict, stages, names))
 }
 
 /// What the file a write makes says of the encryption of its streams.

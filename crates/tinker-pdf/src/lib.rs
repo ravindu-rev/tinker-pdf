@@ -667,9 +667,9 @@ pub use tinker_pdf_cos::{
     DeveloperExtension, DocumentBuilder, DocumentEditor, EditCheckpoint, EmbeddedWhole, Encryption,
     FileIdentifier, FileRelationship, FillError, FillRejection, ImageData, LayoutWritingMode,
     ListAttributes, ListNumbering, NamespaceId, NewAssociatedFile, NewOutputIntent, ObjectSyntax,
-    OutlineEntry, PageBuilder, SkippedWidget, StreamCoding, StreamRoles, SubsetRefusal,
-    TableAttributes, TableScope, Tag, Target, WidgetDefect, WriteMode, WriteOptions,
-    MATHML_NAMESPACE, PDF_1_7_NAMESPACE, PDF_2_0_NAMESPACE,
+    OutlineEntry, PageBuilder, SinkRefusal, SkippedWidget, StreamCoding, StreamRoles,
+    StreamedBuilder, SubsetRefusal, TableAttributes, TableScope, Tag, Target, WidgetDefect,
+    WriteMode, WriteOptions, MATHML_NAMESPACE, PDF_1_7_NAMESPACE, PDF_2_0_NAMESPACE,
 };
 /// Creating form fields (12.7.3), behind [`DocumentEditor::add_field`] and
 /// [`DocumentEditor::add_fields`].
