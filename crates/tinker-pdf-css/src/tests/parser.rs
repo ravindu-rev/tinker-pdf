@@ -1426,6 +1426,46 @@ fn min_and_max_sizing_tell_the_authors_mistake_from_this_builds_gap() {
     assert_eq!(parsed.report.unsupported, vec![("min-width", 1)]);
 }
 
+/// A width, a height, a padding, a font size and a line height that are less than
+/// nothing are the author's mistake as a negative minimum is (CSS 2.2 §8.4, §10.2,
+/// §10.5 and §10.8.1, `css-fonts-4` §2.5), so that what was declared before one
+/// holds. A size that a box takes from what is in it is this build's gap.
+#[test]
+fn nothing_is_smaller_than_nothing() {
+    let sized = [
+        "width",
+        "height",
+        "padding-left",
+        "padding",
+        "font-size",
+        "line-height",
+    ];
+    for property in sized {
+        for value in ["-1px", "-2em", "-0.5rem", "-10%"] {
+            let source = format!("p {{ {property}: {value} }}");
+            let parsed = sheet(&source);
+            assert!(parsed.report.unsupported.is_empty(), "{source}");
+            assert_eq!(parsed.report.discarded_declarations, 1, "{source}");
+        }
+        let nothing = format!("p {{ {property}: 0 }}");
+        assert!(!known(&nothing).is_empty(), "{nothing}");
+    }
+    for source in ["p { line-height: -1.5 }", "p { padding: 1px -1px }"] {
+        assert_eq!(sheet(source).report.discarded_declarations, 1, "{source}");
+    }
+    for source in ["p { margin: -1px }", "p { text-indent: -2em }"] {
+        assert_eq!(sheet(source).report.discarded_declarations, 0, "{source}");
+    }
+    for property in ["width", "height"] {
+        for value in ["min-content", "Max-Content", "fit-content", "stretch"] {
+            let source = format!("p {{ {property}: {value} }}");
+            let parsed = sheet(&source);
+            assert_eq!(parsed.report.unsupported, vec![(property, 1)], "{source}");
+            assert_eq!(parsed.report.discarded_declarations, 0, "{source}");
+        }
+    }
+}
+
 /// §10.8.1's ten values, and the two things a first implementation folds.
 ///
 /// `sub` and `super` are keywords rather than lengths, `text-top` is not `top`,

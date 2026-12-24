@@ -3354,27 +3354,42 @@ fn keyword_or_length(
 /// a value of the property, and §5.4.4 discards it exactly as it discards
 /// `min-width: red`.
 fn non_negative(outcome: Implemented) -> Implemented {
-    let Implemented::Known(properties) = &outcome else {
-        return outcome;
-    };
-    for property in properties {
-        let len = match property {
-            Property::MinWidth(SpecifiedMinSize::Length(len))
-            | Property::MinHeight(SpecifiedMinSize::Length(len))
-            | Property::MaxWidth(SpecifiedMaxSize::Length(len))
-            | Property::MaxHeight(SpecifiedMaxSize::Length(len))
-            | Property::ColumnGap(SpecifiedGap::Length(len))
-            | Property::RowGap(SpecifiedGap::Length(len)) => *len,
-            _ => continue,
-        };
-        let value = match len {
-            Len::Px(value) | Len::Em(value) | Len::Rem(value) | Len::Percent(value) => value,
-        };
-        if value < 0.0 {
-            return Implemented::Malformed;
+    match &outcome {
+        Implemented::Known(properties) if properties.iter().any(is_negative) => {
+            Implemented::Malformed
         }
+        _ => outcome,
     }
-    outcome
+}
+
+/// Whether the size that `property` gives a box, its padding, a gap, a line or
+/// the text is less than nothing.
+fn is_negative(property: &Property) -> bool {
+    match property {
+        Property::Width(SpecifiedSize::Length(len))
+        | Property::Height(SpecifiedSize::Length(len))
+        | Property::MinWidth(SpecifiedMinSize::Length(len))
+        | Property::MinHeight(SpecifiedMinSize::Length(len))
+        | Property::MaxWidth(SpecifiedMaxSize::Length(len))
+        | Property::MaxHeight(SpecifiedMaxSize::Length(len))
+        | Property::Padding(_, len)
+        | Property::ColumnGap(SpecifiedGap::Length(len))
+        | Property::RowGap(SpecifiedGap::Length(len)) => len_is_negative(*len),
+        Property::FontSize(
+            SpecifiedFontSize::Absolute(size)
+            | SpecifiedFontSize::Relative(size)
+            | SpecifiedFontSize::Root(size),
+        )
+        | Property::LineHeight(LineHeight::Number(size) | LineHeight::Px(size)) => *size < 0.0,
+        _ => false,
+    }
+}
+
+/// Whether `word` is one of the sizes that `css-sizing-3` and `css-sizing-4` have a
+/// box take from what is in it or round it, which this build does not work out.
+fn is_intrinsic_size(word: &str) -> bool {
+    let sizes = ["min-content", "max-content", "fit-content", "stretch"];
+    sizes.iter().any(|size| word.eq_ignore_ascii_case(size))
 }
 
 /// `column-count`, `css-multicol-1` §3.2: `auto | <integer [1,∞]>`.
@@ -4384,12 +4399,12 @@ fn implemented(
             }
             _ => Implemented::Malformed,
         },
-        "font-size" => match font_size(one, single) {
+        "font-size" => non_negative(match font_size(one, single) {
             Some(size) => Implemented::Known(vec![Property::FontSize(size)]),
             None if single && is_keyword_value(one) => Implemented::BadValue,
             None => Implemented::Malformed,
-        },
-        "line-height" => match one {
+        }),
+        "line-height" => non_negative(match one {
             // A unitless number is not a length here and is the value a book
             // should write: it inherits as the **factor**, not as the length it
             // resolved to on the element that wrote it.
@@ -4414,7 +4429,7 @@ fn implemented(
                     })
                 },
             ),
-        },
+        }),
         "letter-spacing" | "word-spacing" => {
             let letter = name == "letter-spacing";
             let build = move |spacing: SpecifiedSpacing| {
@@ -4445,12 +4460,19 @@ fn implemented(
                     Property::Height(size)
                 }
             };
-            length_property(
-                one,
-                single,
-                |word| (word == "auto").then(|| build(SpecifiedSize::Auto)),
-                |len| build(SpecifiedSize::Length(len)),
-            )
+            match one {
+                Some(ComponentValue::Token(Token::Ident(word)))
+                    if single && is_intrinsic_size(word) =>
+                {
+                    Implemented::BadValue
+                }
+                _ => non_negative(length_property(
+                    one,
+                    single,
+                    |word| (word == "auto").then(|| build(SpecifiedSize::Auto)),
+                    |len| build(SpecifiedSize::Length(len)),
+                )),
+            }
         }
         "margin-top" | "margin-right" | "margin-bottom" | "margin-left" => {
             let side = side_of(name);
@@ -4465,12 +4487,12 @@ fn implemented(
         }
         "padding-top" | "padding-right" | "padding-bottom" | "padding-left" => {
             let side = side_of(name);
-            length_property(
+            non_negative(length_property(
                 one,
                 single,
                 |_| None,
                 move |len| Property::Padding(side, len),
-            )
+            ))
         }
         "border-top-width" | "border-right-width" | "border-bottom-width" | "border-left-width" => {
             let side = side_of(name);
@@ -4670,9 +4692,9 @@ fn implemented(
         "margin" => expand_box(values, |side, value| {
             margin_value(Some(value), true).map(|m| Property::Margin(side, m))
         }),
-        "padding" => expand_box(values, |side, value| {
+        "padding" => non_negative(expand_box(values, |side, value| {
             length(value).map(|len| Property::Padding(side, len))
-        }),
+        })),
         "border-width" => expand_box(values, |side, value| {
             border_width(Some(value), true).map(|len| Property::BorderWidth(side, len))
         }),
