@@ -431,6 +431,8 @@ fn exercise(bytes: Vec<u8>) {
                 hide_structure: true,
             });
             let _ = (inferred.tables.len(), inferred.rules.len());
+            // The places of a flat form: boxes, lines and squares the file drew.
+            let _ = page.detected_fields();
             // And the formulas, stated and inferred.
             hold_formulas(&page);
         }

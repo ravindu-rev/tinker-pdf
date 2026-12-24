@@ -71,6 +71,9 @@ fuzz_target!(|data: &[u8]| {
             let _ = (zone.mathml(), zone.latex());
         }
     }
+    // The places it leaves to be filled in, by the lines and the grounds the input draws,
+    // which stand and meet as it has them.
+    let _ = page.detected_fields();
     // The page exported, by the structure tree and then by what it draws: blocks
     // nested as the input nests them, their text written as Markdown that is to
     // say no more than it does, and cut into chunks.

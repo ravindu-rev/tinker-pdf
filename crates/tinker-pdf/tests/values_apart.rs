@@ -330,6 +330,7 @@ fn readings(document: &Document) -> Readings {
             "inferred tables",
             told(&page.inferred_tables(&TableOptions::default())),
         );
+        say("detected fields", told(&page.detected_fields()));
         say("formulas", told(&page.math(&MathOptions::default())));
         say("images", told(&page.images()));
         say("spots", told(&page.spot_colorants()));

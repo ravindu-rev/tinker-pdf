@@ -119,7 +119,12 @@ pub use export::{TableFormat, TableWriter, TABLE_FORMAT_VERSION};
 /// all and [`TableWarning::TooManyRules`] says how many there were; the text
 /// is untouched, and so is every other inference. The same number bounds the
 /// filled rectangles kept as header evidence, read the same way: past it none
-/// is, and [`TableWarning::TooManyFills`] says how many there were.
+/// is, and [`TableWarning::TooManyFills`] says how many there were. It bounds
+/// what [`form_detect`](crate::form_detect) reads of a page too, its lines, its
+/// filled rectangles, its other shapes and its images, each by itself; past any
+/// of them a page has no field found on it, and
+/// [`DetectionWarning::TooMuchDrawn`](crate::form_detect::DetectionWarning::TooMuchDrawn)
+/// says so.
 ///
 /// | | Rules |
 /// | --- | --- |

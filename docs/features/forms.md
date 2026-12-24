@@ -732,6 +732,26 @@ onto the C ABI is 1:1 (ruling 11). `form_document_scripts.rs`'s
 so, so that a guard holding nothing is an asserted fact rather than an
 assumption.
 
+**Finding the fields of a flat form** (`tinker_pdf::form_detect`,
+[design/form-detection.md](../design/form-detection.md)). A flat form is a page to be
+filled in by hand, and the file has no field for what it asks. `Page::detected_fields()`
+finds the places it leaves, from what the page draws alone: a box to write in, the room
+under or after the caption of a box, a line to write on, a comb with the number of its
+cells, and a square to tick. A box is the same box whether it is one stroked rectangle,
+four lines, four thin filled rectangles, a light ground on a tinted one, or drawn by a
+form XObject, its corners rounded or not; and a line, a comb and a square may be drawn
+with underscores, dots and characters. Each place is given in default user space with the
+way it is written in, on a page that is turned, whose crop box begins anywhere, or whose
+text runs from the right or down the page. They are listed in rows down the page.
+
+What looks like such a place and is none is told apart by what the page has beside it: the
+cell of a table by the values of its column, a separator and an underlined word by what
+stands on the line and round it, and a frame, a panel, a chart's bars and its keys, a
+sample of a colour, and what is hidden or cut away by what is drawn there. A place that a
+widget stands on already is not found again. Nothing is changed by looking, and everything
+here is inferred: a page that leaves a box for its looks alone may have it taken for a
+place, and the design states how often it has to be right.
+
 ## API
 
 On `Document`: `form_fields()` returns the typed `Field` model —
@@ -806,6 +826,16 @@ for copy in fill_each(&template, &table) {
     let mut copy = copy?;
     copy.editor.recalculate()?;
     let bytes = copy.editor.save(&WriteOptions::default());
+}
+```
+
+The places of a flat form are found by `Page::detected_fields()`, which answers with
+`form_detect::DetectedFields`: each `DetectedField` has its `DetectedKind` (`Text`, `Comb` or
+`CheckBox`), its rectangle and its turn, and a `DetectionWarning` says what was not read.
+
+```rust
+for field in page.detected_fields().fields {
+    println!("{:?} at {:?}", field.kind, field.rect);
 }
 ```
 
@@ -899,6 +929,9 @@ let bytes = editor.save(&WriteOptions::default());
 | A row with a value that its field refuses, or for a field the form has not | `FillRejection`, naming the field, for that row alone | a copy with part of its row is another's, and the other rows are not the worse for it | — |
 | A submission for an action that does not say where to, or of an HTML form whose field is for a file that the program does not give | `SubmitError::NoUrl`, `SubmitError::FileUnread` with the field and the path | what is asked for is made whole or not at all: a server takes what it gets for all that there is | — |
 | A submission with the markup annotations of the document, flag 8, where it has any | `SubmitError::Flag(8)` | a server that asked for them would take the payload for one that has them | [ROADMAP](../ROADMAP.md) AN-19 |
+| The places of a flat form whose page draws more lines, filled rectangles, other shapes or images than `MAX_TABLE_RULES` of each, or more paths than `MAX_VECTOR_BYTES` | `form_detect::DetectionWarning::TooMuchDrawn`; none is found on the page | part of a page's lines close in other boxes than all of them do | [design](../design/form-detection.md) |
+| The boxes of a flat form that lines make which divide the page more finely than millimetre paper | `form_detect::DetectionWarning::TooManySlots`; the page's other places are found | the slots of a net are the square of its lines, so a small file can ask for any number | [design](../design/form-detection.md) |
+| The places of a scanned form, a box to tick that is round, and what a value should be, such as a date | not found: a scan and a circle leave no place, and a place for a date is a text | a scan is an image; that only one of several boxes may be ticked, or how a date is written, is said in words | [design](../design/form-detection.md) |
 | A widget missing 12.5.2 Table 164's `/Rect` | `SkippedWidget` with `WidgetDefect::RectMissing` | the value is written and drawable widgets drawn; the damage is named, never silent (rulings 2, 10) | [rulings](../rulings.md) |
 | Shaping a value against a symbolic or non-TrueType simple `/DA` font, a vertical CMap over a CFF, a CFF with no `/ToUnicode`, or in a vertical comb field | `WarningKind::FieldCharacterUnrepresentable { character }` per character; the single-byte path draws `?` | a symbolic font's codes name glyphs rather than characters; the wrapper reads codes from `/ToUnicode` and a column from an sfnt; 12.7.4.3 lays comb cells across the box | [design/shaping.md](../design/shaping.md) |
 | Shaping a value under a **registry CMap** in a build without `cmap-predefined` | `WarningKind::PredefinedCMapApproximate(name)` against the field, then the per-character warnings | the code-to-CID tables that would be inverted were never compiled in — a capability that depends on a feature has to say so | [fonts.md](fonts.md) |
@@ -1042,6 +1075,16 @@ template for a page, and its links, its pop-up windows, its buttons and what is 
 are its own. A template that is signed, one whose name has full stops or is written in two
 bytes a character, every refusal, and fields and actions that lead back to themselves are
 each asserted.
+
+`crates/tinker-pdf/tests/form_detection.rs` generates flat forms and knows what it put on
+them: sheets of boxes and combs, of lines and squares, of grids, and of what is no place,
+each drawn in every way a box can be drawn, turned every way a page can be, and in a script
+that runs from the left, from the right and down the page, with crop boxes and `/UserUnit`s
+of several sorts. The places it finds are held to the floor of
+[the design](../design/form-detection.md), over all the forms, over each group of them, over
+each kind of place, on each form by itself and for each sort of thing that is no place. The
+units beside the code hold what lines close in, what lies over a point and what stands next
+to a box to a search of every rectangle there is.
 
 `crates/tinker-pdf/tests/shaped_forms.rs`, run in the default build and in a
 `--no-default-features` build (where the registry pair swap places), holds up

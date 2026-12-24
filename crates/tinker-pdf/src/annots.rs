@@ -599,6 +599,17 @@ fn dictionaries<'a>(
     })
 }
 
+/// The rectangles of the widget annotations of a page (12.5.6.19), whether each is shown
+/// or not: where the page has a field already.
+pub(crate) fn widget_rects(doc: &CosDocument, page: &cos_pages::Page) -> Vec<Rect> {
+    let list = annots_of(doc, page);
+    let entries = list.as_array().unwrap_or_default();
+    let widgets = dictionaries(doc, entries).filter(|(_, annotation)| is_widget(doc, annotation));
+    widgets
+        .filter_map(|(_, widget)| Rect::read(doc, &widget, doc.intern(b"Rect")))
+        .collect()
+}
+
 /// The annotations of a page that `op`, a render's operation, shows by their normal
 /// appearances, by their positions in `/Annots`: every one there is no [`refusal`] of,
 /// whether or not it has something to draw, but for a markup made for a view of a 3D

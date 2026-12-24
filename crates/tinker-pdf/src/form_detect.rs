@@ -1,0 +1,346 @@
+//! The fields a flat form leaves to be filled in by hand: its boxes, its lines to write
+//! on, its combs and its squares to tick, found in what the page draws.
+//!
+//! Feature documentation: `docs/features/forms.md`, "Finding the fields of a flat form".
+//! Design: `docs/design/form-detection.md`, which gives the reason for each threshold
+//! below and the floor that generated forms hold them to.
+//!
+//! [`Page::detected_fields`] reads a page and changes nothing. Everything it answers is
+//! inferred from ink: nothing in the file says that a rectangle is there to be written
+//! in.
+//!
+//! # How a page is read
+//!
+//! Its text is read as an untagged reader sees it, with its images, and its paths as
+//! [`Page::vector_data`] has them. Both are carried into one frame, in which lines run
+//! to the right and follow each other downwards whichever way they do on the page
+//! (`frame`), and what is painted is sorted into lines, grounds and marks (`ink`). Lines
+//! that meet are a net, and what a net closes in is a box (`net`), as is a ground that is
+//! seen on its four sides (`grounds`); what is in a box, and in those beside it, tells one
+//! that is to be filled in from a cell of a table (`boxes`). The lines that are left are
+//! written on where the page says so beside them (`lines`). Some forms draw the same lines
+//! and squares with characters, which are read as what they draw (`text`), and a text
+//! beside a place says what it is for (`labels`).
+//!
+//! No two things are compared but those an index finds near each other (`sweep`), and
+//! no arithmetic is done that a target may round otherwise, so a page gives the same
+//! fields everywhere (ruling 4).
+
+mod boxes;
+mod frame;
+mod grounds;
+mod ink;
+mod labels;
+mod lines;
+mod net;
+mod sweep;
+mod text;
+
+use tinker_pdf_content::WritingMode;
+
+use crate::observe::Observed;
+use crate::tables::MAX_TABLE_RULES;
+use crate::{annots, Page, VectorOptions};
+
+use boxes::Holds;
+use frame::Frame;
+use ink::{middle, Ink};
+use net::{Cell, Part, Tray};
+use sweep::{last_holding, Rect};
+use text::{Glyphs, Phrases};
+
+/// The height of a box, in ems, from which on it is for more than one line.
+const LINES: f64 = 2.5;
+
+/// The most slots the lines of a page are read to divide it into: a sheet of millimetre
+/// paper has as many, and what is found in one slot is held for each.
+const SLOTS: usize = MAX_TABLE_RULES * 4;
+
+/// What a place on a flat form is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum DetectedKind {
+    /// A box or a line to write a text in or on.
+    Text {
+        /// Whether it is high enough for more than one line.
+        multiline: bool,
+    },
+    /// A run of equal cells, for a character in each.
+    Comb {
+        /// How many there are.
+        cells: u32,
+    },
+    /// A square to tick.
+    CheckBox,
+}
+
+/// A place a page leaves to be filled in, as [`Page::detected_fields`] finds it.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct DetectedField {
+    /// What it is.
+    pub kind: DetectedKind,
+    /// Where it is, `(x0, y0, x1, y1)` in default user space: what is inside the lines of
+    /// a box, and the room over a line. A comb's is as wide as its cells are from the
+    /// middle of one line between them to the next, so that each cell has an equal part
+    /// of it.
+    pub rect: (f64, f64, f64, f64),
+    /// The way it is written in: how far its lines are turned from the page's `x` axis,
+    /// counter-clockwise, in degrees. 0, 90, 180 or 270.
+    pub rotation: u16,
+}
+
+/// Why a page, or part of one, was not read for fields (ruling 10).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DetectionWarning {
+    /// It draws more lines, more filled rectangles, more shapes of another sort or more
+    /// images than the [`MAX_TABLE_RULES`] of each that are read, or more than
+    /// [`crate::MAX_VECTOR_BYTES`] of paths, so nothing was looked for on it.
+    TooMuchDrawn,
+    /// Its lines divide it into more slots than four times [`MAX_TABLE_RULES`], as many as
+    /// a sheet of millimetre paper has, so the boxes that some of them make were not looked
+    /// for.
+    TooManySlots,
+}
+
+/// The places [`Page::detected_fields`] found on a page.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[non_exhaustive]
+pub struct DetectedFields {
+    /// The places, in rows down the page, each row in the direction the page is read.
+    pub fields: Vec<DetectedField>,
+    /// What was not read.
+    pub warnings: Vec<DetectionWarning>,
+}
+
+impl Page {
+    /// The places the page leaves to be filled in by hand, inferred from what it draws:
+    /// boxes, lines to write on, combs and squares to tick (see the module documentation of
+    /// [`form_detect`](crate::form_detect)).
+    ///
+    /// A place that a widget annotation of the page already stands on is not among them,
+    /// nor is one with anything in it.
+    #[must_use]
+    pub fn detected_fields(&self) -> DetectedFields {
+        let mut out = DetectedFields::default();
+        let sheet = match Sheet::read(self) {
+            Ok(sheet) => sheet,
+            Err(warning) => {
+                out.warnings.push(warning);
+                return out;
+            }
+        };
+        if sheet.too_many_slots {
+            out.warnings.push(DetectionWarning::TooManySlots);
+        }
+        let taken = annots::widget_rects(&self.doc, &self.inner);
+        let taken = taken.iter().map(|r| (r.x0, r.y0, r.x1, r.y1));
+        let taken: Vec<Rect> = taken.map(|rect| sheet.frame.rect(rect)).collect();
+        for spot in sheet.spots(&taken) {
+            out.fields.push(DetectedField {
+                kind: sheet.kind(&spot),
+                rect: sheet.frame.rect_back(spot.rect),
+                rotation: u16::from(sheet.frame.quarters) * 90,
+            });
+        }
+        out
+    }
+}
+
+/// What a place is, before how high it is for the page's text is asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Text,
+    Comb(u32),
+    Square,
+}
+
+/// A place found, in the frame.
+#[derive(Clone, Debug)]
+struct Spot {
+    kind: Kind,
+    rect: Rect,
+    /// The cells whose texts name it, where a grid or its own box says so.
+    named: Vec<usize>,
+    /// Whether only a text that names it tells it from a panel: nothing but its colour
+    /// bounds it, and it stands alone in it.
+    panel: bool,
+}
+
+/// A page as detection reads it, in its frame.
+struct Sheet {
+    frame: Frame,
+    /// A point, in units of the page.
+    pt: f64,
+    /// The size of its text.
+    em: f64,
+    crop: Rect,
+    ink: Ink,
+    /// The images, and the bars of its charts.
+    images: Vec<Rect>,
+    bars: Vec<Rect>,
+    glyphs: Glyphs,
+    cells: Vec<Cell>,
+    trays: Vec<Tray>,
+    /// What each line of the ink is to the cells, and how long the longest upright is
+    /// that each flat one meets.
+    flat: Vec<Part>,
+    upright: Vec<Part>,
+    meets: Vec<f64>,
+    text: Phrases,
+    holds: Vec<Holds>,
+    too_many_slots: bool,
+}
+
+impl Sheet {
+    /// Reads `page`, or says why it is not.
+    fn read(page: &Page) -> Result<Sheet, DetectionWarning> {
+        let observed = Observed::read(page, true);
+        let vector = page.vector_data(&VectorOptions::default());
+        if observed.images_drawn > MAX_TABLE_RULES || !vector.warnings.is_empty() {
+            return Err(DetectionWarning::TooMuchDrawn);
+        }
+        let unit = page.user_unit();
+        let pt = if unit.is_finite() && unit > 0.0 {
+            1.0 / unit
+        } else {
+            1.0
+        };
+        let lines = observed.text.blocks().iter().flat_map(|block| &block.lines);
+        let modes: Vec<WritingMode> = lines.map(|line| line.wmode).collect();
+        let frame = Frame::of(&observed.text, page.rotation());
+        let turned = frame.turned(&observed);
+        let order = crate::reading_order::order_alone(&turned, frame.rect(page.crop_box()));
+        let frame = frame.read_from_the_right(&turned.text);
+
+        let crop = frame.rect(page.crop_box());
+        let ink = Ink::of(&vector, frame, crop, pt).map_err(|_| DetectionWarning::TooMuchDrawn)?;
+        let mut glyphs = Glyphs::of(&turned.text, &modes, frame, pt);
+        let mut slots = SLOTS;
+        let mut nets = net::nets(&ink, pt, &mut slots);
+        let bars = grounds::bars(&ink, pt);
+        nets.add_grounds(&ink, &bars, crop, &mut slots, pt);
+        let mut cells = nets.cells;
+        cells.append(&mut glyphs.squares);
+
+        let bars = ink.grounds.iter().zip(&bars).filter(|(_, bar)| **bar);
+        let mut sheet = Sheet {
+            frame,
+            pt,
+            em: glyphs.em,
+            crop,
+            images: observed.images.iter().map(|r| frame.rect(*r)).collect(),
+            bars: bars.map(|(ground, _)| ground.rect).collect(),
+            ink,
+            glyphs,
+            cells,
+            trays: nets.trays,
+            flat: nets.flat,
+            upright: nets.upright,
+            meets: nets.meets,
+            text: Phrases::default(),
+            holds: Vec::new(),
+            too_many_slots: nets.too_large,
+        };
+        let of_glyphs = sheet.cells_of_glyphs();
+        sheet.text = Phrases::of(
+            &order,
+            &sheet.glyphs,
+            &of_glyphs,
+            &sheet.ink.upright,
+            |points| sheet.cell_at(points),
+        );
+        sheet.holds = sheet.contents();
+        Ok(sheet)
+    }
+
+    /// The smallest cell over each of `points`.
+    fn cell_at(&self, points: &[(f64, f64)]) -> Vec<Option<usize>> {
+        net::smallest_around(&self.cells, points)
+    }
+
+    /// The places of the page that none of `taken` stands on, in the order they are
+    /// filled in.
+    fn spots(&self, taken: &[Rect]) -> Vec<Spot> {
+        let mut out = self.box_spots();
+        let named = self.named(&out);
+        let mut named = named.into_iter();
+        out.retain(|spot| named.next().unwrap_or(false) || !spot.panel);
+        // A line in a box that is a place itself, or on the edge of one, is no other.
+        let boxes: Vec<Rect> = out.iter().map(|spot| spot.rect).collect();
+        out.extend(apart(self.line_spots(), &boxes));
+        in_rows(apart(out, taken))
+    }
+
+    fn kind(&self, spot: &Spot) -> DetectedKind {
+        match spot.kind {
+            Kind::Text => DetectedKind::Text {
+                multiline: spot.rect.3 - spot.rect.1 >= LINES * self.em,
+            },
+            Kind::Comb(cells) => DetectedKind::Comb { cells },
+            Kind::Square => DetectedKind::CheckBox,
+        }
+    }
+}
+
+/// Those of `spots` that have their middle in none of `others`, and hold the middle of
+/// none.
+fn apart(spots: Vec<Spot>, others: &[Rect]) -> Vec<Spot> {
+    let rects: Vec<Rect> = spots.iter().map(|spot| spot.rect).collect();
+    let holding = |rects: &[Rect], points: &[Rect]| {
+        let points = points.iter().map(|rect| {
+            let (x, y) = middle(*rect);
+            (x, y, rects.len())
+        });
+        last_holding(rects, &points.collect::<Vec<_>>())
+    };
+    let mut free: Vec<bool> = holding(others, &rects)
+        .iter()
+        .map(Option::is_none)
+        .collect();
+    // Of the places that hold one middle, any may be the last, so each is asked for again
+    // without those that are out already.
+    let mut left: Vec<Rect> = others.to_vec();
+    while !left.is_empty() {
+        let within: Vec<usize> = (0..rects.len())
+            .filter(|at| free.get(*at) == Some(&true))
+            .collect();
+        let still: Vec<Rect> = within
+            .iter()
+            .filter_map(|at| rects.get(*at))
+            .copied()
+            .collect();
+        let found = holding(&still, &left);
+        let mut next = Vec::new();
+        for (other, at) in left.iter().zip(found) {
+            let at = at.and_then(|at| within.get(at));
+            if let Some(slot) = at.and_then(|at| free.get_mut(*at)) {
+                *slot = false;
+                next.push(*other);
+            }
+        }
+        left = next;
+    }
+    let kept = spots.into_iter().zip(free).filter(|(_, free)| *free);
+    kept.map(|(spot, _)| spot).collect()
+}
+
+/// `spots` in rows down the page, each row along it.
+fn in_rows(mut spots: Vec<Spot>) -> Vec<Spot> {
+    crate::sort::by(&mut spots, |a, b| {
+        let down = middle(b.rect).1.total_cmp(&middle(a.rect).1);
+        down.then(a.rect.0.total_cmp(&b.rect.0))
+    });
+    let rows = net::runs(&spots, |first, spot| middle(spot.rect).1 >= first.rect.1);
+    let mut out = Vec::with_capacity(spots.len());
+    for row in rows {
+        let mut row = row.to_vec();
+        crate::sort::by(&mut row, |a, b| {
+            let along = a.rect.0.total_cmp(&b.rect.0);
+            along.then(b.rect.3.total_cmp(&a.rect.3))
+        });
+        out.append(&mut row);
+    }
+    out
+}

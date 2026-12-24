@@ -77,6 +77,7 @@ pub mod fonts;
 pub mod form_actions;
 pub mod form_batch;
 pub mod form_data;
+pub mod form_detect;
 pub mod geo;
 pub mod geometry;
 mod glyph_match;

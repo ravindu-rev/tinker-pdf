@@ -1495,6 +1495,16 @@ pub(crate) fn glyph_blocks(
     out
 }
 
+/// The order of one page's text by itself, its ruled tables read as units, for a reader
+/// of forms: `observed` may be the page turned, as long as its crop box, `frame`, is.
+/// Nothing is compared with the pages around it, and it is never declined for being
+/// mostly tables, which a form of boxes looks like.
+pub(crate) fn order_alone(observed: &Observed, frame: (f64, f64, f64, f64)) -> InferredOrder {
+    let ruled = crate::tables::ruled(observed).tables;
+    let held: Vec<Held> = ruled.tables.iter().map(Held::of).collect();
+    infer(observed, frame, &[], &held, true).order
+}
+
 /// Whether the catalog names a structure tree root that is a dictionary —
 /// the test [`crate::structure`]'s binding starts with, without the walk.
 fn has_structure_tree(doc: &CosDocument) -> bool {

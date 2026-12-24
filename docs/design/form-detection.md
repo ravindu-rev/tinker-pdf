@@ -80,7 +80,8 @@ of three things:
 - **A line**: a straight piece of a stroke that leans no more than half a point
   over its length, or a filled rectangle, its ends mitred or not; no thicker than
   4 points either way, since a comb's cell and a square to tick are wider and a
-  bar is no rule.
+  bar is no rule. One that is less than half as long again as it is thick is a dot,
+  which may belong to a line of either axis.
 - **A ground**: a filled rectangle that is larger.
 - **A mark**: anything else, such as a curve, a slanted stroke or a filled
   shape.
@@ -109,10 +110,25 @@ are no box. What is left as a rectangle is a **box**, and its place is what is
 inside its lines. So a box is the same box whether it was drawn as one stroked
 rectangle, as four lines, as four thin filled rectangles, or by a form XObject.
 
+Some tables have no line at their left and their right end. Where the flat lines of
+a net all end together, and no upright line stands within 12 points of that end,
+the net is closed there. Lines that do no more than cross would make boxes in this
+way too, so a box closed by nothing is a place only in a grid that has text.
+
 A ground that is seen on all four sides, and has no lines round it, is a box as
-well. A panel is one too, though, so such a box needs a text that names it. Two
-or more grounds that begin on one drawn line, or side by side on one foot, and
-end at different distances from it are the bars of a chart.
+well. Upright lines that run across it from its foot to its head part it into boxes,
+and with those the flat lines that run from side to side: a strip of tinted columns
+is drawn like this. Flat lines alone are lines to write on that stand on a panel. A
+line that lies along a side of a ground is that side of it.
+
+A panel is bounded by its colour as well as a box is, so a ground that stands by
+itself, with none of its own colour within 4 points of it, is a place only where a
+text names it, or where it follows a place that a text names. Two or more grounds
+that begin on one drawn line, or side by side on one foot, and end at different
+distances from it are the bars of a chart. An empty box, a ground or as small as a
+square to tick, is a **sample** of a colour rather than a place where it is filled
+with the colour of such a bar, or where the empty box of its size next to it is
+filled with another colour and none next to it with the same.
 
 A box is **empty** when it has nothing in it: no character that is printed, no
 image, no mark, no other box, no line but the ticks of a comb, and no ground too
@@ -122,14 +138,17 @@ page around it are drawn over or stamped with, not what is in it.
 
 | What an empty box is | When |
 | --- | --- |
-| the cell of a **comb** | it is no wider than 28 points and no wider than 1.6 times its height, and beside it in its row, no further off than half its width, is one of the same size to within a tenth |
-| a **comb** by itself | ticks from its foot or its head part it into equal cells of that width |
+| the cell of a **comb** | it is 6 to 28 points wide, at least 8 high and no wider than 1.6 times its height, and beside it in its row, no further off than half its width, is one of the same size to within a tenth |
+| a **comb** by itself | ticks from its foot or its head part it into equal cells of that size |
 | a **square to tick** | its sides are 5 to 24 points and within a quarter of each other |
 | a **place for text** | it is at least 8 points high and 12 wide, and not a frame round the page, both wider and higher than three quarters of it |
 
-Cells that stand under headings of their own are no comb: *Yes* and *No* over two
-squares name two places. A net open at its top, a line with equal ticks standing
-on it, is a comb too.
+A comb ends where the gap between two of its cells is more than a point wider than
+the narrowest between any: the cells of a day and those of the month after it are two
+combs. Cells that each stand under a heading, no two of them alike, are none: *Yes* and
+*No* over two squares name two places. A net open at its top, a line with equal ticks
+standing on it, is a comb too. A comb's place is as wide as its cells are from the
+middle of one gap to the next, so that each of its characters has the same part of it.
 
 ### Tables and forms
 
@@ -146,8 +165,13 @@ grid that has text is a place to write only where
 
 1. no value stands in its column; and
 2. something names it: a text before it in its row, with nothing but empty boxes
-   between them; the text that heads its column; or, where an empty box heads it,
-   the text of a box over that and at least as wide.
+   between them; the text that heads its column, unless an empty box follows that
+   text in its own row, which is then what it names; or, where an empty box heads the
+   column, the text of a box over that and at least as wide.
+
+A form may also set each text over the box it is about, row by row. A column whose
+texts and empty boxes take turns from the top, a text first, in rows that are all text
+or all empty, has no values: each of its texts heads the box under it.
 
 So the empty right-hand column of a page of questions is found, and the rows under
 a heading, and the one empty column of an order form; a missing price is not, nor
@@ -164,8 +188,8 @@ under the text. So is a box whose text ends in a colon, or is a sign without a
 letter or a digit such as `$`, and leaves three ems after it on its line: the room
 after the text. A table whose rows are high and whose cells begin at their top
 looks the same but for its heading, so in a grid every text of the box's row, and
-every one over it in its column, has to leave that room as well, and none of them
-names an empty box after it or under it.
+every one over it in its column, has to leave that room as well, and the box's own
+text names no empty box after it or under it.
 
 ### Lines to write on
 
@@ -173,29 +197,37 @@ A line along the text that is part of no box is a place where there is room over
 it, at least 0.8 of an em with nothing in it, and the page says that it is written
 on, by one of these:
 
-- **a text before it** on its line, whose baseline is on the line to within a
-  third of an em, or one after it that begins within an em of its end; the line
-  is an em long or longer;
+- **a text before it** on its line, no further off than twenty ems, or one after it
+  that begins within an em of its end; the line is no higher than the text's middle
+  and no lower than a third of an em under its foot, and is an em long or longer;
+- **a place before it** on its line, within an em, with nothing between the two but
+  a text without a letter or a digit, such as the sign between a day and a month;
 - **a text on its beginning** that ends in a colon: the rest of the line is the
   place, and is an em long or longer;
 - **a caption under it**, or **a question over it**: one text and no more, that
-  begins and ends within the line's length or begins where the line does. A
+  begins and ends within the line's length or no more than an em past its ends. A
   caption is no further from it than 0.6 of an em, and its line no longer than
   three quarters of what the page prints. A question ends in a colon or a question
   mark, or the lines under it are two or more, and is no more than two and a half
   ems over it;
 - **another such line** over or under it: lines that begin and end together, one
   to three ems apart with nothing between them, are written on together, and one
-  line of a run of them is enough to say what they are for.
+  line of a run of them is enough to say what they are for;
+- **a text and another line under it**, turn by turn: two lines that begin together
+  with one text between them, which leaves half as much room again over the lower
+  line as there is over the text, since a caption stands close under its line and a
+  question leaves room to write.
 
 Those with no text on their own line are 1.5 ems long or longer. A line with text
 standing on it is an underline or a table's rule, one with a row of several texts
-close under it is the head of a table, and one with none of these is a separator.
-The place is the line's length, from the top of the line up to 1.4 ems, or as far
-as what is over it leaves.
+close under it is the head of a table, one that an upright line higher than three ems
+stands on is the axis of a chart, and one with none of these is a separator. The place
+is the line's length, from the top of the line up to 1.4 ems, or as far as what is over
+it leaves.
 
-Lines that are shorter, two or more in a row, equal, and with nothing in the equal
-gaps between them, which are no wider than they are long, are a comb: `_ _ _ _`.
+Shorter lines in a row, equal, and with nothing in the equal gaps between them, which
+are no wider than the lines are long to within a tenth, are a comb: three or more that
+are drawn, two or more that are single underscores, as in `_ _ _ _`.
 
 ### What characters draw
 
@@ -203,7 +235,8 @@ A form typed in a word processor draws the same things with characters. A run of
 underscores is a line, a line to write on or a cell of a comb by the same rules.
 So is a run of eight dots or more, unless a number after it ends its line, which
 is what a table of contents looks like. An empty square of Unicode's (U+2610,
-U+25A1, U+25FB, U+25FD, U+2B1C, U+274F to U+2752) is a square to tick.
+U+25A1, U+25FB, U+25FD, U+2B1C, U+274F to U+2752), or one of Wingdings', which a text
+in that face has as a character for private use, is a square to tick.
 
 ### Fields that are there
 
@@ -301,8 +334,8 @@ kind of place this design names, in the arrangements it names, and beside them w
 is no place: tables with values missing and with section heads, a timetable, a
 table with horizontal rules alone, headings over page-wide rules, separators, a
 frame with a title, a notice in a box, a panel, underlined words, a contents list,
-a chart, a picture, boxes that are hidden, clipped away, outside the crop box or
-white on white, and places that have a field.
+a chart with its keys, a picture, samples of colours, boxes that are hidden, clipped
+away, outside the crop box or white on white, and places that have a field.
 
 A place is **found** when a detected field is of its kind, a comb with its number
 of cells, and each edge of its rectangle is within two points of the place's. A
@@ -336,10 +369,12 @@ set.
 
 A page draws at most `MAX_TABLE_RULES` lines, and as many grounds, marks and
 images, that are read: a page past any of these is not read for fields, and its
-answer says so, as [table-reconstruction](table-reconstruction.md) has it. A net
-is divided into no more slots than `MAX_TABLE_SLOTS`, counted over the page. What
-lies over a point and what stands next to a box are asked of an index of
-rectangles, not of every one of them.
+answer says so, as [table-reconstruction](table-reconstruction.md) has it. The nets
+of a page are divided into no more than four times as many slots, which is a sheet of
+millimetre paper: a net that would go past it has no boxes, and the answer says that
+too. What lies over a point and what stands next to a box are asked of an index of
+rectangles, not of every one of them, so what a page costs grows little faster than
+what it draws.
 
 ## Milestones
 
