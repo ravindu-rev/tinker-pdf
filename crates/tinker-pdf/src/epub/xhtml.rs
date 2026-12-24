@@ -49,6 +49,7 @@
 use tinker_pdf_css::selector::UiState;
 use tinker_pdf_css::Element as CssElement;
 use tinker_pdf_shape::unicode::{bidi_class, BidiClass};
+use tinker_pdf_svg::document::SVG_NAMESPACE;
 use tinker_pdf_xml::{Doctype, Error as XmlError, Event, Limits as XmlLimits, Source};
 
 /// The XHTML namespace, which is what tells an `<image>` from an `<img>`.
@@ -650,6 +651,92 @@ impl Dom {
     }
 }
 
+/// A tree being put together, in document order.
+impl Dom {
+    /// Adds an element inside `parent`, after what is in it, and says where it is. The
+    /// first that is inside nothing is the document element.
+    pub(crate) fn element(
+        &mut self,
+        parent: Option<usize>,
+        name: String,
+        namespace: Option<String>,
+        attributes: Vec<(String, String)>,
+    ) -> usize {
+        let index = self.nodes.len();
+        // The three the cascade asks for by name, read once here rather than
+        // scanned for on every selector match.
+        let stated = |name: &str| {
+            let mut attributes = attributes.iter();
+            let found = attributes.find(|(stated, _)| stated == name);
+            found.map(|(_, value)| value.as_str())
+        };
+        let id = stated("id").map(str::to_owned);
+        let classes = stated("class").unwrap_or_default().split_whitespace();
+        let classes = classes.map(str::to_owned).collect();
+        let style = stated("style").map(str::to_owned);
+        let mut previous = None;
+        if let Some(around) = parent.and_then(|parent| self.nodes.get_mut(parent)) {
+            // The previous *element* sibling, which is the last element child the
+            // parent already has — text between the two is not a sibling in
+            // `selectors-4`'s sense.
+            previous = around.children.iter().rev().find_map(|child| match child {
+                Child::Element(at) => Some(*at),
+                Child::Text(_) => None,
+            });
+            around.children.push(Child::Element(index));
+        } else if self.root.is_none() {
+            self.root = Some(index);
+        }
+        if let Some(previous) = previous.and_then(|previous| self.nodes.get_mut(previous)) {
+            previous.next = Some(index);
+        }
+        self.nodes.push(Node {
+            name,
+            namespace,
+            id,
+            classes,
+            attributes,
+            parent,
+            previous,
+            next: None,
+            children: Vec::new(),
+            style,
+            auto_rtl: None,
+            user_agent: Vec::new(),
+            entry: None,
+        });
+        index
+    }
+
+    /// Adds text inside `parent`, after what is in it.
+    ///
+    /// Text after text is one text: what stood between the two, a comment or the
+    /// start of a CDATA section, is none of what is laid out, and a word that it is
+    /// in is one word.
+    pub(crate) fn text(&mut self, parent: Option<usize>, text: &str) {
+        let Some(around) = parent.and_then(|parent| self.nodes.get_mut(parent)) else {
+            return;
+        };
+        match around.children.last_mut() {
+            Some(Child::Text(before)) => before.push_str(text),
+            _ if text.is_empty() => {}
+            _ => around.children.push(Child::Text(text.to_owned())),
+        }
+    }
+
+    /// The tree once all of it is there, with what follows from where each element
+    /// stands in it.
+    pub(crate) fn whole(mut self) -> Dom {
+        if self.nodes.is_empty() {
+            self.defects.push(MarkupDefect::Empty);
+        }
+        adopt_formulas(&mut self.nodes);
+        super::mathml::attach_rules(&mut self.nodes);
+        resolve_auto_directions(&mut self.nodes);
+        self
+    }
+}
+
 /// Reads a content document into a tree.
 ///
 /// [`Doctype::SkipExternalId`] is milestone 2's mode and this is its first
@@ -691,59 +778,16 @@ fn read_reporting(source: &Source<'_>, limits: &XmlLimits) -> (Dom, Option<XmlEr
         };
         match event {
             Event::Start(element) => {
-                let index = dom.nodes.len();
-                let mut node = Node {
-                    name: element.local().to_owned(),
-                    namespace: element.namespace().map(str::to_owned),
-                    id: None,
-                    classes: Vec::new(),
-                    attributes: Vec::with_capacity(element.attributes().len()),
-                    parent: open.last().copied(),
-                    previous: None,
-                    next: None,
-                    children: Vec::new(),
-                    style: None,
-                    auto_rtl: None,
-                    user_agent: Vec::new(),
-                    entry: None,
-                };
-                for attribute in element.attributes() {
+                let attributes = element.attributes().iter().map(|attribute| {
                     let name = attribute.name().qualified();
-                    let value = attribute.value();
-                    // The three the cascade asks for by name, read once here
-                    // rather than scanned for on every selector match.
-                    match name {
-                        "id" => node.id = Some(value.to_owned()),
-                        "class" => {
-                            node.classes = value.split_whitespace().map(str::to_owned).collect();
-                        }
-                        "style" => node.style = Some(value.to_owned()),
-                        _ => {}
-                    }
-                    node.attributes.push((name.to_owned(), value.to_owned()));
-                }
-                if let Some(&parent) = open.last() {
-                    // The previous *element* sibling, which is the last element
-                    // child the parent already has — text between the two is
-                    // not a sibling in `selectors-4`'s sense.
-                    let previous =
-                        dom.nodes[parent]
-                            .children
-                            .iter()
-                            .rev()
-                            .find_map(|child| match child {
-                                Child::Element(at) => Some(*at),
-                                Child::Text(_) => None,
-                            });
-                    node.previous = previous;
-                    if let Some(previous) = previous {
-                        dom.nodes[previous].next = Some(index);
-                    }
-                    dom.nodes[parent].children.push(Child::Element(index));
-                } else if dom.root.is_none() {
-                    dom.root = Some(index);
-                }
-                dom.nodes.push(node);
+                    (name.to_owned(), attribute.value().to_owned())
+                });
+                let index = dom.element(
+                    open.last().copied(),
+                    element.local().to_owned(),
+                    element.namespace().map(str::to_owned),
+                    attributes.collect(),
+                );
                 open.push(index);
             }
             Event::End(_) => {
@@ -756,13 +800,7 @@ fn read_reporting(source: &Source<'_>, limits: &XmlLimits) -> (Dom, Option<XmlEr
                 // because nothing can produce one.
                 open.pop();
             }
-            Event::Text(text) | Event::Cdata(text) => {
-                if let Some(&parent) = open.last() {
-                    dom.nodes[parent]
-                        .children
-                        .push(Child::Text(text.into_owned()));
-                }
-            }
+            Event::Text(text) | Event::Cdata(text) => dom.text(open.last().copied(), &text),
             Event::Comment(_) | Event::Instruction { .. } => {}
         }
     }
@@ -776,13 +814,37 @@ fn read_reporting(source: &Source<'_>, limits: &XmlLimits) -> (Dom, Option<XmlEr
     // enforced twice, with only one half reachable — and a defect injected into
     // the unreachable half survived the whole suite, which is exactly what a
     // rule enforced twice hides.
-    if dom.nodes.is_empty() {
-        dom.defects.push(MarkupDefect::Empty);
-    }
-    adopt_formulas(&mut dom.nodes);
-    super::mathml::attach_rules(&mut dom.nodes);
-    resolve_auto_directions(&mut dom.nodes);
-    (dom, refusal)
+    (dom.whole(), refusal)
+}
+
+/// The namespace that HTML's parser (WHATWG §13.2.6) has an element of this name in
+/// inside `parent`: SVG's for an `<svg>` and MathML's for a `<math>`, with what is in
+/// them, but for what is in one of their integration points (§13.2.6.5), which is the
+/// document's own again, as everything else is.
+pub(crate) fn namespace_at(parent: Option<&Node>, name: &str) -> &'static str {
+    let around = parent.and_then(|parent| Some((parent.namespace.as_deref()?, &*parent.name)));
+    let annotates_in_html = || {
+        let encoding = parent.and_then(|parent| parent.attr("encoding"));
+        encoding.is_some_and(|encoding| {
+            encoding.eq_ignore_ascii_case("text/html")
+                || encoding.eq_ignore_ascii_case("application/xhtml+xml")
+        })
+    };
+    let foreign = match around {
+        Some((SVG_NAMESPACE, "foreignObject" | "desc" | "title")) => None,
+        Some((MATHML_NAMESPACE, "annotation-xml")) if name == "svg" || annotates_in_html() => None,
+        Some((MATHML_NAMESPACE, "mi" | "mo" | "mn" | "ms" | "mtext")) => {
+            matches!(name, "mglyph" | "malignmark").then_some(MATHML_NAMESPACE)
+        }
+        Some((SVG_NAMESPACE, _)) => Some(SVG_NAMESPACE),
+        Some((MATHML_NAMESPACE, _)) => Some(MATHML_NAMESPACE),
+        _ => None,
+    };
+    foreign.unwrap_or(match name {
+        "svg" => SVG_NAMESPACE,
+        "math" => MATHML_NAMESPACE,
+        _ => XHTML_NAMESPACE,
+    })
 }
 
 /// Puts a formula in MathML's namespace where the document wrote `<math>` in
@@ -942,11 +1004,7 @@ pub fn from_html(document: &tinker_pdf_xml::html::Document, limits: &XmlLimits) 
             continue;
         };
         match &node.data {
-            NodeData::Text(text) => {
-                if let Some(parent) = parent.and_then(|p| dom.nodes.get_mut(p)) {
-                    parent.children.push(Child::Text(text.clone()));
-                }
-            }
+            NodeData::Text(text) => dom.text(parent, text),
             NodeData::Element(element) => {
                 if depth > limits.max_depth {
                     // The element is not made; what it holds goes on into the
@@ -957,56 +1015,15 @@ pub fn from_html(document: &tinker_pdf_xml::html::Document, limits: &XmlLimits) 
                     }
                     continue;
                 }
-                let index = dom.nodes.len();
-                let mut made = Node {
-                    name: element.name.clone(),
-                    namespace: Some(element.namespace.uri().to_owned()),
-                    id: None,
-                    classes: Vec::new(),
-                    attributes: Vec::with_capacity(element.attributes.len()),
+                let attributes = element.attributes.iter();
+                let attributes =
+                    attributes.map(|stated| (stated.qualified(), stated.value.clone()));
+                let index = dom.element(
                     parent,
-                    previous: None,
-                    next: None,
-                    children: Vec::new(),
-                    style: None,
-                    auto_rtl: None,
-                    user_agent: Vec::new(),
-                    entry: None,
-                };
-                for attribute in &element.attributes {
-                    let name = attribute.qualified();
-                    match name.as_str() {
-                        "id" => made.id = Some(attribute.value.clone()),
-                        "class" => {
-                            made.classes = attribute
-                                .value
-                                .split_whitespace()
-                                .map(str::to_owned)
-                                .collect();
-                        }
-                        "style" => made.style = Some(attribute.value.clone()),
-                        _ => {}
-                    }
-                    made.attributes.push((name, attribute.value.clone()));
-                }
-                if let Some(parent_index) = parent {
-                    let previous = dom.nodes.get(parent_index).and_then(|p| {
-                        p.children.iter().rev().find_map(|child| match child {
-                            Child::Element(at) => Some(*at),
-                            Child::Text(_) => None,
-                        })
-                    });
-                    made.previous = previous;
-                    if let Some(previous) = previous.and_then(|p| dom.nodes.get_mut(p)) {
-                        previous.next = Some(index);
-                    }
-                    if let Some(p) = dom.nodes.get_mut(parent_index) {
-                        p.children.push(Child::Element(index));
-                    }
-                } else if dom.root.is_none() {
-                    dom.root = Some(index);
-                }
-                dom.nodes.push(made);
+                    element.name.clone(),
+                    Some(element.namespace.uri().to_owned()),
+                    attributes.collect(),
+                );
                 for &child in node.children.iter().rev() {
                     stack.push((child, Some(index), depth + 1));
                 }
@@ -1020,12 +1037,7 @@ pub fn from_html(document: &tinker_pdf_xml::html::Document, limits: &XmlLimits) 
     if too_deep {
         dom.defects.push(MarkupDefect::TooDeep);
     }
-    if dom.nodes.is_empty() {
-        dom.defects.push(MarkupDefect::Empty);
-    }
-    super::mathml::attach_rules(&mut dom.nodes);
-    resolve_auto_directions(&mut dom.nodes);
-    dom
+    dom.whole()
 }
 
 /// The `dir` keyword an HTML element declares — HTML's enumerated attribute,

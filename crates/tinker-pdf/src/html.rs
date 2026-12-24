@@ -41,10 +41,12 @@ use tinker_pdf_cos::DocumentBuilder;
 
 use crate::cbz::ArchiveWarning;
 use crate::epub::read::{NoResources, Resources};
+use crate::epub::xhtml::Dom;
 use crate::epub::{
     self, BookCost, BookLayout, BookOptionDefect, Loose, SpineDefect, DEFAULT_FONT_SIZE,
     PAGE_MARGIN,
 };
+use crate::html_tree::HtmlTree;
 use crate::standalone::DataUrls;
 
 /// The page a document made by [`FromHtml::from_html`] is laid into.
@@ -243,6 +245,31 @@ pub trait FromHtml: Sized {
         resources: &mut R,
     ) -> Result<(Self, HtmlReport), HtmlError>;
 
+    /// [`FromHtml::from_html`] of a tree that markup was read into, or that was made
+    /// with none, as it is now: the pages are those of the markup that spells it.
+    ///
+    /// # Errors
+    /// The same as [`FromHtml::from_html`].
+    fn from_html_tree(
+        tree: &HtmlTree,
+        stylesheet: &str,
+        page: PageBox,
+    ) -> Result<(Self, HtmlReport), HtmlError> {
+        Self::from_html_tree_with(tree, stylesheet, page, &mut NoResources)
+    }
+
+    /// [`FromHtml::from_html_tree`], with `resources` answering every reference the
+    /// tree and its sheets make, as [`FromHtml::from_html_with`] says.
+    ///
+    /// # Errors
+    /// The same as [`FromHtml::from_html`].
+    fn from_html_tree_with<R: Resources>(
+        tree: &HtmlTree,
+        stylesheet: &str,
+        page: PageBox,
+        resources: &mut R,
+    ) -> Result<(Self, HtmlReport), HtmlError>;
+
     /// [`FromHtml::from_html`] for **Markdown** (CommonMark 0.31.2, tier 5's
     /// formats row): `text` is translated by [`crate::markdown`] into an XHTML
     /// document and laid out exactly as that document would be, the
@@ -294,43 +321,62 @@ impl FromHtml for DocumentBuilder {
         page: PageBox,
         resources: &mut R,
     ) -> Result<(DocumentBuilder, HtmlReport), HtmlError> {
-        let (layout, mut unusable) = BookLayout::sanitised(page.size, page.font_size);
-        // A margin that leaves no content area is the caller's number and not a
-        // claim about the markup, so it is replaced and named rather than
-        // refused — the reasoning `BookLayout::sanitised` gives for the box.
-        let shortest = layout.page.0.min(layout.page.1);
-        let margin =
-            if page.margin.is_finite() && page.margin >= 0.0 && page.margin * 2.0 < shortest {
-                page.margin
-            } else {
-                unusable.push(BookOptionDefect::Margin);
-                PAGE_MARGIN.min(shortest / 4.0)
-            };
-
         let limits = epub::Limits::DEFAULT;
         let dom = epub::xhtml::read_markup_or_html(markup.as_ref(), &limits.xml);
-        let mut builder = epub::builder_for([&dom]);
-        if let Some(title) = dom.title() {
-            builder.set_info(b"Title", &title);
-        }
-        let sheet = epub::Sheet {
-            author: stylesheet,
-            layout,
-            margin,
-            paginated: true,
-        };
-        let laid = epub::lay_out_one(
-            &mut DataUrls(resources),
-            &mut builder,
-            "",
-            Loose::Markup(dom),
-            &sheet,
-            &limits,
-        );
-        refused(laid.defect)?;
-        let mut report = HtmlReport::of(laid, &sheet);
-        let unusable = unusable.into_iter().map(ArchiveWarning::UnusableOption);
-        report.warnings.splice(0..0, unusable);
-        Ok((builder, report))
+        pages_of(dom, stylesheet, page, resources)
     }
+
+    fn from_html_tree_with<R: Resources>(
+        tree: &HtmlTree,
+        stylesheet: &str,
+        page: PageBox,
+        resources: &mut R,
+    ) -> Result<(DocumentBuilder, HtmlReport), HtmlError> {
+        pages_of(tree.dom(), stylesheet, page, resources)
+    }
+}
+
+/// A builder holding the pages that a content document is laid out into.
+fn pages_of<R: Resources>(
+    dom: Dom,
+    stylesheet: &str,
+    page: PageBox,
+    resources: &mut R,
+) -> Result<(DocumentBuilder, HtmlReport), HtmlError> {
+    let (layout, mut unusable) = BookLayout::sanitised(page.size, page.font_size);
+    // A margin that leaves no content area is the caller's number and not a
+    // claim about the markup, so it is replaced and named rather than
+    // refused — the reasoning `BookLayout::sanitised` gives for the box.
+    let shortest = layout.page.0.min(layout.page.1);
+    let margin = if page.margin.is_finite() && page.margin >= 0.0 && page.margin * 2.0 < shortest {
+        page.margin
+    } else {
+        unusable.push(BookOptionDefect::Margin);
+        PAGE_MARGIN.min(shortest / 4.0)
+    };
+
+    let limits = epub::Limits::DEFAULT;
+    let mut builder = epub::builder_for([&dom]);
+    if let Some(title) = dom.title() {
+        builder.set_info(b"Title", &title);
+    }
+    let sheet = epub::Sheet {
+        author: stylesheet,
+        layout,
+        margin,
+        paginated: true,
+    };
+    let laid = epub::lay_out_one(
+        &mut DataUrls(resources),
+        &mut builder,
+        "",
+        Loose::Markup(dom),
+        &sheet,
+        &limits,
+    );
+    refused(laid.defect)?;
+    let mut report = HtmlReport::of(laid, &sheet);
+    let unusable = unusable.into_iter().map(ArchiveWarning::UnusableOption);
+    report.warnings.splice(0..0, unusable);
+    Ok((builder, report))
 }

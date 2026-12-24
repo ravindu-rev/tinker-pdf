@@ -95,6 +95,28 @@ not allow on its pages is refused by name and leaves them as they were: under PD
 under part 1; and under PDF/UA-1 a link, which has no place in the document's
 structure.
 
+**HTML as a tree.** `HtmlTree::read(markup)` reads markup by the readers `from_html`
+has, `HtmlTree::new()` is an empty document, and either can be changed before it is laid
+out: a template that is filled in, say, with a row copied for each line of an invoice. An
+element or a text is an `HtmlNode`, which is itself wherever it is put.
+
+- `find` takes a CSS selector, one of those a style sheet has here, or a list of them, and
+  gives the elements it selects in the order of the document; `find_in` those inside one,
+  `by_id` the first with an `id`, and `parent` and `children` what is round a node and in it.
+- `create_element` and `create_text` make a node that is in no place yet; `append`,
+  `insert_before` and `insert_after` put one in its place, or move it there from another;
+  `clone_node` copies one with all that is in it, and `remove` takes one out.
+- `set_attribute`, `remove_attribute` and `set_text` change what a node says. They take
+  characters and no markup, so a name with an `&` in it is that name.
+
+`from_html_tree` and `HtmlBox::lay_out_tree` lay a tree out, and theirs are the pages of the
+markup with the edits written in it, to the byte: what follows from where an element is, the
+styles its place selects, its number in a list, the namespace of a formula's part and the way
+an `auto` paragraph goes, is worked out of the tree as it then is, and texts that come to be
+side by side are one text. What no markup can spell is refused by a typed `HtmlTreeError`
+and changes nothing: an element inside itself or inside a text, a name with a space in it,
+and a node of another tree.
+
 **Pages.** `add_page(width, height, |page| ...)` hands a `PageBuilder` to a
 closure; the page's `/MediaBox` is the given size, and `set_crop_box`,
 `set_bleed_box` and `set_trim_box` add the 14.11.2 boxes of what is shown, of what
@@ -779,8 +801,8 @@ b.set_info(b"Author", "Accounts");
 let pdf = b.finish();
 ```
 
-HTML in a box is `HtmlBox` (`new`, `turned`, `lay_out`, `lay_out_with`; its settings are
-its fields), `LaidHtml` (`scale`, `overflow`, `elements`, `on_page`, `report`, `place`),
+HTML in a box is `HtmlBox` (`new`, `turned`, `lay_out`, `lay_out_with`, `lay_out_tree`,
+`lay_out_tree_with`; its settings are its fields), `LaidHtml` (`scale`, `overflow`, `elements`, `on_page`, `report`, `place`),
 `LaidElement` (`name`, `id`, `attribute`, `rects`) and `HtmlBoxError`:
 
 ```rust
@@ -793,6 +815,23 @@ note.least_scale = 0.5;
 note.lay_out("<p>Paid on <b>9 March</b>.</p>", "body { margin: 0 }")?
     .place(&mut editor, &[0])?;
 std::fs::write("paid.pdf", editor.save(&WriteOptions::default()))?;
+```
+
+Markup as a tree is `HtmlTree` (`new`, `read`, `root`, `body`, `by_id`, `find`, `find_in`,
+`name`, `text`, `attribute`, `parent`, `children`, `create_element`, `create_text`,
+`clone_node`, `append`, `insert_before`, `insert_after`, `remove`, `set_attribute`,
+`remove_attribute`, `set_text`), `HtmlNode` and `HtmlTreeError`, and `FromHtml` lays one out
+on pages (`from_html_tree`, `from_html_tree_with`):
+
+```rust
+use tinker_pdf::{DocumentBuilder, FromHtml, HtmlTree, PageBox};
+
+let mut letter = HtmlTree::read(std::fs::read("letter.html")?);
+for name in letter.find(".customer")? {
+    letter.set_text(name, "Marsh & Co")?;
+}
+let (made, _) = DocumentBuilder::from_html_tree(&letter, "", PageBox::new(595.0, 842.0))?;
+std::fs::write("letter.pdf", made.finish())?;
 ```
 
 Text in a font of the caller's is `tinker_pdf::typeset`: `TextFont` (`new`,
@@ -1085,6 +1124,13 @@ outside any `/AF` sequence, and the call answers `false`
   link round a picture, a row, a column and a transform among them
   (`each_element_is_told_of_where_it_is`); and in a box made smaller and turned each
   element's colour is found on the page in the rectangle that is told of it.
+- **HTML as a tree** — each kind of edit, to markup that XML's reader reads and to the
+  same that only HTML's does, gives the bytes of the markup with the edit written in it,
+  in a box and on pages (`dom_edits_lay_out_as_the_edited_html`), and a tree that is not
+  changed those of its markup. An element made in every kind of place is what HTML's own
+  parser makes there, a picture's and a formula's parts among them (`html_tree.rs`'s unit
+  tests); selectors find what they select, inside an element too; and each edit that no
+  markup could spell is refused and changes nothing.
 - `crates/tinker-pdf/tests/barcodes.rs` draws each symbology's symbol at
   several scales, with its text above, below and left out, and reads the page
   back: one path filled once in black, its rectangles the symbol's bars at that

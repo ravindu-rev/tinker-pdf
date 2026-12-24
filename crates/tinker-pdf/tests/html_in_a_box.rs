@@ -22,8 +22,8 @@ use tinker_pdf::epub::Limits;
 use tinker_pdf::{
     Action, ArchivalLevel, ArchivalPart, ArchivalProfile, ArchivalRefusal, ArchiveWarning, Artwork,
     Bitmap, Destination, DeviceSpace, Document, DocumentBuilder, FromHtml, HtmlBox, HtmlBoxError,
-    HtmlError, LaidHtml, LayerOptions, LayerUsage, ObjRef, PageBox, RenderOptions, StampPlacement,
-    WriteMode,
+    HtmlError, HtmlNode, HtmlReport, HtmlTree, HtmlTreeError, LaidHtml, LayerOptions, LayerUsage,
+    ObjRef, PageBox, RenderOptions, StampPlacement, WriteMode,
 };
 use written_support::authored;
 
@@ -976,4 +976,434 @@ fn accessible() -> Document {
         b"<< /Type /StructElem /S /Document /P 6 0 R >>".to_vec(),
     ];
     Document::open(raw_pdf(&objects)).expect("it opens")
+}
+
+/// What changes a tree.
+type Edit = fn(&mut HtmlTree) -> Result<(), HtmlTreeError>;
+
+/// The one element of a tree that a selector selects.
+#[track_caller]
+fn one(tree: &HtmlTree, selector: &str) -> HtmlNode {
+    let found = tree.find(selector).expect("a selector");
+    let [one] = found[..] else {
+        panic!("{selector}: {found:?}");
+    };
+    one
+}
+
+/// Styles that ask where an element is, what is beside it and what it has.
+const PLACES: &str = "@font-face { font-family: Own; src: url(serif.ttf) }
+body { margin: 6px; font-family: Own; font-size: 16px; line-height: 20px }
+p { margin: 0 0 6px }
+p:first-child { color: #a02020 } p + p { margin-left: 8px } p:empty { height: 10px;
+background: #2060c0 } .set { text-align: right } #one { font-size: 20px }
+[title] { border: 1px solid #208040 } td { border: 1px solid; padding: 2px }";
+
+/// A document of `body`, as XML and as only HTML's own parser reads it.
+fn spelled(body: &str) -> [String; 2] {
+    [
+        format!(
+            r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Letter</title>
+<style>{PLACES}</style></head><body>{body}</body></html>"#
+        ),
+        format!("<!DOCTYPE html><title>Letter</title><style>{PLACES}</style><body>{body}"),
+    ]
+}
+
+/// The bytes of a page with a box of `laid` on it, and what is said of that.
+fn in_a_box(laid: Result<LaidHtml, HtmlBoxError>) -> (Vec<u8>, String) {
+    let laid = laid.expect("it is laid out");
+    let page = report("a page to put a box on", 1, false);
+    let page = placed("an edited box", &page, &laid, 0);
+    (page.cos().bytes().to_vec(), format!("{laid:?}"))
+}
+
+/// The bytes of the pages that `made` is, and what is said of them.
+fn on_pages(made: Result<(DocumentBuilder, HtmlReport), HtmlError>) -> (Vec<u8>, String) {
+    let (builder, report) = made.expect("it is laid out");
+    let pages = authored("edited pages", builder.finish());
+    (pages.cos().bytes().to_vec(), format!("{report:?}"))
+}
+
+/// A tree in a box and on pages, and the markup that it should be the same as.
+#[track_caller]
+fn the_same(tree: &HtmlTree, markup: &str) {
+    let how = HtmlBox::new(PLACE);
+    let page = PageBox::new(300.0, 200.0);
+    let shelf = &mut Shelf::default();
+    assert_eq!(
+        in_a_box(how.lay_out_tree_with(tree, "p { color: #203040 }", shelf)),
+        in_a_box(how.lay_out_with(markup, "p { color: #203040 }", shelf)),
+        "{markup}"
+    );
+    assert_eq!(
+        on_pages(DocumentBuilder::from_html_tree_with(tree, "", page, shelf)),
+        on_pages(DocumentBuilder::from_html_with(markup, "", page, shelf)),
+        "{markup}"
+    );
+}
+
+/// **What is laid out of an edited tree is what the markup with the edit written in it
+/// is**, to the byte, in a box and on pages, and whichever reader read it: text and
+/// attributes changed, taken away and put in, and elements made, put in every place,
+/// moved, copied and taken out.
+#[test]
+fn dom_edits_lay_out_as_the_edited_html() {
+    let edits: [(&str, Edit, &str); 19] = [
+        (
+            "<p>before</p>",
+            |tree| {
+                let text = tree.children(one(tree, "p")).next();
+                tree.set_text(text.expect("its text"), "after & <b>")
+            },
+            "<p>after &amp; &lt;b&gt;</p>",
+        ),
+        (
+            "<p>a <b>b</b> c</p><p>d</p>",
+            |tree| tree.set_text(one(tree, "p:first-child"), "one"),
+            "<p>one</p><p>d</p>",
+        ),
+        (
+            "<p>one</p><p>two</p>",
+            |tree| tree.set_text(one(tree, "p:last-child"), ""),
+            "<p>one</p><p></p>",
+        ),
+        // What is on both sides of what is taken out is one text, and is kerned so.
+        (
+            "<p>A<i>-</i>VAT To<i>-</i>Ye</p>",
+            |tree| {
+                for dash in tree.find("i")? {
+                    tree.remove(dash)?;
+                }
+                Ok(())
+            },
+            "<p>AVAT ToYe</p>",
+        ),
+        (
+            "<p>AV</p>",
+            |tree| {
+                let text = tree.create_text("AVe");
+                tree.append(one(tree, "p"), text)
+            },
+            "<p>AVAVe</p>",
+        ),
+        // A style that asks which of its kind an element is, and what is before it.
+        (
+            "<p>two</p><p>three</p>",
+            |tree| {
+                let made = tree.create_element("p")?;
+                tree.set_text(made, "one")?;
+                tree.insert_before(made, one(tree, "p:first-child"))
+            },
+            "<p>one</p><p>two</p><p>three</p>",
+        ),
+        (
+            "<p>one</p><p>three</p>",
+            |tree| {
+                let made = tree.create_element("p")?;
+                tree.insert_after(made, one(tree, "p:first-child"))?;
+                let text = tree.create_text("two");
+                tree.append(made, text)
+            },
+            "<p>one</p><p>two</p><p>three</p>",
+        ),
+        (
+            "<p>one</p><p>two</p><p>three</p>",
+            |tree| tree.remove(one(tree, "p:nth-child(2)")),
+            "<p>one</p><p>three</p>",
+        ),
+        (
+            "<p>one</p><h2>two</h2><p>three</p>",
+            |tree| {
+                let gone = one(tree, "h2");
+                tree.remove(gone)?;
+                tree.insert_before(gone, one(tree, "p:first-child"))
+            },
+            "<h2>two</h2><p>one</p><p>three</p>",
+        ),
+        // The numbers of a list are where its items are.
+        (
+            "<ol><li>a</li><li>b</li><li>c</li></ol>",
+            |tree| tree.insert_after(one(tree, "li:first-child"), one(tree, "li:last-child")),
+            "<ol><li>b</li><li>c</li><li>a</li></ol>",
+        ),
+        (
+            "<ol><li>a</li><li>b</li></ol>",
+            |tree| {
+                tree.set_attribute(one(tree, "ol"), "start", "7")?;
+                tree.set_attribute(one(tree, "li:last-child"), "value", "20")
+            },
+            r#"<ol start="7"><li>a</li><li value="20">b</li></ol>"#,
+        ),
+        // A row for each line of an invoice.
+        (
+            r#"<table><tr class="line"><td>what</td><td><b>0</b>.00</td></tr></table>"#,
+            |tree| {
+                let line = one(tree, ".line");
+                for (what, whole) in [("Paper", "4"), ("Ink", "18")] {
+                    let row = tree.clone_node(line)?;
+                    tree.remove_attribute(row, "class")?;
+                    tree.set_text(tree.find_in(row, "tr > td")?[0], what)?;
+                    tree.set_text(tree.find_in(row, "tr b")?[0], whole)?;
+                    tree.insert_before(row, line)?;
+                }
+                tree.remove(line)
+            },
+            "<table><tr><td>Paper</td><td><b>4</b>.00</td></tr><tr><td>Ink</td>\
+             <td><b>18</b>.00</td></tr></table>",
+        ),
+        (
+            "<table><tr><td>a</td></tr><tr><td>b</td><td>c</td></tr></table>",
+            |tree| tree.set_attribute(one(tree, "tr:first-child td"), "colspan", "2"),
+            r#"<table><tr><td colspan="2">a</td></tr><tr><td>b</td><td>c</td></tr></table>"#,
+        ),
+        (
+            "<p>one</p><p>two</p>",
+            |tree| {
+                let [first, second] = tree.find("p")?[..] else {
+                    panic!("two of them");
+                };
+                tree.set_attribute(first, "class", "set")?;
+                tree.set_attribute(first, "title", "a \"note\" & more")?;
+                tree.set_attribute(second, "id", "two")?;
+                tree.set_attribute(second, "id", "one")?;
+                tree.set_attribute(second, "style", "margin-left: 40px")
+            },
+            r#"<p class="set" title="a &quot;note&quot; &amp; more">one</p>
+<p id="one" style="margin-left: 40px">two</p>"#,
+        ),
+        (
+            r#"<p class="set" id="one" style="color: blue" title="t">one</p>"#,
+            |tree| {
+                let of_it = one(tree, "p");
+                for name in ["class", "id", "style", "title", "lang"] {
+                    tree.remove_attribute(of_it, name)?;
+                }
+                Ok(())
+            },
+            "<p>one</p>",
+        ),
+        (
+            r#"<p><img src="none.png" width="10" height="10"/> <a>go</a></p><p id="there">x</p>"#,
+            |tree| {
+                let picture = one(tree, "img");
+                tree.set_attribute(picture, "src", "seal.png")?;
+                tree.set_attribute(picture, "width", "40")?;
+                tree.set_attribute(one(tree, "a"), "href", "#there")
+            },
+            r##"<p><img src="seal.png" width="40" height="10"/> <a href="#there">go</a></p>
+<p id="there">x</p>"##,
+        ),
+        // Text that says which way its paragraph goes.
+        (
+            r#"<p dir="auto">abc</p>"#,
+            |tree| tree.set_text(one(tree, "p"), "\u{5d0}\u{5d1} 12"),
+            "<p dir=\"auto\">\u{5d0}\u{5d1} 12</p>",
+        ),
+        // A formula, whose signs are spaced by what is beside them.
+        (
+            "<p><math><mi>x</mi></math></p>",
+            |tree| {
+                let x = one(tree, "mi");
+                let [fraction, one_, under, minus] = ["mfrac", "mn", "mrow", "mo"]
+                    .map(|name| tree.create_element(name).expect("a name"));
+                tree.set_text(one_, "1")?;
+                tree.set_text(minus, "-")?;
+                tree.insert_after(fraction, x)?;
+                tree.append(fraction, one_)?;
+                tree.append(fraction, under)?;
+                tree.append(under, minus)?;
+                tree.append(under, x)
+            },
+            "<p><math><mfrac><mn>1</mn><mrow><mo>-</mo><mi>x</mi></mrow></mfrac></math></p>",
+        ),
+        // What is made with more in it before it is anywhere.
+        (
+            "<p>one</p>",
+            |tree| {
+                let list = tree.create_element("ul")?;
+                for word in ["a", "b"] {
+                    let item = tree.create_element("li")?;
+                    tree.set_text(item, word)?;
+                    tree.append(list, item)?;
+                }
+                tree.append(one(tree, "body"), list)
+            },
+            "<p>one</p><ul><li>a</li><li>b</li></ul>",
+        ),
+    ];
+    for (before, edit, after) in edits {
+        for (before, after) in spelled(before).iter().zip(spelled(after)) {
+            // The two texts between two elements of the markup are none of the edit's.
+            let after = after.replace("</p>\n<p", "</p><p");
+            let mut tree = HtmlTree::read(before);
+            the_same(&tree, before);
+            edit(&mut tree).expect("it can be done");
+            the_same(&tree, &after);
+            let laid = |markup: &str| {
+                let how = HtmlBox::new(PLACE);
+                in_a_box(how.lay_out_with(markup, "", &mut Shelf::default())).0
+            };
+            assert_ne!(laid(before), laid(&after), "it is seen: {after}");
+        }
+    }
+
+    // One that is made with no markup.
+    let mut tree = HtmlTree::new();
+    the_same(&tree, "<html><head></head><body></body></html>");
+    let title = tree.create_element("title").expect("a name");
+    tree.set_text(title, "Letter").expect("an element");
+    let body = tree.body().expect("a body");
+    tree.insert_before(title, body).expect("beside it");
+    tree.append(one(&tree, "head"), title).expect("an element");
+    let made = tree.create_element("p").expect("a name");
+    tree.set_text(made, "one").expect("an element");
+    tree.append(body, made).expect("an element");
+    the_same(
+        &tree,
+        "<html><head><title>Letter</title></head><body><p>one</p></body></html>",
+    );
+}
+
+/// The elements of a tree are found by what CSS's selectors say of them, in the order
+/// of the document, wherever that is in it.
+#[test]
+fn elements_are_found_by_their_selectors() {
+    let tree = HtmlTree::read(
+        r#"<h1 id="a">One</h1><div id="b" class="set wide"><p id="c">x</p><p id="d" lang="en-GB">
+<b id="e">y</b></p></div><p id="f"></p><ul id="g"><li id="h">1</li><li id="i" class="wide">2</li>
+<li id="j">3</li></ul>"#,
+    );
+    let ids = |found: Vec<HtmlNode>| -> String {
+        let ids = found.iter().map(|node| tree.attribute(*node, "id"));
+        ids.map(|id| id.unwrap_or("-")).collect()
+    };
+    for (selector, found) in [
+        ("*", "---abcdefghij"),
+        ("p", "cdf"),
+        ("P", ""),
+        ("#d", "d"),
+        (".wide", "bi"),
+        (".set.wide", "b"),
+        ("div p", "cd"),
+        ("body > p, b", "ef"),
+        ("h1 + div", "b"),
+        ("h1 ~ p", "f"),
+        ("li:nth-child(odd)", "hj"),
+        ("li:not(.wide)", "hj"),
+        ("p:empty", "f"),
+        ("p:has(b)", "d"),
+        ("[lang|=en]", "d"),
+        ("p::before", ""),
+        ("table", ""),
+    ] {
+        assert_eq!(
+            ids(tree.find(selector).expect(selector)),
+            found,
+            "{selector}"
+        );
+    }
+    let inside = |id: &str, selector: &str| {
+        let node = tree.by_id(id).expect("it is there");
+        ids(tree.find_in(node, selector).expect(selector))
+    };
+    assert_eq!(inside("b", "*"), "cde");
+    assert_eq!(inside("b", "body p"), "cd");
+    assert_eq!(inside("d", "p"), "");
+    assert_eq!(inside("d", "div b"), "e");
+    assert_eq!(inside("g", "li:first-child"), "h");
+    assert_eq!(inside("e", "*"), "");
+    for wrong in ["", "p >", "p,", "3", "p:nonesuch", "p { color: red }"] {
+        assert_eq!(tree.find(wrong), Err(HtmlTreeError::Selector), "{wrong}");
+    }
+
+    let heading = tree.by_id("a").expect("a heading");
+    assert_eq!(tree.name(heading), Some("h1"));
+    assert_eq!(
+        (tree.text(heading), tree.attribute(heading, "class")),
+        (None, None)
+    );
+    let text = tree.children(heading).next().expect("its text");
+    assert_eq!((tree.name(text), tree.text(text)), (None, Some("One")));
+    assert_eq!(tree.parent(text), Some(heading));
+    assert_eq!(tree.parent(heading), tree.body());
+    assert_eq!(tree.root().and_then(|root| tree.parent(root)), None);
+    assert_eq!(tree.children(text).count(), 0);
+    assert_eq!(tree.by_id("k"), None);
+}
+
+/// What no markup can spell is refused by its name, and leaves the tree as it was; and
+/// what is in no place is not laid out, and is found where it is.
+#[test]
+fn a_tree_is_never_what_no_markup_is() {
+    use HtmlTreeError::{InsideItself, Name, NoParent, NoSuchNode, NotAnElement};
+    let document = |body: &str| format!("<html><body>{body}</body></html>");
+    let markup = &document("<p>one <b>two</b></p>");
+    let mut tree = HtmlTree::read(markup);
+    let mut more = tree.clone();
+    let strangers = (0..9).map(|_| more.create_text("another tree's"));
+    let stranger = strangers.last().expect("nine of them");
+    let (body, p, b) = (one(&tree, "body"), one(&tree, "p"), one(&tree, "b"));
+    let root = tree.root().expect("a root");
+    let text = tree.children(p).next().expect("its text");
+    let loose = tree.create_element("i").expect("a name");
+    for (refused, why) in [
+        (tree.append(b, p), InsideItself),
+        (tree.append(p, p), InsideItself),
+        (tree.insert_before(root, p), InsideItself),
+        (tree.append(text, b), NotAnElement),
+        (tree.set_attribute(text, "id", "a"), NotAnElement),
+        (tree.remove_attribute(text, "id"), NotAnElement),
+        (tree.find_in(text, "b").map(|_| ()), NotAnElement),
+        (tree.insert_after(b, root), NoParent),
+        (tree.insert_before(b, loose), NoParent),
+        (tree.append(body, stranger), NoSuchNode),
+        (tree.append(stranger, b), NoSuchNode),
+        (tree.insert_before(stranger, b), NoSuchNode),
+        (tree.insert_before(b, stranger), NoSuchNode),
+        (tree.remove(stranger), NoSuchNode),
+        (tree.set_text(stranger, "a"), NoSuchNode),
+        (tree.clone_node(stranger).map(|_| ()), NoSuchNode),
+        (tree.set_attribute(p, "", "a"), Name),
+        (tree.set_attribute(p, "a b", "a"), Name),
+        (tree.set_attribute(p, "a=", "a"), Name),
+        (tree.create_element("").map(|_| ()), Name),
+        (tree.create_element("1").map(|_| ()), Name),
+        (tree.create_element("p onclick").map(|_| ()), Name),
+        (tree.create_element("p>").map(|_| ()), Name),
+    ] {
+        assert_eq!(refused, Err(why));
+    }
+    the_same(&tree, markup);
+
+    // One beside itself stays where it is.
+    tree.insert_before(b, b).expect("it is there");
+    tree.insert_after(b, b).expect("it is there");
+    the_same(&tree, markup);
+
+    // What is in no place is not of the document, and a copy of it is another.
+    tree.set_text(loose, "three").expect("an element");
+    let copy = tree.clone_node(loose).expect("it is there");
+    assert_eq!(tree.find("i").expect("a selector"), []);
+    assert_eq!(tree.find_in(loose, "i").expect("a selector"), []);
+    the_same(&tree, markup);
+    tree.append(loose, b).expect("an element");
+    assert_eq!(tree.find_in(loose, "i b").expect("a selector"), [b]);
+    tree.append(p, copy).expect("an element");
+    the_same(&tree, &document("<p>one <i>three</i></p>"));
+    tree.remove(p).expect("it is there");
+    tree.append(body, loose).expect("an element");
+    the_same(&tree, &document("<i>three<b>two</b></i>"));
+
+    // The whole of it taken out leaves an empty document.
+    tree.remove(root).expect("it is there");
+    assert_eq!(
+        (tree.root(), tree.body(), tree.by_id("a")),
+        (None, None, None)
+    );
+    assert_eq!(tree.find("*").expect("a selector"), []);
+    let laid = HtmlBox::new(PLACE)
+        .lay_out_tree(&tree, "")
+        .expect("nothing");
+    assert_eq!(laid.overflow(), [0.0; 4]);
 }

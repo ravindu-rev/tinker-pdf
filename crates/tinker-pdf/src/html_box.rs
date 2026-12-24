@@ -28,6 +28,7 @@ use crate::epub::read::{NoResources, Resources, Unavailable};
 use crate::epub::xhtml::{Dom, Node};
 use crate::epub::{self, BookLayout, Composed, Loose, Sheet, DEFAULT_FONT_SIZE, MAX_PAGE_SIDE};
 use crate::html::{refused, HtmlError, HtmlReport};
+use crate::html_tree::HtmlTree;
 use crate::pdfua::{self, UaPart};
 use crate::placing::{about, turn};
 use crate::stamps::{alike, as_shown, is_marked, part_pages, profile_of, turned, InPlace};
@@ -171,10 +172,51 @@ impl HtmlBox {
         stylesheet: &str,
         resources: &mut R,
     ) -> Result<LaidHtml, HtmlBoxError> {
+        let limits = epub::Limits::DEFAULT;
+        let dom = epub::xhtml::read_markup_or_html(markup.as_ref(), &limits.xml);
+        self.laid(dom, stylesheet, resources)
+    }
+
+    /// [`HtmlBox::lay_out`] of a tree that markup was read into, or that was made with
+    /// none, as it is now.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`HtmlBox::lay_out`].
+    pub fn lay_out_tree(
+        &self,
+        tree: &HtmlTree,
+        stylesheet: &str,
+    ) -> Result<LaidHtml, HtmlBoxError> {
+        self.lay_out_tree_with(tree, stylesheet, &mut NoResources)
+    }
+
+    /// [`HtmlBox::lay_out_tree`], with `resources` answering every reference the tree
+    /// and its sheets make, as [`HtmlBox::lay_out_with`] says.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`HtmlBox::lay_out`].
+    pub fn lay_out_tree_with<R: Resources>(
+        &self,
+        tree: &HtmlTree,
+        stylesheet: &str,
+        resources: &mut R,
+    ) -> Result<LaidHtml, HtmlBoxError> {
+        self.laid(tree.dom(), stylesheet, resources)
+    }
+
+    /// A content document laid out in the box.
+    fn laid<R: Resources>(
+        &self,
+        dom: Dom,
+        stylesheet: &str,
+        resources: &mut R,
+    ) -> Result<LaidHtml, HtmlBoxError> {
         self.check()?;
         let limits = epub::Limits::DEFAULT;
         let mut reading = Reading {
-            dom: epub::xhtml::read_markup_or_html(markup.as_ref(), &limits.xml),
+            dom,
             stylesheet,
             how: self,
             resources: DataUrls(Once::new(resources)),

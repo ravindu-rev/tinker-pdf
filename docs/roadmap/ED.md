@@ -288,18 +288,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-40.2 | build | Optional content put on annotations, images and existing content (its objects wrapped in marked content naming the group). | `crates/tinker-pdf-cos/src/edit/layers.rs`, `crates/tinker-pdf/tests/layer_authoring.rs` (new) | `layers_on_annotations_images_and_content`: each authored structure renders under each configuration as RC-14 decides. | ED-40.1, RC-14, ED-01.7, ED-01.17, ED-01.18 |
 | ED-40.3 | build | `tpdf layers`: list, add, set visibility and choose a configuration. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | CLI tests run each subcommand over `testdata/` fixtures to the facade's output. | ED-40.2 |
 
-## ED-43 — HTML into a rectangle of an existing page
-
-**HTML into a rectangle of an existing page**, with scaling to fit, rotation, layer and opacity, a positions callback and overflow reporting; a DOM API to change the HTML before layout — create, find, insert, remove and clone elements and text, and set attributes
-
-**Exit criterion.** the placed content renders as the same HTML laid out at that size; overflow reported exactly when content exceeds the box; a DOM edit lays out as the same HTML written with the edit
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-43.3 | build | A DOM API on the parsed tree before layout: create, find, insert, remove and clone elements and text, and set attributes. | `crates/tinker-pdf-layout/src/html/mod.rs` (new), `crates/tinker-pdf/src/html.rs`, `crates/tinker-pdf/tests/html_in_a_box.rs` (new) | `dom_edits_lay_out_as_the_edited_html`: each edit lays out as the same HTML written with the edit. | ED-43.1 |
-
 ## ED-44 — A programmatic layout API
 
 **A programmatic layout API**: paragraph, division, table, list, image and break with pagination, repeating table headers and footers, row spans, keep-together and keep-with-next, floats, columns, justification and hyphenation
