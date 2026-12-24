@@ -21,6 +21,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use tinker_pdf_filters::DeflateLevel;
 use tinker_pdf_pool::Parallelism;
 
 use crate::name::{Name, NameTable};
@@ -38,7 +39,7 @@ mod xref;
 
 pub(crate) use chain::{Clear, Enclosing};
 pub(crate) use coding::Codings;
-pub use coding::StreamCoding;
+pub use coding::{Coder, StreamCoding};
 pub(crate) use ready::{
     pooled, ready_all, ready_window, seal_window, window_len, write_entry, write_ready, Making,
     Passes, Ready, ReadyStream, Room, SEALED_TOGETHER,
@@ -182,13 +183,22 @@ pub struct WriteOptions {
     /// Flate whatever this says. A document with no catalog has nowhere to
     /// declare an extension, and is coded with Flate too.
     pub coding: StreamCoding,
+    /// How far Flate looks for what it has written before, in every stream the
+    /// save compresses with it ([`WriteOptions::compress`]), its containers
+    /// among them. [`DeflateLevel::Ratio`] by default; the bytes a stream
+    /// decodes to are the same at each.
+    ///
+    /// Brotli's effort is stated with it ([`StreamCoding::Brotli`]).
+    pub effort: DeflateLevel,
     /// Undo the filters the streams come with (7.4), of every stream the save
     /// writes: all of a rewrite's, and those an update or a signature appends.
     ///
     /// Alone it writes the data as it is, so that it can be read in the file:
     /// `/Filter` and `/DecodeParms` go with the filters. With
-    /// [`WriteOptions::compress`] the data is compressed anew, and a stream
-    /// keeps what it came with where that is no longer.
+    /// [`WriteOptions::compress`] the data is compressed anew, as it is or as
+    /// the predictor it came with has it, whichever is shorter
+    /// ([`WriteOptions::effort`]), and a stream keeps what it came with where
+    /// neither is shorter than that.
     ///
     /// An image codec (`/DCTDecode`, `/JPXDecode`, `/JBIG2Decode`,
     /// `/CCITTFaxDecode`) codes samples and not data. It stays here, without
@@ -274,6 +284,7 @@ impl Default for WriteOptions {
             object_streams: false,
             compress: false,
             coding: StreamCoding::Flate,
+            effort: DeflateLevel::Ratio,
             undo_filters: false,
             armour: false,
             encryption: None,

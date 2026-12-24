@@ -15,10 +15,10 @@
 
 use std::collections::BTreeSet;
 
-use tinker_pdf_filters::BrotliLevel;
+use tinker_pdf_filters::{BrotliLevel, DeflateLevel};
 
 use super::chain::Stage;
-use super::{ObjectSet, StreamData, WriteOptions, Written};
+use super::{ObjectSet, StreamData, WriteMode, WriteOptions, Written};
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, Object, PdfString};
 use crate::streams::ChainNames;
@@ -30,7 +30,8 @@ use crate::CosDocument;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum StreamCoding {
-    /// `/FlateDecode` (7.4.4), which every reader of PDF decodes.
+    /// `/FlateDecode` (7.4.4), which every reader of PDF decodes, written with
+    /// the effort [`WriteOptions::effort`] says.
     #[default]
     Flate,
     /// `/BrotliDecode`: one RFC 7932 stream, written with the effort named.
@@ -66,18 +67,52 @@ impl StreamCoding {
     fn extends(self) -> bool {
         matches!(self, StreamCoding::Brotli(_))
     }
+}
+
+/// What a write compresses its streams with: a coding, and the effort Flate
+/// takes over it ([`WriteOptions::effort`]).
+///
+/// Plumbing, for a pass of a save that codes what the write will not, or
+/// measures what it will.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Coder {
+    pub coding: StreamCoding,
+    pub effort: DeflateLevel,
+}
+
+impl Coder {
+    /// What a write by `options` compresses with: `None` where it compresses
+    /// nothing, and Flate in an update, which is written with no extension's.
+    #[must_use]
+    pub fn of(options: &WriteOptions) -> Option<Coder> {
+        let coding = match options.mode {
+            WriteMode::Rewrite => options.coding,
+            WriteMode::Incremental => StreamCoding::Flate,
+        };
+        let effort = options.effort;
+        options.compress.then_some(Coder { coding, effort })
+    }
 
     /// `data` coded, and the filter that undoes it.
-    ///
-    /// Plumbing, for a pass of a save that measures what the write will write.
-    #[doc(hidden)]
     #[must_use]
     pub fn code(self, data: &[u8]) -> (Vec<u8>, &'static [u8]) {
-        match self {
-            StreamCoding::Flate => (tinker_pdf_filters::zlib_compress(data), b"FlateDecode"),
+        match self.coding {
+            StreamCoding::Flate => {
+                let coded = tinker_pdf_filters::zlib_compress_at(data, self.effort);
+                (coded, b"FlateDecode")
+            }
             StreamCoding::Brotli(level) => {
                 (tinker_pdf_filters::brotli_compress(data, level), FILTER)
             }
+        }
+    }
+
+    /// The same effort over Flate, whatever the coding was.
+    fn in_flate(self) -> Coder {
+        Coder {
+            coding: StreamCoding::Flate,
+            ..self
         }
     }
 }
@@ -87,7 +122,7 @@ impl StreamCoding {
 pub(crate) struct Codings {
     /// What the streams that have no filter are compressed with, `None`
     /// where the write compresses nothing.
-    pub(crate) coding: Option<StreamCoding>,
+    pub(crate) coder: Option<Coder>,
     /// The names of the filters it undoes, `None` where it leaves a stream
     /// those it comes with.
     pub(super) undoing: Option<ChainNames>,
@@ -108,15 +143,12 @@ impl Codings {
         trailer: &Dict,
         names: &NameTable,
     ) -> Codings {
-        let declares = Catalog::of(objects, trailer).is_some();
-        let coding = match options.coding {
-            coding if coding.extends() && !declares => StreamCoding::Flate,
-            coding => coding,
-        };
+        if Catalog::of(objects, trailer).is_none() {
+            return Codings::of_an_update(options, names);
+        }
         Codings {
-            coding: options.compress.then_some(coding),
-            carried: declares && carried(objects, names),
-            ..Codings::of_an_update(options, names)
+            carried: carried(objects, names),
+            ..Codings::of_a_stream(options, names)
         }
     }
 
@@ -124,8 +156,18 @@ impl Codings {
     /// coding: 7.12.3 has the version one extends no later than the header's,
     /// which an update cannot raise.
     pub(crate) fn of_an_update(options: &WriteOptions, names: &NameTable) -> Codings {
+        let codings = Codings::of_a_stream(options, names);
         Codings {
-            coding: options.compress.then_some(StreamCoding::Flate),
+            coder: codings.coder.map(Coder::in_flate),
+            ..codings
+        }
+    }
+
+    /// What `options` have a write do with a stream, whatever document it is
+    /// of.
+    pub(crate) fn of_a_stream(options: &WriteOptions, names: &NameTable) -> Codings {
+        Codings {
+            coder: Coder::of(options),
             undoing: options.undo_filters.then(|| ChainNames::of(names)),
             armours: options.armour,
             carried: false,
@@ -143,7 +185,7 @@ impl Codings {
     /// Whether the document may come to use the extension, which only its
     /// streams once coded can settle.
     pub(super) fn may_extend(self) -> bool {
-        self.carried || self.coding.is_some_and(StreamCoding::extends)
+        self.carried || self.coder.is_some_and(|coder| coder.coding.extends())
     }
 
     /// Whether a stream made ready under `stages`, the filters it has where
@@ -242,8 +284,8 @@ pub(crate) fn declares(catalog: &Dict, names: &NameTable) -> bool {
     }
 }
 
-/// `stream` with Flate in place of the extension's filter and of the ones before it:
-/// what a document that cannot declare the extension holds instead. `dict` is its
+/// `stream` with Flate, at `effort`, in place of the extension's filter and of the ones
+/// before it: what a document that cannot declare the extension holds instead. `dict` is its
 /// dictionary with no filter and no filter's parameter in it by reference, but for one
 /// that is a stream. `None` where nothing of it is the extension's, and where what is
 /// does not undo whole.
@@ -251,6 +293,7 @@ pub(crate) fn unextended(
     stream: &StreamData,
     dict: &Dict,
     doc: &CosDocument,
+    effort: DeflateLevel,
 ) -> Option<StreamData> {
     let names = &doc.names.table;
     let ours = Object::Name(names.lookup(FILTER)?);
@@ -283,7 +326,8 @@ pub(crate) fn unextended(
         _ => return None,
     };
 
-    let (data, flate) = StreamCoding::Flate.code(&decoded);
+    let coding = StreamCoding::Flate;
+    let (data, flate) = Coder { coding, effort }.code(&decoded);
     filters.insert(0, Object::Name(names.intern(flate)));
     parameters.insert(0, Object::Null);
     let of = |mut items: Vec<Object>| match items.len() {
@@ -750,7 +794,8 @@ mod tests {
         let (objects, trailer) = document(&names, Catalog::InTrailer);
         let options = brotli((1, 7));
         let coding = |options: &WriteOptions, trailer: &Dict| {
-            Codings::of(options, &objects, trailer, &names).coding
+            let codings = Codings::of(options, &objects, trailer, &names);
+            codings.coder.map(|coder| coder.coding)
         };
         assert_eq!(
             coding(&options, &trailer),

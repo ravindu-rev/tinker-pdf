@@ -163,6 +163,7 @@ use tinker_pdf_cos::{
     CosDocument, Dict, DocumentEditor, Name, ObjRef, Object, Rect, Resolve, StreamData, WriteMode,
     WriteOptions, XrefEntry,
 };
+use tinker_pdf_filters::DeflateLevel;
 pub use tinker_pdf_filters::{JpegHuffman, JpegPreset, JpegProcess};
 
 use crate::images::{sample_at, ImageOpacity, ImageSpace, SampleCodec};
@@ -658,6 +659,7 @@ impl ImageReport {
 pub(crate) fn apply(
     editor: &mut DocumentEditor,
     recoding: &ImageRecoding,
+    effort: DeflateLevel,
     work: Option<&Arc<crate::stats::Work>>,
     parallelism: Parallelism,
 ) -> ImageReport {
@@ -673,6 +675,7 @@ pub(crate) fn apply(
     let masks = mask_targets(editor, &images);
     let pass = Pass {
         recoding,
+        effort,
         max_ppi,
         source,
     };
@@ -1554,6 +1557,8 @@ fn appearance_matrix(rect: [f64; 4], bbox: [f64; 4], matrix: &Matrix) -> Option<
 /// What every image of a pass is recoded by.
 struct Pass<'a> {
     recoding: &'a ImageRecoding,
+    /// How far the save has Flate look.
+    effort: DeflateLevel,
     /// The resolution asked for, where one that can be given was.
     max_ppi: Option<f64>,
     source: Source,
@@ -2021,11 +2026,11 @@ fn recode_one(
         (Some(_), None) => shown_through(editor, source, job, &layout).map(Cow::Owned),
     };
     let (resized, samples) = reduced(&layout, &image.samples, shows.as_deref(), resize);
-    let (coding, coded) = encode(editor, &resized, &samples, target)?;
+    let (coding, coded) = encode(editor, &resized, &samples, target, pass.effort)?;
     // Coverage, coded losslessly beside whatever the picture is coded as.
     let mask = opacity.map(|opacity| {
         let (_, samples) = reduced(&layout.of_opacity(), &opacity.samples, None, resize);
-        Coded::flate(&samples)
+        Coded::flate(&samples, pass.effort)
     });
     let before = stored_len(&source.view, reference);
     let after = coded.stored() + mask.as_ref().map_or(0, Coded::stored);
@@ -2101,8 +2106,9 @@ pub(crate) fn read_exactly(
 pub(crate) fn write_exactly(editor: &mut DocumentEditor, found: &Found, samples: &ImageSamples) {
     let layout = Layout::of(samples, false);
     let opacity = samples.opacity.as_ref();
-    let mask = opacity.map(|opacity| Coded::flate(&opacity.samples));
-    let coded = Coded::flate(&samples.samples);
+    let deflated = |samples: &[u8]| Coded::flate(samples, DeflateLevel::Ratio);
+    let mask = opacity.map(|opacity| deflated(&opacity.samples));
+    let coded = deflated(&samples.samples);
     write(editor, found, samples, &layout, coded, mask);
 }
 
@@ -2262,10 +2268,10 @@ impl Coded {
     }
 
     /// The samples deflated.
-    fn flate(samples: &[u8]) -> Coded {
+    fn flate(samples: &[u8], effort: DeflateLevel) -> Coded {
         Coded::of(
             ImageCoding::Flate,
-            tinker_pdf_filters::zlib_compress(samples),
+            tinker_pdf_filters::zlib_compress_at(samples, effort),
         )
     }
 
@@ -2281,16 +2287,17 @@ impl Coded {
 /// a cipher adds to a stream (7.6.2).
 const GLOBALS_OBJECT: usize = 160;
 
-/// Codes the samples as `target` says.
+/// Codes the samples as `target` says, with `effort` where that is Flate.
 fn encode(
     editor: &DocumentEditor,
     layout: &Layout,
     samples: &[u8],
     target: Target,
+    effort: DeflateLevel,
 ) -> Result<(ImageCoding, Coded), UntouchedImageReason> {
     let encoder = |e: &dyn core::fmt::Display| UntouchedImageReason::Encoder(e.to_string());
     match target {
-        Target::Flate => Ok((ImageCoding::Flate, Coded::flate(samples))),
+        Target::Flate => Ok((ImageCoding::Flate, Coded::flate(samples, effort))),
         Target::Jpeg {
             tables,
             process,

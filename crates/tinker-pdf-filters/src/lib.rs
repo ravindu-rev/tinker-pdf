@@ -959,6 +959,13 @@ pub fn ascii_hex_encode(input: &[u8]) -> Vec<u8> {
     ascii::hex_encoded(input)
 }
 
+/// How long [`ascii_hex_encode`] has an input of `len` bytes, whatever they
+/// are.
+#[must_use]
+pub fn ascii_hex_len(len: usize) -> usize {
+    ascii::hex_len(len)
+}
+
 /// What a decode returned, and its steps with a step for each byte of it.
 fn decoded_counted(data: Vec<u8>, complete: bool, mut w: Warnings) -> (Decoded, u64) {
     w.step_len(data.len());

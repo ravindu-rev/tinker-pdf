@@ -14,13 +14,18 @@ const fn hex_val(b: u8) -> Option<u8> {
 /// How many bytes a line of [`hex_encoded`] holds: sixty-four digits.
 const BYTES_PER_LINE: usize = 32;
 
+/// How long [`hex_encoded`] has an input of `len` bytes.
+pub(crate) fn hex_len(len: usize) -> usize {
+    let lines = len.div_ceil(BYTES_PER_LINE);
+    len.saturating_mul(2).saturating_add(lines + 1)
+}
+
 /// `input` in hexadecimal digits, a line for each [`BYTES_PER_LINE`] of it, and the `>`
 /// that ends it: a length that depends on the input's alone.
 pub(crate) fn hex_encoded(input: &[u8]) -> Vec<u8> {
     const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
     let digit = |nibble: u8| DIGITS[usize::from(nibble & 15)];
-    let lines = input.len().div_ceil(BYTES_PER_LINE);
-    let mut out = Vec::with_capacity(input.len().saturating_mul(2).saturating_add(lines + 1));
+    let mut out = Vec::with_capacity(hex_len(input.len()));
     for line in input.chunks(BYTES_PER_LINE) {
         for byte in line {
             out.extend_from_slice(&[digit(byte >> 4), digit(*byte)]);
@@ -239,6 +244,7 @@ mod tests {
         for len in [1, 31, 32, 33, 64, 65, 999, 1000] {
             let coded = hex_encoded(&all[..len]);
             assert_eq!(coded.len(), 2 * len + len.div_ceil(BYTES_PER_LINE) + 1);
+            assert_eq!(coded.len(), hex_len(len));
             assert_eq!(coded.capacity(), coded.len(), "room for all of it at once");
             let is_line = |line: &[u8]| line.len() <= 2 * BYTES_PER_LINE;
             assert!(coded.split(|b| *b == b'\n').all(is_line));

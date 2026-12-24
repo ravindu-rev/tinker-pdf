@@ -553,7 +553,7 @@ impl Plan {
         for (old, _) in &order {
             entries.push((*old, objects.get(*old)?));
         }
-        let mut pooled = if crate::write::pooled(codings.coding, parallelism) {
+        let mut pooled = if crate::write::pooled(codings.coder, parallelism) {
             crate::write::ready_all(&entries, &making, parallelism)
         } else {
             Vec::new()

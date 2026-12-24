@@ -641,20 +641,20 @@ pub use tinker_pdf_cos::FullOpen;
 /// `DeveloperExtension` is `DocumentBuilder::declare_extension`'s argument and
 /// the editor's, and what `Document::extensions` reads back.
 ///
-/// `StreamCoding` is what [`WriteOptions::coding`] holds, and `BrotliLevel`
-/// what its Brotli arm does.
+/// `StreamCoding` is what [`WriteOptions::coding`] holds, `BrotliLevel` what
+/// its Brotli arm does, and `DeflateLevel` what [`WriteOptions::effort`] does.
 ///
 /// `ContentTextError` is what `DocumentBuilder::add_content_text` refuses a
 /// text with, which names the line, and `ContentTextProblem` what is wrong
 /// there.
 pub use tinker_pdf_cos::{
     is_language_tag, is_standard_namespace, ArchivalLevel, ArchivalPart, ArchivalProfile,
-    ArchivalRefusal, BrotliLevel, ContentTextError, ContentTextProblem, DeveloperExtension,
-    DocumentBuilder, DocumentEditor, EditCheckpoint, EmbeddedWhole, Encryption, FileRelationship,
-    FillError, FillRejection, ImageData, LayoutWritingMode, ListAttributes, ListNumbering,
-    NamespaceId, NewAssociatedFile, NewOutputIntent, OutlineEntry, PageBuilder, SkippedWidget,
-    StreamCoding, SubsetRefusal, TableAttributes, TableScope, Tag, Target, WidgetDefect, WriteMode,
-    WriteOptions, MATHML_NAMESPACE, PDF_1_7_NAMESPACE, PDF_2_0_NAMESPACE,
+    ArchivalRefusal, BrotliLevel, ContentTextError, ContentTextProblem, DeflateLevel,
+    DeveloperExtension, DocumentBuilder, DocumentEditor, EditCheckpoint, EmbeddedWhole, Encryption,
+    FileRelationship, FillError, FillRejection, ImageData, LayoutWritingMode, ListAttributes,
+    ListNumbering, NamespaceId, NewAssociatedFile, NewOutputIntent, OutlineEntry, PageBuilder,
+    SkippedWidget, StreamCoding, SubsetRefusal, TableAttributes, TableScope, Tag, Target,
+    WidgetDefect, WriteMode, WriteOptions, MATHML_NAMESPACE, PDF_1_7_NAMESPACE, PDF_2_0_NAMESPACE,
 };
 /// Creating form fields (12.7.3), behind [`DocumentEditor::add_field`] and
 /// [`DocumentEditor::add_fields`].

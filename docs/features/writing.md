@@ -145,6 +145,13 @@ object-stream container is compressed whenever compression is on at all;
 a cross-reference stream never is, because a reader finds it by offset
 before it knows anything about filters.
 
+How far Flate looks for what it has written before is `WriteOptions::effort`, a
+`DeflateLevel` ([filters](filters.md)): `Ratio` by default, `Fast` where the
+save is waited for, and `Dense` for a file that is kept, or sent more often than
+it is written. Every stream a save deflates is deflated with it: the containers,
+what an update or a signature appends, and the images a policy has coded in
+Flate (`every_stream_a_save_deflates_takes_its_effort`).
+
 **Brotli, where it is asked for.** `WriteOptions::coding` is
 `StreamCoding::Flate` by default, and `StreamCoding::Brotli(BrotliLevel)` has a
 rewrite code its streams as `/BrotliDecode`, each one RFC 7932 stream from the
@@ -177,9 +184,19 @@ off the filters that the streams come with (7.4), of every stream the save
 writes: all of a rewrite's, and what an update or a signature appends. Alone it
 decompresses the file, so that what is in it can be read there: a stream is its
 data as it is, with no `/Filter` and no `/DecodeParms`, and the containers and
-the cross-reference stream a save adds have none either. With `compress` on it
-compresses the data anew, and a stream keeps what it came with where that is no
-longer.
+the cross-reference stream a save adds have none either.
+
+With `compress` on it compresses the file anew, by the effort asked for, and
+each stream takes the shortest of the forms it has: its data coded; where the
+filter it came with predicts, the rows that the predictor made of the data
+(Table 10), coded under the same predictor; its data as it is; and what it came
+as, which stays where none of the others is shorter. What the dictionary says of
+the filters is counted, and so are the digits a file that is text takes. The
+filter goes where the ones it replaces were: ahead of an image codec, whose
+bytes are coded again where they came so and nowhere else. A `/Metadata` stream
+that came with a filter may be given one, since a tool that reads no PDF could
+not find its packet before; one that came with none gets none
+(`a_stream_coded_anew_takes_its_shortest_form`, `recompression_and_effort`).
 
 A stream is its data where a decode says all of it. One stays as it came, with
 its filters, its parameters and its bytes, where a filter is none this build
@@ -363,10 +380,11 @@ Everything goes through the facade (ruling 11, [rulings](../rulings.md)):
 traits in the core, because `wasm32-unknown-unknown` has no files.
 `WriteOptions` carries `mode` (`WriteMode::Rewrite` or
 `WriteMode::Incremental`), `linearize`, `version`, `object_streams`,
-`compress`, `coding` (`StreamCoding::Flate`), `undo_filters`, `armour`,
-`encryption` (`Option<Encryption>`), `garbage_collect`, `deduplicate_streams`
-and `parallelism` (`Parallelism::Serial`); the default is a plain rewrite on the
-calling thread that compresses nothing and undoes nothing.
+`compress`, `coding` (`StreamCoding::Flate`), `effort` (`DeflateLevel::Ratio`),
+`undo_filters`, `armour`, `encryption` (`Option<Encryption>`),
+`garbage_collect`, `deduplicate_streams` and `parallelism`
+(`Parallelism::Serial`); the default is a plain rewrite on the calling thread
+that compresses nothing and undoes nothing.
 
 ```rust
 let doc = Document::open(bytes.clone())?;
@@ -982,8 +1000,10 @@ entry `document` kept may be of an object the update replaces, the
 the objects the update writes (`DocumentEditor::changed_numbers`), and the
 reopen's `Stats` when `AppendOptions::stats` asked — on an editor
 `count_work` made count, the editor's whole tally, as a save hands it back.
-`AppendOptions` holds `compress` and `parallelism`, the two `WriteOptions`
-fields an update reads, and `stats`. An editor whose object layer is not
+`AppendOptions` holds `compress` and `parallelism`, what of `WriteOptions` an
+edit asks for that is shown as it is made, and `stats`;
+`DocumentEditor::save_update` writes an update by all of them that one reads. An
+editor whose object layer is not
 `document`'s own — the same bytes opened again included — is
 `AppendError::NotThisDocument`, and a reopen that must read the whole file and
 cannot fetch it is `AppendError::Reopen`, naming the range. The door runs
@@ -1078,6 +1098,9 @@ but ASCII in it (`decompress_and_armour`). It holds every layout and a file that
 came in every layout to the same (`every_layout_is_decompressed_and_armoured`),
 an update to what it writes alone (`an_update_is_decompressed_and_armoured_alone`)
 and the threads to no difference (`a_save_on_threads_is_decompressed_the_same`).
+Compressed anew at each effort, each of the documents, and one of a picture coded
+in the ways that none of them has one, is the document it was with no stream of
+it longer, and the test prints what each comes to (`recompression_and_effort`).
 One level down, `crates/tinker-pdf-cos/tests/stream_filters.rs` compares each
 stream's data before and after, over one stream of every kind there is: under
 predictors, chains, a `/Crypt` filter, an image codec, a filter no reader has,

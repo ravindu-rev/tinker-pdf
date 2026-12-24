@@ -29,8 +29,9 @@ fonts.
 - **A lossy coding.** No preset quantises an image; `ContinuousCodec::Jpeg`
   takes the caller's tables and stays the caller's to name.
 - **Coding again what a pass leaves alone.** A stream that no pass changes is
-  written as it is stored, whatever its filter; deflating it once more is
-  ED-37's.
+  written as it is stored, whatever its filter. A caller that wants it deflated
+  once more sets `WriteOptions::undo_filters` beside `compress`, and says how
+  hard with `WriteOptions::effort`.
 - **Taking out what a page does not need to be drawn**: metadata, structure,
   forms, layers, attachments and unused resource names. `sanitise` removes
   what discloses, and a preset removes nothing a reader can ask for.

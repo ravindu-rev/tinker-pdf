@@ -7,9 +7,10 @@ use std::borrow::Cow;
 use tinker_pdf_pool::Parallelism;
 
 use super::chain::{restated, Clear, Enclosing, Lookup, Stage, Treatment};
-use super::coding::Codings;
+use super::coding::{Coder, Codings};
 use super::syntax::{is_text, Speller};
-use super::{ObjectCipher, StreamCoding, StreamData, Written};
+use super::undo::{Undoing, Undone};
+use super::{ObjectCipher, StreamData, Written};
 use crate::limits;
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, Object};
@@ -38,29 +39,29 @@ use crate::work::Work;
 /// write asked to undo filters has them off the stream, and out of its
 /// dictionary, before it comes here ([`Making::ready`]).
 pub(crate) fn maybe_compress<'d>(
-    data: impl Into<Cow<'d, [u8]>>,
+    data: &'d [u8],
     dict: &mut Dict,
     names: &NameTable,
-    coding: Option<StreamCoding>,
-) -> Vec<u8> {
-    let data = data.into();
-    let Some(coding) = coding else {
-        return data.into_owned();
+    coder: Option<Coder>,
+) -> Cow<'d, [u8]> {
+    let as_it_is = Cow::Borrowed(data);
+    let Some(coder) = coder else {
+        return as_it_is;
     };
     if data.is_empty() || dict.contains_key(Name::FILTER) {
-        return data.into_owned();
+        return as_it_is;
     }
     // 14.3.2: a metadata stream is written for tools that read XMP without
     // reading PDF — a packet scanner looks for `<?xpacket` in the raw bytes —
     // and ISO 19005 forbids a `/Filter` on one outright. So compression never
     // reaches it, whatever the caller asked for.
     if is_metadata(dict, names) {
-        return data.into_owned();
+        return as_it_is;
     }
 
-    let (packed, filter) = coding.code(&data);
+    let (packed, filter) = coder.code(data);
     if packed.len() >= data.len() {
-        return data.into_owned();
+        return as_it_is;
     }
 
     // 7.3.8.2: `/DecodeParms` are the parameters of the filters `/Filter`
@@ -74,7 +75,7 @@ pub(crate) fn maybe_compress<'d>(
         }
     }
     dict.insert(Name::FILTER, Object::Name(names.intern(filter)));
-    packed
+    Cow::Owned(packed)
 }
 
 /// Whether `dict` is a metadata stream's, which a write gives no filter that
@@ -125,18 +126,11 @@ impl ReadyStream {
         }
     }
 
-    /// The stream in hexadecimal digits, `stages` being the filters it has:
-    /// ahead of them all but for a `/Crypt` filter, which 7.4.10 has first.
+    /// The stream in hexadecimal digits, `stages` being the filters it has.
     fn armoured(self, stages: Vec<Stage>, names: &NameTable) -> ReadyStream {
         let digits = Stage::plain(names.intern(b"ASCIIHexDecode"));
-        let crypt = names.lookup(b"Crypt");
-        let (mut first, mut rest): (Vec<Stage>, Vec<Stage>) = stages
-            .into_iter()
-            .partition(|stage| Some(stage.name) == crypt);
-        first.push(digits);
-        first.append(&mut rest);
         ReadyStream {
-            dict: restated(&self.dict, first, names),
+            dict: restated(&self.dict, behind(digits, stages, names), names),
             data: tinker_pdf_filters::ascii_hex_encode(&self.data),
             ..self
         }
@@ -146,6 +140,18 @@ impl ReadyStream {
     pub(crate) fn in_digits(self, names: &NameTable) -> ReadyStream {
         self.armoured(Vec::new(), names)
     }
+}
+
+/// `stages` behind `ours`, which is undone before any of them but for a
+/// `/Crypt` filter, which 7.4.10 has first.
+fn behind(ours: Stage, stages: Vec<Stage>, names: &NameTable) -> Vec<Stage> {
+    let crypt = names.lookup(b"Crypt");
+    let (mut first, mut rest): (Vec<Stage>, Vec<Stage>) = stages
+        .into_iter()
+        .partition(|stage| Some(stage.name) == crypt);
+    first.push(ours);
+    first.append(&mut rest);
+    first
 }
 
 /// What a write makes its streams ready with, on whichever thread it does.
@@ -196,8 +202,8 @@ impl Making<'_> {
     }
 
     /// Object `num` made ready to serialise: a stream rid of the filters the
-    /// write undoes, compressed as [`maybe_compress`] compresses it, and put
-    /// in digits where the write is to be text.
+    /// write undoes, compressed as [`maybe_compress`] compresses it or anew
+    /// ([`Making::anew`]), and put in digits where the write is to be text.
     pub(crate) fn ready<'e>(&self, num: u32, entry: &'e Written) -> Ready<'e> {
         match entry {
             Written::Object(object) => Ready::Object(object),
@@ -207,6 +213,12 @@ impl Making<'_> {
         }
     }
 
+    /// `stream` made ready where it stands at no number yet.
+    pub(crate) fn alone(&self, stream: StreamData) -> StreamData {
+        let ReadyStream { dict, data, .. } = self.made(0, &stream, Treatment::of(&stream, self));
+        StreamData { dict, data }
+    }
+
     fn made(&self, num: u32, stream: &StreamData, treatment: Treatment) -> ReadyStream {
         let Treatment {
             clear,
@@ -214,59 +226,139 @@ impl Making<'_> {
             is_restated,
             undoing,
         } = treatment;
-        let undone = undoing.and_then(|undoing| {
-            let data = undoing.run(num, &stream.data, self)?;
-            let dict = restated(&stream.dict, undoing.left.clone(), self.names);
-            let coded = self.coded(dict, Some(undoing.left), Cow::Owned(data));
-            // A write that compresses has filters off to put its own in their
-            // place, which is no use where they did as well.
-            let is_kept = self.codings.coding.is_some() && coded.data.len() >= stream.data.len();
-            (!is_kept).then_some(coded)
-        });
-        let Coded { dict, stages, data } = undone.unwrap_or_else(|| {
-            let dict = match &stages {
-                Some(stages) if is_restated => restated(&stream.dict, stages.clone(), self.names),
-                _ => stream.dict.clone(),
-            };
-            self.coded(dict, stages, Cow::Borrowed(&stream.data))
-        });
-
-        // A metadata stream that has no filter is there for tools that read no
-        // PDF, and gets none ([`maybe_compress`]).
-        let is_found = !dict.contains_key(Name::FILTER) && is_metadata(&dict, self.names);
-        let is_armoured = self.armours() && !is_found && !is_text(data.as_slice());
-        let made = ReadyStream {
-            is_extended: self.codings.is_extended(stages.as_deref(), self.names),
+        let dict = match &stages {
+            Some(stages) if is_restated => restated(&stream.dict, stages.clone(), self.names),
+            _ => stream.dict.clone(),
+        };
+        let came = Form {
             dict,
-            data,
+            stages,
+            data: Cow::Borrowed(&stream.data),
+        };
+        let undone = undoing.and_then(|undoing| {
+            let undone = undoing.run(num, &stream.data, self)?;
+            Some((undoing, undone))
+        });
+        let form = match undone {
+            Some((undoing, undone)) => self.anew(came, &undoing, undone),
+            None => self.coded(came),
+        };
+
+        let is_armoured = self.is_put_in_digits(&form);
+        let made = ReadyStream {
+            is_extended: self.codings.is_extended(form.stages.as_deref(), self.names),
+            dict: form.dict,
+            data: form.data.into_owned(),
             clear,
         };
-        match stages.filter(|_| is_armoured) {
+        match form.stages.filter(|_| is_armoured) {
             Some(stages) => made.armoured(stages, self.names),
             None => made,
         }
     }
 
-    /// `data` under `dict`, compressed as [`maybe_compress`] compresses it.
-    /// `stages` are the filters `dict` has, where they were read.
-    fn coded(&self, mut dict: Dict, stages: Option<Vec<Stage>>, data: Cow<'_, [u8]>) -> Coded {
-        let is_bare = !dict.contains_key(Name::FILTER);
-        let data = maybe_compress(data, &mut dict, self.names, self.codings.coding);
-        let ours = dict.get_name(Name::FILTER).filter(|_| is_bare);
-        let stages = match is_bare {
-            true => Some(ours.into_iter().map(Stage::plain).collect()),
-            false => stages,
+    /// `form`, compressed as [`maybe_compress`] compresses it.
+    fn coded<'d>(&self, form: Form<'d>) -> Form<'d> {
+        if form.dict.contains_key(Name::FILTER) {
+            return form;
+        }
+        let bare = Form {
+            stages: Some(Vec::new()),
+            ..form
         };
-        Coded { dict, stages, data }
+        let mut dict = bare.dict.clone();
+        let data = maybe_compress(&bare.data, &mut dict, self.names, self.codings.coder);
+        let Some(ours) = dict.get_name(Name::FILTER) else {
+            return bare;
+        };
+        let coded = Form {
+            dict,
+            stages: Some(vec![Stage::plain(ours)]),
+            data: Cow::Owned(data.into_owned()),
+        };
+        // Which may be longer in digits than text is that needs none, and in a
+        // save that takes the shortest form of each stream ([`Making::anew`])
+        // is so with its filter's name counted.
+        let counts_all = self.armours() || self.codings.undoing.is_some();
+        match counts_all && self.size(&coded) >= self.size(&bare) {
+            true => bare,
+            false => coded,
+        }
+    }
+
+    /// The stream that `came`, with what `undoing` undoes of its filters off
+    /// it: `undone` as it is, and in a write that compresses the shortest of
+    /// that, of the same coded, and of the rows it was predicted from coded
+    /// under the predictor it had. What it came as stays where none of them is
+    /// shorter.
+    ///
+    /// The filter goes where the ones it replaces were: before a codec, which
+    /// is not coded that came with nothing before it. Metadata that had a
+    /// filter is given one, and metadata that had none is not
+    /// ([`maybe_compress`]).
+    fn anew<'d>(&self, came: Form<'d>, undoing: &Undoing, undone: Undone) -> Form<'d> {
+        let source = came.dict.clone();
+        let under = |stages: Vec<Stage>, data: Vec<u8>| Form {
+            dict: restated(&source, stages.clone(), self.names),
+            stages: Some(stages),
+            data: Cow::Owned(data),
+        };
+        let Some(coder) = self.codings.coder else {
+            return under(undoing.left.clone(), undone.data);
+        };
+        let coded = |data: &[u8], parms: Object| {
+            let (data, filter) = coder.code(data);
+            let name = self.names.intern(filter);
+            let ours = Stage { name, parms };
+            under(behind(ours, undoing.left.clone(), self.names), data)
+        };
+
+        let mut least = self.size(&came);
+        let mut shortest = came;
+        let mut offer = |form: Form<'d>| {
+            let size = self.size(&form);
+            if size < least {
+                (least, shortest) = (size, form);
+            }
+        };
+        if let Some((rows, parms)) = undone.rows {
+            offer(coded(&rows, parms));
+        }
+        let is_bare = undoing.left.is_empty() && !is_metadata(&source, self.names);
+        if undoing.undoes() || is_bare {
+            offer(coded(&undone.data, Object::Null));
+        }
+        offer(under(undoing.left.clone(), undone.data));
+        shortest
+    }
+
+    /// Whether `form` is put in hexadecimal digits. A metadata stream that has
+    /// no filter is there for tools that read no PDF, and gets none
+    /// ([`maybe_compress`]).
+    fn is_put_in_digits(&self, form: &Form<'_>) -> bool {
+        let is_found = !form.dict.contains_key(Name::FILTER) && is_metadata(&form.dict, self.names);
+        self.armours() && form.stages.is_some() && !is_found && !is_text(&form.data)
+    }
+
+    /// How many bytes the file has of `form`: of its dictionary, which says
+    /// what its filters are, and of its data.
+    fn size(&self, form: &Form<'_>) -> usize {
+        let mut dict = Vec::new();
+        Speller::plain(self.names).dict(&mut dict, &form.dict);
+        let data = match self.is_put_in_digits(form) {
+            true => tinker_pdf_filters::ascii_hex_len(form.data.len()),
+            false => form.data.len(),
+        };
+        dict.len().saturating_add(data)
     }
 }
 
 /// A stream under the filters it is written with, but for digits.
-struct Coded {
+struct Form<'d> {
     dict: Dict,
     /// Those filters, where they were read.
     stages: Option<Vec<Stage>>,
-    data: Vec<u8>,
+    data: Cow<'d, [u8]>,
 }
 
 /// What undoing the filters of a file's streams may still add to it
@@ -362,8 +454,8 @@ pub(crate) fn ready_all<'e>(
 
 /// Whether a write compresses on the pool: it compresses at all, and was
 /// asked for threads.
-pub(crate) fn pooled(coding: Option<StreamCoding>, parallelism: Parallelism) -> bool {
-    coding.is_some() && matches!(parallelism, Parallelism::Threads(threads) if threads > 0)
+pub(crate) fn pooled(coder: Option<Coder>, parallelism: Parallelism) -> bool {
+    coder.is_some() && matches!(parallelism, Parallelism::Threads(threads) if threads > 0)
 }
 
 /// How many streams a window of a pooled write holds for each worker it may
@@ -416,7 +508,7 @@ pub(super) fn write_entries(
     let mut any = false;
     let mut room = Room::after(how.making.passes);
     let making = &how.making;
-    let on_pool = pooled(making.codings.coding, how.parallelism);
+    let on_pool = pooled(making.codings.coder, how.parallelism);
     if !on_pool && how.crypt.is_none() {
         for &(num, entry) in entries {
             offsets.push((num, out.len() as u64));
@@ -625,7 +717,13 @@ mod tests {
     use super::*;
     use crate::object::ObjRef;
     use crate::write::{
-        incremental_update_reserving, rewrite, ObjectSet, StreamData, UpdatePlan, WriteOptions,
+        incremental_update_reserving, rewrite, ObjectSet, StreamCoding, UpdatePlan, WriteOptions,
+    };
+
+    /// What a write compresses with that is told no more than to.
+    const FLATE: Coder = Coder {
+        coding: StreamCoding::Flate,
+        effort: tinker_pdf_filters::DeflateLevel::Ratio,
     };
 
     fn names() -> NameTable {
@@ -667,7 +765,7 @@ mod tests {
         let data = vec![0x5Au8; 4096];
 
         let mut bare = Dict::new();
-        let packed = maybe_compress(&data, &mut bare, &table, Some(StreamCoding::Flate));
+        let packed = maybe_compress(&data, &mut bare, &table, Some(FLATE));
         assert!(
             packed.len() < data.len() / 4,
             "an unfiltered stream is compressed: {} bytes",
@@ -686,7 +784,7 @@ mod tests {
             Object::Dict(parms)
         });
         let before = declared.clone();
-        let through = maybe_compress(&data, &mut declared, &table, Some(StreamCoding::Flate));
+        let through = maybe_compress(&data, &mut declared, &table, Some(FLATE));
 
         assert_eq!(through, data, "the bytes are the bytes that were handed in");
         assert_eq!(
@@ -698,10 +796,7 @@ mod tests {
         // rule is the key's presence and never which codec it names.
         let mut dct = Dict::new();
         dct.insert(Name::FILTER, Object::Name(table.intern(b"DCTDecode")));
-        assert_eq!(
-            maybe_compress(&data, &mut dct, &table, Some(StreamCoding::Flate)),
-            data
-        );
+        assert_eq!(maybe_compress(&data, &mut dct, &table, Some(FLATE)), data);
     }
 
     /// **Parameters that belong to no filter are not left for the one the
@@ -978,6 +1073,170 @@ mod tests {
             let (dict, bytes) = made(&table, stream(&table, given, data), &anew, false);
             assert_eq!(dict, wanted, "{given}");
             assert!(bytes == *left, "{given}: {} bytes", bytes.len());
+        }
+    }
+
+    /// `data` in LZW (7.4.4.2), a code for each byte of it, and the table
+    /// cleared before a code would take ten bits.
+    fn lzw(data: &[u8]) -> Vec<u8> {
+        let runs = data
+            .chunks(200)
+            .flat_map(|run| std::iter::once(256).chain(run.iter().map(|byte| u32::from(*byte))));
+        let (mut out, mut held, mut bits) = (Vec::new(), 0u32, 0);
+        for code in runs.chain([257]) {
+            held = (held << 9) | code;
+            bits += 9;
+            while bits >= 8 {
+                bits -= 8;
+                out.push((held >> bits) as u8);
+                held &= (1 << bits) - 1;
+            }
+        }
+        out.push((held << (8 - bits)) as u8);
+        out
+    }
+
+    /// **A stream coded anew takes the shortest form it has**: its data coded,
+    /// or the rows it was predicted from under the same predictor, or its data
+    /// as it is; and the filter goes where the ones it replaces were.
+    #[test]
+    fn a_stream_coded_anew_takes_its_shortest_form() {
+        let table = names();
+        let zlib = tinker_pdf_filters::zlib_compress;
+        let digits = tinker_pdf_filters::ascii_hex_encode;
+        let text = b"0 0 m 100 100 l S ".repeat(40);
+        let unpredicted: Vec<u8> = text
+            .chunks(18)
+            .flat_map(|row| std::iter::once(&0).chain(row).copied())
+            .collect();
+        // Sixty-four rows, each the one before it and one more, which nothing
+        // but the predictor sees.
+        let first = (0..64u32).map(|at| (at.wrapping_mul(2_654_435_761) >> 24) as u8);
+        let mut rows = vec![2];
+        rows.extend(first);
+        for _ in 1..64 {
+            rows.push(2);
+            rows.extend([1; 64]);
+        }
+
+        for (given, data, is_sealed, wanted, left) in [
+            (
+                "<</Filter[/ASCIIHexDecode/FlateDecode]/DecodeParms[null<</Predictor 12/Columns 64>>]>>",
+                digits(&zlib(&rows)),
+                false,
+                "<</Filter /FlateDecode/DecodeParms <</Predictor 12/Columns 64>>>>",
+                zlib(&rows),
+            ),
+            (
+                "<</Filter/LZWDecode/DecodeParms<</EarlyChange 0/Predictor 15/Columns 64>>>>",
+                lzw(&rows),
+                false,
+                "<</Filter /FlateDecode/DecodeParms <</Predictor 15/Colors 1/BitsPerComponent 8/Columns 64>>>>",
+                zlib(&rows),
+            ),
+            (
+                "<</Filter[/ASCIIHexDecode/FlateDecode]/DecodeParms[null<</Predictor 12/Columns 18>>]>>",
+                digits(&zlib(&unpredicted)),
+                false,
+                "<</Filter /FlateDecode>>",
+                zlib(&text),
+            ),
+            // Three bytes are fewer than any filter's name.
+            (
+                "<</Filter/ASCIIHexDecode>>",
+                digits(b"q Q"),
+                false,
+                "<<>>",
+                b"q Q".to_vec(),
+            ),
+            // What a codec codes, where something coded it again.
+            (
+                "<</Filter[/ASCIIHexDecode/DCTDecode]/DecodeParms[null<</ColorTransform 0>>]>>",
+                digits(&text),
+                false,
+                "<</Filter [/FlateDecode /DCTDecode]/DecodeParms [null <</ColorTransform 0>>]>>",
+                zlib(&text),
+            ),
+            (
+                "<</Filter/DCTDecode>>",
+                text.clone(),
+                false,
+                "<</Filter /DCTDecode>>",
+                text.clone(),
+            ),
+            // Metadata, that came with a filter and without one.
+            (
+                "<</Type/Metadata/Filter/ASCIIHexDecode>>",
+                digits(&text),
+                false,
+                "<</Type /Metadata/Filter /FlateDecode>>",
+                zlib(&text),
+            ),
+            (
+                "<</Type/Metadata/Filter/Crypt>>",
+                text.clone(),
+                false,
+                "<</Type /Metadata>>",
+                text.clone(),
+            ),
+            (
+                "<</Filter[/Crypt/ASCIIHexDecode]>>",
+                digits(&text),
+                true,
+                "<</Filter [/Crypt /FlateDecode]>>",
+                zlib(&text),
+            ),
+        ] {
+            let anew = WriteOptions {
+                undo_filters: true,
+                compress: true,
+                ..WriteOptions::default()
+            };
+            let (dict, bytes) = made(&table, stream(&table, given, &data), &anew, is_sealed);
+            assert_eq!(dict, wanted, "{given}");
+            assert!(bytes == left, "{given}: {} bytes", bytes.len());
+
+            let undo = WriteOptions {
+                compress: false,
+                ..anew
+            };
+            let undone = made(&table, stream(&table, given, &data), &undo, is_sealed);
+            let again = made(&table, stream(&table, wanted, &left), &undo, is_sealed);
+            assert!(undone == again, "{given}: the data it codes");
+        }
+    }
+
+    /// In a file that is text a stream is as long as its digits are, so one
+    /// that is text itself stays as it is where compressing it takes less than
+    /// a half off it, whether it came with a filter or with none.
+    #[test]
+    fn what_is_shortest_counts_the_digits_it_takes() {
+        let table = names();
+        let words = |count: usize| -> Vec<u8> {
+            let word = |at: usize| format!("{} ", at.wrapping_mul(2_654_435_761) % 100_000);
+            (0..count).map(word).collect::<String>().into_bytes()
+        };
+        let digits = tinker_pdf_filters::ascii_hex_encode;
+        for (text, is_coded) in [(words(200), false), (words(20).repeat(20), true)] {
+            let zlib = tinker_pdf_filters::zlib_compress(&text);
+            assert!(zlib.len() + 40 < text.len());
+            let anew = WriteOptions {
+                undo_filters: true,
+                compress: true,
+                armour: true,
+                ..WriteOptions::default()
+            };
+            let coded = stream(&table, "<</Filter/ASCIIHexDecode>>", &digits(&text));
+            let bare = stream(&table, "<<>>", &text);
+            let wanted = match is_coded {
+                true => ("<</Filter [/ASCIIHexDecode /FlateDecode]>>", digits(&zlib)),
+                false => ("<<>>", text),
+            };
+            for given in [coded, bare] {
+                let (dict, bytes) = made(&table, given, &anew, false);
+                assert_eq!(dict, wanted.0);
+                assert!(bytes == wanted.1);
+            }
         }
     }
 

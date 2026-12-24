@@ -12,6 +12,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use tinker_pdf::{Document, ObjRef, Object, RenderOptions};
+use tinker_pdf_cos::write::write_object;
+use tinker_pdf_cos::{Dict, Name};
 
 use crate::written_support::{authored, rewritten, Handed, Key, Locked};
 
@@ -130,6 +132,9 @@ pub struct Stored {
     pub filters: Vec<String>,
     pub kind: Option<String>,
     pub raw: Vec<u8>,
+    /// How many bytes they take with its dictionary, as this engine spells
+    /// one, but for its `/Length`.
+    pub len: usize,
 }
 
 /// Every stream of `doc`, by object number.
@@ -151,12 +156,20 @@ pub fn streams(doc: &Document) -> BTreeMap<u32, Stored> {
             Object::Array(chain) => chain.iter().filter_map(named).collect(),
             one => named(one).into_iter().collect(),
         };
+        let mut dict = Dict::new();
+        for (key, value) in stream.dict.iter().filter(|(key, _)| *key != Name::LENGTH) {
+            dict.insert(*key, value.clone());
+        }
+        let mut spelled = Vec::new();
+        write_object(&mut spelled, &Object::Dict(dict), cos.names_table());
+        let raw = cos.stream_raw(at).expect("a stream's bytes");
         out.insert(
             num,
             Stored {
                 filters,
                 kind: named(&cos.resolve_key(&stream.dict, cos.intern(b"Type"))),
-                raw: cos.stream_raw(at).expect("a stream's bytes"),
+                len: spelled.len() + raw.len(),
+                raw,
             },
         );
     }

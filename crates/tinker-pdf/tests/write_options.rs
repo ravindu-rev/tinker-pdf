@@ -7,8 +7,11 @@
 
 use tinker_pdf::write::{save, ContentPolicy, FontPolicy, SaveOptions};
 use tinker_pdf::{
-    BrotliLevel, Document, DocumentEditor, Encryption, ObjRef, Parallelism, StreamCoding,
-    WriteMode, WriteOptions,
+    BilevelCodec, BrotliLevel, ContinuousCodec, DeflateLevel, Document, DocumentEditor, Encryption,
+    ImagePolicy, ImageRecoding, ObjRef, Parallelism, StreamCoding, WriteMode, WriteOptions,
+};
+use tinker_pdf_filters::{
+    ascii_hex_encode, jpeg_encode, zlib_compress_at, JpegOptions, JpegSource, JpegSourceColour,
 };
 
 mod written_support;
@@ -253,6 +256,303 @@ fn every_layout_is_decompressed_and_armoured() {
     }
 }
 
+/// The efforts a save may take, the one that looks furthest last.
+const EFFORTS: [DeflateLevel; 3] = [DeflateLevel::Fast, DeflateLevel::Ratio, DeflateLevel::Dense];
+
+/// The streams compressed anew, with `effort`.
+fn anew(effort: DeflateLevel) -> WriteOptions {
+    WriteOptions {
+        compress: true,
+        effort,
+        ..undone()
+    }
+}
+
+/// Holds that each stream of `written` that is deflated, and not as `was` has
+/// it, says it was with `effort` (RFC 1950 2.2, `FLEVEL`); and answers how many
+/// there are.
+#[track_caller]
+fn deflated_with(label: &str, effort: DeflateLevel, was: &Document, written: &Document) -> usize {
+    let stated = match effort {
+        DeflateLevel::Fast => 0,
+        DeflateLevel::Ratio => 2,
+        DeflateLevel::Dense => 3,
+    };
+    let was: Vec<Vec<u8>> = streams(was)
+        .into_values()
+        .map(|stream| stream.raw)
+        .collect();
+    let mut found = 0;
+    for (num, stream) in streams(written) {
+        let is_deflated = stream
+            .filters
+            .first()
+            .is_some_and(|name| name == "FlateDecode");
+        if is_deflated && !was.contains(&stream.raw) {
+            assert_eq!(stream.raw[1] >> 6, stated, "{label}: object {num}");
+            found += 1;
+        }
+    }
+    found
+}
+
+/// `objects` as a file, the first of them its catalog.
+fn file_of(objects: &[Vec<u8>]) -> Vec<u8> {
+    let mut out = b"%PDF-1.7\n%\xE2\xE3\xCF\xD3\n".to_vec();
+    let mut table = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
+    for (num, object) in (1..).zip(objects) {
+        table += &format!("{:010} 00000 n \n", out.len());
+        out.extend(format!("{num} 0 obj\n").into_bytes());
+        out.extend(object);
+        out.extend(b"\nendobj\n");
+    }
+    let at = out.len();
+    let size = objects.len() + 1;
+    let trailer = format!("trailer\n<</Size {size}/Root 1 0 R>>\nstartxref\n{at}\n%%EOF\n");
+    out.extend((table + &trailer).into_bytes());
+    out
+}
+
+/// A stream under the entries `dict` spells.
+fn stream(dict: &str, data: &[u8]) -> Vec<u8> {
+    let mut out = format!("<<{dict}/Length {}>>\nstream\n", data.len()).into_bytes();
+    out.extend(data);
+    out.extend(b"\nendstream");
+    out
+}
+
+/// `data` in LZW (7.4.4.2), a code for each byte of it, and the table cleared
+/// before a code would take ten bits.
+fn lzw(data: &[u8]) -> Vec<u8> {
+    let codes = data.chunks(200).flat_map(|run| {
+        let run = run.iter().map(|byte| u32::from(*byte));
+        std::iter::once(256).chain(run)
+    });
+    let bits: Vec<bool> = codes
+        .chain([257])
+        .flat_map(|code| (0..9).rev().map(move |bit| code >> bit & 1 == 1))
+        .collect();
+    let byte = |bits: &[bool]| {
+        let set = bits.iter().enumerate().filter(|(_, bit)| **bit);
+        set.map(|(at, _)| 0x80 >> at).sum()
+    };
+    bits.chunks(8).map(byte).collect()
+}
+
+/// A page of one picture, coded in each of the ways that no committed document
+/// has one coded: under the predictors a filter takes, given in the dictionary
+/// or in an object that several share, and in a codec that another filter
+/// codes again.
+fn coded_in_every_way() -> Source {
+    const SIDE: usize = 64;
+    // Each row is the one before it, a step lighter, which only a predictor
+    // sees.
+    let sample = |row: usize, column: usize| {
+        (column.wrapping_mul(2_654_435_761) >> 24) as u8 / 2 + row as u8
+    };
+    let samples: Vec<u8> = (0..SIDE * SIDE)
+        .map(|at| sample(at / SIDE, at % SIDE))
+        .collect();
+    let mut up = Vec::new();
+    let mut across = Vec::new();
+    for (at, row) in samples.chunks(SIDE).enumerate() {
+        let above = |column: usize| match at {
+            0 => 0,
+            _ => sample(at - 1, column),
+        };
+        up.push(2);
+        up.extend(
+            row.iter()
+                .enumerate()
+                .map(|(at, s)| s.wrapping_sub(above(at))),
+        );
+        let before = std::iter::once(&0).chain(row);
+        across.extend(
+            row.iter()
+                .zip(before)
+                .map(|(s, before)| s.wrapping_sub(*before)),
+        );
+    }
+    let deflated = |data: &[u8]| zlib_compress_at(data, DeflateLevel::Fast);
+    let jpeg = JpegSource {
+        width: SIDE as u32,
+        height: SIDE as u32,
+        colour: JpegSourceColour::Gray,
+        stride: SIDE,
+        data: &samples,
+    };
+    let jpeg = jpeg_encode(&jpeg, &JpegOptions::default()).expect("a JPEG");
+    // One with what a coder of streams takes out of it: an application's
+    // segment (T.81 B.2.4.6), which no decoder of images reads.
+    let note = [
+        &[0xFF, 0xD8, 0xFF, 0xEF, 0x03, 0xEA][..],
+        &[b' '; 1000],
+        &jpeg[2..],
+    ]
+    .concat();
+
+    let ways: Vec<(&str, Vec<u8>)> = vec![
+        ("", samples.clone()),
+        ("/Filter/ASCIIHexDecode", ascii_hex_encode(&samples)),
+        (
+            "/Filter/FlateDecode/DecodeParms<</Predictor 15/Columns 64>>",
+            deflated(&up),
+        ),
+        (
+            "/Filter[/ASCIIHexDecode/FlateDecode]/DecodeParms[null 5 0 R]",
+            ascii_hex_encode(&deflated(&up)),
+        ),
+        ("/Filter 4 0 R/DecodeParms 5 0 R", lzw(&up)),
+        (
+            "/Filter[/LZWDecode]/DP[<</Predictor 2/Columns 64/EarlyChange 0>>]",
+            lzw(&across),
+        ),
+        ("/Filter/DCTDecode", jpeg.clone()),
+        ("/Filter[/FlateDecode/DCTDecode]", deflated(&jpeg)),
+        (
+            "/Filter[/ASCIIHexDecode/DCTDecode]",
+            ascii_hex_encode(&note),
+        ),
+    ];
+    let first = 7;
+    let mut content = String::new();
+    let mut named = String::new();
+    let mut images = Vec::new();
+    for (at, (coded, data)) in ways.iter().enumerate() {
+        content += &format!("q 60 0 0 60 {} 20 cm /I{at} Do Q\n", 20 + 70 * at);
+        named += &format!("/I{at} {} 0 R", first + at);
+        let image = "/Type/XObject/Subtype/Image/Width 64/Height 64/BitsPerComponent 8";
+        images.push(stream(
+            &format!("{image}/ColorSpace/DeviceGray{coded}"),
+            data,
+        ));
+    }
+    let width = 20 + 70 * ways.len();
+    let page = format!(
+        "<</Type/Page/Parent 2 0 R/MediaBox[0 0 {width} 100]/Contents 6 0 R\
+         /Resources<</XObject<<{named}>>>>>>"
+    );
+    let mut objects = vec![
+        b"<</Type/Catalog/Pages 2 0 R>>".to_vec(),
+        b"<</Type/Pages/Kids[3 0 R]/Count 1>>".to_vec(),
+        page.into_bytes(),
+        b"/LZWDecode".to_vec(),
+        b"<</Predictor 12/Columns 64>>".to_vec(),
+        stream("", content.as_bytes()),
+    ];
+    objects.append(&mut images);
+    Source::of("a picture coded in every way", file_of(&objects))
+}
+
+/// **A document compressed anew is the document it was, and no stream of it is
+/// longer**, whatever the effort; and of all of them together a save writes the
+/// less the further it looks. Every committed document, and one of the shapes
+/// none of them has.
+#[test]
+fn recompression_and_effort() {
+    let mut totals = [0; EFFORTS.len()];
+    let committed = committed().into_iter().map(|name| Source::open(&name));
+    for source in committed.chain(std::iter::once_with(coded_in_every_way)) {
+        let was = streams(&source.doc);
+        let mut sizes = Vec::new();
+        for (effort, total) in EFFORTS.into_iter().zip(&mut totals) {
+            let how = format!("compressed anew, {effort:?}");
+            let (bytes, written) = source.saved(&how, &anew(effort));
+            deflated_with(
+                &format!("{}, {how}", source.name),
+                effort,
+                &source.doc,
+                &written,
+            );
+            for (num, is) in streams(&written) {
+                let what = format!("{}, {how}: object {num}", source.name);
+                assert!(is.len <= was[&num].len, "{what} is longer");
+                // An image codec's are samples, which the pages show.
+                if !is.filters.iter().any(|name| name == "DCTDecode") {
+                    let at = ObjRef::new(num, 0);
+                    let data = |doc: &Document| doc.cos().stream_decoded(at).expect("its data");
+                    assert!(data(&written) == data(&source.doc), "{what}: its data");
+                }
+            }
+            sizes.push(format!("{effort:?} {}", bytes.len()));
+            *total += bytes.len();
+        }
+        println!(
+            "{}: {} bytes, {}",
+            source.name,
+            source.bytes.len(),
+            sizes.join(", ")
+        );
+    }
+    let [fast, ratio, dense] = totals;
+    println!("all of them: Fast {fast}, Ratio {ratio}, Dense {dense}");
+    assert!(dense < ratio && ratio < fast);
+}
+
+/// **The effort is what every stream a save deflates is deflated with**: in
+/// each layout and its containers, in an update, and in the images a policy
+/// has coded anew.
+#[test]
+fn every_stream_a_save_deflates_takes_its_effort() {
+    for name in SHAPED {
+        let source = Source::open(name);
+        for effort in [DeflateLevel::Fast, DeflateLevel::Dense] {
+            for (layout, options) in layouts() {
+                let options = WriteOptions {
+                    compress: true,
+                    effort,
+                    ..options
+                };
+                let how = format!("{layout}, {effort:?}");
+                let (_, written) = source.saved(&how, &options);
+                let label = format!("{name}, {how}");
+                let found = deflated_with(&label, effort, &source.doc, &written);
+                assert!(found > 0, "{label}: there is something to deflate");
+            }
+        }
+    }
+
+    let source = Source::open("crates/tinker-pdf/tests/epub/pandoc-plates.epub");
+    for effort in EFFORTS {
+        let mut editor = source.doc.editor();
+        let all = streams(&source.doc);
+        let (first, _) = all.first_key_value().expect("a stream");
+        let first = ObjRef::new(*first, 0);
+        let dict = editor
+            .get(first)
+            .and_then(|object| object.as_dict().cloned());
+        assert!(editor.put_dict_stated(first, dict.expect("its dictionary")));
+        let update = WriteOptions {
+            mode: WriteMode::Incremental,
+            ..anew(effort)
+        };
+        let how = format!("an update, {effort:?}");
+        let (_, written) = source.saved_from(&mut editor, &how, &update);
+        deflated_with(&how, effort, &source.doc, &written);
+
+        let recoding = ImageRecoding::new(ContinuousCodec::Flate, BilevelCodec::Keep);
+        let options = SaveOptions {
+            images: ImagePolicy::Recode(recoding),
+            ..by(WriteOptions {
+                effort,
+                ..WriteOptions::default()
+            })
+        };
+        let picture = coded_in_every_way();
+        let saved = save(&mut picture.doc.editor(), &options);
+        let how = format!("images coded in Flate, {effort:?}");
+        let written = picture.written(&how, saved.bytes);
+        let found = deflated_with(&how, effort, &picture.doc, &written);
+        let report = saved.images.report().expect("the pass ran");
+        assert_eq!(found, report.recoded.len(), "{how}");
+        assert!(found > 0, "{how}: there is one that Flate makes smaller");
+        assert!(
+            shown_at(&written, 96.0) == shown_at(&picture.doc, 96.0),
+            "{how}"
+        );
+    }
+}
+
 /// **An update has undone, and as text, what it writes**, which is what was
 /// edited: the file before it is what it was, an image it does not write is in
 /// its codec still, and one that was put in is in none.
@@ -315,63 +615,72 @@ fn a_save_on_threads_is_decompressed_the_same() {
 /// **The content pass measures what the save writes**
 /// ([`tinker_pdf::MinifiedStream`]): of each stream it writes in fewer bytes,
 /// `before` is what the same save writes of it without the pass, and `after`
-/// what it writes with it, whatever the save does with the filters.
+/// what it writes with it, whatever the save does with the filters. One of the
+/// documents has streams too short for a filter to make its name worth, and
+/// one long ones.
 #[test]
 fn content_is_measured_as_the_save_writes_it() {
-    let name = "crates/tinker-pdf/tests/xps/wpf-three-pages.xps";
-    let source = Source::open(name);
-    let plain = WriteOptions::default;
-    let compressed = WriteOptions {
+    let sources = [
+        "crates/tinker-pdf/tests/xps/wpf-three-pages.xps",
+        "crates/tinker-pdf/tests/xps/gs-gradients.xps",
+    ]
+    .map(Source::open);
+    let compressed = || WriteOptions {
         compress: true,
-        ..plain()
+        ..WriteOptions::default()
     };
-    let stored = save(&mut source.doc.editor(), &by(compressed.clone())).bytes;
-    let stored = Document::open(stored).expect("it opens");
-    for (what, write) in [
-        ("as it is", plain()),
-        ("compressed", compressed.clone()),
+    let ways = [
+        ("as it is", WriteOptions::default()),
+        ("as text", armoured(WriteOptions::default())),
+        ("compressed", compressed()),
+        ("compressed, as text", armoured(compressed())),
         ("undone", undone()),
+        ("compressed anew", anew(DeflateLevel::Ratio)),
         (
-            "undone and compressed",
-            WriteOptions {
-                compress: true,
-                ..undone()
-            },
+            "compressed anew, looking further",
+            anew(DeflateLevel::Dense),
         ),
         (
-            "undone and in Brotli",
+            "compressed anew, as text",
+            armoured(anew(DeflateLevel::Fast)),
+        ),
+        (
+            "anew in Brotli",
             WriteOptions {
                 coding: StreamCoding::Brotli(BrotliLevel::Ratio),
-                compress: true,
-                ..undone()
+                ..anew(DeflateLevel::Ratio)
             },
         ),
-    ] {
-        for (of, doc) in [("plain", &source.doc), ("compressed", &stored)] {
-            let what = format!("{of} content, {what}");
-            let kept = save(&mut doc.editor(), &by(write.clone()));
-            let minified = save(
-                &mut doc.editor(),
-                &SaveOptions {
-                    content: ContentPolicy::Minify,
-                    ..by(write.clone())
-                },
-            );
-            let (before, after) = (
-                streams(&authored(&what, kept.bytes)),
-                streams(&authored(&format!("{what}, minified"), minified.bytes)),
-            );
-            let report = minified.content.report().expect("the pass ran");
-            assert!(
-                !report.minified.is_empty(),
-                "{what}: there is some to write"
-            );
-            for done in &report.minified {
-                let num = done.stream.num;
-                let is = (before[&num].raw.len(), after[&num].raw.len());
-                assert_eq!((done.before, done.after), is, "{what}, object {num}");
-                assert!(done.after < done.before, "{what}, object {num}");
+    ];
+    for (what, write) in ways {
+        let mut found = 0;
+        for source in &sources {
+            let stored = save(&mut source.doc.editor(), &by(compressed())).bytes;
+            let stored = Document::open(stored).expect("it opens");
+            for (of, doc) in [("plain", &source.doc), ("compressed", &stored)] {
+                let what = format!("{}, {of} content, {what}", source.name);
+                let kept = save(&mut doc.editor(), &by(write.clone()));
+                let minified = save(
+                    &mut doc.editor(),
+                    &SaveOptions {
+                        content: ContentPolicy::Minify,
+                        ..by(write.clone())
+                    },
+                );
+                let (before, after) = (
+                    streams(&authored(&what, kept.bytes)),
+                    streams(&authored(&format!("{what}, minified"), minified.bytes)),
+                );
+                let report = minified.content.report().expect("the pass ran");
+                found += report.minified.len();
+                for done in &report.minified {
+                    let num = done.stream.num;
+                    let is = (before[&num].raw.len(), after[&num].raw.len());
+                    assert_eq!((done.before, done.after), is, "{what}, object {num}");
+                    assert!(done.after < done.before, "{what}, object {num}");
+                }
             }
         }
+        assert!(found > 0, "{what}: there is some to write");
     }
 }

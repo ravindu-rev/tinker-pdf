@@ -221,6 +221,8 @@ pub use tiff_embed::{tiff_image, tiff_image_directory, tiff_pages, TiffImageData
 pub use tinker_pdf_crypto::EntropySource;
 /// How hard [`StreamCoding::Brotli`] works for a smaller stream.
 pub use tinker_pdf_filters::BrotliLevel;
+/// How hard [`StreamCoding::Flate`] does ([`WriteOptions::effort`]).
+pub use tinker_pdf_filters::DeflateLevel;
 pub use tinker_pdf_pool::Parallelism;
 pub use transition::{
     PageTransition, TransitionDirection, TransitionLines, TransitionMotion, TransitionStyle,
@@ -237,6 +239,8 @@ pub use viewer::{
 pub use warn::{CalculatorToken, MultipleMasterInstance, Warning, WarningKind, WarningSink};
 pub use webp_embed::webp_image;
 pub use work::{Counter, Stats, Work};
+#[doc(hidden)]
+pub use write::Coder;
 pub use write::{
     Encryption, ObjectSet, StreamCoding, StreamData, WriteMode, WriteOptions, Written,
 };

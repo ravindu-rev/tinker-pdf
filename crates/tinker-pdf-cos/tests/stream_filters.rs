@@ -17,7 +17,10 @@ use tinker_pdf_cos::{
     AuthLevel, CosDocument, Dict, DocumentBuilder, DocumentEditor, Encryption, Name, ObjRef,
     Object, Parallelism, StreamData, WriteMode, WriteOptions,
 };
-use tinker_pdf_filters::{ascii_hex_encode, brotli_compress, zlib_compress, BrotliLevel};
+use tinker_pdf_filters::{
+    apply_chain, ascii_hex_encode, brotli_compress, zlib_compress, zlib_compress_at, BrotliLevel,
+    ChainOutput, DeflateLevel, Filter, FilterSpec, Limits,
+};
 
 /// A stream of the document each test saves.
 struct Held {
@@ -73,6 +76,14 @@ fn held() -> Vec<Held> {
         let rows = data.chunks(20).map(|row| [&[0u8][..], row].concat());
         rows.collect::<Vec<_>>().concat()
     };
+    // Rows that are each the one before and one more, which nothing but their
+    // predictor sees.
+    let mut stepped = vec![2u8];
+    stepped.extend(&noise[..20]);
+    stepped.extend([&[2u8][..], &[1; 20]].concat().repeat(39));
+    let steps: Vec<u8> = (0..40u8)
+        .flat_map(|step| noise[..20].iter().map(move |b| b.wrapping_add(step)))
+        .collect();
     let flate = zlib_compress(&text);
     let cut_short = flate[..flate.len() / 2].to_vec();
     let brotli = brotli_compress(&text, BrotliLevel::Dense);
@@ -128,6 +139,15 @@ fn held() -> Vec<Held> {
         },
         untouched("what nothing here decodes", &["TheirDecode"], noise),
         untouched("what is cut short", &["FlateDecode"], cut_short),
+        Held {
+            parms: &[&[("Predictor", 12), ("Columns", 20)]],
+            ..all_undone(
+                "what only its predictor makes short",
+                &["FlateDecode"],
+                zlib_compress_at(&stepped, DeflateLevel::Fast),
+                steps,
+            )
+        },
     ]
 }
 
@@ -358,13 +378,30 @@ fn a_save_that_undoes_filters_leaves_the_data() {
     });
 }
 
+/// `stored` with the filters of `names` undone that are none of an image's.
+fn undone(stored: &[u8], names: &[String]) -> Vec<u8> {
+    let filters = names.iter().filter_map(|name| match name.as_str() {
+        "FlateDecode" => Some(Filter::Flate),
+        "BrotliDecode" => Some(Filter::Brotli),
+        "ASCIIHexDecode" => Some(Filter::AsciiHex),
+        _ => None,
+    });
+    let chain: Vec<FilterSpec> = filters.map(FilterSpec::new).collect();
+    match apply_chain(stored, &chain, &Limits::new(1 << 20)) {
+        Ok(ChainOutput::Bytes(undone)) if undone.complete => undone.data,
+        other => panic!("{names:?}: {other:?}"),
+    }
+}
+
 /// **A save that undoes and compresses writes no stream longer than it was**,
-/// and each holds what it held; on four threads, the same bytes.
+/// and each holds what it held: what an image codec coded too, which another
+/// coded again before. On four threads, the same bytes.
 #[test]
 fn a_save_that_compresses_anew_lengthens_nothing() {
     let anew = WriteOptions {
         undo_filters: true,
         compress: true,
+        effort: DeflateLevel::Dense,
         ..WriteOptions::default()
     };
     let brotli = WriteOptions {
@@ -379,7 +416,8 @@ fn a_save_that_compresses_anew_lengthens_nothing() {
                 let decoded = doc.stream_decoded(is.at);
                 match was.left {
                     [_, []] => assert!(decoded.expect("it decodes") == was.plain, "{what}"),
-                    _ => assert!([&was.data, &was.plain].contains(&&is.stored), "{what}"),
+                    _ if is.stored == was.data => {}
+                    _ => assert!(undone(&is.stored, &is.filters) == was.plain, "{what}"),
                 }
             }
         });

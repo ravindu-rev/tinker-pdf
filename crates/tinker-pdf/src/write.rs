@@ -231,7 +231,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use tinker_pdf_cos::{limits, DocumentEditor, FullOpen, WriteMode, WriteOptions};
+use tinker_pdf_cos::{limits, Coder, DocumentEditor, FullOpen, WriteMode, WriteOptions};
 
 pub use crate::embed::{
     EmbedReport, EmbedWarning, EmbeddedFont, EmbeddedFormat, FontEmbedding, LeftFont, LeftReason,
@@ -811,7 +811,13 @@ pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
     let images = match &options.images {
         ImagePolicy::Keep => ImageOutcome::Kept,
         ImagePolicy::Recode(recoding) => {
-            let report = crate::recode::apply(editor, recoding, work.as_ref(), options.parallelism);
+            let report = crate::recode::apply(
+                editor,
+                recoding,
+                options.write.effort,
+                work.as_ref(),
+                options.parallelism,
+            );
             match options.write.mode {
                 WriteMode::Rewrite => ImageOutcome::Recoded(report),
                 WriteMode::Incremental => ImageOutcome::RecodedButTheOriginalsRemain(report),
@@ -875,7 +881,7 @@ pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
                 subset::Asked {
                     convert: options.type1 == Type1Programs::Convert,
                     unify: options.unify_fonts,
-                    compress: options.write.compress,
+                    coder: Coder::of(&options.write),
                 },
             );
             match options.write.mode {
@@ -911,11 +917,12 @@ pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
 
 /// Options for [`append`].
 ///
-/// The two [`WriteOptions`] fields an update section reads, and whether to
-/// count the reopen. Nothing else `WriteOptions` holds applies to an update:
-/// its layout, version, containers and encryption are the document's, and it
-/// collects and merges nothing, so a field here the call did not read would
-/// be a flag that lies.
+/// The two [`WriteOptions`] fields that an edit asks for which is shown as it
+/// is made, and whether to count the reopen. An update that is to be written by
+/// the others that one reads — its effort, its filters undone, as text — is
+/// [`DocumentEditor::save_update`]'s. The rest do not apply to an update: its
+/// layout, version, containers and encryption are the document's, and it
+/// collects and merges nothing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AppendOptions {
     /// Compress the streams the update carries that the caller has not

@@ -10,6 +10,7 @@ use crate::resolve::Resolve;
 use crate::work::Work;
 use crate::write::{self, ObjectSet, StreamData, WriteMode, WriteOptions, Written};
 use tinker_pdf_crypto::Permissions;
+use tinker_pdf_filters::DeflateLevel;
 
 /// Every indirect reference inside `value`, not following any, nested no
 /// deeper than [`limits::MAX_NEST_DEPTH`].
@@ -355,7 +356,7 @@ impl DocumentEditor {
         if self.is_as_rolled_back() {
             return Vec::new();
         }
-        let parts = self.update_parts();
+        let parts = self.update_to_write(options);
         let key = self.doc.file_key();
         let cipher = key.as_ref().map(|key| write::InheritedCipher { key });
         write::update_section_reserving(
@@ -376,6 +377,29 @@ impl DocumentEditor {
             },
         )
         .0
+    }
+
+    /// What a save by `options` makes of `stream` before its cipher seals it:
+    /// rid of its filters, coded and in digits, as they ask.
+    ///
+    /// Plumbing, for a pass of a save that measures what the save will write. A
+    /// save makes nothing more of what this made.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn as_written(&self, stream: StreamData, options: &WriteOptions) -> StreamData {
+        let names = self.doc.names_table();
+        let enclosing = match options.mode {
+            WriteMode::Rewrite => write::Enclosing::of_a_rewrite(options.encryption.is_some()),
+            WriteMode::Incremental => write::Enclosing::of_an_update(&self.doc),
+        };
+        write::Making {
+            names,
+            codings: write::Codings::of_a_stream(options, names),
+            enclosing,
+            lookup: self,
+            passes: write::Passes::counting(self.work.as_deref()),
+        }
+        .alone(stream)
     }
 
     /// The numbers of the objects [`DocumentEditor::save_update`]'s section
@@ -465,7 +489,7 @@ impl DocumentEditor {
                 // revision's trailer does not bring it back; over a document
                 // the repair scanner rebuilt, the section states every object
                 // and chains to nothing (`update_parts`).
-                let parts = self.update_parts();
+                let parts = self.update_to_write(options);
                 // 7.6.2: the update is sealed with the key the document was
                 // opened with, because it appends into a file whose /Encrypt
                 // still stands. An unencrypted document, or one never
@@ -656,9 +680,8 @@ impl DocumentEditor {
     /// no `/Prev`, and it gives a document that has no catalog one
     /// ([`DocumentEditor::catalog_stated`]), since no earlier table places a
     /// root for it.
-    pub(super) fn update_parts(&self) -> UpdateParts {
+    fn update_parts(&self) -> UpdateParts {
         let mut set = self.changed_set();
-        self.without_extension(&mut set);
         let mut trailer = self.update_trailer();
         if self.doc.ladder_level() != crate::LadderLevel::Rescan {
             return UpdateParts {
@@ -696,13 +719,22 @@ impl DocumentEditor {
         }
     }
 
+    /// [`DocumentEditor::update_parts`], with no stream among them that the
+    /// document would have to say more of itself for
+    /// ([`DocumentEditor::without_extension`]).
+    pub(super) fn update_to_write(&self, options: &WriteOptions) -> UpdateParts {
+        let mut parts = self.update_parts();
+        self.without_extension(&mut parts.set, options.effort);
+        parts
+    }
+
     /// Codes with Flate each stream of `set` that came with the filter of an extension
     /// the document does not declare, as a page brought from one that does has them.
     ///
     /// An update cannot declare the extension itself: it follows a header it cannot
     /// raise, and 7.12.3 has the version an extension extends no later than the
     /// header's. A stream whose filters do not undo whole is written as it came.
-    fn without_extension(&self, set: &mut ObjectSet) {
+    fn without_extension(&self, set: &mut ObjectSet, effort: DeflateLevel) {
         let names = &self.doc.names.table;
         // A chain that is an object of its own is read once, however many streams
         // name it.
@@ -730,7 +762,7 @@ impl DocumentEditor {
                 continue;
             };
             let dict = self.with_direct_filters(&stream.dict);
-            if let Some(plain) = write::coding::unextended(stream, &dict, &self.doc) {
+            if let Some(plain) = write::coding::unextended(stream, &dict, &self.doc, effort) {
                 set.insert_stream(num, plain);
             }
         }

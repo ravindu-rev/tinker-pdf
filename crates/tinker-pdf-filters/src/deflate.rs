@@ -4,14 +4,15 @@
 //! (`docs/design/performance.md`, P-04): input is fed in pieces into a window
 //! buffer of two windows, and whole blocks are appended to the caller's output
 //! as they complete, each written stored, fixed-coded or in a dynamic code of
-//! its own (RFC 1951 §3.2.7), whichever is fewest bits. It runs at one of two
-//! levels ([`DeflateLevel`]): fast, greedy over a short chain, for output
-//! written once and read once, a rendered page among them; or ratio, over a
-//! long chain with a lazy step, for documents. [`ZlibDeflater`] wraps it in
-//! RFC 1950's header and a running Adler-32, and [`deflate_at`] and
-//! [`zlib_compress_at`] feed it a whole input at once. [`deflate`] and
-//! [`zlib_compress`], which compress every stream the writer emits, are those
-//! two at the ratio level.
+//! its own (RFC 1951 §3.2.7), whichever is fewest bits. It runs at one of
+//! three levels ([`DeflateLevel`]): fast, greedy over a short chain, for
+//! output written once and read once, a rendered page among them; ratio, over
+//! a long chain with a lazy step, for documents; or dense, over the longest,
+//! for a document that is to be as small as this can make it.
+//! [`ZlibDeflater`] wraps it in RFC 1950's header and a running Adler-32, and
+//! [`deflate_at`] and [`zlib_compress_at`] feed it a whole input at once.
+//! [`deflate`] and [`zlib_compress`] are those two at the ratio level, which
+//! is the one the writer compresses streams at unless it is asked for another.
 //!
 //! **Arrival is not an input** (ruling 4). A block ends at
 //! [`BLOCK_SYMBOLS`] symbols or at the end of the input, a position is
@@ -32,12 +33,14 @@ const MAX_MATCH: usize = 258;
 /// The shortest match worth emitting: a shorter one costs more than the
 /// literals it replaces.
 const MIN_MATCH: usize = 3;
-/// How many candidates to try per position.
+/// How many candidates the ratio level tries per position.
 ///
 /// The hash chain is ordered nearest-first, and the nearest match encodes in
 /// fewer distance bits, so a cap trades a little ratio for a bound on the
 /// worst case — which matters because the input is attacker-controlled.
-const MAX_CHAIN: usize = 128;
+const RATIO_CHAIN: usize = 128;
+/// How many the dense level tries, whose bound is as fixed and further out.
+const DENSE_CHAIN: usize = 4_096;
 /// Buckets in the match-finder's hash table.
 const HASH_SIZE: usize = 1 << 15;
 /// A table entry that names no position. No offset reaches it: offsets stay
@@ -53,8 +56,8 @@ pub(crate) const LOOKAHEAD: usize = MAX_MATCH + MIN_MATCH + 1;
 const BUFFER: usize = 2 * WINDOW;
 /// The symbols, literals and matches, a block holds before it is written.
 pub(crate) const BLOCK_SYMBOLS: usize = 16_384;
-/// How far back a three-byte match may be at the ratio level: further, its
-/// distance's extra bits cost more than its three literals do.
+/// How far back a three-byte match may be at a level that looks one byte on:
+/// further, its distance's extra bits cost more than its three literals do.
 const TOO_FAR: usize = 4_096;
 /// The longest stored block (RFC 1951 §3.2.4): `LEN` is sixteen bits.
 const STORED_MAX: usize = 65_535;
@@ -259,10 +262,10 @@ impl Adler32 {
 // ---- The streaming deflater -------------------------------------------------
 
 /// How hard a [`Deflater`] looks for matches (`docs/design/performance.md`,
-/// P-04, "The two levels"). Both levels are the same hash-chain LZ77 over the
-/// same window, inserting every position a match covers; they differ in how
-/// far a position searches and whether it looks one byte on. The numbers are
-/// level 1's and level 6's published parameters, taken as numbers.
+/// P-04, "The levels"). Every level is the same hash-chain LZ77 over the same
+/// window, inserting every position a match covers; they differ in how far a
+/// position searches and whether it looks one byte on. The numbers are level
+/// 1's, level 6's and level 9's published parameters, taken as numbers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DeflateLevel {
     /// Greedy: four candidates a position, and a search ends at a match of 8.
@@ -275,6 +278,12 @@ pub enum DeflateLevel {
     /// back than 4 096 bytes is dropped. For documents, written once and read
     /// many times.
     Ratio,
+    /// 4 096 candidates a position, a quarter of them once the match in hand
+    /// reaches 32, and a search ends only at the longest match there is; any
+    /// shorter one is held as the ratio level holds one. A little smaller than
+    /// that level for several times the work, for a document kept or sent more
+    /// often than it is written.
+    Dense,
 }
 
 /// A level's numbers.
@@ -301,10 +310,16 @@ impl DeflateLevel {
                 lazy: 0,
             },
             Self::Ratio => Params {
-                chain: MAX_CHAIN,
+                chain: RATIO_CHAIN,
                 good: 8,
                 nice: 128,
                 lazy: 16,
+            },
+            Self::Dense => Params {
+                chain: DENSE_CHAIN,
+                good: 32,
+                nice: MAX_MATCH,
+                lazy: MAX_MATCH,
             },
         }
     }
@@ -955,11 +970,11 @@ pub struct Deflater {
     start: usize,
     /// The next position to search.
     scan: usize,
-    /// The ratio level's match found at `scan - 1`, held while `scan`
-    /// searches.
+    /// The match a level that looks one byte on found at `scan - 1`, held
+    /// while `scan` searches.
     held: Option<Match>,
-    /// The ratio level's byte at `scan - 1` is not written yet: a literal,
-    /// or the start of the match held.
+    /// Such a level's byte at `scan - 1` is not written yet: a literal, or the
+    /// start of the match held.
     waiting: bool,
     block: Block,
     bits: Bits,
@@ -1053,7 +1068,7 @@ impl Deflater {
         while self.end() - self.scan >= reach {
             match self.level {
                 DeflateLevel::Fast => self.greedy(out),
-                DeflateLevel::Ratio => self.lazy(out),
+                DeflateLevel::Ratio | DeflateLevel::Dense => self.lazy(out),
             }
         }
     }
@@ -1100,9 +1115,9 @@ impl Deflater {
         }
     }
 
-    /// One position at the ratio level: a match held from the position before
-    /// is written unless this one finds a longer, which is held in its place
-    /// and the byte before it written as a literal.
+    /// One position at a level that looks one byte on: a match held from the
+    /// position before is written unless this one finds a longer, which is
+    /// held in its place and the byte before it written as a literal.
     fn lazy(&mut self, out: &mut Vec<u8>) {
         let at = self.scan;
         let in_hand = self.held.map_or(MIN_MATCH - 1, |held| held.len);
@@ -1297,13 +1312,14 @@ impl ZlibDeflater {
     }
 
     /// CMF: deflate with a 32 KiB window. FLG: no dictionary, `FLEVEL` the
-    /// fastest or the default, and check bits making the pair a multiple of
-    /// 31 (RFC 1950 §2.2).
+    /// fastest, the default or the slowest, and check bits making the pair a
+    /// multiple of 31 (RFC 1950 §2.2).
     fn header(&mut self, out: &mut Vec<u8>) {
         if !self.header {
             let flags = match self.level {
                 DeflateLevel::Fast => 0x01,
                 DeflateLevel::Ratio => 0x9C,
+                DeflateLevel::Dense => 0xDA,
             };
             out.extend_from_slice(&[0x78, flags]);
             self.header = true;
@@ -1517,7 +1533,8 @@ mod tests {
 
     // ---- The streaming deflater ---------------------------------------------
 
-    const LEVELS: [DeflateLevel; 2] = [DeflateLevel::Fast, DeflateLevel::Ratio];
+    const LEVELS: [DeflateLevel; 3] =
+        [DeflateLevel::Fast, DeflateLevel::Ratio, DeflateLevel::Dense];
 
     /// A seeded stream of numbers.
     fn seeded(mut state: u64) -> impl FnMut() -> u64 {
@@ -1620,7 +1637,7 @@ mod tests {
 
     /// Random, repetitive and incompressible inputs, each fed whole, a byte at
     /// a time and in random pieces, empty ones among them, give the same bytes
-    /// at both levels however they are fed, and inflate to themselves: raw,
+    /// at every level however they are fed, and inflate to themselves: raw,
     /// and in the zlib wrapper with its checksum read back. Block boundaries
     /// follow the symbols, never the writes (ruling 4).
     #[test]
@@ -1744,6 +1761,7 @@ mod tests {
         let mut ratio = literals(&input[..16]);
         ratio.extend([Literal(b'a'), Matched { len: 10, dist: 12 }, Literal(b'!')]);
         assert_eq!(symbols(input, DeflateLevel::Ratio), ratio);
+        assert_eq!(symbols(input, DeflateLevel::Dense), ratio);
 
         let mut fast = literals(&input[..16]);
         fast.extend([
@@ -1772,12 +1790,59 @@ mod tests {
         want.extend([Matched { len: 4, dist: 10 }]);
         want.extend(literals(b"T!"));
         assert_eq!(symbols(input, DeflateLevel::Ratio), want);
+        assert_eq!(symbols(input, DeflateLevel::Dense), want);
     }
 
-    /// At the ratio level a three-byte match further back than 4 096 bytes
-    /// is dropped and a four-byte one kept; the fast level keeps both.
+    /// `ABCDEFGH` stands far back, and nearer more strings that begin with
+    /// `ABC` than the ratio level tries: it takes the nearest of those, and
+    /// the dense level, which tries them all, the eight.
     #[test]
-    fn the_ratio_level_drops_a_far_three_byte_match() {
+    fn the_dense_level_looks_past_the_candidates_the_ratio_level_tries() {
+        let mut input = b"ABCDEFGH".to_vec();
+        for near in 0..2 * RATIO_CHAIN {
+            input.extend(b"ABC");
+            input.push(b'a' + (near % 26) as u8);
+            input.push(b'0' + (near / 26) as u8);
+        }
+        let far = input.len();
+        input.extend(b"ABCDEFGH!");
+        let whole = Matched { len: 8, dist: far };
+        for (level, finds) in [
+            (DeflateLevel::Fast, false),
+            (DeflateLevel::Ratio, false),
+            (DeflateLevel::Dense, true),
+        ] {
+            assert_eq!(symbols(&input, level).contains(&whole), finds, "{level:?}");
+            let back = inflate_raw(&deflate_at(&input, level), &Limits::new(4_096));
+            assert_eq!(back.data, input, "{level:?}");
+        }
+    }
+
+    /// Four letters, whose every three stand hundreds of times in a window,
+    /// and copies of what came before: the further a level looks, the longer
+    /// its matches and the fewer its bytes.
+    #[test]
+    fn a_level_that_looks_further_writes_less() {
+        let mut next = seeded(23);
+        let mut input = Vec::new();
+        while input.len() < 2 * WINDOW {
+            if next() % 4 == 0 && input.len() > 64 {
+                let from = next() as usize % (input.len() - 32);
+                input.extend_from_within(from..from + 32);
+            } else {
+                input.push(b"ACGT"[(next() % 4) as usize]);
+            }
+        }
+        let len = |level| deflate_at(&input, level).len();
+        let [fast, ratio, dense] = LEVELS.map(len);
+        assert!(dense < ratio && ratio < fast, "{dense}, {ratio}, {fast}");
+    }
+
+    /// At a level that looks one byte on a three-byte match further back than
+    /// 4 096 bytes is dropped and a four-byte one kept; the fast level keeps
+    /// both.
+    #[test]
+    fn a_far_three_byte_match_is_dropped_but_at_the_fast_level() {
         let filler = noise(TOO_FAR + 10, 9)
             .into_iter()
             .map(|byte| b'0' + byte % 10)

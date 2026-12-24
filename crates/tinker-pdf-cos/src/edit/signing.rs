@@ -137,7 +137,7 @@ impl DocumentEditor {
     ) -> Result<Vec<u8>, SignError> {
         let settled = self.without_removed_pages();
         let settled = settled.as_ref().unwrap_or(self);
-        let parts = settled.update_parts();
+        let parts = settled.update_to_write(options);
         let key = self.doc.file_key();
         let cipher = key.as_ref().map(|key| write::InheritedCipher { key });
         let plan = write::UpdatePlan {

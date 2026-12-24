@@ -3144,7 +3144,7 @@ holds one `usize` per input byte, and `deflate` writes a stored copy of the
 whole input beside it to keep the smaller; the PNG writer filters the whole
 image into one buffer, compresses that, and copies the compressed stream into
 its chunks. This section fixes the
-encoder's two levels, the match finder's ring and how its positions are held,
+encoder's levels, the match finder's ring and how its positions are held,
 dynamic-Huffman blocks and each block's choice, the streaming interface and
 the window it keeps, the PNG writer's one pass and its chunks as the deflater
 emits them, A8 and the scratch bound, how the ratio level is held to level
@@ -3152,8 +3152,8 @@ emits them, A8 and the scratch bound, how the ratio level is held to level
 
 ### Scope
 
-- **The two levels** (P-04.3, P-04.4): a ratio level for document writing
-  and a fast level for rendered output.
+- **The levels** (P-04.3, P-04.4): a ratio level for document writing, a fast
+  level for rendered output, and a dense one for a document that asks for it.
 - **The match finder's ring** (P-04.2), and the width of a position.
 - **Dynamic-Huffman blocks** (P-04.4), each written dynamic, fixed or stored.
 - **The streaming interface** (P-04.3), and the window it keeps.
@@ -3170,21 +3170,22 @@ emits them, A8 and the scratch bound, how the ratio level is held to level
 
 ### Design
 
-#### The two levels
+#### The levels
 
-Both are hash-chain LZ77 over the ring below, with the same hash, the same
+Each is hash-chain LZ77 over the ring below, with the same hash, the same
 window and the same insertion of every position a match covers; they differ
 in how far a position searches and whether it looks one byte on. The numbers
-are zlib's published parameters for its levels 6 and 1, taken as numbers:
+are zlib's published parameters for its levels 6, 1 and 9, taken as numbers:
 no outside program runs in the tree or decides a build (ruling 13).
 
 | Level | Chain bound | Search ends at a match of | Lazy step | Used by |
 | --- | --- | --- | --- | --- |
 | **Ratio** | 128, a quarter of it once the match in hand reaches 8 | 128 | a match shorter than 16 is held while the next position searches, and the longer wins (a longer match one byte on is taken, and the byte before it is a literal); a three-byte match more than 4 096 back is dropped | document writing (`zlib_compress`, `deflate`), from P-04.7 |
 | **Fast** | 4 | 8 | none: greedy | rendered output (PNG), from P-04.5, as H-42's default |
+| **Dense** | 4 096, a quarter of it once the match in hand reaches 32 | 258, the longest there is | as the ratio level's, for any match shorter than 258 | a save that asks for it (`WriteOptions::effort`) |
 
-The chain bound is the hostile-input bound `MAX_CHAIN` already argues: the
-input is the caller's, and the bound caps a position's work whatever it is.
+The chain bound is the hostile-input bound: the input is the caller's, and the
+bound caps a position's work whatever it is.
 
 #### The match finder's ring, and the width of a position
 

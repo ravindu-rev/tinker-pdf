@@ -786,15 +786,17 @@ impl DocumentEditor {
         true
     }
 
-    /// How many bytes the data of `r` is as it stands, still encoded; `None` where
+    /// The stream that `r` is as it stands, its data still encoded; `None` where
     /// `r` is no stream that reads.
     ///
-    /// Plumbing, for a pass of a save that measures what it saves.
+    /// Plumbing, for a pass of a save that measures what it saves
+    /// ([`DocumentEditor::as_written`]).
     #[doc(hidden)]
     #[must_use]
-    pub fn stored_len(&self, r: ObjRef) -> Option<usize> {
-        let data = self.stored_data(r).ok()?;
-        data.map(|data| data.len())
+    pub fn stored_stream(&self, r: ObjRef) -> Option<StreamData> {
+        let data = self.stored_data(r).ok()??;
+        let dict = self.get(r)?.as_dict()?.clone();
+        Some(StreamData { dict, data })
     }
 
     /// The data of `r` as it stands, where `r` is a stream: this editor's own,

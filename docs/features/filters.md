@@ -54,12 +54,16 @@ of the input alone, never of how the input was cut into writes (ruling 4):
 block boundaries follow symbol counts, a position is searched only with 262
 bytes ahead of it or at the input's end, and the buffer slides only when it
 is full and more input waits, keeping the window behind the scan. It runs at
-one of two `DeflateLevel`s, which differ in how far a position searches:
+one of three `DeflateLevel`s, which differ in how far a position searches:
 `Fast` is greedy over four candidates, a search ending at a match of 8;
 `Ratio` tries 128, a quarter once the match in hand reaches 8, ends a search
 at 128, holds a match shorter than 16 while the next position searches and
 takes a longer match one byte on, the byte before it a literal, and drops a
-three-byte match further back than 4 096 bytes. `ZlibDeflater` wraps it in
+three-byte match further back than 4 096 bytes; `Dense` does as `Ratio` over
+4 096 candidates, a quarter once the match in hand reaches 32, and settles for
+no match short of 258, the longest there is, without looking one byte on. The
+bound on the candidates is what bounds the work of an input made to have many.
+`ZlibDeflater` wraps it in
 RFC 1950's header and a running Adler-32, and `deflate_at` and
 `zlib_compress_at` feed either one a whole input. LZWDecode (7.4.4) covers 9-to-12-bit variable codes, Clear/EOD and
 both `/EarlyChange` values. Its table keeps each code's prefix code, last
@@ -1421,7 +1425,7 @@ to agree with the decode it stands in for. The encoder half is `deflate`,
 whole-input `deflate_at` and `zlib_compress_at`, each at a `DeflateLevel`,
 `brotli_compress` (takes the input and a `BrotliLevel`),
 `ascii_hex_encode` (takes the input, returns its digits in lines of
-sixty-four), `png_encode` and `png_encode_counted` (the file and a `PngHeld`)
+sixty-four; `ascii_hex_len` says how many bytes those are), `png_encode` and `png_encode_counted` (the file and a `PngHeld`)
 (takes a `PngSource`, returns the file or a `PngEncodeError`),
 `png_encode_samples` (takes a `PngFormat`, a stride and the rows, returns the
 file or a `PngEncodeError`), `PngWriter` (takes a `PngLayout`, or a

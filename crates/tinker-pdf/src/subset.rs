@@ -302,7 +302,7 @@ use tinker_pdf_content::record::{Capture, Event, RecordingDevice};
 use tinker_pdf_content::{interpret, FontSource, Matrix};
 use tinker_pdf_cos::appearance::streams_of;
 use tinker_pdf_cos::{
-    font as cos_font, subset_tag, CosDocument, Dict, DocumentEditor, Name, ObjRef, Object,
+    font as cos_font, subset_tag, Coder, CosDocument, Dict, DocumentEditor, Name, ObjRef, Object,
     PdfString, Resolve, StreamData,
 };
 
@@ -726,17 +726,17 @@ pub(crate) struct Asked {
     pub(crate) convert: bool,
     /// [`crate::write::SaveOptions::unify_fonts`].
     pub(crate) unify: bool,
-    /// Whether the file's streams are compressed, for which the pass measures
-    /// what is smaller.
-    pub(crate) compress: bool,
+    /// What the file's streams are compressed with, where they are, for which
+    /// the pass measures what is smaller.
+    pub(crate) coder: Option<Coder>,
 }
 
 impl Asked {
     /// How many bytes the file has of a stream of `bytes`.
     fn stored(self, bytes: &[u8]) -> usize {
-        match self.compress {
-            true => tinker_pdf_filters::zlib_compress(bytes).len(),
-            false => bytes.len(),
+        match self.coder {
+            Some(coder) => coder.code(bytes).0.len(),
+            None => bytes.len(),
         }
     }
 }
