@@ -212,19 +212,12 @@ FT-29.8, FT-29.9.
 
 701–800: FT-33.1, FT-33.2, FT-33.3, FT-35.1, FT-36.1, FT-36.2, FT-37.1.
 
-801–900: ED-23.1, ED-23.2, ED-23.3, ED-23.4, ED-23.5, ED-29.1, ED-29.2,
-ED-29.3, ED-29.4.
-
-901–1000: ED-36c.1, ED-36c.2, ED-36d.1, ED-36d.2, ED-36d.3, ED-36e.1, ED-36e.2,
-ED-36e.3, ED-36e.4, ED-36e.5, ED-37.6, ED-37.7, ED-37.8, ED-38.1, ED-38.2,
-ED-38.3, ED-40.1, ED-40.2, ED-40.3, AN-07.3, AN-07.4.
-
 1001–1030: SU-12.25, SU-12.26, SU-12.27, SU-12.28, SU-12.29, SU-12.30,
 SU-12.31, SU-12.32, SU-12.33, SU-12.34, SU-12.4, SU-12.11, SU-12.35, SU-12.36,
 SU-12.37, SU-12.38, SU-12.39, SU-12.40, SU-12.22, SU-12.41, SU-12.42, SU-12.43,
 SU-12.44, SU-12.10, SU-12.45, SU-12.46, SU-12.47, SU-12.48, SU-12.50, SU-12.70,
 SU-12.54, SU-12.74, SU-12.56, SU-12.57, SU-12.62, SU-12.58, SU-12.60, SU-12.68,
-SU-12.63, SU-12.65, SU-12.64, SU-12.69.
+SU-12.63, SU-12.65, SU-12.64, SU-12.69, SU-12.67, SU-12.75, SU-12.76.
 
 **The end phase.** First the full test and gate run on every target, each
 failure traced to the step that wrote it and each moved pin decided by
@@ -234,7 +227,7 @@ MS-18.2, K-06.2, K-02.5, MS-13.2, MS-13.3, MS-13.4, MS-13.5b, K-04.12,
 RC-20.16, FT-01.7, FT-01.12, FT-11.10, FT-14.9, FT-30.7, FT-30.9, FT-31.2,
 FT-31.3, ED-04.5b, ED-25.5, ED-38.4, ED-44.7, AN-01.2, K-04.11b, MS-22.2b,
 MS-25.2b, MS-27.2b, K-05.3b, RC-01.9b, ED-01.7b, ED-01.17b, ED-02.15b,
-ED-51.1b.
+ED-51.1b, ED-29.4b.
 
 Then the timing runs, on the named machine with nothing else running:
 
