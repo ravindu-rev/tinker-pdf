@@ -526,6 +526,10 @@ impl DocumentEditor {
     /// the existing content is bracketed with `q`/`Q` before anything is
     /// added — without that, a page whose content ends inside a `q` would
     /// apply its transform to the addition.
+    ///
+    /// Returns `false`, changing nothing, for a page there is not, and for one
+    /// with more content than is read ([`crate::limits::MAX_PAGE_CONTENT`]),
+    /// which would be left without the rest of it.
     pub fn append_content(&mut self, page: u32, operators: &[u8]) -> bool {
         let Some(reference) = self.page_ref(page) else {
             return false;
@@ -534,7 +538,11 @@ impl DocumentEditor {
             return false;
         };
 
-        let existing = self.page_content(reference);
+        let existing = self.joined_contents(reference);
+        if existing.is_cut {
+            return false;
+        }
+        let existing = existing.bytes;
         let mut data = Vec::with_capacity(existing.len() + operators.len() + 8);
         data.extend_from_slice(b"q\n");
         data.extend_from_slice(&existing);
@@ -553,22 +561,6 @@ impl DocumentEditor {
         dict.insert(Name::CONTENTS, Object::Ref(content_ref));
         self.put(reference, Object::Dict(dict));
         true
-    }
-
-    /// A page's current content, joined.
-    fn page_content(&self, reference: ObjRef) -> Vec<u8> {
-        let mut out = Vec::new();
-        for r in self.page_contents(reference) {
-            // An overlay stream is this editor's own work; otherwise the
-            // document's decoded bytes. One reader for both, so that a caller
-            // asking the same question through `stream_bytes` cannot get a
-            // different answer from the one this uses.
-            if let Some(bytes) = self.stream_bytes(r) {
-                out.extend_from_slice(&bytes);
-            }
-            out.push(b'\n');
-        }
-        out
     }
 
     /// The media box of page `index` as this editor has it, for callers

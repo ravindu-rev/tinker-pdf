@@ -16,7 +16,7 @@ content_stream	1485	257	512
 content_text	1475	439	512
 content_tokenizer	327	5	512
 coordinate_system	329	7	512
-cos_document	1223	257	512
+cos_document	2375	1025	512
 cos_object	611	257	512
 cos_syntax	935	257	512
 crypt	332	9	512
@@ -50,7 +50,7 @@ png	359	9	512
 ppmd	363	33	512
 rar	611	257	512
 regex	1277	449	512
-render_page	15877	2049	512
+render_page	17029	2049	512
 render_rewrite	1775	257	512
 render_tile	1197	257	512
 sevenz	4931	2049	512

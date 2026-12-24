@@ -5201,6 +5201,12 @@ fn fuzz_paths() -> Vec<FuzzPath> {
                     2,
                     "a stream decoded, and its filter chain's intermediate",
                 ),
+                buffer(
+                    Value(tinker_pdf_cos::limits::MAX_PAGE_CONTENT as u128),
+                    1,
+                    1,
+                    "a page's content, its streams joined",
+                ),
             ],
         ),
         path(
@@ -5802,6 +5808,12 @@ fn fuzz_paths() -> Vec<FuzzPath> {
                     1,
                     2,
                     "a stream decoded, and its filter chain's intermediate",
+                ),
+                buffer(
+                    Value(tinker_pdf_cos::limits::MAX_PAGE_CONTENT as u128),
+                    1,
+                    1,
+                    "a page's content, its streams joined",
                 ),
                 buffer(
                     Row("MAX_PAGE_PIXELS"),

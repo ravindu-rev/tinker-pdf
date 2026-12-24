@@ -818,8 +818,9 @@ impl<'e> Pass<'e> {
 
     /// The content of `page`: its streams joined, and where each stands.
     fn content(&mut self, page: ObjRef) -> Contents {
+        let doc = self.editor.shared_document();
         let streams = self.editor.page_contents(page);
-        joined(streams, |stream| self.read(stream))
+        Contents::joined(&doc, page, streams, |stream| self.read(stream))
     }
 
     /// The names of page `index`, as the document has them before the pass writes
@@ -934,25 +935,7 @@ impl<'e> Pass<'e> {
 /// The content of `page` as `editor` has it: its streams joined, and where each
 /// stands ([`cos_pages::joined_contents`]).
 pub(crate) fn contents_of(editor: &DocumentEditor, page: ObjRef) -> Contents {
-    joined(editor.page_contents(page), |stream| {
-        editor.stream_bytes(stream)
-    })
-}
-
-/// `streams` joined, each as `read` has it.
-fn joined(streams: Vec<ObjRef>, mut read: impl FnMut(ObjRef) -> Option<Vec<u8>>) -> Contents {
-    let mut joined = Contents::default();
-    for part in streams {
-        let span = read(part).map(|bytes| {
-            let start = joined.bytes.len();
-            joined.bytes.extend_from_slice(&bytes);
-            let end = joined.bytes.len();
-            joined.bytes.push(b'\n');
-            start..end
-        });
-        joined.parts.push((part, span));
-    }
-    joined
+    editor.joined_contents(page)
 }
 
 /// What the tests of the pipeline and of what runs on it build their documents with.

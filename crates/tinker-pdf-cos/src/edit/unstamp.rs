@@ -7,6 +7,7 @@
 //! one `Do` of the name the stamp was registered under, alone in the
 //! marked-content sequence it was given.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 use std::ops::Range;
 
@@ -18,6 +19,7 @@ use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::operators::{Next, Operators};
+use crate::pages::Contents;
 use crate::resolve::Resolve;
 
 /// The stream a stamp drawn over a page puts before the page's own, where
@@ -42,12 +44,13 @@ impl DocumentEditor {
     /// Returns the objects the page names no longer, the form and the streams
     /// that are gone or written anew, for
     /// [`DocumentEditor::delete_unreached`]; or `None`, having changed
-    /// nothing, for a page that does not exist or has no form XObject by that
-    /// name.
+    /// nothing, for a page that does not exist, that has no form XObject by
+    /// that name, or that has more content than is read
+    /// ([`limits::MAX_PAGE_CONTENT`]) and may draw it there too.
     pub fn unstamp(&mut self, page: u32, name: &[u8]) -> Option<Vec<ObjRef>> {
         let (reference, form) = self.stamped(page, name)?;
         let mut gone = vec![form];
-        self.redraw(reference, name, None, &mut gone);
+        self.redraw(reference, name, None, &mut gone)?;
         self.rename(reference, name, None);
         Some(gone)
     }
@@ -66,8 +69,9 @@ impl DocumentEditor {
     ///
     /// Returns the objects the page names no longer, as
     /// [`DocumentEditor::unstamp`] does; or `None`, having changed nothing,
-    /// for a page that does not exist or draws no form XObject by that name,
-    /// for what `stamp_marked` refuses, and for a stamp that the content cuts
+    /// for a page that does not exist, draws no form XObject by that name or
+    /// has more content than is read ([`limits::MAX_PAGE_CONTENT`]), for what
+    /// `stamp_marked` refuses, and for a stamp that the content cuts
     /// where it is drawn, as that of a page does which has been put on larger
     /// paper since: `form` would be cut too. Such a one is taken off with
     /// `unstamp`, and `form` stamped.
@@ -88,7 +92,7 @@ impl DocumentEditor {
             return None;
         }
         let mut gone = Vec::new();
-        if !self.redraw(reference, name, Some(&drawn(&opening, name)), &mut gone) {
+        if !self.redraw(reference, name, Some(&drawn(&opening, name)), &mut gone)? {
             return None;
         }
         let form = self.stood(form, standing);
@@ -210,36 +214,39 @@ impl DocumentEditor {
     /// Writes `with` for the first drawing of the XObject `name` in the
     /// content of `page`, or nothing for it, and nothing for any other.
     /// Returns whether there is one, and adds to `gone` the streams the page
-    /// draws no longer.
+    /// draws no longer; or `None`, having changed nothing, for a page with
+    /// more content than is read.
     fn redraw(
         &mut self,
         page: ObjRef,
         name: &[u8],
         with: Option<&[u8]>,
         gone: &mut Vec<ObjRef>,
-    ) -> bool {
-        let had = self.page_contents(page);
-        let read = had.iter().map(|part| Part {
-            stream: Some(*part),
-            content: self.stream_bytes(*part),
-        });
-        let read: Vec<Part> = read.collect();
-        let cuts = cuts(&read, name);
+    ) -> Option<bool> {
+        let content = self.joined_contents(page);
+        if content.is_cut {
+            return None;
+        }
+        let cuts = cuts(&content, name);
         if cuts.iter().all(Vec::is_empty) {
-            return false;
+            return Some(false);
         }
         let (taken, mut with) = (with.is_none(), with);
-        let mut parts = Vec::with_capacity(read.len());
-        for (part, cuts) in read.into_iter().zip(&cuts) {
+        let mut parts = Vec::with_capacity(content.parts.len());
+        for ((stream, span), cuts) in content.parts.iter().zip(&cuts) {
+            let held = span.clone().and_then(|span| content.bytes.get(span));
             if cuts.is_empty() {
-                parts.push(part);
+                parts.push(Part {
+                    stream: Some(*stream),
+                    content: held.map(Cow::Borrowed),
+                });
                 continue;
             }
-            let left = cut(part.bytes(), cuts, with.take());
+            let left = cut(held.unwrap_or_default(), cuts, with.take());
             if !left.iter().all(|byte| is_space(*byte)) {
                 parts.push(Part {
                     stream: None,
-                    content: Some(left),
+                    content: Some(Cow::Owned(left)),
                 });
             }
         }
@@ -255,11 +262,12 @@ impl DocumentEditor {
         // Only what the page is left with is written.
         let written = |part: Part| match part.stream {
             Some(stream) => stream,
-            None => self.new_content(part.content.unwrap_or_default()),
+            None => self.new_content(part.content.unwrap_or_default().into_owned()),
         };
         let parts: Vec<ObjRef> = parts.into_iter().map(written).collect();
         let kept = crate::sort::set(parts.iter().copied());
-        gone.extend(had.into_iter().filter(|part| !kept.contains(part)));
+        let had = content.parts.iter().map(|(stream, _)| *stream);
+        gone.extend(had.filter(|part| !kept.contains(part)));
 
         if let Some(Object::Dict(mut dict)) = self.get(page) {
             let mut parts = parts.into_iter().map(Object::Ref);
@@ -275,24 +283,20 @@ impl DocumentEditor {
             }
             self.put(page, Object::Dict(dict));
         }
-        true
+        Some(true)
     }
 }
 
 /// One of a page's content streams: the object it is, or none where it is
 /// still to be written, and what it holds, or none where that cannot be read.
-struct Part {
+struct Part<'c> {
     stream: Option<ObjRef>,
-    content: Option<Vec<u8>>,
+    content: Option<Cow<'c, [u8]>>,
 }
 
-impl Part {
-    fn bytes(&self) -> &[u8] {
-        self.content.as_deref().unwrap_or_default()
-    }
-
+impl Part<'_> {
     /// What a stamp over `parts` needs around them.
-    fn bracket(parts: &[Part]) -> Bracket {
+    fn bracket(parts: &[Part<'_>]) -> Bracket {
         let read = parts.iter().map(|part| part.content.as_deref());
         let read = read.collect::<Option<Vec<_>>>();
         read.map_or_else(Bracket::blind, |read| Bracket::of(&read))
@@ -304,7 +308,7 @@ impl Part {
 /// stream that is the closers of what is before it and nothing else. What is
 /// before the `q` may have changed the state, as a `cm` that changes the
 /// page's space does, but leaves nothing open. Returns whether it did.
-fn unbracket(parts: &mut Vec<Part>) -> bool {
+fn unbracket(parts: &mut Vec<Part<'_>>) -> bool {
     let Some((last, before)) = parts.split_last() else {
         return false;
     };
@@ -348,30 +352,31 @@ fn closers(content: &[u8]) -> Option<Vec<&'static [u8]>> {
         .collect()
 }
 
-/// Where each of `parts`, a page's content streams, draws the XObject `name`,
+/// Where each of the streams of a page's `content` draws the XObject `name`,
 /// or some of a drawing that goes on in the next.
-fn cuts(parts: &[Part], name: &[u8]) -> Vec<Vec<Range<usize>>> {
-    let parts: Vec<&[u8]> = parts.iter().map(Part::bytes).collect();
+fn cuts(content: &Contents, name: &[u8]) -> Vec<Vec<Range<usize>>> {
     // 7.8.2: they are one stream, parted between any two tokens.
-    let mut content = Vec::with_capacity(parts.iter().map(|part| part.len() + 1).sum());
-    let mut starts = Vec::with_capacity(parts.len());
-    for part in &parts {
-        starts.push(content.len());
-        content.extend_from_slice(part);
-        content.push(b'\n');
-    }
-    let (drawn, all) = drawings(&content, name);
+    let (drawn, all) = drawings(&content.bytes, name);
+    let spans = content.parts.iter();
+    let spans = spans.map(|(_, span)| span.clone().unwrap_or_default());
     if !all || drawn.is_empty() {
         // Something of it cannot be followed, and it may be nothing of the
         // stream the drawing is in.
-        return parts.iter().map(|part| drawings(part, name).0).collect();
+        let part = |span: Range<usize>| content.bytes.get(span).unwrap_or_default();
+        return spans.map(|span| drawings(part(span), name).0).collect();
     }
-    let within = |(part, start): (&&[u8], &usize)| {
-        let of = |at: usize| at.saturating_sub(*start).min(part.len());
-        let cuts = drawn.iter().map(|drawn| of(drawn.start)..of(drawn.end));
-        cuts.filter(|cut| !cut.is_empty()).collect()
+    let within = |span: Range<usize>| {
+        let of = |at: usize| at.min(span.end).saturating_sub(span.start);
+        // They stand in order, and none in another.
+        let first = drawn.partition_point(|drawn| drawn.end <= span.start);
+        let drawn = drawn.get(first..).unwrap_or_default().iter();
+        let drawn = drawn.take_while(|drawn| drawn.start < span.end);
+        drawn
+            .map(|drawn| of(drawn.start)..of(drawn.end))
+            .filter(|cut| !cut.is_empty())
+            .collect()
     };
-    parts.iter().zip(&starts).map(within).collect()
+    spans.map(within).collect()
 }
 
 /// Where `content` draws the XObject `name`, each with the marked-content

@@ -439,7 +439,7 @@ impl PartsWritten {
         content: &Contents,
         replacements: &[Replacement],
     ) -> Result<PartsWritten, SpliceError> {
-        let Contents { bytes, parts } = content;
+        let Contents { bytes, parts, .. } = content;
         splice::check(bytes.len(), replacements)?;
         // The streams that decode, which are the ones the content is made of.
         let drawn: Vec<(usize, Range<usize>)> = parts

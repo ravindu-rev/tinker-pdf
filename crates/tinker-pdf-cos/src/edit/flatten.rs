@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use super::fields::Fields;
 use super::layers::OwnLayer;
 use super::painting::{paints, Mark, Painting, FORMS};
+use super::stamp::Bracket;
 use super::structure::{Elements, Gone, Now};
 use super::threads::{threads, Id, Kind, Ties};
 use super::{DocumentEditor, StampPlacement};
@@ -103,6 +104,9 @@ pub enum WhyKept {
     NoAppearance,
     /// It is drawn over an annotation that stays, which would be drawn over it.
     Covers,
+    /// Its page has more content than is read ([`crate::limits::MAX_PAGE_CONTENT`]), after
+    /// which nothing would be seen of it.
+    Unread,
 }
 
 /// How many pairs of annotations one flattening compares, for one that is drawn over one
@@ -186,6 +190,8 @@ struct Plan {
     fates: Vec<Fate>,
     /// Those that are on the page no more.
     gone: HashSet<Id>,
+    /// What the content of the page needs around it, where something is painted over it.
+    bracket: Bracket,
 }
 
 impl Plan {
@@ -345,6 +351,7 @@ impl DocumentEditor {
                 members: self.members(&list),
                 fates: Vec::with_capacity(list.len()),
                 gone: HashSet::new(),
+                bracket: Bracket::default(),
             });
             let rotation = self.inherited(&dict, self.intern(b"Rotate"), Object::as_int);
             lists.push((list, rotation.map_or(0, normalize_rotation)));
@@ -359,6 +366,8 @@ impl DocumentEditor {
         let mut compared = MOST_COMPARED;
         for (plan, (list, rotation)) in plans.iter_mut().zip(lists) {
             let mut standing: Vec<Standing> = Vec::new();
+            // Of the page's content, which is read once something is painted over it.
+            let mut bracket = None;
             // Those that show something of their own, and the subordinates of a group.
             let mut alone = HashSet::new();
             for (entry, (id, ties)) in list.iter().zip(&plan.members) {
@@ -401,7 +410,12 @@ impl DocumentEditor {
                 } else if is_blank(self, annotation) {
                     Fate::Painted(None)
                 } else if let Some(appearance) = appearance {
-                    if !policy.covering && covers(appearance.within) {
+                    let over = StampPlacement::Over;
+                    let bracket =
+                        bracket.get_or_insert_with(|| self.bracket_beside(plan.page, over));
+                    if bracket.is_none() {
+                        Fate::Stays(Some(WhyKept::Unread))
+                    } else if !policy.covering && covers(appearance.within) {
                         Fate::Stays(Some(WhyKept::Covers))
                     } else {
                         Fate::Painted(Some(Look {
@@ -433,6 +447,7 @@ impl DocumentEditor {
             }
             go.retain(|id| !stay.contains(id));
             plan.gone = threads(&plan.members, &go, |id| !alone.contains(&id));
+            plan.bracket = bracket.flatten().unwrap_or_default();
         }
         Some((plans, fields))
     }
@@ -503,7 +518,8 @@ impl DocumentEditor {
         let mut content = Vec::new();
         write_name(&mut content, &name);
         content.extend_from_slice(b" Do\n");
-        self.run_beside(plan.page, &content, StampPlacement::Over)
+        let over = (StampPlacement::Over, plan.bracket.clone());
+        self.run_beside(plan.page, &content, over)
     }
 
     /// What the document says of the annotations that `plans` take off their pages beside

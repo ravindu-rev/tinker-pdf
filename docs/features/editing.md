@@ -2976,9 +2976,11 @@ whatever is asked of its layers (`each_policy_keeps_its_survivors`):
 and which of those the policy asks for stay (`kept`), each with its page, its place in
 that page's `/Annots` and the reason: `Signature`, `Link`, `Covers`, `Unseen`, which is
 one that its `/F` hides, whose rectangle or box encloses nothing, or that is made for a
-view of a 3D annotation (13.6.6), and `NoAppearance`, which nothing says the look of;
-`redraw_annotation` gives it one. One in a state that has no picture, as a box that is not
-ticked can be, is flattened to nothing. Where nothing is painted nothing is changed.
+view of a 3D annotation (13.6.6), `Unread`, which is on a page with more content than is
+read ([document model](document-model.md)), and `NoAppearance`, which nothing says the
+look of; `redraw_annotation` gives it one. One in a state that has no picture, as a box
+that is not ticked can be, is flattened to nothing. Where nothing is painted nothing is
+changed.
 
 With an annotation goes what is there only for it
 (`what_is_only_there_for_an_annotation_goes_with_it`): its window; what is made for a view

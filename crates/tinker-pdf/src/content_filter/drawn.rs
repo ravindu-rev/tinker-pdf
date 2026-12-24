@@ -724,7 +724,7 @@ impl Pass<'_> {
         let work = self.editor.work().cloned();
         let read = cos_pages::at_counted(view, index, work.as_deref());
         filter.page(read.as_ref());
-        if read.is_none() || content.parts.iter().any(|(_, span)| span.is_none()) {
+        if read.is_none() || !content.is_whole() {
             let held = filter.begin(How::Page, None);
             filter.ended(held, CameTo::Unread(page), None);
         }

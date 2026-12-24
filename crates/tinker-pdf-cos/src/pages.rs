@@ -1291,26 +1291,102 @@ pub struct Contents {
     pub bytes: Vec<u8>,
     /// Every stream `/Contents` names, in order, with the bytes of
     /// [`Contents::bytes`] it decoded to, the line feed after them left out;
-    /// `None` for one that does not decode, which a page draws without.
+    /// `None` for one that does not decode or was not read, which a page draws
+    /// without.
     pub parts: Vec<(ObjRef, Option<Range<usize>>)>,
+    /// Whether the streams from some place on were not read, there being more
+    /// in them than [`limits::MAX_PAGE_CONTENT`] has room for.
+    pub is_cut: bool,
+}
+
+impl Contents {
+    /// `streams`, those the `/Contents` of `page` names, joined as `read` has
+    /// each of them.
+    ///
+    /// One that is named again is not read again. Where there is more in them
+    /// than is read of a page, `doc` warns of it.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn joined(
+        doc: &CosDocument,
+        page: ObjRef,
+        streams: Vec<ObjRef>,
+        read: impl FnMut(ObjRef) -> Option<Vec<u8>>,
+    ) -> Contents {
+        let joined = Contents::within(streams, limits::MAX_PAGE_CONTENT, read);
+        if joined.is_cut {
+            doc.warn_once(Some(page), WarningKind::ContentTruncated);
+        }
+        joined
+    }
+
+    /// `streams` joined, `most` bytes of them at most.
+    fn within(
+        streams: Vec<ObjRef>,
+        most: usize,
+        mut read: impl FnMut(ObjRef) -> Option<Vec<u8>>,
+    ) -> Contents {
+        let mut joined = Contents::default();
+        // Where each of several is named first.
+        let mut met: HashMap<u32, usize> = HashMap::new();
+        let is_one = streams.len() == 1;
+        for (place, stream) in streams.into_iter().enumerate() {
+            let known = met
+                .get(&stream.num)
+                .and_then(|first| joined.parts.get(*first));
+            let span = match known.map(|(_, span)| span.clone()) {
+                _ if joined.is_cut => None,
+                Some(span) => span.and_then(|span| {
+                    joined.take(span.len(), most, |bytes| bytes.extend_from_within(span))
+                }),
+                None => read(stream).and_then(|held| {
+                    joined.take(held.len(), most, |bytes| bytes.extend_from_slice(&held))
+                }),
+            };
+            if !is_one {
+                met.entry(stream.num).or_insert(place);
+            }
+            joined.parts.push((stream, span));
+        }
+        joined
+    }
+
+    /// Where the `length` bytes that `put` adds stand, a line feed after them;
+    /// `None` where that would be more than `most` in all, and nothing is read
+    /// from there on.
+    fn take(
+        &mut self,
+        length: usize,
+        most: usize,
+        put: impl FnOnce(&mut Vec<u8>),
+    ) -> Option<Range<usize>> {
+        let start = self.bytes.len();
+        if start.saturating_add(length) >= most {
+            self.is_cut = true;
+            return None;
+        }
+        put(&mut self.bytes);
+        let end = self.bytes.len();
+        self.bytes.push(b'\n');
+        Some(start..end)
+    }
+
+    /// Whether every stream was read.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn is_whole(&self) -> bool {
+        self.parts.iter().all(|(_, span)| span.is_some())
+    }
 }
 
 /// [`content_bytes_counted`], keeping where each of the page's streams stands
 /// in the bytes.
 #[must_use]
 pub fn joined_contents(doc: &CosDocument, page: &Page, work: Option<&Work>) -> Contents {
-    let mut joined = Contents::default();
-    for part in contents(doc, page) {
-        let span = doc.stream_decoded_counted(part, work).ok().map(|bytes| {
-            let start = joined.bytes.len();
-            joined.bytes.extend_from_slice(&bytes);
-            let end = joined.bytes.len();
-            joined.bytes.push(b'\n');
-            start..end
-        });
-        joined.parts.push((part, span));
-    }
-    joined
+    let streams = contents(doc, page);
+    Contents::joined(doc, page.reference, streams, |part| {
+        doc.stream_decoded_counted(part, work).ok()
+    })
 }
 
 #[cfg(test)]
@@ -1444,6 +1520,81 @@ mod tests {
             joined.parts,
             [(at(4), Some(0..3)), (at(5), None), (at(6), Some(4..5))]
         );
+    }
+
+    /// 7.7.3.3 has `/Contents` name one stream as often as it likes: it is read once,
+    /// and what the page draws is joined as far as there is room.
+    #[test]
+    fn a_stream_named_again_is_read_once_and_content_is_joined_within_bounds() {
+        let at = |num: u32| ObjRef::new(num, 0);
+        let within = |streams: &[u32], most: usize| {
+            let mut read = Vec::new();
+            let streams = streams.iter().map(|num| at(*num)).collect();
+            let joined = Contents::within(streams, most, |stream| {
+                read.push(stream.num);
+                // The third is none that decodes.
+                (stream.num != 3).then(|| stream.num.to_string().repeat(3).into_bytes())
+            });
+            (joined, read)
+        };
+        let named = [1, 2, 1, 3, 1, 3, 2];
+        let (joined, read) = within(&named, 100);
+        assert_eq!(joined.bytes, b"111\n222\n111\n111\n222\n");
+        let spans = [Some(0..3), Some(4..7), Some(8..11), None, Some(12..15)];
+        let spans = spans.into_iter().chain([None, Some(16..19)]);
+        let expected: Vec<_> = named.iter().map(|num| at(*num)).zip(spans).collect();
+        assert_eq!(joined.parts, expected);
+        assert_eq!(read, [1, 2, 3]);
+        assert!(!joined.is_cut && !joined.is_whole());
+        // The line feed after the last counts too.
+        assert_eq!(within(&named, 20), (joined, read));
+
+        // Nothing is read from the first on that there is no room for.
+        let (joined, read) = within(&[1, 2, 1, 4, 3], 11);
+        assert_eq!(joined.bytes, b"111\n222\n");
+        let spans: Vec<_> = joined.parts.into_iter().map(|(_, span)| span).collect();
+        assert_eq!(spans, [Some(0..3), Some(4..7), None, None, None]);
+        assert!(joined.is_cut);
+        assert_eq!(read, [1, 2]);
+    }
+
+    /// A page of kilobytes that names a stream of a mebibyte a thousand times is read
+    /// as far as a page is, and says so once.
+    #[test]
+    fn a_page_that_names_a_stream_over_and_over_is_read_as_far_as_there_is_room() {
+        let named = "4 0 R ".repeat(1000);
+        let page =
+            format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Contents [{named}] >>");
+        let content = " ".repeat(1 << 20);
+        let doc = CosDocument::open(pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_string(),
+            page,
+            format!(
+                "<< /Length {} >>\nstream\n{content}\nendstream",
+                content.len()
+            ),
+        ]))
+        .expect("it opens");
+        let page = at(&doc, 0).expect("the page");
+        for _ in 0..2 {
+            let joined = joined_contents(&doc, &page, None);
+            assert_eq!(joined.parts.len(), 1000);
+            let read = joined.parts.iter().filter(|(_, span)| span.is_some());
+            assert_eq!(
+                read.count(),
+                511,
+                "a line feed after each is one too many for more"
+            );
+            assert_eq!(joined.bytes.len(), 511 * ((1 << 20) + 1));
+            assert!(joined.is_cut);
+        }
+        let warnings = doc.warnings();
+        let said = warnings
+            .iter()
+            .filter(|w| w.kind == WarningKind::ContentTruncated);
+        let said: Vec<_> = said.map(|warning| warning.object).collect();
+        assert_eq!(said, [Some(page.reference)]);
     }
 
     /// 7.3.10: a node's kids, its count and its turn may each be an object of

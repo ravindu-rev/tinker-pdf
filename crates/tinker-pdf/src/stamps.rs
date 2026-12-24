@@ -262,7 +262,12 @@ pub(crate) fn stamp_over(
             old.push(form);
             return Some(old);
         }
-        gone = editor.unstamp(index, name).unwrap_or_default();
+        gone = match editor.unstamp(index, name) {
+            Some(gone) => gone,
+            // It is there, and cannot be taken off.
+            None if editor.page_forms(index).iter().any(|(had, _)| had == name) => return None,
+            None => Vec::new(),
+        };
     }
     editor.stamp_marked(index, form, placement, marked)?;
     Some(gone)

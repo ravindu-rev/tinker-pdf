@@ -1,10 +1,11 @@
 use super::*;
 use crate::appearance::{ButtonFace, FieldBorder, FieldBorderStyle, FieldLook};
-use crate::build::DocumentBuilder;
+use crate::build::{DocumentBuilder, FormXObject};
 use crate::dest::{ActionTarget, FieldSelection};
 use crate::form;
 use crate::pages::{self, Rect};
 use crate::resolve::Resolve;
+use crate::warn::{Warning, WarningKind};
 use crate::write::{WriteMode, WriteOptions};
 use crate::written_support::{authored, rewritten};
 
@@ -598,6 +599,81 @@ fn appended_content_keeps_what_an_indirect_array_draws() {
     );
     let gone = ObjRef::new(9999, 0);
     assert!(editor.page_contents(gone).is_empty());
+}
+
+/// A page with more content than is read is left as it is by what has to know
+/// all of that, and by what would be drawn after it and not be seen.
+#[test]
+fn a_page_with_more_content_than_is_read_is_left_as_it_is() {
+    let mut editor = DocumentEditor::new(document(2));
+    let page = editor.page_ref(0).expect("the page");
+    let form = FormXObject {
+        bbox: [0.0, 0.0, 9.0, 9.0],
+        matrix: None,
+        group: None,
+        content: b"0 0 9 9 re f",
+    };
+    let form = editor.add_form(&form, Dict::new()).expect("a form");
+    let (over, under) = (StampPlacement::Over, StampPlacement::Under);
+    let name = editor.stamp(0, form, over).expect("a page");
+
+    // A mebibyte of white space, named six hundred times.
+    let blank = editor.allocate();
+    let data = vec![b' '; 1 << 20];
+    let dict = Dict::new();
+    editor.put_stream(blank, StreamData { dict, data });
+    let mut parts = editor.page_contents(page);
+    parts.extend(std::iter::repeat_n(blank, 600));
+    let parts = parts.into_iter().map(Object::Ref).collect();
+    let mut look = Dict::new();
+    look.insert(editor.intern(b"N"), Object::Ref(form));
+    let mut square = Dict::new();
+    square.insert(Name::SUBTYPE, Object::Name(editor.intern(b"Square")));
+    let corners = [10, 10, 19, 19].map(Object::Int);
+    square.insert(editor.intern(b"Rect"), Object::Array(corners.to_vec()));
+    square.insert(editor.intern(b"AP"), Object::Dict(look));
+    let square = Object::Array(vec![Object::Dict(square)]);
+    let has = |editor: &DocumentEditor| match editor.get(page) {
+        Some(Object::Dict(page)) => page,
+        other => panic!("a page is a dictionary: {other:?}"),
+    };
+    let mut had = has(&editor);
+    had.insert(Name::CONTENTS, Object::Array(parts));
+    had.insert(editor.intern(b"Annots"), square.clone());
+    editor.put(page, Object::Dict(had));
+    let had = has(&editor);
+
+    assert_eq!(editor.stamp(0, form, over), None);
+    assert_eq!(editor.unstamp(0, &name), None);
+    assert_eq!(editor.restamp(0, &name, form, None), None);
+    assert!(!editor.append_content(0, b"0 0 9 9 re f"));
+    let done = editor.flatten(&[0], FlattenPolicy::default());
+    let done = done.expect("the page is there");
+    let kept = KeptAnnotation {
+        page: 0,
+        index: 0,
+        why: WhyKept::Unread,
+    };
+    assert_eq!((done.painted, done.kept), (0, vec![kept]));
+    assert_eq!(has(&editor), had);
+
+    // What is drawn before it is seen, and so is what is drawn on another page.
+    assert!(editor.stamp(0, form, under).is_some());
+    let other = editor.page_ref(1).expect("the other page");
+    let Some(Object::Dict(mut dict)) = editor.get(other) else {
+        panic!("a page is a dictionary");
+    };
+    dict.insert(editor.intern(b"Annots"), square);
+    editor.put(other, Object::Dict(dict));
+    let done = editor.flatten(&[0, 1], FlattenPolicy::default());
+    let done = done.expect("the pages are there");
+    assert_eq!((done.painted, done.kept), (1, vec![kept]));
+
+    let warnings = editor.document().warnings();
+    let told = |warning: &&Warning| warning.kind == WarningKind::ContentTruncated;
+    let told: Vec<_> = warnings.iter().filter(told).collect();
+    assert_eq!(told.len(), 1, "once, however often it is read");
+    assert_eq!(told[0].object, Some(page));
 }
 
 /// A page's resources are its own, or those of the nearest node above it that

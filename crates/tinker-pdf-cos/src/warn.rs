@@ -51,6 +51,9 @@ pub enum WarningKind {
     MediaBoxMissing,
     /// 7.7.3.2: `/Count` disagreed with the pages actually found.
     PageCountMismatch,
+    /// 7.7.3.3: the streams a page's `/Contents` names hold more than
+    /// [`limits::MAX_PAGE_CONTENT`], and those from there on were not read.
+    ContentTruncated,
     /// 7.9.6: a name or number tree node was reached twice.
     TreeCycle,
     /// 7.9.6: a tree exceeded its depth or entry cap.
@@ -552,6 +555,7 @@ impl WarningKind {
             | WarningKind::PageTreeTruncated
             | WarningKind::MediaBoxMissing
             | WarningKind::PageCountMismatch
+            | WarningKind::ContentTruncated
             | WarningKind::TreeCycle
             | WarningKind::TreeTruncated
             | WarningKind::TreeOddEntries
@@ -593,6 +597,7 @@ impl WarningKind {
             WarningKind::PageTreeTruncated => "page-tree-truncated",
             WarningKind::MediaBoxMissing => "media-box-missing",
             WarningKind::PageCountMismatch => "page-count-mismatch",
+            WarningKind::ContentTruncated => "content-truncated",
             WarningKind::TreeCycle => "tree-cycle",
             WarningKind::TreeTruncated => "tree-truncated",
             WarningKind::TreeOddEntries => "tree-odd-entries",

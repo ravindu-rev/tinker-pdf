@@ -100,7 +100,11 @@ in the page's dictionary or behind a reference, as any value may be (7.3.10):
 what the entry names decides which it is
 (`contents_reached_through_a_reference_are_what_it_names`). The parts that
 decode are joined with a line feed after each, since 7.7.3.3 lets one end
-where a token does and no white space follow it.
+where a token does and no white space follow it. A stream that the array names
+again is not decoded again, and what is read of one page comes to
+`limits::MAX_PAGE_CONTENT` at most: from the first stream on that there is no
+room for none is read, and `WarningKind::ContentTruncated` names the page
+(`a_page_that_names_a_stream_over_and_over_is_read_as_far_as_there_is_room`).
 
 The three production boundaries of 14.11.2 — `/BleedBox`, `/TrimBox`,
 `/ArtBox` — are read beside them and are **not** inherited: Table 30 marks
@@ -737,6 +741,7 @@ a question about targets rather than about annotations (ruling 6).
 | An associated file below 2.0 without ISO 19005-3, or under another archival part | `associate_file` → `false`; under a profile `ArchivalRefusal::AssociatedFile`; a `Tag`'s file is dropped and its element written | `/AF` is a 2.0 key that part 3 carried on 1.7 first; parts 1, 2 and 4 forbid embedded files or require the file itself to conform, which nothing here can check | [creation](creation.md) |
 | An associated file whose MIME type is not one `/` between two runs of letters, digits, `_`, `-`, `+` and `.`, or whose relationship is `EncryptedPayload` | `NewAssociatedFile::is_writable` → `false` | veraPDF's PDF/A rule 6.8-1 tests that shape, which also keeps out the `;`, `=` and `#` the errata's Table 44 forbids; an encrypted payload needs an `/EP` dictionary this writer does not write | ISO 32000-2 7.11.4 |
 | A `/Count` that disagrees with the walk | `WarningKind::PageCountMismatch` | the count is a claim; the walk is the fact | [ruling 10](../rulings.md) |
+| What a page's content holds past `limits::MAX_PAGE_CONTENT` (512 MiB), from the first of its streams on that there is no room for | `WarningKind::ContentTruncated`; the page is drawn, read and measured without it. Nothing is written after it, where it would not be seen: `append_content` and a stamp over the page answer that they did nothing, and a flattening leaves the annotations there (`WhyKept::Unread`). A redaction writes the page without it | an array of a few kilobytes may name one stream any number of times | [ruling 1](../rulings.md); 7.7.3.3 |
 | An outline `/First`/`/Next` loop, or one past the caps | `WarningKind::OutlineCycle`, `OutlineTruncated` | a looping sibling chain never ends on its own | [ruling 1](../rulings.md) |
 | The rest of an article whose beads do not lead round to its first, and a bead with no place on a page | `WarningKind::ArticleBroken`, `BeadUnplaced` | a chain that leads back into its middle never ends on its own, and a bead is nothing but its place | 12.4.3 |
 | What articles say of themselves past 64 MiB of text in all | `WarningKind::ArticleBroken`, the articles whole but for that | one title may be that of every article, and each has a copy | 12.4.3 |

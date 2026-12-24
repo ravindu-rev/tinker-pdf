@@ -26,7 +26,7 @@ use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object};
 use crate::operators::{path_goes_on, Next, Opened, Operator, Operators};
 use crate::page_content::{upright, PageContent};
-use crate::pages::{self, named_contents, ContentsEntry, Page};
+use crate::pages::{self, named_contents, Contents, ContentsEntry, Page};
 use crate::resolve::Resolve;
 use crate::write::{round_reals, written_matrix, StreamData, Written};
 
@@ -418,8 +418,10 @@ impl DocumentEditor {
     /// the page's initial state, and `Do` restores whatever the form changes
     /// (8.10.1) before the page's content starts.
     ///
-    /// Returns `None`, changing nothing, for a page that does not exist or a
-    /// `form` that is not a form XObject stream.
+    /// Returns `None`, changing nothing, for a page that does not exist, for a
+    /// `form` that is not a form XObject stream, and for a stamp over a page
+    /// with more content than is read ([`crate::limits::MAX_PAGE_CONTENT`]),
+    /// after which nothing would be seen of it.
     pub fn stamp(&mut self, page: u32, form: ObjRef, placement: StampPlacement) -> Option<Vec<u8>> {
         self.stamp_marked(page, form, placement, None)
     }
@@ -444,33 +446,30 @@ impl DocumentEditor {
         }
         let opening = opening(marked, self.doc.names_table())?;
         let reference = self.page_ref(page)?;
+        let bracket = self.bracket_beside(reference, placement)?;
         let name = self.add_resource(page, b"XObject", b"Stamp", Object::Ref(form))?;
         let mut invocation = drawn(&opening, &name);
         invocation.push(b'\n');
-        self.run_beside(reference, &invocation, placement)?;
+        self.run_beside(reference, &invocation, (placement, bracket))?;
         Some(name)
     }
 
     /// Runs `operators` over or under what page `page` draws, in the page's initial
     /// graphics state, from a content stream of their own: how
     /// [`DocumentEditor::stamp`] draws, whose documentation has the rest.
+    /// `bracket` is what [`DocumentEditor::bracket_beside`] has for that.
     ///
     /// Returns `None`, changing nothing, where `page` is not a dictionary.
     pub(super) fn run_beside(
         &mut self,
         page: ObjRef,
         operators: &[u8],
-        placement: StampPlacement,
+        (placement, bracket): (StampPlacement, Bracket),
     ) -> Option<()> {
         let Some(Object::Dict(mut dict)) = DocumentEditor::get(self, page) else {
             return None;
         };
         let existing = self.page_contents(page);
-        let bracket = match placement {
-            StampPlacement::Over => self.bracket_for(&existing),
-            StampPlacement::Under => Bracket::default(),
-        };
-
         let mut run = Vec::with_capacity(operators.len() + 1 + 4 * bracket.close.len());
         for closer in &bracket.close {
             run.push(b'\n');
@@ -807,15 +806,32 @@ impl DocumentEditor {
         })
     }
 
-    /// What an over-stamp needs around the content streams `parts`: see
-    /// [`Bracket::of`]. [`Bracket::blind`] where one of them cannot be read.
-    fn bracket_for(&self, parts: &[ObjRef]) -> Bracket {
-        let read = parts.iter().map(|part| self.stream_bytes(*part));
-        let Some(read) = read.collect::<Option<Vec<_>>>() else {
-            return Bracket::blind();
-        };
-        let read: Vec<&[u8]> = read.iter().map(Vec::as_slice).collect();
-        Bracket::of(&read)
+    /// The content of `page` as this editor has it: the streams
+    /// [`DocumentEditor::page_contents`] lists, joined ([`Contents::joined`]).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn joined_contents(&self, page: ObjRef) -> Contents {
+        let streams = self.page_contents(page);
+        Contents::joined(&self.doc, page, streams, |part| self.stream_bytes(part))
+    }
+
+    /// What something drawn over or under what `page` draws needs around that: see
+    /// [`Bracket::of`]. [`Bracket::blind`] where a stream of it does not decode,
+    /// and `None` where nothing that is drawn after it would be seen, there being
+    /// more of it than is read.
+    pub(super) fn bracket_beside(
+        &self,
+        page: ObjRef,
+        placement: StampPlacement,
+    ) -> Option<Bracket> {
+        if placement == StampPlacement::Under {
+            return Some(Bracket::default());
+        }
+        let content = self.joined_contents(page);
+        (!content.is_cut).then(|| match content.is_whole() {
+            true => Bracket::around(&content.bytes, None),
+            false => Bracket::blind(),
+        })
     }
 
     /// A new, unfiltered content stream holding `data`.
@@ -940,8 +956,8 @@ mod tests {
 
     use super::*;
 
-    /// An editor over a one-page document whose content is `content`.
-    fn editor(content: &str) -> (DocumentEditor, Vec<ObjRef>) {
+    /// An editor over a one-page document whose content is `content`, and the page.
+    fn editor(content: &str) -> (DocumentEditor, ObjRef) {
         let bytes = format!(
             "%PDF-1.7\n\
 1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
@@ -952,9 +968,7 @@ trailer\n<< /Size 5 /Root 1 0 R >>\n%%EOF\n",
             content.len()
         );
         let doc = CosDocument::open(bytes.into_bytes()).expect("it opens");
-        let editor = DocumentEditor::new(Arc::new(doc));
-        let parts = editor.page_contents(ObjRef::new(3, 0));
-        (editor, parts)
+        (DocumentEditor::new(Arc::new(doc)), ObjRef::new(3, 0))
     }
 
     /// A page turned into a form says what its file does, number for number, but for
@@ -1009,8 +1023,9 @@ trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n";
     }
 
     fn bracket(content: &str) -> Bracket {
-        let (editor, parts) = editor(content);
-        editor.bracket_for(&parts)
+        let (editor, page) = editor(content);
+        let bracket = editor.bracket_beside(page, StampPlacement::Over);
+        bracket.expect("it is read")
     }
 
     fn balanced(content: &str) -> bool {

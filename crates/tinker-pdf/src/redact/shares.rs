@@ -58,7 +58,8 @@ impl Shares {
         drawn: Way,
         page: ObjRef,
     ) -> Option<bool> {
-        if self.names(stream) > names_in(&editor.page_contents(page), stream) {
+        let named = self.names(stream);
+        if named > 0 && named > names_in(&editor.page_contents(page), stream) {
             return Some(true);
         }
         let is_form = !matches!(drawn, Way::Masks | Way::Cell);
@@ -66,15 +67,15 @@ impl Shares {
         self.drawers(editor).elsewhere(stream, page, own)
     }
 
-    /// Whether `page` alone draws `stream`, one of its `content`, and only as that;
-    /// `None` as in [`Shares::draws`].
+    /// Whether the page whose content names `stream` so many `times` draws it alone, and
+    /// only as that; `None` as in [`Shares::draws`].
     pub(super) fn is_own(
         &mut self,
         editor: &DocumentEditor,
         stream: ObjRef,
-        content: &[ObjRef],
+        times: usize,
     ) -> Option<bool> {
-        if self.names(stream) > names_in(content, stream) {
+        if self.names(stream) > times {
             return Some(false);
         }
         if !is_drawn_too(editor, stream) {

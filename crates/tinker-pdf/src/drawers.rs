@@ -272,6 +272,7 @@ impl Drawers {
             entries: 0,
             read: HashSet::new(),
             left: Some(self.most),
+            in_part: false,
         };
         // The first is read first, and everything it draws before the next.
         let mut waiting = places;
@@ -288,8 +289,8 @@ impl Drawers {
             for (drawn, way) in reading.drawn(&node, &mut self.names) {
                 draws.push((self.place(drawn), way));
             }
+            self.cut |= reading.in_part || reading.left.is_none();
             if reading.left.is_none() {
-                self.cut = true;
                 return;
             }
             crate::sort::ascending(&mut draws);
@@ -342,6 +343,8 @@ struct Reading<'e> {
     read: HashSet<Scope>,
     /// How much may still be read again; `None` once more was wanted.
     left: Option<usize>,
+    /// Whether a page has more content than is read.
+    in_part: bool,
 }
 
 /// Names to look up, and where.
@@ -529,15 +532,11 @@ impl Reading<'_> {
         Some(Node::Stream(stream, own.unwrap_or_else(|| scope.clone())))
     }
 
-    /// The content of a page, a line feed after each stream: 7.8.2 has them
-    /// divide only between tokens.
-    fn content(&self, page: ObjRef) -> Vec<u8> {
-        let mut content = Vec::new();
-        for stream in self.editor.page_contents(page) {
-            content.extend(self.editor.stream_bytes(stream).unwrap_or_default());
-            content.push(b'\n');
-        }
-        content
+    /// The content of a page, as far as it is read.
+    fn content(&mut self, page: ObjRef) -> Vec<u8> {
+        let content = self.editor.joined_contents(page);
+        self.in_part |= content.is_cut;
+        content.bytes
     }
 
     /// The scope a page's content is run in: its own resources, or the nearest
@@ -919,6 +918,7 @@ mod tests {
             entries: 0,
             read: HashSet::new(),
             left: Some(3),
+            in_part: false,
         };
         let scope = Scope::Shared(at(9));
         for left in [Some(3), Some(1), None] {

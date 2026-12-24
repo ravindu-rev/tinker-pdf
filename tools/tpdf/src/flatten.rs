@@ -122,6 +122,7 @@ fn why(why: WhyKept) -> &'static str {
         WhyKept::Unseen => "which nobody sees",
         WhyKept::NoAppearance => "which has no appearance",
         WhyKept::Covers => "which lies over one that stays: --covering flattens it",
+        WhyKept::Unread => "whose page has more content than is read",
         // The library says why; this one is a reason it has learned since.
         _ => "which cannot be flattened",
     }

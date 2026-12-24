@@ -407,6 +407,9 @@ struct Moving {
     /// The streams that go before a page's own, by the matrix of its change
     /// and by where it is cut.
     before: BTreeMap<([u64; 6], Option<[u64; 4]>), ObjRef>,
+    /// What was made of the pages' own streams, by what each is and the matrix
+    /// of the change; `None` for one that a change leaves as it is.
+    told: BTreeMap<(u32, [u64; 6]), Option<ObjRef>>,
     /// The media box of the page being changed, as its change has it and as it
     /// gets it.
     paper: Option<(Rect, Rect)>,
@@ -532,12 +535,7 @@ impl DocumentEditor {
 
     /// How the XObject `name` stands where the content of `page` draws it.
     pub(super) fn standing_of(&self, page: ObjRef, name: &[u8]) -> Option<Standing> {
-        let mut content = Vec::new();
-        for part in self.page_contents(page) {
-            content.extend(self.stream_bytes(part).unwrap_or_default());
-            content.push(b'\n');
-        }
-        standing_at(&content, name)
+        standing_at(&self.joined_contents(page).bytes, name)
     }
 
     /// `form` as a page is to draw it where what it draws stands like `at`, so
@@ -690,13 +688,14 @@ impl DocumentEditor {
         if !content.is_empty() && (!stays || laid.cut.is_some()) {
             let mut parts = vec![Object::Ref(self.before(laid, moving))];
             for part in content {
-                let told = self.stream_bytes(part).filter(|_| !stays);
-                let told = told.and_then(|content| boxed(&content, change));
-                let part = told.map_or(part, |told| {
+                let told = match stays {
+                    true => None,
+                    false => self.part_through(part, change, moving),
+                };
+                if told.is_some() {
                     moving.gone.push(part);
-                    self.new_content(told)
-                });
-                parts.push(Object::Ref(part));
+                }
+                parts.push(Object::Ref(told.unwrap_or(part)));
             }
             moving.gone.extend(dict.get_ref(Name::CONTENTS));
             dict.insert(Name::CONTENTS, Object::Array(parts));
@@ -713,6 +712,26 @@ impl DocumentEditor {
         // An annotation that is an object of its own is written by itself.
         self.change_annotations(&mut dict, change, moving);
         self.restate(page, Object::Dict(dict), moving);
+    }
+
+    /// `part`, one of a page's content streams, with the boxes it states of its
+    /// marked content through `change`: one stream however often it is named by
+    /// the pages that are changed so. `None` where it states none.
+    fn part_through(
+        &mut self,
+        part: ObjRef,
+        change: &Change,
+        moving: &mut Moving,
+    ) -> Option<ObjRef> {
+        let key = (part.num, change.matrix.map(f64::to_bits));
+        if let Some(told) = moving.told.get(&key) {
+            return *told;
+        }
+        let content = self.stream_bytes(part);
+        let told = content.and_then(|content| boxed(&content, change));
+        let told = told.map(|told| self.new_content(told));
+        moving.told.insert(key, told);
+        told
     }
 
     /// The content stream that cuts what comes after it and takes it through a
@@ -1966,6 +1985,51 @@ pub(super) mod tests {
         // What nothing names is gone, and the thumbnail of a page that stands
         // on its side.
         assert!(is_gone(&editor, 7) && is_gone(&editor, 8) && !is_gone(&editor, 6));
+    }
+
+    /// A stream that pages name several times over is another one once for each
+    /// change that is made of it, and not one of its own at every place.
+    #[test]
+    fn a_stream_named_again_is_changed_once() {
+        let tagged = |bounds: &str| {
+            let content = format!("/Artifact <</BBox [{bounds}]>> BDC\nEMC");
+            let length = content.len();
+            format!("<< /Length {length} >>\nstream\n{content}\nendstream")
+        };
+        let mut editor = editor(&[
+            (1, "<< /Type /Catalog /Pages 2 0 R >>"),
+            (
+                2,
+                "<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] \
+                 /MediaBox [10 20 110 220] >>",
+            ),
+            (
+                3,
+                "<< /Type /Page /Parent 2 0 R /Contents [6 0 R 6 0 R 7 0 R 6 0 R] >>",
+            ),
+            (4, "<< /Type /Page /Parent 2 0 R /Contents 6 0 R >>"),
+            (5, "<< /Type /Page /Parent 2 0 R /Contents 6 0 R >>"),
+            (6, &tagged("20 30 60 50")),
+            (7, &tagged("20 30 40 40")),
+        ]);
+        assert!(editor.change_spaces(&[(0, TURNED), (1, TURNED), (2, LARGER)]));
+        let parts = |page: u32| editor.page_contents(at(page));
+        let [_, first, again, other, last] = parts(3)[..] else {
+            panic!("{:?}", parts(3));
+        };
+        assert_eq!([again, last], [first; 2]);
+        assert_ne!(other, first);
+        assert_eq!(
+            parts(4)[1..],
+            [first],
+            "another page that is turned as it is"
+        );
+        let larger = parts(5)[1];
+        assert!(![first, other].contains(&larger), "and one that is not");
+        assert!(is_gone(&editor, 6) && is_gone(&editor, 7));
+        assert!([first, other, larger]
+            .iter()
+            .all(|part| !is_gone(&editor, part.num)));
     }
 
     /// The boxes a layout has for a page, which are not taken through its

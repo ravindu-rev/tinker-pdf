@@ -144,6 +144,15 @@ pub const MAX_LOAD_DEPTH: usize = 64;
 /// 4 432 406 248 440 bytes, thirty-three thousand times this cap.
 pub const MAX_DECODED_STREAM: usize = 128 << 20;
 
+/// The most bytes of one page's content that are read: what the streams its `/Contents`
+/// names hold, one after another, each as often as it is named (7.7.3.3).
+///
+/// [`MAX_DECODED_STREAM`] bounds one stream, and an array has room for [`MAX_ARRAY_LEN`]
+/// references, any number of them to the same one. The streams from the one on that would
+/// pass this are not read, and the document says so
+/// ([`crate::WarningKind::ContentTruncated`]).
+pub const MAX_PAGE_CONTENT: usize = 4 * MAX_DECODED_STREAM;
+
 /// The most that undoing the filters of its streams may add to a file a save
 /// writes ([`crate::write::WriteOptions::undo_filters`]), over what they take
 /// up as they are.

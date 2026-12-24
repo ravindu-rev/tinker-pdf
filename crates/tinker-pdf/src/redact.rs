@@ -1101,12 +1101,17 @@ fn content_to_write(
     existing: &[ObjRef],
     report: &mut RedactionReport,
 ) -> ObjRef {
+    let mut named: HashMap<u32, usize> = HashMap::new();
+    for stream in existing {
+        *named.entry(stream.num).or_insert(0) += 1;
+    }
     let mut own: Vec<ObjRef> = Vec::new();
     for &stream in existing {
-        if own.contains(&stream) {
+        // Each once, where it is named first.
+        let Some(times) = named.remove(&stream.num) else {
             continue;
-        }
-        let is_own = shares.is_own(editor, stream, existing);
+        };
+        let is_own = shares.is_own(editor, stream, times);
         if is_own.is_none() {
             note(
                 &mut report.warnings,
@@ -1137,7 +1142,8 @@ fn content_to_write(
 /// it, or any other edit, is one this must keep; its place in the page order is the
 /// editor's; and its resources may be inherited from the page tree (7.7.3.4).
 struct EditorPage {
-    /// The content streams, decoded and joined as the editor has them.
+    /// The content streams, decoded and joined as the editor has them. What is not
+    /// read of them is not measured, and the redacted page goes without it.
     content: Vec<u8>,
     /// The streams `/Contents` names, in order.
     existing: Vec<ObjRef>,
@@ -1151,20 +1157,11 @@ impl EditorPage {
             return None;
         };
 
-        let existing = editor.page_contents(reference);
-        let mut content = Vec::new();
-        for part in &existing {
-            if let Some(bytes) = editor.stream_bytes(*part) {
-                content.extend_from_slice(&bytes);
-                // 7.7.3.3: the parts divide at lexical boundaries only if
-                // separated, and a producer may end one mid-token.
-                content.push(b'\n');
-            }
-        }
-
+        let content = editor.joined_contents(reference);
+        let existing = content.parts.into_iter().map(|(stream, _)| stream);
         Some(EditorPage {
-            content,
-            existing,
+            content: content.bytes,
+            existing: existing.collect(),
             resources: inherited_resources(editor, &dict),
         })
     }

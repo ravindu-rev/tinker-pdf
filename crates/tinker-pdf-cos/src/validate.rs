@@ -822,6 +822,7 @@ fn repair_tier(kind: WarningKind) -> Tier {
         | WarningKind::PageTreeTruncated
         | WarningKind::MediaBoxMissing
         | WarningKind::PageCountMismatch
+        | WarningKind::ContentTruncated
         | WarningKind::TreeCycle
         | WarningKind::TreeTruncated
         | WarningKind::TreeOddEntries
