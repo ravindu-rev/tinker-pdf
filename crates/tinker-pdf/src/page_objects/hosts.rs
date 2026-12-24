@@ -935,7 +935,7 @@ impl<'h, 'p> Hosts<'h, 'p> {
             let own = own.zip(kinds.run(run)).and_then(|(object, own)| {
                 let text = &object.state.graphics.text;
                 let (font, _) = stream.names.named_font(text.font.as_deref()?)?;
-                let glyphs = written(own, text, &font)?.into_iter();
+                let glyphs = written(own, text, &font, &stream.names)?.into_iter();
                 Some(glyphs.map(|glyph| glyph.moves.spaced).collect())
             });
             (run, own)

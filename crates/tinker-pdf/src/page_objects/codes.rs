@@ -496,7 +496,7 @@ impl Codes {
         resources: &PageResources,
     ) -> bool {
         if self.font.kind() == FontKind::Type3 {
-            return FontSource::type3_glyph(resources, name, code).is_some();
+            return resources.procedure(name, code).is_some();
         }
         let Some(program) = self.font.program().filter(|_| seen) else {
             return true;

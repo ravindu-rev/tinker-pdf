@@ -1310,6 +1310,18 @@ pub(crate) fn matrix_at(doc: &CosDocument, dict: &Dict, key: Name) -> Option<Mat
     Some(Matrix { a, b, c, d, e, f })
 }
 
+/// The procedure that draws a glyph of a Type 3 font ([`PageResources::procedure`]).
+pub(crate) struct Procedure {
+    pub(crate) content: Arc<Vec<u8>>,
+    /// From its glyph space to text space: the font's `/FontMatrix`.
+    pub(crate) matrix: Matrix,
+    pub(crate) stream: ObjRef,
+    /// The font, which its `/Resources` are kept by (Table 121): its reference, or, for a
+    /// font written into the scope's `/Font`, its name there, which only that scope answers
+    /// for.
+    pub(crate) font: u64,
+}
+
 /// What a Type 3 font's glyphs are drawn from (9.6.5), read once a scope on
 /// its first glyph (`docs/design/performance.md`, P-02, "The Type 3 record").
 struct Type3Procedures {
@@ -5948,41 +5960,15 @@ impl FontSource for PageResources {
     }
 
     fn type3_glyph(&self, font: &[u8], code: u32) -> Option<tinker_pdf_content::Type3Glyph> {
-        // 9.6.5: only a Type 3 font has glyph procedures. Every other kind
-        // returns None here, which leaves the ordinary outline path untouched,
-        // and is answered from the font the scope read, with nothing read or
-        // copied for the glyph.
-        let found = self.scope_font(font)?;
-        if !found.type3 {
-            return None;
-        }
-        let dict = found.dict.as_dict()?;
-
-        // A Type 3 font addresses its procedures by name, and the only way to
-        // get one is the /Encoding /Differences array — there is no built-in
-        // encoding for a font whose glyphs the document invented. Read once
-        // a scope, on the font's first glyph; a glyph is then one probe of
-        // the codes and one lookup in /CharProcs, and its procedure the
-        // operation's one decode of it.
-        let procedures = found.procedures.get_or_init(|| self.read_type3(dict));
-        let name = *procedures.names.get(&code)?;
-        let reference = procedures.procs.as_dict()?.get_ref(name)?;
-        let content = self.decoded(reference).ok()?;
-        let matrix = procedures.matrix?;
-
+        let drawn = self.procedure(font, code)?;
         Some(tinker_pdf_content::Type3Glyph {
-            content: Arc::unwrap_or_clone(content),
-            matrix,
+            content: Arc::unwrap_or_clone(drawn.content),
+            matrix: drawn.matrix,
             // The procedure's identity, packed as a form's is, which is what
             // tells a procedure that shows its own glyph from one that shows
             // another.
-            stream: crate::structure::stream_id(reference),
-            // The font's, which its `/Resources` are kept by (Table 121): its
-            // reference, or, for a font written into this scope's `/Font`,
-            // its name there, which only this scope answers for.
-            font: found
-                .object
-                .map_or(DIRECT_TYPE3 | found.id, crate::structure::stream_id),
+            stream: crate::structure::stream_id(drawn.stream),
+            font: drawn.font,
         })
     }
 
@@ -8771,6 +8757,33 @@ impl PageResources {
         };
         (lower.is_finite() && upper.is_finite() && lower < upper)
             .then(|| (upper / 1000.0, lower / 1000.0))
+    }
+
+    /// The procedure that draws `code` in the font `font` names here (9.6.5):
+    /// `None` for a code it has none for, and in a font that is no Type 3 one,
+    /// which is answered from the font the scope read with nothing read or
+    /// copied for the glyph.
+    ///
+    /// A Type 3 font addresses its procedures by name, and the only way to get
+    /// one is the `/Encoding` `/Differences` array — there is no built-in
+    /// encoding for a font whose glyphs the document invented. Read once a
+    /// scope, on the font's first glyph; a glyph is then one probe of the codes
+    /// and one lookup in `/CharProcs`, and its procedure the operation's one
+    /// decode of it.
+    pub(crate) fn procedure(&self, font: &[u8], code: u32) -> Option<Procedure> {
+        let found = self.scope_font(font).filter(|found| found.type3)?;
+        let dict = found.dict.as_dict()?;
+        let procedures = found.procedures.get_or_init(|| self.read_type3(dict));
+        let name = *procedures.names.get(&code)?;
+        let stream = procedures.procs.as_dict()?.get_ref(name)?;
+        Some(Procedure {
+            content: self.decoded(stream).ok()?,
+            matrix: procedures.matrix?,
+            stream,
+            font: found
+                .object
+                .map_or(DIRECT_TYPE3 | found.id, crate::structure::stream_id),
+        })
     }
 
     /// A Type 3 font's procedures, as its dictionary `font` gives them: the

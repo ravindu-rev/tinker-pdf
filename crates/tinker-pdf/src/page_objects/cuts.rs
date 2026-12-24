@@ -151,7 +151,7 @@ impl<'v> Voice<'v> {
         Ok(Voice {
             state,
             operands: run.shown().1,
-            written: written(run, text, &font).ok_or_else(partly)?,
+            written: written(run, text, &font, &rewrite.stream.names).ok_or_else(partly)?,
             off,
             shows: rewrite.known.shows(rewrite.stream, object).by,
         })
@@ -294,7 +294,7 @@ pub(super) fn cut(
     let text = &state.graphics.text;
     let name = text.font.as_deref().unwrap_or_default();
     let (font, _) = resources.named_font(name).ok_or_else(partly)?;
-    let written = written(run, text, &font).ok_or_else(partly)?;
+    let written = written(run, text, &font, resources).ok_or_else(partly)?;
     let (known, vertical) = (rewrite.known, run.vertical);
     let language = language_of(rewrite.streams, index, editor);
     let own = &own.glyphs;

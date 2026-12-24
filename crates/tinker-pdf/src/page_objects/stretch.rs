@@ -46,9 +46,9 @@ impl Moves {
     ) -> Moves {
         let font = resources.named_font(name);
         let width = font.map_or(0.0, |(font, _)| font.width_of(code).0);
-        let procedure = FontSource::type3_glyph(resources, name, code);
+        let procedure = resources.procedure(name, code);
         let advance = match &procedure {
-            Some(glyph) => width * glyph.matrix.a * size,
+            Some(drawn) => width * drawn.matrix.a * size,
             None if vertical => {
                 FontSource::vertical_metrics(resources, name, code).2 / 1000.0 * size
             }
@@ -87,11 +87,18 @@ pub(super) struct Written {
     pub(super) to: Matrix,
 }
 
-/// How `run`, shown in `font` under `state`, writes each glyph it shows, in
-/// order; `None` where the interpreter has read its operands otherwise, or not
+/// How `run`, shown in `font` under `state` by the names `names`, writes each glyph it
+/// shows, in order; `None` where the interpreter has read its operands otherwise, or not
 /// all of them.
-pub(super) fn written(run: &TextRun, state: &TextState, font: &Font) -> Option<Vec<Written>> {
-    let procedure = font.kind() == FontKind::Type3;
+pub(super) fn written(
+    run: &TextRun,
+    state: &TextState,
+    font: &Font,
+    names: &PageResources,
+) -> Option<Vec<Written>> {
+    let name = state.font.as_deref().unwrap_or_default();
+    // A Type 3 font has a procedure for the codes it names alone.
+    let draws = |code| font.kind() == FontKind::Type3 && names.procedure(name, code).is_some();
     let mut pen = run.placed;
     let mut shown = run.glyphs.iter();
     let mut out = Vec::with_capacity(run.glyphs.len());
@@ -106,7 +113,7 @@ pub(super) fn written(run: &TextRun, state: &TextState, font: &Font) -> Option<V
                     let moves = Moves {
                         advance: glyph.advance,
                         spaced: read.takes_word_spacing(),
-                        procedure,
+                        procedure: draws(read.code),
                     };
                     let to = moves.after(state, &pen, run.vertical);
                     out.push(Written {
@@ -586,7 +593,7 @@ pub(super) fn standing(
     };
     let state = &object.state.graphics.text;
     let (font, _) = names.named_font(state.font.as_deref()?)?;
-    let written = written(run, state, &font)?;
+    let written = written(run, state, &font, names)?;
     let mut out = Vec::with_capacity(written.len());
     for (glyph, (written, shown)) in written.iter().zip(&run.glyphs).enumerate() {
         let (baseline, em) = Baseline::of(&written.from, matrix, state, run.vertical)?;
@@ -1325,8 +1332,7 @@ fn is_seen(glyph: &Stood, read: &StreamObjects, names: &PageResources) -> bool {
         _ => None,
     });
     shown.is_some_and(|(font, code)| {
-        FontSource::glyph_ink(names, font, code).is_some()
-            || FontSource::type3_glyph(names, font, code).is_some()
+        FontSource::glyph_ink(names, font, code).is_some() || names.procedure(font, code).is_some()
     })
 }
 
@@ -1338,7 +1344,7 @@ mod tests {
     use super::super::PageObjects;
     use super::*;
     use crate::subset::tests_support::written_support::authored;
-    use crate::DocumentBuilder;
+    use crate::{Document, DocumentBuilder};
 
     /// A length is what the four operations and the root of the standard come to, to the last
     /// bit, and not what a library makes of it.
@@ -1435,7 +1441,8 @@ mod tests {
                     };
                     let text = &object.state.graphics.text;
                     let (font, _) = content.names.named_font(b"F1").expect("the font");
-                    let written = written(run, text, &font).expect("it is read as shown");
+                    let written = written(run, text, &font, &content.names);
+                    let written = written.expect("it is read as shown");
                     assert_eq!(written.len(), run.glyphs.len(), "{state} {show}");
                     for (written, glyph) in written.iter().zip(&run.glyphs) {
                         let Token::String(bytes) = &run.shown().1[written.string] else {
@@ -1455,6 +1462,55 @@ mod tests {
         }
         // `on` after each of them.
         assert_eq!(checked, 4 * (3 + 6 + 3 + 3 + 4 * 2));
+    }
+
+    /// **A code its font has no procedure for moves the pen as the interpreter moves it past
+    /// one**, to the last bit, in a run of glyphs that procedures draw (9.6.5): the two take
+    /// the horizontal scaling into the advance and the spacing in another order.
+    #[test]
+    fn a_code_without_a_procedure_is_written_where_it_is_shown() {
+        let states = [
+            "10 91 0.3",
+            "10 103 0.6",
+            "10 137 2",
+            "13 137 0.1",
+            "8 80 0.3",
+        ];
+        for state in states {
+            let [size, scaled, spaced] =
+                <[&str; 3]>::try_from(state.split(' ').collect::<Vec<_>>()).expect("three numbers");
+            let content = format!(
+                "BT /F0 {size} Tf {scaled} Tz {spaced} Tc 7 9 Td (abab) Tj [(b) 40 (ba)] TJ ET"
+            );
+            let file = format!(
+                "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+                 2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 99 99] >>\n\
+                 endobj\n\
+                 3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 4 0 R \
+                 /Resources << /Font << /F0 5 0 R >> >> >>\nendobj\n\
+                 4 0 obj\n<< /Length {} >>\nstream\n{content}\nendstream\nendobj\n\
+                 5 0 obj\n<< /Type /Font /Subtype /Type3 /FontBBox [0 0 1000 1000] \
+                 /FontMatrix [0.001 0 0 0.001 0 0] /CharProcs << /a 6 0 R >> \
+                 /Encoding << /Differences [97 /a /b] >> /FirstChar 97 /LastChar 98 \
+                 /Widths [500 500] >>\nendobj\n\
+                 6 0 obj\n<< /Length 24 >>\nstream\n500 0 d0 0 0 400 700 re f\nendstream\n\
+                 endobj\ntrailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n",
+                content.len()
+            );
+            let document = Document::open(file.into_bytes()).expect("it opens");
+            let page = super::super::read(&document.editor(), 0).expect("the page reads");
+            let content = self::content(&page);
+            let runs = content.read.objects.iter();
+            let read = runs.map(|object| match &object.kind {
+                ObjectKind::Text(run) => {
+                    let text = &object.state.graphics.text;
+                    let (font, _) = content.names.named_font(b"F0").expect("the font");
+                    written(run, text, &font, &content.names).map(|written| written.len())
+                }
+                _ => None,
+            });
+            assert_eq!(read.collect::<Vec<_>>(), [Some(4), Some(3)], "{state}");
+        }
     }
 
     /// Text goes on along its baseline whatever runs show it, wherever each
