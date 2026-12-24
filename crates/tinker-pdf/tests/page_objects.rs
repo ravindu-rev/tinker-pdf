@@ -10,8 +10,8 @@ use tinker_pdf::page_objects::{
 use tinker_pdf::write::{self, SaveOptions};
 use tinker_pdf::{
     Bitmap, BlendMode, CieSpace, DeviceSpace, Document, DocumentBuilder, DocumentEditor, ExtGState,
-    FontKind, FormXObject, Function, Glyph, ImageData, ImagePath, LineCap, MaskKind, ObjRef,
-    Object, Quad, RenderOptions, Shading, StateMask, Stats, TilingPattern, TilingType,
+    FontKind, FormXObject, Function, Glyph, ImageData, ImagePath, LayerUsage, LineCap, MaskKind,
+    ObjRef, Object, Quad, RenderOptions, Shading, StateMask, Stats, TilingPattern, TilingType,
     TransparencyGroup, WriteMode, WriteOptions,
 };
 use tinker_pdf_content::interpret::skip_inline_image;
@@ -5452,4 +5452,137 @@ fn a_counted_edit_writes_what_an_uncounted_one_does() {
     assert_eq!(read.work() + edit.work(), all.work());
     assert!(edit.content_tokens_read > 0 && edit.operators_run > 0);
     assert!(edit.streams_decoded > 0 && edit.page_walks > 0);
+}
+/// **An object put in a layer is drawn where that is shown and nowhere else, and everything drawn
+/// after it as it was either way** (ED-40.2): every kind of object, alone and with everything else
+/// that is asked of it, where it stands and where it is moved to. Hidden, the page draws as one
+/// that the object is removed from; and an object that is in the layer already is put in it by
+/// nothing.
+#[test]
+fn an_object_put_in_a_layer_is_drawn_where_that_is_shown() {
+    let clips = "q 0 1 1 rg 100 60 60 40 re W* f 1 0 1 rg 90 50 40 40 re f Q";
+    let each = EACH.into_iter().chain([("a path that clips", clips)]);
+    let object = || ObjectId::from(2);
+    for (thing, each) in each {
+        let [on, off] = [true, false].map(|visible| {
+            let mut editor = open(&page_of(&[BEFORE, each, AFTER])).editor();
+            editor.add_layer("Layer", visible, &LayerUsage::default());
+            editor.save(&WriteOptions::default())
+        });
+        let layer = open(&on).layers()[0].reference;
+        let [a, b, c, d, e, f] = objects(&on, 0).objects()[2].matrix;
+        let moves = Edit::Matrix {
+            object: object(),
+            matrix: [a, b, c, d, e + 30.0, f + 20.0],
+        };
+        let states = [
+            Edit::Fill {
+                object: object(),
+                color: ObjectColor::Rgb([1.0, 0.0, 1.0]),
+            },
+            Edit::Stroke {
+                object: object(),
+                color: ObjectColor::Gray(0.5),
+            },
+            Edit::Blend {
+                object: object(),
+                mode: BlendMode::Multiply,
+            },
+            Edit::Dash {
+                object: object(),
+                dashes: vec![5.0, 2.0],
+                phase: 1.0,
+            },
+        ];
+        let first = Edit::Move {
+            object: object(),
+            before: 0.into(),
+        };
+        let removed = edited(thing, &off, &[Edit::Remove { object: object() }]);
+        for (how, asked, place) in [
+            ("alone", vec![], 2),
+            ("moved along", vec![moves.clone()], 2),
+            ("in another state", states.to_vec(), 2),
+            ("drawn first", vec![first.clone()], 0),
+            (
+                "with all of it",
+                [&states[..], &[moves.clone(), first.clone()]].concat(),
+                0,
+            ),
+        ] {
+            let label = format!("{thing}, {how}");
+            let expected = match asked.is_empty() {
+                true => open(&on),
+                false => edited(&label, &on, &asked),
+            };
+            let puts = Edit::Layer {
+                object: object(),
+                layer,
+            };
+            let edits = [&asked[..], &[puts]].concat();
+            let shown = edited(&label, &on, &edits);
+            let hidden = edited(&label, &off, &edits);
+            for (is, was) in [(&shown, &expected), (&hidden, &removed)] {
+                for (is, was) in pictures(is, 0).into_iter().zip(pictures(was, 0)) {
+                    assert!(render_support::ink(&was) > 0, "{label}: a blank page");
+                    same_picture(was, is, &label);
+                }
+            }
+            let of = |document: &Document| {
+                let page = page_objects::read(&document.editor(), 0).expect("the page reads");
+                page.objects().iter().map(kind).collect::<Vec<_>>()
+            };
+            assert_eq!(of(&shown), of(&expected), "{label}");
+            assert_eq!(of(&hidden), of(&expected), "{label}");
+
+            let mut editor = shown.editor();
+            let page = page_objects::read(&editor, 0).expect("the page reads");
+            let again = Edit::Layer {
+                object: place.into(),
+                layer: shown.layers()[0].reference,
+            };
+            let applied = page_objects::apply(&mut editor, &page, &[again]);
+            assert_eq!(applied, Ok(Applied::default()), "{label}");
+            assert!(!editor.is_dirty(), "{label}");
+        }
+    }
+}
+
+/// What is no layer of the document is refused by name, and nothing is written; and an object is
+/// put in a layer where no graphics state can be saved any more, which a layer does not do.
+#[test]
+fn an_object_is_put_in_a_layer_of_the_document_and_in_nothing_else() {
+    let deep = format!(
+        "{} 0 0 1 rg 10 10 50 50 re f {}",
+        "q ".repeat(64),
+        "Q ".repeat(64)
+    );
+    let mut editor = open(&page_of(&[BEFORE, &deep, AFTER])).editor();
+    editor.add_layer("Layer", true, &LayerUsage::default());
+    let bytes = editor.save(&WriteOptions::default());
+    let put = |layer| Edit::Layer {
+        object: 2.into(),
+        layer,
+    };
+    let mut editor = open(&bytes).editor();
+    let page = page_objects::read(&editor, 0).expect("the page reads");
+    let content = editor.page_contents(editor.page_ref(0).expect("a page"))[0];
+    for other in [content, ObjRef::new(9_999, 0)] {
+        let refused = page_objects::apply(&mut editor, &page, &[put(other)]);
+        let expected = EditError::NoSuchLayer {
+            object: 2.into(),
+            layer: other,
+        };
+        assert_eq!(refused, Err(expected));
+        assert!(!editor.is_dirty());
+    }
+    let blend = Edit::Blend {
+        object: 2.into(),
+        mode: BlendMode::Multiply,
+    };
+    let refused = page_objects::apply(&mut editor, &page, &[blend]);
+    assert_eq!(refused, Err(EditError::TooDeep { object: 2.into() }));
+    let layer = open(&bytes).layers()[0].reference;
+    let document = edited("a layer sixty-four states deep", &bytes, &[put(layer)]);
+    draws_as("a layer sixty-four states deep", &document, &bytes);
 }

@@ -22,6 +22,7 @@ use super::carry::{Known, Stream};
 use super::faces::MadeFont;
 use super::gains::Gained;
 use super::insert::{Drawing, Unit};
+use super::layered;
 use super::parameters::{Parameters, Taken};
 use super::plan::{above, drawn_by, Placed, Plan, Plans, Wanted};
 use super::read::{reference, Source};
@@ -325,12 +326,18 @@ impl<'w> Work<'w> {
             let Wanted { change, words, .. } = wanted;
             if !wanted.removed {
                 state::holds(&rewrite, index, change, editor, scope)?;
+                if let Some(layer) = change.layer {
+                    layered::put(&mut rewrite, index, layer, editor, scope);
+                }
             }
             if wanted.removed || wanted.moved.is_some() {
                 remove::remove(&mut rewrite, index)?;
                 continue;
             }
-            if change.is_empty() && words.is_empty() {
+            let is_layered = rewrite.is_layered(index);
+            let inside = rewrite.inside.get(&index);
+            let is_copied = inside.is_some_and(|inside| inside.name.is_some());
+            if change.sets_nothing() && words.is_empty() && !is_layered && !is_copied {
                 continue;
             }
             let run = match rewrite.read.objects.get(index).map(|object| &object.kind) {

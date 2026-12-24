@@ -18,6 +18,7 @@ use super::elements::Elements;
 use super::faces::FaceWarning;
 use super::forms::{rewritten, NewForm, Rewritten};
 use super::gains::Gains;
+use super::layered::are_layers;
 use super::plan::{plan, Plans};
 use super::read::Source;
 use super::statements::{self, Changed};
@@ -64,7 +65,7 @@ pub fn apply(
     edits: &[Edit],
 ) -> Result<Applied, EditError> {
     let _entry = editor.enter("page_objects::apply");
-    let planned = |_: &Known, _: &DocumentEditor| Planned::of(plan(page, edits, false)?);
+    let planned = |_: &Known, editor: &DocumentEditor| Planned::of(editor, page, edits, false);
     let (applied, _, ()) = applied(editor, page, &[], planned)?;
     Ok(applied)
 }
@@ -117,7 +118,7 @@ pub fn apply_with_faces(
     faces: &[FontMetrics],
 ) -> Result<Edited, EditError> {
     let _entry = editor.enter("page_objects::apply_with_faces");
-    let planned = |_: &Known, _: &DocumentEditor| Planned::of(plan(page, edits, true)?);
+    let planned = |_: &Known, editor: &DocumentEditor| Planned::of(editor, page, edits, true);
     let (applied, warnings, ()) = applied(editor, page, faces, planned)?;
     Ok(Edited { applied, warnings })
 }
@@ -139,7 +140,15 @@ pub(super) struct Planned<'e, T> {
 }
 
 impl<'e> Planned<'e, ()> {
-    fn of(plans: Plans<'e>) -> Result<Planned<'e, ()>, EditError> {
+    /// What `edits` ask, as [`plan`] has it.
+    fn of(
+        editor: &DocumentEditor,
+        page: &PageObjects,
+        edits: &'e [Edit],
+        is_set: bool,
+    ) -> Result<Planned<'e, ()>, EditError> {
+        let plans = plan(page, edits, is_set)?;
+        are_layers(editor, edits)?;
         Ok(Planned {
             plans,
             texts: None,

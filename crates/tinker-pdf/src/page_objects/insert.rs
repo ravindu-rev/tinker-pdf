@@ -252,6 +252,8 @@ impl<'d> Drawing<'d> {
                         inside: rewrite.inside.get(index),
                     };
                     self.unit(of_unit, &drawn, object, &asked, &before)?;
+                    let own = std::mem::take(&mut of_unit.out);
+                    of_unit.out = rewrite.layered(*index, own);
                     begun |= matches!(object.kind, ObjectKind::Text(_));
                 }
                 Unit::Copy(copy) => {

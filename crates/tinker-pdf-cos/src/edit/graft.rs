@@ -498,7 +498,7 @@ impl DocumentEditor {
                 continue;
             }
             // A document copied whole brings its layers as its merge has them.
-            let is_layer = graft.grafts.whole.is_none() && self.is_layer(graft.from, &object);
+            let is_layer = graft.grafts.whole.is_none() && self.is_group(graft.from, &object);
             if is_layer && self.is_here(graft.from) {
                 graft.here.insert(r.num);
                 continue;
@@ -619,7 +619,7 @@ impl DocumentEditor {
 
     /// Whether `object`, read where `from` reads, is an optional content group
     /// (8.11.2.1).
-    fn is_layer(&self, from: From<'_>, object: &Object) -> bool {
+    fn is_group(&self, from: From<'_>, object: &Object) -> bool {
         let typed = match object {
             Object::Dict(dict) => self.type_in(from, dict),
             _ => None,

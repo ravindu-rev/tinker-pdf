@@ -1,9 +1,11 @@
 //! The matrix, the colours, the blend mode and the dash of an object that is no
 //! text: its operators drawn between a `q` and its `Q`, behind the operators
-//! that set what changed, so nothing drawn after it sees the change.
+//! that set what changed, so nothing drawn after it sees the change; and all of
+//! that in the layer it is put in.
 
 use tinker_pdf_content::objects::{ObjectKind, PathObject};
 use tinker_pdf_content::{is_device_space, write_operation, FontSource, Matrix, Token};
+use tinker_pdf_cos::ObjRef;
 
 use super::parameters::{Parameter, Parameters};
 use super::remove::neighbours;
@@ -21,6 +23,8 @@ pub(super) struct Change {
     pub(super) stroke: Option<ObjectColor>,
     pub(super) blend: Option<BlendMode>,
     pub(super) dash: Option<(Vec<f64>, f64)>,
+    /// The layer it is put in, which is no part of its state.
+    pub(super) layer: Option<ObjRef>,
 }
 
 impl Change {
@@ -55,6 +59,11 @@ impl Change {
     }
 
     pub(super) fn is_empty(&self) -> bool {
+        self.sets_nothing() && self.layer.is_none()
+    }
+
+    /// Whether the state it is drawn in stays as it is.
+    pub(super) fn sets_nothing(&self) -> bool {
         self.matrix.is_none()
             && self.fill.is_none()
             && self.stroke.is_none()
@@ -237,7 +246,7 @@ pub(super) fn write_dash(out: &mut Vec<u8>, dashes: &[f64], phase: f64) {
     write_operation(out, &operands, b"d");
 }
 
-/// Draws the object at `index`, which is no text, as `change` has it.
+/// Draws the object at `index`, which is no text, as `change` has it, in the layer it is put in.
 pub(super) fn change(
     rewrite: &mut Rewrite<'_>,
     index: usize,
@@ -249,7 +258,10 @@ pub(super) fn change(
     let Some(object) = read.objects.get(index) else {
         return Err(rewrite.no_such_object(index));
     };
-    rewrite.saves(index)?;
+    let sets = !change.sets_nothing();
+    if sets {
+        rewrite.saves(index)?;
+    }
     let mut set = Vec::new();
     if let Some(matrix) = &change.matrix {
         // What is drawn next begins at the point this leaves, which would move
@@ -264,7 +276,7 @@ pub(super) fn change(
     set.extend(change.operators(editor, scope));
 
     if let ObjectKind::Path(path) = &object.kind {
-        return change_path(rewrite, index, path, change.matrix.is_some(), &set);
+        return change_path(rewrite, index, path, change, &set);
     }
     // An inline image with no `EI` runs to the end of its stream, and would take
     // the `Q` in.
@@ -274,7 +286,9 @@ pub(super) fn change(
     };
     for span in object.spans() {
         let own = [&*rewrite.draws(index, &span), ends].concat();
-        rewrite.replace(index, span, apart(&set, &own))?;
+        let own = if sets { apart(&set, &own) } else { own };
+        let with = rewrite.layered(index, own);
+        rewrite.replace(index, span, with)?;
     }
     Ok(())
 }
@@ -289,7 +303,7 @@ fn change_path(
     rewrite: &mut Rewrite<'_>,
     index: usize,
     path: &PathObject,
-    moved: bool,
+    change: &Change,
     set: &[u8],
 ) -> Result<(), EditError> {
     let operators = &path.operators;
@@ -299,9 +313,20 @@ fn change_path(
     let only_sets = operators.between.iter().all(|between| between.sets_state);
     // A path that begins at a point an earlier one left does not move with it,
     // and is not built a second time at it.
-    let leans = operators.leans && (moved || path.clip.is_some());
-    if !only_sets || leans {
+    let sets = !change.sets_nothing();
+    let leans = operators.leans && (change.matrix.is_some() || path.clip.is_some());
+    if !only_sets || (sets && leans) {
         return Err(rewrite.entangled(index));
+    }
+    let spans = operators.spans();
+    let start = spans
+        .first()
+        .map_or(operators.paint.start, |span| span.start);
+    let whole = start..operators.paint.end;
+    if !sets {
+        // Its clip outlives a layer as it does what a layer sets.
+        let with = rewrite.layered(index, rewrite.written(&whole).to_vec());
+        return rewrite.replace(index, whole, with);
     }
     let construction: Vec<u8> = operators
         .construction
@@ -316,18 +341,14 @@ fn change_path(
         .copied()
         .collect();
     let painted = [construction.as_slice(), rewrite.written(&operators.paint)].concat();
-    with.extend(apart(set, &painted));
+    with.extend(rewrite.layered(index, apart(set, &painted)));
     // 8.5.4: a path clips once it is painted, so its clip outlives the `Q`, and
     // is made after it by the path built again and not painted.
     if let Some(even_odd) = path.clip {
         with.extend_from_slice(&construction);
         with.extend_from_slice(if even_odd { b"\nW* n" } else { b"\nW n" });
     }
-    let spans = operators.spans();
-    let start = spans
-        .first()
-        .map_or(operators.paint.start, |span| span.start);
-    rewrite.replace(index, start..operators.paint.end, with)
+    rewrite.replace(index, whole, with)
 }
 
 /// The operand of a `cm` that takes `from` to `to` (8.4.4), its six numbers the

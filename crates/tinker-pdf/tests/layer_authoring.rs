@@ -4,15 +4,17 @@
 //! The states a test expects are worked out here, from what was asked for and the tables of
 //! ISO 32000-1, 8.11, and never asked of the engine.
 
+use tinker_pdf::page_objects::{self, Edit, ObjectId, ObjectKind};
 use tinker_pdf::{
-    Document, DocumentBuilder, LayerBase, LayerConfiguration, LayerEntry, LayerExpression,
-    LayerMembership, LayerNode, LayerOptions, LayerPolicy, LayerTree, LayerUsage,
-    NewLayerConfiguration, RenderOptions, WriteMode, WriteOptions,
+    DeviceSpace, Document, DocumentBuilder, FormXObject, Function, ImageData, LayerBase,
+    LayerConfiguration, LayerEntry, LayerExpression, LayerMembership, LayerNode, LayerOptions,
+    LayerPolicy, LayerTree, LayerUsage, NewLayerConfiguration, ObjRef, RenderOptions, Shading,
+    WriteMode, WriteOptions,
 };
-use tinker_pdf_cos::{decode_text_string, Object};
+use tinker_pdf_cos::{decode_text_string, Dict, Object};
 
 mod render_support;
-use render_support::pixel;
+use render_support::{pixel, same_picture};
 mod written_support;
 use written_support::authored;
 
@@ -461,4 +463,228 @@ fn a_document_is_opened_in_the_configuration_chosen() {
         editor.save(&WriteOptions::default()),
     );
     assert_eq!(states(&saved), [true, true, false, false]);
+}
+/// Which of the things on the page of [`things`] are seen.
+type Seen = [bool; 10];
+
+/// A page with things of every kind, each at a place of its own: those that `seen` says are seen,
+/// drawn as they are where the others are there too. What sets a colour for more than one of them
+/// is there either way, and a run that is not seen moves the pen on.
+fn things(seen: Seen) -> Document {
+    let [path, image, placed, run, inline, shading, form, inside, whole, square] = seen;
+    let mut builder = DocumentBuilder::new();
+    let face = include_bytes!("../../tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf");
+    assert!(builder.add_embedded_font(b"F0", b"LiberationSans", face));
+    for (name, [red, green]) in [(b"Im0", [255u8, 0]), (b"Im1", [0, 128])] {
+        let data = [red, green, 0, 0, 0, 255, red, green, 0, 255, 255, 0];
+        let image = ImageData::Rgb8 {
+            width: 2,
+            height: 2,
+            data: &data,
+        };
+        assert!(builder.add_image(name, &image));
+    }
+    let blend = Function::Exponential {
+        domain: [0.0, 1.0],
+        c0: vec![1.0, 0.0, 0.0],
+        c1: vec![0.0, 0.0, 1.0],
+        n: 1.0,
+    };
+    let axial = Shading::Axial {
+        color_space: DeviceSpace::Rgb,
+        coords: [0.0, 0.0, 20.0, 20.0],
+        function: blend,
+        extend: (true, true),
+    };
+    assert!(builder.add_shading(b"Sh0", &axial));
+    let when = |seen: bool, content: &'static str| if seen { content } else { "" };
+    let corner = when(inside, "0 0 10 10 re f");
+    let inner = format!("0.6 0.2 0.4 rg 0 0 20 20 re f 0.9 0.9 0 rg {corner} 10 10 5 5 re f");
+    for (name, content) in [
+        (b"Fm0", "0.2 0.6 0.4 rg 0 0 20 20 re f"),
+        (b"Fm1", inner.as_str()),
+        (b"Fm2", "0.5 g 0 0 20 20 re f"),
+    ] {
+        let form = FormXObject {
+            bbox: [0.0, 0.0, 20.0, 20.0],
+            matrix: None,
+            group: None,
+            content: content.as_bytes(),
+        };
+        assert!(builder.add_form(name, &form));
+    }
+    let content = [
+        "0.9 0.3 0.1 rg",
+        when(path, "0 0 20 20 re f"),
+        "0 30 10 10 re f",
+        when(
+            image,
+            "q 20 0 0 20 20 0 cm /Im0 Do Q q 20 0 0 20 20 30 cm /Im0 Do Q",
+        ),
+        when(placed, "q 20 0 0 20 40 0 cm /Im1 Do Q"),
+        "q 20 0 0 20 40 30 cm /Im1 Do Q BT /F0 16 Tf 62 4 Td (A) Tj",
+        if run { "(B) Tj" } else { "3 Tr (B) Tj 0 Tr" },
+        "(C) Tj ET",
+        when(
+            inline,
+            "q 20 0 0 20 100 0 cm BI /W 2 /H 1 /BPC 8 /CS /G ID a~ EI Q",
+        ),
+        when(shading, "q 1 0 0 1 120 0 cm 0 0 20 20 re W n /Sh0 sh Q"),
+        when(form, "q 1 0 0 1 140 0 cm /Fm0 Do Q"),
+        "q 1 0 0 1 160 0 cm /Fm1 Do Q",
+        when(whole, "q 1 0 0 1 180 0 cm /Fm2 Do Q"),
+    ];
+    builder.add_page(240.0, 60.0, |page| {
+        page.raw(content.join("\n").as_bytes());
+    });
+    let document = authored("things of every kind", builder.finish());
+    if !square {
+        return document;
+    }
+    let mut editor = document.editor();
+    let numbers =
+        |numbers: &[f64]| Object::Array(numbers.iter().copied().map(Object::Real).collect());
+    let mut dict = Dict::new();
+    for (key, value) in [
+        (&b"Subtype"[..], Object::Name(editor.intern(b"Square"))),
+        (b"Rect", numbers(&[201.0, 1.0, 219.0, 19.0])),
+        (b"C", numbers(&[0.0, 0.4, 0.8])),
+        (b"IC", numbers(&[0.8, 0.9, 1.0])),
+    ] {
+        dict.insert(editor.intern(key), value);
+    }
+    assert!(editor.add_annotation(0, dict).is_some());
+    let saved = editor.save(&WriteOptions::default());
+    authored("things of every kind and an annotation", saved)
+}
+
+/// Which of the things are seen where three layers are on or off as said: each thing is in what
+/// is said here of it, and in no other.
+fn seen([first, second, third]: [bool; 3]) -> Seen {
+    [
+        first,
+        second,
+        first || second,
+        !first,
+        third,
+        first && !third,
+        second,
+        third,
+        !first || !third,
+        first,
+    ]
+}
+
+/// The things of [`things`] put in what [`seen`] says of each: an image, a form and an annotation
+/// by themselves, and of the content of the page a path, one of two drawings of an image, a run
+/// in the middle of a text object, an inline image, a shading, one drawing of a form and
+/// something drawn inside another.
+fn things_in_layers(mode: WriteMode) -> Document {
+    use LayerExpression::{And, Layer, Not};
+    let document = things([true; 10]);
+    let mut editor = document.editor();
+    let usage = LayerUsage::default();
+    let [first, second, third] = [("First", true), ("Second", false), ("Third", true)]
+        .map(|(name, visible)| editor.add_layer(name, visible, &usage));
+    let of = |policy, layers: &[ObjRef]| LayerMembership::new(policy, layers);
+    let [either, without, first_alone, not_both] = [
+        of(LayerPolicy::AnyOn, &[first, second]),
+        of(LayerPolicy::AllOff, &[first]),
+        LayerMembership::when(And(vec![Layer(first), Not(Box::new(Layer(third)))])),
+        of(LayerPolicy::AnyOff, &[first, third]),
+    ]
+    .map(|membership| {
+        editor
+            .add_layer_membership(&membership)
+            .expect("a membership")
+    });
+    for configuration in [
+        NewLayerConfiguration {
+            base: LayerBase::Off,
+            on: vec![second],
+            ..NewLayerConfiguration::new("The second alone")
+        },
+        NewLayerConfiguration {
+            base: LayerBase::Unchanged,
+            off: vec![third],
+            ..NewLayerConfiguration::new("Without the third")
+        },
+        NewLayerConfiguration::new("All of them"),
+    ] {
+        assert!(editor.add_layer_configuration(&configuration).is_some());
+    }
+
+    let page = page_objects::read(&editor, 0).expect("a page");
+    let drawn = |index: usize| match &page.objects()[index].kind {
+        ObjectKind::Image { reference, .. } | ObjectKind::Form { reference, .. } => {
+            reference.expect("an object of the document")
+        }
+        other => panic!("{index} is no image and no form: {other:?}"),
+    };
+    let (image, whole) = (drawn(2), drawn(13));
+    let put = |object: ObjectId, layer| Edit::Layer { object, layer };
+    let edits = [
+        put(0.into(), first),
+        put(4.into(), either),
+        put(7.into(), without),
+        put(9.into(), third),
+        put(10.into(), first_alone),
+        put(11.into(), second),
+        put(ObjectId::from(12).child(1), third),
+    ];
+    page_objects::apply(&mut editor, &page, &edits).expect("each is put in a layer");
+    let square = editor.annotation_object(0, 0).expect("the annotation");
+    for (object, layer) in [(image, second), (whole, not_both), (square, first)] {
+        assert!(editor.set_layer_of(object, Some(layer)));
+    }
+    let options = WriteOptions {
+        mode,
+        ..WriteOptions::default()
+    };
+    authored("things in layers", editor.save(&options))
+}
+
+/// What is put in a layer is drawn where that is on and is not there where it is off, under each
+/// configuration of the document and whatever else is asked of its layers, whether an annotation,
+/// an image or a form is in it by itself or what draws something is; and all else is drawn as it
+/// was. A page that never had what is hidden draws the same.
+#[test]
+fn layers_on_annotations_images_and_content() {
+    let whole = things_in_layers(WriteMode::Rewrite);
+    let update = things_in_layers(WriteMode::Incremental);
+    let draws = |configuration: Option<usize>, turned: Option<[bool; 3]>, states: [bool; 3]| {
+        let label = format!("configuration {configuration:?}, turned {turned:?}");
+        let expected = things(seen(states));
+        let expected = expected.page(0).expect("a page");
+        for (document, scale) in [(&whole, 1.0), (&update, 1.7)] {
+            let plain = RenderOptions {
+                scale,
+                ..RenderOptions::default()
+            };
+            let layers = document.layers();
+            let layers = layers.iter().map(|layer| layer.reference);
+            let options = RenderOptions {
+                layers: LayerOptions {
+                    configuration,
+                    overrides: layers.zip(turned.into_iter().flatten()).collect(),
+                    ..LayerOptions::default()
+                },
+                ..plain.clone()
+            };
+            let page = document.page(0).expect("a page");
+            same_picture(expected.render(&plain), page.render(&options), &label);
+        }
+    };
+    for (configuration, states) in [
+        (None, [true, false, true]),
+        (Some(0), [false, true, false]),
+        (Some(1), [true, false, false]),
+        (Some(2), [true, true, true]),
+    ] {
+        draws(configuration, None, states);
+    }
+    for on in 0..8 {
+        let states = [on & 1 != 0, on & 2 != 0, on & 4 != 0];
+        draws(None, Some(states), states);
+    }
 }

@@ -439,7 +439,7 @@ impl DocumentEditor {
     }
 
     /// The groups that `content` lists as the document's layers.
-    fn layers_of(&self, content: &OptionalContent) -> BTreeSet<ObjRef> {
+    pub(super) fn layers_of(&self, content: &OptionalContent) -> BTreeSet<ObjRef> {
         crate::sort::set(self.refs_in(content.properties.get(self.intern(b"OCGs"))))
     }
 

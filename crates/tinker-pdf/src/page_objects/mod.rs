@@ -35,6 +35,7 @@ mod forms;
 mod gains;
 mod hosts;
 mod insert;
+mod layered;
 mod leaves;
 mod lines;
 mod outlines;
@@ -502,6 +503,23 @@ pub enum Edit {
         /// How far into them it starts.
         phase: f64,
     },
+    /// Puts an object in a layer (8.11.3.2): it is drawn where that is shown, and what is drawn
+    /// after it is as it was wherever it is hidden. What it is in already it stays in, and is
+    /// then drawn where all of that is shown; and what a form draws is in the layer the form is
+    /// put in.
+    ///
+    /// This is one drawing of an image or a form. [`DocumentEditor::set_layer_of`] puts every one
+    /// of them in a layer.
+    ///
+    /// [`DocumentEditor::set_layer_of`]: crate::DocumentEditor::set_layer_of
+    Layer {
+        /// The object.
+        object: ObjectId,
+        /// The layer, by its group, or what several of them decide about, by the membership
+        /// dictionary that says so
+        /// ([`DocumentEditor::add_layer_membership`](crate::DocumentEditor::add_layer_membership)).
+        layer: ObjRef,
+    },
     /// Shows other text in a run's place, in its font. What is shown after it
     /// stays where it is, however wide the new text is, and the adjustments
     /// between the old text's glyphs go with it. What stated the old text states
@@ -574,6 +592,7 @@ impl Edit {
             | Edit::Stroke { object, .. }
             | Edit::Blend { object, .. }
             | Edit::Dash { object, .. }
+            | Edit::Layer { object, .. }
             | Edit::Text { object, .. }
             | Edit::Font { object, .. }
             | Edit::Move { object, .. } => object,
@@ -755,6 +774,14 @@ pub enum EditError {
         /// The name.
         name: Vec<u8>,
     },
+    /// What an object is to be put in is no layer of the document: neither a group that it lists
+    /// as one nor what several of them decide about (8.11.2).
+    NoSuchLayer {
+        /// The object.
+        object: ObjectId,
+        /// What was named as the layer.
+        layer: ObjRef,
+    },
     /// The object is drawn where as many graphics states are saved as the
     /// interpreter holds, 64, so that no `q` can be opened round it; or what is to
     /// be drawn there draws forms one inside another past the depth it goes to
@@ -916,6 +943,11 @@ impl fmt::Display for EditError {
                 f,
                 "object {object} has no resource /{}",
                 String::from_utf8_lossy(name)
+            ),
+            EditError::NoSuchLayer { object, layer } => write!(
+                f,
+                "object {object} is to be put in {} {} R, which is no layer of the document",
+                layer.num, layer.gen
             ),
             EditError::TooDeep { object } => {
                 write!(f, "object {object} would be drawn too deep to be read")

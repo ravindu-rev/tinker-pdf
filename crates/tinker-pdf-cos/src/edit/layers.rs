@@ -1,7 +1,8 @@
 //! Optional content (8.11) on an existing document: which layers it has, which
 //! the default configuration shows, and the layers this editor makes for what it
 //! draws. The other configurations, and what else one says, are
-//! [`configurations`]'s.
+//! [`configurations`]'s, and what is in a layer by an entry of its own
+//! [`members`]'s.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -16,6 +17,7 @@ use crate::text_string::encode_text_string;
 use crate::warn::WarningKind;
 
 mod configurations;
+mod members;
 
 /// What a layer is for: the entries of its group's usage dictionary (8.11.4.4,
 /// Table 102) that say on which occasions it is shown, whatever a reader has
@@ -278,7 +280,8 @@ impl DocumentEditor {
     /// Adds a layer: an optional content group named `name`, listed after the
     /// ones the document has, shown by its default configuration or hidden as
     /// `visible` says. Returns the group, which is what the `/OC` of a form,
-    /// an image or an annotation names (8.11.3.3).
+    /// an image or an annotation names (8.11.3.3), as
+    /// [`DocumentEditor::set_layer_of`] has it.
     ///
     /// What `usage` says of an occasion the configuration's `/AS` asks a
     /// reader to follow by itself (8.11.4.4): a layer that is not printed goes

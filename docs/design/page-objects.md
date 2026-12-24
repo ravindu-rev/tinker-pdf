@@ -234,6 +234,15 @@ that also clips is painted inside the `q` without its `W`, and clips after the
 the paint. State operators written inside a path move to just before it; one
 with a `cm` or anything else that is no state operator among them is refused.
 
+**Layer.** `/OC /MC0 BDC` before what draws the object and `EMC` after it, inside every
+other sequence it stands in (8.11.3.2 advises that), `/MC0` a name for the layer in the
+`/Properties` of its stream. All that is asked of the object besides stands in the layer
+with it but for the clip of a path, which is made after the `EMC`; that is for the reader of
+the content, since a hidden layer sets the clip, the pen and the rest as a shown one does. A
+run is put in one inside its text object, which 14.6.1 has the sequence end in; or, where it
+is set apart, round the text object of its own. An operator is taken whole, so a path among
+whose operators something else draws is refused.
+
 **The same for a text run.** 8.2 admits no `q` inside `BT`, so the new state is
 set before the run and the old put back after it: a colour by the operators that
 set it, in this stream or in what draws the form it is, a dash and a blend mode

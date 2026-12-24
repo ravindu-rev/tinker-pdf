@@ -169,7 +169,8 @@ pub(super) fn change(
     let Some(state) = read.objects.get(index).map(|object| &object.state) else {
         return Err(rewrite.no_such_object(index));
     };
-    if change.is_empty() && words.font.is_none() && words.are_said(edited, read) {
+    let stays = change.sets_nothing() && !rewrite.is_layered(index);
+    if stays && words.font.is_none() && words.are_said(edited, read) {
         return Ok(());
     }
     let shown = match words.is_empty() {
@@ -216,6 +217,7 @@ pub(super) fn change(
         with.push(b'\n');
         with.extend(back);
     }
+    let with = rewrite.layered(index, with);
     rewrite.replace(index, run.span.clone(), with)
 }
 
@@ -234,17 +236,20 @@ fn set_apart(
     rewrite.saves(index)?;
     let mut with = vec![b'\n'];
     spacings(&mut with, run);
-    with.extend_from_slice(b"ET\nq\n");
+    with.extend_from_slice(b"ET");
+    let mut own = b"\nq\n".to_vec();
     if let Some(matrix) = &change.matrix {
         let carried = carrying(&state.matrix, matrix);
         let carried = carried.ok_or_else(|| rewrite.singular(index))?;
-        write_matrix(&mut with, &carried, b"cm");
+        write_matrix(&mut own, &carried, b"cm");
     }
-    with.extend(change.operators(editor, scope));
-    with.extend_from_slice(b"BT\n");
-    let own = rewrite.written(&run.span);
-    with.extend(shown_from(own, run, shown, &begins(run, shown)));
-    with.extend_from_slice(b"\nET\nQ\nBT");
+    own.extend(change.operators(editor, scope));
+    own.extend_from_slice(b"BT\n");
+    let written = rewrite.written(&run.span);
+    own.extend(shown_from(written, run, shown, &begins(run, shown)));
+    own.extend_from_slice(b"\nET\nQ");
+    with.extend(rewrite.layered(index, own));
+    with.extend_from_slice(b"\nBT");
     rewrite.replace(index, run.span.clone(), with)?;
     rewrite.put_back(index, rewrite.reads_from(run.span.end), &run.after)
 }

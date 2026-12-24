@@ -175,8 +175,7 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-40.2 | build | Optional content put on annotations, images and existing content (its objects wrapped in marked content naming the group). | `crates/tinker-pdf-cos/src/edit/layers.rs`, `crates/tinker-pdf/tests/layer_authoring.rs` | `layers_on_annotations_images_and_content`: each authored structure renders under each configuration as RC-14 decides. | — |
-| ED-40.3 | build | `tpdf layers`: list, add, set visibility and choose a configuration. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | CLI tests run each subcommand over `testdata/` fixtures to the facade's output. | ED-40.2 |
+| ED-40.3 | build | `tpdf layers`: list, add, set visibility and choose a configuration. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | CLI tests run each subcommand over `testdata/` fixtures to the facade's output. | — |
 
 ## ED-44 — A programmatic layout API
 

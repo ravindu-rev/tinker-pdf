@@ -170,6 +170,16 @@ collects what it did, whatever it had left to the other to say
 intent than viewing is not chosen, as `/D` cannot be. What would not be read back as it
 is said is refused, as a builder refuses it; what changes nothing is written nowhere.
 
+`set_layer_of(object, Some(layer))` puts an annotation, an image or a form in a layer by
+an `/OC` of its own (8.11.3.3), and `None` takes it out: an image or a form is in it
+wherever it is drawn. `is_layer(object)` says whether an object may be named so, which a
+group is that `/OCGs` lists and a membership dictionary; anything else is refused, and so
+is an object that has no layer of its own. A path, some text and one drawing of an image
+or a form are put in a layer in the content that draws them, by `Edit::Layer`
+(**Page objects**, below). `layers_on_annotations_images_and_content` puts things of every
+kind in layers and in memberships, and has the page draw under each configuration, and
+whichever layers are on, as a page that never had what is hidden.
+
 **Trailer entries.** `set_trailer_entry(key, value)` lays an entry over the
 document's trailer (7.5.5), and every save writes the merged trailer —
 incremental, rewrite and signed — so it is editor state like the overlay: a
@@ -1197,6 +1207,15 @@ given the `EI` it lacks, since the `Q` would else be read among its samples
 (`an_inline_image_without_an_end_is_ended`). Of two edits that set one thing of
 one object the later wins, and an edit that asks for what the object already has
 is no edit (`an_edit_that_restates_the_state_writes_nothing`).
+
+`Edit::Layer` puts an object of any kind in a **layer**: what draws it, with all that the
+list changes of it, stands between `/OC /MC0 BDC` and `EMC`, the layer named in the
+resources of its stream, and inside whatever marked content is there, as 8.11.3.2 advises.
+The object is drawn where the layer is shown and nowhere else, and what is drawn after it
+as it was either way, its clip and its pen with it, since a hidden layer sets the state it
+would set (`an_object_put_in_a_layer_is_drawn_where_that_is_shown`, over every kind, with
+everything else a list may ask of it). One that stands in the layer already is not put in
+it again. What the document does not list as a layer is refused as `NoSuchLayer`.
 
 A **run** takes the same edits inside its text object, where 8.2 admits no `q`,
 and what is shown before it and after it there draws as it did
@@ -4316,7 +4335,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `set_layer_visible()`, `add_layer()`, `remove_layer()`,
 `set_layer_visible_in()`, `set_layer_locked()`, `set_layer_order()`,
 `set_radio_layers()`, `add_layer_membership()`, `add_layer_configuration()`,
-`remove_layer_configuration()`, `choose_layer_configuration()`,
+`remove_layer_configuration()`, `choose_layer_configuration()`, `set_layer_of()`,
+`is_layer()`,
 `set_trailer_entry()`, `set_info()`,
 `view()`,
 `transaction()`, `checkpoint()`, `restore()`, `keep_journal()`, `end_journal()`,

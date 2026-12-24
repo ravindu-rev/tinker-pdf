@@ -850,6 +850,9 @@ fn on_the_document() -> Vec<Row> {
             true
         }),
         row("remove_layer", |editor, _| editor.remove_layer(LAYER)),
+        row("set_layer_of", |editor, _| {
+            editor.set_layer_of(SQUARE, Some(LAYER))
+        }),
         row("add_layer_membership", |editor, _| {
             let membership = LayerMembership::new(LayerPolicy::AllOff, [LAYER]);
             editor.add_layer_membership(&membership).is_some()

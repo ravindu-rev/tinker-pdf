@@ -101,6 +101,7 @@ pub(super) fn plan<'e>(
             Edit::Stroke { color, .. } => change.stroke = Some(color.clone()),
             Edit::Blend { mode, .. } => change.blend = Some(*mode),
             Edit::Dash { dashes, phase, .. } => change.dash = Some((dashes.clone(), *phase)),
+            Edit::Layer { layer, .. } => change.layer = Some(*layer),
             Edit::Text { text, .. } => asked.words.text = Some(text.clone()),
             Edit::Font { font, size, .. } => asked.words.font = Some((font.clone(), *size)),
             Edit::Move { object, before } => {

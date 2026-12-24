@@ -113,6 +113,8 @@ pub(super) struct Rewrite<'r> {
     pub(super) known: &'r Known,
     /// The forms it draws that something is edited in, by their place in it.
     pub(super) inside: BTreeMap<usize, Inside>,
+    /// What opens the layer that an object is put in, by its place in it.
+    pub(super) layers: BTreeMap<usize, Vec<u8>>,
     /// What is drawn into it by what is in force where it is drawn.
     pub(super) relied: Parameters,
     /// What puts a text object's matrices back, before the operator there that
@@ -148,6 +150,7 @@ impl<'r> Rewrite<'r> {
             above,
             known,
             inside: BTreeMap::new(),
+            layers: BTreeMap::new(),
             relied: Parameters::default(),
             places: BTreeMap::new(),
             drawn: BTreeMap::new(),
@@ -250,6 +253,22 @@ impl<'r> Rewrite<'r> {
             }
             None => Cow::Borrowed(self.written(span)),
         }
+    }
+
+    /// Whether the object at `index` is put in a layer that it is not in as it was read.
+    pub(super) fn is_layered(&self, index: usize) -> bool {
+        self.layers.contains_key(&index)
+    }
+
+    /// `own`, which draws the object at `index`, in the layer that is put in; as it is where that
+    /// is in none that it was not in.
+    pub(super) fn layered(&self, index: usize, own: Vec<u8>) -> Vec<u8> {
+        let Some(opens) = self.layers.get(&index) else {
+            return own;
+        };
+        let is_apart = own.first().is_some_and(u8::is_ascii_whitespace);
+        let apart: &[u8] = if is_apart { b"" } else { b"\n" };
+        [b"\n", &opens[..], apart, &own, b"\nEMC"].concat()
     }
 
     /// Refuses a `q` round the object at `index` where the interpreter would

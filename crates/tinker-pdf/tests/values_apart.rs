@@ -23,6 +23,7 @@ use tinker_pdf::form_actions::{
 use tinker_pdf::form_batch::{export, ExportFormat};
 use tinker_pdf::form_data::{self, FormData};
 use tinker_pdf::geometry::{self, Insets, PaperSize, Resize};
+use tinker_pdf::page_objects::{self, ObjectKind};
 use tinker_pdf::portfolio::{PortfolioDetail, PortfolioValue, PortfolioView};
 use tinker_pdf::recolour::{self, DeviceSpace, RecolourOptions};
 use tinker_pdf::review::{self, State, Summary};
@@ -1306,6 +1307,26 @@ const EDITS: &[Edit] = &[
             told(&gone.collect::<Vec<_>>())
         },
     ),
+    ("put a page's things in a layer", |document, editor| {
+        let Some(layer) = document.layers().first().map(|layer| layer.reference) else {
+            return String::new();
+        };
+        let annotation = editor.annotation_object(0, 0);
+        let mut done = vec![annotation.map(|it| editor.set_layer_of(it, Some(layer)))];
+        let page = page_objects::read(editor, 0).expect("a page");
+        let mut puts = Vec::new();
+        for (place, object) in page.objects().iter().enumerate() {
+            puts.push(page_objects::Edit::Layer {
+                object: place.into(),
+                layer,
+            });
+            if let ObjectKind::Image { reference, .. } = &object.kind {
+                done.push(reference.map(|image| editor.set_layer_of(image, Some(layer))));
+            }
+        }
+        let applied = page_objects::apply(editor, &page, &puts);
+        told(&(done, applied.map(|applied| !applied.written.is_empty())))
+    }),
     ("take a layer out", |document, editor| {
         let layers = document.layers();
         told(
