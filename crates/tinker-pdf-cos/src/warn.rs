@@ -464,6 +464,112 @@ fn key_name(key: ProgramKey) -> &'static str {
 }
 
 impl WarningKind {
+    /// Whether it says that a file was read otherwise than as it is written: its
+    /// syntax, its cross-reference and its trailer, where an object is or how far a
+    /// stream's data goes ([`crate::CosDocument::first_repair`]).
+    ///
+    /// What the data of a stream decodes to, what the objects mean, a limit of this
+    /// build and how much of a file was fetched to read it are none of that.
+    #[must_use]
+    pub fn is_a_repair(self) -> bool {
+        match self {
+            WarningKind::UnterminatedString
+            | WarningKind::UnterminatedHexString
+            | WarningKind::NonHexInHexString
+            | WarningKind::BadNameEscape
+            | WarningKind::NameTruncated
+            | WarningKind::IntOverflowClamped
+            | WarningKind::RealOverflowClamped
+            | WarningKind::DoubledSign
+            | WarningKind::ExponentNumber
+            | WarningKind::MalformedNumberPrefix
+            | WarningKind::StreamKeywordBadEol
+            | WarningKind::StreamWithoutDict
+            | WarningKind::StreamLengthMissing
+            | WarningKind::DepthCapHit
+            | WarningKind::ArrayCapHit
+            | WarningKind::DictCapHit
+            | WarningKind::UnterminatedArray
+            | WarningKind::UnterminatedDict
+            | WarningKind::MismatchedClose
+            | WarningKind::DictKeyNotName
+            | WarningKind::MissingDictValue
+            | WarningKind::DuplicateDictKey
+            | WarningKind::UnexpectedKeyword
+            | WarningKind::UnexpectedToken
+            | WarningKind::MissingEndobj
+            | WarningKind::WarningCapReached
+            | WarningKind::HeaderNotAtStart
+            | WarningKind::HeaderMissing
+            | WarningKind::StartxrefMissing
+            | WarningKind::StartxrefUnusable
+            | WarningKind::XrefUnreadable
+            | WarningKind::XrefSubsectionMalformed
+            | WarningKind::XrefEntryMalformed
+            | WarningKind::XrefTrailerMissing
+            | WarningKind::XrefStreamWidthsBad
+            | WarningKind::XrefStreamIndexBad
+            | WarningKind::XrefStreamTruncated
+            | WarningKind::XrefStreamUnknownType
+            | WarningKind::XrefPrevCycle
+            | WarningKind::XrefPrevBad
+            | WarningKind::XrefChainCapHit
+            | WarningKind::HybridXrefStmUnreadable
+            | WarningKind::ObjectHeaderMismatch
+            | WarningKind::ObjectRepaired
+            | WarningKind::ObjectMissing
+            | WarningKind::ObjectCycle
+            | WarningKind::LoadDepthCapHit
+            | WarningKind::ResolveDepthCapHit
+            | WarningKind::ObjStmNotAStream
+            | WarningKind::ObjStmHeaderBad
+            | WarningKind::ObjStmPairsTruncated
+            | WarningKind::ObjStmEntryOutOfRange
+            | WarningKind::ObjStmIndexMismatch
+            | WarningKind::ObjStmEntryIsStream
+            | WarningKind::StreamLengthRecovered { .. }
+            | WarningKind::StreamEndstreamMissing
+            | WarningKind::StreamLengthNotAnInteger
+            | WarningKind::TrailerSynthesized
+            | WarningKind::RootSynthesized
+            | WarningKind::RootMissing
+            | WarningKind::DocumentRescanned => true,
+
+            WarningKind::SecurityHandler(_)
+            | WarningKind::PageTreeCycle
+            | WarningKind::PageTreeTruncated
+            | WarningKind::MediaBoxMissing
+            | WarningKind::PageCountMismatch
+            | WarningKind::TreeCycle
+            | WarningKind::TreeTruncated
+            | WarningKind::TreeOddEntries
+            | WarningKind::OutlineCycle
+            | WarningKind::OutlineTruncated
+            | WarningKind::PageLabelsTruncated
+            | WarningKind::ArticleBroken
+            | WarningKind::BeadUnplaced
+            | WarningKind::FieldTreeTruncated
+            | WarningKind::FilterUnknown
+            | WarningKind::FilterParamsBad
+            | WarningKind::ImageCodecNotDecoded
+            | WarningKind::Filter(_)
+            | WarningKind::CMap(_)
+            | WarningKind::PredefinedCMapUnknown(_)
+            | WarningKind::PredefinedCMapApproximate(_)
+            | WarningKind::MultipleMasterInstance(_)
+            | WarningKind::Type42Program(_)
+            | WarningKind::CalculatorTokenRefused(..)
+            | WarningKind::LinearizedLengthMismatch
+            | WarningKind::LinearizedParametersUnusable
+            | WarningKind::LinearizedHintsUnusable
+            | WarningKind::LinearizedPageHintRejected
+            | WarningKind::WholeFileFetched
+            | WarningKind::FieldCharacterUnrepresentable { .. }
+            | WarningKind::EmbeddedFileChecksum
+            | WarningKind::EmbeddedFileSize => false,
+        }
+    }
+
     /// A short stable identifier, suitable for a debug dump or a test name.
     pub fn as_str(self) -> &'static str {
         match self {

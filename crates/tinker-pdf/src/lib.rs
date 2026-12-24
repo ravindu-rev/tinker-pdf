@@ -371,8 +371,8 @@ pub use tinker_pdf_cos::{kind_counts, tier_counts, Defect, DefectKind, Tier};
 pub use tinker_pdf_cos::{
     Action, Attachment, AuthError, AuthLevel, CalculatorToken, Date, DestKind, Destination,
     DocumentScript, Field, FieldKind, FieldScripts, FieldValue, LadderLevel, Link, Metadata,
-    MultipleMasterInstance, OutlineItem, OutlineStyle, Script, ScriptSummary, Trapped, Warning,
-    WarningKind,
+    MultipleMasterInstance, OutlineItem, OutlineStyle, RepairError, Script, ScriptSummary, Trapped,
+    Warning, WarningKind,
 };
 pub use tinker_pdf_cos::{
     BlendMode, CieSpace, CjkFont, CjkFontError, ColourGlyph, DeviceSpace, ExtGState, FormXObject,
@@ -2568,9 +2568,15 @@ pub enum OpenError {
     /// makes the seam unusable for the thing it exists for, because "not a
     /// PDF" is a reason to stop.
     ///
-    /// Only the head window produces it. A miss further in has the rescan
-    /// ladder underneath it and degrades (ruling 2) rather than failing.
+    /// Only the head window produces it, and anything further in where
+    /// [`OpenOptions::refuse_repair`] has the whole file be read. Else a miss there
+    /// has the rescan ladder underneath it and degrades (ruling 2) rather than
+    /// failing.
     SourceUnavailable(SourceMiss),
+    /// The document is one that is read otherwise than it is written, and
+    /// [`OpenOptions::refuse_repair`] asks for one that is not: the first thing
+    /// that had to be repaired, and where it is.
+    NeedsRepair(Warning),
 }
 
 /// Why a document could not be *used* after it opened.
@@ -2611,6 +2617,7 @@ impl core::fmt::Display for OpenError {
             OpenError::Empty => f.write_str("no bytes to read"),
             OpenError::UnsupportedArchive(why) => write!(f, "not opened as a document: {why}"),
             OpenError::SourceUnavailable(miss) => write!(f, "the source could not supply {miss}"),
+            OpenError::NeedsRepair(why) => write!(f, "not opened without a repair: {why}"),
         }
     }
 }
@@ -2714,6 +2721,17 @@ pub struct OpenOptions {
     /// not asked for. An address that is neither a path nor such a URL is read
     /// as `None` and named, by [`epub::BookOptionDefect::Address`].
     pub address: Option<String>,
+    /// Whether a PDF is refused where anything in it would have to be repaired to
+    /// be read ([`OpenError::NeedsRepair`]). Off by default: a damaged file opens
+    /// wherever anything can be recovered.
+    ///
+    /// Every object is read at the open, so what would be repaired late, when an
+    /// object is first asked for, is refused there too, and a document that opens
+    /// is read as it is written from then on. A streamed one is fetched whole. What
+    /// is in the object streams of an encrypted document is not read before it is
+    /// authenticated: [`Document::first_repair`] tells of it after that. A document
+    /// of another format is read by the rules of that and ignores this.
+    pub refuse_repair: bool,
 }
 
 impl Default for OpenOptions {
@@ -2726,6 +2744,7 @@ impl Default for OpenOptions {
             cache_limits: None,
             resources: None,
             address: None,
+            refuse_repair: false,
         }
     }
 }
@@ -2778,6 +2797,25 @@ impl OpenOptions {
         self
     }
 
+    /// The same options with a PDF refused where anything in it would have to be
+    /// repaired to be read, or not ([`OpenOptions::refuse_repair`]).
+    #[must_use]
+    pub fn with_repair_refused(mut self, on: bool) -> OpenOptions {
+        self.refuse_repair = on;
+        self
+    }
+
+    /// Refuses `inner` where these options do for what had to be repaired in it.
+    fn check_repairs(&self, inner: &CosDocument) -> Result<(), OpenError> {
+        if !self.refuse_repair {
+            return Ok(());
+        }
+        match inner.first_repair().map_err(OpenError::SourceUnavailable)? {
+            Some(why) => Err(OpenError::NeedsRepair(why)),
+            None => Ok(()),
+        }
+    }
+
     /// What answers for a document's resources in one open, and which of these
     /// options could not be used for it.
     fn host(&self) -> (Option<HostResources>, Option<epub::BookOptionDefect>) {
@@ -2822,6 +2860,7 @@ impl core::fmt::Debug for OpenOptions {
             .field("cache_limits", &self.cache_limits)
             .field("resources", &self.resources.is_some())
             .field("address", &self.address)
+            .field("refuse_repair", &self.refuse_repair)
             .finish()
     }
 }
@@ -3090,6 +3129,7 @@ impl Document {
 
         let inner = CosDocument::open(bytes).map_err(|_| OpenError::NotAPdf)?;
         let cache = options.cache_over(&inner);
+        options.check_repairs(&inner)?;
         Ok(Document {
             inner: Arc::new(inner),
             fonts: fonts::Faces::of(options.fonts.clone(), options.metric_matching),
@@ -3260,6 +3300,7 @@ impl Document {
             tinker_pdf_cos::OpenError::NoObjects => OpenError::NotAPdf,
         })?;
         let cache = options.cache_over(&inner);
+        options.check_repairs(&inner)?;
         Ok(Document {
             inner: Arc::new(inner),
             fonts: fonts::Faces::of(options.fonts.clone(), options.metric_matching),
@@ -3488,6 +3529,53 @@ impl Document {
     pub fn sniff(bytes: &[u8]) -> bool {
         let window = bytes.get(..1024.min(bytes.len())).unwrap_or_default();
         window.windows(5).any(|w| w == b"%PDF-")
+    }
+
+    /// This document repaired before it is worked on: every object found where the
+    /// file has it, whatever its cross-reference says, as a file none of whose
+    /// tables can be read opens ([`LadderLevel::Rescan`]).
+    ///
+    /// Every object is read, so nothing is left for a later read to repair, and
+    /// [`Document::warnings`] says all that was. It has the security, the fonts and
+    /// the limits of this one, and [`Document::editor`] over it writes a file that
+    /// states every object, so no edit is lost to a repair of what it is saved in.
+    ///
+    /// Nothing that only a table says is kept: an object that the table of a revision
+    /// frees, and whose bytes the file still has, is there again. One that
+    /// [`DocumentEditor::delete`] took out is not, since it is written as null.
+    ///
+    /// ```no_run
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// use tinker_pdf::{Document, WriteOptions};
+    /// let document = Document::open(std::fs::read("damaged.pdf")?)?.repaired()?;
+    /// for warning in document.warnings() {
+    ///     eprintln!("{warning}");
+    /// }
+    /// std::fs::write("sound.pdf", document.editor().save(&WriteOptions::default()))?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    /// [`RepairError`]: an encrypted document is authenticated first, and a
+    /// streamed one is fetched whole.
+    pub fn repaired(&self) -> Result<Document, RepairError> {
+        Ok(self.with_inner(self.inner.repaired()?))
+    }
+
+    /// The first thing in the document that is read otherwise than it is written,
+    /// once every object is read, or `None` where nothing is: its syntax, its
+    /// cross-reference and its trailer, where an object is or how far a stream's
+    /// data goes ([`WarningKind::is_a_repair`]).
+    ///
+    /// It is what [`OpenOptions::refuse_repair`] refuses a document for. What a
+    /// stream's data decodes to and what the objects mean are not read, and what is in
+    /// the object streams of an encrypted document only once it is authenticated.
+    ///
+    /// # Errors
+    /// What a streamed document's source could not supply, which is fetched whole.
+    pub fn first_repair(&self) -> Result<Option<Warning>, SourceMiss> {
+        self.inner.first_repair()
     }
 
     /// How much repair opening the document needed.

@@ -834,7 +834,7 @@ impl CosDocument {
         work: Option<&Work>,
     ) -> Result<CosDocument, OpenError> {
         let mut sink = WarningSink::new();
-        let opened = CosDocument::open_into(backing, names, &mut sink, work);
+        let opened = CosDocument::open_into(backing, names, &mut sink, work, false);
         // A failed open read what it read; a successful one has handed its
         // sink to the document already, and counted its steps on the way.
         if let (Err(_), Some(work)) = (&opened, work) {
@@ -843,11 +843,28 @@ impl CosDocument {
         opened
     }
 
+    /// This document's bytes opened on the ladder's last rung whatever their tables
+    /// say, under the names and the security that this document has.
+    pub(crate) fn open_rescanned(&self) -> Result<CosDocument, OpenError> {
+        let bytes = self.fetched_whole().map_err(OpenError::SourceUnavailable)?;
+        let (names, mut sink) = (self.names.clone(), WarningSink::new());
+        let backing = Backing::whole_buffer(bytes);
+        let document = CosDocument::open_into(backing, names, &mut sink, None, true)?;
+        // The key is that of what says how the document is encrypted.
+        if document.encrypt == self.encrypt {
+            document.inherit_security(self);
+        }
+        Ok(document)
+    }
+
+    /// Opens `backing` by the ladder, or on its last rung whatever its tables say where it
+    /// `is_repaired`.
     fn open_into(
         backing: Backing,
         names: DocNames,
         sink: &mut WarningSink,
         work: Option<&Work>,
+        is_repaired: bool,
     ) -> Result<CosDocument, OpenError> {
         let streamed = backing.is_streamed();
 
@@ -914,8 +931,9 @@ impl CosDocument {
         // entry that lies is still caught, at first use rather than at open.
         // What is lost is that `ladder_level` starts out provisional, which
         // `CosDocument::complete_validation` is how a caller gets back the
-        // eager answer. Segments are probed where each header lies.
-        if usable {
+        // eager answer. Segments are probed where each header lies. A table that is
+        // discarded whatever it says is not probed.
+        if usable && !is_repaired {
             let validation = match (&held, &backing) {
                 (Some(buffer), _) => Some(validate(buffer, &mut table, shift)),
                 (None, Backing::Segments(segments)) => {
@@ -933,7 +951,8 @@ impl CosDocument {
 
         // Level 3 when the tables never worked, or when so many entries lie
         // that patching them one at a time is worse than not believing any.
-        let rescan = !usable
+        let rescan = is_repaired
+            || !usable
             || (failures.len() >= limits::LADDER_RESCAN_MIN_FAILURES
                 && failures.len() * 2 > offset_entries);
 

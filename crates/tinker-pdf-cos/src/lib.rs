@@ -198,6 +198,7 @@ pub use picture_file::{Picture, PictureError, PictureFile, PictureFormat};
 pub use png_embed::{png_image, PngImageData, PngRoute};
 pub use pubsec::{PubSecError, PublicKeyEncryption, Recipient, SealError};
 pub use raster_embed::RasterImageData;
+pub use repair::RepairError;
 pub use resolve::{first_numbers, first_numbers_at, Cached, Counting, DecodedStreams, Resolve};
 pub use revisions::{ObjectChange, ObjectChangeKind, RevisionChanges, RevisionError};
 pub use script::{Budget, Event, Host, Outcome, ScriptError, ScriptPolicy, ScriptScope, Trigger};

@@ -194,6 +194,33 @@ ascending). The editor must be the document's own, `Document::editor()` or one
 over the handle it shares; it is left as it was, and an editor over the
 reopened document makes the next update ([writing](writing.md)).
 
+**Repaired before it is edited.** A damaged file is repaired as it is read
+([opening](opening.md), *The leniency ladder*): at the open, where its tables are looked
+at, and as late as the last read, where an object turns out not to be where they have it
+or a stream not to end where it says. An edit made in between is made over what was not
+known whole. `Document::repaired()` has all of it done first: the document's bytes
+opened again on the ladder's last rung, whatever their tables say, and every object
+read, so that `warnings()` has everything that was repaired and no later read repairs
+anything. An editor over it writes a file whose tables have every object, so what was
+edited is in it, saved in either way and opened again
+(`a_forced_repair_keeps_every_edit`).
+
+- It is a document of its own, with the fonts, the limits and the security of the one it
+  is of. An encrypted one is authenticated before it is repaired, since what its object
+  streams have is found only by reading them
+  (`an_encrypted_document_is_repaired_once_it_is_open`).
+- A sound document repaired has the objects that it had
+  (`a_sound_document_is_left_what_it_is`), and besides those that the table of a revision
+  frees, where the file still has their bytes: only that says that they are gone
+  (`an_object_that_was_taken_out_is_there_again`). What this engine deletes it writes as
+  null, and that stays so.
+- `Document::first_repair()` reads every object and names the first thing that has to be
+  repaired, or nothing, and `OpenOptions::refuse_repair` refuses a document at the open
+  where there is one, `OpenError::NeedsRepair` with that warning. It is what the file is
+  written like that counts (`WarningKind::is_a_repair`): its syntax, its tables and its
+  trailer, where its objects are and how far its streams go. What the data of a stream
+  decodes to and what the objects mean are for the validators to say.
+
 **Rolled back to a revision.** `Document::roll_back(n)` is an editor over the
 document as revision n left it ([opening](opening.md) says what a revision is),
 with every later save undone. What those saves appended is left out, which is
@@ -4101,6 +4128,7 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
 
 | What | How it shows | Why | See |
 | --- | --- | --- | --- |
+| Repairing an encrypted document that no password has opened, or one whose source cannot supply all of it | `RepairError::Locked`, `SourceUnavailable` | what its object streams have is found by reading them, and a repair that left them out would lose it | [opening](opening.md) |
 | Redacting a run whose `Tf` named a font the resources in scope do not have | left whole, `UnknownFont` (`a_run_whose_font_is_not_in_scope_is_left_uncut_and_reported`) | no metrics at all, so no glyph can be placed. Permanent | — |
 | Redacting a run whose text rendering matrix is not finite | left whole, `UnmeasurableFrame` (`a_non_finite_text_matrix_is_left_uncut_and_reported`) | a position that is not a number cannot be compared with a rectangle. Permanent. The whole showing operand is left, never half of it | — |
 | Partial image redaction | the whole image is scrubbed (`RedactionReport::images`) | a hole needs a re-encode through a codec this build may not write | [filters](filters.md); [ROADMAP](../ROADMAP.md) ED-36a |
@@ -4166,6 +4194,11 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
 
 ## Verified
 
+- `crates/tinker-pdf/tests/repair_on_demand.rs` — a document damaged in each way that an
+  open finds and each that only reading its objects does, repaired before it is edited:
+  every edit is in what is saved, in a rewrite and in an update, and what is saved is
+  read as it is written. The mode that refuses a repair names each damage, in hand and
+  streamed, and refuses no sound document, committed fixtures among them.
 - `crates/tinker-pdf-cos/tests/revisions.rs` — a document rolled back to each
   revision of files saved one to three times, over seven layouts of the first
   save, is that revision's bytes, rewrites as a fresh open of them does and

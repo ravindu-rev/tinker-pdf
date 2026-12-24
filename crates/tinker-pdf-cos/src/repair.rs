@@ -24,14 +24,17 @@
 //! point of use.
 
 use std::collections::BTreeMap;
+use std::fmt;
 
-use crate::doc::DocNames;
+use crate::doc::{CosDocument, DocNames, OpenError};
 use crate::lexer::{is_regular, is_whitespace};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::parse::parse_indirect_at;
+use crate::source::SourceMiss;
 use crate::streams::resolve_extent_in;
-use crate::warn::{ParseSteps, WarningKind, WarningSink};
+use crate::warn::{ParseSteps, Warning, WarningKind, WarningSink};
+use crate::xref::XrefEntry;
 
 /// The first occurrence of `needle` in `hay` at or after `from`.
 pub(crate) fn find_from(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
@@ -475,6 +478,101 @@ impl ScanIndex {
 enum Hit {
     Object(usize),
     Trailer(usize),
+}
+
+/// Why a document is not repaired ([`CosDocument::repaired`]).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum RepairError {
+    /// It is encrypted and no password has opened it: what its object streams hold
+    /// cannot be found.
+    Locked,
+    /// Not one object is found in it.
+    NoObjects,
+    /// The bytes of a streamed document cannot all be fetched.
+    SourceUnavailable(SourceMiss),
+}
+
+impl fmt::Display for RepairError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RepairError::Locked => f.write_str("the document is encrypted and locked"),
+            RepairError::NoObjects => f.write_str("no indirect objects found"),
+            RepairError::SourceUnavailable(miss) => write!(f, "{miss}"),
+        }
+    }
+}
+
+impl std::error::Error for RepairError {}
+
+impl CosDocument {
+    /// This document repaired before it is worked on: its bytes opened again on the
+    /// last rung of the ladder ([`LadderLevel::Rescan`]), whatever their
+    /// cross-reference says, with every object where the file has it.
+    ///
+    /// Every object is read, so that nothing is left to be repaired by a later read
+    /// and [`CosDocument::warnings`] says all that was. It is a document of its own
+    /// with the security and the names of this one, and what an editor writes over
+    /// it states every object it has.
+    ///
+    /// The tables are discarded, and with them what only they say: an object that the
+    /// table of a revision frees (7.5.4), and whose bytes the file still has, is one of
+    /// the document again.
+    ///
+    /// # Errors
+    /// [`RepairError`]. A streamed document is fetched whole.
+    pub fn repaired(&self) -> Result<CosDocument, RepairError> {
+        if self.is_locked() {
+            return Err(RepairError::Locked);
+        }
+        let repaired = self.open_rescanned().map_err(|error| match error {
+            OpenError::NoObjects => RepairError::NoObjects,
+            OpenError::SourceUnavailable(miss) => RepairError::SourceUnavailable(miss),
+        })?;
+        repaired.read_every_object();
+        Ok(repaired)
+    }
+
+    /// The first thing that this document is read otherwise in than it is written
+    /// ([`WarningKind::is_a_repair`]), once every object of it is read, or `None`
+    /// where there is none: then no later read repairs anything.
+    ///
+    /// It is the first that was met, at the open or else as an object was read; what
+    /// nothing has read yet is read here, by its number. What is in the object streams of
+    /// an encrypted document is read once a password has opened that, and is told of when
+    /// this is asked after it.
+    ///
+    /// # Errors
+    /// What a streamed document's source could not supply, which is fetched whole.
+    pub fn first_repair(&self) -> Result<Option<Warning>, SourceMiss> {
+        self.hold_whole()?;
+        self.read_every_object();
+        let mut warnings = self.warnings().into_iter();
+        Ok(warnings.find(|warning| warning.kind.is_a_repair()))
+    }
+
+    /// Whether what is encrypted in this document cannot be read.
+    fn is_locked(&self) -> bool {
+        self.is_encrypted() && !self.encrypted()
+    }
+
+    /// Reads every object the document has and finds the end of every stream, for what
+    /// there is to warn of.
+    fn read_every_object(&self) {
+        let is_locked = self.is_locked();
+        for (num, entry) in self.xref().iter() {
+            match entry {
+                XrefEntry::Free { .. } => continue,
+                XrefEntry::InStream { .. } if is_locked => continue,
+                _ => {}
+            }
+            let at = self.ref_of(num);
+            let object = self.get(at);
+            if let Some(stream) = object.as_deref().ok().and_then(Object::as_stream) {
+                self.stream_range(at, stream);
+            }
+        }
+    }
 }
 
 #[cfg(test)]

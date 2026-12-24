@@ -363,6 +363,9 @@ found, and the information dictionary what looks like one and is no entry of an 
 (`a_rescan_takes_no_entry_of_an_outline_for_what_the_document_says_of_itself`). The
 ladder is
 deterministic — same bytes, same path, same warnings ([determinism](determinism.md)).
+`Document::repaired()` takes the last rung whatever the tables say, and
+`OpenOptions::refuse_repair` refuses a file that needs any ([editing](editing.md),
+*Repaired before it is edited*).
 
 **Three stream tiers.** `stream_raw_encrypted` is forensic — the exact bytes
 the file holds, for signature checking and byte-identical revision copies.
@@ -639,6 +642,7 @@ exceed it routinely — declared in one place,
 | --- | --- | --- | --- |
 | Zero bytes | `OpenError::Empty` | Almost always a caller's bug — a path that did not exist — and telling that apart from a bad file matters | `crates/tinker-pdf/src/lib.rs` |
 | Nothing PDF-shaped | `OpenError::NotAPdf` | Not one indirect object found, even after a full rescan | `CosDocument::open` → `OpenError::NoObjects` |
+| A PDF that has to be repaired to be read, where `OpenOptions::refuse_repair` is set | `OpenError::NeedsRepair`, with the first warning that says so | A caller that is about to edit a file may ask to have it repaired first, or by whoever has it whole; off by default | [editing](editing.md) |
 | A RAR 4 | `OpenError::UnsupportedArchive(ArchiveRefusal::NotAZip)` | Recognised by its own signature and refused as *that version*; no producer here can write one to hold a decoder to | [cbz](cbz.md), [design/comic-archives.md](../design/comic-archives.md) |
 | Customizable `<select>`'s `<selectedcontent>` copy of the selected `<option>` | the `<selectedcontent>` element is built, empty | the copy is a DOM behaviour the parser triggers when an `<option>` is popped, and it needs the option *selectedness* algorithm and the `selected` attribute's dirtiness, which a tree builder does not have. html5lib's `webkit02.dat` #45–#48 are the tests it fails, named in `NOT_PASSING` | `crates/tinker-pdf-xml/tests/html5lib.rs` |
 | An HTML tag, attribute or DOCTYPE name past 1 024 bytes, more than 256 attributes on one element (a tag's, or an `<html>` or `<body>` that later tags' attributes are merged into), nesting past 256, more than a million tokens, nodes and copied attributes, more than 1 024 entries in the list of active formatting elements, or more than 64 MiB of attributes copied onto reopened formatting elements | the parse stops there, `MarkupDefect::Truncated`, the tree so far kept | `tinker-pdf-xml`'s four caps, which the HTML parser shares with the XML reader, and two of HTML's own (`MAX_HTML_ACTIVE_FORMATTING`, `MAX_HTML_CLONE_BYTES`). The token cap counts every node the tree builder creates and every attribute a clone copies, because reopening formatting elements makes a few bytes ask for hundreds; the clone cap bounds how long those copies are, since one long attribute value can be reopened by every paragraph after it. html5lib's `tests1.dat` #77, an attribute name of 1 100 characters, is the one suite test a cap stops | `crates/tinker-pdf-xml/src/limits.rs` |

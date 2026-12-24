@@ -208,7 +208,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-32.1 | build | Repair on demand and a refuse-on-repair mode: `repair.rs`'s ladder run when asked, before editing, and an open option that returns a typed error where it would repair late, so an edit is never lost to a later repair. | `crates/tinker-pdf-cos/src/repair.rs`, `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/repair_on_demand.rs` (new), `docs/features/editing.md` | `repair_on_demand.rs` (new) `a_forced_repair_keeps_every_edit`: a damaged fixture repaired before editing keeps every edit through save and reopen; the refusing mode returns its error on it. | — |
 | ED-32.2 | build | A structure-tree check and repair: parents that disagree with their children, cycles, spans that do not add up and table attributes, each found and fixed by name. | `crates/tinker-pdf/src/structure.rs`, `crates/tinker-pdf/tests/repair_on_demand.rs` (new) | `structure_repairs_hold_to_known_defects`: fixtures with each known defect are reported and repaired as the test expects, and a sound tree is left byte-identical. | — |
 | ED-32.3 | build | `tpdf repair`, with the structure check as an option. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | `tpdf repair` runs over `testdata/` fixtures to the facade's output. | ED-32.1, ED-32.2 |
 
