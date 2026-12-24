@@ -35,7 +35,8 @@
 //! `a_paragraph_does_not_pay_its_own_margin_twice` is what holds it.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use tinker_pdf_cos::{gif_image, png_image, webp_image};
 use tinker_pdf_css::cascade::{cascade_from, ComputedStyle, Origin, PseudoBox, StyleTree};
@@ -686,14 +687,18 @@ pub fn inline_box(parent: &ComputedStyle) -> ComputedStyle {
 pub struct Picture {
     /// The element this picture is the content of, indexing `Dom::nodes`.
     pub element: usize,
+    /// The path its `src` resolved to ([`Resources::fetch`]), by which two of them
+    /// are one file.
+    pub path: Arc<str>,
     /// The picture's own pixel dimensions as it is shown, which are CSS pixels:
     /// `css-images-3` §4.1 makes a raster's intrinsic size *"its
     /// density-corrected intrinsic size"*, and nothing in an EPUB sets a density.
     pub intrinsic: (f64, f64),
     /// Where its file says the first row and column of its samples go.
     pub orientation: ImageOrientation,
-    /// The bytes, in whichever shape the writer takes them.
-    pub data: PictureData,
+    /// The bytes, in whichever shape the writer takes them, held once however many
+    /// elements of the document show them.
+    pub data: Arc<PictureData>,
 }
 
 /// A picture's bytes, ready for `DocumentBuilder::add_image`.
@@ -741,7 +746,8 @@ impl std::fmt::Debug for PictureData {
 /// pays nothing.
 #[derive(Debug, Default)]
 pub struct Pictures {
-    /// The ones that will be drawn, in document order.
+    /// The ones that will be drawn, in document order, which is the order of their
+    /// elements.
     pub drawn: Vec<Picture>,
     /// The ones that will not, each with the element it was and why.
     pub refused: Vec<(usize, ImageDefect)>,
@@ -751,10 +757,11 @@ impl Pictures {
     /// The intrinsic size of the picture an element is, if it is one.
     #[must_use]
     fn intrinsic_of(&self, element: usize) -> Option<(f64, f64)> {
-        self.drawn
-            .iter()
-            .find(|picture| picture.element == element)
-            .map(|picture| picture.intrinsic)
+        let found = self
+            .drawn
+            .binary_search_by_key(&element, |picture| picture.element);
+        let picture = self.drawn.get(found.ok()?)?;
+        Some(picture.intrinsic)
     }
 }
 
@@ -779,6 +786,12 @@ impl Pictures {
 /// `epub_conservation.rs` compares. So a refused `<img>` generates **no box**,
 /// which is the other half of §4.8.4.4's own sentence: an element is *"expected
 /// to be treated as a replaced element"* only when the image is available.
+///
+/// # Once for each reference
+///
+/// An ornament between two scenes and a mark on every row of a table are one file
+/// named by many elements. It is asked for once and read once, and each of those
+/// elements holds the same bytes.
 fn pictures<R: Resources + ?Sized>(
     book: &mut R,
     path: &str,
@@ -787,19 +800,23 @@ fn pictures<R: Resources + ?Sized>(
     limits: &Limits,
 ) -> Pictures {
     let mut out = Pictures::default();
-    for element in 0..dom.nodes.len() {
-        let node = &dom.nodes[element];
+    let mut files = PictureFiles::default();
+    for (element, node) in dom.nodes.iter().enumerate() {
         if !node.is_html() || node.name != "img" {
             continue;
         }
         let style = styles.styles.get(element);
         let orientation = style.map_or(Orienting::FromImage, |style| style.image_orientation);
-        match picture(book, path, element, dom, orientation, limits) {
-            Ok(read) => out.drawn.push(Picture {
+        // §5.7's reference, resolved against the document it was written in —
+        // `epub::svg`'s own sentence, and the same function.
+        let read = node.attr("src").ok_or(ImageDefect::Unresolved);
+        match read.and_then(|href| files.read(book, path, href, orientation, limits)) {
+            Ok(shown) => out.drawn.push(Picture {
                 element,
-                intrinsic: read.intrinsic,
-                orientation: read.orientation,
-                data: read.data,
+                path: shown.path,
+                intrinsic: shown.intrinsic,
+                orientation: shown.orientation,
+                data: shown.data,
             }),
             Err(defect) => out.refused.push((element, defect)),
         }
@@ -807,25 +824,58 @@ fn pictures<R: Resources + ?Sized>(
     out
 }
 
-/// One `<img>`, resolved and read, or the reason it was not.
-fn picture<R: Resources + ?Sized>(
-    book: &mut R,
-    path: &str,
-    element: usize,
-    dom: &Dom,
-    orientation: Orienting,
-    limits: &Limits,
-) -> Result<PictureRead, ImageDefect> {
-    // §5.7's reference, resolved against the document it was written in —
-    // `epub::svg`'s own sentence, and the same function.
-    let href = dom.nodes[element]
-        .attr("src")
-        .ok_or(ImageDefect::Unresolved)?
-        .to_owned();
-    let (_, bytes) = book
-        .fetch(path, &href, limits)
-        .map_err(|_| ImageDefect::Unresolved)?;
-    picture_data(bytes, orientation)
+/// What a file came to for the elements that show it.
+#[derive(Clone)]
+struct PictureShared {
+    path: Arc<str>,
+    intrinsic: (f64, f64),
+    orientation: ImageOrientation,
+    data: Arc<PictureData>,
+}
+
+/// What a document's pictures came to so far, by its references as they are written,
+/// and by the path of each, for two that are written otherwise: each with whether it is
+/// shown the way up its file says.
+#[derive(Default)]
+struct PictureFiles<'a> {
+    by_reference: HashMap<(&'a str, bool), Result<PictureShared, ImageDefect>>,
+    by_path: HashMap<(Arc<str>, bool), Result<PictureShared, ImageDefect>>,
+}
+
+impl<'a> PictureFiles<'a> {
+    /// One reference, resolved and read, or the reason it was not.
+    fn read<R: Resources + ?Sized>(
+        &mut self,
+        book: &mut R,
+        path: &str,
+        href: &'a str,
+        orientation: Orienting,
+        limits: &Limits,
+    ) -> Result<PictureShared, ImageDefect> {
+        let upright = orientation == Orienting::FromImage;
+        if let Some(found) = self.by_reference.get(&(href, upright)) {
+            return found.clone();
+        }
+        let found = match book.fetch(path, href, limits) {
+            Ok((path, bytes)) => {
+                let path: Arc<str> = path.into();
+                let file = self.by_path.entry((Arc::clone(&path), upright));
+                let file = file.or_insert_with(|| {
+                    let read = picture_data(bytes, orientation)?;
+                    Ok(PictureShared {
+                        path,
+                        intrinsic: read.intrinsic,
+                        orientation: read.orientation,
+                        data: Arc::new(read.data),
+                    })
+                });
+                file.clone()
+            }
+            Err(_) => Err(ImageDefect::Unresolved),
+        };
+        self.by_reference.insert((href, upright), found.clone());
+        found
+    }
 }
 
 /// A picture's file, read.

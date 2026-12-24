@@ -5269,6 +5269,13 @@ impl Frame {
     }
 }
 
+/// The image that an element's picture was registered as, of a list in the order of
+/// the elements; `None` for one that is in no such list, which no page draws.
+pub(crate) fn picture_at(pictures: &[(u32, Vec<u8>)], anchor: u32) -> Option<&[u8]> {
+    let found = pictures.binary_search_by_key(&anchor, |(at, _)| *at).ok()?;
+    pictures.get(found).map(|(_, name)| name.as_slice())
+}
+
 /// Draws one laid-out page.
 ///
 /// Decorations first, in the order `tinker-pdf-layout` produced them — an
@@ -5290,7 +5297,9 @@ impl Frame {
 /// signature this function has always had, and knows only the one page.
 ///
 /// `effects` is what the page's elements apply to what they draw — opacity,
-/// clips, transforms, background images and shadows ([`Effects::on`]).
+/// clips, transforms, background images and shadows ([`Effects::on`]). `pictures`
+/// is the image each picture's element was registered as, in the order of the
+/// elements.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_page(
     builder: &mut DocumentBuilder,
@@ -5374,7 +5383,7 @@ pub(crate) fn draw_page_tagged(
         let Some(anchor) = fragment.anchor else {
             continue;
         };
-        let Some((_, name)) = pictures.iter().find(|(at, _)| *at == anchor) else {
+        let Some(name) = picture_at(pictures, anchor) else {
             continue;
         };
         match tagging {

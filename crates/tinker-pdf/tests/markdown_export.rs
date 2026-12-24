@@ -617,7 +617,7 @@ fn a_tagged_document_exports_the_blocks_its_source_states() {
             p 2
         p Before it.
         img "A coloured dot" 3/0/0
-        p In a line [img "the same" 3/1/0] of text.
+        p In a line [img "the same" 3/0/1] of text.
         "#,
     );
     // The pages do start there, the second in the paragraph.
@@ -1745,7 +1745,7 @@ fn an_untagged_page_exports_its_body_tables_and_images_without_its_furniture() {
         r#"
         p Before it.
         img "-" 3/0/0
-        p In a line [img "-" 3/1/0] of text.
+        p In a line [img "-" 3/0/1] of text.
         "#,
     );
     assert!(read.ends_with(&after[1..]), "{read}");

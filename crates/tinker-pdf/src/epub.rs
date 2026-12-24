@@ -101,7 +101,7 @@ mod tagging;
 pub mod typeface;
 pub mod xhtml;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use tinker_pdf_cos::build::{ImageData, OutlineEntry, Target};
 use tinker_pdf_cos::dest::uri_of;
@@ -2511,36 +2511,42 @@ fn resolve_target(
 /// or below a pre-paginated document's viewport, produces no fragment, and
 /// embedding it anyway would put a picture no page draws into every synthesised
 /// document and charge the caller's `max_synthesised` for it.
+///
+/// # One image for each file
+///
+/// Two elements of one path, whichever chapters they are in, are one `/XObject`, and
+/// one more where a document shows it both the way up its file says and as it is stored.
 fn register_pictures(
     builder: &mut DocumentBuilder,
     chapters: &[Chapter],
     warnings: &mut Vec<ArchiveWarning>,
 ) -> Vec<Vec<(u32, Vec<u8>)>> {
     let mut out: Vec<Vec<(u32, Vec<u8>)>> = vec![Vec::new(); chapters.len()];
-    let mut next = 0usize;
+    let mut by_path: HashMap<(&str, ImageOrientation), Option<Vec<u8>>> = HashMap::new();
     for (at, chapter) in chapters.iter().enumerate() {
         let Some(reading) = &chapter.reading else {
             continue;
         };
         let mut refused = 0usize;
+        let fragments = chapter.pages.iter().flat_map(|page| page.replaced.iter());
+        let drawn: HashSet<u32> = fragments.filter_map(|fragment| fragment.anchor).collect();
         for picture in &reading.pictures.drawn {
             let anchor = u32::try_from(picture.element).unwrap_or(u32::MAX);
-            let drawn = chapter
-                .pages
-                .iter()
-                .flat_map(|page| page.replaced.iter())
-                .any(|fragment| fragment.anchor == Some(anchor));
-            if !drawn {
+            if !drawn.contains(&anchor) {
                 continue;
             }
-            // One name per picture across the whole document, unlike
-            // `cbz.rs`'s single `/Im` per page: a book's pages may hold several
-            // pictures each and two of them on one page would collide.
-            let name = format!("Im{next}").into_bytes();
-            next += 1;
-            if add_picture(builder, &name, &picture.data, picture.orientation) {
-                out[at].push((anchor, name));
-            } else {
+            // One name per file across the whole document, unlike `cbz.rs`'s
+            // single `/Im` per page: a book's pages may hold several pictures
+            // each and two of them on one page would collide.
+            let next = by_path.len();
+            let file = by_path.entry((&*picture.path, picture.orientation));
+            let name = file.or_insert_with(|| {
+                let name = format!("Im{next}").into_bytes();
+                let added = add_picture(builder, &name, &picture.data, picture.orientation);
+                added.then_some(name)
+            });
+            match name {
+                Some(name) => out[at].push((anchor, name.clone())),
                 // The one case where this build does leave **a box of the right
                 // size with nothing in it**: the picture read, the box was laid
                 // out to its dimensions, and the writer then refused the bytes.
@@ -2548,7 +2554,7 @@ fn register_pictures(
                 // is already placed — so the honest answer is the geometry the
                 // page would have had with the picture, and a warning saying
                 // the picture is not in it.
-                refused += 1;
+                None => refused += 1,
             }
         }
         if refused > 0 {

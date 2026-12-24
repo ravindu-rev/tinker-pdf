@@ -2145,6 +2145,38 @@ fn every_reference_a_document_makes_is_asked_of_its_provider() {
     );
 }
 
+/// **A picture that many elements show is asked for once and held once**, by its
+/// reference; one whose reference spells the same path otherwise is asked for as well
+/// and is the same file.
+#[test]
+fn a_picture_many_elements_show_is_read_once() {
+    /// A GIF of one sample.
+    const DOT: &[u8] = b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xff\xff\xff\
+        ,\0\0\0\0\x01\0\x01\0\0\x02\x02\x44\x01\0;";
+    const MARKUP: &str = concat!(
+        r#"<html xmlns="http://www.w3.org/1999/xhtml"><body><p>text"#,
+        r#"<img src="../img/dot.gif"/><img src="none.gif"/><img src="../img/dot.gif"/>"#,
+        r#"<img src="../text/../img/dot.gif"/><img src="none.gif"/></p></body></html>"#
+    );
+    let mut files = Files {
+        files: vec![("img/dot.gif", DOT)],
+        asked: Vec::new(),
+    };
+    let (_, reading) = read_through(&mut files, MARKUP);
+    let asked: Vec<&str> = files.asked.iter().map(|(_, name)| name.as_str()).collect();
+    assert_eq!(
+        asked,
+        ["../img/dot.gif", "none.gif", "../text/../img/dot.gif"]
+    );
+    let drawn = &reading.pictures.drawn;
+    assert_eq!(drawn.len(), 3);
+    for picture in drawn {
+        assert_eq!(&*picture.path, "img/dot.gif");
+        assert!(std::sync::Arc::ptr_eq(&picture.data, &drawn[0].data));
+    }
+    assert_eq!(reading.pictures.refused.len(), 2);
+}
+
 /// **A document with nothing beside it** reads every reference as missing:
 /// the stylesheet is not applied, and the picture is refused by name.
 #[test]

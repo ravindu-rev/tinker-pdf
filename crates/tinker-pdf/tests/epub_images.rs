@@ -75,7 +75,19 @@ const CONTAINER: &str = concat!(
 /// and a test can compute where a picture must land instead of measuring where
 /// it did.
 fn book(body: &str, resources: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    chapters(&[body], resources)
+}
+
+/// [`book`], with one chapter for each of `bodies` in the order of the spine.
+fn chapters(bodies: &[&str], resources: &[(&str, Vec<u8>)]) -> Vec<u8> {
     let mut items = String::new();
+    let mut spine = String::new();
+    for at in 1..=bodies.len() {
+        items.push_str(&format!(
+            r#"<item id="c{at}" href="ch{at}.xhtml" media-type="application/xhtml+xml"/>"#
+        ));
+        spine.push_str(&format!(r#"<itemref idref="c{at}"/>"#));
+    }
     for (at, (name, _)) in resources.iter().enumerate() {
         let media = match name.rsplit('.').next().unwrap_or("") {
             "png" => "image/png",
@@ -97,26 +109,31 @@ fn book(body: &str, resources: &[(&str, Vec<u8>)]) -> Vec<u8> {
             r##"<dc:identifier id="id">urn:uuid:1f0c2c1e-0000-4000-8000-00000000001d"##,
             r##"</dc:identifier><dc:title>A Picture Book</dc:title>"##,
             r##"<dc:language>en</dc:language></metadata><manifest>"##,
-            r##"<item id="c" href="ch1.xhtml" media-type="application/xhtml+xml"/>"##,
-            r##"{items}</manifest><spine><itemref idref="c"/></spine></package>"##
+            r##"{items}</manifest><spine>{spine}</spine></package>"##
         ),
-        items = items
-    );
-    let chapter = format!(
-        concat!(
-            r##"<?xml version="1.0" encoding="utf-8"?>"##,
-            r##"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>One</title>"##,
-            r##"<style>body {{ margin: 0 }} p {{ margin: 0 }}</style></head>"##,
-            r##"<body>{body}</body></html>"##
-        ),
-        body = body
+        items = items,
+        spine = spine
     );
     let mut entries = vec![
         OcfEntry::stored("mimetype", b"application/epub+zip"),
         OcfEntry::deflated("META-INF/container.xml", CONTAINER.as_bytes()),
         OcfEntry::deflated("EPUB/content.opf", package.as_bytes()),
-        OcfEntry::deflated("EPUB/ch1.xhtml", chapter.as_bytes()),
     ];
+    for (at, body) in bodies.iter().enumerate() {
+        let chapter = format!(
+            concat!(
+                r##"<?xml version="1.0" encoding="utf-8"?>"##,
+                r##"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>One</title>"##,
+                r##"<style>body {{ margin: 0 }} p {{ margin: 0 }}</style></head>"##,
+                r##"<body>{body}</body></html>"##
+            ),
+            body = body
+        );
+        entries.push(OcfEntry::deflated(
+            &format!("EPUB/ch{}.xhtml", at + 1),
+            chapter.as_bytes(),
+        ));
+    }
     for (name, bytes) in resources {
         entries.push(OcfEntry::deflated(&format!("EPUB/{name}"), bytes));
     }
@@ -128,10 +145,15 @@ fn book(body: &str, resources: &[(&str, Vec<u8>)]) -> Vec<u8> {
 /// validate-on-save helper.
 #[track_caller]
 fn open(body: &str, resources: &[(&str, Vec<u8>)]) -> Document {
+    opened(book(body, resources))
+}
+
+/// [`open`], of a book that is made already.
+#[track_caller]
+fn opened(book: Vec<u8>) -> Document {
     synthesised(
         "a book with pictures",
-        Document::open_with(book(body, resources), &OpenOptions::default())
-            .expect("the book opens"),
+        Document::open_with(book, &OpenOptions::default()).expect("the book opens"),
     )
 }
 
@@ -564,6 +586,45 @@ fn two_pictures_in_one_document_are_two_resources() {
         points(png_shape(&second)),
         "{content}"
     );
+}
+
+/// **A picture is one image however many elements show it**, whichever content
+/// documents they are in and however their references spell its path, and each of
+/// them draws it at its own size.
+#[test]
+fn a_picture_many_elements_show_is_one_image() {
+    let (ornament, other) = (plate(24, 16), plate(16, 24));
+    let doc = opened(chapters(
+        &[
+            concat!(
+                r#"<p><img src="a.png"/>one<img src="../EPUB/a.png"/></p>"#,
+                r#"<p><img src="b.png"/></p>"#
+            ),
+            r#"<p><img src="a.png" style="width: 48px"/>two<img src="a.png"/></p>"#,
+        ],
+        &[("a.png", ornament.clone()), ("b.png", other.clone())],
+    ));
+    let drawn = |page: usize| -> Vec<((f64, f64), String)> {
+        let found = placements(&page_content(&doc, page)).into_iter();
+        found
+            .map(|(matrix, name)| ((matrix[0], matrix[3]), name))
+            .collect()
+    };
+    let (small, large) = (points(png_shape(&ornament)), points((48, 32)));
+    let (first, second) = ("/Im0".to_owned(), "/Im1".to_owned());
+    assert_eq!(
+        drawn(0),
+        [
+            (small, first.clone()),
+            (small, first.clone()),
+            (points(png_shape(&other)), second),
+        ]
+    );
+    assert_eq!(drawn(1), [(large, first.clone()), (small, first)]);
+
+    let bytes = doc.cos().bytes();
+    let images = bytes.windows(15).filter(|at| at == b"/Subtype /Image");
+    assert_eq!(images.count(), 2);
 }
 
 /// A picture is drawn **inside** its border and padding, CSS 2.2 §8.1.

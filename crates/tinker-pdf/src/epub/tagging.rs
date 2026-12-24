@@ -28,7 +28,7 @@ use tinker_pdf_layout::{Page as LayoutPage, ReplacedFragment, TextRun};
 
 use super::formula;
 use super::paint::{
-    artifact_or_run, draw_replaced, opens_right_to_left, Effects, Fonts, Frame, OnPage,
+    artifact_or_run, draw_replaced, opens_right_to_left, picture_at, Effects, Fonts, Frame, OnPage,
 };
 use super::xhtml::{html_integer, Child, Dom, Node};
 
@@ -158,7 +158,7 @@ pub(crate) fn table_cells(
             let Some(anchor) = fragment.anchor else {
                 continue;
             };
-            if !pictures.iter().any(|(at, _)| *at == anchor) {
+            if picture_at(pictures, anchor).is_none() {
                 continue;
             }
             let chain = ancestry(dom, Some(anchor));
