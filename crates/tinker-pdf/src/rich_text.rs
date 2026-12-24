@@ -27,6 +27,8 @@
 //! ```
 
 mod declared;
+mod form_fonts;
+pub(crate) mod set;
 
 use core::fmt;
 
@@ -218,6 +220,15 @@ impl FontStretch {
         (FontStretch::ExtraExpanded, "extra-expanded"),
         (FontStretch::UltraExpanded, "ultra-expanded"),
     ];
+
+    /// The width that the descriptor of a font has `name` for (9.8.1 Table 122): the words of
+    /// CSS as one, as in `UltraCondensed`.
+    fn from_name(name: &str) -> Option<FontStretch> {
+        let name = name.to_ascii_lowercase();
+        let mut keywords = Self::KEYWORDS.into_iter();
+        keywords
+            .find_map(|(stretch, keyword)| (keyword.replace('-', "") == name).then_some(stretch))
+    }
 
     /// The width that CSS has `word`, in small letters, for.
     fn from_keyword(word: &str) -> Option<FontStretch> {
@@ -618,6 +629,35 @@ fn rise_of(style: &ComputedStyle, outer: &ComputedStyle) -> f64 {
     px * PX_TO_PT
 }
 
+/// The elements whose end ends a line of rich text: XHTML's blocks and its
+/// line break.
+const BLOCKS: [&str; 13] = [
+    "p", "div", "li", "br", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "dt", "dd",
+];
+
+/// The text of a rich text: the character data of its XHTML (Table 170), each end of a
+/// block element or a line break a line's end; text that does not parse as
+/// XML, as it stands.
+pub(crate) fn plain_text(markup: &str) -> String {
+    let Ok(source) = tinker_pdf_xml::Source::new(markup.as_bytes()) else {
+        return markup.to_string();
+    };
+    let mut out = String::new();
+    for event in source.reader(&tinker_pdf_xml::Limits::DEFAULT) {
+        match event {
+            Ok(tinker_pdf_xml::Event::Text(text) | tinker_pdf_xml::Event::Cdata(text)) => {
+                out.push_str(&text);
+            }
+            Ok(tinker_pdf_xml::Event::End(name)) if BLOCKS.contains(&name.local()) => {
+                out.push('\n');
+            }
+            Ok(_) => {}
+            Err(_) => return markup.to_string(),
+        }
+    }
+    out
+}
+
 /// The word that CSS has for a kind of family.
 fn keyword_of(family: &FontFamily) -> &'static str {
     match family {
@@ -627,5 +667,24 @@ fn keyword_of(family: &FontFamily) -> &'static str {
         FontFamily::Fantasy => "fantasy",
         FontFamily::Math => "math",
         FontFamily::Serif | FontFamily::Named(_) => "serif",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A rich text's text is its character data, a block or a line break a line's
+    /// end, references resolved; text that is not XML is read as it stands.
+    #[test]
+    fn a_rich_text_has_its_character_data_a_block_a_line() {
+        assert_eq!(
+            plain_text("<body><p>One <b>two</b></p><p>three</p></body>"),
+            "One two\nthree\n"
+        );
+        assert_eq!(plain_text("<body>a<br/>b</body>"), "a\nb");
+        assert_eq!(plain_text("<p>fish &amp; chips</p>"), "fish & chips\n");
+        assert_eq!(plain_text("not <xml"), "not <xml");
+        assert_eq!(plain_text("<p>unclosed"), "<p>unclosed");
     }
 }

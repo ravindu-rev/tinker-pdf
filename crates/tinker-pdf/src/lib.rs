@@ -572,6 +572,8 @@ pub use tinker_pdf_content::{Black, Cull};
 /// [`AnnotationAppearance::kind`] says, [`annotate::set_appearance`] sets and
 /// [`Page::render_annotation_appearance`] draws.
 pub use tinker_pdf_cos::appearance::AppearanceKind;
+/// How the look of a rich text is not as that says ([`WarningKind::RichText`]).
+pub use tinker_pdf_cos::appearance::RichTextFault;
 /// How a field's widget looks and what a push button shows (12.5.6.19): what
 /// [`NewField`] has a field made with, and what [`Document::field_look`] and
 /// [`Document::button_face`] read of one.
@@ -3753,7 +3755,7 @@ impl Document {
     /// whole, since the bytes are what a save writes.
     pub fn roll_back(&self, number: u32) -> Result<DocumentEditor, RevisionError> {
         let editor = self.inner.roll_back(number)?;
-        Ok(stand_ins::with_build_faces(editor))
+        Ok(stand_ins::outfitted(editor))
     }
 
     /// What changed from revision `from` to revision `to`, by value: every
@@ -4507,10 +4509,11 @@ impl Document {
     ///
     /// The text of an appearance it draws is in a face this build carries where no
     /// font of the document's and no standard one has a character for it, embedded
-    /// with the appearance; [`DocumentEditor::set_stand_ins`] gives it others.
+    /// with the appearance; [`DocumentEditor::set_stand_ins`] gives it others. What it
+    /// draws a rich text for shows that with its styles ([`rich_text`]).
     #[must_use]
     pub fn editor(&self) -> DocumentEditor {
-        stand_ins::with_build_faces(DocumentEditor::new(self.inner.clone()))
+        stand_ins::outfitted(DocumentEditor::new(self.inner.clone()))
     }
 
     /// The editor whose journal `journal` is, gone on with: one that
@@ -4546,7 +4549,7 @@ impl Document {
     /// other bytes, and one of the rest for one that is not read.
     pub fn resume(&self, journal: &[u8]) -> Result<DocumentEditor, JournalError> {
         let resumed = DocumentEditor::resume(self.inner.clone(), journal)?;
-        Ok(stand_ins::with_build_faces(resumed))
+        Ok(stand_ins::outfitted(resumed))
     }
 
     /// A map for copying this document's objects and pages into another's

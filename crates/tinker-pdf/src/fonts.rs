@@ -148,7 +148,7 @@ impl FontRequest {
 
     /// What the font dictionary and its descriptor say of the font: its name,
     /// its flags, its collection and its classification.
-    fn described(doc: &CosDocument, font: &Dict) -> FontRequest {
+    fn described(doc: &dyn Resolve, font: &Dict) -> FontRequest {
         // A composite font keeps its descriptor on the descendant, and its
         // character collection.
         let mut font = font.clone();
@@ -238,7 +238,7 @@ pub(crate) fn states_bold(doc: &CosDocument, font: &Dict) -> bool {
 /// oblique — or a descriptor's `/ItalicAngle` that is not zero (9.8.1), which
 /// a face of mathematics often states alone. Reads the dictionary and its
 /// descriptor alone.
-pub(crate) fn states_italic(doc: &CosDocument, font: &Dict) -> bool {
+pub(crate) fn states_italic(doc: &dyn Resolve, font: &Dict) -> bool {
     let descendants = doc.resolve_key(font, Name::DESCENDANT_FONTS);
     let descendant = descendants
         .as_array()
@@ -266,7 +266,7 @@ pub(crate) fn states_italic(doc: &CosDocument, font: &Dict) -> bool {
 /// [`FontRequest::bold`] reads it — the `ForceBold` flag, a name that says
 /// bold, black or heavy, a `/StemV` of 120 or more — else none. Reads the
 /// dictionary and its descriptor alone.
-pub(crate) fn asked_weight(doc: &CosDocument, font: &Dict) -> Option<u16> {
+pub(crate) fn asked_weight(doc: &dyn Resolve, font: &Dict) -> Option<u16> {
     let described = FontRequest::described(doc, font);
     described.weight.or(described.bold.then_some(700))
 }
@@ -374,7 +374,7 @@ impl MappedText {
 /// `None` for a `/Style` that is not a dictionary, a `/Panose` that is not a
 /// string, and a string of any other length: none of them states a
 /// classification, and part of one is not one.
-fn style_panose(doc: &CosDocument, descriptor: &Dict) -> Option<(u16, [u8; 10])> {
+fn style_panose(doc: &dyn Resolve, descriptor: &Dict) -> Option<(u16, [u8; 10])> {
     let style = doc.resolve_key(descriptor, doc.intern(b"Style"));
     let panose = doc.resolve_key(style.as_dict()?, doc.intern(b"Panose"));
     let all = <[u8; 12]>::try_from(panose.as_string()?.bytes.as_slice()).ok()?;

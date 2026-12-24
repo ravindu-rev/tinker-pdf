@@ -469,7 +469,7 @@ impl DocumentEditor {
         match value.filter(|_| flags & flags::RICH_TEXT != 0) {
             Some(value) => {
                 let version = self.text_version();
-                let rich = encode_text_string(&rich_text_of(value, version), version);
+                let rich = encode_text_string(&appearance::rich_text_of(value, version), version);
                 dict.insert(key, Object::String(rich));
             }
             None => *dict = without(dict, key),
@@ -1776,36 +1776,6 @@ fn usable_look(look: &FieldLook) -> Result<(), AddFieldError> {
     } else {
         Err(AddFieldError::BorderUnusable)
     }
-}
-
-/// `text` as a rich text string of a document of `version` (12.7.3.4): a paragraph a line, in
-/// the style its field has by default. A character that XML does not have is left out of it.
-fn rich_text_of(text: &str, version: (u8, u8)) -> String {
-    // Table 224: the XFA specification that each version of PDF has its rich text by.
-    let of_xfa = match version {
-        (0 | 1, 0..=5) => "2.0",
-        (1, 6) => "2.2",
-        _ => "2.4",
-    };
-    let mut rich = format!(
-        "<?xml version=\"1.0\"?><body xmlns=\"http://www.w3.org/1999/xhtml\" \
-         xmlns:xfa=\"http://www.xfa.org/schema/xfa-data/1.0/\" xfa:contentType=\"text/html\" \
-         xfa:APIVersion=\"tinker-pdf:1.0\" xfa:spec=\"{of_xfa}\">"
-    );
-    for line in appearance::paragraphs(text) {
-        rich.push_str("<p>");
-        for c in line.chars() {
-            match c {
-                '&' => rich.push_str("&amp;"),
-                '<' => rich.push_str("&lt;"),
-                '>' => rich.push_str("&gt;"),
-                '\0'..='\u{8}' | '\u{B}'..='\u{1F}' | '\u{FFFE}' | '\u{FFFF}' => {}
-                _ => rich.push(c),
-            }
-        }
-        rich.push_str("</p>");
-    }
-    rich + "</body>"
 }
 
 /// One widget a new field places: its page, its rectangle and, for a button,

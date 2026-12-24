@@ -19,15 +19,18 @@ use tinker_pdf_layout::grapheme::Units;
 use tinker_pdf_shape::unicode::{canonical_composite, default_ignorable};
 
 use crate::fallback::{asked as carries_any, carried, fallback_face, Asked, FaceTable};
+use crate::rich_text::set::Setter;
 use crate::DocumentEditor;
 
 /// The faces this build carries.
 #[derive(Debug)]
 pub(crate) struct BuildFaces;
 
-/// `editor`, with these to set text in: every editor this crate hands out has them.
-pub(crate) fn with_build_faces(mut editor: DocumentEditor) -> DocumentEditor {
+/// `editor`, with these to set text in and with rich text set by the one who reads it in this
+/// crate ([`Setter`]): every editor that is handed out has both.
+pub(crate) fn outfitted(mut editor: DocumentEditor) -> DocumentEditor {
     editor.set_stand_ins(Arc::new(BuildFaces));
+    editor.set_rich_texts(Arc::new(Setter));
     editor
 }
 

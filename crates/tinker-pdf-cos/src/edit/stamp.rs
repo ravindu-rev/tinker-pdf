@@ -886,7 +886,7 @@ pub(super) fn page_form<T: CopyInto>(
     bbox: &[f64; 4],
     matrix: Option<[f64; 6]>,
 ) -> Option<StreamData> {
-    let content = PageContent::drawn(into, copies, source, page)?;
+    let content = PageContent::drawn(into, copies, source, page, false)?;
     let mut dict = form_dict(into, bbox, matrix, content.resources);
     if let Some(group) = content.group {
         dict.insert(into.symbol(b"Group"), group);

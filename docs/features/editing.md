@@ -2960,7 +2960,8 @@ and round caps and joins, the shape a pen leaves; a path of one point is a
 dot, and the paths are never joined to each other. A path written as a
 reference is drawn once however often the list names it, so a small file
 cannot ask for one large array many times over. A **`FreeText`** (12.5.6.6)
-is `/Contents` in the font its `/DA` names, of any kind, and what that font
+is its `/RC` with its styles where it has one (*Rich text*, below), and otherwise
+`/Contents` in the font its `/DA` names, of any kind, and what that font
 does not draw in the next that does (the design's
 [Text](../design/annotation-looks.md#text)): a composite font shaped through its
 program, a simple one by the byte its encoding (9.6.6) gives a character — the
@@ -3203,6 +3204,18 @@ and through it (`rich_text_parses_to_its_tree`).
   has, and a declaration that cannot be read are warnings with the property and how many
   times it is declared.
 
+A free text annotation is drawn from its `/RC` and its `/DS`, over what its `/DA` and its
+`/Q` have for what neither says ([the design](../design/annotation-looks.md#rich-text)): as
+the same XHTML is laid out in its box by `HtmlBox`, and reading as that says
+(`rich_free_text_renders_as_its_xhtml`). Its families are looked for among the fonts of the
+form's `/DR` before any other. A `/DA` with no size has it be as large as all of it fits
+(`a_rich_text_with_no_size_is_as_large_as_its_box_has_it`), and what is past an edge of the
+box is cut there. Where it cannot be read or set, or no font at hand has a character of it,
+the look is that of its `/Contents`, and the document's warnings say so, and what is not
+honoured of one that is shown: `WarningKind::RichText` with a `RichTextFault`
+(`a_rich_text_that_cannot_be_set_leaves_the_plain_one`). An editor made of
+`tinker_pdf_cos` alone reads no markup, and draws `/Contents`.
+
 **Changing an annotation.** `annotate::update(&mut editor, reference, &annotation)`
 writes an annotation that was read and changed over the one it was, whether the file
 had it or the editor made it. Its points are lists to add to, change and clear —
@@ -3223,15 +3236,18 @@ is changed is held to the tables as in an annotation that is made, so that what 
 table requires cannot be cleared, and nothing is written on an error
 (`what_an_edit_does_not_allow_is_refused`). A `/Rect` that was left alone is worked out
 again where the points, the endings, the border, the caption or the callout now go
-further or less far, and one that is given is written as it is. Some things are the
-caller's to say with a change: a rich text (`/RC`) that says something else than the new
-`/Contents`, and `/M`. A flag that locks an annotation or makes it read only is for
-whoever takes a user's input, and refuses nothing here.
+further or less far, and one that is given is written as it is. An `/RC` that is left as it
+was where `/Contents` is given other words is written anew as those words in its default
+style, a paragraph a line, so that both say one thing (`new_contents_are_said_richly_too`).
+`/M` is the caller's to say with a change. A flag that locks an annotation or makes it read
+only is for whoever takes a user's input, and refuses nothing here.
 
 The appearance goes with it. The one this engine drew is drawn again where something
 it shows changed, and what an editor draws takes the place of what it drew before, so
 that a hundred changes are one look in the file; where nothing did, as where it is moved
-whole, it is what it was. Somebody else's drawing of an annotation whose dictionary says how it looks stands
+whole, it is what it was. A look that the file has is this engine's where drawing it again
+over the file, with the faces and the rich text that the editor has, makes the same one.
+Somebody else's drawing of an annotation whose dictionary says how it looks stands
 for as long as what it shows does — the author, the date, the place can change under
 it — and gives way to this engine's once its points, its colour or its text are others.
 A picture that no entry describes, a stamp's, a poster's, a watermark's, stands
@@ -4606,7 +4622,8 @@ and `Date::unix_seconds()`.
 `rich_text::{RichTextTree, RichTextNode, RichTextStyle, FontStretch, RichTextWarning,
 RichTextError}` are on the facade: a tree's `read()`, `root()`, `children()`, `parent()`,
 `name()`, `text()`, `attribute()`, `style()` and `warnings()`. The `/RC` it reads is
-`Annotation::rich_text` and the `/RV` is `Field::rich_value`.
+`Annotation::rich_text` and the `/RV` is `Field::rich_value`. `RichTextFault` is there too,
+what `WarningKind::RichText` says of a look.
 
 `measure::{Viewport, Measure, RectilinearMeasure, NumberFormat, FractionStyle,
 UnitPlace, Measured, MeasureError, Fault, add_viewport, set_viewport,
@@ -4923,7 +4940,7 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
 | Telling apart more than 4 096 regions that the marks of one page cover | those that follow one another are taken together, what stands between them goes too, and `RedactionWarning::JoinedRegions` counts them (`as_many_as_there_are_come_to_no_more_than_are_looked_at`) | every glyph is held against every region, and a file that has as many of either as it has room for asks for their product | ruling 1 |
 | The text of a free text annotation, a pop-up's window, a watermark, a redaction's overlay or a caption that holds something no font at hand draws: a letter neither the document's font nor a standard one has — Cyrillic, an `Ā` — or letters that join, stack or are drawn out of their order, as Arabic's and the Indic scripts' are, where none of the document's fonts embeds a program that draws them; each in a build that carries no face for them and an editor that was given none | no appearance is synthesised, or for a caption what it is of is drawn without it, and the annotation renders only if it carries its own (`what_nothing_draws_has_no_appearance`, `letters_nothing_can_shape_are_not_drawn`) | the only fonts a file can leave to its reader are the standard fourteen and the registered collections', and a box of wrong letters or question marks is a wrong appearance: this module draws none rather than one. Permanent for a build without a face; `DocumentEditor::set_stand_ins` gives an editor one | 9.6.2.2, 9.7.3, 12.5.6.6 |
 | An appearance whose text's `/DA` does not lex cleanly, or names no font | none, and for a caption what it is of is drawn without it (`a_default_appearance_is_lexed_as_a_content_stream`, `a_free_text_without_its_font_is_in_a_standard_one`) | what such a string names is a guess, and a free text annotation's `/DA` is required. Permanent | 12.5.6.6, 12.7.3.3 |
-| A free text annotation's rich text (`/RC`), a caption's, a default style (`/DS`), and the operators of `/DA` other than its `Tf` and its `g`, `rg` or `k` | `/Contents` is drawn as plain text in the `/DA` font, size and colour; the rest is not read | `/RC` is XHTML and `/DS` CSS (12.7.3.4), which this module does not lay out — **not permanent**: [ROADMAP](../ROADMAP.md) AN-16; `/DA`'s other operators are the producer's text, and copying them into the appearance could unbalance its `q`/`Q` or `BT`/`ET` | 12.5.6.6 |
+| The rich text (`/RC`) of a caption, a line's or a dimension's, and of the note in a pop-up's window, and the operators of a `/DA` other than its `Tf` and its `g`, `rg` or `k` | `/Contents` is drawn as plain text, in the `/DA` font, size and colour in a caption; the rest is not read | a caption is placed by how wide its lines are and how high they stand, which the setter of rich text does not say — **not permanent**: [ROADMAP](../ROADMAP.md) AN-16.2c. `/DA`'s other operators are the producer's text, and copying them into the appearance could unbalance its `q`/`Q` or `BT`/`ET` | 12.5.6.6 |
 | An appearance for a `Widget` or a `TrapNet` annotation that has none | `add_annotation` inserts the dictionary and synthesises no `/AP`, so the annotation renders only if it carries its own (`the_subtypes_no_dictionary_determines_are_declined`; `every_subtype_of_12_5_6_is_drawn_or_declined` fails if a subtype is neither drawn nor named in `appearance::UNDETERMINED_SUBTYPES`) | a widget's look is its field's, which the form filler builds from the value (`fill.rs`, 12.7) and the annotation alone does not say; a trap network's appearance is its traps (14.11.6.2), worked out from the colours that meet on the page and the inks they print in and printed over everything, so a picture put in their place is ink on the sheet. Permanent, for both; making the traps is [ROADMAP](../ROADMAP.md) FO-24 | 12.5.6.19, 12.5.6.21 |
 | An appearance for a `Stamp` that has none, where its `/IT` is `StampImage` or `StampSnapshot`, or its `/Name` holds a character that is not printable ASCII or more than 127 bytes | `add_annotation` inserts the dictionary and synthesises no `/AP` (`a_stamp_says_its_name_or_is_not_drawn`); an image stamp's image goes to `add_image_stamp` | the dictionary of a stamp that is a picture does not say which picture, and a name past ASCII has no letterform in the design. Permanent | 12.5.6.12, Annex C |
 | A place on a map whose coordinate system is stated by its EPSG code alone, by a definition with a projection the [design](../design/geospatial.md) does not list, or on a datum whose way to WGS 84 is a grid of differences | `GeoError::Code`, `Definition` or `NoTransformation` from the calls that need it; the system is handed back as the file states it, and what the file's own numbers answer is answered (`a_system_that_is_not_understood_says_so_and_answers_the_rest`) | the registry and the grids are data beside the document, under terms ruling 18 does not admit. Permanent | ISO 32000-2 12.10 |
@@ -5513,7 +5530,18 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   warnings it is told by. Markup that is no XML, what stands before the markup, the rules of
   a `<style>` and a text of more than is read of one are beside it, and a `font` in each
   order of its parts, among other declarations, is in the unit tests of
-  `crates/tinker-pdf/src/rich_text/declared.rs`.
+  `crates/tinker-pdf/src/rich_text/declared.rs`. `rich_free_text_renders_as_its_xhtml` has
+  an editor draw a text box for each of its texts, a string and a stream, and holds the page
+  to one on which the same XHTML is laid out in the box by itself, under a style sheet that
+  says what the `/DS`, the `/DA` and the `/Q` do: each pixel, what the two read as, and the
+  words a person reads. `a_rich_text_with_no_size_is_as_large_as_its_box_has_it` works its
+  size out by laying the text out at each, `a_paragraph_with_nothing_in_it_is_a_line` has a
+  blank line in the ways that it is written, `a_rich_text_is_in_the_look_that_its_annotation_has`
+  sets one in a cloud, under a callout and seen through, and
+  `a_rich_text_that_cannot_be_set_leaves_the_plain_one` damages one in turn. What an editor
+  asks of who sets one, and how a page that it is handed becomes content, are unit tests in
+  `crates/tinker-pdf-cos/src/appearance/rich.rs`, and which of a form's fonts has a family
+  in `crates/tinker-pdf/src/rich_text/form_fonts.rs`.
 - `crates/tinker-pdf/tests/annotation_borders.rs` — a border's effect and its
   style, held to
   the geometry [annotation-looks](../design/annotation-looks.md) gives it, in the

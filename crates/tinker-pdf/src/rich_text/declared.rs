@@ -319,7 +319,7 @@ fn families(said: &[ComponentValue]) -> Option<String> {
 }
 
 /// A family as a style sheet has it.
-fn written(family: &FontFamily) -> String {
+pub(super) fn written(family: &FontFamily) -> String {
     let FontFamily::Named(name) = family else {
         return super::keyword_of(family).to_owned();
     };
@@ -327,7 +327,7 @@ fn written(family: &FontFamily) -> String {
     for c in name.chars() {
         match c {
             '"' | '\\' => out.extend(['\\', c]),
-            '\n' => out.push_str("\\a "),
+            c if c.is_control() => out += &format!("\\{:x} ", u32::from(c)),
             _ => out.push(c),
         }
     }

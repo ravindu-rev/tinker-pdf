@@ -1682,7 +1682,7 @@ fn a_journal_holds_no_more_than_it_may() {
 /// What takes the editor to change it and is no operation: the journal's own doors, among them
 /// the restoring of a checkpoint, which is an entry only where the journal has not the state
 /// it is of; what one pass leaves for the next; and what is only asked.
-const NO_OPERATION: [&str; 14] = [
+const NO_OPERATION: [&str; 15] = [
     "count_work",
     "end_journal",
     "enter",
@@ -1693,6 +1693,7 @@ const NO_OPERATION: [&str; 14] = [
     "page_of_annotation",
     "redo",
     "restore",
+    "set_rich_texts",
     "set_stand_ins",
     "take_note",
     "undo",

@@ -137,7 +137,7 @@ fn groups(editor: &DocumentEditor, jobs: &BTreeMap<ObjRef, Job>) -> Vec<Vec<ObjR
 }
 
 /// A program as a render reads it, of the formats that are joined.
-pub(super) fn face_of(program: &[u8]) -> Option<FaceOutlines<'_>> {
+pub(crate) fn face_of(program: &[u8]) -> Option<FaceOutlines<'_>> {
     match Sfnt::parse(program) {
         Some(sfnt) => FaceOutlines::of_sfnt(sfnt).map(|(face, _)| face),
         None => Cff::parse(program).map(|cff| FaceOutlines::Cff(Box::new(cff))),
@@ -149,7 +149,7 @@ fn is_composite(font: &cos_font::Font) -> bool {
 }
 
 /// The glyph a code selects, as a render selects it.
-pub(super) fn selected(face: &FaceOutlines<'_>, font: &cos_font::Font, code: u32) -> Option<u16> {
+pub(crate) fn selected(face: &FaceOutlines<'_>, font: &cos_font::Font, code: u32) -> Option<u16> {
     match face {
         FaceOutlines::Glyf(_) if is_composite(font) => Some(font.gid_for_cid(font.cid_of(code))),
         FaceOutlines::Glyf(sfnt) => {

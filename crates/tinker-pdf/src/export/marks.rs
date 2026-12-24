@@ -74,7 +74,7 @@ impl Faces {
     pub(super) fn of(&mut self, page: &Page) {
         let mut found: BTreeMap<String, bool> = BTreeMap::new();
         fontlist::each_of_page(&page.doc, &page.inner, &mut |font, dict| {
-            let states = || fonts::states_italic(&page.doc, dict);
+            let states = || fonts::states_italic(&*page.doc, dict);
             let leans = match font.reference {
                 Some(reference) => *self.read.entry(reference).or_insert_with(states),
                 None => states(),

@@ -18,7 +18,7 @@ use std::any::Any;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use crate::appearance::StandIns;
+use crate::appearance::{RichTexts, StandIns};
 use crate::doc::{CosDocument, CosError};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
@@ -213,6 +213,9 @@ pub struct DocumentEditor {
     /// a glyph for it ([`DocumentEditor::set_stand_ins`]). Not an edit, so a rollback
     /// keeps it.
     stand_ins: Option<Arc<dyn StandIns>>,
+    /// Who sets the rich text of what is drawn ([`DocumentEditor::set_rich_texts`]). Not
+    /// an edit either.
+    rich_texts: Option<Arc<dyn RichTexts>>,
     /// What a pass over this editor left for the next one ([`DocumentEditor::leave_note`]),
     /// and the revision of the state it is of, which is the only one it is handed out in.
     note: Option<(u64, Box<dyn Any + Send + Sync>)>,
@@ -234,8 +237,9 @@ static REVISIONS: AtomicU64 = AtomicU64::new(1);
 /// out, which is as fixed as it is; the tally
 /// [`DocumentEditor::count_work`] starts, which a rollback keeps because the
 /// work it counted was done; the revision, which a rollback advances as any
-/// change does; the faces [`DocumentEditor::set_stand_ins`] gave it, which are no
-/// edit; where it last found each annotation, which is looked at again before
+/// change does; the faces [`DocumentEditor::set_stand_ins`] gave it and who
+/// [`DocumentEditor::set_rich_texts`] has set its rich text, which are no edit;
+/// where it last found each annotation, which is looked at again before
 /// it is used; what a pass noted for the next, which holds for one revision
 /// alone; and the journal, whose entries are such states themselves. A field added
 /// to the editor without being added here is a silent
@@ -322,6 +326,7 @@ impl DocumentEditor {
             revision: 0,
             left_out: None,
             stand_ins: None,
+            rich_texts: None,
             note: None,
             journal: None,
         }
@@ -387,6 +392,16 @@ impl DocumentEditor {
     /// such an annotation is left with no appearance.
     pub fn set_stand_ins(&mut self, faces: Arc<dyn StandIns>) {
         self.stand_ins = Some(faces);
+    }
+
+    /// Has the rich text (12.7.3.4) of what this editor draws, a free text annotation's
+    /// `/RC` and a rich-text field's `/RV`, be set by `setter`: this crate reads no
+    /// markup. Without one the plain text beside it is drawn.
+    ///
+    /// Plumbing, hidden as [`DocumentEditor::record_copy`] is and for its reason.
+    #[doc(hidden)]
+    pub fn set_rich_texts(&mut self, setter: Arc<dyn RichTexts>) {
+        self.rich_texts = Some(setter);
     }
 
     /// Counts the work done over this editor from now until it is dropped,

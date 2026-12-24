@@ -293,6 +293,8 @@
 pub(crate) mod standard_14;
 mod unify;
 
+pub(crate) use unify::{face_of as outlines_of, selected};
+
 pub use standard_14::{DroppedProgram, KeptProgram, KeptReason, Standard14Report};
 
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};

@@ -15,7 +15,7 @@ use crate::copy::{Copies, CopyInto};
 use crate::doc::CosDocument;
 use crate::object::{Dict, Object};
 use crate::on_page;
-use crate::operators::contained;
+use crate::operators::{contained, contained_with_artifacts};
 use crate::pages::{self, Page};
 use crate::replies::{Listed, Replies};
 
@@ -26,7 +26,7 @@ use crate::replies::{Listed, Replies};
 /// at. The parameters that are transparency's, and the clip, are left as they
 /// are: a placed page is drawn as faint, and cut as short, as an image is
 /// there.
-const INITIAL: &[u8] = b"0 g 0 G 1 w 0 J 0 j 10 M [] 0 d /RelativeColorimetric ri 0 i \
+pub(crate) const INITIAL: &[u8] = b"0 g 0 G 1 w 0 J 0 j 10 M [] 0 d /RelativeColorimetric ri 0 i \
 0 Tc 0 Tw 100 Tz 0 TL 0 Tr 0 Ts\n";
 
 /// What a page draws, in the names and by the objects of the document it was
@@ -43,15 +43,23 @@ pub(crate) struct PageContent {
 
 impl PageContent {
     /// What `page` of `source` draws, copied into `into`: its content, without
-    /// what ties that to the structure of its own document.
+    /// what ties that to the structure of its own document. What is an artifact of the
+    /// page stays one of it where it `keeps_artifacts`, and otherwise the whole is what
+    /// whoever draws it says.
     pub(crate) fn drawn<T: CopyInto>(
         into: &mut T,
         copies: &mut Copies,
         source: &CosDocument,
         page: &Page,
+        keeps_artifacts: bool,
     ) -> Option<PageContent> {
         let data = pages::content_bytes(source, page);
-        let data = contained(&data).unwrap_or(data);
+        let closed = if keeps_artifacts {
+            contained_with_artifacts(&data)
+        } else {
+            contained(&data)
+        };
+        let data = closed.unwrap_or(data);
         let resources = page.resources.clone().unwrap_or_default();
         let resources = copies.dict(into, source, &resources, 0)?;
         let own = source.get(page.reference).ok();

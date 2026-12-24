@@ -816,6 +816,35 @@ pub(super) fn compositions(
     out
 }
 
+/// The stretches of `run`'s text that no face at hand has a glyph for, by their bytes: what
+/// [`Fonts::note`] counts as drawn by none, but for the characters that nothing is drawn for
+/// in any face (`Default_Ignorable_Code_Point`). None of a run that a formula's glyphs draw.
+pub(crate) fn undrawn(faces: &FaceSet, run: &TextRun) -> Vec<core::ops::Range<usize>> {
+    let mut out: Vec<core::ops::Range<usize>> = Vec::new();
+    if super::math_face::is_symbol(run) || grown(run, faces).is_some() {
+        return out;
+    }
+    for (range, chosen) in face_runs(faces, &request(run), &run.text) {
+        let Chosen::Standard(face) = chosen else {
+            continue;
+        };
+        let slice = run.text.get(range.clone()).unwrap_or("");
+        let whole = compositions(faces, face, slice);
+        for (at, ch) in slice.char_indices() {
+            let in_one = whole.iter().any(|(cluster, _)| cluster.contains(&at));
+            if in_one || face.covers(ch) || tinker_pdf_shape::unicode::default_ignorable(ch) {
+                continue;
+            }
+            let (at, end) = (range.start + at, range.start + at + ch.len_utf8());
+            match out.last_mut() {
+                Some(last) if last.end == at => last.end = end,
+                _ => out.push(at..end),
+            }
+        }
+    }
+    out
+}
+
 /// `slice` with each of `compositions` drawn as its one character.
 fn composed(slice: &str, compositions: &[(core::ops::Range<usize>, char)]) -> String {
     let mut out = String::with_capacity(slice.len());

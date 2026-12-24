@@ -22,6 +22,7 @@ use super::faces::{
 };
 use super::own::{stood_in, Own, StandInAsked};
 use super::paint::op;
+use super::rich::RichTextAsked;
 use super::text::{paragraphs, wrap, Measure};
 use super::Look;
 
@@ -164,6 +165,12 @@ impl Cut {
         };
         cuts[usize::from(self.bold) + 2 * usize::from(self.italic)]
     }
+}
+
+/// The standard text face (9.6.2.2) nearest to a font by its name.
+#[must_use]
+pub fn nearest_standard(base_font: &str) -> &'static str {
+    Cut::of(base_font, 0).standard()
 }
 
 /// The entry `name` has in the interactive form's `/DR` `/Font`, as it stands
@@ -361,6 +368,33 @@ impl<'d> Typeface<'d> {
             self.columns = true;
         }
         self
+    }
+
+    /// What rich text (12.7.3.4) is set over where it has no say itself: the font asked
+    /// for, in the language of the text. There is no text yet, nor a box.
+    pub(super) fn rich(&self) -> RichTextAsked<'_> {
+        let Asked {
+            name,
+            base_font,
+            cut,
+            language,
+            ..
+        } = &self.asked;
+        RichTextAsked {
+            doc: self.doc,
+            text: "",
+            default_style: "",
+            language: language.as_deref(),
+            font: name,
+            base_font,
+            bold: cut.bold,
+            italic: cut.italic,
+            sizes: &[],
+            color: [0.0; 3],
+            quadding: 0,
+            width: 0.0,
+            height: 0.0,
+        }
     }
 
     /// Whether text is set in columns, from the right.

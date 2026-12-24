@@ -208,14 +208,27 @@ fn dressed(mut annotation: Annotation) -> Annotation {
     annotation.language = Some("en-GB".into());
     annotation.struct_parent = Some(3);
     annotation.subject = Some("Figures".into());
-    let rich = || RichText::Text("<body><p>Checked</p></body>".into());
-    annotation.rich_text.get_or_insert_with(rich);
+    // A text box shows its rich text, so that says what its contents do.
+    let words = match (&annotation.payload, &annotation.contents) {
+        (AnnotationPayload::FreeText { .. }, Some(contents)) => contents,
+        _ => "Checked",
+    };
+    let rich = RichText::Text(format!("<body><p>{words}</p></body>"));
+    annotation.rich_text.get_or_insert(rich);
     annotation.in_reply_to = Some(NOTE);
     annotation.reply_type = Some("Group".into());
     annotation.popup = Some(POPUP);
     annotation.external_data = Some(Linked::Object(EXTERNAL));
     annotation.colour = Some(RED.to_vec());
     annotation
+}
+
+/// The `/RC` of `annotation`, which is [`dressed`].
+fn rich_entry(annotation: &Annotation) -> String {
+    match &annotation.rich_text {
+        Some(RichText::Text(markup)) => format!("/RC ({markup})"),
+        _ => format!("/RC {} 0 R", RICH.num),
+    }
 }
 
 const DRESS: &str = "/C [0.8 0.2 0.4] /T (Reviewer) /NM (note-7) /F 708 \
@@ -894,10 +907,7 @@ fn every_subtype_writes_reads_and_draws() {
         let made = dressed(made);
         let is_placed = made.rect == (0.0, 0.0, 0.0, 0.0);
         let is_callout = made.intent.as_deref() == Some("FreeTextCallout");
-        let rich = match made.rich_text {
-            Some(RichText::Stream(_)) => "/RC 13 0 R",
-            _ => "/RC (<body><p>Checked</p></body>)",
-        };
+        let rich = rich_entry(&made);
         let file = page(&format!(
             "<< /Type /Annot /P 3 0 R {states} {rich} {DRESS} >>"
         ));
@@ -1598,7 +1608,8 @@ fn geometry_and_looks_edit() {
             shows,
             turned,
         } = case;
-        let rich = "/RC (<body><p>Checked</p></body>)";
+        let from = dressed(from);
+        let rich = rich_entry(&from);
         let file = page(&format!(
             "<< /Type /Annot /P 3 0 R {states} {rich} {DRESS} >>"
         ));
@@ -1607,7 +1618,7 @@ fn geometry_and_looks_edit() {
             reference,
             mut asked,
             read,
-        } = edited(what, file, &dressed(from), change);
+        } = edited(what, file, &from, change);
         if let Some(turned) = asked
             .turned
             .as_mut()
@@ -2166,6 +2177,120 @@ fn what_an_edit_says_nothing_of_stays_as_it_stands() {
     assert_eq!(read.opacity, Some(0.5));
     assert_eq!(read.blend_mode.as_deref(), Some("Multiply"));
     assert_eq!(read.rect, (40.5, 40.0, 170.0, 120.0));
+}
+
+/// **What an annotation is made to say, it says richly too** (12.5.6.2 Table 170, `/RC`):
+/// where an edit gives it other contents and leaves its rich text as it was, that is written
+/// anew as them, a paragraph a line, over the default style that it has, and a text box shows
+/// them. A rich text that says them already stays as it is, and so does one that the edit
+/// gives it, and one of an edit that leaves the contents alone; and an annotation that has
+/// none is given none.
+#[test]
+fn new_contents_are_said_richly_too() {
+    let styled = "<body><p style=\"color:#ff0000\">A <b>A</b></p></body>";
+    let anew = |paragraphs: &str| {
+        let rich = format!(
+            "<?xml version=\"1.0\"?><body xmlns=\"http://www.w3.org/1999/xhtml\" \
+             xmlns:xfa=\"http://www.xfa.org/schema/xfa-data/1.0/\" xfa:contentType=\"text/html\" \
+             xfa:APIVersion=\"tinker-pdf:1.0\" xfa:spec=\"2.4\">{paragraphs}</body>"
+        );
+        Some(RichText::Text(rich))
+    };
+    let given = |rich: &str| Some(RichText::Text(rich.to_owned()));
+    type Case = (
+        &'static str,
+        Option<RichText>,
+        fn(&mut Annotation),
+        Option<RichText>,
+        &'static str,
+    );
+    let cases: [Case; 8] = [
+        (
+            "other words",
+            given(styled),
+            |a| a.contents = Some("AA\nA".into()),
+            anew("<p>AA</p><p>A</p>"),
+            "AA A",
+        ),
+        (
+            "other words than a stream has",
+            Some(RichText::Stream(RICH)),
+            |a| a.contents = Some("AAA".into()),
+            anew("<p>AAA</p>"),
+            "AAA",
+        ),
+        (
+            "the words that it has",
+            given(styled),
+            |a| a.contents = Some("A\nA".into()),
+            given(styled),
+            "A A",
+        ),
+        ("no words", given(styled), |a| a.contents = None, None, ""),
+        (
+            "words of both kinds",
+            given(styled),
+            |a| {
+                a.contents = Some("AAA".into());
+                a.rich_text = Some(RichText::Text("<body><p>AAAA</p></body>".into()));
+            },
+            given("<body><p>AAAA</p></body>"),
+            "AAAA",
+        ),
+        (
+            "no rich text any more",
+            given(styled),
+            |a| {
+                a.contents = Some("AAA".into());
+                a.rich_text = None;
+            },
+            None,
+            "AAA",
+        ),
+        (
+            "another title",
+            given(styled),
+            |a| a.title = Some("Second".into()),
+            given(styled),
+            "A A",
+        ),
+        (
+            "an annotation without a rich text",
+            None,
+            |a| a.contents = Some("AAA".into()),
+            None,
+            "AAA",
+        ),
+    ];
+    for (what, rich, change, want, shown) in cases {
+        let mut from = Annotation::free_text((20.0, 60.0, 180.0, 140.0), "Before", DA);
+        from.rich_text = rich;
+        if let AnnotationPayload::FreeText { default_style, .. } = &mut from.payload {
+            *default_style = Some("font: 20pt Curvy".into());
+        }
+        let Edited {
+            document,
+            mut asked,
+            read,
+            ..
+        } = edited(what, page("null"), &from, change);
+        asked.rich_text = want;
+        asked.contents = asked.contents.map(|text| text.replace('\n', "\r"));
+        asked.appearances = looks_of(&read);
+        assert_eq!(read, asked, "{what}");
+        let last = document.page(0).expect("the page").annotations().len() - 1;
+        let page = document.page(0).expect("the page");
+        let text = page
+            .annotation_text(last)
+            .expect("it is drawn")
+            .plain_text();
+        let words: Vec<&str> = text.split_whitespace().collect();
+        assert_eq!(words.join(" "), shown, "{what}");
+        // Nothing else is said in it than an annotation made so says.
+        let made = look_of(what, &read);
+        let look = Look::of(&document);
+        assert!(look.bitmap.data == made.bitmap.data, "{what}: made anew");
+    }
 }
 
 /// **An annotation its page holds in place is changed as any other**: it is made an

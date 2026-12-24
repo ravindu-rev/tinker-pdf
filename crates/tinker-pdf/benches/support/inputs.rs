@@ -3261,6 +3261,31 @@ pub fn report_sections() -> Vec<String> {
 pub const SECTION_SHEET: &str = "table { border-collapse: collapse; margin: 6pt 0 } \
     td, th { border: 0.5pt solid black; padding: 2pt 6pt }";
 
+/// The rich texts of twenty text boxes (12.7.3.4), each markup on one line: a bold line in the
+/// middle, two paragraphs with a run in italics and another colour in each, and a last line
+/// at the right in a size of its own.
+pub fn rich_notes() -> Vec<String> {
+    let mut words = Seeded::new(22);
+    let note = |number: usize| {
+        let mut body = format!(
+            r#"<body xmlns="http://www.w3.org/1999/xhtml"><p style="text-align:center"><b>Note {number}</b></p>"#
+        );
+        for _ in 0..2 {
+            let text = paragraph(&mut words);
+            let middle = text.char_indices().map(|(at, _)| at).nth(text.len() / 2);
+            let (before, after) = text.split_at(middle.unwrap_or(0));
+            body.push_str(&format!(
+                r#"<p>{before}<span style="color:#A02020;font-style:italic">{after}</span></p>"#
+            ));
+        }
+        body.push_str(&format!(
+            r#"<p style="text-align:right;font-size:7pt">End of {number}</p></body>"#
+        ));
+        body
+    };
+    (1..=20).map(note).collect()
+}
+
 /// The page box the HTML report is laid out in: the default box a book opens
 /// at, which is the one Markdown is laid out in too.
 pub fn default_box() -> PageBox {

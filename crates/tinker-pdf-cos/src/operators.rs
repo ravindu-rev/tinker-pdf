@@ -450,6 +450,16 @@ impl Opened {
 ///
 /// Content nothing here can follow stands as it is.
 pub(crate) fn contained(content: &[u8]) -> Option<Vec<u8>> {
+    closed_in(content, false)
+}
+
+/// [`contained`], but for content that nobody says anything of where it is drawn, as a
+/// look's: what is an artifact in it stays one.
+pub(crate) fn contained_with_artifacts(content: &[u8]) -> Option<Vec<u8>> {
+    closed_in(content, true)
+}
+
+fn closed_in(content: &[u8], keeps_artifacts: bool) -> Option<Vec<u8>> {
     let mut operators = Operators::new(content);
     let mut cuts: Vec<Range<usize>> = Vec::new();
     // What is open, outermost first, and whether what opened it stays.
@@ -466,7 +476,7 @@ pub(crate) fn contained(content: &[u8]) -> Option<Vec<u8>> {
             // object, and one `ET` ends it.
             b"BT" if !open.contains(&(Opened::Text, true)) => open.push((Opened::Text, true)),
             b"BMC" | b"BDC" => {
-                let (stays, cut) = match Mark::of(operators.operands()) {
+                let (stays, cut) = match Mark::of(operators.operands(), keeps_artifacts) {
                     Mark::Whole => (true, None),
                     Mark::Without(entry) => (true, Some(entry)),
                     Mark::Gone => (false, Some(operator.span)),
@@ -530,11 +540,12 @@ impl Mark {
     /// Of a `BMC` or a `BDC` with `operands`: a tag, and for a `BDC` a property
     /// list, written there or the name of one among the resources — whose
     /// `/MCID` the copy of the resources leaves out.
-    fn of(operands: &[Token]) -> Mark {
+    fn of(operands: &[Token], keeps_artifacts: bool) -> Mark {
         let Some((tag, list)) = operands.split_first() else {
             return Mark::Whole;
         };
-        if matches!(&tag.kind, TokenKind::Name(tag) if tag == b"Artifact") {
+        let is_artifact = matches!(&tag.kind, TokenKind::Name(tag) if tag == b"Artifact");
+        if is_artifact && !keeps_artifacts {
             return Mark::Gone;
         }
         if !matches!(list.first(), Some(open) if open.kind == TokenKind::DictOpen) {
@@ -555,7 +566,7 @@ impl Mark {
             }
         }
         match identifier {
-            Some(entry) if others => Mark::Without(entry),
+            Some(entry) if others || is_artifact => Mark::Without(entry),
             Some(_) => Mark::Gone,
             None => Mark::Whole,
         }
@@ -750,6 +761,26 @@ mod tests {
         assert_eq!(
             drawn_elsewhere("/Span <</MCID 3 /ActualText (x) >> BDC f EMC"),
             "/Span <<  /ActualText (x) >> BDC f EMC"
+        );
+    }
+
+    /// What is an artifact stays one where nothing is said of the whole.
+    #[test]
+    fn an_artifact_is_one_still_where_nobody_says_what_it_is() {
+        let kept = |content: &str| {
+            let out = contained_with_artifacts(content.as_bytes());
+            out.map(|out| String::from_utf8(out).expect("text"))
+        };
+        for content in [
+            "/Artifact BMC (b) Tj EMC",
+            "/Artifact <</Type /Pagination>> BDC f EMC",
+        ] {
+            assert_eq!(kept(content), None, "{content}");
+        }
+        let numbered = "/P <</MCID 0>>BDC /Artifact <</MCID 1>> BDC f EMC EMC Q";
+        assert_eq!(
+            kept(numbered).as_deref(),
+            Some("  /Artifact << >> BDC f EMC    ")
         );
     }
 

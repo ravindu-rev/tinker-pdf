@@ -285,8 +285,8 @@ element a line's end, so a paragraph of rich text reads as the person typed
 it and no tag name is ever found. A rich-text stream, which the listing
 names by reference rather than decoding, is decoded by
 `CosDocument::stream_decoded` for the search, so a defect in it is the
-document's warning as any decode's is; text that does not parse as XML is
-searched as it stands. A widget's `/T` is its field's partial name, which the
+document's warning as any decode's is, and is read as the text string that it
+is (7.9.3); text that does not parse as XML is searched as it stands. A widget's `/T` is its field's partial name, which the
 form-field source does not search; field names are not a source.
 
 **The order of the sources.** One document's text is read as its stretches

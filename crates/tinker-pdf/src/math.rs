@@ -307,7 +307,7 @@ impl<'t> Formulas<'t> {
                 return;
             };
             let stated = found.entry(Arc::clone(name)).or_default();
-            stated.style.leans |= crate::fonts::states_italic(&page.doc, dict);
+            stated.style.leans |= crate::fonts::states_italic(&*page.doc, dict);
             stated.style.bold |= crate::fonts::states_bold(&page.doc, dict);
             stated.symbol = Standard14::from_base_font(name) == Some(Standard14::Symbol);
             if let Some(program) = font.program {

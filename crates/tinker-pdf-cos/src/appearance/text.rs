@@ -22,6 +22,9 @@ pub(crate) const LEADING: f64 = 1.15;
 pub(super) const FALL: f64 = 0.25;
 /// How high a capital stands, in sizes: what centres one line in a bar.
 pub(crate) const CAPITAL: f64 = 0.72;
+/// The sizes a text is tried at that is to be as large as it fits its box, down to one at
+/// which it is set whether it does or not.
+pub(super) const SIZES: [f64; 9] = [12.0, 11.0, 10.0, 9.0, 8.0, 7.0, 6.0, 5.0, 4.0];
 
 /// How high `count` lines set at a size of one are, from the top of the first
 /// to the foot of the last.
@@ -48,6 +51,17 @@ pub(super) struct DefaultAppearance {
     pub(super) font: Vec<u8>,
     pub(super) size: f64,
     pub(super) color: [f64; 3],
+}
+
+impl DefaultAppearance {
+    /// What rich text is set over where no `/DA` is beside it: twelve points of black.
+    pub(super) fn unsaid() -> Self {
+        Self {
+            font: b"Helv".to_vec(),
+            size: 12.0,
+            color: [0.0; 3],
+        }
+    }
 }
 
 pub(super) fn default_appearance(da: &[u8]) -> Option<DefaultAppearance> {
@@ -341,11 +355,9 @@ pub(super) fn size_for(
         });
         fits
     };
-    (4..=12u8)
-        .rev()
-        .map(f64::from)
-        .find(|size| fits(*size))
-        .unwrap_or(4.0)
+    let [.., last] = SIZES;
+    let mut sizes = SIZES.into_iter();
+    sizes.find(|size| fits(*size)).unwrap_or(last)
 }
 
 /// Whether `text` holds a character that is neither a space nor a line break:

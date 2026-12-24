@@ -1594,6 +1594,19 @@ impl Composed {
         past.unwrap_or_default()
     }
 
+    /// What of its text no face at hand has a glyph for, by its bytes, each stretch with the
+    /// run that it is of ([`paint::undrawn`]).
+    pub(crate) fn undrawn(&self) -> Vec<(&tinker_pdf_layout::TextRun, core::ops::Range<usize>)> {
+        let mut out = Vec::new();
+        for page in self.chapters.iter().flat_map(|chapter| &chapter.pages) {
+            for run in &page.runs {
+                let stretches = paint::undrawn(&self.faces, run);
+                out.extend(stretches.into_iter().map(|at| (run, at)));
+            }
+        }
+        out
+    }
+
     /// Where each element is in such a box.
     pub(crate) fn places(&self) -> places::Places {
         let places = self

@@ -207,6 +207,7 @@ impl DocumentEditor {
             revision: self.revision,
             left_out: self.left_out,
             stand_ins: self.stand_ins.clone(),
+            rich_texts: self.rich_texts.clone(),
             note: None,
             journal: None,
         };

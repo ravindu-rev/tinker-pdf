@@ -7,6 +7,7 @@
 
 use core::fmt;
 
+use crate::appearance::RichTextFault;
 use crate::font::ProgramKey;
 use crate::limits;
 use crate::name::Name;
@@ -385,6 +386,9 @@ pub enum WarningKind {
         /// The character the font could not draw.
         character: char,
     },
+    /// 12.7.3.4: what a look that was drawn shows of a rich text is not as that says, or
+    /// is the plain text beside it.
+    RichText(RichTextFault),
 
     // ---- embedded files (7.11.4) -------------------------------------------
     /// An embedded file's bytes are not the ones its stream states the checksum
@@ -584,6 +588,7 @@ impl WarningKind {
             | WarningKind::LinearizedPageHintRejected
             | WarningKind::WholeFileFetched
             | WarningKind::FieldCharacterUnrepresentable { .. }
+            | WarningKind::RichText(_)
             | WarningKind::EmbeddedFileChecksum
             | WarningKind::EmbeddedFileSize => false,
         }
@@ -687,6 +692,7 @@ impl WarningKind {
             WarningKind::LinearizedPageHintRejected => "linearized-page-hint-rejected",
             WarningKind::WholeFileFetched => "whole-file-fetched",
             WarningKind::FieldCharacterUnrepresentable { .. } => "field-character-unrepresentable",
+            WarningKind::RichText(_) => "rich-text",
             WarningKind::EmbeddedFileChecksum => "embedded-file-checksum",
             WarningKind::EmbeddedFileSize => "embedded-file-size",
         }
@@ -739,6 +745,23 @@ impl fmt::Display for WarningKind {
                 "field-character-unrepresentable (U+{:04X})",
                 u32::from(*character)
             ),
+            WarningKind::RichText(fault) => match fault {
+                RichTextFault::NotXml => f.write_str("rich-text (read as HTML)"),
+                RichTextFault::Styles(count) => {
+                    write!(f, "rich-text ({count} declarations not honoured)")
+                }
+                RichTextFault::Pictures(count) => {
+                    write!(f, "rich-text ({count} pictures not shown)")
+                }
+                RichTextFault::Empty => f.write_str("rich-text (no text in it, plain text drawn)"),
+                RichTextFault::Unread => f.write_str("rich-text (not read, plain text drawn)"),
+                RichTextFault::Unset => f.write_str("rich-text (not set, plain text drawn)"),
+                RichTextFault::Undrawn(character) => write!(
+                    f,
+                    "rich-text (no font for U+{:04X}, plain text drawn)",
+                    u32::from(*character)
+                ),
+            },
             other => f.write_str(other.as_str()),
         }
     }

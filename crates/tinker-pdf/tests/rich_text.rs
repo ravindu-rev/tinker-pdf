@@ -1,10 +1,22 @@
 //! Rich text (ISO 32000-1 12.7.3.4), as `docs/features/editing.md` has it under *Rich text*.
 
+mod look_support;
+mod render_support;
+mod written_support;
+
+use look_support::{edited, page_file, stream_object, unlooked, Look, FIRST_OBJECT};
+use render_support::curvy_font;
+use tinker_pdf::epub::read::{Resources, Unavailable};
+use tinker_pdf::epub::Limits;
 use tinker_pdf::layout_api::Align;
 use tinker_pdf::rich_text::{
     FontStretch, RichTextError, RichTextNode, RichTextStyle, RichTextTree, RichTextWarning,
 };
-use tinker_pdf::Color;
+use tinker_pdf::{
+    Bitmap, Color, Document, DocumentEditor, HtmlBox, LaidHtml, RenderOptions, RichTextFault,
+    TextChar, TextPage, WarningKind, WriteMode, WriteOptions,
+};
+use written_support::rewritten;
 
 /// The start of a rich text as those that write one have it, up to the end of the start tag of
 /// its `<body>`, which `style` is in.
@@ -299,4 +311,466 @@ fn a_rich_text_has_its_bounds() {
     let deep = "<body>".to_owned() + &"<b>".repeat(400) + "a" + &"</b>".repeat(400) + "</body>";
     let tree = RichTextTree::read(&deep, None).expect("a rich text");
     assert_eq!(tree.warnings(), [RichTextWarning::Truncated]);
+}
+
+/// The page that a rich text is shown on, the box of its annotation, which has no border, and
+/// the one that its text is in, two units from that box's edges (12.5.6.6).
+const SHEET: (f64, f64) = (240.0, 160.0);
+const BOX: &str = "/Rect [20 20 220 140] /BS << /W 0 >>";
+const INNER: [f64; 4] = [22.0, 22.0, 218.0, 138.0];
+
+/// `text` as a text string of a file (7.9.2.2).
+fn string(text: &str) -> String {
+    let units = text.encode_utf16();
+    let hex: String = units.map(|unit| format!("{unit:04X}")).collect();
+    format!("<FEFF{hex}>")
+}
+
+/// The page with a free text annotation on it that has `entries` beside its box, as an editor
+/// adds it and has it drawn, and what the document says then of its rich text. `objects` are
+/// those from [`FIRST_OBJECT`] on, and the annotation comes after them.
+fn free_text(what: &str, entries: &str, objects: &[Vec<u8>]) -> (Document, Vec<RichTextFault>) {
+    let mut objects = objects.to_vec();
+    let annotation = FIRST_OBJECT + objects.len() as u32;
+    let dict = format!("<< /Type /Annot /Subtype /FreeText {BOX} {entries} >>");
+    objects.push(dict.into_bytes());
+    let before = Document::open(page_file(SHEET, "", &objects)).expect("the fixture opens");
+    let mut editor = before.editor();
+    let dict = unlooked(&editor, annotation);
+    editor
+        .add_annotation(0, dict)
+        .expect("the annotation is added");
+    (saved(what, &before, &editor), faults(&before))
+}
+
+/// What `editor` saves of `before`, opened again.
+fn saved(what: &str, before: &Document, editor: &DocumentEditor) -> Document {
+    let saved = editor.save(&WriteOptions {
+        mode: WriteMode::Rewrite,
+        ..WriteOptions::default()
+    });
+    rewritten(what, before.cos().bytes(), &saved);
+    Document::open(saved).expect("the saved file opens")
+}
+
+/// What `document` says of the rich texts that were drawn of it.
+fn faults(document: &Document) -> Vec<RichTextFault> {
+    let warnings = document.warnings().into_iter();
+    let faults = warnings.filter_map(|warning| match warning.kind {
+        WarningKind::RichText(fault) => Some(fault),
+        _ => None,
+    });
+    faults.collect()
+}
+
+/// The tests' face, by the name that a style sheet of a [`twin`] has it under.
+struct Faces;
+
+impl Resources for Faces {
+    fn fetch(
+        &mut self,
+        _: &str,
+        reference: &str,
+        _: &Limits,
+    ) -> Result<(String, Vec<u8>), Unavailable> {
+        assert_eq!(reference, "curvy.ttf");
+        Ok(("font/ttf".to_owned(), curvy_font()))
+    }
+}
+
+/// The style sheet that a rich text is XHTML by whose own styles are over `style`.
+fn sheet(style: &str) -> String {
+    format!(
+        "@font-face {{ font-family: Curvy; src: url(curvy.ttf) }} \
+         :root {{ {style} }} body, p {{ margin: 0 }}"
+    )
+}
+
+/// `markup` in `place` of a page of its own, set over `style` as any XHTML is in a box.
+fn laid(markup: &str, style: &str, place: [f64; 4]) -> LaidHtml {
+    let markup = markup.replace(FONT, LONGHANDS);
+    let laid = HtmlBox::new(place).lay_out_with(markup, &sheet(style), &mut Faces);
+    laid.expect("it is laid out")
+}
+
+/// A `font`, which a rich text may have, and what says the same in a style of XHTML, whose
+/// sheets are read without one.
+const FONT: &str = "font:italic bold 10pt 'Courier New',monospace";
+const LONGHANDS: &str =
+    "font-style:italic;font-weight:bold;font-size:10pt;font-family:'Courier New',monospace";
+
+/// The page with that on it.
+fn twin(what: &str, laid: &LaidHtml) -> Document {
+    edited(what, page_file(SHEET, "", &[]), |editor| {
+        laid.place(editor, &[0]).expect("it is on the page");
+    })
+}
+
+/// The page of `document` at four pixels a point.
+fn picture(document: &Document) -> Bitmap {
+    let page = document.page(0).expect("the page");
+    page.render(&RenderOptions::at_dpi(72.0 * Look::SCALE))
+}
+
+/// Holds two pages to one picture, and the first to having something on it where there is a
+/// face at hand that draws it.
+fn holds_to(what: &str, shown: &Document, twin: &Document, is_drawn: bool) {
+    holds_near(what, shown, twin, 0);
+    let is_blank = picture(shown).data.iter().all(|part| *part == 255);
+    assert_eq!(is_blank, !is_drawn, "{what}");
+}
+
+/// Holds two pages to one picture, with no part of a colour more than `apart` from the
+/// other's.
+fn holds_near(what: &str, shown: &Document, twin: &Document, apart: u8) {
+    let (shown, twin) = (picture(shown), picture(twin));
+    assert_eq!(
+        (shown.width, shown.height, shown.stride),
+        (twin.width, twin.height, twin.stride)
+    );
+    let mut other = shown.data.iter().zip(&twin.data).enumerate();
+    let other = other.find(|(_, (shown, twin))| shown.abs_diff(**twin) > apart);
+    let place = other.map(|(at, _)| (at % shown.stride / shown.components(), at / shown.stride));
+    assert_eq!(place, None, "{what}: the first pixel that is another");
+}
+
+/// Whether what is set in a standard font has a face to be drawn in: one of this build's that
+/// stands in for it, or the one that it has for the script.
+const DRAWS_THE_STANDARD_FONTS: bool =
+    cfg!(any(feature = "bundled-fonts", feature = "fallback-scripts"));
+
+/// Holds the letters of a page's one annotation to those of its [`twin`]: each is what the
+/// other is, as large, in the same font and in the same place, whether or not a build has a
+/// face to draw it in.
+fn set_as(what: &str, shown: &Document, twin: &Document) {
+    let page = shown.page(0).expect("the page");
+    let shown = page.annotation_text(0).expect("it is drawn");
+    let twin = twin.page(0).expect("the page").text();
+    let letters = |text: &TextPage| -> Vec<TextChar> {
+        let lines = text.lines().into_iter();
+        lines.flat_map(|line| line.chars.clone()).collect()
+    };
+    let (shown, twin) = (letters(&shown), letters(&twin));
+    assert_eq!(shown.len(), twin.len(), "{what}");
+    for (shown, twin) in shown.iter().zip(&twin) {
+        let of = |letter: &TextChar| {
+            let font = letter.font.as_deref().unwrap_or_default();
+            let font = font.split_once('+').map_or(font, |(_, font)| font);
+            (letter.text.clone(), font.to_owned())
+        };
+        assert_eq!(of(shown), of(twin), "{what}");
+        let far = [
+            shown.origin.0 - twin.origin.0,
+            shown.origin.1 - twin.origin.1,
+            shown.size - twin.size,
+        ];
+        let is_there = far.iter().all(|by| by.abs() < 1e-3);
+        assert!(is_there, "{what}: {:?} is {far:?} off", shown.text);
+    }
+}
+
+/// What the page's one annotation reads as, its words with a space between them.
+fn words(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn read(document: &Document) -> String {
+    let page = document.page(0).expect("the page");
+    page.annotation_text(0).expect("it is drawn").plain_text()
+}
+
+/// A rich text of an annotation, and what its page is to show.
+struct Shown {
+    what: &'static str,
+    rich: String,
+    /// What the annotation has beside it: its `/DS`, its `/DA` and its `/Q`.
+    beside: &'static str,
+    /// The same, as a style says it.
+    sheet: &'static str,
+    /// What it reads as.
+    reads: &'static str,
+    /// Whether some of it is drawn where the standard fonts are not: in the form's own font,
+    /// or a line under a word.
+    is_drawn: bool,
+}
+
+fn shown() -> Vec<Shown> {
+    vec![
+        Shown {
+            what: "12.7.3.4's own example",
+            rich: "<?xml version=\"1.0\"?>\n<body xmlns=\"http://www.w3.org/1999/xhtml\" \
+                   xmlns:xfa=\"http://www.xfa.org/schema/xfa-data/1.0/\" xfa:contentType=\"text/html\" \
+                   xfa:APIVersion=\"Writer:8.0.0\" xfa:spec=\"2.4\">\n  <p style=\"text-align:left\">\n   \
+                   <b>\n <i>\n Here is some bold italic text\n </i>\n </b>\n </p>\n \
+                   <p style=\"font-size:16pt\">\n This text uses default text state parameters but \
+                   changes the font size to 16.\n </p>\n</body>"
+                .to_owned(),
+            beside: "/DA (/Helv 9 Tf 1 0 0 rg) /DS (font: 18pt Arial; color: #000)",
+            sheet: "font-size: 18pt; font-family: Arial, Helvetica; color: #000",
+            reads: "Here is some bold italic text This text uses default text state parameters \
+                    but changes the font size to 16.",
+            is_drawn: false,
+        },
+        Shown {
+            what: "every property of Table 226",
+            rich: body(
+                " style=\"font-size:12.0pt;text-align:right;color:#E52237;font-weight:normal;\
+                 font-style:normal;font-family:Helvetica,sans-serif;font-stretch:normal\"",
+            ) + &format!("<p dir=\"ltr\">One<span style=\"{FONT}\">two")
+                + "<span style=\"color:rgb(0,128,255);font-weight:200\">three</span></span></p>\
+                 <p style=\"text-align:center\">four<span style=\"vertical-align:+4.0pt\">five\
+                 <i style=\"vertical-align:-1pt\">six</i></span><span style=\"vertical-align:-3pt\">\
+                 seven</span></p><p style=\"text-decoration:underline\">eight\
+                 <b style=\"text-decoration:line-through\">nine</b></p></body>",
+            beside: "/DA (/TiRo 30 Tf 0 g) /Q 1",
+            sheet: "",
+            reads: "Onetwothree fourfivesixseven eightnine",
+            is_drawn: true,
+        },
+        // What the text says nothing of is as its `/DA` and its `/Q` say it, in the font of the
+        // form's that the one names.
+        Shown {
+            what: "a text that says nothing of its looks",
+            rich: body("") + "<p>AA A</p><p>A</p></body>",
+            beside: "/DA (/Cv 20 Tf 0 0.4 0.8 rg) /Q 2",
+            sheet: "font-size: 20pt; font-family: Curvy, Helvetica; color: rgb(0, 102, 204); \
+                    text-align: right",
+            reads: "AA A A",
+            is_drawn: true,
+        },
+        // The form's fonts are the first that a family is looked for among.
+        Shown {
+            what: "a family that the form has a font of",
+            rich: body("") + "<p>A<span style=\"font-family:'Curvy',serif;color:#00f\">A</span>A</p>\
+                 </body>",
+            beside: "/DA (/TiBI 30 Tf 0.5 g) /DS (text-align:center)",
+            sheet: "font-size: 30pt; font-family: Times; font-weight: bold; font-style: italic; \
+                    color: rgb(128, 128, 128); text-align: center",
+            reads: "AAA",
+            is_drawn: true,
+        },
+        Shown {
+            what: "what 12.7.3.4 has no element for",
+            rich: "<html><head><style>em { color: green }</style></head><body><h2>Heading</h2>\
+                   <ul><li>one<sup>2</sup></li><li><u>two<sub>3</sub></u> <em>four</em></li></ul>\
+                   </body></html>"
+                .to_owned(),
+            beside: "/DA (/Helv 11 Tf 0 g)",
+            sheet: "font-size: 11pt; font-family: Helvetica",
+            reads: "Heading one2 two3 four",
+            is_drawn: true,
+        },
+        // More of it than the box has room for is cut at the box's edge, and is there all the
+        // same; and a word that is wider than the box goes on past the side.
+        Shown {
+            what: "a text that is longer than its box",
+            rich: body("")
+                + "<p style=\"font-size:40pt\">Immeasurably long is what this is, and longer</p>\
+                   </body>",
+            beside: "/DA (/TiRo 12 Tf 0 g)",
+            sheet: "font-size: 12pt; font-family: Times",
+            reads: "Immeasurably long is what this is, and longer",
+            is_drawn: false,
+        },
+        Shown {
+            what: "a text that is no XML",
+            rich: "<body style='color:red'><p>a & b<p>c&nbsp;d<br>e".to_owned(),
+            beside: "/DA (/CoBO 14 Tf 0 g)",
+            sheet: "font-size: 14pt; font-family: Courier; font-weight: bold; font-style: italic",
+            reads: "a & b c d e",
+            is_drawn: false,
+        },
+    ]
+}
+
+/// AN-16.2's exit: a free text annotation shows its rich text as the same XHTML is in its box,
+/// and reads as that says.
+#[test]
+fn rich_free_text_renders_as_its_xhtml() {
+    for case in shown() {
+        let Shown {
+            what,
+            rich,
+            beside,
+            sheet,
+            reads,
+            is_drawn,
+        } = case;
+        let entries = format!("{beside} /Contents (Something else) /RC {}", string(&rich));
+        let (shown, faults) = free_text(what, &entries, &[]);
+        let twin = twin(what, &laid(&rich, sheet, INNER));
+        let is_drawn = DRAWS_THE_STANDARD_FONTS || is_drawn;
+        holds_to(what, &shown, &twin, is_drawn);
+        set_as(what, &shown, &twin);
+        assert_eq!(words(&read(&shown)), reads, "{what}");
+        let page = twin.page(0).expect("the page");
+        assert_eq!(read(&shown), page.text().plain_text(), "{what}");
+        let is_xml = !rich.contains("&nbsp;");
+        let expected = if is_xml {
+            vec![]
+        } else {
+            vec![RichTextFault::NotXml]
+        };
+        assert_eq!(faults, expected, "{what}");
+
+        // The text may be a stream (7.9.3).
+        let stream = [0xEF, 0xBB, 0xBF].into_iter().chain(rich.bytes());
+        let stream = stream_object("", &stream.collect::<Vec<u8>>());
+        let entries = format!("{beside} /Contents (Something else) /RC {FIRST_OBJECT} 0 R");
+        let (streamed, _) = free_text(what, &entries, &[stream]);
+        holds_to(what, &streamed, &twin, is_drawn);
+    }
+}
+
+/// A `/DA` with no size has the text be the largest that is all in its box, by whole points
+/// from twelve to four, and what says its own size is that.
+#[test]
+fn a_rich_text_with_no_size_is_as_large_as_its_box_has_it() {
+    let sentence = "How large this is comes of how much there is of it. ";
+    let mut sizes = Vec::new();
+    for (many, own) in [(1, ""), (7, ""), (12, ""), (60, ""), (3, "font-size:9pt")] {
+        let words = sentence.repeat(many);
+        let rich = body("") + &format!("<p style=\"{own}\">{words}</p></body>");
+        let entries = format!("/DA (/Helv 0 Tf 0 g) /RC {}", string(&rich));
+        let (shown, faults) = free_text("a size of none", &entries, &[]);
+        assert_eq!(faults, []);
+        let mut largest = (4..=12).rev().map(|size| {
+            let sheet = format!("font-size: {size}pt; font-family: Helvetica");
+            (size, laid(&rich, &sheet, INNER))
+        });
+        let fits = |laid: &LaidHtml| laid.overflow().iter().all(|past| *past < 1e-6);
+        let (size, laid) = largest
+            .by_ref()
+            .find(|(size, laid)| fits(laid) || *size == 4)
+            .expect("the smallest");
+        let what = format!("{many} at {size}");
+        let twin = twin("sized", &laid);
+        holds_to(&what, &shown, &twin, DRAWS_THE_STANDARD_FONTS);
+        set_as(&what, &shown, &twin);
+        sizes.push(size);
+    }
+    assert_eq!((sizes[0], sizes[3], sizes[4]), (12, 4, 12), "{sizes:?}");
+    assert!(
+        sizes[1] < 12 && sizes[2] < sizes[1] && sizes[2] > 4,
+        "{sizes:?}"
+    );
+}
+
+/// A paragraph with nothing in it is a line, whichever way what wrote it has it.
+#[test]
+fn a_paragraph_with_nothing_in_it_is_a_line() {
+    let lines = |blank: &str| body("") + &format!("<p>AA</p>{blank}<p>A</p></body>");
+    let sheet = "font-size: 20pt; font-family: Curvy, Helvetica";
+    let twin = twin("a blank line", &laid(&lines("<p><br/></p>"), sheet, INNER));
+    for blank in [
+        "<p></p>",
+        "<p/>",
+        "<p>&#13;</p>",
+        "<p><span> \n </span></p>",
+    ] {
+        let entries = format!("/DA (/Cv 20 Tf 0 g) /RC {}", string(&lines(blank)));
+        let (shown, faults) = free_text(blank, &entries, &[]);
+        assert_eq!(faults, [], "{blank}");
+        holds_to(blank, &shown, &twin, true);
+        set_as(blank, &shown, &twin);
+    }
+}
+
+/// The box, its border, its callout and how opaque the annotation is are what they are round a
+/// text that is not rich.
+#[test]
+fn a_rich_text_is_in_the_look_that_its_annotation_has() {
+    let rich = body("")
+        + "<p>A<span style=\"color:#00f\">A</span></p>\
+                           <p style=\"opacity:0.5\">AA</p></body>";
+    let look = "/DA (/Cv 24 Tf 0 0.5 0 rg) /C [1 1 0.6] /CA 0.5 /IT /FreeTextCallout \
+                /CL [30 150 60 145 100 120] /LE /ClosedArrow /RD [10 10 10 30] \
+                /BS << /W 3 /S /D /D [6 3] >> /BE << /S /C /I 1 >>";
+    let entries = format!("{look} /RC {}", string(&rich));
+    let (shown, faults) = free_text("a rich text in a box", &entries, &[]);
+    assert_eq!(faults, []);
+    let inner = {
+        // The box that the text is cut at, as the look has it.
+        let content = Look::of(&shown).content;
+        let cut = content.split(" re\nW n\n").next().expect("a box");
+        let cut = cut.lines().last().expect("its numbers");
+        let numbers: Vec<f64> = cut
+            .split(' ')
+            .map(|n| n.parse().expect("a number"))
+            .collect();
+        [
+            numbers[0],
+            numbers[1],
+            numbers[0] + numbers[2],
+            numbers[1] + numbers[3],
+        ]
+    };
+    let (rest, _) = free_text("the box alone", look, &[]);
+    let laid = {
+        let mut place = HtmlBox::new(inner);
+        place.opacity = 0.5;
+        let style = "font-size: 24pt; font-family: Curvy, Helvetica; color: rgb(0, 128, 0)";
+        let laid = place.lay_out_with(&rich, &sheet(style), &mut Faces);
+        laid.expect("it is laid out")
+    };
+    let mut editor = rest.editor();
+    assert_eq!(editor.flatten_annotations(0), Some(1));
+    laid.place(&mut editor, &[0]).expect("it is on the page");
+    let twin = saved("a rich text on the box", &rest, &editor);
+    // A page has the box put on it as a group, whose colours are rounded once more.
+    holds_near("a rich text in a box", &shown, &twin, 1);
+}
+
+/// Where there is no rich text to show the plain one is shown as it is without one, and the
+/// document says why.
+#[test]
+fn a_rich_text_that_cannot_be_set_leaves_the_plain_one() {
+    let plain = "/DA (/Cv 20 Tf 0 0.4 0.8 rg) /Q 1 /Contents (AA)";
+    let (expected, faults) = free_text("the plain text", plain, &[]);
+    assert_eq!(faults, []);
+    let nothing = body("") + "<p> </p></body>";
+    let private = body("") + "<p>A\u{E000}</p></body>";
+    let deep = "<body>".to_owned() + &"<b>".repeat(400) + "A" + &"</b>".repeat(400) + "</body>";
+    for (what, rich, fault) in [
+        ("none", String::new(), None),
+        ("an empty one", "()".to_owned(), None),
+        ("a null", "null".to_owned(), None),
+        (
+            "no text at all",
+            "12".to_owned(),
+            Some(RichTextFault::Unread),
+        ),
+        ("no words", string(&nothing), Some(RichTextFault::Empty)),
+        (
+            "a character that no font has",
+            string(&private),
+            Some(RichTextFault::Undrawn('\u{E000}')),
+        ),
+        (
+            "one that is nested too deep",
+            string(&deep),
+            Some(RichTextFault::Unread),
+        ),
+    ] {
+        let rich = match rich.as_str() {
+            "" => String::new(),
+            rich => format!("/RC {rich}"),
+        };
+        let (shown, faults) = free_text(what, &format!("{plain} {rich}"), &[]);
+        holds_to(what, &shown, &expected, true);
+        assert_eq!(read(&shown).trim_end(), "AA", "{what}");
+        assert_eq!(faults, Vec::from_iter(fault), "{what}");
+    }
+
+    // What is not as the text says is told, of a text that is shown.
+    let rich = body("")
+        + "<p style=\"tab-stops:12pt;font-stretch:condensed\">A\
+           <img src=\"http://localhost/a.png\" alt=\"\"/></p></body>";
+    let entries = format!("{plain} /RC {}", string(&rich));
+    let (shown, faults) = free_text("what is not honoured", &entries, &[]);
+    assert_eq!(read(&shown).trim_end(), "A");
+    assert_eq!(
+        faults,
+        [RichTextFault::Styles(2), RichTextFault::Pictures(1)]
+    );
 }

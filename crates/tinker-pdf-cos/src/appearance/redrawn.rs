@@ -116,7 +116,7 @@ fn entries_of(subtype: &[u8]) -> &'static [&'static [u8]] {
 
 /// The entries of a stream that a look which shows it is drawn from: how large it is,
 /// and the views of an artwork (13.6.3.2). What it holds is no part of the look, which
-/// refers to it.
+/// refers to it; but for a text, which it shows ([`Digest::entry`]).
 const OF_A_STREAM: [&[u8]; 7] = [
     b"Subtype", b"BBox", b"Matrix", b"Width", b"Height", b"VA", b"DV",
 ];
@@ -280,6 +280,11 @@ impl Digest<'_> {
             }
         }
         let value = annotation.get(name).unwrap_or(&Object::Null);
+        // A rich text may be a stream (7.9.3), whose text is what is shown.
+        if let Some(stream) = self.doc.stream_named(value).filter(|_| key == b"RC") {
+            let text = self.doc.stream_decoded(stream).unwrap_or_default();
+            return self.bytes(b's', &text);
+        }
         self.value(value, PLACES.contains(&key), 0);
     }
 
@@ -463,10 +468,14 @@ pub(crate) fn is_own(doc: &dyn Resolve, annotation: &Dict, form: ObjRef) -> bool
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::super::placed::tests::form;
+    use super::super::rich::tests::OneLine;
     use super::super::tests::{form_doc, parsed};
     use super::*;
     use crate::doc::CosDocument;
+    use crate::edit::DocumentEditor;
 
     /// A document whose form has Helvetica and Times, and whose objects 6 to 8 are an
     /// image, a form and a 3D artwork with two views.
@@ -495,7 +504,7 @@ mod tests {
 
     /// Annotations of every described subtype, in which between them each entry of its
     /// table shows, or would.
-    const SHOWING: [(&str, &str); 28] = [
+    const SHOWING: [(&str, &str); 29] = [
         ("Text", "/Name /Help"),
         ("FileAttachment", "/Name /Tag"),
         ("Sound", "/Name /Speaker"),
@@ -535,6 +544,10 @@ mod tests {
             "/DA (/Helv 9 Tf 0 g) /Contents (A) /IT /FreeTextCallout /RD [40 0 0 0] \
              /CL [21 21 40 60 60 60] /LE /ClosedArrow",
         ),
+        (
+            "FreeText",
+            "/DA (/Helv 9 Tf 0 g) /Contents (Plain) /RC (Rich) /DS (color:red)",
+        ),
         ("Watermark", "/Contents (Draft) /DA (/Helv 9 Tf 0 g)"),
         (
             "Redact",
@@ -569,7 +582,7 @@ mod tests {
     ];
 
     /// An entry each of these looks is drawn from, as something else.
-    const OTHERWISE: [(&str, &str); 40] = [
+    const OTHERWISE: [(&str, &str); 42] = [
         ("Rect", "[20 20 160 120]"),
         ("C", "[0 0 1]"),
         ("CA", "0.5"),
@@ -605,6 +618,8 @@ mod tests {
         ("DA", "(/Times 11 Tf 1 0 0 rg)"),
         ("Contents", "(Something else)"),
         ("Q", "1"),
+        ("RC", "(Otherwise)"),
+        ("DS", "(color:blue)"),
         ("CL", "[25 21 40 60 60 60]"),
         ("OverlayText", "(Taken out)"),
         ("Repeat", "true"),
@@ -665,11 +680,13 @@ mod tests {
     /// that shows something is changed in turn, and the look drawn again.
     #[test]
     fn a_look_is_asked_for_by_every_entry_it_is_drawn_from_and_by_no_other() {
-        let doc = doc();
+        let mut doc = DocumentEditor::new(Arc::new(doc()));
+        doc.set_rich_texts(Arc::new(OneLine));
+        let doc = doc;
         let mut shows = std::collections::BTreeSet::new();
         let annotation_of = |(subtype, entries): (&str, &str)| {
             let annotation = parsed(
-                &doc,
+                doc.document(),
                 &format!("<< /Subtype /{subtype} /Rect [20 20 180 100] /C [1 0 0] {entries} >>"),
             );
             assert!(is_described(&doc, &annotation), "{subtype}");
@@ -678,7 +695,7 @@ mod tests {
             (annotation, look)
         };
         let mut change = |(subtype, entries), annotation: &Dict, look: &str, change| {
-            let changed = with(&doc, annotation, change);
+            let changed = with(doc.document(), annotation, change);
             if drawn(&doc, &changed) != look {
                 assert_ne!(
                     asked(&doc, annotation, None, true),
@@ -701,7 +718,7 @@ mod tests {
                 if annotation.contains_key(doc.intern(change.0.as_bytes())) {
                     continue;
                 }
-                let changed = with(&doc, &annotation, change);
+                let changed = with(doc.document(), &annotation, change);
                 assert_eq!(
                     drawn(&doc, &changed),
                     look,
@@ -724,13 +741,9 @@ mod tests {
             };
             for key in entries.chain(captioned) {
                 let key = std::str::from_utf8(key).expect("a key");
-                // The rich text a text box has is its own, and nothing draws it yet; a
-                // colour bar and an artwork's cube have their own colours; and a
+                // A colour bar and an artwork's cube have their own colours; and a
                 // printer's mark, being no more than ink, has none.
-                let silent = matches!(
-                    (subtype, key),
-                    ("FreeText", "RC" | "DS") | ("PrinterMark" | "3D", "C")
-                );
+                let silent = matches!((subtype, key), ("PrinterMark" | "3D", "C"));
                 let shown = shows.contains(&(subtype, key));
                 assert_ne!(shown, silent, "/{key} of a {subtype}");
             }
@@ -780,6 +793,30 @@ mod tests {
             assert_eq!(is.0 != was.0, counts, "{what}: asked");
             assert_eq!(is.1 != was.1, counts, "{what}: drawn");
         }
+    }
+
+    /// A rich text that is a stream (7.9.3) counts by what it says, which is what is shown.
+    #[test]
+    fn a_rich_text_in_a_stream_counts_by_what_it_says() {
+        let doc = Arc::new(doc());
+        let annotation = parsed(
+            &doc,
+            "<< /Subtype /FreeText /Rect [20 20 180 100] /DA (/Helv 9 Tf 0 g) /RC 9 0 R >>",
+        );
+        let [one, other, again] = ["One", "Other", "One"].map(|said| {
+            let mut editor = DocumentEditor::new(Arc::clone(&doc));
+            editor.set_rich_texts(Arc::new(OneLine));
+            let data = said.as_bytes().to_vec();
+            let dict = Dict::new();
+            editor.put_stream(ObjRef::new(9, 0), crate::write::StreamData { dict, data });
+            (
+                asked(&editor, &annotation, None, true),
+                drawn(&editor, &annotation),
+            )
+        });
+        assert_eq!(one, again);
+        assert_ne!(one.0, other.0);
+        assert_ne!(one.1, other.1);
     }
 
     /// One that is moved whole asks for the look it had, and the appearance drawn of it

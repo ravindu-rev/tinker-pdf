@@ -3,6 +3,7 @@
 use crate::object::Dict;
 use crate::pages::Rect;
 use crate::resolve::Resolve;
+use crate::warn::WarningKind;
 
 use super::border::Border;
 use super::cloud::Cloud;
@@ -12,17 +13,21 @@ use super::entries::{
 use super::extent::{painted, Extent};
 use super::line::{ending, Ending};
 use super::paint::{boxed, op, set_up, Paint};
-use super::text::{default_appearance, has_words, size_for, Quadding, Setting};
+use super::rich::{RichText, RichTextFault};
+use super::text::{default_appearance, has_words, size_for, DefaultAppearance, Quadding, Setting};
 use super::track::Track;
 use super::typeface::{Line, Typeface};
 use super::Look;
 
 /// A free text annotation (12.5.6.6): its box — `/Rect` less `/RD` —
 /// filled with `/C`, bordered as `/BS` or `/Border` says, in a cloud where
-/// `/BE` does, `/Contents`
-/// written inside it in the `/DA` font, size and colour, aligned by `/Q`,
-/// and, for `/IT /FreeTextCallout`, the `/CL` callout line with its `/LE`
-/// ending at the point it calls out.
+/// `/BE` does, its text inside it, and, for `/IT /FreeTextCallout`, the `/CL`
+/// callout line with its `/LE` ending at the point it calls out.
+///
+/// The text is `/RC` as its styles and `/DS` have it (12.7.3.4), over what `/DA` and
+/// `/Q` say, where the view has somebody to set rich text ([`RichText`]). Where it has
+/// not, where there is no `/RC`, and where that is one that cannot be set, it is
+/// `/Contents` in the `/DA` font, size and colour, aligned by `/Q`.
 ///
 /// Under `/IT /FreeTextTypeWriter` it is its text and no more: a border only where
 /// `/BS` or `/Border` states one, and no callout.
@@ -30,7 +35,7 @@ use super::Look;
 /// ISO 32000-1 names no colour for the border; it and the callout are
 /// stroked in the text's colour, `/C` being 12.5.2's "background of the
 /// annotation's icon" — which a free text annotation's box is — and an
-/// absent `/C` leaves the box unfilled. The text is laid out as a multiline
+/// absent `/C` leaves the box unfilled. `/Contents` is laid out as a multiline
 /// field's is: two units in from the border, inside its band and clear of its
 /// rounded corners where it has them, the first baseline 0.85 of a
 /// line below the top, lines 1.15 apart, clipped to the box; a `/DA` size of
@@ -40,18 +45,16 @@ use super::Look;
 /// font that does ([`Typeface`]); in a font that writes columns, it is set in
 /// columns from the right.
 ///
-/// `None` — no appearance at all — when the `/DA` does not lex or names no font,
-/// and when `/Contents` has something no font at hand draws, since a box showing
-/// other glyphs, or question marks, is a wrong appearance and this module would
-/// rather draw none.
+/// `None` — no appearance at all — when the `/DA` does not lex or names no font, or is
+/// not there for a text that is not rich; and when `/Contents` is to be shown and has
+/// something no font at hand draws, since a box showing other glyphs, or question
+/// marks, is a wrong appearance and this module would rather draw none.
 pub(super) fn free_text(
     doc: &dyn Resolve,
     annotation: &Dict,
     rect: Rect,
     look: &mut Look,
 ) -> Option<()> {
-    let da = doc.resolve_key(annotation, doc.intern(b"DA"));
-    let da = default_appearance(&da.as_string()?.bytes)?;
     let contents = match doc
         .resolve_key(annotation, doc.intern(b"Contents"))
         .as_string()
@@ -59,8 +62,17 @@ pub(super) fn free_text(
         Some(string) => crate::decode_text_string(&string.bytes),
         None => String::new(),
     };
+    let da = doc.resolve_key(annotation, doc.intern(b"DA"));
+    // Only a `/DA` says what plain text is set in.
+    let has_plain = !da.is_null();
+    let rich = RichText::of(doc, annotation, b"RC");
+    let rich = rich.filter(|rich| !(has_plain && rich.is_plain(&contents)));
+    let da = if has_plain || rich.is_none() {
+        default_appearance(&da.as_string()?.bytes)?
+    } else {
+        DefaultAppearance::unsaid()
+    };
     let face = Typeface::of(doc, Some(&da.font), annotation).in_columns(&contents);
-    let text = face.text(&contents)?;
 
     // Every entry is read before anything is drawn, and one that is
     // malformed declines the whole appearance (`Malformed`).
@@ -122,6 +134,21 @@ pub(super) fn free_text(
 
     let inner = border.inside(around, 2.0);
     let (width, height) = (inner.x1 - inner.x0, inner.y1 - inner.y0);
+    if let Some(rich) = rich.filter(|_| width > 0.0 && height > 0.0) {
+        match rich.draw(&face, &da, quadding, inner, look) {
+            Ok(()) => return Some(()),
+            // As much text as there is beside it.
+            Err(RichTextFault::Empty) if !has_words(&contents) => {}
+            Err(fault) => {
+                let fault = WarningKind::RichText(fault);
+                doc.document().warn_once(None, fault);
+            }
+        }
+        if !has_plain {
+            return None;
+        }
+    }
+    let text = face.text(&contents)?;
     // With nothing to show, or with no room inside the border, nothing is laid
     // out at all.
     if has_words(&contents) && width > 0.0 && height > 0.0 {
@@ -140,6 +167,7 @@ pub(super) fn free_text(
             color: da.color,
             quadding,
         };
+        let out = &mut look.out;
         out.extend_from_slice(b"q\n");
         boxed(out, inner);
         out.extend_from_slice(b"W n\n");

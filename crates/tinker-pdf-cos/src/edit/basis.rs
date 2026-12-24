@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use super::journal::{JournalError, Reader, Stored, Writer};
 use super::looks::{stand_alike, Look};
+use super::overlay::AsOpened;
 use super::shared::{Part, Shared, SharedSet, Weigh};
 use super::DocumentEditor;
 use crate::appearance::{asked, is_described, is_own, normal_form, turned, Asked, Turned};
@@ -64,7 +65,7 @@ impl Basis {
     /// object of its own that has changed since cannot be drawn as it was, and so is not.
     pub(super) fn is_own(&self, editor: &DocumentEditor, form: ObjRef) -> bool {
         if self.opened {
-            return is_own(&*editor.doc, &self.annotation, form);
+            return is_own(&AsOpened(editor), &self.annotation, form);
         }
         let asks = asked(editor, &self.annotation, self.turned.as_ref(), true);
         asks == self.own && is_own(editor, &self.annotation, form)
@@ -493,7 +494,7 @@ mod tests {
     };
     use super::*;
     use crate::appearance::tests::parsed;
-    use crate::appearance::Art;
+    use crate::appearance::{Art, OneLine};
     use crate::write::WriteOptions;
     use crate::written_support::authored;
 
@@ -568,6 +569,26 @@ mod tests {
             assert_eq!(editor.changed_numbers(), numbers, "{width}");
         }
         assert_eq!(editor.refresh_annotations(1), None);
+    }
+
+    /// A look that the file has is known for this engine's by whoever draws rich text for
+    /// the editor, as the one of an annotation that has none is.
+    #[test]
+    fn a_look_of_rich_text_is_known_in_the_file_that_has_it() {
+        let (_, mut editor) = editor(&[]);
+        editor.set_rich_texts(Arc::new(OneLine));
+        let text = "<< /Type /Annot /Subtype /FreeText /Rect [10 10 110 60] /RC (Rich) \
+                    /DA (/Helv 9 Tf 0 g) /Contents (Plain) >>";
+        let r = add(&mut editor, text);
+        assert!(drawn(&editor, r).contains("(Rich|"));
+        let mut editor = opened("a rich text", &editor);
+        let is_own = |editor: &DocumentEditor| {
+            let basis = editor.basis(r, &dictionary(editor, r)).expect("a look");
+            basis.is_own(editor, normal(editor, r).expect("it is drawn"))
+        };
+        assert!(!is_own(&editor));
+        editor.set_rich_texts(Arc::new(OneLine));
+        assert!(is_own(&editor));
     }
 
     /// An annotation the file has bare stays so until it is to show something else than it

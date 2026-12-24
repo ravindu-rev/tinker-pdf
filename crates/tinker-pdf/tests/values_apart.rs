@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 
-use render_support::{raw_pdf, raw_stream, SpotSpaces};
+use render_support::{curvy_font, raw_pdf, raw_stream, SpotSpaces};
 use tinker_pdf::bookmarks::{self, GenerateOptions};
 use tinker_pdf::form_actions::{
     import_data, submission, Sender, SubmitForm, SubmitFormat, SubmitMethod,
@@ -641,7 +641,7 @@ fn of_everything() -> Vec<u8> {
             30,
             "<< /Fields [16 0 R 31 0 R 32 0 R 33 0 R 34 0 R 35 0 R 38 0 R 48 0 R 52 0 R 53 0 R] \
              /NeedAppearances true /DA (/F1 10 Tf 0 g) /Q 1 /SigFlags 3 /CO [35 0 R] \
-             /DR << /Font << /F1 60 0 R /ZaDb 61 0 R >> /ProcSet [/PDF /Text] >> >>",
+             /DR << /Font << /F1 60 0 R /ZaDb 61 0 R /Cv 55 0 R >> /ProcSet [/PDF /Text] >> >>",
         ),
         (
             31,
@@ -759,6 +759,15 @@ fn of_everything() -> Vec<u8> {
              << /S /GoToE /F (other.pdf) /D [1 /Fit] /T << /R /C /P 0 /A (clip) \
              /T << /R /P >> >> >>] >> >>",
         ),
+        // A font of the form's that has its program, which rich text is set in.
+        (
+            55,
+            "<< /Type /Font /Subtype /TrueType /BaseFont /Curvy /FirstChar 65 /LastChar 67 \
+             /Widths [640 640 640] /Encoding /WinAnsiEncoding /FontDescriptor \
+             << /Type /FontDescriptor /FontName /Curvy /FontFamily (Curvy) /FontStretch /Normal \
+             /FontWeight 400 /Flags 32 /FontBBox [-500 -300 1500 1000] /ItalicAngle 0 \
+             /Ascent 750 /Descent -250 /CapHeight 700 /StemV 80 /FontFile2 56 0 R >> >>",
+        ),
         (
             60,
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 65 /LastChar 67 \
@@ -827,7 +836,9 @@ fn of_everything() -> Vec<u8> {
         (
             86,
             "<< /Type /Annot /Subtype /FreeText /Rect [150 140 270 170] /F 4 /Q 1 \
-             /DA (/F1 9 Tf 0 0 1 rg) /Contents (AC CA) /RD [1 1 1 1] /BS << /W 1 >> >>",
+             /DA (/F1 9 Tf 0 0 1 rg) /Contents (AC CA) /RD [1 1 1 1] /BS << /W 1 >> \
+             /DS (font-weight:bold) /RC (<body xmlns=\"http://www.w3.org/1999/xhtml\"><p>AC \
+             <span style=\"font-family:Curvy\">CA</span></p></body>) >>",
         ),
         (
             87,
@@ -966,6 +977,8 @@ fn of_everything() -> Vec<u8> {
         let entries = format!("{entries} {}", more.map_or("", |(_, entries)| entries));
         bodies[number - 1] = raw_stream(&entries, data.as_bytes());
     }
+    let program = curvy_font();
+    bodies[55] = raw_stream(&format!("/Length1 {}", program.len()), &program);
     raw_pdf(&bodies)
 }
 

@@ -1170,6 +1170,7 @@ every annotation's text, the
 inferred reading order with its regions, a document's tables in their four
 formats, a document's Markdown and its chunks, a page's vector data with its
 drawings and a template's values, a page's image listing and its images' files,
+a page whose text box is drawn from its rich text,
 a page's formulas read off its glyphs and from its structure, the output of the
 JPEG 2000, JPEG and Brotli encoders, its
 display list's replay of every fingerprinted page, the same pages drawn

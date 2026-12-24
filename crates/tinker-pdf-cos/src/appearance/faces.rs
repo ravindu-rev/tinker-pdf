@@ -5,7 +5,7 @@
 //! program for itself are `own`'s.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 use crate::build::to_unicode_cmap_over;
@@ -543,6 +543,21 @@ impl Face for Coded {
 }
 
 impl Composite {
+    /// `font`, a composite one, by what it says of its codes; `None` where it says nothing of
+    /// them, and where this build does not know what it says.
+    fn of(doc: &dyn Resolve, font: &Font) -> Option<Composite> {
+        let collection = collection_of(font);
+        let is_said = font.has_encoding_cmap()
+            && !font.encoding_is_approximate()
+            && (font.has_to_unicode() || collection.is_some());
+        is_said.then(|| Composite {
+            collection,
+            program: font
+                .program()
+                .and_then(|program| doc.stream_decoded(program.stream).ok()),
+        })
+    }
+
     /// The code of `c`: the one `/ToUnicode` reads as it, else the one its CID in
     /// the font's collection has, where the font has a glyph for it. Of a CID's codes,
     /// it is the one that is `c` itself under a CMap from Unicode: a CID stands for a
@@ -684,17 +699,8 @@ pub(super) fn of_document(
                     }));
                 }
             }
-            let collection = collection_of(font);
-            if font.has_encoding_cmap()
-                && !font.encoding_is_approximate()
-                && (font.has_to_unicode() || collection.is_some())
-            {
-                faces.push(Rc::new(coded(Codes::Composite(Composite {
-                    collection,
-                    program: font
-                        .program()
-                        .and_then(|program| doc.stream_decoded(program.stream).ok()),
-                }))));
+            if let Some(composite) = Composite::of(doc, font) {
+                faces.push(Rc::new(coded(Codes::Composite(composite))));
             }
         }
         FontKind::Type3 => {
@@ -753,6 +759,36 @@ fn codes_of(font: &Font, glyphs: Option<&[bool]>, typed: bool) -> HashMap<char, 
         }
     }
     codes
+}
+
+/// The code by which `font`, one of the document's, draws each of `characters` that it draws
+/// as itself in the plain text of a look, whatever is beside it: for whoever sets text in the
+/// program that the font embeds.
+///
+/// There is none for a character that joins those beside it or forms a conjunct with them,
+/// whose glyphs only shaping says, nor for any in a Type 3 font, which embeds no program.
+#[must_use]
+pub fn codes_of_characters(
+    doc: &dyn Resolve,
+    font: &Font,
+    characters: &BTreeSet<char>,
+) -> BTreeMap<char, u32> {
+    let alone = characters.iter().copied().filter(|c| stands_alone(*c));
+    match font.kind() {
+        FontKind::Type0 => match Composite::of(doc, font) {
+            Some(composite) => alone
+                .filter_map(|c| Some((c, composite.code_of(font, c)?.0)))
+                .collect(),
+            None => BTreeMap::new(),
+        },
+        FontKind::Type1 | FontKind::TrueType => {
+            let codes = codes_of(font, glyphs_of(doc, font).as_deref(), true);
+            alone
+                .filter_map(|c| Some((c, u32::from(*codes.get(&c)?))))
+                .collect()
+        }
+        FontKind::Type3 => BTreeMap::new(),
+    }
 }
 
 /// Whether the font, by its `/Widths` or as the standard one it is, gives `code` room.

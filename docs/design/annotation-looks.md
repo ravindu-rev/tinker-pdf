@@ -29,6 +29,8 @@ document (H-66).
   a `/Border`'s rounded corners (12.5.2, 12.5.4).
 - **A line's caption** (12.5.6.7) and a dimension's (12.5.6.9), and a free text's
   callout and its typewriter (12.5.6.6).
+- **Rich text** (12.7.3.4), for what the clause leaves open: which font draws it, how
+  large it is where nothing says so, and what is shown where it cannot be.
 - **The box of a form field's widget**, and a push button's face (12.5.6.19).
 
 ## Non-goals
@@ -185,10 +187,55 @@ something other than the line — it reads from the right, it holds a soft hyphe
 character is drawn as another — the line is marked content whose `/ActualText` is
 the line (14.9.4).
 
+## Rich text
+
+Text whose elements say how they look (12.7.3.4) is shown as they do, over a default
+style, `/DS`, and over what the `/DA` and the `/Q` beside it have for what neither says:
+the font, the size, the colour and the edge. It is in the box that plain text would be in
+and is cut at that box's edges; what is cut is still in the text that the look reads as.
+
+**Who lays it out.** The core crate reads no markup. An editor is given somebody who does
+(`RichTexts`), as it is given faces: it hands over the text and what is beside it, and is
+handed a page as large as the box, which it draws as its look's own content, the page's
+fonts and pictures with it. The facade's editors have the one that lays out markup in a
+box (`crates/tinker-pdf/src/rich_text/set.rs`): the reader, the cascade, the layout and
+the painter that an EPUB's chapter goes through and no others, so what those have beyond
+12.7.3.4 — a list, a table, a rule of a `<style>` — a look has too. Nothing that the text
+names is fetched, and a link in it is its words.
+
+**Which font draws it.** Each piece of text is in the first of these that has it:
+
+1. **A font of the form's**, of the family asked for, which 12.7.3.4 has looked for first:
+   one in `/DR` whose `/FontFamily`, or whose name without the part that says its style,
+   is that family, the nearest to the width, the slope and the weight that are asked for.
+   It is drawn from the program that the file embeds, by the glyphs that the font's own
+   codes have. One whose program is not in the file has nothing to lend.
+2. **The face that the family is in this build**, as in a book: a standard one, or one of
+   the bundled ones.
+3. **The standard text face nearest to it** by its name.
+4. **A face the editor was given**, as for [plain text](#text).
+
+**A size of nought** in the `/DA`, for text that says none of its own, is the largest whole
+size from twelve down to four at which all of the text is in the box.
+
+**Where it cannot be shown**, the plain text beside it is drawn as it is without one, and a
+`WarningKind::RichText` says why: there is no text in it, it cannot be read or not to its
+end, no font at hand has a character of it, or its `/DA` names a font that writes columns.
+What is not honoured of one that is shown is said the same way. One that says what the
+plain text does and nothing of its looks, as an editor writes one for a plain text, is
+drawn as that text.
+
+A text that says nothing of its direction has each paragraph go the way of its first
+letter, as plain text does; its lines keep to the edge that `/Q` says all the same.
+
+It reads as it is written: the mark of an item in a list is drawn and is an artifact there
+(14.8.2.2), as it is on a book's page.
+
 ## Free text
 
 A text box is what its dictionary states (12.5.6.6): its border, its ground, and its
-text in the box. Two of the intents `/IT` can name (Table 174) make it something else.
+text in the box, which is its [rich text](#rich-text) where it has an `/RC`. Two of the
+intents `/IT` can name (Table 174) make it something else.
 
 **A callout** (`FreeTextCallout`) has a line too, `/CL`'s, from the point it is about
 to the box, drawn as the border is: at its width and dash, in the text's colour. At the
@@ -610,6 +657,9 @@ the border it does not have.
   person reads it against this document (H-66). Text on them is set in the
   tests' own face, which the page's form names, so both builds draw the same
   page.
+- **Rich text** is held to the same XHTML laid out in the same box, pixel for pixel and
+  by what the two read as (`crates/tinker-pdf/tests/rich_text.rs`), in the default and
+  `bundled-fonts` builds.
 - **Hostile dictionaries.** Every look goes through the synthesis proptest and
   the `annotation_appearance` fuzz target: no panic, nothing a lexer would
   refuse, and no output that grows with a number rather than with the input

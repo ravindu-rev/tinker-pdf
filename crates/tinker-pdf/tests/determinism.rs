@@ -15385,6 +15385,110 @@ fn every_type_of_field_is_the_same_on_every_target() {
     );
 }
 
+/// What [`a_rich_text_is_drawn_the_same_on_every_target`] hashes.
+const RICH_TEXT: &str = "7eb6639d5189f43b11273e82e06ac8b0b911abf45f79324ec6e3760240ca9e6a";
+
+/// A page whose document has a form with one font, `/Se`, Liberation Serif whole.
+fn page_of_a_form_with_a_font() -> Vec<u8> {
+    use render_support::{raw_pdf, raw_stream};
+
+    let face = include_bytes!("../../tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf");
+    let program = tinker_pdf_font::Sfnt::parse(face).expect("a face");
+    let units = f64::from(program.units_per_em);
+    let widths = (' '..='~').map(|c| {
+        let glyph = program.glyph_for_char(c).expect("a glyph");
+        let advance = program.advance(glyph).expect("its advance");
+        (f64::from(advance) * 1000.0 / units).round().to_string()
+    });
+    let font = format!(
+        "<< /Type /Font /Subtype /TrueType /BaseFont /LiberationSerif /FirstChar 32 \
+         /LastChar 126 /Widths [{}] /Encoding /WinAnsiEncoding /FontDescriptor \
+         << /Type /FontDescriptor /FontName /LiberationSerif /FontFamily (Liberation Serif) \
+         /Flags 34 /FontBBox [-543 -303 1277 981] /ItalicAngle 0 /Ascent 891 /Descent -216 \
+         /CapHeight 656 /StemV 80 /FontFile2 5 0 R >> >>",
+        widths.collect::<Vec<_>>().join(" ")
+    );
+    raw_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [] \
+          /DR << /Font << /Se 4 0 R >> >> >> >>"
+            .to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 120] /Resources << >> >>".to_vec(),
+        font.into_bytes(),
+        raw_stream(&format!("/Length1 {}", face.len()), face),
+    ])
+}
+
+/// **A rich text is drawn the same on every target** (AN-16.2b): a text box whose text is as
+/// large as all of it fits, in the font that its form has, justified and at the right, a run
+/// of it raised, one underlined in another colour and a paragraph seen through. What it
+/// holds is the size that the lines' lengths choose, the lines themselves, and how the page
+/// they are set on becomes the look; the file is hashed, and its pixels. Before it hashes, it
+/// holds that the size is one that was chosen, and that the look is read as the text is.
+#[test]
+fn a_rich_text_is_drawn_the_same_on_every_target() {
+    use tinker_pdf::{annotate, Annotation, AnnotationPayload, RichText, WarningKind};
+
+    let input = page_of_a_form_with_a_font();
+    let document = Document::open(input.clone()).expect("it opens");
+    let mut editor = document.editor();
+    let place = (20.0, 20.0, 220.0, 100.0);
+    let mut text_box = Annotation::free_text(place, "Owed", "/Se 0 Tf 0.1 0.1 0.5 rg");
+    text_box.rich_text = Some(RichText::Text(
+        "<body xmlns=\"http://www.w3.org/1999/xhtml\"><p style=\"text-align:justify\">Of what was \
+         <span style=\"color:#A02020;text-decoration:underline\">owed</span> nothing is left to be \
+         paid by either of the two that signed for it, or by those who come after them, and no \
+         word is said of the rest.</p><p style=\"text-align:right;font-size:150%\">Paid 120\
+         <span style=\"vertical-align:4pt;font-size:60%\">2</span></p>\
+         <p style=\"opacity:0.4\">AVAST, for To and We.</p></body>"
+            .to_owned(),
+    ));
+    if let AnnotationPayload::FreeText { default_style, .. } = &mut text_box.payload {
+        *default_style = Some("line-height:1.1".to_owned());
+    }
+    annotate::add(&mut editor, 0, &text_box).expect("it is added");
+    let warnings = document.warnings();
+    let faults = warnings.iter();
+    let mut faults = faults.filter(|warning| matches!(warning.kind, WarningKind::RichText(_)));
+    assert_eq!(faults.next(), None);
+
+    let saved = editor.save(&tinker_pdf::WriteOptions::default());
+    let made = written_support::rewritten("a page with a rich text on it", &input, &saved);
+    let page = made.page(0).expect("the page");
+    let read = page.annotation_text(0).expect("it is drawn");
+    let text = read.plain_text().replace('\n', " ");
+    for said in ["Of what was owed nothing", "Paid 1202", "for To and We."] {
+        assert!(text.contains(said), "{text:?}");
+    }
+    let letters = read.lines().into_iter().flat_map(|line| &line.chars);
+    let sizes = letters.map(|c| c.size);
+    let sizes: Vec<f64> = sizes.collect();
+    let (least, most) = (
+        sizes.iter().copied().fold(f64::MAX, f64::min),
+        sizes.iter().copied().fold(0.0, f64::max),
+    );
+    assert!(4.0 < least && most < 18.0, "{least} to {most}");
+
+    let bitmap = page.render(&RenderOptions {
+        scale: 2.0,
+        ..RenderOptions::default()
+    });
+    assert_eq!((bitmap.width, bitmap.height), (480, 240));
+    let mut hashed = saved;
+    hashed.extend_from_slice(&bitmap.width.to_be_bytes());
+    hashed.extend_from_slice(&bitmap.height.to_be_bytes());
+    hashed.extend_from_slice(&bitmap.data);
+
+    let hash = sha(&hashed);
+    assert_eq!(
+        hash, RICH_TEXT,
+        "a rich text is not drawn as it was. If two targets disagree, this is a determinism \
+         bug; if how one is laid out, made to fit or taken into a look changed on purpose, \
+         look at the page first, then paste:\n\n\
+         const RICH_TEXT: &str = \"{hash}\";\n"
+    );
+}
+
 // ---- a layout made in code (ED-44) ------------------------------------------------
 
 /// What `a_layout_made_in_code_is_the_same_on_every_target` hashes: the document and

@@ -54,12 +54,12 @@ use support::cli::Cli;
 use support::{inputs, Group, Op, Per};
 #[cfg(tinker_planning_baseline)]
 use tinker_pdf::PageBox;
+#[cfg(not(tinker_planning_baseline))]
+use tinker_pdf::{annotate, Annotation, HtmlBox, RichText, WarningKind, WriteOptions};
 use tinker_pdf::{
     Document, DocumentBuilder, FontProvider, FromHtml, OpenOptions, RenderOptions, RenderWarning,
     SimpleFontProvider,
 };
-#[cfg(not(tinker_planning_baseline))]
-use tinker_pdf::{HtmlBox, WriteOptions};
 
 /// The box a book is opened at here: the default, 432 × 648 pt.
 fn at_box() -> OpenOptions {
@@ -472,6 +472,50 @@ fn holds_the_sections(saved: &[u8]) {
     assert!(!saved.is_empty(), "the sections lay out");
 }
 
+/// `document` saved with a text box on each page, 240 points wide and 200 high, whose rich
+/// text is a line of `notes`, which are markup, as large as all of it fits.
+#[cfg(not(tinker_planning_baseline))]
+fn noted(document: &Document, notes: &str) -> Vec<u8> {
+    let mut editor = document.editor();
+    for (page, note) in (0u32..).zip(notes.lines()) {
+        let place = (40.0, 60.0, 280.0, 260.0);
+        let mut text_box = Annotation::free_text(place, "", "/Helv 0 Tf 0 g");
+        text_box.rich_text = Some(RichText::Text(note.to_owned()));
+        annotate::add(&mut editor, page, &text_box).expect("it is added");
+    }
+    editor.save(&WriteOptions::default())
+}
+
+/// The planning baseline shows no rich text: each note is a document of its own, of pages as
+/// large as the box, and what they are end to end is what it answers.
+#[cfg(tinker_planning_baseline)]
+fn noted(document: &Document, notes: &str) -> Vec<u8> {
+    boxed(document, notes)
+}
+
+/// Before its runs, every text box of `saved` shows its rich text, whole and as it says.
+#[cfg(not(tinker_planning_baseline))]
+fn holds_the_notes(document: &Document, saved: &[u8]) {
+    let warnings = document.warnings();
+    let faults = warnings.iter();
+    let mut faults = faults.filter(|warning| matches!(warning.kind, WarningKind::RichText(_)));
+    assert!(faults.next().is_none(), "{warnings:?}");
+    let document = Document::open(saved.to_vec()).expect("the document opens");
+    assert_eq!(document.page_count(), 20, "a page a note");
+    for (number, page) in (1..).zip(document.pages()) {
+        let text = page.annotation_text(0).expect("it is drawn").plain_text();
+        for said in [format!("Note {number}"), format!("End of {number}")] {
+            assert!(text.contains(&said), "page {number} has {said}: {text}");
+        }
+    }
+}
+
+/// The planning baseline's notes are documents of their own.
+#[cfg(tinker_planning_baseline)]
+fn holds_the_notes(_: &Document, saved: &[u8]) {
+    holds_the_sections(saved);
+}
+
 fn layout(c: &mut Criterion) {
     let calibre_book_cover = LazyCell::new(|| committed("calibre-book-cover.epub"));
     let calibre_book_nocover = LazyCell::new(|| committed("calibre-book-nocover.epub"));
@@ -792,6 +836,17 @@ fn layout(c: &mut Criterion) {
         holds_the_sections(&boxed(&document, &sections));
         op.per(Per::Pages(20));
         op.iter(move || black_box(boxed(&document, &sections)));
+    });
+    // A text box a page whose look its editor draws from its rich text (AN-16.2b), tried at
+    // each size until all of it is in the box, the document saved. The planning baseline,
+    // which shows no rich text, lays each note out as a document of its own.
+    group.operation("a text box of rich text drawn on each of 20 pages", |op| {
+        let pages = store.bytes("small-20.pdf", || inputs::small(20));
+        let notes = store.text("rich-notes.html", || inputs::rich_notes().join("\n"));
+        let document = Document::open(pages).expect("the pages open");
+        holds_the_notes(&document, &noted(&document, &notes));
+        op.per(Per::Pages(20));
+        op.iter(move || black_box(noted(&document, &notes)));
     });
     group.calibrated("the 20-page Markdown document to PDF", |op| {
         let markdown = store.text("report.md", inputs::markdown);

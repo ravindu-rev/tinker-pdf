@@ -62,12 +62,13 @@
 //!   names the symbols and not their outlines.
 //! - `Ink` (12.5.6.13): each of `/InkList`'s paths, or ISO 32000-2's `/Path` in
 //!   their place, stroked with round caps and joins.
-//! - `FreeText` (12.5.6.6): the box, its border, `/Contents` laid out in it,
-//!   and the callout.
+//! - `FreeText` (12.5.6.6): the box, its border, its text laid out in it, and
+//!   the callout. The text is `/RC` with its styles, set by whoever sets rich
+//!   text for the editor (`rich`), and otherwise `/Contents`.
 //!
-//! Text is in the font its `/DA` names, and what that does not draw in the
-//! next that does (`typeface`); where nothing draws some of it the look is
-//! declined.
+//! Text that is not rich is in the font its `/DA` names, and what that does not
+//! draw in the next that does (`typeface`); where nothing draws some of it the
+//! look is declined.
 //!
 //! Each carries 12.5.6.2's `/CA` in the graphics state it selects, and each
 //! stroked border or line its `/BS` (or `/Border`) dash. The border of a box — a
@@ -120,6 +121,7 @@ mod poster;
 mod printer;
 mod redact;
 mod redrawn;
+mod rich;
 mod shapes;
 mod stamp;
 mod text;
@@ -133,10 +135,13 @@ mod widget;
 pub(crate) mod tests;
 
 pub use face::{ButtonFace, CaptionPlace};
+pub use faces::codes_of_characters;
 pub use field::{FieldBorder, FieldBorderStyle, FieldLook};
 pub use own::{StandIn, StandInAsked, StandIns};
 pub use placed::{form_space, streams_of, AppearanceKind};
+pub use rich::{rich_text_of, RichTextAsked, RichTextFault, RichTextSet, RichTexts};
 pub use turned::{turned, Turned};
+pub use typeface::nearest_standard;
 pub(crate) use widget::{button, signature, ButtonStyle};
 
 pub(crate) use art::{Art, Frame};
@@ -149,6 +154,8 @@ pub(crate) use placed::{
     stands_in, then, unsaid, Matrix, PaintedBy, IDENTITY,
 };
 pub(crate) use redrawn::{asked, is_described, is_own, look_of, Asked};
+#[cfg(test)]
+pub(crate) use rich::tests::OneLine;
 pub(crate) use text::{paragraphs, wrap, Measure, CAPITAL, LEADING, RISE};
 
 use entries::{drawable, opacity_of, quads_of};
@@ -223,6 +230,15 @@ impl Look {
         // The opacity is the one graphics state this appearance selects. A
         // highlight already selects it for its blend mode, so the opacity
         // joins that state rather than adding a second.
+        //
+        // Rich text selects its own where some of it is seen through, and those say
+        // how opaque it is by itself.
+        if let Some(opacity) = opacity {
+            let states = self.resources.iter_mut();
+            for (_, _, state) in states.filter(|(category, ..)| *category == b"ExtGState") {
+                fade(doc, state, opacity);
+            }
+        }
         if opacity.is_some() && !self.multiply {
             let mut selected = b"/GS0 gs\n".to_vec();
             selected.extend_from_slice(&self.out);
@@ -283,6 +299,20 @@ impl Look {
                 data: self.out,
             },
             objects: self.objects.made,
+        }
+    }
+}
+
+/// Has a graphics state set as much less opaque a pen and a fill (11.6.4.4) as `opacity`
+/// says of what is stroked and of what is filled.
+fn fade(doc: &dyn Resolve, state: &mut Object, (stroking, filling): (f64, f64)) {
+    let Object::Dict(state) = state else {
+        return;
+    };
+    for (key, by) in [(b"CA", stroking), (b"ca", filling)] {
+        let key = doc.intern(key);
+        if let Some(own) = doc.resolve_key(state, key).as_number() {
+            state.insert(key, Object::Real(own * by));
         }
     }
 }

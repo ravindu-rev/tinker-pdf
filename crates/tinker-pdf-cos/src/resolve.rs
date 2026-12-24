@@ -6,7 +6,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use crate::appearance::StandIns;
+use crate::appearance::{RichTexts, StandIns};
 use crate::doc::{CosDocument, CosError};
 use crate::flight::{Filled, Flights};
 use crate::limits;
@@ -139,6 +139,12 @@ pub trait Resolve {
     /// The faces this view has for text that no font of its document's draws, or
     /// `None` for a view that has none.
     fn stand_ins(&self) -> Option<&dyn StandIns> {
+        None
+    }
+
+    /// Who sets the rich text (12.7.3.4) of what is drawn over this view, or `None` for
+    /// a view that has nobody to.
+    fn rich_texts(&self) -> Option<&dyn RichTexts> {
         None
     }
 }
@@ -360,6 +366,10 @@ impl<R: Resolve + ?Sized> Resolve for Counting<'_, R> {
     fn stand_ins(&self) -> Option<&dyn StandIns> {
         self.inner.stand_ins()
     }
+
+    fn rich_texts(&self) -> Option<&dyn RichTexts> {
+        self.inner.rich_texts()
+    }
 }
 
 /// What one decode of a stream answered: its bytes, or its chain's refusal.
@@ -516,6 +526,10 @@ impl<R: Resolve + ?Sized> Resolve for Cached<'_, R> {
 
     fn stand_ins(&self) -> Option<&dyn StandIns> {
         self.inner.stand_ins()
+    }
+
+    fn rich_texts(&self) -> Option<&dyn RichTexts> {
+        self.inner.rich_texts()
     }
 }
 

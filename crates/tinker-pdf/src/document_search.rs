@@ -63,6 +63,7 @@ use tinker_pdf_content::{
 use tinker_pdf_cos::{FieldKind, FieldValue, ObjRef, OutlineItem};
 
 use crate::annotations::RichText;
+use crate::rich_text::plain_text;
 use crate::{Document, DocumentError, Stats, TextOptions};
 
 /// How [`Document::search`] reads a document: the page search's options, and
@@ -1144,11 +1145,11 @@ fn annotation_items(doc: &Document) -> Vec<Item> {
                 continue;
             }
             let rich = annotation.rich_text.as_ref().map(|rich| match rich {
-                RichText::Text(markup) => rich_text(markup),
+                RichText::Text(markup) => plain_text(markup),
                 RichText::Stream(stream) => doc
                     .cos()
                     .stream_decoded(*stream)
-                    .map(|bytes| rich_text(&String::from_utf8_lossy(&bytes)))
+                    .map(|bytes| plain_text(&tinker_pdf_cos::decode_text_string(&bytes)))
                     .unwrap_or_default(),
             });
             let author = annotation
@@ -1177,35 +1178,6 @@ fn annotation_items(doc: &Document) -> Vec<Item> {
         }
     }
     items
-}
-
-/// The elements whose end ends a line of rich text: XHTML's blocks and its
-/// line break.
-const RICH_TEXT_BLOCKS: [&str; 13] = [
-    "p", "div", "li", "br", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "dt", "dd",
-];
-
-/// `/RC`'s text: the character data of its XHTML (Table 170), each end of a
-/// block element or a line break a line's end; text that does not parse as
-/// XML, as it stands.
-fn rich_text(markup: &str) -> String {
-    let Ok(source) = tinker_pdf_xml::Source::new(markup.as_bytes()) else {
-        return markup.to_string();
-    };
-    let mut out = String::new();
-    for event in source.reader(&tinker_pdf_xml::Limits::DEFAULT) {
-        match event {
-            Ok(tinker_pdf_xml::Event::Text(text) | tinker_pdf_xml::Event::Cdata(text)) => {
-                out.push_str(&text);
-            }
-            Ok(tinker_pdf_xml::Event::End(name)) if RICH_TEXT_BLOCKS.contains(&name.local()) => {
-                out.push('\n');
-            }
-            Ok(_) => {}
-            Err(_) => return markup.to_string(),
-        }
-    }
-    out
 }
 
 /// The form fields' values, in `Document::form_fields` order: a field's text
@@ -2867,20 +2839,6 @@ mod tests {
                 <= KEPT_PAGES
         );
         assert_eq!(pages_read(&search), 20);
-    }
-
-    /// `/RC`'s text is its character data, a block or a line break a line's
-    /// end, references resolved; text that is not XML is read as it stands.
-    #[test]
-    fn rich_text_reads_its_character_data_a_block_a_line() {
-        assert_eq!(
-            rich_text("<body><p>One <b>two</b></p><p>three</p></body>"),
-            "One two\nthree\n"
-        );
-        assert_eq!(rich_text("<body>a<br/>b</body>"), "a\nb");
-        assert_eq!(rich_text("<p>fish &amp; chips</p>"), "fish & chips\n");
-        assert_eq!(rich_text("not <xml"), "not <xml");
-        assert_eq!(rich_text("<p>unclosed"), "<p>unclosed");
     }
 
     /// An item's string is read as lines split at `\r\n`, `\r` and `\n`, each

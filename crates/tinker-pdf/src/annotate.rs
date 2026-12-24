@@ -54,9 +54,9 @@ use tinker_pdf_cos::{
 };
 
 use crate::annotations::{
-    self, sides, Annotation, AnnotationKind, AnnotationList, FileSpec, MAX_ANNOTS,
+    self, sides, Annotation, AnnotationKind, AnnotationList, FileSpec, RichText, MAX_ANNOTS,
 };
-use crate::{annots, DisplayList};
+use crate::{annots, rich_text, DisplayList};
 
 /// Why an annotation was not written. Nothing of it was.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -416,9 +416,10 @@ pub fn embed(editor: &mut DocumentEditor, file: &EmbeddedFile) -> Result<FileSpe
 /// of the file, but for what was of its bytes. The one before, and the file, stay where
 /// something else in the document has them, and are deleted where nothing has.
 ///
-/// Rich text ([`Annotation::rich_text`]) that says something else than
-/// [`Annotation::contents`] is the caller's to change with it, and
-/// [`Annotation::modified`] is the caller's to set. No flag refuses a change:
+/// Rich text ([`Annotation::rich_text`]) that is left as it was where
+/// [`Annotation::contents`] is given other words is of these too: each line of them is a
+/// paragraph of it, in its default style. [`Annotation::modified`] is the caller's to set.
+/// No flag refuses a change:
 /// [`crate::AnnotationFlags::locked`] and the like are for whoever takes a user's.
 ///
 /// # Errors
@@ -434,6 +435,7 @@ pub fn update(
     let was = dictionary_of(editor, reference).ok_or(AnnotateError::NoAnnotation)?;
     whole(annotation)?;
     whole(&before)?;
+    let annotation = &*reworded(editor, &before, annotation);
     let another = annotation.kind != before.kind;
     if another && !(annotation.kind.is_markup() && before.kind.is_markup()) {
         return Err(invalid(("Subtype", Fault::NotAllowed)));
@@ -799,6 +801,38 @@ fn reached(editor: &DocumentEditor, target: &Target) -> Result<(), AnnotateError
         Target::Uri(iri) if uri_of(iri).is_none() => Err(unfit("A")),
         _ => Ok(()),
     }
+}
+
+/// `annotation` as it is to be written over the one that was `before`: with a rich text of its
+/// contents (12.7.3.4), where they are given other words than the one it is left with has.
+fn reworded<'a>(
+    editor: &DocumentEditor,
+    before: &Annotation,
+    annotation: &'a Annotation,
+) -> Cow<'a, Annotation> {
+    let is_left =
+        annotation.contents != before.contents && annotation.rich_text == before.rich_text;
+    let markup = match annotation.rich_text.as_ref().filter(|_| is_left) {
+        None => return Cow::Borrowed(annotation),
+        Some(RichText::Text(markup)) => Cow::Borrowed(markup),
+        Some(RichText::Stream(stream)) => {
+            let text = editor.stream_decoded(*stream).unwrap_or_default();
+            Cow::Owned(tinker_pdf_cos::decode_text_string(&text))
+        }
+    };
+    let contents = annotation.contents.as_deref().unwrap_or_default();
+    let has_them = {
+        let said = rich_text::plain_text(&markup);
+        said.split_whitespace().eq(contents.split_whitespace())
+    };
+    if has_them {
+        return Cow::Borrowed(annotation);
+    }
+    let anew = appearance::rich_text_of(contents, editor.text_version());
+    Cow::Owned(Annotation {
+        rich_text: (!contents.is_empty()).then_some(RichText::Text(anew)),
+        ..annotation.clone()
+    })
 }
 
 /// `annotation` in `rect`.

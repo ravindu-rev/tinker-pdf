@@ -9,7 +9,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use super::DocumentEditor;
-use crate::appearance::StandIns;
+use crate::appearance::{RichTexts, StandIns};
 use crate::compare::Stored;
 use crate::doc::{CosDocument, CosError};
 use crate::limits;
@@ -69,6 +69,52 @@ impl Resolve for DocumentEditor {
 
     fn stand_ins(&self) -> Option<&dyn StandIns> {
         self.stand_ins.as_deref()
+    }
+
+    fn rich_texts(&self) -> Option<&dyn RichTexts> {
+        self.rich_texts.as_deref()
+    }
+}
+
+/// The file as it was opened, with whoever the editor has to draw looks by: what a look that
+/// the file has is drawn again over to see whether it is one of this engine's.
+pub(super) struct AsOpened<'e>(pub(super) &'e DocumentEditor);
+
+impl Resolve for AsOpened<'_> {
+    fn document(&self) -> &CosDocument {
+        &self.0.doc
+    }
+
+    fn get(&self, r: ObjRef) -> Result<Arc<Object>, CosError> {
+        self.document().get(r)
+    }
+
+    fn trailer(&self) -> Cow<'_, Dict> {
+        Cow::Borrowed(self.document().trailer())
+    }
+
+    fn stream_decoded(&self, r: ObjRef) -> Result<Vec<u8>, CosError> {
+        self.document().stream_decoded(r)
+    }
+
+    fn resolve(&self, object: &Object) -> Arc<Object> {
+        self.document().resolve(object)
+    }
+
+    fn resolve_key(&self, dict: &Dict, key: Name) -> Arc<Object> {
+        self.document().resolve_key(dict, key)
+    }
+
+    fn catalog(&self) -> Option<Arc<Dict>> {
+        self.document().catalog()
+    }
+
+    fn stand_ins(&self) -> Option<&dyn StandIns> {
+        self.0.stand_ins()
+    }
+
+    fn rich_texts(&self) -> Option<&dyn RichTexts> {
+        self.0.rich_texts()
     }
 }
 
