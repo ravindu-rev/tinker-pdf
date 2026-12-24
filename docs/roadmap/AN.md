@@ -163,8 +163,7 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-20.1 | build | `Action` gains an arm for every type the row lists, each with its entries, beside today's six in `dest.rs`. | `crates/tinker-pdf-cos/src/dest.rs`, `crates/tinker-pdf/tests/actions.rs` (new), `docs/features/document-model.md` | `actions.rs` (new) `every_action_type_reads_into_its_arm`: a fixture per type reads into its arm with its entries. | — |
-| AN-20.2 | build | `/Next` chains walked with cycle detection. | `crates/tinker-pdf-cos/src/dest.rs`, `crates/tinker-pdf/tests/actions.rs` (new) | `chains_walk_and_cycles_stop`: chains yield their actions in order; a cycle stops with a typed warning. | AN-20.1 |
+| AN-20.2 | build | `/Next` chains walked with cycle detection. | `crates/tinker-pdf-cos/src/dest.rs`, `crates/tinker-pdf/tests/actions.rs` (new) | `chains_walk_and_cycles_stop`: chains yield their actions in order; a cycle stops with a typed warning. | — |
 | AN-20.3 | build | `Hide`, `SetOCGState` and `ResetForm` applied by the engine; every action needing the outside world handed to the host as a typed request. | `crates/tinker-pdf/src/form_actions.rs` (new), `crates/tinker-pdf/tests/actions.rs` (new) | `engine_actions_apply`: hidden flags, layer states and field values after each action equal the expected results; the others yield their typed requests and change nothing. | AN-20.2 |
 
 ## AN-21 — Batch filling and forms from data

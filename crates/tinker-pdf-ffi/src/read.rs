@@ -847,7 +847,7 @@ pub unsafe extern "C" fn tpdf_link_action(
         Some(Action::Uri(_)) => (TpdfActionKind::Uri, None),
         Some(Action::Named(_)) => (TpdfActionKind::Named, None),
         Some(Action::Launch { .. }) => (TpdfActionKind::Launch, None),
-        Some(Action::Other { .. }) => (TpdfActionKind::Other, None),
+        Some(_) => (TpdfActionKind::Other, None),
     };
     *kind = arm;
     *destination = destination_read(carried);
@@ -875,9 +875,9 @@ pub unsafe extern "C" fn tpdf_link_action_bytes(
     let bytes = match &link.target {
         Some(Action::Uri(uri)) => Some(uri.as_slice()),
         Some(Action::Named(name)) => Some(name.as_slice()),
-        Some(Action::Other { subtype }) => Some(subtype.as_slice()),
         Some(Action::GoToR { file, .. }) | Some(Action::Launch { file }) => file.as_deref(),
         Some(Action::GoTo(_)) | None => None,
+        Some(other) => Some(other.subtype()),
     };
     unsafe { hand_over_bytes(out_data, out_len, bytes) }
 }

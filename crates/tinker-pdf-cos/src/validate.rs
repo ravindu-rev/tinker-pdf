@@ -832,7 +832,8 @@ fn repair_tier(kind: WarningKind) -> Tier {
         | WarningKind::BeadUnplaced
         | WarningKind::PortfolioBroken
         | WarningKind::FieldTreeTruncated
-        | WarningKind::LinksTruncated
+        | WarningKind::ActionCycle
+        | WarningKind::ActionsTruncated
         | WarningKind::FilterUnknown
         | WarningKind::FilterParamsBad
         | WarningKind::ImageCodecNotDecoded

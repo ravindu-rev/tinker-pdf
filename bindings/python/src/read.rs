@@ -229,7 +229,7 @@ impl PyAction {
             Action::Uri(_) => "uri",
             Action::Named(_) => "named",
             Action::Launch { .. } => "launch",
-            Action::Other { .. } => "other",
+            _ => "other",
         }
     }
 
@@ -272,13 +272,10 @@ impl PyAction {
         }
     }
 
-    /// The `/S` of an action type this engine does not model.
+    /// The `/S` of an action of another type, whose `kind` is `"other"`.
     #[getter]
     fn subtype<'py>(&self, py: Python<'py>) -> Option<Bound<'py, PyBytes>> {
-        match &self.inner {
-            Action::Other { subtype } => Some(PyBytes::new(py, subtype)),
-            _ => None,
-        }
+        (self.kind() == "other").then(|| PyBytes::new(py, self.inner.subtype()))
     }
 
     fn __repr__(&self) -> String {

@@ -9,14 +9,27 @@
 
 use crate::doc::CosDocument;
 use crate::embedded::FILE_KEYS;
+use crate::filespec::NamedFile;
+use crate::form::{Script, ScriptBudget, ScriptStreams};
 use crate::limits;
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object, PdfString};
 use crate::pages::{Page, PageIndex, Rect};
 use crate::resolve::{behind, integer, Resolve};
+use crate::store::MutexExt;
+use crate::transition::PageTransition;
 use crate::warn::WarningKind;
 use std::collections::BTreeMap;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
+
+mod actions;
+
+pub use actions::{
+    ActionTarget, ArtworkView, AttachedBy, AttachedTo, BeadTarget, CommandArgument, EmbeddedStep,
+    FieldSelection, LayerChange, LayerState, MovieAction, MovieMode, MovieOperation, MoviePlaying,
+    MovieTarget, MovieTime, RenditionAction, RenditionOperation, SentAnnotations, SentFile,
+    SubmitForm, SubmitFormat, SubmitMethod, ThreadTarget,
+};
 
 /// How a destination positions the page it names (12.3.2.2, Table 151).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -89,8 +102,13 @@ pub enum Destination {
     Uri(Vec<u8>),
 }
 
-/// What an annotation or outline entry does (12.6.4).
+/// What an annotation or outline entry does (12.6.4, 12.7.5).
+///
+/// **Read, and performed by nobody here.** An entry that its action does not have, or that
+/// is not what the table of its type has it be, is the default of that table, or `None`
+/// where it has none.
 #[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Action {
     /// `/GoTo`: a destination in this document.
     GoTo(Destination),
@@ -112,31 +130,104 @@ pub enum Action {
         /// The file the document wanted opened.
         file: Option<Vec<u8>>,
     },
+    /// `/GoToE`: a destination in a file that is embedded in this one, or in one that this
+    /// is embedded in, or in another file altogether (12.6.4.4).
+    GoToE {
+        /// The file that the way there begins in, or `None` for this one.
+        file: Option<NamedFile>,
+        /// The destination within the file it leads to.
+        dest: Option<Destination>,
+        /// Whether that opens in a window of its own; `None` leaves it to the host.
+        new_window: Option<bool>,
+        /// The way, from file to file; the first is the last where there is no step.
+        path: Vec<EmbeddedStep>,
+    },
+    /// `/GoToDp`: a part of this document (ISO 32000-2, 12.6.4.5).
+    GoToDp {
+        /// Its document part dictionary.
+        part: Option<ObjRef>,
+    },
+    /// `/Thread`: a bead of an article (12.6.4.6).
+    Thread {
+        /// The file that has the article, or `None` for this one.
+        file: Option<NamedFile>,
+        /// The article.
+        thread: Option<ThreadTarget>,
+        /// The bead of it, or `None` for its first.
+        bead: Option<BeadTarget>,
+    },
+    /// `/Sound`: a sound is played (12.6.4.8).
+    Sound {
+        /// The sound object (13.3).
+        sound: Option<ObjRef>,
+        /// How loud, from -1 to 1.
+        volume: f64,
+        /// Whether nothing else is done until it is over, which counts only for one that is
+        /// not said to repeat or not to.
+        synchronous: bool,
+        /// Whether it goes on until it is stopped.
+        repeat: bool,
+        /// Whether what is playing goes on beside it, and is not stopped for it.
+        mix: bool,
+    },
+    /// `/Movie`: a movie is played, or one that is playing is stopped (12.6.4.9).
+    Movie(MovieAction),
+    /// `/Hide`: annotations are hidden, or shown again (12.6.4.10).
+    Hide {
+        /// The annotations, or the fields whose widgets they are.
+        targets: Vec<ActionTarget>,
+        /// Whether they are hidden.
+        hide: bool,
+    },
+    /// `/SetOCGState`: layers are shown and hidden (12.6.4.12).
+    SetOcgState {
+        /// What becomes of which, one after the other: a group may be there more than once.
+        changes: Vec<LayerChange>,
+        /// Whether one that is shown hides the others of a group of which one is shown at a
+        /// time.
+        preserve_radio: bool,
+    },
+    /// `/Rendition`: media are played (12.6.4.13).
+    Rendition(RenditionAction),
+    /// `/Trans`: what the actions before it changed comes to the screen by a transition
+    /// (12.6.4.14).
+    Trans(PageTransition),
+    /// `/GoTo3DView`: an artwork is seen in another view (12.6.4.15).
+    GoTo3dView {
+        /// The 3D annotation.
+        annotation: Option<ObjRef>,
+        /// The view.
+        view: Option<ArtworkView>,
+    },
+    /// `/JavaScript`: a script (12.6.4.16), empty where none can be read.
+    JavaScript(Script),
+    /// `/SubmitForm`: the data of the form are sent (12.7.5.2).
+    SubmitForm(SubmitForm),
+    /// `/ResetForm`: fields take their defaults (12.7.5.3).
+    ResetForm(FieldSelection),
+    /// `/ImportData`: fields take the values that a file of forms data has (12.7.5.4).
+    ImportData {
+        /// The file.
+        file: Option<NamedFile>,
+    },
+    /// `/RichMediaExecute`: a command to a rich media annotation (ISO 32000-2, 12.6.4.18).
+    RichMediaExecute {
+        /// The annotation.
+        annotation: Option<ObjRef>,
+        /// Which instance of its media is told, or `None` for the active one.
+        instance: Option<ObjRef>,
+        /// The command.
+        command: String,
+        /// What it is given.
+        arguments: Vec<CommandArgument>,
+    },
     /// Any other action type, preserved rather than discarded so a caller can
-    /// decide what to do with it.
+    /// decide what to do with it; and one of those above that cannot be performed as it
+    /// says, or that there was no room to read ([`WarningKind::ActionsTruncated`]).
     Other {
         /// The action's `/S` subtype.
         subtype: Vec<u8>,
     },
-}
-
-impl Action {
-    /// How many bytes of the document this is a copy of.
-    #[doc(hidden)]
-    #[must_use]
-    pub fn copied(&self) -> usize {
-        let name = |to: &Destination| match to {
-            Destination::Named(name) | Destination::Uri(name) => name.len(),
-            Destination::Explicit { .. } => 0,
-        };
-        let of = |file: &Option<Vec<u8>>| file.as_ref().map_or(0, Vec::len);
-        match self {
-            Action::GoTo(to) => name(to),
-            Action::GoToR { file, dest } => of(file) + dest.as_ref().map_or(0, name),
-            Action::Launch { file } => of(file),
-            Action::Uri(said) | Action::Named(said) | Action::Other { subtype: said } => said.len(),
-        }
-    }
 }
 
 /// Reads destinations and actions in the context of one document.
@@ -166,12 +257,20 @@ pub struct Resolver<'d> {
     names: Name,
     dests: Name,
     entries: OnceLock<BTreeMap<Vec<u8>, Object>>,
+    /// What is left of the bytes that the answers may come to, and nothing once one was more.
+    room: Mutex<Option<usize>>,
+    scripts: Mutex<(ScriptBudget, ScriptStreams)>,
 }
 
 impl<'d> Resolver<'d> {
     /// Builds a resolver, interning the names it needs once.
     #[must_use]
     pub fn new(doc: &'d CosDocument) -> Resolver<'d> {
+        Resolver::within(doc, limits::MAX_ACTION_BYTES)
+    }
+
+    /// One whose answers copy `room` bytes of the document at most.
+    fn within(doc: &'d CosDocument, room: usize) -> Resolver<'d> {
         let i = |b: &[u8]| doc.intern(b);
         Resolver {
             pages: crate::pages::index_or_walked(doc),
@@ -198,8 +297,33 @@ impl<'d> Resolver<'d> {
             names: i(b"Names"),
             dests: i(b"Dests"),
             entries: OnceLock::new(),
+            room: Mutex::new(Some(room)),
+            scripts: Mutex::default(),
             doc,
         }
+    }
+
+    /// Takes `bytes` of what the answers may come to: `false` where they are not left, and
+    /// from then on, which is told once.
+    fn takes(&self, bytes: usize) -> bool {
+        let mut room = self.room.lock_safe();
+        *room = room.and_then(|left| left.checked_sub(bytes));
+        let is_let = room.is_some();
+        drop(room);
+        if !is_let {
+            self.doc.warn_once(None, WarningKind::ActionsTruncated);
+        }
+        is_let
+    }
+
+    /// Whether there was no room for something.
+    fn is_full(&self) -> bool {
+        self.room.lock_safe().is_none()
+    }
+
+    /// A copy of the bytes of a string or a name, where there is room for them.
+    fn copy(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        self.takes(bytes.len()).then(|| bytes.to_vec())
     }
 
     /// The pages this resolver indexed, for callers that want them anyway.
@@ -278,11 +402,11 @@ impl<'d> Resolver<'d> {
             }
             // 12.3.2.3: a name or a byte string names an entry in the
             // document's destination tables. It is NOT a URI.
-            Object::Name(n) => self
-                .doc
-                .name_bytes(*n)
-                .map(|b| Destination::Named(b.to_vec())),
-            Object::String(s) => Some(Destination::Named(s.bytes.clone())),
+            Object::Name(n) => {
+                let name = self.doc.name_bytes(*n)?;
+                self.copy(&name).map(Destination::Named)
+            }
+            Object::String(s) => self.copy(&s.bytes).map(Destination::Named),
             _ => None,
         }
     }
@@ -362,11 +486,34 @@ impl<'d> Resolver<'d> {
         self.destination(&resolved)
     }
 
-    /// Reads an action dictionary (12.6.2).
+    /// Reads an action dictionary (12.6.2), without what follows the action.
+    ///
+    /// What the actions and the names that one resolver reads copy out of the document is
+    /// bounded by [`limits::MAX_ACTION_BYTES`]: any number of annotations may name one
+    /// action. Past it an action is [`Action::Other`], and
+    /// [`WarningKind::ActionsTruncated`] says so.
     #[must_use]
     pub fn action(&self, dict: &Dict) -> Option<Action> {
         let subtype = self.doc.resolve_key(dict, self.s).as_name()?;
+        let action = match self.is_full() {
+            true => None,
+            false => self.action_of(subtype, dict),
+        };
+        match self.is_full() {
+            true => Some(self.other(subtype)),
+            false => action,
+        }
+    }
 
+    /// An action of which nothing is said but its type.
+    fn other(&self, subtype: Name) -> Action {
+        let subtype = self.doc.name_bytes(subtype);
+        Action::Other {
+            subtype: subtype.map_or(Vec::new(), |bytes| bytes.to_vec()),
+        }
+    }
+
+    fn action_of(&self, subtype: Name, dict: &Dict) -> Option<Action> {
         if subtype == self.go_to {
             let value = dict.get(self.d)?.clone();
             Some(Action::GoTo(self.destination(&value)?))
@@ -378,27 +525,21 @@ impl<'d> Resolver<'d> {
         } else if subtype == self.uri_action {
             // 12.6.4.7: the URI is a byte string, and it stays one.
             let value = self.doc.resolve_key(dict, self.uri);
-            value
-                .as_string()
-                .map(|s| Action::Uri(s.bytes.clone()))
-                .or(Some(Action::Uri(Vec::new())))
+            let uri = value.as_string().and_then(|uri| self.copy(&uri.bytes));
+            Some(Action::Uri(uri.unwrap_or_default()))
         } else if subtype == self.named_action {
             let named = self.doc.resolve_key(dict, self.n).as_name();
             let named = named.and_then(|named| self.doc.name_bytes(named));
-            Some(Action::Named(named.map_or(Vec::new(), |b| b.to_vec())))
+            let named = named.and_then(|named| self.copy(&named));
+            Some(Action::Named(named.unwrap_or_default()))
         } else if subtype == self.launch {
             Some(Action::Launch {
                 file: self.file_spec(dict),
             })
         } else {
-            self.doc
-                .name_bytes(subtype)
-                .map(|b| Action::Other {
-                    subtype: b.to_vec(),
-                })
-                .or(Some(Action::Other {
-                    subtype: Vec::new(),
-                }))
+            let name = self.doc.name_bytes(subtype);
+            let typed = name.and_then(|name| self.typed(&name, dict));
+            Some(typed.unwrap_or_else(|| self.other(subtype)))
         }
     }
 
@@ -408,7 +549,7 @@ impl<'d> Resolver<'d> {
     fn file_spec(&self, dict: &Dict) -> Option<Vec<u8>> {
         let of = |dict: &Dict, key: Name| {
             behind(self.doc, dict.get(key)?, |value| {
-                value.as_string().map(|text| text.bytes.clone())
+                self.copy(&value.as_string()?.bytes)
             })
         };
         of(dict, self.f).or_else(|| {
@@ -436,7 +577,7 @@ impl<'d> Resolver<'d> {
                     return None;
                 }
                 behind(self.doc, dict.get(self.doc.intern(b"UF"))?, |name| {
-                    name.as_string().map(|text| text.bytes.clone())
+                    self.copy(&name.as_string()?.bytes)
                 })
             })
         })
@@ -494,8 +635,7 @@ pub struct Link {
     ///
     /// `None` for a `/Link` that carries neither `/Dest` nor a usable `/A`,
     /// which is legal, useless, and worth reporting rather than hiding, and for
-    /// one that the page has past [`limits::MAX_LINK_BYTES`] of what its links say,
-    /// which the document's warnings name ([`WarningKind::LinksTruncated`]).
+    /// one that goes by a name there is no room left for ([`Resolver::action`]).
     pub target: Option<Action>,
 }
 
@@ -507,25 +647,21 @@ pub struct Link {
 /// is how one gets written twice.
 #[must_use]
 pub fn links(doc: &CosDocument, page: ObjRef) -> Vec<Link> {
+    links_within(doc, page, limits::MAX_ACTION_BYTES)
+}
+
+/// [`links`], what is copied of where they go coming to `room` bytes at most.
+fn links_within(doc: &CosDocument, page: ObjRef, room: usize) -> Vec<Link> {
     let mut resolver = None;
     let mut out = Vec::new();
-    let mut left = Some(limits::MAX_LINK_BYTES);
     each_link(doc, page, &mut |reference, annotation, rect| {
-        let resolver = resolver.get_or_insert_with(|| Resolver::new(doc));
-        let target = left.and_then(|room| {
-            let target = resolver.link_target(annotation)?;
-            left = room.checked_sub(target.copied());
-            left.map(|_| target)
-        });
+        let resolver = resolver.get_or_insert_with(|| Resolver::within(doc, room));
         out.push(Link {
             reference,
             rect,
-            target,
+            target: resolver.link_target(annotation),
         });
     });
-    if left.is_none() {
-        doc.warn_once(Some(page), WarningKind::LinksTruncated);
-    }
     out
 }
 
@@ -981,40 +1117,38 @@ trailer\n<< /Size 13 /Root 1 0 R >>\n%%EOF\n";
         assert_eq!(found[2].reference, Some(ObjRef::new(9, 0)));
     }
 
-    /// A place is stated once for every link that goes there, and each link has a copy:
-    /// they are given as far as [`limits::MAX_LINK_BYTES`] go, the links after that are
-    /// listed without one, and the page is said to have them, once.
+    /// A place is stated once for every link that goes there, and each link has a copy: as
+    /// many as there is room for. The links after that are listed all the same, by the type
+    /// of their action or without a name to go by, and it is said once that they are.
     #[test]
     fn links_say_where_they_go_within_a_budget() {
-        const LONG: usize = 1 << 20;
-        const LISTED: usize = limits::MAX_LINK_BYTES / LONG + 3;
-        let bytes = format!(
-            "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
-             2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
-             3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Annots [{}5 0 R] >>\n\
-             endobj\n4 0 obj\n<< /Subtype /Link /Rect [1 1 2 2] /A << /S /URI /URI ({}) >> >>\n\
-             endobj\n5 0 obj\n<< /Subtype /Link /Rect [3 3 4 4] /Dest [3 0 R /Fit] >>\nendobj\n\
-             trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n",
-            "4 0 R ".repeat(LISTED),
-            "u".repeat(LONG),
+        let doc = form_doc(
+            "",
+            &[
+                "<< /Subtype /Link /Rect [1 1 2 2] /A << /S /URI /URI (urn:a) >> >>",
+                "<< /Subtype /Link /Rect [3 3 4 4] /Dest (here) >>",
+                "<< /Type /Page /Annots [4 0 R 4 0 R 4 0 R 5 0 R] >>",
+            ],
         );
-        let doc = CosDocument::open(bytes.as_bytes()).expect("it opens");
-        let page = ObjRef::new(3, 0);
-        for _ in 0..2 {
-            let found = links(&doc, page);
-            assert_eq!(found.len(), LISTED + 1);
-            let told = found.iter().filter(|link| link.target.is_some()).count();
-            assert_eq!(told, limits::MAX_LINK_BYTES / LONG);
-            assert!(found.iter().take(told).all(|link| link.target.is_some()));
+        let page = ObjRef::new(6, 0);
+        let uri = Action::Uri(b"urn:a".to_vec());
+        let subtype = b"URI".to_vec();
+        let named = Action::GoTo(Destination::Named(b"here".to_vec()));
+        let all = [uri.clone(), uri.clone(), uri.clone(), named].map(Some);
+        let some = [
+            Some(uri.clone()),
+            Some(uri),
+            Some(Action::Other { subtype }),
+            None,
+        ];
+        for (room, told, times) in [(19, all, 0), (14, some, 1)] {
+            let found = links_within(&doc, page, room).into_iter();
+            assert_eq!(found.map(|link| link.target).collect::<Vec<_>>(), told);
+            let warnings = doc.warnings();
+            let warnings = warnings.iter();
+            let said = warnings.filter(|warning| warning.kind == WarningKind::ActionsTruncated);
+            assert_eq!(said.count(), times);
         }
-        let warnings = doc.warnings();
-        let said = warnings
-            .iter()
-            .filter(|warning| warning.kind == WarningKind::LinksTruncated);
-        assert_eq!(
-            said.map(|warning| warning.object).collect::<Vec<_>>(),
-            [Some(page)]
-        );
     }
 
     #[test]

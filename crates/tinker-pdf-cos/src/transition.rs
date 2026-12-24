@@ -219,7 +219,7 @@ impl PageTransition {
 
     /// What a transition dictionary says, each entry that is not there, or not what
     /// the table has for it, as the table's default.
-    fn read<R: Resolve + ?Sized>(doc: &R, dict: &Dict) -> PageTransition {
+    pub(crate) fn read<R: Resolve + ?Sized>(doc: &R, dict: &Dict) -> PageTransition {
         let value = |key: &[u8]| doc.resolve_key(dict, doc.document().intern(key));
         let name = |key: &[u8]| {
             let name = value(key).as_name()?;

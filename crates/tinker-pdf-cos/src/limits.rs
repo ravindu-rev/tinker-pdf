@@ -294,13 +294,6 @@ pub const MAX_TREE_ENTRIES: usize = 1 << 18;
 /// thirty bytes come to this.
 pub const MAX_LABEL_BYTES: usize = 64 << 20;
 
-/// Bytes that the links of one page may have of where they go, as the document states it
-/// (12.5.6.5).
-///
-/// A file states a place once, for all the links that go there and for all the times that
-/// a page lists one of them, and each link has a copy.
-pub const MAX_LINK_BYTES: usize = 64 << 20;
-
 /// Quadrilaterals that are read for the links of one page (12.5.6.5), those that no reader
 /// can use among them: any number of links may name one list of them.
 pub const MAX_LINK_AREAS: usize = 1 << 20;
@@ -313,6 +306,13 @@ pub const MAX_LINK_AREAS: usize = 1 << 20;
 /// once is copied for each of [`MAX_PAGES`] fields. An option counts for the text it is and
 /// the entry it has in its list.
 pub const MAX_FIELD_BYTES: usize = 256 << 20;
+
+/// Bytes that what one [`crate::Resolver`] reads of a document's actions and of the names of
+/// its destinations may come to (12.6.4).
+///
+/// Any number of annotations may name one action, whose URI, whose list of fields and all
+/// else it says are copied for each of them.
+pub const MAX_ACTION_BYTES: usize = 256 << 20;
 
 /// Longest `/AA` or `/Names /JavaScript` source surfaced, in decoded bytes
 /// (12.6.4.16).

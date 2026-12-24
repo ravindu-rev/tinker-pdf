@@ -234,8 +234,9 @@ fn leads(action: &Action) -> String {
         Action::Uri(uri) => format!(", to {:?}", text(uri)),
         Action::Launch { file: of } => format!(", opens {:?}", file(of)),
         Action::Named(name) => format!(", does {:?}", text(name)),
-        Action::Other { subtype } => {
-            format!(", has a {} action", text(subtype).escape_debug())
+        other => {
+            let subtype = text(other.subtype());
+            format!(", has a {} action", subtype.escape_debug())
         }
     }
 }

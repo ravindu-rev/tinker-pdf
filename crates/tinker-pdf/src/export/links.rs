@@ -200,7 +200,7 @@ impl Links {
         if let Action::GoToR { file, .. } = &mut action {
             *file = resolver.file_in_unicode(annotation).or(file.take());
         }
-        let bytes = action.copied();
+        let bytes = length(&action);
         if !self.copies(bytes, page) {
             return None;
         }
@@ -391,6 +391,23 @@ fn bounds_of(corners: [(f64, f64); 4]) -> (f64, f64, f64, f64) {
     corners.into_iter().fold(none, |(x0, y0, x1, y1), (x, y)| {
         (x0.min(x), y0.min(y), x1.max(x), y1.max(y))
     })
+}
+
+/// How many bytes of the document `action` has a copy of.
+fn length(action: &Action) -> usize {
+    let name = |to: &Destination| match to {
+        Destination::Named(name) | Destination::Uri(name) => name.len(),
+        Destination::Explicit { .. } => 0,
+    };
+    let of = |file: &Option<Vec<u8>>| file.as_ref().map_or(0, Vec::len);
+    match action {
+        Action::GoTo(to) => name(to),
+        Action::GoToR { file, dest } => of(file) + dest.as_ref().map_or(0, name),
+        Action::Launch { file } => of(file),
+        Action::Uri(said) | Action::Named(said) | Action::Other { subtype: said } => said.len(),
+        // The others go to nothing that an export says.
+        _ => 0,
+    }
 }
 
 /// The URI `bytes` are, which 12.6.4.7 has in UTF-8: a byte that is no part of a

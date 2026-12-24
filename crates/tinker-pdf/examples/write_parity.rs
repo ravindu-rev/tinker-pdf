@@ -494,7 +494,7 @@ mod dump {
             Some(Action::Uri(uri)) => format!("uri {}", bytes(Some(uri))),
             Some(Action::Named(name)) => format!("named {}", bytes(Some(name))),
             Some(Action::Launch { file }) => format!("launch {}", bytes(file.as_deref())),
-            Some(Action::Other { subtype }) => format!("other {}", bytes(Some(subtype))),
+            Some(other) => format!("other {}", bytes(Some(other.subtype()))),
         }
     }
 }

@@ -342,7 +342,7 @@ impl PdfAction {
             Action::Uri(_) => "uri",
             Action::Named(_) => "named",
             Action::Launch { .. } => "launch",
-            Action::Other { .. } => "other",
+            _ => "other",
         }
         .to_string()
     }
@@ -384,13 +384,10 @@ impl PdfAction {
         }
     }
 
-    /// The `/S` of an action type this engine does not model.
+    /// The `/S` of an action of another type, whose `kind` is `"other"`.
     #[wasm_bindgen(getter)]
     pub fn subtype(&self) -> Option<Vec<u8>> {
-        match &self.inner {
-            Action::Other { subtype } => Some(subtype.clone()),
-            _ => None,
-        }
+        (self.kind() == "other").then(|| self.inner.subtype().to_vec())
     }
 }
 

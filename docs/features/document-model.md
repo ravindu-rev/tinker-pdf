@@ -244,20 +244,37 @@ put in the place of the old (`a_transition_is_read_as_the_table_has_it`).
 `transitions::frame` makes what a host shows of the two pages meanwhile
 ([rendering](rendering.md), "Transitions").
 
-**Actions and links.** `/GoTo`, `/GoToR`, `/URI`, `/Named` and `/Launch`
-(12.6.4) are read as data; anything else is preserved as `Action::Other`
-with its `/S` subtype rather than discarded. The file of a `/GoToR` or a
-`/Launch` is the bytes its specification has under `/F`, or under the first of
-the other keys a name may be under (`the_file_of_an_action_is_named_by_any_key_there_is`).
+**Actions and links.** An action (12.6.4, 12.7.5) is read as data, and nothing is
+performed by reading it. `Action` has an arm for each of the twenty types there are, with
+what its table lists (`every_action_type_reads_into_its_arm`), in the types that
+`form_actions` has:
+
+- `GoTo`, `GoToR`, `GoToE`, `GoToDp`, `Thread` and `GoTo3dView` go somewhere, the third to
+  a file that is embedded, by a way that is a list of steps from file to file;
+- `Uri`, `Launch`, `Named`, `Sound`, `Movie`, `Rendition` and `RichMediaExecute` open or
+  play something, and `Trans` says how what the others changed comes to the screen;
+- `Hide` and `SetOcgState` show and hide annotations and layers;
+- `SubmitForm`, `ResetForm` and `ImportData` are a form's, the flags of the first told as
+  the format they ask for;
+- `JavaScript` has a script, read within the bounds of the form's ([forms](forms.md)).
+
+An entry that is not there, or is not what its table has it be, is the default the table
+states, and `None` where it states none. An action of another type is `Action::Other` with
+its `/S`, which `Action::subtype` gives for any. So is one that cannot be performed as it
+says, an embedded go-to one step of which leads nowhere or back into the way, the second
+with `WarningKind::ActionCycle` (`a_way_to_an_embedded_file_ends`). The file of a `GoToR`
+or a `Launch` is the bytes its specification has under `/F`, or under the first of the
+other keys a name may be under (`the_file_of_an_action_is_named_by_any_key_there_is`). Any
+number of annotations may name one action, so what is read of them for one page comes to
+`limits::MAX_ACTION_BYTES` at most: past it an action is told by its type, with
+`WarningKind::ActionsTruncated`.
+
 `Page::links()` reads
 `/Subtype /Link` annotations only (12.5.6.5), in `/Annots` order, each with
 its ordered `/Rect` and resolved target — and a link carrying neither
 `/Dest` nor a usable `/A` is kept with `target: None`, because a reader
-drawing link borders still has to draw that one. A file states a place once, for
-all the links that go there, and each link has a copy of it: past
-`limits::MAX_LINK_BYTES` of them the links of a page are listed without one, and
-`Document::warnings()` has the page with `WarningKind::LinksTruncated`
-(`links_say_where_they_go_within_a_budget`).
+drawing link borders still has to draw that one. A page lists every link it has, also
+those past what is read of where they go (`links_say_where_they_go_within_a_budget`).
 
 **Attachments.** `/Names` → `/EmbeddedFiles` (7.11.4) lists every
 attached file with its `/UF`-preferred filename (7.11.3), description,
@@ -447,8 +464,8 @@ Everything is on the facade `Document` and `Page`: `metadata()`,
 `viewports()` with the measures it hands back ([editing](editing.md)). The
 types they hand back — `Metadata`, `Trapped`, `OutlineItem`, `OutlineStyle`,
 `ArticleThread`, `Bead`, `PageTransition`, `TransitionStyle`, `TransitionLines`,
-`TransitionMotion`, `TransitionDirection`, `Destination`, `DestKind`, `Action`,
-`Link`, `Attachment`, `EmbeddedFileInfo`,
+`TransitionMotion`, `TransitionDirection`, `Destination`, `DestKind`, `Action` and what
+its arms hold in `form_actions`, `Link`, `Attachment`, `EmbeddedFileInfo`,
 `EmbeddedFileData`, `FileChecksum`, `LabelStyle`,
 `ViewerPreferences`, `NonFullScreenPageMode`, `ReadingDirection`,
 `PrintScaling`, `Duplex`, `EnforcedPreference`, `PageBoundary`, `PageMode`,
@@ -697,7 +714,9 @@ a question about targets rather than about annotations (ruling 6).
 | A name/number tree cycle, cap breach, or odd-length leaf | `WarningKind::TreeCycle`, `TreeTruncated`, `TreeOddEntries` | the last key of an odd `/Names` array has no value | [ruling 10](../rulings.md) |
 | An embedded file whose bytes are not those its `/CheckSum` is of, or not as many as its `/Size` | `FileChecksum::Differs` and `WarningKind::EmbeddedFileChecksum`; `WarningKind::EmbeddedFileSize` | the bytes there are are handed over; a file damaged or changed since it was embedded is on the record | [ruling 10](../rulings.md); 7.11.4 |
 | No readable version in header or catalog | `WarningKind::HeaderMissing` | the 1.7 baseline is reported and the guess stays on the record | [ruling 10](../rulings.md) |
-| `/Launch` and every other action | `Action::Launch`, `Action::Other` | reported, never executed — running a program because a document asked is not a service; every action typed and handed to the host as a request is a roadmap row, and the engine launches nothing | [architecture](../architecture.md); [ROADMAP](../ROADMAP.md) AN-20 |
+| Performing an action | each is read into its arm of `Action`, `/Launch` with the rest | reported, never executed — running a program because a document asked is not a service; what the engine performs itself, and the rest handed to the host as a request, is a roadmap row, and the engine launches nothing | [architecture](../architecture.md); [ROADMAP](../ROADMAP.md) AN-20 |
+| An embedded go-to action whose target dictionaries come round, or one of which names nothing | `Action::Other`, and `WarningKind::ActionCycle` for the first | 12.6.4.4 has an endless way be an error for which the action is not performed | 12.6.4.4 |
+| What the actions and the destinations' names of a page say past `limits::MAX_ACTION_BYTES` | `Action::Other` and no destination, `WarningKind::ActionsTruncated` | any number of annotations may name one action of any length, and each has a copy | [ruling 1](../rulings.md) |
 | Writing a view with a NaN coordinate, a negative zoom or an empty `/FitR` | `DestKind::is_writable` → `false` | `NaN` is not a PDF number, and an empty rectangle asks for infinite magnification | [ruling 6](../rulings.md) |
 | Writing a URI that is empty, or has a character no IRI has | `uri_of` → `None`; `PageBuilder::link` returns `false` | 12.6.4.7 makes `/URI` 7-bit ASCII and RFC 3987 3.1 maps an IRI to that; a control character, a noncharacter or U+FFFD has no place in either | [ruling 6](../rulings.md) |
 
@@ -742,6 +761,8 @@ a question about targets rather than about annotations (ruling 6).
   an internal link reads back `Explicit`, an external one reads back a URI
   action, an unwritable target is refused leaving nothing behind, and an
   outline round-trips its shape, destinations and open flags.
+- `crates/tinker-pdf/tests/actions.rs` — an action of every type, with all that its table
+  lists and with as little as there may be, reads into its arm.
 - `crates/tinker-pdf/tests/page_geometry.rs` — rendered assertions that
   `/Rotate` moves ink to the right corner at every quarter turn, a shifted
   `/CropBox` origin lands content where it should, and a page with a
@@ -774,8 +795,11 @@ a question about targets rather than about annotations (ruling 6).
   corner ordering, rotation normalisation, the production boxes neither
   inherited nor left outside the media box, each way `/Contents` names a page's
   streams, the 27 → "AA" letter repetition,
-  every Table 147 entry read and a stated default told from an absent one, and
-  the URI/named-destination distinction pinned as a type inequality.
+  every Table 147 entry read and a stated default told from an absent one,
+  the URI/named-destination distinction pinned as a type inequality, and in
+  `dest/actions.rs` what an action says in objects of its own, the way to an embedded file
+  that ends or does not, the flags of a submission against the format they ask for, and how
+  much is copied of an action that many name.
 - `crates/tinker-pdf/tests/editor_docops.rs` — the writing side: page
   labels, attachments, an outline, every `/Info` entry, an XMP packet, viewer
   preferences and the production boxes, each set on an existing document by

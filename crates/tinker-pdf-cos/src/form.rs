@@ -936,13 +936,16 @@ pub(crate) fn places_of(field: &Field, value: &FieldValue, mut stated: Vec<usize
     found
 }
 
-/// The scripts of one walk. Any number of actions may name one stream, which is decoded for
-/// the first of them.
+/// The scripts of one walk.
 struct Scripts<'b> {
     budget: &'b mut ScriptBudget,
-    /// What the streams read so far hold, by their numbers.
-    streams: HashMap<u32, Held>,
+    streams: ScriptStreams,
 }
+
+/// What the streams hold that actions name for their scripts, by the streams' numbers. Any
+/// number of actions may name one, which is decoded for the first of them.
+#[derive(Default)]
+pub(crate) struct ScriptStreams(HashMap<u32, Held>);
 
 /// What a stream holds that an action names for its script.
 enum Held {
@@ -955,40 +958,56 @@ enum Held {
 
 impl<'b> Scripts<'b> {
     fn new(budget: &'b mut ScriptBudget) -> Scripts<'b> {
-        let streams = HashMap::new();
+        let streams = ScriptStreams::default();
         Scripts { budget, streams }
     }
+}
 
+impl ScriptStreams {
     /// The script that `stream` holds.
-    fn held<R: Resolve + ?Sized>(&mut self, doc: &R, stream: ObjRef) -> Option<Script> {
-        let held = self.streams.entry(stream.num).or_insert_with(|| {
+    fn held<R: Resolve + ?Sized>(
+        &mut self,
+        doc: &R,
+        stream: ObjRef,
+        budget: &mut ScriptBudget,
+    ) -> Option<Script> {
+        let held = self.0.entry(stream.num).or_insert_with(|| {
             match doc.stream_decoded(stream) {
                 // What is kept is within the budget, too.
-                Ok(source) if self.budget.has(source.len()) => Held::Source(source),
+                Ok(source) if budget.has(source.len()) => Held::Source(source),
                 Ok(source) => Held::Oversize(source.len()),
                 Err(_) => Held::Unread,
             }
         });
         match held {
-            Held::Source(source) => Some(self.budget.script(source)),
+            Held::Source(source) => Some(budget.script(source)),
             Held::Oversize(len) => Some(Script::Oversize(*len)),
             Held::Unread => None,
         }
     }
+
+    /// The `/JS` of one action dictionary (12.6.4.16, table 217), within `budget`.
+    ///
+    /// `/JS` is a text string or a stream holding one — a producer writes the
+    /// stream form as soon as the script is longer than a line, so reading only
+    /// the string form finds almost none of the scripts that matter.
+    pub(crate) fn of_action<R: Resolve + ?Sized>(
+        &mut self,
+        doc: &R,
+        action: &Dict,
+        budget: &mut ScriptBudget,
+    ) -> Option<Script> {
+        let js = action.get(doc.intern(b"JS"))?;
+        if let Some(stream) = doc.stream_named(js) {
+            return self.held(doc, stream, budget);
+        }
+        behind(doc, js, |js| Some(budget.script(&js.as_string()?.bytes)))
+    }
 }
 
-/// The `/JS` of one action dictionary (12.6.4.16, table 217).
-///
-/// `/JS` is a text string or a stream holding one — a producer writes the
-/// stream form as soon as the script is longer than a line, so reading only
-/// the string form finds almost none of the scripts that matter.
+/// The script of one action dictionary.
 fn read_js<R: Resolve + ?Sized>(doc: &R, action: &Dict, scripts: &mut Scripts) -> Option<Script> {
-    let js = action.get(doc.intern(b"JS"))?;
-    if let Some(stream) = doc.stream_named(js) {
-        return scripts.held(doc, stream);
-    }
-    let budget = &mut *scripts.budget;
-    behind(doc, js, |js| Some(budget.script(&js.as_string()?.bytes)))
+    scripts.streams.of_action(doc, action, scripts.budget)
 }
 
 /// One entry of an additional-actions dictionary.
