@@ -19,7 +19,7 @@ use tinker_pdf::epub::read::{Resources, Unavailable};
 use tinker_pdf::epub::xhtml::MarkupDefect;
 use tinker_pdf::epub::Limits;
 use tinker_pdf::layout_api::{
-    Align, Block, Break, Cell, Column, Division, Edges, Font, Image, Inline, Item, Layout,
+    Align, Block, Break, Cell, Column, Division, Edges, Font, Hyphens, Image, Inline, Item, Layout,
     LayoutError, Length, Line, List, Marker, Paragraph, Row, RowGroup, Rule, Side, Span, Style,
     Table, VerticalAlign,
 };
@@ -1011,6 +1011,147 @@ fn floats_and_columns_are_where_they_are_worked_out_to_be() {
         ("g", [0.0, 70.0, 70.0, 85.0]),
         ("h", [0.0, 55.0, 70.0, 70.0]),
         ("i", [75.0, 70.0, 145.0, 85.0]),
+    ] {
+        let rects = found
+            .iter()
+            .find(|(of, _)| of == id)
+            .map(|(_, rects)| rects);
+        assert_eq!(rects, Some(&vec![rect]), "{id}");
+    }
+}
+
+/// **Lines set to both edges and words broken by their language are those of the markup**,
+/// in a build that knows the languages and in one that does not: in a paragraph, a column
+/// and a cell, in a script whose letters are joined, and with soft hyphens in the text.
+#[test]
+fn justified_and_hyphenated_text_equals_its_html() {
+    let text = "Notwithstanding considerable international disagreement, representatives of \
+        neighbouring municipalities enthusiastically recommended comprehensive reorganisation \
+        of interdepartmental administration. ";
+    let dutch = "Verantwoordelijkheidsgevoel en aandachtstrekkers, volgens \
+        ziekenhuisadministratie en verzekeringsmaatschappijen. ";
+    let arabic = "\u{643}\u{62a}\u{627}\u{628} \u{643}\u{628}\u{64a}\u{631} \
+        \u{639}\u{644}\u{649} \u{627}\u{644}\u{637}\u{627}\u{648}\u{644}\u{629} "
+        .repeat(5);
+    let soft = "in\u{ad}ter\u{ad}na\u{ad}tion\u{ad}al reorgani\u{ad}sation ".repeat(4);
+    let set = |hyphens: Hyphens| Style::new().align(Align::Justify).hyphens(hyphens);
+    let layout = Layout::new()
+        .language("en-GB")
+        .style(Style::new().font_size(11.0))
+        .add(Paragraph::new(text.repeat(2)).style(set(Hyphens::Auto)))
+        .add(
+            Paragraph::new(dutch.repeat(2))
+                .language("nl")
+                .style(set(Hyphens::Auto)),
+        )
+        .add(
+            Paragraph::new(text)
+                .add(Inline::line_break())
+                .add("a line by itself")
+                .style(set(Hyphens::Manual)),
+        )
+        .add_all([Hyphens::None, Hyphens::Manual].map(|hyphens| {
+            let narrow = set(hyphens).width(90.0);
+            Paragraph::new(soft.clone()).style(narrow)
+        }))
+        .add(
+            Division::new()
+                .language("ar")
+                .style(set(Hyphens::Manual).right_to_left())
+                .add(Paragraph::new(arabic.clone())),
+        )
+        .add(
+            Division::new()
+                .style(set(Hyphens::Auto).columns(2).column_gap(8.0))
+                .add(Paragraph::new(text).style(Style::new().margin(0.0)))
+                .add(Table::new().row(Row::new([text, "beside it"]))),
+        );
+    let html = markup(
+        " lang=\"en-GB\"",
+        "",
+        &format!(
+            "<p class=\"auto\">{}</p><p class=\"auto\" lang=\"nl\">{}</p>\
+             <p class=\"manual\">{text}<br/>a line by itself</p>\
+             <p class=\"none narrow\">{soft}</p><p class=\"manual narrow\">{soft}</p>\
+             <div class=\"manual\" lang=\"ar\" dir=\"rtl\"><p>{arabic}</p></div>\
+             <div class=\"auto two\"><p>{text}</p><table><tbody><tr><td>{text}</td>\
+             <td>beside it</td></tr></tbody></table></div>",
+            text.repeat(2),
+            dutch.repeat(2)
+        ),
+    );
+    let css = "body { font-size: 11pt } .auto, .manual, .none { text-align: justify }
+        .auto { hyphens: auto } .manual { hyphens: manual } .none { hyphens: none }
+        .narrow { width: 90pt } .two { column-count: 2; column-gap: 8pt }
+        .two p { margin: 0 }";
+    pair("justified and hyphenated", &layout, &html, css);
+
+    // What a build has no table for is counted, and is broken where it says so alone.
+    let laid = |hyphens: Hyphens| {
+        let paragraph = Paragraph::new(text).style(set(hyphens));
+        let layout = Layout::new().language("en-GB").add(paragraph);
+        let page = PageBox::new(220.0, 260.0);
+        let (builder, report) = layout.pages(page).expect("it is laid out");
+        (builder.finish(), report.warnings().to_vec())
+    };
+    let ((auto, counted), (manual, none)) = (laid(Hyphens::Auto), laid(Hyphens::Manual));
+    let uncounted = ArchiveWarning::UnimplementedProperty {
+        property: "hyphens",
+        elements: 1,
+    };
+    let known = cfg!(feature = "hyphenation");
+    assert_eq!(counted, if known { vec![] } else { vec![uncounted] });
+    assert_eq!(none, []);
+    assert_eq!(auto != manual, known);
+}
+
+/// **A justified line ends at its box's edge, and a broken word has its hyphen**, worked out
+/// here by hand for letters five points wide.
+#[test]
+fn a_justified_line_is_as_wide_as_its_box() {
+    let word = |id: &str| Span::new("aaaa").id(id);
+    let paragraph = |id: &str, text: &str, hyphens: Hyphens, width: f64| {
+        let style = Style::new().hyphens(hyphens).width(width);
+        Paragraph::new(text).id(id).style(style)
+    };
+    let laid = Layout::new()
+        .font(Font::new("Plain", plain()))
+        .stylesheet("p { margin: 0 }")
+        .language("en-GB")
+        .style(
+            Style::new()
+                .font_family("Plain")
+                .font_size(10.0)
+                .line_height(1.5),
+        )
+        .add(
+            Paragraph::new(word("first"))
+                .add(" ")
+                .add(word("second"))
+                .add(" ")
+                .add(word("last"))
+                .style(Style::new().align(Align::Justify).width(60.0)),
+        )
+        // Room for six letters: four, a hyphen, and the four that are left.
+        .add(paragraph("soft", "aaaa\u{ad}bbbb", Hyphens::Manual, 30.0))
+        .add(paragraph("whole", "aaaa\u{ad}bbbb", Hyphens::None, 30.0))
+        // `uni-ver-sity`, in room for eight.
+        .add(paragraph("auto", "university", Hyphens::Auto, 40.0))
+        .in_box(&HtmlBox::new(PLACE))
+        .expect("it is laid out");
+    let broken = cfg!(feature = "hyphenation");
+    let found = places(&laid);
+    for (id, rect) in [
+        ("first", [0.0, 207.0, 20.0, 218.0]),
+        // The line has fifteen points more than its two words and the space need.
+        ("second", [40.0, 207.0, 60.0, 218.0]),
+        ("last", [0.0, 192.0, 20.0, 203.0]),
+        ("soft", [0.0, 160.0, 30.0, 190.0]),
+        ("whole", [0.0, 145.0, 30.0, 160.0]),
+        (
+            "auto",
+            [0.0, if broken { 115.0 } else { 130.0 }, 40.0, 145.0],
+        ),
     ] {
         let rects = found
             .iter()

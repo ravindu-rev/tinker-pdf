@@ -52,7 +52,7 @@ mod style;
 mod table;
 
 pub use list::{Item, List, Marker};
-pub use style::{Align, Edges, Length, Line, Rule, Side, Style, VerticalAlign};
+pub use style::{Align, Edges, Hyphens, Length, Line, Rule, Side, Style, VerticalAlign};
 pub use table::{Cell, Column, Row, RowGroup, Table};
 
 /// What a layout's own pictures and faces are named by in its tree, before the number

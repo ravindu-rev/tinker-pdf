@@ -176,6 +176,12 @@ impl Style {
         self.with("text-align", align.keyword())
     }
 
+    /// Where a word may be broken over two lines, with a hyphen on the first.
+    #[must_use]
+    pub fn hyphens(self, hyphens: Hyphens) -> Style {
+        self.with("hyphens", hyphens.keyword())
+    }
+
     /// How high the text or the picture is in its line, and for a cell of a table, how high
     /// what is in it is in the cell.
     #[must_use]
@@ -636,6 +642,10 @@ pub enum Align {
     Right,
     /// Neither: each is in the middle.
     Center,
+    /// Both: the room that a line leaves is between its words, or in the joins of a script
+    /// whose letters are joined. The last line of a paragraph, and one that is broken by
+    /// itself, is set at the start.
+    Justify,
 }
 
 impl Align {
@@ -646,6 +656,33 @@ impl Align {
             Align::Left => "left",
             Align::Right => "right",
             Align::Center => "center",
+            Align::Justify => "justify",
+        }
+    }
+}
+
+/// Where a word may be broken over two lines, by [`Style::hyphens`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Hyphens {
+    /// Nowhere, not at a soft hyphen in it either.
+    None,
+    /// At a soft hyphen (U+00AD) in it, which is not seen anywhere else. So it is where
+    /// nothing is said.
+    Manual,
+    /// There, and in a word with none where its language has it broken: that of the
+    /// element, or of the layout ([`Layout::language`](super::Layout::language)), if it is
+    /// one of the eight that a build with the `hyphenation` feature knows. The report says
+    /// of how many elements it is not.
+    Auto,
+}
+
+impl Hyphens {
+    fn keyword(self) -> &'static str {
+        match self {
+            Hyphens::None => "none",
+            Hyphens::Manual => "manual",
+            Hyphens::Auto => "auto",
         }
     }
 }
@@ -805,6 +842,10 @@ mod tests {
             (
                 Style::new().fill_columns().span_columns(),
                 "column-fill: auto; column-span: all",
+            ),
+            (
+                Style::new().align(Align::Justify).hyphens(Hyphens::Auto),
+                "text-align: justify; hyphens: auto",
             ),
             (
                 Style::new()

@@ -201,10 +201,10 @@ or at a page's, goes on in as many columns under them or on the next page.
 
 ### Justification and hyphenation
 
-`Style::align(Align::Justify)` and `justify` are `text-align` and `text-justify`:
-the slack of a line goes to its spaces, or for a joined script its joins, and the
-last line is as it is. `Style::hyphens` is css-text-3 §5.3's property. `manual`,
-which is the initial value, breaks at a soft hyphen; `auto` breaks also where the
+`Style::align(Align::Justify)` is `text-align: justify`: the slack of a line goes to
+its spaces, or for a joined script its joins, and the last line is as it is; another
+`text-justify` is declared by name. `Style::hyphens` is css-text-3 §5.3's property.
+`manual`, which is the initial value, breaks at a soft hyphen; `auto` breaks also where the
 dictionary of the element's language has a point ([hyphenation](hyphenation.md)),
 so it needs `Layout::language` or the element's own, and a build with the
 dictionaries. Text it asks for and cannot have is counted in the report.
