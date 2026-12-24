@@ -110,6 +110,12 @@ pub(super) struct Drawing {
 }
 
 impl Drawing {
+    /// The path under construction is over, and is neither painted nor a clip.
+    pub(super) fn lets_go(&mut self) {
+        self.path.clear();
+        self.clips = None;
+    }
+
     /// Adds what `operation` does, which has its operands ([`constructs`]), under `ctm`.
     fn add(&mut self, operation: &Operation<'_>, ctm: &Matrix) {
         let operands = operation.operands;
@@ -253,16 +259,21 @@ impl Cutter<'_> {
             Goes::Whole => {
                 edits.remove();
                 if clips.is_some() {
-                    let [x, y] = self.nowhere().map(Token::Number);
-                    let none = Token::Number(0.0);
-                    edits.write(&[x, y, none.clone(), none], b"re");
-                    edits.write(&[], b"W");
-                    edits.write(&[], b"n");
+                    self.clips_all(edits);
                 }
             }
         }
         self.report.paths += 1;
         true
+    }
+
+    /// Writes a clip that lets nothing be seen.
+    pub(super) fn clips_all(&self, edits: &mut Edits) {
+        let [x, y] = self.nowhere().map(Token::Number);
+        let none = Token::Number(0.0);
+        edits.write(&[x, y, none.clone(), none], b"re");
+        edits.write(&[], b"W");
+        edits.write(&[], b"n");
     }
 
     /// A point under a rectangle, for a clip that lets nothing be seen: where one that has

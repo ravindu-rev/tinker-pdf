@@ -634,7 +634,10 @@ impl Walk {
             way: Way::Appearance,
             scope: page_resources,
             at: Within {
-                begins: self.root(frame).within(matrix, own),
+                begins: Pen {
+                    is_inner: false,
+                    ..self.root(frame).within(matrix, own)
+                },
                 frame,
                 depth: Depth::default(),
                 named_in: OF_THE_PAGE,

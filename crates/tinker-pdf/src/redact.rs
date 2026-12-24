@@ -148,8 +148,8 @@ use std::sync::{Arc, OnceLock};
 use tinker_pdf_content::filter::{self, Edits, Filter, Operations};
 use tinker_pdf_content::interpret::skip_inline_image;
 use tinker_pdf_content::{
-    write_number, write_operation, write_token, GraphicsState, LineCap, LineJoin, Operation, Token,
-    Tokenizer, MAX_SAVED_STATES,
+    write_number, write_operation, write_token, GraphicsState, LineCap, LineJoin, Operation,
+    TextObjects, TextRenderMode, Token, Tokenizer, MAX_SAVED_STATES,
 };
 use tinker_pdf_cos::appearance::{form_space, streams_of};
 use tinker_pdf_cos::edit::drawn_over;
@@ -2755,6 +2755,8 @@ struct Pen {
     horizontal_scale: f64,
     leading: f64,
     rise: f64,
+    /// How glyphs are painted, and whether they are a clip (9.3.6).
+    mode: TextRenderMode,
     /// What lines are drawn with.
     nib: Nib,
     /// A box that all is in that the clip lets be seen, in the root's space; none where that
@@ -2765,6 +2767,9 @@ struct Pen {
     art: LineArtMode,
     /// What of it the stream has set itself, and does not have of the state it began in.
     own: Parts,
+    /// Whether the stream is run where another draws it. An `ET` that ends no text object of
+    /// that stream does nothing there, and at a root it ends what was shown so far.
+    is_inner: bool,
 }
 
 impl Default for Pen {
@@ -2782,10 +2787,12 @@ impl Default for Pen {
             horizontal_scale: 1.0,
             leading: 0.0,
             rise: 0.0,
+            mode: TextRenderMode::Fill,
             nib: Nib::default(),
             clip: Some(EVERYWHERE),
             art: LineArtMode::Keep,
             own: Parts::NONE,
+            is_inner: false,
         }
     }
 }
@@ -2809,6 +2816,7 @@ impl Pen {
             ctm,
             clip,
             own: Parts::NONE,
+            is_inner: true,
             ..self.clone()
         }
     }
@@ -3134,6 +3142,7 @@ fn rewrite(
         followed: Followed::new(scope.sets_mask, scope.is_cell),
         pen: begins.clone(),
         saved: Vec::new(),
+        words: TextObjects::default(),
         report: RedactionReport::default(),
         goes_by: Parts::NONE,
     };
@@ -3201,9 +3210,21 @@ struct Cutter<'a> {
     followed: Followed<'a>,
     pen: Pen,
     saved: Vec<Pen>,
+    /// What the text object at hand has shown for a clip.
+    words: TextObjects<ClipOfWords>,
     report: RedactionReport,
     /// What of the state it began in the stream has gone by so far.
     goes_by: Parts,
+}
+
+/// The glyphs a text object has shown that are a clip from its end on (9.3.6), which what is
+/// painted then is seen through alone.
+#[derive(Default)]
+struct ClipOfWords {
+    /// Whether any went.
+    went: bool,
+    /// Whether any stays that lets something be seen.
+    stays: bool,
 }
 
 impl Cutter<'_> {
@@ -3228,7 +3249,35 @@ impl Cutter<'_> {
             // go by any of it.
             self.reads(Parts::TEXT_STATE);
         }
+        // Those of a Type 3 font are painted in every mode, and are no clip (9.3.6).
+        let font = self.pen.font.as_ref();
+        let is_type3 = font.is_some_and(|font| font.glyph_space.is_some());
+        if self.pen.mode.clips() && !is_type3 {
+            let words = self.words.gathered();
+            words.went |= cut.removed > 0;
+            words.stays |= cut.shows;
+        }
         cut
+    }
+
+    /// The text object ends with the `ET` at hand (9.4.1). Whether what stands for that is
+    /// said.
+    ///
+    /// Where every glyph went that was a clip, one that lets nothing be seen is one in their
+    /// place: with none, all that was seen through them would be seen whole. A path that is
+    /// under construction ends with it, and would be painted where nothing is seen.
+    fn ends_text(&mut self, edits: &mut Edits) -> bool {
+        if self.pen.is_inner && !self.words.is_open() {
+            return false;
+        }
+        let ClipOfWords { went, stays } = self.words.end();
+        let is_gone = went && !stays;
+        if is_gone {
+            edits.write(&[], b"ET");
+            self.clips_all(edits);
+            self.drawing.lets_go();
+        }
+        is_gone
     }
 
     /// The font a text-font name stands for: the scopes' `/Font` maps, then a
@@ -3331,11 +3380,13 @@ impl Filter for Cutter<'_> {
             b"q" => {
                 if self.saved.len() < MAX_SAVED_STATES {
                     self.saved.push(self.pen.clone());
+                    self.words.save();
                 }
             }
             b"Q" => {
                 if let Some(saved) = self.saved.pop() {
                     self.pen.restore(saved);
+                    self.words.restore();
                 }
             }
             b"w" => self.pen.set_nib(Parts::WIDTH, number(0)),
@@ -3343,7 +3394,21 @@ impl Filter for Cutter<'_> {
             b"j" => self.pen.set_nib(Parts::JOIN, number(0)),
             b"M" => self.pen.set_nib(Parts::MITER_LIMIT, number(0)),
             // The text matrices reset; the text *state* does not.
-            b"BT" => self.pen.set_line(Matrix::IDENTITY),
+            b"BT" => {
+                self.pen.set_line(Matrix::IDENTITY);
+                self.words.begin();
+            }
+            b"ET" => {
+                if self.ends_text(edits) {
+                    return;
+                }
+            }
+            b"Tr" => {
+                if let Some(Token::Number(mode)) = operand(0) {
+                    self.pen.mode = TextRenderMode::from_i64(*mode as i64);
+                    self.pen.own |= Parts::MODE;
+                }
+            }
             b"Tf" => {
                 if let (Some(Token::Name(name)), Some(size)) = (operand(1), number(0)) {
                     let font = self.find_font(name);
@@ -3568,6 +3633,8 @@ fn emit_array(out: &mut Vec<u8>, runs: &[Run], thousandth: f64) {
 struct Cut {
     runs: Vec<Run>,
     removed: usize,
+    /// Whether a glyph stays that is not known to be blank.
+    shows: bool,
     /// Why the string was left whole, when it was.
     warning: Option<RedactionWarning>,
 }
@@ -3601,6 +3668,7 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
     let whole = |warning: Option<RedactionWarning>| Cut {
         runs: vec![Run::Text(bytes.to_vec())],
         removed: 0,
+        shows: !bytes.is_empty(),
         warning,
     };
 
@@ -3661,6 +3729,7 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
     let mut kept: Vec<u8> = Vec::new();
     let mut gap = 0.0f64;
     let mut removed = 0usize;
+    let mut shows = false;
 
     for ((code, (quad, advance)), origin) in codes.iter().zip(&boxes).zip(&origins) {
         let mut inside = seen.covers(quad);
@@ -3719,6 +3788,7 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
                 runs.push(Run::Gap(std::mem::take(&mut gap)));
             }
             encode_code(&mut kept, code.code, code.bytes);
+            shows |= code.text.is_empty() || !code.text.chars().all(char::is_whitespace);
         }
     }
 
@@ -3734,6 +3804,7 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
     Cut {
         runs,
         removed,
+        shows,
         warning: None,
     }
 }

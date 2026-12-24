@@ -3463,6 +3463,11 @@ rewritten rather than removed
 (`redact.rs`'s `appearance_streams`, every test
 read back flattened, by extraction, and by ink).
 
+*Words can be a clip* (9.3.6), through which what is painted after them is seen and nothing
+else of it. Where every glyph of a text object goes that was one, a clip that lets nothing
+be seen is written in their place, since without it all of that would be seen
+(`a_clip_of_words_that_went_lets_nothing_be_seen`).
+
 *A stream drawn at several places is cut exactly at each.* Every placement is
 measured against the stream as
 it was, and each distinct outcome gets a stream of its own — a copy of the

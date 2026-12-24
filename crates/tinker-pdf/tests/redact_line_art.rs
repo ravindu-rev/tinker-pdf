@@ -489,6 +489,67 @@ fn text_none_marks_only() {
     }
 }
 
+/// Words in a mode that clips (9.3.6) let what is painted after them be seen through them
+/// alone. Where all of a text object go, nothing is seen of it; where some stay, it is seen
+/// through those; and what was no clip is none, nor one that a `Q` has ended.
+#[test]
+fn a_clip_of_words_that_went_lets_nothing_be_seen() {
+    let fonts = "/Resources << /Font << /F0 5 0 R >> >>";
+    let entries = "/Resources << /Font << /F0 5 0 R >> /XObject << /Fm 8 0 R >> >>";
+    let fill = "0 0 200 200 re f";
+    let words = |x: u32, words: &str| format!("BT /F0 30 Tf {x} 80 Td ({words}) Tj ET");
+    let seen = |content: &str, of_form: &str| {
+        let mut objects = curvy_font_objects();
+        objects.push(form(of_form, fonts));
+        let file = sheet(content, entries, &objects);
+        let what = format!("{content} | {of_form}");
+        let (after, report) = redacted(&what, &file, &[AREA], &with(LineArtMode::Keep));
+        assert_eq!(report.warnings, Vec::new(), "{what}");
+        let empty = Document::open(sheet("", "", &[])).expect("it opens");
+        let (within, beside) = differing(&after, &empty, AREA);
+        (within > 0, beside > 0)
+    };
+    // The first two letters are under the rectangle, and what is after them is not.
+    let gone = words(110, "AB");
+    let left = words(110, "ABC");
+    let blank = words(110, "AB ");
+    let nothing = (false, false);
+    for (content, expected) in [
+        (format!("7 Tr {gone} {fill}"), nothing),
+        (format!("4 Tr {gone} {fill}"), nothing),
+        (format!("7 Tr {left} {fill}"), (false, true)),
+        (format!("7 Tr {blank} {fill}"), nothing),
+        (format!("{gone} {fill}"), (true, true)),
+        (format!("7 Tr 0 Tr {gone} {fill}"), (true, true)),
+        (format!("q 7 Tr {gone} Q {fill}"), (true, true)),
+        (format!("q 7 Tr Q {gone} {fill}"), (true, true)),
+        // Nothing went, and no more is seen for it than was.
+        (format!("7 Tr BT ET {fill}"), (true, true)),
+        (format!("7 Tr {} {fill}", words(150, "A")), (false, true)),
+        // A path that begins before the words and is painted after them.
+        (format!("7 Tr 0 0 m 200 0 l 200 200 l {gone} f"), nothing),
+    ] {
+        assert_eq!(seen(&content, ""), expected, "{content}");
+        assert_eq!(seen("/Fm Do", &content), expected, "{content} in a form");
+    }
+    // Words that no `BT` is before are a clip from an `ET` of the page on, and one of a form
+    // ends nothing.
+    let loose = format!("7 Tr /F0 30 Tf 1 0 0 1 110 80 Tm (AB) Tj ET {fill}");
+    assert_eq!(seen(&loose, ""), nothing);
+    assert_eq!(seen("/Fm Do", &loose), (true, true));
+    // A form is told apart by the mode that it is drawn in.
+    let of_form = format!("{gone} {fill}");
+    let (clip, plain) = ("q 7 Tr /Fm Do Q", "q /Fm Do Q");
+    for (content, expected) in [
+        (clip.to_string(), nothing),
+        (format!("{clip} {clip}"), nothing),
+        (format!("{clip} {plain}"), (true, true)),
+        (format!("{plain} {clip}"), (true, true)),
+    ] {
+        assert_eq!(seen(&content, &of_form), expected, "{content}");
+    }
+}
+
 /// A path that nothing begins is nowhere, and one that goes too far off to be told from
 /// another is anywhere: each goes and is named, but where every path stays.
 #[test]

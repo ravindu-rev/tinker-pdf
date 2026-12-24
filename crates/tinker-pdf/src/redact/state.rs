@@ -11,7 +11,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::ops::{BitOr, BitOrAssign};
 use std::sync::Arc;
 
-use tinker_pdf_content::{LineCap, LineJoin, Token, Tokenizer};
+use tinker_pdf_content::{LineCap, LineJoin, TextRenderMode, Token, Tokenizer};
 use tinker_pdf_cos::{Dict, DocumentEditor, Name, ObjRef, Resolve};
 
 use super::{resolve_mask_group, resolve_xobject, LineArtMode, Matrix, Pen, MAX_PLACEMENTS};
@@ -43,10 +43,12 @@ impl Parts {
     pub(super) const CLIP: Parts = Parts(1 << 12);
     /// What becomes of line art.
     pub(super) const ART: Parts = Parts(1 << 13);
+    /// How glyphs are painted (9.3.6).
+    pub(super) const MODE: Parts = Parts(1 << 14);
     pub(super) const ALL: Parts = Parts(u16::MAX);
-    /// What a word can stand where it does by.
-    pub(super) const TEXT_STATE: Parts = Parts(0xff);
-    /// What a glyph stands where it does by.
+    /// What a word can go by, where it stands and how it is painted.
+    pub(super) const TEXT_STATE: Parts = Parts(0xff | Parts::MODE.0);
+    /// What a glyph goes by.
     pub(super) const GLYPH: Parts = Parts(Parts::TEXT_STATE.0 & !Parts::LEADING.0 & !Parts::LINE.0);
     /// What a `q` does not save (9.4.1).
     pub(super) const MATRICES: Parts = Parts(Parts::TEXT.0 | Parts::LINE.0);
@@ -97,6 +99,16 @@ pub(super) fn state_key(pen: &Pen, parts: Parts) -> StateKey {
     let code =
         |is_first: bool, is_second: bool| f64::from(u8::from(is_first) + 2 * u8::from(is_second));
     let (cap, join) = (pen.nib.cap, pen.nib.join);
+    let mode = [
+        pen.mode.fills(),
+        pen.mode.strokes(),
+        pen.mode.clips(),
+        pen.mode == TextRenderMode::Invisible,
+    ];
+    let mode = mode
+        .iter()
+        .rev()
+        .fold(0, |mode, is| mode * 2 + u8::from(*is));
     let single = [
         (Parts::FONT, pen.size),
         (Parts::CHAR_SPACING, pen.char_spacing),
@@ -104,6 +116,7 @@ pub(super) fn state_key(pen: &Pen, parts: Parts) -> StateKey {
         (Parts::SCALE, pen.horizontal_scale),
         (Parts::LEADING, pen.leading),
         (Parts::RISE, pen.rise),
+        (Parts::MODE, f64::from(mode)),
         (Parts::WIDTH, pen.nib.width),
         (
             Parts::CAP,
