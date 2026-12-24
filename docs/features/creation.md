@@ -67,6 +67,16 @@ and what is longer than it is cut at its edges.
   lines are broken for the length they are; the scale is the largest of 1024 between the
   least and a whole one at which no box, line or picture reaches further past an edge than
   it does at the least (`LaidHtml::scale`). The markup's references are asked for once.
+- **What does not fit is told of**: `LaidHtml::overflow` is how far what is in the box
+  reaches past each of its edges, in points, and nothing exactly where nothing is cut. What
+  counts is the scrollable overflow of `css-overflow-3` §2.2: each box, line and picture, as
+  the clips above it cut it and the transforms move it, and no margin, shadow or outline.
+- **Each element is told of with where it is**: `LaidHtml::elements` calls its caller with
+  every element that is on the box's page, in the order of the markup: its name, its `id` and
+  its attributes, and its border box, one for each column that it is cut into, or, for one
+  that is no box itself, a rectangle for each line that it is on. They are in points from the
+  lower left corner of the box, and `LaidHtml::on_page` says where on the page that is, so
+  that a form field, say, is put where the markup left room for it.
 - `rotation` turns the box about its middle, and `turned(quarters)` turns what is in it
   and leaves the box where it was, for a line that runs up a margin.
 - `placement` has it over what the page draws or under it; `opacity` has it seen through
@@ -770,7 +780,8 @@ let pdf = b.finish();
 ```
 
 HTML in a box is `HtmlBox` (`new`, `turned`, `lay_out`, `lay_out_with`; its settings are
-its fields), `LaidHtml` (`scale`, `report`, `place`) and `HtmlBoxError`:
+its fields), `LaidHtml` (`scale`, `overflow`, `elements`, `on_page`, `report`, `place`),
+`LaidElement` (`name`, `id`, `attribute`, `rects`) and `HtmlBoxError`:
 
 ```rust
 use tinker_pdf::{Document, HtmlBox, WriteOptions};
@@ -1068,7 +1079,12 @@ outside any `/AF` sequence, and the call answers `false`
   turned on and off; on a page turned each way with a crop box and a unit of its
   own; the scale of lines counted out to fit, and what is as small as it may be; what
   is past the edge; a link's rectangle, corners and target on each page; what is
-  written once; each setting refused; and PDF/A and PDF/UA claims kept or refused.
+  written once; each setting refused; and PDF/A and PDF/UA claims kept or refused. How
+  far each of a dozen styles is past an edge is worked out by hand
+  (`overflow_is_reported_exactly`), and so is where each element of a page is, a line, a
+  link round a picture, a row, a column and a transform among them
+  (`each_element_is_told_of_where_it_is`); and in a box made smaller and turned each
+  element's colour is found on the page in the rectangle that is told of it.
 - `crates/tinker-pdf/tests/barcodes.rs` draws each symbology's symbol at
   several scales, with its text above, below and left out, and reads the page
   back: one path filled once in black, its rectangles the symbol's bars at that

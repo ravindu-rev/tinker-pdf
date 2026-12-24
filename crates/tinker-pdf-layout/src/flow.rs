@@ -155,6 +155,10 @@ pub(crate) struct BlockRecord {
     pub dy: f64,
     /// The node's [`crate::BoxNode::anchor`], for [`crate::BoxFragment::anchor`].
     pub anchor: Option<u32>,
+    /// The box's stamp in the document's order ([`Builder::order`]), and `None`
+    /// for what is drawn for a box and is none: a rule between columns, and a
+    /// column's background in one of its cells.
+    pub order: Option<usize>,
     /// What else the box paints — its corners' radii and its outline — boxed
     /// because almost no box has either and a record is in the frame of every
     /// recursion of [`Builder::block`].
@@ -521,6 +525,8 @@ struct Builder<'a, M: Metrics> {
     /// The page box, which is `position: fixed`'s containing block — CSS 2.2
     /// §9.6.1's *"fixed with respect to the page box"*.
     page: (f64, f64),
+    /// Whether every box is kept, painted or not ([`Options::framed`]).
+    framed: bool,
     /// Whether the very next box [`Builder::block`] lays out has **already**
     /// been taken out of flow.
     ///
@@ -1145,6 +1151,7 @@ pub(crate) fn build<M: Metrics>(
         ceiling_line: f64::NEG_INFINITY,
         content_top: 0.0,
         page: (options.width, options.height),
+        framed: options.framed,
         placed: false,
         // §10.1's initial containing block is the page box. Everything with no
         // positioned ancestor is placed against this, which is what makes a
@@ -1360,6 +1367,7 @@ impl<M: Metrics> Builder<'_, M> {
             replaced: None,
             dy: 0.0,
             anchor: node.anchor,
+            order: Some(self.order()),
             paint: style.paint.clone(),
             clip: Clip::NONE,
         };
@@ -4137,6 +4145,7 @@ impl<M: Metrics> Builder<'_, M> {
                     // The rule belongs to the container: an `opacity` on it
                     // fades its rules with its text.
                     anchor: node.anchor,
+                    order: None,
                     paint: None,
                     clip: Clip::NONE,
                 });
@@ -4971,9 +4980,10 @@ impl<M: Metrics> Builder<'_, M> {
                 content_x + hspacing,
                 (table_width - 2.0 * hspacing).max(0.0),
             );
-            if !record.painted {
+            if !record.painted && !self.framed {
                 continue;
             }
+            record.order = Some(self.order());
             // A spacer with the row's exact geometry, so the record's fragment
             // is the row's border box and not the extent of whatever text
             // happened to be in it. A row holding one short cell and one tall
@@ -5104,7 +5114,8 @@ impl<M: Metrics> Builder<'_, M> {
     /// A block record for a box this module lays out itself — a row or a row
     /// group, neither of which goes through [`Builder::block`].
     fn record(&mut self, node: &BoxNode, x: f64, width: f64) -> usize {
-        let record = decorate(node, x, width);
+        let mut record = decorate(node, x, width);
+        record.order = Some(self.order());
         let index = self.flow.blocks.len();
         self.flow.blocks.push(record);
         index
@@ -6736,6 +6747,7 @@ fn decorate(node: &BoxNode, x: f64, width: f64) -> BlockRecord {
         replaced: None,
         dy: 0.0,
         anchor: node.anchor,
+        order: None,
         paint: style.paint.clone(),
         clip: Clip::NONE,
     }

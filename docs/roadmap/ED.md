@@ -298,7 +298,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-43.2 | build | Overflow reported exactly when the content exceeds the box, and a callback given each element's laid-out rectangle. | `crates/tinker-pdf/src/html.rs`, `crates/tinker-pdf/tests/html_in_a_box.rs` (new) | `overflow_is_reported_exactly`: content sized to fit reports none and one line more reports it; the callback's rectangles equal the layout's. | ED-43.1 |
 | ED-43.3 | build | A DOM API on the parsed tree before layout: create, find, insert, remove and clone elements and text, and set attributes. | `crates/tinker-pdf-layout/src/html/mod.rs` (new), `crates/tinker-pdf/src/html.rs`, `crates/tinker-pdf/tests/html_in_a_box.rs` (new) | `dom_edits_lay_out_as_the_edited_html`: each edit lays out as the same HTML written with the edit. | ED-43.1 |
 
 ## ED-44 — A programmatic layout API

@@ -94,6 +94,7 @@ pub mod obfuscation;
 pub mod ocf;
 pub mod package;
 pub mod paint;
+pub(crate) mod places;
 pub mod read;
 pub mod svg;
 mod tagging;
@@ -1583,17 +1584,27 @@ impl Composed {
     /// ([`Sheet::paginated`]) reaches past its left, its bottom, its right and
     /// its top, in points ([`paint::OnPage::overflow`]).
     pub(crate) fn overflow(&self) -> [f64; 4] {
-        let chapter = self.chapters.first();
-        let laid = chapter.and_then(|chapter| {
-            let reading = chapter.reading.as_ref()?;
-            Some((chapter, reading, chapter.pages.first()?))
-        });
-        let Some((chapter, reading, page)) = laid else {
-            return [0.0; 4];
-        };
+        let past = self.page(|reading, page, on| on.overflow(page, reading.dom.root));
+        past.unwrap_or_default()
+    }
+
+    /// Where each element is in such a box.
+    pub(crate) fn places(&self) -> places::Places {
+        let places = self
+            .page(|reading, page, on| places::Places::of(&reading.dom, &reading.styles, page, on));
+        places.unwrap_or_default()
+    }
+
+    /// What `of` makes of the first page of it, and of what is laid on that.
+    fn page<T>(
+        &self,
+        of: impl FnOnce(&read::Reading, &LayoutPage, &paint::OnPage<'_>) -> T,
+    ) -> Option<T> {
+        let chapter = self.chapters.first()?;
+        let reading = chapter.reading.as_ref()?;
+        let page = chapter.pages.first()?;
         let effects = paint::Effects::of(&reading.dom, &reading.styles, &chapter.pages);
-        let on = effects.on(page, &chapter.frame, 0);
-        on.overflow(page, reading.dom.root)
+        Some(of(reading, page, &effects.on(page, &chapter.frame, 0)))
     }
 
     /// Writes it into `builder`: pass 4 of [`synthesise`], and the pages.

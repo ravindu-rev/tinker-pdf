@@ -23,8 +23,8 @@ use crate::flow::marker_text;
 use crate::metrics::FixedPitch;
 use crate::table;
 use crate::{
-    layout, layout_with, BoxNode, Budget, Content, EmbeddingKind, Intrinsic, Layout, Limits,
-    Options, Refusal, Warning,
+    layout, layout_with, BoxNode, Budget, Content, EmbeddingKind, FrameFragment, FrameKind,
+    Intrinsic, Layout, Limits, Options, Refusal, Warning,
 };
 
 /// One point of advance per point of font size.
@@ -9412,7 +9412,8 @@ fn a_block_inside_nested_inlines_splits_every_level() {
 // ---- where the boxes of a page are ------------------------------------------
 
 /// `tree` laid out with its frames told of, and each frame's whose, whether it
-/// is a line's, and its left, top, width and height.
+/// is a line's, and its left, top, width and height: of all that is a box's or
+/// a line's.
 #[allow(clippy::type_complexity)]
 fn framed(tree: &BoxNode, options: Options) -> Vec<Vec<(Option<u32>, bool, (f64, f64, f64, f64))>> {
     let laid =
@@ -9428,9 +9429,10 @@ fn framed(tree: &BoxNode, options: Options) -> Vec<Vec<(Option<u32>, bool, (f64,
     }
     let pages = told.pages.iter().map(|page| {
         let frames = page.frames.iter().flatten();
-        let of = frames.map(|frame| {
+        let boxes = frames.filter(|frame| frame.kind != FrameKind::Drawing);
+        let of = boxes.map(|frame| {
             let place = (frame.x, frame.y, frame.width, frame.height);
-            (frame.anchor, frame.line, place)
+            (frame.anchor, frame.kind == FrameKind::Line, place)
         });
         of.collect()
     });
@@ -9554,4 +9556,59 @@ fn what_is_out_of_the_column_is_told_of_as_well() {
     assert_eq!(of(7), first);
     assert!(of(8).is_empty());
     assert_eq!(of(9), both((0.0, 36.0, 10.0, 12.0)));
+}
+
+/// **Every part of one box has one stamp, and a box in it a later one**: over the
+/// columns it is cut into, and where a caller has one anchor for both. A row and a
+/// group of rows are boxes, painted or not, and a rule between two columns and a
+/// column's background are none.
+#[test]
+fn a_box_is_told_from_what_is_in_it_and_what_is_drawn_for_it() {
+    let mut inner = block();
+    inner.margin.top = px(3.0);
+    let mut columns = multicol(Some(2), None, Some(20.0));
+    columns.column_rule_width = 1.0;
+    columns.column_rule_style = BorderStyle::Solid;
+    columns.column_rule_color.a = 255;
+    let lines = |count: usize| vec![text(&vec!["aaaa"; count].join(" "))];
+    let mut narrow = block();
+    narrow.width = Size::Length(LengthPercentage::Px(40.0));
+    let tree = BoxNode::element(
+        columns,
+        vec![BoxNode::element(
+            narrow,
+            [
+                lines(2),
+                vec![BoxNode::element(inner, lines(2)).with_anchor(1)],
+                lines(2),
+            ]
+            .concat(),
+        )
+        .with_anchor(1)],
+    )
+    .with_anchor(0);
+    let options = Options::new(200.0, 400.0).framed();
+    let laid = layout(&tree, &METRICS, &options, &Limits::DEFAULT).expect("under the caps");
+    let frames = laid.pages[0]
+        .frames
+        .as_deref()
+        .expect("they were asked for");
+    let of = |whose: u32| {
+        let own = frames.iter().filter(|frame| frame.anchor == Some(whose));
+        let orders = own.filter_map(|frame| match frame.kind {
+            FrameKind::Box { order } => Some(order),
+            FrameKind::Line | FrameKind::Drawing => None,
+        });
+        orders.collect::<Vec<_>>()
+    };
+    let (outer, both) = (of(0), of(1));
+    assert_eq!(outer.len(), 1);
+    let own = both
+        .iter()
+        .filter(|order| Some(*order) == both.iter().min());
+    assert_eq!(own.count(), 2, "a part in each column: {both:?}");
+    assert!(both.len() > 2, "and the box in it: {both:?}");
+    assert!(both.iter().all(|order| *order > outer[0]));
+    let drawn = |frame: &&FrameFragment| frame.kind == FrameKind::Drawing;
+    assert_eq!(frames.iter().filter(drawn).count(), 1, "the rule");
 }

@@ -23,7 +23,9 @@ use tinker_pdf_cos::{
 
 use crate::annotate;
 use crate::annotations::{Annotation, Linked};
+use crate::epub::places::Places;
 use crate::epub::read::{NoResources, Resources, Unavailable};
+use crate::epub::xhtml::{Dom, Node};
 use crate::epub::{self, BookLayout, Composed, Loose, Sheet, DEFAULT_FONT_SIZE, MAX_PAGE_SIDE};
 use crate::html::{refused, HtmlError, HtmlReport};
 use crate::pdfua::{self, UaPart};
@@ -179,6 +181,7 @@ impl HtmlBox {
             limits,
         };
         let (scale, composed) = reading.fitted().map_err(HtmlBoxError::Html)?;
+        let (overflow, places) = (composed.overflow(), composed.places());
         let mut builder = epub::builder_for([&reading.dom]);
         let laid = composed.write(&mut reading.resources, &mut builder, &limits);
         let report = HtmlReport::of(laid, &reading.sheet(scale));
@@ -186,8 +189,10 @@ impl HtmlBox {
         Ok(LaidHtml {
             how: self.clone(),
             scale,
+            overflow: overflow.map(|side| side * scale),
             report,
             made: Arc::new(made),
+            elements: Arc::new((reading.dom, places)),
         })
     }
 
@@ -234,7 +239,7 @@ impl HtmlBox {
 
 /// Markup being laid out in a box.
 struct Reading<'a, R> {
-    dom: epub::xhtml::Dom,
+    dom: Dom,
     stylesheet: &'a str,
     how: &'a HtmlBox,
     resources: DataUrls<Once<R>>,
@@ -353,9 +358,12 @@ impl<R: Resources> Resources for Once<R> {
 pub struct LaidHtml {
     how: HtmlBox,
     scale: f64,
+    overflow: [f64; 4],
     report: HtmlReport,
     /// A document of one page: the box as it is before it is scaled and turned.
     made: Arc<CosDocument>,
+    /// The markup, and where on that page each element of it is.
+    elements: Arc<(Dom, Places)>,
 }
 
 impl core::fmt::Debug for LaidHtml {
@@ -363,6 +371,7 @@ impl core::fmt::Debug for LaidHtml {
         f.debug_struct("LaidHtml")
             .field("how", &self.how)
             .field("scale", &self.scale)
+            .field("overflow", &self.overflow)
             .field("report", &self.report)
             .finish_non_exhaustive()
     }
@@ -374,6 +383,71 @@ impl LaidHtml {
     #[must_use]
     pub fn scale(&self) -> f64 {
         self.scale
+    }
+
+    /// How far what is in the box reaches past its left, its bottom, its right and its
+    /// top edge, in points on the page: `[0.0; 4]` where all of it is in the box, and
+    /// otherwise how much is cut at each.
+    ///
+    /// Every box, line and picture counts, as far as nothing in the box itself cuts it
+    /// (`css-overflow-3` §2.2). A margin does not, or a shadow or an outline; nor does
+    /// the root element, which is as long as all that is in it, unless it has a border.
+    #[must_use]
+    pub fn overflow(&self) -> [f64; 4] {
+        self.overflow
+    }
+
+    /// Calls `each` with each element of the markup that is somewhere in the box, or
+    /// past an edge of it, in the order of the markup.
+    ///
+    /// ```
+    /// use tinker_pdf::HtmlBox;
+    ///
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// let note = HtmlBox::new([36.0, 36.0, 236.0, 96.0]);
+    /// let laid = note.lay_out(
+    ///     r#"<p>To be paid</p><div id="total" style="height: 20px">120</div>"#,
+    ///     "* { margin: 0 }",
+    /// )?;
+    /// let mut total = None;
+    /// laid.elements(|element| {
+    ///     if element.id() == Some("total") {
+    ///         total = element.rects().first().copied();
+    ///     }
+    /// });
+    /// let [left, bottom, right, top] = total.ok_or("it is in the box")?;
+    /// // The whole width of the box, and the twenty CSS pixels its style says.
+    /// assert_eq!((left, right), (0.0, 200.0));
+    /// assert!((top - bottom - 15.0).abs() < 1e-9);
+    /// // Its rectangles are in the box, which is on the page where it was put.
+    /// assert_eq!(laid.on_page((0.0, 0.0)), (36.0, 36.0));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn elements(&self, mut each: impl FnMut(LaidElement<'_>)) {
+        let (dom, places) = &*self.elements;
+        places.each(|node, rects| {
+            let rects: Vec<[f64; 4]> = rects
+                .iter()
+                .map(|rect| rect.map(|side| side * self.scale))
+                .collect();
+            if let Some(node) = dom.nodes.get(node) {
+                each(LaidElement {
+                    node,
+                    rects: &rects,
+                });
+            }
+        });
+    }
+
+    /// Where a point of the box is on a page that it is put on, as that page is shown:
+    /// one in points from the lower left corner that the box has before it is turned,
+    /// which is what [`LaidElement::rects`] has.
+    #[must_use]
+    pub fn on_page(&self, point: (f64, f64)) -> (f64, f64) {
+        let (width, height) = self.how.size();
+        let turn = turn(self.how.rotation);
+        through(about(self.how.middle(), 1.0, turn, [width, height]), point)
     }
 
     /// What laying it out tolerated, and what it cost. Its page is the box as it was
@@ -575,6 +649,48 @@ impl LaidHtml {
         }
         link.optional_content = self.how.layer.map(Linked::Object);
         link
+    }
+}
+
+/// An element of markup laid out in a box, and where it is ([`LaidHtml::elements`]).
+#[derive(Clone, Copy, Debug)]
+pub struct LaidElement<'a> {
+    node: &'a Node,
+    rects: &'a [[f64; 4]],
+}
+
+impl<'a> LaidElement<'a> {
+    /// Its name, without a prefix: `p`, and in lower case where the markup is HTML.
+    #[must_use]
+    pub fn name(&self) -> &'a str {
+        &self.node.name
+    }
+
+    /// Its `id`.
+    #[must_use]
+    pub fn id(&self) -> Option<&'a str> {
+        self.node.id.as_deref()
+    }
+
+    /// The attribute of this name, as the markup spells it.
+    #[must_use]
+    pub fn attribute(&self, name: &str) -> Option<&'a str> {
+        self.node.attr(name)
+    }
+
+    /// Where it is: the left, the bottom, the right and the top of each rectangle, in
+    /// points on the page from the lower left corner of the box, as the box is before
+    /// it is turned ([`LaidHtml::on_page`]).
+    ///
+    /// One that is a box, a paragraph or a cell or a picture, is at its border box: one
+    /// rectangle, or one for each column that it is cut into. One that is in a line and
+    /// is no box itself, a `<b>` or an `<a>`, has one for each line that it is on, as
+    /// high as a link over it there would be. Each is what the `overflow` of what the
+    /// element is in leaves of it, where its transforms take it. The box's own edges cut
+    /// none of them ([`LaidHtml::overflow`]).
+    #[must_use]
+    pub fn rects(&self) -> &'a [[f64; 4]] {
+        self.rects
     }
 }
 

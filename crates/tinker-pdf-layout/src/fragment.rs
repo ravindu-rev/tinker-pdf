@@ -45,8 +45,8 @@
 use crate::flow::{Abreast, BlockRecord, FloatRecord, Flow, Item, ItemKind, LineBox};
 use crate::style::BoxPaint;
 use crate::{
-    AtomicFragment, BoxFragment, ClipFragment, FrameFragment, Layout, Limits, Options, Page,
-    Refusal, ReplacedFragment, Warning,
+    AtomicFragment, BoxFragment, ClipFragment, FrameFragment, FrameKind, Layout, Limits, Options,
+    Page, Refusal, ReplacedFragment, Warning,
 };
 use tinker_pdf_css::property::LengthPercentage;
 
@@ -836,7 +836,7 @@ fn frame_line(line: &LineBox, (y, height): (f64, f64), within: Within, out: &mut
                     width: decoration.width,
                     height: decoration.height,
                     anchor: decoration.anchor,
-                    line: false,
+                    kind: FrameKind::Drawing,
                 });
             }
         }
@@ -857,7 +857,7 @@ fn frame_line(line: &LineBox, (y, height): (f64, f64), within: Within, out: &mut
         width,
         height,
         anchor: within.anchor,
-        line: true,
+        kind: FrameKind::Line,
     });
 }
 
@@ -992,8 +992,14 @@ fn draws(block: &BlockRecord) -> bool {
 }
 
 /// Lists the border box of `block` on this page, its top at `y` but for its
-/// relative offset.
+/// relative offset. A record that is neither a box nor drawn stands for one that is
+/// in another flow, and is listed there.
 fn frame_box(block: &BlockRecord, y: f64, height: f64, out: &mut Page) {
+    let kind = match block.order {
+        Some(order) => FrameKind::Box { order },
+        None if block.painted => FrameKind::Drawing,
+        None => return,
+    };
     if let Some(frames) = &mut out.frames {
         frames.push(FrameFragment {
             x: block.x,
@@ -1001,7 +1007,7 @@ fn frame_box(block: &BlockRecord, y: f64, height: f64, out: &mut Page) {
             width: block.width,
             height: height.max(0.0),
             anchor: block.anchor,
-            line: false,
+            kind,
         });
     }
 }

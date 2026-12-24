@@ -539,8 +539,9 @@ pub struct Page {
     /// empty one and one its margins set apart included, since a line places
     /// every atomic box it holds, painted or not.
     pub atomics: Vec<AtomicFragment>,
-    /// Every box and every line box of this page, painted or not, where the
-    /// caller asked for them ([`Options::framed`]); `None` where it did not.
+    /// Every box and every line box of this page, painted or not, and what is
+    /// drawn that is neither, where the caller asked for them
+    /// ([`Options::framed`]); `None` where it did not.
     pub frames: Option<Vec<FrameFragment>>,
 }
 
@@ -548,7 +549,7 @@ pub struct Page {
 ///
 /// What an `overflow` above it clips away whole has none, being nowhere on the
 /// page, and neither has a box of no height with nothing in it, which the flow
-/// has no place for.
+/// has no place for, or a column of a table, whose cells have theirs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FrameFragment {
     /// The left edge: a box's border edge, or where the first thing on a line
@@ -562,10 +563,27 @@ pub struct FrameFragment {
     /// How high it is on this page.
     pub height: f64,
     /// The [`BoxNode::anchor`] of the box, or of the innermost box with one
-    /// that the line is in.
+    /// that the line is in, or of the box that something is drawn for.
     pub anchor: Option<u32>,
-    /// Whether it is a line box.
-    pub line: bool,
+    /// What it is.
+    pub kind: FrameKind,
+}
+
+/// What a [`FrameFragment`] is of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameKind {
+    /// A box, or the part of it on this page or in one column.
+    Box {
+        /// The same for each part of one box, and less for a box than for any
+        /// that is in it: a box and the box of its `::before` have one
+        /// [`BoxNode::anchor`] between them where the caller gives them one.
+        order: usize,
+    },
+    /// A line box.
+    Line,
+    /// Something drawn for a box that is none itself: a rule between columns, a
+    /// column's background in one of its cells, the bar of a fraction.
+    Drawing,
 }
 
 /// A block box's decoration on one page.

@@ -133,7 +133,7 @@ use tinker_pdf_layout::metrics::{
 };
 use tinker_pdf_layout::{
     BackgroundLayer, BoxFragment, BoxNode, ClipFragment, Content, Embedding, EmbeddingKind,
-    MathRun, Page as LayoutPage, ReplacedFragment, TextRun,
+    FrameKind, MathRun, Page as LayoutPage, ReplacedFragment, TextRun,
 };
 use tinker_pdf_shape::bidi::{
     drawn_direction, order_units, reorder, BaseDirection, Level, Paragraph,
@@ -5005,11 +5005,12 @@ impl OnPage<'_> {
         let mut past = [0.0f64; 4];
         for frame in laid.frames.iter().flatten() {
             let nothing = frame.width <= 0.0 || frame.height <= 0.0;
-            if nothing || (!frame.line && frame.anchor.is_some() && frame.anchor == root) {
+            let line = frame.kind == FrameKind::Line;
+            if nothing || (!line && frame.anchor.is_some() && frame.anchor == root) {
                 continue;
             }
             let place = [frame.x, frame.y, frame.width, frame.height];
-            for (x, y) in self.shown(frame.anchor, frame.line, place) {
+            for (x, y) in self.shown(frame.anchor, line, place) {
                 let sides = [-x, -y, x - width, y - height];
                 for (past, side) in past.iter_mut().zip(sides) {
                     *past = past.max(side);
@@ -10595,21 +10596,26 @@ fn decorate(page: &mut PageBuilder, run: &TextRun, frame: &Frame, end_px: f64) {
 /// operator that has grown.
 #[must_use]
 pub fn run_rect(run: &TextRun, frame: &Frame) -> (f64, f64, f64, f64) {
-    let size = run.font_size * PX_TO_PT;
     let baseline = frame.y(run.y);
-    let (below, above) = match &run.math {
-        Some(MathRun::Rule { height }) => (0.0, height * PX_TO_PT),
-        Some(MathRun::Grown {
-            ascent, descent, ..
-        }) => (descent * PX_TO_PT, ascent * PX_TO_PT),
-        Some(MathRun::Text) | None => (size * 0.25, size * 0.85),
-    };
+    let (below, above) = run_reach(run);
     (
         frame.x(run.x),
         baseline - below,
         frame.x(run.x) + run.width * PX_TO_PT,
         baseline + above,
     )
+}
+
+/// How far below its baseline and above it [`run_rect`] has a run reach, in points.
+pub(crate) fn run_reach(run: &TextRun) -> (f64, f64) {
+    let size = run.font_size * PX_TO_PT;
+    match &run.math {
+        Some(MathRun::Rule { height }) => (0.0, height * PX_TO_PT),
+        Some(MathRun::Grown {
+            ascent, descent, ..
+        }) => (descent * PX_TO_PT, ascent * PX_TO_PT),
+        Some(MathRun::Text) | None => (size * 0.25, size * 0.85),
+    }
 }
 
 /// Where a link goes, from an `href` that has already been classified.

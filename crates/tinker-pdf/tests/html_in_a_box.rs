@@ -14,6 +14,7 @@ mod written_support;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use epub_support::typeface::Face;
 use pagination_support::{content, drawn, report, saved, SIZE};
 use render_support::{ink, pixel, raw_pdf, raw_stream, same_picture};
 use tinker_pdf::epub::read::{Resources, Unavailable};
@@ -64,7 +65,14 @@ fn serif() -> Vec<u8> {
     std::fs::read(path).expect("a committed face")
 }
 
-/// A picture of four colours, two of them seen through.
+/// A face whose letters are all half an em wide, and reach eight tenths of one above
+/// the baseline and two below it.
+fn plain() -> Vec<u8> {
+    let covers: String = (' '..='~').collect();
+    Face::new("Plain", &covers).build()
+}
+
+/// A picture of four colours.
 fn seal() -> Vec<u8> {
     let mut builder = DocumentBuilder::new();
     builder.add_page(8.0, 4.0, |page| {
@@ -86,6 +94,7 @@ impl Resources for Shelf {
         let bytes = match reference {
             "box.css" => SHEET.as_bytes().to_vec(),
             "serif.ttf" => serif(),
+            "plain.ttf" => plain(),
             "seal.png" => seal(),
             _ => return Err(Unavailable::Missing),
         };
@@ -376,6 +385,264 @@ fn what_does_not_fit_is_made_smaller() {
     assert!(laid.expect("it is laid out").scale() < 1.0);
     let once = ["box.css", "seal.png", "serif.ttf"].map(|name| (name.to_owned(), 1));
     assert_eq!(shelf.asked, BTreeMap::from(once));
+}
+
+/// **What is past an edge of the box is told of, and how far, and nothing else is.**
+/// What is as high as the box has nothing past it, and with a line more a line. What
+/// is made to fit has none, and what is as small as it may be has what is left, as
+/// large as it is on the page.
+#[test]
+fn overflow_is_reported_exactly() {
+    let how = HtmlBox::new([20.0, 20.0, 220.0, 110.0]);
+    let small = HtmlBox {
+        least_scale: 0.5,
+        ..how.clone()
+    };
+    let past = |how: &HtmlBox, markup: &str, css: &str| laid(how, markup, css).overflow();
+    let none = [0.0; 4];
+    assert_eq!(past(&how, &lines(6), LINES), none);
+    assert_eq!(past(&how, &lines(7), LINES), [0.0, 15.0, 0.0, 0.0]);
+    assert_eq!(past(&small, &lines(12), LINES), none);
+    assert_eq!(past(&small, &lines(14), LINES), [0.0, 15.0, 0.0, 0.0]);
+
+    // The box is 120 CSS pixels high, and 200 points wide.
+    let cases = [
+        ("height: 120px", "", none),
+        ("height: 60px; margin-bottom: 80px", "", none),
+        (
+            "height: 60px; padding-bottom: 80px",
+            "",
+            [0.0, 15.0, 0.0, 0.0],
+        ),
+        (
+            "height: 60px; border-bottom: 80px solid",
+            "",
+            [0.0, 15.0, 0.0, 0.0],
+        ),
+        ("height: 9px; width: 300px", "", [0.0, 0.0, 25.0, 0.0]),
+        (
+            "height: 10px; width: 10px; position: absolute; left: -20px; top: -8px",
+            "",
+            [15.0, 0.0, 0.0, 6.0],
+        ),
+        (
+            "height: 9px; position: relative; top: -4px",
+            "",
+            [0.0, 0.0, 0.0, 3.0],
+        ),
+        (
+            "height: 9px; transform: translateX(-8px)",
+            "",
+            [6.0, 0.0, 0.0, 0.0],
+        ),
+        (
+            "height: 120px; outline: 9px solid; box-shadow: 0 0 9px 9px",
+            "",
+            none,
+        ),
+        // What is past the edge of what it is in, and is cut there or is not.
+        (
+            "height: 60px; overflow: hidden",
+            "height: 400px; width: 900px",
+            none,
+        ),
+        ("height: 60px", "height: 124px", [0.0, 3.0, 0.0, 0.0]),
+        // A picture and a word, which are on lines.
+        (
+            "height: 60px",
+            "margin-left: 280px; white-space: nowrap",
+            [0.0, 0.0, 40.0, 0.0],
+        ),
+    ];
+    let sheet = "@font-face { font-family: Plain; src: url(plain.ttf) }
+        * { margin: 0 } body { font-family: Plain; font-size: 20px; line-height: 20px }";
+    for (outer, inner, expected) in cases {
+        let word = if inner.contains("nowrap") { "aaaa" } else { "" };
+        let markup = format!(
+            r#"<html><body><div style="{outer}"><div style="{inner}">{word}</div></div></body></html>"#
+        );
+        let found = past(&how, &markup, sheet);
+        let off = found.iter().zip(expected).map(|(a, b)| (a - b).abs());
+        assert!(off.fold(0.0, f64::max) < 1e-9, "{markup}: {found:?}");
+    }
+    // The margin after the last box is in the root element, and shows there where that
+    // has a border.
+    let markup =
+        r#"<html><body><div style="height: 60px; margin-bottom: 80px"></div></body></html>"#;
+    let bordered = format!("{sheet} html {{ border-bottom: 4px solid }}");
+    assert_eq!(past(&how, markup, &bordered), [0.0, 18.0, 0.0, 0.0]);
+}
+
+/// The rectangles of the elements of `laid` that have an `id`, in points from the lower
+/// left corner of the box.
+fn places(laid: &LaidHtml) -> Vec<(String, Vec<[f64; 4]>)> {
+    let mut places = Vec::new();
+    laid.elements(|element| {
+        if let Some(id) = element.id() {
+            places.push((id.to_owned(), element.rects().to_vec()));
+        }
+    });
+    places
+}
+
+/// **Each element is told of with where it is**: worked out here in CSS pixels, from
+/// the top left corner of the box, by what the style says, and a letter of ten pixels
+/// on a line of twenty-four.
+#[test]
+fn each_element_is_told_of_where_it_is() {
+    let sheet = "@font-face { font-family: Plain; src: url(plain.ttf) }
+        * { margin: 0; padding: 0 }
+        body { font-family: Plain; font-size: 20px; line-height: 24px }
+        table { border-spacing: 0 } #before::before { content: 'q'; display: block }
+        #before::after { content: ''; position: absolute; left: 1px; top: 1px; width: 9px }";
+    let markup = r##"
+<div id="top" style="height: 40px; width: 100px; margin-left: 20px; border: 4px solid"></div>
+<p id="words" style="width: 152px">aaaa bbbb <b id="bold">cccc <i id="lean">dddd</i></b> eeee</p>
+<p id="line">a <a id="link" href="#top"><img id="seal" src="seal.png"
+style="width: 40px; height: 20px"> b</a></p>
+<table id="table"><tr id="row"><td id="cell" style="width: 60px; height: 30px">x</td>
+<td id="next">y</td></tr></table>
+<div id="none" style="display: none">n</div><div id="empty"></div><span id="nothing"></span>
+<div id="cut" style="height: 12px; overflow: hidden"><div id="long" style="height: 90px"></div>
+<div id="gone" style="height: 5px"></div></div>
+<div id="before">r</div>
+<div id="moved" style="position: absolute; left: 200px; top: 200px; width: 60px; height: 20px;
+transform: translate(-20px, -40px) scale(2)"></div>
+<div style="position: absolute; left: 100px; top: 0; width: 220px; column-count: 2;
+column-gap: 20px; column-rule: 2px solid"><p id="flowing">aaaa aaaa aaaa aaaa</p></div>"##;
+    let how = HtmlBox::new([30.0, 40.0, 270.0, 220.0]);
+    // From the left to the right, and from the top down.
+    let expected: [(&str, &[[f64; 4]]); 14] = [
+        ("top", &[[20.0, 128.0, 0.0, 48.0]]),
+        ("words", &[[0.0, 152.0, 48.0, 96.0]]),
+        (
+            "bold",
+            &[[100.0, 140.0, 49.0, 71.0], [0.0, 40.0, 73.0, 95.0]],
+        ),
+        ("lean", &[[0.0, 40.0, 73.0, 95.0]]),
+        // The picture stands on the line, and makes it two pixels higher.
+        ("line", &[[0.0, 320.0, 96.0, 122.0]]),
+        ("link", &[[20.0, 80.0, 96.0, 121.0]]),
+        ("seal", &[[20.0, 60.0, 96.0, 116.0]]),
+        ("table", &[[0.0, 70.0, 122.0, 152.0]]),
+        ("row", &[[0.0, 70.0, 122.0, 152.0]]),
+        ("cell", &[[0.0, 60.0, 122.0, 152.0]]),
+        ("next", &[[60.0, 70.0, 122.0, 152.0]]),
+        ("cut", &[[0.0, 320.0, 152.0, 164.0]]),
+        ("long", &[[0.0, 320.0, 152.0, 164.0]]),
+        ("before", &[[0.0, 320.0, 164.0, 212.0]]),
+    ];
+    let more: [(&str, &[[f64; 4]]); 2] = [
+        ("moved", &[[150.0, 270.0, 150.0, 190.0]]),
+        (
+            "flowing",
+            &[[100.0, 200.0, 0.0, 24.0], [220.0, 320.0, 0.0, 24.0]],
+        ),
+    ];
+    let expected: Vec<_> = expected.into_iter().chain(more).collect();
+    let laid_out = laid(&how, markup, sheet);
+    assert_eq!(laid_out.overflow(), [0.0; 4]);
+    let found = places(&laid_out);
+    let names = |of: &[(String, Vec<[f64; 4]>)]| -> Vec<String> {
+        of.iter().map(|(name, _)| name.clone()).collect()
+    };
+    let wanted: Vec<&str> = expected.iter().map(|(name, _)| *name).collect();
+    assert_eq!(names(&found), wanted);
+    for ((name, found), (_, expected)) in found.iter().zip(&expected) {
+        assert_eq!(found.len(), expected.len(), "{name}: {found:?}");
+        for (found, [left, right, top, bottom]) in found.iter().zip(*expected) {
+            let expected = [
+                left * 0.75,
+                180.0 - bottom * 0.75,
+                right * 0.75,
+                180.0 - top * 0.75,
+            ];
+            let off = found.iter().zip(expected).map(|(a, b)| (a - b).abs());
+            assert!(
+                off.fold(0.0, f64::max) < 1e-6,
+                "{name}: {found:?} for {expected:?}"
+            );
+        }
+    }
+    // The elements round them have names and attributes, and no id.
+    let mut others = Vec::new();
+    laid_out.elements(|element| {
+        if let Some(href) = element.attribute("href") {
+            assert_eq!((element.name(), href), ("a", "#top"));
+        }
+        if element.id().is_none() {
+            others.push(element.name().to_owned());
+        }
+    });
+    assert_eq!(others, ["html", "body", "tbody", "div"]);
+}
+
+/// **It is where it is drawn**, whatever makes the box smaller and turns it: each
+/// element's colour is on the page in the rectangle that is told of it, and nowhere
+/// else.
+#[test]
+fn each_element_is_drawn_where_it_is_told_of() {
+    let markup = r#"
+<div style="background: #102030; width: 80px; height: 40px; margin: 8px 16px"></div>
+<table><tr><td style="background: #203040; width: 64px; height: 24px"></td>
+<td style="background: #304050; width: 32px"></td></tr></table>
+<div style="background: #405060; position: absolute; left: 160px; top: 64px; width: 48px;
+height: 16px; transform: rotate(90deg)"></div>
+<div style="background: #506070; margin-top: 16px; width: 144px; height: 200px;
+overflow: hidden"><div style="background: #607080; margin: 8px; width: 200px;
+height: 24px"></div></div>
+<div style="position: absolute; top: 0; left: 0; width: 1px; height: 480px"></div>"#;
+    let sheet = "* { margin: 0; padding: 0 } table { border-spacing: 0 }";
+    let document = report("a page to put a box on", 1, false);
+    // A box 240 points wide and 180 high, as it is on the page upright and on its side:
+    // what is 480 pixels high fits it at half its size.
+    let (wide, high) = ([30.0, 40.0, 270.0, 220.0], [60.0, 10.0, 240.0, 250.0]);
+    for (least, quarters) in [(1.0, 0), (0.5, 0), (0.5, 1), (0.5, 2), (1.0, 3)] {
+        let on_page = if quarters % 2 == 0 { wide } else { high };
+        let mut how = HtmlBox::new(on_page).turned(quarters);
+        assert_eq!(how.rect, wide);
+        how.least_scale = least;
+        let laid = laid(&how, markup, sheet);
+        assert_eq!(laid.scale(), least);
+        let page = drawn(&placed("a page of colours", &document, &laid, 0), 0);
+        let up = f64::from(page.height);
+        let mut told = 0;
+        laid.elements(|element| {
+            let style = element.attribute("style").unwrap_or_default();
+            let Some(colour) = style.strip_prefix("background: #") else {
+                return;
+            };
+            let part = |at: usize| u8::from_str_radix(&colour[at..at + 2], 16).expect("a colour");
+            let colour = (part(0), part(2), part(4));
+            let [[left, bottom, right, top]] = *element.rects() else {
+                panic!("one rectangle for {style}: {:?}", element.rects());
+            };
+            let corners = [(left, bottom), (right, top)].map(|corner| laid.on_page(corner));
+            let [(a, b), (c, d)] = corners.map(|(x, y)| (x.round(), y.round()));
+            // What is past the edge of the box is cut there.
+            let [left, bottom, right, top] = on_page;
+            let expected = [
+                a.min(c).max(left),
+                up - b.max(d).min(top),
+                a.max(c).min(right),
+                up - b.min(d).max(bottom),
+            ];
+            let mut found = [u32::MAX, u32::MAX, 0, 0];
+            for (x, y) in (0..page.height).flat_map(|y| (0..page.width).map(move |x| (x, y))) {
+                if pixel(&page, x, y) == colour {
+                    let [left, top, right, bottom] = found;
+                    found = [left.min(x), top.min(y), right.max(x + 1), bottom.max(y + 1)];
+                }
+            }
+            assert_eq!(
+                found.map(f64::from),
+                expected,
+                "{style}, turned by {quarters}"
+            );
+            told += 1;
+        });
+        assert_eq!(told, 6);
+    }
 }
 
 /// What is longer than the box is cut at its edge, and what it says of itself is
