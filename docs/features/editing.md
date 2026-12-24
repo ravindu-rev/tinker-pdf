@@ -3418,9 +3418,14 @@ annotation that stays upright on a page that is shown turned (`/NoRotate`) is
 seen turned about the upper left corner of its `/Rect`, and its appearance
 loses what a rectangle covers there and what one covers where `/Rect` puts it,
 as a viewer that does not read the flag shows it
-(`an_appearance_that_stays_upright_is_cut_where_it_is_seen`); one that keeps
-its size however far a viewer zooms (`/NoZoom`) is measured in the size it has
-at magnification 1. The annotation is rewritten rather than removed
+(`an_appearance_that_stays_upright_is_cut_where_it_is_seen`). One that keeps
+its size however far a viewer zooms (`/NoZoom`) is seen at every size of the page's
+about that corner, and loses what a rectangle covers at **any** zoom: all of it that
+lies in the direction the rectangle is in from the corner, however far off that is, and
+the whole of it where the rectangle is over the corner itself, into which it shrinks as
+a viewer zooms in. A sticky note is both, whatever its flags say (12.5.6.4)
+(`an_appearance_that_keeps_its_size_is_cut_where_any_zoom_shows_it`). The annotation is
+rewritten rather than removed
 (`redact.rs`'s `appearance_streams`, every test
 read back flattened, by extraction, and by ink).
 

@@ -28,11 +28,15 @@ use crate::drawers::Way;
 /// The root is the page's content, an annotation's appearance or a tiling pattern's cell.
 /// The page's content is seen as it is. An appearance that stands upright on a page that
 /// is shown turned (12.5.3, `/NoRotate`) is seen where its `/Rect` puts it and turned
-/// beside there, and a cell at every tile of its lattice (8.7.3.1). Each is one stream
-/// however often it is seen, so what is under a rectangle at any of those places is cut.
+/// beside there, one that keeps its size however far the page is zoomed (`/NoZoom`) at
+/// every size there is of the page's, and a cell at every tile of its lattice (8.7.3.1).
+/// Each is one stream however often it is seen, so what is under a rectangle at any of
+/// those places is cut.
 pub(super) struct Frame {
     /// The root's space to the page's, at each place it is seen at.
     views: Vec<Matrix>,
+    /// The point of the page about which it is seen there at every size, where it is.
+    about: Option<(f64, f64)>,
     areas: Rc<[Rect]>,
 }
 
@@ -41,6 +45,7 @@ impl Frame {
     pub(super) fn page(areas: &[Redaction]) -> Frame {
         Frame {
             views: vec![Matrix::IDENTITY],
+            about: None,
             areas: areas.iter().map(Redaction::rect).collect(),
         }
     }
@@ -55,7 +60,15 @@ impl Frame {
     pub(super) fn covers(&self, quad: &[(f64, f64); 4]) -> bool {
         self.views.iter().any(|view| {
             let quad = quad.map(|(x, y)| view.apply(x, y));
-            self.areas.iter().any(|area| quad_meets_rect(&quad, *area))
+            self.is_under(&quad)
+        })
+    }
+
+    /// Whether the quadrilateral `quad` of the page is under a rectangle.
+    fn is_under(&self, quad: &[(f64, f64); 4]) -> bool {
+        self.areas.iter().any(|area| match self.about {
+            None => quad_meets_rect(quad, *area),
+            Some(point) => meets_at_some_size(quad, *area, point),
         })
     }
 
@@ -70,14 +83,35 @@ impl Frame {
             if placed.is_turned() {
                 return !self.areas.is_empty();
             }
-            let x0 = placed.e.min(placed.e + placed.a);
-            let x1 = placed.e.max(placed.e + placed.a);
-            let y0 = placed.f.min(placed.f + placed.d);
-            let y1 = placed.f.max(placed.f + placed.d);
-            let under = |a: &Rect| x1 > a.x0 && x0 < a.x1 && y1 > a.y0 && y0 < a.y1;
-            self.areas.iter().any(under)
+            let (x0, x1) = (placed.e, placed.e + placed.a);
+            let (y0, y1) = (placed.f, placed.f + placed.d);
+            self.is_under(&[(x0, y0), (x1, y0), (x1, y1), (x0, y1)])
         })
     }
+}
+
+/// Whether `quad` is over `area` at some size about `point`, every one of which it is
+/// seen at.
+///
+/// It is unless a line through the point has the one on this side of it and the other on
+/// that; and where there is such a line, there is one through a corner of either.
+fn meets_at_some_size(quad: &[(f64, f64); 4], area: Rect, point: (f64, f64)) -> bool {
+    // Two of these are multiplied, and are finite then.
+    let far = |at: f64| at.clamp(-1e100, 1e100);
+    let from_point = |(x, y): (f64, f64)| (far(x - point.0), far(y - point.1));
+    let Rect { x0, y0, x1, y1 } = area;
+    let quad = quad.map(from_point);
+    let area = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(from_point);
+    let sides = |shape: &[(f64, f64); 4], line: (f64, f64)| {
+        let across = shape.map(|(x, y)| line.0 * y - line.1 * x);
+        let is_left = across.iter().all(|at| *at >= 0.0);
+        (is_left, across.iter().all(|at| *at <= 0.0))
+    };
+    let parts = |line: &(f64, f64)| {
+        let (quad, area) = (sides(&quad, *line), sides(&area, *line));
+        *line != (0.0, 0.0) && ((quad.0 && area.1) || (quad.1 && area.0))
+    };
+    !quad.iter().chain(&area).any(parts)
 }
 
 /// A stream the page draws, as it was before anything was written: a form, a soft mask's
@@ -203,6 +237,10 @@ struct Placing<'a> {
     kind: Kind,
 }
 
+/// What a [`Frame`] is seen at, bit for bit, as a placement is told from another: its
+/// views and the point it is seen about.
+type ViewsKey = (Vec<PlacementKey>, Option<(u64, u64)>);
+
 /// The [`Frame`] of the page's content.
 pub(super) const PAGE: usize = 0;
 /// The one whose rectangle is all there is, for what cannot be measured.
@@ -224,7 +262,7 @@ pub(super) struct Walk {
     placed: HashMap<(u32, PlacementKey, usize), usize>,
     /// The frames met, each once.
     pub(super) frames: Vec<Frame>,
-    by_views: HashMap<Vec<PlacementKey>, usize>,
+    by_views: HashMap<ViewsKey, usize>,
     /// Images already scrubbed, so one image is reported once however many
     /// placements asked for it.
     scrubbed: HashSet<u32>,
@@ -250,18 +288,24 @@ impl Walk {
             nodes: Vec::new(),
             placed: HashMap::new(),
             frames: vec![Frame::page(areas), Frame::page(&[everything])],
-            by_views: HashMap::from([(vec![placement_key(Matrix::IDENTITY)], PAGE)]),
+            by_views: HashMap::from([((vec![placement_key(Matrix::IDENTITY)], None), PAGE)]),
             scrubbed: HashSet::new(),
             held: 0,
         }
     }
 
-    /// The frame of a root that is seen at each of `views`.
-    fn frame(&mut self, views: Vec<Matrix>) -> usize {
+    /// The frame of a root that is seen at each of `views`, and at every size there about
+    /// the point `about`, where there is one.
+    fn frame(&mut self, views: Vec<Matrix>, about: Option<(f64, f64)>) -> usize {
         let key = views.iter().map(|view| placement_key(*view)).collect();
+        let key = (key, about.map(|(x, y)| (x.to_bits(), y.to_bits())));
         let areas = Rc::clone(&self.frames[PAGE].areas);
         *self.by_views.entry(key).or_insert_with(|| {
-            self.frames.push(Frame { views, areas });
+            self.frames.push(Frame {
+                views,
+                about,
+                areas,
+            });
             self.frames.len() - 1
         })
     }
@@ -340,7 +384,8 @@ impl Walk {
     /// which is where this engine's renderer has it, and a reader that anchors every one
     /// to the page's own space draws the cell there instead: the cell is measured at
     /// both. One with more than [`MAX_PLACEMENTS`] tiles under the rectangles, or that no
-    /// lattice can be placed for, is cut as if it were under one whole, and named.
+    /// lattice can be placed for, is cut as if it were under one whole, and named; and so
+    /// is one whose lattice is seen at every size, with what paints with it.
     fn cell(
         &mut self,
         editor: &mut DocumentEditor,
@@ -362,6 +407,7 @@ impl Walk {
             bases.extend(painter.views.iter().map(|view| within.ctm.then(*view)));
         }
         let entry = self.streams.get_mut(index)?;
+        let lattice = lattice.filter(|_| painter.about.is_none());
         let (views, is_measured) = lattice.map_or((Vec::new(), false), |lattice| {
             lattice.tiles(&bases, &painter.areas, &mut entry.tiles)
         });
@@ -382,7 +428,7 @@ impl Walk {
             at: Within {
                 ctm: Matrix::IDENTITY,
                 frame: match is_measured {
-                    true => self.frame(views),
+                    true => self.frame(views, None),
                     false => EVERYTHING,
                 },
                 depth: Depth {
@@ -398,8 +444,8 @@ impl Walk {
         self.enter(editor, placing, report)
     }
 
-    /// Enters one annotation appearance as a placement of its form, seen where `turn`
-    /// turns it too.
+    /// Enters one annotation appearance as a placement of its form, on a page that is
+    /// shown turned by `rotation`.
     ///
     /// Its scope is the page's resources, for an appearance that has none of
     /// its own (8.10.1), and its name — for a report that has to name it — is
@@ -408,7 +454,7 @@ impl Walk {
         &mut self,
         editor: &mut DocumentEditor,
         appearance: &AppearanceAt,
-        turn: Matrix,
+        rotation: u16,
         page_resources: &Dict,
         report: &mut RedactionReport,
     ) -> Option<usize> {
@@ -418,10 +464,7 @@ impl Walk {
             name.push(b'/');
             name.extend_from_slice(&editor.document().name_bytes(state).unwrap_or_default());
         }
-        let mut views = vec![Matrix::IDENTITY];
-        if turn != Matrix::IDENTITY {
-            views.push(turn);
-        }
+        let frame = self.frame(appearance.views(rotation), appearance.seen_about());
         let placing = Placing {
             reference: appearance.stream,
             dict: appearance.dict.clone(),
@@ -430,7 +473,7 @@ impl Walk {
             scope: page_resources,
             at: Within {
                 ctm: appearance.matrix.then(appearance.fit),
-                frame: self.frame(views),
+                frame,
                 depth: Depth::default(),
             },
             kind: Kind::Form,
@@ -573,5 +616,90 @@ impl Walk {
             placement.children = children;
         }
         Some(node)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `quad` at `size` times its own about `point`.
+    fn sized(quad: &[(f64, f64); 4], point: (f64, f64), size: f64) -> [(f64, f64); 4] {
+        quad.map(|(x, y)| {
+            let (x, y) = (x - point.0, y - point.1);
+            (point.0 + x * size, point.1 + y * size)
+        })
+    }
+
+    /// What is over a rectangle at one of many sizes is over it at some, wherever the
+    /// two and the point are; and one that is over it at some is at one of those, but
+    /// where it only grazes it.
+    #[test]
+    fn what_keeps_its_size_is_over_a_rectangle_at_some_zoom() {
+        // A generator of the test's own (SplitMix64), for the same shapes everywhere.
+        let mut state = 7u64;
+        let mut next = |most: u64| {
+            state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            ((z ^ (z >> 31)) % most) as f64
+        };
+        let (mut over, mut grazed) = (0, 0);
+        for _ in 0..400 {
+            let point = (next(100), next(100));
+            let (x, y, w, h) = (next(100), next(100), 1.0 + next(30), 1.0 + next(30));
+            let slant = next(20) - 10.0;
+            let quad = [
+                (x, y),
+                (x + w, y),
+                (x + w + slant, y + h),
+                (x + slant, y + h),
+            ];
+            let (x0, y0) = (next(100), next(100));
+            let area = Rect {
+                x0,
+                y0,
+                x1: x0 + 1.0 + next(30),
+                y1: y0 + 1.0 + next(30),
+            };
+            let mut size = 1e-2;
+            let mut is_seen = false;
+            while size < 2e2 {
+                is_seen |= quad_meets_rect(&sized(&quad, point, size), area);
+                size *= 1.002;
+            }
+            let meets = meets_at_some_size(&quad, area, point);
+            assert!(meets || !is_seen, "{quad:?} {area:?} {point:?}");
+            over += usize::from(is_seen);
+            grazed += usize::from(meets && !is_seen);
+        }
+        assert!(over > 100 && over < 300, "both are met: {over}");
+        assert!(grazed < 10, "{grazed}");
+    }
+
+    /// The edges of that: a rectangle beside the point, one that begins where the way to
+    /// the shape ends, one round the point, and ones that have no end.
+    #[test]
+    fn a_rectangle_is_met_in_the_direction_it_is_in() {
+        let quad = [(10.0, -20.0), (30.0, -20.0), (30.0, -10.0), (10.0, -10.0)];
+        let meets = |x0: f64, y0: f64, x1: f64, y1: f64| {
+            let area = Redaction {
+                area: Rect { x0, y0, x1, y1 },
+                mark: false,
+            };
+            meets_at_some_size(&quad, area.rect(), (0.0, 0.0))
+        };
+        assert!(meets(100.0, -100.0, 110.0, -90.0), "far down the way to it");
+        assert!(meets(0.5, -0.6, 0.6, -0.5), "and near");
+        assert!(!meets(-10.0, -100.0, 0.0, 100.0), "left of the point");
+        assert!(!meets(0.0, 0.0, 100.0, 100.0), "above it");
+        assert!(!meets(300.0, -100.0, 400.0, 0.0), "touched at a corner");
+        assert!(meets(299.0, -100.0, 400.0, 0.0));
+        assert!(meets(-1.0, -1.0, 1.0, 1.0), "all of it shrinks into this");
+        let (below, end) = (f64::NEG_INFINITY, f64::INFINITY);
+        assert!(!meets(below, below, 0.0, end));
+        assert!(!meets(below, 0.0, end, end));
+        assert!(meets(200.0, below, end, end));
     }
 }

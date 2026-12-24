@@ -132,7 +132,7 @@ use tinker_pdf_cos::{
 };
 
 use crate::annotations::AnnotationFlags;
-use crate::annots::Placement;
+use crate::annots::{flags_of, Placement};
 use crate::drawers::{Drawers, Way};
 use cells::resolve_tiling_cell;
 use overlay::marks;
@@ -684,10 +684,7 @@ fn apply_reading(
     let rotation = editor.page_rotation(page).unwrap_or(0);
     let shown: Vec<Option<usize>> = appearances
         .iter()
-        .map(|appearance| {
-            let turn = appearance.turn(rotation);
-            walk.appearance(editor, appearance, turn, &resources, &mut report)
-        })
+        .map(|appearance| walk.appearance(editor, appearance, rotation, &resources, &mut report))
         .collect();
 
     let mut settling = Settling {
@@ -1831,27 +1828,35 @@ pub(crate) struct AppearanceAt {
     /// `/Matrix`, onto the page. The walk composes the two, as it does for any
     /// form.
     fit: Matrix,
-    /// The `/Rect` of one that stays upright on a page that is shown turned (12.5.3,
-    /// `/NoRotate`), about whose upper left corner it is turned there.
-    upright: Option<Rect>,
+    /// The `/Rect` that is, whose upper left corner is what the flags leave in place.
+    rect: Rect,
+    /// The annotation's, as the renderer reads them ([`flags_of`]).
+    flags: AnnotationFlags,
 }
 
 impl AppearanceAt {
-    /// What turns it after `fit` on a page that is shown turned by `rotation`, as the
-    /// renderer turns it ([`Placement::matrix`]).
-    fn turn(&self, rotation: u16) -> Matrix {
-        let placement = Placement::new(1.0, rotation);
-        let turn = self
-            .upright
-            .and_then(|rect| placement.matrix(rect, false, true));
-        turn.map_or(Matrix::IDENTITY, |turn| Matrix {
-            a: turn.a,
-            b: turn.b,
-            c: turn.c,
-            d: turn.d,
-            e: turn.e,
-            f: turn.f,
-        })
+    /// Where it is seen after `fit` on a page that is shown turned by `rotation`: where
+    /// `/Rect` puts it, as a viewer that reads no flags has it, and, where it stays upright
+    /// (12.5.3, `/NoRotate`), turned as the renderer turns it ([`Placement::matrix`]).
+    fn views(&self, rotation: u16) -> Vec<Matrix> {
+        let turned = Placement::new(1.0, rotation);
+        let turned = turned.matrix(self.rect, false, self.flags.no_rotate());
+        let turned = turned.map(|turned| Matrix {
+            a: turned.a,
+            b: turned.b,
+            c: turned.c,
+            d: turned.d,
+            e: turned.e,
+            f: turned.f,
+        });
+        std::iter::once(Matrix::IDENTITY).chain(turned).collect()
+    }
+
+    /// The point about which it is seen at every size there is, each the one it has at one
+    /// magnification, where it keeps its own at all of them (12.5.3, `/NoZoom`).
+    fn seen_about(&self) -> Option<(f64, f64)> {
+        let is_kept = self.flags.no_zoom();
+        is_kept.then(|| Placement::pivot(self.rect))
     }
 }
 
@@ -1891,8 +1896,7 @@ pub(crate) fn appearances_on(editor: &DocumentEditor, page: ObjRef) -> Vec<Appea
         let Some(ap) = ap.as_dict() else {
             continue;
         };
-        let flags = Resolve::resolve_key(editor, &annotation, editor.intern(b"F")).as_int();
-        let flags = AnnotationFlags::from_raw(flags.unwrap_or(0));
+        let flags = flags_of(editor, &annotation);
 
         for key in [b"N".as_slice(), b"R", b"D"] {
             let Some(value) = ap.get(editor.intern(key)) else {
@@ -1914,7 +1918,8 @@ pub(crate) fn appearances_on(editor: &DocumentEditor, page: ObjRef) -> Vec<Appea
                     dict,
                     matrix,
                     fit,
-                    upright: flags.no_rotate().then_some(rect),
+                    rect,
+                    flags,
                 });
             }
         }
@@ -8582,6 +8587,136 @@ mod appearance_streams {
                 );
             }
         }
+    }
+
+    /// `area` as it is seen at `size` times its own about `corner`.
+    fn sized(area: Rect, corner: (f64, f64), size: f64) -> Rect {
+        let x = |at: f64| corner.0 + (at - corner.0) * size;
+        let y = |at: f64| corner.1 + (at - corner.1) * size;
+        Rect {
+            x0: x(area.x0),
+            y0: y(area.y0),
+            x1: x(area.x1),
+            y1: y(area.y1),
+        }
+    }
+
+    /// An annotation that keeps its size however far the page is zoomed (12.5.3,
+    /// `/NoZoom`) is seen at every size of the page's about the upper left corner of its
+    /// `/Rect`, and its appearance is cut where any zoom shows it. A sticky note is one,
+    /// and stays upright too, whatever its flags say (12.5.6.4).
+    #[test]
+    fn an_appearance_that_keeps_its_size_is_cut_where_any_zoom_shows_it() {
+        /// Table 165's bit 4.
+        const NO_ZOOM: i64 = 8;
+        for (subtype, flags, rotation) in [
+            (b"FreeText".as_slice(), NO_ZOOM, 0),
+            (b"FreeText", NO_ZOOM | NO_ROTATE, 90),
+            (b"Text", 0, 0),
+            (b"Text", 0, 90),
+        ] {
+            let (doc, font) = page();
+            let mut editor = DocumentEditor::new(doc);
+            assert!(editor.rotate_page(0, rotation));
+            let stream = public_secret(&mut editor, font);
+            let corner = if rotation == 0 {
+                (100.0, 250.0)
+            } else {
+                corner_on(90)
+            };
+            let mut note = cornered(&editor, stream, corner, flags);
+            note.insert(Name::SUBTYPE, Object::Name(editor.intern(subtype)));
+            let note = object(&mut editor, note);
+            annots(&mut editor, vec![note]);
+            let bytes = saved(&editor);
+
+            for magnification in [0.5, 2.0] {
+                let seen = match rotation {
+                    0 => secret_of(corner, 90).0,
+                    _ => secret_of(corner, 90).1,
+                };
+                let seen = sized(seen, corner, 1.0 / magnification);
+                let (view, tall) = match rotation {
+                    0 => (seen, 300.0),
+                    _ => shown(seen, rotation),
+                };
+                let ink = |bytes: Vec<u8>| {
+                    let options = crate::RenderOptions {
+                        magnification,
+                        ..crate::RenderOptions::default()
+                    };
+                    let document = crate::Document::open(bytes).expect("it opens");
+                    ink_in(
+                        &document.page(0).expect("a page").render(&options),
+                        tall,
+                        view,
+                    )
+                };
+                let of = format!("{subtype:?} {rotation} {magnification}");
+                assert!(ink(bytes.clone()) > 10, "SECRET is seen there, {of}");
+                let (after, report) = redact(open(bytes.clone()), &[band(seen)]);
+                assert!(report.glyphs >= 6, "SECRET at the least, {of}");
+                assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+                assert_eq!(ink(after.clone()), 0, "{of}");
+                let streams = all_streams(&CosDocument::open(after).expect("it reopens"));
+                assert!(!literals(&streams).contains("SECRET"), "{streams}");
+            }
+
+            // Above the corner and left of it, turned or not, no zoom shows it, and far off
+            // in the direction the last letters are in one does.
+            let (x, y) = corner;
+            for beside in [area(0.0, y, x, 300.0), area(0.0, 0.0, x - 20.0, y)] {
+                let (_, report) = redact(open(bytes.clone()), &[band(beside)]);
+                assert_eq!(report, RedactionReport::default(), "{subtype:?} {rotation}");
+            }
+            let far = area(x + 200.0, y - 11.0, x + 240.0, y - 1.0);
+            let (after, report) = redact(open(bytes), &[band(far)]);
+            assert!(report.glyphs > 0 && report.glyphs < 6, "{report:?}");
+            let streams = all_streams(&CosDocument::open(after).expect("it reopens"));
+            assert!(literals(&streams).contains("PUBLIC"), "{streams}");
+        }
+    }
+
+    /// The cell of a pattern that such an appearance paints with is seen at every size with
+    /// it, and is cut whole and named.
+    #[test]
+    fn a_cell_an_appearance_that_keeps_its_size_paints_with_is_cut_whole() {
+        let (doc, font) = page();
+        let mut editor = DocumentEditor::new(doc);
+        let bbox = [0.0, 0.0, 400.0, 40.0];
+        let stream = appearance(
+            &mut editor,
+            font,
+            bbox,
+            "/Pattern cs /Fm0 scn 0 0 400 40 re f",
+        );
+        let cell = public_secret(&mut editor, font);
+        for (key, value) in [
+            (b"PatternType".as_slice(), 1),
+            (b"PaintType", 1),
+            (b"TilingType", 1),
+            (b"XStep", 400),
+            (b"YStep", 40),
+        ] {
+            with_entry(&mut editor, cell, key, Object::Int(value));
+        }
+        with_resource(&mut editor, stream, (b"Pattern", b"Fm0"), cell);
+        let note = cornered(&editor, stream, (100.0, 250.0), 8);
+        let note = object(&mut editor, note);
+        annots(&mut editor, vec![note]);
+        let over = band(area(300.0, 200.0, 310.0, 210.0));
+        let (after, report) = redact(open(saved(&editor)), &[over]);
+        assert_eq!(report.glyphs, 13, "{:?}", report.warnings);
+        assert!(
+            matches!(
+                report.warnings[..],
+                [RedactionWarning::PatternOrMask { .. }, ..]
+            ),
+            "{:?}",
+            report.warnings
+        );
+        let streams = all_streams(&CosDocument::open(after).expect("it reopens"));
+        assert!(!literals(&streams).contains("PUBLIC"), "{streams}");
     }
 
     /// `editor`'s `stream` with `what` as `name` in the `kind` of its resources.

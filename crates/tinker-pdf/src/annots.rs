@@ -650,7 +650,10 @@ pub(crate) fn markup_of(
         }
     };
     let within = appearance.bbox.map(|_| appearance.rect);
-    made_for.on(artwork?, within.map(|rect| (rect, flags_of(doc, markup))))
+    made_for.on(
+        artwork?,
+        within.map(|rect| (rect, flags_of(&**doc, markup))),
+    )
 }
 
 /// Why the flags keep `annotation` off a render naming `usage`, read from
@@ -691,7 +694,7 @@ fn is_widget(doc: &CosDocument, annotation: &Dict) -> bool {
 }
 
 /// The annotation's `/Subtype`, as the name's bytes.
-fn subtype(doc: &CosDocument, annotation: &Dict) -> Option<Arc<[u8]>> {
+fn subtype<R: Resolve + ?Sized>(doc: &R, annotation: &Dict) -> Option<Arc<[u8]>> {
     let subtype = doc.resolve_key(annotation, doc.intern(b"Subtype"));
     doc.name_bytes(subtype.as_name()?)
 }
@@ -784,7 +787,7 @@ impl Placement {
             (true, 270) => (0.0, -1.0),
             _ => (1.0, 0.0),
         };
-        let (px, py) = (rect.x0, rect.y1);
+        let (px, py) = Placement::pivot(rect);
         let (a, b, c, d) = (s * cos, s * sin, -s * sin, s * cos);
         // `x' = a x + c y + e` and `y' = b x + d y + f` leave `P` where it is.
         Some(Matrix {
@@ -795,6 +798,12 @@ impl Placement {
             e: px - (a * px + c * py),
             f: py - (b * px + d * py),
         })
+    }
+
+    /// The point [`Placement::matrix`] moves an appearance fitted onto `rect` about,
+    /// whatever the magnification and the rotation are: its upper left corner.
+    pub(crate) fn pivot(rect: Rect) -> (f64, f64) {
+        (rect.x0, rect.y1)
     }
 
     /// The box, as `(x0, y0, x1, y1)` in default user space, that `rect` is
@@ -1053,7 +1062,7 @@ pub(crate) fn blend_of(doc: &CosDocument, annotation: &Dict) -> BlendMode {
 /// `annotation`'s `/F`, every bit clear where it has none, as it is drawn by: a text
 /// annotation, which is a sticky note, has `/NoZoom` and `/NoRotate` whatever it states
 /// (12.5.6.4).
-fn flags_of(doc: &CosDocument, annotation: &Dict) -> AnnotationFlags {
+pub(crate) fn flags_of<R: Resolve + ?Sized>(doc: &R, annotation: &Dict) -> AnnotationFlags {
     let flags = doc.resolve_key(annotation, doc.intern(b"F")).as_int();
     let flags = AnnotationFlags::from_raw(flags.unwrap_or(0));
     let is_note = subtype(doc, annotation).is_some_and(|name| name.as_ref() == b"Text");
