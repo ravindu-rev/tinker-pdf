@@ -211,6 +211,15 @@ pub enum DefectKind {
         /// What the header spells.
         found: ObjRef,
     },
+    /// 7.3.10: the object refers to another by a generation that one is not at,
+    /// which is a reference to nothing and reads as null. This reader goes by
+    /// the number alone.
+    ReferenceGenerationWrong {
+        /// The first such reference in it.
+        to: ObjRef,
+        /// The generation the object of that number is at.
+        held: u16,
+    },
     /// 7.3: re-parsing the object at its own offset needed a repair.
     ObjectRepaired(WarningKind),
 
@@ -424,6 +433,7 @@ impl DefectKind {
             | DefectKind::FreeHeadMissing
             | DefectKind::FreeHeadGeneration { .. }
             | DefectKind::FreeNextNotFree { .. }
+            | DefectKind::ReferenceGenerationWrong { .. }
             | DefectKind::EntryPastSize { .. }
             | DefectKind::ObjectHeaderAbsent
             | DefectKind::ObjectHeaderMismatch { .. }
@@ -505,6 +515,7 @@ impl DefectKind {
             DefectKind::FreeHeadMissing => "free-head-missing",
             DefectKind::FreeHeadGeneration { .. } => "free-head-generation",
             DefectKind::FreeNextNotFree { .. } => "free-next-not-free",
+            DefectKind::ReferenceGenerationWrong { .. } => "reference-generation-wrong",
             DefectKind::EntryPastSize { .. } => "entry-past-size",
             DefectKind::ObjectHeaderAbsent => "object-header-absent",
             DefectKind::ObjectHeaderMismatch { .. } => "object-header-mismatch",
@@ -619,6 +630,11 @@ impl core::fmt::Display for DefectKind {
             DefectKind::EntryPastSize { declared } => {
                 write!(f, "this object is at or above /Size {declared} (Table 15)")
             }
+            DefectKind::ReferenceGenerationWrong { to, held } => write!(
+                f,
+                "a reference to {} {} R names nothing: object {} is at generation {held} (7.3.10)",
+                to.num, to.gen, to.num
+            ),
             DefectKind::ObjectHeaderAbsent => {
                 f.write_str("no N G obj header at the offset the table names (7.5.4)")
             }
@@ -1483,10 +1499,27 @@ impl Validator<'_> {
                 .iter()
                 .flat_map(|section| section.entries.iter().copied()),
         );
+        // The generation each object is at that its entry and its own header
+        // agree on, which is what a reference to it states (7.3.10).
+        let mut held: BTreeMap<u32, u16> = BTreeMap::new();
         for (num, entry) in distinct {
-            if let RawEntry::Offset { offset, gen } = entry {
-                self.entry_header(num, gen, offset);
+            let is_read = merged.get(&num) == Some(&entry);
+            match entry {
+                RawEntry::Offset { offset, gen } => {
+                    if self.entry_header(num, gen, offset) && is_read {
+                        held.insert(num, gen);
+                    }
+                }
+                RawEntry::InStream { .. } if is_read => {
+                    held.insert(num, 0);
+                }
+                _ => {}
             }
+        }
+        if let Some(section) = sections.first() {
+            let mut stated = section.trailer.iter();
+            let astray = stated.find_map(|(_, value)| astray(value, &held, 0));
+            self.references(None, None, astray);
         }
 
         let mut packed: BTreeMap<u32, Vec<(u32, u32)>> = BTreeMap::new();
@@ -1528,7 +1561,7 @@ impl Validator<'_> {
                     }
                 }
                 RawEntry::Offset { offset, gen } => {
-                    if self.body(num, gen, offset) {
+                    if self.body(num, gen, offset, &held) {
                         reached.insert(num);
                     }
                 }
@@ -1541,6 +1574,10 @@ impl Validator<'_> {
                     }
                     for (r, kind) in misplaced.remove(&num).unwrap_or_default() {
                         self.report(Some(r), None, kind);
+                    }
+                    let r = ObjRef::new(num, 0);
+                    if let Ok(object) = self.doc.get(r) {
+                        self.references(Some(r), None, astray(&object, &held, 0));
                     }
                 }
             }
@@ -1595,17 +1632,22 @@ impl Validator<'_> {
     /// at the binary comment six bytes before object 1 opens at Trust with no
     /// warning at all. 7.5.4 says the entry is the offset *of* the object, and
     /// a table of nearly-right offsets is a file that only opens because
-    /// everybody's reader searches.
-    fn entry_header(&mut self, num: u32, gen: u16, offset: u64) {
+    /// everybody's reader searches. Whether it is there.
+    fn entry_header(&mut self, num: u32, gen: u16, offset: u64) -> bool {
         let r = ObjRef::new(num, gen);
-        match header_at(self.buf, offset) {
-            Some(found) if found == r => {}
-            Some(found) => self.report(
-                Some(r),
-                Some(offset),
-                DefectKind::ObjectHeaderMismatch { found },
-            ),
-            None => self.report(Some(r), Some(offset), DefectKind::ObjectHeaderAbsent),
+        let kind = match header_at(self.buf, offset) {
+            Some(found) if found == r => return true,
+            Some(found) => DefectKind::ObjectHeaderMismatch { found },
+            None => DefectKind::ObjectHeaderAbsent,
+        };
+        self.report(Some(r), Some(offset), kind);
+        false
+    }
+
+    /// What [`astray`] found in one object, or in the trailer.
+    fn references(&mut self, r: Option<ObjRef>, offset: Option<u64>, found: Option<(ObjRef, u16)>) {
+        if let Some((to, held)) = found {
+            self.report(r, offset, DefectKind::ReferenceGenerationWrong { to, held });
         }
     }
 
@@ -1613,7 +1655,7 @@ impl Validator<'_> {
     /// the walk reached the object itself there — its stream, which
     /// [`Validator::stream`] decodes as the reader has it, or a body that is
     /// not a stream under the object's own header.
-    fn body(&mut self, num: u32, gen: u16, offset: u64) -> bool {
+    fn body(&mut self, num: u32, gen: u16, offset: u64, held: &BTreeMap<u32, u16>) -> bool {
         let r = ObjRef::new(num, gen);
         let mut sink = WarningSink::new();
         let Some(parsed) = parse_indirect_at(self.buf, offset, self.doc.names_table(), &mut sink)
@@ -1621,6 +1663,7 @@ impl Validator<'_> {
             return false;
         };
         self.repairs(Some(r), sink);
+        self.references(Some(r), Some(offset), astray(&parsed.object, held, 0));
         if parsed.object.as_stream().is_some() {
             self.stream(r, &parsed.object);
             return true;
@@ -3484,6 +3527,26 @@ impl Validator<'_> {
         let parsed = parse_indirect_at(self.buf, offset, self.doc.names_table(), &mut sink)?;
         Some((reference, parsed.object))
     }
+}
+
+/// The first reference in `object` to one that is at another generation, `held` having
+/// the generation of each, and that generation.
+fn astray(object: &Object, held: &BTreeMap<u32, u16>, depth: u32) -> Option<(ObjRef, u16)> {
+    if depth > limits::MAX_NEST_DEPTH {
+        return None;
+    }
+    let below = |value: &Object| astray(value, held, depth + 1);
+    let dict = match object {
+        Object::Ref(r) => {
+            let at = *held.get(&r.num)?;
+            return (at != r.gen).then_some((*r, at));
+        }
+        Object::Array(items) => return items.iter().find_map(below),
+        Object::Dict(dict) => dict,
+        Object::Stream(stream) => &stream.dict,
+        _ => return None,
+    };
+    dict.iter().find_map(|(_, value)| below(value))
 }
 
 /// An object's references, less the entries `skip` names.

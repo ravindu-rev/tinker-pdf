@@ -166,6 +166,11 @@ fn clause_of(kind: DefectKind) -> Option<ClauseTable> {
         | DefectKind::EntryPastSize { .. }
         | DefectKind::StartxrefNotASection => None,
 
+        // A reference at a generation that nothing is at is one to the null
+        // object (7.3.10), which is an object like any other: neither standard
+        // forbids it.
+        DefectKind::ReferenceGenerationWrong { .. } => None,
+
         // The header and the trailer, refused a clause here because the
         // syntax group already has rules for 6.1.2 and 6.1.3 and reports them
         // against the same clause. Two findings for one defect is worse than

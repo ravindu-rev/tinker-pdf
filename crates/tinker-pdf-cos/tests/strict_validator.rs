@@ -1287,6 +1287,51 @@ fn a_free_list_that_points_at_a_live_object_is_refused() {
     );
 }
 
+/// 7.3.10: a reference names an object by its generation as well as its number, and one
+/// at another generation is a reference to nothing. A reader that goes by the number
+/// alone, as this one does, reads what no other sees. One to a number that no object has
+/// is a reference to null, which a file may hold.
+#[test]
+fn a_reference_at_another_generation_is_refused() {
+    let page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Next 9 0 R /B [[2 7 R]] >>";
+    let bodies = [
+        "<< /Type /Catalog /Pages 2 0 R /Beside 3 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        page,
+    ];
+    let to = |num, gen| DefectKind::ReferenceGenerationWrong {
+        to: ObjRef { num, gen },
+        held: 0,
+    };
+    for (trailer, more) in [
+        (TRAILER, None),
+        ("trailer\n<< /Size 4 /Root 1 3 R >>\n", Some(to(1, 3))),
+    ] {
+        let bytes = hand_built_of(&bodies, correct_table, trailer);
+        let doc = CosDocument::open(bytes.clone()).expect("it opens");
+        assert_eq!(doc.ladder_level(), LadderLevel::Trust);
+        assert!(doc.warnings().is_empty());
+        let expected: Vec<Expected> = more
+            .into_iter()
+            .chain([to(2, 7)])
+            .map(Expected::Defect)
+            .collect();
+        written_support::expecting("a reference at another generation", bytes, &expected);
+    }
+
+    // And in an object of a container.
+    let bytes = packed();
+    let content = b"/Contents ";
+    let at = find(&bytes, content).expect("a page's content") + content.len();
+    let digits = digits_at(&bytes, at);
+    let num = String::from_utf8_lossy(&digits).parse().expect("a number");
+    written_support::expecting(
+        "a reference at another generation, in a container",
+        patch_at(&bytes, at + digits.len() + 1, b"4"),
+        &[Expected::Defect(to(num, 4))],
+    );
+}
+
 #[test]
 fn a_prev_that_names_no_section_is_refused() {
     let bytes = hand_built(

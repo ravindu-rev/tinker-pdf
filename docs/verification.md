@@ -919,17 +919,19 @@ what it is *not* allowed to read:
   round-trips through this crate perfectly and is not a PDF anybody else can
   read. A unit test reads the module's own source and fails the build if it
   ever imports one of them.
-- not the merged cross-reference table, which is what the ladder decided
-  rather than what the file says: an entry pointing a few bytes before its
-  object, or a generation the table invented, opens at `Trust` with no warning
-  at all. So the validator walks the cross-reference **sections** out of the
-  bytes, one `/Prev` link at a time, in both spellings, and holds every entry
-  to the byte it names, or to its place in the container it names, whose
-  numbers are read once for all the entries that do. A stream that walk does
-  not reach — in a file the reader opened by scanning, or under an entry that
-  names a byte that is not its object — is still decoded, through the reader's
-  own table, so damage in a stream's data is reported whatever state the tables
-  are in.
+- not the merged cross-reference table, which is what the ladder decided rather
+  than what the file says: an entry pointing a few bytes before its object, or
+  a generation the table invented, opens at `Trust` with no warning at all. So
+  the validator walks the cross-reference **sections** out of the bytes, one
+  `/Prev` link at a time, in both spellings, and holds every entry to the byte
+  it names, or to its place in the container it names, whose numbers are read
+  once for all the entries that do. It holds every reference in the trailer and
+  in an object that is in use to the generation its object is at (7.3.10),
+  where the reader goes by the number alone. A stream that walk does not reach
+  — in a file the reader opened by scanning, or under an entry that names a
+  byte that is not its object — is still decoded, through the reader's own
+  table, so damage in a stream's data is reported whatever state the tables are
+  in.
 
 Rules are split into two tiers, and the split is a claim about *whose* defect
 it is. **Structure** is what a writer owns whatever document it was handed;
