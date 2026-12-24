@@ -137,6 +137,7 @@ mod walk;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::fmt;
 use std::ops::Range;
 use std::sync::{Arc, OnceLock};
 
@@ -490,6 +491,84 @@ impl RedactionWarning {
             // A name, and nothing to count: one entry says the resource was
             // not read, however many times it was painted with.
             RedactionWarning::PatternOrMask { .. } => {}
+        }
+    }
+}
+
+impl fmt::Display for RedactionWarning {
+    /// What was left, or taken out beside what the rectangles cover, and why.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let one = |count: usize, one: &'static str, many: &'static str| match count {
+            1 => one,
+            _ => many,
+        };
+        let name = self.resource().escape_ascii();
+        match self {
+            RedactionWarning::UnknownFont { font, bytes } => {
+                match font.is_empty() {
+                    true => f.write_str("text in no font")?,
+                    false => write!(f, "text in the font /{name}")?,
+                }
+                let unit = one(*bytes, "byte", "bytes");
+                write!(
+                    f,
+                    " was left whole, {bytes} {unit} of it: nothing is known of the font, so no \
+                     glyph of it can be placed"
+                )
+            }
+            RedactionWarning::UnmeasurableFrame { bytes, .. } => {
+                let unit = one(*bytes, "byte", "bytes");
+                write!(
+                    f,
+                    "text in the font /{name} was left whole, {bytes} {unit} of it: it stands \
+                     at no place that can be measured"
+                )
+            }
+            RedactionWarning::RepeatedForm { placements, .. } => match *placements {
+                MAX_PLACEMENTS => write!(
+                    f,
+                    "/{name} was cut for {MAX_PLACEMENTS} of its places at once: where it is \
+                     drawn at more, what it shows there was not measured"
+                ),
+                0 | 1 => write!(
+                    f,
+                    "/{name} was cut wherever it is drawn: whether another page draws it could \
+                     not be told"
+                ),
+                placements => write!(
+                    f,
+                    "/{name} was cut for its {placements} places at once: what is under a \
+                     rectangle at one is gone at each"
+                ),
+            },
+            RedactionWarning::TooManyXObjects { skipped } => {
+                let uses = one(*skipped, "form or image", "forms and images");
+                write!(
+                    f,
+                    "{skipped} {uses} drawn after the first {MAX_XOBJECT_USES} of a stream \
+                     were left whole"
+                )
+            }
+            RedactionWarning::PatternOrMask { .. } => write!(
+                f,
+                "/{name} is painted with at places that could not be told: a pattern's cell was \
+                 cut whole, and what a glyph is painted with was left"
+            ),
+            RedactionWarning::UnboundedProcedure { uses, .. } => {
+                let glyphs = one(*uses, "glyph", "glyphs");
+                write!(
+                    f,
+                    "{uses} {glyphs} of the font /{name} went without being measured: what each \
+                     draws takes too long to follow"
+                )
+            }
+            RedactionWarning::UnmeasuredPaths { paths } => {
+                let them = one(*paths, "path", "paths");
+                write!(
+                    f,
+                    "{paths} {them} went without being measured: nothing says where they are"
+                )
+            }
         }
     }
 }

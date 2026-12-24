@@ -13,8 +13,9 @@
 //! `writing`'s documentation names and the facade does not make yet — `annots`
 //! is how they see what a document is marked up with and take it out,
 //! `attachments` how they do so with the files it carries, `flatten` how they
-//! make what it is marked up or filled in with a part of its pages, and
-//! `barcode` is how one makes a symbol.
+//! make what it is marked up or filled in with a part of its pages, `redact` how
+//! they take what nobody is to read out of it, and `barcode` is how one makes a
+//! symbol.
 //!
 //! Argument parsing is hand-rolled along with everything else. It is a
 //! sub-command, of two words for one of [`FAMILIES`], plus flags, which needs
@@ -29,6 +30,7 @@ mod doubled_peak;
 mod flatten;
 mod grep;
 mod images;
+mod redact;
 mod revisions;
 #[cfg(test)]
 mod scratch;
@@ -189,6 +191,9 @@ takes the image flags too):
                            [--metric-matching on|off]
   tpdf optimise <file.pdf> --preset screen|ebook|print|prepress --out FILE
                            [--within P] [--drop-standard-14]
+  tpdf redact   <file.pdf> --out FILE [--area X0,Y0,X1,Y1]... [--areas FILE]
+                           [--page N | --pages LIST] [--text remove|none]
+                           [--line-art covered|touched|none] [--no-marks]
   tpdf annots remove <file.pdf> --out FILE [--page N | --pages LIST]
                            [--number LIST] [--subtype LIST] [--all]
   tpdf annots flatten <file.pdf> --out FILE [--page N | --pages LIST]
@@ -626,6 +631,23 @@ writing options:
                with optimise, the programs of fonts that every reader has taken
                out, where the standard font has the glyphs and the widths drawn
 
+redact options:
+  --area X0,Y0,X1,Y1
+               a rectangle, two of its corners in points of a page's default user
+               space, on each page that --page or --pages names, or on every page;
+               given once for each
+  --areas FILE more of them, one on a line: the pages it is on, as --pages has them,
+               and then the rectangle, `2,5-7 72,500,300,520`; one alone is on the
+               pages those of --area are on. What follows a # is a comment
+  --text remove|none
+               what becomes of the text under them: every glyph goes that one of
+               them covers any of (default), or none does, and the words are still
+               there to be searched for and copied, under the marks
+  --line-art covered|touched|none
+               what becomes of the paths: those go that the rectangles cover as far
+               as they are seen (default), those that one of them touches, or none
+  --no-marks   no black rectangle is drawn over each
+
 impose options:
   --n-up N     that many pages on each side of the paper, as large as fits: as
                many side by side as one above the other, or as nearly as many as
@@ -957,6 +979,14 @@ glyphs drawn, identical streams written once and what nothing reaches left out.
 `--font-policy` and the image flags stand in the place of what the preset says of
 the same thing. It prints how large the file was and is, and what each pass did.
 
+`redact` takes what stands under rectangles of the pages out of the file, and not
+only out of sight: the text, the images and the paths, in the page's own content and
+in what it draws, and it draws a black mark over each rectangle. An image that one
+touches goes whole. It takes the areas from its flags, from a file, or from both, and
+prints how much went, how many paths stay that reach past the rectangles, and with the
+page and the reason what it could not judge. It recodes no image as it saves, so the
+flags for that are not among its own.
+
 `collate` puts the two sides of a stack of sheets together that a scanner read
 one side at a time: every front, and after them every back, in one file, or the
 fronts in one file and the backs in another. There may be one back fewer than
@@ -1072,6 +1102,7 @@ fn main() -> ExitCode {
         "recolour" => writing::print(&options, writing::recolour(&options)),
         "trim" => writing::print(&options, writing::trim(&options)),
         "optimise" => writing::print(&options, writing::optimise(&options)),
+        "redact" => writing::print(&options, redact::redact(&options)),
         "annots remove" => writing::print(&options, annots::remove(&options)),
         "annots flatten" => writing::print(&options, flatten::annotations(&options)),
         "forms flatten" => writing::print(&options, flatten::forms(&options)),
@@ -1344,6 +1375,8 @@ struct Options {
     /// The flags of `bookmarks`, `labels` and `metadata`: what a document says of
     /// the whole of it.
     settings: settings::Settings,
+    /// The flags of `redact`: what goes, and from where.
+    redaction: redact::Redaction,
     /// `--files`, with `images --out`: each image written as the file the
     /// facade hands back (`Page::image_files`) rather than its samples;
     /// `--out` alone writes the samples.
@@ -1466,7 +1499,7 @@ impl Options {
     }
 
     /// The options `args` say, as `command` reads them: `--text` is what `compare`
-    /// compares, and the text a watermark shows.
+    /// compares, the text a watermark shows, and what `redact` does with it.
     fn of(command: &str, args: &[String]) -> Result<Options, String> {
         let mut options = Options {
             files: Vec::new(),
@@ -1557,6 +1590,7 @@ impl Options {
             furniture: writing::Furniture::default(),
             assembly: writing::Assembly::default(),
             settings: settings::Settings::default(),
+            redaction: redact::Redaction::default(),
             as_files: false,
             given: Vec::new(),
             extract: None,
@@ -1587,6 +1621,12 @@ impl Options {
                     .cloned()
                     .ok_or_else(|| format!("`{arg}` needs a value"))
             };
+
+            // Asked first: what some of its flags are called is another flag of others.
+            if command == "redact" && options.redaction.take(arg, &mut value)? {
+                index += 1;
+                continue;
+            }
 
             match arg {
                 "--page" => {

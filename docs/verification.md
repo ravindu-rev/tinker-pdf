@@ -1231,8 +1231,9 @@ so the caps are properties of inputs, not of machines.
   and `attachments extract`, `objects`, `revisions`, `compare`, `check` and `probe`,
   and its write commands `create`, `merge`, `convert`, `split`, `collate`, `rotate`,
   `encrypt`, `decrypt`, `attach`, `stamp`, `overlay`, `impose`, `sanitise`, `clean`,
-  `repair`, `outline-text`, `recolour`, `trim`, `optimise`, `header-footer`, `bates`,
-  `watermark`, `annots remove`, `annots flatten`, `forms flatten`, `bake`, `attachments add`,
+  `repair`, `outline-text`, `recolour`, `trim`, `optimise`, `redact`, `header-footer`,
+  `bates`, `watermark`, `annots remove`, `annots flatten`, `forms flatten`, `bake`,
+  `attachments add`,
   `attachments remove`, `bookmarks set`, `labels set`, `metadata set` and `barcode`.
   `check --strict` runs the validator and exits by its verdict; `probe` is what the
   corpus runner spawns, and its record carries the strict pass.
@@ -1260,7 +1261,7 @@ so the caps are properties of inputs, not of machines.
   recolouring to each space, with the output intents and without them, `trim` those
   of its trimming to a rectangle and to boxes of the page, and of its auto-crop,
   `optimise` those of a save by each preset, with what each flag puts in the place of a
-  preset's,
+  preset's, `redact` those of its redaction in each mode, with what went and what was left,
   `annots flatten`, `forms flatten` and `bake` those of its flattening, each with what
   stays and why, `barcode` those of each symbology as the facade draws it, and
   `bookmarks set`, `labels set` and `metadata set` what each one's `get` then prints. The

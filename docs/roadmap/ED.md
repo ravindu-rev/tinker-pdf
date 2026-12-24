@@ -199,18 +199,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-36a.2 | build | The other image modes: none, whole image removed, and removed unless invisible by a clip-aware estimate of whether the covered part is drawn. | `crates/tinker-pdf/src/redact.rs`, `crates/tinker-pdf/tests/redact_images.rs` (new) | `each_image_mode_keeps_its_survivors`: fixtures with known clips keep exactly the images each mode should. | ED-36a.1 |
 | ED-36a.3 | build | `tpdf redact --images <mode>`. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | `tpdf redact --images` runs each mode over `testdata/` fixtures to the facade's output. | ED-36a.2, ED-36b |
 
-## ED-36b — Redaction modes for line art and text
-
-**Redaction modes for line art and text**: line art none, remove if covered, remove if touched; text none (marks only) beside the default removal
-
-**Exit criterion.** each mode held to fixtures with known survivors; `tpdf redact --line-art <mode>` and `--text none` runs it on `testdata/` fixtures
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-36b.3 | build | `tpdf redact`, rectangles from arguments or a file, with `--line-art <mode>` and `--text none`. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | `tpdf redact` runs each mode over `testdata/` fixtures to the facade's output. | ED-36b.2 |
-
 ## ED-36c — A flatten-to-image redaction mode
 
 **A flatten-to-image redaction mode** that leaves no vector or text residue

@@ -1,0 +1,521 @@
+//! `tpdf redact`: what stands under rectangles of a document's pages, taken out of the
+//! file.
+//!
+//! A wrapper over the facade (ruling 11), [`redact::apply_with`] of each page with the
+//! rectangles that are on it. They come from `--area`, each on every page that is named,
+//! and from the file `--areas` names, each line with the pages of its own rectangle. What
+//! becomes of each kind of thing under them is its own flag's to say, and each removes
+//! where the flag is not given.
+//!
+//! It saves as every writing command does (`writing`'s documentation), with
+//! [`WriteOptions::garbage_collect`]: a form that was cut in a copy may have no use left,
+//! and what nothing draws any more would still say what was under the rectangle. The flags
+//! that recode the images of a file as it is saved are not among its own, since an image
+//! that stays is written with every sample as it was.
+//!
+//! What could not be judged is named with the page it is on and the facade's reason.
+
+use std::collections::BTreeMap;
+
+use tinker_pdf::page_ranges::PageRanges;
+use tinker_pdf::redact::{self, LineArtMode, RedactionOptions, RedactionReport, TextMode};
+use tinker_pdf::{Rect, WriteOptions};
+
+use crate::writing::{
+    check, needs_out, only_input, open_input, pages, plural, read, rewrite, save_to, takes_only,
+    within, write_pages,
+};
+use crate::{finite_numbers, page_list, Options};
+
+/// The flags `redact` takes.
+const FLAGS: [&str; 11] = [
+    "--out",
+    "--quiet",
+    "--password",
+    "--font-policy",
+    "--page",
+    "--pages",
+    "--area",
+    "--areas",
+    "--text",
+    "--line-art",
+    "--no-marks",
+];
+
+/// What a rectangle is, where one that was given is none.
+const RECTANGLE: &str = "a rectangle `x0,y0,x1,y1` in points";
+
+/// The flags of `redact` that are its own, as they were given.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Redaction {
+    /// `--area X0,Y0,X1,Y1`, once for each.
+    areas: Vec<Rect>,
+    /// `--areas FILE`.
+    from: Option<String>,
+    /// `--text` and `--line-art`.
+    options: RedactionOptions,
+    /// `--no-marks`.
+    is_unmarked: bool,
+}
+
+impl Redaction {
+    /// Reads `flag` if it is one of these, `value` being what gives the argument after it.
+    /// Returns whether it is.
+    pub(crate) fn take(
+        &mut self,
+        flag: &str,
+        mut value: impl FnMut() -> Result<String, String>,
+    ) -> Result<bool, String> {
+        match flag {
+            "--area" => self
+                .areas
+                .push(read(flag, &value()?, RECTANGLE, rectangle)?),
+            "--areas" => self.from = Some(value()?),
+            "--text" => {
+                let mode = |raw: &str| match raw {
+                    "remove" => Some(TextMode::Remove),
+                    "none" => Some(TextMode::Keep),
+                    _ => None,
+                };
+                self.options.text = read(flag, &value()?, "`remove` or `none`", mode)?;
+            }
+            "--line-art" => {
+                let mode = |raw: &str| match raw {
+                    "covered" => Some(LineArtMode::Covered),
+                    "touched" => Some(LineArtMode::Touched),
+                    "none" => Some(LineArtMode::Keep),
+                    _ => None,
+                };
+                let what = "`covered`, `touched` or `none`";
+                self.options.line_art = read(flag, &value()?, what, mode)?;
+            }
+            "--no-marks" => self.is_unmarked = true,
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    /// The rectangles on each page of a document of `count` pages, those of `--area` on the
+    /// pages that are `named`.
+    fn on_pages(
+        &self,
+        named: &[u32],
+        count: u32,
+        path: &str,
+    ) -> Result<BTreeMap<u32, Vec<redact::Redaction>>, String> {
+        let mut on_pages: BTreeMap<u32, Vec<redact::Redaction>> = BTreeMap::new();
+        let mut put = |pages: &[u32], area: Rect| {
+            let mark = !self.is_unmarked;
+            for page in pages {
+                let areas = on_pages.entry(*page).or_default();
+                areas.push(redact::Redaction { area, mark });
+            }
+        };
+        for area in &self.areas {
+            put(named, *area);
+        }
+        if let Some(from) = &self.from {
+            for (list, area) in areas_of(from)? {
+                match list {
+                    Some(list) => {
+                        within(&list, count, path)?;
+                        put(&list.pages(count), area);
+                    }
+                    None => put(named, area),
+                }
+            }
+        }
+        Ok(on_pages)
+    }
+}
+
+/// `raw` as a rectangle that something can be under.
+fn rectangle(raw: &str) -> Option<Rect> {
+    match *finite_numbers(raw)?.as_slice() {
+        [x0, y0, x1, y1] if x0 != x1 && y0 != y1 => Some(Rect { x0, y0, x1, y1 }),
+        _ => None,
+    }
+}
+
+/// The rectangles of the file at `path`, one a line, each with the pages that the line says
+/// it is on.
+fn areas_of(path: &str) -> Result<Vec<(Option<PageRanges>, Rect)>, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("reading {path}: {e}"))?;
+    let lines = text.lines().enumerate().filter_map(|(at, line)| {
+        let line = line.split('#').next().unwrap_or_default().trim();
+        (!line.is_empty()).then_some((at + 1, line))
+    });
+    let read = |(at, line): (usize, &str)| {
+        let (list, area) = match line.rsplit_once(char::is_whitespace) {
+            Some((list, area)) => (Some(list.trim()), area),
+            None => (None, line),
+        };
+        let area = rectangle(area).ok_or_else(|| {
+            format!(
+                "{path}, line {at}: `{area}` is not {RECTANGLE}, which ends a line, with the \
+                 pages it is on before it"
+            )
+        })?;
+        let list = list
+            .map(|list| page_list("--areas", list))
+            .transpose()
+            .map_err(|error| format!("{path}, line {at}: {error}"))?;
+        Ok((list, area))
+    };
+    lines.map(read).collect()
+}
+
+/// `tpdf redact <file.pdf> --out FILE [--area X0,Y0,X1,Y1]... [--areas FILE] [--page N |
+/// --pages LIST] [--text remove|none] [--line-art covered|touched|none] [--no-marks]`: what
+/// stands under each rectangle taken out of the file, and a black mark over it.
+pub(crate) fn redact(options: &Options) -> Result<Vec<String>, String> {
+    const COMMAND: &str = "redact";
+    takes_only(options, COMMAND, &FLAGS)?;
+    let asked = &options.redaction;
+    if asked.areas.is_empty() && asked.from.is_none() {
+        return Err("redact needs --area X0,Y0,X1,Y1 or --areas FILE".to_string());
+    }
+    let out = needs_out(options, COMMAND, "FILE")?;
+    let path = only_input(options, COMMAND)?;
+    let doc = open_input(path, options)?;
+    let count = doc.page_count();
+    let named = write_pages(options, count, path)?;
+    let on_pages = asked.on_pages(&named, count, path)?;
+    let mut editor = doc.editor();
+    let write = WriteOptions {
+        garbage_collect: true,
+        ..rewrite()
+    };
+    let inputs = [(path, doc.is_encrypted())];
+    check(&editor, &write, &inputs, "redacting it")?;
+
+    let mut done = RedactionReport::default();
+    let mut unjudged = Vec::new();
+    for (index, areas) in &on_pages {
+        let report = redact::apply_with(&mut editor, *index, areas, &asked.options);
+        let page = index + 1;
+        let report = report.ok_or_else(|| format!("{path}: page {page} could not be read"))?;
+        done.glyphs += report.glyphs;
+        done.images += report.images;
+        done.paths += report.paths;
+        done.paths_left += report.paths_left;
+        let warnings = report.warnings.iter();
+        unjudged.extend(warnings.map(|warning| format!("  page {page}: {warning}")));
+    }
+    let areas = on_pages.values().map(Vec::len).sum();
+    let left = match done.paths_left {
+        0 => String::new(),
+        left => format!(", and {left} left that reach past the rectangles"),
+    };
+    let mut lines = vec![
+        format!(
+            "  {path}: {} redacted on {}",
+            plural(areas, "area", "areas"),
+            pages(on_pages.len())
+        ),
+        format!(
+            "  content: {}, {} and {} taken out{left}",
+            plural(done.glyphs, "glyph", "glyphs"),
+            plural(done.images, "image", "images"),
+            plural(done.paths, "path", "paths"),
+        ),
+    ];
+    lines.extend(unjudged);
+    lines.extend(save_to(options, &mut editor, out, write)?);
+    Ok(lines)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::writing::tests::{fixture, held, reopen, scratch, write};
+    use crate::written_support::authored;
+    use std::path::Path;
+    use tinker_pdf::write::{save, SaveOptions};
+    use tinker_pdf::{Document, DocumentBuilder, DocumentEditor};
+
+    /// The options of `redact` given `args`.
+    fn parse(args: &[&str]) -> Result<Options, String> {
+        let args: Vec<String> = args.iter().map(|arg| (*arg).to_string()).collect();
+        Options::of("redact", &args)
+    }
+
+    /// What the command prints given `args`.
+    fn run(args: &[&str]) -> Result<Vec<String>, String> {
+        redact(&parse(args)?)
+    }
+
+    /// What `editor` is as the facade saves it for this command.
+    fn saved(editor: &mut DocumentEditor) -> Vec<u8> {
+        let write = WriteOptions {
+            garbage_collect: true,
+            ..rewrite()
+        };
+        let options = SaveOptions {
+            write,
+            ..SaveOptions::default()
+        };
+        save(editor, &options).bytes
+    }
+
+    /// Two pages, each with a word, a square no wider than it, and a line across the page.
+    fn drawn(dir: &str) -> String {
+        let mut builder = DocumentBuilder::new();
+        builder.add_base_font(b"F0", b"Helvetica");
+        for word in ["first", "second"] {
+            builder.add_page(200.0, 200.0, |page| {
+                page.text(b"F0", 12.0, 60.0, 120.0, word);
+                page.raw(b"65 90 20 20 re f 10 100 m 190 100 l S");
+            });
+        }
+        let bytes = builder.finish();
+        authored("words, squares and lines", &bytes);
+        write(dir, "drawn.pdf", &bytes)
+    }
+
+    fn area([x0, y0, x1, y1]: [f64; 4], mark: bool) -> redact::Redaction {
+        let area = Rect { x0, y0, x1, y1 };
+        redact::Redaction { area, mark }
+    }
+
+    /// **`redact` writes what the facade does**, byte for byte: each mode of what becomes of
+    /// text and of paths, marked and unmarked, over every fixture and over a page that draws
+    /// both.
+    #[test]
+    fn redact_writes_the_bytes_the_facade_does() {
+        let dir = scratch("redact");
+        let out = format!("{dir}/out.pdf");
+        let every = ["simple-text.pdf", "annotations.pdf", "form-fields.pdf"];
+        let mut sources: Vec<String> = every.map(fixture).to_vec();
+        sources.extend([fixture("outline-3level.pdf"), drawn(&dir)]);
+        let texts = [("remove", TextMode::Remove), ("none", TextMode::Keep)];
+        let arts = [
+            ("covered", LineArtMode::Covered),
+            ("touched", LineArtMode::Touched),
+            ("none", LineArtMode::Keep),
+        ];
+        let mut taken = (0, 0);
+        for source in &sources {
+            let before = reopen(source, None);
+            for (text, text_mode) in texts {
+                for (art, line_art) in arts {
+                    let options = RedactionOptions {
+                        text: text_mode,
+                        line_art,
+                    };
+                    let what = format!("{source}, --text {text} --line-art {art}");
+                    let mut args = vec![source.as_str(), "--out", &out, "--area"];
+                    args.extend(["60,85,240,730", "--text", text, "--line-art", art]);
+                    let mark = text_mode == TextMode::Keep;
+                    if !mark {
+                        args.push("--no-marks");
+                    }
+                    let lines = run(&args).expect(&what);
+
+                    let mut editor = before.editor();
+                    let areas = [area([60.0, 85.0, 240.0, 730.0], mark)];
+                    let mut done = RedactionReport::default();
+                    for index in 0..before.page_count() {
+                        let report = redact::apply_with(&mut editor, index, &areas, &options);
+                        let report = report.expect("the page is there");
+                        done.glyphs += report.glyphs;
+                        done.paths += report.paths;
+                        assert_eq!(report.warnings, [], "{what}");
+                    }
+                    let written = std::fs::read(&out).expect("the output");
+                    assert!(written == saved(&mut editor), "{what}");
+                    held(&what, (source, None), &out, None);
+                    let content = format!(
+                        "  content: {}, 0 images and {} taken out",
+                        plural(done.glyphs, "glyph", "glyphs"),
+                        plural(done.paths, "path", "paths")
+                    );
+                    assert!(lines[1].starts_with(&content), "{what}: {lines:?}");
+                    taken = (taken.0 + done.glyphs, taken.1 + done.paths);
+                }
+            }
+        }
+        assert!(taken.0 > 50 && taken.1 > 5, "{taken:?}");
+    }
+
+    /// Rectangles from the flags are on the pages that are named, those of a file on the
+    /// pages of their own lines, and what went and what stays is said.
+    #[test]
+    fn areas_are_on_the_pages_they_name() {
+        let dir = scratch("redact-areas");
+        let (source, out) = (drawn(&dir), format!("{dir}/out.pdf"));
+        let words = |doc: &Document| -> Vec<bool> {
+            let text = |index| doc.page(index).expect("a page").text().plain_text();
+            let is_there = |(index, word)| text(index).contains(word);
+            [(0, "first"), (1, "second")].map(is_there).to_vec()
+        };
+        let lines = "# what is in confidence\n\n2 55,115,120,135 # the word\n60,85,90,111\n";
+        let file = write(&dir, "areas.txt", lines.as_bytes());
+        for (args, there, said) in [
+            (
+                &["--area", "120,135,55,115"][..],
+                [false, false],
+                [
+                    "2 areas redacted on 2 pages",
+                    "11 glyphs, 0 images and 0 paths taken out",
+                ],
+            ),
+            (
+                &[
+                    "--area",
+                    "55,115,120,135",
+                    "--page",
+                    "1",
+                    "--area",
+                    "0,0,9,9",
+                ],
+                [false, true],
+                [
+                    "2 areas redacted on 1 page",
+                    "5 glyphs, 0 images and 0 paths taken out",
+                ],
+            ),
+            (
+                &["--areas", &file],
+                [true, false],
+                [
+                    "3 areas redacted on 2 pages",
+                    "6 glyphs, 0 images and 2 paths taken out, and 2 left that reach past the \
+                     rectangles",
+                ],
+            ),
+            (
+                &["--areas", &file, "--pages", "2", "--area", "9,9,1,1"],
+                [true, false],
+                [
+                    "3 areas redacted on 1 page",
+                    "6 glyphs, 0 images and 1 path taken out, and 1 left that reach past the \
+                     rectangles",
+                ],
+            ),
+        ] {
+            let args = [&[source.as_str(), "--out", &out], args].concat();
+            let lines = run(&args).expect("it is redacted");
+            let said = [
+                format!("  {source}: {}", said[0]),
+                format!("  content: {}", said[1]),
+            ];
+            assert_eq!(lines[..2], said, "{args:?}");
+            assert!(lines[2].starts_with("wrote "), "{lines:?}");
+            held("a redacted file", (&source, None), &out, None);
+            assert_eq!(words(&reopen(&out, None)), there, "{args:?}");
+        }
+    }
+
+    /// What is said of a run that nothing measures is the facade's reason, with its page.
+    #[test]
+    fn what_is_left_is_said_with_why() {
+        let dir = scratch("redact-left");
+        let mut builder = DocumentBuilder::new();
+        for _ in 0..2 {
+            builder.add_page(99.0, 99.0, |page| {
+                page.raw(b"BT /F9 9 Tf 9 9 Td (left) Tj ET");
+            });
+        }
+        let bytes = builder.finish();
+        authored("text in a font there is not", &bytes);
+        let source = write(&dir, "unknown.pdf", &bytes);
+        let out = format!("{dir}/out.pdf");
+        let lines = run(&[&source, "--out", &out, "--area", "0,0,50,50"]).expect("it writes");
+        let left = "text in the font /F9 was left whole, 4 bytes of it: nothing is known of the \
+                    font, so no glyph of it can be placed";
+        let said = [1, 2].map(|page| format!("  page {page}: {left}"));
+        assert_eq!(lines[2..4], said);
+    }
+
+    /// What cannot be asked is refused by name, and nothing is written then.
+    #[test]
+    fn what_cannot_be_asked_of_it_is_refused() {
+        let dir = scratch("redact-refused");
+        let (source, out) = (drawn(&dir), format!("{dir}/out.pdf"));
+        let locked = fixture("encrypted-aes256.pdf");
+        let file = |name: &str, text: &str| write(&dir, name, text.as_bytes());
+        let (flat, listed, past) = (
+            file("flat.txt", "1 0,0,9,9\n1 5,5,5,9\n"),
+            file("listed.txt", "x 0,0,9,9"),
+            file("past.txt", "3 0,0,9,9"),
+        );
+        let missing = format!("{dir}/none.txt");
+        let area = ["--area", "0,0,9,9"];
+        for (args, why) in [
+            (
+                &[source.as_str(), "--out", &out][..],
+                "redact needs --area X0,Y0,X1,Y1 or --areas FILE".to_string(),
+            ),
+            (
+                &[&source, area[0], area[1]],
+                "redact needs --out FILE".to_string(),
+            ),
+            (
+                &[&source, &source, "--out", &out, area[0], area[1]],
+                "redact rewrites one file and was given 2".to_string(),
+            ),
+            (
+                &[&source, "--out", &out, "--area", "0,0,0,9"],
+                format!("`--area 0,0,0,9` is not {RECTANGLE}"),
+            ),
+            (
+                &[&source, "--out", &out, "--area", "crop"],
+                format!("`--area crop` is not {RECTANGLE}"),
+            ),
+            (
+                &[&source, "--out", &out, "--areas", &flat],
+                format!(
+                    "{flat}, line 2: `5,5,5,9` is not {RECTANGLE}, which ends a line, with the \
+                     pages it is on before it"
+                ),
+            ),
+            (
+                &[&source, "--out", &out, "--areas", &past],
+                format!("{source} has 2 pages, so there is no page 3"),
+            ),
+            (
+                &[&source, "--out", &out, area[0], area[1], "--pages", "1,3"],
+                format!("{source} has 2 pages, so there is no page 3"),
+            ),
+            (
+                &[&source, "--out", &out, area[0], area[1], "--text", "keep"],
+                "`--text keep` is not `remove` or `none`".to_string(),
+            ),
+            (
+                &[
+                    &source,
+                    "--out",
+                    &out,
+                    area[0],
+                    area[1],
+                    "--line-art",
+                    "all",
+                ],
+                "`--line-art all` is not `covered`, `touched` or `none`".to_string(),
+            ),
+            (
+                &[&source, "--out", &out, area[0], area[1], "--max-ppi", "72"],
+                "redact takes no --max-ppi".to_string(),
+            ),
+        ] {
+            assert_eq!(run(args), Err(why), "{args:?}");
+        }
+        let refused = |args: &[&str]| run(args).err().unwrap_or_default();
+        let listed = refused(&[&source, "--out", &out, "--areas", &listed]);
+        assert!(listed.contains("listed.txt, line 1: "), "{listed}");
+        let unread = refused(&[&source, "--out", &out, "--areas", &missing]);
+        assert!(
+            unread.starts_with(&format!("reading {missing}: ")),
+            "{unread}"
+        );
+        let password = ["--password", "owner-secret"];
+        let args = [&[locked.as_str(), "--out", &out][..], &area, &password].concat();
+        let decrypted = refused(&args);
+        assert!(
+            decrypted.starts_with(&format!("{locked} is encrypted")),
+            "{decrypted}"
+        );
+        assert!(!Path::new(&out).exists(), "nothing is written");
+    }
+}

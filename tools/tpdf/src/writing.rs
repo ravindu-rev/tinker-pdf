@@ -1762,7 +1762,7 @@ fn password_used(path: &str, doc: &Document, options: &Options) -> Result<(), St
 /// A reading command skips one ([`Options::pages`]): over a directory of
 /// files that is the normal case. A writing command that did would write a
 /// document short of what it was asked for, and say nothing.
-fn within(list: &PageRanges, count: u32, path: &str) -> Result<(), String> {
+pub(crate) fn within(list: &PageRanges, count: u32, path: &str) -> Result<(), String> {
     list.check(count).map_err(|error| match error.problem {
         PageRangeProblem::NoPage { page, count } => {
             format!("{path} has {}, so there is no page {page}", pages(count))
