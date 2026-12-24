@@ -358,7 +358,10 @@ validation failures that are also a majority. The scan index becomes truth, the
 definition of an object that is last in the file being the one that counts, in an
 object stream or out of one, as it is the newest in a file that was saved again
 (7.5.6; `a_rescan_reads_the_newest_definition_of_an_object`),
-and a trailer is synthesised if the file's own is gone. The ladder is
+and a trailer is synthesised if the file's own is gone: the catalog is the one the scan
+found, and the information dictionary what looks like one and is no entry of an outline
+(`a_rescan_takes_no_entry_of_an_outline_for_what_the_document_says_of_itself`). The
+ladder is
 deterministic — same bytes, same path, same warnings ([determinism](determinism.md)).
 
 **Three stream tiers.** `stream_raw_encrypted` is forensic — the exact bytes

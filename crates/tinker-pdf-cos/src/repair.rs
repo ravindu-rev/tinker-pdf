@@ -313,7 +313,9 @@ impl ScanIndex {
     }
 
     /// `base` filled in from every trailer-shaped dictionary the pass found,
-    /// plus a synthesized `/Root` when nothing named one.
+    /// plus a synthesized `/Root` when nothing named one, and an `/Info` with it: a
+    /// trailer that names the one and not the other says that the document has none
+    /// (Table 15).
     ///
     /// Ascending offset means later in the file, and later means newer in an
     /// incrementally updated file (7.5.6), so the merge runs in reverse and
@@ -333,10 +335,11 @@ impl ScanIndex {
         if was_empty && !trailer.is_empty() {
             sink.warn(0, WarningKind::TrailerSynthesized);
         }
-        if !matches!(
+        let is_said = matches!(
             trailer.get(Name::ROOT),
             Some(Object::Ref(_) | Object::Dict(_))
-        ) {
+        );
+        if !is_said {
             match self.catalog {
                 Some(r) => {
                     trailer.insert(Name::ROOT, Object::Ref(r));
@@ -345,7 +348,7 @@ impl ScanIndex {
                 None => sink.warn(0, WarningKind::RootMissing),
             }
         }
-        if !trailer.contains_key(Name::INFO) {
+        if !is_said && !trailer.contains_key(Name::INFO) {
             if let Some(r) = self.info {
                 trailer.insert(Name::INFO, Object::Ref(r));
             }

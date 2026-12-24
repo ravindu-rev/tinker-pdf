@@ -8,6 +8,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use tinker_pdf_cos::outline::metadata;
 use tinker_pdf_cos::{
     CosDocument, Decryptor, LadderLevel, Name, ObjRef, Object, Warning, WarningKind, XrefEntry,
 };
@@ -740,6 +741,37 @@ fn object_streams_are_found_again_after_a_rescan() {
         })
     );
     assert_eq!(count_pages(&doc), 1);
+}
+
+/// What a document says of itself after a rescan is what its trailer names, and where that
+/// is gone what an information dictionary looks like, which an entry of its outline does
+/// not.
+#[test]
+fn a_rescan_takes_no_entry_of_an_outline_for_what_the_document_says_of_itself() {
+    let with = |trailer: &str| {
+        let mut b = Builder::new();
+        b.obj(1, b"<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R >>");
+        b.obj(2, b"<< /Type /Pages /Count 0 /Kids [] >>");
+        b.obj(3, b"<< /Title (Of the coast) /Producer (By hand) >>");
+        b.obj(
+            4,
+            b"<< /Type /Outlines /First 5 0 R /Last 5 0 R /Count 1 >>",
+        );
+        b.obj(5, b"<< /Title (Harbour) /Parent 4 0 R >>");
+        b.raw(trailer.as_bytes());
+        let doc = CosDocument::open(b.buf.clone()).expect("opens");
+        assert_eq!(doc.ladder_level(), LadderLevel::Rescan, "{trailer}");
+        let named = doc.trailer().get_ref(Name::INFO).map(|info| info.num);
+        assert_eq!(named.is_some(), metadata(&doc).title.is_some(), "{trailer}");
+        named
+    };
+    assert_eq!(with("trailer\n<< /Root 1 0 R /Info 3 0 R >>\n"), Some(3));
+    assert_eq!(
+        with("trailer\n<< /Root 1 0 R >>\n"),
+        None,
+        "it says that it has none"
+    );
+    assert_eq!(with(""), Some(3));
 }
 
 /// Of several definitions of an object a rescan reads the last in the file, as the

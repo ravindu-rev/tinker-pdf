@@ -290,9 +290,10 @@ impl DocNames {
     }
 
     /// Whether an untyped dictionary looks like a document information
-    /// dictionary (14.3.3), for synthesizing `/Info` after a rescan.
+    /// dictionary (14.3.3), for synthesizing `/Info` after a rescan. An entry of an
+    /// outline has a title as well, and a parent as each has to (12.3.3).
     pub(crate) fn looks_like_info(&self, dict: &Dict) -> bool {
-        self.info_keys.iter().any(|k| dict.contains_key(*k))
+        !dict.contains_key(Name::PARENT) && self.info_keys.iter().any(|k| dict.contains_key(*k))
     }
 }
 
