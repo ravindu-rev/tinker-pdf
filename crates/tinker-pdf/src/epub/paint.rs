@@ -5422,10 +5422,14 @@ fn draw_sheet(
     // how each line holding a right-to-left character reads back.
     fonts.set_contexts(&laid.runs, effects);
     fonts.set_readings_tagged(&laid.runs, frame, effects, tagging);
-    for (index, fragment) in laid.boxes.iter().enumerate() {
-        let opened = effects.open(page, fragment.anchor, false);
-        draw_box(page, fragment, frame, effects.background(index), effects);
-        Effects::close(page, opened);
+    if !laid.boxes.is_empty() {
+        as_decoration(page, tagging.is_some(), |page| {
+            for (index, fragment) in laid.boxes.iter().enumerate() {
+                let opened = effects.open(page, fragment.anchor, false);
+                draw_box(page, fragment, frame, effects.background(index), effects);
+                Effects::close(page, opened);
+            }
+        });
     }
     // After the backgrounds and before the text, which is CSS 2.2 §E.2's
     // painting order for a replaced element's content: it goes in the same
@@ -5519,7 +5523,7 @@ fn draw_sheet(
             }
             refused += artifact_or_run(builder, page, run, Some(place), frame, fonts, effects);
         }
-        draw_outlines(page, laid, frame, effects);
+        draw_outlines(page, laid, frame, false, effects);
         return refused;
     };
 
@@ -5552,21 +5556,47 @@ fn draw_sheet(
         &mut refused,
         effects,
     );
-    draw_outlines(page, laid, frame, effects);
+    draw_outlines(page, laid, frame, true, effects);
     refused
+}
+
+/// Draws the grounds, borders and outlines of boxes. On a page that tags its
+/// content they are an artifact (14.8.2.2), since they are none of it: what
+/// stands on a tagged page is one or the other.
+fn as_decoration(page: &mut PageBuilder, is_tagged: bool, draw: impl FnOnce(&mut PageBuilder)) {
+    if is_tagged {
+        page.raw(b"/Artifact BMC");
+    }
+    draw(page);
+    if is_tagged {
+        page.raw(b"EMC");
+    }
 }
 
 /// Every outline on the page, after the text: CSS 2.2 Appendix E's tenth and
 /// last step, so an outline is drawn over what is beside it rather than under.
-fn draw_outlines(page: &mut PageBuilder, laid: &LayoutPage, frame: &Frame, effects: &OnPage<'_>) {
-    for fragment in &laid.boxes {
-        if fragment.outline.is_none() {
-            continue;
-        }
-        let opened = effects.open(page, fragment.anchor, false);
-        draw_outline(page, fragment, frame);
-        Effects::close(page, opened);
+fn draw_outlines(
+    page: &mut PageBuilder,
+    laid: &LayoutPage,
+    frame: &Frame,
+    is_tagged: bool,
+    effects: &OnPage<'_>,
+) {
+    let outlined = || {
+        laid.boxes
+            .iter()
+            .filter(|fragment| fragment.outline.is_some())
+    };
+    if outlined().next().is_none() {
+        return;
     }
+    as_decoration(page, is_tagged, |page| {
+        for fragment in outlined() {
+            let opened = effects.open(page, fragment.anchor, false);
+            draw_outline(page, fragment, frame);
+            Effects::close(page, opened);
+        }
+    });
 }
 
 /// One run, marked as an artifact where it is one: `place` is where it

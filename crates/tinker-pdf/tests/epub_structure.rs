@@ -189,6 +189,47 @@ fn an_inline_element_nests_inside_its_block() {
     );
 }
 
+/// **All that a tagged page draws is the document's content or an artifact**
+/// (14.8.2.2): the grounds, borders, images, shadows and outlines of its boxes
+/// are the second, and each marked sequence ends on the page it begins on.
+#[test]
+fn what_a_box_is_decorated_with_is_an_artifact() {
+    let style = "p { border: 2px solid red; box-shadow: 2px 2px gray; text-shadow: 1px 1px blue } \
+                 div { background: linear-gradient(red, blue); border: 1px solid; \
+                 border-radius: 4px; outline: 2px solid green; opacity: 0.5 } \
+                 td { background: #eeeeee; border: 1px dotted }";
+    let body = "<p>One</p><div>Two<hr/></div><ul><li>Three</li></ul>\
+                <table><tr><td>Four</td><td>Five</td></tr></table>";
+    let options = OpenOptions::at_page(200.0, 120.0);
+    let opened = Document::open_with(book(style, body), &options).expect("a book");
+    let doc = converted("a decorated book", opened);
+    let cos = doc.cos();
+    let mut drawn = [0, 0];
+    for page in tinker_pdf_cos::pages::collect(cos) {
+        let content = tinker_pdf_cos::pages::content_bytes(cos, &page);
+        let content = String::from_utf8_lossy(&content);
+        let mut within = Vec::new();
+        for operator in content.split_whitespace() {
+            match operator {
+                "BMC" | "BDC" => within.push(operator),
+                "EMC" => assert!(within.pop().is_some(), "{content}"),
+                "f" | "f*" | "S" | "s" | "B" | "B*" | "b" | "b*" | "sh" | "Do" => {
+                    assert!(!within.is_empty(), "{operator} in nothing: {content}");
+                    drawn[0] += 1;
+                }
+                "Tj" | "TJ" => {
+                    assert!(!within.is_empty(), "{operator} in nothing: {content}");
+                    drawn[1] += 1;
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(within, Vec::<&str>::new(), "{content}");
+    }
+    let [paths, words] = drawn;
+    assert!(paths >= 10 && words >= 6, "{drawn:?}");
+}
+
 /// §14.8.2.2: a list marker is an **artifact** and stays outside the tree.
 ///
 /// It is drawn and not extracted, which is what keeps text conservation an

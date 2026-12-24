@@ -1313,7 +1313,10 @@ is, so `<em>` and `<strong>` are two names a reader can tell apart and two
 `/Span`s to a reader that knows only the standard set
 (`every_element_keeps_its_name_and_says_what_it_is`). A list marker is an
 `/Artifact` (§14.8.2.2) and stays out of the tree, which is what keeps text
-conservation an equality; the list's attributes say what its markers do.
+conservation an equality; the list's attributes say what its markers do. So
+are the grounds, borders, images, shadows and outlines of boxes, which leaves
+nothing on a page that is neither tagged nor an artifact
+(`what_a_box_is_decorated_with_is_an_artifact`).
 
 **Verified against the source and not against this engine.** Reading our own
 output back through our own reader proves the two halves agree, not that either
