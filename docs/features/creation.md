@@ -325,14 +325,17 @@ decoded to `MAX_DECODED_STREAM` bytes at the most, or to what `within(most)` say
 | JPEG 2000 codestream of one unsigned component, or three | the codestream in the smallest file there is, as grey or sRGB: 7.4.9 has the filter read a file |
 | JPEG 2000, any other codestream, and a JPX file with more in it than one picture | its samples |
 | JBIG2 file | each page's segments, as its page 1, and beside them what the pages share (7.4.7) |
-| PNG | its `IDAT` data; its samples where it is interlaced or has an alpha channel |
+| PNG | its `IDAT` data, at every depth and of a palette too; where it is interlaced or has an alpha channel, its samples, behind the row filters of a PNG |
 | TIFF of one strip | the strip, for each of the codings a filter has ([cbz](cbz.md) says which and why) |
 | TIFF fax of several strips | the strips end to end, where their rows are each coded by itself; else its rows coded as one T.6 stream |
 | TIFF otherwise, JPEG XR, GIF, WebP, BMP | its samples |
 
 What is not the file's own coded bytes is written deflated, or as a fax, and
 loses nothing; `passed_through()` says which of the two a picture is. The opacity
-of a picture is a soft mask beside it, a JPEG 2000 file's too, since whoever
+of a picture is a soft mask beside it — a PNG's alpha channel, and the alphas a
+palette's `tRNS` gives its entries but where they are no more than one range of
+them that nothing shows, which is a colour key (8.9.6.4) — and a JPEG 2000
+file's too, since whoever
 draws the image passes over the one inside it (Table 89, `/SMaskInData`). A
 picture that is damaged is refused, a document that held it would say nothing of
 what is missing, and so is one no document holds: a lossless or a hierarchical

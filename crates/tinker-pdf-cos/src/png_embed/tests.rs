@@ -19,7 +19,7 @@ use super::*;
 use crate::object::Object;
 use crate::written_support::authored;
 use crate::{CosDocument, Dict, DocumentBuilder, ObjRef};
-use tinker_pdf_filters::Crc32;
+use tinker_pdf_filters::{Crc32, Decoded, PredictorParams};
 
 const CAP: Limits = Limits::new(1 << 22);
 
@@ -284,10 +284,25 @@ fn a_palette_transparency_is_a_range_only_when_it_is_one() {
 
     // Two runs. One inclusive range cannot name both, and naming the span
     // between them would make index 1 transparent when the file says it is not.
-    assert_eq!(with(&[0, 255, 0, 255]).route(), PngRoute::Decoded);
-
-    // Partial alpha: a range test is not a lookup.
-    assert_eq!(with(&[128, 255, 255, 255]).route(), PngRoute::Decoded);
+    // Partial alpha: a range test is not a lookup. Each is a soft mask of what
+    // the four pixels, one of each index, have for alpha, beside the indices as
+    // the file has them.
+    for alphas in [[0u8, 255, 0, 255], [128, 255, 255, 255], [7, 0, 9, 0]] {
+        let looked_up = with(&alphas);
+        assert_eq!(looked_up.route(), PngRoute::PassedThrough, "{alphas:?}");
+        assert!(looked_up.color_key_mask.is_empty(), "{alphas:?}");
+        assert_eq!(looked_up.bits_per_component, 2, "{alphas:?}");
+        let mask = looked_up.soft_mask.as_ref().expect("a soft mask");
+        assert_eq!(
+            (mask.width, mask.height, mask.bits_per_component),
+            (4, 1, 8)
+        );
+        assert_eq!(samples(&mask.data, mask.filter), alphas);
+    }
+    // One entry it says nothing of, which is opaque (11.3.2.1).
+    let short = with(&[128, 255, 64]);
+    let mask = short.soft_mask.as_ref().expect("a soft mask");
+    assert_eq!(samples(&mask.data, mask.filter), [128, 255, 64, 255]);
 
     // Every entry opaque is a file that asked for nothing.
     let none = with(&[255, 255, 255, 255]);
@@ -331,12 +346,12 @@ fn an_alpha_channel_becomes_a_soft_mask_of_its_own() {
     assert_eq!((mask.width, mask.height), (2, 1));
     assert_eq!(mask.bits_per_component, 8);
     assert_eq!(
-        inflate(&mask.data),
+        samples(&mask.data, mask.filter),
         vec![255, 128],
         "the alpha channel, in pixel order"
     );
     assert_eq!(
-        inflate(&prepared.data),
+        samples(&prepared.data, prepared.filter),
         vec![255, 0, 0, 0, 255, 0],
         "and the colour with the alpha taken out from between the pixels"
     );
@@ -357,9 +372,11 @@ fn a_sixteen_bit_alpha_channel_splits_on_the_right_stride() {
 
     let prepared = png_image(&bytes, &CAP).expect("prepares");
     assert_eq!(prepared.bits_per_component, 16);
-    assert_eq!(inflate(&prepared.data), vec![0x11, 0x22, 0x55, 0x66]);
+    let grey = samples(&prepared.data, prepared.filter);
+    assert_eq!(grey, vec![0x11, 0x22, 0x55, 0x66]);
     let mask = prepared.soft_mask.as_ref().expect("a soft mask");
-    assert_eq!(inflate(&mask.data), vec![0x33, 0x44, 0x77, 0x88]);
+    let alpha = samples(&mask.data, mask.filter);
+    assert_eq!(alpha, vec![0x33, 0x44, 0x77, 0x88]);
 }
 
 /// The decoded route deflates its own bytes, because nothing downstream will.
@@ -418,13 +435,43 @@ fn a_decoded_image_without_alpha_gets_no_soft_mask() {
     let prepared = png_image(&bytes, &CAP).expect("prepares");
     assert_eq!(prepared.route(), PngRoute::Decoded);
     assert!(prepared.soft_mask.is_none());
-    assert_eq!(prepared.filter, Some(ImageFilter::Flate));
+    let predictor = ImageFilter::FlatePngPredictor {
+        colors: 1,
+        bits_per_component: 8,
+        columns: 4,
+    };
+    assert_eq!(prepared.filter, Some(predictor));
 }
 
-fn inflate(data: &[u8]) -> Vec<u8> {
-    tinker_pdf_filters::flate_decode(data, &Limits::new(1 << 20), None)
-        .expect("the re-deflated stream inflates")
-        .data
+/// What `/FlateDecode` makes of a stream under the predictor its dictionary has.
+fn read(data: &[u8], filter: Option<ImageFilter>) -> Decoded {
+    let Some(ImageFilter::FlatePngPredictor {
+        colors,
+        bits_per_component,
+        columns,
+    }) = filter
+    else {
+        panic!("{filter:?} is no PNG's row filters");
+    };
+    let predictor = PredictorParams {
+        predictor: 15,
+        colors,
+        bits_per_component,
+        columns,
+    };
+    let read = tinker_pdf_filters::flate_decode(data, &Limits::new(1 << 20), Some(&predictor));
+    read.expect("the stream inflates")
+}
+
+/// The samples of a stream that has nothing to repair.
+fn samples(data: &[u8], filter: Option<ImageFilter>) -> Vec<u8> {
+    let read = read(data, filter);
+    assert!(
+        read.complete && read.warnings.is_empty(),
+        "{:?}",
+        read.warnings
+    );
+    read.data
 }
 
 // --- the two fields milestone 5 will read -------------------------------
@@ -520,8 +567,7 @@ fn short_2x2() -> Vec<u8> {
 
 /// What a reader of the written image stream gets, and what it had to repair.
 fn placed(prepared: &PngImageData) -> (Vec<u8>, Vec<FilterWarning>) {
-    let decoded = tinker_pdf_filters::flate_decode(&prepared.data, &CAP, None)
-        .expect("the placed stream has no predictor to refuse");
+    let decoded = read(&prepared.data, prepared.filter);
     (decoded.data, decoded.warnings)
 }
 

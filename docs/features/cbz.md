@@ -184,13 +184,15 @@ the decoder instead, which repairs it or refuses it with its typed warning, so
 the PDF holds no image stream that reads only with a repair; the inflate is
 the open-time price the owner took for that (ruling 23, K-03.9). A `tRNS`
 naming one fully transparent colour, or one contiguous run of palette
-indices, becomes 8.9.6.4's colour-key `/Mask` and still passes through. A
-JPEG is placed exactly as the archive holds it. Adam7 interlace (PNG 7.2),
-grey+alpha and RGBA (colour types 4 and 6) and partial-alpha `tRNS` cannot be
+indices, becomes 8.9.6.4's colour-key `/Mask` and still passes through, and so
+does the image of any other palette `tRNS`, beside an `/SMask` of the alpha each
+pixel's entry has. A JPEG is placed exactly as the archive holds it. Adam7
+interlace (PNG 7.2) and grey+alpha and RGBA (colour types 4 and 6) cannot be
 expressed that way, so they take the decoder and are split into samples and an
-`/SMask`. The consequence is the cost model: a 200-page archive costs a
-multiple of its own size to open, not *w × h × 3* per page — about 3.6 GB for
-200 pages at 2000 × 3000, had every page been decoded.
+`/SMask`, each written behind a PNG's row filters again. The consequence is the
+cost model: a 200-page archive costs a multiple of its own size to open, not
+*w × h × 3* per page — about 3.6 GB for 200 pages at 2000 × 3000, had every page
+been decoded.
 
 **A JPEG 2000 file is the argument at its simplest.** 7.4.9 has a `/JPXDecode`
 stream be a whole file, so the entry's bytes *are* the image stream and are

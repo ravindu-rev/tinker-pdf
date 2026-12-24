@@ -5805,7 +5805,12 @@ fn the_synthesised_document_is_the_same_bytes_on_every_target() {
     // archive's peak memory a multiple of the archive rather than of its pixel
     // count.
     for (needle, count, what) in [
-        (&b"/Predictor 15"[..], 1, "the indexed PNG passed through"),
+        (
+            &b"/Predictor 15"[..],
+            3,
+            "the indexed PNG passed through, and the RGBA one's colours and its \
+             alpha are each behind row filters of their own",
+        ),
         (b"/Mask [0 1]", 1, "8.9.6.4's colour key, from the tRNS run"),
         (
             b"/Indexed /DeviceRGB 15",
@@ -5853,7 +5858,7 @@ fn the_synthesised_document_is_the_same_bytes_on_every_target() {
         .collect();
     assert_eq!(
         hash,
-        "995ed489d626a4388fd117f7b4c61bfa7d46a22e5839b17bf16f602af69bfc88",
+        "5f5deb642d0dd2134135a40ae3b0432a63811df8ad92e44ce473016e7407a0a2",
         "the synthesised document is not the bytes it was; see this test's doc \
          comment for what that means and how to tell it apart from a rendering \
          change. The document is {} bytes.",
@@ -5887,7 +5892,8 @@ fn the_synthesised_document_is_the_same_bytes_on_every_target() {
 ///   so this package reaches the *decoder* and is split into samples and an
 ///   `/SMask`. That is the fallback route arriving from a real producer rather
 ///   than from a fixture written to exercise it, and the assertions below say
-///   so in both directions: an `/SMask` is present and a `/Predictor` is not.
+///   so: an `/SMask` is present, and there are two images behind row filters,
+///   where a PNG that passes through is one.
 ///
 /// The two hashes together attribute a failure. If both move, the synthesiser
 /// changed; if only the fingerprint moved, the renderer did; if only this one
@@ -5943,10 +5949,11 @@ fn the_synthesised_fixed_document_is_the_same_bytes_on_every_target() {
             "the RGBA part took gap 29's decoder and was split",
         ),
         (
-            b"/Predictor",
-            0,
+            b"/Predictor 15",
+            2,
             "and therefore did *not* pass through: RGBA is the one colour type \
-             that cannot, because no PDF filter produces an alpha channel",
+             that cannot, because no PDF filter produces an alpha channel, so its \
+             colours and its alpha are each behind row filters of their own",
         ),
         (b"/DCTDecode", 0, "this package holds no JPEG"),
         (b"/ImageMask", 0, "nothing here is a stencil"),
@@ -5989,7 +5996,7 @@ fn the_synthesised_fixed_document_is_the_same_bytes_on_every_target() {
         .collect();
     assert_eq!(
         hash,
-        "679e354e1fd8a3c3b99035d4e4e5c7bc8bb8429a1a289e0e728e9d192ecbd886",
+        "c6272e78054470577fa0b297e07af9e921188c4fa5205d8d83e7aaaf04c60889",
         "the synthesised fixed document is not the bytes it was; see this \
          test's doc comment for what that means and how to tell it apart from \
          a rendering change. The document is {} bytes.",

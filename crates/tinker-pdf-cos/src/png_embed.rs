@@ -44,11 +44,14 @@
 //! | Adam7 interlace (7.2) | seven reduced images with their own filtered rows; `/Predictor` describes one raster and has no way to change width part way down | decode |
 //! | Colour type 4, grey + alpha | the alpha is interleaved into the same scanlines and PDF has no `/DecodeParms` that says so | decode, split, `/SMask` |
 //! | Colour type 6, RGBA | as above | decode, split, `/SMask` |
-//! | `tRNS` giving *partial* alpha to palette entries | `/Mask` is a range test, not a lookup | decode, `/SMask` |
-//! | `tRNS` transparent entries in two separate runs | one range cannot name two runs | decode, `/SMask` |
 //! | Colour types 0, 2, 3 non-interlaced | — | **pass through** |
 //! | ... with a `tRNS` naming one fully transparent colour, or one contiguous run of indices | 8.9.6.4's `/Mask` array expresses exactly a range test | **pass through**, with `/Mask` |
+//! | ... with a `tRNS` giving *partial* alpha to palette entries, or whose transparent entries are two separate runs | `/Mask` is a range test, not a lookup | **pass through**, with the alpha of each pixel's own entry as an `/SMask` |
 //! | ... whose IDAT does not hold the image IHDR describes | placed as it is, it would read only with a repair | decode |
+//!
+//! What is decoded is written as a PNG writes it: each row behind the filter of
+//! 9.2 that suits it best, and all of them deflated, `/Predictor 15` again. The
+//! colour and the alpha are filtered each by itself, since they are two images.
 //!
 //! The contiguous-run rule is slightly wider than gap 29's table, which says
 //! "one fully transparent index". A run is what 8.9.6.4 actually expresses, one
@@ -80,8 +83,8 @@
 //!   the scan enforces that, so 768 bytes is the format's own ceiling.
 
 use tinker_pdf_filters::{
-    png_scan, zlib_compress, Limits, PngColour, PngError, PngImage, PngScan, PngTransparency,
-    Warning as FilterWarning,
+    png_encode_samples, png_scan, zlib_compress, Limits, PngColour, PngError, PngFormat, PngImage,
+    PngScan, PngTransparency, Warning as FilterWarning,
 };
 
 use crate::build::{
@@ -96,7 +99,8 @@ use crate::build::{
 /// reason this module exists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PngRoute {
-    /// The IDAT was placed unchanged, as `/FlateDecode` with `/Predictor 15`.
+    /// The IDAT was placed unchanged, as `/FlateDecode` with `/Predictor 15`,
+    /// whatever says beside it which pixels are transparent.
     PassedThrough,
     /// The file was decoded to samples and re-encoded.
     Decoded,
@@ -210,8 +214,9 @@ impl PngImageData {
 
 /// Reads a PNG and prepares it for embedding, taking whichever route it needs.
 ///
-/// `limits` bounds the *decoded* route only; the pass-through builds no raster
-/// and so has nothing for a ceiling to stop.
+/// `limits` bounds what is decoded: the decoded route, and the soft mask of a
+/// palette whose entries have alphas of their own. The pass-through builds no
+/// raster and so has nothing for a ceiling to stop.
 ///
 /// # Errors
 /// Any [`PngError`]: a bad signature, a CRC failure on a critical chunk, a
@@ -221,9 +226,19 @@ pub fn png_image(bytes: &[u8], limits: &Limits) -> Result<PngImageData, PngError
     let scan = png_scan(bytes)?;
     match choose(&scan) {
         Route::Through(mask) if scan.idat_matches_header() => Ok(pass_through(scan, mask)),
+        Route::Masked if scan.idat_matches_header() => {
+            // The decoder looks each index up, and its alpha is the fourth byte.
+            let image = scan.decode(limits)?;
+            let alpha: Vec<u8> = image.data.iter().skip(3).step_by(4).copied().collect();
+            let mask = soft_mask(&image, &alpha);
+            Ok(PngImageData {
+                soft_mask: Some(mask),
+                ..pass_through(scan, None)
+            })
+        }
         // Shapes PDF cannot express, and an IDAT that does not hold the image
         // its header describes, which the decoder repairs or refuses.
-        Route::Through(_) | Route::Decode => decode(&scan, limits),
+        Route::Through(_) | Route::Masked | Route::Decode => decode(&scan, limits),
     }
 }
 
@@ -231,6 +246,9 @@ pub fn png_image(bytes: &[u8], limits: &Limits) -> Result<PngImageData, PngError
 enum Route {
     /// Place the IDAT unchanged, with this `/Mask` if any.
     Through(Option<Vec<(u32, u32)>>),
+    /// Place the IDAT of an indexed image unchanged, with a soft mask of the
+    /// alphas its palette gives the pixels.
+    Masked,
     /// Build a raster.
     Decode,
 }
@@ -243,7 +261,7 @@ enum PaletteKey {
     /// exactly the inclusive range `/Mask` tests.
     Range(u32, u32),
     /// Partial alpha, or transparency in two separate runs. `/Mask` is a range
-    /// test and not a lookup, so this needs the decoder and an `/SMask`.
+    /// test and not a lookup, so this needs an `/SMask`.
     Unexpressible,
 }
 
@@ -285,7 +303,7 @@ fn choose(scan: &PngScan) -> Route {
         (3, Some(PngTransparency::Palette(alpha))) => match palette_key(alpha) {
             PaletteKey::Opaque => Route::Through(None),
             PaletteKey::Range(lo, hi) => Route::Through(Some(vec![(lo, hi)])),
-            PaletteKey::Unexpressible => Route::Decode,
+            PaletteKey::Unexpressible => Route::Masked,
         },
         // `png_scan` drops a tRNS whose form does not match its colour type, so
         // no other pairing can arrive here.
@@ -379,7 +397,7 @@ fn pass_through(scan: PngScan, mask: Option<Vec<(u32, u32)>>) -> PngImageData {
     }
 }
 
-/// The fallback: build the raster, split the alpha off, re-deflate both.
+/// The fallback: build the raster, split the alpha off, filter and deflate both.
 ///
 /// Re-deflating is lossless — DEFLATE is — so [`ImageData::Jpeg`]'s
 /// generational-loss argument does not transfer to this path and must not be
@@ -388,26 +406,68 @@ fn pass_through(scan: PngScan, mask: Option<Vec<(u32, u32)>>) -> PngImageData {
 fn decode(scan: &PngScan, limits: &Limits) -> Result<PngImageData, PngError> {
     let image = scan.decode(limits)?;
     let (space, samples, alpha) = split(&image);
+    let channels = match space {
+        OwnedSpace::Rgb => 3,
+        OwnedSpace::Gray | OwnedSpace::Indexed(_) => 1,
+    };
+    let (filter, data) = filtered(&image, channels, &samples);
 
     Ok(PngImageData {
         width: image.width,
         height: image.height,
         bits_per_component: image.bits_per_component,
         space,
-        filter: Some(ImageFilter::Flate),
-        data: zlib_compress(&samples),
+        filter: Some(filter),
+        data,
         color_key_mask: Vec::new(),
-        soft_mask: alpha.map(|a| OwnedMask {
-            width: image.width,
-            height: image.height,
-            bits_per_component: image.bits_per_component,
-            filter: Some(ImageFilter::Flate),
-            data: zlib_compress(&a),
-        }),
+        soft_mask: alpha.map(|alpha| soft_mask(&image, &alpha)),
         route: PngRoute::Decoded,
         complete: image.complete,
         warnings: image.warnings,
     })
+}
+
+/// `alpha`, a sample for each pixel of `image`, as the soft mask of its size.
+fn soft_mask(image: &PngImage, alpha: &[u8]) -> OwnedMask {
+    let (filter, data) = filtered(image, 1, alpha);
+    OwnedMask {
+        width: image.width,
+        height: image.height,
+        bits_per_component: image.bits_per_component,
+        filter: Some(filter),
+        data,
+    }
+}
+
+/// `samples`, `channels` to a pixel of `image` and as deep as its own, the way a
+/// PNG holds them: each row behind the filter that suits it (9.2), and all of
+/// them deflated.
+fn filtered(image: &PngImage, channels: u8, samples: &[u8]) -> (ImageFilter, Vec<u8>) {
+    let depth = image.bits_per_component;
+    let format = PngFormat {
+        width: image.width,
+        height: image.height,
+        colour_type: if channels == 1 { 0 } else { 2 },
+        bit_depth: depth,
+        palette: &[],
+        transparency: None,
+        profile: None,
+    };
+    let row = image.width as usize * usize::from(channels) * usize::from(depth / 8);
+    let file = png_encode_samples(&format, row, samples).ok();
+    let written = file.and_then(|file| png_scan(&file).ok());
+    match written {
+        Some(written) => {
+            let predictor = ImageFilter::FlatePngPredictor {
+                colors: u32::from(channels),
+                bits_per_component: u32::from(depth),
+                columns: image.width,
+            };
+            (predictor, written.idat)
+        }
+        // The decoder hands out nothing a PNG could not hold again.
+        None => (ImageFilter::Flate, zlib_compress(samples)),
+    }
 }
 
 /// Separates an interleaved alpha channel from the colour it came with.

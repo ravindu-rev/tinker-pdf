@@ -15,9 +15,10 @@ use tinker_pdf::{
     WriteOptions,
 };
 use tinker_pdf_filters::{
-    ccitt_g4_encode, jbig2_file, jbig2_page, jpeg_decode, jpeg_encode, jpx_encode, CcittSource,
-    Jbig2PageCoding, Jbig2Raster, JpegOptions, JpegProcess, JpegSource, JpegSourceColour,
-    JpxColour, JpxContainer, JpxOptions, JpxSource,
+    ccitt_g4_encode, crc32, jbig2_file, jbig2_page, jpeg_decode, jpeg_encode, jpx_encode,
+    png_encode_samples, zlib_compress, CcittSource, Jbig2PageCoding, Jbig2Raster, JpegOptions,
+    JpegProcess, JpegSource, JpegSourceColour, JpxColour, JpxContainer, JpxOptions, JpxSource,
+    PngFormat, PngTransparency,
 };
 use written_support::{authored, rewritten};
 
@@ -487,4 +488,285 @@ fn a_fax_no_one_stream_is_goes_in_coded_again() {
     assert_eq!(read.codec, SampleCodec::CcittFax);
     let white: Vec<u8> = ROWS.concat().iter().map(|row| !row).collect();
     assert_eq!(read.samples, white);
+}
+
+// ---- the variants of a PNG -----------------------------------------------------
+
+/// A PNG's samples: `across` by `down` pixels, `channels` numbers to each, a
+/// number of `depth` bits.
+struct Samples {
+    across: usize,
+    down: usize,
+    channels: usize,
+    depth: u8,
+    numbers: Vec<u32>,
+}
+
+impl Samples {
+    /// Numbers that take in the least a depth holds, the most and some between,
+    /// no row like the one above it.
+    fn of(colour: u8, depth: u8) -> Samples {
+        let (across, down) = (13, 11);
+        let channels = [1, 0, 3, 1, 2, 0, 4][usize::from(colour)];
+        let top = (1u32 << depth) - 1;
+        let numbers = (0..(across * down * channels) as u32).map(|at| match at % 7 {
+            0 => top,
+            1 => 0,
+            _ => ((at * 40_503) >> 3) & top,
+        });
+        let mut numbers: Vec<u32> = numbers.collect();
+        if colour == 2 {
+            // A pixel of the colour that `png_variants_embed` has transparent.
+            numbers[60..63].copy_from_slice(&[1, 2, 3]);
+        }
+        Samples {
+            across,
+            down,
+            channels,
+            depth,
+            numbers,
+        }
+    }
+
+    /// Channels `which` of every pixel, by themselves.
+    fn only(&self, which: std::ops::Range<usize>) -> Samples {
+        let pixels = self.numbers.chunks(self.channels);
+        let numbers = pixels.flat_map(|pixel| pixel[which.clone()].to_vec());
+        Samples {
+            channels: which.len(),
+            numbers: numbers.collect(),
+            ..*self
+        }
+    }
+
+    /// Each number as `to` has it, `channels` to a pixel and of `depth` bits.
+    fn through(&self, channels: usize, depth: u8, to: impl Fn(u32) -> Vec<u32>) -> Samples {
+        Samples {
+            channels,
+            depth,
+            numbers: self.numbers.iter().flat_map(|number| to(*number)).collect(),
+            ..*self
+        }
+    }
+
+    /// The rows as a PNG and a PDF have them, a row from a byte (7.2, 8.9.3), of
+    /// the pixels of every `step`th column and row from `from`.
+    fn rows(&self, from: (usize, usize), step: (usize, usize)) -> Vec<Vec<u8>> {
+        let rows = (from.1..self.down).step_by(step.1).map(|row| {
+            let mut bits = Vec::new();
+            for column in (from.0..self.across).step_by(step.0) {
+                let pixel = (row * self.across + column) * self.channels;
+                for number in &self.numbers[pixel..pixel + self.channels] {
+                    bits.extend((0..self.depth).rev().map(|bit| ((number >> bit) & 1) as u8));
+                }
+            }
+            let byte = |byte: &[u8]| {
+                let held = byte.iter().fold(0, |held, bit| (held << 1) | bit);
+                held << (8 - byte.len())
+            };
+            bits.chunks(8).map(byte).collect::<Vec<u8>>()
+        });
+        rows.filter(|row| !row.is_empty()).collect()
+    }
+
+    fn whole(&self) -> Vec<u8> {
+        self.rows((0, 0), (1, 1)).concat()
+    }
+
+    /// A PNG of them, in Adam7's seven images (8.2) where it is `interlaced`,
+    /// with no row filtered there.
+    fn png(
+        &self,
+        colour: u8,
+        palette: &[u8],
+        transparency: Option<&PngTransparency>,
+        interlaced: bool,
+    ) -> Vec<u8> {
+        let format = PngFormat {
+            width: self.across as u32,
+            height: self.down as u32,
+            colour_type: colour,
+            bit_depth: self.depth,
+            palette,
+            transparency,
+            profile: None,
+        };
+        let whole = self.whole();
+        let plain = png_encode_samples(&format, whole.len() / self.down, &whole);
+        let plain = plain.expect("it encodes");
+        if !interlaced {
+            return plain;
+        }
+        // Each image's first column and row, and how far apart they are.
+        let passes = [
+            ((0, 0), (8, 8)),
+            ((4, 0), (8, 8)),
+            ((0, 4), (4, 8)),
+            ((2, 0), (4, 4)),
+            ((0, 2), (2, 4)),
+            ((1, 0), (2, 2)),
+            ((0, 1), (1, 2)),
+        ];
+        let rows = passes
+            .iter()
+            .flat_map(|&(from, step)| self.rows(from, step));
+        let raw: Vec<u8> = rows.flat_map(|row| [vec![0], row].concat()).collect();
+        // The chunks of the plain file, but for the interlace method that its
+        // header states and for its image data.
+        let mut out = plain[..8].to_vec();
+        let mut at = 8;
+        while let Some(head) = plain.get(at..at + 8) {
+            let length = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+            let mut data = plain[at + 8..at + 8 + length].to_vec();
+            match &head[4..] {
+                b"IHDR" => data[12] = 1,
+                b"IDAT" => data = zlib_compress(&raw),
+                _ => {}
+            }
+            out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+            let typed = [&head[4..], &data[..]].concat();
+            out.extend_from_slice(&typed);
+            out.extend_from_slice(&crc32(&typed).to_be_bytes());
+            at += length + 12;
+        }
+        out
+    }
+}
+
+/// The object `key` of an image's dictionary refers to.
+fn beside(document: &Document, image: ObjRef, key: &[u8]) -> Option<ObjRef> {
+    let cos = document.cos();
+    let object = cos.get(image).expect("it reads");
+    let stream = object.as_stream().expect("a stream");
+    stream.dict.get_ref(cos.intern(key))
+}
+
+/// **Every PNG there is, and its samples in the document**: grey, colour and a
+/// palette at each depth, with and without an alpha channel, a colour that is
+/// transparent and a palette whose entries have alphas, whole and interlaced.
+/// What needs no more than a filter's word for it goes in as its own bytes, and
+/// the alpha of the rest is a soft mask.
+#[test]
+fn png_variants_embed() {
+    let depths: [(u8, &[u8]); 5] = [
+        (0, &[1, 2, 4, 8, 16]),
+        (2, &[8, 16]),
+        (3, &[1, 2, 4, 8]),
+        (4, &[8, 16]),
+        (6, &[8, 16]),
+    ];
+    let mut seen = 0;
+    for (colour, depths) in depths {
+        for depth in depths {
+            let source = Samples::of(colour, *depth);
+            let entries = 1u32 << depth.min(&8);
+            let entry = |index: u32| vec![index * 5 % 251, 255 - index, index * 3 % 256];
+            let palette: Vec<u8> = match colour {
+                3 => (0..entries).flat_map(entry).map(|c| c as u8).collect(),
+                _ => Vec::new(),
+            };
+            let alpha = |index: u32| (index * 77 + 9) % 256;
+            // What `tRNS` may say of each, and whether that is a colour key.
+            let transparent = match colour {
+                0 => vec![(PngTransparency::Grey(1), true)],
+                2 => vec![(PngTransparency::Rgb(1, 2, 3), true)],
+                3 => vec![
+                    (PngTransparency::Palette(vec![255, 0]), true),
+                    (
+                        PngTransparency::Palette((0..entries).map(|at| alpha(at) as u8).collect()),
+                        false,
+                    ),
+                ],
+                _ => Vec::new(),
+            };
+            let transparent = transparent.iter().map(Some).chain([None]);
+            for (interlaced, transparent) in transparent.flat_map(|t| [(false, t), (true, t)]) {
+                let transparency = transparent.map(|(transparency, _)| transparency);
+                let keyed = transparent.is_some_and(|(_, keyed)| *keyed);
+                let label = format!("{colour} at {depth}, {transparency:?}, {interlaced}");
+                let file = source.png(colour, &palette, transparency, interlaced);
+                let (document, image) = built(&label, &file);
+                let picture = PictureFile::read(&file).and_then(|file| file.picture(0));
+                let passed = picture.expect("it reads").passed_through();
+                assert_eq!(
+                    passed,
+                    !interlaced && matches!(colour, 0 | 2 | 3),
+                    "{label}"
+                );
+                assert_eq!(beside(&document, image, b"SMask").is_some(), {
+                    let looked_up = transparency.is_some() && !keyed;
+                    matches!(colour, 4 | 6) || looked_up || interlaced && transparency.is_some()
+                });
+
+                let read = document.image_samples(image).expect("its samples");
+                assert!(read.warnings.is_empty(), "{label}: {:?}", read.warnings);
+                assert_eq!((read.width, read.height), (13, 11), "{label}");
+                // A decoded picture is of eight bits or sixteen, and in colour
+                // where its palette is.
+                let of_a_byte = (*depth).max(8);
+                let top = (1u32 << depth) - 1;
+                let expected = match colour {
+                    _ if passed => source.only(0..source.channels),
+                    3 => source.through(3, 8, entry),
+                    0 if *depth < 8 => source.through(1, 8, |n| vec![n * 255 / top]),
+                    0 | 4 => source.only(0..1),
+                    _ => source.only(0..3),
+                };
+                assert_eq!(read.samples, expected.whole(), "{label}");
+                assert_eq!(read.bits_per_component, expected.depth, "{label}");
+                if passed {
+                    let held = document.cos().stream_raw(image).expect("its data");
+                    assert_eq!(held, idat(&file), "{label}");
+                }
+
+                // Opaque, but for the pixels the file says are not.
+                let whole = (1u32 << of_a_byte) - 1;
+                let opaque = |shown: bool| if shown { whole } else { 0 };
+                let mask = match (colour, transparency) {
+                    (4 | 6, _) => source.only(source.channels - 1..source.channels),
+                    (3, Some(PngTransparency::Palette(alphas))) => source.through(1, 8, |n| {
+                        vec![alphas.get(n as usize).map_or(255, |alpha| (*alpha).into())]
+                    }),
+                    (0, Some(PngTransparency::Grey(key))) => {
+                        source.through(1, of_a_byte, |n| vec![opaque(n != u32::from(*key))])
+                    }
+                    (2, Some(PngTransparency::Rgb(red, green, blue))) => {
+                        let key = [*red, *green, *blue].map(u32::from);
+                        let pixels = source.numbers.chunks(3);
+                        Samples {
+                            channels: 1,
+                            numbers: pixels.map(|pixel| opaque(pixel != key)).collect(),
+                            ..source.only(0..1)
+                        }
+                    }
+                    _ => {
+                        assert_eq!(beside(&document, image, b"SMask"), None, "{label}");
+                        continue;
+                    }
+                };
+                seen += 1;
+                if let Some(held) = beside(&document, image, b"SMask") {
+                    let read = document.image_samples(held).expect("its samples");
+                    assert_eq!(read.samples, mask.whole(), "{label}");
+                    assert_eq!(read.bits_per_component, mask.depth, "{label}");
+                    continue;
+                }
+                // 8.9.6.4's ranges: a pixel is masked out where every number of
+                // it is in its own.
+                let cos = document.cos();
+                let object = cos.get(image).expect("it reads");
+                let dict = &object.as_stream().expect("a stream").dict;
+                let ranges = dict.get_array(cos.intern(b"Mask")).expect("a colour key");
+                let ranges: Vec<i64> = ranges.iter().filter_map(|n| n.as_int()).collect();
+                assert_eq!(ranges.len(), source.channels * 2, "{label}");
+                let shown = source.numbers.chunks(source.channels).map(|pixel| {
+                    let mut within = pixel.iter().zip(ranges.chunks(2));
+                    !within.all(|(n, range)| (range[0]..=range[1]).contains(&i64::from(*n)))
+                });
+                let shown: Vec<u32> = shown.map(|shown| u32::from(shown) * whole).collect();
+                assert_eq!(shown, mask.numbers, "{label}");
+            }
+        }
+    }
+    assert_eq!(seen, 2 * (5 + 2 + 4 * 2 + 2 + 2));
 }
