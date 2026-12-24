@@ -282,11 +282,10 @@ pub struct WriteOptions {
     /// Drop objects nothing reaches from the trailer, on a rewrite.
     ///
     /// Off by default, because "rewrite" has meant "serialize everything"
-    /// since the writer was written and some callers rely on it — redaction
-    /// overwrites a content stream in place precisely *because* an
-    /// unreferenced object would otherwise survive with the original text in
-    /// it, and that is a guarantee it should keep making for itself rather
-    /// than inheriting from a flag.
+    /// since the writer was written and some callers rely on it. A redaction
+    /// does not inherit from it that what it took out is in no object left
+    /// behind: it overwrites what it cuts in place, and has every save of its
+    /// editor leave out what nothing reaches, whatever this says.
     pub garbage_collect: bool,
     /// Merge identical streams into one object, on a rewrite.
     ///

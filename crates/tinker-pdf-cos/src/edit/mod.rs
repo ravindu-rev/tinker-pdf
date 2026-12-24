@@ -150,6 +150,9 @@ pub struct DocumentEditor {
     /// ([`DocumentEditor::without_removed_pages`]), and they are here until
     /// one does or they are back in the order.
     removed_pages: BTreeSet<u32>,
+    /// Whether a save leaves out what nothing in the document leads to
+    /// ([`DocumentEditor::shed_loose`]).
+    sheds_loose: bool,
     /// Trailer entries (7.5.5) this editor sets, laid over the document's
     /// own by every save: incremental, rewrite and signed.
     ///
@@ -214,7 +217,7 @@ static REVISIONS: AtomicU64 = AtomicU64::new(1);
 
 /// Everything a rollback restores: an editor's state, taken as a value.
 ///
-/// Exhaustive by construction: [`DocumentEditor`] holds these ten fields and
+/// Exhaustive by construction: [`DocumentEditor`] holds these eleven fields and
 /// others -- the `Arc<CosDocument>` it overlays, which is immutable and
 /// therefore has nothing to restore; how much of the file that document leaves
 /// out, which is as fixed as it is; the tally
@@ -252,6 +255,7 @@ pub struct EditCheckpoint {
     next: u32,
     page_order: Option<Vec<ObjRef>>,
     removed_pages: BTreeSet<u32>,
+    sheds_loose: bool,
     trailer: Dict,
     encrypted_source: bool,
     copies: BTreeMap<u32, ObjRef>,
@@ -290,6 +294,7 @@ impl DocumentEditor {
             next,
             page_order: None,
             removed_pages: BTreeSet::new(),
+            sheds_loose: false,
             trailer: Dict::new(),
             encrypted_source: false,
             copies: BTreeMap::new(),
@@ -657,6 +662,7 @@ impl DocumentEditor {
             next: self.next,
             page_order: self.page_order.clone(),
             removed_pages: self.removed_pages.clone(),
+            sheds_loose: self.sheds_loose,
             trailer: self.trailer.clone(),
             encrypted_source: self.encrypted_source,
             copies: self.copies.clone(),
@@ -669,8 +675,9 @@ impl DocumentEditor {
     ///
     /// Restores exactly what a rolled-back [`DocumentEditor::transaction`]
     /// restores, because it is the same function: objects written, objects
-    /// deleted, the page order and which pages were taken out of it, the
-    /// trailer entries, and the object-number counter (see
+    /// deleted, the page order and which pages were taken out of it, whether
+    /// a save leaves out what nothing leads to, the trailer entries, and the
+    /// object-number counter (see
     /// [`DocumentEditor`]'s `next` for why that last one, and what it costs),
     /// the copies recorded, and which objects are the looks this editor drew.
     ///
@@ -689,6 +696,7 @@ impl DocumentEditor {
         self.next = saved.next;
         self.page_order = saved.page_order.clone();
         self.removed_pages = saved.removed_pages.clone();
+        self.sheds_loose = saved.sheds_loose;
         self.trailer = saved.trailer.clone();
         self.encrypted_source = saved.encrypted_source;
         self.copies = saved.copies.clone();

@@ -19,6 +19,7 @@ const BLANK: RedactionOptions = RedactionOptions {
     text: redact::TextMode::Remove,
     images: ImageMode::Blank,
     line_art: LineArtMode::Covered,
+    leave: redact::Residue::NONE,
 };
 
 /// The matrix an image is drawn with, as `cm` takes it.

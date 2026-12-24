@@ -3769,6 +3769,41 @@ that no rectangle covers as well, with all else that the procedure draws as it w
 `RedactionWarning::LostGlyph` names the font
 (`a_glyph_that_is_shown_in_two_ways_loses_its_words`).
 
+*What says it elsewhere goes with it.* What stands under a rectangle may be said beside the
+content too, where no rectangle is, and by default a redaction takes that out as well.
+`RedactionOptions::leave` (`Residue`) has a switch for each kind of place that a caller has
+it leave as it is, `Residue::ALL` has them all, and `RedactionReport::scrubbed` counts what
+went. `no_residue_anywhere` has the same words said in each place, and seeks them in every
+string, every name and every stream of the file that is written, as each encoding of a text
+string spells them, in its revisions and in what a viewer finds in it.
+
+- **`structure`**: the property list of marked content (14.6) that anything went of, be that
+  one letter, says no words any more. Its `/ActualText`, `/Alt` and `/E` (14.9) go, and every
+  other entry whose value is a string or has one, but the language. Whatever draws in the
+  sequence counts: text, a path, an image, a form, a pattern or a mask that something is
+  painted with, and the procedure of a glyph, whose own lists say nothing either once its
+  words went. So the sequences around it lose theirs too, and so does a marked point that
+  stands in it. A list that the resources name, and that a sequence nothing went of names as
+  well, is another under a name of its own from then on; one that is a layer (8.11.2) stays
+  what it is, for it says nothing of what is in it
+  (`what_lost_nothing_says_what_it_said`; `redact/marked.rs`).
+- **`private_data`**: what other programs keep beside the content, for that is made of it: the
+  `/PieceInfo` of the page, of the document and of a form that something went of (14.5), the
+  page's `/Thumb` (12.3.4), and the file that such a form stands for or is a proof of (`/Ref`
+  and `/OPI`; 8.10.4, 14.11.7; `redact/residue.rs`).
+
+Nothing of this is looked at where nothing went. What is not looked for are words that are no
+text: those that a path draws or a picture shows where no rectangle is.
+
+*A save that rewrites the file has none of it.* Once anything went, every save of the editor
+leaves out the objects that nothing in the document leads to, whatever a caller has left: what
+the redaction let go of, and what earlier states of the file had left behind before that
+(`what_nothing_reads_goes_with_the_words`). `WriteMode::Rewrite`, the default, writes what the
+document is, and neither its earlier revisions nor the streams that its objects were packed in
+(`a_rewrite_leaves_what_the_file_was_behind`). `WriteMode::Incremental` appends to the file as
+it was (7.5.6): what went is in nothing that a viewer shows of the last revision, and in the file
+yet (`an_incremental_save_has_what_went_in_the_file_yet`).
+
 *What cannot be measured is named* in
 `RedactionReport::warnings`, because a redaction that silently fails to redact is
 worse than one that
@@ -4212,8 +4247,8 @@ for piece in by_outline(&document)?.pieces {
 asking `check_save` of what has been put in so far, and `finish()` — with
 `MergeOptions`, `Renaming`, `OutlineMode`, `MergeError`, `Merged`, `Renamed`,
 `NameKind`, `MergeWarning` and `MergeWarningKind`.
-`redact::{Redaction, RedactionOptions, TextMode, ImageMode, LineArtMode, RedactionReport,
-RedactionWarning, apply, apply_with}`
+`redact::{Redaction, RedactionOptions, TextMode, ImageMode, LineArtMode, Residue,
+RedactionReport, Scrubbed, RedactionWarning, apply, apply_with}`
 and the two caps `redact::{MAX_PLACEMENTS, MAX_FORM_COPY_BYTES}` live in the facade
 (`apply` is `apply_with` with the default `RedactionOptions`, which remove, and both
 return `Option<RedactionReport>`, `None` for a page that does not

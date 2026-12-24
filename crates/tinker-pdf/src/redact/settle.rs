@@ -2,17 +2,18 @@
 //! writing of every one that changed.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
-use std::ops::Range;
 
 use tinker_pdf_cos::{Dict, DocumentEditor, Name, ObjRef, Object, Resolve, StreamData};
 
 use super::cells::resolve_tiling_cell;
 use super::images::{Covered, Picture};
+use super::marked::{quieted, telling, Fate, Quieted};
+use super::residue::{has_private_data, shed_form, Residue};
 use super::shares::Shares;
 use super::walk::{Drawn, Placement, StreamCut, Walk, PAGE};
 use super::{
-    cut_stream, fonts_in, named_beside, note, plain_stream_dict, resolve_mask_group,
-    resolve_xobject, scrub_image, Named, RedactionReport, RedactionWarning, StreamPass, XObjectUse,
+    cut_stream, fonts_in, note, plain_stream_dict, resolve_mask_group, resolve_xobject,
+    scrub_image, Named, RedactionReport, RedactionWarning, StreamPass, XObjectUse,
 };
 use crate::drawers::Way;
 
@@ -25,9 +26,116 @@ pub(super) enum Target {
     Copy(ObjRef),
 }
 
-/// What one placement needs its stream to be: which cut, and which of the things it
-/// draws are copies.
-type Outcome = (usize, Vec<(usize, ObjRef)>);
+/// What one placement needs its stream to be.
+#[derive(PartialEq)]
+struct Outcome {
+    /// Which cut.
+    cut: usize,
+    /// Which of the things it draws are copies.
+    copies: Vec<(usize, ObjRef)>,
+    /// Which of its marked-content sequences are to have lists that say no words.
+    quiet: Vec<usize>,
+    /// Whether its dictionary has something of what it draws as that was.
+    is_told_of: bool,
+}
+
+/// What became of what each placement of a walk draws, and of what it draws that by.
+pub(super) struct Fates {
+    of: Vec<Fate>,
+    /// Whether anything went of what something is painted with, or seen through.
+    is_paint_lost: bool,
+}
+
+impl Fates {
+    /// Of the placements of `walk`, those of the streams `joined` cut together.
+    fn read(editor: &DocumentEditor, walk: &Walk, joined: &BTreeMap<usize, Joined>) -> Fates {
+        let cut_of = |node: &Placement| match joined.get(&node.stream) {
+            Some(joined) => Some(&joined.cut),
+            None => walk.streams[node.stream].cuts.get(node.cut),
+        };
+        let own = walk.nodes.iter().map(|node| {
+            let cut = cut_of(node);
+            let fate = cut.map(|cut| match walk.streams[node.stream].is_image {
+                true => cut.covered.fate(),
+                false => cut.marks.own,
+            });
+            fate.unwrap_or_default()
+        });
+        let of = own.collect();
+        let mut fates = Fates {
+            of,
+            is_paint_lost: false,
+        };
+        // What draws each, and how.
+        let mut drawers: Vec<Vec<(usize, Way)>> = vec![Vec::new(); walk.nodes.len()];
+        for (at, node) in walk.nodes.iter().enumerate() {
+            let uses = cut_of(node).map(|cut| cut.uses.as_slice());
+            for (used, child) in uses.unwrap_or_default().iter().zip(&node.children) {
+                match child {
+                    Some(child) => drawers[*child].push((at, used.way)),
+                    None => {
+                        let fate = fates.of(editor, walk, &node.resources, used, None);
+                        fates.of[at].join(fate);
+                        fates.is_paint_lost |= is_paint(used.way) && fate.lost;
+                    }
+                }
+            }
+        }
+        // Each comes to be more twice at most.
+        let mut waiting: Vec<usize> = (0..walk.nodes.len()).collect();
+        while let Some(at) = waiting.pop() {
+            for &(by, way) in &drawers[at] {
+                let fate = through(way, fates.of[at]);
+                fates.is_paint_lost |= is_paint(way) && fate.lost;
+                if fates.of[by].join(fate) {
+                    waiting.push(by);
+                }
+            }
+        }
+        fates
+    }
+
+    /// What became of what `named` has a stream draw whose names stand in `resources`, which
+    /// made the placement `child`.
+    pub(super) fn of(
+        &self,
+        editor: &DocumentEditor,
+        walk: &Walk,
+        resources: &Dict,
+        named: &Named,
+        child: Option<usize>,
+    ) -> Fate {
+        let known = child.and_then(|child| self.of.get(child)).copied();
+        let fate = known.unwrap_or_else(|| {
+            match drawn_by(editor, resources, named) {
+                // It draws nothing.
+                None => Fate::default(),
+                Some((image, _)) if walk.has_scrubbed(image) => Fate::LOST,
+                // It is an image that stays, or a form that was not followed there.
+                Some((other, _)) => Fate {
+                    lost: walk.has_cut(other),
+                    stays: true,
+                },
+            }
+        });
+        through(named.way, fate)
+    }
+}
+
+/// What `fate`, of a stream that is drawn as `way` says, is to what draws it: what is painted
+/// with a pattern or through a mask is drawn by that itself.
+fn through(way: Way, fate: Fate) -> Fate {
+    Fate {
+        stays: fate.stays && !is_paint(way),
+        ..fate
+    }
+}
+
+/// Whether what is drawn as `way` says is what something else is painted with, or seen
+/// through.
+fn is_paint(way: Way) -> bool {
+    matches!(way, Way::Masks | Way::Cell)
+}
 
 /// What a settling writes and needs to know, whatever stream it is at.
 pub(super) struct Settling<'a> {
@@ -42,8 +150,6 @@ pub(super) struct Settling<'a> {
     /// The image that is being written, as it was before any of it was; `None` where it is
     /// not read or cannot be.
     pub(super) picture: Option<(ObjRef, Option<Picture>)>,
-    /// What the images that were written where they were named beside their samples.
-    pub(super) beside: Vec<ObjRef>,
 }
 
 impl Settling<'_> {
@@ -87,7 +193,7 @@ impl Settling<'_> {
     /// copy could say what it should hold. Everything such a form draws goes with it
     /// because its one stream has one name for each: a child given a copy per outcome
     /// would be drawn, through that stream, from an object some other placement left uncut.
-    pub(super) fn settle(&mut self) -> Vec<Target> {
+    pub(super) fn settle(&mut self) -> (Vec<Target>, Fates) {
         let walk = self.walk;
         let kids = draws(walk);
         let mut together: Vec<bool> = walk
@@ -110,6 +216,7 @@ impl Settling<'_> {
         close_downward(&mut together, &kids);
 
         let joined = self.joined(&together, &kids);
+        let fates = Fates::read(self.editor, walk, &joined);
         let mut targets = vec![Target::Original; walk.nodes.len()];
         for (&stream, joined) in &joined {
             for &node in &walk.streams[stream].nodes {
@@ -118,33 +225,86 @@ impl Settling<'_> {
         }
         for stream in order {
             if !together[stream] {
-                self.decide(stream, &mut targets);
+                self.decide(stream, &mut targets, &fates);
             }
         }
-        self.write_joined(joined);
-        targets
+        self.write_joined(joined, &fates);
+        (targets, fates)
+    }
+
+    /// What is left of what the document says elsewhere.
+    fn leave(&self) -> Residue {
+        self.walk.frames[PAGE].options.leave
+    }
+
+    /// Which sequences of `cut`, one of `entry` at the places `nodes`, are to have lists that
+    /// say no words.
+    fn telling(&self, cut: &StreamCut, nodes: &[usize], fates: &Fates) -> Vec<usize> {
+        let walk = self.walk;
+        let is_whole = nodes.iter().all(|&node| !fates.of[node].lost);
+        let first = nodes
+            .first()
+            .filter(|_| !is_whole && !self.leave().structure);
+        let Some(&first) = first else {
+            return Vec::new();
+        };
+        let of = |used: usize| {
+            let mut fate = Fate::default();
+            let named = cut.uses.get(used);
+            for (node, named) in nodes.iter().zip(named.into_iter().cycle()) {
+                let node = &walk.nodes[*node];
+                let child = node.children.get(used).copied().flatten();
+                fate.join(fates.of(self.editor, walk, &node.resources, named, child));
+            }
+            fate
+        };
+        let marks = (&cut.data[..], &cut.marks);
+        let resources = &walk.nodes[first].resources;
+        telling(
+            self.editor,
+            resources,
+            marks,
+            &cut.marks.fates(of, fates.is_paint_lost),
+        )
+    }
+
+    /// Whether the dictionary of `entry` has something of what that draws as it was, of which
+    /// something went at one of the places `nodes`.
+    fn is_told_of(&self, entry: &Drawn, nodes: &[usize], fates: &Fates) -> bool {
+        !self.leave().private_data
+            && !entry.is_image
+            && nodes.iter().any(|&node| fates.of[node].lost)
+            && has_private_data(self.editor, &entry.dict)
     }
 
     /// Decides one exactly-cut stream's placements and writes its streams.
-    fn decide(&mut self, stream: usize, targets: &mut [Target]) {
+    fn decide(&mut self, stream: usize, targets: &mut [Target], fates: &Fates) {
         let walk = self.walk;
         let entry = &walk.streams[stream];
         let outcomes: Vec<Outcome> = entry
             .nodes
             .iter()
-            .map(|&node| {
-                let node = &walk.nodes[node];
+            .map(|&at| {
+                let node = &walk.nodes[at];
                 let children = node.children.iter().enumerate();
                 let copies = children.filter_map(|(at, child)| match targets[(*child)?] {
                     Target::Copy(copy) => Some((at, copy)),
                     Target::Original => None,
                 });
-                (node.cut, copies.collect())
+                let cut = entry.cuts.get(node.cut);
+                Outcome {
+                    cut: node.cut,
+                    copies: copies.collect(),
+                    quiet: cut.map_or(Vec::new(), |cut| self.telling(cut, &[at], fates)),
+                    is_told_of: self.is_told_of(entry, &[at], fates),
+                }
             })
             .collect();
 
         let unchanged = |outcome: &Outcome| {
-            outcome.1.is_empty() && entry.cuts.get(outcome.0).is_none_or(|c| !c.removed())
+            let is_cut = entry.cuts.get(outcome.cut).is_some_and(StreamCut::removed);
+            let is_said = outcome.is_told_of || !outcome.quiet.is_empty();
+            !is_cut && !is_said && outcome.copies.is_empty()
         };
         // The outcome the stream's own object holds, or `None` when it is left as
         // it was for something else to draw and every placement here draws a
@@ -189,15 +349,16 @@ impl Settling<'_> {
             targets[n] = Target::Copy(copy);
         }
 
-        for (at, n, (cut, copied)) in writes {
-            let Some(cut) = entry.cuts.get(*cut) else {
+        for (at, n, outcome) in writes {
+            let Some(cut) = entry.cuts.get(outcome.cut) else {
                 continue;
             };
-            let copied = copied.iter();
+            let copied = outcome.copies.iter();
             let renames: Vec<Rename<'_>> = copied
                 .filter_map(|(drawn, copy)| Some((cut.uses.get(*drawn)?, *copy)))
                 .collect();
-            self.write(at, entry, cut, &walk.nodes[n].resources, &renames);
+            let resources = &walk.nodes[n].resources;
+            self.write(at, entry, cut, resources, (&renames, &outcome.quiet));
             self.report.count(&cut.taken);
         }
         if let Some(tiles) = self.tiles_cut(entry) {
@@ -296,6 +457,7 @@ impl Settling<'_> {
                 data,
                 report: pass,
                 uses,
+                mut marks,
                 ..
             } = cut_stream(
                 self.editor,
@@ -306,6 +468,8 @@ impl Settling<'_> {
                 begins,
                 &mut said,
             );
+            marks.follows(&joined.cut.marks);
+            joined.cut.marks = marks;
             joined.cut.data = data;
             joined.cut.uses = uses.into_iter().map(|used| used.named).collect();
             joined.cut.taken.count(&pass);
@@ -320,7 +484,7 @@ impl Settling<'_> {
     /// and perfectly readable. A glyph removed because a rectangle covered it at one
     /// placement is gone at all of them, which is named, as is a placement that went
     /// unmeasured.
-    fn write_joined(&mut self, joined: BTreeMap<usize, Joined>) {
+    fn write_joined(&mut self, joined: BTreeMap<usize, Joined>, fates: &Fates) {
         let walk = self.walk;
         let copies: HashMap<u32, ObjRef> = joined
             .iter()
@@ -354,12 +518,14 @@ impl Settling<'_> {
                     Some((named, *copies.get(&drawn.num)?))
                 })
                 .collect();
-            if cut.removed() || !renames.is_empty() {
+            let quiet = self.telling(&cut, &entry.nodes, fates);
+            let is_said = !quiet.is_empty() || self.is_told_of(entry, &entry.nodes, fates);
+            if cut.removed() || !renames.is_empty() || is_said {
                 let at = match target {
                     Target::Original => entry.reference,
                     Target::Copy(copy) => copy,
                 };
-                self.write(at, entry, &cut, resources, &renames);
+                self.write(at, entry, &cut, resources, (&renames, &quiet));
                 self.report.count(&cut.taken);
             }
             let placements = entry.nodes.len();
@@ -378,14 +544,14 @@ impl Settling<'_> {
     }
 
     /// Writes at `at` what `cut` leaves of `entry`, each name in `renames` naming a copy in
-    /// it.
+    /// it, and the lists of the sequences `quiet` saying no words.
     fn write(
         &mut self,
         at: ObjRef,
         entry: &Drawn,
         cut: &StreamCut,
         resources: &Dict,
-        renames: &[Rename<'_>],
+        (renames, quiet): (&[Rename<'_>], &[usize]),
     ) {
         self.written.push(at);
         if entry.is_image {
@@ -394,13 +560,18 @@ impl Settling<'_> {
         // The operators are plain, so the dictionary must stop saying
         // otherwise ([`plain_stream_dict`]).
         let mut dict = plain_stream_dict(self.editor, &entry.dict);
-        let data = if renames.is_empty() {
-            cut.data.clone()
-        } else {
-            let (data, scope) = with_names(self.editor, &cut.data, resources, renames);
+        if !self.leave().private_data {
+            let gone = shed_form(self.editor, &mut dict);
+            self.report.scrubbed.private_data += gone;
+        }
+        let marks = (&cut.data[..], &cut.marks);
+        let lists = quieted(self.editor, resources, marks, quiet);
+        self.report.scrubbed.marks += quiet.len();
+        let data = cut.data.clone();
+        let (data, scope) = with_names(self.editor, data, resources, renames, lists);
+        if let Some(scope) = scope {
             dict.insert(Name::RESOURCES, Object::Dict(scope));
-            data
-        };
+        }
         // Every number of it, and of the resources written into it, is one the
         // file states.
         self.editor.put_stream_stated(at, StreamData { dict, data });
@@ -418,9 +589,6 @@ impl Settling<'_> {
             let readers = self.walk.frames[PAGE].readers();
             let read = || Picture::read(self.editor, readers, (entry.reference, &entry.dict));
             self.picture = Some((entry.reference, is_asked.then(read).flatten()));
-        }
-        if at == entry.reference {
-            self.beside.extend(named_beside(self.editor, &entry.dict));
         }
         let picture = self
             .picture
@@ -577,16 +745,34 @@ fn drawn_by(editor: &DocumentEditor, scope: &Dict, named: &Named) -> Option<(Obj
 /// lengthened while `scope` already uses it. A copy of a soft mask's group is named
 /// through a copy of the graphics state that sets the mask (11.6.5.2), one for each
 /// state that does.
+///
+/// The property lists `quiet` has stand in the same dictionary by their own names, and what
+/// that writes anew of the stream is written with the names. `None` for the resources where
+/// they are what they were.
 pub(super) fn with_names(
     editor: &DocumentEditor,
-    data: &[u8],
+    data: Vec<u8>,
     scope: &Dict,
     renames: &[Rename<'_>],
-) -> (Vec<u8>, Dict) {
+    quiet: Quieted,
+) -> (Vec<u8>, Option<Dict>) {
+    let Quieted { mut edits, lists } = quiet;
+    let is_same = renames.is_empty() && lists.is_empty();
+    if is_same && edits.is_empty() {
+        return (data, None);
+    }
     let mut resources = scope.clone();
+    if !lists.is_empty() {
+        let key = editor.intern(b"Properties");
+        let table = Resolve::resolve_key(editor, &resources, key);
+        let mut table = table.as_dict().cloned().unwrap_or_default();
+        for (name, list) in lists {
+            table.insert(editor.intern(&name), Object::Dict(list));
+        }
+        resources.insert(key, Object::Dict(table));
+    }
     // By what is named: the copy, and for a mask the state it is a copy for.
     let mut chosen: HashMap<(u32, Option<&[u8]>), Vec<u8>> = HashMap::new();
-    let mut edits: Vec<(Range<usize>, Vec<u8>)> = Vec::new();
     for (named, copy) in renames {
         let state = (named.way == Way::Masks).then_some(named.name.as_slice());
         let name = chosen.entry((copy.num, state)).or_insert_with(|| {
@@ -611,25 +797,25 @@ pub(super) fn with_names(
             resources.insert(key, Object::Dict(table));
             name
         });
-        edits.extend(named.at.iter().map(|at| (at.clone(), name.clone())));
+        let written = [b"/", &name[..]].concat();
+        edits.extend(named.at.iter().map(|at| (at.clone(), written.clone())));
     }
 
-    // Every range is one that was recorded around a name as it was written, so
+    // Every range is one that was recorded around a name, or a list, as it was written, so
     // it is inside the data and not empty; checked rather than trusted.
     crate::sort::by_key(&mut edits, |(range, _)| range.start);
     let mut out = Vec::with_capacity(data.len());
     let mut from = 0;
-    for (range, name) in edits {
+    for (range, with) in edits {
         let Some(before) = data.get(from..range.start).filter(|_| !range.is_empty()) else {
             continue;
         };
         out.extend_from_slice(before);
-        out.push(b'/');
-        out.extend_from_slice(&name);
+        out.extend_from_slice(&with);
         from = range.end;
     }
     out.extend_from_slice(data.get(from..).unwrap_or_default());
-    (out, resources)
+    (out, (!is_same).then_some(resources))
 }
 
 /// The graphics state `state` with `group` as the group of its soft mask.

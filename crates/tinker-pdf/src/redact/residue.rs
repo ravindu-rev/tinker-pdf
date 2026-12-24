@@ -1,0 +1,104 @@
+//! What says beside the content of a page what was under a rectangle on it.
+
+use tinker_pdf_cos::{Dict, DocumentEditor, Name, Object, Resolve};
+
+/// The places beside what is under the rectangles that a redaction leaves as they are, each
+/// of which may go on saying what went. All are scrubbed by default.
+///
+/// What is under a rectangle goes whatever this says: it is of what stands nowhere on the
+/// page and says in other words what was there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Residue {
+    /// What the content that something went of is said to be, for whoever does not see it
+    /// (14.9): `/ActualText`, `/Alt` and `/E`, and whatever else says words in the property
+    /// lists of marked content (14.6.2), but the language.
+    pub structure: bool,
+    /// What other programs keep beside the content: the `/PieceInfo` of the page, of the
+    /// document and of a form that something went of (14.5), the picture of the page that is
+    /// its thumbnail (12.3.4), and the file that such a form stands for or is a copy of
+    /// (8.10.4, 14.11.7).
+    pub private_data: bool,
+}
+
+impl Residue {
+    /// Nothing is left: the default.
+    pub const NONE: Residue = Residue {
+        structure: false,
+        private_data: false,
+    };
+    /// Everything is left. The rectangles are redacted, and what the document says of what
+    /// was under them stays in it.
+    pub const ALL: Residue = Residue {
+        structure: true,
+        private_data: true,
+    };
+}
+
+/// What a redaction took out of the places that said beside the rectangles what was under
+/// them ([`Residue`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Scrubbed {
+    /// How many property lists of marked content say no words any more.
+    pub marks: usize,
+    /// How many entries went that other programs keep their own data by, a thumbnail among
+    /// them.
+    pub private_data: usize,
+}
+
+impl Scrubbed {
+    pub(super) fn count(&mut self, other: &Scrubbed) {
+        self.marks += other.marks;
+        self.private_data += other.private_data;
+    }
+}
+
+/// What the dictionary of a form says it is a copy of, or of what another program made it:
+/// a reader that knows the entry shows the content of another file in its place
+/// (8.10.4.3, 14.11.7.1), and that is as it was.
+const OF_A_FORM: [&[u8]; 3] = [b"PieceInfo", b"Ref", b"OPI"];
+
+/// What a page has beside its content that is made of that.
+const OF_A_PAGE: [&[u8]; 2] = [b"Thumb", b"PieceInfo"];
+
+/// Whether `form` has what [`shed_form`] takes.
+pub(super) fn has_private_data(editor: &DocumentEditor, form: &Dict) -> bool {
+    OF_A_FORM
+        .iter()
+        .any(|key| form.contains_key(editor.intern(key)))
+}
+
+/// Takes out of the dictionary of a form what it says of its content as it was.
+pub(super) fn shed_form(editor: &DocumentEditor, form: &mut Dict) -> usize {
+    shed(editor, form, &OF_A_FORM)
+}
+
+/// Takes out of the dictionary of a page what is made of its content as it was.
+pub(super) fn shed_page(editor: &DocumentEditor, page: &mut Dict) -> usize {
+    shed(editor, page, &OF_A_PAGE)
+}
+
+/// Takes the entries `keys` out of `dict`, and says how many there were.
+fn shed(editor: &DocumentEditor, dict: &mut Dict, keys: &[&[u8]]) -> usize {
+    let keys: Vec<Name> = keys.iter().map(|key| editor.intern(key)).collect();
+    let stays = |(key, _): &&(Name, Object)| !keys.contains(key);
+    let left: Dict = dict.iter().filter(stays).cloned().collect();
+    let gone = dict.len() - left.len();
+    if gone > 0 {
+        *dict = left;
+    }
+    gone
+}
+
+/// Takes out of the catalog what other programs keep of the document (14.5).
+pub(super) fn shed_document(editor: &mut DocumentEditor) -> usize {
+    let pieces = [&b"PieceInfo"[..]];
+    let catalog = Resolve::catalog(editor);
+    let has_some = catalog.is_some_and(|catalog| catalog.contains_key(editor.intern(pieces[0])));
+    if !has_some {
+        return 0;
+    }
+    let mut catalog = editor.catalog().unwrap_or_default();
+    let gone = shed(editor, &mut catalog, &pieces);
+    editor.update_catalog(|held| *held = catalog);
+    gone
+}

@@ -138,6 +138,51 @@ impl DocumentEditor {
         loose.len()
     }
 
+    /// Has every save from now on leave out the objects that nothing in the document leads
+    /// to by then: what an edit let go of, and what earlier states of the document left
+    /// behind before it was opened. An update has them deleted (7.5.6), and a rewrite has
+    /// none of them.
+    ///
+    /// What a save writes is otherwise every object there is, unless it is asked to collect
+    /// ([`crate::WriteOptions::garbage_collect`]). The document is read for it once, at each
+    /// save, however many edits were made.
+    ///
+    /// Plumbing, hidden as [`DocumentEditor::record_copy`] is and for its reason: what a
+    /// redaction takes out may be in one of them.
+    #[doc(hidden)]
+    pub fn shed_loose(&mut self) {
+        if !self.sheds_loose {
+            self.changes();
+            self.sheds_loose = true;
+        }
+    }
+
+    /// Deletes every object that nothing in the document leads to. None is where it has no
+    /// catalog, which all of it is reached from (7.7.2).
+    ///
+    /// The streams that the file was written in (7.5.7, 7.5.8) are not among them: an update
+    /// is appended to those, and a rewrite leaves them out by itself.
+    pub(super) fn delete_loose(&mut self) {
+        if self.catalog().is_none() {
+            return;
+        }
+        let live = self.reached(&self.merged_trailer(), &BTreeMap::new());
+        for num in self.object_numbers() {
+            let object = ObjRef::new(num, 0);
+            if live.contains(&num) {
+                continue;
+            }
+            let is_there = Resolve::get(self, object).is_ok_and(|held| match &*held {
+                Object::Null => false,
+                Object::Stream(stream) => !self.is_container(&stream.dict),
+                _ => true,
+            });
+            if is_there {
+                self.delete(object);
+            }
+        }
+    }
+
     /// The form XObjects page `page` can draw, each with the name its
     /// resources have it by, which for one that [`DocumentEditor::stamp`] drew
     /// is the name it returned. Empty for a page that does not exist.
@@ -790,5 +835,58 @@ mod tests {
             Some(Written::Stream(_))
         ));
         assert_eq!(editor.delete_unreached(&[form]), 0, "once");
+    }
+
+    /// A save writes every object there is, and none that nothing leads to once it is asked
+    /// to: neither what an edit let go of, nor what the document came with and has nowhere;
+    /// and both are there yet for whoever goes on editing.
+    #[test]
+    fn a_save_leaves_out_what_nothing_leads_to_where_that_is_asked() {
+        use crate::write::{WriteMode, WriteOptions};
+        use crate::written_support::rewritten;
+        let there = |editor: &DocumentEditor| {
+            let is_there = |num: &u32| {
+                let held = editor.get(ObjRef::new(*num, 0));
+                held.is_some_and(|held| !held.is_null())
+            };
+            let numbers = editor.object_numbers().into_iter();
+            numbers.filter(is_there).collect::<Vec<u32>>()
+        };
+        let numbers = |editor: &DocumentEditor, options: &WriteOptions| {
+            let bytes = editor.save(options);
+            let document = rewritten("what nothing leads to", editor.doc.bytes(), &bytes);
+            there(&DocumentEditor::new(Arc::new(document)))
+        };
+        let rewrite = WriteOptions::default();
+        let update = WriteOptions {
+            mode: WriteMode::Incremental,
+            ..rewrite.clone()
+        };
+        let mut editor = editor(&["f"]);
+        let bare = without(&page(&editor), Name::CONTENTS);
+        editor.put(ObjRef::new(3, 0), Object::Dict(bare));
+        let made = editor.allocate();
+        editor.put(made, Object::Int(1));
+        let all = vec![1, 2, 3, 5, 6, 10, made.num];
+        let saved = editor.checkpoint();
+        assert_eq!(numbers(&editor, &rewrite), all);
+
+        editor.shed_loose();
+        for options in [&rewrite, &update] {
+            let left = numbers(&editor, options);
+            assert_eq!(left, [1, 2, 3, 5], "{:?}", options.mode);
+        }
+        assert_eq!(there(&editor), all);
+        editor.restore(&saved);
+        let restored = numbers(&editor, &rewrite);
+        assert_eq!(restored, all, "a rollback has it asked no more");
+
+        // Where nothing says what the document has, all of it stays.
+        let bytes = b"%PDF-1.7\n4 0 obj\n(x)\nendobj\ntrailer\n<< /Size 5 >>\n%%EOF\n".to_vec();
+        if let Ok(document) = CosDocument::open(bytes) {
+            let mut editor = DocumentEditor::new(Arc::new(document));
+            editor.delete_loose();
+            assert_eq!(there(&editor), [4]);
+        }
     }
 }

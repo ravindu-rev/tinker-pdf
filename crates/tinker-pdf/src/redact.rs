@@ -110,6 +110,13 @@
 //! whose words have no outlines loses them everywhere, and is named
 //! ([`RedactionWarning::LostGlyph`]).
 //!
+//! # What says it elsewhere
+//!
+//! What was under a rectangle may be said beside the content that drew it, where nothing
+//! has a place to compare with one: in the property lists of marked content ([`marked`]), and
+//! in what other programs and earlier states of the file keep of the page ([`residue`]). It
+//! goes with what it says, unless a caller has the place left as it is ([`Residue`]).
+//!
 //! # What cannot be measured is named
 //!
 //! A redaction that silently fails to redact is worse than one that refuses: the
@@ -136,8 +143,10 @@
 mod cells;
 mod images;
 mod line_art;
+mod marked;
 mod overlay;
 mod procedures;
+mod residue;
 mod settle;
 mod shares;
 mod showings;
@@ -168,12 +177,14 @@ use crate::annotations::AnnotationFlags;
 use crate::annots::{flags_of, Placement};
 use crate::content_filter::{bounds_of, corners, meet, Bounds, EVERYWHERE};
 use crate::drawers::{Drawers, Way};
-use crate::patch::references_in;
 use cells::resolve_tiling_cell;
 use images::{inline_blanked, Covered};
 use line_art::{nib_of_state, shading_box, Drawing, Nib, Paths};
+use marked::{opening, quieted, telling, Fate, Part, Sequences};
 use overlay::marks;
 use procedures::{cell_says, DrawnBy, GoneGlyphs};
+use residue::{shed_document, shed_page};
+pub use residue::{Residue, Scrubbed};
 use settle::{renames_of, with_names, Settling, Target};
 use shares::Shares;
 use state::{state_key, GoneBy, Parts, StateKey};
@@ -317,6 +328,8 @@ pub struct RedactionOptions {
     pub images: ImageMode,
     /// What becomes of the paths.
     pub line_art: LineArtMode,
+    /// What is left of what the document says elsewhere of what went.
+    pub leave: Residue,
 }
 
 /// Something a redaction could not do exactly, named rather than left silent
@@ -803,6 +816,8 @@ pub struct RedactionReport {
     /// drawn at, because they are seen beside the rectangles as well
     /// ([`LineArtMode::Covered`]). In the mode that keeps every path none is looked at.
     pub paths_left: usize,
+    /// What was taken out beside the rectangles, because it says what was under them.
+    pub scrubbed: Scrubbed,
     /// What this redaction could not do exactly: what it left because it could not be
     /// measured, and what it took that no rectangle covers.
     ///
@@ -819,6 +834,7 @@ impl RedactionReport {
         self.glyphs += cut.glyphs;
         self.images += cut.images;
         self.paths += cut.paths;
+        self.scrubbed.count(&cut.scrubbed);
     }
 
     /// Whether anything was taken out.
@@ -986,6 +1002,7 @@ fn apply_reading(
         data,
         mut report,
         uses,
+        marks: sequences,
         gone,
         ..
     } = cut_stream(
@@ -1042,12 +1059,9 @@ fn apply_reading(
         report: &mut report,
         written: Vec::new(),
         picture: None,
-        beside: Vec::new(),
     };
-    let targets = settling.settle();
-    let Settling {
-        written, beside, ..
-    } = settling;
+    let (targets, fates) = settling.settle();
+    let Settling { written, .. } = settling;
     let copies = appearances
         .into_iter()
         .zip(shown)
@@ -1062,14 +1076,26 @@ fn apply_reading(
     show_instead(editor, reference, &copies);
 
     // What the page itself draws by a copy it names by a resource name it did not
-    // have, so the page gets a resources dictionary of its own that carries one.
+    // have, so the page gets a resources dictionary of its own that carries one, and it
+    // does where a list of its marked content is another now.
     let renames = renames_of(&children, &uses, &targets);
-    let (mut data, scope) = if renames.is_empty() {
-        (data, None)
-    } else {
-        let (data, scope) = with_names(editor, &data, &resources, &renames);
-        (data, Some(scope))
+    let drawn = |used: usize| {
+        let of = uses.get(used).zip(children.get(used));
+        let fate = of.map(|(used, child)| fates.of(editor, &walk, &resources, &used.named, *child));
+        fate.unwrap_or_default()
     };
+    let which = match options.leave.structure {
+        true => Vec::new(),
+        false => telling(
+            editor,
+            &resources,
+            (&data, &sequences),
+            &sequences.fates(drawn, false),
+        ),
+    };
+    let quiet = quieted(editor, &resources, (&data, &sequences), &which);
+    report.scrubbed.marks += which.len();
+    let (mut data, scope) = with_names(editor, data, &resources, &renames, quiet);
 
     // Painted last, so they cover whatever remains beneath them, and in the state the
     // page began in: its content may end in a space of its own, or in a clip.
@@ -1098,16 +1124,24 @@ fn apply_reading(
     if let Some(scope) = scope {
         dict.insert(Name::RESOURCES, Object::Dict(scope));
     }
+    let is_private_seen_to = report.took() && !options.leave.private_data;
+    if is_private_seen_to {
+        report.scrubbed.private_data += shed_page(editor, &mut dict);
+    }
     editor.put_stated(reference, Object::Dict(dict));
 
-    walk.beside.extend(beside);
     let is_shared_yet = !walk.gone.is_empty();
     if is_shared_yet {
-        let cut_loose = procedures::see_to(editor, &walk.gone, options, &mut report.warnings);
-        walk.beside.extend(cut_loose);
+        procedures::see_to(editor, &walk.gone, options, &mut report);
     }
-    // A save writes every object there is, named or not.
-    editor.delete_unreached(&walk.beside);
+    if is_private_seen_to {
+        report.scrubbed.private_data += shed_document(editor);
+    }
+    // What went was named by something, and earlier states of the document may have left it
+    // behind before that; and a save writes every object there is, named or not.
+    if report.took() {
+        editor.shed_loose();
+    }
 
     // What the procedures draw by now is read anew.
     if !is_shared_yet {
@@ -2576,22 +2610,6 @@ fn scrub_image(editor: &mut DocumentEditor, reference: ObjRef, dict: &Dict) {
     );
 }
 
-/// What the dictionary of an image names that says something of the picture beside its
-/// samples: a mask, which has its outline (8.9.6.3, 11.6.5.3), the same picture in another
-/// size (`/Alternates`), the shapes that a coder keeps apart (`/JBIG2Globals`), and what
-/// other writers have put with it. The space its colours are in and the layer it is on say
-/// nothing of it.
-///
-/// A scrubbed image names none of it, and what nothing else does goes with the samples.
-fn named_beside(editor: &DocumentEditor, dict: &Dict) -> Vec<ObjRef> {
-    let of_all = [Name::COLOR_SPACE, editor.intern(b"OC")];
-    let mut named = Vec::new();
-    for (_, value) in dict.iter().filter(|(key, _)| !of_all.contains(key)) {
-        references_in(value, &mut named);
-    }
-    named
-}
-
 /// A name a rewritten stream draws something by, and everywhere it says it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Named {
@@ -3161,6 +3179,8 @@ struct StreamPass {
     goes_by: Parts,
     /// Whether it shows text, by however little.
     shows_text: bool,
+    /// Its marked-content sequences.
+    marks: Sequences,
     /// What the glyphs that went of it were drawn by.
     gone: GoneGlyphs,
 }
@@ -3197,6 +3217,7 @@ fn rewrite(
         report: RedactionReport::default(),
         goes_by: Parts::NONE,
         shows_text: false,
+        marks: Sequences::default(),
     };
     // What the font in force is called names one of the stream's own to the renderer; and
     // where that has none, it is what it was where it was set.
@@ -3214,6 +3235,7 @@ fn rewrite(
         mut report,
         goes_by,
         shows_text,
+        marks,
         paths,
         ..
     } = cutter;
@@ -3242,6 +3264,7 @@ fn rewrite(
         uses: followed.uses,
         goes_by,
         shows_text,
+        marks,
         gone: GoneGlyphs::default(),
     }
 }
@@ -3272,6 +3295,8 @@ struct Cutter<'a> {
     goes_by: Parts,
     /// Whether it has shown any text.
     shows_text: bool,
+    /// The marked-content sequences there are so far.
+    marks: Sequences,
 }
 
 /// The glyphs a text object has shown that are a clip from its end on (9.3.6), which what is
@@ -3312,6 +3337,10 @@ impl Cutter<'_> {
             words.went |= cut.removed > 0;
             words.stays |= cut.shows;
         }
+        self.marks.came(Fate {
+            lost: cut.went,
+            stays: cut.shows,
+        });
         cut
     }
 
@@ -3390,6 +3419,10 @@ impl Filter for Cutter<'_> {
                 // has the transform, and the caller has the dictionaries.
                 if let Some(Token::Name(name)) = operands.last() {
                     self.followed.xobject(name, &self.pen);
+                    match self.followed.current {
+                        Some(used) => self.marks.draws(used),
+                        None => self.marks.came(Fate::STAYS),
+                    }
                 }
             }
             b"gs" => {
@@ -3415,6 +3448,9 @@ impl Filter for Cutter<'_> {
                         self.pen.set_font(font, known, size);
                     }
                     self.followed.state(name, &self.pen);
+                    if let Some(used) = self.followed.current {
+                        self.marks.selects(Part::Mask, Some(used));
+                    }
                 }
             }
             b"scn" | b"SCN" => {
@@ -3422,8 +3458,30 @@ impl Filter for Cutter<'_> {
                 // tile of its lattice.
                 if let Some(Token::Name(name)) = operands.last() {
                     self.followed.pattern(name, &self.pen);
+                    if let Some(used) = self.followed.current {
+                        let part = if operator == b"scn" {
+                            Part::Fills
+                        } else {
+                            Part::Strokes
+                        };
+                        self.marks.selects(part, Some(used));
+                    }
                 }
             }
+            b"g" | b"rg" | b"k" | b"G" | b"RG" | b"K" => {
+                let (part, count) = match operator {
+                    b"g" => (Part::Fills, 1),
+                    b"rg" => (Part::Fills, 3),
+                    b"k" => (Part::Fills, 4),
+                    b"G" => (Part::Strokes, 1),
+                    b"RG" => (Part::Strokes, 3),
+                    _ => (Part::Strokes, 4),
+                };
+                if (0..count).all(|back| number(back).is_some()) {
+                    self.marks.selects(part, None);
+                }
+            }
+            b"BMC" | b"BDC" | b"EMC" | b"DP" => self.marks.reads(operator),
             b"cm" => {
                 // Composed with whatever is already in force, because `cm`
                 // concatenates rather than replaces (8.4.4).
@@ -3436,12 +3494,14 @@ impl Filter for Cutter<'_> {
                 if self.saved.len() < MAX_SAVED_STATES {
                     self.saved.push(self.pen.clone());
                     self.words.save();
+                    self.marks.save();
                 }
             }
             b"Q" => {
                 if let Some(saved) = self.saved.pop() {
                     self.pen.restore(saved);
                     self.words.restore();
+                    self.marks.restore();
                 }
             }
             b"w" => self.pen.set_nib(Parts::WIDTH, number(0)),
@@ -3579,11 +3639,19 @@ impl Filter for Cutter<'_> {
             _ => {}
         }
 
+        let is_text_kept = self.frame.is_empty() || self.frame.options.text == TextMode::Keep;
+        let said = match is_text_kept {
+            true => 0..operands.len(),
+            false => strings_read(operator, operands),
+        };
+        let nothing = Token::String(Vec::new());
         edits.write_with(|out| {
+            let begins = out.len();
             let mut last = 0..0;
-            for operand in operands {
+            for (at, operand) in operands.iter().enumerate() {
                 let start = out.len();
-                write_token(out, operand);
+                let is_idle = matches!(operand, Token::String(_)) && !said.contains(&at);
+                write_token(out, if is_idle { &nothing } else { operand });
                 last = start..out.len();
                 out.push(b' ');
             }
@@ -3593,8 +3661,25 @@ impl Filter for Cutter<'_> {
             self.followed.written(last);
             out.extend_from_slice(operator);
             out.push(b'\n');
+            self.marks.written(begins..out.len());
         });
     }
+}
+
+/// Which of `operands` hold the strings that `operator` reads: what it shows (9.4.3), or a
+/// property list (14.6.2). One among the others is shown by nothing, and says what it says all
+/// the same.
+fn strings_read(operator: &[u8], operands: &[Token]) -> Range<usize> {
+    let end = operands.len();
+    let from = match operator {
+        b"Tj" | b"'" | b"\"" => end.checked_sub(1),
+        b"TJ" => operands
+            .iter()
+            .rposition(|operand| matches!(operand, Token::ArrayOpen)),
+        b"BDC" | b"DP" => opening(operands),
+        _ => None,
+    };
+    from.unwrap_or(end)..end
 }
 
 /// A piece of a rewritten showing operation.
@@ -3688,7 +3773,9 @@ fn emit_array(out: &mut Vec<u8>, runs: &[Run], thousandth: f64) {
 struct Cut {
     runs: Vec<Run>,
     removed: usize,
-    /// Whether a glyph stays that is not known to be blank.
+    /// Whether a glyph went that is not known to be blank.
+    went: bool,
+    /// Whether one stays.
     shows: bool,
     /// Why the string was left whole, when it was.
     warning: Option<RedactionWarning>,
@@ -3723,6 +3810,7 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
     let whole = |warning: Option<RedactionWarning>| Cut {
         runs: vec![Run::Text(bytes.to_vec())],
         removed: 0,
+        went: false,
         shows: !bytes.is_empty(),
         warning,
     };
@@ -3750,6 +3838,7 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
             return Cut {
                 runs: Vec::new(),
                 removed: left,
+                went: left > 0,
                 shows: false,
                 warning: None,
             };
@@ -3802,9 +3891,10 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
     let mut kept: Vec<u8> = Vec::new();
     let mut gap = 0.0f64;
     let mut removed = 0usize;
-    let mut shows = false;
+    let (mut went, mut shows) = (false, false);
 
     for ((code, (quad, advance)), origin) in codes.iter().zip(&boxes).zip(&origins) {
+        let is_blank = !code.text.is_empty() && code.text.chars().all(char::is_whitespace);
         let mut inside = seen.covers(quad);
 
         // 9.6.5: the procedure is what the glyph draws, and it can draw
@@ -3851,6 +3941,7 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
 
         if inside {
             removed += 1;
+            went |= !is_blank;
             if !kept.is_empty() {
                 runs.push(Run::Text(std::mem::take(&mut kept)));
             }
@@ -3860,7 +3951,7 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
                 runs.push(Run::Gap(std::mem::take(&mut gap)));
             }
             encode_code(&mut kept, code.code, code.bytes);
-            shows |= code.text.is_empty() || !code.text.chars().all(char::is_whitespace);
+            shows |= !is_blank;
         }
     }
 
@@ -3876,6 +3967,7 @@ fn redact_string(bytes: &[u8], pen: &Pen, seen: &Frame, procedures: &mut Procedu
     Cut {
         runs,
         removed,
+        went,
         shows,
         warning: None,
     }

@@ -18,6 +18,7 @@ use tinker_pdf_content::filter::Edits;
 use tinker_pdf_content::{write_token, Operation as ContentOperation, Token, Tokenizer};
 use tinker_pdf_cos::{Dict, DocumentEditor, Name, ObjRef, Object, Rect, Resolve as _};
 
+use super::marked::Fate;
 use super::{note, Cutter, Matrix, RedactionWarning};
 use crate::content_filter::Bounds;
 use crate::images::{sample_at, set_sample, ImageSpace, PageImage, SampleCodec};
@@ -60,6 +61,14 @@ impl Covered {
             (Covered::Whole, _) => {}
             (_, Covered::Whole) => *self = Covered::Whole,
             (Covered::Parts(parts), Covered::Parts(others)) => parts.extend(others),
+        }
+    }
+
+    /// What becomes of the image.
+    pub(super) fn fate(&self) -> Fate {
+        Fate {
+            lost: !self.is_nothing(),
+            stays: *self != Covered::Whole,
         }
     }
 
@@ -687,6 +696,7 @@ impl Cutter<'_> {
                 Some(left.map_or(blank, Cow::Owned))
             }
         };
+        self.marks.came(covered.fate());
         let Some(left) = left else {
             edits.write_with(|out| {
                 out.extend_from_slice(b"BI");

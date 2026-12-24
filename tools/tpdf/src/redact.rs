@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 
 use tinker_pdf::page_ranges::PageRanges;
 use tinker_pdf::redact::{
-    self, ImageMode, LineArtMode, RedactionOptions, RedactionReport, TextMode,
+    self, ImageMode, LineArtMode, RedactionOptions, RedactionReport, Residue, TextMode,
 };
 use tinker_pdf::{Rect, WriteOptions};
 
@@ -57,6 +57,7 @@ const INVISIBLE: RedactionOptions = RedactionOptions {
     text: TextMode::Invisible,
     images: ImageMode::Keep,
     line_art: LineArtMode::Keep,
+    leave: Residue::NONE,
 };
 
 /// What a rectangle is, where one that was given is none.

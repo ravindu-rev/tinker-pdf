@@ -16,13 +16,14 @@ use tinker_pdf_render::MAX_PATTERN_DEPTH;
 
 use super::cells::{resolve_tiling_cell, Lattice};
 use super::images::{under, Covered, Readers};
+use super::marked::Sequences;
 use super::procedures::GoneGlyphs;
 use super::{
-    carries, cut_stream, fonts_in, form_box, form_matrix, named_beside, note, placement_key,
-    quad_meets_rect, resolve_mask_group, resolve_xobject, scrub_image, state_key, AppearanceAt,
-    GoneBy, ImageMode, LineArtMode, Matrix, Named, Parts, Pen, PlacementKey, Redaction,
-    RedactionOptions, RedactionReport, RedactionWarning, StateKey, StreamPass, TextMode,
-    XObjectUse, MAX_FORM_COPY_BYTES, MAX_FORM_DEPTH, MAX_PLACEMENTS,
+    carries, cut_stream, fonts_in, form_box, form_matrix, note, placement_key, quad_meets_rect,
+    resolve_mask_group, resolve_xobject, scrub_image, state_key, AppearanceAt, GoneBy, ImageMode,
+    LineArtMode, Matrix, Named, Parts, Pen, PlacementKey, Redaction, RedactionOptions,
+    RedactionReport, RedactionWarning, StateKey, StreamPass, TextMode, XObjectUse,
+    MAX_FORM_COPY_BYTES, MAX_FORM_DEPTH, MAX_PLACEMENTS,
 };
 use crate::content_filter::{bounds_of, corners, inverse, Bounds, EVERYWHERE};
 use crate::drawers::Way;
@@ -130,6 +131,7 @@ impl Frame {
                 text: TextMode::Remove,
                 images: ImageMode::Remove,
                 line_art: LineArtMode::Touched,
+                leave: self.options.leave,
             },
             gone_by: Rc::default(),
             readers: Rc::clone(&self.readers),
@@ -302,6 +304,8 @@ pub(super) struct StreamCut {
     /// What each thing `data` draws is named by, and where, so that it can be pointed at
     /// a copy afterwards.
     pub(super) uses: Vec<Named>,
+    /// Its marked-content sequences.
+    pub(super) marks: Sequences,
     /// What it took out: glyphs, paths and inline images (8.9.7), each of which is a change
     /// that has to be written, or what it was of stays in the file.
     pub(super) taken: RedactionReport,
@@ -315,6 +319,7 @@ impl StreamCut {
         StreamCut {
             data: Vec::new(),
             uses: Vec::new(),
+            marks: Sequences::default(),
             taken: RedactionReport {
                 images: usize::from(!covered.is_nothing()),
                 ..RedactionReport::default()
@@ -332,7 +337,7 @@ impl StreamCut {
     fn held(&self) -> usize {
         let places = |used: &Named| used.at.len() * size_of::<Range<usize>>();
         let uses = self.uses.iter().map(|used| used.name.len() + places(used));
-        self.data.len() + uses.sum::<usize>() + self.covered.held()
+        self.data.len() + uses.sum::<usize>() + self.marks.held() + self.covered.held()
     }
 }
 
@@ -430,8 +435,6 @@ pub(super) struct Walk {
     /// Images already scrubbed, so one image is reported once however many
     /// placements asked for it.
     scrubbed: HashSet<u32>,
-    /// What those named beside their samples ([`named_beside`]).
-    pub(super) beside: Vec<ObjRef>,
     /// What the glyphs were drawn by that went.
     pub(super) gone: GoneGlyphs,
     /// The memory every cut held in [`Drawn::cuts`] takes, against
@@ -454,7 +457,6 @@ impl Walk {
             ],
             by_views: HashMap::from([((vec![placement_key(Matrix::IDENTITY)], None), PAGE)]),
             scrubbed: HashSet::new(),
-            beside: Vec::new(),
             gone: GoneGlyphs::default(),
             held: 0,
         }
@@ -810,7 +812,6 @@ impl Walk {
         if !self.scrubbed.insert(reference.num) {
             return;
         }
-        self.beside.extend(named_beside(editor, dict));
         scrub_image(editor, reference, dict);
         report.images += 1;
         // Its samples are the content of something as well where they are drawn as that,
@@ -882,6 +883,7 @@ impl Walk {
             report: pass,
             uses,
             goes_by,
+            marks,
             gone,
             ..
         } = cut_stream(
@@ -901,6 +903,7 @@ impl Walk {
         let made = StreamCut {
             data,
             uses: uses.iter().map(|used| used.named.clone()).collect(),
+            marks,
             taken: RedactionReport {
                 warnings: Vec::new(),
                 ..pass
@@ -960,6 +963,18 @@ impl Walk {
             placement.children = children;
         }
         Some(node)
+    }
+
+    /// Whether the image `image` went whole.
+    pub(super) fn has_scrubbed(&self, image: ObjRef) -> bool {
+        self.scrubbed.contains(&image.num)
+    }
+
+    /// Whether anything went of the stream `stream` at any of the places it was measured at.
+    pub(super) fn has_cut(&self, stream: ObjRef) -> bool {
+        let met = self.by_number.get(&(stream.num, false));
+        let met = met.and_then(|index| self.streams.get(*index));
+        met.is_some_and(|met| met.over_budget || met.cuts.iter().any(StreamCut::removed))
     }
 
     /// What of the state a stream began in the placement `child` goes by, which it made by

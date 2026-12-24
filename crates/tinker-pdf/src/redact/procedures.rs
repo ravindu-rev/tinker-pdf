@@ -17,10 +17,11 @@ use tinker_pdf_cos::{Dict, DocumentEditor, Name, ObjRef, Object, Resolve, Stream
 use tinker_pdf_render::MAX_PATTERN_DEPTH;
 
 use super::cells::resolve_tiling_cell;
+use super::marked::Unsaid;
 use super::showings::{look, Found, Shown};
 use super::{
-    draws_under, fonts_in, named_beside, note, plain_stream_dict, scrub_image, Budget, ImageMode,
-    Measure, Pen, RedactionOptions, RedactionWarning,
+    draws_under, fonts_in, note, plain_stream_dict, scrub_image, Budget, ImageMode, Measure, Pen,
+    RedactionOptions, RedactionReport, RedactionWarning,
 };
 use crate::content_filter::{
     ByThemselves, CameOut, CameTo, Drawn, DrawnFilter, How, Objects, Running,
@@ -137,22 +138,19 @@ pub(super) fn cell_says(
 
 /// Takes the words out of what the glyphs of `gone` were drawn by. The text of the document is
 /// to be as it stays.
-///
-/// What comes back was cut loose of it, or may have been.
 pub(super) fn see_to(
     editor: &mut DocumentEditor,
     gone: &GoneGlyphs,
     options: &RedactionOptions,
-    warnings: &mut Vec<RedactionWarning>,
-) -> Vec<ObjRef> {
+    report: &mut RedactionReport,
+) {
     let wanted = gone.procedures.keys().copied().collect();
     let streams = gone.streams.keys().copied().collect();
     let found = look(editor, &wanted, &streams);
-    let mut beside: Vec<ObjRef> = Vec::new();
     let mut lost: BTreeSet<&[u8]> = BTreeSet::new();
     match ByThemselves::new(editor, Faces::of(None, false)) {
         Ok(runs) => {
-            let mut rewriting = Rewriting::new(runs, &found);
+            let mut rewriting = Rewriting::new(runs, &found, options.leave.structure);
             if !found.shown.is_empty() {
                 gone.cells.iter().for_each(|cell| rewriting.cell(*cell));
             }
@@ -164,7 +162,8 @@ pub(super) fn see_to(
             for cell in &rewriting.lost {
                 lost.extend(gone.streams.get(cell).map(Vec::as_slice));
             }
-            beside.extend(rewriting.finish());
+            report.scrubbed.marks += rewriting.marks;
+            rewriting.finish();
         }
         // It does not read back, and what else shows them is not known.
         Err(_) => {
@@ -184,15 +183,11 @@ pub(super) fn see_to(
         let Some(dict) = editor.get(*stream).and_then(|held| held.as_dict().cloned()) else {
             continue;
         };
-        beside.push(*stream);
         let subtype = Resolve::resolve_key(editor, &dict, Name::SUBTYPE);
         let is_image = subtype.as_name() == Some(editor.intern(b"Image"));
         match is_image {
             true if options.images == ImageMode::Keep => continue,
-            true => {
-                beside.extend(named_beside(editor, &dict));
-                scrub_image(editor, *stream, &dict);
-            }
+            true => scrub_image(editor, *stream, &dict),
             false => empty(editor, *stream, b""),
         }
         if found.is_short {
@@ -201,9 +196,8 @@ pub(super) fn see_to(
     }
     for font in lost {
         let font = font.to_vec();
-        note(warnings, RedactionWarning::LostGlyph { font });
+        note(&mut report.warnings, RedactionWarning::LostGlyph { font });
     }
-    beside
 }
 
 /// Has the content stream `stream` be `content`.
@@ -225,16 +219,22 @@ struct Rewriting<'e, 'f> {
     grown: BTreeMap<usize, Dict>,
     /// The cells that lost words they were painted with.
     lost: Vec<ObjRef>,
+    /// Whether their property lists go on saying what they say, and how many say no words
+    /// any more.
+    is_said: bool,
+    marks: usize,
 }
 
 impl<'e, 'f> Rewriting<'e, 'f> {
-    fn new(runs: ByThemselves<'e>, found: &'f Found) -> Rewriting<'e, 'f> {
+    fn new(runs: ByThemselves<'e>, found: &'f Found, is_said: bool) -> Rewriting<'e, 'f> {
         Rewriting {
             runs,
             found,
             named: found.fonts.iter().map(|font| font.resources()).collect(),
             grown: BTreeMap::new(),
             lost: Vec::new(),
+            is_said,
+            marks: 0,
         }
     }
 
@@ -249,14 +249,18 @@ impl<'e, 'f> Rewriting<'e, 'f> {
         // 8.7.3.1: it begins in the state the page does.
         let begins = GraphicsState::new(tinker_pdf_content::Matrix::IDENTITY);
         let how = (cell, How::Alone);
-        let mut outlines = Outlines::default();
+        let mut outlines = Unsaid::new(Outlines::default(), (self.is_said, true));
         let mut came_out = self
             .runs
             .run(how, &resources, begins.clone(), &mut outlines);
-        if outlines.leaves_text() || came_out.is_none() {
+        let mut marks = outlines.marks;
+        if outlines.filter().leaves_text() || came_out.is_none() {
             self.lost.push(cell);
-            came_out = self.runs.run(how, &resources, begins, &mut Wordless);
+            let mut wordless = Unsaid::new(Wordless, (self.is_said, true));
+            came_out = self.runs.run(how, &resources, begins, &mut wordless);
+            marks = wordless.marks;
         }
+        self.marks += marks;
         match came_out {
             Some(came_out) if !came_out.is_changed => {}
             Some(came_out) => self
@@ -299,6 +303,7 @@ impl<'e, 'f> Rewriting<'e, 'f> {
         told: impl Fn(&F) -> bool,
     ) -> Option<Vec<u8>> {
         let mut content: Option<Vec<u8>> = None;
+        let mut marks = 0;
         let mut by_font: BTreeMap<usize, (Dict, CameOut)> = BTreeMap::new();
         for ((font, _), showing) in &shown.ways {
             let named = self.named.get(*font).cloned().flatten();
@@ -311,13 +316,14 @@ impl<'e, 'f> Rewriting<'e, 'f> {
                 begins.fill_alpha = begins.fill_alpha.min(0.5);
                 begins.stroke_alpha = begins.stroke_alpha.min(0.5);
             }
-            let mut filter = filter();
+            let mut filter = Unsaid::new(filter(), (self.is_said, can_grow));
             let how = (procedure, How::Procedure);
             let came_out = self.runs.run(how, &resources, begins, &mut filter)?;
+            marks = filter.marks;
             let is_one =
                 *content.get_or_insert_with(|| came_out.content.clone()) == came_out.content;
             let is_let = can_grow || came_out.resources.is_none();
-            if !told(&filter) || !is_one || !is_let {
+            if !told(filter.filter()) || !is_one || !is_let {
                 return None;
             }
             match by_font.entry(*font) {
@@ -332,12 +338,12 @@ impl<'e, 'f> Rewriting<'e, 'f> {
                 self.grown.insert(font, resources);
             }
         }
+        self.marks += marks;
         content
     }
 
-    /// Has each font name what its procedures have been given. What comes back was written
-    /// for them, and may be named by nothing.
-    fn finish(mut self) -> Vec<ObjRef> {
+    /// Has each font name what its procedures have been given.
+    fn finish(mut self) {
         for (font, resources) in std::mem::take(&mut self.grown) {
             let editor = self.runs.editor();
             let font = self.found.fonts[font].object;
@@ -347,7 +353,6 @@ impl<'e, 'f> Rewriting<'e, 'f> {
                 editor.put_dict_stated(font, dict);
             }
         }
-        self.runs.written()
     }
 }
 

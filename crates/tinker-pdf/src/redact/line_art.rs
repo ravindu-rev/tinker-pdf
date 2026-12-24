@@ -26,10 +26,13 @@ use tinker_pdf_content::{filter::Edits, MAX_PATH_SEGMENTS};
 use tinker_pdf_content::{LineCap, LineJoin, Matrix, Operation, PathSegment, Token};
 use tinker_pdf_cos::{Dict, DocumentEditor, Name, Rect, Resolve};
 
+use super::marked::Fate;
 use super::state::Parts;
 use super::{Cutter, LineArtMode};
 use crate::analysis::path_box;
-use crate::content_filter::{bounds_of, constructs, corners, ends_path, inverse, meet, Bounds};
+use crate::content_filter::{
+    bounds_of, constructs, corners, ends_path, inverse, meet, paints_path, Bounds,
+};
 
 /// How much of a rectangle, in points, is not asked for on each side: what reaches no
 /// further than that into one only touches it, and what is no further than that beside
@@ -217,8 +220,10 @@ impl Cutter<'_> {
                     self.paths.goes.push(goes);
                 }
                 if self.paths.pass() == Goes::Nowhere {
+                    self.marks.came(Fate::STAYS);
                     return false;
                 }
+                self.marks.came(Fate::LOST);
                 self.report.paths += 1;
                 edits.remove();
                 return true;
@@ -253,6 +258,11 @@ impl Cutter<'_> {
             self.pen.clip = clip.and_then(|(clip, own)| meet(clip, own));
         }
         let goes = self.paths.pass();
+        if paints_path(operator) {
+            let is_left = goes == Goes::Nowhere;
+            self.marks
+                .came(if is_left { Fate::STAYS } else { Fate::LOST });
+        }
         match goes {
             Goes::Nowhere => return false,
             Goes::Paint => edits.write(&[], b"n"),

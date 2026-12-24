@@ -45,9 +45,11 @@ update, an object stream and a linearized layout unchanged, beside an edit's own
 and re-emitted. Garbage collection (`WriteOptions::garbage_collect`) is
 opt-in mark-and-sweep from the trailer, walking every key of every
 reachable object with no schema — and it is *off* by default, because a
-rewrite serializes everything: redaction overwrites content streams in
-place precisely so that an unreferenced object cannot survive with the
-original text in it, and that guarantee is not inherited from a flag. What
+rewrite serializes everything. A redaction does not inherit from the flag
+that what it took out is in no object left behind: it overwrites what it cuts
+in place, and from then on every save of its editor, an update as well, leaves
+out the objects that nothing in the document leads to
+([editing](editing.md)). What
 is not serialized is what the source was written in: its object streams
 (7.5.7) and cross-reference streams (7.5.8) hold everything that lay in them
 as it was before any edit, and a rewrite has none of them

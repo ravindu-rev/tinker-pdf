@@ -169,8 +169,10 @@ struct Element {
 impl DocumentEditor {
     /// This editor as a save writes it where a page operation took pages out
     /// of the document: one over the same document, holding the same edits,
-    /// that has forgotten them ([`DocumentEditor::forget_removed_pages`]).
-    /// `None` where no page is gone, and a save writes this one.
+    /// that has forgotten them ([`DocumentEditor::forget_removed_pages`]); and
+    /// that has none of what nothing leads to, where it was asked for that
+    /// ([`DocumentEditor::shed_loose`]). `None` where neither is, and a save
+    /// writes this one.
     ///
     /// What it allocates it takes from this one's next number on, and this one
     /// does not know of it: the numbers are what a save writes and nothing
@@ -182,7 +184,7 @@ impl DocumentEditor {
     #[doc(hidden)]
     #[must_use]
     pub fn without_removed_pages(&self) -> Option<DocumentEditor> {
-        if self.gone_pages().is_empty() {
+        if self.gone_pages().is_empty() && !self.sheds_loose {
             return None;
         }
         let mut settled = DocumentEditor {
@@ -192,6 +194,7 @@ impl DocumentEditor {
             next: self.next,
             page_order: self.page_order.clone(),
             removed_pages: self.removed_pages.clone(),
+            sheds_loose: false,
             trailer: self.trailer.clone(),
             encrypted_source: self.encrypted_source,
             copies: self.copies.clone(),
@@ -206,6 +209,9 @@ impl DocumentEditor {
             note: None,
         };
         settled.forget_removed_pages();
+        if self.sheds_loose {
+            settled.delete_loose();
+        }
         Some(settled)
     }
 

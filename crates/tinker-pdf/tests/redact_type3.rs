@@ -347,6 +347,7 @@ fn a_procedure_is_as_the_text_that_is_left_has_it() {
         text: TextMode::Keep,
         images: ImageMode::Keep,
         line_art: LineArtMode::Keep,
+        ..RedactionOptions::default()
     };
     for (what, area, options) in [
         ("another place", beside, RedactionOptions::default()),

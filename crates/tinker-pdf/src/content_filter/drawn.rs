@@ -1137,7 +1137,6 @@ pub(crate) struct ByThemselves<'e> {
     versions: Versions,
     /// What the names in resources stand for by now, by what those were, spelled.
     scopes: HashMap<Vec<u8>, Scope>,
-    written: Vec<ObjRef>,
 }
 
 /// What a stream comes to that ran by itself.
@@ -1169,7 +1168,6 @@ impl<'e> ByThemselves<'e> {
             view,
             faces,
             scopes: HashMap::new(),
-            written: Vec::new(),
         })
     }
 
@@ -1204,7 +1202,6 @@ impl<'e> ByThemselves<'e> {
         let ran = self
             .pass
             .run_root(&view, &root, filter, versions, &mut applied);
-        self.written.append(&mut applied.written);
         let (with, scope) = ran;
         let scope = Rc::try_unwrap(scope)
             .map_or_else(|shared| shared.borrow().clone(), RefCell::into_inner);
@@ -1234,7 +1231,6 @@ impl<'e> ByThemselves<'e> {
     pub(crate) fn stands_for(&mut self, of: ObjRef, content: Vec<u8>, resources: Option<Dict>) {
         let to = self.pass.editor.allocate();
         self.put(of, to, content, resources);
-        self.written.push(to);
         self.versions.cells.insert(of, to);
         self.versions.scopes.clear();
     }
@@ -1252,11 +1248,6 @@ impl<'e> ByThemselves<'e> {
     /// The document as it is written so far.
     pub(crate) fn editor(&mut self) -> &mut DocumentEditor {
         self.pass.editor
-    }
-
-    /// The objects that were written, but for the streams that were run.
-    pub(crate) fn written(self) -> Vec<ObjRef> {
-        self.written
     }
 }
 

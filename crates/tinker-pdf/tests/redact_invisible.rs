@@ -5,7 +5,7 @@
 
 use tinker_pdf::redact::{
     self, ImageMode, LineArtMode, Redaction, RedactionOptions, RedactionReport, RedactionWarning,
-    TextMode,
+    Residue, TextMode,
 };
 use tinker_pdf::{Document, WriteOptions};
 
@@ -21,6 +21,7 @@ const INVISIBLE: RedactionOptions = RedactionOptions {
     text: TextMode::Invisible,
     images: ImageMode::Keep,
     line_art: LineArtMode::Keep,
+    leave: Residue::NONE,
 };
 
 const PAGE: [f64; 4] = [0.0, 0.0, 200.0, 200.0];
