@@ -1,5 +1,6 @@
-//! Where the text of a document shows some glyphs of its Type 3 fonts (9.6.5): found by a run
-//! over everything that its pages draw, which changes nothing.
+//! Where the text of a document shows some glyphs of its Type 3 fonts (9.6.5), and which of
+//! some streams it draws: found by a run over everything that its pages draw, which changes
+//! nothing.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -27,6 +28,8 @@ pub(super) struct Found {
     /// The fonts that text shows them in, and those whose procedures name things in the
     /// resources of the text that shows them.
     pub(super) fonts: Vec<FontShown>,
+    /// The streams that were looked for and are drawn.
+    pub(super) drawn: BTreeSet<ObjRef>,
     /// Whether something was not run: there may be more of each.
     pub(super) is_short: bool,
 }
@@ -112,10 +115,16 @@ impl FontShown {
 }
 
 /// Looks through everything that the pages of `editor` draw for the text that shows a glyph
-/// by one of `procedures`.
+/// by one of `procedures`, and for what draws one of `streams`: a form, the group of a soft
+/// mask, the cell of a tiling pattern or an image.
 ///
-/// Drawn, and not named: the procedure of a glyph that no text shows draws nothing.
-pub(super) fn look(editor: &mut DocumentEditor, procedures: &BTreeSet<ObjRef>) -> Found {
+/// Drawn, and not named: the procedure of a glyph that no text shows draws nothing, and
+/// neither does one of `streams` that nothing draws.
+pub(super) fn look(
+    editor: &mut DocumentEditor,
+    procedures: &BTreeSet<ObjRef>,
+    streams: &BTreeSet<ObjRef>,
+) -> Found {
     let mut looks = Looks {
         procedures,
         found: Found::default(),
@@ -154,6 +163,7 @@ pub(super) fn look(editor: &mut DocumentEditor, procedures: &BTreeSet<ObjRef>) -
             found.shown.entry(procedure).or_default().join(shown);
         }
     }
+    found.drawn = streams.intersection(&drawn).copied().collect();
     found
 }
 

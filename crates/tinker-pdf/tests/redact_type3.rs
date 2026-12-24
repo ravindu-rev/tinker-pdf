@@ -357,3 +357,127 @@ fn a_procedure_is_as_the_text_that_is_left_has_it() {
         assert_eq!(report.glyphs, 0, "{what}");
     }
 }
+
+/// **What a procedure draws goes with a glyph that a rectangle covers**: what says the words
+/// in a form it draws, in the group of a mask that it sets, in the cell of a pattern that it
+/// paints with, or by a glyph of another font. Where text shows the glyph yet it is drawn as
+/// it was, by copies that say none of it, and where none does nothing of all that is left.
+#[test]
+fn what_a_procedure_draws_is_cut() {
+    let shows = |at: &str| format!("BT /T3 12.5 Tf {at} (a) Tj ET");
+    let both = format!("{} {}", shows(COVERED), shows(BESIDE));
+    let names = format!("/Resources << /Font << /T3 {FONT} 0 R >> >>");
+    let words = "BT /F0 100 Tf (HIDDEN) Tj ET";
+    let space = "/BBox [0 -30 700 130]";
+    let form = format!("/Type /XObject /Subtype /Form {space} {FACE}");
+    let group = format!("{form} /Group << /S /Transparency /CS /DeviceGray >>");
+    let cell = format!(
+        "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 {space} /XStep 700 /YStep 160 \
+         {FACE}"
+    );
+    let image = "/Type /XObject /Subtype /Image /Width 6 /Height 1 /BitsPerComponent 8 \
+                 /ColorSpace /DeviceGray";
+    let stream = |entries: &str, content: &str| raw_stream(entries, content.as_bytes());
+    let outer = format!(
+        "{form} /Resources << /XObject << /In {} 0 R >> >>",
+        NEXT + 1
+    );
+    let of_mask = format!("<< /SMask << /S /Luminosity /G {NEXT} 0 R >> >>");
+    let another = format!(
+        "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 100 100] /FontMatrix [.01 0 0 .01 0 0] \
+         /CharProcs << /b {} 0 R >> /Encoding << /Differences [98 /b] >> /FirstChar 98 \
+         /LastChar 98 /Widths [100] {FACE} >>",
+        NEXT + 1
+    );
+
+    for (what, procedure, named, objects) in [
+        (
+            "a form",
+            "/Fm Do",
+            format!("/XObject << /Fm {NEXT} 0 R >>"),
+            vec![stream(&form, words)],
+        ),
+        (
+            "a form in a form",
+            "q .75 0 0 .75 0 5 cm /Fm Do Q",
+            format!("/XObject << /Fm {NEXT} 0 R >>"),
+            vec![
+                stream(&outer.replace(FACE, ""), "0 -20 700 5 re f /In Do"),
+                stream(&form, words),
+            ],
+        ),
+        (
+            "the group of a mask",
+            "/Masked gs 0 -20 700 120 re f",
+            format!("/ExtGState << /Masked {of_mask} >>"),
+            vec![stream(&group, &format!("1 g {words}"))],
+        ),
+        (
+            "the cell of a pattern",
+            "/Pattern cs /Words scn 0 -20 700 120 re f",
+            format!("/Pattern << /Words {NEXT} 0 R >>"),
+            vec![stream(&cell, words)],
+        ),
+        (
+            "a glyph of another font",
+            "BT /T4 100 Tf (b) Tj ET",
+            format!("/Font << /T4 {NEXT} 0 R >>"),
+            vec![
+                another.clone().into_bytes(),
+                stream(
+                    "",
+                    &format!("100 0 d0 1 0 0 1 0 0 cm {}", words.replace("100", "75")),
+                ),
+            ],
+        ),
+    ] {
+        let of_font = format!("/Resources << {named} >>");
+        let procedure = format!("100 0 d0 {procedure}");
+        let objects = [font(&procedure, &of_font), objects].concat();
+        cut(what, &document(&[(&both, &names)], &objects), 1);
+
+        // Where the page draws it too, that has it as it was.
+        let has_a_form = named.starts_with("/XObject");
+        if has_a_form {
+            let content = format!("{both} q .1 0 0 .1 20 100 cm /Fm Do Q");
+            let entries = names.replacen("<<", &format!("<< {named}"), 1);
+            let file = document(&[(&content, &entries)], &objects);
+            let (after, report) = redacted(what, &file, &[AREA], &RedactionOptions::default());
+            assert_eq!((report.glyphs, report.warnings.len()), (1, 0), "{what}");
+            assert_eq!(streams(&after).matches("HIDDEN").count(), 1, "{what}");
+            assert_eq!(differing(&opened(&file), &after, AREA).1, 0, "{what}");
+        }
+
+        let file = document(&[(&shows(COVERED), &names)], &objects);
+        let (after, report) = redacted(what, &file, &[AREA], &RedactionOptions::default());
+        let left = streams(&after);
+        assert!(
+            !left.contains("HIDDEN") && !left.contains(" re f"),
+            "{what}: {left}"
+        );
+        assert_eq!((report.glyphs, report.warnings.len()), (1, 0), "{what}");
+    }
+
+    // An image is drawn where the glyph is shown yet, and goes with the last that shows it.
+    let named = format!("/Resources << /XObject << /Im {NEXT} 0 R >> >>");
+    let objects = [
+        font("100 0 d0 q 600 0 0 90 0 0 cm /Im Do Q", &named),
+        vec![raw_stream(image, b"HIDDEN")],
+    ]
+    .concat();
+    for (what, content, stays) in [("both", &both, true), ("one", &shows(COVERED), false)] {
+        let file = document(&[(content, &names)], &objects);
+        let (after, report) = redacted(what, &file, &[AREA], &RedactionOptions::default());
+        assert_eq!((report.glyphs, report.warnings.len()), (1, 0), "{what}");
+        assert_eq!(streams(&after).contains("HIDDEN"), stays, "{what}");
+        assert_eq!(differing(&opened(&file), &after, AREA).1, 0, "{what}");
+        // Where images are asked to stay it does, though the glyph goes.
+        let keeps = RedactionOptions {
+            images: ImageMode::Keep,
+            ..RedactionOptions::default()
+        };
+        let (after, report) = redacted(what, &file, &[AREA], &keeps);
+        assert_eq!((report.glyphs, report.warnings.len()), (1, 0), "{what}");
+        assert!(streams(&after).contains("HIDDEN"), "{what}");
+    }
+}

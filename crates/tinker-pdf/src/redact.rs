@@ -106,10 +106,9 @@
 //! it, and one whose procedure draws under a rectangle is **removed whole**. What the
 //! procedure says is in the file yet, and every other use says it: there the words are the
 //! outlines of their glyphs from then on, and where text shows the glyph no more it is
-//! emptied ([`procedures`]). A glyph whose words have no outlines loses them everywhere, and
-//! is named ([`RedactionWarning::LostGlyph`]). What the procedure draws is not cut: a soft
-//! mask's group it sets that shows anything under a rectangle, and a cell it paints with, are
-//! named ([`RedactionWarning::PatternOrMask`]).
+//! emptied, with everything it drew by that nothing else does ([`procedures`]). A glyph
+//! whose words have no outlines loses them everywhere, and is named
+//! ([`RedactionWarning::LostGlyph`]).
 //!
 //! # What cannot be measured is named
 //!
@@ -336,7 +335,7 @@ pub struct RedactionOptions {
 /// measuring, [`RedactionWarning::UnmeasuredPaths`], paths that are nowhere, and
 /// [`RedactionWarning::WholeImage`], an image that could not be blanked in part.
 /// [`RedactionWarning::PatternOrMask`] is of a cell that was cut without its
-/// tiles being told, and of what a glyph's procedure paints with, which is not cut.
+/// tiles being told, and of a mask of a glyph's procedure that was not measured whole.
 /// [`RedactionWarning::LostGlyph`] is of glyphs that lost what they say beside the
 /// rectangles too.
 ///
@@ -429,12 +428,10 @@ pub enum RedactionWarning {
     /// or its `/Matrix`, `/BBox` or steps place no lattice. The cell is cut as if a
     /// rectangle covered it whole, so nothing it shows is left.
     ///
-    /// And what a **Type 3 glyph's procedure** paints with, which is not cut: a cell that
-    /// shows text or draws an image, and the group of a soft mask, under the `/ExtGState` name
-    /// that set it, when it shows text or an image under a rectangle at a use of the glyph.
-    /// That use is removed and the group stays in the file, whatever removed the use. A group
-    /// whose measurement ran past what one use may run
-    /// ([`RedactionWarning::UnboundedProcedure`]) is named as well.
+    /// And a **Type 3 glyph's procedure** set the group of a soft mask, under the
+    /// `/ExtGState` name that set it, whose measurement ran past what one use of a glyph may
+    /// run ([`RedactionWarning::UnboundedProcedure`]): what it draws past there was not met,
+    /// and stays in the file.
     PatternOrMask {
         /// The `/Pattern` or `/ExtGState` resource name.
         resource: Vec<u8>,
@@ -663,7 +660,7 @@ impl fmt::Display for RedactionWarning {
             RedactionWarning::PatternOrMask { .. } => write!(
                 f,
                 "/{name} is painted with at places that could not be told: a pattern's cell was \
-                 cut whole, and what a glyph is painted with was left"
+                 cut whole, and what a glyph is painted through was left"
             ),
             RedactionWarning::LostGlyph { .. } => write!(
                 f,
@@ -1106,7 +1103,7 @@ fn apply_reading(
     walk.beside.extend(beside);
     let is_shared_yet = !walk.gone.is_empty();
     if is_shared_yet {
-        let cut_loose = procedures::see_to(editor, &walk.gone, &mut report.warnings);
+        let cut_loose = procedures::see_to(editor, &walk.gone, options, &mut report.warnings);
         walk.beside.extend(cut_loose);
     }
     // A save writes every object there is, named or not.
@@ -2079,14 +2076,8 @@ fn draws_under(
     for XObjectUse { named, pen } in &uses {
         let (name, is_mask) = (&named.name, named.way == Way::Masks);
         if named.way == Way::Cell {
-            if !measure.paints && cell_says(measure, name, warnings, budget) {
-                budget.paints_words = true;
-                note(
-                    warnings,
-                    RedactionWarning::PatternOrMask {
-                        resource: name.clone(),
-                    },
-                );
+            if !measure.paints {
+                budget.paints_words |= cell_says(measure, name, warnings, budget);
             }
             continue;
         }
@@ -2100,6 +2091,7 @@ fn draws_under(
         let Some((reference, dict)) = resolved else {
             continue;
         };
+        budget.drawn.streams.insert(reference);
         let subtype =
             Resolve::resolve_key(measure.editor, &dict, measure.editor.intern(b"Subtype"))
                 .as_name()
@@ -2163,11 +2155,11 @@ fn draws_under(
             _ => false,
         };
         if is_mask {
-            // A mask's group is the procedure's, and is not cut: when it shows
-            // anything under a rectangle the use goes, whatever else decides it,
-            // and the group is named, for it stays in the file. One the budget
-            // cut short may show anything, and is named as well.
-            if found || budget.unnamed {
+            // A mask's group is the procedure's, as what the procedure shows
+            // is: the use goes, and what the group says is taken out with what
+            // the procedure does ([`GoneGlyphs`]). One the budget cut short may
+            // draw anything that was not met, and is named.
+            if budget.unnamed {
                 note(
                     warnings,
                     RedactionWarning::PatternOrMask {
@@ -11239,28 +11231,16 @@ mod patterns_and_masks {
         assert_eq!(warnings("/Fm0 Do", &[anywhere()]), vec![named(b"Q0")]);
     }
 
+    /// `/T3`'s `A` fills its em with `/P0` and its `B` under `/GS0`: each is measured by
+    /// what it paints, and not by where the cell and the group say what they do. The band
+    /// is clear of both, so the uses stay with all they are drawn by, and nothing is named.
     #[test]
-    fn what_a_glyph_procedure_paints_with_is_named() {
-        // `/T3`'s `A` fills its em with `/P0` and its `B` under `/GS0`:
-        // each measured as a procedure that might draw text, and the
-        // pattern it paints with named. The band is clear of the glyphs' own
-        // boxes, so the uses stay; one a box removes is measured too
-        // (`what_a_covered_glyphs_procedure_paints_with_is_named`).
-        let clear = Redaction {
-            area: Rect {
-                x0: 200.0,
-                y0: 200.0,
-                x1: 400.0,
-                y1: 400.0,
-            },
-            mark: false,
-        };
-        // `B`'s mask is measured now, as a form its procedure draws, and
-        // its text stands nowhere near the band: nothing is named for it.
-        assert_eq!(
-            warnings("BT /T3 10 Tf 10 10 Td (AB) Tj ET", &[clear]),
-            vec![named(b"P0")]
-        );
+    fn what_a_glyph_procedure_paints_with_is_measured() {
+        let bytes = document("BT /T3 10 Tf 10 10 Td (AB) Tj ET");
+        let before = shown(&bytes);
+        let (after, report) = redact(open(bytes), &[band(200.0, 200.0, 400.0, 400.0)]);
+        assert_eq!(report, RedactionReport::default());
+        assert_eq!(shown(&after), before);
     }
 
     /// A glyph procedure that sets a soft mask draws the mask's group, and a
@@ -11271,11 +11251,9 @@ mod patterns_and_masks {
     /// `SECRET` from about (20, 20) to (210, 55), well clear of the glyph's
     /// own box at (10, 10) to (20, 20).
     ///
-    /// The group is the procedure's, and like the procedure it is not cut
-    /// (`cut_stream`'s decision: every use of the glyph draws it), so its
-    /// `SECRET` — whose `C`, `R`, `E` and `T` the band covers at this use —
-    /// is still in the file. That is named: `PatternOrMask`, under the state
-    /// the procedure set, as a cell a procedure paints with is.
+    /// Nothing draws the group any more, so it goes with the use: its
+    /// `SECRET` — whose `C`, `R`, `E` and `T` the band covers at this use — is
+    /// in the file no more, and nothing is named.
     #[test]
     fn a_glyph_whose_procedure_masks_text_under_a_rectangle_is_removed() {
         let original = b"1000 0 d0 /GS0 gs 0 0 1000 1000 re f";
@@ -11289,20 +11267,13 @@ mod patterns_and_masks {
         bytes[at..at + scaled.len()].copy_from_slice(scaled);
         let (after, report) = redact(open(bytes), &[band(100.0, 25.0, 300.0, 60.0)]);
         assert_eq!(report.glyphs, 1, "the use went: {:?}", report.warnings);
-        assert_eq!(
-            report.warnings,
-            vec![named(b"GS0")],
-            "the group it drew is left, and said to be"
-        );
+        assert_eq!(report.warnings, Vec::new());
         let streams = all_streams(&CosDocument::open(after.clone()).expect("it reopens"));
         assert!(
             !streams.contains("(B) Tj"),
             "the use is gone from the page: {streams}"
         );
-        assert!(
-            streams.contains("BT /F0 48 Tf 10 10 Td (SECRET) Tj ET"),
-            "the group is left byte for byte, which is what is named: {streams}"
-        );
+        assert!(!streams.contains(MASK_TEXT), "and the group: {streams}");
         assert_eq!(text_of(after), "", "nothing on the page reads");
     }
 
@@ -11347,44 +11318,40 @@ mod patterns_and_masks {
     /// at (10, 10): `SECRET` from about (20, 20) to (210, 55).
     const MASKS: &str = "1000 0 d0 100 0 0 100 0 0 cm /GS0 gs";
 
+    /// What the group of `/GS0` shows.
+    const MASK_TEXT: &str = "BT /F0 48 Tf 10 10 Td (SECRET) Tj ET";
+
     /// A band over the glyph's own box and over the group's `SECRET`
     /// alike, as a band over a Type 3 word usually is. The box alone removes the
     /// use, and the procedure is measured all the same, for what it leaves in the
-    /// file: the group, which is not cut, is named as it is where the box is
-    /// clear.
+    /// file: the group goes as it does where the box is clear.
     #[test]
-    fn a_covered_glyph_whose_procedure_masks_text_under_a_rectangle_names_the_group() {
+    fn a_covered_glyph_whose_procedure_masks_text_under_a_rectangle_loses_the_group() {
         let bytes = with_procedure("BT /T3 10 Tf 10 10 Td (B) Tj ET", MASKS, "", "");
         let (after, report) = redact(open(bytes), &[band(0.0, 0.0, 300.0, 60.0)]);
         assert_eq!(report.glyphs, 1, "the use went: {:?}", report.warnings);
-        assert_eq!(
-            report.warnings,
-            vec![named(b"GS0")],
-            "the group it drew is left, and said to be"
-        );
+        assert_eq!(report.warnings, Vec::new());
         let streams = all_streams(&CosDocument::open(after.clone()).expect("it reopens"));
         assert!(!streams.contains("(B) Tj"), "{streams}");
-        assert!(
-            streams.contains("BT /F0 48 Tf 10 10 Td (SECRET) Tj ET"),
-            "the group is left byte for byte, which is what is named: {streams}"
-        );
+        assert!(!streams.contains(MASK_TEXT), "{streams}");
         assert_eq!(text_of(after), "", "nothing on the page reads");
     }
 
     /// A procedure that shows text of its own under the rectangle, `X` at
     /// about (150, 25), as well as setting the group: what it shows decides
-    /// the use, and the group is measured all the same, since it is named
-    /// for what it leaves in the file and not for what removed the use.
+    /// the use, and the group is met all the same, for what it would leave in the
+    /// file.
     #[test]
-    fn a_procedure_whose_own_text_removed_the_use_still_names_its_group() {
+    fn a_procedure_whose_own_text_removed_the_use_still_loses_its_group() {
         let procedure = format!("{MASKS} BT /F0 10 Tf 140 15 Td (X) Tj ET");
         let bytes = with_procedure("BT /T3 10 Tf 10 10 Td (B) Tj ET", &procedure, "", "");
         let (after, report) = redact(open(bytes), &[band(100.0, 25.0, 300.0, 60.0)]);
         assert_eq!(report.glyphs, 1, "the use went: {:?}", report.warnings);
-        assert_eq!(report.warnings, vec![named(b"GS0")]);
+        assert_eq!(report.warnings, Vec::new());
         let streams = all_streams(&CosDocument::open(after).expect("it reopens"));
         assert!(!streams.contains("(B) Tj"), "{streams}");
-        assert!(streams.contains("(SECRET) Tj"), "{streams}");
+        assert!(!streams.contains(MASK_TEXT), "{streams}");
+        assert!(!streams.contains("(X) Tj"), "{streams}");
     }
 
     /// The font's own `/Resources` bind `/GS0` to a second group, whose
@@ -11415,9 +11382,9 @@ mod patterns_and_masks {
         );
         let (after, report) = redact(open(bytes), &[band(100.0, 290.0, 400.0, 400.0)]);
         assert_eq!(report.glyphs, 1, "the use went: {:?}", report.warnings);
-        assert_eq!(report.warnings, vec![named(b"GS0")]);
+        assert_eq!(report.warnings, Vec::new());
         let streams = all_streams(&CosDocument::open(after).expect("it reopens"));
-        assert!(streams.contains("(OTHER) Tj"), "not cut: {streams}");
+        assert!(!streams.contains("(OTHER) Tj"), "cut: {streams}");
     }
 
     /// A group measured after its procedure's own `X` decided the use is
@@ -11495,9 +11462,9 @@ mod patterns_and_masks {
     /// `B`'s own `X` is under the band and decides the use; then `/GS7`'s group,
     /// measured only to be named, recurses until the use's budget is gone; then
     /// `/GS0`'s group, whose `SECRET` the band covers, is measured against what is
-    /// left — nothing. Each group the budget cut short is named — it stays in the
-    /// file, and was not measured whole — and the use, which the `X` decided, is
-    /// not unbounded.
+    /// left — nothing. Each group the budget cut short is named — it was not measured
+    /// whole — and the use, which the `X` decided, is not unbounded. Nothing draws
+    /// either group any more, so what they show goes, measured or not.
     #[test]
     fn a_group_after_a_naming_that_spent_the_budget_is_named() {
         let bytes = recursing(
@@ -11508,10 +11475,8 @@ mod patterns_and_masks {
         assert_eq!(report.glyphs, 1, "the use went: {:?}", report.warnings);
         assert_eq!(report.warnings, vec![named(b"GS7"), named(b"GS0")]);
         let streams = all_streams(&CosDocument::open(after).expect("it reopens"));
-        assert!(
-            streams.contains("BT /F0 48 Tf 10 10 Td (SECRET) Tj ET"),
-            "the group is not cut, which is what is named: {streams}"
-        );
+        assert!(!streams.contains(MASK_TEXT), "{streams}");
+        assert!(!streams.contains("(X) Tj"), "{streams}");
     }
 
     /// A use its own box removed, whose procedure draws `/Fm9` — which recurses
@@ -11555,10 +11520,10 @@ mod patterns_and_masks {
 
     /// `B`'s own `X` decides the use, and then it draws `/Fm8`, a form whose own
     /// `/ExtGState` sets `/GS0`, whose `SECRET` the band covers. A form, and a
-    /// glyph's procedure, is followed after the answer as well, to name what it
-    /// sets.
+    /// glyph's procedure, is followed after the answer as well, for what it sets to go
+    /// with it.
     #[test]
-    fn what_a_form_or_a_glyph_drawn_after_the_answer_paints_with_is_named() {
+    fn what_a_form_or_a_glyph_drawn_after_the_answer_paints_with_goes_with_it() {
         let procedure = "1000 0 d0 100 0 0 100 0 0 cm BT /F0 10 Tf 140 15 Td (X) Tj ET /Fm8 Do";
         let resources = "/Resources << /Font << /F0 6 0 R >> /XObject << /Fm8 16 0 R >> >>";
         let body = "/GS0 gs";
@@ -11574,35 +11539,38 @@ mod patterns_and_masks {
             resources,
             &form,
         );
-        let (_, report) = redact(open(bytes), &[band(100.0, 25.0, 300.0, 60.0)]);
+        let (after, report) = redact(open(bytes), &[band(100.0, 25.0, 300.0, 60.0)]);
         assert_eq!(report.glyphs, 1, "the use went: {:?}", report.warnings);
-        assert_eq!(report.warnings, vec![named(b"GS0")]);
+        assert_eq!(report.warnings, Vec::new());
+        assert_eq!(shown(&after), "SECRET", "the cell's, which nothing drew");
 
         // A glyph the procedure shows after its `X` is followed the same
         // way: `A`, at about (10, 10), clear of the band, whose procedure
-        // fills its em with `/P0` — the cell is named, as one a procedure
-        // paints with is (`what_a_glyph_procedure_paints_with_is_named`).
+        // fills its em with `/P0`.
         let procedure = "1000 0 d0 100 0 0 100 0 0 cm BT /F0 10 Tf 140 15 Td (X) Tj ET \
                          BT /T3 1 Tf 0 0 Td (A) Tj ET";
         let bytes = with_procedure("BT /T3 10 Tf 10 10 Td (B) Tj ET", procedure, "", "");
-        let (_, report) = redact(open(bytes), &[band(100.0, 25.0, 300.0, 60.0)]);
+        let (after, report) = redact(open(bytes), &[band(100.0, 25.0, 300.0, 60.0)]);
         assert_eq!(report.glyphs, 1, "the use went: {:?}", report.warnings);
-        assert_eq!(report.warnings, vec![named(b"P0")]);
+        assert_eq!(report.warnings, Vec::new());
+        assert_eq!(shown(&after), "SECRET", "the group's, which nothing drew");
     }
 
-    /// A pattern a covered glyph's procedure paints with is named as one an
-    /// uncovered glyph's is (`what_a_glyph_procedure_paints_with_is_named`):
-    /// the cell is not measured for a procedure, and the use going does not
-    /// take it out of the file.
+    /// The cell that a covered glyph's procedure paints with goes with the glyph, where
+    /// nothing else paints with it, and stays for what does.
     #[test]
-    fn what_a_covered_glyphs_procedure_paints_with_is_named() {
-        assert_eq!(
-            warnings(
-                "BT /T3 10 Tf 10 10 Td (A) Tj ET",
-                &[band(0.0, 0.0, 30.0, 30.0)]
-            ),
-            vec![named(b"P0")]
-        );
+    fn what_a_covered_glyphs_procedure_paints_with_goes_with_it() {
+        let glyph = "BT /T3 10 Tf 10 10 Td (A) Tj ET";
+        // Over the glyph, and between the rows of what the page paints with the cell.
+        let over = [band(12.0, 18.5, 14.0, 19.5)];
+        let (after, report) = redact(open(document(glyph)), &over);
+        assert_eq!((report.glyphs, report.warnings), (1, Vec::new()));
+        assert_eq!(shown(&after), "SECRET", "the group's, which nothing drew");
+
+        let fill = "/Pattern cs /P0 scn 200 200 100 100 re f";
+        let (after, report) = redact(open(document(&format!("{glyph} {fill}"))), &over);
+        assert_eq!((report.glyphs, report.warnings), (1, Vec::new()));
+        assert_eq!(shown(&after), "SECRETSECRET");
     }
 
     /// A stream that sets one state at every text object sets it under one

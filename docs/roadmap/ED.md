@@ -180,7 +180,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-35.3 | build | What a procedure draws under a rectangle cut: a form it invokes and a soft mask group it sets rewritten per use, so the namings `PatternOrMask` and `UnboundedProcedure` remain only where the measurement is genuinely cut short. *Note:* Only if H-11 requires procedures rewritten. | `crates/tinker-pdf/src/redact.rs`, `crates/tinker-pdf/tests/redact_type3.rs` (new) | `what_a_procedure_draws_is_cut`: a procedure's form and mask group under a rectangle lose the covered content; the existing namings tests still pass where the budget runs out. | ED-35.2 |
 | ED-35.4 | test | The row's fixtures in the redaction suite and a fingerprint of one rewritten Type 3 page. *Note:* Only if H-11 requires procedures rewritten. | `crates/tinker-pdf/tests/redact_type3.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | Every glyph-procedure fixture of the refusal table passes with the procedure rewritten; the fingerprint holds on every K-07 target. | ED-35.3, K-07 |
 
 ## ED-36c — A flatten-to-image redaction mode

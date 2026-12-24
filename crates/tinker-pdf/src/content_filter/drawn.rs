@@ -395,6 +395,8 @@ pub(super) struct Versions {
     /// What each Type 3 font came to that is written into the resources that name it, by
     /// what it was, spelled.
     fonts: HashMap<Vec<u8>, Dict>,
+    /// The cells that stand for others wherever those are named ([`ByThemselves::stands_for`]).
+    cells: HashMap<ObjRef, ObjRef>,
     /// The forms made of glyphs' procedures and the resources they share, and what else is
     /// made of nothing that was there, by what each is.
     pub(super) flat: HashMap<[u8; 32], ObjRef>,
@@ -1140,6 +1142,8 @@ pub(crate) struct ByThemselves<'e> {
 
 /// What a stream comes to that ran by itself.
 pub(crate) struct CameOut {
+    /// Whether that is another thing than it was.
+    pub(crate) is_changed: bool,
     pub(crate) content: Vec<u8>,
     /// Its resources, where they are to be others than they were.
     pub(crate) resources: Option<Dict>,
@@ -1206,6 +1210,7 @@ impl<'e> ByThemselves<'e> {
             .map_or_else(|shared| shared.borrow().clone(), RefCell::into_inner);
         let made = Made::of(self.pass.editor, content, &with, Some(&scope))?;
         Some(CameOut {
+            is_changed: made.is_changed,
             content: made.data,
             resources: made.resources,
             scope,
@@ -1221,6 +1226,17 @@ impl<'e> ByThemselves<'e> {
     /// Writes `content` in `stream`, which is what that comes to.
     pub(crate) fn writes(&mut self, stream: ObjRef, content: Vec<u8>) {
         self.put(stream, stream, content, None);
+    }
+
+    /// Writes `content`, what the cell of the tiling pattern `of` comes to, in an object of
+    /// its own, which stands for that wherever it is named in what is run from here on: with
+    /// `resources`, where those are to be others than its own.
+    pub(crate) fn stands_for(&mut self, of: ObjRef, content: Vec<u8>, resources: Option<Dict>) {
+        let to = self.pass.editor.allocate();
+        self.put(of, to, content, resources);
+        self.written.push(to);
+        self.versions.cells.insert(of, to);
+        self.versions.scopes.clear();
     }
 
     fn put(&mut self, of: ObjRef, to: ObjRef, data: Vec<u8>, resources: Option<Dict>) {
@@ -1250,6 +1266,7 @@ impl Versions {
             borrowers: Borrowers::new(view),
             made: HashMap::new(),
             fonts: HashMap::new(),
+            cells: HashMap::new(),
             flat: HashMap::new(),
             scopes: HashMap::new(),
             alone: HashSet::new(),
@@ -1354,6 +1371,12 @@ impl Versions {
             scope.replace_each(editor, b"Font", |_, font| match font {
                 Object::Dict(font) => came_to(font).map(Object::Dict),
                 _ => None,
+            });
+        }
+        if !self.cells.is_empty() {
+            scope.replace_each(editor, b"Pattern", |_, pattern| {
+                let cell = pattern.as_objref().and_then(|of| self.cells.get(&of));
+                cell.map(|cell| Object::Ref(*cell))
             });
         }
         scope

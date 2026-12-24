@@ -1,10 +1,12 @@
 //! What a Type 3 glyph that a redaction takes out is drawn by (9.6.5): its procedure, which
-//! is the font's and draws the same glyph wherever else text shows it.
+//! is the font's and draws the same glyph wherever else text shows it, and the forms, masks,
+//! patterns and images that the procedure draws.
 //!
-//! It may not keep the words that went with the glyph, and nothing may look any other
+//! None of it may keep the words that went with the glyph, and nothing may look any other
 //! where no rectangle is. So the words of a procedure that text still shows become the
 //! outlines of their glyphs, in the procedure ([`crate::outline_text`]), and a procedure that
-//! no text shows any more draws nothing.
+//! no text shows any more draws nothing. What it drew by that nothing draws any more is
+//! emptied with it.
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,7 +19,8 @@ use tinker_pdf_render::MAX_PATTERN_DEPTH;
 use super::cells::resolve_tiling_cell;
 use super::showings::{look, Found, Shown};
 use super::{
-    draws_under, fonts_in, note, plain_stream_dict, Budget, Measure, Pen, RedactionWarning,
+    draws_under, fonts_in, named_beside, note, plain_stream_dict, scrub_image, Budget, ImageMode,
+    Measure, Pen, RedactionOptions, RedactionWarning,
 };
 use crate::content_filter::{
     ByThemselves, CameOut, CameTo, Drawn, DrawnFilter, How, Objects, Running,
@@ -31,6 +34,10 @@ use crate::subset::EMPTY_PROCEDURE;
 pub(super) struct DrawnBy {
     /// Its procedure, and those of the glyphs that shows.
     pub(super) procedures: BTreeSet<ObjRef>,
+    /// The forms, the groups of masks and the images they draw.
+    pub(super) streams: BTreeSet<ObjRef>,
+    /// The cells of the patterns they paint with, one that another paints with before that.
+    pub(super) cells: Vec<ObjRef>,
     /// Whether any of it says something: whether it shows text, draws an image that is an
     /// object, or was not measured whole. A glyph that is painted, or drawn as an image that
     /// is written into its procedure, is a letter's shape.
@@ -41,6 +48,8 @@ pub(super) struct DrawnBy {
 #[derive(Default)]
 pub(super) struct GoneGlyphs {
     procedures: BTreeMap<ObjRef, Vec<u8>>,
+    streams: BTreeMap<ObjRef, Vec<u8>>,
+    cells: Vec<ObjRef>,
 }
 
 impl GoneGlyphs {
@@ -50,15 +59,28 @@ impl GoneGlyphs {
         if !by.says {
             return;
         }
-        let of_font = |procedure: ObjRef| (procedure, font.to_vec());
+        let of_font = |stream: ObjRef| (stream, font.to_vec());
+        let cells = by.cells.iter().copied();
         self.join(GoneGlyphs {
             procedures: by.procedures.into_iter().map(of_font).collect(),
+            streams: by.streams.into_iter().chain(cells).map(of_font).collect(),
+            cells: by.cells,
         });
     }
 
     pub(super) fn join(&mut self, other: GoneGlyphs) {
-        for (procedure, font) in other.procedures {
-            self.procedures.entry(procedure).or_insert(font);
+        for (known, more) in [
+            (&mut self.procedures, other.procedures),
+            (&mut self.streams, other.streams),
+        ] {
+            for (stream, font) in more {
+                known.entry(stream).or_insert(font);
+            }
+        }
+        for cell in other.cells {
+            if !self.cells.contains(&cell) {
+                self.cells.push(cell);
+            }
         }
     }
 
@@ -71,6 +93,7 @@ impl GoneGlyphs {
 /// text or draws an image, itself or by what it draws.
 ///
 /// Wherever that is: its lattice has no end, and what is seen of it is what is painted with it.
+/// What the cell is drawn by goes with the glyph as well.
 pub(super) fn cell_says(
     measure: &Measure<'_>,
     name: &[u8],
@@ -106,29 +129,40 @@ pub(super) fn cell_says(
     };
     budget.paints_words = paints_words;
     budget.drawn.says |= says;
+    if !budget.drawn.cells.contains(&cell) {
+        budget.drawn.cells.push(cell);
+    }
     says
 }
 
-/// Takes the words out of the procedures that the glyphs of `gone` were drawn by. The text of
-/// the document is to be as it stays.
+/// Takes the words out of what the glyphs of `gone` were drawn by. The text of the document is
+/// to be as it stays.
 ///
 /// What comes back was cut loose of it, or may have been.
 pub(super) fn see_to(
     editor: &mut DocumentEditor,
     gone: &GoneGlyphs,
+    options: &RedactionOptions,
     warnings: &mut Vec<RedactionWarning>,
 ) -> Vec<ObjRef> {
     let wanted = gone.procedures.keys().copied().collect();
-    let found = look(editor, &wanted);
+    let streams = gone.streams.keys().copied().collect();
+    let found = look(editor, &wanted, &streams);
     let mut beside: Vec<ObjRef> = Vec::new();
     let mut lost: BTreeSet<&[u8]> = BTreeSet::new();
     match ByThemselves::new(editor, Faces::of(None, false)) {
         Ok(runs) => {
             let mut rewriting = Rewriting::new(runs, &found);
+            if !found.shown.is_empty() {
+                gone.cells.iter().for_each(|cell| rewriting.cell(*cell));
+            }
             for (procedure, font) in &gone.procedures {
                 if rewriting.procedure(*procedure) {
                     lost.insert(font);
                 }
+            }
+            for cell in &rewriting.lost {
+                lost.extend(gone.streams.get(cell).map(Vec::as_slice));
             }
             beside.extend(rewriting.finish());
         }
@@ -141,6 +175,30 @@ pub(super) fn see_to(
         }
     }
 
+    // Once the procedures draw copies.
+    let found = look(editor, &BTreeSet::new(), &streams);
+    for (stream, font) in &gone.streams {
+        if found.drawn.contains(stream) {
+            continue;
+        }
+        let Some(dict) = editor.get(*stream).and_then(|held| held.as_dict().cloned()) else {
+            continue;
+        };
+        beside.push(*stream);
+        let subtype = Resolve::resolve_key(editor, &dict, Name::SUBTYPE);
+        let is_image = subtype.as_name() == Some(editor.intern(b"Image"));
+        match is_image {
+            true if options.images == ImageMode::Keep => continue,
+            true => {
+                beside.extend(named_beside(editor, &dict));
+                scrub_image(editor, *stream, &dict);
+            }
+            false => empty(editor, *stream, b""),
+        }
+        if found.is_short {
+            lost.insert(font);
+        }
+    }
     for font in lost {
         let font = font.to_vec();
         note(warnings, RedactionWarning::LostGlyph { font });
@@ -157,7 +215,7 @@ fn empty(editor: &mut DocumentEditor, stream: ObjRef, content: &[u8]) {
     editor.put_stream_stated(stream, StreamData { dict, data });
 }
 
-/// The procedures while their words are taken out.
+/// The procedures and the cells while their words are taken out.
 struct Rewriting<'e, 'f> {
     runs: ByThemselves<'e>,
     found: &'f Found,
@@ -165,6 +223,8 @@ struct Rewriting<'e, 'f> {
     /// the same ones for all of them; and those of each that are to have more.
     named: Vec<Option<Dict>>,
     grown: BTreeMap<usize, Dict>,
+    /// The cells that lost words they were painted with.
+    lost: Vec<ObjRef>,
 }
 
 impl<'e, 'f> Rewriting<'e, 'f> {
@@ -174,6 +234,35 @@ impl<'e, 'f> Rewriting<'e, 'f> {
             found,
             named: found.fonts.iter().map(|font| font.resources()).collect(),
             grown: BTreeMap::new(),
+            lost: Vec::new(),
+        }
+    }
+
+    /// Takes the words out of what the procedures paint with by `cell`, in a copy of it: what
+    /// else paints with that has it as it is.
+    fn cell(&mut self, cell: ObjRef) {
+        let editor = self.runs.editor();
+        let dict = editor.get(cell).and_then(|held| held.as_dict().cloned());
+        let own = dict.map(|dict| Resolve::resolve_key(editor, &dict, Name::RESOURCES));
+        let own = own.as_ref().and_then(|own| own.as_dict()).cloned();
+        let resources = own.unwrap_or_default();
+        // 8.7.3.1: it begins in the state the page does.
+        let begins = GraphicsState::new(tinker_pdf_content::Matrix::IDENTITY);
+        let how = (cell, How::Alone);
+        let mut outlines = Outlines::default();
+        let mut came_out = self
+            .runs
+            .run(how, &resources, begins.clone(), &mut outlines);
+        if outlines.leaves_text() || came_out.is_none() {
+            self.lost.push(cell);
+            came_out = self.runs.run(how, &resources, begins, &mut Wordless);
+        }
+        match came_out {
+            Some(came_out) if !came_out.is_changed => {}
+            Some(came_out) => self
+                .runs
+                .stands_for(cell, came_out.content, came_out.resources),
+            None => self.runs.stands_for(cell, Vec::new(), None),
         }
     }
 
