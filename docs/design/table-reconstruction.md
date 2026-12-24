@@ -203,13 +203,27 @@ more and no more than two lines apart, is a candidate. Its columns are the
 left edges — right edges when most of its text is right to left — that three
 rows share to within a quarter em (`ALIGNED_EDGE_EMS`); each fragment belongs
 to the last column starting at or before it, which is what lets a header row
-centred over its columns land in them. The result is `TableEvidence::Aligned`
-with `TableWarning::NoRules`. Not a table: a run whose columns do not recur,
-text in fewer than one cell in four (checked before any cell is made), and —
-the false positive that matters — **two or more columns as wide as a column
-of prose** (`COLUMN_MIN_WIDTH_EMS`, the reading-order inference's constant),
-which is a page set in columns rather than a table. Every threshold is in ems
-of the page's median line size and lives in one place.
+centred over its columns land in them.
+
+**A column may start nearer to the one before it than an em**: a table that
+is no wider than what it holds, as a browser prints one without borders,
+leaves a word space between a column's widest cell and the next. What tells
+that gap from one between two words is a space, drawn or not: on a page that
+draws more spaces between its glyphs than it leaves gaps of a space's width
+(`INSERTED_SPACE_GAP`) with none in them, a gap without one is not between
+words. Such gaps are asked once a run has its two columns: where three rows
+have a fragment start, or ink begin past such a gap, and no row has ink
+across the place, a column starts there, and a fragment with such a gap
+where a column starts is cut at it. They never make a run, or a table of
+text that is none.
+
+The result is `TableEvidence::Aligned` with `TableWarning::NoRules`. Not a
+table: a run whose columns do not recur, text in fewer than one cell in four
+(checked before any cell is made), and — the false positive that matters —
+**two or more columns as wide as a column of prose**
+(`COLUMN_MIN_WIDTH_EMS`, the reading-order inference's constant), which is a
+page set in columns rather than a table. Every threshold is in ems of the
+page's median line size and lives in one place.
 
 ### Nested tables
 
@@ -534,6 +548,8 @@ recurring left edges — is found `Aligned` over the stated table with the
 same grid; an unruled table tagged row by row and drawn column by column,
 each row set up to a point off the others, is found; a report whose columns
 are padded with spaces inside one string per row is cut into its cells; a
+table whose columns stand two fifths of an em apart has each of them, from
+either side, where its page draws its spaces and no row crosses the place; a
 paragraph of prose, two columns of prose, two aligned rows and a Courier
 listing whose every word starts under the one above are not tables. Every
 `TableWarning` variant is reached by a fixture.

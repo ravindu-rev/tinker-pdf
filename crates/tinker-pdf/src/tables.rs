@@ -95,6 +95,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use tinker_pdf_content::text::INSERTED_SPACE_GAP;
 use tinker_pdf_content::{Quad, TextChar, TextPage};
 use tinker_pdf_cos::{ObjRef, TableScope};
 
@@ -168,7 +169,8 @@ pub const LATTICE_TEXT_SHARE: usize = 4;
 
 /// The narrowest gap between two glyphs of a line that cuts it into two
 /// fragments for an aligned table, in ems: a word space is a quarter to a
-/// third of one, so a gap of a whole em is a gap between cells.
+/// third of one, so a gap of a whole em is a gap between cells. A narrower one
+/// cuts it only where a column of the table that they make starts past it.
 pub const ALIGNED_GAP_EMS: f64 = 1.0;
 
 /// How far apart, in ems, the edges of fragments may be and still start one
@@ -2532,6 +2534,10 @@ fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Quad {
 struct Fragment {
     /// The page's characters it holds, by their stream position.
     chars: Vec<usize>,
+    /// The gaps in it as wide as a space that no space is drawn in, left to right.
+    gaps: Vec<Gap>,
+    /// How many of its glyphs a drawn space parts from the one before.
+    spaces: usize,
     x0: f64,
     x1: f64,
     y0: f64,
@@ -2540,12 +2546,75 @@ struct Fragment {
     rtl: bool,
 }
 
+/// A gap in a [`Fragment`]'s ink, of [`INSERTED_SPACE_GAP`] or more and less than
+/// [`ALIGNED_GAP_EMS`], that no space is drawn in.
+#[derive(Clone, Copy, Debug)]
+struct Gap {
+    /// The place in [`Fragment::chars`] of the first character past it.
+    at: usize,
+    /// Where the ink before it ends, and where the ink past it starts.
+    from: f64,
+    to: f64,
+}
+
+impl Gap {
+    /// Where a cell that the gap sets apart starts, read in the table's direction.
+    fn edge(&self, right_to_left: bool) -> f64 {
+        if right_to_left {
+            self.from
+        } else {
+            self.to
+        }
+    }
+}
+
+impl Fragment {
+    /// The parts it is cut into at the gaps `cuts` picks, left to right.
+    fn cut(self, flat: &[&TextChar], cuts: impl Fn(&Gap) -> bool) -> Vec<Fragment> {
+        let at: Vec<usize> = self
+            .gaps
+            .iter()
+            .filter(|gap| cuts(gap))
+            .map(|gap| gap.at)
+            .collect();
+        if at.is_empty() {
+            return vec![self];
+        }
+        let ends = at.iter().copied().chain([self.chars.len()]);
+        core::iter::once(0)
+            .chain(at.iter().copied())
+            .zip(ends)
+            .filter_map(|(start, end)| {
+                let chars = self.chars.get(start..end)?.to_vec();
+                let inked = chars
+                    .iter()
+                    .filter_map(|at| flat.get(*at))
+                    .filter(|c| !c.text.trim().is_empty())
+                    .map(|c| c.quad.bounds());
+                let (x0, y0, x1, y1) = inked
+                    .reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))?;
+                Some(Fragment {
+                    chars,
+                    gaps: Vec::new(),
+                    spaces: 0,
+                    x0,
+                    x1,
+                    y0,
+                    y1,
+                    ..self
+                })
+            })
+            .collect()
+    }
+}
+
 /// The fragments of the page's lines that no ruled table holds — `ruled`
 /// flags, by stream position, the characters whose centres a ruled table's
 /// frame holds — each line cut at every gap of [`ALIGNED_GAP_EMS`] or more
 /// between neighbouring glyphs.
 fn fragments(page: &TextPage, flat: &[&TextChar], em: f64, ruled: &[bool]) -> Vec<Fragment> {
     let gap = ALIGNED_GAP_EMS * em;
+    let space = INSERTED_SPACE_GAP * em;
     let mut out = Vec::new();
     let mut next = 0usize;
     for line in page.blocks().iter().flat_map(|b| b.lines.iter()) {
@@ -2565,6 +2634,8 @@ fn fragments(page: &TextPage, flat: &[&TextChar], em: f64, ruled: &[bool]) -> Ve
             .collect();
         crate::sort::by(&mut placed, |a, b| a.1 .0.total_cmp(&b.1 .0));
         let mut current: Option<Fragment> = None;
+        // Whether a space is drawn past the last ink.
+        let mut spaced = false;
         for (at, (x0, y0, x1, y1)) in placed {
             // A space is part of the gap it stands in, not ink that closes
             // it: a producer that aligns columns with spaces in one string
@@ -2574,6 +2645,7 @@ fn fragments(page: &TextPage, flat: &[&TextChar], em: f64, ruled: &[bool]) -> Ve
                 if let Some(f) = current.as_mut() {
                     f.chars.push(at);
                 }
+                spaced = true;
                 continue;
             }
             let baseline = flat.get(at).map_or(y0, |c| c.origin.1);
@@ -2582,6 +2654,8 @@ fn fragments(page: &TextPage, flat: &[&TextChar], em: f64, ruled: &[bool]) -> Ve
                 out.extend(current.take());
                 current = Some(Fragment {
                     chars: vec![at],
+                    gaps: Vec::new(),
+                    spaces: 0,
                     x0,
                     x1,
                     y0,
@@ -2590,11 +2664,21 @@ fn fragments(page: &TextPage, flat: &[&TextChar], em: f64, ruled: &[bool]) -> Ve
                     rtl: line.rtl,
                 });
             } else if let Some(f) = current.as_mut() {
+                if spaced {
+                    f.spaces += 1;
+                } else if x0 - f.x1 >= space {
+                    f.gaps.push(Gap {
+                        at: f.chars.len(),
+                        from: f.x1,
+                        to: x0,
+                    });
+                }
                 f.chars.push(at);
                 f.x1 = f.x1.max(x1);
                 f.y0 = f.y0.min(y0);
                 f.y1 = f.y1.max(y1);
             }
+            spaced = false;
         }
         out.extend(current);
     }
@@ -2610,12 +2694,22 @@ fn fragments(page: &TextPage, flat: &[&TextChar], em: f64, ruled: &[bool]) -> Ve
 /// side by side are columns of a page, not of a table: a run in which more
 /// than one column is as wide as [`crate::reading_order::COLUMN_MIN_WIDTH_EMS`]
 /// is not one.
+///
+/// A column may start nearer to the one before it than [`ALIGNED_GAP_EMS`], a table being
+/// no wider than what it holds. On a page that draws the spaces between its words, a gap
+/// as wide as one that has none in it is not between two words, so it may be between two
+/// cells, and is where a column starts there: [`close_starts`].
 fn infer_aligned(
     fragments: Vec<Fragment>,
     flat: &[&TextChar],
     line_of: &[LineOf],
     em: f64,
 ) -> Vec<(InferredTable, Shape)> {
+    // Whether the page draws the spaces between its words: more of them than it leaves
+    // gaps as wide as one with none, which text set by moving the pen from word to word
+    // does, and text whose letters are set apart.
+    let spaces: usize = fragments.iter().map(|f| f.spaces).sum();
+    let draws_spaces = spaces > fragments.iter().map(|f| f.gaps.len()).sum();
     // Rows: fragments by baseline, top first.
     let mut fragments = fragments;
     crate::sort::by(&mut fragments, |a, b| {
@@ -2661,37 +2755,14 @@ fn infer_aligned(
         runs.push(current);
     }
     runs.into_iter()
-        .filter_map(|run| aligned_table(run, flat, line_of, em))
+        .filter_map(|run| aligned_table(run, flat, line_of, em, draws_spaces))
         .collect()
 }
 
-/// One run of rows as a table, or `None` when its columns do not recur or
-/// look like a page's.
-fn aligned_table(
-    run: Vec<Vec<Fragment>>,
-    flat: &[&TextChar],
-    line_of: &[LineOf],
-    em: f64,
-) -> Option<(InferredTable, Shape)> {
-    let total: usize = run.iter().flatten().map(|f| f.chars.len()).sum();
-    let rtl_chars: usize = run
-        .iter()
-        .flatten()
-        .filter(|f| f.rtl)
-        .map(|f| f.chars.len())
-        .sum();
-    let right_to_left = rtl_chars * 2 > total;
-    // A column's edge: where its fragments start in reading order.
-    let edge = |f: &Fragment| if right_to_left { f.x1 } else { f.x0 };
-    let tolerance = ALIGNED_EDGE_EMS * em;
-    let mut edges: Vec<(f64, usize)> = run
-        .iter()
-        .enumerate()
-        .flat_map(|(r, row)| row.iter().map(move |f| (edge(f), r)))
-        .collect();
+/// Where at least [`ALIGNED_REPEATS`] rows share an edge to within `tolerance` of the
+/// least, left to right: `edges` are the rows' edges, each beside the row it is in.
+fn recurring(mut edges: Vec<(f64, usize)>, tolerance: f64) -> Vec<f64> {
     crate::sort::by(&mut edges, |a, b| a.0.total_cmp(&b.0));
-    // Clusters of edges within the tolerance of their first, kept when
-    // enough distinct rows share them.
     let mut starts: Vec<f64> = Vec::new();
     let mut at = 0usize;
     while at < edges.len() {
@@ -2714,6 +2785,94 @@ fn aligned_table(
             starts.push(first);
         }
         at = end;
+    }
+    starts
+}
+
+/// Whether `x` is within `tolerance` of one of `starts`, which ascend.
+fn is_near(starts: &[f64], x: f64, tolerance: f64) -> bool {
+    let from = starts.partition_point(|start| *start < x - tolerance);
+    starts
+        .get(from)
+        .is_some_and(|start| *start <= x + tolerance)
+}
+
+/// The columns of `run`, beside those that start at `starts`, whose starts recur only once
+/// the gaps in its fragments that no space is drawn in are counted for gaps between cells:
+/// each where [`ALIGNED_REPEATS`] rows have a fragment start or ink begin past such a gap,
+/// and no row has ink across it.
+fn close_starts(
+    run: &[Vec<Fragment>],
+    starts: &[f64],
+    right_to_left: bool,
+    tolerance: f64,
+) -> Vec<f64> {
+    let mut edges: Vec<(f64, usize)> = Vec::new();
+    // Each stretch of ink between two gaps, by where it starts, with the furthest that one
+    // starting no later reaches: what lies across a place is then one search.
+    let mut ink: Vec<(f64, f64)> = Vec::new();
+    for (r, f) in run
+        .iter()
+        .enumerate()
+        .flat_map(|(r, row)| row.iter().map(move |f| (r, f)))
+    {
+        edges.push((if right_to_left { f.x1 } else { f.x0 }, r));
+        edges.extend(f.gaps.iter().map(|gap| (gap.edge(right_to_left), r)));
+        let ends = f.gaps.iter().map(|gap| gap.from).chain([f.x1]);
+        let begins = core::iter::once(f.x0).chain(f.gaps.iter().map(|gap| gap.to));
+        ink.extend(begins.zip(ends));
+    }
+    edges.retain(|(x, _)| !is_near(starts, *x, tolerance));
+    crate::sort::by(&mut ink, |a, b| a.0.total_cmp(&b.0));
+    let mut furthest = f64::NEG_INFINITY;
+    for (_, end) in &mut ink {
+        furthest = furthest.max(*end);
+        *end = furthest;
+    }
+    let mut found = recurring(edges, tolerance);
+    found.retain(|x| {
+        let before = ink.partition_point(|(start, _)| *start < x - tolerance);
+        let reached = before.checked_sub(1).and_then(|last| ink.get(last));
+        reached.is_none_or(|(_, end)| *end <= x + tolerance)
+    });
+    found
+}
+
+/// One run of rows as a table, or `None` when its columns do not recur or
+/// look like a page's; `draws_spaces` where its page draws the spaces between words.
+fn aligned_table(
+    run: Vec<Vec<Fragment>>,
+    flat: &[&TextChar],
+    line_of: &[LineOf],
+    em: f64,
+    draws_spaces: bool,
+) -> Option<(InferredTable, Shape)> {
+    let total: usize = run.iter().flatten().map(|f| f.chars.len()).sum();
+    let rtl_chars: usize = run
+        .iter()
+        .flatten()
+        .filter(|f| f.rtl)
+        .map(|f| f.chars.len())
+        .sum();
+    let right_to_left = rtl_chars * 2 > total;
+    // A column's edge: where its fragments start in reading order.
+    let edge = |f: &Fragment| if right_to_left { f.x1 } else { f.x0 };
+    let tolerance = ALIGNED_EDGE_EMS * em;
+    let edges = run
+        .iter()
+        .enumerate()
+        .flat_map(|(r, row)| row.iter().map(move |f| (edge(f), r)))
+        .collect();
+    let mut starts = recurring(edges, tolerance);
+    let mut run = run;
+    if draws_spaces && starts.len() > 1 {
+        starts.extend(close_starts(&run, &starts, right_to_left, tolerance));
+        crate::sort::by(&mut starts, f64::total_cmp);
+        let cuts = |gap: &Gap| is_near(&starts, gap.edge(right_to_left), tolerance);
+        for row in &mut run {
+            let fragments = std::mem::take(row).into_iter();
+            row.extend(fragments.flat_map(|f| f.cut(flat, cuts)));
+        }
     }
     if starts.len() < 2 {
         return None;

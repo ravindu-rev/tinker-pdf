@@ -2026,6 +2026,152 @@ fn columns_aligned_with_spaces_are_found() {
     );
 }
 
+/// The grid of the one table a page of `rows` has, each a list of texts in Helvetica at ten
+/// points and where they start, `space` standing between their words in a `TJ` array: its
+/// size, and the text of its cells row by row.
+fn aligned_grid(rows: &[&[(f64, &str)]], space: &str) -> (usize, usize, Vec<String>) {
+    let mut content = String::new();
+    for (row, texts) in rows.iter().enumerate() {
+        let y = 700.0 - row as f64 * 14.0;
+        for (x, text) in *texts {
+            let words = text.replace(' ', &format!(") {space} ("));
+            content.push_str(&format!("BT /F1 10 Tf {x} {y} Td [({words})] TJ ET\n"));
+        }
+    }
+    let table = only(&drawn(&content), &TableOptions::default());
+    assert_eq!(table.evidence, TableEvidence::Aligned);
+    let texts = table.cells.iter().map(|cell| cell.text.trim().to_owned());
+    (table.rows, table.columns, texts.collect())
+}
+
+/// **A column that starts a word space from the one before is a column.** A table as wide
+/// as what it holds, the way a browser prints one without borders: the widest cell of a
+/// column ends two fifths of an em before the next column starts, which is no gap
+/// [`tinker_pdf::tables::ALIGNED_GAP_EMS`] cuts a line at. Its page draws the spaces
+/// between its words, so a gap with none in it, where the cells of other rows start, is
+/// one between two cells.
+#[test]
+fn a_column_a_word_space_from_the_one_before_is_found() {
+    let texts = |of: &[&str]| of.iter().map(|text| text.to_string()).collect::<Vec<_>>();
+    // `Directory` is four ems wide in Helvetica.
+    let tight: [&[(f64, &str)]; 3] = [
+        &[
+            (72.0, "Reading"),
+            (116.0, "Where it lives"),
+            (300.0, "The author"),
+        ],
+        &[
+            (72.0, "Directory"),
+            (116.0, "Central directory"),
+            (300.0, "The writer"),
+        ],
+        &[
+            (72.0, "Order"),
+            (116.0, "File headers"),
+            (300.0, "The writer"),
+        ],
+    ];
+    let cells = texts(&[
+        "Reading",
+        "Where it lives",
+        "The author",
+        "Directory",
+        "Central directory",
+        "The writer",
+        "Order",
+        "File headers",
+        "The writer",
+    ]);
+    assert_eq!(aligned_grid(&tight, "( )"), (3, 3, cells));
+
+    // A cell drawn across where the others start, its own words apart by drawn spaces:
+    // that is no place a column starts in this table, and nothing is cut there.
+    let mut across = tight.to_vec();
+    across.push(&[(72.0, "The sum of all three"), (300.0, "The reader")]);
+    let (rows, columns, cells) = aligned_grid(&across, "( )");
+    assert_eq!((rows, columns), (4, 2));
+    assert_eq!(
+        cells[2..4],
+        texts(&["DirectoryCentral directory", "The writer"])
+    );
+
+    // The same rows with their words set apart by moving the pen: a gap without a space is
+    // what this page has between any two words, and says nothing of cells.
+    let (rows, columns, cells) = aligned_grid(&tight, "-278");
+    assert_eq!((rows, columns), (3, 2));
+    assert_eq!(
+        cells[2..4],
+        texts(&["DirectoryCentraldirectory", "Thewriter"])
+    );
+}
+
+/// A right-to-left table of such columns, each read from its right edge.
+#[test]
+fn a_close_column_of_a_right_to_left_table_is_found() {
+    use epub_support::typeface::Face;
+    use tinker_pdf_cos::build::{Glyph, PlacedGlyph};
+    let face = Face::new("Fixture Hebrew", &format!("{HEBREW} "));
+    let program = face.build();
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_cid_font(b"F0", b"FixtureHebrew", &program));
+    let mut content = Vec::new();
+    // Each cell's text, in the order it is drawn, ends at its column's right edge; a glyph
+    // is five points wide. The first column's cell in the middle row reaches to four
+    // points from the second's edge.
+    let rows = [
+        [
+            ("\u{5D0}\u{5D1}", 540.0),
+            ("\u{5D2} \u{5D3}", 500.0),
+            ("\u{5D4}", 400.0),
+        ],
+        [
+            ("\u{5D1}\u{5D0}\u{5D2}\u{5D1}\u{5D0}\u{5D2}\u{5D3}", 540.0),
+            ("\u{5D3} \u{5D4}\u{5D5}", 500.0),
+            ("\u{5D5}", 400.0),
+        ],
+        [
+            ("\u{5D2}\u{5D3}", 540.0),
+            ("\u{5D5} \u{5D0}", 500.0),
+            ("\u{5D1}", 400.0),
+        ],
+    ];
+    for (row, cells) in rows.iter().enumerate() {
+        for (text, right) in cells {
+            let drawn: Vec<String> = text.chars().map(String::from).collect();
+            let width = drawn.len() as f64 * 5.0;
+            let glyphs: Vec<PlacedGlyph<'_>> = drawn
+                .iter()
+                .zip(text.chars())
+                .enumerate()
+                .map(|(at, (text, letter))| PlacedGlyph {
+                    glyph: Glyph {
+                        id: face.glyph_of(letter).expect("covered"),
+                        text,
+                    },
+                    x: at as f64 * 5.0,
+                    rise: 0.0,
+                })
+                .collect();
+            let at = [1.0, 0.0, 0.0, 1.0, right - width, 700.0 - row as f64 * 14.0];
+            assert!(builder.glyph_run(&mut content, b"F0", 10.0, at, &glyphs));
+        }
+    }
+    builder.add_page(612.0, 792.0, |page| page.raw(&content));
+    let doc = open(built(
+        "a close column of a right to left table is found",
+        builder,
+    ));
+    let table = only(&doc, &TableOptions::default());
+    assert!(table.right_to_left);
+    assert_eq!((table.rows, table.columns), (3, 3));
+    let counts: Vec<usize> = table
+        .cells
+        .iter()
+        .map(|cell| cell.text.trim().chars().count())
+        .collect();
+    assert_eq!(counts, [2, 3, 1, 7, 4, 1, 2, 3, 1]);
+}
+
 // ---- tables inside cells ------------------------------------------------------------
 
 /// The one table of `doc`'s one page, inferred.
