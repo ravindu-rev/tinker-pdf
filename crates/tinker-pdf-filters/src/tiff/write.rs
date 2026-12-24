@@ -14,7 +14,7 @@
 //! | --- | --- |
 //! | `k` negative | `Compression` 4 (§11, T.6), `T6Options` 0 |
 //! | `k` 0, `byte_align` true, `end_of_line` false | `Compression` 2 (§10, modified Huffman: each row byte-aligned, no EOL) |
-//! | `k` 0 otherwise, or positive | `Compression` 3 (§11, T.4), `T4Options` bit 0 set where `k` is positive (two-dimensional coding), bit 2 where `byte_align` is true |
+//! | `k` 0 otherwise, or positive | `Compression` 3 (§11, T.4), `T4Options` bit 0 set where `k` is positive (two-dimensional coding), bit 2 where `byte_align` is true and no EOL in the data ends inside a byte |
 //! | `black_is_1` | `PhotometricInterpretation` 1 (`BlackIsZero`) where true, 0 (`WhiteIsZero`) where false |
 //! | `columns` | `ImageWidth`, which must equal the image's width |
 //! | `rows`, or the image's height where `rows` is 0 | `ImageLength` and `RowsPerStrip` |
@@ -22,7 +22,11 @@
 //! The polarity row is the reader's: a fax's runs decode with a coded black
 //! as a 1 bit, and `WhiteIsZero` shows a 1 as black, which is what a
 //! `black_is_1` of false asks — black where the bit is 0 once decoded — so
-//! the picture is the same on both sides of the map. `end_of_block` says how
+//! the picture is the same on both sides of the map. Bit 2 of `T4Options` says
+//! that every EOL ends on a byte boundary, the fill before it (§11), where
+//! `byte_align` has a row, and so the EOL before it, start on one: the data say
+//! which of the two their encoder took it for, and a decoder of a file without
+//! the bit finds an EOL wherever it is. `end_of_block` says how
 //! a decoder meets the end of the data, not what it shows, and is not
 //! written: `RowsPerStrip` bounds the strip.
 //!
@@ -173,7 +177,8 @@ pub fn tiff_fax(fax: &TiffFax<'_>) -> Result<Vec<u8>, TiffFaxError> {
         (2, None)
     } else {
         let two_dimensional = u32::from(params.k > 0);
-        let aligned = u32::from(params.byte_align) << 2;
+        let is_filled = params.byte_align && !ends_a_line_inside_a_byte(fax.data);
+        let aligned = u32::from(is_filled) << 2;
         (3, Some((T4_OPTIONS, two_dimensional | aligned)))
     };
     let photometric = u32::from(params.black_is_1);
@@ -240,6 +245,23 @@ pub fn tiff_fax(fax: &TiffFax<'_>) -> Result<Vec<u8>, TiffFaxError> {
     }
     out.extend_from_slice(fax.data);
     Ok(out)
+}
+
+/// Whether an EOL of `data` ends inside a byte: eleven zeros or more, which no
+/// row's codes have in them, and a one (T.4 4.1.2).
+fn ends_a_line_inside_a_byte(data: &[u8]) -> bool {
+    let mut zeros = 0usize;
+    for &byte in data {
+        if byte == 0 {
+            zeros = zeros.saturating_add(8);
+            continue;
+        }
+        if zeros.saturating_add(byte.leading_zeros() as usize) >= 11 && byte != 1 {
+            return true;
+        }
+        zeros = byte.trailing_zeros() as usize;
+    }
+    false
 }
 
 /// Samples an inch as a `RATIONAL` over 1000, or 72's where no whole number

@@ -1126,7 +1126,8 @@ is the reader's own map run backwards, so `tiff_scan` reads it into the same
 parameters: `k` negative is compression 4 with `T6Options` 0; `k` 0 with
 byte-aligned rows and no EOLs is compression 2, modified Huffman; any other
 `k` 0 or a positive `k` is compression 3, `T4Options` bit 0 for
-two-dimensional coding and bit 2 for byte-aligned rows; `black_is_1` true is
+two-dimensional coding and bit 2 for byte-aligned rows none of whose EOLs ends
+inside a byte, which is what the bit says of them; `black_is_1` true is
 `PhotometricInterpretation` 1 and false 0, which show the coded black runs as
 the parameters do; `ImageWidth` is the columns, `ImageLength` and
 `RowsPerStrip` the rows, or the image's height where they are 0; and

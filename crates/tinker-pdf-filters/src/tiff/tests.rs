@@ -1957,13 +1957,15 @@ fn fax_directory(file: &[u8]) -> Vec<(u16, u16, u32)> {
 
 /// **A fax wrapped in a TIFF decodes as the fax** (FT-29.3): for `K` below,
 /// at and above zero — two-dimensional, modified Huffman, one-dimensional
-/// with EOLs and with none, mixed — byte-aligned and not, and both
+/// with EOLs and with none, mixed — byte-aligned and not, an EOL starting on
+/// the byte boundary or ending on it, and both
 /// polarities, the file [`tiff_fax`] writes decodes through [`tiff_decode`] to
 /// what [`ccitt::decode`] makes of the data under its own parameters, a bit
 /// expanded to 0 or 255 as the reader expands one, and the data is the
 /// picture coded. Its one strip holds the data byte for byte, and its
 /// directory is the map the module header gives: the compression and the
-/// `T4Options` or `T6Options` for the coding, the photometric for the
+/// `T4Options` or `T6Options` for the coding, whose bit 2 is set for EOLs that
+/// end on a byte boundary alone, the photometric for the
 /// polarity, the geometry, `FillOrder` 1, one sample of one bit, the
 /// resolution as a `RATIONAL` over 1000 and inches — read back as the reader
 /// reads a fax's, and walked here by p.15.
@@ -1974,7 +1976,7 @@ fn a_fax_wrapped_in_a_tiff_decodes_as_the_fax() {
     let height = rows.len() as u32;
     // The coding, its parameters, and the compression and options the
     // directory says for them.
-    let cases: [(Fax, i32, bool, bool, TiffCompression, Option<u32>); 7] = [
+    let cases: [(Fax, i32, bool, bool, TiffCompression, Option<u32>); 9] = [
         (Fax::G4, -1, false, false, TiffCompression::CcittG4, Some(0)),
         (
             Fax::ModifiedHuffman,
@@ -1986,6 +1988,14 @@ fn a_fax_wrapped_in_a_tiff_decodes_as_the_fax() {
         ),
         (
             Fax::G3OneDimensionalAligned,
+            0,
+            true,
+            true,
+            TiffCompression::CcittG3,
+            Some(0),
+        ),
+        (
+            Fax::G3OneDimensionalFilled,
             0,
             true,
             true,
@@ -2018,6 +2028,14 @@ fn a_fax_wrapped_in_a_tiff_decodes_as_the_fax() {
         ),
         (
             Fax::G3MixedAligned,
+            6,
+            true,
+            true,
+            TiffCompression::CcittG3,
+            Some(1),
+        ),
+        (
+            Fax::G3MixedFilled,
             6,
             true,
             true,
@@ -2078,6 +2096,7 @@ fn a_fax_wrapped_in_a_tiff_decodes_as_the_fax() {
             assert_eq!(scan.segments, vec![data.as_slice()], "{label}: the strip");
             assert_eq!(scan.compression, compression, "{label}");
             let t4 = options.unwrap_or(0);
+            let is_aligned = t4 & 4 != 0 || compression == TiffCompression::ModifiedHuffman;
             let expected_k = match compression {
                 TiffCompression::CcittG4 => -1,
                 _ => i32::from(t4 & 1 != 0) * 4,
@@ -2086,7 +2105,7 @@ fn a_fax_wrapped_in_a_tiff_decodes_as_the_fax() {
                 scan.ccitt,
                 Some(TiffCcitt {
                     k: expected_k,
-                    byte_align,
+                    byte_align: is_aligned,
                     uncompressed: false,
                 }),
                 "{label}"

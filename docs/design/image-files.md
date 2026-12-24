@@ -107,7 +107,7 @@ TIFF's CCITT strip into these same parameters:
 | --- | --- |
 | `/K` negative | `Compression` 4 (§11, T.6), `T6Options` 0 |
 | `/K` 0, `/EncodedByteAlign` true, `/EndOfLine` false | `Compression` 2 (§10, modified Huffman: each row byte-aligned, no EOL) |
-| `/K` 0 otherwise, or positive | `Compression` 3 (§11, T.4), `T4Options` bit 0 set where `/K` is positive (two-dimensional coding), bit 2 where `/EncodedByteAlign` is true |
+| `/K` 0 otherwise, or positive | `Compression` 3 (§11, T.4), `T4Options` bit 0 set where `/K` is positive (two-dimensional coding), bit 2 where `/EncodedByteAlign` is true and no EOL in the data ends inside a byte |
 | `/BlackIs1` | `PhotometricInterpretation` 1 (`BlackIsZero`) where true, 0 (`WhiteIsZero`) where false; a `/Decode [1 0]` on the image flips it once more |
 | `/Columns` | `ImageWidth`, which must equal the image's `/Width` |
 | `/Rows`, or the image's `/Height` where `/Rows` is 0 | `ImageLength` and `RowsPerStrip` |
