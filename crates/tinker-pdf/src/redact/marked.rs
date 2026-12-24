@@ -10,6 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
+use tinker_pdf_content::filter::Operations;
 use tinker_pdf_content::{write_operation, GraphicsState, Operation, Token, Tokenizer};
 use tinker_pdf_cos::{decode_text_string, Dict, DocumentEditor, Name, ObjRef, Object, Resolve};
 
@@ -451,6 +452,84 @@ pub(super) fn telling(
     told
 }
 
+/// A string of a property list that stands in content.
+#[derive(Debug, PartialEq)]
+pub(super) struct Listed {
+    /// Where it is written.
+    pub(super) at: Range<usize>,
+    pub(super) bytes: Vec<u8>,
+    /// Whether it is to be read in the place of what is drawn there (14.9.4).
+    pub(super) is_replacement: bool,
+}
+
+/// The strings of the property lists that stand in `content`, but for the languages.
+pub(super) fn strings_in_lists(content: &[u8]) -> Vec<Listed> {
+    let mut strings = Vec::new();
+    let has = |what: &[u8]| content.windows(what.len()).any(|at| at == what);
+    if !has(b"<<") || !(has(b"BDC") || has(b"DP")) {
+        return strings;
+    }
+    let mut operations = Operations::whole(content);
+    while let Some(operation) = operations.next_operation() {
+        if matches!(operation.operator, b"BDC" | b"DP") {
+            list_of(&operation, &mut strings);
+        }
+    }
+    strings
+}
+
+/// Those of the list that the operands of `operation` end with, where they do with one.
+fn list_of(operation: &Operation<'_>, strings: &mut Vec<Listed>) {
+    let operands = operation.operands;
+    let Some(open) = opening(operands) else {
+        return;
+    };
+    let mut tokens = Tokenizer::new(operation.written);
+    let mut places: Vec<Range<usize>> = Vec::with_capacity(operands.len());
+    for _ in operands {
+        let before = tokens.position();
+        if tokens.next_token().is_none() {
+            return;
+        }
+        places.push(before..tokens.position());
+    }
+    let (mut at, end) = (open + 1, operands.len() - 1);
+    while at < end {
+        let after = at + 1 + value_length(&operands[at + 1..end]);
+        let is = |key: &[u8]| matches!(&operands[at], Token::Name(name) if name == key);
+        let is_replacement = is(b"ActualText") && after == at + 2;
+        let entry = operands[at..after].iter().zip(&places[at..after]);
+        for (token, place) in entry.filter(|_| !is(b"Lang")) {
+            if let Token::String(bytes) = token {
+                let begun = begins(operation.written, place);
+                let from = operation.span.start;
+                strings.push(Listed {
+                    at: from + begun..from + place.end,
+                    bytes: bytes.clone(),
+                    is_replacement,
+                });
+            }
+        }
+        at = after;
+    }
+}
+
+/// Where the string itself begins that is read from `place` of `written`, past the white
+/// space and the comments that stand before it (7.2.3).
+fn begins(written: &[u8], place: &Range<usize>) -> usize {
+    let mut is_comment = false;
+    let mut before = written.get(place.clone()).unwrap_or_default().iter();
+    let first = before.position(|byte| {
+        match byte {
+            b'%' => is_comment = true,
+            b'\n' | b'\r' => is_comment = false,
+            _ => {}
+        }
+        !is_comment && matches!(byte, b'(' | b'<')
+    });
+    place.start + first.unwrap_or(0)
+}
+
 /// The `/ActualText` of the property list of the operation `written` (14.9.4).
 fn text_in(editor: &DocumentEditor, table: &Dict, written: &[u8]) -> Option<String> {
     let key = b"ActualText";
@@ -559,7 +638,7 @@ pub(super) fn quieted(
     }
     let others = (0..sequences.all.len()).filter(|at| told.quiet.binary_search(at).is_err());
     let others = others.filter(|at| !is_emptied(*at));
-    let kept: BTreeSet<Vec<u8>> = others.filter_map(|at| name_in(written(at))).collect();
+    let kept = crate::sort::set(others.filter_map(|at| name_in(written(at))));
     for name in unnamed {
         if !kept.contains(&name) && !named.contains_key(&name) {
             quieted.lists.push((name, None));
@@ -879,6 +958,42 @@ mod tests {
         // What the stream began with is in force until another is, and again after that.
         let came = fates(&painted, &[nothing, Fate::LOST]);
         assert_eq!(came, [BOTH, stays, stays, nothing, stays, BOTH]);
+    }
+
+    /// Each string of a list is found where it is written, whatever is written around it, and
+    /// none that is of no list.
+    #[test]
+    fn the_strings_of_a_list_are_where_they_are_written() {
+        let content = b"/Span <</ActualText(a)/Lang (en) /App <</B [ % (no)\n (b) /C <63>]>>\
+                        >> BDC (d) Tj EMC /Name << /ActualText [(e)] >> DP /P /P1 BDC EMC";
+        let strings = strings_in_lists(content);
+        let read = |listed: &Listed| {
+            let written = String::from_utf8_lossy(&content[listed.at.clone()]).into_owned();
+            let bytes = String::from_utf8_lossy(&listed.bytes).into_owned();
+            (written, bytes, listed.is_replacement)
+        };
+        let read: Vec<(String, String, bool)> = strings.iter().map(read).collect();
+        let expected = [
+            ("(a)", "a", true),
+            ("(b)", "b", false),
+            ("<63>", "c", false),
+        ];
+        let mut expected = expected.to_vec();
+        expected.push(("(e)", "e", false));
+        let expected = expected.iter().map(|(written, bytes, is_replacement)| {
+            ((*written).to_owned(), (*bytes).to_owned(), *is_replacement)
+        });
+        assert_eq!(read, expected.collect::<Vec<_>>());
+        for (damaged, count) in [
+            (&b"/Span << /A (b) BDC"[..], 0),
+            (b"<< /A >> BDC", 0),
+            (b">> DP", 0),
+            (b"<< (a) >> BDC", 1),
+            (b"<< /A [ (a) >> >> DP", 0),
+        ] {
+            let found = strings_in_lists(damaged).len();
+            assert_eq!(found, count, "{}", String::from_utf8_lossy(damaged));
+        }
     }
 
     /// A list is told by what closes it, however little of it is one.

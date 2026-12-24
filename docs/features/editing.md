@@ -3876,6 +3876,8 @@ string spells them, in its revisions and in what a viewer finds in it.
   (`a_tagged_page_passes_what_it_passed`; `edit/emptied.rs`). What a form draws is an element's
   by the form, so an element loses it only where the form itself is cut, and not where a copy
   of it is drawn in its place, which is no element's.
+  Every other list and element of the document says `[…]` for each word that went, whatever
+  page or form it is of.
 - **`private_data`**: what other programs keep beside the content, for that is made of it: the
   `/PieceInfo` of the page, of the document and of a form that something went of (14.5), the
   page's `/Thumb` (12.3.4), and the file that such a form stands for or is a proof of (`/Ref`
@@ -3894,21 +3896,59 @@ string spells them, in its revisions and in what a viewer finds in it.
 - **`field_values`**: a field has no value and no default any more where something went of what
   one of its widgets shows, a button none of its captions and icons, and a box is not ticked. The
   value of any other goes that says a word which went, and its choices, its `/TU` and its
-  captions say `[…]` for that.
+  captions say `[…]` for that. A state that a button can be in and that is called by such a word
+  has another name from then on, in the values of the field and in what draws it alike
+  (`a_button_is_in_the_state_that_it_was_in`). The form in another format, the `/XFA` of it
+  (12.7.8), goes whole.
+- **`outline`**: the title of a section (12.3.3) says `[…]` for each word that went.
+- **`destinations`**: one whose name says a word which went (12.3.2.3) has another name from
+  then on, which has `redacteda` and so on for that, wherever it is named: in the tree of the
+  names or the catalog's `/Dests`, and in every link, section and action. So whatever went
+  there still does (`what_is_called_otherwise_is_found_yet`; `edit/renamed.rs`).
+- **`attachments`**: a file that the document has in it (7.11.4) goes whole where it says a word
+  which went, for it is not the document's to say less in, and with it what lists it. It is read
+  as text in each encoding that has, with its markup and without; an archive by the files in it,
+  as the formats of office programs are; and a PDF as this engine reads one
+  (`a_file_is_read_for_the_words`; `redact/files.rs`). One that cannot be read whole goes as
+  well, and `RedactionWarning::UnreadFile` names it: what it says is not known. So does a text
+  of the document, or content that no page draws, which is packed by a filter that there is
+  none of (`what_cannot_be_unpacked_goes`). What a file is called and what is said of it has the
+  words taken out.
+- **`metadata`**: the information of the document (14.3.3) and the metadata of the document and
+  of anything in it (14.3.2) say `[…]` for a word that went. A property that a producer has the
+  document have and that is called by such a word has another name from then on, in both alike.
+- **`other_text`**: whatever else the document leads to: the labels of pages, the names of
+  layers, the titles of articles, addresses and scripts, and every string that is of no kind
+  that is known, in the trailer as well. Content that no page draws and that shows such a word
+  is empty from then on: a form that is only named, the look of an annotation that has no place,
+  the page of a template, the procedure of a glyph that no text shows.
 
 What is said on another page, or on none, is told by its words, for no rectangle is there. A
 word of two characters or more is one that went once a letter of it did, and so are two that
 stood side by side where one of them did and the two tell something, as a first name and a
 surname do. It is looked for in any case and with or without its accents, run together with
-others in a name as well, and in both halves where a hyphen had parted it at the end of a line;
-and what the page had in `/ActualText` for something that went counts as shown there. It goes
-as soon as no page of the document shows it any more
-(`a_word_is_said_as_long_as_a_page_shows_it`, `a_word_that_stood_for_what_went_goes_elsewhere_too`;
-`redact/words.rs`, `redact/elsewhere.rs`). `TextMode::Keep` and `TextMode::Invisible` leave the
-annotations, and all that says words elsewhere, as they are: the words are on the page yet.
+others in a name as well, and in both halves where a hyphen had parted it at the end of a line.
+It goes as soon as no page of the document shows it any more
+(`a_word_is_said_as_long_as_a_page_shows_it`; `redact/words.rs`, `redact/elsewhere.rs`). One that
+no text showed and that was in the `/ActualText` of something which went is looked for as well
+(`a_word_that_stood_for_what_went_goes_elsewhere_too`), but stays for as long as it is in that of
+anything which stays, for what is drawn there may look like it
+(`a_word_stays_that_something_else_is_said_to_be`). In a name, an address, a script, a file and
+in content that no page draws a word counts only where it tells which text it is of: it has three
+letters or four digits, and is not one that every text has
+(`a_word_that_tells_nothing_is_left_in_a_name`). `TextMode::Keep` and `TextMode::Invisible` leave
+the annotations, and all that says words elsewhere, as they are: the words are on the page yet.
 
-Nothing of this is looked at where nothing went. What is not looked for are words that are no
-text: those that a path draws or a picture shows where no rectangle is.
+Nothing of this is looked at where nothing went, and it is not looked for:
+
+- words that are no text: those that a path draws or a picture shows where no rectangle is, and
+  what an attached picture, sound or film has in it;
+- the names that a content stream calls its resources by, those of colorants and fonts, the
+  types and classes of structure elements, and the keys and names that a producer has in entries
+  of its own: a program goes by them, and no reader is shown one;
+- what an attached file says in a way of its own, such as the escapes of a rich text format;
+- content that no page draws and that has no resources of its own to say what its text is in;
+- what no reader comes to in content that nothing went of: a comment, or an operand too many.
 
 *A save that rewrites the file has none of it.* Once anything went, every save of the editor
 leaves out the objects that nothing in the document leads to, whatever a caller has left: what
@@ -3923,8 +3963,8 @@ yet (`an_incremental_save_has_what_went_in_the_file_yet`).
 `RedactionReport::warnings`, because a redaction that silently fails to redact is
 worse than one that
 refuses: the caller believes the content is gone and distributes the file. Two of
-that type's nine classes are a run that is left whole, one a stream of more XObjects
-than one stream's walk follows; the others are of a cut wider than the rectangles
+that type's ten classes are a run that is left whole, one a stream of more XObjects
+than one stream's walk follows; the others are of more that went than the rectangles
 ask for, all of them in the refusal table below.
 A warning says that something was not measured, not that it was covered, so
 warnings are raised only when there is at least one rectangle to fall under.
@@ -4698,6 +4738,7 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
 | Cutting a **tiling pattern's cell** at the tiles a rectangle covers alone | the cell is measured at every tile of its lattice whose `/BBox` meets a rectangle and cut in one stream, so at every tile wherever the pattern paints on the page; `RedactionWarning::RepeatedForm` names the pattern and the tiles measured (`a_tiling_cell_whose_text_is_under_a_rectangle_is_cut_at_its_tiles`). A tile the fill does not reach is measured too | every tile runs the cell's one stream, and a copy per tile would be a pattern per tile; the cell is measured by itself, without what is painted with it, so a tile the fill reaches is not told from one it does not, and measuring both removes more, never less | 8.7.3 |
 | Measuring a tiling cell with more than `MAX_PLACEMENTS` tiles under the rectangles, counted over every space its lattice is anchored to, or one whose `/Matrix`, `/BBox` or steps place no lattice | the cell is cut as if a rectangle covered it whole, and `RedactionWarning::PatternOrMask` names it, when it shows text or draws an image (`a_cell_anchored_past_its_bound_is_cut_where_measured_and_named`, `a_tiling_pattern_whose_cell_shows_text_is_named`) | the tile count bounds the work a lattice of tiny cells under a page-sized rectangle would ask (ruling 1), and what cannot be measured is removed rather than kept | ruling 1, 8.7.3 |
 | Measuring more than `MAX_PLACEMENTS` distinct placements of one form | the count in `RepeatedForm` saturates at the cap, which is how a caller tells "too much went" from "something may have survived" (`a_form_placed_more_times_than_the_cap_saturates_its_count`) | a form that invokes itself under a matrix that moves each round makes a fresh placement every time; a count bounds it, where a tolerance on matrices would have to be loose enough to call two real placements one | ruling 1 |
+| Telling whether an attached file says what went, where that is encrypted or damaged, is packed in a way that this engine does not undo, or is past the bounds of what is read (256 MiB of all the files of a document, unpacked, and four files each in another) | the file goes, and `RedactionWarning::UnreadFile` names it (`a_file_is_read_for_the_words`); one that a caller has left by `Residue::attachments` stays | what cannot be read may say it, and what cannot be measured is removed rather than kept | 7.11.4 |
 | Following more than 4 096 `Do`s of one content stream | the ones past the bound are written back as they were and never resolved — an image they draw is tested against no rectangle, a form not entered — and `RedactionWarning::TooManyXObjects` counts them (`a_stream_of_more_xobjects_than_the_walk_follows_is_reported`) | the walk holds a use per `Do`, and a content stream may be 128 MiB of six-byte `/a Do`s; a page of more than four thousand XObject placements — a map, a tiled scan — has to be told it was not measured whole | ruling 1 |
 | The text of a free text annotation, a pop-up's window, a watermark, a redaction's overlay or a caption that holds something no font at hand draws: a letter neither the document's font nor a standard one has — Cyrillic, an `Ā` — or letters that join, stack or are drawn out of their order, as Arabic's and the Indic scripts' are, where none of the document's fonts embeds a program that draws them; each in a build that carries no face for them and an editor that was given none | no appearance is synthesised, or for a caption what it is of is drawn without it, and the annotation renders only if it carries its own (`what_nothing_draws_has_no_appearance`, `letters_nothing_can_shape_are_not_drawn`) | the only fonts a file can leave to its reader are the standard fourteen and the registered collections', and a box of wrong letters or question marks is a wrong appearance: this module draws none rather than one. Permanent for a build without a face; `DocumentEditor::set_stand_ins` gives an editor one | 9.6.2.2, 9.7.3, 12.5.6.6 |
 | An appearance whose text's `/DA` does not lex cleanly, or names no font | none, and for a caption what it is of is drawn without it (`a_default_appearance_is_lexed_as_a_content_stream`, `a_free_text_without_its_font_is_in_a_standard_one`) | what such a string names is a guess, and a free text annotation's `/DA` is required. Permanent | 12.5.6.6, 12.7.3.3 |

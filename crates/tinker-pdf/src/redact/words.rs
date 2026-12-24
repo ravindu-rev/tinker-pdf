@@ -57,12 +57,15 @@ impl Word {
     }
 }
 
-/// Words that tell nothing of what they stand in.
-const COMMON: [&str; 48] = [
+/// Words that tell nothing of what they stand in, those among them that a program gives a name
+/// for: a box that is ticked is mostly in the state `Yes`, and one that is not has to be in
+/// `Off` (12.7.5.2.3).
+const COMMON: [&str; 50] = [
     "about", "after", "all", "and", "any", "are", "been", "but", "can", "for", "from", "had",
-    "has", "have", "her", "his", "into", "its", "may", "more", "not", "one", "our", "she", "than",
-    "that", "the", "their", "them", "then", "there", "they", "this", "was", "were", "which", "who",
-    "will", "with", "would", "you", "your", "com", "http", "https", "org", "pdf", "www",
+    "has", "have", "her", "his", "into", "its", "may", "more", "not", "off", "one", "our", "she",
+    "than", "that", "the", "their", "them", "then", "there", "they", "this", "was", "were",
+    "which", "who", "will", "with", "would", "yes", "you", "your", "com", "http", "https", "org",
+    "pdf", "www",
 ];
 
 /// What a character is to a word.
@@ -164,7 +167,8 @@ pub(super) fn words_in(text: &str) -> Vec<Word> {
     words
 }
 
-/// What stands for the word `one`, and for that and `next` side by side.
+/// What stands for the word `one`, and for that and `next` side by side: whether two are the
+/// same, and [`is_telling`].
 fn number(one: &Word, next: Option<&Word>) -> u64 {
     let mut hasher = DefaultHasher::new();
     for word in std::iter::once(one).chain(next) {
@@ -172,7 +176,13 @@ fn number(one: &Word, next: Option<&Word>) -> u64 {
         // No letter is written with it.
         hasher.write_u8(0xff);
     }
-    hasher.finish()
+    let is_telling = next.map_or(one.is_telling(), |next| one.tells_with(next));
+    hasher.finish() & !1 | u64::from(is_telling)
+}
+
+/// Whether what `number` stands for tells which text it is of.
+pub(super) fn is_telling(number: u64) -> bool {
+    number & 1 == 1
 }
 
 /// What stands for each word of `text` that tells anything by itself, and for each two that
@@ -180,7 +190,7 @@ fn number(one: &Word, next: Option<&Word>) -> u64 {
 pub(super) fn numbers_in(text: &str) -> BTreeSet<u64> {
     let words = words_in(text);
     let alone = words.iter().filter(|word| word.is_enough());
-    let mut numbers: BTreeSet<u64> = alone.map(|word| number(word, None)).collect();
+    let mut numbers = crate::sort::set(alone.map(|word| number(word, None)));
     let next = words.iter().skip(1);
     numbers.extend(
         words
@@ -240,17 +250,20 @@ pub(super) struct Words {
     pub(super) lost: BTreeSet<u64>,
     /// Those that it shows yet.
     pub(super) shown: BTreeSet<u64>,
+    /// Those that something which went of it was only said to be (14.9.4).
+    unsaid: BTreeSet<u64>,
 }
 
 impl Words {
     pub(super) fn join(&mut self, other: &Words) {
         self.lost.extend(&other.lost);
         self.shown.extend(&other.shown);
+        self.unsaid.extend(&other.unsaid);
     }
 
     /// The memory it is held in, or about that.
     pub(super) fn held(&self) -> usize {
-        (self.lost.len() + self.shown.len()) * size_of::<u64>()
+        (self.lost.len() + self.shown.len() + self.unsaid.len()) * size_of::<u64>()
     }
 
     /// What said `text` is no more.
@@ -258,21 +271,38 @@ impl Words {
         self.lost.extend(numbers_in(text));
     }
 
+    /// What was said to be `text` is no more.
+    pub(super) fn unsays(&mut self, text: &str) {
+        self.unsaid.extend(numbers_in(text));
+    }
+
     /// Nor is what said `other`, be that gone of it or not.
     pub(super) fn loses_all(&mut self, other: Words) {
         self.lost.extend(other.lost);
         self.lost.extend(other.shown);
+        self.unsaid.extend(other.unsaid);
     }
 
     /// Has it be that of a stream which was cut once more, `after` being what came of that.
     pub(super) fn follows(&mut self, after: Words) {
         self.lost.extend(after.lost);
         self.shown = after.shown;
+        self.unsaid.extend(after.unsaid);
     }
 
     /// What went and is shown no more.
     pub(super) fn missing(&self) -> impl Iterator<Item = u64> + '_ {
         self.lost.difference(&self.shown).copied()
+    }
+
+    /// What nothing showed that went, which was only said to be that.
+    pub(super) fn missing_text(&self) -> impl Iterator<Item = u64> + '_ {
+        let unsaid = self.unsaid.iter().copied();
+        unsaid.filter(|word| !self.lost.contains(word) && !self.shown.contains(word))
+    }
+
+    pub(super) fn is_any_missing(&self) -> bool {
+        self.missing().chain(self.missing_text()).next().is_some()
     }
 
     fn takes(&mut self, number: u64, is_lost: bool) {
@@ -513,6 +543,18 @@ mod tests {
         assert_eq!(residue("a 12 b", true, &["12"]), [""; 0]);
         assert_eq!(residue("a 1234 b", true, &["1234"]), ["1234"]);
         assert_eq!(residue("a b", false, &["a"]), [""; 0], "of one letter");
+        for (text, tells) in [
+            ("zoe", true),
+            ("zo", false),
+            ("The", false),
+            ("of the", false),
+            ("the zoe", true),
+            ("12", false),
+            ("1234", true),
+            ("12 3", true),
+        ] {
+            assert_eq!(is_telling(of(text)), tells, "{text}");
+        }
     }
 
     /// What is lost of one stream and shown by the next is not missing of both.
@@ -529,12 +571,19 @@ mod tests {
         words.join(&other);
         let missing: Vec<u64> = words.missing().collect();
         assert_eq!(missing, [of("zoe quill")]);
+        // What it was only said to be is told apart.
+        words.unsays("Zoe Quay");
+        assert_eq!(
+            (words.missing().count(), words.missing_text().count()),
+            (1, 2)
+        );
         // What is cut once more shows what is left of it after that.
         other.follows(Words::default());
         assert_eq!(other, Words::default());
         other.loses_all(Words {
             lost: numbers("one"),
             shown: numbers("two"),
+            ..Words::default()
         });
         assert_eq!(other.missing().count(), 2);
     }

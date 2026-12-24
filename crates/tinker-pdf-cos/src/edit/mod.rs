@@ -53,6 +53,7 @@ mod part;
 mod paths;
 mod pictures;
 mod removed;
+mod renamed;
 mod sanitise;
 mod save;
 mod signing;

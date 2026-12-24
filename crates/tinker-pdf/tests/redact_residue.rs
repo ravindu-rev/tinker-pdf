@@ -14,16 +14,21 @@
 
 use std::collections::BTreeSet;
 
-use tinker_pdf::redact::{self, Redaction, RedactionOptions, Residue, Scrubbed, TextMode};
-use tinker_pdf::{Document, DocumentBuilder, DocumentSearchOptions, PageBuilder};
-use tinker_pdf::{TableAttributes, TableScope, Tag, WriteMode, WriteOptions};
+use tinker_pdf::redact::{self, Redaction, RedactionOptions, RedactionWarning, Residue};
+use tinker_pdf::redact::{Scrubbed, TextMode};
+use tinker_pdf::{DestKind, Document, DocumentBuilder, DocumentSearchOptions, EmbeddedFile};
+use tinker_pdf::{OutlineEntry, PageBuilder, TableAttributes, TableScope, Tag};
+use tinker_pdf::{WriteMode, WriteOptions};
 use tinker_pdf_content::{Token, Tokenizer};
+use tinker_pdf_cos::form::on_state;
 use tinker_pdf_cos::{decode_text_string, CosDocument, Dict, ObjRef, Object};
+use tinker_pdf_cos::{Action, Destination, FieldValue, Resolver};
 
+mod cbz_support;
 mod redact_support;
 mod render_support;
 mod written_support;
-use redact_support::{form, rect, redacted, sheet, streams, FIRST};
+use redact_support::{differing, form, rect, redacted, sheet, streams, FIRST};
 use render_support::{curvy_font_objects, raw_pdf, raw_stream};
 use written_support::{authored, rewritten};
 
@@ -41,6 +46,9 @@ const UTF_8: &str = "<EFBBBF5A6FC3AB205175696C6C>";
 /// Another line, which no rectangle is over, with a list that says something of it.
 const BESIDE: &str = "/Span << /ActualText (Harbour) /Alt (a harbour at dawn) >> BDC \
                       BT /F0 10 Tf 20 50 Td (Harbour) Tj ET EMC";
+
+/// One more, with no list.
+const BAY: &str = "BT /F0 10 Tf 20 90 Td (Bay) Tj ET";
 
 /// The first object of a [`page`] that is the case's own.
 const OWN: u32 = FIRST + 3;
@@ -70,6 +78,24 @@ fn page(content: &str, resources: &str, entries: &str, objects: &[Vec<u8>]) -> V
 /// `content` in a sequence that has the list `list`.
 fn marked(list: &str, content: &str) -> String {
     format!("/Span {list} BDC\n{content}\nEMC")
+}
+
+/// `file`, a [`page`], with another after it whose content is `parts`, each a stream.
+fn and_another(file: &[u8], parts: &[&str]) -> Vec<u8> {
+    let mut objects = objects_of(file);
+    let number = objects.len() + 1;
+    let streams = (1..=parts.len()).map(|at| format!("{} 0 R", number + at));
+    let streams: Vec<String> = streams.collect();
+    let page = format!(
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents [{}] \
+         /Resources << /Font << /F0 5 0 R >> >> >>",
+        streams.join(" ")
+    );
+    let pages = format!("<< /Type /Pages /Count 2 /Kids [3 0 R {number} 0 R] >>");
+    objects[1] = pages.into_bytes();
+    objects.push(page.into_bytes());
+    objects.extend(parts.iter().map(|part| raw_stream("", part.as_bytes())));
+    raw_pdf(&objects)
 }
 
 /// One place that says the words.
@@ -229,6 +255,91 @@ fn marked_content() -> Vec<Case> {
                 &marked("/P1", SHOWN),
                 &format!("/Properties << /P1 {} 0 R >>", OWN + 2),
                 &[format!("<< /Alt {UTF_16} >>").into_bytes()],
+            ),
+        ),
+    ]
+}
+
+/// What the property lists say of what no rectangle is over, wherever that is drawn.
+fn marked_beside() -> Vec<Case> {
+    let says = format!("<< /ActualText {PDF_DOC} >>");
+    let beside = |list: &str| format!("{SHOWN}\n{}", marked(list, BAY));
+    let own = format!("/XObject << /X {OWN} 0 R >>");
+    let with_a_form = |content: &str| {
+        let form = form(content, "/Resources << /Font << /F0 5 0 R >> >>");
+        page(&format!("{SHOWN} /X Do"), &own, "", &[form])
+    };
+    let cell = raw_stream(
+        "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 9 9] \
+         /XStep 9 /YStep 9 /Resources << >>",
+        marked(&says, "0 0 5 5 re f").as_bytes(),
+    );
+    let one = page(SHOWN, "", "", &[]);
+    let glyphs = format!(
+        "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 50 50] /FontMatrix [.01 0 0 .01 0 0] \
+         /CharProcs << /a {} 0 R >> /Encoding << /Differences [97 /a] >> /FirstChar 97 \
+         /LastChar 97 /Widths [50] >>",
+        OWN + 1
+    );
+    let procedure = format!("50 0 d0 {}", marked(&says, "0 0 40 40 re f"));
+    vec![
+        case("a list beside it", page(&beside(&says), "", "", &[])),
+        case(
+            "a named list beside it",
+            page(
+                &beside("/P1"),
+                &format!("/Properties << /P1 << /Alt {UTF_16} >> >>"),
+                "",
+                &[],
+            ),
+        ),
+        case(
+            "a point beside it, with more in its list",
+            page(
+                &format!("{SHOWN} /Note << /Of [1 << /Whom {UTF_16} >>] /Lang (en) >> DP"),
+                "",
+                "",
+                &[],
+            ),
+        ),
+        case(
+            "a list in a form beside it",
+            with_a_form(&marked(&says, BAY)),
+        ),
+        case(
+            "a list in a pattern beside it",
+            page(
+                &format!("{SHOWN} q /Pattern cs /P0 scn 20 80 40 20 re f Q"),
+                &format!("/Pattern << /P0 {OWN} 0 R >>"),
+                "",
+                &[cell],
+            ),
+        ),
+        case(
+            "a list in what draws a glyph beside it",
+            replaced(
+                &page(
+                    &format!("{SHOWN} BT /T3 20 Tf 20 90 Td (a) Tj ET"),
+                    "",
+                    "",
+                    &[glyphs.into_bytes(), raw_stream("", procedure.as_bytes())],
+                ),
+                "/F0 5 0 R >>",
+                &format!("/F0 5 0 R /T3 {OWN} 0 R >>"),
+            ),
+        ),
+        case(
+            "a list on another page",
+            and_another(&one, &[&marked(&says, BAY)]),
+        ),
+        case(
+            "a list that two streams have",
+            and_another(
+                &one,
+                &[
+                    "/Span << /MCID 0 /ActualText",
+                    &format!("% (of\n{UTF_8} >> BDC {BAY} EMC"),
+                ],
             ),
         ),
     ]
@@ -557,6 +668,371 @@ fn annotations_and_fields() -> Vec<Case> {
     ]
 }
 
+/// `file`, a [`page`], with `entries` in its catalog beside those it has.
+fn catalogued(file: &[u8], entries: &str) -> Vec<u8> {
+    let with = format!("<< /Type /Catalog /Pages 2 0 R {entries} >>");
+    replaced(file, "<< /Type /Catalog /Pages 2 0 R >>", &with)
+}
+
+/// The object `after` those of a [`page`], as it is referred to.
+fn own(after: u32) -> String {
+    format!("{} 0 R", OWN + after)
+}
+
+/// A [`page`] whose document has the file `data` in it, that `entries` say something of and
+/// that is filed as `name` is (7.11.4).
+fn attached(name: &str, entries: &str, data: &[u8]) -> Vec<u8> {
+    let names = format!(
+        "/Names << /EmbeddedFiles << /Names [{name} {}] >> >>",
+        own(0)
+    );
+    // The file comes last, for one that is a document has objects of its own.
+    let mut objects = objects_of(&catalogued(&page(SHOWN, "", "", &[]), &names));
+    let file = format!("<< /Type /Filespec /EF << /F {} >> {entries} >>", own(1));
+    objects.push(file.into_bytes());
+    objects.push(raw_stream("/Type /EmbeddedFile", data));
+    raw_pdf(&objects)
+}
+
+/// What the document says for itself, beside its pages and what stands on them: of its
+/// sections and its places, its files, its layers and its scripts, and of itself.
+fn document_wide() -> Vec<Case> {
+    let with =
+        |entries: &str, objects: &[Vec<u8>]| catalogued(&page(SHOWN, "", "", objects), entries);
+    let object = |object: String| object.into_bytes();
+    let outline = |entries: &str, beside: &str| {
+        let root = format!(
+            "<< /Type /Outlines /First {0} /Last {0} /Count 1 >>",
+            own(1)
+        );
+        let item = format!("<< /Parent {} {entries} >>", own(0));
+        let catalog = format!("/Outlines {} {beside}", own(0));
+        with(&catalog, &[object(root), object(item)])
+    };
+    let one = "/F (one.txt) /UF (one.txt)";
+    let noted = |entries: &str, objects: &[Vec<u8>]| {
+        let link = format!("<< /Type /Annot /Rect [20 20 90 40] {entries} >>");
+        page(SHOWN, "", &format!("/Annots [{link}]"), objects)
+    };
+    let informed = |entries: &str| {
+        let information = format!("<< {entries} /CreationDate (D:20260101000000Z) >>");
+        let file = page(SHOWN, "", "", &[object(information)]);
+        trailed(&file, &format!("/Info {}", own(0)))
+    };
+    let wide: Vec<u8> = "Of Zo\u{eb} Quill"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let archive = [
+        cbz_support::ZipFile::stored("[Content_Types].xml", b"<Types/>"),
+        cbz_support::ZipFile::stored("word/document.xml", b"<w:p><w:t>Quill</w:t></w:p>"),
+    ];
+    let archive = cbz_support::zip(&archive, cbz_support::Damage::None);
+    let packet = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF><rdf:Description \
+                  xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:our=\"http://example.com/\" \
+                  our:client=\"Zo&#235; Quill\"><dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">\
+                  Of Quill</rdf:li></rdf:Alt></dc:title></rdf:Description></rdf:RDF></x:xmpmeta>";
+    let metadata = raw_stream("/Type /Metadata /Subtype /XML", packet.as_bytes());
+    let property = "<rdf:Description xmlns:pdfx=\"http://ns.adobe.com/pdfx/1.3/\" \
+                    pdfx:Zoe=\"one\"><pdfx:Quill>two</pdfx:Quill></rdf:Description>";
+    let property = raw_stream("/Type /Metadata /Subtype /XML", property.as_bytes());
+    let fonts = "/Resources << /Font << /F0 5 0 R >> >>";
+    vec![
+        case(
+            "the title of a section",
+            outline(&format!("/Title {UTF_16} /Dest [3 0 R /Fit]"), ""),
+        ),
+        case(
+            "the name of a place, and a section that goes there",
+            outline(
+                "/Title (There) /Dest (zoe quill)",
+                "/Names << /Dests << /Names [(zoe quill) [3 0 R /Fit]] >> >>",
+            ),
+        ),
+        case(
+            "the name of a place, and what goes there in the older way",
+            catalogued(
+                &page(
+                    SHOWN,
+                    "",
+                    "/Annots [<< /Type /Annot /Subtype /Link /Rect [20 20 90 40] \
+                     /A << /S /GoTo /D /Zoe.Quill >> >> << /Type /Annot /Subtype /Link \
+                     /Rect [20 20 90 40] /Dest /Zoe.Quill >>]",
+                    &[],
+                ),
+                "/Dests << /Zoe.Quill [3 0 R /Fit] >> /OpenAction << /S /GoTo /D /Zoe.Quill >>",
+            ),
+        ),
+        case("a file", attached("(one)", one, b"Ask Zoe Quill of it")),
+        case(
+            "a file in UTF-16",
+            attached("(one)", one, &[&b"\xff\xfe"[..], &wide].concat()),
+        ),
+        case(
+            "a file that has files in it",
+            attached("(one)", one, &archive),
+        ),
+        case(
+            "a file that is a document",
+            attached("(one)", one, &page(SHOWN, "", "", &[])),
+        ),
+        case(
+            "what a file is called",
+            attached("(one)", &format!("/F (Zoe Quill.txt) /UF {UTF_16}"), b"Bay"),
+        ),
+        case(
+            "what a file is filed as",
+            attached("(zoe quill)", one, b"Bay"),
+        ),
+        case(
+            "what is said of a file",
+            attached("(one)", &format!("{one} /Desc {UTF_16}"), b"Bay"),
+        ),
+        case(
+            "a file that an annotation has",
+            noted(
+                &format!("/Subtype /FileAttachment /FS {}", own(0)),
+                &[
+                    object(format!(
+                        "<< /Type /Filespec {one} /EF << /F {} >> >>",
+                        own(1)
+                    )),
+                    raw_stream("", b"Ask Zoe Quill of it"),
+                ],
+            ),
+        ),
+        case(
+            "a file that goes with the page",
+            page(
+                SHOWN,
+                "",
+                &format!("/AF [{}]", own(0)),
+                &[
+                    object(format!(
+                        "<< /Type /Filespec {one} /EF << /F {} >> >>",
+                        own(1)
+                    )),
+                    raw_stream("", b"Ask Zoe Quill of it"),
+                ],
+            ),
+        ),
+        case(
+            "the title of the document",
+            informed(&format!("/Title {UTF_16} /Keywords {PDF_DOC}")),
+        ),
+        case(
+            "what the information of the document has of its own",
+            informed(&format!("/Client {PDF_DOC}")),
+        ),
+        case("what that calls it", informed("/Quill (one)")),
+        case(
+            "the information that the trailer has itself",
+            trailed(
+                &page(SHOWN, "", "", &[]),
+                &format!("/Info << /Title {UTF_16} /Zoe (one) >>"),
+            ),
+        ),
+        case(
+            "what the trailer has beside it",
+            trailed(
+                &page(SHOWN, "", "", &[]),
+                &format!("/Acme [<< /Of {PDF_DOC} >>]"),
+            ),
+        ),
+        case(
+            "the metadata of the document",
+            with(
+                &format!("/Metadata {}", own(0)),
+                std::slice::from_ref(&metadata),
+            ),
+        ),
+        case(
+            "the metadata of the page",
+            page(SHOWN, "", &format!("/Metadata {}", own(0)), &[metadata]),
+        ),
+        case(
+            "what the metadata has a property called",
+            with(&format!("/Metadata {}", own(0)), &[property]),
+        ),
+        case(
+            "the label of a page",
+            with(
+                &format!("/PageLabels << /Nums [0 << /P {PDF_DOC} >>] >>"),
+                &[],
+            ),
+        ),
+        case(
+            "the name of a layer",
+            with(
+                &format!(
+                    "/OCProperties << /OCGs [{0}] /D << /Order [{0}] >> >>",
+                    own(0)
+                ),
+                &[object(format!("<< /Type /OCG /Name {UTF_16} >>"))],
+            ),
+        ),
+        case(
+            "the title of an article",
+            with(&format!("/Threads [<< /I << /Title {PDF_DOC} >> >>]"), &[]),
+        ),
+        case(
+            "a script",
+            with(
+                "/Names << /JavaScript << /Names \
+                 [(one) << /S /JavaScript /JS (ask\\('Zoe Quill'\\)) >>] >> >>",
+                &[],
+            ),
+        ),
+        case(
+            "a script in a stream",
+            with(
+                &format!("/OpenAction << /S /JavaScript /JS {} >>", own(0)),
+                &[raw_stream("", b"ask('Zoe Quill')")],
+            ),
+        ),
+        case(
+            "a script of a field",
+            catalogued(
+                &noted(
+                    "/Subtype /Widget /FT /Tx /T (of) \
+                     /AA << /K << /S /JavaScript /JS (ask\\('Zoe Quill'\\)) >> >>",
+                    &[],
+                ),
+                "/AcroForm << /Fields [] >>",
+            ),
+        ),
+        case(
+            "an address",
+            noted(
+                "/Subtype /Link /A << /S /URI /URI (http://example.com/zoe-quill) >>",
+                &[],
+            ),
+        ),
+        case(
+            "another file that a link goes to",
+            noted(
+                "/Subtype /Link /A << /S /GoToR /F (zoe quill.pdf) /D [0 /Fit] >>",
+                &[],
+            ),
+        ),
+        case(
+            "the form as another format has it",
+            with(
+                &format!("/AcroForm << /Fields [] /XFA {} >>", own(0)),
+                &[raw_stream("", b"<xdp><of>Zoe Quill</of></xdp>")],
+            ),
+        ),
+        case(
+            "the name of a field",
+            catalogued(
+                &noted("/Subtype /Widget /FT /Tx /T (Zoe Quill)", &[]),
+                "/AcroForm << /Fields [] >>",
+            ),
+        ),
+        case(
+            "the state that a box is in",
+            catalogued(
+                &noted(
+                    &format!(
+                        "/Subtype /Widget /FT /Btn /T (of) /V /Zoe.Quill /AS /Zoe.Quill \
+                         /AP << /N << /Zoe.Quill {} >> >>",
+                        own(0)
+                    ),
+                    &[form("0 0 200 200 re f", "")],
+                ),
+                "/AcroForm << /Fields [] >>",
+            ),
+        ),
+        case(
+            "what an annotation is found by",
+            noted("/Subtype /Square /NM (zoe quill)", &[]),
+        ),
+        case(
+            "the title of an element, and what that is found by",
+            replaced(
+                &tagged(
+                    &page(SHOWN, "", "", &[]),
+                    &[&format!("/S /Sect /T {UTF_16} /ID (zoe quill)")],
+                    "",
+                ),
+                "/ParentTree",
+                &format!("/IDTree << /Names [(zoe quill) {}] >> /ParentTree", own(1)),
+            ),
+        ),
+        case(
+            "what a producer has the document say",
+            with(&format!("/Acme << /Of [{PDF_DOC}] >>"), &[]),
+        ),
+        case(
+            "what one has a page say",
+            page(SHOWN, "", &format!("/Acme << /ID {PDF_DOC} >>"), &[]),
+        ),
+        case(
+            "what one has the form say",
+            with(&format!("/AcroForm << /Fields [] /Acme {PDF_DOC} >>"), &[]),
+        ),
+        case(
+            "a form that nothing draws",
+            page(
+                SHOWN,
+                &format!("/XObject << /X {} >>", own(0)),
+                "",
+                &[form(SHOWN, fonts)],
+            ),
+        ),
+        case(
+            "a page that is none of the document's",
+            with(
+                &format!("/Names << /Templates << /Names [(one) {}] >> >>", own(0)),
+                &[
+                    object(format!(
+                        "<< /Type /Template /MediaBox [0 0 200 200] /Contents {} {fonts} >>",
+                        own(1)
+                    )),
+                    raw_stream("", SHOWN.as_bytes()),
+                ],
+            ),
+        ),
+        case(
+            "what draws a glyph that no text shows",
+            page(
+                SHOWN,
+                &format!("/ExtGState << /G0 << /Font [{} 9] >> >>", own(0)),
+                "",
+                &[
+                    object(format!(
+                        "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 200 20] \
+                         /FontMatrix [.01 0 0 .01 0 0] /CharProcs << /a {} >> \
+                         /Encoding << /Differences [97 /a] >> /FirstChar 97 /LastChar 97 \
+                         /Widths [200] {fonts} >>",
+                        own(1)
+                    )),
+                    raw_stream("", format!("200 0 d0 {SHOWN}").as_bytes()),
+                ],
+            ),
+        ),
+        case(
+            "what an annotation without a place looks like",
+            page(
+                SHOWN,
+                "",
+                &format!(
+                    "/Annots [<< /Type /Annot /Subtype /Stamp /Rect [20 20 20 20] \
+                     /AP << /N {} >> >>]",
+                    own(0)
+                ),
+                &[form(SHOWN, fonts)],
+            ),
+        ),
+    ]
+}
+
+/// `file`, a [`page`], with `entries` in its trailer as well.
+fn trailed(file: &[u8], entries: &str) -> Vec<u8> {
+    let at = find(file, b"/Root 1 0 R").expect("the trailer");
+    [&file[..at], entries.as_bytes(), b" ", &file[at..]].concat()
+}
+
 /// `file`, a [`page`], with a structure tree of `elements`, each in the root or, as it says
 /// itself, in another. The first is the object after those that `file` has and the root, and
 /// `parents` is what the tree of the parents has (14.7.4.4).
@@ -669,6 +1145,11 @@ fn places(document: &Document, words: &[&str]) -> BTreeSet<String> {
         }
     };
     look(&mut found, "the file".into(), cos.bytes());
+    let mut strings = Vec::new();
+    strings_of(cos, &Object::Dict(cos.trailer().clone()), &mut strings);
+    for string in strings {
+        look(&mut found, "the trailer".into(), &string);
+    }
     for num in 1..=cos.max_object_number() {
         let at = ObjRef::new(num, 0);
         let Ok(object) = cos.get(at) else {
@@ -743,9 +1224,11 @@ fn leaves_no_residue(cases: Vec<Case>) {
 #[test]
 fn no_residue_anywhere() {
     leaves_no_residue(marked_content());
+    leaves_no_residue(marked_beside());
     leaves_no_residue(kept_beside());
     leaves_no_residue(structure());
     leaves_no_residue(annotations_and_fields());
+    leaves_no_residue(document_wide());
 }
 
 /// What no reader comes to goes with what the redaction takes out, however that is asked
@@ -1161,6 +1644,149 @@ fn annotations_outside_the_areas_are_unchanged() {
     }
 }
 
+/// A word that nothing showed and that something which went was only said to be stays as long
+/// as anything else is said to be that, which may well look like it. One that was shown does
+/// not: what is said to be it is no word that anybody sees.
+#[test]
+fn a_word_stays_that_something_else_is_said_to_be() {
+    let says = format!("<< /ActualText {PDF_DOC} >>");
+    let outline = format!("/Outlines << /First {0} /Last {0} /Count 1 >>", own(0));
+    let titled = |content: &str| {
+        let title = b"<< /Title (Of Quill) >>".to_vec();
+        catalogued(&page(content, "", "", &[title]), &outline)
+    };
+    let title = |document: &Document| {
+        let outline = document.outline();
+        outline.first().expect("a section").title.clone()
+    };
+    let texts = |document: &Document| content_of(document).matches("Quill").count();
+    let options = RedactionOptions::default();
+    let boxes = ["20 142 100 20 re f", "20 90 100 20 re f"].map(|path| marked(&says, path));
+    let boxes = titled(&boxes.join("\n"));
+    let (document, report) = redacted("one of two", &boxes, &[AREA], &options);
+    assert_eq!((report.paths, texts(&document)), (1, 1), "{report:?}");
+    assert_eq!(title(&document), "Of Quill");
+    let both = [10.0, 85.0, 190.0, 165.0];
+    let (document, report) = redacted("both of them", &boxes, &[both], &options);
+    assert_eq!(
+        (report.paths, places(&document, &WORDS)),
+        (2, BTreeSet::new())
+    );
+    assert_eq!(title(&document), "Of [\u{2026}]");
+
+    let shown = titled(&format!("{SHOWN}\n{}", marked(&says, "20 90 100 20 re f")));
+    let (document, report) = redacted("a word", &shown, &[AREA], &options);
+    assert_eq!((report.scrubbed.marks, texts(&document)), (1, 0));
+    assert_eq!(title(&document), "Of [\u{2026}]");
+    let mut leave = Residue::NONE;
+    leave.structure = true;
+    let options = RedactionOptions { leave, ..options };
+    let (document, report) = redacted("a word", &shown, &[AREA], &options);
+    assert_eq!((report.scrubbed.marks, texts(&document)), (0, 1));
+    assert_eq!(title(&document), "Of [\u{2026}]");
+}
+
+/// What the redaction of one page wrote is looked through as well once the next is done: a
+/// form that three pages draw, and that each has a copy of by the end.
+#[test]
+fn what_a_redaction_wrote_is_looked_through_after_the_next() {
+    let page = |contents: u32| {
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents {contents} 0 R \
+             /Resources << /XObject << /X 4 0 R >> >> >>"
+        )
+        .into_bytes()
+    };
+    let list = marked(&format!("<< /ActualText {PDF_DOC} >>"), BAY);
+    let fonts = "/Resources << /Font << /F0 5 0 R >> >>";
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 3 /Kids [3 0 R 8 0 R 9 0 R] >>".to_vec(),
+        page(10),
+        form(&format!("{SHOWN}\n{list}"), fonts),
+    ];
+    objects.extend(face());
+    objects.extend([page(11), page(12)]);
+    objects.extend((0..3).map(|_| raw_stream("", b"/X Do")));
+    let file = raw_pdf(&objects);
+    let mut editor = Document::open(&file[..]).expect("it opens").editor();
+    let area = Redaction {
+        area: rect(AREA),
+        mark: false,
+    };
+    let marks = [0, 1, 2].map(|page| {
+        let report = redact::apply(&mut editor, page, &[area]).expect("the page");
+        assert_eq!(report.glyphs, 9, "{page}");
+        report.scrubbed.marks
+    });
+    // The words are on a page yet until the last of them is done.
+    assert_eq!(marks, [0, 0, 3]);
+    let saved = editor.save(&WriteOptions::default());
+    let document = rewritten("three pages", &file, saved);
+    assert_eq!(places(&document, &WORDS), BTreeSet::new());
+    for index in 0..3 {
+        let text = document.page(index).expect("a page").text().plain_text();
+        assert_eq!(text.trim(), "[\u{2026}]", "{index}");
+    }
+}
+
+/// What was written into the document by the same editor, and is in no file yet, is gone over
+/// like what the file has: files, metadata, names, the outline and what is drawn.
+#[test]
+fn what_an_edit_wrote_says_nothing_of_it_either() {
+    let packet = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF><rdf:Description \
+                  xmlns:our=\"http://example.com/\"><our:client>Zo\u{eb} Quill</our:client>\
+                  </rdf:Description></rdf:RDF></x:xmpmeta>";
+    let beside = marked(&format!("<< /ActualText {PDF_DOC} >>"), BAY);
+    let file = page(SHOWN, "", "", &[]);
+    for is_left in [true, false] {
+        let mut editor = Document::open(&file[..]).expect("it opens").editor();
+        for (name, data) in [("one", &b"Ask Zoe Quill of it"[..]), ("two", b"Of the bay")] {
+            let file = EmbeddedFile {
+                name: name.into(),
+                data: data.to_vec(),
+                ..EmbeddedFile::default()
+            };
+            editor.attach_file(&file).expect("it is attached");
+        }
+        assert!(editor.set_xmp_metadata(packet.as_bytes()).is_some());
+        let _ = editor.set_author("Zo\u{eb} Quill");
+        assert!(editor.add_named_destination(b"zoe quill", 0, DestKind::Fit));
+        assert!(editor.set_outline(&[OutlineEntry {
+            title: "Of Zo\u{eb} Quill".into(),
+            ..OutlineEntry::default()
+        }]));
+        assert!(editor.append_content(0, beside.as_bytes()));
+        let options = RedactionOptions {
+            leave: if is_left { Residue::ALL } else { Residue::NONE },
+            ..RedactionOptions::default()
+        };
+        let area = Redaction {
+            area: rect(AREA),
+            mark: false,
+        };
+        let report = redact::apply_with(&mut editor, 0, &[area], &options).expect("the page");
+        let saved = editor.save(&WriteOptions::default());
+        let document = rewritten("an edited document", &file, saved);
+        let found = places(&document, &WORDS);
+        assert_eq!(found.is_empty(), !is_left, "{found:?} {report:?}");
+        let files: Vec<String> = document
+            .attachments()
+            .into_iter()
+            .map(|file| file.name)
+            .collect();
+        assert_eq!(files.contains(&"one".to_owned()), is_left, "{files:?}");
+        assert!(files.contains(&"two".to_owned()), "{files:?}");
+        let packet = document.xmp_metadata().expect("the metadata");
+        assert!(says(&packet, &["our:client"]), "{packet:?}");
+        if !is_left {
+            let scrubbed = report.scrubbed;
+            assert_eq!((scrubbed.attachments, scrubbed.outline), (1, 1));
+            assert_eq!((scrubbed.destinations, scrubbed.marks), (1, 1));
+        }
+    }
+}
+
 /// Two pages that show `lines`, one each, the second with a note on it that says `said`.
 fn two_pages(lines: [&str; 2], said: &str) -> Vec<u8> {
     let page = |contents: u32, entries: &str| {
@@ -1277,4 +1903,321 @@ fn each_kind_is_left_by_its_own_switch() {
     assert_eq!(but(|leave| leave.annotations = true), [0, 1, 1]);
     assert_eq!(but(|leave| leave.annotation_text = true), [1, 0, 1]);
     assert_eq!(but(|leave| leave.field_values = true), [1, 1, 0]);
+}
+
+/// What is called by a word that went is called something else from then on, and is found by
+/// that wherever it was found: a place that sections and links go to, and a file.
+#[test]
+fn what_is_called_otherwise_is_found_yet() {
+    let names = "/Names << /Dests << /Names [(bay) [3 0 R /Fit] (zoe quill) [3 0 R /FitH 9]] >> \
+                 /EmbeddedFiles << /Names [(bay) 10 0 R (of zoe quill) 11 0 R] >> >>";
+    let outline = format!("/Outlines {}", own(0));
+    let links = "/Annots [<< /Type /Annot /Subtype /Link /Rect [20 20 90 40] /Dest (bay) >> \
+                 << /Type /Annot /Subtype /Link /Rect [20 20 90 40] \
+                 /A << /S /GoTo /D <7A6F65207175696C6C> >> >>]";
+    let file = |stream: &str| format!("<< /Type /Filespec /UF (one.txt) /EF << /F {stream} >> >>");
+    let objects = [
+        format!(
+            "<< /Type /Outlines /First {0} /Last {0} /Count 1 >>",
+            own(1)
+        )
+        .into_bytes(),
+        format!("<< /Parent {} /Title (There) /Dest (zoe quill) >>", own(0)).into_bytes(),
+        file(&own(4)).into_bytes(),
+        file(&own(5)).into_bytes(),
+        raw_stream("", b"Bay"),
+        raw_stream("", b"Quay"),
+    ];
+    let file = page(SHOWN, "", links, &objects);
+    let file = catalogued(&file, &format!("{outline} {names}"));
+    let read = |document: &Document| {
+        // Where each leads to, by whatever name.
+        let resolver = Resolver::new(document.cos());
+        let led = |place: &Destination| match place {
+            Destination::Named(name) => resolver.resolve_named(name),
+            _ => None,
+        };
+        let outline = document.outline();
+        let first = outline.first().expect("a section");
+        let section = first.destination.as_ref().and_then(led).expect("a place");
+        let links = document.page(0).expect("the page").links();
+        let links = links.iter().filter_map(|link| match &link.target {
+            Some(Action::GoTo(place)) => led(place),
+            _ => None,
+        });
+        let links: Vec<Destination> = links.collect();
+        let files: Vec<Vec<u8>> = document
+            .attachments()
+            .iter()
+            .filter_map(|file| document.cos().stream_decoded(file.stream?).ok())
+            .collect();
+        (first.title.clone(), section, links, files)
+    };
+    let before = Document::open(&file[..]).expect("it opens");
+    let was = read(&before);
+    assert_eq!((was.2.len(), was.3.len()), (2, 2), "{was:?}");
+    let (after, report) = redacted("names", &file, &[AREA], &RedactionOptions::default());
+    assert_eq!(places(&after, &WORDS), BTreeSet::new(), "{report:?}");
+    assert_eq!(read(&after), was);
+    let said: Vec<String> = strings_in(&after)
+        .iter()
+        .map(|said| decode_text_string(said))
+        .collect();
+    let of = |name: &str| said.iter().filter(|said| *said == name).count();
+    // The key of each tree, and what goes to the place that one of them has it for.
+    assert_eq!(of("bay"), 3, "{said:?}");
+    assert_eq!(of("redacteda"), 3, "{said:?}");
+    assert_eq!(of("of redacteda"), 1, "{said:?}");
+}
+
+/// A button is in the state that it was in, and drawn as it was, where that is called by a
+/// word that went: its values, the state of a widget and what draws that have the other name.
+#[test]
+fn a_button_is_in_the_state_that_it_was_in() {
+    let widget = |at: u32, on: &str, state: &str| {
+        let looks = format!("<< /{on} {} /Off {} >>", own(3), own(4));
+        let widget = format!(
+            "<< /Type /Annot /Subtype /Widget /Parent {} /Rect [{at} 20 {} 40] /AS /{state} \
+             /AP << /N {looks} /D {looks} >> >>",
+            own(0),
+            at + 20
+        );
+        widget.into_bytes()
+    };
+    let field = format!(
+        "<< /FT /Btn /Ff 49152 /T (of) /V /Zoe.Quill /DV /Zoe.Quill /Kids [{} {}] >>",
+        own(1),
+        own(2)
+    );
+    let objects = [
+        field.into_bytes(),
+        widget(20, "Zoe.Quill", "Zoe.Quill"),
+        widget(60, "Bay", "Off"),
+        form("0 0 1 rg 0 0 200 200 re f", ""),
+        form("1 0 0 rg 0 0 200 200 re f", ""),
+    ];
+    let widgets = format!("/Annots [{} {}]", own(1), own(2));
+    let file = page(SHOWN, "", &widgets, &objects);
+    let file = catalogued(&file, &format!("/AcroForm << /Fields [{}] >>", own(0)));
+    let before = Document::open(&file[..]).expect("it opens");
+    let (after, report) = redacted("a button", &file, &[AREA], &RedactionOptions::default());
+    assert_eq!(places(&after, &WORDS), BTreeSet::new(), "{report:?}");
+    let fields = after.form_fields();
+    let state = FieldValue::State("redacteda.redactedb".into());
+    assert_eq!((&fields[0].value, &fields[0].default), (&state, &state));
+    let on = fields[0].widgets.iter().map(|widget| {
+        let state = on_state(after.cos(), *widget).expect("a state");
+        after.cos().name_bytes(state).expect("its name").to_vec()
+    });
+    let on: Vec<Vec<u8>> = on.collect();
+    assert_eq!(on, [&b"redacteda.redactedb"[..], b"Bay"]);
+    assert_eq!(report.scrubbed.field_values, 5, "{report:?}");
+    assert_eq!(differing(&before, &after, AREA).1, 0);
+}
+
+/// A file goes where it says a word that went, in whatever it has that written, and where
+/// that cannot be told; and nothing of it goes where it says none, or is no text at all.
+#[test]
+fn a_file_is_read_for_the_words() {
+    let wide = |text: &str| -> Vec<u8> {
+        let units = text.encode_utf16();
+        units.flat_map(u16::to_le_bytes).collect()
+    };
+    let zip = |files: &[cbz_support::ZipFile]| cbz_support::zip(files, cbz_support::Damage::None);
+    let deflated = cbz_support::ZipFile::deflated;
+    let written = "<w:p><w:r><w:t>Of Qui</w:t></w:r><w:r><w:t>ll</w:t></w:r></w:p>";
+    let letter = zip(&[
+        deflated("[Content_Types].xml", b"<Types/>"),
+        deflated("word/document.xml", written.as_bytes()),
+    ]);
+    let titled = format!("/Outlines << /First {0} /Last {0} /Count 1 >>", own(0));
+    let titled = catalogued(
+        &page("", "", "", &[b"<< /Title (Of Quill) >>".to_vec()]),
+        &titled,
+    );
+    let locked = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../testdata/encrypted-aes256.pdf"
+    );
+    let locked = std::fs::read(locked).expect("the fixture");
+    let said: Vec<(&str, Vec<u8>)> = vec![
+        ("text", b"Ask Zoe Quill of it".to_vec()),
+        (
+            "text of a byte a character",
+            b"Ask Zo\xeb of it, \x93today\x94".to_vec(),
+        ),
+        (
+            "text among what is none",
+            [
+                &b"\0\x01\x02\xff\0"[..],
+                &wide("Ask Quill of it"),
+                b"\x01\0",
+            ]
+            .concat(),
+        ),
+        ("a letter", letter.clone()),
+        (
+            "an archive in an archive",
+            zip(&[deflated("letter.docx", &letter)]),
+        ),
+        (
+            "the name of what an archive has",
+            zip(&[deflated("quill.txt", b"Bay")]),
+        ),
+        ("a page", page(SHOWN, "", "", &[])),
+        ("the outline of a document", titled),
+    ];
+    let unread: Vec<(&str, Vec<u8>)> = vec![
+        ("one that is packed", b"\x1f\x8b\x08\0\0\0\0\0".to_vec()),
+        (
+            "one with a lock",
+            zip(&[deflated("one.txt", b"Bay").encrypted()]),
+        ),
+        ("a document with a lock", locked),
+        ("a document that is none", b"%PDF-1.7\nnothing".to_vec()),
+    ];
+    let stays: Vec<(&str, Vec<u8>)> = vec![
+        (
+            "another text",
+            b"Ask Ann of the bay, and the harbour".to_vec(),
+        ),
+        (
+            "another letter",
+            zip(&[deflated("word/document.xml", b"<w:t>Of the bay</w:t>")]),
+        ),
+        ("another page", page("", "", "", &[])),
+        ("a picture", b"\xff\xd8\xff\xe0 of Quill".to_vec()),
+        ("nothing", Vec::new()),
+    ];
+    let cases = said.iter().map(|case| (case, false, false));
+    let cases = cases.chain(unread.iter().map(|case| (case, false, true)));
+    let cases = cases.chain(stays.iter().map(|case| (case, true, false)));
+    for ((what, data), stays, is_unread) in cases {
+        let file = attached("(one)", "/F (one.txt) /UF (one.txt)", data);
+        let (document, report) = redacted(what, &file, &[AREA], &RedactionOptions::default());
+        let left = document.attachments();
+        assert_eq!(left.len(), usize::from(stays), "{what}: {report:?}");
+        assert_eq!(report.scrubbed.attachments, usize::from(!stays), "{what}");
+        let warnings = match is_unread {
+            true => vec![RedactionWarning::UnreadFile {
+                name: "one.txt".into(),
+            }],
+            false => Vec::new(),
+        };
+        assert_eq!(report.warnings, warnings, "{what}");
+        if let Some(stream) = left.first().and_then(|file| file.stream) {
+            assert_eq!(&document.cos().stream_decoded(stream).expect("it"), data);
+        }
+    }
+}
+
+/// What is packed by a filter that there is none of is not known to say nothing: a file goes
+/// and is named, and a text is counted, and so is content that nothing draws.
+#[test]
+fn what_cannot_be_unpacked_goes() {
+    let options = RedactionOptions::default();
+    let file = attached("(one)", "/F (one.txt) /UF (one.txt)", b"Of Quill");
+    let packed = "/Type /EmbeddedFile /Filter /Unheard";
+    let file = replaced(&file, "/Type /EmbeddedFile", packed);
+    let (document, report) = redacted("a packed file", &file, &[AREA], &options);
+    assert!(!says(document.cos().bytes(), &WORDS), "{report:?}");
+    assert_eq!(
+        (document.attachments().len(), report.scrubbed.attachments),
+        (0, 1)
+    );
+    let name = "one.txt".into();
+    assert_eq!(report.warnings, [RedactionWarning::UnreadFile { name }]);
+
+    let packed = raw_stream(
+        "/Type /Metadata /Subtype /XML /Filter /Unheard",
+        b"Of Quill",
+    );
+    let file = page(SHOWN, "", "", &[packed]);
+    let file = catalogued(&file, &format!("/Metadata {}", own(0)));
+    let (document, report) = redacted("a packed text", &file, &[AREA], &options);
+    assert!(!says(document.cos().bytes(), &WORDS), "{report:?}");
+    assert_eq!((report.scrubbed.metadata, report.warnings.len()), (1, 0));
+
+    let packed = "/Resources << /Font << /F0 5 0 R >> >> /Filter /Unheard";
+    let drawn = format!("/XObject << /X {} >>", own(0));
+    let file = page(SHOWN, &drawn, "", &[form("Of Quill", packed)]);
+    let (document, report) = redacted("a packed form", &file, &[AREA], &options);
+    assert!(!says(document.cos().bytes(), &WORDS), "{report:?}");
+    assert_eq!((report.scrubbed.other_text, report.warnings.len()), (1, 0));
+}
+
+/// Each place that says the words is left where a caller has that place left, and no other
+/// is; and each counts what it lost.
+#[test]
+fn each_place_of_a_document_is_left_by_its_own_switch() {
+    let entries = format!(
+        "/Outlines {} /Metadata {} /PageLabels << /Nums [0 << /P {PDF_DOC} >>] >> /Names << \
+         /Dests << /Names [(quill) [3 0 R /Fit]] >> \
+         /EmbeddedFiles << /Names [(one) << /Type /Filespec /UF (one.txt) /EF << /F {} >> >>] >> >>",
+        own(0),
+        own(2),
+        own(3)
+    );
+    let objects = [
+        format!(
+            "<< /Type /Outlines /First {0} /Last {0} /Count 1 >>",
+            own(1)
+        )
+        .into_bytes(),
+        format!(
+            "<< /Parent {} /Title {UTF_16} /Dest [3 0 R /Fit] >>",
+            own(0)
+        )
+        .into_bytes(),
+        raw_stream("/Type /Metadata /Subtype /XML", b"<x:of>Quill</x:of>"),
+        raw_stream("", b"Ask Zoe Quill of it"),
+    ];
+    let file = catalogued(&page(SHOWN, "", "", &objects), &entries);
+    let scrubbed = |leave: Residue| {
+        let options = RedactionOptions {
+            leave,
+            ..RedactionOptions::default()
+        };
+        let (_, report) = redacted("a switch", &file, &[AREA], &options);
+        let Scrubbed {
+            outline,
+            destinations,
+            attachments,
+            metadata,
+            other_text,
+            ..
+        } = report.scrubbed;
+        [outline, destinations, attachments, metadata, other_text]
+    };
+    assert_eq!(scrubbed(Residue::NONE), [1; 5]);
+    assert_eq!(scrubbed(Residue::ALL), [0; 5]);
+    let switches: [fn(&mut Residue); 5] = [
+        |leave| leave.outline = true,
+        |leave| leave.destinations = true,
+        |leave| leave.attachments = true,
+        |leave| leave.metadata = true,
+        |leave| leave.other_text = true,
+    ];
+    for (at, switch) in switches.into_iter().enumerate() {
+        let mut leave = Residue::NONE;
+        switch(&mut leave);
+        let mut left = [1; 5];
+        left[at] = 0;
+        assert_eq!(scrubbed(leave), left, "{at}");
+    }
+}
+
+/// What a program goes by is changed for a word that tells what it is of and for no other,
+/// and what a reader sees for each word that went.
+#[test]
+fn a_word_that_tells_nothing_is_left_in_a_name() {
+    let content = "BT /F0 10 Tf 20 150 Td (Of the 12 to Quill) Tj ET";
+    let names = "/Names << /Dests << /Names [(the.12) [3 0 R /Fit] (to.quill) [3 0 R /Fit]] >> >> \
+                 /PageLabels << /Nums [0 << /P (the 12 of ) /S /D >>] >>";
+    let file = catalogued(&page(content, "", "", &[]), names);
+    let (document, report) = redacted("names", &file, &[AREA], &RedactionOptions::default());
+    let said = strings_in(&document);
+    let says = |name: &[u8]| said.iter().any(|said| said == name);
+    assert!(says(b"the.12") && says(b"to.redacteda"), "{report:?}");
+    assert_eq!(document.page_labels(), ["[\u{2026}] 1"]);
 }

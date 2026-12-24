@@ -106,6 +106,11 @@ impl Shares {
         is_drawn.map(|is_drawn| !is_drawn)
     }
 
+    /// Whether no page draws `stream`, by whatever way.
+    pub(super) fn is_undrawn(&mut self, editor: &DocumentEditor, stream: ObjRef) -> bool {
+        self.drawers(editor).beyond(stream, |_| false) == Some(false)
+    }
+
     /// Takes in what a redaction of `page` made of it, whose content was `content` before
     /// that and which wrote `written`.
     pub(super) fn update(

@@ -199,7 +199,7 @@ impl Holders {
 
 impl DocumentEditor {
     /// The structure tree's root and what it is.
-    fn structure_root(&self) -> Option<(ObjRef, Dict)> {
+    pub(super) fn structure_root(&self) -> Option<(ObjRef, Dict)> {
         let catalog = self.catalog()?;
         self.dictionary_at(catalog.get_ref(self.intern(b"StructTreeRoot"))?)
     }
@@ -413,7 +413,7 @@ impl DocumentEditor {
 
         // Those that nothing is left in: the ones that stayed for one that may be gone by now
         // among them. The outermost go, with what is in them.
-        let mut bare: BTreeSet<ObjRef> = left.keys().copied().collect();
+        let mut bare = crate::sort::set(left.keys().copied());
         if !bare.is_empty() {
             bare.append(&mut holders.kept);
             bare.retain(|element| holders.is_bare(element.num));
@@ -449,7 +449,7 @@ impl DocumentEditor {
                 continue;
             };
             // A reference to one leads there itself, but for one to another reference.
-            let named: BTreeSet<ObjRef> = kids.iter().filter_map(Object::as_objref).collect();
+            let named = crate::sort::set(kids.iter().filter_map(Object::as_objref));
             let is_led = !its.is_subset(&named);
             let end = |kid: &Object| {
                 let kid = kid.as_objref()?;

@@ -12,7 +12,8 @@ pub struct Residue {
     /// What the content that something went of is said to be, for whoever does not see it
     /// (14.9): `/ActualText`, `/Alt` and `/E` of the elements of the structure tree, and
     /// whatever says words in the property lists of marked content (14.6.2), but the
-    /// language. And the elements whose content all went.
+    /// language. And the elements whose content all went; and the words that went off a page
+    /// and that no page shows any more, wherever another element or list says them.
     pub structure: bool,
     /// What other programs keep beside the content: the `/PieceInfo` of the page, of the
     /// document and of a form that something went of (14.5), the picture of the page that is
@@ -29,8 +30,24 @@ pub struct Residue {
     pub annotation_text: bool,
     /// The value of a field, that it had and that it is reset to, where something went of
     /// what one of its widgets shows; and any field's that says a word which no page shows any
-    /// more, with what the choices of one are and what it is called to its user (12.7.4).
+    /// more, with what the choices of one are and what it is called to its user (12.7.4), and
+    /// the names of the fields.
     pub field_values: bool,
+    /// The titles of the outline (12.3.3) that say a word which went off a page and which no
+    /// page shows any more, as all that follows is of those.
+    pub outline: bool,
+    /// The names of destinations (12.3.2.3), each of which is another then wherever it is
+    /// named.
+    pub destinations: bool,
+    /// The files that the document has in it (7.11.4), what they are called and what is said
+    /// of them. One goes whole.
+    pub attachments: bool,
+    /// What the document says of itself: its information and its metadata, and the metadata
+    /// of anything in it (14.3).
+    pub metadata: bool,
+    /// Everything else: the names of layers, the labels of pages, addresses and scripts, and
+    /// content that no page draws.
+    pub other_text: bool,
 }
 
 impl Residue {
@@ -41,6 +58,11 @@ impl Residue {
         annotations: false,
         annotation_text: false,
         field_values: false,
+        outline: false,
+        destinations: false,
+        attachments: false,
+        metadata: false,
+        other_text: false,
     };
     /// Everything is left. The rectangles are redacted, and what the document says of what
     /// was under them stays in it.
@@ -50,11 +72,27 @@ impl Residue {
         annotations: true,
         annotation_text: true,
         field_values: true,
+        outline: true,
+        destinations: true,
+        attachments: true,
+        metadata: true,
+        other_text: true,
     };
 
     /// Whether anything goes by the words it says.
     pub(super) fn asks_for_words(&self) -> bool {
-        !(self.annotation_text && self.field_values)
+        let by_words = [
+            self.structure,
+            self.private_data,
+            self.annotation_text,
+            self.field_values,
+            self.outline,
+            self.destinations,
+            self.attachments,
+            self.metadata,
+            self.other_text,
+        ];
+        by_words.contains(&false)
     }
 }
 
@@ -62,9 +100,11 @@ impl Residue {
 /// them ([`Residue`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Scrubbed {
-    /// How many property lists of marked content say no words any more.
+    /// How many property lists of marked content say no words any more, and how many strings
+    /// say less in others.
     pub marks: usize,
-    /// How many elements of the structure tree say none, or went.
+    /// How many elements of the structure tree say none or went, and how many entries say
+    /// less in others.
     pub elements: usize,
     /// How many entries went that other programs keep their own data by, a thumbnail among
     /// them.
@@ -75,6 +115,16 @@ pub struct Scrubbed {
     pub annotation_text: usize,
     /// How many entries of fields do.
     pub field_values: usize,
+    /// How many titles of the outline do.
+    pub outline: usize,
+    /// How often a destination is named otherwise.
+    pub destinations: usize,
+    /// How many of the files went, and how many entries say less of one.
+    pub attachments: usize,
+    /// How many entries say less of the document, or of something in it.
+    pub metadata: usize,
+    /// How many of everything else say less, or nothing.
+    pub other_text: usize,
 }
 
 impl Scrubbed {
@@ -85,6 +135,11 @@ impl Scrubbed {
         self.annotations += other.annotations;
         self.annotation_text += other.annotation_text;
         self.field_values += other.field_values;
+        self.outline += other.outline;
+        self.destinations += other.destinations;
+        self.attachments += other.attachments;
+        self.metadata += other.metadata;
+        self.other_text += other.other_text;
     }
 }
 

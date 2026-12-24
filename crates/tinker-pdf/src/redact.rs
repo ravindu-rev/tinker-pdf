@@ -147,11 +147,13 @@
 mod annotated;
 mod cells;
 mod elsewhere;
+mod files;
 mod images;
 mod line_art;
 mod marked;
 mod markup;
 mod overlay;
+mod places;
 mod procedures;
 mod residue;
 mod settle;
@@ -503,6 +505,14 @@ pub enum RedactionWarning {
         /// How many.
         images: usize,
     },
+    /// A file that the document has in it (7.11.4) could not be read whole, so that whether
+    /// it says what went is not known, and **went** ([`Residue::attachments`]): it is
+    /// encrypted or damaged, is packed in a way that this engine does not undo, or has too
+    /// much in it.
+    UnreadFile {
+        /// What it is called.
+        name: String,
+    },
 }
 
 impl RedactionWarning {
@@ -524,7 +534,8 @@ impl RedactionWarning {
             | RedactionWarning::TooManyXObjects { .. }
             | RedactionWarning::PatternOrMask { .. }
             | RedactionWarning::UnmeasuredPaths { .. }
-            | RedactionWarning::WholeImage { .. } => &[],
+            | RedactionWarning::WholeImage { .. }
+            | RedactionWarning::UnreadFile { .. } => &[],
         }
     }
 
@@ -532,6 +543,7 @@ impl RedactionWarning {
     /// variants, a form XObject for [`RedactionWarning::RepeatedForm`], a
     /// pattern or a graphics state for [`RedactionWarning::PatternOrMask`],
     /// an image for [`RedactionWarning::WholeImage`], where it has one,
+    /// the name of a file for [`RedactionWarning::UnreadFile`],
     /// and nothing for [`RedactionWarning::TooManyXObjects`], whose `Do`s past
     /// the cap were never resolved to a resource at all, and for
     /// [`RedactionWarning::UnmeasuredPaths`], which have no name.
@@ -544,6 +556,7 @@ impl RedactionWarning {
             RedactionWarning::RepeatedForm { form, .. } => form,
             RedactionWarning::PatternOrMask { resource } => resource,
             RedactionWarning::WholeImage { image, .. } => image,
+            RedactionWarning::UnreadFile { name } => name.as_bytes(),
             other => other.font(),
         }
     }
@@ -565,7 +578,8 @@ impl RedactionWarning {
             | RedactionWarning::UnboundedProcedure { .. }
             | RedactionWarning::LostGlyph { .. }
             | RedactionWarning::UnmeasuredPaths { .. }
-            | RedactionWarning::WholeImage { .. } => 0,
+            | RedactionWarning::WholeImage { .. }
+            | RedactionWarning::UnreadFile { .. } => 0,
         }
     }
 
@@ -624,7 +638,9 @@ impl RedactionWarning {
             }
             // A name, and nothing to count: one entry says it of the resource, however
             // often that is drawn.
-            RedactionWarning::PatternOrMask { .. } | RedactionWarning::LostGlyph { .. } => {}
+            RedactionWarning::PatternOrMask { .. }
+            | RedactionWarning::LostGlyph { .. }
+            | RedactionWarning::UnreadFile { .. } => {}
         }
     }
 }
@@ -720,6 +736,11 @@ impl fmt::Display for RedactionWarning {
                     " went whole: the samples cannot be read, or not written as they are coded",
                 )
             }
+            RedactionWarning::UnreadFile { name } => write!(
+                f,
+                "the attached file {name:?} went: it could not be read, so whether it says \
+                 what was redacted is not known"
+            ),
         }
     }
 }
@@ -1072,7 +1093,7 @@ fn apply_reading(
         gone: under,
         mut silent,
         mut spoken,
-        said,
+        said: drawn_by_viewers,
     } = match removes_words {
         true => under(editor, reference, asked, &options.leave),
         false => Under::default(),
@@ -1087,7 +1108,7 @@ fn apply_reading(
         written: Vec::new(),
         picture: None,
         items: BTreeMap::new(),
-        said,
+        said: Vec::new(),
     };
     let (targets, fates) = settling.settle();
     let Settling {
@@ -1199,17 +1220,26 @@ fn apply_reading(
     if !under.is_empty() {
         report.scrubbed.annotations += editor.take_annotations(reference, &under);
     }
+    shares.update(editor, reference, &existing, &written);
     words.join(&fates.words);
-    for said in &said {
+    for said in &drawn_by_viewers {
         words.loses(said);
     }
-    if options.leave.asks_for_words() && removes_words && words.missing().next().is_some() {
-        let elsewhere = shares
-            .elsewhere
-            .get_or_insert_with(|| Elsewhere::read(editor));
-        let went = (reference, &words);
-        elsewhere.scrub(editor, went, &options.leave, &mut report.scrubbed);
+    for said in &said {
+        words.unsays(said);
     }
+    let mut elsewhere = shares.elsewhere.take();
+    if let Some(elsewhere) = &mut elsewhere {
+        elsewhere.reads_again(editor, &mut shares, (reference, &written));
+    }
+    if options.leave.asks_for_words() && removes_words && words.is_any_missing() {
+        let mut said = elsewhere
+            .unwrap_or_else(|| Elsewhere::read(editor, &mut shares, &mut files::Reading::new()));
+        let went = (reference, &words);
+        said.scrub(editor, went, &options.leave, &mut report);
+        elsewhere = Some(said);
+    }
+    shares.elsewhere = elsewhere;
     let is_shared_yet = !walk.gone.is_empty();
     if is_shared_yet {
         procedures::see_to(editor, &walk.gone, options, &mut report);
@@ -1225,7 +1255,6 @@ fn apply_reading(
 
     // What the procedures draw by now is read anew.
     if !is_shared_yet {
-        shares.update(editor, reference, &existing, &written);
         editor.leave_note(shares);
     }
     Some(report)
@@ -1236,12 +1265,33 @@ fn words_of(editor: &mut DocumentEditor, reference: ObjRef) -> BTreeSet<u64> {
     let Some(page) = EditorPage::read(editor, reference) else {
         return BTreeSet::new();
     };
-    let resources = &page.resources;
+    let looks = appearances_on(editor, reference);
+    words_shown(editor, (&page.content, &page.resources), &looks)
+}
+
+/// Those that the content of `stream` would show if anything drew that.
+fn words_alone(editor: &mut DocumentEditor, stream: ObjRef) -> BTreeSet<u64> {
+    let held = editor.get(stream);
+    let Some(dict) = held.as_ref().and_then(Object::as_dict) else {
+        return BTreeSet::new();
+    };
+    let own = Resolve::resolve_key(editor, dict, Name::RESOURCES);
+    let own = own.as_dict().cloned().unwrap_or_default();
+    let content = editor.stream_bytes(stream).unwrap_or_default();
+    words_shown(editor, (&content, &own), &[])
+}
+
+/// Those that `content` shows, whose names stand in `resources`, and that the appearances
+/// `looks` do.
+fn words_shown(
+    editor: &mut DocumentEditor,
+    (content, resources): (&[u8], &Dict),
+    looks: &[AppearanceAt],
+) -> BTreeSet<u64> {
     let fonts = fonts_in(editor, resources);
     let mut walk = Walk::reading(EVERYWHERE);
     let begins = walk.root(PAGE);
     let frame = &walk.frames[PAGE];
-    let content = &page.content;
     let mut said = Vec::new();
     let pass = cut_stream(
         editor, resources, content, frame, &fonts, &begins, &mut said,
@@ -1255,8 +1305,8 @@ fn words_of(editor: &mut DocumentEditor, reference: ObjRef) -> BTreeSet<u64> {
     };
     let mut report = RedactionReport::default();
     walk.uses(editor, resources, &pass.uses, &within, &mut report);
-    for look in appearances_on(editor, reference) {
-        walk.appearance(editor, &look, 0, resources, &mut report);
+    for look in looks {
+        walk.appearance(editor, look, 0, resources, &mut report);
     }
     let mut shown = walk.shown;
     shown.extend(pass.words.shown);
@@ -11199,6 +11249,22 @@ mod patterns_and_masks {
         redact(open(document(content)), areas).1.warnings
     }
 
+    /// [`redact`] with the content that no page draws left as it is. It says the word that
+    /// the rest does and is empty by default for that; left, it shows that a cut did not
+    /// reach it.
+    fn redact_drawn(doc: Arc<CosDocument>, areas: &[Redaction]) -> (Vec<u8>, RedactionReport) {
+        let mut editor = DocumentEditor::new(doc);
+        let options = RedactionOptions {
+            leave: Residue {
+                other_text: true,
+                ..Residue::NONE
+            },
+            ..RedactionOptions::default()
+        };
+        let report = apply_with(&mut editor, 0, areas, &options).expect("the page exists");
+        (saved_whole(&editor), report)
+    }
+
     fn named(resource: &[u8]) -> RedactionWarning {
         RedactionWarning::PatternOrMask {
             resource: resource.to_vec(),
@@ -11249,7 +11315,7 @@ mod patterns_and_masks {
     /// meets. In the cell's one stream, so at every tile, and named.
     #[test]
     fn a_tiling_cell_whose_text_is_under_a_rectangle_is_cut_at_its_tiles() {
-        let (bytes, report) = redact(
+        let (bytes, report) = redact_drawn(
             open(document("/Pattern cs /P0 scn 0 0 200 200 re f")),
             &[band(60.0, 20.0, 90.0, 40.0)],
         );
@@ -11279,7 +11345,7 @@ mod patterns_and_masks {
     /// form's.
     #[test]
     fn a_cell_a_form_paints_with_is_measured_in_the_forms_space_too() {
-        let (bytes, report) = redact(
+        let (bytes, report) = redact_drawn(
             open(document("q 1 0 0 1 0 10 cm /Fm0 Do Q")),
             &[band(0.0, 18.0, 400.0, 24.0)],
         );
@@ -11411,7 +11477,8 @@ mod patterns_and_masks {
     /// state, and it is measured there and cut.
     #[test]
     fn a_soft_mask_whose_group_shows_text_under_a_rectangle_is_cut() {
-        let (bytes, report) = redact(open(document("/GS0 gs 0 0 200 200 re f")), &[anywhere()]);
+        let masked = || open(document("/GS0 gs 0 0 200 200 re f"));
+        let (bytes, report) = redact_drawn(masked(), &[anywhere()]);
         assert!(report.glyphs > 0, "the group's glyphs went");
         assert_eq!(report.warnings, Vec::new(), "nothing left unmeasured");
         // The fixture's other `SECRET` is `/P0`'s cell, which this page does
@@ -11420,6 +11487,9 @@ mod patterns_and_masks {
         assert_eq!(shown(&document("/GS0 gs 0 0 200 200 re f")), "SECRETSECRET");
         assert_eq!(shown(&bytes), "SECRET");
         assert_eq!(text_of(bytes), "");
+        // Which says the word that went, and is drawn by no page.
+        let (bytes, _) = redact(masked(), &[anywhere()]);
+        assert_eq!(shown(&bytes), "");
     }
 
     /// The group is drawn under the transform in force at the `gs`, not at
@@ -11429,7 +11499,8 @@ mod patterns_and_masks {
     #[test]
     fn a_soft_mask_group_is_measured_where_its_gs_places_it() {
         let placed = "q 0.5 0 0 0.5 200 200 cm /GS0 gs Q 0 0 400 400 re f";
-        let (bytes, report) = redact(open(document(placed)), &[band(200.0, 200.0, 400.0, 400.0)]);
+        let under = [band(200.0, 200.0, 400.0, 400.0)];
+        let (bytes, report) = redact_drawn(open(document(placed)), &under);
         assert!(report.glyphs > 0);
         assert_eq!(shown(&bytes), "SECRET", "only /P0's cell");
         assert_eq!(text_of(bytes), "");
@@ -11804,7 +11875,7 @@ mod patterns_and_masks {
             resources,
             &form,
         );
-        let (after, report) = redact(open(bytes), &[band(100.0, 25.0, 300.0, 60.0)]);
+        let (after, report) = redact_drawn(open(bytes), &[band(100.0, 25.0, 300.0, 60.0)]);
         assert_eq!(report.glyphs, 1, "the use went: {:?}", report.warnings);
         assert_eq!(report.warnings, Vec::new());
         assert_eq!(shown(&after), "SECRET", "the cell's, which nothing drew");
@@ -11815,7 +11886,7 @@ mod patterns_and_masks {
         let procedure = "1000 0 d0 100 0 0 100 0 0 cm BT /F0 10 Tf 140 15 Td (X) Tj ET \
                          BT /T3 1 Tf 0 0 Td (A) Tj ET";
         let bytes = with_procedure("BT /T3 10 Tf 10 10 Td (B) Tj ET", procedure, "", "");
-        let (after, report) = redact(open(bytes), &[band(100.0, 25.0, 300.0, 60.0)]);
+        let (after, report) = redact_drawn(open(bytes), &[band(100.0, 25.0, 300.0, 60.0)]);
         assert_eq!(report.glyphs, 1, "the use went: {:?}", report.warnings);
         assert_eq!(report.warnings, Vec::new());
         assert_eq!(shown(&after), "SECRET", "the group's, which nothing drew");
