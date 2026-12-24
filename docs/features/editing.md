@@ -691,6 +691,15 @@ A linearized file has the thumbnails behind its pages, in their order, and none 
 first page, as F.3.7 and F.3.10 place them
 (`a_linearized_file_has_its_thumbnails_behind_its_pages`).
 
+**Presentations.** `set_page_transition(index, Option<&PageTransition>)` and
+`set_page_duration(index, Option<f64>)` write how a page comes to the screen and how long
+it stays there, its `/Trans` and `/Dur` (12.4.4), or take them out. A transition is
+written with every entry its style goes by and none that it does not, and reads back as
+it was given, its numbers to the fifteen digits that a save writes
+(`transitions_read_back_as_written`). One that Table 162 does not have, by a direction
+the table keeps for other styles, a scale of nothing or a time below it, is refused
+(`a_transition_that_is_none_is_refused`).
+
 **Document operations.** Typed setters over the catalog and the trailer, each
 read back by the reader this crate already had, so a write followed by a read
 is an equality rather than a translation. Every one of them checks
@@ -3568,6 +3577,7 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `set_stand_ins()`, `add_uri_link()`,
 `link_regions()`,
 `add_to_unicode()`, `set_page_thumbnail()`, `remove_page_thumbnails()`,
+`set_page_transition()`, `set_page_duration()`,
 `set_page_boundary()`, `set_trim_box()`,
 `set_art_box()`,
 `set_bleed_box()`, `set_page_labels()`, `shift_page_labels()`,
@@ -4114,6 +4124,7 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
 | Page labels with no range at page 0, past the last page, numbering from 0, or two at one page | `PageLabelError`, nothing written (`page_label_refusals_write_nothing`) | 12.4.2 requires page 0's entry and Table 159 a `/St` of at least 1; which of two ranges at one page the caller meant is theirs to say | 12.4.2 |
 | Text for the codes of an object that is no font a content stream selects, a composite font's descendant among them; of a composite font whose `/Encoding` is no CMap that reads; or of a font that would state more than 65 536 codes or 2²⁰ UTF-16 units | `ToUnicodeError::NotAFont`, `EncodingUnread`, `TooLarge`, nothing written | only a font that is selected has a `/ToUnicode` a reader looks in; a CMap over codes nobody knows says nothing; and what is written is bounded as what is read is | 9.5, 9.7.5, 9.10.3 |
 | An article with no bead, or a bead on a page that is not there or of no area | `ArticleError`, nothing written (`an_article_that_leads_nowhere_is_refused`) | Table 160 has an article name its first bead, and a bead is a place on a page | 12.4.3 |
+| A page's transition by a direction Table 162 keeps for other styles, at a scale of nothing or below, or in a time below nothing | `set_page_transition` returns false, nothing written (`PageTransition::is_writable`) | a viewer that goes by the table has nothing to show for it; one that a document has all the same is read as it says | 12.4.4 |
 | A second attachment under a name already filed | `AttachError::NameTaken`, nothing written | two entries under one key is a tree a reader resolves by whichever it reaches first | 7.9.6 |
 | An attached file read back, replaced or detached by a name nothing is filed under; read back or replaced by one that two are | `AttachError::NotAttached`, `AttachError::NameShared`, nothing written | which of two files is meant is not to be told by the name they share; `detach_file` takes both out, since both are what the name says | 7.9.6 |
 | Reading back an attached file that is not in the document, or whose stream is missing or cannot be decoded | `AttachError::Unreadable` | a specification may name a file outside the document, and no bytes are made up for one; it can be replaced and detached all the same | 7.11.3 |
@@ -4416,7 +4427,9 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
 - `crates/tinker-pdf/tests/threads.rs` — articles over several pages, two of them on
   one, written in an update and in a rewrite: what is read back is what was given, each
   bead leads to the next and the one before and is on its page's list, they go where
-  their pages go, and what is replaced or taken out leaves no bead in the file.
+  their pages go, and what is replaced or taken out leaves no bead in the file. A page
+  for each style of transition, with each thing it goes by, says it in both modes and
+  nothing once it is taken out.
 - `crates/tinker-pdf/tests/toc.rs` — the contents of an outline of three
   levels extract as its titles and the places of its pages, each entry as far
   in as its level and its dots in columns

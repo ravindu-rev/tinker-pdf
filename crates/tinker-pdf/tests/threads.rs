@@ -8,7 +8,8 @@ mod written_support;
 use render_support::raw_pdf;
 use tinker_pdf::{
     ArticleError, ArticleThread, Bead, Dict, Document, DocumentBuilder, DocumentEditor, Metadata,
-    ObjRef, Object, Rect, Trapped, WarningKind, WriteMode, WriteOptions,
+    ObjRef, Object, PageTransition, Rect, TransitionDirection, TransitionLines, TransitionMotion,
+    TransitionStyle, Trapped, WarningKind, WriteMode, WriteOptions,
 };
 use written_support::authored;
 
@@ -338,4 +339,304 @@ fn articles_whose_values_stand_apart_are_read_and_taken_out() {
         let left = editor.get(ObjRef { num, gen: 0 });
         assert!(left.as_ref().is_none_or(Object::is_null), "{num}: {left:?}");
     }
+}
+
+/// Every transition that Table 162 has: each style with each thing it goes by.
+fn transitions() -> Vec<TransitionStyle> {
+    use TransitionDirection::{
+        BottomToTop, LeftToRight, RightToLeft, TopLeftToBottomRight, TopToBottom,
+    };
+    use TransitionLines::{Horizontal, Vertical};
+    use TransitionMotion::{Inward, Outward};
+    let mut all = vec![
+        TransitionStyle::Dissolve,
+        TransitionStyle::Replace,
+        TransitionStyle::Fade,
+    ];
+    for lines in [Horizontal, Vertical] {
+        all.push(TransitionStyle::Blinds { lines });
+        for motion in [Inward, Outward] {
+            all.push(TransitionStyle::Split { lines, motion });
+        }
+    }
+    for direction in [LeftToRight, BottomToTop, RightToLeft, TopToBottom] {
+        all.push(TransitionStyle::Wipe { direction });
+    }
+    for direction in [LeftToRight, TopToBottom, TopLeftToBottomRight] {
+        all.push(TransitionStyle::Glitter { direction });
+    }
+    for direction in [LeftToRight, TopToBottom] {
+        all.push(TransitionStyle::Push { direction });
+        all.push(TransitionStyle::Cover { direction });
+        all.push(TransitionStyle::Uncover { direction });
+    }
+    for motion in [Inward, Outward] {
+        all.push(TransitionStyle::Box { motion });
+        for direction in [None, Some(LeftToRight), Some(TopToBottom)] {
+            for (scale, opaque) in [(1.0, false), (0.25, true), (2.5, false), (0.333, true)] {
+                all.push(TransitionStyle::Fly {
+                    motion,
+                    direction,
+                    scale,
+                    opaque,
+                });
+            }
+        }
+    }
+    all
+}
+
+/// Each style of a transition, with each thing it goes by, is read from the page it is
+/// written to as it was written, with how long it takes and how long the page stays, and
+/// is gone from it once it is taken out (12.4.4).
+#[test]
+fn transitions_read_back_as_written() {
+    let styles = transitions();
+    let mut builder = DocumentBuilder::new();
+    for _ in &styles {
+        builder.add_page(40.0, 20.0, |_| {});
+    }
+    let input = builder.finish();
+    let document = Document::open(input.clone()).expect("it opens");
+    let mut editor = document.editor();
+    let durations = [0.0, 0.5, 1.0, 0.0625, 12.0];
+    let mut expected = Vec::new();
+    for ((index, style), duration) in (0..).zip(&styles).zip(durations.iter().cycle()) {
+        let transition = PageTransition {
+            style: *style,
+            duration: *duration,
+        };
+        let stays = (index % 3 > 0).then_some(f64::from(index) / 8.0);
+        assert!(
+            editor.set_page_transition(index, Some(&transition)),
+            "{style:?}"
+        );
+        assert!(editor.set_page_duration(index, stays));
+        expected.push((Some(transition), stays));
+    }
+    let of = |document: &Document| -> Vec<(Option<PageTransition>, Option<f64>)> {
+        let pages = (0..document.page_count()).filter_map(|page| document.page(page));
+        pages
+            .map(|page| (page.transition(), page.display_duration()))
+            .collect()
+    };
+    assert_eq!(of(&document), vec![(None, None); styles.len()]);
+    for mode in [WriteMode::Rewrite, WriteMode::Incremental] {
+        let options = WriteOptions {
+            mode,
+            ..WriteOptions::default()
+        };
+        let bytes = editor.save(&options);
+        let saved = written_support::rewritten("transitions", &input, bytes.clone());
+        assert_eq!(of(&saved), expected, "{mode:?}");
+
+        let mut editor = saved.editor();
+        for index in 0..saved.page_count() {
+            assert!(editor.set_page_transition(index, None));
+            assert!(editor.set_page_duration(index, None));
+        }
+        let gone = written_support::rewritten("no transitions", bytes, editor.save(&options));
+        assert_eq!(of(&gone), vec![(None, None); styles.len()], "{mode:?}");
+        assert!(gone.editor().object_at("/Root/Pages/Kids/0/Trans").is_err());
+    }
+}
+
+/// A transition is what Table 162 says of its dictionary: each entry where the table has it
+/// for the style, its default where the dictionary has none or what is none, and an effect
+/// that no style is as the page put in the place of the other.
+#[test]
+fn a_transition_is_read_as_the_table_has_it() {
+    use TransitionDirection::{LeftToRight, RightToLeft, TopLeftToBottomRight, TopToBottom};
+    use TransitionLines::{Horizontal, Vertical};
+    use TransitionMotion::{Inward, Outward};
+    let all = [
+        ("<< >>", TransitionStyle::Replace, 1.0),
+        ("<< /S /R /D 3 /Di 90 >>", TransitionStyle::Replace, 3.0),
+        ("<< /S /Swirl /D 0.25 >>", TransitionStyle::Replace, 0.25),
+        (
+            "<< /S /Split /Dm /V /M /O /D -1 >>",
+            TransitionStyle::Split {
+                lines: Vertical,
+                motion: Outward,
+            },
+            1.0,
+        ),
+        (
+            "<< /S /Split /Dm /Both /M /None /D (2) >>",
+            TransitionStyle::Split {
+                lines: Horizontal,
+                motion: Inward,
+            },
+            1.0,
+        ),
+        (
+            "<< /S /Blinds >>",
+            TransitionStyle::Blinds { lines: Horizontal },
+            1.0,
+        ),
+        (
+            "<< /S /Box /M /O >>",
+            TransitionStyle::Box { motion: Outward },
+            1.0,
+        ),
+        (
+            "<< /S /Wipe /Di 180.0 >>",
+            TransitionStyle::Wipe {
+                direction: RightToLeft,
+            },
+            1.0,
+        ),
+        (
+            "<< /S /Wipe /Di 45 >>",
+            TransitionStyle::Wipe {
+                direction: LeftToRight,
+            },
+            1.0,
+        ),
+        ("<< /S /Dissolve /D 0 >>", TransitionStyle::Dissolve, 0.0),
+        (
+            "<< /S /Glitter /Di 315 >>",
+            TransitionStyle::Glitter {
+                direction: TopLeftToBottomRight,
+            },
+            1.0,
+        ),
+        (
+            "<< /S /Fly >>",
+            TransitionStyle::Fly {
+                motion: Inward,
+                direction: Some(LeftToRight),
+                scale: 1.0,
+                opaque: false,
+            },
+            1.0,
+        ),
+        (
+            "<< /S /Fly /M /O /Di /None /SS 0.5 /B true >>",
+            TransitionStyle::Fly {
+                motion: Outward,
+                direction: None,
+                scale: 0.5,
+                opaque: true,
+            },
+            1.0,
+        ),
+        (
+            "<< /S /Fly /Di /Up /SS 0 /B 1 >>",
+            TransitionStyle::Fly {
+                motion: Inward,
+                direction: Some(LeftToRight),
+                scale: 1.0,
+                opaque: false,
+            },
+            1.0,
+        ),
+        (
+            "<< /S /Push /Di 270 >>",
+            TransitionStyle::Push {
+                direction: TopToBottom,
+            },
+            1.0,
+        ),
+        (
+            "<< /S /Cover >>",
+            TransitionStyle::Cover {
+                direction: LeftToRight,
+            },
+            1.0,
+        ),
+        (
+            "<< /S /Uncover /Di 270 >>",
+            TransitionStyle::Uncover {
+                direction: TopToBottom,
+            },
+            1.0,
+        ),
+        ("<< /S /Fade >>", TransitionStyle::Fade, 1.0),
+    ];
+    let kids: Vec<String> = (0..all.len())
+        .map(|page| format!("{} 0 R", page + 3))
+        .collect();
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        format!(
+            "<< /Type /Pages /Count {} /Kids [{}] /MediaBox [0 0 40 20] >>",
+            all.len(),
+            kids.join(" ")
+        )
+        .into_bytes(),
+    ];
+    for (stated, ..) in &all {
+        objects
+            .push(format!("<< /Type /Page /Parent 2 0 R /Dur -1 /Trans {stated} >>").into_bytes());
+    }
+    let document = Document::open(raw_pdf(&objects)).expect("it opens");
+    for (index, (stated, style, duration)) in (0..).zip(&all) {
+        let page = document.page(index).expect("it is there");
+        let transition = page.transition().expect("it has one");
+        assert_eq!(
+            (transition.style, transition.duration),
+            (*style, *duration),
+            "{stated}"
+        );
+        assert_eq!(page.display_duration(), None);
+    }
+}
+
+/// A transition that Table 162 does not have, a time that is none and a page there is not
+/// are refused, and nothing is written.
+#[test]
+fn a_transition_that_is_none_is_refused() {
+    use TransitionDirection::{BottomToTop, RightToLeft, TopLeftToBottomRight};
+    let mut builder = DocumentBuilder::new();
+    builder.add_page(40.0, 20.0, |_| {});
+    let mut editor = Document::open(builder.finish()).expect("it opens").editor();
+    let of = |style| PageTransition {
+        style,
+        ..PageTransition::default()
+    };
+    let fly = |direction, scale| TransitionStyle::Fly {
+        motion: TransitionMotion::Inward,
+        direction,
+        scale,
+        opaque: false,
+    };
+    for style in [
+        TransitionStyle::Wipe {
+            direction: TopLeftToBottomRight,
+        },
+        TransitionStyle::Glitter {
+            direction: BottomToTop,
+        },
+        TransitionStyle::Push {
+            direction: RightToLeft,
+        },
+        TransitionStyle::Cover {
+            direction: BottomToTop,
+        },
+        TransitionStyle::Uncover {
+            direction: TopLeftToBottomRight,
+        },
+        fly(Some(RightToLeft), 1.0),
+        fly(None, 0.0),
+        fly(None, f64::NAN),
+        fly(None, f64::INFINITY),
+    ] {
+        assert!(
+            !editor.set_page_transition(0, Some(&of(style))),
+            "{style:?}"
+        );
+    }
+    for duration in [-1.0, f64::NAN, f64::INFINITY] {
+        let transition = PageTransition {
+            duration,
+            ..PageTransition::default()
+        };
+        assert!(!editor.set_page_transition(0, Some(&transition)));
+        assert!(!editor.set_page_duration(0, Some(duration)));
+    }
+    assert!(!editor.set_page_transition(1, Some(&PageTransition::default())));
+    assert!(!editor.set_page_duration(1, None));
+    assert!(editor.set_page_transition(0, None) && editor.set_page_duration(0, None));
+    assert!(!editor.is_dirty());
 }

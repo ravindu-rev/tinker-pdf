@@ -886,6 +886,11 @@ pub use tinker_pdf_cos::{Jbig2Image, Picture, PictureError, PictureFile, Picture
 /// its text; and what they refuse. A path starts at an [`EntryHolder`] and its
 /// steps are [`PathStep`]s, as a [`RemovedEntry`]'s are.
 pub use tinker_pdf_cos::{ObjectPath, ObjectPathError};
+/// How a page comes to the screen in a presentation (12.4.4): what
+/// [`Page::transition`] reads and [`DocumentEditor::set_page_transition`] takes.
+pub use tinker_pdf_cos::{
+    PageTransition, TransitionDirection, TransitionLines, TransitionMotion, TransitionStyle,
+};
 /// What [`DocumentEditor::add_to_unicode`] did, and why it did nothing.
 pub use tinker_pdf_cos::{ToUnicodeAdded, ToUnicodeError};
 pub use tinker_pdf_crypto::Permissions;
@@ -4704,6 +4709,24 @@ impl Page {
     #[must_use]
     pub fn rotation(&self) -> u16 {
         self.inner.rotation
+    }
+
+    /// How the page comes to the screen in a presentation, its `/Trans` (12.4.4), or
+    /// `None` where it states nothing: it is there in the place of the one before.
+    ///
+    /// What a transition says that Table 162 does not have is read as the default
+    /// that table has for it.
+    #[must_use]
+    pub fn transition(&self) -> Option<PageTransition> {
+        tinker_pdf_cos::transition::page_transition(self.doc.as_ref(), self.inner.reference)
+    }
+
+    /// How many seconds the page stays on the screen in a presentation before the
+    /// next one comes unasked, its `/Dur` (12.4.4), or `None` where it stays until it
+    /// is left.
+    #[must_use]
+    pub fn display_duration(&self) -> Option<f64> {
+        tinker_pdf_cos::transition::page_duration(self.doc.as_ref(), self.inner.reference)
     }
 
     /// `/UserUnit` (Table 30): how many points, seventy-seconds of an inch,

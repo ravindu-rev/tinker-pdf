@@ -22,8 +22,8 @@ use tinker_pdf::{
     clean, impose, outline_text, redact, trim, write, BilevelCodec, Bitmap, ContinuousCodec, Dict,
     Document, DocumentEditor, ExportOptions, FieldKind, FlattenPolicy, ImagePolicy, ImageRecoding,
     InferenceOptions, MathOptions, Merge, MergeOptions, Name, NewField, NewFieldKind, ObjRef,
-    Object, OpenOptions, Rect, RenderOptions, Sanitise, SaveOptions, SvgOptions, TableOptions,
-    TableSource, WriteMode, WriteOptions,
+    Object, OpenOptions, PageTransition, Rect, RenderOptions, Sanitise, SaveOptions, SvgOptions,
+    TableOptions, TableSource, TransitionStyle, WriteMode, WriteOptions,
 };
 use tinker_pdf_cos::form::needs_appearances;
 use written_support::Handed;
@@ -229,6 +229,8 @@ fn readings(document: &Document) -> Readings {
             page.art_box(),
         ];
         say("boxes", told(&(boxes, page.rotation(), page.user_unit())));
+        let shown = (page.transition(), page.display_duration());
+        say("presentation", told(&shown));
         say("links", told(&page.links()));
         say("annotations", told(&page.annotations()));
         say("viewports", told(&page.viewports()));
@@ -420,7 +422,8 @@ fn of_everything() -> Vec<u8> {
             3,
             "<< /Type /Page /Parent 2 0 R /Contents 70 0 R /StructParents 0 /Tabs /S \
              /Annots [31 0 R 32 0 R 34 0 R 35 0 R 36 0 R 37 0 R 38 0 R 49 0 R] \
-             /UserUnit 1.5 /B [45 0 R] /Thumb 97 0 R \
+             /UserUnit 1.5 /B [45 0 R] /Thumb 97 0 R /Dur 4 \
+             /Trans << /Type /Trans /S /Fly /D 2.5 /M /O /Di /None /SS 0.5 /B true >> \
              /VP [<< /Type /Viewport /BBox [0 0 150 150] /Name (Plan) \
              /Measure << /Type /Measure /Subtype /RL /R (1 in = 1 ft) \
              /X [<< /Type /NumberFormat /U (ft) /C 0.013889 /D 100 /F /D /O /P /PS ( ) \
@@ -1006,6 +1009,14 @@ const EDITS: &[Edit] = &[
         }
         articles.reverse();
         told(&editor.set_article_threads(&articles))
+    }),
+    ("fade a page in", |_, editor| {
+        let fade = PageTransition {
+            style: TransitionStyle::Fade,
+            duration: 0.75,
+        };
+        let is_set = editor.set_page_transition(0, Some(&fade));
+        told(&(is_set, editor.set_page_duration(0, None)))
     }),
     ("take the files out", |document, editor| {
         let files = document.attachments();

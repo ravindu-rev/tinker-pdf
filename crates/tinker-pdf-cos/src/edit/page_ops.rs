@@ -15,7 +15,8 @@ use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::pages::{self, Rect, Stated};
 use crate::resolve::{array_at, integer, Resolve};
-use crate::write::{StreamData, Written};
+use crate::transition::PageTransition;
+use crate::write::{self, StreamData, Written};
 
 impl CopyInto for DocumentEditor {
     fn next_number(&mut self) -> ObjRef {
@@ -206,6 +207,56 @@ impl DocumentEditor {
         let next = pages::normalize_rotation(current.rem_euclid(360) + degrees.rem_euclid(360));
         dict.insert(rotate, Object::Int(i64::from(next)));
         self.put(reference, Object::Dict(dict));
+        true
+    }
+
+    /// Sets how a page comes to the screen in a presentation, its `/Trans`
+    /// (12.4.4), or with `None` takes out what it says of that. A transition it had
+    /// is replaced whole.
+    ///
+    /// Returns false, having changed nothing, for one that Table 162 does not have
+    /// ([`PageTransition::is_writable`]) and for a page there is not.
+    pub fn set_page_transition(&mut self, index: u32, transition: Option<&PageTransition>) -> bool {
+        if transition.is_some_and(|transition| !transition.is_writable()) {
+            return false;
+        }
+        let transition = transition.map(|to| Object::Dict(to.dictionary(self.doc.names_table())));
+        self.set_page_entry(index, b"Trans", transition)
+    }
+
+    /// Sets how many seconds a page stays on the screen in a presentation before the
+    /// next one comes unasked, its `/Dur` (12.4.4), or with `None` that it stays
+    /// until it is left.
+    ///
+    /// Returns false, having changed nothing, for a number that is none or below
+    /// nothing, and for a page there is not.
+    pub fn set_page_duration(&mut self, index: u32, seconds: Option<f64>) -> bool {
+        if !seconds.is_none_or(|seconds| seconds.is_finite() && seconds >= 0.0) {
+            return false;
+        }
+        self.set_page_entry(index, b"Dur", seconds.map(Object::Real))
+    }
+
+    /// Has a page state `value` for `key`, its numbers as the caller has them, or
+    /// nothing.
+    fn set_page_entry(&mut self, index: u32, key: &[u8], value: Option<Object>) -> bool {
+        let Some(reference) = self.page_ref(index) else {
+            return false;
+        };
+        let Some(Object::Dict(mut dict)) = self.get(reference) else {
+            return false;
+        };
+        let key = self.intern(key);
+        let mut stated = Vec::new();
+        match value {
+            Some(value) => {
+                write::long_reals(&value, &mut stated);
+                dict.insert(key, value);
+            }
+            None if !dict.contains_key(key) => return true,
+            None => dict = without(&dict, key),
+        }
+        self.put_among(reference, Object::Dict(dict), stated);
         true
     }
 

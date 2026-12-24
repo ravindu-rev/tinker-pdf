@@ -233,6 +233,15 @@ that is on no page of the document or has no rectangle is left out of its articl
 `BeadUnplaced`, and one that two articles lead to is in the first of them
 (`beads_that_do_not_go_round_are_read_as_far_as_they_go`).
 
+**Presentations.** What a page does where its document is shown as one is two entries
+of its own (12.4.4). `Page::transition()` is its `/Trans`, how it comes to the screen in
+the place of the page before it: a `TransitionStyle`, one of the twelve of Table 162
+with each thing that style goes by, and how many seconds it takes.
+`Page::display_duration()` is its `/Dur`, how many seconds it stays before the next one
+comes unasked. An entry of a transition that is not there, or not what the table has for
+it, is read as the default the table states, and a style it does not have as the new page
+put in the place of the old (`a_transition_is_read_as_the_table_has_it`).
+
 **Actions and links.** `/GoTo`, `/GoToR`, `/URI`, `/Named` and `/Launch`
 (12.6.4) are read as data; anything else is preserved as `Action::Other`
 with its `/S` subtype rather than discarded. `Page::links()` reads
@@ -400,11 +409,13 @@ Everything is on the facade `Document` and `Page`: `metadata()`,
 `associated_files()`, `extensions()`, `page_count()`, `pages()`, `page(index)`, `layers()`,
 `fonts()`, and `Page::media_box()`, `crop_box()`, `bleed_box()`,
 `trim_box()`, `art_box()`, `boundary(PageBoundary)`, `rotation()`, `size()`,
+`transition()`, `display_duration()`,
 `links()`, `annotations()`, `output_intents()`, `associated_files()`, and
 `viewports()` with the measures it hands back ([editing](editing.md)). The
 types they hand back — `Metadata`, `Trapped`, `OutlineItem`, `OutlineStyle`,
-`ArticleThread`, `Bead`, `Destination`, `DestKind`, `Action`, `Link`, `Attachment`,
-`EmbeddedFileInfo`,
+`ArticleThread`, `Bead`, `PageTransition`, `TransitionStyle`, `TransitionLines`,
+`TransitionMotion`, `TransitionDirection`, `Destination`, `DestKind`, `Action`,
+`Link`, `Attachment`, `EmbeddedFileInfo`,
 `EmbeddedFileData`, `FileChecksum`, `LabelStyle`,
 `ViewerPreferences`, `NonFullScreenPageMode`, `ReadingDirection`,
 `PrintScaling`, `Duplex`, `EnforcedPreference`, `PageBoundary`, `PageMode`,
@@ -647,6 +658,7 @@ a question about targets rather than about annotations (ruling 6).
 | An outline `/First`/`/Next` loop, or one past the caps | `WarningKind::OutlineCycle`, `OutlineTruncated` | a looping sibling chain never ends on its own | [ruling 1](../rulings.md) |
 | The rest of an article whose beads do not lead round to its first, and a bead with no place on a page | `WarningKind::ArticleBroken`, `BeadUnplaced` | a chain that leads back into its middle never ends on its own, and a bead is nothing but its place | 12.4.3 |
 | What articles say of themselves past 64 MiB of text in all | `WarningKind::ArticleBroken`, the articles whole but for that | one title may be that of every article, and each has a copy | 12.4.3 |
+| What a page's transition says that Table 162 does not have, or a `/Dur` that is no number of seconds | none — the table's default, and no duration (`a_transition_is_read_as_the_table_has_it`) | the table states what each entry is where it is not there; a read that warned would make `Document::warnings` depend on who asked first | 12.4.4 |
 | The label of a page past `MAX_LABEL_BYTES` of the labels before it | an empty one, `WarningKind::PageLabelsTruncated` | one prefix of any length is copied for any number of pages | [ruling 1](../rulings.md) |
 | A name/number tree cycle, cap breach, or odd-length leaf | `WarningKind::TreeCycle`, `TreeTruncated`, `TreeOddEntries` | the last key of an odd `/Names` array has no value | [ruling 10](../rulings.md) |
 | An embedded file whose bytes are not those its `/CheckSum` is of, or not as many as its `/Size` | `FileChecksum::Differs` and `WarningKind::EmbeddedFileChecksum`; `WarningKind::EmbeddedFileSize` | the bytes there are are handed over; a file damaged or changed since it was embedded is on the record | [ruling 10](../rulings.md); 7.11.4 |
@@ -708,7 +720,8 @@ a question about targets rather than about annotations (ruling 6).
   one, are read back as they were written and hold to 12.4.3 object by object: each bead
   leads to the next and the one before, round and round, and each page has its own.
   Beads that lead nowhere, into a circle or to another article's are read as far as they
-  go, with the warnings.
+  go, with the warnings. Each style of a page's transition is read as it was written, and
+  a dictionary that says less, or something else, than Table 162 as that table has it.
 - `crates/tinker-pdf/tests/hostile_input.rs` — mutation rounds that call
   `metadata()`, `pdf_version()`, `outline()`, `article_threads()`, `page_labels()`,
   `viewer_preferences()` and every page boundary on every damaged document

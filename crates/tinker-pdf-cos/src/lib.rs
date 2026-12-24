@@ -85,6 +85,7 @@ pub mod sign;
 pub mod source;
 pub mod text_string;
 pub mod tiff_embed;
+pub mod transition;
 pub mod trees;
 pub mod validate;
 pub mod viewer;
@@ -216,6 +217,9 @@ pub use tinker_pdf_crypto::EntropySource;
 /// How hard [`StreamCoding::Brotli`] works for a smaller stream.
 pub use tinker_pdf_filters::BrotliLevel;
 pub use tinker_pdf_pool::Parallelism;
+pub use transition::{
+    PageTransition, TransitionDirection, TransitionLines, TransitionMotion, TransitionStyle,
+};
 pub use trees::{
     name_tree, name_tree_lookup, name_tree_of, number_tree, number_tree_lookup,
     number_tree_lookup_of, number_tree_of, write_name_tree, write_number_tree, TreeWriteError,
