@@ -94,6 +94,35 @@ struct Keys {
     markup: [Name; 18],
 }
 
+/// Where the annotations of a document are, as far as was asked of it.
+///
+/// An operation asks for one, which a page's list is gone through for as far as that. A
+/// caller may ask for each that it has, so a list that is asked again while nothing has
+/// changed is read whole, once.
+#[derive(Default)]
+pub(super) struct Whereabouts {
+    /// The page each was on when the pages were last looked through for one, or was put on
+    /// since. A hint, which is looked at before it is believed, and so is no edit and is not
+    /// restored by a rollback.
+    noted: HashMap<u32, ObjRef>,
+    /// The revision at which the pages were looked through.
+    looked: Option<u64>,
+    /// The revision that the rest is of.
+    revision: u64,
+    /// The object that the list of each page is in, which is the page or an array that others
+    /// may share, and `None` for what is no page.
+    pages: HashMap<ObjRef, Option<ObjRef>>,
+    /// What each list has, from the second time that it is asked.
+    lists: HashMap<ObjRef, Option<HashSet<u32>>>,
+}
+
+impl Whereabouts {
+    /// Notes that the annotation `r` is put on `page`.
+    pub(super) fn note(&mut self, r: ObjRef, page: ObjRef) {
+        self.noted.insert(r.num, page);
+    }
+}
+
 /// What a removal took from a page: the objects, the places of the page's list that it
 /// emptied, and what they had the files they attached by, which nothing may have now.
 #[derive(Default)]
@@ -614,36 +643,73 @@ impl DocumentEditor {
     /// is so, and otherwise the first that does. `None` where no page has it.
     ///
     /// Which page has which is noted the first time it has to be looked for, and looked for
-    /// again where the note is wrong.
+    /// again where the note is wrong. Any number may be asked for: while nothing changes, no
+    /// page is read more than twice for them all.
     pub fn page_of_annotation(&mut self, r: ObjRef) -> Option<ObjRef> {
         let (r, object) = self.object_behind(r)?;
         let own = object.as_dict()?.get_ref(self.intern(b"P"));
-        let last = self.whereabouts.get(&r.num).copied();
-        for page in [own, last].into_iter().flatten() {
-            if self.has_page(page) && self.lists(page, r) {
-                return Some(page);
-            }
+        if own.is_some_and(|page| self.lists(page, r)) {
+            return own;
         }
-        self.look_through();
-        self.whereabouts.get(&r.num).copied()
+        if self.whereabouts.looked != Some(self.revision) {
+            let last = self.whereabouts.noted.get(&r.num).copied();
+            if last.is_some_and(|page| self.lists(page, r)) {
+                return last;
+            }
+            self.look_through();
+        }
+        self.whereabouts.noted.get(&r.num).copied()
     }
 
-    /// Whether the page `page` has the annotation `r`.
-    fn lists(&self, page: ObjRef, r: ObjRef) -> bool {
-        let Some((_, object)) = self.object_behind(page) else {
+    /// Whether `page` is a page of the document that has the annotation `r`.
+    fn lists(&mut self, page: ObjRef, r: ObjRef) -> bool {
+        if self.whereabouts.revision != self.revision {
+            self.whereabouts.revision = self.revision;
+            self.whereabouts.pages.clear();
+            self.whereabouts.lists.clear();
+        }
+        let at = match self.whereabouts.pages.get(&page) {
+            Some(at) => *at,
+            None => {
+                let at = self.list_of(page);
+                self.whereabouts.pages.insert(page, at);
+                at
+            }
+        };
+        let Some(at) = at else {
             return false;
         };
-        let list = object
+        let asked = self.whereabouts.lists.get(&at);
+        if let Some(Some(list)) = asked {
+            return list.contains(&r.num);
+        }
+        let is_asked_again = asked.is_some();
+        let Some((_, object)) = self.object_behind(at) else {
+            return false;
+        };
+        let entry = object
             .as_dict()
-            .map(|page| Resolve::resolve_key(self, page, self.intern(b"Annots")));
-        list.as_deref()
-            .and_then(Object::as_array)
-            .is_some_and(|list| {
-                list.contains(&Object::Ref(r))
-                    || list
-                        .iter()
-                        .any(|entry| self.number_of(entry) == Some(r.num))
-            })
+            .and_then(|page| page.get(self.intern(b"Annots")));
+        let list = entry.unwrap_or(&object).as_array().unwrap_or_default();
+        let mut numbers = list.iter().filter_map(|entry| self.number_of(entry));
+        let read: Option<HashSet<u32>> = is_asked_again.then(|| numbers.by_ref().collect());
+        let is_there = match &read {
+            Some(read) => read.contains(&r.num),
+            None => list.contains(&Object::Ref(r)) || numbers.any(|num| num == r.num),
+        };
+        self.whereabouts.lists.insert(at, read);
+        is_there
+    }
+
+    /// The object that the annotations of `page` are listed in, where that is a page of the
+    /// document: an array of its own, or the page.
+    fn list_of(&self, page: ObjRef) -> Option<ObjRef> {
+        if !self.has_page(page) {
+            return None;
+        }
+        let (at, object) = self.object_behind(page)?;
+        let list = object.as_dict()?.get_ref(self.intern(b"Annots"));
+        list.map_or(Some(at), |list| Some(self.object_behind(list)?.0))
     }
 
     /// Notes which page each annotation is on.
@@ -670,7 +736,8 @@ impl DocumentEditor {
                 }
             }
         }
-        self.whereabouts = found;
+        self.whereabouts.noted = found;
+        self.whereabouts.looked = Some(self.revision);
     }
 }
 

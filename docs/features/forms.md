@@ -321,54 +321,55 @@ sixth. The name is given when the page is made and stays when pages are moved.
   `SpawnedPage::scripts` counts them.
 
 **Exchanging form data: FDF and XFDF** (`tinker_pdf::form_data`). Both
-directions, through one model: a `FormData` is a list of `FieldData` —
-a fully qualified name and the `FieldValue` the field-tree reader already
-uses — plus the source document's name and the warnings. `FormData::from_fields`
-exports from `Document::form_fields()` or `DocumentEditor::fields()`, the
-walk that joins `/T` with periods and inherits `/V`; `apply(editor, &data)`
-imports through `fill_field`, so a name resolves against the same
-walk, a value a field would refuse from a user is refused, and the first
-refusal rolls back every field before it. A check box or radio group takes
-the name of its state, as the filling paragraph above says. A choice field is
-exported as the export values of the options it has selected (12.7.4.4 Table
-231), and takes them, or the options' texts, with `select_options`: all of
-several, and none for an empty list. FDF (12.7.7) is
-read by the same object reader every PDF is: the `/FDF` dictionary's
-`/Fields` tree, `/T` partial names joined as 12.7.3.2 joins them, `/V` as a
-text string, a name, an array of either or a file specification, whose path a
-field for a file has for its value, and `/F`; `/Kids` is walked with
-a visited set holding every field, every `/Kids` array and every link of a
-reference chain to either — so a `/Kids` array two fields share, or one
-whose entries name it as their own `/Kids`, is walked once and the second
-parent named as a `TreeCut` — and the field tree's own depth bound. What
-both readers hand back is held to one budget, `MAX_FORM_DATA_BYTES` (64 MiB
-of names, values and warnings), charged before each copy is made, because a
-copy is where a small file becomes a large allocation: a field's name is
-copied into every warning met inside it, and one indirect `/T` or `/V` into
+directions, through one model: a `FormData` is a list of `FieldData` — a fully
+qualified name and the `FieldValue` the field-tree reader already uses — plus
+the source document's name and the warnings. `FormData::from_fields` exports
+from `Document::form_fields()` or `DocumentEditor::fields()`, the walk that
+joins `/T` with periods and inherits `/V`; `apply(editor, &data)` imports
+through `fill_field`, so a name resolves against the same walk, a value a field
+would refuse from a user is refused, and the first refusal rolls back every
+field before it. Of several values for one field the last stays, and each of the
+others has to be one that it takes
+(`of_several_values_for_a_field_the_last_is_imported`): the form is read once
+for all of them, and the field written and drawn once. A check box or radio
+group takes the name of its state, as the filling paragraph above says. A choice
+field is exported as the export values of the options it has selected (12.7.4.4
+Table 231), and takes them, or the options' texts, with `select_options`: all of
+several, and none for an empty list. FDF (12.7.7) is read by the same object
+reader every PDF is: the `/FDF` dictionary's `/Fields` tree, `/T` partial names
+joined as 12.7.3.2 joins them, `/V` as a text string, a name, an array of either
+or a file specification, whose path a field for a file has for its value, and
+`/F`; `/Kids` is walked with a visited set holding every field, every `/Kids`
+array and every link of a reference chain to either — so a `/Kids` array two
+fields share, or one whose entries name it as their own `/Kids`, is walked once
+and the second parent named as a `TreeCut` — and the field tree's own depth
+bound. What both readers hand back is held to one budget, `MAX_FORM_DATA_BYTES`
+(64 MiB of names, values and warnings), charged before each copy is made,
+because a copy is where a small file becomes a large allocation: a field's name
+is copied into every warning met inside it, and one indirect `/T` or `/V` into
 every field beneath or beside it. A file that asks for more is refused whole,
-`FormDataError::TooLarge`, since part of a form's data imports as a
-different form. An entry whose qualified name is empty — no `/T` or `name`,
-or an empty one, and no named ancestor — is not read but named
-(`FormDataWarning::Unnamed`), and `apply` refuses the empty name in data
-built by hand: the field-tree walk gives `""` to every field with no `/T`
-up its tree, so it would land in whichever of those came first. Written, the qualified
-names go back into a tree — `/T` is a *partial* name — a state is a name,
-and a cross-reference table is included although 12.7.7 makes it optional.
-XFDF is the XML form, read by `tinker-pdf-xml` under its default bounds,
-which refuse a document type declaration outright. **What XFDF is read as is
-the commonly documented core** — `<xfdf>`, `<f href>`, `<fields>`, nested
-`<field name>`, repeated `<value>` — because the specification that defines
-it, Adobe's *XML Forms Data Format Specification*, standardised as ISO
-19444-1, was not available to this build; a value is text, and the field it
-lands in decides whether `On` is a state. Everything either reader meets and
-does not read — FDF's `/Annots`, `/Pages`, `/JavaScript`, a field's `/AP`,
-`/Ff`, `/SetFf`, `/Opt`, `/RV`; XFDF's `<annots>`, `<ids>`,
-`<value-richtext>` — is named in `FormData::warnings` rather than skipped.
-A value XML 1.0 cannot carry (a C0 control other than tab, line feed and
-carriage return) is refused by `to_xfdf` rather than written some other way,
-and a carriage return is written `&#13;` so it does not come back a line
-feed. A name with an empty partial name (`.x`, `a..b`) is written whole, and
-a name deeper than a quarter of the object parser's nesting bound keeps its
+`FormDataError::TooLarge`, since part of a form's data imports as a different
+form. An entry whose qualified name is empty — no `/T` or `name`, or an empty
+one, and no named ancestor — is not read but named (`FormDataWarning::Unnamed`),
+and `apply` refuses the empty name in data built by hand: the field-tree walk
+gives `""` to every field with no `/T` up its tree, so it would land in
+whichever of those came first. Written, the qualified names go back into a tree
+— `/T` is a *partial* name — a state is a name, and a cross-reference table is
+included although 12.7.7 makes it optional. XFDF is the XML form, read by
+`tinker-pdf-xml` under its default bounds, which refuse a document type
+declaration outright. **What XFDF is read as is the commonly documented core** —
+`<xfdf>`, `<f href>`, `<fields>`, nested `<field name>`, repeated `<value>` —
+because the specification that defines it, Adobe's *XML Forms Data Format
+Specification*, standardised as ISO 19444-1, was not available to this build; a
+value is text, and the field it lands in decides whether `On` is a state.
+Everything either reader meets and does not read — FDF's `/Annots`, `/Pages`,
+`/JavaScript`, a field's `/AP`, `/Ff`, `/SetFf`, `/Opt`, `/RV`; XFDF's
+`<annots>`, `<ids>`, `<value-richtext>` — is named in `FormData::warnings`
+rather than skipped. A value XML 1.0 cannot carry (a C0 control other than tab,
+line feed and carriage return) is refused by `to_xfdf` rather than written some
+other way, and a carriage return is written `&#13;` so it does not come back a
+line feed. A name with an empty partial name (`.x`, `a..b`) is written whole,
+and a name deeper than a quarter of the object parser's nesting bound keeps its
 tail in the deepest `/T`, so every name reads back as the name it was.
 
 **Filling by the batch** (`tinker_pdf::form_batch`). A `FormTable` has a column

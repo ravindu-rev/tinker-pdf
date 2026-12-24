@@ -220,7 +220,7 @@ pub struct Dict {
 
 impl Dict {
     /// An empty dictionary.
-    pub fn new() -> Dict {
+    pub const fn new() -> Dict {
         Dict {
             entries: Vec::new(),
         }

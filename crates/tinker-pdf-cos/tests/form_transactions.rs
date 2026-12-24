@@ -482,6 +482,114 @@ fn every_accepted_field_lands_together() {
     assert_eq!(value_of(&saved, "short"), "abcd");
 }
 
+/// `short` again, a radio group of three widgets, two of which share their looks, and a
+/// check box that is read-only.
+fn a_form_with_buttons() -> Arc<CosDocument> {
+    normalize(
+        b"%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [10 0 R 20 0 R 30 0 R]
+   /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Count 1 /Kids [3 0 R] >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]
+   /Annots [10 0 R 21 0 R 22 0 R 23 0 R 30 0 R] >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+6 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 20 20] /Length 15 >>
+stream
+2 2 16 16 re f
+endstream
+endobj
+7 0 obj
+<< /N << /blue 6 0 R >> >>
+endobj
+8 0 obj
+<< /red 6 0 R >>
+endobj
+10 0 obj
+<< /FT /Tx /T (short) /MaxLen 4 /Rect [10 120 190 140] /Subtype /Widget /Type /Annot >>
+endobj
+20 0 obj
+<< /FT /Btn /T (colour) /Ff 32768 /V /Off /Kids [21 0 R 22 0 R 23 0 R] >>
+endobj
+21 0 obj
+<< /Parent 20 0 R /AS /Off /Rect [10 90 30 110] /AP 7 0 R /Subtype /Widget /Type /Annot >>
+endobj
+22 0 obj
+<< /Parent 20 0 R /AS /Off /Rect [40 90 60 110] /AP 7 0 R /Subtype /Widget /Type /Annot >>
+endobj
+23 0 obj
+<< /Parent 20 0 R /AS /Off /Rect [70 90 90 110] /AP << /N 8 0 R >> /Subtype /Widget
+   /Type /Annot >>
+endobj
+30 0 obj
+<< /FT /Btn /T (agree) /Ff 1 /V /Off /AS /Off /Rect [10 60 30 80]
+   /AP << /N << /On 6 0 R >> >> /Subtype /Widget /Type /Annot >>
+endobj
+trailer
+<< /Size 31 /Root 1 0 R >>
+%%EOF
+",
+    )
+}
+
+/// Of several values for one field the last stays, and it alone is drawn: a widget that
+/// cannot be is told once.
+#[test]
+fn of_several_values_for_a_field_the_last_stays() {
+    let mut editor = DocumentEditor::new(two_widget_form());
+    let values = [("name", "Ada"), ("name", "Grace"), ("name", "Mary")];
+    let skipped = editor.set_field_values(&values).expect("each is taken");
+    let undrawn: Vec<ObjRef> = skipped.iter().map(|widget| widget.widget).collect();
+    assert_eq!(undrawn, [ObjRef::new(12, 0)]);
+    assert_eq!(
+        value_of(&reopen(&editor, WriteMode::Rewrite), "name"),
+        "Mary"
+    );
+
+    let mut editor = DocumentEditor::new(a_form_with_buttons());
+    let values = ["blue", "Off", "red"].map(|state| ("colour", state));
+    assert_eq!(editor.set_field_values(&values), Ok(Vec::new()));
+    let saved = reopen(&editor, WriteMode::Rewrite);
+    assert_eq!(value_of(&saved, "colour"), "red");
+}
+
+/// Each value for a field that is given several is one it takes, or none of them is written:
+/// the first that is refused is told, whether or not another comes after it.
+#[test]
+fn each_of_several_values_for_a_field_is_one_it_takes() {
+    let refused = [
+        (vec![("short", "far too long"), ("short", "abcd")], "short"),
+        (vec![("colour", "green"), ("colour", "blue")], "colour"),
+        (vec![("colour", ""), ("colour", "blue")], "colour"),
+        (vec![("colour", "red"), ("colour", "green")], "colour"),
+        (vec![("agree", "On"), ("agree", "Off")], "agree"),
+        (
+            vec![("short", "ab"), ("agree", "On"), ("short", "too long")],
+            "agree",
+        ),
+    ];
+    for (values, field) in refused {
+        let mut editor = DocumentEditor::new(a_form_with_buttons());
+        let rejection = editor.set_field_values(&values).expect_err(field);
+        let expected = (field, FillError::ValueRefused);
+        assert_eq!((rejection.field.as_str(), rejection.reason), expected);
+        assert!(!editor.is_dirty(), "{values:?}");
+    }
+    let mut editor = DocumentEditor::new(a_form_with_buttons());
+    let values = [("colour", "blue"), ("colour", "red")];
+    let rejection = editor.set_calculated_values(&values);
+    let rejection = rejection.expect_err("a calculation sets no button");
+    assert_eq!(rejection.reason, FillError::ValueRefused);
+}
+
 /// A damaged widget is reported, not refused, so a multi-field calculation
 /// over a file with one broken annotation still applies — and still says which
 /// annotation it could not draw.

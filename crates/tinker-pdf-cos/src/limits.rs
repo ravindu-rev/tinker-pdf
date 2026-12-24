@@ -26,6 +26,15 @@ pub const MAX_NAME_LEN: usize = 4096;
 /// warning; the array itself still parses to its closing bracket.
 pub const MAX_ARRAY_LEN: usize = 1 << 20;
 
+/// Most elements a line dash pattern has (8.4.3.6) that a dictionary states: a graphics
+/// state parameter dictionary's `/D` (8.4.5) and the border of an annotation (12.5.4). A
+/// longer one is read as no pattern.
+///
+/// Any number of dictionaries may refer to one array, and each copy of the graphics state
+/// holds a pattern of its own, as each look drawn for an annotation writes one, so a long
+/// array would be held and written as often as that. A drawn line has a few elements.
+pub const MAX_DASH_ELEMENTS: usize = 512;
+
 /// Maximum entries retained in one dictionary, well above the largest
 /// real-world dictionaries (merged-document resource dictionaries are the
 /// biggest, in the hundreds). It also bounds insertion cost: keys are unique,

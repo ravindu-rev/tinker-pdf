@@ -69,7 +69,7 @@ impl<'d> Caption<'d> {
             Some(b"Top") => true,
             Some(_) => return Err(Malformed),
         };
-        let moved = match numbers_of(doc, annotation, b"CO")?.as_deref() {
+        let moved = match numbers_of(doc, annotation, b"CO", 2)?.as_deref() {
             None => (0.0, 0.0),
             Some(&[across, up]) => (across, up),
             Some(_) => return Err(Malformed),

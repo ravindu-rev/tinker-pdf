@@ -1,6 +1,7 @@
 //! Creating, filling, resetting and recalculating interactive form fields
 //! (12.7).
 
+use std::borrow::Cow;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
@@ -64,6 +65,21 @@ enum Writer {
     /// A calculate action the document itself carries.
     Calculation,
 }
+
+/// What a field is given ([`DocumentEditor::give`]).
+#[doc(hidden)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Given<'v> {
+    /// A text, or the name of a button's state ([`DocumentEditor::fill_field`]).
+    Value(Cow<'v, str>),
+    /// Those of a choice field's options that are at these places
+    /// ([`DocumentEditor::select_options`]).
+    Options(Vec<usize>),
+}
+
+/// The states that the widgets of buttons have looks for, of each field together, and
+/// `None` for one with a widget that is no dictionary.
+type States = HashMap<ObjRef, Option<HashSet<Name>>>;
 
 /// Which field refused, and why (ruling 10: a warning names its object).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -286,15 +302,81 @@ impl DocumentEditor {
         self.write_in(&field.ok_or(FillError::NoSuchField)?, value, writer)
     }
 
-    /// [`DocumentEditor::fill_field`] of `field`, one of [`DocumentEditor::fields`], for a
-    /// caller that has them and fills many: each is looked for among all of them otherwise.
+    /// [`DocumentEditor::fill_field`] of `field`, one of [`DocumentEditor::fields`], or
+    /// [`DocumentEditor::select_options`] of it, for a caller that has them and fills many:
+    /// each is looked for among all of them otherwise.
     #[doc(hidden)]
-    pub fn fill_in(
+    pub fn give(
         &mut self,
         field: &form::Field,
-        value: &str,
+        given: &Given<'_>,
     ) -> Result<Vec<SkippedWidget>, FillError> {
-        self.write_in(field, value, Writer::User)
+        self.write_given(field, given, Writer::User)
+    }
+
+    fn write_given(
+        &mut self,
+        field: &form::Field,
+        given: &Given<'_>,
+        writer: Writer,
+    ) -> Result<Vec<SkippedWidget>, FillError> {
+        match given {
+            Given::Value(value) => self.write_in(field, value, writer),
+            Given::Options(places) => self.select_in(field, places),
+        }
+    }
+
+    /// What [`DocumentEditor::write_given`] would refuse, with nothing written and nothing
+    /// drawn. `states` has what is read of a button for it, once for all it is asked of one.
+    fn check_given(
+        &self,
+        field: &form::Field,
+        given: &Given<'_>,
+        writer: Writer,
+        states: &mut States,
+    ) -> Result<(), FillError> {
+        let is_taken = match given {
+            Given::Options(places) => is_selectable(field, &in_order(places)),
+            Given::Value(value) if writer == Writer::User && is_ticked(field) => {
+                if field.is_read_only() || value.is_empty() {
+                    return Err(FillError::ValueRefused);
+                }
+                let read = || self.states_offered(field);
+                let offered = states.entry(field.reference).or_insert_with(read);
+                let offered = offered.as_ref().ok_or(FillError::FieldUnreadable)?;
+                **value == *"Off" || offered.contains(&self.intern(value.as_bytes()))
+            }
+            Given::Value(value) => takes(field, value, writer),
+        };
+        if !is_taken {
+            return Err(FillError::ValueRefused);
+        }
+        let is_there = self.reading(field.reference, |_| ());
+        is_there.ok_or(FillError::FieldUnreadable)
+    }
+
+    /// The states that the widgets of `field`, a button, have looks for, together; `None`
+    /// where one of them is no dictionary. Looks that several widgets share are read once.
+    fn states_offered(&self, field: &form::Field) -> Option<HashSet<Name>> {
+        let (ap, n) = (self.intern(b"AP"), self.intern(b"N"));
+        let mut states = HashSet::new();
+        let mut read = HashSet::new();
+        for widget in &field.widgets {
+            self.reading(*widget, |widget| {
+                let mut unread = |value: &&Object| value.as_objref().is_none_or(|r| read.insert(r));
+                let Some(looks) = widget.get(ap).filter(&mut unread) else {
+                    return;
+                };
+                let looks = self.resolve(looks);
+                let normal = looks.as_dict().and_then(|looks| looks.get(n));
+                let normal = normal
+                    .filter(&mut unread)
+                    .map(|normal| self.resolve(normal));
+                let offered = normal.as_deref().and_then(Object::as_dict);
+                states.extend(offered.into_iter().flatten().map(|(state, _)| *state));
+            })?;
+        }
+        Some(states)
     }
 
     /// The state that `field`, a check box, has where it is on (12.7.4.2.3): the one of its
@@ -313,19 +395,10 @@ impl DocumentEditor {
         value: &str,
         writer: Writer,
     ) -> Result<Vec<SkippedWidget>, FillError> {
-        if writer == Writer::User
-            && matches!(
-                field.kind,
-                form::FieldKind::Checkbox | form::FieldKind::Radio
-            )
-        {
+        if writer == Writer::User && is_ticked(field) {
             return self.write_button(field, value);
         }
-        let allowed = match writer {
-            Writer::User => fill::accepts(field, value),
-            Writer::Calculation => fill::accepts_value(field, value),
-        };
-        if !allowed {
+        if !takes(field, value, writer) {
             return Err(FillError::ValueRefused);
         }
         let option = field.option_of(value).filter(|_| field.kind.is_choice());
@@ -423,22 +496,14 @@ impl DocumentEditor {
         self.select_in(&field.ok_or(FillError::NoSuchField)?, options)
     }
 
-    /// [`DocumentEditor::select_options`] of `field`, one of [`DocumentEditor::fields`], as
-    /// [`DocumentEditor::fill_in`] fills one.
-    #[doc(hidden)]
-    pub fn select_in(
+    /// [`DocumentEditor::select_options`] of a field that is at hand.
+    fn select_in(
         &mut self,
         field: &form::Field,
         options: &[usize],
     ) -> Result<Vec<SkippedWidget>, FillError> {
         let selected = in_order(options);
-        let most = if field.flags & flags::MULTI_SELECT != 0 {
-            field.options.len()
-        } else {
-            1
-        };
-        let is_there = selected.iter().all(|at| *at < field.options.len());
-        if !field.kind.is_choice() || field.is_read_only() || !is_there || selected.len() > most {
+        if !is_selectable(field, &selected) {
             return Err(FillError::ValueRefused);
         }
         self.write_selection(field.clone(), selected)
@@ -586,6 +651,10 @@ impl DocumentEditor {
     /// fields and fails on the fourth must not leave a document whose totals
     /// disagree with its inputs, which is the worst outcome a form has.
     ///
+    /// Of several values for one field the last stays, and each of the others has
+    /// to be one that it takes. The fields are read once for all of the values, and
+    /// each is written and drawn once.
+    ///
     /// `Ok` carries every widget that could not be drawn, across all the
     /// fields, in the order they were given — see
     /// [`DocumentEditor::fill_field`] for why that is a report rather than a
@@ -622,21 +691,56 @@ impl DocumentEditor {
         values: &[(&str, &str)],
         writer: Writer,
     ) -> Result<Vec<SkippedWidget>, FillRejection> {
+        let given =
+            |_: &DocumentEditor, _: &form::Field, value| Ok(Given::Value(Cow::Borrowed(value)));
+        self.write_all(values, writer, given)
+    }
+
+    /// [`DocumentEditor::set_field_values`] of values that are not all texts: each is what
+    /// `given` has for the field it is of.
+    #[doc(hidden)]
+    pub fn give_all<'v, V: Copy>(
+        &mut self,
+        values: &[(&str, V)],
+        given: impl Fn(&DocumentEditor, &form::Field, V) -> Result<Given<'v>, FillError>,
+    ) -> Result<Vec<SkippedWidget>, FillRejection> {
+        self.write_all(values, Writer::User, given)
+    }
+
+    /// Gives the fields of these names these values, all of them or none. Of several for one
+    /// field the last stays, and each of the others has to be one that it takes.
+    ///
+    /// The fields are read once for all of the values, and each is written and drawn once.
+    fn write_all<'v, V: Copy>(
+        &mut self,
+        values: &[(&str, V)],
+        writer: Writer,
+        given: impl Fn(&DocumentEditor, &form::Field, V) -> Result<Given<'v>, FillError>,
+    ) -> Result<Vec<SkippedWidget>, FillRejection> {
+        let last: HashMap<&str, usize> = values
+            .iter()
+            .enumerate()
+            .map(|(at, (name, _))| (*name, at))
+            .collect();
         self.transaction(|tx| {
-            // Looked up once for all of them.
             let fields = tx.fields();
             let mut named = HashMap::new();
             for field in &fields {
                 // The first of a name is the one it addresses.
-                named.entry(field.name.as_str()).or_insert(Some(field));
+                named.entry(field.name.as_str()).or_insert(field);
             }
+            let mut states = States::new();
             let mut skipped = Vec::new();
-            for (name, value) in values {
-                // One that is there twice is read again as the first left it.
-                let written = match named.insert(*name, None) {
-                    Some(Some(field)) => tx.write_in(field, value, writer),
-                    _ => tx.write_field(name, value, writer),
-                };
+            for (at, (name, value)) in values.iter().enumerate() {
+                let field = named.get(name).ok_or(FillError::NoSuchField);
+                let written = field.and_then(|field| {
+                    let given = given(tx, field, *value)?;
+                    if last.get(name) == Some(&at) {
+                        return tx.write_given(field, &given, writer);
+                    }
+                    tx.check_given(field, &given, writer, &mut states)?;
+                    Ok(Vec::new())
+                });
                 skipped.extend(written.map_err(|reason| FillRejection {
                     field: (*name).to_string(),
                     reason,
@@ -1701,6 +1805,34 @@ struct Placement<'a> {
 /// A place among the options of a choice field, as its dictionary has it.
 fn place_object(at: usize) -> Object {
     Object::Int(i64::try_from(at).unwrap_or(i64::MAX))
+}
+
+/// Whether `field` is a check box or a radio group, which a user gives a state.
+fn is_ticked(field: &form::Field) -> bool {
+    matches!(
+        field.kind,
+        form::FieldKind::Checkbox | form::FieldKind::Radio
+    )
+}
+
+/// Whether `field` takes the text `value` from `writer`.
+fn takes(field: &form::Field, value: &str, writer: Writer) -> bool {
+    match writer {
+        Writer::User => fill::accepts(field, value),
+        Writer::Calculation => fill::accepts_value(field, value),
+    }
+}
+
+/// Whether a user may select the options of `field` that are at `places`, each once in
+/// ascending order.
+fn is_selectable(field: &form::Field, places: &[usize]) -> bool {
+    let most = if field.flags & flags::MULTI_SELECT != 0 {
+        field.options.len()
+    } else {
+        1
+    };
+    let are_there = places.iter().all(|at| *at < field.options.len());
+    field.kind.is_choice() && !field.is_read_only() && are_there && places.len() <= most
 }
 
 /// `places` in ascending order, each once.

@@ -6359,13 +6359,6 @@ impl FontSource for PageResources {
     }
 }
 
-/// The most elements a `/D` dash array may hold: `d` reads its operands off a
-/// stack of 512 tokens, which holds the brackets, the phase and 509 numbers,
-/// and a longer array never reaches it. A dictionary is held to the same
-/// bound, so it cannot put an array into every state copy that no content
-/// stream could.
-const MAX_DASH_ELEMENTS: usize = 509;
-
 impl PageResources {
     /// A graphics state parameter dictionary (8.4.5, Table 58, and ISO
     /// 32000-2's `/UseBlackPtComp`), read once: each key's value where it
@@ -6458,7 +6451,8 @@ impl PageResources {
     }
 
     /// `/D`, `[dashArray dashPhase]`: the numbers as written, for the check
-    /// `d` makes; anything `d` could not have been handed is absent.
+    /// `d` makes; anything `d` could not have been handed is absent, and so is
+    /// an array of more than [`limits::MAX_DASH_ELEMENTS`].
     fn dash(&self, value: &Object) -> Option<(Vec<f64>, f64)> {
         let [array, phase] = value.as_array()? else {
             return None;
@@ -6466,7 +6460,7 @@ impl PageResources {
         let phase = read_resolved(&self.doc, phase, Object::as_number)?;
         let dashes = read_resolved(&self.doc, array, |array| {
             let array = array.as_array()?;
-            if array.len() > MAX_DASH_ELEMENTS {
+            if array.len() > limits::MAX_DASH_ELEMENTS {
                 return None;
             }
             array

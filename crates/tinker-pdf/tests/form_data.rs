@@ -40,8 +40,8 @@ use tinker_pdf::form_data::{
     apply, read_fdf, read_xfdf, FieldData, FormData, FormDataError, FormDataWarning,
 };
 use tinker_pdf::{
-    Document, FieldValue, FillError, NewField, NewFieldKind, RadioButton, Rect, WriteMode,
-    WriteOptions,
+    field_flags, ChoiceOption, Document, FieldValue, FillError, NewField, NewFieldKind,
+    RadioButton, Rect, WriteMode, WriteOptions,
 };
 
 mod written_support;
@@ -555,6 +555,78 @@ fn an_import_the_form_will_not_take_writes_nothing() {
     let refusal = apply(&mut editor, &off_state).expect_err("the box is /On");
     assert_eq!(refusal.reason, FillError::ValueRefused);
     assert!(!editor.is_dirty());
+}
+
+/// Of several values for one field the last stays, whatever they are, and each of the others
+/// is one that the field takes, or none is written.
+#[test]
+fn of_several_values_for_a_field_the_last_is_imported() {
+    let document = Document::open(testdata("form-fields.pdf")).expect("opens");
+    let mut blank = document.editor();
+    let days = [("Monday", "mon"), ("Tuesday", "tue"), ("Friday", "fri")];
+    let mut days = NewField::new(
+        "days",
+        NewFieldKind::ListBox {
+            page: 0,
+            rect: Rect {
+                x0: 300.0,
+                y0: 300.0,
+                x1: 400.0,
+                y1: 360.0,
+            },
+            options: days
+                .map(|(text, export)| ChoiceOption {
+                    text: text.to_owned(),
+                    export: Some(export.to_owned()),
+                })
+                .to_vec(),
+            selected: Vec::new(),
+            top: 0,
+        },
+    );
+    days.flags = field_flags::MULTI_SELECT;
+    blank.add_field(&days).expect("created");
+    let checkpoint = blank.checkpoint();
+
+    let several = |values: &[&str]| FieldValue::Many(values.iter().map(|v| (*v).into()).collect());
+    let of = |fields: Vec<(&str, FieldValue)>| FormData {
+        fields: fields.into_iter().map(|(n, v)| entry(n, v)).collect(),
+        ..FormData::default()
+    };
+    let data = of(vec![
+        ("notes", text("first")),
+        ("agree", state("Off")),
+        ("days", several(&["mon", "fri"])),
+        ("notes", FieldValue::None),
+        ("agree", state("On")),
+        ("notes", text("last")),
+        ("days", text("tue")),
+    ]);
+    assert_eq!(apply(&mut blank, &data), Ok(Vec::new()));
+    let after = blank.fields();
+    let field = |name: &str| after.iter().find(|field| field.name == name);
+    let value = |name: &str| field(name).map(|field| &field.value);
+    assert_eq!(value("notes"), Some(&text("last")));
+    assert_eq!(value("agree"), Some(&state("On")));
+    assert_eq!(field("days").map(|days| &days.selected[..]), Some(&[1][..]));
+
+    blank.restore(&checkpoint);
+    let before = values(&blank.fields());
+    for (name, refused, taken) in [
+        ("notes", several(&["a", "b"]), text("last")),
+        ("agree", state("Yes"), state("On")),
+        ("days", several(&["mon", "sun"]), text("tue")),
+    ] {
+        let data = of(vec![
+            ("notes", text("fine")),
+            (name, refused),
+            (name, taken),
+        ]);
+        let refusal = apply(&mut blank, &data).expect_err(name);
+        assert_eq!(refusal.field, name);
+        assert_eq!(refusal.reason, FillError::ValueRefused, "{name}");
+        assert_eq!(values(&blank.fields()), before, "{name}");
+    }
 }
 
 /// A control character XML 1.0 cannot carry is refused by name, not dropped.

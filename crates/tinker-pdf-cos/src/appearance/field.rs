@@ -266,7 +266,7 @@ fn at_the_origin(rect: Rect) -> Rect {
 /// three for an RGB one or four for a CMYK one. `None` where there is none, which an empty
 /// one says too.
 pub(crate) fn colour_in(doc: &dyn Resolve, looks: &Dict, key: &[u8]) -> Option<Vec<f64>> {
-    let components = numbers_of(doc, looks, key).ok().flatten()?;
+    let components = numbers_of(doc, looks, key, 4).ok().flatten()?;
     rgb_of(&components)?;
     Some(components.iter().map(|v| v.clamp(0.0, 1.0)).collect())
 }

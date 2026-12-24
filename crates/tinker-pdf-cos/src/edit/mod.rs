@@ -70,7 +70,7 @@ mod unstamp;
 mod view;
 
 pub use forms::{
-    AddFieldError, AddFieldRejection, ChoiceOption, FillError, FillRejection, NewField,
+    AddFieldError, AddFieldRejection, ChoiceOption, FillError, FillRejection, Given, NewField,
     NewFieldKind, RadioButton, SkippedWidget, WidgetDefect,
 };
 
@@ -180,10 +180,8 @@ pub struct DocumentEditor {
     /// The objects this editor drew annotations' looks in, for a later look of the same
     /// annotation to be written over.
     drawings: looks::Drawings,
-    /// The page each annotation was on when the pages were last looked through for one.
-    /// A hint, which is looked at before it is believed, and so is no edit and is not
-    /// restored by a rollback.
-    whereabouts: HashMap<u32, ObjRef>,
+    /// Which page has which annotation, as far as was asked.
+    whereabouts: threads::Whereabouts,
     /// The objects this editor wrote segments in that JBIG2 images share
     /// ([`DocumentEditor::add_image`]). A hint of the same kind.
     segments: Vec<u32>,
@@ -303,7 +301,7 @@ impl DocumentEditor {
             copies: BTreeMap::new(),
             grafted: HashMap::new(),
             drawings: looks::Drawings::default(),
-            whereabouts: HashMap::new(),
+            whereabouts: threads::Whereabouts::default(),
             segments: Vec::new(),
             work: None,
             revision: 0,

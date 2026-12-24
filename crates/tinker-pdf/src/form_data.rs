@@ -73,7 +73,7 @@ use std::sync::Arc;
 
 use tinker_pdf_cos::{
     decode_text_string, encode_text_string, limits, CosDocument, DocumentEditor, Field, FieldKind,
-    FieldValue, FillError, FillRejection, Name, Object, PdfString, SkippedWidget,
+    FieldValue, FillError, FillRejection, Given, Name, Object, PdfString, SkippedWidget,
 };
 // 7.3.5's one spelling of a name, for the content streams the colour glyphs
 // write as for the FDF values here.
@@ -655,7 +655,8 @@ pub(crate) fn value_cost(value: &FieldValue) -> usize {
 /// field has the options selected that the values are the export values of, or
 /// the texts: all of them, or none for an empty list
 /// ([`DocumentEditor::select_options`]). A field the data names with no value is
-/// left alone.
+/// left alone. Of several values for one field the last stays, and each of the
+/// others has to be one that it takes.
 ///
 /// # Errors
 ///
@@ -684,58 +685,39 @@ pub(crate) fn put_all<'d>(
     values: impl Iterator<Item = (&'d str, &'d FieldValue)>,
     read: for<'v> fn(&DocumentEditor, &Field, &'v FieldValue) -> Cow<'v, FieldValue>,
 ) -> Result<Vec<SkippedWidget>, FillRejection> {
-    editor.transaction(|editor| {
-        let fields = editor.fields();
-        let mut named: HashMap<&str, &Field> = HashMap::new();
-        for field in &fields {
-            // The first of a name is the one it addresses.
-            named.entry(&field.name).or_insert(field);
+    let values = values.filter(|(_, value)| !matches!(value, FieldValue::None));
+    let values: Vec<(&str, &FieldValue)> = values.collect();
+    editor.give_all(&values, |editor, field, value| {
+        if field.name.is_empty() {
+            return Err(FillError::NoSuchField);
         }
-        let mut given = HashSet::new();
-        let mut skipped = Vec::new();
-        for (name, value) in values {
-            if matches!(value, FieldValue::None) {
-                continue;
-            }
-            let field = named.get(name).filter(|_| !name.is_empty());
-            let filled = field.ok_or(FillError::NoSuchField).and_then(|field| {
-                // One that is there twice is read again, as the first has left it.
-                let again = (!given.insert(name))
-                    .then(|| editor.fields().into_iter().find(|field| field.name == name))
-                    .flatten();
-                let field = again.as_ref().unwrap_or(field);
-                let value = read(editor, field, value);
-                put_in(editor, field, &value)
-            });
-            skipped.extend(filled.map_err(|reason| FillRejection {
-                field: name.to_owned(),
-                reason,
-            })?);
-        }
-        Ok(skipped)
+        given(field, read(editor, field, value))
     })
 }
 
-/// Gives `field`, one of `editor`'s, a value of a form data file: of a choice field the
-/// options that are exported as it, where all of it are.
-pub(crate) fn put_in(
-    editor: &mut DocumentEditor,
-    field: &Field,
-    value: &FieldValue,
-) -> Result<Vec<SkippedWidget>, FillError> {
-    let values = match value {
-        FieldValue::Text(text) | FieldValue::State(text) => std::slice::from_ref(text),
-        FieldValue::Many(values) => values.as_slice(),
-        _ => return Ok(Vec::new()),
+/// What `value`, one of a form data file, gives `field`: of a choice field the options that
+/// are exported as it, where all of it are.
+pub(crate) fn given<'v>(field: &Field, value: Cow<'v, FieldValue>) -> Result<Given<'v>, FillError> {
+    let texts: Cow<'v, [String]> = match value {
+        Cow::Borrowed(FieldValue::Text(text) | FieldValue::State(text)) => {
+            Cow::Borrowed(std::slice::from_ref(text))
+        }
+        Cow::Borrowed(FieldValue::Many(texts)) => Cow::Borrowed(texts),
+        Cow::Owned(FieldValue::Text(text) | FieldValue::State(text)) => Cow::Owned(vec![text]),
+        Cow::Owned(FieldValue::Many(texts)) => Cow::Owned(texts),
+        Cow::Borrowed(FieldValue::None) | Cow::Owned(FieldValue::None) => {
+            return Err(FillError::ValueRefused)
+        }
     };
     if matches!(field.kind, FieldKind::ComboBox | FieldKind::ListBox) {
-        let places = values.iter().map(|value| field.option_exported_as(value));
+        let places = texts.iter().map(|text| field.option_exported_as(text));
         if let Some(places) = places.collect::<Option<Vec<usize>>>() {
-            return editor.select_in(field, &places);
+            return Ok(Given::Options(places));
         }
     }
-    match values {
-        [value] => editor.fill_in(field, value),
+    match texts {
+        Cow::Borrowed([text]) => Ok(Given::Value(Cow::Borrowed(text))),
+        Cow::Owned(mut texts) if texts.len() == 1 => Ok(Given::Value(Cow::Owned(texts.remove(0)))),
         _ => Err(FillError::ValueRefused),
     }
 }

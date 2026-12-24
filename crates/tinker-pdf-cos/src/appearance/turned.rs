@@ -198,7 +198,7 @@ impl Turned {
     pub(crate) fn upright(&self, doc: &dyn Resolve, annotation: &Dict) -> Dict {
         let mut upright = annotation.clone();
         upright.insert(doc.intern(b"Rect"), corners(self.rect));
-        let callout = numbers_of(doc, annotation, b"CL").ok().flatten();
+        let callout = numbers_of(doc, annotation, b"CL", 6).ok().flatten();
         if let Some(points) = callout.and_then(|line| points_of(&line).ok()) {
             let back = self.undone().matrix();
             let points = points.into_iter().map(|point| apply(back, point));
@@ -254,7 +254,7 @@ fn turned_inside(inside: Inside, quarters: usize, from: Rect, to: Rect) -> Insid
 
 /// Writes the `/RD` of `dict` as `turn` makes it.
 fn state_inside(doc: &dyn Resolve, dict: &mut Dict, turn: impl FnOnce(Inside) -> Inside) {
-    let inside = numbers_of(doc, dict, b"RD").ok().flatten();
+    let inside = numbers_of(doc, dict, b"RD", 4).ok().flatten();
     if let Some(inside) = inside.and_then(|inside| Inside::try_from(inside).ok()) {
         let inside = turn(inside);
         if inside.into_iter().all(sane) {

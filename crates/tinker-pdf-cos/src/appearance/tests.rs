@@ -611,6 +611,28 @@ fn a_malformed_entry_declines_the_appearance() {
     }
 }
 
+/// A dash pattern has as many elements as one is read to have, whether `/BS` or `/Border`
+/// states it, and one that has more is no pattern.
+#[test]
+fn a_dash_pattern_is_as_long_as_one_is_read_to_be() {
+    let doc = doc();
+    let stated: [fn(&str) -> String; 2] = [
+        |dash| format!("/BS << /S /D /D [{dash}] >>"),
+        |dash| format!("/Border [0 0 1 [{dash}]]"),
+    ];
+    for stated in stated {
+        let square = |elements: usize| {
+            let border = stated("1 ".repeat(elements).trim_end());
+            let square = format!("<< /Subtype /Square /Rect [0 0 100 100] /C [1 0 0] {border} >>");
+            content_of(&doc, &square)
+        };
+        let most = crate::limits::MAX_DASH_ELEMENTS;
+        let pattern = format!("[{}] 0 d\n", "1 ".repeat(most).trim_end());
+        assert!(square(most).is_some_and(|drawn| drawn.contains(&pattern)));
+        assert_eq!(square(most + 1), None);
+    }
+}
+
 /// Figure 60: leader lines move the line proper off `/L`, and its
 /// endings go with it — at the line proper's ends, not at `/L`'s points.
 /// `/LL 20` from a line travelling east is clockwise of it, down, so the

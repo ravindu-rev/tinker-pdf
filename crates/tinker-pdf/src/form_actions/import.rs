@@ -3,12 +3,13 @@
 //!
 //! Feature documentation: `docs/features/forms.md`.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use tinker_pdf_cos::{DocumentEditor, Field, FieldValue, FillRejection, ObjRef, SkippedWidget};
 
 use crate::field_flags;
-use crate::form_data::{put_in, read_fdf, FormDataError, FormDataWarning};
+use crate::form_data::{given, read_fdf, FormDataError, FormDataWarning};
 
 /// What an import has done to a form ([`import_data`]).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -76,9 +77,11 @@ pub fn import_data(
         ..ImportedData::default()
     };
     let has_value = |value: &FieldValue| !matches!(value, FieldValue::None);
-    let given = data.fields.iter().enumerate();
-    let given = given.filter(|(_, field)| has_value(&field.value));
-    let last: HashMap<&str, usize> = given.map(|(at, field)| (field.name.as_str(), at)).collect();
+    let stated = data.fields.iter().enumerate();
+    let stated = stated.filter(|(_, field)| has_value(&field.value));
+    let last: HashMap<&str, usize> = stated
+        .map(|(at, field)| (field.name.as_str(), at))
+        .collect();
 
     let fields = editor.fields();
     let mut named: HashMap<&str, &Field> = HashMap::new();
@@ -86,23 +89,24 @@ pub fn import_data(
         // The first of a name is the one it addresses.
         named.entry(&field.name).or_insert(field);
     }
-    for (at, given) in data.fields.iter().enumerate() {
-        if last.get(given.name.as_str()) != Some(&at) {
+    for (at, stated) in data.fields.iter().enumerate() {
+        if last.get(stated.name.as_str()) != Some(&at) {
             continue;
         }
-        let Some(field) = named.get(given.name.as_str()) else {
-            done.missing.push(given.name.clone());
+        let Some(field) = named.get(stated.name.as_str()) else {
+            done.missing.push(stated.name.clone());
             continue;
         };
         let mut field = Field::clone(field);
         field.flags &= !field_flags::READ_ONLY;
-        match put_in(editor, &field, &given.value) {
+        let value = given(&field, Cow::Borrowed(&stated.value));
+        match value.and_then(|value| editor.give(&field, &value)) {
             Ok(skipped) => {
                 done.filled.push(field.reference);
                 done.skipped.extend(skipped);
             }
             Err(reason) => done.refused.push(FillRejection {
-                field: given.name.clone(),
+                field: stated.name.clone(),
                 reason,
             }),
         }

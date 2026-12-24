@@ -181,7 +181,7 @@ impl Intent {
 /// [`Malformed`]: a `/CL` that is not four or six finite numbers, and an `/LE`
 /// that is not a name Table 176 lists.
 fn callout_of(doc: &dyn Resolve, annotation: &Dict) -> Entry<(Track, Ending)> {
-    let Some(numbers) = numbers_of(doc, annotation, b"CL")? else {
+    let Some(numbers) = numbers_of(doc, annotation, b"CL", 6)? else {
         return Ok(None);
     };
     if !matches!(numbers.len(), 4 | 6) {

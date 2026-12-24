@@ -221,7 +221,7 @@ impl DocumentEditor {
         dict.insert(self.intern(b"Annots"), Object::Array(list));
         self.put(reference, Object::Dict(dict));
         for annotation in &added {
-            self.whereabouts.insert(annotation.num, reference);
+            self.whereabouts.note(*annotation, reference);
         }
         Some(added)
     }

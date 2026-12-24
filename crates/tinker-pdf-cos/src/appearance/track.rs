@@ -3,7 +3,7 @@
 //! which stands in for them where there is one (12.5.6.9, 12.5.6.13).
 
 use crate::object::Dict;
-use crate::resolve::Resolve;
+use crate::resolve::{behind, Resolve};
 
 use super::entries::{items_in, numbers_in, Entry, Malformed};
 use super::extent::Extent;
@@ -70,8 +70,8 @@ impl Track {
         };
         let mut start = None;
         let mut steps = Vec::with_capacity(items.len().saturating_sub(1));
-        for item in &items {
-            let operands = numbers_in(doc, &doc.resolve(item))?;
+        for item in items.iter() {
+            let operands = behind(doc, item, |item| numbers_in(doc, item, 6))?;
             match (start, operands.as_slice()) {
                 (None, &[x, y]) => start = Some((x, y)),
                 (Some(_), &[x, y]) => steps.push(Step::Line((x, y))),

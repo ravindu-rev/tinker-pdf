@@ -33,7 +33,7 @@
 //!   longer.
 
 use std::cell::Cell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use super::save::refs_in;
@@ -200,7 +200,7 @@ impl DocumentEditor {
             copies: self.copies.clone(),
             grafted: self.grafted.clone(),
             drawings: self.drawings.clone(),
-            whereabouts: HashMap::new(),
+            whereabouts: super::threads::Whereabouts::default(),
             segments: Vec::new(),
             work: self.work.clone(),
             revision: self.revision,

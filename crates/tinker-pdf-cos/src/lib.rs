@@ -147,6 +147,8 @@ pub use calc::{
 pub use decrypt::{CryptFilterParams, Decryptor, EncryptParams, IdentityDecryptor};
 pub use dest::{links, Action, DestKind, Destination, Link, Resolver};
 pub use doc::{CosDocument, CosError, FullOpen, LadderLevel, OpenError, Reopened};
+#[doc(hidden)]
+pub use edit::Given;
 pub use edit::{
     annot, AddFieldError, AddFieldRejection, ChoiceOption, DocumentEditor, EditCheckpoint,
     FillError, FillRejection, NewField, NewFieldKind, RadioButton, SkippedWidget, WidgetDefect,

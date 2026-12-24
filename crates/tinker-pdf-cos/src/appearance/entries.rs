@@ -2,13 +2,14 @@
 //! [`Malformed`].
 
 use std::collections::HashSet;
+use std::ops::Deref;
 use std::sync::Arc;
 
 use crate::build::BlendMode;
 use crate::limits;
 use crate::object::{Dict, ObjRef, Object};
 use crate::pages::Rect;
-use crate::resolve::Resolve;
+use crate::resolve::{behind, Resolve};
 
 use super::paint::Point;
 
@@ -70,32 +71,46 @@ pub(super) struct Malformed;
 /// or [`Malformed`].
 pub(super) type Entry<T> = Result<Option<T>, Malformed>;
 
-/// An entry that is an array of finite numbers, each element a number or a
-/// reference to one (7.3.10). An absent or null entry is `Ok(None)`; one
-/// that is not an array, or holds an element that is not a finite number
-/// within [`MAX_NUMBER`], is [`Malformed`].
-pub(super) fn numbers_of(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Entry<Vec<f64>> {
-    let value = doc.resolve_key(dict, doc.intern(key));
-    if value.is_null() {
+/// How many numbers a list has that its table gives no length, `/Vertices` and the like: as
+/// many as an array is read to have.
+pub(super) const ANY: usize = limits::MAX_ARRAY_LEN;
+
+/// An entry that is an array of at most `most` finite numbers, each element a
+/// number or a reference to one (7.3.10). An absent or null entry is `Ok(None)`;
+/// one that is not an array, has more elements, or holds one that is not a finite
+/// number within [`MAX_NUMBER`], is [`Malformed`].
+///
+/// Any number of annotations may refer to one array, so nothing is copied to be
+/// read, and nothing is read of one that is longer than its table has it.
+pub(super) fn numbers_of(
+    doc: &dyn Resolve,
+    dict: &Dict,
+    key: &[u8],
+    most: usize,
+) -> Entry<Vec<f64>> {
+    let Some(value) = dict.get(doc.intern(key)) else {
         return Ok(None);
-    }
-    numbers_in(doc, &value).map(Some)
+    };
+    behind(doc, value, |value| match value {
+        Object::Null => Ok(None),
+        value => numbers_in(doc, value, most).map(Some),
+    })
 }
 
-/// The numbers an array object holds, or [`Malformed`] when it is not an
-/// array or one of them is not a finite number within [`MAX_NUMBER`].
-pub(super) fn numbers_in(doc: &dyn Resolve, array: &Object) -> Result<Vec<f64>, Malformed> {
-    array
-        .as_array()
-        .ok_or(Malformed)?
-        .iter()
-        .map(|item| {
-            doc.resolve(item)
-                .as_number()
-                .filter(|v| sane(*v))
-                .ok_or(Malformed)
-        })
-        .collect()
+/// The numbers an array object holds, or [`Malformed`] when it is not an array of
+/// at most `most` elements or one of them is not a finite number within
+/// [`MAX_NUMBER`].
+pub(super) fn numbers_in(
+    doc: &dyn Resolve,
+    array: &Object,
+    most: usize,
+) -> Result<Vec<f64>, Malformed> {
+    let items = array.as_array().filter(|items| items.len() <= most);
+    let numbers = items.ok_or(Malformed)?.iter().map(|item| {
+        let number = behind(doc, item, Object::as_number);
+        number.filter(|v| sane(*v)).ok_or(Malformed)
+    });
+    numbers.collect()
 }
 
 /// A number entry: absent or null is `Ok(None)`, and anything but a finite
@@ -136,27 +151,71 @@ pub(super) fn text_in(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Entry<Strin
     Ok(Some(crate::decode_text_string(&string.bytes)))
 }
 
+/// A dictionary that an annotation has, or a stream's, as it lies where it is an object of
+/// its own: any number of them may refer to one.
+#[derive(Debug)]
+pub(super) struct HeldDict(Arc<Object>);
+
+impl HeldDict {
+    /// `value`, or [`Malformed`] where that is no dictionary and no stream.
+    pub(super) fn of(value: Arc<Object>) -> Result<HeldDict, Malformed> {
+        let is_one = value.as_dict().is_some();
+        is_one.then_some(HeldDict(value)).ok_or(Malformed)
+    }
+}
+
+impl Default for HeldDict {
+    fn default() -> HeldDict {
+        HeldDict(Arc::new(Object::Dict(Dict::new())))
+    }
+}
+
+impl Deref for HeldDict {
+    type Target = Dict;
+
+    fn deref(&self) -> &Dict {
+        static NONE: Dict = Dict::new();
+        self.0.as_dict().unwrap_or(&NONE)
+    }
+}
+
+/// An array that an annotation has, as [`HeldDict`] is a dictionary.
+#[derive(Debug)]
+pub(super) struct HeldArray(Arc<Object>);
+
+impl Default for HeldArray {
+    fn default() -> HeldArray {
+        HeldArray(Arc::new(Object::Array(Vec::new())))
+    }
+}
+
+impl Deref for HeldArray {
+    type Target = [Object];
+
+    fn deref(&self) -> &[Object] {
+        self.0.as_array().unwrap_or_default()
+    }
+}
+
 /// A dictionary entry, or a stream's dictionary: absent or null is `Ok(None)`,
 /// and anything else is [`Malformed`].
-pub(super) fn dict_in(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Entry<Dict> {
+pub(super) fn dict_in(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Entry<HeldDict> {
     let value = doc.resolve_key(dict, doc.intern(key));
     if value.is_null() {
         return Ok(None);
     }
-    value.as_dict().cloned().map(Some).ok_or(Malformed)
+    HeldDict::of(value).map(Some)
 }
 
 /// An array entry's elements as they stand there: absent or null is
 /// `Ok(None)`, and anything but an array is [`Malformed`].
-pub(super) fn items_in(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Entry<Vec<Object>> {
+pub(super) fn items_in(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Entry<HeldArray> {
     let value = doc.resolve_key(dict, doc.intern(key));
     if value.is_null() {
         return Ok(None);
     }
-    value
-        .as_array()
-        .map(|items| Some(items.to_vec()))
-        .ok_or(Malformed)
+    let is_one = value.as_array().is_some();
+    is_one.then_some(Some(HeldArray(value))).ok_or(Malformed)
 }
 
 /// What `item` of an array is, wherever that is: followed through each reference there is
@@ -201,7 +260,7 @@ pub(super) fn flag_in(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Result<bool
 /// an array of none, one, three or four finite numbers. A component outside
 /// 0 to 1 is clamped into it, which is what a renderer handed it does.
 pub(super) fn color_of(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Entry<[f64; 3]> {
-    let Some(n) = numbers_of(doc, dict, key)? else {
+    let Some(n) = numbers_of(doc, dict, key, 4)? else {
         return Ok(None);
     };
     let n: Vec<f64> = n.iter().map(|v| v.clamp(0.0, 1.0)).collect();
@@ -273,7 +332,7 @@ pub(super) fn border_width(doc: &dyn Resolve, dict: &Dict) -> Result<f64, Malfor
     let (Some(head), true) = (items.get(..3), items.len() <= 4) else {
         return Err(Malformed);
     };
-    let head = numbers_in(doc, &Object::Array(head.to_vec()))?;
+    let head = numbers_in(doc, &Object::Array(head.to_vec()), 3)?;
     // /Border is [hradius vradius width], so the width is the third entry.
     match head.get(2) {
         Some(width) if *width >= 0.0 => Ok(*width),
@@ -305,7 +364,7 @@ pub(super) fn corner_radii(doc: &dyn Resolve, dict: &Dict) -> Result<(f64, f64),
         return Ok((0.0, 0.0));
     }
     let head = border.as_array().and_then(|items| items.get(..2));
-    match numbers_in(doc, &Object::Array(head.ok_or(Malformed)?.to_vec()))?.as_slice() {
+    match numbers_in(doc, &Object::Array(head.ok_or(Malformed)?.to_vec()), 2)?.as_slice() {
         &[across, up] => Ok((across, up)),
         _ => Err(Malformed),
     }
@@ -319,13 +378,13 @@ pub(super) fn corner_radii(doc: &dyn Resolve, dict: &Dict) -> Result<(f64, f64),
 /// [`Malformed`]: what [`style_name`] refuses, a `/Border` that is not an array,
 /// and a pattern 8.4.3.6 refuses — an element that is not a finite number, a
 /// negative one, or every one zero, which a viewer handed `[0 0] 0 d` draws as
-/// nothing at all.
+/// nothing at all — or one of more than [`limits::MAX_DASH_ELEMENTS`].
 pub(super) fn dash_of(doc: &dyn Resolve, dict: &Dict) -> Entry<Vec<f64>> {
     let pattern = if let Some(style) = dict_in(doc, dict, b"BS")? {
         if style_name(doc, dict)?.as_deref() != Some(b"D") {
             return Ok(None);
         }
-        numbers_of(doc, &style, b"D")?.unwrap_or_else(|| vec![3.0])
+        numbers_of(doc, &style, b"D", limits::MAX_DASH_ELEMENTS)?.unwrap_or_else(|| vec![3.0])
     } else {
         let border = doc.resolve_key(dict, doc.intern(b"Border"));
         if border.is_null() {
@@ -333,7 +392,9 @@ pub(super) fn dash_of(doc: &dyn Resolve, dict: &Dict) -> Entry<Vec<f64>> {
         }
         match border.as_array().ok_or(Malformed)?.get(3) {
             None => return Ok(None),
-            Some(items) => numbers_in(doc, &doc.resolve(items))?,
+            Some(items) => behind(doc, items, |items| {
+                numbers_in(doc, items, limits::MAX_DASH_ELEMENTS)
+            })?,
         }
     };
     if pattern.is_empty() {
@@ -377,7 +438,7 @@ pub(super) fn opacity_of(doc: &dyn Resolve, dict: &Dict) -> Entry<(f64, f64)> {
 /// rectangle — is [`Malformed`], since the shape it puts somewhere is a
 /// guess at where its producer meant.
 pub(super) fn drawn_rect(doc: &dyn Resolve, dict: &Dict, rect: Rect) -> Result<Rect, Malformed> {
-    let Some(rd) = numbers_of(doc, dict, b"RD")? else {
+    let Some(rd) = numbers_of(doc, dict, b"RD", 4)? else {
         return Ok(rect);
     };
     let &[left, top, right, bottom] = rd.as_slice() else {
@@ -404,7 +465,7 @@ pub(super) fn drawn_rect(doc: &dyn Resolve, dict: &Dict, rect: Rect) -> Result<R
 /// them and this crate's own constructors do: the upper left, the upper right,
 /// the lower left and the lower right of the text it marks ([`by_rows`]).
 pub(super) fn quads_of(doc: &dyn Resolve, dict: &Dict) -> Result<Vec<[f64; 8]>, Malformed> {
-    let numbers = numbers_of(doc, dict, b"QuadPoints")?.unwrap_or_default();
+    let numbers = numbers_of(doc, dict, b"QuadPoints", ANY)?.unwrap_or_default();
     if numbers.len() % 8 != 0 {
         return Err(Malformed);
     }

@@ -4,6 +4,8 @@
 //! where its dictionary holds one, and a mark that says what plays there where
 //! it holds none.
 
+use std::sync::Arc;
+
 use crate::object::{Dict, Object};
 use crate::pages::Rect;
 use crate::resolve::Resolve;
@@ -11,7 +13,7 @@ use crate::resolve::Resolve;
 use super::border::Border;
 use super::entries::{
     color_at, color_or, dict_in, flag_in, items_in, name_of, numbers_of, sane, text_in, Entry,
-    Malformed,
+    HeldDict, Malformed,
 };
 use super::icons::{cube, play, speaker, Picture, UNITS};
 use super::paint::{boxed, contrast, op, set_up, Paint};
@@ -178,7 +180,7 @@ pub(super) fn movie(
 ) -> Option<()> {
     let movie = dict_in(doc, annotation, b"Movie").ok()?.unwrap_or_default();
     let clockwise = quarters_in(doc, &movie, b"Rotate").ok()?;
-    let aspect = match numbers_of(doc, &movie, b"Aspect").ok()?.as_deref() {
+    let aspect = match numbers_of(doc, &movie, b"Aspect", 2).ok()?.as_deref() {
         None => None,
         Some(&[width, height]) if width > 0.0 && height > 0.0 => Some((width, height)),
         Some(_) => return None,
@@ -256,7 +258,7 @@ impl Fit {
             Some(b"A") => false,
             Some(_) => return Err(Malformed),
         };
-        let share = match numbers_of(doc, &fit, b"A")?.as_deref() {
+        let share = match numbers_of(doc, &fit, b"A", 2)?.as_deref() {
             None => (0.5, 0.5),
             Some(&[left, under]) => {
                 let valid = (0.0..=1.0).contains(&left) && (0.0..=1.0).contains(&under);
@@ -299,12 +301,12 @@ pub(super) fn box_of(doc: &dyn Resolve, form: &Object) -> Result<Rect, Malformed
     if name_of(doc, dict, b"Subtype")?.as_deref() != Some(b"Form") {
         return Err(Malformed);
     }
-    let bbox = numbers_of(doc, dict, b"BBox")?.ok_or(Malformed)?;
+    let bbox = numbers_of(doc, dict, b"BBox", 4)?.ok_or(Malformed)?;
     let &[x0, y0, x1, y1] = bbox.as_slice() else {
         return Err(Malformed);
     };
     let matrix =
-        numbers_of(doc, dict, b"Matrix")?.unwrap_or_else(|| vec![1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+        numbers_of(doc, dict, b"Matrix", 6)?.unwrap_or_else(|| vec![1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
     let &[a, b, c, d, e, f] = matrix.as_slice() else {
         return Err(Malformed);
     };
@@ -391,7 +393,7 @@ fn background_of(doc: &dyn Resolve, view: &Dict) -> Entry<([f64; 3], bool)> {
     };
     only(b"Subtype", b"SC")?;
     only(b"CS", b"DeviceRGB")?;
-    let color = match numbers_of(doc, &background, b"C")?.as_deref() {
+    let color = match numbers_of(doc, &background, b"C", 3)?.as_deref() {
         None => [1.0; 3],
         Some(&[r, g, b]) => [r, g, b].map(|v| v.clamp(0.0, 1.0)),
         Some(_) => return Err(Malformed),
@@ -401,25 +403,22 @@ fn background_of(doc: &dyn Resolve, view: &Dict) -> Entry<([f64; 3], bool)> {
 
 /// The view a 3D annotation opens with (13.6.2 Table 298, `/3DV`): its own, or
 /// the artwork's `/DV`, or the first of the artwork's `/VA` (Table 300).
-fn view_of(doc: &dyn Resolve, annotation: &Dict) -> Entry<Dict> {
+fn view_of(doc: &dyn Resolve, annotation: &Dict) -> Entry<HeldDict> {
     let artwork = dict_in(doc, annotation, b"3DD")?.unwrap_or_default();
     // A 3D reference dictionary (Table 303) names the stream in turn.
     let artwork = dict_in(doc, &artwork, b"3DD")?.unwrap_or(artwork);
     let views = items_in(doc, &artwork, b"VA")?.unwrap_or_default();
-    let view = |item: Option<&Object>| -> Result<Dict, Malformed> {
-        let item = doc.resolve(item.ok_or(Malformed)?);
-        item.as_dict().cloned().ok_or(Malformed)
-    };
-    let named = |value: &Object| -> Entry<Dict> {
-        match value {
-            Object::Dict(dict) => Ok(Some(dict.clone())),
+    let view = |item: Option<&Object>| HeldDict::of(doc.resolve(item.ok_or(Malformed)?));
+    let named = |value: Arc<Object>| -> Entry<HeldDict> {
+        match &*value {
+            Object::Dict(_) => HeldDict::of(value).map(Some),
             Object::Int(index) => {
                 let index = usize::try_from(*index).map_err(|_| Malformed)?;
                 view(views.get(index)).map(Some)
             }
             Object::String(name) => {
                 let name = crate::decode_text_string(&name.bytes);
-                for item in &views {
+                for item in views.iter() {
                     let item = view(Some(item))?;
                     if text_in(doc, &item, b"IN")?.as_deref() == Some(name.as_str()) {
                         return Ok(Some(item));
@@ -437,10 +436,10 @@ fn view_of(doc: &dyn Resolve, annotation: &Dict) -> Entry<Dict> {
             _ => Err(Malformed),
         }
     };
-    if let Some(own) = named(&doc.resolve_key(annotation, doc.intern(b"3DV")))? {
+    if let Some(own) = named(doc.resolve_key(annotation, doc.intern(b"3DV")))? {
         return Ok(Some(own));
     }
-    if let Some(default) = named(&doc.resolve_key(&artwork, doc.intern(b"DV")))? {
+    if let Some(default) = named(doc.resolve_key(&artwork, doc.intern(b"DV")))? {
         return Ok(Some(default));
     }
     views.first().map(|first| view(Some(first))).transpose()
@@ -449,7 +448,7 @@ fn view_of(doc: &dyn Resolve, annotation: &Dict) -> Entry<Dict> {
 /// A 3D annotation's view box (Table 298, `/3DB`) on the page: its numbers are
 /// from the middle of `/Rect`, and what of it is outside `/Rect` is not drawn.
 fn view_box(doc: &dyn Resolve, annotation: &Dict, rect: Rect) -> Result<Rect, Malformed> {
-    let Some(numbers) = numbers_of(doc, annotation, b"3DB")? else {
+    let Some(numbers) = numbers_of(doc, annotation, b"3DB", 4)? else {
         return Ok(rect);
     };
     let &[ax, ay, bx, by] = numbers.as_slice() else {
@@ -546,16 +545,10 @@ fn medium_of(doc: &dyn Resolve, configuration: &Dict) -> Result<Medium, Malforme
 }
 
 /// The first of an array entry's dictionaries, or `None` where there is none.
-fn first_in(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Entry<Dict> {
+fn first_in(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Entry<HeldDict> {
     let items = items_in(doc, dict, key)?.unwrap_or_default();
-    let Some(first) = items.first() else {
-        return Ok(None);
-    };
-    doc.resolve(first)
-        .as_dict()
-        .cloned()
-        .map(Some)
-        .ok_or(Malformed)
+    let first = items.first().map(|first| HeldDict::of(doc.resolve(first)));
+    first.transpose()
 }
 
 /// Rich media's poster (ISO 32000-2 13.7.2): the mark of what the configuration

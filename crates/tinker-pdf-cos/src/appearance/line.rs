@@ -11,7 +11,7 @@ use super::caption::Caption;
 use super::cloud::{self, Cloud};
 use super::entries::{
     border_width, color_of, followed_once, number_of, numbers_in, numbers_of, points_of,
-    stroke_color_of, Malformed,
+    stroke_color_of, Malformed, ANY,
 };
 use super::extent::{painted, Extent};
 use super::paint::{circle, contrast, op, set_up, unit, Paint, Point};
@@ -221,7 +221,7 @@ pub(super) fn ending(
 /// `/L` must be four finite numbers, and `/LLE` and `/LLO` at least zero
 /// (Table 175); anything else declines the line ([`Malformed`]).
 pub(super) fn line(doc: &dyn Resolve, annotation: &Dict, look: &mut Look) -> Option<()> {
-    let points = numbers_of(doc, annotation, b"L").ok()??;
+    let points = numbers_of(doc, annotation, b"L", 4).ok()??;
     let &[x1, y1, x2, y2] = points.as_slice() else {
         return None;
     };
@@ -296,7 +296,7 @@ pub(super) fn line(doc: &dyn Resolve, annotation: &Dict, look: &mut Look) -> Opt
 
 /// How far a line goes: its two points and what is drawn of it.
 pub(super) fn line_extent(doc: &dyn Resolve, annotation: &Dict) -> Option<Extent> {
-    let ends = points_of(&numbers_of(doc, annotation, b"L").ok()??).ok()?;
+    let ends = points_of(&numbers_of(doc, annotation, b"L", 4).ok()??).ok()?;
     let mut extent = Extent::of(ends);
     let mut look = Look::default();
     if line(doc, annotation, &mut look).is_some() {
@@ -337,7 +337,7 @@ pub(super) fn track_of(doc: &dyn Resolve, annotation: &Dict) -> Result<Option<Tr
     if let Some(track) = Track::of_path(doc, annotation)? {
         return Ok(Some(track));
     }
-    let vertices = numbers_of(doc, annotation, b"Vertices")?.unwrap_or_default();
+    let vertices = numbers_of(doc, annotation, b"Vertices", ANY)?.unwrap_or_default();
     Ok(Track::through(&points_of(&vertices)?))
 }
 
@@ -474,7 +474,7 @@ pub(super) fn ink_paths(doc: &dyn Resolve, dict: &Dict) -> Result<Vec<Vec<Point>
         let Some(path) = followed_once(doc, item, &mut followed)? else {
             continue;
         };
-        let points = points_of(&numbers_in(doc, &path)?)?;
+        let points = points_of(&numbers_in(doc, &path, ANY)?)?;
         if !points.is_empty() {
             paths.push(points);
         }
