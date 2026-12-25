@@ -367,6 +367,9 @@ impl Keys {
 struct Sweep<'e> {
     editor: &'e DocumentEditor,
     what: Sanitise,
+    /// Whether every action goes, whatever it does, and in an action slot
+    /// whatever is one of a type that no standard has.
+    is_idle: bool,
     keys: Keys,
     catalog: Option<u32>,
     names: Option<u32>,
@@ -435,7 +438,8 @@ impl Sweep<'_> {
             _ => return None,
         };
         let s = self.bytes(s);
-        ACTION_TYPES.contains(&s.as_slice()).then_some(s)
+        let is_known = ACTION_TYPES.contains(&s.as_slice());
+        (is_known || self.is_idle && slotted).then_some(s)
     }
 
     /// Whether a dictionary in `slot` is an action for the purpose of its
@@ -503,7 +507,7 @@ impl Sweep<'_> {
         if self.what.javascript && self.is_javascript(dict, &s) {
             return Some(Removal::JavaScript);
         }
-        if self.what.actions && OUTWARD.contains(&s.as_slice()) {
+        if self.is_idle || self.what.actions && OUTWARD.contains(&s.as_slice()) {
             return Some(Removal::Action(s));
         }
         None
@@ -754,7 +758,7 @@ impl DocumentEditor {
         // Every object the editor has, ascending, so the report is in object
         // order whatever order the overlay's map keeps.
         let numbers = self.object_numbers();
-        let mut swept = self.swept(what, &numbers);
+        let mut swept = self.swept(what, false, &numbers);
 
         // The trailer's `/Info` (7.5.5 Table 15).
         let mut trailer = self.merged_trailer();
@@ -837,8 +841,9 @@ impl DocumentEditor {
     }
 
     /// The read-only half of [`DocumentEditor::sanitise`]: what every object of
-    /// `numbers` becomes.
-    fn swept(&self, what: &Sanitise, numbers: &[u32]) -> Swept {
+    /// `numbers` becomes. Where the document is to be left `idle` every action
+    /// goes, whatever it does.
+    fn swept(&self, what: &Sanitise, idle: bool, numbers: &[u32]) -> Swept {
         let keys = Keys::of(self);
         let named = |dict: &Dict, key| self.object_named(dict.get(key)?);
         let root = named(&Resolve::trailer(self), Name::ROOT);
@@ -847,6 +852,7 @@ impl DocumentEditor {
         let mut sweep = Sweep {
             editor: self,
             what: *what,
+            is_idle: idle,
             catalog: root.map(|root| root.num),
             names: of_the_catalog(keys.names),
             acro_form: of_the_catalog(keys.acro_form),
@@ -918,6 +924,19 @@ impl DocumentEditor {
         }
     }
 
+    /// What each object of the document is that does something, or says that
+    /// something does, when nothing in it does: without every action, whatever
+    /// that does, and every script. Nothing is written, and the objects that only
+    /// those reached are as they were.
+    pub(super) fn idle_objects(&self) -> BTreeMap<u32, Object> {
+        let what = Sanitise {
+            javascript: true,
+            actions: true,
+            ..Sanitise::default()
+        };
+        self.swept(&what, true, &self.object_numbers()).pending
+    }
+
     /// Puts `object` at `r`, keeping the stream data when `r` is a stream —
     /// the editor's own, or the file's bytes as stored (decrypted, still
     /// encoded, with the `/Filter` the new dictionary keeps).
@@ -955,6 +974,7 @@ mod tests {
         Sweep {
             editor,
             what,
+            is_idle: false,
             keys: Keys::of(editor),
             catalog: None,
             names: None,

@@ -498,7 +498,8 @@ pub(crate) fn put(
     is_strict: bool,
 ) -> Result<Put, FdfRejection> {
     editor.transaction(|editor| {
-        let mut import = Import::new(editor, (file, Others::of(host)), read, is_strict);
+        let others = Others::of(host, file.idle_pages);
+        let mut import = Import::new(editor, (file, others), read, is_strict);
         let on_pages = import.pages()?;
         let mut names = Names::of(&file.data.fields, &file.fields);
         for (name, stated) in &on_pages {

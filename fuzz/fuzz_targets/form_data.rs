@@ -23,13 +23,14 @@
 //!   it says beside the values too; what it names of its own and has not got is gone the first
 //!   time, and nothing is the second.
 //! - A whole FDF file has the values and the annotations that are read without the rest, and is
-//!   refused for what the values are. One that is encrypted, and one that is so within another, is read with the password that
-//!   the seeds called `encrypted…` have, and is what any other is then.
+//!   refused for what the values are. One that is encrypted, and one that is so within another, is
+//!   read with the password that the seeds called `encrypted…` have, and is what any other is then.
 //! - A file that the form does not take leaves nothing in it. One that it takes leaves the same
 //!   fields, beside those that are called after a page of the file and those that the page of a
 //!   document within it brings, in a document that opens without repair and has every page and all
-//!   the scripts of the file; and what the form takes whole, it takes field by field and page by
-//!   page.
+//!   the scripts of the file, or no script where the actions of the file were taken out before
+//!   (`FdfFile::remove_actions`), wherever a page of it is from; and what the form takes whole, it
+//!   takes field by field and page by page.
 //!
 //! The annotations of an FDF file have a reader of their own, and every input
 //! goes to it as well (`fuzz/src/form_annotations.rs`): what it reads is

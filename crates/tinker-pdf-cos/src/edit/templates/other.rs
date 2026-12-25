@@ -14,6 +14,10 @@
 //! template, and the default resources which that names are added to those of the form here:
 //! under the name that they have there or, where the form has something else by that name, under
 //! another, which the fields then say.
+//!
+//! What the pages of a document do, whoever asks for them decides whether to have
+//! ([`TemplateSource::idle`]): where that is left out, it is so before anything is read, so that
+//! no part of what makes a page meets an action of it.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -30,7 +34,7 @@ use crate::edit::DocumentEditor;
 use crate::fill::appearance_naming;
 use crate::form::{self, acro_form_in, default_resources_in, FieldKind};
 use crate::limits;
-use crate::object::{Dict, Object, PdfString};
+use crate::object::{Dict, ObjRef, Object, PdfString};
 use crate::resolve::{integer_at, Resolve};
 use crate::templates::PageTemplate;
 
@@ -57,8 +61,32 @@ impl TemplateSource {
     /// `document`, of which nothing is copied yet.
     #[must_use]
     pub fn new(document: &Arc<CosDocument>) -> TemplateSource {
-        let view = DocumentEditor::new(Arc::clone(document));
+        TemplateSource::reading(document, BTreeMap::new())
+    }
+
+    /// `document`, whose pages do nothing here: what is copied of it is without every action,
+    /// whatever that does, and without every script. A link that has nowhere to go but by its
+    /// action is not on its page.
+    ///
+    /// What there is to leave out is found at once, so that `document` has to be there whole.
+    #[must_use]
+    pub fn idle(document: &Arc<CosDocument>) -> TemplateSource {
+        let idle = DocumentEditor::new(Arc::clone(document)).idle_objects();
+        TemplateSource::reading(document, idle)
+    }
+
+    /// `document`, each of `instead` for what is there at its number.
+    fn reading(document: &Arc<CosDocument>, instead: BTreeMap<u32, Object>) -> TemplateSource {
+        let mut view = DocumentEditor::new(Arc::clone(document));
+        for (number, object) in &instead {
+            let at = ObjRef::new(*number, 0);
+            // A page has none of its own of a stream, which is only copied.
+            if !Resolve::is_stream(&view, at) {
+                view.put_stated(at, object.clone());
+            }
+        }
         let mut map = GraftMap::new(Arc::clone(document));
+        map.reads(instead);
         let templates = view.page_templates();
         for template in &templates {
             let at = view.object_named(&Object::Ref(template.reference));

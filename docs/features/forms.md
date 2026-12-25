@@ -500,14 +500,19 @@ the document are (`a_page_of_another_file_is_brought_in`):
 - Nothing else of that document comes along: not its scripts, nor its named destinations. A
   field that calculates by a script of its document does so by the document's here.
 
-**An FDF file is as trusted as whoever wrote it.** Its scripts and the actions of its
-fields and annotations are the document's own once it is applied, and any program that opens
-the document runs and performs them as it does those of its author. `FdfFile::remove_actions`
-takes them out before, as a program does that does not know where a file is from, and
-`AnnotationData::remove_actions` those of annotations alone: `/A`, `/AA` and the script that
-is run for the artwork of a 3D annotation (`annotations_without_actions_do_nothing`).
-`FdfScripts::document`, `FdfField::action` and `FdfField::events` have what they are for one
-that would show it, and `ExchangedAnnotation::acts` says which annotations do something.
+**An FDF file is as trusted as whoever wrote it.** Its scripts and the actions of its fields
+and annotations are the document's own once it is applied, and any program that opens the
+document runs and performs them as it does those of its author. `FdfFile::remove_actions` takes
+them out before, as a program does that does not know where a file is from, and
+`AnnotationData::remove_actions` those of annotations alone: `/A`, `/AA` and the script that is
+run for the artwork of a 3D annotation (`annotations_without_actions_do_nothing`). What the
+pages do that come out of other files is in those files, and is left out as they are copied
+(`FdfFile::idle_pages`, which `remove_actions` sets): every action of such a page, of its
+annotations and of its fields, the scripts of its artworks and its rich media, and a link that
+goes nowhere but by its action (`what_a_page_of_another_file_does_is_left_out`). The pages that
+are made of the document's own do what its author has them do. `FdfScripts::document`,
+`FdfField::action` and `FdfField::events` have what they are for one that would show it, and
+`ExchangedAnnotation::acts` says which annotations do something.
 
 What a file says beside its values has a room of its own, as large as the values have, and
 its annotations have the one that `read_fdf_annotations` gives them: what finds none is

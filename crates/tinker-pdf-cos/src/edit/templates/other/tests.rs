@@ -290,6 +290,134 @@ fn a_template_of_another_document_is_copied() {
     }
 }
 
+/// What there is among the objects of these `numbers` that does something: an action, or a script.
+fn does(editor: &DocumentEditor, numbers: impl Iterator<Item = u32>) -> Vec<String> {
+    let there = numbers.filter(|number| editor.get(at(*number)).is_some());
+    let there = there.map(|number| {
+        let data = editor.stream_bytes(at(number)).unwrap_or_default();
+        written(editor, number) + &String::from_utf8_lossy(&data)
+    });
+    let there = there.filter(|text| {
+        let does = ["/S /", "/JS", "/OnInstantiate", "/Scripts", "script"];
+        does.iter().any(|does| text.contains(does))
+    });
+    there.collect()
+}
+
+/// Of an idle document no page does anything here: whatever kind of action it has, where that is
+/// one of its own objects or in what it shares with others, and by whatever number it is named.
+/// The page has all the rest, and what is there to be calculated is not.
+#[test]
+fn what_an_idle_document_does_is_not_copied() {
+    // Beside what is there: a chain of actions in objects of their own, on what has nothing else
+    // for it; an artwork and rich media, which have scripts that no action is; and a field that
+    // has its actions from the one above it.
+    let objects = [
+        (
+            4,
+            "<< /Type /Template /MediaBox [0 0 90 90] /Contents 18 0 R /Resources 15 0 R \
+             /Annots [10 0 R 11 0 R 12 0 R 13 0 R 14 0 R 30 0 R 32 0 R 33 0 R 35 0 R 36 0 R] \
+             /AA << /O 17 0 R /C 31 0 R >> >>",
+        ),
+        (
+            30,
+            "<< /Subtype /Link /P 4 0 R /Rect [0 0 9 9] /A 31 0 R /PA 37 0 R >>",
+        ),
+        (
+            31,
+            "<< /S /URI /URI (file:///x) /Next [<< /S /Made-Up /X 38 0 R >> 17 0 R 38 0 R] >>",
+        ),
+        (
+            32,
+            "<< /Subtype /3D /P 4 0 R /Rect [0 0 9 9] /3DD 34 0 R /3DA << /A /PO >> >>",
+        ),
+        (
+            33,
+            "<< /Subtype /RichMedia /P 4 0 R /Rect [0 0 9 9] /RichMediaSettings \
+             << /Activation << /Condition /PO /Scripts [39 0 R] >> >> >>",
+        ),
+        (
+            34,
+            "<< /Type /3D /Subtype /U3D /OnInstantiate 40 0 R /Length 3 >>\nstream\nU3D\nendstream",
+        ),
+        (
+            35,
+            "<< /Subtype /Widget /P 4 0 R /Rect [0 0 9 9] /Parent 41 0 R /MK << /CA (n) >> >>",
+        ),
+        (
+            36,
+            "<< /Subtype /Line /P 4 0 R /Rect [0 0 9 9] /Measure << /A [<< /U (m2) >>] >> \
+             /A << /Next 38 0 R /X (none) >> >>",
+        ),
+        (37, "<< /S /URI /URI (https://example.org/) >>"),
+        (38, "<< /S /JavaScript /JS 40 0 R >>"),
+        (39, "<< /Type /Filespec /F (script.js) >>"),
+        (40, "<< /Length 6 >>\nstream\nscript\nendstream"),
+        (
+            41,
+            "<< /T (above) /FT /Btn /Kids [35 0 R] /AA << /K 38 0 R >> /A 42 0 R >>",
+        ),
+        // Another number for one.
+        (42, "31 0 R"),
+    ];
+    let numbered = |mut source: TemplateSource| {
+        let mut editor = a_form();
+        let pages = [
+            vec![of(0, renamed(4, "K"))],
+            vec![of(0, renamed(6, "L"))],
+            vec![of(0, kept(4, "K"))],
+        ];
+        let made = editor.make_pages(&pages, std::slice::from_mut(&mut source), &mut {
+            usize::MAX
+        });
+        assert!(
+            made.pages.iter().all(|page| page.page.is_some()),
+            "{made:?}"
+        );
+        let scripts = made.pages.iter().flat_map(|page| &page.templates);
+        let scripts = scripts.map(|template| template.as_ref().map_or(0, |made| made.scripts));
+        (scripts.sum::<usize>(), editor)
+    };
+    let document = |source: &TemplateSource| source.view.shared_document();
+    let theirs = of_what_is_named(DEFAULTS, &objects);
+    let idle = TemplateSource::idle(&document(&theirs));
+    assert_eq!(idle.page_templates(), theirs.page_templates());
+
+    let (scripts, there) = numbered(theirs);
+    let done = does(&there, 100..400);
+    assert_eq!((scripts, done.len()), (1, 18), "{done:#?}");
+    let (scripts, editor) = numbered(idle);
+    assert_eq!((scripts, does(&editor, 100..400)), (0, Vec::new()));
+
+    // What is there beside is as it is: each page with all of its annotations but the links that
+    // were for what they did.
+    assert_eq!(names(&editor), names(&there));
+    let listed = |editor: &DocumentEditor, page: usize| {
+        let page = written(editor, editor.page_refs()[page].num);
+        let list = page.split_once("/Annots [");
+        list.map_or(0, |(_, list)| list.matches(" 0 R").count())
+    };
+    let counts = [&there, &editor].map(|editor| [1, 2, 3].map(|page| listed(editor, page)));
+    assert_eq!(counts, [[10, 1, 10], [9, 0, 9]]);
+    let all = (100..400).filter(|number| editor.get(at(*number)).is_some());
+    let all = all
+        .map(|number| written(&editor, number))
+        .collect::<String>();
+    for there in [
+        "/3DA <</A /PO>>",
+        "/Subtype /U3D",
+        "/Measure <</A [<</U (m2)>>]>>",
+        "/Activation <</Condition /PO>>",
+        "/MK <</CA (n)>>",
+        "/Dest [",
+    ] {
+        assert!(all.contains(there), "{there}: {all}");
+    }
+    // The first is calculated by nothing here, and the form's own is.
+    assert!(written(&editor, 1).contains("/CO [6 0 R]"));
+    holds(&editor);
+}
+
 /// A link to a named page leads to one that is made with it and has that, be it over another: to
 /// the last that there is by then, or the first that comes.
 #[test]

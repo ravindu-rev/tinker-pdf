@@ -85,6 +85,8 @@ const OPENED: usize = 1 << 20;
 #[derive(Default)]
 pub(super) struct Others<'h> {
     host: Option<&'h mut HostResources>,
+    /// Whether their pages are to do nothing.
+    is_idle: bool,
     /// The place of each that has been asked for among those that are open.
     known: HashMap<Which, Result<usize, Unopened>>,
     /// Those that are open, and the pages of each that have a name.
@@ -93,10 +95,12 @@ pub(super) struct Others<'h> {
 }
 
 impl<'h> Others<'h> {
-    /// None is open yet, and those that are not within the FDF file are asked of `host`.
-    pub(super) fn of(host: Option<&'h mut HostResources>) -> Others<'h> {
+    /// None is open yet, and those that are not within the FDF file are asked of `host`. Whether
+    /// what the pages of each do is left out is for all of them, whosever they are.
+    pub(super) fn of(host: Option<&'h mut HostResources>, is_idle: bool) -> Others<'h> {
         Others {
             host,
+            is_idle,
             ..Others::default()
         }
     }
@@ -185,7 +189,11 @@ impl<'h> Others<'h> {
             _ => return Err(Unopened::Missing),
         };
         takes(bytes.len())?;
-        let source = TemplateSource::new(&Arc::new(document_of(bytes)?));
+        let document = Arc::new(document_of(bytes)?);
+        let source = match self.is_idle {
+            true => TemplateSource::idle(&document),
+            false => TemplateSource::new(&document),
+        };
         let place = self.sources.len();
         self.named
             .push(NamedPages::of(source.page_templates().to_vec()));
@@ -246,7 +254,7 @@ mod tests {
     fn a_file_is_opened_once_as_far_as_there_is_room() {
         let shelf = Arc::new(Shelf::default());
         let mut host = HostResources::new(shelf.clone());
-        let mut others = Others::of(Some(&mut host));
+        let mut others = Others::of(Some(&mut host), false);
         let one = OPENED + NAMED.len();
         let mut room = 3 * one - 1;
         let within = FdfNamedFile::new("a.pdf").with_data(NAMED);
@@ -294,7 +302,7 @@ mod tests {
             file.data = data.map(FdfData::new);
             let shelf = Arc::new(Shelf::default());
             let mut host = HostResources::new(shelf.clone());
-            let mut others = Others::of(Some(&mut host));
+            let mut others = Others::of(Some(&mut host), false);
             let mut room = usize::MAX;
             assert_eq!(others.place_of(&file, &mut room), place, "{name}");
             assert_eq!(shelf.asked(), Vec::from_iter(asked), "{name}");
@@ -305,7 +313,7 @@ mod tests {
                 Some(_) => is_none(name),
                 None => is_missing(name),
             };
-            let mut others = Others::of(None);
+            let mut others = Others::of(None, false);
             assert_eq!(others.place_of(&file, &mut room), expected, "{name}");
         }
     }

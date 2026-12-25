@@ -34,7 +34,7 @@
 //! brings the trees too, and says of an object about to be copied what it is to
 //! say here.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -177,6 +177,12 @@ impl GraftMap {
     pub(super) fn has_page(&mut self, source: ObjRef) {
         self.grafts.unlisted.insert(source.num);
     }
+
+    /// Has each of `instead` read for what the source has at its number: for a stream, for its
+    /// dictionary.
+    pub(super) fn reads(&mut self, instead: BTreeMap<u32, Object>) {
+        self.grafts.instead = Arc::new(instead);
+    }
 }
 
 /// What a walk has made of its source's objects, by their numbers there.
@@ -194,6 +200,8 @@ pub(super) struct Grafts {
     given: HashMap<u32, ObjRef>,
     /// Pages that a caller said are so ([`GraftMap::has_page`]).
     unlisted: HashSet<u32>,
+    /// What a caller has read for what is there ([`GraftMap::reads`]).
+    instead: Arc<BTreeMap<u32, Object>>,
     /// What says how each object is copied, where the source is copied whole
     /// ([`GraftMap::of_whole`]).
     whole: Option<Arc<Rewrite>>,
@@ -260,15 +268,27 @@ impl<'g> Graft<'g> {
         let (From::Document(source), Some(rewrite)) = (self.from, &self.grafts.whole) else {
             return None;
         };
-        let new = rewrite(source, r, object)?;
-        Some(match (object, new) {
-            (Object::Stream(stream), Object::Dict(dict)) => Object::Stream(StreamObj {
-                dict,
-                data_start: stream.data_start,
-                len_hint: stream.len_hint,
-            }),
-            (_, new) => new,
-        })
+        Some(standing_for(object, rewrite(source, r, object)?))
+    }
+
+    /// The object `r` of `source`, or what is read for it.
+    fn read(&self, source: &CosDocument, r: ObjRef) -> Option<Arc<Object>> {
+        let object = source.get(r).ok()?;
+        let instead = self.grafts.instead.get(&r.num);
+        let instead = instead.map(|new| Arc::new(standing_for(&object, new.clone())));
+        Some(instead.unwrap_or(object))
+    }
+}
+
+/// `new` in the place of `object`: a stream has the data that it has.
+fn standing_for(object: &Object, new: Object) -> Object {
+    match (object, new) {
+        (Object::Stream(stream), Object::Dict(dict)) => Object::Stream(StreamObj {
+            dict,
+            data_start: stream.data_start,
+            len_hint: stream.len_hint,
+        }),
+        (_, new) => new,
     }
 }
 
@@ -420,7 +440,7 @@ impl DocumentEditor {
             let from = pages::at_counted(source, *page, self.work.as_deref())?;
             // The page's own dictionary, minus the entries that describe where
             // it sat in a tree it is leaving.
-            let object = source.get(from.reference).ok()?;
+            let object = graft.read(source, from.reference)?;
             let mut dict = without(object.as_dict()?, Name::PARENT);
             // Inheritable attributes are resolved rather than inherited,
             // because the ancestors that carried them are not coming along.
@@ -546,10 +566,10 @@ impl DocumentEditor {
                 continue;
             }
             let read = match graft.from {
-                From::Document(source) => source.get(r),
-                From::Editor => Resolve::get(self, r),
+                From::Document(source) => graft.read(source, r),
+                From::Editor => Resolve::get(self, r).ok(),
             };
-            let mut object = read.unwrap_or_else(|_| Arc::new(Object::Null));
+            let mut object = read.unwrap_or_else(|| Arc::new(Object::Null));
             if self.is_page(graft, r, &object) {
                 self.name_a_page(graft, r);
                 continue;

@@ -143,11 +143,11 @@ fn put_in(file: FdfFile) -> bool {
         Ok(done) => {
             let there = done.pages.iter().map(|page| page.templates.len());
             assert_eq!(there.collect::<Vec<_>>(), made, "pages of a file");
-            still_the_form(&editor, made.len(), is_bringing);
-            let scripts = editor_scripts(&editor);
-            let stated = file.scripts.document.iter();
-            let mut stated = stated.map(|(name, _)| name);
-            assert!(stated.all(|name| scripts.contains(name)), "{scripts:?}");
+            let document = still_the_form(&editor, made.len(), is_bringing);
+            let scripts = document.document_scripts();
+            let is_there = |name: &str| scripts.iter().any(|script| script.name == name);
+            let mut stated = file.scripts.document.iter();
+            assert!(stated.all(|(name, _)| is_there(name)), "{scripts:?}");
             true
         }
         Err(_) => {
@@ -158,6 +158,15 @@ fn put_in(file: FdfFile) -> bool {
             false
         }
     };
+    let mut idle = file.clone();
+    idle.remove_actions();
+    let mut editor = form.editor();
+    if idle.apply_with(&mut editor, &mut host).is_ok() {
+        // The form has no script of its own.
+        let document = still_the_form(&editor, made.len(), is_bringing);
+        let scripts = document.script_summary();
+        assert!(scripts.is_empty(), "{}", scripts.describe());
+    }
     let mut editor = form.editor();
     let done = import_file_with(&mut editor, file, &mut host);
     let pages = done.pages.len();
@@ -167,17 +176,10 @@ fn put_in(file: FdfFile) -> bool {
     is_applied
 }
 
-/// The names of the scripts that the document of `editor` has.
-fn editor_scripts(editor: &DocumentEditor) -> Vec<String> {
-    let document = opened(editor.save(&WriteOptions::default()));
-    let scripts = document.document_scripts().into_iter();
-    scripts.map(|script| script.name).collect()
-}
-
-/// Asserts that `editor` has as many pages more than the form as are `added`, and beside the
-/// fields that are called after one of these those of the form, no fewer and, where the pages are
-/// not `bringing` any, no more, in a document that is whole.
-fn still_the_form(editor: &DocumentEditor, added: usize, bringing: bool) {
+/// The document of `editor`, which is whole. Asserts that it has as many pages more than the form
+/// as are `added`, and beside the fields that are called after one of these those of the form, no
+/// fewer and, where the pages are not `bringing` any, no more.
+fn still_the_form(editor: &DocumentEditor, added: usize, bringing: bool) -> Document {
     let document = opened(editor.save(&WriteOptions::default()));
     assert_eq!(document.ladder_level(), LadderLevel::Trust);
     let there = usize::try_from(document.page_count()).expect("a number of pages");
@@ -197,6 +199,7 @@ fn still_the_form(editor: &DocumentEditor, added: usize, bringing: bool) {
     let has_all = own.iter().all(|name| among.any(|there| there == name));
     assert!(has_all, "{there:?} is short of the form's fields");
     assert!(bringing || there.len() == own.len(), "{there:?}");
+    document
 }
 
 fn opened(bytes: Vec<u8>) -> Document {

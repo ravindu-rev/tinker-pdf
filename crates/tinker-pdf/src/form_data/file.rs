@@ -25,12 +25,13 @@ use crate::Document;
 /// [`import_file`](crate::form_actions::import_file) as much of it as the form takes.
 ///
 /// **Whoever wrote the file writes into the document.** The actions of its fields and of its
-/// annotations, and the scripts it has for the document ([`FdfScripts::document`]), are the
-/// document's own once it is applied: any program that opens the document then performs and runs
-/// them as it does those that the author of the form put there, and nothing in the document says
-/// where they are from. A program that does not know who wrote a file takes them out before, as
-/// [`FdfFile::remove_actions`] does. Nothing of a file is performed or run here; the scripts that
-/// are for the time of the import are what they say and no more.
+/// annotations, what the pages do that it has out of other files, and the scripts it has for the
+/// document ([`FdfScripts::document`]), are the document's own once it is applied: any program
+/// that opens the document then performs and runs them as it does those that the author of the
+/// form put there, and nothing in the document says where they are from. A program that does not
+/// know who wrote a file takes them out before, as [`FdfFile::remove_actions`] does. Nothing of a
+/// file is performed or run here; the scripts that are for the time of the import are what they
+/// say and no more.
 ///
 /// ```
 /// # use tinker_pdf::{Document, DocumentBuilder, NewField, NewFieldKind, Rect};
@@ -95,6 +96,12 @@ pub struct FdfFile {
     pub scripts: FdfScripts,
     /// The pages that the document gets after its own (`/Pages`, 12.7.7.3.3).
     pub pages: Vec<FdfPage>,
+    /// Whether the pages that come out of other files do nothing in the document: they are
+    /// without their actions and those of their fields and annotations, whatever these do,
+    /// without the scripts of their artworks and of their rich media, and without a link that
+    /// goes nowhere but by its action. No file says this, whose own word would not count: it is
+    /// for whoever applies the file.
+    pub idle_pages: bool,
     /// The annotations that the pages of the document get (`/Annots`, 12.7.7.3.4), or `None`
     /// where the file has no list of them. Those that it lists and that are none for a page are
     /// among [`AnnotationData::refused`].
@@ -144,6 +151,11 @@ impl FdfFile {
     /// Takes out what would have the document do something: the actions of the fields, those of
     /// its pages among them, the ones of the annotations as
     /// [`AnnotationData::remove_actions`] does, and every script.
+    ///
+    /// What the pages do that are in other files is in those, and no part of this one: it is left
+    /// out as they are copied ([`FdfFile::idle_pages`]), and a file that is within this one is
+    /// what it was, so that [`FdfFile::to_fdf`] writes all of it. The pages that are made of the
+    /// document's own do what its author has them do.
     pub fn remove_actions(&mut self) {
         let templates = self.pages.iter_mut().flat_map(|page| &mut page.templates);
         let of_the_pages = templates.flat_map(|template| &mut template.fields);
@@ -154,6 +166,7 @@ impl FdfFile {
             annotations.remove_actions();
         }
         self.scripts = FdfScripts::default();
+        self.idle_pages = true;
     }
 }
 
@@ -523,7 +536,8 @@ mod tests {
         let mut template = FdfTemplate::new(FdfNamedPage::new("page"));
         template.fields.push(field);
         file.pages.push(FdfPage::new(vec![template]));
-        let harmless = file.clone();
+        let mut harmless = file.clone();
+        harmless.idle_pages = true;
         file.scripts.before = Some("a".to_owned());
         file.scripts.document = vec![("b".to_owned(), "c".to_owned())];
         for of in [&mut file.fields, &mut file.pages[0].templates[0].fields] {

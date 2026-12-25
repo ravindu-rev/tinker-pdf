@@ -20,7 +20,7 @@ use tinker_pdf::{
     AnnotationKind, Document, DocumentBuilder, DocumentEditor, Encryption, Field, FieldEvent,
     FieldValue, FileChecksum, FillError, FillRejection, FlagChange, HostResources, IconFit,
     NewField, NewFieldKind, ObjRef, Object, Rect, RenderOptions, ResourceName, ResourceProvider,
-    Script, WriteOptions,
+    Script, WriteMode, WriteOptions,
 };
 use tinker_pdf_cos::write::write_object;
 use tinker_pdf_cos::CosDocument;
@@ -1102,6 +1102,12 @@ fn with_templates() -> Document {
     objects.push(square("0 1 0", 5, 65));
     objects.push(square("0 0 1", 25, 45));
     Document::open(raw_pdf(&objects)).expect("the form opens")
+}
+
+/// What the fields of a document are called, each with its value.
+fn values_of(document: &Document) -> Vec<(String, FieldValue)> {
+    let fields = document.form_fields().into_iter();
+    fields.map(|field| (field.name, field.value)).collect()
 }
 
 /// The fields of a document, each with its value.
@@ -2238,6 +2244,135 @@ fn a_page_of_another_file_is_brought_in() {
         let asked: Vec<&str> = asked.into_iter().chain(asked).collect();
         assert_eq!(*shelf.asked.lock().expect("it is done"), asked, "{file}");
     }
+}
+
+/// A document with a page that is called `T` and does something wherever one can: as it is
+/// opened, on the events of a field and of an annotation, as a link is followed, and as an
+/// artwork is shown; by actions in their places, and by one that is an object of its own.
+fn acting() -> Document {
+    let place = |x: u32, y: u32| {
+        let (x1, y1) = (x + 30, y + 10);
+        format!("/Type /Annot /F 4 /Rect [{x} {y} {x1} {y1}]")
+    };
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /Names << /Templates << /Names [(T) 4 0 R] >> >> \
+         /AcroForm << /DA (/Helv 5 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> /Fields [6 0 R] \
+         /CO [6 0 R] >> >>"
+            .to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 100 100] >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /Resources << >> >>".to_owned(),
+        "<< /Type /Template /MediaBox [0 0 100 100] /Resources << >> /AA << /O 10 0 R >> \
+         /Annots [6 0 R 7 0 R 8 0 R 9 0 R] >>"
+            .to_owned(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+        format!(
+            "<< /T (sum) /FT /Tx /V (7) /Subtype /Widget {} \
+             /AA << /C << /S /JavaScript /JS (it counts) >> /E 10 0 R >> >>",
+            place(5, 5)
+        ),
+        format!(
+            "<< /Subtype /Link /Border [0 0 0] {} /PA << /S /URI /URI (https://was.example/) >> \
+             /A << /S /URI /URI (https://is.example/) /Next 10 0 R >> >>",
+            place(5, 20)
+        ),
+        format!(
+            "<< /Subtype /Square {} /AP << /N 13 0 R >> /AA << /X 10 0 R >> \
+             /A << /S /Launch /F (a program) /Next [<< /S /Hide /T (sum) >> 10 0 R] >> >>",
+            place(5, 35)
+        ),
+        format!(
+            "<< /Subtype /3D {} /3DD 11 0 R /AP << /N 13 0 R >> >>",
+            place(5, 50)
+        ),
+        "<< /S /JavaScript /JS (it acts) >>".to_owned(),
+    ];
+    let mut objects: Vec<Vec<u8>> = objects.into_iter().map(String::into_bytes).collect();
+    let artwork = "/Type /3D /Subtype /U3D /OnInstantiate 12 0 R";
+    objects.push(raw_stream(artwork, b"U3D"));
+    objects.push(raw_stream("", b"it turns"));
+    let form = "/Type /XObject /Subtype /Form /BBox [0 0 30 10]";
+    objects.push(raw_stream(form, b"0 0 1 rg 0 0 30 10 re f"));
+    Document::open(raw_pdf(&objects)).expect("the document opens")
+}
+
+/// What a page does that comes out of another file is left out with the actions of the FDF file,
+/// whether that has the other within it or its host has it, and whatever the fields are called:
+/// the page has all else that it has there but a link that is one for its action. What a page
+/// does that is made of the document's own is what that has it do.
+#[test]
+fn what_a_page_of_another_file_does_is_left_out() {
+    let other = acting();
+    let bytes = other.cos().bytes();
+    let blank = with_a_button();
+    let page = |file: &str, rest: &str| {
+        let entries = format!(
+            "/Pages [<< /Templates [<< /TRef << /Name (T) {file} >> {rest} \
+             /Fields [<< /T (sum) /V (9) /A << /S /Named /N /LastPage >> >>] >>] >>]"
+        );
+        let mut file = whole(&entries, &embedded(60, bytes));
+        let acting = file.clone();
+        file.remove_actions();
+        (acting, file)
+    };
+    let within = "/F << /Type /Filespec /F (t.pdf) /EF << /F 60 0 R >> >>";
+    let cases = [within, "/F (t.pdf)"].map(|file| {
+        let names = ["", "/Rename false"];
+        names.map(|rest| (format!("{file} {rest}"), page(file, rest)))
+    });
+    for (label, (acting, idle)) in cases.into_iter().flatten() {
+        // What of it does something there is in the document, and what else the page has.
+        let applied = |file: &FdfFile| {
+            let shelf = Shelf {
+                files: vec![("t.pdf", bytes.to_vec())],
+                ..Shelf::default()
+            };
+            let mut host = HostResources::new(Arc::new(shelf));
+            let mut editor = blank.editor();
+            let done = file.apply_with(&mut editor, &mut host).expect(&label);
+            assert_eq!((done.pages.len(), done.filled.len()), (1, 1), "{label}");
+            let saved = editor.save(&WriteOptions {
+                mode: WriteMode::Rewrite,
+                ..WriteOptions::default()
+            });
+            let after = rewritten(&label, blank.cos().bytes(), &saved);
+            let saved = String::from_utf8_lossy(&saved).into_owned();
+            let does = [
+                "it counts",
+                "it acts",
+                "it turns",
+                "https://was.example/",
+                "https://is.example/",
+                "a program",
+                "/Hide",
+                "/LastPage",
+                "/OnInstantiate",
+            ];
+            let does = does.map(|does| saved.contains(does));
+            let page = after.page(1).expect("the page");
+            let kinds = page.annotations().into_iter().map(|it| it.kind);
+            let kinds = kinds.filter(|kind| *kind != AnnotationKind::Link);
+            let drawn = page.render(&RenderOptions::default());
+            let there = (values_of(&after), kinds.collect::<Vec<_>>(), drawn.data);
+            (does, page.annotations().len(), there)
+        };
+        let (does, count, there) = applied(&acting);
+        assert_eq!((does, count), ([true; 9], 4), "{label}");
+        let (does, count, left) = applied(&idle);
+        assert_eq!((does, count), ([false; 9], 3), "{label}");
+        assert!(left == there, "{label}");
+    }
+
+    let (_, file) = page("", "");
+    let mut editor = other.editor();
+    let done = file.apply(&mut editor).expect("it is applied");
+    let page = done.pages[0].page.num;
+    let after = saved("a page of the document's own", &other, &editor);
+    assert_eq!(at(&after, page, "AA/O/JS"), "(it acts)");
+    let there = after.page(1).expect("the page").annotations();
+    assert_eq!(there.len(), 4);
+    let link = there.iter().find(|it| it.kind == AnnotationKind::Link);
+    let link = link.and_then(|link| link.reference).expect("the link");
+    assert_eq!(at(&after, link.num, "A/URI"), "(https://is.example/)");
 }
 
 /// Of a named page that is in another file and not to be had it is told why not, with what the
