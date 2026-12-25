@@ -97,6 +97,9 @@ pub struct ImportedAnnotation {
     /// Whether it named something that is not to be had out of a file, or that did not get into
     /// the document, and does no more.
     pub is_cut: bool,
+    /// Whether the document does something from now on that the file had for it: an action, or a
+    /// script that is run for its artwork ([`AnnotationData::remove_actions`]).
+    pub acts: bool,
 }
 
 impl ImportedAnnotation {
@@ -116,6 +119,7 @@ impl ImportedAnnotation {
             unanswered: None,
             is_unnamed: false,
             is_cut: false,
+            acts: false,
         }
     }
 }
@@ -204,6 +208,7 @@ fn imported(
         told.reference = is.get(at).copied().flatten();
         if told.outcome != ImportOutcome::Kept {
             told.is_cut = item.is_cut || cut.contains(&at);
+            told.acts = item.acts;
             told.is_unnamed = says.name == Name::Lost;
             let answers = says.answers.as_ref().filter(|_| loose.contains(&at));
             told.unanswered = answers.map(|(name, _)| name.clone());

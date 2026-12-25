@@ -22,8 +22,8 @@
 //!   writer did not refuse a character that XML 1.0 cannot carry. For a whole FDF file, all that
 //!   it says beside the values too; what it names of its own and has not got is gone the first
 //!   time, and nothing is the second.
-//! - A whole FDF file has the values that are read without the rest, and is refused for what those
-//!   are. One that is encrypted, and one that is so within another, is read with the password that
+//! - A whole FDF file has the values and the annotations that are read without the rest, and is
+//!   refused for what the values are. One that is encrypted, and one that is so within another, is read with the password that
 //!   the seeds called `encrypted…` have, and is what any other is then.
 //! - A file that the form does not take leaves nothing in it. One that it takes leaves the same
 //!   fields, beside those that are called after a page of the file, in a document that opens

@@ -1,18 +1,21 @@
 //! The annotations of a document in a file of form data and back (12.7.7.3.4):
 //! `form_data::export_annotations`, `form_data::read_fdf_annotations` and
 //! `form_data::import_annotations`, held to the annotations as the document has them, entry by
-//! entry and through every object that they reach.
+//! entry and through every object that they reach; and the same as one part of a whole file,
+//! `form_data::FdfFile`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 
 use tinker_pdf::form_actions::{
-    submission, Sender, SentAnnotations, SentFile, SubmitError, SubmitForm, SubmitFormat,
+    import_file, submission, Sender, SentAnnotations, SentFile, SubmitError, SubmitForm,
+    SubmitFormat,
 };
 use tinker_pdf::form_data::{
     export_annotations, import_annotations, read_fdf, read_fdf_annotations, AnnotationData,
-    AnnotationExport, AnnotationImport, AnnotationRefusal, ExportedAnnotations, FieldData,
-    FormData, FormDataError, FormDataWarning, ImportOutcome, ImportedAnnotation, KnownAnnotations,
+    AnnotationExport, AnnotationImport, AnnotationRefusal, ExportedAnnotations, FdfFile,
+    FdfRejection, FieldData, FormData, FormDataError, FormDataWarning, ImportOutcome,
+    ImportedAnnotation, KnownAnnotations,
 };
 use tinker_pdf::{
     annotate, Annotation, AnnotationKind, Document, DocumentEditor, Encryption, FieldValue, ObjRef,
@@ -1460,6 +1463,154 @@ fn one_file_has_fields_and_annotations() {
     assert!(said(&both) == said(&alone));
 }
 
+/// A file that is read whole has its annotations as the reader of them alone has them, is written
+/// with them, and puts them into the document with all else that it says, whichever way it is
+/// taken. Put in again it changes none of them.
+#[test]
+fn a_whole_file_has_its_annotations() {
+    let source = open(&reviewed(false));
+    let wanted = told(&source);
+    let fields = FormData {
+        fields: vec![FieldData {
+            name: "person.name".into(),
+            value: FieldValue::Text("Bob".into()),
+        }],
+        ..FormData::default()
+    };
+    let bytes = exported(&source.editor()).data.to_fdf_with(&fields);
+    let file = FdfFile::read(&bytes).expect("the file is read");
+    assert_eq!(file.data, fields);
+    assert_eq!(file.annotations, read_fdf_annotations(&bytes).ok());
+    assert_eq!(FdfFile::read(&file.to_fdf()).as_ref(), Ok(&file));
+
+    let original = document(&reviewed(true));
+    let form = Document::open(original.clone()).expect("the form opens");
+    for is_strict in [true, false] {
+        let put_in = |editor: &mut DocumentEditor| match is_strict {
+            true => file.apply(editor).expect("it is applied").annotations,
+            false => {
+                let done = import_file(editor, file.clone());
+                assert_eq!(done.annotations_refused, None);
+                done.annotations
+            }
+        };
+        let all_became = |outcome, told: Vec<ImportedAnnotation>| {
+            assert_eq!(told.len(), wanted.len());
+            assert!(told.iter().all(|one| one.outcome == outcome), "{told:?}");
+        };
+        let mut editor = form.editor();
+        all_became(ImportOutcome::Added, put_in(&mut editor));
+        let output = saved(&editor, WriteMode::Rewrite);
+        let target = rewritten("a form with annotations", &original, &output);
+        assert_eq!(told(&target), wanted);
+        assert_eq!(target.form_fields()[0].value, fields.fields[0].value);
+
+        let mut editor = target.editor();
+        all_became(ImportOutcome::Kept, put_in(&mut editor));
+        let again = rewritten("the same", &output, saved(&editor, WriteMode::Rewrite));
+        assert_eq!(told(&again), wanted);
+    }
+}
+
+/// Annotations whose actions are taken out do nothing in the document that they get into: they
+/// have no action, their artwork has no script, and they say all else that they said.
+#[test]
+fn annotations_without_actions_do_nothing() {
+    let objects = reviewed(false);
+    let exported = exported(&open(&objects).editor()).data;
+    let mut idle = edited(objects, &[("model", " /OnInstantiate @script", "")]);
+    for (name, text) in &mut idle {
+        if *name == "stamp" {
+            let (rest, _) = text.split_once(" /A <<").expect("its actions");
+            *text = format!("{rest} >>");
+        }
+    }
+    let wanted = told(&open(&idle));
+
+    let mut file = FdfFile::read(&exported.to_fdf()).expect("it is read");
+    let acting = |data: Option<&AnnotationData>| {
+        let all = data.expect("its annotations").annotations();
+        let acting = all.filter(|one| one.acts).map(|one| one.annotation.kind);
+        acting.collect::<Vec<_>>()
+    };
+    let both = [AnnotationKind::Stamp, AnnotationKind::ThreeD];
+    assert_eq!(acting(file.annotations.as_ref()), both);
+    file.remove_actions();
+    assert_eq!(acting(file.annotations.as_ref()), []);
+    let written = String::from_utf8_lossy(&file.to_fdf()).into_owned();
+    for gone in [
+        "app.beep",
+        "/OnInstantiate",
+        "/GoTo",
+        "https://example.org/",
+    ] {
+        assert!(!written.contains(gone), "{gone}");
+    }
+    // As they are of a document too.
+    let mut alone = exported.clone();
+    alone.remove_actions();
+    assert_eq!(file.annotations.as_ref(), Some(&alone));
+
+    let original = document(&reviewed(true));
+    let form = Document::open(original.clone()).expect("the form opens");
+    let into = |file: &FdfFile| {
+        let mut editor = form.editor();
+        let done = file.apply(&mut editor).expect("it is applied");
+        let acting = done.annotations.iter().filter(|one| one.acts);
+        let acting: Vec<_> = acting.map(|one| one.kind.clone()).collect();
+        let output = saved(&editor, WriteMode::Rewrite);
+        let after = rewritten("a form with annotations", &original, &output);
+        (acting, told(&after))
+    };
+    assert_eq!(into(&file), (vec![], wanted));
+    file.annotations = Some(exported);
+    assert_eq!(into(&file).0, both);
+}
+
+/// What a whole file lists that is no annotation for a page is told, and so is a list that is
+/// none or that asks for more than there is room for; all else that the file says is read.
+#[test]
+fn what_a_whole_file_cannot_have_is_told() {
+    let others = [
+        ("square", "<< /Subtype /Square /Page 0 /Rect [0 0 9 9] >>"),
+        (
+            "link",
+            "<< /Subtype /Link /Page 0 /Rect [0 0 9 9] /A << /S /Named /N /NextPage >> >>",
+        ),
+    ];
+    let (what, field) = ("Annots".to_owned(), String::new());
+    let part = FormDataWarning::PartUnreadable {
+        what: what.clone(),
+        field: field.clone(),
+    };
+    let none = FormDataWarning::Unreadable { what, field };
+    let link = ImportOutcome::Refused(AnnotationRefusal::Subtype);
+    let both = [link, ImportOutcome::Added];
+    let many = format!("[{}]", "@square ".repeat(1 << 20));
+    for (list, told, has, became) in [
+        ("[@link @square]", Some(&part), true, &both[..]),
+        ("[@square]", None, true, &both[1..]),
+        ("[]", None, true, &[]),
+        ("null", None, false, &[]),
+        ("7", Some(&none), false, &[]),
+        (many.as_str(), Some(&none), false, &[]),
+    ] {
+        let name = &list[..list.len().min(20)];
+        let entries = format!("/Status (done) /Annots {list}");
+        let mut file = FdfFile::read(&file_of(&entries, &others)).expect("it is read");
+        assert_eq!(file.data.warnings.first(), told, "{name}");
+        assert_eq!(file.status.as_deref(), Some("done"), "{name}");
+        assert_eq!(file.annotations.is_some(), has, "{name}");
+        for _ in 0..2 {
+            let mut editor = open(&page_of("", &[])).editor();
+            let done = file.apply(&mut editor).expect("it is applied");
+            let done = done.annotations.iter().map(|one| one.outcome);
+            assert_eq!(done.collect::<Vec<_>>(), became, "{name}");
+            file.remove_actions();
+        }
+    }
+}
+
 /// What a document that is locked says is not read, and nothing is put into it. Once it is open
 /// its annotations are taken out in the clear.
 #[test]
@@ -1819,6 +1970,15 @@ fn a_file_that_asks_for_too_much_is_refused() {
     let refused = import_annotations(&mut editor, &data, &AnnotationImport::default());
     assert_eq!(refused, Err(FormDataError::TooLarge));
     assert!(!editor.is_dirty());
+    // As a part of a whole file, which is put in as one or as far as it goes.
+    let file = FdfFile::read(&file_of(one, &others)).expect("it is read");
+    let refused = file.apply(&mut editor).map(|_| ());
+    let no = FdfRejection::Annotations(FormDataError::TooLarge);
+    assert_eq!(refused, Err(no));
+    assert!(!editor.is_dirty());
+    let done = import_file(&mut editor, file);
+    assert_eq!(done.annotations, []);
+    assert_eq!(done.annotations_refused, Some(FormDataError::TooLarge));
 
     // Streams that all have the same bytes, each in a place of its own of them.
     let count = 1 << 10;

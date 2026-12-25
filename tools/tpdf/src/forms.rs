@@ -37,7 +37,7 @@ use tinker_pdf::{
     OutlineMode, SkippedWidget, TextFormat, WriteOptions,
 };
 
-use crate::annots::is_given;
+use crate::annots::{self, is_given};
 use crate::writing::{
     check, collected, merged_lines, needs_out, only_input, open_input, pages, plural, rewrite,
     save_to, stem, takes, takes_only, write_pages,
@@ -49,8 +49,8 @@ use crate::{open, run, sound, Options, Reads};
 pub(crate) struct Forms {
     /// `--data FILE`: what `fill` puts in, a copy or a table of them.
     data: Option<String>,
-    /// `--data-password`: what opens that file.
-    data_password: Option<String>,
+    /// `--data-password`: what opens that file, or the one that `annots import` is given.
+    pub(crate) data_password: Option<String>,
     /// `--field`, once for each: `NAME=VALUE` with `fill`, `NAME` with `reset`.
     fields: Vec<String>,
 }
@@ -520,7 +520,15 @@ impl Job<'_> {
         let mut lines = vec![format!("  {path}: {count} filled in")];
         let left = file.data.warnings.iter().map(ToString::to_string);
         let left = left.chain(beside(file, &done, self.form));
-        lines.extend(left.chain(said).map(|line| format!("    {line}")));
+        let data = self.options.forms.data.as_deref().unwrap_or("the file");
+        let (first, more) = annots::became(&done.annotations, data);
+        let of_pages = std::iter::once(first).chain(more);
+        let of_pages = of_pages.filter(|_| !done.annotations.is_empty());
+        lines.extend(
+            left.chain(of_pages)
+                .chain(said)
+                .map(|line| format!("    {line}")),
+        );
         lines.extend(self.save(&mut editor, self.out)?);
         Ok(lines)
     }
@@ -791,7 +799,7 @@ fn finished(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::writing::tests::{fixture, held, parse, reopen, scratch, write};
     use crate::written_support::rewritten;
@@ -1234,7 +1242,9 @@ mod tests {
         let source = fixture("form-fields.pdf");
         let action = "<< /S /Named /N /NextPage >>";
         let fdf = format!(
-            "%FDF-1.2\n1 0 obj\n<< /FDF << /ID [(no) (one)] /Status (Received) /Annots [] \
+            "%FDF-1.2\n1 0 obj\n<< /FDF << /ID [(no) (one)] /Status (Received) /Thanks (you) \
+             /Annots [<< /Subtype /Square /Page 0 /Rect [9 9 30 30] /A {action} >> \
+             << /Subtype /Link /Page 0 /Rect [0 0 9 9] >>] \
              /F << /F (form.pdf) /EF << /F 2 0 R >> >> /Differences 2 0 R \
              /EmbeddedFDFs [(more.fdf) << /F (all.fdf) /EF << /F 2 0 R >> >>] \
              /JavaScript << /Before (a) /After (b) /Doc [(new) (var added;)] >> /Fields [\
@@ -1252,7 +1262,8 @@ mod tests {
             lines,
             [
                 &format!("  {source}: 2 fields filled in"),
-                "    Annots is not read",
+                "    Thanks is not read",
+                "    part of Annots cannot be read",
                 "    the file says \"Received\"",
                 "    the file is for another document",
                 "    nobody: there is no such field",
@@ -1262,6 +1273,9 @@ mod tests {
                 "    2 scripts that are for the import are not run",
                 "    2 files that are within the file are not used",
                 "    the updates to a document that are in the file are not made",
+                "    1 annotation added",
+                "      left 1 annotation of subtypes that an FDF file may have none of: 1 Link",
+                &format!("      1 annotation has actions from {data}"),
                 &format!("    {LEFT}"),
                 &format!("wrote {out} (1 page, {} bytes)", written.len()),
                 "  fonts: nothing embedded to cut",
@@ -1350,7 +1364,7 @@ mod tests {
     }
 
     /// The path of an FDF file that is encrypted, whose password is `open-sesame`.
-    fn encrypted() -> String {
+    pub(crate) fn encrypted() -> String {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../");
         format!("{root}fuzz/corpus/form_data/encrypted.fdf")
     }

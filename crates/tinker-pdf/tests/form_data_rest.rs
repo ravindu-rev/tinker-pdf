@@ -10,14 +10,15 @@ use tinker_pdf::form_actions::{
     SubmitForm, SubmitFormat,
 };
 use tinker_pdf::form_data::{
-    apply, read_fdf, ButtonLooks, FdfData, FdfEntry, FdfField, FdfFile, FdfMatch, FdfNamedFile,
-    FdfObject, FdfOption, FdfRejection, FieldData, FormDataError, FormDataWarning, PageError,
-    PagePlace, UnfitEntry, UnplacedPage, MAX_FORM_DATA_BYTES,
+    apply, read_fdf, read_fdf_annotations, read_fdf_annotations_with_password, ButtonLooks,
+    FdfData, FdfEntry, FdfField, FdfFile, FdfMatch, FdfNamedFile, FdfObject, FdfOption,
+    FdfRejection, FieldData, FormDataError, FormDataWarning, ImportOutcome, PageError, PagePlace,
+    UnfitEntry, UnplacedPage, MAX_FORM_DATA_BYTES,
 };
 use tinker_pdf::{
-    Document, DocumentBuilder, DocumentEditor, Field, FieldEvent, FieldValue, FileChecksum,
-    FillError, FillRejection, FlagChange, IconFit, NewField, NewFieldKind, ObjRef, Object, Rect,
-    RenderOptions, Script, WriteOptions,
+    AnnotationKind, Document, DocumentBuilder, DocumentEditor, Field, FieldEvent, FieldValue,
+    FileChecksum, FillError, FillRejection, FlagChange, IconFit, NewField, NewFieldKind, ObjRef,
+    Object, Rect, RenderOptions, Script, WriteOptions,
 };
 use tinker_pdf_cos::write::write_object;
 use tinker_pdf_cos::CosDocument;
@@ -812,8 +813,8 @@ fn what_is_none_of_an_entry_is_told() {
             vec![part("AA", "a")],
         ),
         (
-            "/Annots [] /Fields [<< /T (a) /X 1 /V (b) >>] /Status (ok)",
-            [("Annots", ""), ("X", "a")]
+            "/Fields [<< /T (a) /X 1 /V (b) >>] /Status (ok) /Thanks (you)",
+            [("Thanks", ""), ("X", "a")]
                 .map(|(what, field)| FormDataWarning::NotRead {
                     what: what.to_owned(),
                     field: field.to_owned(),
@@ -842,6 +843,8 @@ fn what_is_none_of_an_entry_is_told() {
             "/Pages [<< /Templates [<< /TRef << /Name /p >> >>] >>] /Status (ok)",
             vec![nothing("Pages", "")],
         ),
+        ("/Annots 5 /Status (ok)", vec![nothing("Annots", "")]),
+        ("/Annots [5] /Status (ok)", vec![part("Annots", "")]),
         // Null is an entry that is not there (7.3.7).
         (
             "/F null /ID 99 0 R /Fields [<< /T (a) /A null /V (b) >>] /Status (ok)",
@@ -1660,7 +1663,7 @@ fn a_page_that_cannot_be_made_is_told() {
 }
 
 /// The entries of the FDF dictionary and of what is in it, each by its table.
-const TABLES: [(u32, &str); 7] = [
+const TABLES: [(u32, &str); 8] = [
     (
         243,
         "F ID Fields Status Pages Encoding Annots Differences Target EmbeddedFDFs JavaScript",
@@ -1674,10 +1677,11 @@ const TABLES: [(u32, &str); 7] = [
     (248, "Templates Info"),
     (249, "TRef Fields Rename"),
     (250, "Name F"),
+    (251, "Page"),
 ];
 
-/// Every entry that the tables have is read, but for the annotations, which are told; and what
-/// each says of the form is so once the file is applied.
+/// Every entry that the tables have is read, and what each says of the form is so once the file
+/// is applied.
 #[test]
 fn every_key_reads_and_applies() {
     let form = with_templates();
@@ -1702,21 +1706,15 @@ fn every_key_reads_and_applies() {
         << /T (line) /Kids [<< /T (count) /SetFf 33554432 /RV (<p>so</p>) /V (so) >>] >>]";
     let of_pages = "/Pages [<< /Templates [<< /TRef << /Name (SEAL) /F (form.pdf) >> \
         /Fields [<< /T (by) /V (Ada) >>] >> << /TRef << /Name (ORDER) >> /Rename false \
-        /Fields [<< /T (total) /V (9) >>] >>] /Info << /About (it) >> >>] /F (form.pdf)";
-    let annotations = "/Annots [] ";
-    let all = [of_fields, of_pages, annotations].concat();
+        /Fields [<< /T (total) /V (9) >>] >>] /Info << /About (it) >> >>] /F (form.pdf) \
+        /Annots [<< /Subtype /Square /Page 2 /Rect [9 9 30 30] /Contents (new) >> \
+        << /Subtype /Text /Page 0 /Rect [40 40 60 60] /Contents (old) >>]";
+    let all = [of_fields, of_pages].concat();
     for (table, keys) in TABLES {
         for key in keys.split(' ') {
             assert!(all.contains(&format!("/{key} ")), "Table {table}, {key}");
         }
     }
-    let told = FdfFile::read(&fdf_of(annotations.as_bytes(), b"")).expect("it reads");
-    let not_read = FormDataWarning::NotRead {
-        what: "Annots".to_owned(),
-        field: String::new(),
-    };
-    assert_eq!(told.data.warnings, [not_read]);
-
     let file = whole(of_fields, &objects);
     assert_eq!(file.data.source.as_deref(), Some("form.pdf"));
     assert_eq!(file.id, Some([b"one".to_vec(), b"two".to_vec()]));
@@ -1791,6 +1789,21 @@ fn every_key_reads_and_applies() {
     assert!(values.contains(&("total", text("9"))));
     let item = fields.iter().find(|field| field.name == "item");
     assert_eq!(item.map(|item| item.widgets.len()), Some(2));
+    // One of the annotations is on the page that is of the file.
+    let became = done.annotations.iter().map(|one| (one.outcome, one.onto));
+    let added = ImportOutcome::Added;
+    assert_eq!(
+        became.collect::<Vec<_>>(),
+        [(added, Some(2)), (added, Some(0))]
+    );
+    for (page, kind, says) in [
+        (2, AnnotationKind::Square, "new"),
+        (0, AnnotationKind::Text, "old"),
+    ] {
+        let page = document.page(page).expect("the page");
+        let last = page.annotations().pop().expect("an annotation");
+        assert_eq!((last.kind, last.contents.as_deref()), (kind, Some(says)));
+    }
 }
 
 /// What a submission of the form sends as FDF (12.7.5.2) reads as all that it says, and goes
@@ -1905,8 +1918,10 @@ fn encrypted_as_a_document(
     [name, value, status]: [&str; 3],
     stream: &[u8],
 ) -> Vec<u8> {
+    // One key is for all the strings of an object, and each is encrypted from its beginning.
     let entries = format!(
-        "/Fields [<< /T <{name}> /V <{value}> /SetFf 2 >>] /Status <{status}> /Differences 2 0 R"
+        "/Fields [<< /T <{name}> /V <{value}> /SetFf 2 >>] /Status <{status}> /Differences 2 0 R \
+         /Annots [<< /Subtype /Text /Page 0 /Rect [9 9 29 29] /Contents <{value}> >>]"
     );
     let objects = [
         &b"2 0 obj\n<< /Length 13 /Filter /ASCIIHexDecode >>\nstream\n"[..],
@@ -1969,7 +1984,13 @@ fn an_encrypted_fdf_opens_with_its_password() {
         let mut editor = form.editor();
         let done = file.apply(&mut editor).expect("it is applied");
         assert_eq!((done.filled, done.changed), (vec![field], vec![field]));
-        let filled = &saved("filled from an encrypted file", &form, &editor).form_fields()[0];
+        let filled = saved("filled from an encrypted file", &form, &editor);
+        let page = filled.page(0).expect("its page").annotations();
+        assert_eq!(
+            page.last().and_then(|note| note.contents.as_deref()),
+            Some("Ada")
+        );
+        let filled = &filled.form_fields()[0];
         assert_eq!((&filled.value, filled.flags), (&text("Ada"), 2));
         // What is written again is in the clear, and says nothing of the password.
         assert_eq!(FdfFile::read(&file.to_fdf()).as_ref(), Ok(&file));
@@ -1986,6 +2007,12 @@ fn an_encrypted_fdf_opens_with_its_password() {
     assert_eq!(file.data.fields, std::slice::from_ref(&ada));
     let values = read_fdf(&open).map(|data| data.fields);
     assert_eq!(values, Ok(vec![ada.clone()]));
+    assert_eq!(read_fdf_annotations(&open).ok(), file.annotations);
+    let whatever = read_fdf_annotations_with_password(&open, "whatever");
+    assert_eq!(whatever.ok(), file.annotations);
+    let annotations = file.annotations.iter().flat_map(|all| all.annotations());
+    let says: Vec<_> = annotations.map(|one| one.annotation.contents).collect();
+    assert_eq!(says, [Some("Ada".to_owned())]);
     assert_eq!(
         FdfFile::read_with_password(&open, "any").as_ref(),
         Ok(&file)

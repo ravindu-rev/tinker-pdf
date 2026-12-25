@@ -8,7 +8,8 @@
 //! that somebody else wrote, and [`source`] what they do not take with them; so nothing that a
 //! file is not to have gets into one, and nothing gets out of one that was put there all the
 //! same. [`delta`] says which of a document are not as an earlier revision has them, and
-//! [`import`] puts those of a file into a document.
+//! [`import`] puts those of a file into a document. A whole file ([`super::FdfFile`]) has them
+//! as this model too.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -21,6 +22,7 @@ use self::delta::Delta;
 use self::gather::{Gathered, Which};
 use self::source::Source;
 use self::write::Written;
+use super::encrypted::opened;
 use super::{Beside, FormData, FormDataError, MAX_FORM_DATA_BYTES};
 use crate::annotations::{self, Annotation, AnnotationKind, Annots, Read, MAX_ANNOTATION_BYTES};
 use crate::glyph_match::locked;
@@ -77,6 +79,7 @@ struct Kept {
     /// Whether anything that another reaches names it.
     is_named: bool,
     is_cut: bool,
+    acts: bool,
 }
 
 /// An annotation that did not go along, and why not.
@@ -180,6 +183,9 @@ pub struct ExchangedAnnotation {
     pub answers: Option<String>,
     /// Whether it named something that is not to be had out of a file, and does no more.
     pub is_cut: bool,
+    /// Whether it does something: it has an action, or artwork that a script is run for.
+    /// [`AnnotationData::remove_actions`] has it do nothing.
+    pub acts: bool,
 }
 
 /// Takes annotations out of the document that `editor` has, as it is now, for a file of form data
@@ -353,15 +359,30 @@ fn read_whole<T>(
 /// [`FormDataError::Encrypted`], as [`super::read_fdf`] has them, and
 /// [`FormDataError::TooLarge`].
 pub fn read_fdf_annotations(bytes: &[u8]) -> Result<AnnotationData, FormDataError> {
-    let file = CosDocument::open(bytes.to_vec()).map_err(|_| FormDataError::NotFdf)?;
-    if file.is_encrypted() {
-        return Err(FormDataError::Encrypted);
-    }
-    let editor = DocumentEditor::new(Arc::new(file));
+    of_file(&Arc::new(opened(bytes, None)?))
+}
+
+/// [`read_fdf_annotations`] of a file that is encrypted, with a password of it, its user's or its
+/// owner's. One that opens without is read whatever the password is.
+///
+/// # Errors
+///
+/// As [`read_fdf_annotations`], and [`FormDataError::WrongPassword`] and
+/// [`FormDataError::UnsupportedEncryption`].
+pub fn read_fdf_annotations_with_password(
+    bytes: &[u8],
+    password: &str,
+) -> Result<AnnotationData, FormDataError> {
+    of_file(&Arc::new(opened(bytes, Some(password))?))
+}
+
+/// The annotations of `file`, an FDF file that is open.
+pub(super) fn of_file(file: &Arc<CosDocument>) -> Result<AnnotationData, FormDataError> {
+    let editor = DocumentEditor::new(Arc::clone(file));
     let annots = Annots::within(&editor, fdf_of(&editor)?);
     let mut source = Source::file(&editor);
     let gathered = Gathered::of_file(&mut source, &annots, None)?;
-    let mut beside = Beside::within(bytes.len().saturating_add(MAX_FORM_DATA_BYTES));
+    let mut beside = Beside::within(file.bytes().len().saturating_add(MAX_FORM_DATA_BYTES));
     let written = write::write(&mut source, &gathered, &mut beside)?;
     let mut data = AnnotationData::of(&gathered, &written, beside)?;
     data.refused = gathered.left;
@@ -397,6 +418,7 @@ impl AnnotationData {
             owner: item.owner,
             is_named: written.is_named,
             is_cut: written.is_cut,
+            acts: written.acts,
         });
         Ok(AnnotationData {
             file: Arc::new(file),
@@ -411,11 +433,38 @@ impl AnnotationData {
     /// another no longer does.
     fn only(&self, places: &BTreeSet<usize>) -> Result<AnnotationData, FormDataError> {
         let editor = DocumentEditor::new(Arc::clone(&self.file));
-        let annots = Annots::within(&editor, fdf_of(&editor)?);
-        let mut source = Source::file(&editor);
-        let gathered = Gathered::of_file(&mut source, &annots, Some(places))?;
+        self.again(&mut Source::file(&editor), Some(places))
+    }
+
+    /// Takes out what would have a document do something: the actions of the annotations and
+    /// those of their windows, whatever sets them off (12.6.2, 12.6.3), and the scripts that are
+    /// run for the artwork of a 3D annotation (13.6.3).
+    ///
+    /// A program that does not know who wrote a file does this before it puts what is in it into
+    /// a document: that has them as its own then.
+    pub fn remove_actions(&mut self) {
+        let editor = DocumentEditor::new(Arc::clone(&self.file));
+        match self.again(&mut Source::idle(&editor), None) {
+            Ok(idle) => {
+                let refused = std::mem::take(&mut self.refused);
+                *self = AnnotationData { refused, ..idle };
+            }
+            // What is read is what was written here, and has all the room it asks for; and none
+            // of them is better than what was to be taken out.
+            Err(_) => self.items.clear(),
+        }
+    }
+
+    /// Those of them at `places`, or all of them, written again as `source`, their file, has them.
+    fn again(
+        &self,
+        source: &mut Source<'_>,
+        places: Option<&BTreeSet<usize>>,
+    ) -> Result<AnnotationData, FormDataError> {
+        let annots = Annots::within(source.editor, fdf_of(source.editor)?);
+        let gathered = Gathered::of_file(source, &annots, places)?;
         let mut beside = Beside::default();
-        let written = write::write(&mut source, &gathered, &mut beside)?;
+        let written = write::write(source, &gathered, &mut beside)?;
         let mut data = AnnotationData::of(&gathered, &written, beside)?;
         for item in &mut data.items {
             // Its place in the file is its place among these.
@@ -464,6 +513,7 @@ impl AnnotationData {
                 annotation,
                 answers,
                 is_cut: item.is_cut,
+                acts: item.acts,
             }
         })
     }
@@ -478,13 +528,33 @@ impl AnnotationData {
     /// and [`read_fdf_annotations`] these.
     #[must_use]
     pub fn to_fdf_with(&self, fields: &FormData) -> Vec<u8> {
-        let editor = DocumentEditor::new(Arc::clone(&self.file));
-        let list = self.items.iter().map(|item| Object::Ref(item.own));
         let mut beside = Beside::default();
-        let list = beside.copied(&editor, &Object::Array(list.collect()));
-        beside.entries.extend_from_slice(b" /Annots ");
-        beside.entries.extend_from_slice(&list);
+        let entry = self.entry(&mut beside);
+        beside.entries.extend(entry);
         fields.to_fdf_with(beside)
+    }
+
+    /// The entry of an FDF dictionary that lists them (Table 243), copied into `beside`.
+    pub(super) fn entry(&self, beside: &mut Beside) -> Vec<u8> {
+        let editor = DocumentEditor::new(Arc::clone(&self.file));
+        let list = beside.copied(&editor, &self.list());
+        [&b" /Annots "[..], &list].concat()
+    }
+
+    /// The list of them, which is of their file.
+    fn list(&self) -> Object {
+        let list = self.items.iter().map(|item| Object::Ref(item.own));
+        Object::Array(list.collect())
+    }
+}
+
+/// They are equal where they say the same in the same order, with all that they reach
+/// ([`CosDocument::difference`]), whatever else was in the files that they are from.
+impl PartialEq for AnnotationData {
+    fn eq(&self, other: &AnnotationData) -> bool {
+        let (ours, theirs) = (self.list(), other.list());
+        let is_one = Arc::ptr_eq(&self.file, &other.file) && ours == theirs;
+        is_one || (self.file.difference(&ours, &other.file, &theirs)).is_none()
     }
 }
 

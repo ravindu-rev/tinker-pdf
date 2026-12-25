@@ -240,7 +240,7 @@ takes the image flags too):
                            [--flatten [--dpi D] [--fonts PATH]
                            [--metric-matching on|off]]
   tpdf annots import <file.pdf> <data.fdf> --out FILE [--page-map LIST]
-                           [--replace]
+                           [--replace] [--data-password PASSWORD]
   tpdf annots remove <file.pdf> --out FILE [--page N | --pages LIST]
                            [--number LIST] [--subtype LIST] [--all]
   tpdf annots flatten <file.pdf> --out FILE [--page N | --pages LIST]
@@ -611,11 +611,12 @@ writing options:
                line names them and each later one is a copy; a .json file, a list
                of objects, one for each copy, or the object of one; or an .fdf or
                .xfdf file, which has one copy's. An .fdf file may say what the
-               fields are, look like and do too, and have scripts for the document:
-               fill in none that you do not know the source of
+               fields are, look like and do too, and have annotations, pages and
+               scripts for the document: fill in none that you do not know the
+               source of
   --data-password PASSWORD
-               with that, what opens an .fdf file that is encrypted; --password is
-               the form's
+               with that and with annots import, what opens an .fdf file that is
+               encrypted; --password is the document's
   --join       with forms fill and a .csv or .json file, one document of all the
                copies rather than a file for each. A field of any but the first
                has another name there, as --renaming says

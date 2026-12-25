@@ -33,8 +33,9 @@ use std::path::Path;
 
 use tinker_pdf::annotate;
 use tinker_pdf::form_data::{
-    export_annotations, import_annotations, read_fdf, read_fdf_annotations, AnnotationExport,
-    AnnotationImport, AnnotationRefusal, FormDataError, ImportOutcome, KnownAnnotations,
+    export_annotations, import_annotations, read_fdf, read_fdf_annotations,
+    read_fdf_annotations_with_password, AnnotationExport, AnnotationImport, AnnotationRefusal,
+    FdfFile, FormDataError, ImportOutcome, ImportedAnnotation, KnownAnnotations,
 };
 use tinker_pdf::pagination::PageSet;
 use tinker_pdf::{
@@ -739,39 +740,13 @@ fn lacking(lines: &[String]) -> Vec<String> {
     }
 }
 
-/// `tpdf annots import <file.pdf> <data.fdf> [--page-map LIST] [--replace] --out FILE`: the
-/// annotations of an FDF file put into the document, each on its page after those that this has.
-/// One that the page has already is left as it is there, or with `--replace` made that of the data.
-pub(crate) fn import(options: &Options) -> Result<Vec<String>, String> {
-    const COMMAND: &str = "annots import";
-    takes(options, COMMAND, &["--page-map", "--replace"])?;
-    let out = needs_out(options, COMMAND, "FILE")?;
-    let [path, file] = &options.files[..] else {
-        return Err(format!(
-            "{COMMAND} takes a document and a file of data, and was given {}",
-            plural(options.files.len(), "file", "files")
-        ));
-    };
-    let doc = open_input(path, options)?;
-    let mut editor = doc.editor();
-    let write = collected();
-    let inputs = [(path.as_str(), doc.is_encrypted())];
-    check(&editor, &write, &inputs, "putting annotations into it")?;
-    let bytes = std::fs::read(file).map_err(|e| format!("reading {file}: {e}"))?;
-    let data = read_fdf_annotations(&bytes).map_err(|no| format!("{file}: {no}"))?;
-    let how = AnnotationImport {
-        known: match options.replace {
-            true => KnownAnnotations::Replace,
-            false => KnownAnnotations::Keep,
-        },
-        pages: mapped(options, path, doc.page_count())?,
-    };
-    let imported = import_annotations(&mut editor, &data, &how);
-    let imported = imported.map_err(|no| format!("{path}: {no}"))?;
-
+/// What became of the annotations of `file` that a document was given: how many it has of them,
+/// and the lines on those that stay out, those that lack something and those that do something
+/// there from now on.
+pub(crate) fn became(imported: &[ImportedAnnotation], file: &str) -> (String, Vec<String>) {
     let (mut added, mut replaced, mut kept) = (0, 0, 0);
     let (mut left, mut lack) = (Vec::new(), Vec::new());
-    for one in &imported {
+    for one in imported {
         let mut by = match one.index {
             Some(index) => format!("annotation {} of {file}", index + 1),
             None => format!("a window of {file}"),
@@ -794,17 +769,71 @@ pub(crate) fn import(options: &Options) -> Result<Vec<String>, String> {
         }
     }
     let added = plural(added, "annotation", "annotations");
-    let mut line = format!("  {path}: {added} added");
+    let mut first = format!("{added} added");
     if replaced > 0 {
-        line.push_str(&format!(", {replaced} replaced"));
+        first.push_str(&format!(", {replaced} replaced"));
     }
     if kept > 0 {
-        line.push_str(&format!(", {kept} there already"));
+        first.push_str(&format!(", {kept} there already"));
     }
-    let mut lines = vec![line];
-    lines.extend(left_out(left.into_iter()));
+    let mut lines = left_out(left.into_iter());
     lines.extend(lacking(&lack));
-    let fields = read_fdf(&bytes).map_or(0, |data| data.fields.len());
+    let acting = imported.iter().filter(|one| one.acts).count();
+    if acting > 0 {
+        let acting = plural(acting, "annotation has", "annotations have");
+        lines.push(format!("  {acting} actions from {file}"));
+    }
+    (first, lines)
+}
+
+/// `tpdf annots import <file.pdf> <data.fdf> [--page-map LIST] [--replace] [--data-password
+/// PASSWORD] --out FILE`: the annotations of an FDF file put into the document, each on its page
+/// after those that this has. One that the page has already is left as it is there, or with
+/// `--replace` made that of the data.
+pub(crate) fn import(options: &Options) -> Result<Vec<String>, String> {
+    const COMMAND: &str = "annots import";
+    takes(
+        options,
+        COMMAND,
+        &["--page-map", "--replace", "--data-password"],
+    )?;
+    let out = needs_out(options, COMMAND, "FILE")?;
+    let [path, file] = &options.files[..] else {
+        return Err(format!(
+            "{COMMAND} takes a document and a file of data, and was given {}",
+            plural(options.files.len(), "file", "files")
+        ));
+    };
+    let doc = open_input(path, options)?;
+    let mut editor = doc.editor();
+    let write = collected();
+    let inputs = [(path.as_str(), doc.is_encrypted())];
+    check(&editor, &write, &inputs, "putting annotations into it")?;
+    let bytes = std::fs::read(file).map_err(|e| format!("reading {file}: {e}"))?;
+    let password = options.forms.data_password.as_deref();
+    let data = match password {
+        Some(password) => read_fdf_annotations_with_password(&bytes, password),
+        None => read_fdf_annotations(&bytes),
+    };
+    let data = data.map_err(|no| format!("{file}: {no}"))?;
+    let how = AnnotationImport {
+        known: match options.replace {
+            true => KnownAnnotations::Replace,
+            false => KnownAnnotations::Keep,
+        },
+        pages: mapped(options, path, doc.page_count())?,
+    };
+    let imported = import_annotations(&mut editor, &data, &how);
+    let imported = imported.map_err(|no| format!("{path}: {no}"))?;
+
+    let (first, said) = became(&imported, file);
+    let mut lines = vec![format!("  {path}: {first}")];
+    lines.extend(said);
+    let values = match password {
+        Some(password) => FdfFile::read_with_password(&bytes, password).map(|file| file.data),
+        None => read_fdf(&bytes),
+    };
+    let fields = values.map_or(0, |values| values.fields.len());
     if fields > 0 {
         let fields = plural(fields, "field", "fields");
         lines.push(format!(
@@ -846,6 +875,7 @@ fn mapped(options: &Options, path: &str, count: u32) -> Result<Option<BTreeMap<u
 mod tests {
     use super::*;
     use crate::flatten::tests::{looks, saved};
+    use crate::forms::tests::encrypted;
     use crate::writing::encrypt;
     use crate::writing::tests::{fixture, held, objects, parse, reopen, scratch, write};
     use crate::written_support::{authored, rewritten};
@@ -1755,6 +1785,7 @@ mod tests {
             format!(
                 "    annotation 3 of {data}, on page 1: something that it leads to is not there"
             ),
+            format!("  1 annotation has actions from {data}"),
             format!("  {data} has the values of 1 field too: `tpdf forms fill` puts those in"),
         ]);
         assert_eq!(before(lines), said);
@@ -1802,6 +1833,47 @@ mod tests {
         let why = refused.expect_err("it is refused");
         let decrypted = format!("{locked} is encrypted, and a rewrite would write it decrypted");
         assert!(why.starts_with(&decrypted), "{why}");
+    }
+
+    /// The annotations of a file that is encrypted are put in with its password, which is not the
+    /// document's.
+    #[test]
+    fn the_annotations_of_an_encrypted_file_are_put_in_with_its_password() {
+        let dir = scratch("annots-encrypted-data");
+        let clean = write(&dir, "clean.pdf", &plain(1));
+        let (data, out) = (encrypted(), format!("{dir}/out.pdf"));
+        let args = [&clean[..], &data, "--out", &out];
+        for (password, why) in [
+            (
+                &[][..],
+                format!("{data}: the FDF is encrypted and needs its password"),
+            ),
+            (
+                &["--data-password", "sesame"],
+                format!("{data}: the password does not open the FDF"),
+            ),
+        ] {
+            let args = [&args[..], password].concat();
+            assert_eq!(import(&parse(&args)).err(), Some(why));
+        }
+        assert!(!Path::new(&out).exists(), "nothing is written");
+
+        let args = [&args[..], &["--data-password", "open-sesame"]].concat();
+        let lines = import(&parse(&args)).expect("they are imported");
+        let values =
+            format!("  {data} has the values of 2 fields too: `tpdf forms fill` puts those in");
+        assert_eq!(
+            before(lines),
+            [format!("  {clean}: 1 annotation added"), values]
+        );
+        let after = reopen(&out, None);
+        let [square] = &after.page(0).expect("its page").annotations()[..] else {
+            panic!("one annotation");
+        };
+        assert_eq!(
+            (&square.kind, square.contents.as_deref()),
+            (&AnnotationKind::Square, Some("Ada"))
+        );
     }
 
     /// Nothing is written of what is refused: what no FDF file may have, where it is asked for by

@@ -14,7 +14,7 @@ use tinker_pdf_cos::{
     ObjRef, Object,
 };
 
-use super::{FdfNamedPage, FdfPage, FormData};
+use super::{AnnotationData, FdfNamedPage, FdfPage, FormData};
 use crate::Document;
 
 /// An FDF file, whole: the values of a form's fields and what else it says of them, and of the
@@ -24,13 +24,13 @@ use crate::Document;
 /// says into a document, all of the values or nothing, and
 /// [`import_file`](crate::form_actions::import_file) as much of it as the form takes.
 ///
-/// **Whoever wrote the file writes into the document.** The actions of its fields and the scripts
-/// it has for the document ([`FdfScripts::document`]) are the document's own once it is applied:
-/// any program that opens the document then performs and runs them as it does those that the
-/// author of the form put there, and nothing in the document says where they are from. A program
-/// that does not know who wrote a file takes them out before, as [`FdfFile::remove_actions`]
-/// does. Nothing of a file is performed or run here; the scripts that are for the time of the
-/// import are what they say and no more.
+/// **Whoever wrote the file writes into the document.** The actions of its fields and of its
+/// annotations, and the scripts it has for the document ([`FdfScripts::document`]), are the
+/// document's own once it is applied: any program that opens the document then performs and runs
+/// them as it does those that the author of the form put there, and nothing in the document says
+/// where they are from. A program that does not know who wrote a file takes them out before, as
+/// [`FdfFile::remove_actions`] does. Nothing of a file is performed or run here; the scripts that
+/// are for the time of the import are what they say and no more.
 ///
 /// ```
 /// # use tinker_pdf::{Document, DocumentBuilder, NewField, NewFieldKind, Rect};
@@ -95,6 +95,10 @@ pub struct FdfFile {
     pub scripts: FdfScripts,
     /// The pages that the document gets after its own (`/Pages`, 12.7.7.3.3).
     pub pages: Vec<FdfPage>,
+    /// The annotations that the pages of the document get (`/Annots`, 12.7.7.3.4), or `None`
+    /// where the file has no list of them. Those that it lists and that are none for a page are
+    /// among [`AnnotationData::refused`].
+    pub annotations: Option<AnnotationData>,
 }
 
 /// Whether a document is the one that an FDF file is for ([`FdfFile::is_for`]).
@@ -138,12 +142,16 @@ impl FdfFile {
     }
 
     /// Takes out what would have the document do something: the actions of the fields, those of
-    /// its pages among them, and every script.
+    /// its pages among them, the ones of the annotations as
+    /// [`AnnotationData::remove_actions`] does, and every script.
     pub fn remove_actions(&mut self) {
         let templates = self.pages.iter_mut().flat_map(|page| &mut page.templates);
         let of_the_pages = templates.flat_map(|template| &mut template.fields);
         for field in self.fields.iter_mut().chain(of_the_pages) {
             (field.action, field.events) = (None, None);
+        }
+        if let Some(annotations) = &mut self.annotations {
+            annotations.remove_actions();
         }
         self.scripts = FdfScripts::default();
     }

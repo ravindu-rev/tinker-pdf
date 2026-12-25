@@ -96,6 +96,7 @@ fn whole(file: &FdfFile) {
     assert_eq!((&file.target, &file.scripts), (&once.target, &once.scripts));
     assert_eq!(file.embedded.len(), once.embedded.len());
     assert_eq!(templates(file), templates(&once));
+    assert_eq!(file.annotations, once.annotations);
     let within = file.embedded.iter().zip(&once.embedded).take(16);
     for (file, once) in within.filter_map(|(file, once)| file.data.as_ref().zip(once.data.as_ref()))
     {

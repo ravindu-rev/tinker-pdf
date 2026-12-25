@@ -4966,17 +4966,20 @@ that it makes, and with `--since N` of those that are not as revision N has them
 where `--replace` is `KnownAnnotations::Replace` and `--page-map 3:1,5-7:2` says that
 page 3 of the data is page 1 of the document and pages 5 to 7 are 2 to 4
 ([forms](forms.md), *Exchanging annotations*;
-`one_copy_is_given_what_another_is_marked_up_with`,
-`the_pages_of_the_data_are_mapped`). Each says how many went, how many stayed behind of
-each subtype that no FDF file has, any other that did with why, and which go without
-something that they had (`what_does_not_go_along_is_told`). What is gone since the
-revision, which the file cannot say, `export` prints with the `annots remove` that takes
-it out of an older copy: that, and the file imported with `--replace`, make of it what the
-newer one is (`an_older_copy_is_brought_up_to_date`). With nothing written `export` refuses
-an annotation that is asked for by its number or its subtype and may not be in such a file,
-and `import` a map to a page that the document does not have, or of one page twice
-(`the_exchange_refuses_what_it_cannot_do`). What `export` writes of an encrypted document
-is not encrypted (`the_annotations_of_an_encrypted_document_are_exported`).
+`one_copy_is_given_what_another_is_marked_up_with`, `the_pages_of_the_data_are_mapped`), and
+`--data-password` opens a file that is encrypted
+(`the_annotations_of_an_encrypted_file_are_put_in_with_its_password`). Each says how many
+went, how many stayed behind of each subtype that no FDF file has, any other that did with
+why, and which go without something that they had (`what_does_not_go_along_is_told`), and
+`import` how many have actions or scripts of the file, which are the document's own then.
+What is gone since the revision, which the file cannot say, `export` prints with the `annots
+remove` that takes it out of an older copy: that, and the file imported with `--replace`,
+make of it what the newer one is (`an_older_copy_is_brought_up_to_date`). With nothing
+written `export` refuses an annotation that is asked for by its number or its subtype and
+may not be in such a file, and `import` a map to a page that the document does not have, or
+of one page twice (`the_exchange_refuses_what_it_cannot_do`). What `export` writes of an
+encrypted document is not encrypted
+(`the_annotations_of_an_encrypted_document_are_exported`).
 `annots flatten`, `forms flatten` and `bake`
 (`tools/tpdf/src/flatten.rs`) are `flatten` of the pages asked for: of every
 annotation but a form's widgets, of those, and of both. `--usage

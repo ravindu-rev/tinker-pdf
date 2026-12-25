@@ -56,6 +56,12 @@ pub(super) const PLACES: [&[u8]; 3] = [b"StructParent", b"StructParents", b"DPar
 /// fit (Table 151).
 const DESTINATION: usize = 6;
 
+/// The entries by which an annotation does something (12.6.2, 12.6.3).
+pub(super) const ACTIONS: [&[u8]; 2] = [b"A", b"AA"];
+
+/// The entry of a 3D stream that has the script which is run for its artwork (Table 300).
+const ON_INSTANTIATE: &[u8] = b"OnInstantiate";
+
 /// A document or a file that annotations are taken out of, and what has been found of it.
 pub(super) struct Source<'d> {
     pub(super) editor: &'d DocumentEditor,
@@ -79,6 +85,8 @@ pub(super) struct Source<'d> {
     /// What is left of [`MAX_FORM_DATA_BYTES`], which all that is said again of the source is
     /// charged to: its annotations as they are listed, and the names of things.
     budget: Copies,
+    /// Whether nothing goes along that does something: no action, and no script of artwork.
+    pub(super) is_idle: bool,
     /// How much was named that nothing is said of.
     pub(super) cut: usize,
     /// Whether what was gone through since this was last taken leads to a page by its number.
@@ -119,8 +127,19 @@ impl<'d> Source<'d> {
             fields: HashMap::new(),
             articles: None,
             budget: Copies::new(MAX_FORM_DATA_BYTES),
+            is_idle: false,
             cut: 0,
             is_paged: false,
+        }
+    }
+
+    /// The same, of which nothing goes along that does something. It is one that was written
+    /// here, and as large as that may be.
+    pub(super) fn idle(editor: &'d DocumentEditor) -> Source<'d> {
+        Source {
+            budget: Copies::new(usize::MAX),
+            is_idle: true,
+            ..Source::file(editor)
         }
     }
 
@@ -205,7 +224,11 @@ impl<'d> Source<'d> {
     }
 
     fn entries(&mut self, dict: &Dict, depth: u32) -> Option<Dict> {
-        let said = self.said(dict);
+        let mut said = self.said(dict);
+        let script = self.doc().intern(ON_INSTANTIATE);
+        if self.is_idle && dict.contains_key(script) {
+            said.push((script, Object::Null));
+        }
         self.entries_but(dict, &said, depth)
     }
 
@@ -607,6 +630,23 @@ pub(super) fn page_of(value: &Object) -> Option<u32> {
     let number = value.as_number().filter(|number| number.fract() == 0.0)?;
     let is_one = (0.0..=f64::from(u32::MAX)).contains(&number);
     is_one.then_some(number as u32)
+}
+
+/// Whether the annotation that `dict` is does something: it has an action, or artwork that a
+/// script is run for, which its `/3DD` is or refers to (Table 298, 13.6.3.3).
+pub(super) fn acts(doc: &dyn Resolve, dict: &Dict) -> bool {
+    let has = |dict: &Dict, key: &[u8]| {
+        let value = Looked::key(doc, dict, doc.intern(key));
+        value.as_dict().is_some_and(|value| !value.is_empty())
+    };
+    let artwork = doc.intern(b"3DD");
+    let named = Looked::key(doc, dict, artwork);
+    let is_run = named.as_dict().is_some_and(|named| {
+        let artwork = Looked::key(doc, named, artwork);
+        let of = |artwork: &Dict| has(artwork, ON_INSTANTIATE);
+        of(named) || artwork.as_dict().is_some_and(of)
+    });
+    is_run || ACTIONS.iter().any(|key| has(dict, key))
 }
 
 /// What `dict` says that it is.

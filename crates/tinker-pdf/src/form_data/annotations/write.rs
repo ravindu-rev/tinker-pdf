@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use tinker_pdf_cos::{encode_text_string, Dict, Object};
 
 use super::gather::{Gathered, Item};
-use super::source::{type_of, Source};
+use super::source::{acts, type_of, Source, ACTIONS};
 use crate::form_data::{Beside, FormDataError};
 
 /// What was written of annotations, by the numbers of the objects that it is in its file.
@@ -29,6 +29,8 @@ pub(super) struct WrittenItem {
     pub(super) is_named: bool,
     /// Whether it named something that nothing is said of.
     pub(super) is_cut: bool,
+    /// Whether it does something ([`acts`]).
+    pub(super) acts: bool,
 }
 
 /// Writes those that `gathered` has into `beside`, and the entry of the FDF dictionary that
@@ -48,6 +50,7 @@ pub(super) fn write(
             number: beside.number_for(editor, item.own),
             is_named: false,
             is_cut: item.is_untied,
+            acts: false,
         });
     }
 
@@ -56,6 +59,7 @@ pub(super) fn write(
         let cut = source.cut;
         source.is_paged = false;
         let annotation = said_of(source, item);
+        to.acts = !source.is_idle && acts(doc, &annotation);
         if std::mem::take(&mut source.is_paged) {
             written.paged.insert(to.number, at);
         }
@@ -98,6 +102,9 @@ fn said_of(source: &mut Source<'_>, item: &Item) -> Dict {
     }
     if item.name.is_some() {
         other.push(name);
+    }
+    if source.is_idle {
+        other.extend(ACTIONS.map(|key| doc.intern(key)));
     }
     let own = item.read(doc, |dict| {
         let entries = dict.iter().filter(|(key, _)| !other.contains(key));

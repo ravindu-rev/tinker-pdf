@@ -25,12 +25,12 @@
 //! FDF: [`read_fdf`] reads the names and the values: the `/FDF` dictionary's `/Fields`,
 //! `/F` and `/Encoding`, and a field's `/V` as a text string or a stream of text, a name
 //! (a button's state), an array of either (a multiple selection) or a file specification
-//! (the path that a field for a file has). [`FdfFile::read`] reads the rest of the file as
-//! well: what it says of the fields beside their values and of the document they are in, and
-//! the pages that it has for that. Each key that is met and not read is named in
-//! [`FormData::warnings`] rather than skipped in silence (ruling 10), the annotations among
-//! them, which have a reader of their own ([`read_fdf_annotations`]). An encrypted file opens
-//! with its password ([`FdfFile::read_with_password`]), and so does one that is within another
+//! (the path that a field for a file has). [`read_fdf_annotations`] reads the annotations.
+//! [`FdfFile::read`] reads all of the file: what it says of the fields beside their values and
+//! of the document they are in, and the pages and the annotations that it has for that. Each
+//! key that is met and not read is named in [`FormData::warnings`] rather than skipped in
+//! silence (ruling 10). An encrypted file opens with its password
+//! ([`FdfFile::read_with_password`]), and so does one that is within another
 //! ([`FdfData::read_with_password`]); no password is kept, and none is in an error.
 //!
 //! XFDF: **the commonly documented core**, because the specification that
@@ -86,9 +86,10 @@ use std::mem::size_of;
 use std::sync::Arc;
 
 pub use annotations::{
-    export_annotations, import_annotations, read_fdf_annotations, AnnotationData, AnnotationExport,
-    AnnotationImport, AnnotationRefusal, ExchangedAnnotation, ExportedAnnotations, ImportOutcome,
-    ImportedAnnotation, KnownAnnotations, RefusedAnnotation,
+    export_annotations, import_annotations, read_fdf_annotations,
+    read_fdf_annotations_with_password, AnnotationData, AnnotationExport, AnnotationImport,
+    AnnotationRefusal, ExchangedAnnotation, ExportedAnnotations, ImportOutcome, ImportedAnnotation,
+    KnownAnnotations, RefusedAnnotation,
 };
 pub(crate) use annotations::{has_markup, write_markup};
 use tinker_pdf_cos::{
@@ -151,7 +152,8 @@ pub const XFDF_NAMESPACE: &str = "http://ns.adobe.com/xfdf/";
 /// rather than read in part: an import is every field of the file or none of
 /// them, and the part of a file that fitted imports as a different form.
 /// [`FdfFile::read`] has as many bytes again for what the file says beside its
-/// names and values, and tells what of that finds none left.
+/// names and values, and its annotations have the room that
+/// [`read_fdf_annotations`] gives them: what finds none is told.
 ///
 /// | | Bytes |
 /// | --- | --- |
@@ -282,7 +284,7 @@ pub enum FormDataError {
     /// The file parses, but its root has no `/FDF` dictionary (12.7.7.3.1).
     NoFdfDictionary,
     /// The FDF is encrypted and does not open without its password
-    /// ([`FdfFile::read_with_password`]).
+    /// ([`FdfFile::read_with_password`], [`read_fdf_annotations_with_password`]).
     Encrypted,
     /// The FDF is encrypted, and this is not its password.
     /// [`FdfData::read_with_password`] says which damage to a file looks the same.

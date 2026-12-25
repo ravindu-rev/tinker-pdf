@@ -391,8 +391,8 @@ tail in the deepest `/T`, so every name reads back as the name it was.
 **A whole FDF file** (`form_data::FdfFile`). An FDF file says more of a form than its
 values, and more of the document that the form is in. `FdfFile::read` reads all of that
 with the `FormData` in it, `FdfFile::to_fdf` writes it, and what is read and written again
-reads as the same; what the file has beside is named by the warnings, `/Annots` among it.
-`FdfFile::apply` puts it into a document, `form_batch::fill_file` into a copy of one, and
+reads as the same; what the file has beside is named by the warnings. `FdfFile::apply`
+puts it into a document, `form_batch::fill_file` into a copy of one, and
 `form_actions::import_file` puts in as much as the form takes.
 
 - **A field** (`FdfField`, 12.7.7.3.2 Table 246) has its flags and those of its widgets,
@@ -414,20 +414,27 @@ reads as the same; what the file has beside is named by the warnings, `/Annots` 
   (`what_a_file_says_of_the_document_is_read`).
 - **The pages** (`FdfPage`, Table 248) that the document gets after its last are each made
   of pages that have a name, with what the file says of the fields on them (below).
+- **The annotations** (`/Annots`, 12.7.7.3.4) go onto the pages that the file has them on,
+  those of its own among them, as `import_annotations` puts them (below): one that its page
+  has already stays as it is there, and the same file again changes none
+  (`a_whole_file_has_its_annotations`). One that does not get into the document is told, and
+  so is what the file lists that is no annotation for a page; neither keeps the rest of the
+  file out (`what_a_whole_file_cannot_have_is_told`).
 - **The scripts** (Table 245) under `/Doc` are added to those of the document, each under
   its name or, where another has that, under the next that is free. `/Before`, `/After` and
   `/AfterPermsReady` are the host's: the engine runs none that a file brings.
 
-The pages come first, then the flags of the fields, then what there is to choose from, then
-the values, then the looks and the actions, so that a value fits the field as the file has
-it: one that the file makes writable takes the value beside that, and so does one that it
-makes read-only. Only one that is read-only before and after refuses it. Of check boxes and
-radio buttons with one name, those that have no look for the state another of them takes are
-off. All of the values and the pages are put in or, where a field refuses one or a page
-cannot be made, nothing of the file (`a_value_that_is_refused_keeps_all_of_a_file_out`,
-`a_page_that_cannot_be_made_is_told`), and it is one operation of the journal. What a field
-had before is in the file that is saved until a save collects what nothing names
-(`WriteOptions::garbage_collect`), as with any value that is filled in.
+The pages come first, then the flags of the fields, then what there is to choose from,
+then the values, then the looks and the actions, and the annotations last, so that a value
+fits the field as the file has it: one that the file makes writable takes the value beside
+that, and so does one that it makes read-only. Only one that is read-only before and after
+refuses it. Of check boxes and radio buttons with one name, those that have no look for
+the state another of them takes are off. All of the values and the pages are put in or,
+where a field refuses one or a page cannot be made, nothing of the file
+(`a_value_that_is_refused_keeps_all_of_a_file_out`, `a_page_that_cannot_be_made_is_told`),
+and it is one operation of the journal. What a field had before is in the file that is
+saved until a save collects what nothing names (`WriteOptions::garbage_collect`), as with
+any value that is filled in.
 
 **The pages of an FDF file** (12.7.7.3.3) are made of the pages of the document that have a
 name (**Page templates**, above). The first of the templates that the file has for a page is
@@ -463,21 +470,24 @@ normal one. `UnplacedPage` says of each what it is called, where it was to be, a
 not.
 
 **An FDF file is as trusted as whoever wrote it.** Its scripts and the actions of its
-fields are the document's own once it is applied, and any program that opens the document
-runs and performs them as it does those of its author. `FdfFile::remove_actions` takes
-them out before, as a program does that does not know where a file is from.
+fields and annotations are the document's own once it is applied, and any program that opens
+the document runs and performs them as it does those of its author. `FdfFile::remove_actions`
+takes them out before, as a program does that does not know where a file is from, and
+`AnnotationData::remove_actions` those of annotations alone: `/A`, `/AA` and the script that
+is run for the artwork of a 3D annotation (`annotations_without_actions_do_nothing`).
 `FdfScripts::document`, `FdfField::action` and `FdfField::events` have what they are for one
-that would show it.
+that would show it, and `ExchangedAnnotation::acts` says which annotations do something.
 
-What a file says beside its values has a room of its own, as large as the values have:
-what finds none is told (`FormDataWarning::Unreadable`) and does not have the file refused.
-A text or a list that any number of entries name takes room for each of them, and an action
-or a look that they name is one object in the document
-(`what_many_fields_share_is_not_multiplied`). The fields of a template are read for each page
-that has it, out of what there is for names and values, so that a file which has more of
-them than that is refused. What is read and written of the document for the pages of a file,
-and for looks that are pages, is held to 256 MiB, beside as much for what the fields are
-given: a template that finds no room is one that is not there, `PageError::TooMuch`.
+What a file says beside its values has a room of its own, as large as the values have, and
+its annotations have the one that `read_fdf_annotations` gives them: what finds none is
+told (`FormDataWarning::Unreadable`) and does not have the file refused. A text or a list
+that any number of entries name takes room for each of them, and an action or a look that
+they name is one object in the document (`what_many_fields_share_is_not_multiplied`). The
+fields of a template are read for each page that has it, out of what there is for names
+and values, so that a file which has more of them than that is refused. What is read and
+written of the document for the pages of a file, and for looks that are pages, is held to
+256 MiB, beside as much for what the fields are given: a template that finds no room is
+one that is not there, `PageError::TooMuch`.
 
 **An encrypted FDF file** opens with its password, whichever of the two ways it is encrypted
 in (`an_encrypted_fdf_opens_with_its_password`). One that has an `/Encrypt` entry in its
@@ -544,14 +554,15 @@ An FDF file cannot carry the rest:
 - That the document is encrypted: what is taken out of it once it is open stands in the file in
   the clear, as what is submitted of one does (`a_locked_document_is_opened_first`).
 
-`read_fdf_annotations(bytes)` reads the annotations of a file and `import_annotations(&mut
-editor, &data, &how)` puts them into a document, each on the page that the file says, after
-those that the page has. It gets in with all that it reaches and as the file has it: none is
-given a look that came without one, which `annotate::redraw` does. A layer that the document has
-too, under a name that is one layer's alone in each, is the document's own, and any other comes
-along (`a_layer_is_the_document_s_own_where_it_has_it`). What answers another answers the one of
-that name on its page of the file, or else the one that the page of the document has; an
-annotation that would answer nothing, or itself in the end, answers none, and
+`read_fdf_annotations(bytes)` reads the annotations of a file, and of one that is encrypted
+`read_fdf_annotations_with_password(bytes, password)`; `import_annotations(&mut editor, &data,
+&how)` puts them into a document, each on the page that the file says, after those that the
+page has. It gets in with all that it reaches and as the file has it: none is given a look that
+came without one, which `annotate::redraw` does. A layer that the document has too, under a
+name that is one layer's alone in each, is the document's own, and any other comes along
+(`a_layer_is_the_document_s_own_where_it_has_it`). What answers another answers the one of that
+name on its page of the file, or else the one that the page of the document has; an annotation
+that would answer nothing, or itself in the end, answers none, and
 `ImportedAnnotation::unanswered` has the name that it gave
 (`an_answer_finds_what_it_answers_on_its_page`).
 
@@ -622,8 +633,9 @@ page that the document does not have, and one of a page that goes nowhere. An im
 of the document, undone as one, and changes nothing where it is refused.
 
 One file may have both: `AnnotationData::to_fdf_with(&fields)` writes the annotations beside the
-values of a `FormData`, which `read_fdf` reads, naming `/Annots` as what it does not, while
-`read_fdf_annotations` reads those (`one_file_has_fields_and_annotations`).
+values of a `FormData`. `read_fdf` reads those values, naming `/Annots` as what it does not read,
+`read_fdf_annotations` the annotations, and `FdfFile::read` both
+(`one_file_has_fields_and_annotations`).
 
 `tpdf annots export` and `tpdf annots import` are the two on the command line
 ([editing](editing.md), *From the command line*).
@@ -727,11 +739,11 @@ is one copy's, and a `.csv` or a `.json` file is a table, whose rows are a file 
 `<stem>-NNNN.pdf` by the number of the row, or with `--join` one document, its names and its
 outline as `merge` has them. Of an `.fdf` file all is put in, and a line says what the file
 says to whoever sent the form, whether it is for another document, what of it the form has
-no place for, how many pages it has made, how many fields and scripts of the document do
-something from then on that the file has them do, and what in it is not for the form
-(`fill_puts_in_all_that_an_fdf_file_says`, `fill_adds_the_pages_of_an_fdf_file`).
-`--data-password` opens one that is encrypted,
-where `--password` is the form's (`fill_opens_a_file_with_its_password`). A row that is
+no place for, how many pages it has made, what became of its annotations, how many fields,
+annotations and scripts of the document do something from then on that the file has them do,
+and what in it is not for the form (`fill_puts_in_all_that_an_fdf_file_says`,
+`fill_adds_the_pages_of_an_fdf_file`). `--data-password` opens one that is encrypted, where
+`--password` is the form's (`fill_opens_a_file_with_its_password`). A row that is
 refused is named with the field and the reason, and the others are written, unless they are
 to be joined (`a_row_that_is_refused_is_named`). `tpdf forms reset` performs a reset-form
 action: of every field, of those that `--field` names, or with `--exclude` of all but those.
@@ -1122,14 +1134,15 @@ is `FdfFile::{read, read_with_password, to_fdf, apply, is_for, remove_actions}`,
 with an `FdfField` for each field that it says something of beside a value, its
 `FdfOption`s, `ButtonLooks`, `FlagChange`s, `IconFit` and `FieldEvent`s,
 `FdfScripts`, an `FdfNamedFile` for a file that it names or has within, whose
-bytes are `FdfData::{read, is_encrypted, read_with_password, checksum}`, and an
+bytes are `FdfData::{read, is_encrypted, read_with_password, checksum}`, an
 `FdfObject` for an action or a look, which `FdfObject::new` takes from any
-document. A page of it is an `FdfPage` of `FdfTemplate`s, each of an
-`FdfNamedPage` as is the look of a button that is a page. Applying one answers
-with `AppliedFdf`, which has an `AddedPage` for each page with its
-`AddedTemplate`s and an `UnplacedPage` for each that is not there, with its
-`PagePlace` and a `PageError`; or with an `FdfRejection`.
-Values and the creation of fields cross the C ABI and every binding
+document, and the `AnnotationData` of its annotations. A page of it is an
+`FdfPage` of `FdfTemplate`s, each of an `FdfNamedPage` as is the look of a
+button that is a page. Applying one answers with `AppliedFdf`, which has an
+`AddedPage` for each page with its `AddedTemplate`s and an `UnplacedPage` for
+each that is not there, with its `PagePlace` and a `PageError`, and an
+`ImportedAnnotation` for each annotation; or with an `FdfRejection`. Values and
+the creation of fields cross the C ABI and every binding
 ([bindings](bindings.md)): `add_field` as four calls, for the kinds `Text`,
 `Checkbox`, `Radio` and `Choice` (`tpdf_editor_add_text_field`, `_add_checkbox`,
 `_add_radio_group`, `_add_choice_field`), and form data as an owned
@@ -1155,11 +1168,13 @@ for unfit in &done.unfit { eprintln!("{unfit}"); }
 ```
 
 The annotations of a file are in the same module: `export_annotations(&editor,
-&AnnotationExport)`, which answers with `ExportedAnnotations`, `read_fdf_annotations(bytes)` and
+&AnnotationExport)`, which answers with `ExportedAnnotations`, `read_fdf_annotations(bytes)`,
+`read_fdf_annotations_with_password(bytes, password)` and
 `import_annotations(&mut editor, &data, &AnnotationImport)`, which answers with an
 `ImportedAnnotation` for each, its `ImportOutcome` and the reference that it has in the document.
-`AnnotationData::{annotations, len, is_empty, refused, to_fdf, to_fdf_with}` read and write what
-is between them, each an `ExchangedAnnotation` with its page and the name of what it answers.
+`AnnotationData::{annotations, len, is_empty, refused, remove_actions, to_fdf, to_fdf_with}` read,
+change and write what is between them, each an `ExchangedAnnotation` with its page and the name of
+what it answers.
 
 ```rust
 let exported = form_data::export_annotations(&reviewed.editor(), &AnnotationExport::default())?;
@@ -1305,7 +1320,7 @@ let bytes = editor.save(&WriteOptions::default());
 | An annotation of an FDF file that says no page, or one that the document does not have or that goes nowhere in it | `AnnotationRefusal::NoPage`, `NoSuchPage`, `Nowhere` | what it is about is on no page that is known | 12.7.7.3.4 |
 | That an annotation is gone since a revision, in an FDF file of what changed | `ExportedAnnotations::removed`, by its page and its place in the revision | the file has annotations and no word for one that there is none of | 12.7.7.3.1 |
 | What changed since a revision that the document does not have | `FormDataError::NoSuchRevision` | everything would be new | — |
-| A document's annotations taken out, or a file's put in, while the document is locked | `FormDataError::Locked`, nothing written | what they say is encrypted | — |
+| A document's annotations taken out, or a file's put in, while the document is locked | `FormDataError::Locked`, nothing written; of a whole file `FdfRejection::Annotations` with that, or `ImportedData::annotations_refused` | what they say is encrypted | — |
 | An FDF file that is encrypted for the holders of certificates or by a handler of its own, or within another by a revision other than 1 | `FormDataError::UnsupportedEncryption` | no password opens the first two, so that asking for a better one leads nowhere; and revision 1 is the only one there is | 7.6.5, 12.7.7.3.1 |
 | An FDF or XFDF that asks for more than 64 MiB of names, values and warnings | `FormDataError::TooLarge` (`MAX_FORM_DATA_BYTES`) | each copy repeats something the file says once, so a small file can ask for terabytes; part of a form's data imports as a different form | [ruling 1](../rulings.md) |
 | An entry with no name, read or imported — no `/T` or `name` anywhere up its tree | `FormDataWarning::Unnamed` when read; `FillError::NoSuchField` from `apply` | `""` addresses whichever of the document's nameless fields comes first, not the one the data meant | — |
@@ -1427,7 +1442,7 @@ imported; and a unit test beside the writer counts that writing names back into
 a tree compares each partial name with one sibling at most.
 
 `crates/tinker-pdf/tests/form_data_rest.rs` holds a whole FDF file, written by hand from
-Tables 243 to 250, to a form that is written by hand too and has a field of every kind,
+Tables 243 to 251, to a form that is written by hand too and has a field of every kind,
 fields of one name, a group that its fields take their flags from and a field with actions:
 each entry changes what it is for, read by its keys in the document that is saved, and what
 it has no place in is told and changes nothing. What a file says of the document, what it
@@ -1458,7 +1473,9 @@ name. Each type of action that names something of its document is held to what a
 place of that. A file with everything that none may have is held to what gets in of it and what is
 told of the rest, and one whose every value is an object of its own to the same as it is without.
 The file is put onto the pages of a document that has them in another order, by maps of all of them,
-of some and of none, and each page is held to the one that the map has for it.
+of some and of none, and each page is held to the one that the map has for it. As a part of a whole
+file it is put into a form with a value for one of its fields, strictly and as far as it goes, and
+without its actions, which is held to the document as it was reviewed without any.
 
 What became of a document since a revision is held in two ways: the file has just those annotations
 that say something else, an entry or anything that they reach, and the revision that is rid of what

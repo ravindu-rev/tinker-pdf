@@ -8,7 +8,8 @@ use std::borrow::Cow;
 use tinker_pdf_cos::{DocumentEditor, FillRejection, ObjRef, SkippedWidget, TreeWriteError};
 
 use crate::form_data::{
-    put, AddedPage, FdfFile, FormDataError, FormDataWarning, UnfitEntry, UnplacedPage,
+    put, AddedPage, FdfFile, FormDataError, FormDataWarning, ImportedAnnotation, UnfitEntry,
+    UnplacedPage,
 };
 
 /// What an import has done to a form ([`import_data`], [`import_file`]).
@@ -33,6 +34,12 @@ pub struct ImportedData {
     pub unplaced: Vec<UnplacedPage>,
     /// Why the document has not got the scripts that the file has for it, where it has not.
     pub scripts_refused: Option<TreeWriteError>,
+    /// What became of each annotation that the file has, as
+    /// [`import_annotations`](crate::form_data::import_annotations) says it: one that its page
+    /// has already is left as it is there.
+    pub annotations: Vec<ImportedAnnotation>,
+    /// Why the document has got none of them, where it has none for another reason than theirs.
+    pub annotations_refused: Option<FormDataError>,
     /// The widgets whose look could not be drawn.
     pub skipped: Vec<SkippedWidget>,
     /// What of the file is not read.
@@ -45,8 +52,8 @@ pub struct ImportedData {
 
 /// Imports `file`, an FDF file, into the form that `editor` has, as an import-data action does
 /// with the one it names (12.7.5.4): a field is given the value that the file has under its
-/// name, and all else that the file says of it, and the document gets the pages that the file
-/// has for it.
+/// name, and all else that the file says of it, and the document gets the pages and the
+/// annotations that the file has for it.
 ///
 /// This is [`FdfFile::read`] and [`import_file`]. A program that does not know who wrote the
 /// file takes the actions out of it between the two ([`FdfFile::remove_actions`]): they are the
@@ -112,6 +119,8 @@ pub fn import_file(editor: &mut DocumentEditor, mut file: FdfFile) -> ImportedDa
         pages: put.applied.pages,
         unplaced: put.applied.unplaced,
         scripts_refused: put.scripts,
+        annotations: put.applied.annotations,
+        annotations_refused: put.annotations,
         skipped: put.applied.skipped,
         warnings: std::mem::take(&mut file.data.warnings),
         file,
@@ -147,7 +156,7 @@ mod tests {
             let made = editor.add_field(&NewField::new(name, kind));
             made.expect("a field is made");
         }
-        let file = b"%FDF-1.2\n1 0 obj\n<< /FDF << /Status (done) /Annots [] /Fields [\
+        let file = b"%FDF-1.2\n1 0 obj\n<< /FDF << /Status (done) /Thanks (you) /Fields [\
             << /V (nameless) >> << /T (name) /Ff 1 /X 1 /V (Ada) >> \
             << /T (other) /V (too long) >> ] >> >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF";
         let done = import_data(&mut editor, file).expect("the file is read");
@@ -156,7 +165,7 @@ mod tests {
             field: field.to_owned(),
         };
         let told = [
-            not_read("Annots", ""),
+            not_read("Thanks", ""),
             FormDataWarning::Unnamed,
             not_read("X", "name"),
         ];

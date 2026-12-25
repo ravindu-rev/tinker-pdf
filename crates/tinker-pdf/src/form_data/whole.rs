@@ -16,6 +16,7 @@ use tinker_pdf_cos::{
     decode_text_string, CosDocument, Dict, FieldEvent, FlagChange, Object, Resolve,
 };
 
+use super::annotations;
 use super::encoding::Encoding;
 use super::encrypted::opened;
 use super::file::{
@@ -63,8 +64,9 @@ impl FdfFile {
     /// What of the file is not read, or is not as the standard has it, is told by the
     /// [`FormData::warnings`](super::FormData::warnings) of [`FdfFile::data`]. What it says
     /// beside the names and the values of its fields has a room of
-    /// [`MAX_FORM_DATA_BYTES`] of its own: what finds none is told as well, and does not have the
-    /// file refused.
+    /// [`MAX_FORM_DATA_BYTES`] of its own, and its annotations have the one that
+    /// [`read_fdf_annotations`](super::read_fdf_annotations) gives them: what finds none is told
+    /// as well, and does not have the file refused.
     ///
     /// # Errors
     ///
@@ -115,7 +117,7 @@ impl Whole {
         let is_there = !is_null(&doc, value);
         let read = match key {
             b"F" | b"ID" | b"Status" | b"Target" | b"Differences" | b"EmbeddedFDFs"
-            | b"JavaScript"
+            | b"JavaScript" | b"Annots"
                 if !is_there =>
             {
                 Some(())
@@ -131,6 +133,7 @@ impl Whole {
                 .map(|stream| self.file.differences = Some(FdfData::of(&doc, stream))),
             b"EmbeddedFDFs" => return Some(self.embedded(value)),
             b"JavaScript" => return Some(self.scripts(value)),
+            b"Annots" => return Some(self.annotations(value)),
             _ => return None,
         };
         Some(read.map_or(Read::Nothing, |()| Read::All))
@@ -281,6 +284,22 @@ impl Whole {
                 None => read = Read::Part,
             }
         }
+        read
+    }
+
+    /// The annotations that the file has for the pages of the document (12.7.7.3.4).
+    fn annotations(&mut self, value: &Object) -> Read {
+        if held(&self.document, value).as_array().is_none() {
+            return Read::Nothing;
+        }
+        let Ok(annotations) = annotations::of_file(&self.document) else {
+            return Read::Nothing;
+        };
+        let read = match annotations.refused().is_empty() {
+            true => Read::All,
+            false => Read::Part,
+        };
+        self.file.annotations = Some(annotations);
         read
     }
 

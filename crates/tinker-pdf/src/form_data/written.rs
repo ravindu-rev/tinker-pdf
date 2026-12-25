@@ -67,6 +67,9 @@ impl FdfFile {
             sheet.beside.is_of((1, 4));
         }
         entries.extend(sheet.scripts(&self.scripts));
+        if let Some(annotations) = &self.annotations {
+            entries.extend(annotations.entry(&mut sheet.beside));
+        }
         entries.extend(pages);
         sheet.beside.entries = entries;
         self.data.to_fdf_with(sheet.beside)

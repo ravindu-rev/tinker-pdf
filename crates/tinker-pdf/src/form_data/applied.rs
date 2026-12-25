@@ -21,7 +21,10 @@ use tinker_pdf_cos::{
 
 use super::file::{ButtonLooks, FdfField, FdfFile, FdfNamedFile, FdfObject, FdfOption};
 use super::pages::{FdfNamedPage, FdfTemplate};
-use super::{given, value_cost, FieldData};
+use super::{
+    given, import_annotations, value_cost, AnnotationImport, FieldData, FormDataError,
+    ImportedAnnotation,
+};
 use crate::field_flags as flags;
 use crate::rich_text;
 
@@ -47,6 +50,9 @@ pub struct AppliedFdf {
     /// The named pages that are not where the file has them: as one of the looks of a button,
     /// which has none of the file's then where it is the normal one.
     pub unplaced: Vec<UnplacedPage>,
+    /// What became of each annotation that the file has, as [`import_annotations`] says it: one
+    /// that its page has already is left as it is there.
+    pub annotations: Vec<ImportedAnnotation>,
 }
 
 /// A page that a document has got of an FDF file ([`FdfFile::pages`]).
@@ -175,6 +181,9 @@ pub enum FdfRejection {
     Page(UnplacedPage),
     /// The scripts of the file cannot be added to those of the document.
     Scripts(TreeWriteError),
+    /// The annotations of the file cannot be put beside those of the document, and why, as
+    /// [`import_annotations`] has it.
+    Annotations(FormDataError),
 }
 
 impl fmt::Display for FdfRejection {
@@ -183,6 +192,7 @@ impl fmt::Display for FdfRejection {
             FdfRejection::Field(no) => write!(f, "{no}"),
             FdfRejection::Page(no) => write!(f, "{no}"),
             FdfRejection::Scripts(no) => write!(f, "its scripts cannot be added: {no}"),
+            FdfRejection::Annotations(no) => write!(f, "its annotations cannot be added: {no}"),
         }
     }
 }
@@ -265,6 +275,10 @@ impl FdfFile {
     /// ([`FdfTemplate::is_renamed`]). They take what the file has for them on the page, and a new
     /// one also where it is read-only. A page that is one of the looks of a button
     /// ([`FdfField::page_looks`]) is drawn there as it is shown, without its annotations.
+    ///
+    /// Its annotations are put on the pages that it has them on, those of its own among them, as
+    /// [`import_annotations`] puts them unless it is told otherwise: one that its page has already
+    /// is left as it is there. One that does not get into the document is told and hinders nothing.
     ///
     /// The scripts that the file has for the document are added to its own, each once however often
     /// the file is applied. What the file says of a field that has no place for it, and of a name
@@ -408,6 +422,8 @@ pub(crate) struct Put {
     pub(crate) refused: Vec<FillRejection>,
     /// Why the document has not got the scripts of the file.
     pub(crate) scripts: Option<TreeWriteError>,
+    /// Why it has none of the annotations.
+    pub(crate) annotations: Option<FormDataError>,
 }
 
 /// Puts what `file` says into the document that `editor` has, each value as `read` has it for
@@ -434,7 +450,18 @@ pub(crate) fn put(
             }
             import.put.scripts = Some(no);
         }
-        Ok(import.put)
+        let Import {
+            editor, mut put, ..
+        } = import;
+        if let Some(annotations) = &file.annotations {
+            // One may be on a page of the file, which is there by now.
+            match import_annotations(editor, annotations, &AnnotationImport::default()) {
+                Ok(told) => put.applied.annotations = told,
+                Err(no) if is_strict => return Err(FdfRejection::Annotations(no)),
+                Err(no) => put.annotations = Some(no),
+            }
+        }
+        Ok(put)
     })
 }
 
