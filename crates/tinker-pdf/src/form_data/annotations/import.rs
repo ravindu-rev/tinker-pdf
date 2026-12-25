@@ -28,7 +28,8 @@ pub enum KnownAnnotations {
     /// It leaves the page's own as that is.
     #[default]
     Keep,
-    /// It puts the file's in its place, with the pop-up window that the file has for it.
+    /// It puts the file's in its place, and the pop-up window that the file has for it in the
+    /// place of the one that it had there.
     Replace,
 }
 
@@ -85,7 +86,7 @@ pub struct ImportedAnnotation {
     /// that page more than once. `None` where none has it.
     pub onto: Option<u32>,
     /// The annotation of the document that it is. `None` where it is none, where its page holds
-    /// it in place, and for the window of one that its page had already.
+    /// it in place, and for the window of one that its page had already and has as it was.
     pub reference: Option<ObjRef>,
     /// The name of the annotation that it says it answers, where it answers none now: neither
     /// the file nor its page has that, or that answers it in its turn.
@@ -184,10 +185,9 @@ fn imported(
         return Err(FormDataError::TooLarge);
     }
 
-    let gone = plan.pages.iter().filter(|(_, page)| !page.gone.is_empty());
-    let gone = gone.map(|(at, page)| (*at, page.gone.iter().copied().collect()));
+    let gone = plan.gone();
     let mut writer = Writer::new(editor, (staying, how), &goes, &says, layers);
-    writer.write(&gone.collect());
+    writer.write(&gone);
     let Writer { is, cut, loose, .. } = writer;
 
     let told = data.items.iter().zip(&plan.goes);
@@ -307,7 +307,7 @@ struct Page {
     /// What those are called that are for it, by their places in the file.
     gets: Names,
     /// Where it lists the windows of those whose place others take.
-    gone: BTreeSet<usize>,
+    windows: BTreeSet<usize>,
 }
 
 impl Page {
@@ -361,8 +361,8 @@ impl Page {
                 });
             *known = was.filter(|place| taken.insert(*place));
         }
-        let gone = BTreeSet::new();
-        (Page { has, gets, gone }, known)
+        let windows = BTreeSet::new();
+        (Page { has, gets, windows }, known)
     }
 
     /// Whether an annotation that it has or gets is called `name`.
@@ -376,7 +376,7 @@ impl Page {
         let other = self.has.other(name);
         !self.is_called(name)
             && self.gets.other(name) == Some(at)
-            && other.is_none_or(|place| self.gone.contains(&place))
+            && other.is_none_or(|place| self.windows.contains(&place))
     }
 }
 
@@ -431,36 +431,59 @@ impl Plan {
         plan
     }
 
-    /// Has each window go with what it is of, and those of the document that stand where others
-    /// come.
+    /// Has each window go with what it is of, and into the place of the one that this had, where
+    /// it takes the place of another.
     fn take_windows(
         &mut self,
         editor: &DocumentEditor,
         data: &AnnotationData,
         references: &[ObjRef],
     ) {
-        for (at, item) in data.items.iter().enumerate() {
-            let owner = item.owner.and_then(|owner| self.goes.get(owner).copied());
-            if let (Some(owner), Some(goes)) = (owner, self.goes.get_mut(at)) {
-                *goes = match owner {
-                    Goes::To(page) | Goes::Over(page, _) => Goes::To(page),
-                    Goes::Is(page, _) | Goes::WithOwner(page) => Goes::WithOwner(page),
-                    Goes::Refused(why) => Goes::Refused(why),
-                };
-            }
-        }
         let mut over: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
         for goes in &self.goes {
             if let Goes::Over(page, place) = goes {
                 over.entry(*page).or_default().push(*place);
             }
         }
+        let mut theirs: HashMap<(u32, usize), usize> = HashMap::new();
         for (page, places) in over {
             let reference = references.get(page as usize);
             if let (Some(reference), Some(here)) = (reference, self.pages.get_mut(&page)) {
-                here.gone = windows_of(editor, *reference, &places);
+                for (window, owner) in windows_of(editor, *reference, &places) {
+                    here.windows.insert(window);
+                    theirs.entry((page, owner)).or_insert(window);
+                }
             }
         }
+        for (at, item) in data.items.iter().enumerate() {
+            let owner = item.owner.and_then(|owner| self.goes.get(owner).copied());
+            if let (Some(owner), Some(goes)) = (owner, self.goes.get_mut(at)) {
+                *goes = match owner {
+                    Goes::To(page) => Goes::To(page),
+                    Goes::Over(page, place) => match theirs.remove(&(page, place)) {
+                        Some(window) => Goes::Over(page, window),
+                        None => Goes::To(page),
+                    },
+                    Goes::Is(page, _) | Goes::WithOwner(page) => Goes::WithOwner(page),
+                    Goes::Refused(why) => Goes::Refused(why),
+                };
+            }
+        }
+    }
+
+    /// Where pages list the windows of those whose place others take that none takes the place of.
+    fn gone(&self) -> BTreeMap<u32, Vec<usize>> {
+        let over = self.goes.iter().filter_map(|goes| match goes {
+            Goes::Over(page, place) => Some((*page, *place)),
+            _ => None,
+        });
+        let over: HashSet<(u32, usize)> = over.collect();
+        let pages = self.pages.iter().map(|(at, page)| {
+            let gone = page.windows.iter().copied();
+            let gone = gone.filter(|place| !over.contains(&(*at, *place)));
+            (*at, gone.collect::<Vec<usize>>())
+        });
+        pages.filter(|(_, gone)| !gone.is_empty()).collect()
     }
 
     /// What each annotation of `data` says of itself that is another thing in the document: of
@@ -523,9 +546,10 @@ impl Plan {
     }
 }
 
-/// Where `page` lists the windows of the annotations that it lists at `places`. The parent that a
-/// window names has it, and else whichever names it.
-fn windows_of(doc: &dyn Resolve, page: ObjRef, places: &[usize]) -> BTreeSet<usize> {
+/// Where `page` lists the windows of the annotations that it lists at `places`, each with the place
+/// of the one that it is of. The parent that a window names has it, and else whichever names it.
+/// One that is listed twice is in the first place.
+fn windows_of(doc: &dyn Resolve, page: ObjRef, places: &[usize]) -> Vec<(usize, usize)> {
     let list = Annots::of(doc, page);
     let entries = list.entries();
     let [parent, popup] = [&b"Parent"[..], b"Popup"].map(|key| doc.intern(key));
@@ -536,22 +560,35 @@ fn windows_of(doc: &dyn Resolve, page: ObjRef, places: &[usize]) -> BTreeSet<usi
         Some(own.num)
     };
     let number = |entry: &Object| Some(doc.object_named(entry)?.num);
-    let owners = places.iter().filter_map(|place| entries.get(*place));
-    let named_by: HashSet<u32> = owners.clone().filter_map(|it| named(it, popup)).collect();
-    let owners: HashSet<u32> = owners.filter_map(number).collect();
-    let is_of_one = |entry: &Object| match named(entry, parent) {
-        Some(owner) => owners.contains(&owner),
-        None => number(entry).is_some_and(|own| named_by.contains(&own)),
+    let mut owners: HashMap<u32, usize> = HashMap::new();
+    let mut named_by: HashMap<u32, usize> = HashMap::new();
+    for (place, entry) in places
+        .iter()
+        .filter_map(|at| Some((*at, entries.get(*at)?)))
+    {
+        if let Some(own) = number(entry) {
+            owners.entry(own).or_insert(place);
+        }
+        if let Some(window) = named(entry, popup) {
+            named_by.entry(window).or_insert(place);
+        }
+    }
+    let owner = |entry: &Object| match named(entry, parent) {
+        Some(owner) => owners.get(&owner).copied(),
+        None => named_by.get(&number(entry)?).copied(),
     };
     let is_window = |entry: &Object| {
         let annotation = Looked::at(doc, entry);
         let kind = annotation.as_dict().map(|dict| kind_of(doc, dict));
         kind == Some(AnnotationKind::Popup)
     };
-    (entries.iter().enumerate())
-        .filter(|(_, entry)| is_window(entry) && is_of_one(entry))
-        .map(|(place, _)| place)
-        .collect()
+    let mut seen = HashSet::new();
+    let windows = entries.iter().enumerate().filter_map(|(place, entry)| {
+        let owner = owner(entry).filter(|_| is_window(entry))?;
+        let is_new = number(entry).is_none_or(|own| seen.insert(own));
+        is_new.then_some((place, owner))
+    });
+    windows.collect()
 }
 
 /// What an annotation of the file says of itself that is another thing in a document.

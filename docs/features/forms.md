@@ -524,8 +524,10 @@ is the caller's to say, for only the caller knows which is the newer:
 
 - `KnownAnnotations::Keep`, the default, leaves the page's own as it is, with its window.
 - `KnownAnnotations::Replace` puts the file's in its place, the same object at the same place of
-  the page's list and of the structure tree, with the window that the file has for it
-  (`an_annotation_that_its_page_has_is_kept_or_replaced`). One without a name that was changed
+  the page's list and of the structure tree
+  (`an_annotation_that_its_page_has_is_kept_or_replaced`), and the window that the file has for it
+  in the place of its window; where the file has none for it, the page's goes
+  (`a_window_comes_into_the_place_of_the_one_there_was`). One without a name that was changed
   since is known by nothing, and comes as a new one, unless the file is of what changed.
 
 An annotation whose name something else on the page has, a link, a field or what another user

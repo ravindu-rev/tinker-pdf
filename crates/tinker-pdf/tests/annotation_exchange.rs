@@ -1040,7 +1040,9 @@ fn an_annotation_that_its_page_has_is_kept_or_replaced() {
     let replaced = imported(&mut editor, &theirs, KnownAnnotations::Replace);
     assert_eq!(replaced[0].outcome, ImportOutcome::Replaced);
     assert_eq!(replaced[0].reference, Some(named(&objects, "note")));
-    assert_eq!(replaced[1].outcome, ImportOutcome::Added, "another window");
+    assert_eq!(replaced[1].outcome, ImportOutcome::Replaced, "its window");
+    let window = Some(named(&objects, "note-window"));
+    assert_eq!(replaced[1].reference, window);
     let output = saved(&editor, WriteMode::Rewrite);
     let after = rewritten("replaced", document(&objects), &output);
     let page = after.page(0).expect("a page").annotations();
@@ -1050,8 +1052,10 @@ fn an_annotation_that_its_page_has_is_kept_or_replaced() {
         before.len() + 1,
         "the oval, which is another now"
     );
-    let [at, was] = [&page, &before].map(|page| place_of(page, "note"));
-    assert_eq!(at, was);
+    for name in ["note", "note window"] {
+        assert_eq!(place_of(&page, name), place_of(&before, name), "{name}");
+    }
+    let at = place_of(&page, "note");
     let note = &page[at];
     assert_eq!(note.contents.as_deref(), Some("It is so."));
     let windows = page.iter().filter(|it| it.kind == AnnotationKind::Popup);
@@ -1063,6 +1067,123 @@ fn an_annotation_that_its_page_has_is_kept_or_replaced() {
     let answer = page.iter().find(|it| it.title.as_deref() == Some("Bob"));
     let answers = answer.and_then(|answer| answer.in_reply_to);
     assert_eq!(answers, note.reference);
+}
+
+/// An annotation has one window (12.5.6.14), so the file's is the one that the page's has, and
+/// comes into its place, the same object, however the page has it. Where that has none it is one
+/// more, and where the file has none the page's goes.
+#[test]
+fn a_window_comes_into_the_place_of_the_one_there_was() {
+    let of = |kind: &str, rest: &str| format!("<< /Type /Annot /Subtype /{kind} {rest} >>");
+    let note = |rest: &str| of("Text", &format!("/Rect [0 0 9 9] /NM (note) {rest}"));
+    let window = |rest: &str| of("Popup", &format!("/Rect [10 0 99 99] {rest}"));
+    let [square, alone, naming] = [
+        of("Square", "/Rect [0 0 9 9]"),
+        note(""),
+        note("/Popup @window"),
+    ];
+    let (bare, named_by_it) = (window(""), window("/Parent @note"));
+    let theirs = of("Popup", "/Rect [50 0 99 99] /Parent @note");
+    let with = page_of("@note @window", &[("note", &naming), ("window", &theirs)]);
+    let without = page_of("@note", &[("note", &alone)]);
+    let [with, without] = [with, without].map(|it| exported(&open(&it).editor()).data);
+
+    let own = |note, window, other| {
+        [
+            ("square", square.as_str()),
+            ("note", note),
+            ("window", window),
+            ("other", other),
+        ]
+    };
+    let each = own(&naming, &named_by_it, "null");
+    let held = format!("{named_by_it} @square @note");
+    use AnnotationKind::{Popup, Square, Text};
+    let replaced = Some(ImportOutcome::Replaced);
+    for (list, others, data, page, became) in [
+        (
+            "@window @square @note",
+            each,
+            &with,
+            &[Popup, Square, Text][..],
+            replaced,
+        ),
+        (
+            "@square @window @note",
+            own(&alone, &named_by_it, "null"),
+            &with,
+            &[Square, Popup, Text],
+            replaced,
+        ),
+        (
+            "@window @square @note",
+            own(&naming, &bare, "null"),
+            &with,
+            &[Popup, Square, Text],
+            replaced,
+        ),
+        (
+            &held,
+            own(&alone, "null", "null"),
+            &with,
+            &[Popup, Square, Text],
+            replaced,
+        ),
+        (
+            "@window @note @window @square",
+            each,
+            &with,
+            &[Popup, Text, Popup, Square],
+            replaced,
+        ),
+        (
+            "@window @note @other @square",
+            own(&naming, &named_by_it, &named_by_it),
+            &with,
+            &[Popup, Text, Square],
+            replaced,
+        ),
+        (
+            "@note @square",
+            own(&alone, "null", "null"),
+            &with,
+            &[Text, Square, Popup],
+            Some(ImportOutcome::Added),
+        ),
+        (
+            "@window @square @note",
+            each,
+            &without,
+            &[Square, Text],
+            None,
+        ),
+    ] {
+        let objects = page_of(list, &others);
+        let mut editor = open(&objects).editor();
+        // And once more, where there is a window now.
+        for became in [became, became.and(replaced)] {
+            let told = imported(&mut editor, data, KnownAnnotations::Replace);
+            let told: Vec<_> = told.iter().map(|it| it.outcome).collect();
+            let wanted: Vec<_> = [replaced, became].into_iter().flatten().collect();
+            assert_eq!(told, wanted, "{list}");
+            let output = saved(&editor, WriteMode::Rewrite);
+            let after = rewritten(list, document(&objects), &output);
+            let now = after.page(0).expect("a page").annotations();
+            let kinds: Vec<_> = now.iter().map(|it| it.kind.clone()).collect();
+            assert_eq!(kinds, page, "{list}");
+            let note = now.iter().find(|it| it.kind == Text).expect("the note");
+            for shown in now.iter().filter(|it| it.kind == Popup) {
+                assert_eq!(
+                    (shown.rect.0, shown.parent),
+                    (50.0, note.reference),
+                    "{list}"
+                );
+                assert_eq!(note.popup, shown.reference, "{list}");
+                let is_own = shown.reference == Some(named(&objects, "window"));
+                assert_eq!(is_own, others[2].1 != "null", "{list}");
+            }
+        }
+    }
 }
 
 /// Two programs may give one name. What has that of an annotation which is of another kind, or
