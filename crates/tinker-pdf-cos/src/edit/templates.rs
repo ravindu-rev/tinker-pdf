@@ -449,13 +449,9 @@ impl DocumentEditor {
         let mut to = vec![to.unwrap_or_else(|| self.allocate())];
         to.extend(template.own.iter().skip(1).map(|_| self.allocate()));
         let own = |place: usize| to.get(place).copied();
-        let mut fields = HashMap::new();
-        for (field, stands) in &template.kept.fields {
-            let stands = self.field_at(*stands, making);
-            fields.extend(stands.map(|stands| (*field, stands)));
-        }
         let mut beneath: HashMap<usize, Option<ObjRef>> = HashMap::new();
         beneath.extend(template.tops.iter().map(|top| (*top, above)));
+        // A field that is not there yet is made for the first of its widgets.
         for (place, widget) in &template.joined {
             let joined = template.kept.widgets.get(widget);
             let field = joined.and_then(|joined| self.field_at(joined.field, making));
@@ -466,6 +462,11 @@ impl DocumentEditor {
                 let more = more.or_insert_with(|| (field, More::default()));
                 more.1.add(widget, joined);
             }
+        }
+        let mut fields = HashMap::new();
+        for (field, stands) in &template.kept.fields {
+            let stands = making.stands_at(*stands);
+            fields.extend(stands.map(|stands| (*field, stands)));
         }
 
         let mut of_the_page = Dict::new();

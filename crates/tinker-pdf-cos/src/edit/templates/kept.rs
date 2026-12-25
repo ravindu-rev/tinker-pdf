@@ -76,6 +76,16 @@ impl More {
     }
 }
 
+impl Making {
+    /// Where the field `at` is, unless it is one that is still to be made.
+    pub(super) fn stands_at(&self, at: At) -> Option<ObjRef> {
+        match at {
+            At::Here(at) => Some(at),
+            At::New(new) => self.new.get(new)?.at,
+        }
+    }
+}
+
 /// What the widgets of a field of a template are on a page, all of them.
 struct Shares {
     field: At,

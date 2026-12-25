@@ -715,6 +715,45 @@ fn a_button_hides_what_is_on_another_page() {
     assert_eq!(numbers.last(), Some(&104));
 }
 
+/// The fields that are made of those of a template are in the order that their widgets have on
+/// it, in the form and by their numbers, and no other each time.
+#[test]
+fn new_fields_are_in_the_order_of_their_widgets() {
+    let order = [17, 12, 15, 10, 13, 16, 11, 14];
+    let widget = |number: &u32| {
+        let field = format!("/T (f{number}) /FT /Tx /Rect [0 0 9 9]");
+        let widget = format!("<< /Subtype /Widget /P 4 0 R {field} >>");
+        (*number, widget)
+    };
+    let widgets: Vec<(u32, String)> = order.iter().map(widget).collect();
+    let listed: String = order
+        .iter()
+        .map(|widget| format!("{widget} 0 R "))
+        .collect();
+    let template = format!("<< /Type /Template /MediaBox [0 0 90 90] /Annots [{listed}] >>");
+    let mut objects = vec![
+        (1, "<< /Type /Catalog /Pages 2 0 R /AcroForm 5 0 R >>"),
+        (
+            2,
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 90 90] >>",
+        ),
+        (3, "<< /Type /Page /Parent 2 0 R >>"),
+        (4, template.as_str()),
+        (5, "<< /Fields [] >>"),
+    ];
+    let widgets = widgets.iter();
+    objects.extend(widgets.map(|(number, widget)| (*number, widget.as_str())));
+    let mut editor = editor(&objects);
+    let made = editor.make_pages(&[vec![kept(4, "K")]], &mut { usize::MAX });
+    assert!(made[0].page.is_some(), "{made:?}");
+    assert_eq!(names(&editor), order.map(|number| format!("f{number}")));
+    assert_eq!(
+        written(&editor, 5),
+        "<</Fields [109 0 R 110 0 R 111 0 R 112 0 R 113 0 R 114 0 R 115 0 R 116 0 R]>>"
+    );
+    holds(&editor);
+}
+
 /// What each field takes from those above it on the template it says itself on a page, for any
 /// number of them what one above them says once: as far as there is room for all that.
 #[test]
