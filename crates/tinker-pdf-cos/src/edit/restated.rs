@@ -8,7 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::forms::{shown_by, SkippedWidget};
+use super::forms::SkippedWidget;
 use super::{without, DocumentEditor};
 use crate::appearance::IconFit;
 use crate::form::{self, Field, FieldGroup, FieldKind, Script, ScriptBudget};
@@ -233,22 +233,15 @@ impl DocumentEditor {
 
     /// Draws `field`, one of [`DocumentEditor::fields`], as it now is: one of text or of
     /// choice for its value, a push button for its face. The looks of any other are one for
-    /// each of its states, and stay.
+    /// each of its states, and stay. [`DocumentEditor::settle_looks`] is the caller's to say
+    /// after the last of those that it has drawn.
     #[doc(hidden)]
     pub fn redraw_field(&mut self, field: &Field) -> Vec<SkippedWidget> {
         let _entry = self.enter("redraw_field");
-        let skipped = match field.kind {
-            FieldKind::Text | FieldKind::ComboBox | FieldKind::ListBox => {
-                let shown = shown_by(field, &field.value).to_owned();
-                self.regenerate_value(field, &shown)
-            }
-            FieldKind::PushButton => self.regenerate_face(field),
-            FieldKind::Checkbox | FieldKind::Radio | FieldKind::Signature | FieldKind::Unknown => {
-                return Vec::new()
-            }
-        };
-        self.clear_need_appearances();
-        skipped
+        match field.kind {
+            FieldKind::Checkbox | FieldKind::Radio => Vec::new(),
+            _ => self.show_value(field),
+        }
     }
 
     /// Has the widgets of each of `fields`, those of [`DocumentEditor::fields`], say what is

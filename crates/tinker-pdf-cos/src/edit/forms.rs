@@ -308,12 +308,16 @@ impl DocumentEditor {
         writer: Writer,
     ) -> Result<Vec<SkippedWidget>, FillError> {
         let field = self.fields().into_iter().find(|f| f.name == name);
-        self.write_in(&field.ok_or(FillError::NoSuchField)?, value, None, writer)
+        let field = field.ok_or(FillError::NoSuchField)?;
+        let skipped = self.write_in(&field, value, None, writer)?;
+        self.settle_looks();
+        Ok(skipped)
     }
 
     /// [`DocumentEditor::fill_field`] of `field`, one of [`DocumentEditor::fields`], or
     /// [`DocumentEditor::select_options`] of it, for a caller that has them and fills many:
-    /// each is looked for among all of them otherwise.
+    /// each is looked for among all of them otherwise. [`DocumentEditor::settle_looks`] is that
+    /// caller's to say after the last.
     #[doc(hidden)]
     pub fn give(
         &mut self,
@@ -440,9 +444,7 @@ impl DocumentEditor {
             None => self.say_rich(&mut dict, Some(value), field.flags),
         }
         self.put(field.reference, Object::Dict(dict));
-        let skipped = self.regenerate_value(field, value);
-        self.clear_need_appearances();
-        Ok(skipped)
+        Ok(self.regenerate_value(field, value))
     }
 
     /// Fills a rich-text field ([`flags::RICH_TEXT`]) with `rich`, a rich text
@@ -471,7 +473,10 @@ impl DocumentEditor {
             value: Cow::Borrowed(value),
             rich: Cow::Borrowed(rich),
         };
-        self.write_given(&field.ok_or(FillError::NoSuchField)?, &given, Writer::User)
+        let field = field.ok_or(FillError::NoSuchField)?;
+        let skipped = self.write_given(&field, &given, Writer::User)?;
+        self.settle_looks();
+        Ok(skipped)
     }
 
     /// Has `dict`, that of a field of `flags`, say `value` as a rich text string
@@ -511,7 +516,9 @@ impl DocumentEditor {
     ) -> Result<Vec<SkippedWidget>, FillError> {
         let _entry = self.enter("select_options");
         let field = self.fields().into_iter().find(|field| field.name == name);
-        self.select_in(&field.ok_or(FillError::NoSuchField)?, options)
+        let skipped = self.select_in(&field.ok_or(FillError::NoSuchField)?, options)?;
+        self.settle_looks();
+        Ok(skipped)
     }
 
     /// [`DocumentEditor::select_options`] of a field that is at hand.
@@ -557,9 +564,7 @@ impl DocumentEditor {
         }
         let shown = field.selected.first().and_then(|at| field.options.get(*at));
         let shown = shown.cloned().unwrap_or_default();
-        let skipped = self.regenerate_value(&field, &shown);
-        self.clear_need_appearances();
-        Ok(skipped)
+        Ok(self.regenerate_value(&field, &shown))
     }
 
     /// The value of a choice field whose options of these texts are selected
@@ -657,7 +662,6 @@ impl DocumentEditor {
             // replaced it with anything else.
             self.set_appearance_state(widget, if offers { wanted } else { off });
         }
-        self.clear_need_appearances();
         Ok(Vec::new())
     }
 
@@ -766,6 +770,9 @@ impl DocumentEditor {
                     field: (*name).to_string(),
                     reason,
                 })?);
+            }
+            if !values.is_empty() {
+                tx.settle_looks();
             }
             Ok(skipped)
         })
@@ -913,7 +920,7 @@ impl DocumentEditor {
                     return Err(());
                 }
             }
-            tx.clear_need_appearances();
+            tx.settle_looks();
             Ok(())
         })
         .is_ok()
@@ -963,7 +970,7 @@ impl DocumentEditor {
                     return Err(());
                 }
             }
-            tx.clear_need_appearances();
+            tx.settle_looks();
             Ok(())
         })
         .is_ok()
@@ -1096,7 +1103,7 @@ impl DocumentEditor {
             }
         }
         if is_reset {
-            self.clear_need_appearances();
+            self.settle_looks();
         }
         applied
     }
@@ -1263,40 +1270,85 @@ impl DocumentEditor {
         true
     }
 
-    /// Drops `/NeedAppearances` now that the appearances are right.
+    /// Drops `/NeedAppearances` (12.7.2 Table 218) now that what was written is
+    /// drawn, once for all that a caller has written.
     ///
     /// Leaving it set asks every viewer to throw away what was just written
     /// and rebuild it from its own idea of the field, which is how a correctly
     /// filled form comes out looking different in each one.
     ///
-    /// The form is found through this editor's own catalog. It was read from
-    /// the file's, which cost twice when `/AcroForm` sits directly in the
-    /// catalog: the flag an earlier edit had set was not seen, and the file's
-    /// catalog was written back over every earlier change to it.
-    pub(super) fn clear_need_appearances(&mut self) {
-        let key = self.intern(b"AcroForm");
+    /// It also asks for the look of every widget that has none, which nobody
+    /// is asked for once it is gone. So those get theirs first: the ones of a
+    /// field of text or of choice for its value, a push button's for its face.
+    /// A look that is there stays, and a widget that has no place to be drawn
+    /// in is as it was.
+    ///
+    /// The form is the one that this editor has, whichever edit wrote it, and
+    /// is left alone where it does not say so.
+    #[doc(hidden)]
+    pub fn settle_looks(&mut self) {
+        let _entry = self.enter("settle_looks");
         let flag = self.intern(b"NeedAppearances");
-        let Some(catalog) = self.catalog() else {
+        let Some((home, form)) = self.acroform() else {
             return;
         };
-        match catalog.get(key) {
-            Some(Object::Ref(form_ref)) => {
-                let form_ref = *form_ref;
-                let Some(Object::Dict(form)) = self.get(form_ref) else {
-                    return;
-                };
-                self.put(form_ref, Object::Dict(without(&form, flag)));
-            }
-            // A direct /AcroForm cannot be replaced without rewriting the
-            // catalog, which is done here rather than skipped.
-            Some(Object::Dict(form)) => {
-                let cleaned = without(form, flag);
-                self.update_catalog(|catalog| {
-                    catalog.insert(key, Object::Dict(cleaned));
-                });
-            }
-            _ => {}
+        if !form.contains_key(flag) {
+            return;
         }
+        if self.resolve_key(&form, flag).as_bool() == Some(true) {
+            self.draw_missing_looks();
+        }
+        self.put_acroform(home, without(&form, flag));
+    }
+
+    /// Draws the widgets that have no look, of the fields that show a value or a
+    /// face. What else a button shows is one of the looks that it has.
+    fn draw_missing_looks(&mut self) {
+        let normal = self.intern(b"N");
+        for field in self.fields() {
+            if matches!(
+                field.kind,
+                form::FieldKind::Checkbox | form::FieldKind::Radio
+            ) {
+                continue;
+            }
+            let has_none = |widget: &ObjRef| {
+                let widget = self.get(*widget);
+                let widget = widget.as_ref().and_then(Object::as_dict);
+                let looks = widget.map(|widget| self.appearances_of(widget));
+                looks.is_some_and(|looks| self.resolve_key(&looks, normal).is_null())
+            };
+            let widgets = field.widgets.iter().copied().filter(has_none);
+            let widgets: Vec<ObjRef> = widgets.collect();
+            if !widgets.is_empty() {
+                self.show_value(&form::Field { widgets, ..field });
+            }
+        }
+    }
+
+    /// Has the widgets of `field` show its value, or a push button its face. Those that could
+    /// not be drawn.
+    pub(super) fn show_value(&mut self, field: &form::Field) -> Vec<SkippedWidget> {
+        match field.kind {
+            form::FieldKind::Text | form::FieldKind::ComboBox | form::FieldKind::ListBox => {
+                let shown = shown_by(field, &field.value).to_owned();
+                return self.regenerate_value(field, &shown);
+            }
+            form::FieldKind::PushButton => return self.regenerate_face(field),
+            form::FieldKind::Checkbox | form::FieldKind::Radio => {
+                let off = self.intern(b"Off");
+                let state = match &field.value {
+                    form::FieldValue::State(state) => self.intern(state.as_bytes()),
+                    _ => off,
+                };
+                for widget in &field.widgets {
+                    let is_on = form::states_in(self, *widget).contains(&state);
+                    self.set_appearance_state(*widget, if is_on { state } else { off });
+                }
+            }
+            form::FieldKind::Signature | form::FieldKind::Unknown => {}
+        }
+        Vec::new()
     }
 
     /// The interactive form, read **through this editor's own changes**, and

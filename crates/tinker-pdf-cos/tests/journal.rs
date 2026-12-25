@@ -1128,6 +1128,10 @@ fn on_forms() -> Vec<Row> {
             let size = field_named(editor, "size");
             size.is_some_and(|size| editor.restate_options(&size, &options).options == options)
         }),
+        after("settle_looks", unsettled, |editor, _| {
+            editor.settle_looks();
+            true
+        }),
         row("redraw_field", |editor, _| {
             let net = field_named(editor, "net");
             net.is_some_and(|net| editor.redraw_field(&net).is_empty())
@@ -1150,6 +1154,15 @@ fn on_forms() -> Vec<Row> {
 /// The field of this name.
 fn field_named(editor: &DocumentEditor, name: &str) -> Option<Field> {
     editor.fields().into_iter().find(|field| field.name == name)
+}
+
+/// The form as one whose looks are for whoever shows it to draw.
+fn unsettled(editor: &mut DocumentEditor) -> Option<Vec<ObjRef>> {
+    let form = editor.catalog()?.get_ref(editor.intern(b"AcroForm"))?;
+    let mut dict = editor.get(form)?.as_dict()?.clone();
+    dict.insert(editor.intern(b"NeedAppearances"), Object::Bool(true));
+    editor.put(form, Object::Dict(dict));
+    Some(vec![form])
 }
 
 /// A list with a field of its own, `size`, of whose three options the first is selected.

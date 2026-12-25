@@ -140,24 +140,28 @@ filled in one editor is laid out against the `/Helv` the editor added, and
 one whose font the editor added with a descriptor, widths and a program
 against those (`a_font_the_editor_adds_is_measured_by_its_own_widths`).
 
-**Filling.** Setting `/V` is the easy half and the useless half: a value
-with no matching appearance shows only in viewers that regenerate, which is
-why filled forms so often print blank. So every fill rebuilds the widget's
-`/AP` — a form XObject sized to the widget's `/Rect` at the origin, which
-is what 12.5.5's mapping expects, with the ground and the border the widget's
-`/MK` has and turned as its `/R` does — and clears `/NeedAppearances` (12.7.2)
-rather than setting it. Layout honours the `/DA` font, size and colour
-(replayed verbatim, so an operator this build does not interpret still
-comes out right), `/Q` quadding, auto-size for `Tf 0`, the lines of a multiline
-field, broken to its box ([looks](../design/annotation-looks.md#a-fields-widget)),
-and comb fields (12.7.4.3): `/MaxLen` equal cells across the whole box, one
-character centred in each, a short value in the cells `/Q` has it in, overflow
-dropped rather than drawn outside the last box. Of the form's
-`/DR` the appearance has what its content names and nothing else (12.7.3.3),
-so a font the form offers its fields is held by those that are set in it; a
-default colour space (8.6.5.6), which stands in for a device's without being
-named, stays (`an_appearance_has_of_the_forms_resources_what_it_names`). The
-value is a text string written by the shared encoder (7.9.2.2,
+**Filling.** Setting `/V` is the easy half and the useless half: a value with
+no matching appearance shows only in viewers that regenerate, which is why
+filled forms so often print blank. So every fill rebuilds the widget's `/AP` —
+a form XObject sized to the widget's `/Rect` at the origin, which is what
+12.5.5's mapping expects, with the ground and the border the widget's `/MK`
+has and turned as its `/R` does — and clears `/NeedAppearances` (12.7.2)
+rather than setting it. The flag also has viewers draw the widgets that have
+no look, and none would once it is gone, so each of those gets one first: a
+text field's or a choice's for its value, a push button's for its face
+(`what_the_rebuild_request_left_to_draw_is_drawn_as_it_goes`). Layout honours
+the `/DA` font, size and colour (replayed verbatim, so an operator this build
+does not interpret still comes out right), `/Q` quadding, auto-size for `Tf
+0`, the lines of a multiline field, broken to its box
+([looks](../design/annotation-looks.md#a-fields-widget)), and comb fields
+(12.7.4.3): `/MaxLen` equal cells across the whole box, one character centred
+in each, a short value in the cells `/Q` has it in, overflow dropped rather
+than drawn outside the last box. Of the form's `/DR` the appearance has what
+its content names and nothing else (12.7.3.3), so a font the form offers its
+fields is held by those that are set in it; a default colour space (8.6.5.6),
+which stands in for a device's without being named, stays
+(`an_appearance_has_of_the_forms_resources_what_it_names`). The value is a
+text string written by the shared encoder (7.9.2.2,
 [document-model](document-model.md)): PDFDocEncoding where it carries the
 value, otherwise UTF-16BE behind `FE FF`, or UTF-8 behind `EF BB BF` in a
 document declaring 2.0 or later.

@@ -2246,6 +2246,68 @@ fn a_page_of_another_file_is_brought_in() {
     }
 }
 
+/// A form can leave the looks of its fields to whoever shows it (12.7.2 Table 218), and says so
+/// no more once a file has given it something. Whatever has no look has one by then, drawn for
+/// what the field has after all of the file is in, and drawn once.
+#[test]
+fn what_a_form_leaves_to_draw_is_drawn_with_what_a_file_gives() {
+    let widget = |y: u32, rest: &str| {
+        let (y1, kind) = (y + 10, "/Subtype /Widget /Type /Annot /F 4");
+        format!("<< {kind} /Rect [5 {y} 95 {y1}] {rest} >>")
+    };
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R 6 0 R 7 0 R] \
+         /DA (/Helv 9 Tf 0 g) /DR << /Font << /Helv 4 0 R >> >> /NeedAppearances true >> >>"
+            .to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> \
+         /Annots [5 0 R 6 0 R 7 0 R] >>"
+            .to_owned(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+        widget(5, "/T (name) /FT /Tx /V (Bob)"),
+        widget(25, "/T (city) /FT /Tx /V (Oslo)"),
+        widget(45, "/T (size) /FT /Ch /Ff 131072 /Opt [(S) (L)] /V (S)"),
+    ];
+    let objects: Vec<Vec<u8>> = objects.into_iter().map(String::into_bytes).collect();
+    let form = Document::open(raw_pdf(&objects)).expect("the form opens");
+    let cases = [
+        ("/Fields [<< /T (name) /V (Ada) >>]", ["Ada", "Oslo", "S"]),
+        (
+            "/Fields [<< /T (size) /V (L) >> << /T (city) /V (Rome) >> << /T (name) /V (Ada) >>]",
+            ["Ada", "Rome", "L"],
+        ),
+        // Nothing is given, but what is offered is drawn again.
+        (
+            "/Fields [<< /T (size) /Opt [(M) (S)] >>]",
+            ["Bob", "Oslo", "S"],
+        ),
+    ];
+    for (entries, shown) in cases {
+        let mut editor = form.editor();
+        whole(entries, b"").apply(&mut editor).expect(entries);
+        let after = saved(entries, &form, &editor);
+        assert_eq!(
+            at(&after, 1, "AcroForm/NeedAppearances"),
+            "null",
+            "{entries}"
+        );
+        for (widget, shown) in (5..).zip(shown) {
+            let look = drawn(&after, widget, "AP/N");
+            assert!(look.contains(&format!("({shown}) Tj")), "{entries}: {look}");
+        }
+        // Three looks, and nothing that stands for none.
+        let last = after.cos().max_object_number();
+        assert_eq!(last, form.cos().max_object_number() + 3, "{entries}");
+    }
+
+    // What says nothing that is drawn leaves the looks to whoever shows them.
+    let mut editor = form.editor();
+    let file = whole("/JavaScript << /Doc [(a) (var a;)] >>", b"");
+    file.apply(&mut editor).expect("it is applied");
+    let after = saved("a script", &form, &editor);
+    assert_eq!(at(&after, 1, "AcroForm/NeedAppearances"), "true");
+}
+
 /// A document with a page that is called `T` and does something wherever one can: as it is
 /// opened, on the events of a field and of an annotation, as a link is followed, and as an
 /// artwork is shown; by actions in their places, and by one that is an object of its own.

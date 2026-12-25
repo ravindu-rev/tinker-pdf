@@ -842,6 +842,7 @@ impl<'e, 'f, 'h> Import<'e, 'f, 'h> {
             }
         }
 
+        let mut is_drawn = !self.put.applied.filled.is_empty();
         let mut dressed = Vec::new();
         for Place {
             field,
@@ -853,11 +854,15 @@ impl<'e, 'f, 'h> Import<'e, 'f, 'h> {
             if *is_stale {
                 let skipped = self.editor.redraw_field(field);
                 self.skip(skipped);
+                is_drawn = true;
             }
             dressed.extend(dressing.take().map(|dressing| (&**field, dressing)));
         }
         let skipped = self.editor.dress_fields(&dressed);
         self.skip(skipped);
+        if is_drawn {
+            self.editor.settle_looks();
+        }
         Ok(())
     }
 

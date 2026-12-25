@@ -80,7 +80,7 @@ use std::process::Command;
 const EXPECTED: &[(&str, &str)] = &[
     (
         "fill-and-save",
-        "59f1efce6e4e5bfa8915fdee31e43f629e6373512de8040bf8e6404b7fe78af3",
+        "026c413dca22ba529cf6da76fcec26dfb85782b06252dbcc22d06b1927b4de6d",
     ),
     (
         "build-a-document",

@@ -12,9 +12,9 @@ use std::rc::Rc;
 use super::named::{At, Named};
 use super::read::{Key, OfTheWidgets, Titled};
 use super::{LaidTemplate, Making};
-use crate::edit::forms::{shown_by, SkippedWidget};
+use crate::edit::forms::SkippedWidget;
 use crate::edit::{without, DocumentEditor};
-use crate::form::{inherited_in, kind_in, on_state_in, states_in, Field, FieldKind, FieldValue};
+use crate::form::{inherited_in, kind_in, on_state_in, Field, FieldKind};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::resolve::Resolve;
@@ -510,30 +510,5 @@ impl DocumentEditor {
             }
         }
         skipped
-    }
-
-    /// Has the widgets of `field` show its value, or a push button its face. Those that could not
-    /// be drawn.
-    fn show_value(&mut self, field: &Field) -> Vec<SkippedWidget> {
-        match field.kind {
-            FieldKind::Text | FieldKind::ComboBox | FieldKind::ListBox => {
-                let shown = shown_by(field, &field.value).to_owned();
-                return self.regenerate_value(field, &shown);
-            }
-            FieldKind::PushButton => return self.regenerate_face(field),
-            FieldKind::Checkbox | FieldKind::Radio => {
-                let off = self.intern(b"Off");
-                let state = match &field.value {
-                    FieldValue::State(state) => self.intern(state.as_bytes()),
-                    _ => off,
-                };
-                for widget in &field.widgets {
-                    let is_on = states_in(self, *widget).contains(&state);
-                    self.set_appearance_state(*widget, if is_on { state } else { off });
-                }
-            }
-            FieldKind::Signature | FieldKind::Unknown => {}
-        }
-        Vec::new()
     }
 }

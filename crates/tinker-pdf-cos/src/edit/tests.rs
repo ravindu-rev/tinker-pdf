@@ -1946,6 +1946,225 @@ fn filling_clears_the_rebuild_request() {
     assert!(!form::needs_appearances(&saved));
 }
 
+/// A form whose looks are left to whoever shows it, but one that a button has for each of its
+/// states and one that a text has; `form` is what the catalog says of it, after its fields.
+fn undrawn_form(form: &str) -> Arc<CosDocument> {
+    let bytes = format!(
+        "%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /AcroForm {form} >>
+endobj
+2 0 obj
+<< /Type /Pages /Count 1 /Kids [3 0 R] >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]
+   /Annots [10 0 R 11 0 R 12 0 R 13 0 R 14 0 R 15 0 R 16 0 R 17 0 R 18 0 R] >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+6 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 20 20] /Length 0 >>
+stream
+
+endstream
+endobj
+7 0 obj
+<< /DR << /Font << /Helv 5 0 R >> >> /DA (/Helv 9 Tf 0 g) /Fields 8 0 R
+   /NeedAppearances 9 0 R >>
+endobj
+8 0 obj
+[10 0 R 11 0 R 12 0 R 13 0 R 14 0 R 15 0 R 16 0 R 17 0 R 18 0 R]
+endobj
+9 0 obj
+true
+endobj
+10 0 obj
+<< /FT /Tx /T (name) /V (Bob) /Rect [0 0 90 10] /Subtype /Widget /Type /Annot >>
+endobj
+11 0 obj
+<< /FT /Tx /T (city) /V (Oslo) /Rect [0 20 90 30] /Subtype /Widget /Type /Annot
+   /AP << /N 99 0 R /D 6 0 R >> >>
+endobj
+12 0 obj
+<< /FT /Tx /T (drawn) /V (it) /Rect [0 40 90 50] /Subtype /Widget /Type /Annot
+   /AP << /N 6 0 R >> >>
+endobj
+13 0 obj
+<< /FT /Ch /Ff 131072 /T (size) /V (L) /Opt [(S) (L)] /Rect [0 60 90 70] /Subtype /Widget
+   /Type /Annot >>
+endobj
+14 0 obj
+<< /FT /Btn /Ff 65536 /T (go) /MK << /CA (Go) >> /Rect [0 80 90 90] /Subtype /Widget
+   /Type /Annot >>
+endobj
+15 0 obj
+<< /FT /Btn /T (agree) /V /On /AS /On /Rect [0 100 10 110] /Subtype /Widget /Type /Annot
+   /AP << /N << /On 6 0 R >> >> >>
+endobj
+16 0 obj
+<< /FT /Btn /T (bare) /V /On /AS /On /Rect [0 120 10 130] /Subtype /Widget /Type /Annot >>
+endobj
+17 0 obj
+<< /FT /Tx /T (lost) /V (it) /Subtype /Widget /Type /Annot >>
+endobj
+18 0 obj
+<< /FT /Sig /T (signed) /Rect [0 140 90 150] /Subtype /Widget /Type /Annot >>
+endobj
+trailer
+<< /Size 19 /Root 1 0 R >>
+%%EOF
+"
+    );
+    Arc::new(CosDocument::open(bytes.into_bytes()).expect("the form opens"))
+}
+
+/// The entries of `undrawn_form`'s form, in the place of it.
+const UNDRAWN: &str = "<< /DR << /Font << /Helv 5 0 R >> >> /DA (/Helv 9 Tf 0 g) /Fields 8 0 R \
+                       /NeedAppearances true >>";
+
+/// What the look of `widget` draws, or nothing where it has none.
+fn drawn_on(doc: &CosDocument, widget: u32) -> Option<String> {
+    let widget = doc.get(ObjRef::new(widget, 0)).ok()?;
+    let looks = doc.resolve_key(widget.as_dict()?, doc.intern(b"AP"));
+    let look = looks.as_dict()?.get_ref(doc.intern(b"N"))?;
+    let look = doc.stream_decoded(look).ok()?;
+    Some(String::from_utf8_lossy(&look).into_owned())
+}
+
+/// An object of `doc` as a file has it.
+fn as_written(doc: &CosDocument, number: u32) -> String {
+    let object = doc.get(ObjRef::new(number, 0)).expect("it is there");
+    let mut out = Vec::new();
+    crate::write::write_object(&mut out, &object, doc.names_table());
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Whoever shows the form is asked for the looks that are not there until something is filled in,
+/// and nobody after: what has none has got one by then, whatever it is that was filled in and
+/// however. What is drawn stays as it was, and so does what cannot be.
+#[test]
+fn what_the_rebuild_request_left_to_draw_is_drawn_as_it_goes() {
+    type Fill = fn(&mut DocumentEditor) -> bool;
+    let fills: [(&str, Fill); 9] = [
+        ("(Ada) Tj", |editor| editor.set_field_value("name", "Ada")),
+        ("(Ada) Tj", |editor| {
+            let values = [("name", "Eve"), ("name", "Ada")];
+            editor.set_field_values(&values) == Ok(vec![])
+        }),
+        ("(Ada) Tj", |editor| {
+            editor.set_calculated_values(&[("name", "Ada")]) == Ok(vec![])
+        }),
+        ("(Bob) Tj", |editor| {
+            editor.select_options("size", &[1]) == Ok(vec![])
+        }),
+        ("(Bob) Tj", |editor| {
+            editor.fill_field("agree", "On") == Ok(vec![])
+        }),
+        ("(Bob) Tj", |editor| editor.set_checkbox("agree", true)),
+        ("(Bob) Tj", |editor| {
+            let field = editor.fields().swap_remove(0);
+            let skipped = editor.redraw_field(&field);
+            editor.settle_looks();
+            skipped.is_empty()
+        }),
+        ("(Ada) Tj", |editor| {
+            let field = editor.fields().swap_remove(0);
+            let given = editor.give(&field, &Given::Value("Ada".into()));
+            // It is the caller's to say when the last has been given.
+            assert!(form::needs_appearances(&reopen(
+                editor,
+                WriteMode::Incremental
+            )));
+            editor.settle_looks();
+            given == Ok(vec![])
+        }),
+        ("(Bob) Tj", |editor| {
+            editor.settle_looks();
+            true
+        }),
+    ];
+    let apart = "7 0 R";
+    for (at, (name, fill)) in fills.into_iter().enumerate() {
+        for form in [UNDRAWN, apart] {
+            let label = format!("{at} {form}");
+            let doc = undrawn_form(form);
+            assert!(form::needs_appearances(&doc), "{label}");
+            let mut editor = DocumentEditor::new(Arc::clone(&doc));
+            assert!(fill(&mut editor), "{label}");
+            let saved = reopen(&editor, WriteMode::Incremental);
+            assert!(!form::needs_appearances(&saved), "{label}");
+
+            let shown = [
+                (10, name),
+                (11, "(Oslo) Tj"),
+                (13, "(L) Tj"),
+                (14, "(Go) Tj"),
+            ];
+            for (widget, shown) in shown {
+                let look = drawn_on(&saved, widget).expect(&label);
+                assert!(look.contains(shown), "{label} {widget}: {look}");
+            }
+            // Each of these is what it was, whether anything can be drawn of it or not.
+            for widget in [12, 15, 16, 17, 18] {
+                let (was, is) = (as_written(&doc, widget), as_written(&saved, widget));
+                assert_eq!(is, was, "{label}");
+            }
+            let city = saved.get(ObjRef::new(11, 0)).expect("the widget");
+            let looks = city
+                .as_dict()
+                .and_then(|city| city.get_dict(saved.intern(b"AP")));
+            let down = looks.and_then(|looks| looks.get_ref(saved.intern(b"D")));
+            assert_eq!(down, Some(ObjRef::new(6, 0)), "{label}: what else it has");
+            let fields = form::fields(&saved).len();
+            assert_eq!(fields, 9, "{label}: all of the form");
+        }
+    }
+
+    let doc = undrawn_form(UNDRAWN);
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    assert_eq!(editor.reset_form(), [skipped_for_its_place(17)]);
+    let saved = reopen(&editor, WriteMode::Incremental);
+    assert!(!form::needs_appearances(&saved));
+    assert!(drawn_on(&saved, 14).is_some_and(|look| look.contains("(Go) Tj")));
+
+    // One that is filled in after it has got its look so is drawn over that.
+    let mut editor = DocumentEditor::new(doc);
+    assert!(editor.set_field_value("name", "Ada"));
+    let drawn = forms_added(&editor);
+    assert!(editor.set_field_value("city", "Rome"));
+    assert_eq!(forms_added(&editor), drawn);
+    let saved = reopen(&editor, WriteMode::Incremental);
+    assert!(drawn_on(&saved, 11).is_some_and(|look| look.contains("(Rome) Tj")));
+}
+
+fn skipped_for_its_place(widget: u32) -> SkippedWidget {
+    SkippedWidget {
+        widget: ObjRef::new(widget, 0),
+        reason: WidgetDefect::RectMissing,
+    }
+}
+
+/// A form that asks for nothing is not written again for each field that is filled in.
+#[test]
+fn a_form_that_asks_for_nothing_is_not_written_again() {
+    let quiet = UNDRAWN.replace(" /NeedAppearances true", "");
+    let doc = undrawn_form(&quiet);
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    assert!(editor.set_field_value("name", "Ada"));
+    let bytes = editor.save(&WriteOptions {
+        mode: WriteMode::Incremental,
+        ..WriteOptions::default()
+    });
+    rewritten("a field of a quiet form", doc.bytes(), &bytes);
+    let added = String::from_utf8_lossy(&bytes[doc.bytes().len()..]).into_owned();
+    let is_so = added.contains("(Ada)") && !added.contains("/Fields");
+    assert!(is_so, "{added}");
+    let saved = reopen(&editor, WriteMode::Incremental);
+    assert_eq!(drawn_on(&saved, 14), None, "nobody was asked to draw it");
+}
+
 #[test]
 fn a_value_the_field_refuses_changes_nothing() {
     let doc = form_document();

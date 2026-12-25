@@ -186,6 +186,10 @@ fn value_of(doc: &CosDocument, name: &str) -> String {
 /// bytes the fixture and all three saves did not have before. The incremental
 /// pins moved by the same amount as the rewrite's, which is the shape that
 /// says one thing changed rather than several.
+///
+/// The form leaves its looks to whoever shows it, so the first fill draws the
+/// other field as well: what each save has of `short` before that is given a
+/// value is the look of a field with none.
 #[test]
 fn a_successful_fill_produces_the_bytes_it_always_did() {
     assert_eq!(form_document().bytes().len(), 851, "the fixture itself");
@@ -193,14 +197,14 @@ fn a_successful_fill_produces_the_bytes_it_always_did() {
     let mut editor = DocumentEditor::new(form_document());
     assert!(editor.set_field_value("name", "Ada"));
     let incremental = save(&editor, WriteMode::Incremental);
-    assert_eq!(incremental.len(), 1578);
-    assert_eq!(fnv(&incremental), 0xd148_6157_0e6d_8dc4, "incremental save");
+    assert_eq!(incremental.len(), 1976);
+    assert_eq!(fnv(&incremental), 0xc7e4_d282_2cbf_f8cb, "incremental save");
 
     let mut editor = DocumentEditor::new(form_document());
     assert!(editor.set_field_value("name", "Ada"));
     let rewritten = save(&editor, WriteMode::Rewrite);
-    assert_eq!(rewritten.len(), 1122);
-    assert_eq!(fnv(&rewritten), 0x731b_34b7_ad72_8826, "full rewrite");
+    assert_eq!(rewritten.len(), 1404);
+    assert_eq!(fnv(&rewritten), 0x9231_060b_8fe7_4f7d, "full rewrite");
 
     // Two fills and a reset, so the pin covers `reset_form` and the second
     // allocation path as well as the first. The reset draws each field over
