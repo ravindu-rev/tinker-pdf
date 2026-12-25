@@ -1,7 +1,8 @@
 //! The `form_data` target's run: a file of form data (`docs/features/forms.md`, *Exchanging form
 //! data*), read, written, read again and put into a form.
 //!
-//! The input is the file, whole, and the form is [`form`], which has a field of every kind.
+//! The input is the file, whole, and the form is [`form`], which has a field of every kind and
+//! templates for pages with more of them.
 //!
 //! The file reads `std` and `tinker_pdf` alone, so `crates/tinker-pdf/tests/hostile_input.rs`
 //! includes it by path and holds the corpus, and the corpus damaged, to it on stable, as the
@@ -12,8 +13,9 @@ use std::sync::OnceLock;
 use tinker_pdf::form_actions::import_file;
 use tinker_pdf::form_data::{read_fdf, read_xfdf, FdfFile, FieldData, FormData, FormDataError};
 use tinker_pdf::{
-    field_flags, ButtonFace, ChoiceOption, Document, DocumentBuilder, DocumentEditor, FieldValue,
-    LadderLevel, NewField, NewFieldKind, RadioButton, Rect, WriteOptions,
+    field_flags, ButtonFace, ChoiceOption, Dict, Document, DocumentBuilder, DocumentEditor,
+    FieldValue, LadderLevel, NewField, NewFieldKind, Object, PdfString, RadioButton, Rect,
+    WriteOptions,
 };
 
 /// The password of the files of the corpus that are encrypted.
@@ -80,8 +82,8 @@ fn in_fdf(values: &FormData) {
     assert_eq!(values.source, again.source);
 }
 
-/// A whole file, written and read again. What it names and has not got, or is of the pages of a
-/// document, is gone then, and what is left of it stays as it is.
+/// A whole file, written and read again. What it names and has not got is gone then, and what is
+/// left of it stays as it is.
 fn whole(file: &FdfFile) {
     let read = |file: &FdfFile| {
         let read = FdfFile::read(&file.to_fdf()).expect("our own FDF reads back");
@@ -93,6 +95,7 @@ fn whole(file: &FdfFile) {
     assert_eq!((&file.id, &file.status), (&once.id, &once.status));
     assert_eq!((&file.target, &file.scripts), (&once.target, &once.scripts));
     assert_eq!(file.embedded.len(), once.embedded.len());
+    assert_eq!(templates(file), templates(&once));
     let within = file.embedded.iter().zip(&once.embedded).take(16);
     for (file, once) in within.filter_map(|(file, once)| file.data.as_ref().zip(once.data.as_ref()))
     {
@@ -106,14 +109,23 @@ fn whole(file: &FdfFile) {
     assert_eq!(once, read(&once), "a whole file, written twice");
 }
 
-/// Whether all of the values of `file` are such as the form takes, which has all that it says of
-/// a field then; and otherwise nothing of it.
+/// How many templates each page of `file` has.
+fn templates(file: &FdfFile) -> Vec<usize> {
+    let pages = file.pages.iter();
+    pages.map(|page| page.templates.len()).collect()
+}
+
+/// Whether all of the values and the pages of `file` are such as the form takes, which has all
+/// that it says of them then; and otherwise nothing of it.
 fn put_in(file: FdfFile) -> bool {
     let form = form();
+    let made = templates(&file);
     let mut editor = form.editor();
     let is_applied = match file.apply(&mut editor) {
-        Ok(_) => {
-            still_the_form(&editor);
+        Ok(done) => {
+            let there = done.pages.iter().map(|page| page.templates.len());
+            assert_eq!(there.collect::<Vec<_>>(), made, "pages of a file");
+            still_the_form(&editor, made.len());
             let scripts = editor_scripts(&editor);
             let stated = file.scripts.document.iter();
             let mut stated = stated.map(|(name, _)| name);
@@ -130,8 +142,10 @@ fn put_in(file: FdfFile) -> bool {
     };
     let mut editor = form.editor();
     let done = import_file(&mut editor, file);
-    assert!(!is_applied || done.refused.is_empty(), "{:?}", done.refused);
-    still_the_form(&editor);
+    let pages = done.pages.len();
+    let is_whole = done.refused.is_empty() && pages == made.len();
+    assert!(!is_applied || is_whole, "{:?}", done.refused);
+    still_the_form(&editor, pages);
     is_applied
 }
 
@@ -142,14 +156,23 @@ fn editor_scripts(editor: &DocumentEditor) -> Vec<String> {
     scripts.map(|script| script.name).collect()
 }
 
-/// Asserts that `editor` has the fields of the form, no more and no fewer, in a document that is
-/// whole.
-fn still_the_form(editor: &DocumentEditor) {
+/// Asserts that `editor` has as many pages more than the form as are `added`, and beside the
+/// fields that are called after one of these those of the form, no more and no fewer, in a
+/// document that is whole.
+fn still_the_form(editor: &DocumentEditor, added: usize) {
     let document = opened(editor.save(&WriteOptions::default()));
     assert_eq!(document.ladder_level(), LadderLevel::Trust);
+    let there = usize::try_from(document.page_count()).expect("a number of pages");
+    assert_eq!(there, added + 1);
+    let is_of_a_page = |name: &str| {
+        let number = name.strip_prefix('P').and_then(|name| name.split_once('.'));
+        number.is_some_and(|(number, _)| number.parse::<u32>().is_ok())
+    };
     let names = |document: &Document| {
-        let fields = document.form_fields().into_iter();
-        fields.map(|field| field.name).collect::<Vec<_>>()
+        let fields = document.form_fields().into_iter().map(|field| field.name);
+        fields
+            .filter(|name| !is_of_a_page(name))
+            .collect::<Vec<_>>()
     };
     assert_eq!(names(&document), names(form()));
 }
@@ -177,12 +200,18 @@ fn same_fields(a: &FormData, b: &FormData, text_only: bool) -> bool {
     left == right
 }
 
-/// A form with a field of every kind that has a value, a push button and a group.
+/// A form with a field of every kind that has a value, a push button and a group, on a page that
+/// is called `FRONT`; and with two templates, `ROW`, which has fields that an FDF file says
+/// something of as well, and `SEAL`, which has one.
 pub fn form() -> &'static Document {
     static FORM: OnceLock<Document> = OnceLock::new();
     FORM.get_or_init(|| {
         let mut builder = DocumentBuilder::new();
-        builder.add_page(200.0, 300.0, |_| {});
+        for colour in ["1 0 0", "0 1 0", "0 0 1"] {
+            builder.add_page(200.0, 300.0, |page| {
+                page.raw(format!("{colour} rg 20 270 160 20 re f").as_bytes());
+            });
+        }
         let mut editor = opened(builder.finish()).editor();
         let rect = |row: u32| Rect {
             x0: 20.0,
@@ -190,12 +219,13 @@ pub fn form() -> &'static Document {
             x1: 180.0,
             y1: f64::from(row) * 25.0 + 20.0,
         };
-        let text = |row| NewFieldKind::Text {
-            page: 0,
+        let text_of = |page, row| NewFieldKind::Text {
+            page,
             rect: rect(row),
             value: None,
             max_len: None,
         };
+        let text = |row| text_of(0, row);
         let options = ["small", "medium", "large"].map(ChoiceOption::new);
         let buttons = (0..).zip(["red", "green", "blue"]).map(|(at, export)| {
             let mut rect = rect(4);
@@ -262,12 +292,87 @@ pub fn form() -> &'static Document {
             ("letter", field_flags::RICH_TEXT, text(8)),
             ("person.name", 0, text(9)),
             ("person.born", 0, text(10)),
+            ("item", field_flags::READ_ONLY, text_of(1, 1)),
+            ("line.count", 0, text_of(1, 2)),
+            (
+                "tick",
+                0,
+                NewFieldKind::Checkbox {
+                    page: 1,
+                    rect: rect(3),
+                    export: "Yes".to_owned(),
+                    checked: false,
+                },
+            ),
+            (
+                "press",
+                0,
+                NewFieldKind::PushButton {
+                    page: 1,
+                    rect: rect(4),
+                    face: ButtonFace::Caption("Press".to_owned()),
+                },
+            ),
+            ("by", 0, text_of(2, 1)),
         ];
         for (name, flags, kind) in fields {
             let mut field = NewField::new(name, kind);
             field.flags = flags;
             editor.add_field(&field).expect("a field");
         }
-        opened(editor.save(&WriteOptions::default()))
+        with_templates(&opened(editor.save(&WriteOptions::default())))
     })
+}
+
+/// `form`, whose first page has a name, and whose others are none of its pages and templates.
+fn with_templates(form: &Document) -> Document {
+    let mut editor = form.editor();
+    let pages = editor.page_refs();
+    let [front, row, seal] = pages[..] else {
+        panic!("{pages:?}");
+    };
+    let document = form.cos();
+    let key = |key: &str| document.intern(key.as_bytes());
+    let own = |of| {
+        let object = editor.get(of).expect("it is there");
+        object.as_dict().expect("a dictionary").clone()
+    };
+    let named = |pages: &[(&str, Object)]| {
+        let pages = pages.iter();
+        let pages = pages.flat_map(|(name, page)| {
+            let name = Object::String(PdfString::literal(name.as_bytes().to_vec()));
+            [name, page.clone()]
+        });
+        let names = Object::Array(pages.collect());
+        Object::Dict(Dict::from_iter([(key("Names"), names)]))
+    };
+    let trailer = document.trailer();
+    let root = trailer.get_ref(key("Root")).expect("a catalogue");
+    let mut catalogue = own(root);
+    let tree = catalogue.get_ref(key("Pages")).expect("a page tree");
+    let mut shown = own(tree);
+    shown.insert(key("Kids"), Object::Array(vec![Object::Ref(front)]));
+    shown.insert(key("Count"), Object::Int(1));
+    let named = [
+        (key("Pages"), named(&[("FRONT", Object::Ref(front))])),
+        (
+            key("Templates"),
+            named(&[("ROW", Object::Ref(row)), ("SEAL", Object::Ref(seal))]),
+        ),
+    ];
+    catalogue.insert(key("Names"), Object::Dict(Dict::from_iter(named)));
+    let templates = [row, seal].map(|page| {
+        let entries = own(page).into_iter().cloned().collect::<Vec<_>>();
+        let entries = entries.into_iter().filter(|(of, _)| *of != key("Parent"));
+        let mut template = Dict::from_iter(entries);
+        template.insert(key("Type"), Object::Name(key("Template")));
+        (page, template)
+    });
+    for (at, object) in [(root, catalogue), (tree, shown)]
+        .into_iter()
+        .chain(templates)
+    {
+        editor.put(at, Object::Dict(object));
+    }
+    opened(editor.save(&WriteOptions::default()))
 }

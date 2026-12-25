@@ -1,30 +1,47 @@
-//! A page made of a page template (12.7.6 of ISO 32000-1, 12.7.7 of ISO 32000-2).
+//! Pages made of page templates (12.7.6 of ISO 32000-1, 12.7.7 of ISO 32000-2).
 //!
-//! The page has its own of what can be of one page only: its annotations, the fields that
-//! their widgets are of, and what they do, where that says one of these. What is only
-//! drawn, or handed on, is the template's, which both then name: the content, the
-//! resources, an appearance, a file.
+//! A page has its own of what can be of one page only: its annotations, the fields that their
+//! widgets are of, and what they do, where that says one of these. What is only drawn, or handed
+//! on, is the template's, which both then name: the content, the resources, an appearance, a
+//! file.
 //!
-//! A field is found by its name, so each gets one that no other has, by the scheme that
-//! an FDF file's template has for it (`/Rename`, 12.7.7.3.3): in front of what it is called
-//! on the template is `P5.REPEAT_0.`, for the page's number, the template's name, and how
-//! many of that template's were on a page of that number before.
+//! A field is found by its name, so each gets one that no other has, by the scheme that an FDF
+//! file's template has for it (`/Rename`, 12.7.7.3.3): in front of what it is called on the
+//! template is `P5.REPEAT_0.`, for the page's number, the template's name, and how many of that
+//! template's were on a page of that number before. An FDF file may have the fields keep their
+//! names instead, and then the page has further widgets of the ones there are ([`kept`]).
+//!
+//! An FDF file also lays several templates on one page. The first of them is the page then, and
+//! what each of the others draws is drawn over that ([`drawn`]).
+//!
+//! Any number of pages may be asked for, of a form of any number of fields. So the names that the
+//! form has are read once for all of them ([`named`]), each template is too ([`read`]), and what
+//! is added to a list of the document's is added when all are made.
 
-use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap, HashSet};
+mod drawn;
+mod kept;
+mod named;
+mod read;
+#[cfg(test)]
+mod tests;
+
+use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
 
 use super::fields::Fields;
 use super::forms::MAX_NAME_BYTES;
 use super::{without, DocumentEditor};
-use crate::form::inherited_in;
 use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
-use crate::pages;
 use crate::resolve::Resolve;
-use crate::script::literals;
 use crate::templates::{named_pages, PageTemplate};
-use crate::text_string::{decode_text_string, encode_text_string};
+use crate::text_string::encode_text_string;
+
+use drawn::{First, Over};
+use kept::{Kept, More, NewField};
+use named::{Named, Names};
+use read::{Kind, Says, Template};
 
 /// A page that was made of a template ([`DocumentEditor::spawn_page`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -80,63 +97,155 @@ impl std::fmt::Display for SpawnError {
 
 impl std::error::Error for SpawnError {}
 
-/// What a value of the template's is to what holds it.
-#[derive(Clone, Copy, PartialEq)]
-enum Part {
-    /// Nothing the page has its own of: what is an object of its own both name.
-    Shared,
-    /// An action, or a list of them (12.6.2).
-    Action,
-    /// Actions, each by what it is done on (12.6.3).
-    Actions,
-    /// Where something goes to, or what it is done to: the page's own, where the entries
-    /// that are objects of their own are not.
-    List,
+/// A template that one of the pages that are made has ([`DocumentEditor::make_pages`]).
+#[doc(hidden)]
+#[derive(Clone, Debug)]
+pub struct LaidTemplate {
+    /// The page that it is, or `None` for one that is not there and has a place all the same.
+    pub template: Option<ObjRef>,
+    /// What it is called.
+    pub name: Vec<u8>,
+    /// Whether its fields are called otherwise on the page, or are those that there are.
+    pub is_renamed: bool,
 }
 
-/// What a page that is being made has its own of.
-#[derive(Default)]
-struct Own {
-    /// Each object, by what its number is on the template.
-    to: HashMap<u32, ObjRef>,
-    /// Those that are still to be written: where to, what they are of, and that.
-    left: Vec<(ObjRef, ObjRef, Object, Part)>,
-    /// What the fields are called on the template.
-    names: HashSet<String>,
-    /// What stands in front of that here.
-    prefix: String,
-    /// How many of the scripts say one of them.
-    scripts: usize,
+/// One of the pages that [`DocumentEditor::make_pages`] makes.
+#[doc(hidden)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MadePage {
+    /// The page, or `None` where none of its templates is on it.
+    pub page: Option<ObjRef>,
+    /// What has become of each of them.
+    pub templates: Vec<Result<MadeTemplate, Unlaid>>,
+}
+
+/// What a template is on a page that was made.
+#[doc(hidden)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MadeTemplate {
+    /// What stands in front of what the fields are called on the template that have a name of
+    /// their own on the page; empty where none has.
+    pub prefix: String,
+    /// As [`SpawnedPage::scripts`].
+    pub scripts: usize,
+    /// The fields that were to keep their names and have `prefix` in front of them all the same,
+    /// since something else has the name.
+    pub moved: Vec<String>,
+}
+
+/// Why a template is not on a page.
+#[doc(hidden)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unlaid {
+    /// It is no page.
+    NoPage,
+    /// Its fields would be under this one, as [`SpawnError::NameTaken`] has it.
+    NameTaken { field: String },
+    /// There is no room for what the page would have its own of, or there is more to draw than is
+    /// read.
+    TooMuch,
+}
+
+/// How many bytes a template on a page counts for beside what that has its own of.
+const LAID: usize = 1024;
+
+/// Pages that are being made.
+struct Making {
+    /// How the form lists its fields.
+    form: Fields,
+    names: Names,
+    /// How many bytes what the fields of the templates are called, and take from those above
+    /// them, may come to yet.
+    titles: usize,
+    /// The place of each field among those that the form has calculated, by its number.
+    order: HashMap<u32, usize>,
+    /// Where each template is that is laid, by the number that it is named by.
+    at: HashMap<u32, Option<ObjRef>>,
+    /// The templates whose fields keep their names, by their numbers, and the fields that are to
+    /// be made of theirs.
+    kept: HashMap<u32, Rc<Kept>>,
+    new: Vec<NewField>,
+    /// Those of these that are calculated, by the places of what they are made of.
+    kept_calculated: Vec<(usize, ObjRef)>,
+    templates: HashMap<Kind, Rc<Template>>,
+    /// What each template draws where it is over another, by its number: `None` for nothing.
+    forms: HashMap<u32, Option<ObjRef>>,
+    /// What a page has of each that has something over it, by its number.
+    firsts: HashMap<u32, Rc<First>>,
     /// How many bytes of script have been read.
-    read: usize,
+    scripts: usize,
+    /// What is to be listed: beneath each field, by its number, and by the form.
+    kids: BTreeMap<u32, (ObjRef, Vec<ObjRef>)>,
+    fields: Vec<ObjRef>,
+    calculated: Vec<ObjRef>,
+    joined: BTreeMap<u32, (ObjRef, More)>,
+    /// How many bytes may be read and written yet.
+    left: usize,
 }
 
-/// A field of the template, or a widget of one.
-struct Titled {
+impl Making {
+    fn of(editor: &DocumentEditor, room: usize) -> Making {
+        let form = crate::form::acro_form_in(editor).unwrap_or_default();
+        let listed = Resolve::resolve_key(editor, &form, editor.intern(b"CO"));
+        let listed = listed.as_array().unwrap_or_default().iter();
+        let mut order = HashMap::new();
+        for (field, place) in listed.zip(0usize..) {
+            if let Some(field) = editor.object_named(field) {
+                order.entry(field.num).or_insert(place);
+            }
+        }
+        let form = editor.fields_of_the_form();
+        Making {
+            names: Names::of(editor, &form),
+            form,
+            titles: limits::MAX_FIELD_BYTES,
+            order,
+            at: HashMap::new(),
+            kept: HashMap::new(),
+            new: Vec::new(),
+            kept_calculated: Vec::new(),
+            templates: HashMap::new(),
+            forms: HashMap::new(),
+            firsts: HashMap::new(),
+            scripts: 0,
+            kids: BTreeMap::new(),
+            fields: Vec::new(),
+            calculated: Vec::new(),
+            joined: BTreeMap::new(),
+            left: room,
+        }
+    }
+
+    /// Takes `cost` from the room there is. There is none any more after what finds too little.
+    fn pay(&mut self, cost: usize) -> Result<(), Unlaid> {
+        let left = self.left.checked_sub(cost);
+        self.left = left.unwrap_or(0);
+        left.map(|_| ()).ok_or(Unlaid::TooMuch)
+    }
+
+    /// Has `field` be beneath `above`, or beneath none.
+    fn beneath(&mut self, above: Option<ObjRef>, field: ObjRef) {
+        match above {
+            None => self.fields.push(field),
+            Some(above) => {
+                let kids = self.kids.entry(above.num);
+                kids.or_insert_with(|| (above, Vec::new())).1.push(field);
+            }
+        }
+    }
+}
+
+/// A page that is being made, from its first template on.
+struct Page {
+    /// Where it is, and what it is, its annotations aside.
     at: ObjRef,
     dict: Dict,
-    /// What it is called, those above it in front (12.7.3.2); empty where none has a name.
-    name: String,
-    /// Whether one above it has a name.
-    is_under: bool,
-    /// Those under it that have a widget on the template.
-    under: Vec<u32>,
-}
-
-/// The fields of the widgets of a template, and those widgets.
-#[derive(Default)]
-struct OfTheWidgets {
-    all: HashMap<u32, Titled>,
-    /// Their numbers, in the order they were met.
-    order: Vec<u32>,
-}
-
-impl OfTheWidgets {
-    /// Those that something can ask for by a name.
-    fn named(&self) -> impl Iterator<Item = &Titled> {
-        let all = self.order.iter().filter_map(|num| self.all.get(num));
-        all.filter(|field| !field.name.is_empty())
-    }
+    annotations: Vec<Object>,
+    /// The template that it is.
+    template: ObjRef,
+    /// What is drawn over that, with what it has for that.
+    over: Vec<ObjRef>,
+    first: Option<Rc<First>>,
 }
 
 impl DocumentEditor {
@@ -172,414 +281,318 @@ impl DocumentEditor {
         let pages = self.page_count();
         let templates = self.page_templates();
         let template = templates.iter().find(|template| template.name == name);
-        let template = template.and_then(|template| self.dictionary_at(template.reference));
         let template = template.ok_or(SpawnError::NoSuchTemplate)?;
         if index > pages {
             return Err(SpawnError::PastTheEnd { pages });
         }
-        self.transaction(|editor| editor.spawn(template, name, index))
-    }
-
-    fn spawn(
-        &mut self,
-        (template, dict): (ObjRef, Dict),
-        name: &[u8],
-        index: u32,
-    ) -> Result<SpawnedPage, SpawnError> {
-        // First, since what a node above the template says inline then has an object of its
-        // own, for the page to name.
-        self.ensure_order();
-        let page = self.allocate();
-        let mut own = Own::default();
-        own.to.insert(template.num, page);
-
-        let annotations = self.intern(b"Annots");
-        let listed = Resolve::resolve_key(self, &dict, annotations);
-        let listed = listed.as_array().unwrap_or_default();
-        let form = self.fields_of_the_form();
-        let widget = self.intern(b"Widget");
-        let mut fields = OfTheWidgets::default();
-        let mut copied = Vec::new();
-        for r in listed.iter().filter_map(Object::as_objref) {
-            let Some((at, annotation)) = self.dictionary_at(r) else {
-                continue;
-            };
-            let to = own.to.get(&at.num).copied();
-            let to = to.unwrap_or_else(|| {
-                let to = self.allocate();
-                copied.push((to, at));
-                if Resolve::resolve_key(self, &annotation, Name::SUBTYPE).as_name() == Some(widget)
-                {
-                    self.climb(at, &form, &mut fields);
-                }
-                to
-            });
-            own.to.extend([(at.num, to), (r.num, to)]);
-        }
-        for field in fields.named() {
-            if let Entry::Vacant(place) = own.to.entry(field.at.num) {
-                let to = self.allocate();
-                place.insert(to);
-                copied.push((to, field.at));
-            }
-            own.names.insert(field.name.clone());
-        }
-        let above = match own.names.is_empty() {
-            true => None,
-            false => self.in_front(index, name, &mut own.prefix)?,
+        let template = LaidTemplate {
+            template: Some(template.reference),
+            name: name.to_vec(),
+            is_renamed: true,
         };
-
-        for (to, at) in copied {
-            let dict = match fields.all.get(&at.num) {
-                Some(field) => self.field_here(field, above),
-                None => self
-                    .dictionary_at(at)
-                    .map(|(_, dict)| dict)
-                    .unwrap_or_default(),
-            };
-            own.left.push((to, at, Object::Dict(dict), Part::Shared));
-        }
-        let mut dict = self.page_here((template, &dict), name);
-        if !listed.is_empty() {
-            dict.insert(annotations, Object::Array(listed.to_vec()));
-        }
-        own.left
-            .push((page, template, Object::Dict(dict), Part::Shared));
-        while let Some((to, at, object, part)) = own.left.pop() {
-            let object = self.on_the_page(&object, part, &mut own, 0);
-            self.put_stated(to, object);
-            self.record_copy(to, at);
-        }
-
-        let at = index as usize;
-        self.ensure_order().insert(at, page);
-        let tops = fields.named().filter(|field| !field.is_under);
-        let tops: Vec<ObjRef> = tops
-            .filter_map(|field| own.to.get(&field.at.num).copied())
-            .collect();
-        for top in tops {
-            self.attach_field(above, top);
-        }
-        self.calculate_too(&own);
-        Ok(SpawnedPage {
-            page,
-            prefix: own.prefix,
-            scripts: own.scripts,
+        self.transaction(|editor| {
+            let mut making = editor.making(usize::MAX);
+            let made = editor.make_page(&[template], index, &mut making);
+            editor.end(making);
+            let laid = made.templates.into_iter().next().ok_or(Unlaid::NoPage);
+            match (made.page, laid.and_then(|laid| laid)) {
+                (Some(page), Ok(made)) => Ok(SpawnedPage {
+                    page,
+                    prefix: made.prefix,
+                    scripts: made.scripts,
+                }),
+                (_, Err(Unlaid::NameTaken { field })) => Err(SpawnError::NameTaken { field }),
+                _ => Err(SpawnError::NoSuchTemplate),
+            }
         })
     }
 
-    /// The entries of the page made of the template `dict`, which is at `template` and called
-    /// `name`, as they stand there, its annotations aside.
-    fn page_here(&self, (template, dict): (ObjRef, &Dict), name: &[u8]) -> Dict {
-        let mut out = dict.clone();
-        for key in [&b"Annots"[..], b"B", b"DPart", b"Parent"] {
-            out = without(&out, self.intern(key));
+    /// Makes `pages` of the templates that each is to have, and puts them after the last, as an
+    /// FDF file has pages for a document (12.7.7.3.3): of each template there is on it what
+    /// [`DocumentEditor::spawn_page`] has on a page, the first of them is what the page is, with
+    /// its size and what is done as it is opened, and what the others draw is over that, in the
+    /// space of the page, each after the one before.
+    ///
+    /// The fields of a template that is renamed are under a name that has its place among those
+    /// of the page for its number, or the first after that which no field has. Those of another
+    /// keep their names: what the page has are further widgets of the fields that there are, and
+    /// where there is none of the name one that is made of the template's, with its value. What
+    /// cannot be so is under such a name instead: a field to sign, one whose name has something
+    /// else than a field of its kind, and a button that is not the one there is where either says
+    /// what its states stand for (Table 227 `/Opt`).
+    ///
+    /// What is read and written for the pages comes to no more than `room` bytes, which has what
+    /// is left of it after. A template that is no page, or finds no room, is left out, and so is
+    /// a page that is left with none.
+    #[doc(hidden)]
+    pub fn make_pages(&mut self, pages: &[Vec<LaidTemplate>], room: &mut usize) -> Vec<MadePage> {
+        let _entry = self.enter("make_pages");
+        if pages.is_empty() {
+            return Vec::new();
         }
-        // A template that is shown says some of it in the nodes above it (7.7.3.4), which
-        // are not above the page.
-        for key in pages::inheritable_keys(self.document()) {
-            if let Some(value) = inherited_in(self, template, key, |value| !value.is_null()) {
-                out.insert(key, value);
+        let made = self.transaction(|editor| {
+            let mut making = editor.making(*room);
+            editor.keep_names(pages, &mut making);
+            let pages = pages.iter();
+            let made = pages.map(|page| editor.make_page(page, editor.page_count(), &mut making));
+            let made: Vec<MadePage> = made.collect();
+            *room = making.left;
+            editor.end(making);
+            // What was made ready for pages is not there where there are none.
+            match made.iter().any(|page| page.page.is_some()) {
+                true => Ok(made),
+                false => Err(made),
             }
-        }
-        out.insert(Name::TYPE, self.name_object(b"Page"));
-        // One that is text of two bytes a character cannot be said by a name (7.3.5).
-        let is_a_name = (1..=MAX_NAME_BYTES).contains(&name.len()) && !name.contains(&0);
-        if is_a_name {
-            let key = self.intern(b"TemplateInstantiated");
-            out.insert(key, self.name_object(name));
-        }
-        out
-    }
-
-    /// Reads the field or the widget `r`, and those above it, into `fields`, each once.
-    fn climb(&self, r: ObjRef, form: &Fields, fields: &mut OfTheWidgets) {
-        let mut way: Vec<(ObjRef, Dict)> = Vec::new();
-        let mut next = Some(r);
-        let mut above = None;
-        while let Some(r) = next.filter(|_| way.len() <= limits::MAX_NEST_DEPTH as usize) {
-            above = Some(r.num).filter(|num| fields.all.contains_key(num));
-            let Some((at, dict)) = self.dictionary_at(r).filter(|_| above.is_none()) else {
-                break;
-            };
-            above = Some(at.num).filter(|num| fields.all.contains_key(num));
-            // One that is above itself ends the way as one that is above none.
-            if above.is_some() || way.iter().any(|(met, _)| met.num == at.num) {
-                break;
-            }
-            next = dict.get_ref(Name::PARENT).or_else(|| form.above(at));
-            way.push((at, dict));
-        }
-        let title = self.intern(b"T");
-        for (at, dict) in way.into_iter().rev() {
-            let within = above.and_then(|num| fields.all.get_mut(&num));
-            let mut name = within.map(|within| {
-                within.under.push(at.num);
-                within.name.clone()
-            });
-            let name = name.get_or_insert_default();
-            let is_under = !name.is_empty();
-            let own = Resolve::resolve_key(self, &dict, title);
-            let own = own.as_string().map(|own| decode_text_string(&own.bytes));
-            if let Some(own) = own.filter(|own| !own.is_empty()) {
-                if is_under {
-                    name.push('.');
-                }
-                name.push_str(&own);
-            }
-            above = Some(at.num);
-            fields.order.push(at.num);
-            let field = Titled {
-                at,
-                dict,
-                name: std::mem::take(name),
-                is_under,
-                under: Vec::new(),
-            };
-            fields.all.insert(at.num, field);
-        }
-    }
-
-    /// Settles what stands in front of the names of the fields of a page at `index`, made of
-    /// the template that is called `name`, into `prefix`, and returns the field that they
-    /// are under for it.
-    fn in_front(
-        &mut self,
-        index: u32,
-        name: &[u8],
-        prefix: &mut String,
-    ) -> Result<Option<ObjRef>, SpawnError> {
-        let name = decode_text_string(name);
-        let mut parts = vec![format!("P{}", u64::from(index) + 1)];
-        parts.extend(
-            name.split('.')
-                .filter(|part| !part.is_empty())
-                .map(str::to_string),
-        );
-        if parts.len() == 1 {
-            parts.push(String::new());
-        }
-        let title = parts.join(".");
-        let mut taken = HashSet::new();
-        for field in self
-            .fields()
-            .into_iter()
-            .filter(|field| !field.name.is_empty())
-        {
-            let after = title.strip_prefix(&field.name);
-            if after.is_some_and(|after| after.starts_with('.')) {
-                return Err(SpawnError::NameTaken { field: field.name });
-            }
-            let after = field.name.strip_prefix(&title);
-            let after = after.and_then(|after| after.strip_prefix('_')?.split('.').next());
-            taken.extend(after.and_then(|ordinal| ordinal.parse::<u64>().ok()));
-        }
-        let ordinal = (0..)
-            .find(|ordinal| !taken.contains(ordinal))
-            .unwrap_or(u64::MAX);
-        if let Some(last) = parts.last_mut() {
-            last.push_str(&format!("_{ordinal}"));
-        }
-        *prefix = parts.join(".") + ".";
-        let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
-        let above = self.field_ancestors(&parts);
-        let above = above.map_err(|field| SpawnError::NameTaken { field })?;
-        Ok(above.last().copied())
-    }
-
-    /// `field` as the page is to have it, with what it names by the numbers of the template:
-    /// under `above`, or what it was under there.
-    fn field_here(&self, field: &Titled, above: Option<ObjRef>) -> Dict {
-        let mut dict = without(&field.dict, Name::KIDS);
-        if field.name.is_empty() {
-            return without(&dict, Name::PARENT);
-        }
-        if !field.under.is_empty() {
-            let listed = Resolve::resolve_key(self, &field.dict, Name::KIDS);
-            let listed = listed.as_array().unwrap_or_default().iter();
-            let listed = listed
-                .filter_map(|kid| self.object_named(kid))
-                .zip(0usize..);
-            let place: BTreeMap<u32, usize> = listed.map(|(kid, at)| (kid.num, at)).collect();
-            let mut under = field.under.clone();
-            under.sort_by_key(|kid| place.get(kid).copied().unwrap_or(usize::MAX));
-            let kids = under.iter().map(|kid| Object::Ref(ObjRef::new(*kid, 0)));
-            dict.insert(Name::KIDS, Object::Array(kids.collect()));
-        }
-        if let Some(above) = above.filter(|_| !field.is_under) {
-            // What one above it says for it (12.7.3.1), which has no name and so is not
-            // there.
-            for key in [&b"FT"[..], b"Ff", b"V", b"DV", b"MaxLen", b"DA", b"Q"] {
-                let key = self.intern(key);
-                if let Some(value) = inherited_in(self, field.at, key, |value| !value.is_null()) {
-                    dict.insert(key, value);
-                }
-            }
-            dict.insert(Name::PARENT, Object::Ref(above));
-        }
-        let value = self.intern(b"V");
-        let kind = inherited_in(self, field.at, self.intern(b"FT"), |kind| !kind.is_null());
-        let kind = kind.and_then(|kind| self.resolve(&kind).as_name());
-        if kind == Some(self.intern(b"Sig")) {
-            // What a signed one shows is who signed the template.
-            if inherited_in(self, field.at, value, |value| !value.is_null()).is_some() {
-                dict = without(&dict, self.intern(b"AP"));
-            }
-            dict = without(&dict, value);
-        }
-        dict
-    }
-
-    /// `value`, which is a `part` of something of the template's, as the page has it.
-    fn on_the_page(&mut self, value: &Object, part: Part, own: &mut Own, depth: u32) -> Object {
-        // No value a file states nests so deep (the parser's own cap).
-        if depth > limits::MAX_NEST_DEPTH {
-            return Object::Null;
-        }
-        match value {
-            Object::Ref(r) => {
-                let last = || own.to.get(&self.object_named(value)?.num);
-                if let Some(to) = own.to.get(&r.num).or_else(last) {
-                    return Object::Ref(*to);
-                }
-                let behind = (part != Part::Shared).then_some(*r);
-                let behind = behind
-                    .and_then(|r| self.object_behind(r))
-                    .filter(|(at, object)| {
-                        let is_copied = matches!(**object, Object::Dict(_) | Object::Array(_));
-                        is_copied && !self.is_stream(*at)
-                    });
-                let Some((at, object)) = behind else {
-                    return value.clone();
-                };
-                let to = own.to.get(&at.num).copied();
-                let to = to.unwrap_or_else(|| {
-                    let to = self.allocate();
-                    own.left.push((to, at, object.as_ref().clone(), part));
-                    to
-                });
-                own.to.extend([(at.num, to), (r.num, to)]);
-                Object::Ref(to)
-            }
-            Object::Array(items) => {
-                let part = match part {
-                    Part::Action => Part::Action,
-                    _ => Part::Shared,
-                };
-                let items = items.iter();
-                let items = items.map(|item| self.on_the_page(item, part, own, depth + 1));
-                Object::Array(items.collect())
-            }
-            Object::Dict(dict) => Object::Dict(self.dict_on_the_page(dict, part, own, depth)),
-            other => other.clone(),
-        }
-    }
-
-    fn dict_on_the_page(&mut self, dict: &Dict, part: Part, own: &mut Own, depth: u32) -> Dict {
-        let name = |key: &[u8]| Resolve::resolve_key(self, dict, self.intern(key)).as_name();
-        let bytes = |name: Name| Resolve::name_bytes(self, name);
-        let kind = name(b"S").and_then(bytes);
-        let kind = kind.as_deref().unwrap_or_default();
-        let is_lock = name(b"Action").is_some();
-        let mut out = Dict::with_capacity(dict.len());
-        for (key, value) in dict.iter() {
-            let bytes = Resolve::name_bytes(self, *key);
-            let key_bytes = bytes.as_deref().unwrap_or_default();
-            let says_fields = match key_bytes {
-                b"T" => kind == b"Hide",
-                b"Fields" => is_lock || matches!(kind, b"ResetForm" | b"SubmitForm"),
-                _ => false,
-            };
-            let part = match key_bytes {
-                b"StructParent" | b"StructParents" => continue,
-                _ if part == Part::Actions => Part::Action,
-                b"A" | b"Next" | b"PA" => Part::Action,
-                b"AA" => Part::Actions,
-                // A thread, which is an article's.
-                b"D" if kind == b"Thread" => Part::Shared,
-                b"D" | b"Dest" | b"Fields" | b"Lock" | b"Popup" | b"T" => Part::List,
-                _ => Part::Shared,
-            };
-            if key_bytes == b"JS" && self.says_a_field(value, own) {
-                own.scripts = own.scripts.saturating_add(1);
-            }
-            let said = says_fields.then(|| self.said_here(value, own));
-            let value = said.as_ref().unwrap_or(value);
-            let value = self.on_the_page(value, part, own, depth + 1);
-            out.insert(*key, value);
-        }
-        out
-    }
-
-    /// `said`, what an action says of the fields it is done to, where the template's are
-    /// said by what the page's are called.
-    fn said_here(&self, said: &Object, own: &Own) -> Object {
-        let version = self.text_version();
-        let renamed = |object: &Object| {
-            let name = decode_text_string(&Resolve::resolve(self, object).as_string()?.bytes);
-            let name = own
-                .names
-                .contains(&name)
-                .then(|| format!("{}{name}", own.prefix))?;
-            Some(Object::String(encode_text_string(&name, version)))
-        };
-        let list = Resolve::resolve(self, said);
-        let new = match list.as_array() {
-            Some(items) => {
-                let new: Vec<Option<Object>> = items.iter().map(renamed).collect();
-                let is_other = new.iter().any(Option::is_some);
-                let new = new.into_iter().zip(items);
-                let new = new.map(|(new, item)| new.unwrap_or_else(|| item.clone()));
-                is_other.then(|| Object::Array(new.collect()))
-            }
-            None => renamed(said),
-        };
-        new.unwrap_or_else(|| said.clone())
-    }
-
-    /// Whether `script`, the `/JS` of an action, says what a field of the template is called
-    /// there, or is one more than are read.
-    fn says_a_field(&self, script: &Object, own: &mut Own) -> bool {
-        if own.names.is_empty() {
-            return false;
-        }
-        let bytes = match Resolve::resolve(self, script).as_string() {
-            Some(text) => text.bytes.clone(),
-            None => {
-                let stream = script.as_objref().and_then(|r| self.object_behind(r));
-                let read = stream.map(|(at, _)| Resolve::stream_decoded(self, at));
-                read.and_then(Result::ok).unwrap_or_default()
-            }
-        };
-        own.read = own.read.saturating_add(bytes.len());
-        if own.read > limits::MAX_SCRIPT_TOTAL {
-            return true;
-        }
-        let mut says = false;
-        literals(&decode_text_string(&bytes), &mut |text| {
-            // Several are said in one text, with commas between them.
-            says |= text.split(',').any(|name| own.names.contains(name.trim()));
         });
-        says
+        made.unwrap_or_else(|none| none)
     }
 
-    /// Has each of the page's fields that is calculated on the template be so here, after
-    /// all that are (12.7.2, `/CO`).
-    fn calculate_too(&mut self, own: &Own) {
-        let Some((home, mut form)) = self.acroform() else {
-            return;
+    /// Begins to make pages, for which no more than `room` bytes are read and written.
+    fn making(&mut self, room: usize) -> Making {
+        // First, since what a node above a template says inline then has an object of its
+        // own, for a page to name.
+        self.ensure_order();
+        Making::of(self, room)
+    }
+
+    /// Makes the page at `index` of `templates`.
+    fn make_page(
+        &mut self,
+        templates: &[LaidTemplate],
+        index: u32,
+        making: &mut Making,
+    ) -> MadePage {
+        making.names.next_page();
+        let mut page = None;
+        let templates = templates.iter().zip(0..).map(|(laid, ordinal)| {
+            let kind = Kind {
+                template: self.laid_at(laid, making).ok_or(Unlaid::NoPage)?,
+                is_renamed: laid.is_renamed,
+                is_first: page.is_none(),
+            };
+            let template = self.template_of(kind, making)?;
+            let number = u64::from(index) + 1;
+            self.lay(&template, &laid.name, (number, ordinal), &mut page, making)
+        });
+        let templates = templates.collect();
+        let page = page.map(|page| {
+            let mut dict = page.dict;
+            if !page.annotations.is_empty() {
+                dict.insert(self.intern(b"Annots"), Object::Array(page.annotations));
+            }
+            match &page.first {
+                Some(first) => self.put_page_over(page.at, dict, first, &page.over),
+                None => self.put_stated(page.at, Object::Dict(dict)),
+            }
+            self.record_copy(page.at, page.template);
+            self.ensure_order().insert(index as usize, page.at);
+            page.at
+        });
+        MadePage { page, templates }
+    }
+
+    /// Where the template is that `laid` names.
+    fn laid_at(&self, laid: &LaidTemplate, making: &mut Making) -> Option<ObjRef> {
+        let named = laid.template?;
+        let at = making.at.entry(named.num);
+        *at.or_insert_with(|| self.object_named(&Object::Ref(named)))
+    }
+
+    /// The template of this `kind`, read for the first page that is made of it.
+    fn template_of(&self, kind: Kind, making: &mut Making) -> Result<Rc<Template>, Unlaid> {
+        if let Some(known) = making.templates.get(&kind) {
+            return Ok(Rc::clone(known));
+        }
+        making.pay(1)?;
+        let template = self.read_template(kind, making).ok_or(Unlaid::NoPage)?;
+        making.pay(template.weight())?;
+        let template = Rc::new(template);
+        making.templates.insert(kind, Rc::clone(&template));
+        Ok(template)
+    }
+
+    /// Lays `template`, which is called `name`, on `page`, or has it be that where there is none
+    /// yet: a page of this number, which has it at this place among its templates.
+    fn lay(
+        &mut self,
+        template: &Template,
+        name: &[u8],
+        (number, ordinal): (u64, u64),
+        page: &mut Option<Page>,
+        making: &mut Making,
+    ) -> Result<MadeTemplate, Unlaid> {
+        // All that can come in the way of it, before anything is written.
+        let mut parts = Vec::new();
+        let mut prefix = String::new();
+        if !template.names.is_empty() {
+            let apart = making.names.apart(number, name, ordinal);
+            parts = apart.map_err(|field| Unlaid::NameTaken { field })?;
+            prefix = parts.join(".") + ".";
+        }
+        making.pay(template.cost(&parts, &prefix).saturating_add(LAID))?;
+        let at = template.own.first().map(|page| page.at);
+        let at = at.ok_or(Unlaid::NoPage)?;
+        let mut over = None;
+        if let Some(page) = &mut *page {
+            let drawn = self.over(at, making)?;
+            if page.first.is_none() && !matches!(drawn, Over::Nothing) {
+                let first = self.first(page.template, making)?;
+                making.pay(first.weight())?;
+                page.first = Some(first);
+            }
+            over = Some(drawn);
+        }
+
+        let form = over.and_then(|over| self.put_over(at, over, making));
+        let above = self.groups(&parts, making);
+        let to = page.as_ref().map(|page| page.at);
+        let mut to = vec![to.unwrap_or_else(|| self.allocate())];
+        to.extend(template.own.iter().skip(1).map(|_| self.allocate()));
+        let own = |place: usize| to.get(place).copied();
+        let mut fields = HashMap::new();
+        for (field, stands) in &template.kept.fields {
+            let stands = self.field_at(*stands, making);
+            fields.extend(stands.map(|stands| (*field, stands)));
+        }
+        let mut beneath: HashMap<usize, Option<ObjRef>> = HashMap::new();
+        beneath.extend(template.tops.iter().map(|top| (*top, above)));
+        for (place, widget) in &template.joined {
+            let joined = template.kept.widgets.get(widget);
+            let field = joined.and_then(|joined| self.field_at(joined.field, making));
+            let new = joined.zip(field).zip(own(*place));
+            if let Some(((joined, field), widget)) = new {
+                beneath.insert(*place, Some(field));
+                let more = making.joined.entry(field.num);
+                let more = more.or_insert_with(|| (field, More::default()));
+                more.1.add(widget, joined);
+            }
+        }
+
+        let mut of_the_page = Dict::new();
+        for (place, (own, at)) in template.own.iter().zip(&to).enumerate() {
+            let mut says = Says {
+                editor: self,
+                template,
+                to: &to,
+                fields: &fields,
+                prefix: &prefix,
+            };
+            let object = self.walked(&own.object, own.part, &mut says, 0);
+            let object = match object {
+                Object::Dict(page) if place == 0 => {
+                    of_the_page = page;
+                    continue;
+                }
+                Object::Dict(mut field) => {
+                    if let Some(Some(above)) = beneath.get(&place) {
+                        field.insert(Name::PARENT, Object::Ref(*above));
+                    }
+                    Object::Dict(field)
+                }
+                object => object,
+            };
+            self.put_stated(*at, object);
+            self.record_copy(*at, own.at);
+        }
+        for top in template.tops.iter().filter_map(|top| own(*top)) {
+            making.beneath(above, top);
+        }
+        let calculated = template.calculated.iter();
+        making
+            .calculated
+            .extend(calculated.filter_map(|field| own(*field)));
+
+        let key = self.intern(b"Annots");
+        let annotations = match of_the_page.get(key) {
+            Some(Object::Array(listed)) => listed.clone(),
+            _ => Vec::new(),
         };
-        let key = self.intern(b"CO");
-        let listed = Resolve::resolve_key(self, &form, key);
-        let listed = listed.as_array().unwrap_or_default().iter();
-        let listed = listed.filter_map(|field| self.object_named(field));
-        let new: Vec<ObjRef> = listed.filter_map(|r| own.to.get(&r.num).copied()).collect();
-        let mut is_other = false;
-        for field in new {
-            is_other |= self.push_to_list(&mut form, key, Object::Ref(field));
+        match page {
+            None => {
+                of_the_page = without(&of_the_page, key);
+                // One that is text of two bytes a character cannot be said by a name (7.3.5).
+                let is_a_name = (1..=MAX_NAME_BYTES).contains(&name.len()) && !name.contains(&0);
+                if is_a_name {
+                    let key = self.intern(b"TemplateInstantiated");
+                    of_the_page.insert(key, self.name_object(name));
+                }
+                *page = to.first().map(|page| Page {
+                    at: *page,
+                    dict: of_the_page,
+                    annotations,
+                    template: at,
+                    over: Vec::new(),
+                    first: None,
+                });
+            }
+            Some(page) => {
+                page.annotations.extend(annotations);
+                page.over.extend(form);
+            }
         }
-        if is_other {
-            self.put_acroform(home, form);
+        Ok(MadeTemplate {
+            prefix,
+            scripts: template.scripts,
+            moved: template.kept.moved.clone(),
+        })
+    }
+
+    /// The last of the fields that are called `titles` themselves, each beneath the one before
+    /// it, for others to be beneath: those there are, and those that are made.
+    fn groups(&mut self, titles: &[String], making: &mut Making) -> Option<ObjRef> {
+        let mut above = None;
+        let mut name = String::new();
+        for title in titles {
+            if !name.is_empty() {
+                name.push('.');
+            }
+            name.push_str(title);
+            if let Some(Named::Group(group)) = making.names.get(&name) {
+                above = Some(*group);
+                continue;
+            }
+            let mut dict = Dict::new();
+            let title = encode_text_string(title, self.text_version());
+            dict.insert(self.intern(b"T"), Object::String(title));
+            dict.insert(Name::KIDS, Object::Array(Vec::new()));
+            if let Some(above) = above {
+                dict.insert(Name::PARENT, Object::Ref(above));
+            }
+            let group = self.allocate();
+            self.put(group, Object::Dict(dict));
+            making.beneath(above, group);
+            making.names.insert(name.clone(), Named::Group(group));
+            above = Some(group);
         }
+        above
+    }
+
+    /// Lists what `making` has for the lists of the document, once its pages are there.
+    fn end(&mut self, mut making: Making) {
+        for (above, kids) in making.kids.into_values() {
+            if let Some((at, mut dict)) = self.dictionary_at(above) {
+                let kids = kids.into_iter().map(Object::Ref).collect();
+                if self.extend_list(&mut dict, Name::KIDS, kids) {
+                    self.put_stated(at, Object::Dict(dict));
+                }
+            }
+        }
+        making.kept_calculated.sort_unstable();
+        let kept = making.kept_calculated.into_iter().map(|(_, field)| field);
+        let calculated = kept.chain(making.calculated).collect();
+        let lists: [(&[u8], Vec<ObjRef>); 2] = [(b"Fields", making.fields), (b"CO", calculated)];
+        if lists.iter().any(|(_, more)| !more.is_empty()) {
+            if let Some((home, mut form)) = self.acroform() {
+                let mut is_other = false;
+                for (key, more) in lists.into_iter().filter(|(_, more)| !more.is_empty()) {
+                    let more = more.into_iter().map(Object::Ref).collect();
+                    is_other |= self.extend_list(&mut form, self.intern(key), more);
+                }
+                if is_other {
+                    self.put_acroform(home, form);
+                }
+            }
+        }
+        self.give_widgets(making.joined);
     }
 }

@@ -17,7 +17,7 @@ use crate::doc::CosDocument;
 use crate::object::{Dict, Object};
 use crate::on_page;
 use crate::operators::{contained, contained_with_artifacts};
-use crate::pages::{self, Page};
+use crate::pages::{self, Page, Rect};
 use crate::replies::{Listed, Replies};
 
 /// The graphics state a page's content starts in (8.4.1 Table 52), said: a
@@ -160,16 +160,21 @@ impl PageContent {
 /// What takes what `page` draws to the page as it is shown, in points from the
 /// corner at its lower left.
 pub(crate) fn upright(page: &Page) -> [f64; 6] {
-    let crop = page.crop_box;
-    // `/Rotate` turns the page clockwise (7.7.3.3), and a unit of its space is
-    // `/UserUnit` points.
-    let matrix = match page.rotation {
+    // A unit of its space is `/UserUnit` points.
+    let matrix = turned(page.crop_box, page.rotation);
+    matrix.map(|number| number * page.user_unit)
+}
+
+/// [`upright`] of a page that is shown within `crop` and turned by `rotation` degrees, in units of
+/// its own space.
+pub(crate) fn turned(crop: Rect, rotation: u16) -> [f64; 6] {
+    // `/Rotate` turns the page clockwise (7.7.3.3).
+    match rotation {
         90 => [0.0, -1.0, 1.0, 0.0, -crop.y0, crop.x1],
         180 => [-1.0, 0.0, 0.0, -1.0, crop.x1, crop.y1],
         270 => [0.0, 1.0, -1.0, 0.0, crop.y1, -crop.x0],
         _ => [1.0, 0.0, 0.0, 1.0, -crop.x0, -crop.y0],
-    };
-    matrix.map(|number| number * page.user_unit)
+    }
 }
 
 /// What a page draws with, as it is taken into another document.

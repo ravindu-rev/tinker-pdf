@@ -26,8 +26,9 @@
 //!   are. One that is encrypted, and one that is so within another, is read with the password that
 //!   the seeds called `encrypted…` have, and is what any other is then.
 //! - A file that the form does not take leaves nothing in it. One that it takes leaves the same
-//!   fields in a document that opens without repair and has the scripts of the file; and what the
-//!   form takes whole, it takes field by field.
+//!   fields, beside those that are called after a page of the file, in a document that opens
+//!   without repair and has every page and all the scripts of the file; and what the form takes
+//!   whole, it takes field by field and page by page.
 //!
 //! The annotations of an FDF file have a reader of their own, and every input
 //! goes to it as well (`fuzz/src/form_annotations.rs`): what it reads is

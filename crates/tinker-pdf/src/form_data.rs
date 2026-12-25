@@ -26,11 +26,11 @@
 //! `/F` and `/Encoding`, and a field's `/V` as a text string or a stream of text, a name
 //! (a button's state), an array of either (a multiple selection) or a file specification
 //! (the path that a field for a file has). [`FdfFile::read`] reads the rest of the file as
-//! well: what it says of the fields beside their values, and of the document they are in.
-//! Each key that is met and not read is named in [`FormData::warnings`] rather than
-//! skipped in silence (ruling 10), the annotations among them, which have a reader of
-//! their own ([`read_fdf_annotations`]). An encrypted file opens with its password
-//! ([`FdfFile::read_with_password`]), and so does one that is within another
+//! well: what it says of the fields beside their values and of the document they are in, and
+//! the pages that it has for that. Each key that is met and not read is named in
+//! [`FormData::warnings`] rather than skipped in silence (ruling 10), the annotations among
+//! them, which have a reader of their own ([`read_fdf_annotations`]). An encrypted file opens
+//! with its password ([`FdfFile::read_with_password`]), and so does one that is within another
 //! ([`FdfData::read_with_password`]); no password is kept, and none is in an error.
 //!
 //! XFDF: **the commonly documented core**, because the specification that
@@ -76,6 +76,7 @@ mod encoding;
 mod encrypted;
 mod fdf;
 mod file;
+mod pages;
 mod whole;
 mod written;
 
@@ -91,19 +92,23 @@ pub use annotations::{
 };
 pub(crate) use annotations::{has_markup, write_markup};
 use tinker_pdf_cos::{
-    decode_text_string, encode_text_string, limits, CosDocument, DocumentEditor, Field, FieldKind,
-    FieldValue, FillError, FillRejection, Given, Name, Object, OpenError, PdfString, Resolve,
-    SkippedWidget,
+    decode_text_string, encode_text_string, limits, CosDocument, Dict, DocumentEditor, Field,
+    FieldKind, FieldValue, FillError, FillRejection, Given, Name, Object, OpenError, PdfString,
+    Resolve, SkippedWidget,
 };
 // 7.3.5's one spelling of a name, for the content streams the colour glyphs
 // write as for the FDF values here.
 pub(crate) use applied::{put, ReadAs};
-pub use applied::{AppliedFdf, FdfEntry, FdfRejection, UnfitEntry};
+pub use applied::{
+    AddedPage, AddedTemplate, AppliedFdf, FdfEntry, FdfRejection, PageError, PagePlace, UnfitEntry,
+    UnplacedPage,
+};
 pub(crate) use fdf::{write_names, Beside};
 pub use file::{
     ButtonLooks, FdfData, FdfField, FdfFile, FdfMatch, FdfNamedFile, FdfObject, FdfOption,
     FdfScripts,
 };
+pub use pages::{FdfNamedPage, FdfPage, FdfTemplate};
 pub(crate) use tinker_pdf_cos::write::write_name;
 use tinker_pdf_xml::{Event, Limits, Source};
 
@@ -139,6 +144,9 @@ pub const XFDF_NAMESPACE: &str = "http://ns.adobe.com/xfdf/";
 /// because any number of fields may share it and the name is built from it
 /// whether or not a field ends up carrying that name. A `/T` written inline is
 /// not charged: the walk reads each object once, so its bytes are the file's.
+/// The fields that [`FdfFile::read`] finds on a page ([`FdfTemplate::values`])
+/// are walked for each page that lists them, so there every `/T` is charged,
+/// and the lists and dictionaries that are gone through as well.
 /// A file that asks for more is **refused whole**, [`FormDataError::TooLarge`],
 /// rather than read in part: an import is every field of the file or none of
 /// them, and the part of a file that fitted imports as a different form.
@@ -375,28 +383,17 @@ impl FormData {
 
     /// [`FormData::to_fdf`] with what is said beside this data.
     pub(crate) fn to_fdf_with(&self, mut beside: Beside) -> Vec<u8> {
-        let (values, said) = (
-            std::mem::take(&mut beside.fields),
-            std::mem::take(&mut beside.said),
-        );
-        let mut entries: BTreeMap<usize, Entries<'_>> = BTreeMap::new();
-        for (at, value) in &values {
-            entries.entry(*at).or_default().value = Some(value);
+        let mut body = b"<<".to_vec();
+        // Table 243: pages and a list of fields are not both there.
+        let has_fields = !self.fields.is_empty() || !beside.others.is_empty();
+        if has_fields || !beside.has_pages {
+            body.extend_from_slice(b" /Fields [");
+            fdf_fields(&self.fields, &mut beside, |root| {
+                body.push(b' ');
+                write_fdf_node(&mut body, root);
+            });
+            body.extend_from_slice(b" ]");
         }
-        for (at, said) in &said {
-            entries.entry(*at).or_default().others = said;
-        }
-        let others = std::mem::take(&mut beside.others);
-        let mut tree = Tree::of(&self.fields, &entries);
-        for (name, said) in &others {
-            tree.say(name, said);
-        }
-        let mut body = b"<< /Fields [".to_vec();
-        for node in &tree.roots.nodes {
-            body.push(b' ');
-            write_fdf_node(&mut body, node);
-        }
-        body.extend_from_slice(b" ]");
         if let Some(source) = beside.source.take() {
             body.extend_from_slice(b" /F ");
             body.extend_from_slice(&source);
@@ -491,8 +488,12 @@ fn read_opened(doc: &CosDocument, whole: Option<Whole>) -> Result<Answer, FormDa
     let encoding = Encoding::of(doc, fdf);
     let encoding_key = encoding.map(|_| doc.intern(b"Encoding"));
     answer.encoding = encoding.unwrap_or_default();
+    // Their fields are read as those of the file are, and after them.
+    let pages_key = answer.whole.is_some().then(|| doc.intern(b"Pages"));
+    let pages = pages_key.and_then(|key| fdf.get(key));
+    let read_apart = [Some(fields_key), encoding_key, pages_key];
     for (key, value) in fdf.iter() {
-        if *key == fields_key || Some(*key) == encoding_key {
+        if read_apart.contains(&Some(*key)) {
             continue;
         }
         let bytes = doc.name_bytes(*key).unwrap_or_default();
@@ -508,19 +509,33 @@ fn read_opened(doc: &CosDocument, whole: Option<Whole>) -> Result<Answer, FormDa
         answer.data.source = Some(source);
     }
 
-    let mut visited = HashSet::new();
-    let mut name = String::new();
     if let Some(fields) = fdf.get(fields_key) {
-        match walked(doc, fields, &mut visited) {
-            Some(roots) => {
-                for entry in roots.as_array().unwrap_or_default() {
-                    read_fdf_field(doc, entry, &mut name, 0, &mut visited, &mut answer)?;
-                }
-            }
-            None => answer.tree_cut("")?,
-        }
+        read_fields(doc, fields, &mut answer)?;
+    }
+    if let Some(pages) = pages {
+        let read = pages::read(doc, pages, &mut answer)?;
+        answer.unread(read, "Pages".to_owned(), "")?;
     }
     Ok(answer)
+}
+
+/// Reads the fields that `fields`, a `/Fields`, has at its root.
+fn read_fields(
+    doc: &CosDocument,
+    fields: &Object,
+    answer: &mut Answer,
+) -> Result<(), FormDataError> {
+    let mut visited = HashSet::new();
+    let mut name = String::new();
+    let Some(roots) = walked(doc, fields, &mut visited) else {
+        return answer.tree_cut("");
+    };
+    let roots = roots.as_array().unwrap_or_default();
+    answer.goes_through(roots.len())?;
+    for entry in roots {
+        read_fdf_field(doc, entry, &mut name, 0, &mut visited, answer)?;
+    }
+    Ok(())
 }
 
 /// Reads an XFDF file: the core named in the module comment.
@@ -683,6 +698,9 @@ struct Answer {
     streams: TextStreams,
     /// What it says beside the names and the values, where that is read as well.
     whole: Option<Whole>,
+    /// Whether the fields that are read are those of a page, which another may have too: what is
+    /// gone through is paid for then, however little of it is handed back.
+    is_of_a_page: bool,
 }
 
 /// What streams of text say (7.9.3), by their numbers: any number of entries may name one,
@@ -711,6 +729,7 @@ impl Answer {
             encoding: Encoding::default(),
             streams: TextStreams::default(),
             whole: None,
+            is_of_a_page: false,
         }
     }
 
@@ -721,6 +740,15 @@ impl Answer {
             .checked_sub(bytes)
             .ok_or(FormDataError::TooLarge)?;
         Ok(())
+    }
+
+    /// Pays for going through a list or a dictionary of as many `entries`, where that may be so
+    /// more than once.
+    fn goes_through(&mut self, entries: usize) -> Result<(), FormDataError> {
+        match self.is_of_a_page {
+            true => self.charge(entries.saturating_mul(size_of::<Object>())),
+            false => Ok(()),
+        }
     }
 
     /// A field, its value already paid for. A field nothing can address — an
@@ -1080,6 +1108,31 @@ fn insert<'a>(level: &mut Level<'a>, parts: &[&'a str], leaf: Leaf<'a>, compared
 
 // ---- FDF ----------------------------------------------------------------
 
+/// Has `write` each of the roots of the tree that an FDF file has for `fields`, with what
+/// `beside` has for them, and has none of any more: a file has a list of them for each template
+/// of its pages too.
+fn fdf_fields(fields: &[FieldData], beside: &mut Beside, mut write: impl FnMut(&Node<'_>)) {
+    let (values, said) = (
+        std::mem::take(&mut beside.fields),
+        std::mem::take(&mut beside.said),
+    );
+    let mut entries: BTreeMap<usize, Entries<'_>> = BTreeMap::new();
+    for (at, value) in &values {
+        entries.entry(*at).or_default().value = Some(value);
+    }
+    for (at, said) in &said {
+        entries.entry(*at).or_default().others = said;
+    }
+    let others = std::mem::take(&mut beside.others);
+    let mut tree = Tree::of(fields, &entries);
+    for (name, said) in &others {
+        tree.say(name, said);
+    }
+    for root in &tree.roots.nodes {
+        write(root);
+    }
+}
+
 fn write_fdf_node(out: &mut Vec<u8>, node: &Node<'_>) {
     out.extend_from_slice(b"<< /T ");
     write_string(out, &encode_text_string(node.partial, (1, 7)));
@@ -1251,9 +1304,9 @@ fn read_fdf_field(
             .map(|s| answer.encoding.text(&s.bytes));
         if let Some(own) = own {
             // An inline /T is read once, because the walk reads its field
-            // once; an indirect one may be every field's /T, and is paid for
-            // each time it is read.
-            if title.as_objref().is_some() {
+            // once, unless that is a page's; an indirect one may be every
+            // field's /T, and is paid for each time it is read.
+            if title.as_objref().is_some() || answer.is_of_a_page {
                 answer.charge(own.len())?;
             }
             extend(name, &own);
@@ -1267,12 +1320,13 @@ fn read_fdf_field(
 /// The rest of a field dictionary, once its name is known.
 fn read_fdf_entries(
     doc: &CosDocument,
-    dict: &tinker_pdf_cos::Dict,
+    dict: &Dict,
     name: &mut String,
     depth: u32,
     visited: &mut HashSet<u32>,
     answer: &mut Answer,
 ) -> Result<(), FormDataError> {
+    answer.goes_through(dict.len())?;
     // What nothing can address has nothing said of it.
     let encoding = answer.encoding;
     let whole = answer.whole.as_mut().filter(|_| !name.is_empty());
@@ -1317,6 +1371,7 @@ fn read_fdf_entries(
         if depth >= limits::MAX_NEST_DEPTH {
             return answer.tree_cut(name);
         }
+        answer.goes_through(kids.len())?;
         for kid in kids {
             read_fdf_field(doc, kid, name, depth + 1, visited, answer)?;
         }
@@ -1380,13 +1435,16 @@ fn read_value(
             None => FieldValue::None,
         },
         // The file that a field for one names (12.7.4.3).
-        file => match file_name(doc, file) {
-            Some(path) => {
-                answer.charge(path.len())?;
-                FieldValue::Text(path)
+        file => {
+            answer.goes_through(file.as_dict().map_or(0, Dict::len))?;
+            match file_name(doc, file) {
+                Some(path) => {
+                    answer.charge(path.len())?;
+                    FieldValue::Text(path)
+                }
+                None => FieldValue::None,
             }
-            None => FieldValue::None,
-        },
+        }
     })
 }
 

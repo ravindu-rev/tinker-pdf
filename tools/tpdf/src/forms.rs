@@ -19,6 +19,7 @@
 //! under its own number, but where they are to be one document. Nor is there a table short of
 //! a copy that cannot be read.
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 use std::fmt::Display;
 use std::io::Write as _;
@@ -27,7 +28,8 @@ use std::path::Path;
 use tinker_pdf::form_actions::{ActionTarget, Applied, FieldSelection, Performed};
 use tinker_pdf::form_batch::{self, fill_each, join, ExportFormat, Filled, FormTable};
 use tinker_pdf::form_data::{
-    read_xfdf, AppliedFdf, FdfEntry, FdfFile, FdfMatch, FieldData, FormData, FormDataError,
+    read_xfdf, AppliedFdf, FdfEntry, FdfField, FdfFile, FdfMatch, FieldData, FormData,
+    FormDataError,
 };
 use tinker_pdf::form_detect::{create_fields, DetectedField, DetectedKind};
 use tinker_pdf::{
@@ -641,9 +643,9 @@ impl Job<'_> {
 }
 
 /// What there is to say of `file`, which was put into `form` with what is `done`, beside the
-/// values: what it says to whoever has sent the form, whether it is for another, what of it the
-/// form has no place for, what the document does from now on that the file says, and what is in
-/// the file for a program to use and not for the form.
+/// values: what it says to whoever has sent the form, whether it is for another, what pages it
+/// has for the form, what of it the form has no place for, what the document does from now on
+/// that the file says, and what is in the file for a program to use and not for the form.
 fn beside(file: &FdfFile, done: &AppliedFdf, form: &Document) -> Vec<String> {
     let mut lines = Vec::new();
     let status = file.status.iter();
@@ -654,23 +656,37 @@ fn beside(file: &FdfFile, done: &AppliedFdf, form: &Document) -> Vec<String> {
     let missing = done.missing.iter();
     lines.extend(missing.map(|name| format!("{name}: there is no such field")));
     lines.extend(done.unfit.iter().map(ToString::to_string));
+    lines.extend(done.unplaced.iter().map(ToString::to_string));
 
     let mut count = |count: usize, one: &str, many: &str| {
         if count > 0 {
             lines.push(plural(count, one, many));
         }
     };
+    count(done.pages.len(), "page is added", "pages are added");
+    // Those on the pages by what they are called there.
+    let own = file.fields.iter();
+    let own = own.map(|field| (Cow::Borrowed(&*field.name), field));
+    let mut fields: Vec<(Cow<'_, str>, &FdfField)> = own.collect();
+    for page in &done.pages {
+        let templates = file.pages.get(page.index).map(|page| &page.templates);
+        for added in &page.templates {
+            let template = templates.and_then(|templates| templates.get(added.index));
+            let of_it = template.into_iter().flat_map(|template| &template.fields);
+            fields.extend(of_it.map(|field| (added.field_name(&field.name).into(), field)));
+        }
+    }
     let missing = done.missing.iter().map(String::as_str);
     let missing: BTreeSet<&str> = missing.collect();
     let unfit = done.unfit.iter();
     let unfit: HashSet<(&str, FdfEntry)> = unfit.map(|it| (&*it.field, it.entry)).collect();
-    let acting = file.fields.iter().filter(|field| {
-        let has = |entry| !unfit.contains(&(&*field.name, entry));
+    let acting = fields.iter().filter(|(name, field)| {
+        let has = |entry| !unfit.contains(&(&**name, entry));
         let on_events = field.events.iter().any(|events| !events.is_empty());
         let acts = field.action.is_some() && has(FdfEntry::Action);
-        (acts || on_events && has(FdfEntry::Events)) && !missing.contains(&*field.name)
+        (acts || on_events && has(FdfEntry::Events)) && !missing.contains(&**name)
     });
-    let acting: BTreeSet<&str> = acting.map(|field| &*field.name).collect();
+    let acting: BTreeSet<&str> = acting.map(|(name, _)| &**name).collect();
     count(
         acting.len(),
         "field has actions from the file",
@@ -688,7 +704,7 @@ fn beside(file: &FdfFile, done: &AppliedFdf, form: &Document) -> Vec<String> {
         "script that is for the import is not run",
         "scripts that are for the import are not run",
     );
-    let files = file.fields.iter().filter_map(|field| field.file.as_ref());
+    let files = fields.iter().filter_map(|(_, field)| field.file.as_ref());
     let files = files.chain(&file.document).chain(&file.embedded);
     count(
         files.filter(|file| file.data.is_some()).count(),
@@ -1265,6 +1281,71 @@ mod tests {
         let refused = fill(&parse(&[&source, "--data", &data, "--out", &out]));
         let no = format!("{source}: nobody: no such field");
         assert_eq!(refused.err(), Some(no));
+        assert!(!Path::new(&out).exists());
+    }
+
+    /// The pages that an FDF file has for the form are added to it, with what the file says of
+    /// the fields on them; and a page that a button is to look like is told of where it is not
+    /// there.
+    #[test]
+    fn fill_adds_the_pages_of_an_fdf_file() {
+        let dir = scratch("forms-fill-pages");
+        let widget = "/Type /Annot /Subtype /Widget /F 4";
+        let bodies = [
+            "<< /Type /Catalog /Pages 2 0 R /Names << /Templates << /Names [(ROW) 4 0 R] >> >> \
+             /AcroForm << /Fields [5 0 R 6 0 R 7 0 R] /DA (/Helv 0 Tf 0 g) \
+             /DR << /Font << /Helv 8 0 R >> >> >> >>"
+                .to_owned(),
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_owned(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 99 99] /Resources << >> \
+             /Annots [5 0 R] >>"
+                .to_owned(),
+            "<< /Type /Template /MediaBox [0 0 99 99] /Resources << >> /Annots [6 0 R 7 0 R] >>"
+                .to_owned(),
+            format!("<< {widget} /FT /Btn /Ff 65536 /T (go) /Rect [0 0 40 9] >>"),
+            format!("<< {widget} /FT /Tx /T (item) /Rect [0 10 40 19] >>"),
+            format!("<< {widget} /FT /Tx /T (count) /Rect [0 20 40 29] >>"),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"
+                .to_owned(),
+        ];
+        let bodies = bodies.map(String::into_bytes);
+        let source = write(&dir, "rows.pdf", &crate::tests::file_of(&bodies));
+        let action = "<< /S /Named /N /NextPage >>";
+        let row = "/TRef << /Name (ROW) >>";
+        let fdf = format!(
+            "%FDF-1.3\n1 0 obj\n<< /FDF << /Pages [\
+             << /Templates [<< {row} /Fields [<< /T (item) /V (Pen) /A {action} >> \
+             << /T (none) /Ff 1 /A {action} >>] >>] >> \
+             << /Templates [<< {row} /Rename false /Fields [<< /T (count) /V (7) /A {action} \
+             >>] >>] >>] /Fields [<< /T (go) /APRef << /N << /Name (GO) >> >> >>] >> >>\nendobj\n\
+             trailer\n<< /Root 1 0 R >>\n%%EOF"
+        );
+        let data = write(&dir, "rows.fdf", fdf.as_bytes());
+        let out = format!("{dir}/out.pdf");
+        let args = [&source, "--data", &data, "--out", &out];
+        let lines = fill(&parse(&args)).expect("it is filled in");
+        assert_eq!(
+            lines[..5],
+            [
+                &format!("  {source}: 2 fields filled in"),
+                "    P2.ROW_0.none: there is no such field",
+                "    go: its look, the page `GO`, is not in the document",
+                "    2 pages are added",
+                "    2 fields have actions from the file",
+            ]
+        );
+        let written = format!("wrote {out} (3 pages, ");
+        assert!(lines[5].starts_with(&written), "{lines:?}");
+        held("the form, with pages", (&source, None), &out, None);
+        assert_eq!(value(&out, "P2.ROW_0.item"), text("Pen"));
+        assert_eq!(value(&out, "count"), text("7"));
+
+        let of_none = fdf.replace("(ROW)", "(COLUMN)");
+        let data = write(&dir, "none.fdf", of_none.as_bytes());
+        let out = format!("{dir}/none.pdf");
+        let refused = fill(&parse(&[&source, "--data", &data, "--out", &out]));
+        let no = "page 1 of the file: the template `COLUMN` is not in the document";
+        assert_eq!(refused.err(), Some(format!("{source}: {no}")));
         assert!(!Path::new(&out).exists());
     }
 

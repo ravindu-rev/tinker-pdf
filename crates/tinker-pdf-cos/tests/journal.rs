@@ -27,12 +27,13 @@ use tinker_pdf_cos::{
     limits, pages, parse_object_at, Action, ArticleThread, Bead, ChoiceOption, CosDocument, Date,
     DestKind, DeveloperExtension, Dict, DigestAlgorithm, DocumentEditor, Dressing, EmbeddedFile,
     Encryption, Field, FlagChange, FlattenPolicy, FormXObject, Given, GraftMap, ImageData, Journal,
-    JournalEntry, JournalError, LabelStyle, LayerMembership, LayerPolicy, LayerUsage, MarkInfo,
-    Metadata, NewField, NewFieldKind, NewLayerConfiguration, ObjRef, Object, OutlineEntry,
-    PageArrangement, PageBoundary, PageForm, PageLabelRange, PageLayout, PageMode, PageTransition,
-    Rect, Resolve, Sanitise, ScriptPolicy, SignRefused, Signer, SigningRequest, SigningTarget,
-    StampPlacement, StreamData, Target, TimestampRequest, Timestamper, TransitionStyle, Trapped,
-    ValidationData, ViewerPreferences, WarningSink, WriteMode, WriteOptions,
+    JournalEntry, JournalError, LabelStyle, LaidTemplate, LayerMembership, LayerPolicy, LayerUsage,
+    MarkInfo, Metadata, NewField, NewFieldKind, NewLayerConfiguration, ObjRef, Object,
+    OutlineEntry, PageArrangement, PageBoundary, PageForm, PageLabelRange, PageLayout, PageMode,
+    PageTransition, Rect, Resolve, Sanitise, ScriptPolicy, SignRefused, Signer, SigningRequest,
+    SigningTarget, StampPlacement, StreamData, Target, TimestampRequest, Timestamper,
+    TransitionStyle, Trapped, ValidationData, ViewerPreferences, WarningSink, WriteMode,
+    WriteOptions,
 };
 
 // ---- the document ------------------------------------------------------------
@@ -1085,6 +1086,26 @@ fn on_forms() -> Vec<Row> {
         }),
         row("spawn_page", |editor, _| {
             editor.spawn_page(b"REPEAT", 3).is_ok()
+        }),
+        row("make_pages", |editor, _| {
+            // One of the page that all the fields are on, which are parted for it, and of the
+            // template over that.
+            let [form, over] =
+                [(at(3), b"FORM"), (at(6), b"OVER")].map(|(template, name)| LaidTemplate {
+                    template: Some(template),
+                    name: name.to_vec(),
+                    is_renamed: false,
+                });
+            let made = editor.make_pages(&[vec![form, over]], &mut { usize::MAX });
+            let all_laid = made
+                .iter()
+                .flat_map(|page| &page.templates)
+                .all(Result::is_ok);
+            made.len() == 1 && all_laid && editor.page_count() == 4
+        }),
+        row("page_as_a_look", |editor, _| {
+            let mut room = usize::MAX;
+            editor.page_as_a_look(at(3), &mut room).is_some()
         }),
         row("restate_flags", |editor, _| {
             let Some(net) = field_named(editor, "net") else {

@@ -20,8 +20,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use tinker_pdf::form_data::{
-    FdfField, FdfFile, FdfNamedFile, FdfOption, FieldData, FormData, FormDataWarning,
-    MAX_FORM_DATA_BYTES,
+    FdfField, FdfFile, FdfNamedFile, FdfOption, FdfPage, FdfTemplate, FieldData, FormData,
+    FormDataWarning, MAX_FORM_DATA_BYTES,
 };
 use tinker_pdf::media::{MediaContent, Sound};
 use tinker_pdf::three_d::scene::Budget;
@@ -1207,29 +1207,38 @@ fn held(data: &FormData) -> usize {
 /// What a whole FDF file (`FdfFile::read`) says beside the names and the
 /// values has as much room again, on every shape that has one entry in many
 /// places: a rich text or a list of options in every field, a script under
-/// every name, a file under every place of a list. At every scale the values
-/// are read, what there is of the rest is within the room, and whatever has
-/// found none is told; the largest scale of every shape is past it.
+/// every name, a file under every place of a list, a template on every page.
+/// At every scale the values are read, what there is of the rest is within the
+/// room, and whatever has found none is told; the largest scale of every shape
+/// is past it.
 #[test]
 fn a_whole_fdf_file_says_no_more_than_there_is_room_for() {
-    /// What is beside the values, counted the way its room is.
-    fn beside(file: &FdfFile) -> usize {
-        let text = |text: &Option<String>| text.as_ref().map_or(0, String::len);
-        let fields = file.fields.iter().map(|field| {
+    fn of_fields(fields: &[FdfField]) -> usize {
+        let fields = fields.iter().map(|field| {
             let options = field.options.iter().flatten();
             let options = options.map(|option| {
                 let appearance = option.appearance.as_ref().map_or(0, Vec::len);
                 size_of::<FdfOption>() + option.text.len() + appearance
             });
             let options: usize = options.sum();
-            size_of::<FdfField>() + field.name.len() + text(&field.rich_text) + options
+            let rich_text = field.rich_text.as_ref().map_or(0, String::len);
+            size_of::<FdfField>() + field.name.len() + rich_text + options
         });
+        fields.sum()
+    }
+    /// What is beside the values, counted the way its room is.
+    fn beside(file: &FdfFile) -> usize {
         let embedded = file.embedded.iter();
         let embedded = embedded.map(|file| size_of::<FdfNamedFile>() + file.name.len());
         let scripts = file.scripts.document.iter();
         let scripts =
             scripts.map(|(name, script)| size_of::<(String, String)>() + name.len() + script.len());
-        fields.sum::<usize>() + embedded.sum::<usize>() + scripts.sum::<usize>()
+        let templates = file.pages.iter().flat_map(|page| &page.templates);
+        let templates = templates.map(|template| {
+            size_of::<FdfTemplate>() + template.page.name.len() + of_fields(&template.fields)
+        });
+        let pages = file.pages.len() * size_of::<FdfPage>() + templates.sum::<usize>();
+        of_fields(&file.fields) + embedded.sum::<usize>() + scripts.sum::<usize>() + pages
     }
 
     let shared = "s".repeat(16 * 1024);
@@ -1238,7 +1247,7 @@ fn a_whole_fdf_file_says_no_more_than_there_is_room_for() {
         format!("/Fields [{}]", fields.collect::<String>())
     };
     type Shape<'a> = (&'a str, &'a dyn Fn(usize) -> String, String, [usize; 4]);
-    let shapes: [Shape<'_>; 4] = [
+    let shapes: [Shape<'_>; 6] = [
         (
             "one rich text in every field",
             &|n| fields(n, "/RV 2 0 R"),
@@ -1261,6 +1270,18 @@ fn a_whole_fdf_file_says_no_more_than_there_is_room_for() {
             "one file in every place of a list",
             &|n| format!("/EmbeddedFDFs [{}]", "2 0 R ".repeat(n)),
             format!("({shared})"),
+            [1000, 2000, 4500, 5500],
+        ),
+        (
+            "one template on every page",
+            &|n| format!("/Pages [{}]", "<< /Templates 2 0 R >> ".repeat(n)),
+            format!("[<< /TRef << /Name ({shared}) >> >>]"),
+            [1000, 2000, 4500, 5500],
+        ),
+        (
+            "one field of a template on every page",
+            &|n| format!("/Pages [{}]", "<< /Templates 2 0 R >> ".repeat(n)),
+            format!("[<< /TRef << /Name (t) >> /Fields [<< /T (f) /RV ({shared}) >>] >>]"),
             [1000, 2000, 4500, 5500],
         ),
     ];

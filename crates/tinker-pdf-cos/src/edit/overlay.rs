@@ -52,6 +52,24 @@ impl Resolve for DocumentEditor {
         }
     }
 
+    /// Nothing is copied to be asked: any number of references may end at one object.
+    fn object_named(&self, object: &Object) -> Option<ObjRef> {
+        let mut at = object.as_objref()?;
+        for _ in 0..limits::MAX_RESOLVE_DEPTH {
+            let further = match self.overlay.get(&at.num) {
+                _ if self.deleted.contains(&at.num) => None,
+                Some(Written::Object(object)) => object.as_objref(),
+                Some(Written::Stream(_)) => None,
+                None => self.doc.get(at).ok()?.as_objref(),
+            };
+            match further {
+                Some(further) => at = further,
+                None => return Some(at),
+            }
+        }
+        None
+    }
+
     fn trailer(&self) -> Cow<'_, Dict> {
         if self.trailer.is_empty() {
             Cow::Borrowed(self.doc.trailer())
@@ -225,11 +243,11 @@ impl DocumentEditor {
     /// The dictionary `r` names, with where it is, as [`DocumentEditor::object_behind`]
     /// has it; `None` for a stream's.
     pub(super) fn dictionary_at(&self, r: ObjRef) -> Option<(ObjRef, Dict)> {
-        let (r, object) = self.object_behind(r)?;
+        let r = self.object_named(&Object::Ref(r))?;
         if self.is_stream(r) {
             return None;
         }
-        Some((r, object.as_dict()?.clone()))
+        Some((r, self.reading(r, Dict::clone)?))
     }
 
     /// The catalog's reference: the trailer's `/Root` (7.5.5).

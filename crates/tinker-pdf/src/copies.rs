@@ -14,7 +14,7 @@
 
 use std::sync::Arc;
 
-use tinker_pdf_cos::{decode_text_string, Dict, Object, Resolve};
+use tinker_pdf_cos::{decode_text_string, limits, Dict, Object, Resolve};
 
 /// A reader's copy budget, and how many copies it has refused.
 pub(crate) struct Copies {
@@ -113,6 +113,26 @@ impl Copies {
         }
         Some(String::from_utf8_lossy(&bytes).into_owned())
     }
+}
+
+/// About how many bytes `value`, which is this deep in another, is.
+pub(crate) fn weight(value: &Object, depth: u32) -> u64 {
+    if depth > limits::MAX_NEST_DEPTH {
+        return 0;
+    }
+    let within = |values: &mut dyn Iterator<Item = &Object>| {
+        values.fold(0_u64, |sum, value| {
+            sum.saturating_add(weight(value, depth + 1))
+        })
+    };
+    let of_it = match value {
+        Object::String(string) => string.bytes.len() as u64,
+        Object::Array(items) => within(&mut items.iter()),
+        value => value
+            .as_dict()
+            .map_or(0, |dict| within(&mut dict.iter().map(|(_, value)| value))),
+    };
+    of_it.saturating_add(16)
 }
 
 /// `dict`'s value at `key`, as [`followed`] reads it.

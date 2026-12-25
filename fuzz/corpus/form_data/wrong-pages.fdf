@@ -1,0 +1,13 @@
+%FDF-1.3
+1 0 obj
+<< /FDF << /Fields [<< /T (go) /APRef << /D << /Name (SEAL) >> >> >> << /T (press) /APRef 4 >>
+  << /T (name) /APRef << /N << /Name (SEAL) /Of 1 >> >> /V (Ada) >>]
+  /Pages [7 << /Templates 3 >> << /Templates [
+    << /TRef << /Name /ROW >> >> << /TRef << /Name (NONE) >> >>
+    << /TRef << /Name (ROW) /F (other.pdf) >> /Rename 0 /Fields 5 >>
+    << /TRef << /Name (SEAL) >> /Fields [<< /T (nobody) /V (x) /Ff 1 >> << /V (y) >>] /Count 2 >> ]
+    /Info 3 /Next 4 >>] >> >>
+endobj
+trailer
+<< /Root 1 0 R >>
+%%EOF

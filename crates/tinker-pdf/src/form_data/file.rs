@@ -14,7 +14,7 @@ use tinker_pdf_cos::{
     ObjRef, Object,
 };
 
-use super::FormData;
+use super::{FdfNamedPage, FdfPage, FormData};
 use crate::Document;
 
 /// An FDF file, whole: the values of a form's fields and what else it says of them, and of the
@@ -93,6 +93,8 @@ pub struct FdfFile {
     pub embedded: Vec<FdfNamedFile>,
     /// The scripts of the file (`/JavaScript`).
     pub scripts: FdfScripts,
+    /// The pages that the document gets after its own (`/Pages`, 12.7.7.3.3).
+    pub pages: Vec<FdfPage>,
 }
 
 /// Whether a document is the one that an FDF file is for ([`FdfFile::is_for`]).
@@ -135,10 +137,12 @@ impl FdfFile {
         }
     }
 
-    /// Takes out what would have the document do something: the actions of the fields, and
-    /// every script.
+    /// Takes out what would have the document do something: the actions of the fields, those of
+    /// its pages among them, and every script.
     pub fn remove_actions(&mut self) {
-        for field in &mut self.fields {
+        let templates = self.pages.iter_mut().flat_map(|page| &mut page.templates);
+        let of_the_pages = templates.flat_map(|template| &mut template.fields);
+        for field in self.fields.iter_mut().chain(of_the_pages) {
             (field.action, field.events) = (None, None);
         }
         self.scripts = FdfScripts::default();
@@ -168,6 +172,9 @@ pub struct FdfField {
     pub file: Option<FdfNamedFile>,
     /// The looks of a push button (`/AP`), each a form XObject.
     pub looks: Option<ButtonLooks<FdfObject>>,
+    /// The pages that a push button looks like (`/APRef`), each as it is shown. They count where
+    /// there are no [`FdfField::looks`].
+    pub page_looks: Option<ButtonLooks<FdfNamedPage>>,
     /// How a push button has its icon fitted into it (`/IF`, 12.7.7.3.2 Table 247).
     pub icon_fit: Option<IconFit>,
     /// What is done when one of the field's widgets is activated (`/A`).
@@ -427,6 +434,7 @@ impl fmt::Debug for FdfObject {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::form_data::FdfTemplate;
 
     fn document(id: &str) -> Document {
         let file = format!(
@@ -490,11 +498,16 @@ mod tests {
         field.flags = Some(FlagChange::To(1));
         let mut file = FdfFile::default();
         file.fields.push(field.clone());
+        let mut template = FdfTemplate::new(FdfNamedPage::new("page"));
+        template.fields.push(field);
+        file.pages.push(FdfPage::new(vec![template]));
         let harmless = file.clone();
         file.scripts.before = Some("a".to_owned());
         file.scripts.document = vec![("b".to_owned(), "c".to_owned())];
-        file.fields[0].action = Some(action.clone());
-        file.fields[0].events = Some(vec![(FieldEvent::Calculate, action)]);
+        for of in [&mut file.fields, &mut file.pages[0].templates[0].fields] {
+            of[0].action = Some(action.clone());
+            of[0].events = Some(vec![(FieldEvent::Calculate, action.clone())]);
+        }
         assert_ne!(file, harmless);
         file.remove_actions();
         assert_eq!(file, harmless);

@@ -1,0 +1,11 @@
+%FDF-1.3
+1 0 obj
+<< /FDF << /F << /FS /URL /F (https://example.org/form.pdf) >> /Fields [
+  << /T (go) /IF << /SW /N >>
+     /APRef << /N << /Name (SEAL) /F << /FS /URL /F (https://example.org/form.pdf) >> >>
+       /R << /Name (ROW) >> /D << /Name (FRONT) >> >> >>
+  << /T (press) /APRef << /N << /Name (SEAL) >> /R << /Name (NONE) >> /D << /Name (ROW) /F (other.pdf) >> >> >> ] >> >>
+endobj
+trailer
+<< /Root 1 0 R >>
+%%EOF

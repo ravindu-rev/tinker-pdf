@@ -1390,6 +1390,16 @@ const EDITS: &[Edit] = &[
         editor.shed_loose();
         told(&import_file(editor, file))
     }),
+    ("put in the pages of a file", |_, editor| {
+        let file = b"%FDF-1.3\n1 0 obj\n<< /FDF << /Fields [<< /T (send) /APRef << \
+            /N << /Name (FIRST) >> /D << /Name (SLIP) >> >> >>] /Pages [\
+            << /Templates [<< /TRef << /Name (SLIP) >> /Fields [<< /T (slip) /V (Ada 12) >>] >> \
+            << /TRef << /Name (FIRST) >> >>] >> << /Templates [<< /TRef << /Name (FIRST) >> \
+            /Rename false >> << /TRef << /Name (SLIP) >> /Rename false >>] >>] >> >>\nendobj\n\
+            trailer\n<< /Root 1 0 R >>\n%%EOF";
+        let file = FdfFile::read(file).expect("it is one");
+        told(&import_file(editor, file))
+    }),
     ("add fields to a group", |_, editor| {
         let text = NewFieldKind::Text {
             page: 0,

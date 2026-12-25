@@ -1269,7 +1269,7 @@ impl DocumentEditor {
     /// be filled correctly rather than one with nothing to show: 12.7.4.2 has
     /// every widget of a button follow the group's value, and one left behind
     /// is how two radio options end up looking selected at once.
-    fn set_appearance_state(&mut self, widget: ObjRef, state: Name) -> bool {
+    pub(super) fn set_appearance_state(&mut self, widget: ObjRef, state: Name) -> bool {
         let Some(Object::Dict(mut dict)) = self.get(widget) else {
             return false;
         };
@@ -2628,13 +2628,18 @@ impl DocumentEditor {
     /// none. True when `holder` itself changed; an array that is its own
     /// object is written there instead.
     pub(super) fn push_to_list(&mut self, holder: &mut Dict, key: Name, item: Object) -> bool {
+        self.extend_list(holder, key, vec![item])
+    }
+
+    /// [`DocumentEditor::push_to_list`] of several, in their order.
+    pub(super) fn extend_list(&mut self, holder: &mut Dict, key: Name, more: Vec<Object>) -> bool {
         match holder.get(key).cloned() {
             Some(Object::Ref(array_ref)) => {
                 let mut list = match self.get(array_ref) {
                     Some(Object::Array(items)) => items,
                     _ => Vec::new(),
                 };
-                list.push(item);
+                list.extend(more);
                 self.put(array_ref, Object::Array(list));
                 false
             }
@@ -2643,7 +2648,7 @@ impl DocumentEditor {
                     Some(Object::Array(items)) => items,
                     _ => Vec::new(),
                 };
-                list.push(item);
+                list.extend(more);
                 holder.insert(key, Object::Array(list));
                 true
             }

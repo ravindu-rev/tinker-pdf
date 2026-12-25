@@ -112,6 +112,19 @@ impl Bracket {
         }
     }
 
+    /// What something drawn over or under `content`, what a page draws, needs around that: see
+    /// [`Bracket::of`]. [`Bracket::blind`] where a stream of it does not decode, and `None` where
+    /// nothing that is drawn after it would be seen, there being more of it than is read.
+    pub(super) fn beside(content: &Contents, placement: StampPlacement) -> Option<Bracket> {
+        if placement == StampPlacement::Under {
+            return Some(Bracket::default());
+        }
+        (!content.is_cut).then(|| match content.is_whole() {
+            true => Bracket::around(&content.bytes, None),
+            false => Bracket::blind(),
+        })
+    }
+
     /// What an over-stamp needs around `parts`, what a page's content streams
     /// hold, run to their end. [`Bracket::blind`] whenever they cannot be
     /// followed.
@@ -331,7 +344,7 @@ impl DocumentEditor {
 
     /// [`DocumentEditor::name_resource`] for several objects, with their names in
     /// their order.
-    fn name_resources(
+    pub(super) fn name_resources(
         &self,
         resources: &mut Dict,
         category: &[u8],
@@ -838,23 +851,16 @@ impl DocumentEditor {
         Contents::joined(&self.doc, page, streams, |part| self.stream_bytes(part))
     }
 
-    /// What something drawn over or under what `page` draws needs around that: see
-    /// [`Bracket::of`]. [`Bracket::blind`] where a stream of it does not decode,
-    /// and `None` where nothing that is drawn after it would be seen, there being
-    /// more of it than is read.
+    /// [`Bracket::beside`] what `page` draws.
     pub(super) fn bracket_beside(
         &self,
         page: ObjRef,
         placement: StampPlacement,
     ) -> Option<Bracket> {
-        if placement == StampPlacement::Under {
-            return Some(Bracket::default());
+        match placement {
+            StampPlacement::Under => Some(Bracket::default()),
+            StampPlacement::Over => Bracket::beside(&self.joined_contents(page), placement),
         }
-        let content = self.joined_contents(page);
-        (!content.is_cut).then(|| match content.is_whole() {
-            true => Bracket::around(&content.bytes, None),
-            false => Bracket::blind(),
-        })
     }
 
     /// A new, unfiltered content stream holding `data`.

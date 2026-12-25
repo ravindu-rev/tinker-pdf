@@ -1194,9 +1194,10 @@ with `--join` a copy among the others in one document. Where a row has nothing f
 field, that is as the form has it. A row that names a field there is none of, or gives
 one what it does not take, is listed and nothing is written of it, nor of any other
 where they are to be joined. Of an .fdf file all that it says of the form is put into
-it, and what the form has no place for is listed, as is what the file says to whoever
-has sent the form. `forms reset` gives the fields the values they began with in the
-form, and none to those that began without.
+it, with the pages that it has made of those of the form that have a name; and what the
+form has no place for is listed, as is what the file says to whoever has sent the form.
+`forms reset` gives the fields the values they began with in the form, and none to those
+that began without.
 
 `clean` changes nothing that is drawn or read: it writes the content of every
 page, and of every stream the pages name, plainly, with every `q` given its

@@ -134,22 +134,7 @@ impl DocumentEditor {
         // nodes above the page hand it. An article's beads are on one page
         // each (12.4.3), and that is the page there was.
         let mut copy = without(dict, self.intern(b"B"));
-        let keys = pages::inheritable_keys(&self.doc);
-        let mut had = pages::stated(self, dict);
-        let mut node = dict.clone();
-        for _ in 0..=limits::MAX_NEST_DEPTH {
-            for ((key, had), value) in keys.iter().zip(&mut had).zip(pages::stated(self, &node)) {
-                if let (None, Some(value)) = (&had, value) {
-                    copy.insert(*key, value.clone());
-                    *had = Some(value);
-                }
-            }
-            let above = node.get_ref(Name::PARENT);
-            let Some(Object::Dict(above)) = above.and_then(|above| self.get(above)) else {
-                break;
-            };
-            node = above;
-        }
+        self.state_above(dict, &mut copy);
         let parted = self.part_fields(page);
         let annotations = self.second_annotations(page, own, &mut copy);
         // Here and below, every number of a copy is the document's own.
@@ -159,41 +144,172 @@ impl DocumentEditor {
         own
     }
 
+    /// Has `copy`, a copy of the page whose dictionary is `page`, state what the nodes above that
+    /// hand it (7.7.3.4), each as it is written there.
+    pub(super) fn state_above(&self, page: &Dict, copy: &mut Dict) {
+        let keys = pages::inheritable_keys(&self.doc);
+        let mut had = pages::stated(self, page);
+        let mut above = page.get_ref(Name::PARENT);
+        for _ in 0..=limits::MAX_NEST_DEPTH {
+            let says = |node: &Dict| (pages::stated(self, node), node.get_ref(Name::PARENT));
+            let Some((stated, next)) = above.and_then(|above| self.reading(above, says)) else {
+                break;
+            };
+            for ((key, had), value) in keys.iter().zip(&mut had).zip(stated) {
+                if let (None, Some(value)) = (&had, value) {
+                    copy.insert(*key, value.clone());
+                    *had = Some(value);
+                }
+            }
+            above = next;
+        }
+    }
+
     /// Parts each form field that is its own widget on `page` into the two
     /// (12.7.3.1), so that it can have another widget. Returns each widget
     /// that is one now under the field it was.
-    fn part_fields(&mut self, page: ObjRef) -> BTreeMap<ObjRef, ObjRef> {
+    fn part_fields(&mut self, page: ObjRef) -> BTreeMap<u32, ObjRef> {
         let mut parted = BTreeMap::new();
-        let annots = self.intern(b"Annots");
-        let names = [&b"T"[..], b"FT"].map(|name| self.intern(name));
-        let Some(Object::Dict(mut dict)) = self.get(page) else {
-            return parted;
-        };
-        let list = self.resolve_key(&dict, annots);
-        let mut list = list.as_array().unwrap_or_default().to_vec();
-        for entry in &mut list {
-            let Some(field) = entry.as_objref() else {
-                continue;
-            };
-            let Some(Object::Dict(merged)) = self.get(field) else {
-                continue;
-            };
-            if self.is_widget(&merged) && names.iter().any(|name| merged.contains_key(*name)) {
-                let widget = self.part_field(field, &merged);
-                parted.insert(field, widget);
-                *entry = Object::Ref(widget);
-            }
-        }
-        if !parted.is_empty() {
-            dict.insert(annots, Object::Array(list));
-            self.put(page, Object::Dict(dict));
-        }
+        self.part_fields_on(page, |_| true, &mut parted);
         parted
     }
 
-    /// Parts `merged`, the field at `field` and its own widget, and returns the
-    /// widget.
-    fn part_field(&mut self, field: ObjRef, merged: &Dict) -> ObjRef {
+    /// [`DocumentEditor::part_fields`] of those that are `wanted`, into `parted`, which has
+    /// those of other pages.
+    fn part_fields_on(
+        &mut self,
+        page: ObjRef,
+        wanted: impl Fn(ObjRef) -> bool,
+        parted: &mut BTreeMap<u32, ObjRef>,
+    ) {
+        let annots = self.intern(b"Annots");
+        let Some(Object::Dict(mut dict)) = self.get(page) else {
+            return;
+        };
+        let list = self.resolve_key(&dict, annots);
+        let mut list = list.as_array().unwrap_or_default().to_vec();
+        let mut is_other = false;
+        for entry in &mut list {
+            let field = Resolve::object_named(self, entry).filter(|field| wanted(*field));
+            let Some(field) = field else {
+                continue;
+            };
+            let known = parted.get(&field.num).copied();
+            let Some(widget) = known.or_else(|| self.part_field(field)) else {
+                continue;
+            };
+            parted.insert(field.num, widget);
+            *entry = Object::Ref(widget);
+            is_other = true;
+        }
+        if is_other {
+            dict.insert(annots, Object::Array(list));
+            self.put(page, Object::Dict(dict));
+        }
+    }
+
+    /// Parts each of `fields` that is its own widget into the two (12.7.3.1), on whichever of
+    /// `pages` it is, and has the structure tree name the widget where it named the two
+    /// (14.7.4.3).
+    ///
+    /// Returns each widget that is one now, by the number that it had with the field.
+    pub(super) fn part_merged(
+        &mut self,
+        fields: impl Iterator<Item = ObjRef>,
+        pages: &[ObjRef],
+    ) -> BTreeMap<u32, ObjRef> {
+        let fields: BTreeMap<u32, ObjRef> = fields.map(|field| (field.num, field)).collect();
+        let mut parted = BTreeMap::new();
+        for page in pages {
+            self.part_fields_on(*page, |field| fields.contains_key(&field.num), &mut parted);
+        }
+        // One that is on none of them has a widget all the same.
+        for field in fields.into_values() {
+            if !parted.contains_key(&field.num) {
+                let widget = self.part_field(field);
+                parted.extend(widget.map(|widget| (field.num, widget)));
+            }
+        }
+        self.name_the_widgets(&parted);
+        parted
+    }
+
+    /// Has the structure tree say the widgets of `parted` where it says the fields that they
+    /// were with (14.7.4.3): each has with it by which element that is.
+    fn name_the_widgets(&mut self, parted: &BTreeMap<u32, ObjRef>) {
+        let key = |name: &[u8]| self.intern(name);
+        let [root, tree, parent] =
+            [&b"StructTreeRoot"[..], b"ParentTree", b"StructParent"].map(key);
+        let [kids, named] = [&b"K"[..], b"Obj"].map(key);
+        let mut keys = BTreeSet::new();
+        for widget in parted.values() {
+            if let Some(Object::Dict(widget)) = self.get(*widget) {
+                keys.extend(self.resolve_key(&widget, parent).as_int());
+            }
+        }
+        let catalog = self.catalog().unwrap_or_default();
+        let root = self.resolve_key(&catalog, root);
+        let tree = root.as_dict().and_then(|root| root.get(tree));
+        let Some(tree) = tree.filter(|_| !keys.is_empty()) else {
+            return;
+        };
+        let elements = trees::number_tree_of(self, tree).into_iter();
+        let elements = elements.filter(|(key, _)| keys.contains(key));
+        let elements: BTreeSet<ObjRef> = elements
+            .filter_map(|(_, element)| element.as_objref())
+            .collect();
+        for element in elements {
+            let Some(Object::Dict(mut dict)) = self.get(element) else {
+                continue;
+            };
+            let mut items = match self.resolve_key(&dict, kids).as_ref() {
+                Object::Array(items) => items.clone(),
+                _ => dict.get(kids).cloned().into_iter().collect(),
+            };
+            let mut is_other = false;
+            for item in &mut items {
+                let held = self.resolve(item);
+                let Object::Dict(held) = held.as_ref() else {
+                    continue;
+                };
+                let widget = held.get_ref(named).and_then(|field| parted.get(&field.num));
+                if let Some(widget) = widget {
+                    let mut now = held.clone();
+                    now.insert(named, Object::Ref(*widget));
+                    *item = Object::Dict(now);
+                    is_other = true;
+                }
+            }
+            if is_other {
+                dict.insert(kids, Object::Array(items));
+                self.put(element, Object::Dict(dict));
+            }
+        }
+    }
+
+    /// Parts the field at `field` and its own widget, and returns the widget. `None` for one
+    /// that is not both.
+    fn part_field(&mut self, field: ObjRef) -> Option<ObjRef> {
+        let names = [&b"T"[..], b"FT"].map(|name| self.intern(name));
+        let Some(Object::Dict(merged)) = self.get(field) else {
+            return None;
+        };
+        if !self.is_widget(&merged) || !names.iter().any(|name| merged.contains_key(*name)) {
+            return None;
+        }
+        let (mut of_field, mut of_widget) = self.halves(&merged);
+        let widget = self.allocate();
+        of_widget.insert(Name::PARENT, Object::Ref(field));
+        self.put_stated(widget, Object::Dict(of_widget));
+        if self.push_to_list(&mut of_field, Name::KIDS, Object::Ref(widget)) {
+            self.put(field, Object::Dict(of_field));
+        }
+        Some(widget)
+    }
+
+    /// What of `merged`, a field that is its own widget (12.7.3.1), is the field's, and what
+    /// is the widget's.
+    pub(super) fn halves(&self, merged: &Dict) -> (Dict, Dict) {
         let actions = self.intern(b"AA");
         let (mut of_field, mut of_widget) = (Dict::new(), Dict::new());
         let has = |keys: &[&[u8]], key: Name, editor: &DocumentEditor| {
@@ -224,16 +340,10 @@ impl DocumentEditor {
                 side.insert(*key, value.clone());
             }
         }
-        let widget = self.allocate();
-        of_widget.insert(Name::PARENT, Object::Ref(field));
-        self.put_stated(widget, Object::Dict(of_widget));
-        if self.push_to_list(&mut of_field, Name::KIDS, Object::Ref(widget)) {
-            self.put(field, Object::Dict(of_field));
-        }
-        widget
+        (of_field, of_widget)
     }
 
-    fn is_widget(&self, annotation: &Dict) -> bool {
+    pub(super) fn is_widget(&self, annotation: &Dict) -> bool {
         self.resolve_key(annotation, Name::SUBTYPE).as_name() == Some(self.intern(b"Widget"))
     }
 
@@ -330,7 +440,7 @@ impl DocumentEditor {
         own: ObjRef,
         copy: &Dict,
         annotations: &BTreeMap<ObjRef, ObjRef>,
-        parted: &BTreeMap<ObjRef, ObjRef>,
+        parted: &BTreeMap<u32, ObjRef>,
     ) {
         let [root, tree, parents, parent] = [
             &b"StructTreeRoot"[..],
@@ -402,7 +512,7 @@ impl DocumentEditor {
         element: ObjRef,
         (page, own): (ObjRef, ObjRef),
         annotations: &BTreeMap<ObjRef, ObjRef>,
-        parted: &BTreeMap<ObjRef, ObjRef>,
+        parted: &BTreeMap<u32, ObjRef>,
     ) {
         let key = |name: &[u8]| self.intern(name);
         let [kids, on, sequence, object] = [&b"K"[..], b"Pg", b"MCR", b"OBJR"].map(key);
@@ -430,7 +540,7 @@ impl DocumentEditor {
                     let kind = self.resolve_key(held, Name::TYPE).as_name();
                     let mut second = held.clone();
                     if kind == Some(object) {
-                        if let Some(widget) = held.get_ref(named).and_then(|r| parted.get(&r)) {
+                        if let Some(widget) = held.get_ref(named).and_then(|r| parted.get(&r.num)) {
                             second.insert(named, Object::Ref(*widget));
                             *item = Object::Dict(second.clone());
                         }

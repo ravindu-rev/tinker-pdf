@@ -481,11 +481,32 @@ pub struct FieldGroup {
 
 /// [`fields_in`], and the fields that others are beneath, each before those.
 pub(crate) fn fields_and_groups_in<R: Resolve + ?Sized>(doc: &R) -> (Vec<Field>, Vec<FieldGroup>) {
+    let named = named_in(doc);
+    (named.fields, named.groups)
+}
+
+/// All that a form has under a name.
+#[derive(Default)]
+pub(crate) struct NamedNodes {
+    /// The fields to fill in.
+    pub(crate) fields: Vec<Field>,
+    /// Those that others are beneath, each before those.
+    pub(crate) groups: Vec<FieldGroup>,
+    /// Those of no type that none is beneath, so that they are neither: each with its name, and
+    /// whether it has a widget, or is one, and so can have none beneath it.
+    pub(crate) others: Vec<(ObjRef, String, bool)>,
+}
+
+/// All that the form of `doc` has under a name, as [`fields_in`] reads it.
+pub(crate) fn named_in<R: Resolve + ?Sized>(doc: &R) -> NamedNodes {
     let mut budget = ScriptBudget::new();
     let mut reading = Reading::new(&mut budget, Room::default());
-    reading.groups = Some(Vec::new());
+    reading.named = Some(NamedNodes::default());
     read_form(doc, &mut reading);
-    (reading.fields, reading.groups.unwrap_or_default())
+    NamedNodes {
+        fields: reading.fields,
+        ..reading.named.unwrap_or_default()
+    }
 }
 
 /// The walk of all that the form lists.
@@ -598,8 +619,8 @@ struct Reading<'b> {
     streams: TextStreams,
     scripts: Scripts<'b>,
     fields: Vec<Field>,
-    /// The fields that others are beneath, where they are asked for.
-    groups: Option<Vec<FieldGroup>>,
+    /// What has a name and is none of those, where that is asked for.
+    named: Option<NamedNodes>,
 }
 
 impl<'b> Reading<'b> {
@@ -610,7 +631,7 @@ impl<'b> Reading<'b> {
             streams: TextStreams::default(),
             scripts: Scripts::new(budget),
             fields: Vec::new(),
-            groups: None,
+            named: None,
         }
     }
 }
@@ -755,8 +776,8 @@ fn read_field<R: Resolve + ?Sized>(
     }
 
     if !field_kids.is_empty() {
-        if let Some(groups) = &mut reading.groups {
-            groups.push(FieldGroup {
+        if let Some(named) = &mut reading.named {
+            named.groups.push(FieldGroup {
                 reference,
                 name: name.clone(),
                 flags: inherited.flags,
@@ -771,6 +792,12 @@ fn read_field<R: Resolve + ?Sized>(
     // A leaf. Without a field type there is nothing to fill, so it is a
     // grouping node that happened to have no field children.
     let Some(kind) = inherited.kind else {
+        if let Some(named) = &mut reading.named {
+            let is_widget = doc.resolve_key(dict, Name::SUBTYPE).as_name();
+            let is_widget = is_widget == Some(doc.intern(b"Widget"));
+            let is_drawn = is_widget || !widget_kids.is_empty();
+            named.others.push((reference, name, is_drawn));
+        }
         return;
     };
 

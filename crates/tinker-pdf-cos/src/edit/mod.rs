@@ -103,6 +103,8 @@ pub use space::PageLayout;
 #[doc(hidden)]
 pub use stamp::drawn_over;
 pub use stamp::{PageForm, StampPlacement, NEUTRAL as NEUTRAL_OPERATORS};
+#[doc(hidden)]
+pub use templates::{LaidTemplate, MadePage, MadeTemplate, Unlaid};
 pub use templates::{SpawnError, SpawnedPage};
 pub use to_unicode::{ToUnicodeAdded, ToUnicodeError};
 

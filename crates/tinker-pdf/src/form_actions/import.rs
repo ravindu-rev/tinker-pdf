@@ -7,7 +7,9 @@ use std::borrow::Cow;
 
 use tinker_pdf_cos::{DocumentEditor, FillRejection, ObjRef, SkippedWidget, TreeWriteError};
 
-use crate::form_data::{put, FdfFile, FormDataError, FormDataWarning, UnfitEntry};
+use crate::form_data::{
+    put, AddedPage, FdfFile, FormDataError, FormDataWarning, UnfitEntry, UnplacedPage,
+};
 
 /// What an import has done to a form ([`import_data`], [`import_file`]).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -25,6 +27,10 @@ pub struct ImportedData {
     pub refused: Vec<FillRejection>,
     /// What the file says of a field that has no place for it.
     pub unfit: Vec<UnfitEntry>,
+    /// The pages that the document has got after its own, in their order.
+    pub pages: Vec<AddedPage>,
+    /// The named pages that are not where the file has them, on a page or in a button.
+    pub unplaced: Vec<UnplacedPage>,
     /// Why the document has not got the scripts that the file has for it, where it has not.
     pub scripts_refused: Option<TreeWriteError>,
     /// The widgets whose look could not be drawn.
@@ -39,7 +45,8 @@ pub struct ImportedData {
 
 /// Imports `file`, an FDF file, into the form that `editor` has, as an import-data action does
 /// with the one it names (12.7.5.4): a field is given the value that the file has under its
-/// name, and all else that the file says of it.
+/// name, and all else that the file says of it, and the document gets the pages that the file
+/// has for it.
 ///
 /// This is [`FdfFile::read`] and [`import_file`]. A program that does not know who wrote the
 /// file takes the actions out of it between the two ([`FdfFile::remove_actions`]): they are the
@@ -87,7 +94,9 @@ pub fn import_data(
 /// A field that its flag has read only is given its value too: that bars the user from it, and
 /// is there for a value that comes from elsewhere (Table 221). What the form has no field for,
 /// and what a field does not take, hinders nothing else. A field that the file names without a
-/// value keeps its own, and one that is there twice has the last. Nothing is calculated
+/// value keeps its own, and one that is there twice has the last. A page of the file has those
+/// of its templates that there are, and is not made where that is none; what the file has for
+/// the fields of another is given to none. Nothing is calculated
 /// ([`DocumentEditor::recalculate`]).
 pub fn import_file(editor: &mut DocumentEditor, mut file: FdfFile) -> ImportedData {
     let _entry = editor.enter("form_actions::import_file");
@@ -100,6 +109,8 @@ pub fn import_file(editor: &mut DocumentEditor, mut file: FdfFile) -> ImportedDa
         missing: put.applied.missing,
         refused: put.refused,
         unfit: put.applied.unfit,
+        pages: put.applied.pages,
+        unplaced: put.applied.unplaced,
         scripts_refused: put.scripts,
         skipped: put.applied.skipped,
         warnings: std::mem::take(&mut file.data.warnings),

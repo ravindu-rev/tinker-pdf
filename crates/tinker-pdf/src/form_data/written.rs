@@ -9,10 +9,11 @@ use tinker_pdf_cos::{
     PdfString,
 };
 
-use super::applied::{Names, Said};
+use super::applied::{Looks, Names, Said};
 use super::fdf::{write_names, Beside};
-use super::file::{FdfData, FdfFile, FdfNamedFile, FdfObject, FdfScripts};
-use super::{write_name, write_string};
+use super::file::{ButtonLooks, FdfData, FdfField, FdfFile, FdfNamedFile, FdfObject, FdfScripts};
+use super::pages::{FdfNamedPage, FdfPage, FdfTemplate};
+use super::{fdf_fields, write_fdf_node, write_name, write_string, FieldData};
 
 impl FdfFile {
     /// Writes this as an FDF file (12.7.7): the values as [`FormData::to_fdf`] writes them,
@@ -21,44 +22,15 @@ impl FdfFile {
     /// It reads as this file does, whichever encoding this one was read in, but for what this
     /// one had that was not read. What this one says of a name several times is there once, as
     /// what is left of it all, and a field of which it says something and no value is among
-    /// those of [`FdfFile::data`] without one.
+    /// those of [`FdfFile::data`] without one, and those of a template among
+    /// [`FdfTemplate::values`]. A page of no template is not there.
     ///
     /// [`FormData::to_fdf`]: super::FormData::to_fdf
     #[must_use]
     pub fn to_fdf(&self) -> Vec<u8> {
         let mut sheet = Sheet::default();
-        let mut places: HashMap<&str, usize> = HashMap::new();
-        for (at, field) in self.data.fields.iter().enumerate() {
-            places.entry(&field.name).or_insert(at);
-        }
-        let names = Names::of(&[], &self.fields);
-        let mut files: HashMap<&str, &FdfNamedFile> = HashMap::new();
-        for (name, said) in &names.said {
-            files.extend(said.file.map(|file| (*name, file)));
-            let entries = sheet.of_a_field(said);
-            if entries.is_empty() {
-                continue;
-            }
-            match places.get(name) {
-                Some(at) => {
-                    sheet.beside.said.insert(*at, entries);
-                }
-                None => sheet.beside.others.push(((*name).to_owned(), entries)),
-            }
-        }
-        for (at, field) in self.data.fields.iter().enumerate() {
-            let FieldValue::Text(path) = &field.value else {
-                continue;
-            };
-            let file = files.get(field.name.as_str());
-            if let Some(file) = file.filter(|file| file.name == *path) {
-                let file = sheet.file(file, "application/octet-stream");
-                sheet
-                    .beside
-                    .fields
-                    .insert(at, [&b"/V "[..], &file].concat());
-            }
-        }
+        let pages = sheet.pages(&self.pages);
+        sheet.fields(&self.data.fields, &self.fields);
 
         let source = self.document.as_ref();
         let source = source.filter(|file| self.data.source.as_ref() == Some(&file.name));
@@ -95,6 +67,7 @@ impl FdfFile {
             sheet.beside.is_of((1, 4));
         }
         entries.extend(sheet.scripts(&self.scripts));
+        entries.extend(pages);
         sheet.beside.entries = entries;
         self.data.to_fdf_with(sheet.beside)
     }
@@ -188,6 +161,126 @@ impl Sheet {
         format!("{} 0 R", self.beside.object(specification)).into_bytes()
     }
 
+    /// Has the list of `values` that is written next have beside them what `fields` say.
+    fn fields(&mut self, values: &[FieldData], fields: &[FdfField]) {
+        let mut places: HashMap<&str, usize> = HashMap::new();
+        for (at, field) in values.iter().enumerate() {
+            places.entry(&field.name).or_insert(at);
+        }
+        let names = Names::of(&[], fields);
+        let mut files: HashMap<&str, &FdfNamedFile> = HashMap::new();
+        for (name, said) in &names.said {
+            files.extend(said.file.map(|file| (*name, file)));
+            let entries = self.of_a_field(said);
+            if entries.is_empty() {
+                continue;
+            }
+            match places.get(name) {
+                Some(at) => {
+                    self.beside.said.insert(*at, entries);
+                }
+                None => self.beside.others.push(((*name).to_owned(), entries)),
+            }
+        }
+        for (at, field) in values.iter().enumerate() {
+            let FieldValue::Text(path) = &field.value else {
+                continue;
+            };
+            let file = files.get(field.name.as_str());
+            if let Some(file) = file.filter(|file| file.name == *path) {
+                let file = self.file(file, "application/octet-stream");
+                self.beside.fields.insert(at, [&b"/V "[..], &file].concat());
+            }
+        }
+    }
+
+    /// The entry `/Pages` (Table 248), where there is one that is made of something.
+    fn pages(&mut self, pages: &[FdfPage]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for page in pages.iter().filter(|page| !page.templates.is_empty()) {
+            let start: &[u8] = match out.is_empty() {
+                true => b" /Pages [",
+                false => b"",
+            };
+            out.extend_from_slice(start);
+            out.extend_from_slice(b" << /Templates [");
+            for template in &page.templates {
+                out.push(b' ');
+                out.extend(self.template(template));
+            }
+            out.extend_from_slice(b" ]");
+            if let Some(info) = &page.info {
+                write_entry(&mut out, "Info", &self.object(info));
+            }
+            out.extend_from_slice(b" >>");
+        }
+        if !out.is_empty() {
+            out.extend_from_slice(b" ]");
+            self.beside.has_pages = true;
+            self.beside.is_of((1, 3));
+        }
+        out
+    }
+
+    /// The dictionary of a template (Table 249).
+    fn template(&mut self, template: &FdfTemplate) -> Vec<u8> {
+        let mut out = b"<<".to_vec();
+        write_entry(&mut out, "TRef", &self.named_page(&template.page));
+        self.fields(&template.values, &template.fields);
+        // Its fields are named, and stand in objects of their own.
+        let mut roots = Vec::new();
+        fdf_fields(&template.values, &mut self.beside, |root| {
+            let mut field = Vec::new();
+            write_fdf_node(&mut field, root);
+            roots.push(field);
+        });
+        if !roots.is_empty() {
+            out.extend_from_slice(b" /Fields [");
+            for root in roots {
+                out.extend(format!(" {} 0 R", self.beside.object(root)).into_bytes());
+            }
+            out.extend_from_slice(b" ]");
+        }
+        if !template.is_renamed {
+            write_entry(&mut out, "Rename", b"false");
+        }
+        out.extend_from_slice(b" >>");
+        out
+    }
+
+    /// The dictionary that refers to `page` (Table 250).
+    fn named_page(&mut self, page: &FdfNamedPage) -> Vec<u8> {
+        let mut out = b"<< /Name ".to_vec();
+        write_string(&mut out, &PdfString::literal(page.name.clone()));
+        if let Some(file) = &page.file {
+            write_entry(&mut out, "F", &self.file(file, "application/pdf"));
+        }
+        out.extend_from_slice(b" >>");
+        out
+    }
+
+    /// The entry `key` of a button that has these looks, each of which `write` writes.
+    fn looks<T>(
+        &mut self,
+        key: &str,
+        looks: &ButtonLooks<T>,
+        write: impl Fn(&mut Sheet, &T) -> Vec<u8>,
+    ) -> Vec<u8> {
+        let mut out = Vec::new();
+        write_entry(&mut out, key, b"<<");
+        for (key, look) in [
+            ("N", Some(&looks.normal)),
+            ("R", looks.rollover.as_ref()),
+            ("D", looks.down.as_ref()),
+        ] {
+            if let Some(look) = look {
+                write_entry(&mut out, key, &write(self, look));
+            }
+        }
+        out.extend_from_slice(b" >>");
+        out
+    }
+
     /// The entries of what is `said` of a field beside its value (Table 246).
     fn of_a_field(&mut self, said: &Said<'_>) -> Vec<u8> {
         let mut out = Vec::new();
@@ -228,18 +321,13 @@ impl Sheet {
             write_text(&mut out, "RV", rich);
             self.beside.is_of((1, 5));
         }
-        if let Some(looks) = said.looks {
-            out.extend_from_slice(b" /AP <<");
-            for (key, look) in [
-                ("N", Some(&looks.normal)),
-                ("R", looks.rollover.as_ref()),
-                ("D", looks.down.as_ref()),
-            ] {
-                if let Some(look) = look {
-                    write_entry(&mut out, key, &self.object(look));
-                }
+        match said.looks {
+            Some(Looks::Forms(looks)) => out.extend(self.looks("AP", looks, Sheet::object)),
+            Some(Looks::Pages(pages)) => {
+                out.extend(self.looks("APRef", pages, Sheet::named_page));
+                self.beside.is_of((1, 3));
             }
-            out.extend_from_slice(b" >>");
+            None => {}
         }
         if let Some(fit) = said.icon_fit {
             let names = NameTable::new();
@@ -383,6 +471,70 @@ mod tests {
         file.scripts.after_permissions = Some("g".to_owned());
         assert!(said(&file).starts_with("<< /Version /1.6 /FDF"));
         assert!(said(&file).contains("/AfterPermsReady (g) /Doc"));
+    }
+
+    /// A page is spelt as Tables 248 to 250 have it, and the list of fields that a file has beside
+    /// them is not there where it is empty; the fields of a template are objects that it names.
+    #[test]
+    fn a_page_is_written_as_the_standard_has_it() {
+        let mut template = FdfTemplate::new(FdfNamedPage::new("one"));
+        let mut file = FdfFile {
+            pages: vec![FdfPage::default(), FdfPage::new(vec![template.clone()])],
+            ..FdfFile::default()
+        };
+        let one = "<< /TRef << /Name (one) >> >>";
+        let expected =
+            format!("<< /Version /1.3 /FDF << /Pages [ << /Templates [ {one} ] >> ] >> >>");
+        assert!(said(&file).starts_with(&expected), "{}", said(&file));
+        file.status = Some("ok".to_owned());
+        let (before, after) = expected.split_once(" /Pages").expect("its pages");
+        let expected = format!("{before} /Status (ok) /Pages{after}");
+        assert!(said(&file).starts_with(&expected), "{}", said(&file));
+
+        template.is_renamed = false;
+        template.page.file = Some(FdfNamedFile::new("b.pdf"));
+        template.values = ["a.b", "a.c", "d"]
+            .map(|name| FieldData {
+                name: name.to_owned(),
+                value: FieldValue::Text("v".to_owned()),
+            })
+            .into();
+        let mut field = FdfField::new("a");
+        field.flags = Some(FlagChange::To(1));
+        template.fields.push(field);
+        file = FdfFile {
+            pages: vec![FdfPage::new(vec![template])],
+            ..FdfFile::default()
+        };
+        file.data.fields.push(FieldData {
+            name: "e".to_owned(),
+            value: FieldValue::None,
+        });
+        let written = said(&file);
+        let own = "/FDF << /Fields [ << /T (e) >> ] /Pages [ << /Templates [ << /TRef << \
+                   /Name (one) /F << /Type /Filespec /F (b.pdf) /UF (b.pdf) >> >> \
+                   /Fields [ 2 0 R 3 0 R ] /Rename false >> ] >> ] >>";
+        assert!(written.contains(own), "{written}");
+        let fields =
+            "2 0 obj\n<< /T (a) /Ff 1 /Kids [ << /T (b) /V (v) >> << /T (c) /V (v) >> ] >>\n\
+                      endobj\n3 0 obj\n<< /T (d) /V (v) >>\nendobj\n";
+        assert!(written.contains(fields), "{written}");
+
+        let written = said(&field_of_pages());
+        let pages = "/T (a.b) /APRef << /N << /Name (one) >> /D << /Name (two) >> >> >>";
+        assert!(written.contains(&pages.replace("a.b", "b")), "{written}");
+        assert!(written.starts_with("<< /Version /1.3 /FDF"), "{written}");
+    }
+
+    /// A file of a button that looks like two pages.
+    fn field_of_pages() -> FdfFile {
+        field(|field| {
+            field.page_looks = Some(ButtonLooks {
+                normal: FdfNamedPage::new("one"),
+                rollover: None,
+                down: Some(FdfNamedPage::new("two")),
+            });
+        })
     }
 
     /// What several entries have of a document is copied once, and the file is of the version of

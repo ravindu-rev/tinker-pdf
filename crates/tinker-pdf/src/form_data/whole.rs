@@ -2,9 +2,9 @@
 //! 243 to 247).
 //!
 //! Whoever wrote the file has any number of entries name one object. What is copied is paid for
-//! out of a room as large as the one for the names and the values, before it is copied, and an
-//! action that stands in place is copied once, with the dictionary it is in. Once something finds
-//! no room nothing further is read, so that none of it is gone through to be left out.
+//! out of a room as large as the one for the names and the values, before it is copied. Once
+//! something finds no room nothing further is read, so that none of it is gone through to be left
+//! out.
 
 use std::collections::HashMap;
 use std::mem::size_of;
@@ -13,7 +13,7 @@ use std::sync::Arc;
 use tinker_pdf_cos::appearance::IconFit;
 use tinker_pdf_cos::embedded::embedded_stream;
 use tinker_pdf_cos::{
-    decode_text_string, CosDocument, Dict, FieldEvent, FlagChange, ObjRef, Object, Resolve,
+    decode_text_string, CosDocument, Dict, FieldEvent, FlagChange, Object, Resolve,
 };
 
 use super::encoding::Encoding;
@@ -22,11 +22,11 @@ use super::file::{
     ButtonLooks, FdfData, FdfField, FdfFile, FdfNamedFile, FdfObject, FdfOption, FdfScripts,
 };
 use super::{file_name, held, read_opened, FormDataError, TextStreams, MAX_FORM_DATA_BYTES};
-use crate::copies::Copies;
+use crate::copies::{weight, Copies};
 
 /// The entries of a field that are read here (Table 246).
-const FIELD_KEYS: [&str; 12] = [
-    "Ff", "SetFf", "ClrFf", "F", "SetF", "ClrF", "Opt", "RV", "AP", "IF", "A", "AA",
+const FIELD_KEYS: [&str; 13] = [
+    "Ff", "SetFf", "ClrFf", "F", "SetF", "ClrF", "Opt", "RV", "AP", "APRef", "IF", "A", "AA",
 ];
 
 /// Whether the entry `key` of a field is read here.
@@ -48,13 +48,13 @@ type Events = (Vec<(FieldEvent, FdfObject)>, bool);
 
 /// A file that is being read whole.
 pub(super) struct Whole {
-    document: Arc<CosDocument>,
+    pub(super) document: Arc<CosDocument>,
     /// What there is left of the room for all of this.
-    room: Copies,
+    pub(super) room: Copies,
     streams: TextStreams,
     /// The additional-actions dictionaries that are objects of their own, by their numbers.
     events: HashMap<u32, Option<Events>>,
-    file: FdfFile,
+    pub(super) file: FdfFile,
 }
 
 impl FdfFile {
@@ -162,13 +162,28 @@ impl Whole {
             field.rich_text = told(self.text(text), "RV", &mut unread);
         }
         if let Some(looks) = stated("AP") {
-            field.looks = told(looks_of(&doc, looks), "AP", &mut unread);
+            let look = |look: &Object| {
+                let stream = Resolve::stream_named(&*doc, look)?;
+                Some(FdfObject::of(&doc, Object::Ref(stream)))
+            };
+            field.looks = told(looks_of(&doc, looks, look), "AP", &mut unread);
+        } else if let Some(pages) = stated("APRef") {
+            let mut is_all = true;
+            let look = |look: &Object| {
+                let (page, is_whole) = self.named_page(look)?;
+                is_all &= is_whole;
+                Some(page)
+            };
+            field.page_looks = told(looks_of(&doc, pages, look), "APRef", &mut unread);
+            if field.page_looks.is_some() && !is_all {
+                unread.push(("APRef", Read::Part));
+            }
         }
         if stated("IF").is_some() {
             field.icon_fit = told(IconFit::stated(&*doc, dict), "IF", &mut unread);
         }
         if let Some(action) = stated("A") {
-            field.action = told(action_of(&doc, action), "A", &mut unread);
+            field.action = told(self.dictionary(action), "A", &mut unread);
         }
         if let Some(events) = stated("AA") {
             let events = told(self.events(events), "AA", &mut unread);
@@ -230,7 +245,7 @@ impl Whole {
     }
 
     /// The file that `specification` is of (7.11.2, 7.11.3).
-    fn named_file(&mut self, specification: &Object) -> Option<FdfNamedFile> {
+    pub(super) fn named_file(&mut self, specification: &Object) -> Option<FdfNamedFile> {
         if self.room.is_spent() {
             return None;
         }
@@ -381,7 +396,7 @@ impl Whole {
         let at = Resolve::object_named(&*doc, value);
         let known = at.and_then(|at| self.events.get(&at.num).cloned());
         let events = known.unwrap_or_else(|| {
-            let read = events_of(&doc, &held(&doc, value));
+            let read = self.events_of(&held(&doc, value));
             if let Some(at) = at {
                 self.events.insert(at.num, read.clone());
             }
@@ -391,6 +406,49 @@ impl Whole {
             let size = size_of::<(FieldEvent, FdfObject)>();
             self.room.spend(events.len().saturating_mul(size))
         })
+    }
+
+    /// [`Whole::events`] of the dictionary itself.
+    fn events_of(&mut self, value: &Object) -> Option<Events> {
+        let doc = Arc::clone(&self.document);
+        let Object::Dict(actions) = value else {
+            return None;
+        };
+        if !self.goes_through::<()>(actions.len()) {
+            return None;
+        }
+        let mut is_all = true;
+        let mut events = Vec::new();
+        for (key, action) in actions.iter().filter(|(_, it)| !is_null(&doc, it)) {
+            let key = doc.name_bytes(*key).unwrap_or_default();
+            let event = FieldEvent::ALL.into_iter().find(|on| on.key() == &*key);
+            match event.zip(self.dictionary(action)) {
+                Some(event) => events.push(event),
+                None => is_all = false,
+            }
+        }
+        events.sort_by_key(|(event, _)| *event);
+        // One that is all wrong is no word of what there is to be done nothing on.
+        let is_read = is_all || !events.is_empty();
+        is_read.then_some((events, is_all))
+    }
+
+    /// The dictionary that `value` is, an action or another, or the one that it refers to.
+    pub(super) fn dictionary(&mut self, value: &Object) -> Option<FdfObject> {
+        if self.room.is_spent() {
+            return None;
+        }
+        let doc = Arc::clone(&self.document);
+        let held = held(&doc, value);
+        if !matches!(&*held, Object::Dict(_)) {
+            return None;
+        }
+        if let Some(at) = Resolve::object_named(&*doc, value) {
+            return Some(FdfObject::of(&doc, Object::Ref(at)));
+        }
+        let size = usize::try_from(weight(&held, 0)).unwrap_or(usize::MAX);
+        let is_paid = self.room.spend(size);
+        is_paid.then(|| FdfObject::of(&doc, held.clone()))
     }
 }
 
@@ -406,7 +464,7 @@ fn told<T>(
     read
 }
 
-fn is_null(doc: &CosDocument, value: &Object) -> bool {
+pub(super) fn is_null(doc: &CosDocument, value: &Object) -> bool {
     matches!(&*held(doc, value), Object::Null)
 }
 
@@ -436,57 +494,30 @@ fn change(
     }
 }
 
-/// The looks of an appearance dictionary that has a stream for each (Table 246, `/AP`).
-fn looks_of(doc: &Arc<CosDocument>, value: &Object) -> Option<ButtonLooks<FdfObject>> {
+/// The looks of a dictionary that has for each what `look` reads: a stream (Table 246, `/AP`), or
+/// a page by its name (`/APRef`).
+fn looks_of<T>(
+    doc: &CosDocument,
+    value: &Object,
+    mut look: impl FnMut(&Object) -> Option<T>,
+) -> Option<ButtonLooks<T>> {
     let looks = held(doc, value);
     let Object::Dict(looks) = &*looks else {
         return None;
     };
-    // `None` where there is something, and no stream.
-    let look = |key: &[u8]| {
-        let look = looks.get(doc.intern(key));
-        let Some(look) = look.filter(|look| !is_null(doc, look)) else {
-            return Some(None);
-        };
-        let stream = Resolve::stream_named(&**doc, look)?;
-        Some(Some(FdfObject::of(doc, Object::Ref(stream))))
+    // `None` where there is something, and nothing of that kind.
+    let mut look = |key: &[u8]| {
+        let stated = looks.get(doc.intern(key));
+        match stated.filter(|stated| !is_null(doc, stated)) {
+            Some(stated) => look(stated).map(Some),
+            None => Some(None),
+        }
     };
     Some(ButtonLooks {
         normal: look(b"N")??,
         rollover: look(b"R")?,
         down: look(b"D")?,
     })
-}
-
-/// The action that `value` is: a dictionary, or a reference to one.
-fn action_of(doc: &Arc<CosDocument>, value: &Object) -> Option<FdfObject> {
-    let Object::Dict(action) = &*held(doc, value) else {
-        return None;
-    };
-    let at: Option<ObjRef> = Resolve::object_named(&**doc, value);
-    let action = at.map_or_else(|| Object::Dict(action.clone()), Object::Ref);
-    Some(FdfObject::of(doc, action))
-}
-
-/// [`Whole::events`] of the dictionary itself.
-fn events_of(doc: &Arc<CosDocument>, value: &Object) -> Option<Events> {
-    let Object::Dict(actions) = value else {
-        return None;
-    };
-    let mut is_all = true;
-    let mut events = Vec::new();
-    for (key, action) in actions.iter().filter(|(_, it)| !is_null(doc, it)) {
-        let key = doc.name_bytes(*key).unwrap_or_default();
-        let event = FieldEvent::ALL.into_iter().find(|on| on.key() == &*key);
-        match event.zip(action_of(doc, action)) {
-            Some(event) => events.push(event),
-            None => is_all = false,
-        }
-    }
-    events.sort_by_key(|(event, _)| *event);
-    // One that is all wrong is no word of what there is to be done nothing on.
-    let is_read = is_all || !events.is_empty();
-    is_read.then_some((events, is_all))
 }
 
 #[cfg(test)]

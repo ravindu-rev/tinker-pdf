@@ -5,6 +5,8 @@ use std::sync::Arc;
 
 use tinker_pdf_cos::{limits, Object, Resolve};
 
+use crate::copies::weight;
+
 /// What may still be read of a document's values that many of its objects may
 /// share, and written of those that say something else here
 /// (`limits::MAX_MERGED_REWRITTEN`), in bytes. None is left once a value was
@@ -60,24 +62,4 @@ impl Room {
             false => nothing(),
         }
     }
-}
-
-/// About how many bytes `value` is.
-fn weight(value: &Object, depth: u32) -> u64 {
-    if depth > limits::MAX_NEST_DEPTH {
-        return 0;
-    }
-    let within = |values: &mut dyn Iterator<Item = &Object>| {
-        values.fold(0_u64, |sum, value| {
-            sum.saturating_add(weight(value, depth + 1))
-        })
-    };
-    let of_it = match value {
-        Object::String(string) => string.bytes.len() as u64,
-        Object::Array(items) => within(&mut items.iter()),
-        value => value
-            .as_dict()
-            .map_or(0, |dict| within(&mut dict.iter().map(|(_, value)| value))),
-    };
-    of_it.saturating_add(16)
 }

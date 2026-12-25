@@ -575,7 +575,7 @@ impl DocumentEditor {
     /// The media box and the crop box of a page whose dictionary is `page`, its
     /// own or the ones it inherits, neither held to the other: US Letter for
     /// the media box of one that has none, which is how it is read.
-    fn outer_boxes(&self, page: &Dict) -> (Rect, Option<Rect>) {
+    pub(super) fn outer_boxes(&self, page: &Dict) -> (Rect, Option<Rect>) {
         let rect = |value: &Object| Rect::of(self, value);
         let media = self.inherited(page, Name::MEDIA_BOX, rect);
         let media = media.filter(|media| !media.is_empty());

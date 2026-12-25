@@ -3,27 +3,30 @@
 //! Every file here is written by hand from the clause's tables, and so is every form that has
 //! more than a text field.
 
+use std::sync::Arc;
+
 use tinker_pdf::form_actions::{
     import_file, submission, ActionTarget, FieldSelection, Sender, SentAnnotations, SentFile,
     SubmitForm, SubmitFormat,
 };
 use tinker_pdf::form_data::{
     apply, read_fdf, ButtonLooks, FdfData, FdfEntry, FdfField, FdfFile, FdfMatch, FdfNamedFile,
-    FdfObject, FdfOption, FdfRejection, FieldData, FormDataError, FormDataWarning, UnfitEntry,
-    MAX_FORM_DATA_BYTES,
+    FdfObject, FdfOption, FdfRejection, FieldData, FormDataError, FormDataWarning, PageError,
+    PagePlace, UnfitEntry, UnplacedPage, MAX_FORM_DATA_BYTES,
 };
 use tinker_pdf::{
-    Document, DocumentBuilder, DocumentEditor, FieldEvent, FieldValue, FileChecksum, FillError,
-    FillRejection, FlagChange, IconFit, NewField, NewFieldKind, ObjRef, Object, Rect, Script,
-    WriteOptions,
+    Document, DocumentBuilder, DocumentEditor, Field, FieldEvent, FieldValue, FileChecksum,
+    FillError, FillRejection, FlagChange, IconFit, NewField, NewFieldKind, ObjRef, Object, Rect,
+    RenderOptions, Script, WriteOptions,
 };
 use tinker_pdf_cos::write::write_object;
+use tinker_pdf_cos::CosDocument;
 use tinker_pdf_crypto::handler::form_data_key;
 use tinker_pdf_crypto::md5::md5;
 use tinker_pdf_crypto::rc4::rc4;
 
 mod render_support;
-use render_support::{raw_pdf, raw_stream};
+use render_support::{pixel, raw_pdf, raw_stream};
 mod written_support;
 use written_support::{authored, rewritten};
 
@@ -257,12 +260,79 @@ fn drawn(document: &Document, number: u32, path: &str) -> String {
     String::from_utf8_lossy(&content).into_owned()
 }
 
-/// A file of these entries reads with nothing left out, and reads as the same once it is
-/// written again.
+/// The same FDF file with each value of its dictionaries and arrays in an object of its own,
+/// where any may stand (7.3.10): but for the length of a stream, which is as it is.
+fn apart(file: &[u8]) -> Vec<u8> {
+    fn spread(value: &Object, first: u32, made: &mut Vec<Object>) -> Object {
+        let mut own = |value: &Object| match value {
+            Object::Ref(_) => value.clone(),
+            _ => {
+                let value = spread(value, first, made);
+                made.push(value);
+                let at = u32::try_from(made.len()).expect("few objects") - 1;
+                Object::Ref(ObjRef::new(first + at, 0))
+            }
+        };
+        match value {
+            Object::Array(items) => Object::Array(items.iter().map(own).collect()),
+            Object::Dict(dict) => {
+                let entries = dict.iter().map(|(key, value)| (*key, own(value)));
+                Object::Dict(entries.collect())
+            }
+            value => value.clone(),
+        }
+    }
+    let doc = Arc::new(CosDocument::open(file.to_vec()).expect("it opens"));
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    let first = editor.allocate().num;
+    let mut made = Vec::new();
+    let mut out = b"%FDF-1.2\n".to_vec();
+    let mut put = |number: u32, value: &Object, data: Option<Vec<u8>>| {
+        out.extend(format!("{number} 0 obj\n").into_bytes());
+        write_object(&mut out, value, doc.names_table());
+        if let Some(data) = data {
+            out.extend_from_slice(b"\nstream\n");
+            out.extend(data);
+            out.extend_from_slice(b"\nendstream");
+        }
+        out.extend_from_slice(b"\nendobj\n");
+    };
+    for number in 1..first {
+        let at = ObjRef::new(number, 0);
+        let Some(object) = editor.get(at) else {
+            continue;
+        };
+        let Object::Stream(stream) = &object else {
+            put(number, &spread(&object, first, &mut made), None);
+            continue;
+        };
+        let length = doc.intern(b"Length");
+        let entries = stream.dict.iter().filter(|(key, _)| *key != length);
+        let entries = Object::Dict(entries.cloned().collect());
+        let Object::Dict(mut entries) = spread(&entries, first, &mut made) else {
+            panic!("{entries:?}");
+        };
+        let data = doc.stream_raw(at).expect("what is stored");
+        let stored = i64::try_from(data.len()).expect("a length");
+        entries.insert(length, Object::Int(stored));
+        put(number, &Object::Dict(entries), Some(data.to_vec()));
+    }
+    for (number, value) in (first..).zip(&made) {
+        put(number, value, None);
+    }
+    out.extend_from_slice(b"trailer\n<< /Root 1 0 R >>\n%%EOF\n");
+    out
+}
+
+/// A file of these entries reads with nothing left out, wherever its values stand, and reads as
+/// the same once it is written again.
 #[track_caller]
 fn whole(entries: &str, objects: &[u8]) -> FdfFile {
-    let file = FdfFile::read(&fdf_of(entries.as_bytes(), objects)).expect("it reads");
+    let bytes = fdf_of(entries.as_bytes(), objects);
+    let file = FdfFile::read(&bytes).expect("it reads");
     assert_eq!(file.data.warnings, [], "{entries}");
+    let twin = FdfFile::read(&apart(&bytes)).expect("its twin reads");
+    assert_eq!(twin, file, "{entries}");
     let again = FdfFile::read(&file.to_fdf()).expect("what is written reads");
     assert_eq!(again, file, "{entries}");
     file
@@ -742,16 +812,35 @@ fn what_is_none_of_an_entry_is_told() {
             vec![part("AA", "a")],
         ),
         (
-            "/Annots [] /Pages [] /Fields [<< /T (a) /X 1 /APRef << >> /V (b) >>] /Status (ok)",
-            ["Annots", "Pages"]
-                .map(|what| (what, ""))
-                .into_iter()
-                .chain([("X", "a"), ("APRef", "a")])
+            "/Annots [] /Fields [<< /T (a) /X 1 /V (b) >>] /Status (ok)",
+            [("Annots", ""), ("X", "a")]
                 .map(|(what, field)| FormDataWarning::NotRead {
                     what: what.to_owned(),
                     field: field.to_owned(),
                 })
-                .collect(),
+                .into(),
+        ),
+        (
+            "/Fields [<< /T (a) /APRef << >> /V (b) >>] /Status (ok)",
+            vec![nothing("APRef", "a")],
+        ),
+        (
+            "/Fields [<< /T (a) /APRef << /N << /Name (p) >> /D << /Name /p >> >> /V (b) >>] \
+             /Status (ok)",
+            vec![nothing("APRef", "a")],
+        ),
+        (
+            "/Fields [<< /T (a) /APRef << /N << /Name (p) /X 1 >> >> /V (b) >>] /Status (ok)",
+            vec![part("APRef", "a")],
+        ),
+        ("/Pages 5 /Status (ok)", vec![nothing("Pages", "")]),
+        (
+            "/Pages [5 << /Templates 5 >>] /Status (ok)",
+            vec![nothing("Pages", "")],
+        ),
+        (
+            "/Pages [<< /Templates [<< /TRef << /Name /p >> >>] >>] /Status (ok)",
+            vec![nothing("Pages", "")],
         ),
         // Null is an entry that is not there (7.3.7).
         (
@@ -945,6 +1034,763 @@ fn a_value_that_is_refused_keeps_all_of_a_file_out() {
         );
         assert_eq!(scripts(&saved).len(), 2, "{field}");
     }
+}
+
+/// A document of two pages, with a button and a field to fill in on the first, of which the
+/// second is shown under the name `LEGAL`; and three that are not shown: `ORDER`, with a field of
+/// each kind that an FDF file says something of, `SEAL`, and one whose name is not ASCII. Each
+/// draws a square of its own colour.
+fn with_templates() -> Document {
+    let square = |colour: &str, x: u32, y: u32| {
+        raw_stream("", format!("{colour} rg {x} {y} 30 30 re f").as_bytes())
+    };
+    let look = |state: &str| format!("/AP << /N << /Off 21 0 R /{state} 21 0 R >> >> /AS /Off");
+    let place = |x: u32, y: u32| {
+        let (x1, y1) = (x + 20, y + 8);
+        format!("/Type /Annot /Subtype /Widget /F 4 /Rect [{x} {y} {x1} {y1}]")
+    };
+    let template = "/Type /Template /Resources << >>";
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /Names << /Pages << /Names [(LEGAL) 4 0 R] >> \
+         /Templates << /Names [(ORDER) 5 0 R (SEAL) 6 0 R <FEFF00E9> 8 0 R] >> >> \
+         /AcroForm << /DA (/Helv 5 Tf 0 g) /DR << /Font << /Helv 7 0 R >> >> /Fields [10 0 R \
+         11 0 R 12 0 R 13 0 R 14 0 R 15 0 R 17 0 R 18 0 R] >> >>"
+            .to_owned(),
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 100 100] >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /Resources << >> /Annots [10 0 R 11 0 R] >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /Resources << >> /Contents 22 0 R /Rotate 90 >>".to_owned(),
+        format!(
+            "<< {template} /MediaBox [0 0 100 100] /Contents 23 0 R \
+             /Annots [12 0 R 13 0 R 16 0 R 17 0 R 18 0 R] >>"
+        ),
+        format!("<< {template} /MediaBox [0 0 60 80] /Contents 24 0 R /Annots [14 0 R] >>"),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+        format!("<< {template} /MediaBox [0 0 10 10] >>"),
+        "null".to_owned(),
+        // 10 and 11: on the first page.
+        format!(
+            "<< /T (go) /FT /Btn /Ff 65536 /AP << /N 21 0 R >> {} >>",
+            place(5, 5)
+        ),
+        format!("<< /T (total) /FT /Tx {} >>", place(5, 20)),
+        // 12 to 18: on the templates.
+        format!("<< /T (item) /FT /Tx /Ff 1 /V (none) {} >>", place(5, 5)),
+        format!("<< /T (agree) /FT /Btn {} {} >>", look("Yes"), place(35, 5)),
+        format!("<< /T (by) /FT /Tx {} >>", place(5, 20)),
+        "<< /T (line) /FT /Tx /Kids [16 0 R] >>".to_owned(),
+        format!("<< /Parent 15 0 R /T (count) {} >>", place(35, 20)),
+        format!(
+            "<< /T (size) /FT /Ch /Ff 131072 /Opt [(S) (M)] {} >>",
+            place(65, 45)
+        ),
+        format!(
+            "<< /T (press) /FT /Btn /Ff 65536 /AP << /N 21 0 R >> {} >>",
+            place(65, 60)
+        ),
+        "null".to_owned(),
+        "null".to_owned(),
+    ];
+    let mut objects: Vec<Vec<u8>> = objects.into_iter().map(String::into_bytes).collect();
+    let form = "/Type /XObject /Subtype /Form /BBox [0 0 20 8]";
+    objects.push(raw_stream(form, b"0.5 g 0 0 20 8 re f"));
+    objects.push(square("1 0 0", 65, 5));
+    objects.push(square("0 1 0", 5, 65));
+    objects.push(square("0 0 1", 25, 45));
+    Document::open(raw_pdf(&objects)).expect("the form opens")
+}
+
+/// The fields of a document, each with its value.
+fn values(fields: &[Field]) -> Vec<(&str, FieldValue)> {
+    let fields = fields.iter();
+    let fields = fields.map(|field| (field.name.as_str(), field.value.clone()));
+    fields.collect()
+}
+
+/// The objects that the pages of a file have here: what is said of the fields of `ORDER`, of the
+/// one of `SEAL`, and of the one that is on neither.
+const OF_THE_TEMPLATES: &str = "\
+    50 0 obj\n<< /T (item) /V (Pen) >>\nendobj\n\
+    51 0 obj\n<< /T (agree) /V /Yes >>\nendobj\n\
+    52 0 obj\n<< /T (line) /SetFf 2 /Kids [<< /T (count) /V (7) >>] >>\nendobj\n\
+    53 0 obj\n<< /T (size) /Opt [(L)] /V (L) >>\nendobj\n\
+    54 0 obj\n<< /T (press) /F 6 /A << /S /Named /N /NextPage >> >>\nendobj\n\
+    55 0 obj\n<< /T (by) /V (Ada) >>\nendobj\n\
+    56 0 obj\n<< /T (total) /V (9) >>\nendobj\n";
+
+/// A page of a file is one page of the document, whichever templates it has: they are drawn one
+/// over the other, each with its fields, which have names of their own there and what the file
+/// has for them. Where they are not renamed the fields of those names have it, on the template
+/// and wherever else they are.
+#[test]
+fn a_page_of_the_file_is_made_of_its_templates() {
+    let form = with_templates();
+    let file = whole(
+        "/Pages [<< /Templates [<< /TRef << /Name (ORDER) >> /Fields [50 0 R 51 0 R 52 0 R \
+         53 0 R 54 0 R] >> << /TRef << /Name (SEAL) >> /Fields [55 0 R] /Rename true >> \
+         << /TRef << /Name (LEGAL) >> >>] /Info << /About (it) >> >> << /Templates [<< /TRef \
+         << /Name (ORDER) >> /Rename false /Fields [51 0 R 52 0 R 56 0 R] >>] >>]",
+        OF_THE_TEMPLATES.as_bytes(),
+    );
+    let [first, second] = &file.pages[..] else {
+        panic!("{:?}", file.pages);
+    };
+    assert_eq!(first.templates.len(), 3);
+    let info = first.info.as_ref().expect("what the file has for the page");
+    let about = info
+        .value()
+        .as_dict()
+        .and_then(|dict| dict.iter().next().cloned());
+    assert_eq!(
+        about.map(|(_, value)| value.as_string().cloned().expect("a string").bytes),
+        Some(b"it".to_vec())
+    );
+    assert!(first.templates[1].is_renamed && !second.templates[0].is_renamed);
+
+    let mut editor = form.editor();
+    let done = file.apply(&mut editor).expect("it is applied");
+    assert_eq!(
+        (&done.missing, &done.unfit, &done.unplaced),
+        (&vec![], &vec![], &vec![])
+    );
+    let pages = editor.page_refs();
+    assert_eq!(pages.len(), 4);
+    let added: Vec<_> = done
+        .pages
+        .iter()
+        .map(|page| (page.index, page.page))
+        .collect();
+    assert_eq!(added, [(0, pages[2]), (1, pages[3])]);
+    let prefixes: Vec<Vec<&str>> = done
+        .pages
+        .iter()
+        .map(|page| {
+            page.templates
+                .iter()
+                .map(|template| &*template.prefix)
+                .collect()
+        })
+        .collect();
+    assert_eq!(prefixes, [vec!["P3.ORDER_0.", "P3.SEAL_1.", ""], vec![""]]);
+    assert_eq!(
+        done.pages[0].templates[0].field_name("line.count"),
+        "P3.ORDER_0.line.count"
+    );
+    assert_eq!(
+        done.pages[1].templates[0].field_name("line.count"),
+        "line.count"
+    );
+
+    let saved = saved("pages of templates", &form, &editor);
+    let fields = saved.form_fields();
+    let state = |state: &str| FieldValue::State(state.to_owned());
+    assert_eq!(
+        values(&fields),
+        [
+            ("go", FieldValue::None),
+            ("total", text("9")),
+            ("item", text("none")),
+            ("agree", state("Yes")),
+            ("by", FieldValue::None),
+            ("line.count", text("7")),
+            ("size", FieldValue::None),
+            ("press", FieldValue::None),
+            ("P3.ORDER_0.item", text("Pen")),
+            ("P3.ORDER_0.agree", state("Yes")),
+            ("P3.ORDER_0.line.count", text("7")),
+            ("P3.ORDER_0.size", text("L")),
+            ("P3.ORDER_0.press", FieldValue::None),
+            ("P3.SEAL_1.by", text("Ada")),
+        ]
+    );
+    let field = |name: &str| fields.iter().find(|field| field.name == name).expect(name);
+    // A page has further widgets of the fields that keep their names, and the template its own.
+    for (name, widgets) in [("item", 2), ("line.count", 2), ("P3.ORDER_0.item", 1)] {
+        assert_eq!(field(name).widgets.len(), widgets, "{name}");
+    }
+    let agree = &field("agree").widgets;
+    let states: Vec<String> = agree.iter().map(|it| at(&saved, it.num, "AS")).collect();
+    assert_eq!(states, ["/Yes", "/Yes"]);
+    // What the file says of the field that some are beneath is so for them.
+    for name in ["line.count", "P3.ORDER_0.line.count"] {
+        assert_eq!(field(name).flags, 2, "{name}");
+    }
+    let sizes =
+        ["size", "P3.ORDER_0.size"].map(|name| at(&saved, field(name).reference.num, "Opt"));
+    assert_eq!(sizes, ["[(S) (M)]", "[(L)]"]);
+    let [press, own] = ["P3.ORDER_0.press", "press"].map(|name| field(name).widgets[0].num);
+    assert_eq!(at(&saved, press, "A"), "<</S /Named/N /NextPage>>");
+    let flags = [press, own].map(|widget| at(&saved, widget, "F"));
+    assert_eq!(flags, ["6", "4"]);
+
+    // The size is the first one's, and what each draws is where it draws it.
+    let page = saved.page(2).expect("the first of the pages");
+    let drawn = page.render(&RenderOptions::default());
+    assert_eq!((drawn.width, drawn.height), (100, 100));
+    let (green, blue, red) = ((0, 255, 0), (0, 0, 255), (255, 0, 0));
+    for (x, y, colour) in [
+        (10, 10, green),
+        // Over the first of them.
+        (30, 30, blue),
+        (50, 50, blue),
+        // One that is shown turned is here in the space of the page.
+        (80, 80, red),
+        (95, 5, (255, 255, 255)),
+    ] {
+        assert_eq!(pixel(&drawn, x, y), colour, "{x}, {y}");
+    }
+    let page = saved.page(3).expect("the second of the pages");
+    let drawn = page.render(&RenderOptions::default());
+    assert_eq!(
+        (pixel(&drawn, 10, 10), pixel(&drawn, 50, 50)),
+        (green, (255, 255, 255))
+    );
+}
+
+/// A page is read as far as it is one, and what of it is not is told as a part of them all: a
+/// template that says of no page that it is it is left out, and so is a page without any.
+#[test]
+fn a_page_is_read_as_far_as_it_is_one() {
+    let named = "/TRef << /Name (p) >>";
+    let one = format!("<< {named} >>");
+    for (pages, templates, is_all) in [
+        (String::new(), &[][..], true),
+        (format!("<< /Templates [{one}] >>"), &[1], true),
+        (
+            format!("<< /Templates [{one} {one}] /Info << >> >>"),
+            &[2],
+            true,
+        ),
+        (
+            format!("<< /Templates [{one}] /Info null /X null >>"),
+            &[1],
+            true,
+        ),
+        (
+            format!("<< /Templates [{one} 5 {one} << >>] >>"),
+            &[2],
+            false,
+        ),
+        (
+            format!("<< /Templates [{one}] >> 5 << /Templates [] >>"),
+            &[1],
+            false,
+        ),
+        (format!("<< /Templates [{one}] /Info 5 >>"), &[1], false),
+        (format!("<< /Templates [{one}] /X 1 >>"), &[1], false),
+        (
+            format!("<< /Templates [<< {named} /X 1 >>] >>"),
+            &[1],
+            false,
+        ),
+        (
+            format!("<< /Templates [<< {named} /Rename 1 >>] >>"),
+            &[1],
+            false,
+        ),
+        (
+            format!("<< /Templates [<< {named} /Fields 5 >>] >>"),
+            &[1],
+            false,
+        ),
+        (
+            "<< /Templates [<< /TRef << /Name (p) /X 1 >> >>] >>".to_owned(),
+            &[1],
+            false,
+        ),
+        // Which file it is in is not known, so that it is no page of the document.
+        (
+            format!("<< /Templates [<< /TRef << /Name (p) /F 5 >> >> {one}] >>"),
+            &[1],
+            false,
+        ),
+    ] {
+        let bytes = fdf_of(format!("/Pages [{pages}] /Status (ok)").as_bytes(), b"");
+        let file = FdfFile::read(&bytes).expect("it reads");
+        let read: Vec<usize> = file.pages.iter().map(|page| page.templates.len()).collect();
+        assert_eq!(read, templates, "{pages}");
+        let part = FormDataWarning::PartUnreadable {
+            what: "Pages".to_owned(),
+            field: String::new(),
+        };
+        let told = if is_all { vec![] } else { vec![part] };
+        assert_eq!(file.data.warnings, told, "{pages}");
+        assert_eq!(file.status.as_deref(), Some("ok"));
+        let again = FdfFile::read(&file.to_fdf()).expect("it reads");
+        assert_eq!(again.pages, file.pages, "{pages}");
+        // `read_fdf` has no place for a page.
+        let told = read_fdf(&bytes).expect("it reads").warnings;
+        assert!(told.iter().any(|it| it.to_string() == "Pages is not read"));
+    }
+    // What is not read of the fields of one is told as of those of the file.
+    let fields = "/Fields [<< /T (a) /X 1 /V (1) >> << /V (2) >>]";
+    let bytes = format!("/Pages [<< /Templates [<< {named} {fields} >>] >>]");
+    let file = FdfFile::read(&fdf_of(bytes.as_bytes(), b"")).expect("it reads");
+    let not_read = FormDataWarning::NotRead {
+        what: "X".to_owned(),
+        field: "a".to_owned(),
+    };
+    assert_eq!(file.data.warnings, [not_read, FormDataWarning::Unnamed]);
+    let value = FieldData {
+        name: "a".to_owned(),
+        value: text("1"),
+    };
+    assert_eq!(file.pages[0].templates[0].values, [value]);
+    assert_eq!((file.data.fields, file.fields), (vec![], vec![]));
+}
+
+/// A named page is what a button looks like, drawn as it is shown and once for all that it is
+/// the look of; `/AP` counts where both are there; and one that is not there is told of, and the
+/// button is as it was where that is the look it needs.
+#[test]
+fn a_button_looks_like_a_page() {
+    let form = with_templates();
+    let looks = raw_stream("/Type /XObject /Subtype /Form /BBox [0 0 9 9]", b"1 g");
+    let looks = [b"40 0 obj\n", &looks[..], b"\nendobj\n"].concat();
+    let page = |name: &str| format!("<< /Name ({name}) >>");
+    let of = |entries: &str| {
+        let file = whole(&format!("/Fields [<< {entries} >>]"), &looks);
+        let mut editor = form.editor();
+        let done = file.apply(&mut editor).expect(entries);
+        (done, saved(entries, &form, &editor))
+    };
+    let pages = format!(
+        "/APRef << /N {} /R {} /D {0} >>",
+        page("LEGAL"),
+        page("SEAL")
+    );
+    let (done, document) = of(&format!("/T (go) {pages}"));
+    assert_eq!((done.unplaced, done.unfit), (vec![], vec![]));
+    assert_eq!(done.changed, [ObjRef::new(10, 0)]);
+    let normal = at(&document, 10, "AP");
+    let (legal, down) = (drawn(&document, 10, "AP/N"), drawn(&document, 10, "AP/D"));
+    assert!(
+        legal.contains("1 0 0 rg 65 5 30 30 re f") && legal == down,
+        "{legal}"
+    );
+    assert!(drawn(&document, 10, "AP/R").contains("0 0 1 rg"));
+    let [first, last] = ["/N ", "/D "].map(|key| {
+        normal
+            .split_once(key)
+            .expect(key)
+            .1
+            .split_once(" 0")
+            .expect("a number")
+            .0
+    });
+    assert_eq!(first, last);
+    // It is turned as the page is, whose box it has.
+    let look: u32 = first.parse().expect("a number");
+    assert_eq!(at(&document, look, "BBox"), "[0 0 100 100]");
+    assert_eq!(at(&document, look, "Matrix"), "[0 -1 1 0 0 100]");
+    let picture = document
+        .page(0)
+        .expect("a page")
+        .render(&RenderOptions::default());
+    // The widget is 20 by 8 at (5, 5), and the square is at its lower left as the page is shown.
+    assert_eq!(pixel(&picture, 7, 93), (255, 0, 0));
+
+    let (done, document) = of(&format!("/T (go) /AP << /N 40 0 R >> {pages}"));
+    assert_eq!(done.unplaced, []);
+    assert_eq!(
+        (drawn(&document, 10, "AP/N"), at(&document, 10, "AP/R")),
+        ("1 g".into(), "null".into())
+    );
+
+    let lost = |name: &str, reason: PageError, page: &UnplacedPage| {
+        let place = PagePlace::Button {
+            field: "go".to_owned(),
+        };
+        assert_eq!(
+            (&page.name[..], &page.place, &page.reason),
+            (name.as_bytes(), &place, &reason)
+        );
+    };
+    // The others are there without one of them, and nothing is without the first.
+    let (done, document) = of(&format!(
+        "/T (go) /APRef << /N {} /D {} >>",
+        page("SEAL"),
+        page("NONE")
+    ));
+    let [no] = &done.unplaced[..] else {
+        panic!("{:?}", done.unplaced)
+    };
+    lost("NONE", PageError::NoSuchPage, no);
+    assert!(drawn(&document, 10, "AP/N").contains("0 0 1 rg"));
+    assert_eq!(at(&document, 10, "AP/D"), "null");
+    let elsewhere = "<< /Name (SEAL) /F (other.pdf) >>";
+    let (done, document) = of(&format!(
+        "/T (go) /F 6 /APRef << /N {elsewhere} /D {} >>",
+        page("SEAL")
+    ));
+    let [no] = &done.unplaced[..] else {
+        panic!("{:?}", done.unplaced)
+    };
+    let file = "other.pdf".to_owned();
+    lost("SEAL", PageError::NoSuchFile { file }, no);
+    assert_eq!(drawn(&document, 10, "AP/N"), "0.5 g 0 0 20 8 re f");
+    assert_eq!(at(&document, 10, "F"), "6");
+    // What is no button has no place for them.
+    let (done, _) = of(&format!("/T (total) {pages}"));
+    let unfit = UnfitEntry {
+        field: "total".to_owned(),
+        entry: FdfEntry::Looks,
+    };
+    assert_eq!((done.unfit, done.unplaced), (vec![unfit], vec![]));
+}
+
+/// A field that is to keep its name and cannot, since something else has it, takes what the file
+/// says of it under the name that it has on the page, and so does what it is beneath there; what
+/// is beside it takes it under the name that it kept.
+#[test]
+fn a_field_that_cannot_keep_its_name_takes_what_is_said_of_it() {
+    let place = "/Type /Annot /Subtype /Widget /F 4 /Rect [5 5 25 13]";
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /Names << /Templates << /Names [(T) 4 0 R] >> >> \
+         /AcroForm << /DA (/Helv 5 Tf 0 g) /DR << /Font << /Helv 7 0 R >> >> /Fields [5 0 R] \
+         >> >>"
+            .to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 100 100] >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /Resources << >> /Annots [6 0 R] >>".to_owned(),
+        // None of its fields is one of the form.
+        "<< /Type /Template /MediaBox [0 0 100 100] /Resources << >> /Annots [9 0 R 10 0 R] >>"
+            .to_owned(),
+        "<< /T (line) /Kids [6 0 R] >>".to_owned(),
+        format!("<< /Parent 5 0 R /T (count) /FT /Tx {place} >>"),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+        "<< /T (line) /Kids [9 0 R 10 0 R] >>".to_owned(),
+        format!(
+            "<< /Parent 8 0 R /T (count) /FT /Btn /AP << /N << /Off 11 0 R /Yes 11 0 R >> >> \
+             /AS /Off {place} >>"
+        ),
+        format!("<< /Parent 8 0 R /T (note) /FT /Tx {place} >>"),
+    ];
+    let mut objects: Vec<Vec<u8>> = objects.into_iter().map(String::into_bytes).collect();
+    let form = "/Type /XObject /Subtype /Form /BBox [0 0 20 8]";
+    objects.push(raw_stream(form, b"0.5 g 0 0 20 8 re f"));
+    let form = Document::open(raw_pdf(&objects)).expect("the form opens");
+    let file = whole(
+        "/Pages [<< /Templates [<< /TRef << /Name (T) >> /Rename false /Fields [50 0 R] >>] >>]",
+        b"50 0 obj\n<< /T (line) /SetFf 2 /Kids [<< /T (count) /V /Yes >> \
+          << /T (note) /V (so) >>] >>\nendobj\n",
+    );
+    let mut editor = form.editor();
+    let done = file.apply(&mut editor).expect("it is applied");
+    let [template] = &done.pages[0].templates[..] else {
+        panic!("{:?}", done.pages);
+    };
+    let moved: Vec<&str> = template.moved.iter().map(String::as_str).collect();
+    assert_eq!((&*template.prefix, moved), ("P2.T_0.", vec!["line.count"]));
+    assert_eq!(template.field_name("line.count"), "P2.T_0.line.count");
+    assert_eq!(done.missing, Vec::<String>::new());
+    let saved = saved("a form with a page", &form, &editor);
+    let fields = saved.form_fields();
+    let fields: Vec<_> = fields
+        .iter()
+        .map(|field| (field.name.as_str(), field.value.clone(), field.flags))
+        .collect();
+    let ticked = FieldValue::State("Yes".to_owned());
+    assert_eq!(
+        fields,
+        [
+            ("line.count", FieldValue::None, 2),
+            ("line.note", text("so"), 2),
+            ("P2.T_0.line.count", ticked, 2),
+        ]
+    );
+}
+
+/// A page is found by its name as text too, and in the document that the FDF file says it is
+/// for. One that cannot be made has all of the file refused, where an import has the rest of it.
+#[test]
+fn a_page_that_cannot_be_made_is_told() {
+    let form = with_templates();
+    let of = |page: &str| format!("/Pages [<< /Templates [<< /TRef << {page} >> >>] >>]");
+    for entries in [
+        of("/Name <E9>"),
+        of("/Name (LEGAL)"),
+        format!("/F (a.pdf) {}", of("/Name (SEAL) /F (a.pdf)")),
+        format!(
+            "/F << /FS /URL /F (http://a.org/a.pdf) >> {}",
+            of("/Name (SEAL) /F << /FS /URL /F (http://a.org/a.pdf) >>")
+        ),
+    ] {
+        let mut editor = form.editor();
+        let done = whole(&entries, b"").apply(&mut editor).expect(&entries);
+        assert_eq!((done.pages.len(), editor.page_count()), (1, 3), "{entries}");
+        saved(&entries, &form, &editor);
+    }
+
+    let fields = "/Fields [<< /T (item) /V (Pen) >> << /T (total) /V (3) >>]";
+    let made = "<< /TRef << /Name (SEAL) >> /Fields [<< /T (by) /V (Ada) >>] >>";
+    let file = |name: &str| PageError::NoSuchFile {
+        file: name.to_owned(),
+    };
+    for (template, name, reason) in [
+        ("/Name (NONE)", "NONE", PageError::NoSuchPage),
+        ("/Name (ORDER) /F (b.pdf)", "ORDER", file("b.pdf")),
+        // A path that is called as the URL of the document is.
+        (
+            "/Name (ORDER) /F (http://a.org/a.pdf)",
+            "ORDER",
+            file("http://a.org/a.pdf"),
+        ),
+    ] {
+        let file = whole(
+            &format!(
+                "/F << /FS /URL /F (http://a.org/a.pdf) >> /Pages [<< /Templates [<< /TRef << {template} >> {fields} >> \
+                 {made}] >> << /Templates [<< /TRef << {template} >> >>] >>]"
+            ),
+            b"",
+        );
+        let unplaced = |page: usize, no: &UnplacedPage| {
+            let place = PagePlace::Page { page, template: 0 };
+            assert_eq!(
+                (&no.name[..], &no.place, &no.reason),
+                (name.as_bytes(), &place, &reason)
+            );
+        };
+        let mut editor = form.editor();
+        match file.apply(&mut editor) {
+            Err(FdfRejection::Page(no)) => unplaced(0, &no),
+            done => panic!("{template}: {done:?}"),
+        }
+        assert!(!editor.is_dirty());
+
+        // The template that is there has the place that it has in the file, and a page that is
+        // left with none is not there.
+        let done = import_file(&mut editor, file);
+        let [first, second] = &done.unplaced[..] else {
+            panic!("{:?}", done.unplaced);
+        };
+        unplaced(0, first);
+        unplaced(1, second);
+        assert_eq!((done.pages.len(), editor.page_count()), (1, 3));
+        let [on_it] = &done.pages[0].templates[..] else {
+            panic!("{:?}", done.pages);
+        };
+        assert_eq!((on_it.index, &*on_it.prefix), (1, "P3.SEAL_1."));
+        // What the file has for the fields of the other is not for those of the document.
+        assert_eq!((done.missing, done.refused), (vec![], vec![]));
+        let saved = saved(template, &form, &editor);
+        let fields = saved.form_fields();
+        let value = |name: &str| {
+            fields
+                .iter()
+                .find(|field| field.name == name)
+                .map(|field| field.value.clone())
+        };
+        assert_eq!(value("total"), Some(FieldValue::None));
+        assert_eq!(value("P3.SEAL_1.by"), Some(text("Ada")));
+    }
+
+    // Under a name that is one of a field to fill in there can be none.
+    let mut editor = form.editor();
+    let rect = Rect {
+        x0: 5.0,
+        y0: 40.0,
+        x1: 25.0,
+        y1: 48.0,
+    };
+    let kind = NewFieldKind::Text {
+        page: 0,
+        rect,
+        value: None,
+        max_len: None,
+    };
+    editor
+        .add_field(&NewField::new("P3", kind))
+        .expect("a field is made");
+    let taken = editor.fields().len();
+    let file = whole(&of("/Name (SEAL)"), b"");
+    let no = file
+        .apply(&mut editor)
+        .expect_err("its fields have no place");
+    let reason = PageError::NameTaken {
+        field: "P3".to_owned(),
+    };
+    assert!(
+        matches!(&no, FdfRejection::Page(page) if page.reason == reason),
+        "{no:?}"
+    );
+    assert_eq!((editor.fields().len(), editor.page_count()), (taken, 2));
+
+    // A field that keeps its name is the one that the document has, which is read-only: one that
+    // is made for the page is not until the page is there.
+    for (rename, is_refused) in [("true", false), ("false", true)] {
+        let page = format!(
+            "<< /TRef << /Name (ORDER) >> /Rename {rename} /Fields [<< /T (item) /V (Pen) >>] >>"
+        );
+        let bytes = fdf_of(
+            format!("/Pages [<< /Templates [{page}] >>]").as_bytes(),
+            b"",
+        );
+        let file = FdfFile::read(&bytes).expect("it reads");
+        let done = file.apply(&mut form.editor());
+        let no = FillRejection {
+            field: "item".to_owned(),
+            reason: FillError::ValueRefused,
+        };
+        match done {
+            Ok(done) => assert!(!is_refused && done.filled.len() == 1, "{rename}"),
+            Err(refused) => {
+                assert!(is_refused, "{rename}");
+                assert_eq!(refused, FdfRejection::Field(no));
+            }
+        }
+        let done = import_file(&mut form.editor(), file);
+        assert_eq!((done.filled.len(), done.refused.len()), (1, 0), "{rename}");
+    }
+
+    // A value for a field that the template has not, whatever the document has by that name.
+    for (template, name) in [("SEAL", "P3.SEAL_0.total"), ("LEGAL", "total")] {
+        let file = whole(&format!("/Pages [<< /Templates [<< /TRef << /Name ({template}) >> /Fields [<< /T (total) /V (3) >>] >>] >>]"), b"");
+        let mut editor = form.editor();
+        let field = name.to_owned();
+        let no = FillRejection {
+            field,
+            reason: FillError::NoSuchField,
+        };
+        assert_eq!(file.apply(&mut editor), Err(FdfRejection::Field(no)));
+        let done = import_file(&mut editor, file);
+        assert_eq!(
+            (&done.missing[..], done.filled.len(), done.pages.len()),
+            (&[name.to_owned()][..], 0, 1)
+        );
+    }
+}
+
+/// The entries of the FDF dictionary and of what is in it, each by its table.
+const TABLES: [(u32, &str); 7] = [
+    (
+        243,
+        "F ID Fields Status Pages Encoding Annots Differences Target EmbeddedFDFs JavaScript",
+    ),
+    (245, "Before After AfterPermsReady Doc"),
+    (
+        246,
+        "Kids T V Ff SetFf ClrFf F SetF ClrF AP APRef IF Opt A AA RV",
+    ),
+    (247, "SW S A FB"),
+    (248, "Templates Info"),
+    (249, "TRef Fields Rename"),
+    (250, "Name F"),
+];
+
+/// Every entry that the tables have is read, but for the annotations, which are told; and what
+/// each says of the form is so once the file is applied.
+#[test]
+fn every_key_reads_and_applies() {
+    let form = with_templates();
+    let look = raw_stream("/Type /XObject /Subtype /Form /BBox [0 0 9 9]", b"1 g");
+    let objects = [
+        b"40 0 obj\n",
+        &look[..],
+        b"\nendobj\n43 0 obj\n<< /S /Named /N /NextPage >>\nendobj\n",
+        &embedded(51, b"an update"),
+    ]
+    .concat();
+    let next = "<</S /Named/N /NextPage>>";
+    // What a file has for the fields of a document, and what it has pages for go in two.
+    let of_fields = "/F (form.pdf) /ID [(one) (two)] /Encoding /utf_8 /Status (Done) \
+        /Target (top) /Differences 51 0 R /EmbeddedFDFs [(more.fdf)] /JavaScript << \
+        /Before (b) /After (a) /AfterPermsReady (p) /Doc [(name) (var x;)] >> /Fields [\
+        << /T (go) /SetFf 2 /ClrFf 1 /SetF 2 /ClrF 4 /AP << /N 40 0 R /R 40 0 R /D 40 0 R >> \
+        /IF << /SW /B /S /A /A [0 1] /FB true >> /A 43 0 R /AA << /E 43 0 R >> >> \
+        << /T (press) /Ff 65537 /F 6 /APRef << /N << /Name (SEAL) /F (form.pdf) >> \
+        /R << /Name (LEGAL) >> /D << /Name (ORDER) >> >> >> \
+        << /T (size) /Opt [(L) (XL)] /V (XL) >> \
+        << /T (line) /Kids [<< /T (count) /SetFf 33554432 /RV (<p>so</p>) /V (so) >>] >>]";
+    let of_pages = "/Pages [<< /Templates [<< /TRef << /Name (SEAL) /F (form.pdf) >> \
+        /Fields [<< /T (by) /V (Ada) >>] >> << /TRef << /Name (ORDER) >> /Rename false \
+        /Fields [<< /T (total) /V (9) >>] >>] /Info << /About (it) >> >>] /F (form.pdf)";
+    let annotations = "/Annots [] ";
+    let all = [of_fields, of_pages, annotations].concat();
+    for (table, keys) in TABLES {
+        for key in keys.split(' ') {
+            assert!(all.contains(&format!("/{key} ")), "Table {table}, {key}");
+        }
+    }
+    let told = FdfFile::read(&fdf_of(annotations.as_bytes(), b"")).expect("it reads");
+    let not_read = FormDataWarning::NotRead {
+        what: "Annots".to_owned(),
+        field: String::new(),
+    };
+    assert_eq!(told.data.warnings, [not_read]);
+
+    let file = whole(of_fields, &objects);
+    assert_eq!(file.data.source.as_deref(), Some("form.pdf"));
+    assert_eq!(file.id, Some([b"one".to_vec(), b"two".to_vec()]));
+    let said = [
+        &file.status,
+        &file.target,
+        &file.scripts.before,
+        &file.scripts.after,
+    ];
+    let said = said.map(|said| said.as_deref().unwrap_or_default());
+    assert_eq!(said, ["Done", "top", "b", "a"]);
+    assert_eq!(file.scripts.after_permissions.as_deref(), Some("p"));
+    let update = file
+        .differences
+        .as_ref()
+        .map(|update| update.read().expect("it is read"));
+    assert_eq!(update.as_deref(), Some(&b"an update"[..]));
+    assert_eq!(file.embedded, [FdfNamedFile::new("more.fdf")]);
+    let mut editor = form.editor();
+    let done = file.apply(&mut editor).expect("it is applied");
+    assert_eq!(
+        (done.missing, done.unfit, done.unplaced),
+        (vec![], vec![], vec![])
+    );
+    let document = saved("a form with all that a file says", &form, &editor);
+    assert_eq!(
+        scripts(&document),
+        [("name".to_owned(), "var x;".to_owned())]
+    );
+    for (number, path, value) in [
+        (10, "Ff", "65538"),
+        (10, "F", "2"),
+        (10, "MK/IF", "<</SW /B/S /A/A [0 1]/FB true>>"),
+        (10, "A", next),
+        (10, "AA/E", next),
+        (18, "Ff", "65537"),
+        (18, "F", "6"),
+        (17, "Opt", "[(L) (XL)]"),
+        (17, "V", "(XL)"),
+        (16, "Ff", "33554432"),
+        (16, "V", "(so)"),
+        (16, "RV", "(<p>so</p>)"),
+        (15, "Ff", "null"),
+    ] {
+        assert_eq!(at(&document, number, path), value, "{number}, {path}");
+    }
+    for (number, path, content) in [
+        (10, "AP/N", "1 g"),
+        (10, "AP/R", "1 g"),
+        (10, "AP/D", "1 g"),
+        (18, "AP/N", "0 0 1 rg"),
+        (18, "AP/R", "1 0 0 rg"),
+        (18, "AP/D", "0 1 0 rg"),
+    ] {
+        let drawn = drawn(&document, number, path);
+        assert!(drawn.contains(content), "{number}, {path}: {drawn}");
+    }
+
+    let file = whole(of_pages, &objects);
+    assert!(file.pages[0].info.is_some());
+    let mut editor = form.editor();
+    let done = file.apply(&mut editor).expect("it is applied");
+    assert_eq!(
+        (done.missing, done.unfit, done.unplaced),
+        (vec![], vec![], vec![])
+    );
+    let document = saved("a form with the pages of a file", &form, &editor);
+    assert_eq!(document.page_count(), 3);
+    let fields = document.form_fields();
+    let values = values(&fields);
+    assert_eq!(values.last(), Some(&("P3.SEAL_0.by", text("Ada"))));
+    assert!(values.contains(&("total", text("9"))));
+    let item = fields.iter().find(|field| field.name == "item");
+    assert_eq!(item.map(|item| item.widgets.len()), Some(2));
 }
 
 /// What a submission of the form sends as FDF (12.7.5.2) reads as all that it says, and goes

@@ -38,6 +38,8 @@ pub(crate) struct Beside {
     pub(super) source: Option<Vec<u8>>,
     /// Entries of the FDF dictionary (Table 243).
     pub(crate) entries: Vec<u8>,
+    /// Whether those are pages among them.
+    pub(super) has_pages: bool,
     /// The version that all of this is of, where it is later than the header's (Table 242).
     version: Option<(u8, u8)>,
     /// What stands in each object, from [`FIRST`].
