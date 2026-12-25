@@ -60,6 +60,7 @@
 //! ordinary book right and every negative margin wrong, and a negative margin
 //! is what a book uses to pull a drop cap up.
 
+mod borders;
 mod parts;
 mod placing;
 
@@ -89,7 +90,7 @@ use crate::metrics::{
 };
 use crate::part::{Band, NotInParts, Part};
 use crate::style::{clamp_size, consume, Consumed};
-use crate::table::{self, CellWidths, Edge, Grid, GroupKind, Origin, Slot, TableBox};
+use crate::table::{self, CellWidths, Grid, GroupKind, Slot, TableBox};
 use crate::text::{self, Collapser};
 use crate::uax14;
 use crate::unicode;
@@ -97,6 +98,7 @@ use crate::{
     BoxFragment, BoxNode, Budget, Content, Decoration, Embedding, EmbeddingKind, Intrinsic,
     Justified, Limits, Options, Refusal, TextRun, Warning,
 };
+use borders::Lines;
 pub(crate) use parts::{tell, Rows};
 use parts::{Parts, Seen};
 use placing::{Anchor, Placing};
@@ -699,6 +701,8 @@ struct Ruled<'t> {
     grid: &'t Grid,
     /// Every row, in the order they are drawn in.
     rows_of: &'t [(usize, usize)],
+    /// [`borders::solid_rows`], or every row where nothing turns on it.
+    solid: &'t [bool],
     columns: &'t [f64],
     /// The left edge of each.
     lefts: &'t [f64],
@@ -725,6 +729,11 @@ impl Ruled<'_> {
             .iter()
             .sum::<f64>()
             + (slot.columns.saturating_sub(1)) as f64 * self.hspacing
+    }
+
+    /// Whether there is something in one of the rows of a band.
+    fn is_solid(&self, (from, to): (usize, usize)) -> bool {
+        self.solid[from..to].contains(&true)
     }
 }
 
@@ -2246,7 +2255,7 @@ impl<M: Metrics> Builder<'_, M> {
     /// measured in stack against ([`crate::limits::MAX_BOX_DEPTH`]).
     #[inline(never)]
     fn style_of_block(&mut self, node: &BoxNode, containing: f64) -> Option<Box<Consumed>> {
-        let mut style = Box::new(consume(&node.style));
+        let mut style = Box::new(self.style_of(node));
         match self.holder.take() {
             Some(Holder::Wide(containing)) => style.percentages_of(containing),
             Some(Holder::Unknown) if self.measured.is_none() => style.percentages_unknown(),
@@ -4272,8 +4281,26 @@ impl<M: Metrics> Builder<'_, M> {
     /// `node`'s style, as it counts for the width of the flow where that is what it
     /// is laid out to find.
     fn consumed(&self, node: &BoxNode) -> Consumed {
-        let mut style = consume(&node.style);
+        let mut style = self.style_of(node);
         self.as_measured(node, &mut style);
+        style
+    }
+
+    /// `node`'s style as the box has it that it is laid out as.
+    ///
+    /// A table whose borders are one has no border of its own and no padding (CSS 2.2
+    /// §17.6.2): what it states is among what meets at the edges of its cells
+    /// ([`Lines`]), and is its box's to draw where there is no cell.
+    fn style_of(&self, node: &BoxNode) -> Consumed {
+        let mut style = consume(&node.style);
+        if style.is_table() && style.border_collapse == BorderCollapse::Collapse {
+            // Cells that this part of it does not have are on the pages that are done.
+            let goes_on = self.is_in_parts(node) && self.mark().is_some();
+            if goes_on || table::has_cells(node) {
+                style.border_width = Sides::all(0.0);
+                style.padding = Sides::all(LengthPercentage::ZERO);
+            }
+        }
         style
     }
 
@@ -4487,7 +4514,7 @@ impl<M: Metrics> Builder<'_, M> {
         block: usize,
         edges: (f64, f64),
     ) -> Result<(), Refusal> {
-        let tree = table::generate(node);
+        let mut tree = table::generate(node);
         for step in table::Step::ALL {
             for _ in 0..tree.generated.count(step) {
                 self.budget.spend_box()?;
@@ -4539,6 +4566,18 @@ impl<M: Metrics> Builder<'_, M> {
         // thousand slots.
         self.budget
             .spend_layout(grid.rows.saturating_mul(grid.columns))?;
+        // A cell that a row has none for shows where the borders are one, whose lines go
+        // round it as round the others, and where a column has a ground, which goes on
+        // under it.
+        let collapsing = style.border_collapse == BorderCollapse::Collapse;
+        let solid = match collapsing || tree.columns.iter().any(table::ColumnBox::has_ground) {
+            true => {
+                let solid = borders::solid_rows(&tree, &grid, &rows_of);
+                grid.fill(&mut tree, node, &rows_of, &solid);
+                solid
+            }
+            false => vec![true; grid.rows],
+        };
         let mut occupancy = vec![vec![None; grid.columns]; grid.rows];
         for (at, slot) in grid.slots.iter().enumerate() {
             for row in occupancy.iter_mut().skip(slot.top).take(slot.rows) {
@@ -4554,7 +4593,6 @@ impl<M: Metrics> Builder<'_, M> {
         // §17.6.1 says to ignore them in the separated one. A background
         // **image** on one is not painted, and is the one thing named.
         let mut declared: Vec<Option<f64>> = vec![None; grid.columns];
-        let collapsing = style.border_collapse == BorderCollapse::Collapse;
         for (at, width) in declared.iter_mut().enumerate() {
             let Some(column) = tree.columns.get(at) else {
                 break;
@@ -4598,20 +4636,27 @@ impl<M: Metrics> Builder<'_, M> {
         let has_again = [has_again[0] && ends.header > 0, has_again[1]];
 
         // §17.6.2, before anything is measured.
-        let collapsed =
-            |slots, over| collapsed_borders(node, &tree, &grid, &occupancy, &rows_of, slots, over);
+        let lines = Lines {
+            table: node,
+            tree: &tree,
+            grid: &grid,
+            occupancy: &occupancy,
+            rows_of: &rows_of,
+            solid: &solid,
+        };
         let mut borders: Vec<Option<Collapsed>> = match collapsing {
-            true => collapsed(0..grid.slots.len(), None)
-                .into_iter()
-                .map(Some)
-                .collect(),
+            true => {
+                let all = lines.around(0..grid.slots.len(), None);
+                all.into_iter().map(Some).collect()
+            }
             false => vec![None; grid.slots.len()],
         };
         let foot = grid.slots_of(ends.footer..grid.rows);
         let is_there_again = has_again[1] && fixed_layout && self.aside == 0;
-        let mut under_first = match collapsing && is_there_again {
-            true => collapsed(foot.clone(), Some((ends.footer, ends.header))),
-            false => Vec::new(),
+        let first = (ends.header..ends.footer).find(|row| solid[*row]);
+        let mut under_first = match first.filter(|_| collapsing && is_there_again) {
+            Some(first) => lines.around(foot.clone(), Some((ends.footer, first))),
+            None => Vec::new(),
         };
         if let Some(mark) = mark {
             for (own, first) in borders.iter_mut().zip(&mark.borders[0]) {
@@ -4761,6 +4806,7 @@ impl<M: Metrics> Builder<'_, M> {
             tree: &tree,
             grid: &grid,
             rows_of: &rows_of,
+            solid: &solid,
             columns: &columns,
             lefts: &lefts,
             left: content_x,
@@ -6485,7 +6531,7 @@ impl<M: Metrics> Builder<'_, M> {
                 continue;
             };
             self.budget.spend_box()?;
-            let mut record = decorate(
+            let mut record = layer(
                 row_node,
                 table.left + hspacing,
                 (table.width - 2.0 * hspacing).max(0.0),
@@ -6591,9 +6637,8 @@ impl<M: Metrics> Builder<'_, M> {
 
     /// One of §17.5.1's layers over one cell's area — `(x, width, top,
     /// height)`, the top relative to the band — as a spacer and a record that
-    /// paints the box's background colour and nothing else: a column's or a
-    /// row group's border is §17.6.2.1's (collapsing) or ignored (§17.6.1,
-    /// separated). Whether anything was painted.
+    /// paints the box's background colour and nothing else. Whether anything
+    /// was painted.
     fn background_layer(
         &mut self,
         node: &BoxNode,
@@ -6606,8 +6651,7 @@ impl<M: Metrics> Builder<'_, M> {
             return Ok(false);
         }
         self.budget.spend_box()?;
-        let mut record = decorate(node, x, width);
-        record.border_width = Sides::all(0.0);
+        let mut record = layer(node, x, width);
         record.paint = None;
         record.painted = true;
         let spacer = items.len();
@@ -6625,7 +6669,7 @@ impl<M: Metrics> Builder<'_, M> {
     /// A block record for a box this module lays out itself — a row or a row
     /// group, neither of which goes through [`Builder::block`].
     fn record(&mut self, node: &BoxNode, x: f64, width: f64) -> usize {
-        let mut record = decorate(node, x, width);
+        let mut record = layer(node, x, width);
         record.order = Some(self.order());
         let index = self.flow.blocks.len();
         self.flow.blocks.push(record);
@@ -7932,7 +7976,7 @@ impl<M: Metrics> math::Host for Builder<'_, M> {
     }
 
     fn boxed(&mut self, node: &BoxNode, depth: usize) -> Result<math::Boxed, Refusal> {
-        let mut style = Box::new(consume(&node.style));
+        let mut style = Box::new(self.style_of(node));
         style.measured(true, matches!(node.content, Content::Replaced(_)));
         let width = self.float_width(node, &style, MAX_MEASURE, depth, false, None)?;
         // What is inside a formula that is kept is kept with it.
@@ -8228,13 +8272,26 @@ enum Written<'n> {
 
 /// One box's decorations, as a record with no items in it yet.
 fn decorate(node: &BoxNode, x: f64, width: f64) -> BlockRecord {
-    let style = consume(&node.style);
+    decorated(node, &consume(&node.style), x, width)
+}
+
+/// The same of a row, a row group, a column or a column group: a layer of a table under
+/// its cells (CSS 2.2 §17.5.1), which has no border. Where borders are one it is the
+/// cells' to draw (§17.6.2), and where each cell has its own the others have none
+/// (§17.6.1).
+fn layer(node: &BoxNode, x: f64, width: f64) -> BlockRecord {
+    let mut style = consume(&node.style);
+    style.border_width = Sides::all(0.0);
+    decorated(node, &style, x, width)
+}
+
+fn decorated(node: &BoxNode, style: &Consumed, x: f64, width: f64) -> BlockRecord {
     let painted = style.background_color.a != 0
         || style.border_width.top > 0.0
         || style.border_width.right > 0.0
         || style.border_width.bottom > 0.0
         || style.border_width.left > 0.0
-        || draws_beyond_its_border(&style);
+        || draws_beyond_its_border(style);
     BlockRecord {
         x,
         width,
@@ -8436,259 +8493,6 @@ fn draws_beyond_its_border(style: &Consumed) -> bool {
             || paint.image.is_some()
             || !paint.shadows.is_empty()
     })
-}
-
-/// One box's **specified** border on one side, for §17.6.2.1.
-///
-/// Specified and not used, which is [`Edge::width`]'s whole note: §8.5.3 makes
-/// a `hidden` border's used width zero, and §17.6.2.1's first rule is that a
-/// `hidden` border beats every other. A build that collapsed used widths would
-/// find `hidden` at zero, lose on width, and draw the border the author hid.
-fn specified_edge(node: &BoxNode, side: Side, origin: Origin) -> Edge {
-    Edge {
-        style: node.style.border_style.get(side),
-        width: node.style.border_width.get(side).max(0.0),
-        color: node.style.border_color.get(side),
-        origin,
-    }
-}
-
-/// The collapsed border of every cell, CSS 2.2 §17.6.2.
-///
-/// Each of the four sides of each cell is a grid line, and every box that
-/// touches that line brings a border to it: the two cells on either side, their
-/// rows, their row groups, the columns, the column groups and the table.
-/// [`table::collapse`] then applies §17.6.2.1's five rules to the set.
-///
-/// **Half the resolved width at an inner line and the whole of it at an outer
-/// one.** §17.6.2 centres a collapsed border on the grid line, which would put
-/// half the table's outermost border outside the table box; this build keeps
-/// that half inside. The ink is the same width either way and the table is half
-/// a border narrower than a browser's, which is the divergence and is named in
-/// `docs/features/epub.md`'s refusal table.
-///
-/// Of the cells in `slots`. `over` has the row at its first number have the one at its
-/// second over it, in place of the row before it.
-fn collapsed_borders(
-    table: &BoxNode,
-    tree: &TableBox<'_>,
-    grid: &Grid,
-    occupancy: &[Vec<Option<usize>>],
-    rows_of: &[(usize, usize)],
-    slots: Range<usize>,
-    over: Option<(usize, usize)>,
-) -> Vec<Collapsed> {
-    let over = |row: usize| match over {
-        Some((under, over)) if under == row => Some(over),
-        _ => row.checked_sub(1),
-    };
-    let row_node = |grid_row: usize| -> Option<&BoxNode> {
-        rows_of
-            .get(grid_row)
-            .and_then(|(group, row)| tree.groups[*group].rows[*row].node)
-    };
-    let group_node = |grid_row: usize| -> Option<&BoxNode> {
-        rows_of
-            .get(grid_row)
-            .and_then(|(group, _)| tree.groups[*group].node)
-    };
-    let group_of = |grid_row: usize| rows_of.get(grid_row).map(|(group, _)| *group);
-    let column_nodes = |column: usize| -> (Option<&BoxNode>, Option<&BoxNode>) {
-        match tree.columns.get(column) {
-            Some(box_) => (box_.node, box_.group),
-            None => (None, None),
-        }
-    };
-    let mut out = Vec::with_capacity(slots.len());
-    for slot in &grid.slots[slots] {
-        let mut edges: [Vec<Edge>; 4] = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
-        let cell = |at: usize| -> &BoxNode {
-            let slot = &grid.slots[at];
-            tree.groups[slot.group].rows[slot.row].cells[slot.cell]
-                .content
-                .node()
-        };
-        let me = tree.groups[slot.group].rows[slot.row].cells[slot.cell]
-            .content
-            .node();
-        let last_row = slot.top + slot.rows;
-        let last_column = slot.left + slot.columns;
-
-        // Top.
-        edges[0].push(specified_edge(me, Side::Top, Origin::Cell));
-        if let Some(node) = row_node(slot.top) {
-            edges[0].push(specified_edge(node, Side::Top, Origin::Row));
-        }
-        let above = over(slot.top);
-        if let Some(above) = above {
-            for cell_above in occupancy[above]
-                .iter()
-                .take(last_column)
-                .skip(slot.left)
-                .flatten()
-            {
-                edges[0].push(specified_edge(
-                    cell(*cell_above),
-                    Side::Bottom,
-                    Origin::Cell,
-                ));
-            }
-            if let Some(node) = row_node(above) {
-                edges[0].push(specified_edge(node, Side::Bottom, Origin::Row));
-            }
-        } else {
-            edges[0].push(specified_edge(table, Side::Top, Origin::Table));
-            for column in slot.left..last_column {
-                let (col, group) = column_nodes(column);
-                if let Some(node) = col {
-                    edges[0].push(specified_edge(node, Side::Top, Origin::Column));
-                }
-                if let Some(node) = group {
-                    edges[0].push(specified_edge(node, Side::Top, Origin::ColumnGroup));
-                }
-            }
-        }
-        if group_of(slot.top) != above.and_then(group_of) {
-            if let Some(node) = group_node(slot.top) {
-                edges[0].push(specified_edge(node, Side::Top, Origin::RowGroup));
-            }
-            if let Some(node) = above.and_then(group_node) {
-                edges[0].push(specified_edge(node, Side::Bottom, Origin::RowGroup));
-            }
-        }
-
-        // Bottom.
-        edges[2].push(specified_edge(me, Side::Bottom, Origin::Cell));
-        if let Some(node) = row_node(last_row - 1) {
-            edges[2].push(specified_edge(node, Side::Bottom, Origin::Row));
-        }
-        if last_row >= grid.rows {
-            edges[2].push(specified_edge(table, Side::Bottom, Origin::Table));
-            for column in slot.left..last_column {
-                let (col, group) = column_nodes(column);
-                if let Some(node) = col {
-                    edges[2].push(specified_edge(node, Side::Bottom, Origin::Column));
-                }
-                if let Some(node) = group {
-                    edges[2].push(specified_edge(node, Side::Bottom, Origin::ColumnGroup));
-                }
-            }
-        } else {
-            for below in occupancy[last_row]
-                .iter()
-                .take(last_column)
-                .skip(slot.left)
-                .flatten()
-            {
-                edges[2].push(specified_edge(cell(*below), Side::Top, Origin::Cell));
-            }
-            if let Some(node) = row_node(last_row) {
-                edges[2].push(specified_edge(node, Side::Top, Origin::Row));
-            }
-        }
-        if group_of(last_row.saturating_sub(1)) != group_of(last_row) {
-            if let Some(node) = group_node(last_row - 1) {
-                edges[2].push(specified_edge(node, Side::Bottom, Origin::RowGroup));
-            }
-            if let Some(node) = group_node(last_row) {
-                edges[2].push(specified_edge(node, Side::Top, Origin::RowGroup));
-            }
-        }
-
-        // Left.
-        edges[3].push(specified_edge(me, Side::Left, Origin::Cell));
-        let (col, colgroup) = column_nodes(slot.left);
-        if let Some(node) = col {
-            edges[3].push(specified_edge(node, Side::Left, Origin::Column));
-        }
-        if let Some(node) = colgroup {
-            edges[3].push(specified_edge(node, Side::Left, Origin::ColumnGroup));
-        }
-        if slot.left == 0 {
-            edges[3].push(specified_edge(table, Side::Left, Origin::Table));
-            for row in slot.top..last_row {
-                if let Some(node) = row_node(row) {
-                    edges[3].push(specified_edge(node, Side::Left, Origin::Row));
-                }
-                if let Some(node) = group_node(row) {
-                    edges[3].push(specified_edge(node, Side::Left, Origin::RowGroup));
-                }
-            }
-        } else {
-            for row in occupancy.iter().take(last_row).skip(slot.top) {
-                if let Some(left) = row[slot.left - 1] {
-                    edges[3].push(specified_edge(cell(left), Side::Right, Origin::Cell));
-                }
-            }
-            let (col, colgroup) = column_nodes(slot.left - 1);
-            if let Some(node) = col {
-                edges[3].push(specified_edge(node, Side::Right, Origin::Column));
-            }
-            if let Some(node) = colgroup {
-                edges[3].push(specified_edge(node, Side::Right, Origin::ColumnGroup));
-            }
-        }
-
-        // Right.
-        edges[1].push(specified_edge(me, Side::Right, Origin::Cell));
-        let (col, colgroup) = column_nodes(last_column - 1);
-        if let Some(node) = col {
-            edges[1].push(specified_edge(node, Side::Right, Origin::Column));
-        }
-        if let Some(node) = colgroup {
-            edges[1].push(specified_edge(node, Side::Right, Origin::ColumnGroup));
-        }
-        if last_column >= grid.columns {
-            edges[1].push(specified_edge(table, Side::Right, Origin::Table));
-            for row in slot.top..last_row {
-                if let Some(node) = row_node(row) {
-                    edges[1].push(specified_edge(node, Side::Right, Origin::Row));
-                }
-                if let Some(node) = group_node(row) {
-                    edges[1].push(specified_edge(node, Side::Right, Origin::RowGroup));
-                }
-            }
-        } else {
-            for row in occupancy.iter().take(last_row).skip(slot.top) {
-                if let Some(right) = row[last_column] {
-                    edges[1].push(specified_edge(cell(right), Side::Left, Origin::Cell));
-                }
-            }
-            let (col, colgroup) = column_nodes(last_column);
-            if let Some(node) = col {
-                edges[1].push(specified_edge(node, Side::Left, Origin::Column));
-            }
-            if let Some(node) = colgroup {
-                edges[1].push(specified_edge(node, Side::Left, Origin::ColumnGroup));
-            }
-        }
-
-        let outer = [
-            slot.top == 0,
-            last_column >= grid.columns,
-            last_row >= grid.rows,
-            slot.left == 0,
-        ];
-        let mut width = Sides::all(0.0);
-        let mut style = Sides::all(BorderStyle::None);
-        let mut color = Sides::all(Color::BLACK);
-        for (index, side) in [Side::Top, Side::Right, Side::Bottom, Side::Left]
-            .into_iter()
-            .enumerate()
-        {
-            let won = table::collapse(&edges[index]);
-            let used = won.used_width();
-            width.set(side, if outer[index] { used } else { used / 2.0 });
-            style.set(side, won.style);
-            color.set(side, won.color);
-        }
-        out.push(Collapsed {
-            width,
-            style,
-            color,
-        });
-    }
-    out
 }
 
 /// `css-flexbox-1` §4: a flex container's items, and its children that are none, each with

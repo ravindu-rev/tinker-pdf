@@ -297,6 +297,21 @@ one or one that holds a picture that is a block, is at the top of its row: the
 section has the foot of its content on the baseline, which would set the words
 beside a picture down at the picture's foot.
 
+**Where a table's borders are one, each line of it is drawn once**
+(`border-collapse: collapse`, CSS 2.2 §17.6.2). What is drawn at a line is what
+wins of all that is stated there: by the cells on both sides, by their rows and
+row groups, by the columns and column groups that end at it, and by the table at
+the lines round all of it. Of two borders that differ in nothing but their
+colour it is the one on the left, or over the other. The cells draw it, half
+each of a line between two and the whole of one that is round the table, of
+which the section has half outside the table's box. So the table's own box has
+no border and no padding, but for a table with no cell in it. A cell that a row
+has none for has the lines round it, and the ground of its column under it, as
+an empty one does (§17.5.1). A row with nothing in it has no height, and the
+lines over it and under it are one line. Where borders are apart (`separate`),
+those that a row, a row group, a column or a column group states are ignored
+(§17.6.1).
+
 **A table's header and footer are on each page that it is on**, where their row
 groups have `break-inside: avoid` and are no higher than a quarter of the page,
 with the spacing round them and the table's own edge (`css-tables-3` §6.2): the

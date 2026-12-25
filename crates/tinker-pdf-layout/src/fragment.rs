@@ -1025,7 +1025,8 @@ fn text_of(page: Page) -> Page {
 
 /// What a part of a table that goes on comes to: its `pages`, of which those from `first`
 /// on are done, and where the next one goes on. It keeps every row that something is not
-/// done of, and the band over them, whose borders are theirs too.
+/// done of, and from the last band over them on that there is something in, whose borders
+/// are theirs too.
 #[allow(clippy::too_many_arguments)]
 fn goes_on_from(
     flow: &Flow,
@@ -1055,7 +1056,8 @@ fn goes_on_from(
             unfinished = band.map_or(unfinished, |band| unfinished.min(band));
         }
     }
-    let keep = unfinished.saturating_sub(1);
+    let mut over = rows.bands.iter().take(unfinished);
+    let keep = over.rposition(|band| band.solid).unwrap_or(0);
     let mut clamped = from.is_some_and(|mark| mark.clamped);
     for band in &rows.bands[..keep] {
         tell(&mut warnings, &band.warnings);

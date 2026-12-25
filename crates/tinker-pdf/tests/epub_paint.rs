@@ -1137,6 +1137,61 @@ fn a_translucent_border_is_painted_once_at_its_corners() {
     }
 }
 
+/// **A line round a table whose borders are one is painted once** (CSS 2.2
+/// §17.6.2), whether the table states it, its row group or its rows, and a cell
+/// that a row has none for has its own like the others. Where borders are apart, a
+/// row and a row group have none (§17.6.1).
+///
+/// The table is 200 pixels wide with its lines, and what its padding would be is
+/// inside its cells.
+#[test]
+fn a_line_of_a_collapsed_table_is_painted_once() {
+    let rows = "<table><tbody><tr><td></td><td></td></tr><tr><td></td></tr></tbody></table>";
+    let style = |model: &str, of: &str| {
+        format!(
+            "table {{ border-collapse: {model}; width: 200px; padding: 20px }} \
+             td {{ height: 30px; padding: 0 }} \
+             {of} {{ border: 10px solid rgba(255, 0, 0, 0.5) }}"
+        )
+    };
+    // Rows have a line between them as well, ten pixels high.
+    for (of, between) in [("table", 0.0), ("tbody", 0.0), ("tr", 10.0)] {
+        let doc = open(&style("collapse", of), rows);
+        let foot = 80.0 + between;
+        let side = rgb_at(&doc, 100.0, 5.0);
+        assert!((126..=128).contains(&side[1]), "{of}: {side:?}");
+        let mut line = vec![
+            (3.0, 7.0),
+            (197.0, 7.0),
+            (5.0, 25.0),
+            (195.0, 25.0),
+            (5.0, foot - 25.0),
+            (195.0, foot - 25.0),
+            (50.0, foot - 5.0),
+            (150.0, foot - 5.0),
+            (195.0, foot - 5.0),
+        ];
+        if between > 0.0 {
+            line.extend([(5.0, 43.0), (50.0, 43.0), (50.0, 47.0), (150.0, 47.0)]);
+        }
+        for (x, y) in line {
+            assert_eq!(rgb_at(&doc, x, y), side, "{of} at {x}, {y}");
+        }
+        for (x, y) in [
+            (35.0, 35.0),
+            (100.0, 25.0),
+            (150.0, foot - 25.0),
+            (205.0, 25.0),
+            (100.0, foot + 5.0),
+        ] {
+            assert_eq!(rgb_at(&doc, x, y), [255; 3], "{of} at {x}, {y}");
+        }
+    }
+
+    let apart = open(&style("separate", "tr, tbody"), rows);
+    assert!(inks(&apart).iter().all(|ink| ink.colour != PAINTED));
+}
+
 /// **A side in a clear colour paints nothing, and the side beside it ends
 /// where the two meet**: a box of no size whose one side is seen is a
 /// triangle, which is how a sheet draws one.

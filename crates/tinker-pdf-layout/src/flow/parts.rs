@@ -276,7 +276,8 @@ impl<'a, M: Metrics> Builder<'a, M> {
     /// The last row is the last child of its group as far as a stylesheet can see, until
     /// another is given, and what a cell spans goes on into rows that are not there yet. A
     /// collapsed border is that of the rows on both sides of it, so there the band over
-    /// one that is not certain is not certain either.
+    /// one that is not certain is not certain either, nor is any that has only bands with
+    /// nothing in them between it and that ([`Ruled::solid`]).
     fn certain_bands(
         &self,
         table: &Ruled<'_>,
@@ -297,7 +298,10 @@ impl<'a, M: Metrics> Builder<'a, M> {
             bands.partition_point(|band| band.1 <= row).min(last)
         });
         match collapsing {
-            true => unfinished.saturating_sub(1),
+            true => {
+                let mut over = bands.iter().take(unfinished);
+                over.rposition(|band| table.is_solid(*band)).unwrap_or(0)
+            }
             false => unfinished,
         }
     }
@@ -349,6 +353,7 @@ impl<'a, M: Metrics> Builder<'a, M> {
                 y: *y,
                 top: set.tops[from],
                 order: order_of(from).unwrap_or(last),
+                solid: table.is_solid((from, to)),
                 clamped: slots.iter().any(|slot| span_of(tree, slot) > slot.rows),
                 warnings,
             });

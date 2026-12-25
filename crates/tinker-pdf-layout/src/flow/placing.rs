@@ -419,7 +419,7 @@ impl<M: Metrics> Builder<'_, M> {
         depth: usize,
         avoid: bool,
     ) -> Result<Placing, Refusal> {
-        let mut style = Box::new(consume(&node.style));
+        let mut style = Box::new(self.style_of(node));
         let has_its_own = has_its_own_height(node, &style);
         style.percentages_of(rect.width);
         match rect.height {

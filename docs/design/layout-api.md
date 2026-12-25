@@ -295,9 +295,10 @@ there above it.
 out to be the last of its group or not, as a sheet asks by `:last-child`; what a cell
 spans may go on in the next; and a border that two rows share is not known before the
 second. So a page is done when none of this is open of the rows that are on it, nor of the
-one after them, by which it was chosen where the page ends. Its rows are let go of, but for
-the last, whose borders are the next one's too, and the next part begins with that. A row
-that a page cuts is in every part until the last of its pages is done.
+one after them, by which it was chosen where the page ends. Its rows are let go of, but
+for the last with a cell in it, whose borders are the next one's too, and the next part
+begins with that. A row that a page cuts is in every part until the last of its pages is
+done.
 
 **A part is laid out** when it has as much more in it than the one before as there is to
 be laid out again, and some pages of rows at least. So a table costs what laying it out

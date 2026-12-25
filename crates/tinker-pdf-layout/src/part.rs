@@ -118,6 +118,9 @@ pub(crate) struct Band {
     pub top: f64,
     /// The last number in the reading order before what is in it.
     pub order: usize,
+    /// Whether there is something in it, where that has to do with the borders of the
+    /// others: a cell, or a height.
+    pub solid: bool,
     /// Whether a cell in it spans more rows than its group has.
     pub clamped: bool,
     /// What was not honoured in it.

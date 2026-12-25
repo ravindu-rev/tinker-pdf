@@ -70,8 +70,12 @@
 //! then style, then the box the border was declared on. A build that checked
 //! only the width gets four of the five right on every table anybody writes.
 
+use std::sync::Arc;
+
 use tinker_pdf_css::cascade::ComputedStyle;
-use tinker_pdf_css::property::{BorderStyle, Color, Display, PageBreak, PageBreakInside};
+use tinker_pdf_css::property::{
+    BorderStyle, Color, Display, PageBreak, PageBreakInside, Visibility,
+};
 
 use crate::{BoxNode, CellSpan, Content};
 
@@ -192,6 +196,9 @@ pub enum CellBox<'a> {
     Real(&'a BoxNode),
     /// §17.2.1 rule 7's anonymous cell, holding the run it wrapped.
     Anonymous(Box<BoxNode>),
+    /// One that a row has none of its own for ([`Grid::fill`]). There is nothing in it, so
+    /// all of a table's are one box.
+    Missing(Arc<BoxNode>),
 }
 
 impl CellBox<'_> {
@@ -201,6 +208,7 @@ impl CellBox<'_> {
         match self {
             CellBox::Real(node) => node,
             CellBox::Anonymous(node) => node,
+            CellBox::Missing(node) => node,
         }
     }
 
@@ -264,6 +272,17 @@ pub struct ColumnBox<'a> {
     pub node: Option<&'a BoxNode>,
     /// Its `table-column-group`, if it had one.
     pub group: Option<&'a BoxNode>,
+}
+
+impl ColumnBox<'_> {
+    /// Whether there is a ground to see under the cells of the column, its own or its
+    /// group's (§17.5.1).
+    #[must_use]
+    pub fn has_ground(&self) -> bool {
+        [self.node, self.group].into_iter().flatten().any(|node| {
+            node.style.visibility == Visibility::Visible && node.style.background_color.a != 0
+        })
+    }
 }
 
 /// A table's box tree, after §17.2.1.
@@ -380,6 +399,32 @@ pub fn breaks_outside(table: &BoxNode, after: bool) -> [PageBreak; 2] {
     }
 }
 
+/// Whether [`generate`] makes a cell of anything in `table`, which the first of its rows
+/// tells of nearly every one.
+///
+/// A caption and a column are none and have none in them, and white space makes none by
+/// itself: what is not dropped (§17.2.1 rules 3 and 4) stands beside a box that makes one.
+#[must_use]
+pub fn has_cells(table: &BoxNode) -> bool {
+    let is_there = |node: &&BoxNode| !is_none(node) && !is_whitespace(node);
+    let is_text = |node: &BoxNode| matches!(node.content, Content::Text(_)) && !is_whitespace(node);
+    let row = |row: &BoxNode| is_text(row) || kids(row).iter().any(|kid| is_there(&kid));
+    let group = |group: &BoxNode| {
+        let mut kids = kids(group).iter().filter(is_there);
+        is_text(group) || kids.any(|kid| kid.style.display != Display::TableRow || row(kid))
+    };
+    let mut kids = kids(table).iter().filter(is_there);
+    is_text(table)
+        || kids.any(|kid| match kid.style.display {
+            Display::TableCaption | Display::TableColumn | Display::TableColumnGroup => false,
+            Display::TableRowGroup | Display::TableHeaderGroup | Display::TableFooterGroup => {
+                group(kid)
+            }
+            Display::TableRow => row(kid),
+            _ => true,
+        })
+}
+
 /// Whether a box is `display: none`, which generates nothing at all.
 fn is_none(node: &BoxNode) -> bool {
     node.style.display == Display::None
@@ -420,15 +465,20 @@ fn anonymous_style(parent: &ComputedStyle, display: Display) -> ComputedStyle {
     style
 }
 
-/// An anonymous cell wrapping a run of boxes, §17.2.1 rule 7.
-fn anonymous_cell(parent: &ComputedStyle, run: Vec<BoxNode>) -> CellBox<'static> {
-    CellBox::Anonymous(Box::new(BoxNode {
-        style: anonymous_style(parent, Display::TableCell),
+/// An anonymous box around a run of boxes, or around none.
+fn anonymous_box(parent: &ComputedStyle, display: Display, run: Vec<BoxNode>) -> BoxNode {
+    BoxNode {
+        style: anonymous_style(parent, display),
         content: Content::Children(run),
         anchor: None,
         span: CellSpan::ONE,
         marker: None,
-    }))
+    }
+}
+
+/// An anonymous cell wrapping a run of boxes, §17.2.1 rule 7.
+fn anonymous_cell(parent: &ComputedStyle, run: Vec<BoxNode>) -> CellBox<'static> {
+    CellBox::Anonymous(Box::new(anonymous_box(parent, Display::TableCell, run)))
 }
 
 /// An anonymous cell wrapping a table's or a row's own text content.
@@ -988,6 +1038,67 @@ impl Grid {
         }
         grid.rows = grid.rows.max(top);
         Ok(grid)
+    }
+
+    /// Puts a cell wherever a row has none, one in each run of columns that is free in it:
+    /// §17.5.1 has missing cells *"rendered as if an anonymous table-cell box occupied their
+    /// position in the grid"*. They come after the row's own.
+    ///
+    /// Of the grid's rows, which are `rows_of` the `tree` of `table`, only those that are
+    /// `solid` get any. One with nothing in it, no cell and no height, is not there to see,
+    /// and stays so.
+    pub fn fill(
+        &mut self,
+        tree: &mut TableBox<'_>,
+        table: &BoxNode,
+        rows_of: &[(usize, usize)],
+        solid: &[bool],
+    ) {
+        // Up to which row the cells over this one take each column.
+        let mut until = vec![0usize; self.columns];
+        // The box that all of them are where they are to see, and the one where they are not.
+        let mut boxes: [Option<Arc<BoxNode>>; 2] = [None, None];
+        let mut own = std::mem::take(&mut self.slots).into_iter().peekable();
+        for (top, (&(group, row), solid)) in rows_of.iter().zip(solid).enumerate() {
+            while let Some(slot) = own.next_if(|slot| slot.top <= top) {
+                for column in until.iter_mut().skip(slot.left).take(slot.columns) {
+                    *column = (*column).max(slot.top + slot.rows);
+                }
+                self.slots.push(slot);
+            }
+            if !solid {
+                continue;
+            }
+            let round = &mut tree.groups[group];
+            let parent = round.rows[row].node.or(round.node).unwrap_or(table);
+            let hidden = usize::from(parent.style.visibility != Visibility::Visible);
+            let mut left = 0;
+            for run in until.chunk_by(|one, next| (*one > top) == (*next > top)) {
+                let (from, columns) = (left, run.len());
+                left += columns;
+                if run.iter().any(|until| *until > top) {
+                    continue;
+                }
+                let missing = boxes[hidden].get_or_insert_with(|| {
+                    Arc::new(anonymous_box(&parent.style, Display::TableCell, Vec::new()))
+                });
+                let cells = &mut round.rows[row].cells;
+                self.slots.push(Slot {
+                    group,
+                    row,
+                    cell: cells.len(),
+                    top,
+                    left: from,
+                    columns,
+                    rows: 1,
+                });
+                cells.push(Cell {
+                    content: CellBox::Missing(Arc::clone(missing)),
+                    span: CellSpan::ONE,
+                });
+            }
+        }
+        self.slots.extend(own);
     }
 
     /// Which of [`Grid::slots`] begin in the grid's `rows`: they were placed a row at a

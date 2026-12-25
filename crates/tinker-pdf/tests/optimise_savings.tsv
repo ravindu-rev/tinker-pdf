@@ -9,9 +9,9 @@ crates/tinker-pdf/tests/epub/calibre-book-cover.epub	23329	6953	6953	14429	14429
 crates/tinker-pdf/tests/epub/calibre-book-nocover.epub	23039	6869	6869	14139	14139
 crates/tinker-pdf/tests/epub/calibre-embedded-font.epub	86498	30164	30164	33067	33067
 crates/tinker-pdf/tests/epub/kcc-fixed-layout.epub	9083	6033	6033	8452	9133
-crates/tinker-pdf/tests/epub/pandoc-book-cover.epub	36216	8676	8676	19309	19309
-crates/tinker-pdf/tests/epub/pandoc-book-epub2.epub	36805	8726	8726	19375	19375
-crates/tinker-pdf/tests/epub/pandoc-book-nocover.epub	35940	8612	8612	19033	19033
+crates/tinker-pdf/tests/epub/pandoc-book-cover.epub	35999	8657	8657	19290	19290
+crates/tinker-pdf/tests/epub/pandoc-book-epub2.epub	36588	8707	8707	19356	19356
+crates/tinker-pdf/tests/epub/pandoc-book-nocover.epub	35723	8593	8593	19014	19014
 crates/tinker-pdf/tests/epub/pandoc-embedded-font.epub	64388	22361	22361	26549	26549
 crates/tinker-pdf/tests/epub/pandoc-plates.epub	12763	5026	5026	9764	9986
 crates/tinker-pdf/tests/xps/gs-embedded-font.xps	32832	6326	6326	6288	6288
@@ -27,4 +27,4 @@ crates/tinker-pdf/tests/xps/wpf-three-pages.xps	1212	978	978	1171	1171
 crates/tinker-pdf/tests/xps/wpf-tiled-brush.xps	2763	1987	1987	2078	2412
 crates/tinker-pdf/tests/xps/xpsom-gradients.oxps	1463	916	916	1385	1385
 crates/tinker-pdf/tests/xps/xpsom-image-and-text.oxps	24048	6716	6716	7121	7455
-total	561053	165372	165372	232758	234929
+total	560402	165315	165315	232701	234872

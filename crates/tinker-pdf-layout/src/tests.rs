@@ -5074,6 +5074,283 @@ fn two_adjacent_borders_collapse_into_one() {
     assert!(close(collapsed[1], 101.0), "{collapsed:?}");
 }
 
+fn bordered(mut style: ComputedStyle, width: f64) -> ComputedStyle {
+    style.border_width = Sides::all(width);
+    style.border_style = Sides::all(BorderStyle::Solid);
+    style
+}
+
+/// A table of the style whose borders are one.
+fn collapsed(mut style: ComputedStyle, children: Vec<BoxNode>) -> BoxNode {
+    style.border_collapse = BorderCollapse::Collapse;
+    BoxNode::element(style, children)
+}
+
+/// Each box of the first page: where it is, how large, and how wide its borders are.
+fn rules(laid: &Layout) -> Vec<([f64; 4], [f64; 4])> {
+    let boxes = laid.pages[0].boxes.iter();
+    boxes
+        .map(|one| {
+            let width = one.border_width;
+            (
+                [one.x, one.y, one.width, one.height],
+                [width.top, width.right, width.bottom, width.left],
+            )
+        })
+        .collect()
+}
+
+/// **A table whose borders are one draws its own once** (§17.6.2): it is on the grid's outer
+/// lines, which are the cells' to draw, and the table's box has none and no padding.
+///
+/// Six points of the table's border win over the cells' two at the outer lines, and the
+/// line between the cells is one point of each. The table is two hundred points wide with
+/// all of it, and twelve of line and twice six high.
+#[test]
+fn a_collapsed_tables_own_border_is_on_its_outer_lines() {
+    let mut style = bordered(styled(Display::Table), 6.0);
+    style.table_layout = tinker_pdf_css::property::TableLayout::Fixed;
+    style.width = Size::Length(LengthPercentage::Px(200.0));
+    style.padding = Sides::all(LengthPercentage::Px(20.0));
+    let cell = |body: &str| {
+        let style = bordered(styled(Display::TableCell), 2.0);
+        BoxNode::element(style, vec![text(body)])
+    };
+    let table = collapsed(style, vec![row_of(vec![cell("a"), cell("b")])]);
+    let laid = run(
+        &BoxNode::element(block(), vec![table, para("c")]),
+        300.0,
+        400.0,
+    );
+    assert_eq!(
+        rules(&laid),
+        [
+            ([0.0, 0.0, 100.0, 24.0], [6.0, 1.0, 6.0, 6.0]),
+            ([100.0, 0.0, 100.0, 24.0], [6.0, 6.0, 6.0, 1.0]),
+        ]
+    );
+    assert_eq!(placed(&laid, "a"), (6.0, 6.0));
+    assert_eq!(placed(&laid, "b"), (101.0, 6.0));
+    assert_eq!(placed(&laid, "c"), (0.0, 24.0));
+}
+
+/// The table's border is its own box's where there is no cell to draw it.
+#[test]
+fn a_collapsed_table_without_a_cell_draws_its_own_border() {
+    let mut style = bordered(styled(Display::Table), 6.0);
+    style.padding = Sides::all(LengthPercentage::Px(4.0));
+    let none = BoxNode::element(styled(Display::None), vec![cell_of("not there")]);
+    for children in [
+        Vec::new(),
+        vec![gap(), row_of(Vec::new()), gap()],
+        vec![
+            BoxNode::element(styled(Display::TableColumn), Vec::new()),
+            group_of(Display::TableRowGroup, vec![row_of(vec![gap(), none])]),
+        ],
+    ] {
+        let laid = run(&collapsed(style.clone(), children), 300.0, 400.0);
+        assert_eq!(rules(&laid), [([0.0, 0.0, 300.0, 20.0], [6.0; 4])]);
+    }
+}
+
+/// Neither a row nor a row group draws a border: where borders are one, theirs meet the
+/// others at the cells' edges (§17.6.2.1), and where they are apart they have none
+/// (§17.6.1).
+#[test]
+fn the_borders_of_rows_and_groups_are_the_cells_to_draw() {
+    let row = |body: &str| {
+        let style = bordered(styled(Display::TableRow), 2.0);
+        BoxNode::element(style, vec![cell_of(body)])
+    };
+    let group = BoxNode::element(
+        bordered(styled(Display::TableRowGroup), 6.0),
+        vec![row("aa"), row("bb")],
+    );
+    let laid = run(
+        &collapsed(styled(Display::Table), vec![group.clone()]),
+        300.0,
+        400.0,
+    );
+    assert_eq!(
+        rules(&laid),
+        [
+            ([0.0, 0.0, 32.0, 19.0], [6.0, 6.0, 1.0, 6.0]),
+            ([0.0, 19.0, 32.0, 19.0], [1.0, 6.0, 6.0, 6.0]),
+        ]
+    );
+    let laid = run(&table_of(vec![group]), 300.0, 400.0);
+    assert_eq!(rules(&laid), []);
+    assert_eq!(placed(&laid, "aa"), (0.0, 0.0));
+}
+
+/// **A cell that a row has none for has the lines round it all the same** (§17.5.1): those
+/// of the table, of the cells next to it and of its row.
+///
+/// The second row's one cell is over the first of three columns, and the others are one
+/// place without a cell: with the other half of the line between the two, and the table's
+/// border to the right and under it.
+#[test]
+fn a_missing_cell_has_the_lines_round_it() {
+    let cell = |body: &str| {
+        let style = bordered(styled(Display::TableCell), 2.0);
+        BoxNode::element(style, vec![text(body)])
+    };
+    let table = collapsed(
+        bordered(styled(Display::Table), 4.0),
+        vec![
+            row_of(vec![cell("a"), cell("b"), cell("c")]),
+            row_of(vec![cell("d")]),
+        ],
+    );
+    let laid = run(&table, 300.0, 400.0);
+    assert_eq!(
+        rules(&laid),
+        [
+            ([0.0, 0.0, 15.0, 17.0], [4.0, 1.0, 1.0, 4.0]),
+            ([15.0, 0.0, 12.0, 17.0], [4.0, 1.0, 1.0, 1.0]),
+            ([27.0, 0.0, 15.0, 17.0], [4.0, 4.0, 1.0, 1.0]),
+            ([0.0, 17.0, 15.0, 17.0], [1.0, 1.0, 4.0, 4.0]),
+            ([15.0, 17.0, 27.0, 17.0], [1.0, 4.0, 4.0, 1.0]),
+        ]
+    );
+}
+
+/// The ground of a column goes on under a cell that is missing from it, whichever way the
+/// borders are, and there is nothing else to see of the cell.
+#[test]
+fn a_columns_ground_is_under_its_missing_cells() {
+    let mut column = styled(Display::TableColumn);
+    let plain = BoxNode::element(column.clone(), Vec::new());
+    column = tinted(column);
+    let columns = vec![plain, BoxNode::element(column, Vec::new())];
+    let mut children = columns;
+    children.push(row_of(vec![cell_of("a"), cell_of("bb")]));
+    children.push(row_of(vec![cell_of("c")]));
+    for table in [
+        table_of(children.clone()),
+        collapsed(styled(Display::Table), children),
+    ] {
+        let laid = run(&table, 300.0, 400.0);
+        assert_eq!(
+            rules(&laid),
+            [
+                ([10.0, 0.0, 20.0, 12.0], [0.0; 4]),
+                ([10.0, 12.0, 20.0, 12.0], [0.0; 4]),
+            ]
+        );
+    }
+}
+
+/// **A row with nothing in it has no lines of its own**: what is stated over it and under it
+/// meets at one, which is the table's first or last where there is no cell beyond it.
+///
+/// Four points of the table's border are at the top and at the foot of the cells. Between
+/// them the five of the second cell win at the one line that the rows between the two are
+/// at, and seven of such a row win over those.
+#[test]
+fn a_row_with_nothing_in_it_is_no_part_of_the_lines() {
+    let cell = |border: f64, body: &str| {
+        let style = bordered(styled(Display::TableCell), border);
+        row_of(vec![BoxNode::element(style, vec![text(body)])])
+    };
+    let empty = |border: f64| BoxNode::element(bordered(styled(Display::TableRow), border), vec![]);
+    for (between, line) in [(0.0, 5.0), (7.0, 7.0)] {
+        let table = collapsed(
+            bordered(styled(Display::Table), 4.0),
+            vec![
+                empty(0.0),
+                cell(1.0, "a"),
+                empty(0.0),
+                empty(between),
+                cell(5.0, "b"),
+                group_of(Display::TableRowGroup, vec![empty(0.0)]),
+            ],
+        );
+        let (high, half) = (16.0 + line / 2.0, line / 2.0);
+        assert_eq!(
+            rules(&run(&table, 300.0, 400.0)),
+            [
+                ([0.0, 0.0, 20.0, high], [4.0, 4.0, half, 4.0]),
+                ([0.0, high, 20.0, high + 1.0], [half, 5.0, 5.0, 5.0]),
+            ]
+        );
+    }
+    // One that states a height is a row as any other, without a cell.
+    let mut high = styled(Display::TableRow);
+    high.height = Size::Length(LengthPercentage::Px(30.0));
+    let table = collapsed(
+        bordered(styled(Display::Table), 4.0),
+        vec![cell(1.0, "a"), BoxNode::element(high, Vec::new())],
+    );
+    assert_eq!(
+        rules(&run(&table, 300.0, 400.0)),
+        [
+            ([0.0, 0.0, 18.0, 16.5], [4.0, 4.0, 0.5, 4.0]),
+            ([0.0, 16.5, 18.0, 30.0], [0.5, 4.0, 4.0, 4.0]),
+        ]
+    );
+}
+
+/// A line that two cells share is one line where the two differ in nothing but the colour:
+/// the one on the left has it, or the one over it (§17.6.2.1).
+#[test]
+fn a_line_between_two_colours_is_the_first_ones() {
+    let coloured = |r: u8| Color { r, ..Color::BLACK };
+    let cell = |r: u8| {
+        let mut style = bordered(styled(Display::TableCell), 2.0);
+        style.border_color = Sides::all(coloured(r));
+        BoxNode::element(style, vec![text("a")])
+    };
+    let table = collapsed(
+        styled(Display::Table),
+        vec![
+            row_of(vec![cell(1), cell(2)]),
+            row_of(vec![cell(3), cell(4)]),
+        ],
+    );
+    let laid = run(&table, 300.0, 400.0);
+    let colours: Vec<[u8; 4]> = laid.pages[0]
+        .boxes
+        .iter()
+        .map(|one| {
+            let color = one.border_color;
+            [color.top.r, color.right.r, color.bottom.r, color.left.r]
+        })
+        .collect();
+    assert_eq!(
+        colours,
+        [[1, 1, 1, 1], [2, 2, 2, 1], [1, 3, 3, 3], [2, 4, 4, 3]]
+    );
+}
+
+/// The border of a column group goes round its columns and not between them.
+#[test]
+fn a_column_groups_border_is_not_between_its_columns() {
+    let column = || BoxNode::element(styled(Display::TableColumn), Vec::new());
+    let group = BoxNode::element(
+        bordered(styled(Display::TableColumnGroup), 4.0),
+        vec![column(), column()],
+    );
+    let table = collapsed(
+        styled(Display::Table),
+        vec![
+            group,
+            column(),
+            row_of(vec![cell_of("a"), cell_of("b"), cell_of("c")]),
+        ],
+    );
+    let laid = run(&table, 300.0, 400.0);
+    let sides: Vec<[f64; 4]> = rules(&laid).into_iter().map(|(_, sides)| sides).collect();
+    assert_eq!(
+        sides,
+        [
+            [4.0, 0.0, 4.0, 4.0],
+            [4.0, 2.0, 4.0, 0.0],
+            [0.0, 0.0, 0.0, 2.0]
+        ]
+    );
+}
+
 // ---- fragmentation ---------------------------------------------------------
 
 /// **A table breaks between its rows**, which is where §13.3.3 puts a break

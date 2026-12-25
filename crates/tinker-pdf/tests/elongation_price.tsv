@@ -6,9 +6,9 @@ default	calibre-book-cover.epub	5	23329	12eb23036e9a56c5
 default	calibre-book-nocover.epub	4	23039	8e9de0f81483e03f
 default	calibre-embedded-font.epub	2	86498	eca4fdcbf10567bd
 default	kcc-fixed-layout.epub	6	9083	aa2ae16ba5118e02
-default	pandoc-book-cover.epub	7	36216	c441b3d7d4064f16
-default	pandoc-book-epub2.epub	7	36805	1af1cd927c729839
-default	pandoc-book-nocover.epub	6	35940	f218e0f5a5bfb0f1
+default	pandoc-book-cover.epub	7	35999	697c9ead15ea8c63
+default	pandoc-book-epub2.epub	7	36588	573de21a7d0baecf
+default	pandoc-book-nocover.epub	6	35723	76151a74be005ce0
 default	pandoc-embedded-font.epub	4	64388	b82d73babb703bcb
 default	pandoc-plates.epub	5	12763	5d9c9dac0a352412
 default, auto-elongation	Arabic justified under auto	7	153825	4f0df35d250af072
@@ -18,9 +18,9 @@ default, auto-elongation	calibre-book-cover.epub	5	23329	12eb23036e9a56c5
 default, auto-elongation	calibre-book-nocover.epub	4	23039	8e9de0f81483e03f
 default, auto-elongation	calibre-embedded-font.epub	2	86498	eca4fdcbf10567bd
 default, auto-elongation	kcc-fixed-layout.epub	6	9083	aa2ae16ba5118e02
-default, auto-elongation	pandoc-book-cover.epub	7	36216	c441b3d7d4064f16
-default, auto-elongation	pandoc-book-epub2.epub	7	36805	1af1cd927c729839
-default, auto-elongation	pandoc-book-nocover.epub	6	35940	f218e0f5a5bfb0f1
+default, auto-elongation	pandoc-book-cover.epub	7	35999	697c9ead15ea8c63
+default, auto-elongation	pandoc-book-epub2.epub	7	36588	573de21a7d0baecf
+default, auto-elongation	pandoc-book-nocover.epub	6	35723	76151a74be005ce0
 default, auto-elongation	pandoc-embedded-font.epub	4	64388	b82d73babb703bcb
 default, auto-elongation	pandoc-plates.epub	5	12763	5d9c9dac0a352412
 bundled-fonts	Arabic justified under auto	7	134785	016420ea27a33ea0
@@ -30,9 +30,9 @@ bundled-fonts	calibre-book-cover.epub	5	603143	9b63ac582d6757a7
 bundled-fonts	calibre-book-nocover.epub	4	602877	9672ee419081794f
 bundled-fonts	calibre-embedded-font.epub	2	662429	1f6ff6f13be6c3ab
 bundled-fonts	kcc-fixed-layout.epub	6	9083	aa2ae16ba5118e02
-bundled-fonts	pandoc-book-cover.epub	7	616316	75a631a427347b08
-bundled-fonts	pandoc-book-epub2.epub	7	616903	f1cb4eaaf25057fa
-bundled-fonts	pandoc-book-nocover.epub	6	616032	35bf5a3b8285a929
+bundled-fonts	pandoc-book-cover.epub	7	616099	606fc3a4e230df84
+bundled-fonts	pandoc-book-epub2.epub	7	616686	a70f9bb66a5918e6
+bundled-fonts	pandoc-book-nocover.epub	6	615815	ae2fae33deaac776
 bundled-fonts	pandoc-embedded-font.epub	4	640323	fbb1c73baed73163
 bundled-fonts	pandoc-plates.epub	5	12763	5d9c9dac0a352412
 bundled-fonts, auto-elongation	Arabic justified under auto	7	153825	4f0df35d250af072
@@ -42,8 +42,8 @@ bundled-fonts, auto-elongation	calibre-book-cover.epub	5	603143	9b63ac582d6757a7
 bundled-fonts, auto-elongation	calibre-book-nocover.epub	4	602877	9672ee419081794f
 bundled-fonts, auto-elongation	calibre-embedded-font.epub	2	662429	1f6ff6f13be6c3ab
 bundled-fonts, auto-elongation	kcc-fixed-layout.epub	6	9083	aa2ae16ba5118e02
-bundled-fonts, auto-elongation	pandoc-book-cover.epub	7	616316	75a631a427347b08
-bundled-fonts, auto-elongation	pandoc-book-epub2.epub	7	616903	f1cb4eaaf25057fa
-bundled-fonts, auto-elongation	pandoc-book-nocover.epub	6	616032	35bf5a3b8285a929
+bundled-fonts, auto-elongation	pandoc-book-cover.epub	7	616099	606fc3a4e230df84
+bundled-fonts, auto-elongation	pandoc-book-epub2.epub	7	616686	a70f9bb66a5918e6
+bundled-fonts, auto-elongation	pandoc-book-nocover.epub	6	615815	ae2fae33deaac776
 bundled-fonts, auto-elongation	pandoc-embedded-font.epub	4	640323	fbb1c73baed73163
 bundled-fonts, auto-elongation	pandoc-plates.epub	5	12763	5d9c9dac0a352412

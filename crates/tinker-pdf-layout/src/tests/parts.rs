@@ -239,12 +239,6 @@ fn count(rows: usize) -> Vec<BoxNode> {
     (1..=rows).map(number).collect()
 }
 
-fn bordered(mut style: ComputedStyle, width: f64) -> ComputedStyle {
-    style.border_width = Sides::all(width);
-    style.border_style = Sides::all(BorderStyle::Solid);
-    style
-}
-
 /// Every row in one part, which is the last.
 const ONE: usize = usize::MAX;
 
@@ -356,6 +350,42 @@ fn a_repeated_footer_has_the_borders_it_has_under_the_first_row() {
         borders(&table.whole()),
         (vec![vec![half_the_last]; 2], Some(half_the_last))
     );
+}
+
+/// A line between two rows is of all that is stated at it, and one at the end of the table
+/// of its own border as well. Rows with nothing in them put more than one row at a line, so
+/// a part waits for the next with something in it, and has the last such over that.
+#[test]
+fn collapsed_lines_are_the_same_in_every_part() {
+    let cell = |border: f64, body: &str| {
+        let style = bordered(styled(Display::TableCell), border);
+        BoxNode::element(style, vec![text(body)])
+    };
+    let empty = |border: f64| BoxNode::element(bordered(styled(Display::TableRow), border), vec![]);
+    let mut high = styled(Display::TableRow);
+    high.height = Size::Length(LengthPercentage::Px(9.0));
+    let mut rows = vec![empty(0.0), row_of(vec![cell(1.0, "a"), cell(2.0, "b")])];
+    for at in 0..9u32 {
+        rows.extend((0..at % 4).map(|_| empty(f64::from(at))));
+        rows.push(row_of(vec![cell(f64::from(at % 5), "c")]));
+        rows.push(row_of(vec![cell(3.0, "d"), cell(1.0, "e")]));
+    }
+    rows.extend([BoxNode::element(high, Vec::new()), empty(1.0), empty(0.0)]);
+    let head = vec![row_of(vec![cell(1.0, "H")]), empty(2.0)];
+    let foot = vec![empty(2.0), row_of(vec![cell(2.0, "F")]), empty(0.0)];
+    let mut table = doc(rows.clone());
+    table.table = bordered(ruled(), 6.0);
+    table.table.border_collapse = BorderCollapse::Collapse;
+    table
+        .groups
+        .push((bordered(styled(Display::TableRowGroup), 4.0), rows));
+    table.page = (100.0, 90.0);
+    table.is_the_same_in(&STEPS, "rows with cells missing");
+    table.head = vec![BoxNode::element(kept(Display::TableHeaderGroup), head)];
+    table.is_the_same_in(&STEPS, "rows with cells missing, and a header");
+    table.footer = Some(BoxNode::element(kept(Display::TableFooterGroup), foot));
+    table.after = vec![para("after")];
+    table.is_the_same_in(&STEPS, "rows with cells missing, a header and a footer");
 }
 
 /// Rows that a cell spans stay together, wherever a part ends among them.
@@ -884,6 +914,10 @@ fn any_rows(next: &mut Numbers, count: usize, columns: usize, spans: bool) -> Ve
             if taken[at] > 0 {
                 at += 1;
                 continue;
+            }
+            if spans && next.one_in(12) {
+                // The rest of the row has no cell.
+                break;
             }
             let free = taken[at..].iter().take_while(|rows| **rows == 0).count();
             let across = if next.one_in(5) {

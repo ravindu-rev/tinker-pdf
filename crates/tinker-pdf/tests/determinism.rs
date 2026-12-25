@@ -7273,20 +7273,20 @@ const fn book_digests() -> (&'static str, &'static str) {
         cfg!(feature = "fallback-scripts"),
     ) {
         (false, false) => (
-            "786e9c6f6cc029cc20465e289e5b8bed3aad33bfd358993cff8484dfeb8195a8",
-            "a3b8846982c1d1788c323f902284fdaee7c1af033bd4a4f38162bf4689fc0989",
+            "9fcb5c6a427ccb7ba988e11043b2a758c934ccfdad82db3d2cbf707e4d225720",
+            "8d1ab4276ae53da9edc36863d32e43a12183579016d43b8b29bf5d8afec8aeba",
         ),
         (true, false) => (
-            "d999cd87c6ec64c09ab46d5b0e6157466cc03640ea1b9845f3f75668d798ade2",
-            "1692e2618eaf4454925a90bc7e6551978601ff14fafd3977bdd9e15ea010c7ce",
+            "1f28a7d6f76eb781cd77d939b6ffd9d6a11a0215fc2205dce790ba6bae57382c",
+            "285c916805c23b20b86e29c57450adadba20f8615c20dc6e7ddad8e32b5772ab",
         ),
         (false, true) => (
-            "31767131f69b72ec09d72c7c637d32b309af884381eacde6ad63c239e7f5e27b",
-            "5e6fdb75a92f7d576f9c0c5cff41d0e916685055e5f02678f47661780e042aeb",
+            "63aed095140559d278b05b73334f0afce1b4fc207243640c11c26375f9139852",
+            "a5259e275b22a49eb5fd9c5091232eb42fe6d0bbf00f51ab723ca69fad740ceb",
         ),
         (true, true) => (
-            "c39cf2480d21076fd26619de4dc326ccf93c7176fd7256aab7ea3469aaf167f2",
-            "61b85257bacff30c5cef9dbd3a9cb2930e5375760c99446b3bfa2ebb265613bc",
+            "14846fe323b33b43638ed7281260da9795c5dfaac6b956eec6e1b83666c572c4",
+            "d6906f255f030920d9d3707a2117e12d92d8317f41d6ea63611e681c50ca5871",
         ),
     }
 }
