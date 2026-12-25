@@ -1,0 +1,745 @@
+//! `bindings/parity/<name>.parity`: a script that makes the calls of an area
+//! and shows what they answer, written once and made a program on every
+//! surface (`docs/design/bindings-write.md`, *Parity scripts*).
+//!
+//! It is written as Rust is, in the facade's own names, a statement a line:
+//!
+//! ```text
+//! let page = Rect { x0: 0, y0: 0, x1: 595, y1: 842 }
+//! show page.width()
+//! let doc = Document::open(@testdata/form-fields.pdf)
+//! each found in doc.pages() {
+//!     show found.media_box()
+//! }
+//! ```
+//!
+//! `show` writes a value down, `do` makes a call for what it does, and
+//! `with name = …` runs its block where what is optional is there. `x!` is
+//! what an optional `x` holds, `@` a file of the repository as bytes, `none`
+//! what is absent, and `..` in a struct the facade's default of the fields
+//! left out.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::plan::{Call, Constant, Field, Is, Plan, Shape, Type};
+use super::read::Receiver;
+
+/// Where the scripts are.
+pub const SCRIPTS: &str = "bindings/parity";
+
+/// A script, every name in it resolved and every expression given its kind.
+#[derive(Debug)]
+pub struct Script<'a> {
+    pub name: String,
+    pub statements: Vec<Statement<'a>>,
+}
+
+#[derive(Debug)]
+pub enum Statement<'a> {
+    Let(String, Expr<'a>),
+    Show(Expr<'a>),
+    Do(Expr<'a>),
+    Each(String, Expr<'a>, Vec<Statement<'a>>),
+    /// Where an optional is there.
+    With(String, Expr<'a>, Vec<Statement<'a>>),
+}
+
+/// An expression and what it is.
+#[derive(Clone, Debug)]
+pub struct Expr<'a> {
+    pub is: Is,
+    pub what: What<'a>,
+}
+
+/// Fields, each with what it is set to.
+pub type Set<'a> = Vec<(&'a Field, Expr<'a>)>;
+
+#[derive(Clone, Debug)]
+pub enum What<'a> {
+    Var(String),
+    Bool(bool),
+    Int(i128),
+    Real(f64),
+    Char(char),
+    Text(String),
+    Bytes(Vec<u8>),
+    /// A file of the repository, by its path from the root.
+    File(String),
+    /// Nothing, where something may be.
+    None,
+    /// Something, where nothing may be.
+    Some(Box<Expr<'a>>),
+    List(Vec<Expr<'a>>),
+    Tuple(Vec<Expr<'a>>),
+    /// A struct with each of its fields, or those set in the facade's
+    /// default.
+    Struct(&'a Type, Set<'a>, bool),
+    /// An arm of an enum, by its place among them.
+    Arm(&'a Type, usize, Set<'a>),
+    Constant(&'a Constant),
+    Call(&'a Call, Option<Box<Expr<'a>>>, Vec<Expr<'a>>),
+    /// A field of a struct.
+    Field(Box<Expr<'a>>, &'a Field),
+    /// A part of a tuple, or an entry of a list.
+    Part(Box<Expr<'a>>, usize),
+    /// What an optional holds.
+    Held(Box<Expr<'a>>),
+}
+
+/// Reads the script `name` whose text is `text`.
+///
+/// # Errors
+///
+/// The first thing in it that is not right, with its line.
+pub fn read<'a>(name: &str, text: &str, plan: &'a Plan) -> Result<Script<'a>, String> {
+    let mut reader = Reader {
+        plan,
+        tokens: tokens(text).map_err(|(line, why)| place(name, line, &why))?,
+        at: 0,
+        known: BTreeMap::new(),
+    };
+    let statements = reader.statements(false);
+    let line = reader.line();
+    Ok(Script {
+        name: name.to_string(),
+        statements: statements.map_err(|why| place(name, line, &why))?,
+    })
+}
+
+fn place(name: &str, line: usize, why: &str) -> String {
+    format!("{SCRIPTS}/{name}.parity:{line}: {why}")
+}
+
+impl Script<'_> {
+    /// The path of every item the script calls or shows.
+    pub fn used(&self, plan: &Plan) -> BTreeSet<String> {
+        let mut found = BTreeSet::new();
+        let mut waiting: Vec<&Statement<'_>> = self.statements.iter().collect();
+        while let Some(statement) = waiting.pop() {
+            match statement {
+                Statement::Let(_, expr) | Statement::Show(expr) | Statement::Do(expr) => {
+                    used(expr, plan, &mut found);
+                }
+                Statement::Each(_, expr, inside) | Statement::With(_, expr, inside) => {
+                    used(expr, plan, &mut found);
+                    waiting.extend(inside);
+                }
+            }
+        }
+        found
+    }
+}
+
+/// Adds every item `expr` names, and every type what it is holds.
+fn used(expr: &Expr<'_>, plan: &Plan, found: &mut BTreeSet<String>) {
+    types(&expr.is, plan, found);
+    match &expr.what {
+        What::Some(of) | What::Field(of, _) | What::Part(of, _) | What::Held(of) => {
+            used(of, plan, found);
+        }
+        What::List(all) | What::Tuple(all) => all.iter().for_each(|one| used(one, plan, found)),
+        What::Struct(_, fields, _) | What::Arm(_, _, fields) => {
+            fields.iter().for_each(|(_, one)| used(one, plan, found));
+        }
+        What::Constant(constant) => {
+            found.insert(constant.path.clone());
+        }
+        What::Call(call, on, args) => {
+            found.insert(call.path.clone());
+            on.iter().for_each(|on| used(on, plan, found));
+            args.iter().for_each(|one| used(one, plan, found));
+        }
+        _ => {}
+    }
+}
+
+/// Adds every type a value of the kind holds.
+fn types(is: &Is, plan: &Plan, found: &mut BTreeSet<String>) {
+    match is {
+        Is::Option(of) | Is::List(of) => types(of, plan, found),
+        Is::Tuple(all) => all.iter().for_each(|of| types(of, plan, found)),
+        Is::Result(right, wrong) => {
+            types(right, plan, found);
+            types(wrong, plan, found);
+        }
+        Is::Type(path) if found.insert(path.clone()) => {
+            for field in plan.of(path).fields() {
+                types(&field.is, plan, found);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// A word, a number, a text or a mark.
+#[derive(Clone, Debug, PartialEq)]
+enum Token {
+    Word(String),
+    Number(String),
+    Text(String),
+    Bytes(Vec<u8>),
+    Char(char),
+    File(String),
+    Mark(&'static str),
+    End,
+}
+
+const MARKS: &[&str] = &[
+    "::", "..", "{", "}", "(", ")", "[", "]", ",", ":", ".", "=", "!", "-",
+];
+
+/// The tokens of a script with the line of each.
+fn tokens(text: &str) -> Result<Vec<(Token, usize)>, (usize, String)> {
+    let mut out = Vec::new();
+    // How deep brackets are open, inside which a line's end ends nothing.
+    let mut open = 0usize;
+    for (line, whole) in text.lines().enumerate() {
+        let line = line + 1;
+        let mut rest = whole.trim_start();
+        while !rest.is_empty() && !rest.starts_with('#') {
+            let wrong = |why: &str| (line, format!("{why}: `{rest}`"));
+            let first = rest.chars().next().unwrap_or(' ');
+            let (token, left) = if first.is_ascii_digit() {
+                let end = number(rest);
+                (Token::Number(rest[..end].to_string()), &rest[end..])
+            } else if first == '"' {
+                let (text, left) =
+                    quoted(&rest[1..], '"').ok_or_else(|| wrong("no end of text"))?;
+                let text = String::from_utf8(text).map_err(|_| wrong("text that is no UTF-8"))?;
+                (Token::Text(text), left)
+            } else if first == '\'' {
+                let (text, left) = quoted(&rest[1..], '\'').ok_or_else(|| wrong("no end"))?;
+                let text = String::from_utf8(text).unwrap_or_default();
+                let mut letters = text.chars();
+                match (letters.next(), letters.next()) {
+                    (Some(one), None) => (Token::Char(one), left),
+                    _ => return Err(wrong("one character belongs between two `'`")),
+                }
+            } else if let Some(text) = rest.strip_prefix("b\"") {
+                let (bytes, left) = quoted(text, '"').ok_or_else(|| wrong("no end of bytes"))?;
+                (Token::Bytes(bytes), left)
+            } else if first.is_alphabetic() || first == '_' {
+                let end = rest.find(|c: char| !(c.is_alphanumeric() || c == '_'));
+                let end = end.unwrap_or(rest.len());
+                (Token::Word(rest[..end].to_string()), &rest[end..])
+            } else if let Some(path) = rest.strip_prefix('@') {
+                let end = path.find(|c: char| !(c.is_alphanumeric() || "/._-".contains(c)));
+                let end = end.unwrap_or(path.len());
+                (Token::File(path[..end].to_string()), &path[end..])
+            } else if let Some(mark) = MARKS.iter().find(|mark| rest.starts_with(**mark)) {
+                match *mark {
+                    "(" | "[" => open += 1,
+                    ")" | "]" => open = open.saturating_sub(1),
+                    _ => {}
+                }
+                (Token::Mark(mark), &rest[mark.len()..])
+            } else {
+                return Err(wrong("nothing a script has"));
+            };
+            out.push((token, line));
+            rest = left.trim_start();
+        }
+        if open == 0 && !matches!(out.last(), None | Some((Token::End, _))) {
+            out.push((Token::End, line));
+        }
+    }
+    Ok(out)
+}
+
+/// Where the number at the front of `text` ends: a point before a letter is
+/// none of it.
+fn number(text: &str) -> usize {
+    let bytes = text.as_bytes();
+    let mut end = 0;
+    while let Some(byte) = bytes.get(end) {
+        let next = bytes.get(end + 1).copied().unwrap_or(b' ');
+        let goes_on = byte.is_ascii_digit()
+            || *byte == b'_'
+            || (*byte == b'.' && next.is_ascii_digit())
+            || (*byte == b'e' && (next.is_ascii_digit() || next == b'-'))
+            || (*byte == b'-' && end > 0 && bytes[end - 1] == b'e');
+        if !goes_on {
+            break;
+        }
+        end += 1;
+    }
+    end
+}
+
+/// What stands before `end`, its escapes read: `\n`, `\t`, `\\`, `\x41`, and
+/// the quote itself.
+fn quoted(text: &str, end: char) -> Option<(Vec<u8>, &str)> {
+    let mut out = Vec::new();
+    let mut letters = text.char_indices();
+    while let Some((at, letter)) = letters.next() {
+        if letter == end {
+            return Some((out, &text[at + letter.len_utf8()..]));
+        }
+        if letter != '\\' {
+            out.extend_from_slice(letter.encode_utf8(&mut [0; 4]).as_bytes());
+            continue;
+        }
+        match letters.next()?.1 {
+            'n' => out.push(b'\n'),
+            'r' => out.push(b'\r'),
+            't' => out.push(b'\t'),
+            '0' => out.push(0),
+            'x' => {
+                let digits: String = [letters.next()?.1, letters.next()?.1].iter().collect();
+                out.push(u8::from_str_radix(&digits, 16).ok()?);
+            }
+            other => out.extend_from_slice(other.encode_utf8(&mut [0; 4]).as_bytes()),
+        }
+    }
+    None
+}
+
+struct Reader<'a> {
+    plan: &'a Plan,
+    tokens: Vec<(Token, usize)>,
+    at: usize,
+    known: BTreeMap<String, Is>,
+}
+
+impl<'a> Reader<'a> {
+    fn line(&self) -> usize {
+        let at = self.at.min(self.tokens.len().saturating_sub(1));
+        self.tokens.get(at).map_or(1, |(_, line)| *line)
+    }
+
+    fn peek(&self) -> &Token {
+        self.tokens
+            .get(self.at)
+            .map_or(&Token::End, |(token, _)| token)
+    }
+
+    fn next(&mut self) -> Token {
+        let token = self.peek().clone();
+        self.at += 1;
+        token
+    }
+
+    fn eat(&mut self, mark: &'static str) -> bool {
+        let is = *self.peek() == Token::Mark(mark);
+        self.at += usize::from(is);
+        is
+    }
+
+    fn want(&mut self, mark: &'static str) -> Result<(), String> {
+        if self.eat(mark) {
+            return Ok(());
+        }
+        Err(format!("`{mark}` belongs where {:?} stands", self.peek()))
+    }
+
+    fn word(&mut self) -> Result<String, String> {
+        match self.next() {
+            Token::Word(word) => Ok(word),
+            other => Err(format!("a name belongs where {other:?} stands")),
+        }
+    }
+
+    /// The statements up to the end, of a block where it `is_inside` one.
+    fn statements(&mut self, is_inside: bool) -> Result<Vec<Statement<'a>>, String> {
+        let mut all = Vec::new();
+        loop {
+            while *self.peek() == Token::End && self.at < self.tokens.len() {
+                self.at += 1;
+            }
+            if self.at >= self.tokens.len() {
+                return if is_inside {
+                    Err("a block has no end".to_string())
+                } else {
+                    Ok(all)
+                };
+            }
+            if is_inside && self.eat("}") {
+                return Ok(all);
+            }
+            let word = self.word()?;
+            all.push(match word.as_str() {
+                "let" => {
+                    let name = self.word()?;
+                    self.want("=")?;
+                    let expr = self.expr(None)?;
+                    self.known.insert(name.clone(), expr.is.clone());
+                    Statement::Let(name, expr)
+                }
+                "show" => Statement::Show(self.expr(None)?),
+                "do" => Statement::Do(self.expr(None)?),
+                "each" | "with" => {
+                    let name = self.word()?;
+                    if word == "each" {
+                        if self.word()? != "in" {
+                            return Err("`in` belongs after what each entry is called".to_string());
+                        }
+                    } else {
+                        self.want("=")?;
+                    }
+                    let expr = self.expr(None)?;
+                    let inner = match (&expr.is, word.as_str()) {
+                        (Is::List(of), "each") | (Is::Option(of), "with") => (**of).clone(),
+                        (is, _) => return Err(format!("`{word}` takes no {is:?}")),
+                    };
+                    self.want("{")?;
+                    let before = self.known.insert(name.clone(), inner);
+                    let inside = self.statements(true)?;
+                    match before {
+                        Some(before) => self.known.insert(name.clone(), before),
+                        None => self.known.remove(&name),
+                    };
+                    if word == "each" {
+                        Statement::Each(name, expr, inside)
+                    } else {
+                        Statement::With(name, expr, inside)
+                    }
+                }
+                other => return Err(format!("`{other}` begins no statement")),
+            });
+            if !matches!(self.peek(), Token::End) {
+                return Err(format!("{:?} after the end of a statement", self.peek()));
+            }
+        }
+    }
+
+    /// The expression that is next, which is to be `wanted` where that is
+    /// said.
+    fn expr(&mut self, wanted: Option<&Is>) -> Result<Expr<'a>, String> {
+        // Where nothing may be, something may be written as itself.
+        if let Some(Is::Option(inner)) = wanted {
+            if *self.peek() == Token::Word("none".to_string()) {
+                self.at += 1;
+                let is = Is::Option(inner.clone());
+                return Ok(Expr {
+                    is,
+                    what: What::None,
+                });
+            }
+            let before = self.at;
+            if let Ok(whole) = self.chain(wanted) {
+                if whole.is == Is::Option(inner.clone()) {
+                    return Ok(whole);
+                }
+            }
+            self.at = before;
+            let one = self.expr(Some(inner))?;
+            return Ok(Expr {
+                is: Is::Option(inner.clone()),
+                what: What::Some(Box::new(one)),
+            });
+        }
+        let found = self.chain(wanted)?;
+        match wanted {
+            Some(wanted) if found.is != *wanted => {
+                Err(format!("{:?} belongs where {:?} stands", wanted, found.is))
+            }
+            _ => Ok(found),
+        }
+    }
+
+    /// A primary and the calls, fields and parts after it.
+    fn chain(&mut self, wanted: Option<&Is>) -> Result<Expr<'a>, String> {
+        let mut own = self.primary(wanted)?;
+        loop {
+            if self.eat("!") {
+                let Is::Option(of) = &own.is else {
+                    return Err(format!("{:?} is not optional", own.is));
+                };
+                let is = (**of).clone();
+                let what = What::Held(Box::new(own));
+                own = Expr { is, what };
+            } else if self.eat("[") {
+                let Token::Number(at) = self.next() else {
+                    return Err("a place belongs between `[` and `]`".to_string());
+                };
+                let at: usize = at.parse().map_err(|_| format!("`{at}` is no place"))?;
+                self.want("]")?;
+                let is = match &own.is {
+                    Is::List(of) => (**of).clone(),
+                    Is::Tuple(all) => all.get(at).cloned().ok_or("no such part")?,
+                    is => return Err(format!("{is:?} has no parts")),
+                };
+                let what = What::Part(Box::new(own), at);
+                own = Expr { is, what };
+            } else if self.eat(".") {
+                own = self.member(own)?;
+            } else {
+                return Ok(own);
+            }
+        }
+    }
+
+    /// The field or the call after the `.` behind `on`.
+    fn member(&mut self, on: Expr<'a>) -> Result<Expr<'a>, String> {
+        let name = self.word()?;
+        let Is::Type(path) = &on.is else {
+            return Err(format!("{:?} has no `{name}`", on.is));
+        };
+        let ty = self.plan.of(path);
+        if *self.peek() == Token::Mark("(") {
+            let full = format!("{path}::{name}");
+            let call = self
+                .call(&full)
+                .ok_or_else(|| format!("no area has `{full}`"))?;
+            if call.receiver == Receiver::None {
+                return Err(format!("`{full}` is no call on a value"));
+            }
+            let args = self.args(call)?;
+            return Ok(Expr {
+                is: call.answer.clone(),
+                what: What::Call(call, Some(Box::new(on)), args),
+            });
+        }
+        let fields = match &ty.shape {
+            Shape::Struct(_, fields) => &fields[..],
+            _ => &[],
+        };
+        let field = fields
+            .iter()
+            .find(|field| field.rust == name || field.name == name);
+        let field = field.ok_or_else(|| format!("`{path}` has no field `{name}`"))?;
+        Ok(Expr {
+            is: field.is.clone(),
+            what: What::Field(Box::new(on), field),
+        })
+    }
+
+    fn call(&self, path: &str) -> Option<&'a Call> {
+        let mut all = self.plan.areas.iter().flat_map(|area| &area.calls);
+        all.find(|call| call.path == path)
+    }
+
+    fn args(&mut self, call: &'a Call) -> Result<Vec<Expr<'a>>, String> {
+        self.want("(")?;
+        let mut all = Vec::new();
+        for (at, arg) in call.args.iter().enumerate() {
+            if at > 0 {
+                self.want(",")?;
+            }
+            let one = self.expr(Some(&arg.is));
+            all.push(one.map_err(|why| format!("`{}`: {}: {why}", call.path, arg.name))?);
+        }
+        self.eat(",");
+        self.want(")")?;
+        Ok(all)
+    }
+
+    fn primary(&mut self, wanted: Option<&Is>) -> Result<Expr<'a>, String> {
+        let literal = |what: What<'a>, is: Is| Ok(Expr { is, what });
+        match self.next() {
+            Token::Text(text) => literal(What::Text(text), Is::Text),
+            Token::Bytes(bytes) => literal(What::Bytes(bytes), Is::Bytes),
+            Token::Char(one) => literal(What::Char(one), Is::Char),
+            Token::File(path) => literal(What::File(path), Is::Bytes),
+            Token::Mark("-") => {
+                let number = match self.next() {
+                    Token::Number(number) => number,
+                    Token::Word(word) if word == "inf" => word,
+                    _ => return Err("a number belongs after `-`".to_string()),
+                };
+                self.number(&format!("-{number}"), wanted)
+            }
+            Token::Number(number) => self.number(&number, wanted),
+            Token::Mark("[") => {
+                let of = match wanted {
+                    Some(Is::List(of)) => Some(&**of),
+                    _ => None,
+                };
+                let mut all: Vec<Expr<'a>> = Vec::new();
+                while !self.eat("]") {
+                    let first = all.first().map(|one| one.is.clone());
+                    all.push(self.expr(of.or(first.as_ref()))?);
+                    if !self.eat(",") {
+                        self.want("]")?;
+                        break;
+                    }
+                }
+                let of = match (of, all.first()) {
+                    (Some(of), _) => of.clone(),
+                    (None, Some(first)) => first.is.clone(),
+                    (None, None) => return Err("an empty list of nothing known".to_string()),
+                };
+                literal(What::List(all), Is::List(Box::new(of)))
+            }
+            Token::Mark("(") => {
+                let kinds = match wanted {
+                    Some(Is::Tuple(all)) => Some(all),
+                    _ => None,
+                };
+                let mut all = Vec::new();
+                while !self.eat(")") {
+                    let kind = kinds.and_then(|kinds| kinds.get(all.len()));
+                    all.push(self.expr(kind)?);
+                    if !self.eat(",") {
+                        self.want(")")?;
+                        break;
+                    }
+                }
+                let is = Is::Tuple(all.iter().map(|one: &Expr<'a>| one.is.clone()).collect());
+                literal(What::Tuple(all), is)
+            }
+            Token::Word(word) => match word.as_str() {
+                "true" | "false" => literal(What::Bool(word == "true"), Is::Bool),
+                "nan" | "inf" => self.number(&word, wanted),
+                _ => self.path(word),
+            },
+            other => Err(format!("{other:?} begins no expression")),
+        }
+    }
+
+    fn number(&self, text: &str, wanted: Option<&Is>) -> Result<Expr<'a>, String> {
+        let text = text.replace('_', "");
+        match wanted {
+            Some(Is::Real) => {
+                let one = text.parse().map_err(|_| format!("`{text}` is no number"))?;
+                Ok(Expr {
+                    is: Is::Real,
+                    what: What::Real(one),
+                })
+            }
+            Some(is @ (Is::Int(_) | Is::Uint(_) | Is::Size)) => {
+                let one = text
+                    .parse()
+                    .map_err(|_| format!("`{text}` is no integer"))?;
+                Ok(Expr {
+                    is: is.clone(),
+                    what: What::Int(one),
+                })
+            }
+            Some(is) => Err(format!("{is:?} belongs where `{text}` stands")),
+            None => Err(format!("nothing says what number `{text}` is")),
+        }
+    }
+
+    /// What begins with a word: a variable, a type, an arm, a call or a
+    /// constant.
+    fn path(&mut self, first: String) -> Result<Expr<'a>, String> {
+        if let Some(is) = self.known.get(&first) {
+            let is = is.clone();
+            return Ok(Expr {
+                is,
+                what: What::Var(first),
+            });
+        }
+        let mut path = first;
+        while self.eat("::") {
+            path = format!("{path}::{}", self.word()?);
+        }
+        if *self.peek() == Token::Mark("(") {
+            if let Some(call) = self.call(&path) {
+                let mut args = Vec::new();
+                let on = match (&call.owner, call.receiver) {
+                    (_, Receiver::None) | (None, _) => None,
+                    (Some(owner), _) => return Err(format!("`{path}` is called on a `{owner}`")),
+                };
+                args.extend(self.args(call)?);
+                return Ok(Expr {
+                    is: call.answer.clone(),
+                    what: What::Call(call, on, args),
+                });
+            }
+        }
+        let mut constants = self.plan.areas.iter().flat_map(|area| &area.constants);
+        if let Some(constant) = constants.find(|constant| constant.path == path) {
+            return Ok(Expr {
+                is: constant.is.clone(),
+                what: What::Constant(constant),
+            });
+        }
+        if let Some(ty) = self.plan.types.get(&path) {
+            let is = Is::Type(path);
+            let what = match &ty.shape {
+                Shape::Struct(_, fields) => {
+                    let (set, rest) = self.fields(fields)?;
+                    What::Struct(ty, set, rest)
+                }
+                _ => return Err(format!("`{}` is no struct", ty.path)),
+            };
+            return Ok(Expr { is, what });
+        }
+        let (owner, arm) = path
+            .rsplit_once("::")
+            .ok_or_else(|| format!("no `{path}` is known"))?;
+        let ty = self.plan.types.get(owner);
+        let ty = ty.ok_or_else(|| format!("no area has `{path}`"))?;
+        if arm == "default" && ty.default {
+            self.want("(")?;
+            self.want(")")?;
+            return Ok(Expr {
+                is: Is::Type(ty.path.clone()),
+                what: What::Struct(ty, Vec::new(), true),
+            });
+        }
+        let (Shape::Plain(arms) | Shape::Arms(arms)) = &ty.shape else {
+            return Err(format!("no area has `{path}`"));
+        };
+        let at = arms.iter().position(|own| own.name == arm);
+        let at = at.ok_or_else(|| format!("`{owner}` has no arm `{arm}`"))?;
+        let own = &arms[at];
+        let set = match self.peek() {
+            _ if own.fields.is_empty() => Vec::new(),
+            Token::Mark("{") => self.fields(&own.fields)?.0,
+            _ => {
+                self.want("(")?;
+                let mut set = Vec::new();
+                // In the order the facade has them, which is their names'.
+                let mut fields: Vec<&Field> = own.fields.iter().collect();
+                fields.sort_by_key(|field| field.rust.parse::<usize>().unwrap_or(usize::MAX));
+                for (at, field) in fields.into_iter().enumerate() {
+                    if at > 0 {
+                        self.want(",")?;
+                    }
+                    set.push((field, self.expr(Some(&field.is))?));
+                }
+                self.want(")")?;
+                set
+            }
+        };
+        if set.len() != own.fields.len() {
+            return Err(format!("`{path}` has {} fields", own.fields.len()));
+        }
+        Ok(Expr {
+            is: Is::Type(ty.path.clone()),
+            what: What::Arm(ty, at, sorted(set)),
+        })
+    }
+
+    /// `{ a: 1, b: 2, .. }`: the fields set, and whether the rest is the
+    /// default's.
+    fn fields(&mut self, known: &'a [Field]) -> Result<(Set<'a>, bool), String> {
+        self.want("{")?;
+        let mut set: Set<'a> = Vec::new();
+        let mut rest = false;
+        while !self.eat("}") {
+            if self.eat("..") {
+                rest = true;
+                self.want("}")?;
+                break;
+            }
+            let name = match self.next() {
+                Token::Word(name) | Token::Number(name) => name,
+                other => return Err(format!("a field belongs where {other:?} stands")),
+            };
+            self.want(":")?;
+            let field = known
+                .iter()
+                .find(|field| field.rust == name || field.name == name);
+            let field = field.ok_or_else(|| format!("there is no field `{name}`"))?;
+            set.push((field, self.expr(Some(&field.is))?));
+            if !self.eat(",") {
+                self.want("}")?;
+                break;
+            }
+        }
+        if !rest && set.len() != known.len() {
+            return Err(format!("{} fields of {} are set", set.len(), known.len()));
+        }
+        Ok((sorted(set), rest))
+    }
+}
+
+/// Fields in the ledger's order.
+fn sorted<'a>(mut set: Set<'a>) -> Set<'a> {
+    set.sort_by_key(|(field, _)| field.place);
+    set
+}

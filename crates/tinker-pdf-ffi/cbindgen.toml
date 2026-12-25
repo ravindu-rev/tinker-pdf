@@ -19,6 +19,16 @@ documentation = true
 documentation_style = "c99"
 style = "both"
 usize_is_size_t = true
+# `TpdfValue` is laid out as the node it is (`repr(transparent)`), so that one
+# inside another is lent by its own address. cbindgen would write out that
+# layout, whose type it does not know; a caller has nothing to do with it.
+after_includes = """
+
+// A value of the facade, or a node inside one (`src/values.rs`). Opaque.
+//
+// One a call hands over is its caller's, and is released whole by
+// `tpdf_value_free`; what is read out of it is borrowed until then.
+typedef struct TpdfValue TpdfValue;"""
 
 [enum]
 rename_variants = "ScreamingSnakeCase"

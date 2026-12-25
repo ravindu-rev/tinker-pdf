@@ -18,6 +18,7 @@
 
 require 'digest'
 require 'tinker_pdf'
+require_relative 'shown'
 
 def fail!(message)
   warn "RUBY-PARITY: FAILED: #{message}"
@@ -625,4 +626,5 @@ report('graphics', graphed)
 streams = command_streams(graphed)
 puts "READ sha256=#{sha(streams)} surface=ruby script=command-stream bytes=#{streams.bytesize}"
 report('tagged', tagged)
+Shown.run_all(ENV['TINKER_PDF_PARITY_OUT']) if ENV['TINKER_PDF_PARITY_OUT']
 puts 'RUBY-PARITY: RAN'

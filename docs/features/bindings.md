@@ -998,10 +998,18 @@ read them the other way round); a close with nothing open is refused on
 every surface and changes
 nothing.
 
+Beside those, every surface runs the scripts of `bindings/parity`, which the
+generator makes a program of on each (*The generated projections*, below). What
+a script writes down is recorded whole, in `<name>.txt` beside it, and a
+surface that differs is told by the first line it differs in. The C ABI runs
+them from a C program over the two headers, `crates/tinker-pdf-ffi/parity`,
+built as C99 with every warning an error, and JavaScript from the package
+built with the feature `whole-surface`.
+
 `cargo xtask bindings-parity` is the gate, and it is built around two different
 failures. A **mismatch** is the one everybody thinks of. An **absent line** —
-a surface that ran, exited zero and printed no `WROTE sha256=` at all — is the
-one that gets shipped, because a script that silently does nothing looks
+a surface that ran, exited zero and printed no `WROTE sha256=` at all, or left
+no text of a script — is the one that gets shipped, because a script that silently does nothing looks
 exactly like a passing one; both exit non-zero. A surface whose artefact is not
 installed on the machine is **SKIPPED**, by name and with the reason, and the
 run says how many ran and how many did not (ruling 13), so a run that quietly
@@ -1294,6 +1302,52 @@ packaging commands; the Go, Ruby, Java and Swift bindings carry theirs in
 their sources' opening comments and in the section above. None of the four is
 packaged.
 
+## The generated projections
+
+Every surface has two halves: what is written by hand, and what `cargo xtask
+bindings-project` writes from the facade's sources
+([design/bindings-write.md](../design/bindings-write.md), *The projection is
+generated*). `bindings/projection.spec` says which items it projects, an area
+at a time; `bindings/projection.ledger` keeps the numbers a host was compiled
+against; `bindings/parity/<name>.parity` calls every item of an area on every
+surface, and `<name>.txt` beside it is what each must write down. `cargo xtask
+check` writes it all again in memory and fails on a file that differs.
+
+A type of the facade that is data — an enum, or a struct with every field
+public — crosses whole, as the language's own data: a record in .NET and Java,
+a struct in Go, a `Struct` in Ruby, a class of read-only attributes in Python,
+an object with a TypeScript interface in JavaScript, and on the C ABI a
+`TpdfValue` that `tinker_pdf_values.h` reads field by field. Its methods are
+calls on it, each a crossing of its own, and one that changes the value hands
+back what it became.
+
+```csharp
+var page = new Rect(0, 0, 595, 842);
+Rect? shared = page.Intersect(new Rect(500, 800, 700, 900));
+```
+
+```go
+page := tinkerpdf.Rect{X1: 595, Y1: 842}
+shared, err := page.Intersect(tinkerpdf.Rect{X0: 500, Y0: 800, X1: 700, Y1: 900})
+```
+
+```python
+page = tinker_pdf.Rect(0, 0, 595, 842)
+shared = page.intersect(tinker_pdf.Rect(500, 800, 700, 900))
+```
+
+```c
+TpdfRect *page = tpdf_rect_new(0, 0, 595, 842);
+double width = 0;
+TpdfStatus status = tpdf_rect_width(page, &width);
+tpdf_value_free(page);
+```
+
+What is projected: `Rect` and `Quad` with their calls, and what a build is,
+`build_info`. In JavaScript the generated half stands behind the feature
+`whole-surface`, off in the published module, whose size the release gates
+(ruling 19).
+
 ## Coverage
 
 `cargo xtask bindings-coverage` lists every public facade item against the C
@@ -1317,10 +1371,13 @@ one. The surfaces are read from their sources: the C ABI's `tpdf_*` functions
 and `Tpdf*` types from the header, each function with the types its
 declaration names; the functions each of .NET, Go, Ruby and Java calls —
 `Native.tpdf_*`, or `C.tpdf_*` in Go — outside the declarations each
-transcribes; Python's `#[pyclass]` classes by their Python names, their
-`#[pymethods]`, the `#[pyfunction]`s and the module's attributes, each
-`module.add("NAME", …)` by its name; JavaScript's `#[wasm_bindgen]` classes,
-methods and functions.
+transcribes, and the types its generated files declare; Python's `#[pyclass]`
+classes by their Python names, their `#[pymethods]`, the `#[pyfunction]`s, the
+module's attributes, each `module.add("NAME", …)` by its name, and what the
+generated modules put in it, with a class for each type of the table in
+`tinker-pdf-values`; JavaScript's `#[wasm_bindgen]` classes, methods and
+functions, and the types its TypeScript exports. The check takes nothing from
+the generator, so an item the generator lost is an item a surface lacks.
 
 The join is by name where the names agree and by the **Projections** table
 where they do not. On the C ABI a method `T::m` is `tpdf_<t>_m`, `<t>` the
@@ -1331,9 +1388,9 @@ when it calls every function the C ABI crosses it by — any one, for a type —
 or, for a type the C ABI crosses alone, a function whose declaration names it.
 Python and JavaScript have a method when the class of its type's name has it
 — `Pdf` and the name on JavaScript, or the classes a row gives — and a
-function when the module exports it. A constant joins nothing by name: its
-row names what it crosses as, a function or, in Python, an attribute of the
-module. A row's names are its own item's: two types defined under one name
+function when the module exports it. A constant is a function of its path in
+lower case, or, in Python, an attribute of its module; one a surface has under
+another name has a row. A row's names are its own item's: two types defined under one name
 and re-exported as two items (`CommandField` and the forms' `Field`) keep
 apart. A row's cell overrides the join on its
 surface: the names it lists must all be there, an empty cell keeps the join,
@@ -1393,6 +1450,7 @@ cargo xtask bindings-coverage
 | `DocumentEditor::set_trim_box` | `tpdf_editor_set_page_boundary` | | |
 | `DocumentEditor::set_art_box` | `tpdf_editor_set_page_boundary` | | |
 | `DocumentBuilder::with_version` | `tpdf_builder_new_with_version` | | |
+| `VERSION` | `tpdf_version` | `__version__` | `version` |
 | `Document::with_fonts` | `tpdf_document_set_fonts` | `Document.set_fonts` | `PdfDocument.set_fonts` |
 | `FontProvider` | `tpdf_document_set_fonts` | `Document.set_fonts` | `PdfDocument.set_fonts` |
 | `SimpleFontProvider` | `tpdf_document_set_fonts` | `Document.set_fonts` | `PdfDocument.set_fonts` |
@@ -1482,9 +1540,9 @@ cargo xtask bindings-coverage
 | SU-12.67 | `DocumentEditor::keep_journal`, `DocumentEditor::end_journal`, `DocumentEditor::limit_journal`, `DocumentEditor::undo`, `DocumentEditor::redo`, `DocumentEditor::operation`, `DocumentEditor::if_arrived`, `DocumentEditor::journal`, `Journal`, `JournalEntry`, `DocumentEditor::save_journal`, `DocumentEditor::resume`, `Document::resume`, `JournalError::*` | every | the journal comes to a host in one step: its calls take an editor and hand back a name, `operation` takes a closure, so it needs a pair that begins an entry and ends it, `if_arrived` takes one too and is a checkpoint that is put back with the range that was missing, what is in a journal is two lists of entries, each a name, lists of numbers and flags, and the journal's file is bytes one way and an editor or a typed refusal the other |
 | SU-12.68 | `Document::export`, `export::*`, `Export::*`, `ExportBlock`, `ExportOptions`, `ExportWarning::*` | every | a document's text with its structure is a tree of blocks, a list's items and a table's cells holding blocks of their own, which crosses flattened with each one's depth as an outline does; what a block says is a list of parts, an enum with a payload, one of them SU-12.22's formula; where it is drawn a list of pages and boxes of plain numbers, and its warnings an enum with a payload; its Markdown and its chunks' JSON are text, and a chunk is a list of headings, a text, a flag and lists of pages and boxes |
 | SU-12.23 | `Page::render_form`, `Page::render_annotation`, `Page::render_annotation_appearance`, `Page::annotation_text`, `RenderPartError::*`, `NotDrawn::*`, `Document::layers`, `Document::layers_in`, `OptionalGroup::*`, `Document::layer_configurations`, `LayerConfiguration::*`, `Document::layer_tree`, `LayerTree::*`, `LayerNode::*`, `SubsetReport::*`, `Subsetted`, `Type3Subsetted`, `Untouched`, `UntouchedReason`, `subset::*` | every | the part renders' refusals and an annotation's text, which shares them, the layer listings and tree, and the subset report |
-| SU-12.27 | `Document::page`, `Document::pages`, `Document::readable`, `Document::permissions`, `Document::auth_level`, `Permissions::*`, `Page::index`, `Page::rotation`, `Page::user_unit`, `Page::media_box`, `Page::crop_box`, `Page::bleed_box`, `Page::trim_box`, `Page::art_box`, `Rect::*`, `Quad::*`, `PageBoundary::from_key`, `PageBoundary::key`, `Metadata::created`, `Metadata::modified`, `Date::*`, `Trapped::*`, `MetadataSync::*`, `OutlineItem::flatten`, `AttachError::*`, `AuthError::*`, `AuthLevel::*`, `DocumentError::*`, `PageLabelError::*`, `Defect::*`, `DefectKind::*`, `Tier::*`, `kind_counts`, `tier_counts`, `VERSION`, `build_info`, `BuildInfo::*`, `DocumentEditor::page_box`, `DocumentEditor::set_info`, `DocumentEditor::validate`, `EditCheckpoint`, `DocumentEditor::page_rotation` | every | a page crosses by its index and a document's lists by handles, so some of these cross today under other names, which no Projections row records yet, and the rest are values, values with arms and errors no surface reads; `Permissions` is the document's own, and SU-12.9's `SaveRefusal` carries one |
+| SU-12.27 | `Document::page`, `Document::pages`, `Document::readable`, `Document::permissions`, `Document::auth_level`, `Permissions::*`, `Page::index`, `Page::rotation`, `Page::user_unit`, `Page::media_box`, `Page::crop_box`, `Page::bleed_box`, `Page::trim_box`, `Page::art_box`, `PageBoundary::from_key`, `PageBoundary::key`, `Metadata::created`, `Metadata::modified`, `Date::*`, `Trapped::*`, `MetadataSync::*`, `OutlineItem::flatten`, `AttachError::*`, `AuthError::*`, `AuthLevel::*`, `DocumentError::*`, `PageLabelError::*`, `Defect::*`, `DefectKind::*`, `Tier::*`, `kind_counts`, `tier_counts`, `DocumentEditor::page_box`, `DocumentEditor::set_info`, `DocumentEditor::validate`, `EditCheckpoint`, `DocumentEditor::page_rotation` | every | a page crosses by its index and a document's lists by handles, so some of these cross today under other names, which no Projections row records yet, and the rest are values, values with arms and errors no surface reads; `Permissions` is the document's own, and SU-12.9's `SaveRefusal` carries one |
 | SU-12.28 | `WarningKind::*`, `MultipleMasterInstance::*`, `CalculatorToken::*`, `Sanitise::*`, `SanitiseReport::is_empty`, `Removal::*`, `RemovedEntry::*`, `PathStep::*`, `EntryHolder::*`, `DeletedObject::*` | every | a warning crosses as its slug, its object and its sentence, not as its arm and payload, and the sanitise report's values cross on the C ABI and in Go under names of their own |
-| SU-12.29 | `Document::cos`, `CosDocument`, `CosDocument::auth_level`, `CosDocument::authenticate`, `CosDocument::bytes`, `CosDocument::catalog`, `CosDocument::charge_objects_to`, `CosDocument::difference`, `CosDocument::encrypt_params`, `CosDocument::file_key`, `CosDocument::filter_chain`, `CosDocument::get`, `CosDocument::header_version`, `CosDocument::intern`, `CosDocument::is_encrypted`, `CosDocument::last_startxref`, `CosDocument::max_object_number`, `CosDocument::name_bytes`, `CosDocument::names_table`, `CosDocument::object_stream_decodes`, `CosDocument::objects_charged`, `CosDocument::open`, `CosDocument::open_appended`, `CosDocument::permissions`, `CosDocument::prefix`, `CosDocument::reopen`, `CosDocument::resolve`, `CosDocument::resolve_key`, `CosDocument::revision_count`, `CosDocument::revision_range`, `CosDocument::revision_bytes`, `CosDocument::revision_changes`, `CosDocument::at_revision`, `CosDocument::roll_back`, `CosDocument::revisions`, `CosDocument::set_decryptor`, `CosDocument::set_decryptor_with_key`, `CosDocument::stream_decoded`, `CosDocument::stream_decoded_noting`, `CosDocument::stream_decoded_unrecorded`, `CosDocument::stream_image_input`, `CosDocument::stream_image_input_noting`, `CosDocument::stream_raw`, `CosDocument::stream_raw_encrypted`, `CosDocument::trailer`, `CosDocument::warn`, `CosDocument::warn_object`, `CosDocument::warn_once`, `CosDocument::warnings`, `CosDocument::xref`, `Object::*`, `Dict::*`, `Name::*`, `PdfString::*`, `StreamObj::*`, `ObjRef::*`, `XrefEntry::*`, `XrefTable::*`, `Revision::*`, `CosError::*` | every | the object model is values with arms, lists of them and the document that resolves them, some built by the host, and some `CosDocument` calls name types the facade does not export |
+| SU-12.29 | `Rect::from_array`, `Rect::of`, `Rect::read`, `Document::cos`, `CosDocument`, `CosDocument::auth_level`, `CosDocument::authenticate`, `CosDocument::bytes`, `CosDocument::catalog`, `CosDocument::charge_objects_to`, `CosDocument::difference`, `CosDocument::encrypt_params`, `CosDocument::file_key`, `CosDocument::filter_chain`, `CosDocument::get`, `CosDocument::header_version`, `CosDocument::intern`, `CosDocument::is_encrypted`, `CosDocument::last_startxref`, `CosDocument::max_object_number`, `CosDocument::name_bytes`, `CosDocument::names_table`, `CosDocument::object_stream_decodes`, `CosDocument::objects_charged`, `CosDocument::open`, `CosDocument::open_appended`, `CosDocument::permissions`, `CosDocument::prefix`, `CosDocument::reopen`, `CosDocument::resolve`, `CosDocument::resolve_key`, `CosDocument::revision_count`, `CosDocument::revision_range`, `CosDocument::revision_bytes`, `CosDocument::revision_changes`, `CosDocument::at_revision`, `CosDocument::roll_back`, `CosDocument::revisions`, `CosDocument::set_decryptor`, `CosDocument::set_decryptor_with_key`, `CosDocument::stream_decoded`, `CosDocument::stream_decoded_noting`, `CosDocument::stream_decoded_unrecorded`, `CosDocument::stream_image_input`, `CosDocument::stream_image_input_noting`, `CosDocument::stream_raw`, `CosDocument::stream_raw_encrypted`, `CosDocument::trailer`, `CosDocument::warn`, `CosDocument::warn_object`, `CosDocument::warn_once`, `CosDocument::warnings`, `CosDocument::xref`, `Object::*`, `Dict::*`, `Name::*`, `PdfString::*`, `StreamObj::*`, `ObjRef::*`, `XrefEntry::*`, `XrefTable::*`, `Revision::*`, `CosError::*` | every | the object model is values with arms, lists of them and the document that resolves them, some built by the host, and some `CosDocument` calls name types the facade does not export |
 | SU-12.30 | `DocumentEditor::new`, `DocumentEditor::document`, `DocumentEditor::shared_document`, `DocumentEditor::view`, `DocumentEditor::allocate`, `DocumentEditor::get`, `DocumentEditor::put`, `DocumentEditor::put_stream`, `DocumentEditor::delete`, `DocumentEditor::intern`, `DocumentEditor::object_at`, `DocumentEditor::entry_at`, `DocumentEditor::set_entry`, `DocumentEditor::remove_entry`, `ObjectPath::*`, `ObjectPathError::*`, `DocumentEditor::graft`, `DocumentEditor::graft_page`, `DocumentEditor::copy_object`, `DocumentEditor::difference`, `Document::graft_map`, `GraftMap::*`, `Difference::*`, `DifferenceKind::*`, `DocumentEditor::catalog`, `DocumentEditor::update_catalog`, `DocumentEditor::set_trailer_entry`, `DocumentEditor::add_name_tree`, `DocumentEditor::add_number_tree`, `DocumentEditor::page_ref`, `DocumentEditor::page_refs`, `DocumentEditor::stream_bytes`, `DocumentEditor::changed_numbers`, `DocumentEditor::has_changed`, `DocumentEditor::transaction`, `TreeWriteError` | every | the editor's object calls take values the host builds, and `update_catalog` and `transaction` take closures; Python carries `transaction` |
 | SU-12.31 | `ByteSource` | Go, Python | Go and Python open bytes alone; a source Ruby implements is refused by its own row |
 | SU-12.31 | `Document::open_streaming`, `CountingSource::*`, `ShreddedSource::*`, `SliceSource::*`, `SourceMiss::*`, `CHUNK_SIZE`, `LadderLevel::*`, `Document::is_streamed`, `Document::whole_file_fetched`, `Document::main_table_fetched`, `Document::first_page_end`, `Document::ladder_level`, `CosDocument::open_source`, `CosDocument::is_streamed`, `CosDocument::first_page_end`, `CosDocument::first_page_object`, `CosDocument::main_table_fetched`, `CosDocument::hint_tables_read`, `CosDocument::whole_file_fetched`, `CosDocument::ladder_level`, `CosDocument::complete_validation`, `CosDocument::answers_as_buffered` | every | the facade's own sources are not handles an open takes, and of what a streamed open fetched only `is_streamed` crosses, and not in JavaScript |
@@ -1732,7 +1790,12 @@ cargo xtask bindings-coverage
   `outside-validity` weakness naming a subject when judged at the epoch, and
   `no-anchors` with no subject and no trust when nothing is trusted.
 - `cargo xtask bindings-parity` compares every surface against the recorded
-  answer in `xtask/src/parity.rs`.
+  answers in `xtask/src/parity.rs` and `bindings/parity`.
+- **The generator** is held by `xtask`'s tests, which give it a small facade
+  with a type of every shape and hold what it writes for each surface, name an
+  item no rule carries, and grow the facade in its middle without moving a
+  number; `crates/tinker-pdf-values` round-trips every kind of node and
+  refuses each malformed block with its place.
 - **The command stream on every surface** is held by the *command-stream*
   script's hash: the graphics artefact's page streams, decoded into each
   surface's own records and fields and written back through its own types,

@@ -446,17 +446,27 @@ signature, its fields or arms, its derives and its doc comment. It gives every
 type one of the shapes below, writes each surface's part, and writes nothing a
 rule does not decide.
 
-**The spec**, `bindings/projection.spec`, is what a person writes. It gives
-each area its step, its items and the names of its files, and it states only
-what the sources do not say: a name where two types of the facade share one,
-how a type with private fields is taken apart and put together, the calls
-written by hand, and an item left out with its reason. An item the spec leaves
-to a rule that cannot carry it stops the generator with the item's name and
-the part of its signature no rule has.
+**The spec**, `bindings/projection.spec`, is what a person writes, a word and
+what it says to a line:
+
+| Line | What it says |
+| --- | --- |
+| `area <name>` | an area begins; its files are named so |
+| `step <step>` | the step of SU-12 that projects it |
+| `cross <item>…` | the items it has: a path, or `T::*` for `T` and all under it |
+| `leave <item> <step>` | an item of those that another step projects |
+| `script <name>…` | the scripts that call them |
+| `name <type> <name>` | the name every surface has a type under, where two of the facade share one |
+| `number <type> <read> <make>` | a type that is one number behind calls: the call that reads it and the one that makes one |
+| `carried <type> <surface>=<name>…` | a type a surface has by hand, by what it calls it there |
+
+It states nothing the sources say. An item the spec leaves to a rule that
+cannot carry it stops the generator with the item's name and the part of its
+signature no rule has.
 
 **The ledger**, `bindings/projection.ledger`, is what must not move: the
-number of every arm and of every status, and the place of every field in its
-record. The generator appends to it and never renumbers, so a facade enum that
+number of every type, of every arm and of every status, and the place of every
+field in its record. The generator appends to it and never renumbers, so a facade enum that
 gains an arm in its middle, or a struct that sorts its fields anew, changes no
 number a caller was compiled against. An arm or a field that leaves the facade
 leaves its number unused.
@@ -490,8 +500,9 @@ thousand records is one crossing. A type that is one number behind calls
 how to read and to make.
 
 **A value is a tree of nodes**: nothing, a boolean, a signed or an unsigned
-64-bit integer, a double, text, bytes, a list, a record, or a live object. The
-rules are the facade's own types, one by one:
+64-bit integer, a double, text, bytes, a list, an arm of an enum, a record, or
+a live object. The last three say which type they are, by its number in the
+ledger. The rules are the facade's own types, one by one:
 
 | In the facade | Crosses as |
 | --- | --- |
@@ -504,9 +515,10 @@ rules are the facade's own types, one by one:
 | a tuple, a `Range` | a list of its parts |
 | a map | a list of pairs, in the facade's order |
 | `Duration` | nanoseconds, unsigned |
-| an enum without payloads | its arm's number, unsigned |
-| an enum with payloads | a record: its arm's number and that arm's fields |
-| a struct | a record: its fields, in the ledger's order |
+| an enum none of whose arms carries anything | an arm: its type's number and its own |
+| an enum with payloads | a record: its type's number, its arm's and that arm's fields |
+| a struct | a record: its type's number, arm 0 and its fields, in the ledger's order |
+| a type that is one number behind calls | a record whose one field, `value`, is that number |
 | `Box`, `Arc`, `Cow`, a reference | what it holds |
 | a live object | the object, which the host takes out of the value and then owns |
 
@@ -515,9 +527,9 @@ leaves the rest at the facade's defaults, and one with more is refused, so a
 field the facade gains breaks no caller built before it.
 
 **On the C ABI** a value is a `TpdfValue`: `tpdf_value_kind`,
-`tpdf_value_count`, `tpdf_value_at`, `tpdf_value_arm` and one call a kind of
-node read it, `tpdf_value_new_*` and `tpdf_value_push` build one, and
-`tpdf_value_free` releases it whole. What is read out of it — an entry, a text
+`tpdf_value_type`, `tpdf_value_arm`, `tpdf_value_count`, `tpdf_value_at` and
+one call a kind of node read it, `tpdf_value_new_*`, `tpdf_value_push` and
+`tpdf_value_set` build one, and `tpdf_value_free` releases it whole. What is read out of it — an entry, a text
 with its length, bytes with theirs — is borrowed until then. Each type has a C
 type of its own that is a value under its name (`TpdfRect`), so a declaration
 says what it takes and gives, and `tinker_pdf_values.h` reads and builds each
@@ -538,12 +550,30 @@ its tag a byte and every number after it little-endian:
 | 5 | a double | 8 bytes, IEEE 754 |
 | 6, 7 | text in UTF-8, bytes | its length, 8 bytes; what it says |
 | 8 | a list | its length, 8 bytes; its nodes |
-| 9 | a record | its arm, 2 bytes; how many fields, 2 bytes; the fields |
-| 10 | a live object | its place among the value's objects, 4 bytes |
+| 9 | an arm | its type and its own number, 2 bytes each |
+| 10 | a record | its type, its arm and how many fields, 2 bytes each; the fields |
+| 11 | a live object | its place among the value's objects, 4 bytes |
 
 A block is decoded as untrusted bytes are (ruling 1): a length past its end, a
 tag not in the table, text that is not UTF-8, or nodes nested deeper than
 `MAX_VALUE_DEPTH` are `BadArgument` with where.
+
+**In letters.** Python, JavaScript and Ruby have no declaration that says what
+stands in a field, so each asks a table: `crates/tinker-pdf-values` has every
+type with its fields, and each field's kind in letters, which the generated
+code of all three hands its calls as well:
+
+| Letters | Kind |
+| --- | --- |
+| `n`, `b` | nothing, a boolean |
+| `i8` to `i64`, `u8` to `u64` | an integer of that width |
+| `z` | a size: unsigned, a plain number where a language tells it from a wide one |
+| `r`, `c`, `t`, `y` | a double, a character, text, bytes |
+| `?` before a kind | that, or nothing |
+| `[` before a kind | a list of it |
+| kinds in `(` and `)` | a tuple |
+| `=` before two kinds | a result: the one that went right and the one that did not |
+| `#`, a number, `;` | the type of that number |
 
 **On each surface** a value is the language's own data, made at the call:
 
@@ -773,27 +803,47 @@ gate and carry everything.
 A parity script is written once, in `bindings/parity/<name>.parity`, and the
 generator makes a program of it on every surface, the facade's own example
 among them. A script opens committed fixtures, makes calls and writes down
-what they answer:
+what they answer, in the facade's own names, a statement to a line:
 
 ```text
-let doc = Document.open(@testdata/form-fields.pdf)
-show doc.page_count()
-each page in doc.pages() {
-    show page.media_box()
+let page = Rect { x0: 0, y0: 0, x1: 595.25, y1: 842 }
+show page.width()
+with both = page.intersect(Rect { x0: 500, y0: 800, x1: 700, y1: 900 }) {
+    show both
+}
+let doc = Document::open(@testdata/form-fields.pdf)
+each found in doc.pages() {
+    show found.media_box()
 }
 ```
 
-- **`show`** writes a value in one text form, the same in every language: its
-  nodes as the table above has them, a double by its shortest digits. A
-  script's `READ` hash is the SHA-256 of what it wrote; a script that saves
-  prints `WROTE`, of the bytes.
-- **The facade's leg is the answer.** `cargo xtask bindings-parity` holds each
-  surface to the recorded hash, and the C ABI's leg, a test of
-  `tinker-pdf-ffi`, compares what it wrote with what the facade wrote, line by
-  line, so a difference is named where it is.
-- **Every item is called.** The generator fails on an item of a step that no
-  script of that step calls, so a step's scripts are the tests its row asks
-  for of each surface.
+`let` names a value, `show` writes one down, `do` makes a call for what it
+does, `each` runs its block for every entry of a list and `with` where an
+optional is there. `x!` is what an optional `x` holds, `x[1]` a part of a
+tuple or an entry of a list, `@` a file of the repository as its bytes, `none`
+what is absent, and `..` in a struct the facade's default of the fields left
+out. A number takes the kind of the place it stands in.
+
+- **One text form.** What `show` writes is the same in every language, every
+  byte of it said here: nothing is `none`, a boolean `true` or `false`, an
+  integer its decimal digits, a double an `r` and the sixteen hexadecimal
+  digits of its bits, or `nan`, whose bits no two languages keep alike; text
+  is in quotes, each byte outside `0x20` to `0x7E`, a quote and a backslash as
+  `\x` and two digits; bytes are `<length:hash>`, the hash the 64 bits of
+  FNV-1a; a list is `[a, b]`, an arm of an enum its type's and its own number,
+  `7.2`, a record those and its fields, `7.2{a, b}`, and a live object
+  `object` and its type's number.
+- **The facade's leg is the answer.** What it writes down is recorded whole,
+  in `<name>.txt` beside the script (`cargo xtask bindings-parity --record`),
+  and `cargo xtask bindings-parity` holds each surface to that text and names
+  the first line in which one differs. A text says what a hash cannot: which
+  answer moved.
+- **The C ABI's leg** is a C program over the two headers, compiled as C99
+  with every warning an error, so the header a host compiles against is what
+  is held.
+- **Every item is called.** The generator fails on an item of an area that no
+  script of that area calls or shows, so a step's scripts are the tests its
+  row asks for of each surface.
 
 ### Risks
 
@@ -816,7 +866,7 @@ prints its recorded hash on every surface in `cargo xtask bindings-parity`.
 
 | Step | What it projects | The rules it applies | Its scripts |
 | --- | --- | --- | --- |
-| SU-12.77 | the generator, over the first values: `Rect`, `Quad`, `BuildInfo` | all of *The projection is generated*, *Values* and *Parity scripts* | `first-values` |
+| SU-12.77b | the generator's live objects, pages and errors | *Live objects*, *Errors* | the first area's that has them, SU-12.27's |
 | SU-12.5 | associated files and their readers, page output intents, links | values; values a host builds | by its row |
 | SU-12.6 | the reporting finish and the archival builder | values; errors (`ArchivalRefusal`); closures (the streamed document's sink) | by its row |
 | SU-12.7 | editor pages and annotations, `Page::annotation_list` | values (the annotation payloads), those a host builds and those a method changes; warnings; errors | by its row |

@@ -2153,3 +2153,6 @@ module TinkerPdf
 
   def self.version = Native.tpdf_version.to_s
 end
+
+require_relative 'tinker_pdf/values'
+require_relative 'tinker_pdf/projected'

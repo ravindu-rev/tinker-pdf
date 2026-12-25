@@ -676,41 +676,56 @@ fn a_rows_names_are_its_own_types() {
     );
 }
 
-/// **A constant crosses by its row alone**: one the C ABI answers with a
-/// function, Python with a module attribute of its own name and JavaScript
-/// with a function is missing on every surface without a row, since a
-/// constant joins nothing by name, and projected on every one with the row
-/// that names the three; a row naming an attribute Python lacks is a
-/// problem.
+/// **A constant crosses by its path, or by its row**: the C ABI's function of
+/// the path in lower case, Python's attribute of its module and JavaScript's
+/// function of it project it without a row; one each surface has under a name
+/// of its own is missing on every one without a row, and projected on every
+/// one with the row that names the three; a row naming an attribute Python
+/// lacks is a problem.
 #[test]
-fn a_constant_crosses_by_its_row_alone() {
+fn a_constant_crosses_by_its_path_or_by_its_row() {
     let mut items = join_items();
-    items.items.insert(
-        "LIMIT".to_string(),
-        Item {
-            path: "LIMIT".to_string(),
-            kind: Kind::Constant,
-            name: "LIMIT".to_string(),
-            owner: None,
-        },
-    );
-    let mut surfaces = join_surfaces();
-    surfaces
-        .functions
-        .insert("tpdf_limit".to_string(), BTreeSet::new());
-    for calls in surfaces.wrappers.values_mut() {
-        calls.insert("tpdf_limit".to_string());
+    for path in ["LIMIT", "walk::DEPTH", "CEILING"] {
+        items.items.insert(
+            path.to_string(),
+            Item {
+                path: path.to_string(),
+                kind: Kind::Constant,
+                name: path.rsplit("::").next().unwrap_or(path).to_string(),
+                owner: None,
+            },
+        );
     }
-    surfaces.python.attributes.insert("LIMIT".to_string());
-    surfaces.javascript.functions.insert("limit".to_string());
+    let mut surfaces = join_surfaces();
+    for function in ["tpdf_limit", "tpdf_walk_depth", "tpdf_most"] {
+        surfaces
+            .functions
+            .insert(function.to_string(), BTreeSet::new());
+        for calls in surfaces.wrappers.values_mut() {
+            calls.insert(function.to_string());
+        }
+    }
+    for attribute in ["LIMIT", "walk.DEPTH", "MOST"] {
+        surfaces.python.attributes.insert(attribute.to_string());
+    }
+    for function in ["constant_limit", "constant_walk_depth", "most"] {
+        surfaces.javascript.functions.insert(function.to_string());
+    }
     let open = open_steps_of(&["SU-12.3"]);
 
     let mut bare = ledger(LEDGER_TEXT);
     bare.owed.clear();
     let joined = join(&items, &surfaces, &bare, &open);
     for surface in SURFACES {
+        for path in ["LIMIT", "walk::DEPTH"] {
+            assert!(
+                matches!(joined.standings[path][&surface], Standing::Projected(_)),
+                "{path} by its path on the {}",
+                surface.name()
+            );
+        }
         assert_eq!(
-            joined.standings["LIMIT"][&surface],
+            joined.standings["CEILING"][&surface],
             Standing::Missing,
             "no row, so nothing on the {}",
             surface.name()
@@ -720,31 +735,34 @@ fn a_constant_crosses_by_its_row_alone() {
     let row =
         "## Projections\n\n| Facade | C ABI | Python | JavaScript |\n| --- | --- | --- | --- |\n";
     let mut named = ledger(&format!(
-        "{row}| `LIMIT` | `tpdf_limit` | `LIMIT` | `limit` |\n"
+        "{row}| `CEILING` | `tpdf_most` | `MOST` | `most` |\n"
     ));
     named.owed.clear();
     let joined = join(&items, &surfaces, &named, &open);
     for surface in SURFACES {
         assert!(
-            matches!(joined.standings["LIMIT"][&surface], Standing::Projected(_)),
+            matches!(
+                joined.standings["CEILING"][&surface],
+                Standing::Projected(_)
+            ),
             "the row's names on the {}",
             surface.name()
         );
     }
     assert_eq!(
-        joined.standings["LIMIT"][&Surface::Python],
-        Standing::Projected(vec!["LIMIT".into()])
+        joined.standings["CEILING"][&Surface::Python],
+        Standing::Projected(vec!["MOST".into()])
     );
 
     let mut wrong = ledger(&format!(
-        "{row}| `LIMIT` | `tpdf_limit` | `CEILING` | `limit` |\n"
+        "{row}| `CEILING` | `tpdf_most` | `HIGHEST` | `most` |\n"
     ));
     wrong.owed.clear();
     let joined = join(&items, &surfaces, &wrong, &open);
     assert!(
         joined
             .problems
-            .contains(&"Projections row `LIMIT`: `CEILING` is not on the Python".to_string()),
+            .contains(&"Projections row `CEILING`: `HIGHEST` is not on the Python".to_string()),
         "{:?}",
         joined.problems
     );

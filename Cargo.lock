@@ -656,6 +656,7 @@ version = "0.0.1"
 dependencies = [
  "tinker-pdf",
  "tinker-pdf-sysfonts",
+ "tinker-pdf-values",
 ]
 
 [[package]]
@@ -735,6 +736,7 @@ version = "0.0.1"
 dependencies = [
  "js-sys",
  "tinker-pdf",
+ "tinker-pdf-values",
  "wasm-bindgen",
 ]
 
@@ -769,6 +771,7 @@ dependencies = [
  "pyo3",
  "tinker-pdf",
  "tinker-pdf-sysfonts",
+ "tinker-pdf-values",
 ]
 
 [[package]]
@@ -815,6 +818,13 @@ dependencies = [
 [[package]]
 name = "tinker-pdf-unicode"
 version = "0.0.1"
+
+[[package]]
+name = "tinker-pdf-values"
+version = "0.0.1"
+dependencies = [
+ "tinker-pdf",
+]
 
 [[package]]
 name = "tinker-pdf-xml"

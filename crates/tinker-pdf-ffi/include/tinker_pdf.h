@@ -6,6 +6,12 @@
 #include <stdint.h>
 #include <stddef.h>
 
+// A value of the facade, or a node inside one (`src/values.rs`). Opaque.
+//
+// One a call hands over is its caller's, and is released whole by
+// `tpdf_value_free`; what is read out of it is borrowed until then.
+typedef struct TpdfValue TpdfValue;
+
 // The number of entropy bytes an encrypted save requires: 32 for the file key
 // and 8 for each of the two salts.
 #define TPDF_ENTROPY_LEN 48
@@ -409,6 +415,34 @@ typedef enum TpdfActionKind {
   // through [`tpdf_link_action_bytes`].
   TPDF_ACTION_KIND_OTHER = 6,
 } TpdfActionKind;
+
+// What a node of a value is.
+typedef enum TpdfValueKind {
+  // What is not there.
+  TPDF_VALUE_KIND_NOTHING = 0,
+  // A boolean, which [`tpdf_value_bool`] reads.
+  TPDF_VALUE_KIND_BOOL = 1,
+  // A signed integer, which [`tpdf_value_int`] reads.
+  TPDF_VALUE_KIND_INT = 2,
+  // An unsigned integer, which [`tpdf_value_uint`] reads.
+  TPDF_VALUE_KIND_UINT = 3,
+  // A double, which [`tpdf_value_real`] reads.
+  TPDF_VALUE_KIND_REAL = 4,
+  // Text, which [`tpdf_value_text`] reads.
+  TPDF_VALUE_KIND_TEXT = 5,
+  // Bytes, which [`tpdf_value_bytes`] reads.
+  TPDF_VALUE_KIND_BYTES = 6,
+  // A list of [`tpdf_value_count`] nodes, which [`tpdf_value_at`] reads.
+  TPDF_VALUE_KIND_LIST = 7,
+  // An arm of an enum that carries nothing, which [`tpdf_value_arm`]
+  // numbers.
+  TPDF_VALUE_KIND_ARM = 8,
+  // A struct, or an arm of an enum with what it carries: a list of its
+  // fields, and an arm.
+  TPDF_VALUE_KIND_RECORD = 9,
+  // A live object.
+  TPDF_VALUE_KIND_OBJECT = 10,
+} TpdfValueKind;
 
 // How a bitmap stores its pixels.
 typedef enum TpdfPixelFormat {
@@ -1343,6 +1377,21 @@ typedef struct TpdfTransparencyGroup {
   // `/K`, non-zero for knockout.
   int32_t knockout;
 } TpdfTransparencyGroup;
+
+// `Quad`.
+//
+// Four corners, in device space (9.4.4).
+typedef TpdfValue TpdfQuad;
+
+// `Rect`.
+//
+// A rectangle in PDF units, normalized so the corners are ordered.
+typedef TpdfValue TpdfRect;
+
+// `BuildInfo`.
+//
+// What this build is and what it can do.
+typedef TpdfValue TpdfBuildInfo;
 
 // A destination as read, which is `Destination` in C.
 //
@@ -3867,6 +3916,78 @@ enum TpdfStatus tpdf_page_builder_set_stroke_pattern(struct TpdfPageBuilder *pag
                                                      const uint8_t *resource,
                                                      size_t resource_len);
 
+// `Quad::bounds`.
+//
+// The enclosing axis-aligned rectangle, as `(x0, y0, x1, y1)`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_quad_bounds(const TpdfQuad *quad, TpdfValue **out);
+
+// `Quad::is_finite`.
+//
+// Whether every corner is finite.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_quad_is_finite(const TpdfQuad *quad, int *out);
+
+// `Rect::height`.
+//
+// Height in PDF units.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rect_height(const TpdfRect *rect, double *out);
+
+// `Rect::intersect`.
+//
+// The overlap of two rectangles, or `None` when they do not meet.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rect_intersect(const TpdfRect *rect, const TpdfRect *other, TpdfRect **out);
+
+// `Rect::is_empty`.
+//
+// Whether the rectangle encloses any area.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rect_is_empty(const TpdfRect *rect, int *out);
+
+// `Rect::is_finite`.
+//
+// Whether every edge is a real number.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rect_is_finite(const TpdfRect *rect, int *out);
+
+// `Rect::width`.
+//
+// Width in PDF units.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rect_width(const TpdfRect *rect, double *out);
+
+// `build_info`.
+//
+// Describes this build.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_build_info(TpdfBuildInfo **out);
+
 // One `/Info` text entry (14.3.3), decoded. `key` is a [`TpdfInfoKey`]; any
 // other number is [`TpdfStatus::BadArgument`].
 //
@@ -4338,6 +4459,225 @@ enum TpdfStatus tpdf_builder_map_role(struct TpdfBuilder *builder,
                                       size_t custom_len,
                                       const uint8_t *standard,
                                       size_t standard_len);
+
+// What the value or the node is; `NOTHING` for null.
+//
+// # Safety
+//
+// `value` must be null or a value that has not been freed, or a node of one.
+enum TpdfValueKind tpdf_value_kind(const TpdfValue *value);
+
+// The number of the type a record, an arm or an object is of, which
+// `tinker_pdf_values.h` names; 0 for anything else.
+//
+// # Safety
+//
+// As [`tpdf_value_kind`].
+uint16_t tpdf_value_type(const TpdfValue *value);
+
+// The number of the arm of its enum a value is; 0 for a struct, and for what
+// is neither.
+//
+// # Safety
+//
+// As [`tpdf_value_kind`].
+uint16_t tpdf_value_arm(const TpdfValue *value);
+
+// How many nodes a list holds or fields a record; 0 for anything else.
+//
+// # Safety
+//
+// As [`tpdf_value_kind`].
+size_t tpdf_value_count(const TpdfValue *value);
+
+// Node `index` of a list or field `index` of a record, borrowed from it;
+// null past its end.
+//
+// # Safety
+//
+// As [`tpdf_value_kind`].
+const TpdfValue *tpdf_value_at(const TpdfValue *value, size_t index);
+
+// A boolean as 1 or 0; 0 for anything else.
+//
+// # Safety
+//
+// As [`tpdf_value_kind`].
+int tpdf_value_bool(const TpdfValue *value);
+
+// An integer as a signed one; 0 for one that does not fit, and for anything
+// else.
+//
+// # Safety
+//
+// As [`tpdf_value_kind`].
+int64_t tpdf_value_int(const TpdfValue *value);
+
+// An integer as an unsigned one, a character as its code point; 0 for one
+// below 0, and for anything else.
+//
+// # Safety
+//
+// As [`tpdf_value_kind`].
+uint64_t tpdf_value_uint(const TpdfValue *value);
+
+// A double; 0 for anything else.
+//
+// # Safety
+//
+// As [`tpdf_value_kind`].
+double tpdf_value_real(const TpdfValue *value);
+
+// Text in UTF-8, borrowed from the value, and its length in bytes written to
+// `len`: it is **not** null-terminated. Null for anything else.
+//
+// # Safety
+//
+// As [`tpdf_value_kind`]; `len` must be null or a valid pointer.
+const char *tpdf_value_text(const TpdfValue *value, size_t *len);
+
+// Bytes, borrowed from the value, and their length written to `len`. Null
+// for anything else.
+//
+// # Safety
+//
+// As [`tpdf_value_text`].
+const uint8_t *tpdf_value_bytes(const TpdfValue *value, size_t *len);
+
+// The value as the text the parity scripts hash, freed with
+// `tpdf_string_free`: every byte of it specified, the same in every
+// language.
+//
+// # Safety
+//
+// As [`tpdf_value_kind`]; `out` must be a valid pointer to write to.
+enum TpdfStatus tpdf_value_show(const TpdfValue *value, char **out);
+
+// A value that is nothing, which a list or a record may hold.
+//
+// # Safety
+//
+// Free it with [`tpdf_value_free`], unless a list or a record takes it.
+TpdfValue *tpdf_value_new_nothing(void);
+
+// A boolean, true for anything but 0.
+//
+// # Safety
+//
+// As [`tpdf_value_new_nothing`].
+TpdfValue *tpdf_value_new_bool(int value);
+
+// A signed integer.
+//
+// # Safety
+//
+// As [`tpdf_value_new_nothing`].
+TpdfValue *tpdf_value_new_int(int64_t value);
+
+// An unsigned integer, or a character's code point.
+//
+// # Safety
+//
+// As [`tpdf_value_new_nothing`].
+TpdfValue *tpdf_value_new_uint(uint64_t value);
+
+// A double.
+//
+// # Safety
+//
+// As [`tpdf_value_new_nothing`].
+TpdfValue *tpdf_value_new_real(double value);
+
+// Text, copied; null for what is not UTF-8.
+//
+// # Safety
+//
+// `text` must be null, which is empty text, or point to `len` bytes; the
+// rest as [`tpdf_value_new_nothing`].
+TpdfValue *tpdf_value_new_text(const char *text, size_t len);
+
+// Bytes, copied.
+//
+// # Safety
+//
+// `data` must be null, which is no bytes, or point to `len` bytes; the rest
+// as [`tpdf_value_new_nothing`].
+TpdfValue *tpdf_value_new_bytes(const uint8_t *data, size_t len);
+
+// An empty list, which [`tpdf_value_push`] fills.
+//
+// # Safety
+//
+// As [`tpdf_value_new_nothing`].
+TpdfValue *tpdf_value_new_list(void);
+
+// Arm `arm` of the enum numbered `type_number`, none of whose arms carry
+// anything.
+//
+// # Safety
+//
+// As [`tpdf_value_new_nothing`].
+TpdfValue *tpdf_value_new_arm(uint16_t type_number, uint16_t arm);
+
+// A record of the type numbered `type_number` without a field yet, which
+// [`tpdf_value_push`] adds in their order; `arm` is 0 for a struct.
+//
+// # Safety
+//
+// As [`tpdf_value_new_nothing`].
+TpdfValue *tpdf_value_new_record(uint16_t type_number, uint16_t arm);
+
+// Puts `value` at the end of a list or a record, which takes it: it is not
+// to be freed or used again. A null is nothing. A `to` that is neither frees
+// it.
+//
+// # Safety
+//
+// `to` must be a value that has not been freed, `value` null or another one
+// that no other holds.
+void tpdf_value_push(TpdfValue *to, TpdfValue *value);
+
+// Puts `value` in the place of field `index` of a record or node `index` of
+// a list, which takes it as [`tpdf_value_push`] does. Where there is no such
+// place, it is freed.
+//
+// # Safety
+//
+// As [`tpdf_value_push`].
+void tpdf_value_set(TpdfValue *of, size_t index, TpdfValue *value);
+
+// Releases a value and everything in it. Null is fine.
+//
+// # Safety
+//
+// `value` must be null, or a value a call handed over that has not been
+// freed and that no list or record took. A node read out of one is not.
+void tpdf_value_free(TpdfValue *value);
+
+// The value in one block of bytes, whose form
+// `docs/design/bindings-write.md` gives, freed with `tpdf_buffer_free`.
+//
+// # Safety
+//
+// As [`tpdf_value_kind`]; `out` must be a valid pointer to write to.
+enum TpdfStatus tpdf_value_encode(const TpdfValue *value, struct TpdfBuffer **out);
+
+// The value a block of bytes is, freed with [`tpdf_value_free`]. Bytes that
+// are no block are [`TpdfStatus::BadArgument`], with the byte that is wrong.
+//
+// # Safety
+//
+// `data` must point to `len` bytes, and `out` be a valid pointer to write to.
+enum TpdfStatus tpdf_value_decode(const uint8_t *data, size_t len, TpdfValue **out);
+
+// The facade's error the last refused call on this thread answered with, as
+// a value the caller frees; null where there was none. It is handed over
+// once.
+//
+// # Safety
+//
+// `out` must be a valid pointer to write to.
+enum TpdfStatus tpdf_last_error_value(TpdfValue **out);
 
 #ifdef __cplusplus
 }  // extern "C"

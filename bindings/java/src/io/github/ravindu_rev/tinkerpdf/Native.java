@@ -66,6 +66,42 @@ final class Native {
         return LINKER.downcallHandle(symbol(name), FunctionDescriptor.ofVoid(arguments));
     }
 
+    /**
+     * A function of the generated declarations, which stand in a class of
+     * their own an area: linked at its first call, so that a program pays for
+     * those it calls and not for the whole surface.
+     */
+    static final class Function {
+        private final String name;
+        private final MemoryLayout result;
+        private final MemoryLayout[] arguments;
+        private volatile MethodHandle handle;
+
+        private Function(String name, MemoryLayout result, MemoryLayout... arguments) {
+            this.name = name;
+            this.result = result;
+            this.arguments = arguments;
+        }
+
+        /** The handle, which two threads may both link the first time: each is as good. */
+        MethodHandle handle() {
+            MethodHandle linked = handle;
+            if (linked == null) {
+                linked = function(name, result, arguments);
+                handle = linked;
+            }
+            return linked;
+        }
+    }
+
+    static Function lazy(String name, MemoryLayout result, MemoryLayout... arguments) {
+        return new Function(name, result, arguments);
+    }
+
+    static final MethodHandle tpdf_value_encode = function("tpdf_value_encode", INT, ADDRESS, ADDRESS);
+    static final MethodHandle tpdf_value_decode = function("tpdf_value_decode", INT, ADDRESS, LONG, ADDRESS);
+    static final MethodHandle tpdf_value_show = function("tpdf_value_show", INT, ADDRESS, ADDRESS);
+    static final MethodHandle tpdf_value_free = procedure("tpdf_value_free", ADDRESS);
     static final MethodHandle tpdf_last_error_message = function("tpdf_last_error_message", ADDRESS);
     static final MethodHandle tpdf_version = function("tpdf_version", ADDRESS);
     static final MethodHandle tpdf_document_open = function("tpdf_document_open", INT, ADDRESS, LONG, ADDRESS);
@@ -354,6 +390,22 @@ final class Native {
             throw new TinkerPdfException(status,
                     isNull(message) ? "tinker-pdf error " + status : readCString(message));
         }
+    }
+
+    static Object call(Function function, Object... arguments) {
+        return call(function.handle(), arguments);
+    }
+
+    static int callInt(Function function, Object... arguments) {
+        return callInt(function.handle(), arguments);
+    }
+
+    static long callLong(Function function, Object... arguments) {
+        return callLong(function.handle(), arguments);
+    }
+
+    static void check(Function function, Object... arguments) {
+        check(function.handle(), arguments);
     }
 
     static boolean isNull(MemorySegment pointer) {

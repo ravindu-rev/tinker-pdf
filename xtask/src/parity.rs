@@ -14,6 +14,14 @@
 //! that. Surfaces disagreeing means one of them added something — or, on the
 //! read side, dropped or reordered something.
 //!
+//! Beside those, each surface runs the scripts of `bindings/parity`, which
+//! `cargo xtask bindings-project` makes a program of on every one
+//! (`docs/design/bindings-write.md`, *Parity scripts*). What a script writes
+//! down is recorded whole, in `<script>.txt` beside it, and a surface that
+//! differs is told by the first line it differs in. The C ABI runs those from
+//! a C program over the two headers, and JavaScript from the build that has
+//! the whole surface.
+//!
 //! **Two failures this is built to catch, and they are different.**
 //!
 //! - A *mismatch*: a surface printed a hash and it is not the recorded one.
@@ -44,6 +52,9 @@ use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use crate::projection::script::SCRIPTS;
+use crate::projection::spec::{self, SPEC};
 
 /// The recorded answer, in one place.
 ///
@@ -150,24 +161,37 @@ enum Outcome {
     Failed(Vec<String>),
 }
 
+/// Which of the scripts a surface runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Runs {
+    /// Those with a recorded hash, and those with a recorded text.
+    All,
+    /// Those with a hash alone.
+    Hashed,
+    /// Those with a text alone.
+    Shown,
+}
+
 /// One surface: how to run it, and what to call it.
 struct Surface {
     /// The `surface=` value its script prints, which is also its name here.
     name: &'static str,
-    /// Why it was skipped, or the command to run.
-    plan: Result<Command, String>,
+    /// Why it was skipped, or the commands to run, one after another.
+    plan: Result<Vec<Command>, String>,
     /// Commands that must succeed first — the Java surface's compile. One
     /// that fails is a failure of the surface, never a skip: the toolchain
     /// was there, so "could not build" is an answer about the binding.
     prepare: Vec<Command>,
+    runs: Runs,
 }
 
 impl Surface {
     fn ready(name: &'static str, command: Command) -> Self {
         Self {
             name,
-            plan: Ok(command),
+            plan: Ok(vec![command]),
             prepare: Vec::new(),
+            runs: Runs::All,
         }
     }
 
@@ -176,20 +200,102 @@ impl Surface {
             name,
             plan: Err(why),
             prepare: Vec::new(),
+            runs: Runs::All,
         }
     }
+
+    fn running(self, runs: Runs) -> Self {
+        Self { runs, ..self }
+    }
+}
+
+/// A script with a recorded text: its name, and that.
+type Recorded = (String, String);
+
+/// The scripts of `bindings/parity` with what each is recorded to write down.
+fn recorded(root: &Path) -> Result<Vec<Recorded>, String> {
+    let mut all = Vec::new();
+    for name in script_names(root)? {
+        let path = text_file(root, &name);
+        let text = std::fs::read_to_string(&path).map_err(|error| {
+            format!(
+                "{}: {error}; `cargo xtask bindings-parity --record` writes it",
+                path.display()
+            )
+        })?;
+        all.push((name, text.replace("\r\n", "\n")));
+    }
+    Ok(all)
+}
+
+fn script_names(root: &Path) -> Result<Vec<String>, String> {
+    let spec = std::fs::read_to_string(root.join(SPEC)).map_err(|e| format!("{SPEC}: {e}"))?;
+    let spec = spec::read(&spec).map_err(|problems| problems.join("; "))?;
+    Ok(spec.scripts().cloned().collect())
+}
+
+/// Where what a script writes down is recorded.
+fn text_file(root: &Path, script: &str) -> PathBuf {
+    root.join(format!("{SCRIPTS}/{script}.txt"))
+}
+
+/// The directory a surface writes its texts to, empty.
+fn directory(root: &Path, surface: &str) -> Result<PathBuf, String> {
+    let dir = root.join("target/parity").join(surface);
+    let wrong = |error: std::io::Error| format!("{}: {error}", dir.display());
+    if dir.is_dir() {
+        std::fs::remove_dir_all(&dir).map_err(wrong)?;
+    }
+    std::fs::create_dir_all(&dir).map_err(wrong)?;
+    Ok(dir)
+}
+
+/// What the texts in `dir` have against those recorded.
+fn differences(dir: &Path, recorded: &[Recorded]) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (name, expected) in recorded {
+        let Ok(text) = std::fs::read_to_string(dir.join(format!("{name}.txt"))) else {
+            problems.push(format!("wrote nothing down for {name}"));
+            continue;
+        };
+        problems.extend(difference(expected, &text).map(|why| format!("{name}: {why}")));
+    }
+    problems
+}
+
+/// The first line two texts differ in.
+fn difference(expected: &str, found: &str) -> Option<String> {
+    let mut lines = expected.lines().zip(found.lines()).enumerate();
+    if let Some((at, (expected, found))) = lines.find(|(_, (expected, found))| expected != found) {
+        return Some(format!(
+            "line {} is `{found}`, and the recorded answer is `{expected}`",
+            at + 1
+        ));
+    }
+    let (expected, found) = (expected.lines().count(), found.lines().count());
+    (expected != found).then(|| format!("it has {found} lines, and the recorded answer {expected}"))
 }
 
 /// `cargo xtask bindings-parity`.
 pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
     let mut require_all = false;
+    let mut record = false;
     let mut node_dir: Option<PathBuf> = None;
+    let mut whole_dir: Option<PathBuf> = None;
     let mut python = "python".to_string();
 
     let mut index = 0;
     while index < args.len() {
         match args[index].as_str() {
             "--require-all" => require_all = true,
+            "--record" => record = true,
+            "--node-whole-dir" => {
+                index += 1;
+                let Some(value) = args.get(index) else {
+                    return Err("--node-whole-dir needs a directory".to_string());
+                };
+                whole_dir = Some(PathBuf::from(value));
+            }
             "--node-dir" => {
                 index += 1;
                 let Some(value) = args.get(index) else {
@@ -209,6 +315,10 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
         index += 1;
     }
 
+    if record {
+        return record_texts(root);
+    }
+    let recorded = recorded(root)?;
     let fixture = root.join("testdata/form-fields.pdf");
     if !fixture.is_file() {
         return Err(format!(
@@ -219,8 +329,10 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
 
     let surfaces = vec![
         facade(root, &fixture),
+        c_surface(root),
         python_surface(root, &fixture, &python),
         js_surface(root, &fixture, node_dir.as_deref()),
+        js_whole_surface(root, whole_dir.as_deref()),
         dotnet_surface(root, &fixture),
         go_surface(root, &fixture),
         ruby_surface(root, &fixture),
@@ -232,7 +344,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
     let mut problems = Vec::new();
 
     for surface in surfaces {
-        match evaluate(surface) {
+        match evaluate(root, surface, &recorded) {
             (name, Outcome::Ran) => {
                 println!("bindings-parity: {name} RAN, every hash agrees");
                 ran.push(name);
@@ -318,59 +430,87 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// Runs one surface and judges what it printed.
-fn evaluate(surface: Surface) -> (&'static str, Outcome) {
-    let mut command = match surface.plan {
-        Ok(command) => command,
-        Err(why) => return (surface.name, Outcome::Skipped(why)),
+/// Runs the facade's own leg and records what it writes down.
+fn record_texts(root: &Path) -> Result<(), String> {
+    let to = directory(root, "facade")?;
+    let mut command = projected_example(root);
+    let output = command
+        .env("TINKER_PDF_ROOT", root)
+        .env("TINKER_PDF_PARITY_OUT", &to)
+        .output()
+        .map_err(|error| format!("the facade's leg could not be run: {error}"))?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).into_owned());
+    }
+    for name in script_names(root)? {
+        let file = text_file(root, &name);
+        let text = std::fs::read(to.join(format!("{name}.txt")))
+            .map_err(|error| format!("{name}: {error}"))?;
+        std::fs::write(&file, text).map_err(|error| format!("{}: {error}", file.display()))?;
+        println!("bindings-parity: recorded {}", file.display());
+    }
+    Ok(())
+}
+
+/// Runs one surface and judges what it printed and wrote down.
+fn evaluate(root: &Path, surface: Surface, recorded: &[Recorded]) -> (&'static str, Outcome) {
+    let name = surface.name;
+    let failed = |problem: String| (name, Outcome::Failed(vec![problem]));
+    let commands = match surface.plan {
+        Ok(commands) => commands,
+        Err(why) => return (name, Outcome::Skipped(why)),
     };
 
     for mut step in surface.prepare {
-        let failed = match step.output() {
-            Ok(output) if output.status.success() => None,
-            Ok(output) => Some(format!(
-                "{:?} exited {}; stderr: {}",
-                step.get_program(),
-                output.status,
-                String::from_utf8_lossy(&output.stderr)
-                    .trim()
-                    .lines()
-                    .next()
-                    .unwrap_or("(empty)")
-            )),
-            Err(error) => Some(format!(
-                "{:?} could not be run: {error}",
-                step.get_program()
-            )),
-        };
-        if let Some(problem) = failed {
-            return (surface.name, Outcome::Failed(vec![problem]));
+        let program = step.get_program().to_string_lossy().into_owned();
+        match step.output() {
+            Ok(output) if output.status.success() => {}
+            Ok(output) => {
+                return failed(format!(
+                    "{program:?} exited {}; stderr: {}",
+                    output.status,
+                    String::from_utf8_lossy(&output.stderr)
+                        .trim()
+                        .lines()
+                        .next()
+                        .unwrap_or("(empty)")
+                ));
+            }
+            Err(error) => return failed(format!("{program:?} could not be run: {error}")),
         }
     }
 
-    let output = match command.output() {
-        Ok(output) => output,
-        Err(error) => {
-            return (
-                surface.name,
-                Outcome::Failed(vec![format!("could not be run: {error}")]),
-            )
-        }
+    let dir = match directory(root, name) {
+        Ok(dir) => dir,
+        Err(why) => return failed(why),
     };
-
     let mut problems = Vec::new();
-    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        problems.push(format!(
-            "exited {}; stderr: {}",
-            output.status,
-            stderr.trim().lines().last().unwrap_or("(empty)")
-        ));
+    let mut stdout = String::new();
+    for mut command in commands {
+        command
+            .env("TINKER_PDF_ROOT", root)
+            .env("TINKER_PDF_PARITY_OUT", &dir);
+        let output = match command.output() {
+            Ok(output) => output,
+            Err(error) => return failed(format!("could not be run: {error}")),
+        };
+        stdout.push_str(&String::from_utf8_lossy(&output.stdout));
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            problems.push(format!(
+                "exited {}; stderr: {}",
+                output.status,
+                stderr.trim().lines().last().unwrap_or("(empty)")
+            ));
+        }
     }
 
     let found = harvest(&stdout);
-    for (script, expected) in EXPECTED {
+    let expected = match surface.runs {
+        Runs::Shown => &[][..],
+        Runs::All | Runs::Hashed => EXPECTED,
+    };
+    for (script, expected) in expected {
         match found.get(*script) {
             // The failure that gets shipped: a script that ran, exited zero
             // and produced no evidence looks exactly like a passing one.
@@ -396,11 +536,14 @@ fn evaluate(surface: Surface) -> (&'static str, Outcome) {
             ));
         }
     }
+    if surface.runs != Runs::Hashed {
+        problems.extend(differences(&dir, recorded));
+    }
 
     if problems.is_empty() {
-        (surface.name, Outcome::Ran)
+        (name, Outcome::Ran)
     } else {
-        (surface.name, Outcome::Failed(problems))
+        (name, Outcome::Failed(problems))
     }
 }
 
@@ -449,7 +592,72 @@ fn facade(root: &Path, fixture: &Path) -> Surface {
             "--",
         ])
         .arg(fixture);
-    Surface::ready("facade", command)
+    let mut surface = Surface::ready("facade", command);
+    if let Ok(commands) = &mut surface.plan {
+        commands.push(projected_example(root));
+    }
+    surface
+}
+
+/// The facade's own leg of the scripts with a recorded text: an example of
+/// the crate that has the text form.
+fn projected_example(root: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO"));
+    command.current_dir(root).args([
+        "run",
+        "--quiet",
+        "-p",
+        "tinker-pdf-values",
+        "--features",
+        "tinker-pdf/default",
+        "--example",
+        "projected",
+    ]);
+    command
+}
+
+/// The C ABI: the program of `crates/tinker-pdf-ffi/parity`, built as C99 over
+/// the committed headers with every warning an error, and linked against the
+/// release library with that directory as its run-time path.
+///
+/// Where there is no `cc`, as on Windows, whose compiler has none by that
+/// name, it is skipped.
+fn c_surface(root: &Path) -> Surface {
+    let library = match release_library(root) {
+        Ok(library) => library,
+        Err(why) => return Surface::skipped("c", why),
+    };
+    if !present("cc", &["--version"]) {
+        return Surface::skipped("c", "no `cc` on PATH".to_string());
+    }
+    let program = root.join("target/parity/c-program");
+    let own = root.join("crates/tinker-pdf-ffi");
+    let directory = library.parent().unwrap_or(root).to_path_buf();
+    let mut compile = Command::new("cc");
+    compile
+        .current_dir(root)
+        .args(["-std=c99", "-O1", "-Wall", "-Wextra", "-Werror", "-I"])
+        .arg(own.join("include"))
+        .arg("-o")
+        .arg(&program)
+        .args([own.join("parity/main.c"), own.join("parity/projected.c")])
+        .arg("-L")
+        .arg(&directory)
+        .arg(format!("-Wl,-rpath,{}", directory.display()))
+        .args(["-ltinker_pdf_ffi", "-lm"]);
+    let mut command = Command::new(&program);
+    // As the Go surface has it, and for its reason.
+    command
+        .current_dir(root)
+        .env("LD_LIBRARY_PATH", &directory)
+        .env("DYLD_LIBRARY_PATH", &directory);
+    let mut surface = Surface::ready("c", command).running(Runs::Shown);
+    surface.prepare.push(compile);
+    if let Some(dir) = program.parent() {
+        // What cannot be made here is the compiler's to say.
+        let _ = std::fs::create_dir_all(dir);
+    }
+    surface
 }
 
 /// The wheel, through whichever interpreter has it installed.
@@ -509,7 +717,31 @@ fn js_surface(root: &Path, fixture: &Path, node_dir: Option<&Path>) -> Surface {
         .current_dir(&dir)
         .arg(root.join("bindings/js/tests/write_parity.mjs"))
         .arg(fixture);
-    Surface::ready("js", command)
+    Surface::ready("js", command).running(Runs::Hashed)
+}
+
+/// The npm package built with the feature `whole-surface`, a profile of its
+/// own (`docs/design/bindings-write.md`, *JavaScript's profile*), from a
+/// directory where it has been installed.
+fn js_whole_surface(root: &Path, dir: Option<&Path>) -> Surface {
+    let default = root.join("target/js-whole");
+    let dir = dir.map_or(default, Path::to_path_buf);
+    if !dir.join("node_modules/tinker-pdf-js").is_dir() {
+        return Surface::skipped(
+            "js-whole",
+            format!(
+                "{} holds no installed tinker-pdf-js; `wasm-pack build --target web \
+                 bindings/js -- --features whole-surface`, `npm pack` and `npm install` \
+                 the tarball there, or pass --node-whole-dir",
+                dir.display()
+            ),
+        );
+    }
+    let mut command = Command::new("node");
+    command
+        .current_dir(&dir)
+        .arg(root.join("bindings/js/tests/projected_parity.mjs"));
+    Surface::ready("js-whole", command).running(Runs::Shown)
 }
 
 /// The NuGet package, through the smoke project that consumes it.
@@ -757,11 +989,9 @@ fn java_surface(root: &Path, fixture: &Path) -> Surface {
         .arg(&classes)
         .arg("WriteParity")
         .arg(fixture);
-    Surface {
-        name: "java",
-        plan: Ok(command),
-        prepare: vec![compile],
-    }
+    let mut surface = Surface::ready("java", command);
+    surface.prepare.push(compile);
+    surface
 }
 
 /// One face per platform the release matrix builds on.
@@ -864,6 +1094,18 @@ GO-PARITY: READ sha256=cccc surface=go script=read-surface bytes=30
         assert!(run.is_empty());
         assert!(jdk_flags(17).is_none());
         assert!(jdk_flags(1).is_none());
+    }
+
+    /// A surface is told by the first line it differs in, and one that wrote
+    /// fewer lines by how many.
+    #[test]
+    fn a_text_that_differs_is_told_by_its_first_line() {
+        let expected = "a\nb\nc\n";
+        assert_eq!(difference(expected, expected), None);
+        let differs = difference(expected, "a\nx\ny\n").expect("line 2 differs");
+        assert_eq!(differs, "line 2 is `x`, and the recorded answer is `b`");
+        let short = difference(expected, "a\nb\n").expect("a line is missing");
+        assert_eq!(short, "it has 2 lines, and the recorded answer 3");
     }
 
     /// The two scripts are named once and the names are what every surface

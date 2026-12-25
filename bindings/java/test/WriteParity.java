@@ -786,6 +786,10 @@ public final class WriteParity {
         byte[] streams = commandStreams(graphed);
         System.out.println("READ sha256=" + sha(streams) + " surface=java script=command-stream bytes=" + streams.length);
         report("tagged", tagged());
+        String to = System.getenv("TINKER_PDF_PARITY_OUT");
+        if (to != null) {
+            Shown.runAll(Path.of(to));
+        }
         System.out.println("JAVA-PARITY: RAN");
     }
 }

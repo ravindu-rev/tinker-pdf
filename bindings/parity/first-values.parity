@@ -1,0 +1,33 @@
+# What a build is, and the rectangles and quadrilaterals everything else is
+# placed by.
+show build_info().spec
+
+let page = Rect { x0: 0, y0: 0, x1: 595.25, y1: 842 }
+show page
+show page.width()
+show page.height()
+show page.is_empty()
+show page.is_finite()
+show page.x1
+
+# An overlap, and none.
+let label = Rect { x0: 500, y0: 800, x1: 700.5, y1: 900 }
+let both = page.intersect(label)
+show both
+show page.intersect(Rect { x0: 600, y0: 0, x1: 601, y1: 1 })
+with found = both {
+    show found.width()
+}
+show both!.y0
+
+# What is no number of a page stays what it is.
+let odd = Rect { x0: nan, y0: -inf, x1: inf, y1: -0.0 }
+show odd
+show odd.is_finite()
+show odd.is_empty()
+
+let quad = Quad { ul: (1, 9.5), ur: (20, 10), ll: (2, 0.1), lr: (21, 1e-3) }
+show quad
+show quad.bounds()
+show quad.ll[1]
+show quad.is_finite()

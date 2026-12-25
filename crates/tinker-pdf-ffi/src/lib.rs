@@ -73,19 +73,24 @@ macro_rules! raw_enum {
 }
 
 mod commands;
+mod crossing;
 mod docops;
 mod forms;
 mod graphics;
+mod projected;
 #[cfg(test)]
 mod raw_enum_tests;
 mod read;
 mod tagging;
+mod values;
 pub use commands::*;
 pub use docops::*;
 pub use forms::*;
 pub use graphics::*;
+pub use projected::*;
 pub use read::*;
 pub use tagging::*;
+pub use values::*;
 
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};

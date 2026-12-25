@@ -1,0 +1,255 @@
+//! Java's leg, beside `WriteParity`.
+
+use super::{function, quoted, real, speak, utf16, Speaks};
+use crate::projection::emit::java::{arm_name, constant, of, word as member};
+use crate::projection::emit::{Out, GENERATED};
+use crate::projection::plan::{camel, pascal, Is, Plan, Shape};
+use crate::projection::read::Receiver;
+use crate::projection::script::{Expr, Script, What};
+
+pub const FILE: &str = "bindings/java/test/Projected.java";
+
+struct Java<'a> {
+    plan: &'a Plan,
+    out: Out,
+    depth: usize,
+}
+
+pub fn write(plan: &Plan, scripts: &[Script<'_>]) -> String {
+    let mut own = Java {
+        plan,
+        out: Out::new(&format!("// {GENERATED}")),
+        depth: 0,
+    };
+    for line in [
+        "",
+        "import io.github.ravindu_rev.tinkerpdf.*;",
+        "",
+        "/** The scripts of {@code bindings/parity}, by their names. */",
+        "final class Projected {",
+        "    private Projected() {}",
+        "",
+        "    static void run(java.util.function.BiConsumer<String, java.util.function.Consumer<Shown>> each) {",
+    ] {
+        own.out.line(line);
+    }
+    for script in scripts {
+        let name = camel(&function(&script.name));
+        own.out.line(&format!(
+            "        each.accept(\"{}\", Projected::{name});",
+            script.name
+        ));
+    }
+    own.out.line("    }");
+    for script in scripts {
+        speak(&mut own, script);
+    }
+    own.out.line("}");
+    own.out.end()
+}
+
+impl Java<'_> {
+    fn line(&mut self, line: &str) {
+        let before = "    ".repeat(self.depth);
+        self.out.line(&format!("{before}{line}"));
+    }
+
+    fn expr(&self, expr: &Expr<'_>) -> String {
+        let all = |all: &[Expr<'_>]| -> String {
+            all.iter()
+                .map(|one| self.expr(one))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        match &expr.what {
+            What::Var(name) => word(name),
+            What::Bool(one) => one.to_string(),
+            What::Int(one) => match of(&expr.is, self.plan, false).as_str() {
+                // The bits of an unsigned one past a long's range.
+                "long" => format!("{}L", *one as i64),
+                _ => one.to_string(),
+            },
+            What::Real(one) => real(*one, odd),
+            What::Char(one) => u32::from(*one).to_string(),
+            What::Text(text) => quoted(text, utf16),
+            What::Bytes(bytes) => {
+                let all: Vec<String> = bytes
+                    .iter()
+                    .map(|byte| format!("{}", *byte as i8))
+                    .collect();
+                format!("new byte[] {{{}}}", all.join(", "))
+            }
+            What::File(path) => format!("Shown.file(\"{path}\")"),
+            What::None => "null".to_string(),
+            What::Some(one) => self.expr(one),
+            What::List(parts) => format!("java.util.List.of({})", all(parts)),
+            What::Tuple(parts) => format!("new Tuple{}<>({})", parts.len(), all(parts)),
+            What::Struct(ty, set, false) => {
+                let set: Vec<String> = set.iter().map(|(_, one)| self.expr(one)).collect();
+                format!("new {}({})", ty.name, set.join(", "))
+            }
+            What::Struct(ty, set, true) => {
+                let set: String = set
+                    .iter()
+                    .map(|(field, one)| format!(".with{}({})", pascal(&field.name), self.expr(one)))
+                    .collect();
+                format!("{}.defaults(){set}", ty.name)
+            }
+            What::Arm(ty, at, set) => match &ty.shape {
+                Shape::Arms(arms) => {
+                    let set: Vec<String> = set.iter().map(|(_, one)| self.expr(one)).collect();
+                    let arm = arm_name(&arms[*at].name, &ty.name);
+                    format!("new {}.{arm}({})", ty.name, set.join(", "))
+                }
+                Shape::Plain(arms) => format!("{}.{}", ty.name, constant(&arms[*at].name)),
+                _ => String::new(),
+            },
+            What::Constant(constant) => format!(
+                "{}.{}",
+                holder(&constant.module()),
+                constant.last().to_uppercase()
+            ),
+            What::Call(call, on, args) => {
+                let before = match (on, &call.owner) {
+                    (Some(on), _) => self.expr(on),
+                    (None, Some(owner)) => self.plan.of(owner).name.clone(),
+                    (None, None) => holder(&call.module),
+                };
+                debug_assert!(on.is_some() || call.receiver == Receiver::None);
+                format!("{before}.{}({})", member(&call.name), all(args))
+            }
+            What::Field(one, field) => format!("{}.{}()", self.expr(one), member(&field.name)),
+            What::Part(one, at) => match &one.is {
+                Is::Tuple(_) => format!("{}.v{at}()", self.expr(one)),
+                _ => format!("{}.get({at})", self.expr(one)),
+            },
+            What::Held(one) => self.expr(one),
+        }
+    }
+
+    /// The text of the value `one`; `depth` tells a lambda's parameter from
+    /// that of one around it.
+    fn text(&self, is: &Is, one: &str, depth: usize) -> String {
+        match is {
+            Is::Nothing => "\"none\"".to_string(),
+            Is::Bool => format!("Shown.bool({one})"),
+            Is::Int(_) => format!("Shown.signed({one})"),
+            Is::Uint(64) | Is::Size => format!("Shown.unsigned({one})"),
+            Is::Uint(_) | Is::Char | Is::Page => format!("Shown.signed({one})"),
+            Is::Real => format!("Shown.real({one})"),
+            Is::Text => format!("Shown.text({one})"),
+            Is::Bytes => format!("Shown.bytes({one})"),
+            Is::Option(inner) => format!("Shown.option({one}, {})", self.texts(inner, depth)),
+            Is::List(inner) => format!("Shown.list({one}, {})", self.texts(inner, depth)),
+            Is::Tuple(all) => {
+                let all: Vec<String> = all
+                    .iter()
+                    .enumerate()
+                    .map(|(at, part)| self.text(part, &format!("{one}.v{at}()"), depth))
+                    .collect();
+                format!("Shown.parts({})", all.join(", "))
+            }
+            Is::Result(right, wrong) => format!(
+                "Shown.result({one}, {}, {})",
+                self.texts(right, depth),
+                self.texts(wrong, depth)
+            ),
+            Is::Type(path) => {
+                let ty = self.plan.of(path);
+                match ty.shape {
+                    Shape::Plain(_) => format!("Shown.arm({}, {one})", ty.number),
+                    Shape::Object => format!("Shown.object({})", ty.number),
+                    _ => format!("{one}.show()"),
+                }
+            }
+        }
+    }
+
+    fn texts(&self, is: &Is, depth: usize) -> String {
+        let one = format!("v{depth}");
+        format!("{one} -> {}", self.text(is, &one, depth + 1))
+    }
+}
+
+/// The class of a module's functions.
+fn holder(module: &[String]) -> String {
+    if module.is_empty() {
+        return "Facade".to_string();
+    }
+    module.iter().map(|segment| pascal(segment)).collect()
+}
+
+fn odd(one: f64) -> String {
+    if one.is_nan() {
+        "Double.NaN".to_string()
+    } else if one > 0.0 {
+        "Double.POSITIVE_INFINITY".to_string()
+    } else {
+        "Double.NEGATIVE_INFINITY".to_string()
+    }
+}
+
+/// A variable's name, none of which is a word of Java's.
+fn word(name: &str) -> String {
+    format!("{}_", camel(name))
+}
+
+impl Speaks for Java<'_> {
+    fn begin(&mut self, script: &Script<'_>) {
+        self.out.line("");
+        self.depth = 1;
+        let name = camel(&function(&script.name));
+        self.line(&format!("private static void {name}(Shown shown) {{"));
+        self.depth = 2;
+    }
+
+    fn end(&mut self) {
+        self.close();
+    }
+
+    fn bind(&mut self, name: &str, expr: &Expr<'_>) {
+        let own = self.expr(expr);
+        let kind = of(&expr.is, self.plan, false);
+        self.line(&format!("{kind} {} = {own};", word(name)));
+    }
+
+    fn show(&mut self, expr: &Expr<'_>) {
+        let own = self.expr(expr);
+        if expr.is == Is::Nothing {
+            self.line(&format!("{own};"));
+            self.line("shown.line(\"none\");");
+            return;
+        }
+        let text = self.text(&expr.is, &own, 0);
+        self.line(&format!("shown.line({text});"));
+    }
+
+    fn run(&mut self, expr: &Expr<'_>) {
+        let own = self.expr(expr);
+        self.line(&format!("{own};"));
+    }
+
+    fn each(&mut self, name: &str, expr: &Expr<'_>) {
+        let own = self.expr(expr);
+        let kind = match &expr.is {
+            Is::List(inner) => of(inner, self.plan, true),
+            _ => String::new(),
+        };
+        self.line(&format!("for ({kind} {} : {own}) {{", word(name)));
+        self.depth += 1;
+    }
+
+    fn with(&mut self, name: &str, expr: &Expr<'_>) {
+        let own = self.expr(expr);
+        let kind = of(&expr.is, self.plan, true);
+        let name = word(name);
+        // A block of its own, so that the name ends with it.
+        self.line(&format!("for ({kind} {name} : Shown.there({own})) {{"));
+        self.depth += 1;
+    }
+
+    fn close(&mut self) {
+        self.depth -= 1;
+        self.line("}");
+    }
+}

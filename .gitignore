@@ -70,3 +70,6 @@ bindings/js/demo/package-lock.json
 # the `#[ignore]`d writer hands `make-fixtures.ps1`, and committing a second
 # copy of a value that already has one definition is what lets the two drift.
 crates/tinker-pdf-filters/tests/jxr/*.raw
+
+# What Python keeps of the modules beside the programs of bindings/python/tests.
+__pycache__/

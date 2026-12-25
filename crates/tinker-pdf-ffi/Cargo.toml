@@ -15,5 +15,7 @@ tinker-pdf = { workspace = true }
 # The host's system-font provider, the one crate beside the facade a binding
 # may project (ruling 11, H-24): `tpdf_document_use_system_fonts` installs it.
 tinker-pdf-sysfonts = { workspace = true }
+# The facade's values as the trees of nodes the ABI carries them as.
+tinker-pdf-values = { workspace = true }
 
 [dev-dependencies]

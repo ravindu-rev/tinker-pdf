@@ -30,33 +30,40 @@
 //!   `crates/tinker-pdf-ffi/include/tinker_pdf.h`, each function with the
 //!   `Tpdf*` types its declaration names.
 //! - **.NET, Go, Ruby and Java**, each over the C ABI: the `tpdf_*` functions
-//!   its own code calls — `Native.tpdf_*` in C#, Ruby and Java, `C.tpdf_*` in
-//!   Go — outside comments. The declarations each transcribes from the header
-//!   (C#'s and Ruby's `extern` lines, Java's `Native.java`) are not calls.
+//!   its own code calls — `Native.tpdf_*` in C# and Ruby, that of any class
+//!   whose name begins so in Java, `C.tpdf_*` in Go — outside comments, and the
+//!   types the files `cargo xtask bindings-project` writes declare. The
+//!   declarations each transcribes from the header (C#'s and Ruby's `extern`
+//!   lines, Java's `Native.java`) are not calls.
 //! - **Python**: the classes of `bindings/python/src` (`#[pyclass]`, by their
 //!   Python name), the methods of their `#[pymethods]` blocks, by their Rust
 //!   name and any `#[pyo3(name = …)]`, the `#[pyfunction]`s, and the
-//!   module's attributes, each `module.add("NAME", …)` by its name.
+//!   module's attributes, each `module.add("NAME", …)` by its name; and what
+//!   the projected modules hang on it, each `method(module, "Class", "name", …)`,
+//!   `static_method` as well, and `add(module, "path", "name", …)`, with a class
+//!   for each type of the table `tinker-pdf-values` holds.
 //! - **JavaScript**: the classes of `bindings/js/src` (`#[wasm_bindgen]`
 //!   structs, by their Rust name and any `js_name`), the methods of their
-//!   `#[wasm_bindgen]` `impl` blocks, by their Rust name and any `js_name`, and
-//!   the exported functions.
+//!   `#[wasm_bindgen]` `impl` blocks, by their Rust name and any `js_name`, the
+//!   exported functions, and the types its TypeScript sections export.
 //!
 //! # The join
 //!
 //! `docs/features/bindings.md`'s **Projections** table names how an item
 //! crosses where the names do not say it; everything else is joined by name.
 //! On the C ABI a method `T::m` is `tpdf_<t>_m`, `<t>` the type's name in
-//! snake case or a prefix the table gives the type (`DocumentEditor` crosses
-//! as `TpdfEditor`, so its methods as `tpdf_editor_*`); a function `f` is
-//! `tpdf_f`; a type is its `Tpdf` type or any of its methods. A wrapper over
-//! the C ABI has an item when it calls every function the C ABI crosses it by,
-//! or, for an item the C ABI crosses as a type alone, a function whose
-//! declaration names that type. Python and JavaScript have a method when the
-//! class the type crosses as has it — the type's own name, `Pdf` and the name
-//! on JavaScript, or the classes the table gives — and a function when the
-//! module exports it. A constant joins nothing by name: its row names what it
-//! crosses as, a function or, in Python, an attribute of the module. A row's
+//! snake case, its whole path's where another type shares its name, or a
+//! prefix the table gives the type (`DocumentEditor` crosses as `TpdfEditor`,
+//! so its methods as `tpdf_editor_*`); a function `m::f` is `tpdf_m_f` or
+//! `tpdf_f`; a constant is a function of its path in lower case; a type is its
+//! `Tpdf` type or any of its methods. A wrapper over the C ABI has an item when
+//! it calls every function the C ABI crosses it by, or, for an item the C ABI
+//! crosses as a type alone, a function whose declaration names that type, or
+//! declares the type itself. Python and JavaScript have a method when the
+//! class the type crosses as has it — the type's own name or its path's, `Pdf`
+//! and the name on JavaScript, or the classes the table gives — and a function
+//! or a constant when the module exports it; JavaScript, whose values are plain
+//! objects, has the method of one as a function, `<t>_m`. A row's
 //! names are its own item's, by the item's path: two types defined under one
 //! name and re-exported as two items keep apart. A table row's cell overrides
 //! the join for its surface: the names it lists must all be there, and `—`
@@ -86,6 +93,10 @@ pub const HEADER: &str = "crates/tinker-pdf-ffi/include/tinker_pdf.h";
 
 /// The feature document that holds the ledger.
 pub const LEDGER: &str = "docs/features/bindings.md";
+
+/// The table of the types that cross as values, each of which Python makes a
+/// class of.
+const TABLE: &str = "crates/tinker-pdf-values/src/projected/table.rs";
 
 /// The step file whose SU-12 steps an owed row may name.
 pub const STEPS: &str = "docs/roadmap/SU.md";
@@ -205,20 +216,20 @@ fn collect(root: &Path, dir: &str, extensions: &[&str], tree: &mut Tree) {
 
 /// A token of code: an identifier or number, or one punctuation byte.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Tok {
+pub(crate) enum Tok {
     Ident(String),
     Punct(char),
 }
 
 /// A file lexed (comments and the insides of literals blanked) and cut into
 /// tokens, each with its byte offset, beside its string literals by offset.
-struct Source {
-    toks: Vec<(usize, Tok)>,
+pub(crate) struct Source {
+    pub(crate) toks: Vec<(usize, Tok)>,
     strings: Vec<(usize, String)>,
 }
 
 impl Source {
-    fn new(text: &str) -> Source {
+    pub(crate) fn new(text: &str) -> Source {
         let (code, strings) = lex(text);
         Source {
             toks: tokens(&code),
@@ -226,14 +237,14 @@ impl Source {
         }
     }
 
-    fn ident(&self, at: usize) -> Option<&str> {
+    pub(crate) fn ident(&self, at: usize) -> Option<&str> {
         match self.toks.get(at) {
             Some((_, Tok::Ident(name))) => Some(name),
             _ => None,
         }
     }
 
-    fn is(&self, at: usize, punct: char) -> bool {
+    pub(crate) fn is(&self, at: usize, punct: char) -> bool {
         matches!(self.toks.get(at), Some((_, Tok::Punct(p))) if *p == punct)
     }
 
@@ -251,7 +262,7 @@ impl Source {
 
     /// The token after the bracket that matches the opening one at `open`,
     /// counting `()`, `[]` and `{}` together.
-    fn close(&self, open: usize, to: usize) -> usize {
+    pub(crate) fn close(&self, open: usize, to: usize) -> usize {
         let mut depth = 0usize;
         let mut at = open;
         while at < to {
@@ -272,7 +283,7 @@ impl Source {
 
     /// The first token at or after `from` that is `punct` outside every
     /// bracket, or `to`.
-    fn find_outside(&self, from: usize, to: usize, punct: &[char]) -> usize {
+    pub(crate) fn find_outside(&self, from: usize, to: usize, punct: &[char]) -> usize {
         let mut at = from;
         while at < to {
             match self.toks.get(at) {
@@ -311,24 +322,27 @@ fn tokens(code: &str) -> Vec<(usize, Tok)> {
 
 /// One item of a module, an `impl` block or a trait, as its tokens give it.
 #[derive(Clone, Debug)]
-struct RawItem {
+pub(crate) struct RawItem {
     /// The attributes' token ranges, inside their brackets.
-    attrs: Vec<(usize, usize)>,
+    pub(crate) attrs: Vec<(usize, usize)>,
     /// Exactly `pub`: not private and not `pub(crate)` or the like.
-    public: bool,
-    keyword: String,
-    name: Option<String>,
+    pub(crate) public: bool,
+    pub(crate) keyword: String,
+    pub(crate) name: Option<String>,
     /// The tokens inside the item's braces, for a module, a type, a trait or
     /// an `impl` block.
-    body: Option<(usize, usize)>,
+    pub(crate) body: Option<(usize, usize)>,
     /// The tokens after the keyword, up to the body or the `;`.
-    head: (usize, usize),
+    pub(crate) head: (usize, usize),
+    /// The item's first token: its first attribute's, its `pub` or its
+    /// keyword.
+    pub(crate) from: usize,
 }
 
 impl RawItem {
     /// Whether an attribute says the item is not the surface: `#[cfg(test)]`
     /// (and not `not(test)`) or `#[doc(hidden)]`.
-    fn hidden(&self, src: &Source) -> bool {
+    pub(crate) fn hidden(&self, src: &Source) -> bool {
         self.attrs.iter().any(|&(from, to)| {
             let words: Vec<&str> = (from..to).filter_map(|at| src.ident(at)).collect();
             match words.first() {
@@ -354,10 +368,11 @@ impl RawItem {
 }
 
 /// The items of `src` between tokens `from` and `to`, at that level.
-fn items(src: &Source, from: usize, to: usize) -> Vec<RawItem> {
+pub(crate) fn items(src: &Source, from: usize, to: usize) -> Vec<RawItem> {
     let mut out = Vec::new();
     let mut at = from;
     while at < to {
+        let first = at;
         let mut attrs = Vec::new();
         while src.is(at, '#') {
             let mut open = at + 1;
@@ -463,6 +478,7 @@ fn items(src: &Source, from: usize, to: usize) -> Vec<RawItem> {
             name,
             body,
             head,
+            from: first,
         });
         at = next.max(at + 1);
     }
@@ -472,15 +488,15 @@ fn items(src: &Source, from: usize, to: usize) -> Vec<RawItem> {
 /// One leaf of a `use` tree: its path and the name it is brought in as, or a
 /// glob.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct UseLeaf {
-    path: Vec<String>,
+pub(crate) struct UseLeaf {
+    pub(crate) path: Vec<String>,
     alias: Option<String>,
-    glob: bool,
+    pub(crate) glob: bool,
 }
 
 impl UseLeaf {
     /// The name the leaf is brought in as.
-    fn name(&self) -> Option<&str> {
+    pub(crate) fn name(&self) -> Option<&str> {
         self.alias
             .as_deref()
             .or_else(|| self.path.last().map(String::as_str))
@@ -488,7 +504,7 @@ impl UseLeaf {
 }
 
 /// The leaves of the `use` tree in tokens `from..to`.
-fn use_leaves(src: &Source, from: usize, to: usize) -> Vec<UseLeaf> {
+pub(crate) fn use_leaves(src: &Source, from: usize, to: usize) -> Vec<UseLeaf> {
     let mut out = Vec::new();
     use_tree(src, from, to, &[], &mut out);
     out
@@ -574,24 +590,24 @@ pub struct Item {
 /// Where an item is defined: its crate, its file and its name, which is what
 /// makes two paths to it one item.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct Def {
-    krate: String,
-    file: String,
-    name: String,
-    keyword: String,
+pub(crate) struct Def {
+    pub(crate) krate: String,
+    pub(crate) file: String,
+    pub(crate) name: String,
+    pub(crate) keyword: String,
     /// The tokens inside its braces, for an enum or a struct.
-    body: Option<(usize, usize)>,
+    pub(crate) body: Option<(usize, usize)>,
 }
 
 /// A module: the file it is in and the tokens that are its contents.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Loc {
-    file: String,
-    range: (usize, usize),
+pub(crate) struct Loc {
+    pub(crate) file: String,
+    pub(crate) range: (usize, usize),
 }
 
 /// The facade and the crates it re-exports from, as the walk reads them.
-struct Facade<'a> {
+pub(crate) struct Facade<'a> {
     tree: &'a Tree,
     sources: BTreeMap<String, Source>,
     /// The engine crates the tree holds, by the name a path names them by.
@@ -603,9 +619,9 @@ struct Facade<'a> {
 /// One crate's public definitions by name, and the public methods of its
 /// inherent `impl` blocks by the type they name, with the file of each.
 #[derive(Default)]
-struct CrateIndex {
-    defs: BTreeMap<String, Vec<Def>>,
-    impls: BTreeMap<String, Vec<(String, BTreeSet<String>)>>,
+pub(crate) struct CrateIndex {
+    pub(crate) defs: BTreeMap<String, Vec<Def>>,
+    pub(crate) impls: BTreeMap<String, Vec<(String, BTreeSet<String>)>>,
 }
 
 /// The public items of the facade, by path, and the variants and fields of
@@ -617,7 +633,7 @@ pub struct Items {
 }
 
 impl<'a> Facade<'a> {
-    fn new(tree: &'a Tree) -> Facade<'a> {
+    pub(crate) fn new(tree: &'a Tree) -> Facade<'a> {
         let crates = tree
             .keys()
             .filter_map(|path| path.strip_prefix("crates/"))
@@ -633,7 +649,7 @@ impl<'a> Facade<'a> {
     }
 
     /// `krate`'s index, read from its non-test files the first time.
-    fn index(&mut self, krate: &str) -> &CrateIndex {
+    pub(crate) fn index(&mut self, krate: &str) -> &CrateIndex {
         if !self.indexes.contains_key(krate) {
             let dir = format!("{}/", Facade::src_dir(krate));
             let files: Vec<String> = self
@@ -695,7 +711,7 @@ impl<'a> Facade<'a> {
         self.indexes.entry(krate.to_string()).or_default()
     }
 
-    fn source(&mut self, file: &str) -> Option<&Source> {
+    pub(crate) fn source(&mut self, file: &str) -> Option<&Source> {
         if !self.sources.contains_key(file) {
             let text = self.tree.get(file)?;
             self.sources.insert(file.to_string(), Source::new(text));
@@ -704,13 +720,13 @@ impl<'a> Facade<'a> {
     }
 
     /// The directory a crate's sources are in.
-    fn src_dir(krate: &str) -> String {
+    pub(crate) fn src_dir(krate: &str) -> String {
         format!("crates/{}/src", krate.replace('_', "-"))
     }
 
     /// Where module `module` of `krate` is: a file of its own, or a `mod`
     /// with braces inside its parent's.
-    fn locate(&mut self, krate: &str, module: &[String]) -> Option<Loc> {
+    pub(crate) fn locate(&mut self, krate: &str, module: &[String]) -> Option<Loc> {
         let dir = Facade::src_dir(krate);
         if module.is_empty() {
             let file = format!("{dir}/lib.rs");
@@ -748,7 +764,7 @@ impl<'a> Facade<'a> {
 
     /// The crate and module a `use` path's leading segments name, from
     /// module `module` of `krate`, and the segments left after them.
-    fn start(
+    pub(crate) fn start(
         &mut self,
         krate: &str,
         module: &[String],
@@ -779,7 +795,7 @@ impl<'a> Facade<'a> {
     }
 
     /// The definitions `path` names from module `module` of `krate`.
-    fn resolve(
+    pub(crate) fn resolve(
         &mut self,
         krate: &str,
         module: &[String],
@@ -807,7 +823,13 @@ impl<'a> Facade<'a> {
 
     /// The definitions of `name` in module `module` of `krate`: one written
     /// there, or one its `pub use`s bring in.
-    fn find(&mut self, krate: &str, module: &[String], name: &str, hops: usize) -> Vec<Def> {
+    pub(crate) fn find(
+        &mut self,
+        krate: &str,
+        module: &[String],
+        name: &str,
+        hops: usize,
+    ) -> Vec<Def> {
         if hops > MAX_HOPS {
             return Vec::new();
         }
@@ -924,7 +946,7 @@ fn is_test_file(path: &str) -> bool {
 
 /// Every item of a file at its top level and inside its non-test modules with
 /// braces, each with the module path inside the file.
-fn module_items(src: &Source) -> Vec<(RawItem, Vec<String>)> {
+pub(crate) fn module_items(src: &Source) -> Vec<(RawItem, Vec<String>)> {
     let mut out = Vec::new();
     let mut pending = vec![((0, src.toks.len()), Vec::new())];
     while let Some(((from, to), path)) = pending.pop() {
@@ -944,7 +966,7 @@ fn module_items(src: &Source) -> Vec<(RawItem, Vec<String>)> {
 
 /// The type an inherent `impl` block's head names, or `None` for a trait's
 /// (`impl Trait for Type`): the last segment of the path, its generics aside.
-fn impl_self(src: &Source, head: (usize, usize)) -> Option<&str> {
+pub(crate) fn impl_self(src: &Source, head: (usize, usize)) -> Option<&str> {
     let (mut at, to) = head;
     // The block's own generics.
     if src.is(at, '<') {
@@ -983,11 +1005,10 @@ fn impl_self(src: &Source, head: (usize, usize)) -> Option<&str> {
     last
 }
 
-/// The facade's public items: walked from its root, every `pub use` followed
-/// to its definition, each type's inherent methods with it.
-pub fn facade(tree: &Tree) -> Items {
-    let mut facade = Facade::new(tree);
-    // Each definition under the shortest path that reaches it.
+/// The facade's public definitions, each under the shortest path that reaches
+/// it, walked from its root with every `pub use` followed; and the paths of
+/// those re-exports whose definition the walk could not find.
+pub(crate) fn walk(facade: &mut Facade<'_>) -> (BTreeMap<Def, String>, BTreeMap<String, ()>) {
     let mut defs: BTreeMap<Def, String> = BTreeMap::new();
     let mut unresolved: BTreeMap<String, ()> = BTreeMap::new();
     let mut pending: Vec<(String, Vec<String>, String)> =
@@ -1075,7 +1096,14 @@ pub fn facade(tree: &Tree) -> Items {
             }
         }
     }
+    (defs, unresolved)
+}
 
+/// The facade's public items: every definition the walk finds, each type's
+/// inherent methods with it.
+pub fn facade(tree: &Tree) -> Items {
+    let mut facade = Facade::new(tree);
+    let (defs, unresolved) = walk(&mut facade);
     let mut out = Items::default();
     for path in unresolved.into_keys() {
         if !defs.values().any(|known| *known == path) {
@@ -1152,6 +1180,8 @@ pub struct Surfaces {
     pub types: BTreeSet<String>,
     /// The functions of the C ABI each wrapper calls.
     pub wrappers: BTreeMap<Surface, BTreeSet<String>>,
+    /// The types each wrapper's generated files declare.
+    pub declared: BTreeMap<Surface, BTreeSet<String>>,
     pub python: Binding,
     pub javascript: Binding,
 }
@@ -1166,12 +1196,17 @@ pub fn surfaces(tree: &Tree) -> Surfaces {
     }
     for surface in WRAPPERS {
         let mut calls = BTreeSet::new();
+        let mut declared = BTreeSet::new();
         for (path, text) in tree {
             if let Some(found) = wrapper_calls(surface, path, text) {
                 calls.extend(found);
+                if is_projected(text) {
+                    declared.extend(declared_types(surface, text));
+                }
             }
         }
         out.wrappers.insert(surface, calls);
+        out.declared.insert(surface, declared);
     }
     let python: Vec<&str> = tree
         .iter()
@@ -1179,6 +1214,11 @@ pub fn surfaces(tree: &Tree) -> Surfaces {
         .map(|(_, text)| text.as_str())
         .collect();
     python_exports(&python, &mut out.python);
+    if let Some(table) = tree.get(TABLE) {
+        for name in table_types(table) {
+            out.python.classes.entry(name).or_default();
+        }
+    }
     for (path, text) in tree {
         if path.starts_with("bindings/js/src/") && path.ends_with(".rs") {
             javascript_exports(text, &mut out.javascript);
@@ -1234,7 +1274,10 @@ fn wrapper_calls(surface: Surface, path: &str, text: &str) -> Option<BTreeSet<St
     let rest = &path[prefix.len()..];
     let own = match surface {
         // The library's own files: not its tests, which sit in a directory.
-        Surface::DotNet => rest.ends_with(".cs") && !rest.contains('/'),
+        Surface::DotNet => {
+            let rest = rest.strip_prefix("Projected/").unwrap_or(rest);
+            rest.ends_with(".cs") && !rest.contains('/')
+        }
         Surface::Go => rest.ends_with(".go") && !rest.contains('/') && !rest.ends_with("_test.go"),
         Surface::Ruby => rest.ends_with(".rb"),
         Surface::Java => rest.ends_with(".java"),
@@ -1254,15 +1297,67 @@ fn wrapper_calls(surface: Surface, path: &str, text: &str) -> Option<BTreeSet<St
     let mut calls = BTreeSet::new();
     for at in 2..src.toks.len() {
         if let Some(name) = src.ident(at) {
+            // Java's declarations are a class an area.
+            let is_qualifier = |own: &str| match surface {
+                Surface::Java => own.starts_with(qualifier),
+                _ => own == qualifier,
+            };
             if name.starts_with("tpdf_")
                 && src.is(at - 1, '.')
-                && src.ident(at - 2) == Some(qualifier)
+                && src.ident(at - 2).is_some_and(is_qualifier)
             {
                 calls.insert(name.to_string());
             }
         }
     }
     Some(calls)
+}
+
+/// Whether a file is one `cargo xtask bindings-project` writes, as its first
+/// lines say.
+fn is_projected(text: &str) -> bool {
+    let mut lines = text.lines().take(3);
+    lines.any(|line| line.contains("Generated by `cargo xtask bindings-project`"))
+}
+
+/// The types a wrapper's file declares, by the word each language has before
+/// one, and in Ruby by what makes one after it.
+fn declared_types(surface: Surface, text: &str) -> BTreeSet<String> {
+    let code = match surface {
+        Surface::Ruby => ruby_code(text),
+        _ => lex(text).0,
+    };
+    let src = Source {
+        toks: tokens(&code),
+        strings: Vec::new(),
+    };
+    let mut found = BTreeSet::new();
+    for at in 0..src.toks.len() {
+        let name = match (surface, src.ident(at)) {
+            (Surface::Go, Some("type"))
+            | (Surface::DotNet | Surface::Java, Some("record" | "enum" | "interface")) => {
+                src.ident(at + 1)
+            }
+            (Surface::Ruby, Some("Values")) if at >= 2 && src.is(at - 1, '=') => src.ident(at - 2),
+            _ => None,
+        };
+        found.extend(name.map(str::to_string));
+    }
+    found
+}
+
+/// The names of the types in the table: each `Type::new(3, "Rect", …)`.
+fn table_types(text: &str) -> Vec<String> {
+    let src = Source::new(text);
+    let mut found = Vec::new();
+    for at in 0..src.toks.len() {
+        let is_line = src.ident(at) == Some("Type") && src.ident(at + 3) == Some("new");
+        if is_line {
+            let end = src.close(at + 4, src.toks.len());
+            found.extend(src.string_in(at + 4, end).map(str::to_string));
+        }
+    }
+    found
 }
 
 /// Ruby source with its `#` comments blanked: a `#` outside a string to the
@@ -1335,6 +1430,36 @@ fn python_items(src: &Source, classes: &BTreeMap<String, String>, binding: &mut 
             }
         }
     }
+    // What a projected module hangs on the module: `method(module, "Class",
+    // "name", …)`, and `add(module, "path", "name", …)`.
+    for at in 0..src.toks.len() {
+        let is_call = src.is(at + 1, '(') && src.ident(at + 2) == Some("module");
+        let two = || {
+            let first = src.string_in(at + 4, at + 5)?;
+            let second = (at + 5..at + 9).find_map(|at| src.string_in(at, at + 1))?;
+            Some((first.to_string(), second.to_string()))
+        };
+        let is_after = is_call && src.is(at + 3, ',') && src.is(at + 4, '"');
+        match src.ident(at).filter(|_| is_after) {
+            Some("method" | "static_method") => {
+                if let Some((class, name)) = two() {
+                    binding.classes.entry(class).or_default().insert(name);
+                }
+            }
+            Some("add") => {
+                if let Some((path, name)) = two() {
+                    let full = if path.is_empty() {
+                        name
+                    } else {
+                        format!("{path}.{name}")
+                    };
+                    binding.functions.insert(full.clone());
+                    binding.attributes.insert(full);
+                }
+            }
+            _ => {}
+        }
+    }
     let listed = module_items(src);
     for (item, _) in &listed {
         match item.keyword.as_str() {
@@ -1380,9 +1505,19 @@ fn python_items(src: &Source, classes: &BTreeMap<String, String>, binding: &mut 
     }
 }
 
-/// A wasm-bindgen module's classes, methods and functions.
+/// A wasm-bindgen module's classes, methods and functions, and the types its
+/// TypeScript sections export.
 fn javascript_exports(text: &str, binding: &mut Binding) {
     let src = Source::new(text);
+    if is_projected(text) {
+        for line in text.lines() {
+            let rest = line.strip_prefix("export interface ");
+            let rest = rest.or_else(|| line.strip_prefix("export type "));
+            if let Some(name) = rest.and_then(|rest| rest.split_whitespace().next()) {
+                binding.classes.entry(name.to_string()).or_default();
+            }
+        }
+    }
     let listed = module_items(&src);
     for (item, _) in &listed {
         let Some(attr) = item.attr(&src, "wasm_bindgen") else {
@@ -1643,7 +1778,7 @@ fn cell(text: &str) -> Cell {
 
 /// Whether ledger name `pattern` matches item `path`: exactly, or `T::*`
 /// matching `T` and everything under it.
-fn matches(pattern: &str, path: &str) -> bool {
+pub(crate) fn matches(pattern: &str, path: &str) -> bool {
     match pattern.strip_suffix("::*") {
         Some(base) => path == base || path.starts_with(&format!("{base}::")),
         None => pattern == path,
@@ -1686,7 +1821,7 @@ impl Standing {
 
 /// The snake-case spelling of a type's name: `DocumentEditor` →
 /// `document_editor`.
-fn snake(name: &str) -> String {
+pub fn snake(name: &str) -> String {
     let mut out = String::new();
     let chars: Vec<char> = name.chars().collect();
     for (at, ch) in chars.iter().enumerate() {
@@ -1817,7 +1952,15 @@ pub fn join(
                 wrapper => c.as_ref().and_then(|names| {
                     let calls = surfaces.wrappers.get(&wrapper)?;
                     let any = item.kind == Kind::Type;
-                    wrapper_has(names, calls, surfaces, any).then(|| names.clone())
+                    let declares = |name: &String| {
+                        let own = name.strip_prefix("Tpdf");
+                        let declared = surfaces.declared.get(&wrapper);
+                        any && own
+                            .zip(declared)
+                            .is_some_and(|(own, all)| all.contains(own))
+                    };
+                    let has = wrapper_has(names, calls, surfaces, any);
+                    (has || names.iter().any(declares)).then(|| names.clone())
                 }),
             };
             let standing = match projected {
@@ -1936,6 +2079,21 @@ fn owner_path(method: &Item) -> &str {
         .unwrap_or_default()
 }
 
+/// The name a type of `path` has where another shares its last: every
+/// segment's, one after another.
+fn whole_name(path: &str) -> String {
+    let pascal = |segment: &str| -> String {
+        let words = segment.split('_');
+        let each = words.map(|word| {
+            let mut letters = word.chars();
+            let first = letters.next().map(|first| first.to_ascii_uppercase());
+            first.into_iter().chain(letters).collect::<String>()
+        });
+        each.collect()
+    };
+    path.split("::").map(pascal).collect()
+}
+
 /// The C ABI's names for `item`, or `None` where it has none; `aliases`
 /// gives the names a type's row gives it, by the type's path.
 fn c_projection(
@@ -1958,7 +2116,7 @@ fn c_projection(
     match item.kind {
         Kind::Method => {
             let owner = item.owner.as_deref()?;
-            let mut prefixes = vec![snake(owner)];
+            let mut prefixes = vec![snake(owner), snake(&whole_name(owner_path(item)))];
             for alias in aliases(Surface::CAbi, owner_path(item)) {
                 if let Some(rest) = alias.strip_prefix("Tpdf") {
                     prefixes.push(snake(rest));
@@ -1969,9 +2127,18 @@ fn c_projection(
                 surfaces.functions.contains_key(&name).then(|| vec![name])
             })
         }
-        Kind::Function => {
-            let name = format!("tpdf_{}", item.name);
-            surfaces.functions.contains_key(&name).then(|| vec![name])
+        Kind::Function | Kind::Constant => {
+            let mut names = vec![format!(
+                "tpdf_{}",
+                item.path.replace("::", "_").to_lowercase()
+            )];
+            if item.kind == Kind::Function {
+                names.push(format!("tpdf_{}", item.name));
+            }
+            let found = names
+                .into_iter()
+                .find(|name| surfaces.functions.contains_key(name));
+            found.map(|name| vec![name])
         }
         Kind::Type => {
             // Its methods the C ABI crosses, else its own type.
@@ -1982,14 +2149,16 @@ fn c_projection(
             if !methods.is_empty() {
                 return Some(methods);
             }
-            let mut names = vec![format!("Tpdf{}", item.name)];
+            let mut names = vec![
+                format!("Tpdf{}", whole_name(&item.path)),
+                format!("Tpdf{}", item.name),
+            ];
             names.extend(aliases(Surface::CAbi, &item.path));
             names
                 .into_iter()
                 .find(|name| surfaces.types.contains(name))
                 .map(|name| vec![name])
         }
-        Kind::Constant => None,
     }
 }
 
@@ -2041,7 +2210,7 @@ fn binding_projection(
         Some(Cell::Join) | None => {}
     }
     let classes = |type_name: &str, type_path: &str| -> Vec<String> {
-        let mut names = vec![type_name.to_string()];
+        let mut names = vec![whole_name(type_path), type_name.to_string()];
         if surface == Surface::JavaScript {
             names.push(format!("Pdf{type_name}"));
         }
@@ -2051,19 +2220,34 @@ fn binding_projection(
     match item.kind {
         Kind::Method => {
             let owner = item.owner.as_deref()?;
-            classes(owner, owner_path(item))
-                .into_iter()
-                .find_map(|class| {
-                    let methods = binding.classes.get(&class)?;
-                    methods
-                        .contains(&item.name)
-                        .then(|| vec![format!("{class}.{}", item.name)])
-                })
+            let classes = classes(owner, owner_path(item));
+            let on_class = classes.iter().find_map(|class| {
+                let methods = binding.classes.get(class)?;
+                methods
+                    .contains(&item.name)
+                    .then(|| vec![format!("{class}.{}", item.name)])
+            });
+            // A plain object has no methods: a function takes one.
+            let mut functions = classes
+                .iter()
+                .map(|class| format!("{}_{}", snake(class), item.name));
+            on_class.or_else(|| {
+                let found = functions.find(|name| binding.functions.contains(name));
+                found.map(|name| vec![name])
+            })
         }
-        Kind::Function => binding
-            .functions
-            .contains(&item.name)
-            .then(|| vec![item.name.clone()]),
+        Kind::Function => {
+            let names = [
+                item.path.replace("::", "."),
+                item.path.replace("::", "_"),
+                format!("call_{}", item.name),
+                item.name.clone(),
+            ];
+            let found = names
+                .into_iter()
+                .find(|name| binding.functions.contains(name));
+            found.map(|name| vec![name])
+        }
         Kind::Type => {
             if let Some(class) = classes(&item.name, &item.path)
                 .into_iter()
@@ -2079,7 +2263,17 @@ fn binding_projection(
                 .collect();
             (!methods.is_empty()).then_some(methods)
         }
-        Kind::Constant => None,
+        Kind::Constant => {
+            let dotted = item.path.replace("::", ".");
+            let function = format!("constant_{}", item.path.replace("::", "_").to_lowercase());
+            if binding.attributes.contains(&dotted) {
+                return Some(vec![dotted]);
+            }
+            binding
+                .functions
+                .contains(&function)
+                .then(|| vec![function])
+        }
     }
 }
 

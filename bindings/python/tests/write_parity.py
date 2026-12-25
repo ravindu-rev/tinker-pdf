@@ -31,6 +31,7 @@ import pathlib
 import struct
 import sys
 
+import shown
 import tinker_pdf
 
 # The eight-by-eight grey image every surface builds, from the same formula.
@@ -707,6 +708,9 @@ def main(fixture_path: str) -> None:
         assert "already finished" in str(error), str(error)
     else:
         raise AssertionError("a second finish must be refused")
+
+    if "TINKER_PDF_PARITY_OUT" in os.environ:
+        shown.run_all(os.environ["TINKER_PDF_PARITY_OUT"])
 
     print("PYTHON-PARITY: RAN")
 

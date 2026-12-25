@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use xtask::version::{internal_dependencies, package_name};
 use xtask::{
     bench, corpus, count, coverage, determinism, diff, fetch, footprint, fuzzaudit, fuzzservice,
-    names, parity, peaks, release, remap, repo_root, split, version, written,
+    names, parity, peaks, projection, release, remap, repo_root, split, version, written,
 };
 
 const USAGE: &str = "\
@@ -60,7 +60,18 @@ usage:
                         docs/features/bindings.md neither refuses by name nor
                         owes to a step of SU-12, or a ledger that has drifted
                         from the tree. `check` runs it without the listing
-  cargo xtask check     all fifteen of the above
+  cargo xtask bindings-project
+                        write the projections of the facade that
+                        bindings/projection.spec names, on the C ABI and each
+                        binding, from the facade's sources
+                        (docs/design/bindings-write.md, *The projection is
+                        generated*), and the programs of the parity scripts in
+                        bindings/parity. `check` makes them again and fails on
+                        a file that differs. Runs rustfmt. After a change to
+                        the C ABI's part the header is cbindgen's to write
+                        again, by the command in
+                        crates/tinker-pdf-ffi/cbindgen.toml
+  cargo xtask check     all sixteen of the above
 
   cargo xtask release [options]  publish to crates.io, PyPI, npm and NuGet
 
@@ -95,17 +106,21 @@ release options:
                                  entry
 
   cargo xtask bindings-parity [options]
-                  run the thirteen parity scripts -- nine that write a
-                  document, four that write down what a sanitise reported and
-                  what the read surface, signatures and form data say -- on the
-                  facade, the wheel, the npm package, the NuGet package and
-                  the Go, Ruby and Java bindings, and require byte-identical
-                  output. Non-zero on a mismatch OR on a surface that ran and
-                  printed no `WROTE sha256=` / `READ sha256=` line for a
-                  script, which is the failure that gets shipped. A surface whose
-                  artefact or toolchain is not here is SKIPPED, by name and
-                  with the reason -- never silently. The Go, Ruby and Java
-                  surfaces load target/release's tinker_pdf_ffi
+                  run the fourteen parity scripts -- nine that write a
+                  document, five that write down what a sanitise reported and
+                  what the read surface, signatures, form data and a command
+                  stream say -- on the facade, the wheel, the npm package, the
+                  NuGet package and the Go, Ruby and Java bindings, and require
+                  byte-identical output; and the scripts of bindings/parity on
+                  those, on the C ABI from a C program and on the npm package
+                  built with the whole surface, each line of what they write
+                  down held to the text recorded beside the script. Non-zero
+                  on a mismatch OR on a surface that ran and printed no
+                  `WROTE sha256=` / `READ sha256=` line for a script, which is
+                  the failure that gets shipped. A surface whose artefact or
+                  toolchain is not here is SKIPPED, by name and with the reason
+                  -- never silently. The C, Go, Ruby and Java surfaces load
+                  target/release's tinker_pdf_ffi
 
 bindings-parity options:
   --require-all   a skipped surface is a failure. What CI passes
@@ -113,6 +128,11 @@ bindings-parity options:
                   python; skipped when `import tinker_pdf` fails in it)
   --node-dir D    a directory where the npm tarball has been installed
                   (default: target/js-parity)
+  --node-whole-dir D
+                  the same of the tarball built with the feature
+                  whole-surface (default: target/js-whole)
+  --record        run the scripts of bindings/parity on the facade alone and
+                  record what they write down
 
   cargo xtask synth-face [--out PATH]    write the synthetic face `--fonts
                                  synthetic` measures with, so it can be looked at
@@ -310,6 +330,7 @@ fn main() -> ExitCode {
         "tables" => report("tables", check_tables()),
         "profiles" => report("profiles", check_profiles()),
         "bindings-coverage" => report("bindings-coverage", coverage::run(&repo_root())),
+        "bindings-project" => report("bindings-project", projection::run(&repo_root())),
         "footprint" if rest.is_empty() => report("footprint", footprint::check(&repo_root())),
         "footprint" => one("footprint", footprint::run(&repo_root(), rest)),
         "check" => {
@@ -327,7 +348,8 @@ fn main() -> ExitCode {
             let writers = written::check(&repo_root());
             let tables = check_tables();
             let profiles = check_profiles();
-            let projected = coverage::check(&repo_root());
+            let covered = coverage::check(&repo_root());
+            let projected = projection::check(&repo_root());
             let mut problems = dag.err().unwrap_or_default();
             problems.extend(libm.err().unwrap_or_default());
             problems.extend(oracles.err().unwrap_or_default());
@@ -342,13 +364,13 @@ fn main() -> ExitCode {
             problems.extend(writers.err().unwrap_or_default());
             problems.extend(tables.err().unwrap_or_default());
             problems.extend(profiles.err().unwrap_or_default());
-            problems.extend(
-                projected
-                    .err()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|problem| format!("bindings-coverage: {problem}")),
-            );
+            for (task, found) in [
+                ("bindings-coverage", covered),
+                ("bindings-project", projected),
+            ] {
+                let found = found.err().unwrap_or_default().into_iter();
+                problems.extend(found.map(|problem| format!("{task}: {problem}")));
+            }
             report(
                 "check",
                 if problems.is_empty() {
@@ -1183,7 +1205,17 @@ const ALLOWED: &[(&str, &[&str])] = &[
     // it the ruling names: the host's system-font provider (H-24), which
     // `tpdf_document_use_system_fonts` installs. It is published, after the
     // facade and before this crate.
-    ("tinker-pdf-ffi", &["tinker-pdf", "tinker-pdf-sysfonts"]),
+    //
+    // What crosses crosses as a tree of nodes, which `tinker-pdf-values` takes
+    // the facade's values apart into and puts together from for all three that
+    // are written in Rust. It is on the facade alone and holds no item, no
+    // logic and no default of its own (`docs/design/bindings-write.md`), so an
+    // edge to it reaches nothing below the facade.
+    ("tinker-pdf-values", &["tinker-pdf"]),
+    (
+        "tinker-pdf-ffi",
+        &["tinker-pdf", "tinker-pdf-sysfonts", "tinker-pdf-values"],
+    ),
 ];
 
 /// Crates outside `crates/` and the internal edges each may have, by path from
@@ -1226,9 +1258,13 @@ const TOOLS: &[(&str, &[&str])] = &[
     // Ruling 11: a binding projects the facade and reaches nothing below it.
     // Python, over the facade rather than the C ABI, projects the host's
     // system-font provider beside it, the one other crate the ruling names
-    // (H-24); JavaScript's target has no font directory (NG-08).
-    ("bindings/js", &["tinker-pdf"]),
-    ("bindings/python", &["tinker-pdf", "tinker-pdf-sysfonts"]),
+    // (H-24); JavaScript's target has no font directory (NG-08). Both make
+    // their values of the nodes `tinker-pdf-values` has, as the C ABI does.
+    ("bindings/js", &["tinker-pdf", "tinker-pdf-values"]),
+    (
+        "bindings/python",
+        &["tinker-pdf", "tinker-pdf-sysfonts", "tinker-pdf-values"],
+    ),
     // The host's system-font provider (H-24): outside the engine crates, on
     // the facade alone, so it describes a face through what a user gets.
     ("tools/sysfonts", &["tinker-pdf"]),
@@ -1547,10 +1583,18 @@ const SPAWNERS: &[(&str, &str)] = &[
          and adjudicates nothing: what is printed is read back by the test",
     ),
     (
+        "xtask/src/projection/mod.rs",
+        "PERMANENT: `rustfmt` lays out the Rust this repository's own generator \
+         writes, as the `fmt` gate holds every file to be. Build machinery, \
+         which reads no document",
+    ),
+    (
         "xtask/src/parity.rs",
-        "PERMANENT: spawns `cargo`, `python`, `node` and `dotnet` as *hosts* \
+        "PERMANENT: spawns `cargo`, `cc`, `python`, `node`, `dotnet`, `go`, \
+         `ruby` and `java` as *hosts* \
          for this repository's own code. Each loads this engine — as a cargo \
-         example, an installed wheel, an installed npm package, an installed \
+         example, a C library, an installed wheel, an installed npm package, \
+         an installed \
          NuGet package — and runs a script this repository wrote. Ruling 13's \
          line is between hosting and adjudicating, and every judgement here is \
          first-party: the bytes are hashed against a number recorded in \

@@ -86,6 +86,16 @@ fn without_line_comments(text: &str) -> String {
         .join("\n")
 }
 
+/// The text with every `/* */` comment removed, Javadoc among them.
+fn without_block_comments(text: &str) -> String {
+    let mut parts = text.split("/*");
+    let mut out = parts.next().unwrap_or("").to_string();
+    for part in parts {
+        out.push_str(part.split_once("*/").map_or("", |(_, after)| after));
+    }
+    out
+}
+
 /// The header's enums, by name without `Tpdf` (normalised), with each arm's
 /// name stripped of its `TPDF_<ENUM>_` prefix.
 fn header() -> BTreeMap<String, (String, Arms)> {
@@ -162,11 +172,11 @@ fn ruby() -> BTreeMap<String, Arms> {
 }
 
 /// Java: `enum Name { A, B, C }`; the number is the position, because the
-/// binding passes `ordinal()`.
+/// binding passes `ordinal()`. One with methods ends its constants at a `;`.
 fn java() -> BTreeMap<String, Arms> {
     let mut found = BTreeMap::new();
     for (_, text) in all_sources("bindings/java/src", "java") {
-        let text = without_line_comments(&text);
+        let text = without_line_comments(&without_block_comments(&text));
         let mut rest = text.as_str();
         while let Some(start) = rest.find(" enum ") {
             rest = &rest[start + " enum ".len()..];
@@ -174,12 +184,16 @@ fn java() -> BTreeMap<String, Arms> {
                 .chars()
                 .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
                 .collect();
-            let (Some(open), Some(close)) = (rest.find('{'), rest.find('}')) else {
+            // A message may say the word.
+            if !rest[name.len()..].starts_with(" {") {
+                continue;
+            }
+            let (Some(open), Some(close)) = (rest.find('{'), rest.find(['}', ';'])) else {
                 break;
             };
             let body = &rest[open + 1..close];
             assert!(
-                !body.contains('(') && !body.contains(';'),
+                !body.contains('('),
                 "Java enum {name} carries more than its constants; this reader \
                  takes each constant's number to be its position"
             );
@@ -362,12 +376,17 @@ fn compare(
 /// Ruby's end is `CommandKind::END_`, since `END` is a Ruby keyword, and this
 /// reader takes it for the arm `END`, as it takes every name with its
 /// underscores ignored.
+///
+/// What kind a node of a value is, `TpdfValueKind`, none carries: each moves a
+/// value as one block and asks no node anything.
 const NOT_CARRIED: &[(&str, &[&str])] = &[
-    ("ruby", &["TpdfSanitiseList", "TpdfTargetKind"]),
-    ("java", &["TpdfSanitiseList", "TpdfTargetKind"]),
-    ("dotnet", &["TpdfSanitiseList", "TpdfTargetKind"]),
-    ("go", &["TpdfSanitiseList", "TpdfTargetKind"]),
+    ("ruby", NONE_HAS),
+    ("java", NONE_HAS),
+    ("dotnet", NONE_HAS),
+    ("go", NONE_HAS),
 ];
+
+const NONE_HAS: &[&str] = &["TpdfSanitiseList", "TpdfTargetKind", "TpdfValueKind"];
 
 #[test]
 fn every_enum_number_a_binding_carries_is_the_headers() {

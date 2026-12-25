@@ -1,0 +1,15 @@
+# The numbers of the projections. `cargo xtask bindings-project` appends to
+# this and never renumbers: a caller was compiled against them.
+type 1 BuildInfo
+  field version
+  field spec
+type 2 Quad
+  field ul
+  field ur
+  field ll
+  field lr
+type 3 Rect
+  field x0
+  field y0
+  field x1
+  field y1

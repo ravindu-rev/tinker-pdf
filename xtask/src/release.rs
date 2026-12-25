@@ -1372,9 +1372,9 @@ mod tests {
     /// With the flag, no crate step carries a "cannot be proved" note; without
     /// it, seventeen do.
     ///
-    /// The seventeen is the measurement the flag exists for: eighteen of the
-    /// thirty-five crates have no internal dependency and can always be
-    /// dry-run, and the other seventeen cannot be without it. The eighteen
+    /// The figure is the measurement the flag exists for: eighteen of the
+    /// thirty-six crates have no internal dependency and can always be
+    /// dry-run, and the other eighteen cannot be without it. The eighteen
     /// with none are `math`, `crypto`, `pool`, `xml`, `css`, `unicode`,
     /// `barcode`, the four CJK face crates, `font-cjk-cn`,
     /// `font-cjk-jp`, `font-cjk-kr` and `font-cjk-tw`, and the seven fallback
@@ -1384,7 +1384,7 @@ mod tests {
     /// `font-fallback-symbols`.
     ///
     /// The number moves whenever a crate gains its first internal dependency
-    /// (`filters → pool` made `filters` one of the seventeen), and moving it is
+    /// (`filters → pool` made `filters` one of those), and moving it is
     /// the deliberate act this assertion exists to force: two branches that
     /// each add a first edge both read the same number and both set it one
     /// higher, and only running them together gives the sum. A crate that
@@ -1406,7 +1406,7 @@ mod tests {
                 .filter(|step| step.stage == Stage::Crates && step.registry_note.is_some())
                 .count()
         };
-        assert_eq!(notes(false), 17, "the crates a plain dry run cannot reach");
+        assert_eq!(notes(false), 18, "the crates a plain dry run cannot reach");
         assert_eq!(notes(true), 0, "and none of them once it can");
     }
 

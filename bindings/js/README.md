@@ -167,6 +167,17 @@ CMaps. `release.yml` gates the gzipped `.wasm` at 2.5 MiB. Turning the feature
 off is `--no-default-features`, and it is the switch a host that renders no CJK
 reaches for.
 
+The feature `whole-surface` adds what `cargo xtask bindings-project` generates
+of the facade ([docs/features/bindings.md](../../docs/features/bindings.md),
+*The generated projections*): its values as plain objects with TypeScript
+interfaces, and a function for each of their calls. It is off by default,
+since every item exported brings the code behind it along, and the default
+module is the one whose size the release gates.
+
+```bash
+wasm-pack build --release --target web --out-dir pkg-whole bindings/js -- --features whole-surface
+```
+
 ## Writing, and proving it is the same engine
 
 ```bash

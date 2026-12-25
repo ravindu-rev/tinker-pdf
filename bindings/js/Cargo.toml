@@ -40,8 +40,14 @@ fallback-emoji = ["tinker-pdf/fallback-emoji"]
 fallback-math = ["tinker-pdf/fallback-math"]
 fallback-music = ["tinker-pdf/fallback-music"]
 fallback-symbols = ["tinker-pdf/fallback-symbols"]
+# The rest of the facade, which `cargo xtask bindings-project` writes
+# (`docs/design/bindings-write.md`, *JavaScript's profile*): a build profile of
+# its own, since wasm-bindgen exports what is compiled in and every item brings
+# the code behind it along.
+whole-surface = ["dep:tinker-pdf-values"]
 
 [dependencies]
 tinker-pdf = { path = "../../crates/tinker-pdf", default-features = false }
+tinker-pdf-values = { path = "../../crates/tinker-pdf-values", optional = true }
 wasm-bindgen = "0.2"
 js-sys = "0.3"

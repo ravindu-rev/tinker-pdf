@@ -1,0 +1,444 @@
+# frozen_string_literal: true
+
+module TinkerPdf
+  # The facade's values over the C ABI: each crosses whole, in one block of
+  # bytes, and is read out of it into the types of projected/ or written into
+  # one from them.
+  #
+  # The block's form is the table of docs/design/bindings-write.md, Values.
+  # What a type is made of is said in letters, those of the same document:
+  # b a boolean, i and u and their bits an integer, z a size, r a double, c a
+  # character, t text, y bytes, ? what follows or nil, [ an array of what
+  # follows, ( and ) an array of the parts between them, = a Result of the two
+  # that follow, and #7; the type numbered 7. projected/ says them, and
+  # `cargo xtask bindings-project` writes it.
+  module Values
+    # A type: its number, and its fields' names and letters by arm. The arm of
+    # a struct is 0, and an enum that carries nothing has none.
+    Type = Struct.new(:number, :name, :arms, :classes)
+
+    TYPES = {} # rubocop:disable Style/MutableConstant
+
+    # What every value has in common.
+    module Value
+      # The value as text, every byte of it specified and the same in every
+      # language: docs/design/bindings-write.md, Parity scripts.
+      def show
+        Values.show(self, "##{self.class::TYPE};")
+      end
+    end
+
+    module_function
+
+    # A struct of these fields, of the type numbered +number+.
+    def struct(number, name, **fields)
+      made = record(number, 0, fields)
+      TYPES[number] = Type.new(number, name, { 0 => fields }, { 0 => made })
+      made
+    end
+
+    # A module with a struct an arm in it, whose fields +arms+ has by the
+    # arm's number and name.
+    def arms(number, name, **arms)
+      made = Module.new
+      type = TYPES[number] = Type.new(number, name, {}, {})
+      arms.each do |arm, (arm_number, fields)|
+        type.arms[arm_number] = fields
+        made.const_set(arm, type.classes[arm_number] = record(number, arm_number, fields).include(made))
+      end
+      made
+    end
+
+    # A module of constants, an arm each.
+    def constants(**arms)
+      made = Module.new
+      arms.each { |arm, number| made.const_set(arm, number) }
+      made
+    end
+
+    def record(number, arm, fields)
+      made = if fields.empty?
+               Class.new do
+                 def ==(other) = other.instance_of?(self.class)
+                 alias_method :eql?, :==
+                 def hash = self.class.hash
+                 def to_a = []
+               end
+             else
+               Struct.new(*fields.keys, keyword_init: true)
+             end
+      made.include(Value)
+      made.const_set(:TYPE, number)
+      made.const_set(:ARM, arm)
+      made
+    end
+
+    # The letters of one kind at +at+: what it is, what it says beside that,
+    # and where the next begins.
+    def kind(letters, at)
+      letter = letters[at]
+      case letter
+      when 'i', 'u'
+        bits = letters[(at + 1)..][/\A\d+/]
+        [letter, bits.to_i, at + 1 + bits.length]
+      when '#'
+        stop = letters.index(';', at)
+        [letter, letters[(at + 1)...stop].to_i, stop + 1]
+      when '?', '['
+        [letter, at + 1, after(letters, at + 1)]
+      when '='
+        wrong = after(letters, at + 1)
+        [letter, [at + 1, wrong], after(letters, wrong)]
+      when '('
+        parts = []
+        place = at + 1
+        until letters[place] == ')'
+          parts << place
+          place = after(letters, place)
+        end
+        [letter, parts, place + 1]
+      else
+        [letter, nil, at + 1]
+      end
+    end
+
+    def after(letters, at) = kind(letters, at).last
+
+    def show(value, letters)
+      Crossing.open do |call|
+        text = Raw.slot
+        Raw.check(Native.tpdf_value_show(call.value(value, letters), text))
+        Raw.take_string(text)
+      end
+    end
+
+    # A constant's bytes, which the engine lends for ever, copied.
+    def lent
+      length = Raw.slot
+      yield(length)[0, Raw.u64(length)]
+    end
+
+    # A value the engine hands over, freed, as +letters+ say it is.
+    def take(value, letters)
+      buffer = Raw.slot
+      begin
+        Raw.check(Native.tpdf_value_encode(value, buffer))
+      ensure
+        Native.tpdf_value_free(value)
+      end
+      Reader.new(Raw.take_buffer(buffer.ptr)).read(letters, 0)
+    end
+  end
+
+  # What one call hands in, freed when it is over.
+  class Crossing
+    def self.open
+      call = new
+      yield(call)
+    ensure
+      call.close
+    end
+
+    def initialize
+      @values = []
+      @kept = []
+    end
+
+    def close
+      @values.each { |value| Native.tpdf_value_free(value) }
+      @values.clear
+    end
+
+    # +value+ as the engine's own, which +letters+ say it is.
+    def value(value, letters, name = 'the value')
+      block = Writer.new.write(value, letters, 0, name).block
+      out = Raw.slot
+      Raw.check(Native.tpdf_value_decode(block, block.bytesize, out))
+      @values << out.ptr
+      out.ptr
+    end
+
+    # One that may be left out: a null pointer for nil.
+    def optional(value, letters, name) = value.nil? ? nil : value(value, letters, name)
+
+    # Text for C, where a null byte ends one, so a text that holds one is
+    # refused.
+    def text(value, name)
+      return nil if value.nil?
+      raise ArgumentError, "#{name} is no String" unless value.is_a?(String)
+      raise ArgumentError, "#{name} holds a null character" if value.include?("\0")
+
+      Raw.cstr(value)
+    end
+
+    # Bytes for C, which refuses a null pointer even for none.
+    def bytes(value, name)
+      return nil if value.nil?
+      raise ArgumentError, "#{name} is no String" unless value.is_a?(String)
+
+      value.empty? ? "\0".b : value
+    end
+
+    # An integer for C, which would take the low bits of one too large.
+    def integer(value, letters, name)
+      letter, bits, = Values.kind(letters, 0)
+      bits ||= 64
+      range = letter == 'i' ? (-(2**(bits - 1))...(2**(bits - 1))) : (0...(2**bits))
+      return value if value.is_a?(Integer) && range.cover?(value)
+
+      raise ArgumentError, "#{name} is #{value.inspect}, which is no integer from #{range.first} to #{range.last - 1}"
+    end
+
+    # Runs a call that writes its answer to the pointers it is handed, and
+    # reads that as +letters+ say it is.
+    def answer(letters)
+      if letters == 'n'
+        Raw.check(yield)
+        return nil
+      end
+      letter, inner, = Values.kind(letters, 0)
+      optional = letter == '?'
+      own = optional ? inner : 0
+      letter, bits, = Values.kind(letters, own)
+      out = Raw.slot
+      has = Raw.slot if optional && 'biuzrc#'.include?(letter) && !(letter == '#' && Values::TYPES.key?(bits))
+      Raw.check(has ? yield(has, out) : yield(out))
+      return nil if has && Raw.i32(has).zero?
+
+      case letter
+      when 'b' then Raw.i32(out) != 0
+      when 'i' then out[0, bits / 8].unpack1({ 8 => 'c', 16 => 's', 32 => 'l', 64 => 'q' }.fetch(bits))
+      when 'u' then out[0, bits / 8].unpack1({ 8 => 'C', 16 => 'S', 32 => 'L', 64 => 'Q' }.fetch(bits))
+      when 'z' then Raw.u64(out)
+      when 'r' then Raw.f64(out)
+      when 'c' then [Raw.u32(out)].pack('U')
+      when 't' then Raw.take_string(out)
+      when 'y' then Raw.take_buffer(out.ptr)
+      when '#'
+        if Values::TYPES.key?(bits)
+          optional && out.ptr.null? ? nil : Values.take(out.ptr, letters[own..])
+        else
+          Raw.i32(out)
+        end
+      else
+        optional && out.ptr.null? ? nil : Values.take(out.ptr, letters[own..])
+      end
+    end
+  end
+
+  # Reads the nodes of a block, each as what its place holds.
+  class Reader
+    def initialize(block)
+      @block = block
+      @at = 0
+    end
+
+    def read(letters, at)
+      letter, inner, = Values.kind(letters, at)
+      return optional(letters, inner) if letter == '?'
+
+      tag = byte
+      case letter
+      when 'n' then tag.zero? ? nil : wrong(tag, 'nothing')
+      when 'b' then [1, 2].include?(tag) ? tag == 2 : wrong(tag, 'a boolean')
+      when 'i' then number(tag, 3, 'q<', 'a signed integer')
+      when 'u', 'z' then number(tag, 4, 'Q<', 'an unsigned integer')
+      when 'r' then number(tag, 5, 'E', 'a number')
+      when 'c' then [number(tag, 4, 'Q<', 'a character')].pack('U')
+      when 't' then run(tag, 6, 'text').force_encoding(Encoding::UTF_8)
+      when 'y' then run(tag, 7, 'bytes')
+      when '[' then Array.new(number(tag, 8, 'Q<', 'a list')) { read(letters, inner) }
+      when '('
+        count = number(tag, 8, 'Q<', 'a list')
+        wrong(tag, "#{inner.length} parts") unless count == inner.length
+        inner.map { |part| read(letters, part) }
+      when '=' then result(tag, letters, inner)
+      when '#' then type(tag, inner)
+      end
+    end
+
+    private
+
+    def take(count)
+      bytes = @block.byteslice(@at, count)
+      raise TypeError, "the engine's value ends at byte #{@block.bytesize}, inside a node" unless bytes&.bytesize == count
+
+      @at += count
+      bytes
+    end
+
+    def byte = take(1).ord
+
+    def wrong(tag, wanted)
+      raise TypeError, "the engine's value has tag #{tag} at byte #{@at - 1}, where #{wanted} belongs"
+    end
+
+    def number(tag, own, packed, wanted)
+      wrong(tag, wanted) unless tag == own
+      take(8).unpack1(packed)
+    end
+
+    def run(tag, own, wanted) = take(number(tag, own, 'Q<', wanted))
+
+    def optional(letters, inner)
+      if @block.getbyte(@at).zero?
+        @at += 1
+        nil
+      else
+        read(letters, inner)
+      end
+    end
+
+    def record(tag, own)
+      wrong(tag, 'a record') unless tag == 10
+      number, arm, count = take(6).unpack('S<3')
+      raise TypeError, "the engine's value is of type #{number}, where #{own} belongs" unless number == own
+
+      [arm, count]
+    end
+
+    def result(tag, letters, (right, wrong))
+      arm, = record(tag, 0)
+      arm.zero? ? Result.new(ok: read(letters, right)) : Result.new(error: read(letters, wrong))
+    end
+
+    def type(tag, own)
+      type = Values::TYPES[own]
+      unless type
+        wrong(tag, 'an arm of an enum') unless tag == 9
+        number, arm = take(4).unpack('S<2')
+        raise TypeError, "the engine's value is of type #{number}, where #{own} belongs" unless number == own
+
+        return arm
+      end
+      arm, count = record(tag, own)
+      fields = type.arms[arm]
+      raise TypeError, "the engine's value is arm #{arm} of #{type.name}, which this build does not know" unless fields
+
+      known = fields.transform_values { |letters| read(letters, 0) }
+      # A newer engine's record ends in fields this build does not know.
+      (count - fields.length).times { skip }
+      known.empty? ? type.classes[arm].new : type.classes[arm].new(**known)
+    end
+
+    def skip
+      # A list's and a record's nodes are counted when they are met.
+      left = 1
+      while left.positive?
+        case tag = byte
+        when 0..2 then nil
+        when 3..5 then take(8)
+        when 6, 7 then take(take(8).unpack1('Q<'))
+        when 8 then left += take(8).unpack1('Q<')
+        when 9, 11 then take(4)
+        when 10 then left += take(6).unpack('S<3').last
+        else wrong(tag, 'a node')
+        end
+        left -= 1
+      end
+    end
+  end
+
+  # Writes the nodes of a block. A value of another shape than the letters say
+  # is refused with its place.
+  class Writer
+    attr_reader :block
+
+    def initialize
+      @block = String.new(encoding: Encoding::BINARY)
+    end
+
+    def write(value, letters, at, name)
+      letter, inner, = Values.kind(letters, at)
+      case letter
+      when '?' then value.nil? ? node(0) : write(value, letters, inner, name)
+      when 'n' then node(0)
+      when 'b' then [true, false].include?(value) ? node(value ? 2 : 1) : refuse(value, name, 'a boolean')
+      when 'i', 'u', 'z' then integer(value, name)
+      when 'r' then value.is_a?(Numeric) ? node(5, [value.to_f].pack('E')) : refuse(value, name, 'a number')
+      when 'c'
+        refuse(value, name, 'a character') unless value.is_a?(String) && value.length == 1
+        integer(value.ord, name)
+      when 't' then run(6, value.is_a?(String) ? value.encode(Encoding::UTF_8) : refuse(value, name, 'text'))
+      when 'y' then run(7, value.is_a?(String) ? value : refuse(value, name, 'bytes'))
+      when '[' then list(value, name) { |one, place| write(one, letters, inner, place) }
+      when '('
+        refuse(value, name, "#{inner.length} parts") unless value.is_a?(Array) && value.length == inner.length
+        parts = inner.each
+        list(value, name) { |one, place| write(one, letters, parts.next, place) }
+      when '=' then result(value, letters, inner, name)
+      when '#' then type(value, inner, name)
+      end
+      self
+    end
+
+    private
+
+    def refuse(value, name, wanted)
+      raise ArgumentError, "#{name} is #{value.nil? ? 'nil' : "a #{value.class}"}, where #{wanted} belongs"
+    end
+
+    def node(tag, bytes = '')
+      @block << tag.chr << bytes
+    end
+
+    def run(tag, value)
+      node(tag, [value.bytesize].pack('Q<'))
+      @block << value.b
+    end
+
+    # The engine holds an integer to the range of its place; one no 64 bits
+    # hold is refused here.
+    def integer(value, name)
+      refuse(value, name, 'an integer') unless value.is_a?(Integer)
+      if value.negative?
+        refuse(value, name, 'an integer of 64 bits') if value < -(2**63)
+        node(3, [value].pack('q<'))
+      else
+        refuse(value, name, 'an integer of 64 bits') if value >= 2**64
+        node(4, [value].pack('Q<'))
+      end
+    end
+
+    def list(value, name)
+      refuse(value, name, 'an Array') unless value.is_a?(Array)
+      node(8, [value.length].pack('Q<'))
+      value.each_with_index { |one, at| yield(one, "#{name}[#{at}]") }
+    end
+
+    def result(value, letters, (right, wrong), name)
+      refuse(value, name, 'a Result') unless value.is_a?(Result)
+      node(10, [0, value.error.nil? ? 0 : 1, 1].pack('S<3'))
+      if value.error.nil?
+        write(value.ok, letters, right, "#{name}.ok")
+      else
+        write(value.error, letters, wrong, "#{name}.error")
+      end
+    end
+
+    def type(value, own, name)
+      type = Values::TYPES[own]
+      unless type
+        refuse(value, name, 'an arm of an enum') unless value.is_a?(Integer)
+        # A number no arm has is refused by the engine, which names it.
+        return node(9, [own, value.between?(0, 0xFFFF) ? value : 0xFFFF].pack('S<2'))
+      end
+      refuse(value, name, "a #{type.name}") unless type.classes.value?(value.class)
+      arm = value.class::ARM
+      fields = type.arms[arm]
+      node(10, [own, arm, fields.length].pack('S<3'))
+      fields.each { |field, letters| write(value.public_send(field), letters, 0, "#{name}.#{field}") }
+    end
+  end
+
+  # What went right or what went wrong, where a value holds either: one of the
+  # two is nil.
+  Result = Struct.new(:ok, :error, keyword_init: true)
+
+  module Native
+    extern 'int tpdf_value_encode(const void *value, void **out)'
+    extern 'int tpdf_value_decode(const uint8_t *data, size_t len, void **out)'
+    extern 'int tpdf_value_show(const void *value, char **out)'
+    extern 'void tpdf_value_free(void *value)'
+  end
+end

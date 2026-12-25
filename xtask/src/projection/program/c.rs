@@ -1,0 +1,446 @@
+//! The C ABI's leg: a C program over the two headers, which a C compiler has
+//! the readers of `tinker_pdf_values.h` from too.
+
+use super::{function, quoted, real, speak, Speaks};
+use crate::projection::emit::c::{function as c_function, read_of, Read};
+use crate::projection::emit::{Out, GENERATED};
+use crate::projection::plan::{snake, Is, Plan, Shape, Type};
+use crate::projection::script::{Expr, Script, What};
+
+pub const FILE: &str = "crates/tinker-pdf-ffi/parity/projected.c";
+
+struct C<'a> {
+    plan: &'a Plan,
+    out: Out,
+    depth: usize,
+    /// How many names were made so far for what a call answers.
+    made: usize,
+}
+
+pub fn write(plan: &Plan, scripts: &[Script<'_>]) -> String {
+    let mut own = C {
+        plan,
+        out: Out::new(&format!("/* {GENERATED} */")),
+        depth: 0,
+        made: 0,
+    };
+    own.out.line("");
+    own.out.line("#include \"harness.h\"");
+    for script in scripts {
+        speak(&mut own, script);
+    }
+    own.out.line("");
+    own.out.line("const Script SCRIPTS[] = {");
+    for script in scripts {
+        own.out.line(&format!(
+            "  {{\"{}\", {}}},",
+            script.name,
+            function(&script.name)
+        ));
+    }
+    own.out.line("  {NULL, NULL},");
+    own.out.line("};");
+    own.out.end()
+}
+
+/// The C type of an expression.
+fn of(is: &Is, plan: &Plan) -> String {
+    match read_of(is, plan) {
+        Read::Number { c, .. } => c.to_string(),
+        Read::Text => "Text".to_string(),
+        Read::Bytes => "Bytes".to_string(),
+        Read::Value => "const TpdfValue *".to_string(),
+    }
+}
+
+impl C<'_> {
+    fn line(&mut self, line: &str) {
+        let before = "  ".repeat(self.depth);
+        self.out.line(&format!("{before}{line}"));
+    }
+
+    fn name(&mut self) -> String {
+        self.made += 1;
+        format!("m{}", self.made)
+    }
+
+    /// What reads the node `node` as what it is.
+    fn read(&self, is: &Is, node: &str) -> String {
+        match read_of(is, self.plan) {
+            Read::Number { c, read, .. } => format!("({c}){read}({node})"),
+            Read::Text => format!("text_of({node})"),
+            Read::Bytes => format!("bytes_of({node})"),
+            Read::Value => node.to_string(),
+        }
+    }
+
+    /// The expression as a node of its own, which what it is handed to takes.
+    fn own(&mut self, expr: &Expr<'_>) -> String {
+        match &expr.what {
+            What::None => "NULL".to_string(),
+            What::Some(of) => self.own(of),
+            What::List(all) | What::Tuple(all) => {
+                let name = self.name();
+                self.line(&format!("TpdfValue *{name} = tpdf_value_new_list();"));
+                for one in all {
+                    let one = self.own(one);
+                    self.line(&format!("tpdf_value_push({name}, {one});"));
+                }
+                name
+            }
+            What::Struct(ty, set, false) => {
+                let set: Vec<String> = set.iter().map(|(_, one)| self.own(one)).collect();
+                self.record(ty.number, 0, &set)
+            }
+            What::Struct(ty, set, true) => {
+                let set: Vec<(u16, String)> = set
+                    .iter()
+                    .map(|(field, one)| (field.place, self.own(one)))
+                    .collect();
+                let name = self.name();
+                self.line(&format!("TpdfValue *{name} = NULL;"));
+                self.line(&format!(
+                    "check(tpdf_{}_default(&{name}));",
+                    snake(&ty.name)
+                ));
+                for (place, one) in set {
+                    self.line(&format!("tpdf_value_set({name}, {place}, {one});"));
+                }
+                name
+            }
+            What::Arm(ty, at, set) => match &ty.shape {
+                Shape::Arms(arms) => {
+                    let set: Vec<String> = set.iter().map(|(_, one)| self.own(one)).collect();
+                    self.record(ty.number, arms[*at].number, &set)
+                }
+                _ => {
+                    let arm = arm(ty, *at);
+                    format!("tpdf_value_new_arm({}, {arm})", ty.number)
+                }
+            },
+            _ => {
+                let one = self.expr(expr);
+                match read_of(&expr.is, self.plan) {
+                    Read::Number { new, .. } => match &expr.is {
+                        Is::Type(path) => {
+                            format!("{new}({}, (uint16_t){one})", self.plan.of(path).number)
+                        }
+                        _ => format!("{new}({one})"),
+                    },
+                    Read::Text => format!("new_text({one})"),
+                    Read::Bytes => format!("new_bytes({one})"),
+                    Read::Value => format!("copy({one})"),
+                }
+            }
+        }
+    }
+
+    fn record(&mut self, of: u16, arm: u16, set: &[String]) -> String {
+        let name = self.name();
+        self.line(&format!(
+            "TpdfValue *{name} = tpdf_value_new_record({of}, {arm});"
+        ));
+        for one in set {
+            self.line(&format!("tpdf_value_push({name}, {one});"));
+        }
+        name
+    }
+
+    /// The expression as its C type has it, what it needs written before it.
+    fn expr(&mut self, expr: &Expr<'_>) -> String {
+        match &expr.what {
+            What::Var(name) => word(name),
+            What::Bool(one) => i32::from(*one).to_string(),
+            What::Int(one) if *one > i128::from(i64::MAX) => format!("UINT64_C({one})"),
+            What::Int(one) if *one > i128::from(i32::MAX) => format!("INT64_C({one})"),
+            What::Int(one) => one.to_string(),
+            What::Real(one) => real(*one, odd),
+            What::Char(one) => u32::from(*one).to_string(),
+            What::Text(text) => {
+                format!("text_from({}, {})", quoted(text, escape), text.len())
+            }
+            What::Bytes(bytes) => {
+                let all: String = bytes.iter().map(|byte| format!("\\{byte:03o}")).collect();
+                format!("bytes_from(\"{all}\", {})", bytes.len())
+            }
+            What::File(path) => format!("file(\"{path}\")"),
+            What::Arm(ty, at, _) if matches!(ty.shape, Shape::Plain(_)) => arm(ty, *at),
+            What::None
+            | What::Some(_)
+            | What::List(_)
+            | What::Tuple(_)
+            | What::Struct(..)
+            | What::Arm(..) => {
+                let own = self.own(expr);
+                let name = self.name();
+                self.line(&format!("const TpdfValue *{name} = keep({own});"));
+                name
+            }
+            What::Field(of, field) => {
+                let ty = match &of.is {
+                    Is::Type(path) => self.plan.of(path),
+                    _ => return String::new(),
+                };
+                let own = self.expr(of);
+                let reader = format!("tpdf_{}_{}", snake(&ty.name), field.name);
+                match read_of(&field.is, self.plan) {
+                    Read::Number { .. } => format!("{reader}({own})"),
+                    Read::Text | Read::Bytes => {
+                        let node = format!("tpdf_value_at({own}, {})", field.place);
+                        self.read(&field.is, &node)
+                    }
+                    Read::Value => match field.is {
+                        // An absent one is null where the reader has it.
+                        Is::Option(_) => format!("tpdf_value_at({own}, {})", field.place),
+                        _ => format!("{reader}({own})"),
+                    },
+                }
+            }
+            What::Part(of, at) => {
+                let own = self.expr(of);
+                self.read(&expr.is, &format!("tpdf_value_at({own}, {at})"))
+            }
+            What::Held(of) => {
+                let own = self.expr(of);
+                self.read(&expr.is, &format!("held({own})"))
+            }
+            What::Constant(constant) => {
+                let name = format!("tpdf_{}", constant.name);
+                match read_of(&constant.is, self.plan) {
+                    Read::Number { .. } => format!("{name}()"),
+                    Read::Text => {
+                        let own = self.name();
+                        self.line(&format!("Text {own};"));
+                        self.line(&format!("{own}.data = {name}(&{own}.len);"));
+                        own
+                    }
+                    Read::Bytes => {
+                        let own = self.name();
+                        self.line(&format!("Bytes {own};"));
+                        self.line(&format!("{own}.data = {name}(&{own}.len);"));
+                        own
+                    }
+                    Read::Value => {
+                        let own = self.name();
+                        self.line(&format!("TpdfValue *{own} = NULL;"));
+                        self.line(&format!("check({name}(&{own}));"));
+                        format!("keep({own})")
+                    }
+                }
+            }
+            What::Call(call, on, args) => {
+                let mut handed = Vec::new();
+                for one in on.iter().map(|on| &**on).chain(args) {
+                    handed.extend(self.hand(one));
+                }
+                let name = self.name();
+                let (inner, optional) = match &call.answer {
+                    Is::Option(of) => (&**of, true),
+                    is => (is, false),
+                };
+                let mut after = name.clone();
+                match read_of(inner, self.plan) {
+                    _ if *inner == Is::Nothing => after = "NULL".to_string(),
+                    Read::Number { c, new, .. } if optional => {
+                        self.line(&format!("int has_{name} = 0;"));
+                        self.line(&format!("{c} {name} = 0;"));
+                        handed.push(format!("&has_{name}"));
+                        handed.push(format!("&{name}"));
+                        let node = match inner {
+                            Is::Type(path) => {
+                                format!("{new}({}, (uint16_t){name})", self.plan.of(path).number)
+                            }
+                            _ => format!("{new}({name})"),
+                        };
+                        after = format!("keep(has_{name} ? {node} : tpdf_value_new_nothing())");
+                    }
+                    Read::Number { c, .. } => {
+                        self.line(&format!("{c} {name} = 0;"));
+                        handed.push(format!("&{name}"));
+                    }
+                    Read::Text => {
+                        self.line(&format!("char *{name} = NULL;"));
+                        handed.push(format!("&{name}"));
+                        after = if optional {
+                            format!("keep(string({name}))")
+                        } else {
+                            format!("text_of(keep(string({name})))")
+                        };
+                    }
+                    Read::Bytes => {
+                        self.line(&format!("struct TpdfBuffer *{name} = NULL;"));
+                        handed.push(format!("&{name}"));
+                        after = if optional {
+                            format!("keep(buffer({name}))")
+                        } else {
+                            format!("bytes_of(keep(buffer({name})))")
+                        };
+                    }
+                    Read::Value => {
+                        self.line(&format!("TpdfValue *{name} = NULL;"));
+                        handed.push(format!("&{name}"));
+                        after = format!("keep({name})");
+                    }
+                }
+                let own = c_function(call, self.plan);
+                self.line(&format!("check({own}({}));", handed.join(", ")));
+                after
+            }
+        }
+    }
+
+    /// How an argument is handed over: a value, or what a number that may be
+    /// left out is.
+    fn hand(&mut self, expr: &Expr<'_>) -> Vec<String> {
+        let (inner, optional) = match &expr.is {
+            Is::Option(of) => (&**of, true),
+            is => (is, false),
+        };
+        if !optional {
+            let own = self.expr(expr);
+            return match read_of(inner, self.plan) {
+                Read::Bytes => {
+                    let name = self.name();
+                    self.line(&format!("Bytes {name} = {own};"));
+                    vec![format!("{name}.data"), format!("{name}.len")]
+                }
+                Read::Text => vec![format!("c_text({own})")],
+                _ => vec![own],
+            };
+        }
+        // What is there is written as itself, and as nothing where not.
+        let own = match &expr.what {
+            What::None => "keep(tpdf_value_new_nothing())".to_string(),
+            What::Some(of) => {
+                let own = self.own(of);
+                format!("keep({own})")
+            }
+            _ => self.expr(expr),
+        };
+        let name = self.name();
+        self.line(&format!("const TpdfValue *{name} = {own};"));
+        match read_of(inner, self.plan) {
+            Read::Number { c, read, .. } => {
+                vec![format!("is_there({name})"), format!("({c}){read}({name})")]
+            }
+            Read::Text => vec![format!(
+                "(is_there({name}) ? c_text(text_of({name})) : NULL)"
+            )],
+            Read::Bytes => vec![
+                format!("(is_there({name}) ? bytes_of({name}).data : NULL)"),
+                format!("bytes_of({name}).len"),
+            ],
+            Read::Value => vec![format!("(is_there({name}) ? {name} : NULL)")],
+        }
+    }
+}
+
+/// An arm's name in the header.
+fn arm(ty: &Type, at: usize) -> String {
+    let (Shape::Plain(arms) | Shape::Arms(arms)) = &ty.shape else {
+        return String::new();
+    };
+    format!(
+        "TPDF_{}_{}",
+        snake(&ty.name).to_uppercase(),
+        snake(&arms[at].name).to_uppercase()
+    )
+}
+
+fn odd(one: f64) -> String {
+    if one.is_nan() {
+        "NAN".to_string()
+    } else if one > 0.0 {
+        "INFINITY".to_string()
+    } else {
+        "-INFINITY".to_string()
+    }
+}
+
+/// Each byte in octal, which ends after three digits where a hexadecimal one
+/// goes on.
+fn escape(letter: char) -> String {
+    let mut bytes = [0; 4];
+    let bytes = letter.encode_utf8(&mut bytes).as_bytes();
+    bytes.iter().map(|byte| format!("\\{byte:03o}")).collect()
+}
+
+/// A variable's name, none of which is a word of C's or the harness's.
+fn word(name: &str) -> String {
+    format!("the_{name}")
+}
+
+impl Speaks for C<'_> {
+    fn begin(&mut self, script: &Script<'_>) {
+        self.out.line("");
+        self.out
+            .line(&format!("static void {}(void) {{", function(&script.name)));
+        (self.depth, self.made) = (1, 0);
+    }
+
+    fn end(&mut self) {
+        self.out.line("}");
+    }
+
+    fn bind(&mut self, name: &str, expr: &Expr<'_>) {
+        let own = self.expr(expr);
+        let kind = of(&expr.is, self.plan);
+        let space = if kind.ends_with('*') { "" } else { " " };
+        self.line(&format!("{kind}{space}{} = {own};", word(name)));
+        self.line(&format!("(void){};", word(name)));
+    }
+
+    fn show(&mut self, expr: &Expr<'_>) {
+        let line = match read_of(&expr.is, self.plan) {
+            Read::Value => format!("show({});", self.expr(expr)),
+            _ => format!("show(keep({}));", self.own(expr)),
+        };
+        self.line(&line);
+    }
+
+    fn run(&mut self, expr: &Expr<'_>) {
+        let own = self.expr(expr);
+        self.line(&format!("(void){own};"));
+    }
+
+    fn each(&mut self, name: &str, expr: &Expr<'_>) {
+        let list = self.expr(expr);
+        let own = self.name();
+        self.line(&format!("const TpdfValue *{own} = {list};"));
+        self.line(&format!(
+            "for (size_t at_{own} = 0; at_{own} < tpdf_value_count({own}); at_{own}++) {{"
+        ));
+        self.depth += 1;
+        let inner = match &expr.is {
+            Is::List(of) => (**of).clone(),
+            _ => return,
+        };
+        let one = self.read(&inner, &format!("tpdf_value_at({own}, at_{own})"));
+        let kind = of(&inner, self.plan);
+        let space = if kind.ends_with('*') { "" } else { " " };
+        self.line(&format!("{kind}{space}{} = {one};", word(name)));
+        self.line(&format!("(void){};", word(name)));
+    }
+
+    fn with(&mut self, name: &str, expr: &Expr<'_>) {
+        let optional = self.expr(expr);
+        let own = self.name();
+        self.line(&format!("const TpdfValue *{own} = {optional};"));
+        self.line(&format!("if (is_there({own})) {{"));
+        self.depth += 1;
+        let inner = match &expr.is {
+            Is::Option(of) => (**of).clone(),
+            _ => return,
+        };
+        let one = self.read(&inner, &own);
+        let kind = of(&inner, self.plan);
+        let space = if kind.ends_with('*') { "" } else { " " };
+        self.line(&format!("{kind}{space}{} = {one};", word(name)));
+        self.line(&format!("(void){};", word(name)));
+    }
+
+    fn close(&mut self) {
+        self.depth -= 1;
+        self.line("}");
+    }
+}

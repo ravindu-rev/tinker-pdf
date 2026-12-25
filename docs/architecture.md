@@ -71,7 +71,8 @@ tinker-pdf-cos      → filters, crypto, font, pki, shape, pool, unicode, math
 tinker-pdf-content  → cos, font, color, math
 tinker-pdf-render   → content, raster, font, color
 tinker-pdf          → every crate above but unicode and the face crates
-tinker-pdf-ffi      → tinker-pdf, sysfonts
+tinker-pdf-values   → tinker-pdf
+tinker-pdf-ffi      → tinker-pdf, sysfonts, values
 
 tools: pdfcmp, tpdf, sysfonts (each on the facade and nothing below it; tpdf on sysfonts too)
 ```
@@ -251,6 +252,7 @@ Convenient shortcuts between crates are how seams die.
 | `tinker-pdf-svg` | SVG 1.1: markup in, a display list out | [epub](features/epub.md) | `svg` |
 | `tinker-pdf-layout` | box model, fragmentation, line breaking | [epub](features/epub.md) | `layout` |
 | `tinker-pdf-unicode` | UAX #14 line breaking, UAX #29 extended grapheme clusters, and the UCD tables they and `text-transform` read | [epub](features/epub.md), [editing](features/editing.md) | — (driven via `layout` and `annotation_appearance`) |
+| `tinker-pdf-values` | the facade's values as trees of nodes, taken apart and put together for the C ABI, Python and JavaScript, one block of bytes, and the table of what each type is made of | [design/bindings-write.md](design/bindings-write.md) | — (a host's block is held to its lengths) |
 | `tinker-pdf-ffi` | C ABI | [bindings](features/bindings.md) | — |
 
 Tools: `tpdf` (the CLI over the facade, whose `render` writes a `.png` a
@@ -269,7 +271,8 @@ holds the workspace police (`dag`, `libm`, `oracles`, `vendor`, `versions`,
 
 The two bindings that build from Rust, `bindings/js` (wasm-bindgen) and
 `bindings/python` (PyO3), are members of the workspace and on the facade
-and nothing below it, by the same table — Python on `sysfonts` as well, the
+and nothing below it, by the same table — both on `tinker-pdf-values` beside
+it, whose nodes their values are made of, and Python on `sysfonts` as well, the
 provider its `use_system_fonts` installs, as the C ABI is (ruling 11, H-24) —
 so every package an artefact holds is hashed by
 its path inside the workspace and the wasm and the wheels are the same

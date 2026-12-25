@@ -1,0 +1,14 @@
+[package]
+name = "tinker-pdf-values"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "The tinker-pdf facade's values as trees of nodes, which its C ABI and its bindings carry"
+
+[dependencies]
+# Without its defaults: a binding chooses the facade's features, the JavaScript
+# one leaves some out, and this crate must not turn them on for it.
+tinker-pdf = { path = "../tinker-pdf", version = "0.0.1", default-features = false }

@@ -1,0 +1,299 @@
+//! Go's leg, beside `cmd/parity`'s other scripts, which has the package's
+//! names as its own.
+
+use super::{function, quoted, real, speak, Speaks};
+use crate::projection::emit::go::{function as go_function, nilable, of, uniform};
+use crate::projection::emit::{Out, GENERATED};
+use crate::projection::plan::{camel, pascal, Is, Plan, Shape};
+use crate::projection::script::{Expr, Script, What};
+
+pub const FILE: &str = "bindings/go/cmd/parity/projected.go";
+
+struct Go<'a> {
+    plan: &'a Plan,
+    out: Out,
+    depth: usize,
+}
+
+pub fn write(plan: &Plan, scripts: &[Script<'_>]) -> String {
+    let mut own = Go {
+        plan,
+        out: Out::new(&format!("// {GENERATED}")),
+        depth: 0,
+    };
+    for line in [
+        "",
+        "package main",
+        "",
+        "import . \"github.com/ravindu-rev/tinker-pdf/bindings/go\"",
+        "",
+        "// projected is every script by its name.",
+        "var projected = []struct {",
+        "\tname string",
+        "\trun  func(*shown)",
+        "}{",
+    ] {
+        own.out.line(line);
+    }
+    for script in scripts {
+        let name = camel(&function(&script.name));
+        own.out.line(&format!("\t{{\"{}\", {name}}},", script.name));
+    }
+    own.out.line("}");
+    for script in scripts {
+        speak(&mut own, script);
+    }
+    own.out.end()
+}
+
+impl Go<'_> {
+    fn line(&mut self, line: &str) {
+        let before = "\t".repeat(self.depth);
+        self.out.line(&format!("{before}{line}"));
+    }
+
+    fn expr(&self, expr: &Expr<'_>) -> String {
+        let kind = || of(&expr.is, self.plan);
+        match &expr.what {
+            What::Var(name) => word(name),
+            What::Bool(one) => one.to_string(),
+            What::Int(one) => format!("{}({one})", kind()),
+            What::Real(one) if *one == 0.0 && one.is_sign_negative() => "negativeZero".to_string(),
+            What::Real(one) => format!("float64({})", real(*one, odd)),
+            What::Char(one) => format!("rune({})", u32::from(*one)),
+            What::Text(text) => quoted(text, escape),
+            What::Bytes(bytes) => {
+                let all: String = bytes.iter().map(|byte| format!("\\x{byte:02x}")).collect();
+                format!("[]byte(\"{all}\")")
+            }
+            What::File(path) => format!("file(\"{path}\")"),
+            What::None => "nil".to_string(),
+            What::Some(one) if nilable(&one.is, self.plan) => self.expr(one),
+            What::Some(one) => format!("ptr({})", self.expr(one)),
+            What::List(all) => {
+                let all: Vec<String> = all.iter().map(|one| self.expr(one)).collect();
+                format!("{}{{{}}}", kind(), all.join(", "))
+            }
+            What::Tuple(all) => {
+                let all: Vec<String> = all.iter().map(|one| self.expr(one)).collect();
+                format!("{}{{{}}}", kind(), all.join(", "))
+            }
+            What::Struct(ty, set, rest) => {
+                if *rest {
+                    let set: Vec<String> = set
+                        .iter()
+                        .map(|(field, one)| {
+                            format!("v.{} = {}", pascal(&field.name), self.expr(one))
+                        })
+                        .collect();
+                    let own = &ty.name;
+                    if set.is_empty() {
+                        return format!("got(Default{own}())");
+                    }
+                    return format!(
+                        "with(got(Default{own}()), func(v *{own}) {{ {} }})",
+                        set.join("; ")
+                    );
+                }
+                let set: Vec<String> = set
+                    .iter()
+                    .map(|(field, one)| format!("{}: {}", pascal(&field.name), self.expr(one)))
+                    .collect();
+                format!("{}{{{}}}", ty.name, set.join(", "))
+            }
+            What::Arm(ty, at, set) => match &ty.shape {
+                Shape::Arms(arms) => {
+                    let set: Vec<String> = set
+                        .iter()
+                        .map(|(field, one)| format!("{}: {}", pascal(&field.name), self.expr(one)))
+                        .collect();
+                    format!("{}{}{{{}}}", ty.name, arms[*at].name, set.join(", "))
+                }
+                Shape::Plain(arms) => format!("{}{}", ty.name, arms[*at].name),
+                _ => String::new(),
+            },
+            What::Constant(constant) => {
+                let module = constant.module();
+                let name: String = module.iter().map(|segment| pascal(segment)).collect();
+                format!("{name}{}()", pascal(&constant.last().to_lowercase()))
+            }
+            What::Call(call, on, args) => {
+                let mut args: Vec<String> = args.iter().map(|one| self.expr(one)).collect();
+                let (name, is_method) = go_function(call, self.plan);
+                let before = match on {
+                    Some(on) if is_method => format!("{}.", self.expr(on)),
+                    Some(on) => {
+                        args.insert(0, self.expr(on));
+                        String::new()
+                    }
+                    None => String::new(),
+                };
+                let made = format!("{before}{name}({})", args.join(", "));
+                if call.answer == Is::Nothing {
+                    format!("done({made})")
+                } else {
+                    format!("got({made})")
+                }
+            }
+            What::Field(one, field) => format!("{}.{}", self.expr(one), pascal(&field.name)),
+            What::Part(one, at) => match &one.is {
+                Is::Tuple(all) if uniform(all).is_none() => format!("{}.V{at}", self.expr(one)),
+                _ => format!("{}[{at}]", self.expr(one)),
+            },
+            What::Held(one) if nilable(&expr.is, self.plan) => self.expr(one),
+            What::Held(one) => format!("(*{})", self.expr(one)),
+        }
+    }
+
+    /// The text of the value `one`.
+    fn text(&self, is: &Is, one: &str) -> String {
+        match is {
+            Is::Nothing => "\"none\"".to_string(),
+            Is::Bool => format!("showBool({one})"),
+            Is::Int(_) => format!("showInt({one})"),
+            Is::Uint(_) | Is::Size | Is::Page => format!("showUint({one})"),
+            Is::Char => format!("showUint(uint32({one}))"),
+            Is::Real => format!("showReal({one})"),
+            Is::Text => format!("showText({one})"),
+            Is::Bytes => format!("showBytes({one})"),
+            Is::Option(inner) if nilable(inner, self.plan) => {
+                format!("showNilable({one}, {one} == nil, {})", self.texts(inner))
+            }
+            Is::Option(inner) => format!("showOption({one}, {})", self.texts(inner)),
+            Is::List(inner) => format!("showList({one}, {})", self.texts(inner)),
+            Is::Tuple(all) => {
+                let is_array = uniform(all).is_some();
+                let all: Vec<String> = all
+                    .iter()
+                    .enumerate()
+                    .map(|(at, part)| {
+                        let one = if is_array {
+                            format!("{one}[{at}]")
+                        } else {
+                            format!("{one}.V{at}")
+                        };
+                        self.text(part, &one)
+                    })
+                    .collect();
+                format!("showParts({})", all.join(", "))
+            }
+            Is::Result(right, wrong) => format!(
+                "showResult({one}, {}, {})",
+                self.texts(right),
+                self.texts(wrong)
+            ),
+            Is::Type(path) => {
+                let ty = self.plan.of(path);
+                match ty.shape {
+                    Shape::Plain(_) => format!("showArm({}, int({one}))", ty.number),
+                    Shape::Object => format!("showObject({})", ty.number),
+                    _ => format!("got(ShowValue({one}))"),
+                }
+            }
+        }
+    }
+
+    fn texts(&self, is: &Is) -> String {
+        format!(
+            "func(v {}) string {{ return {} }}",
+            of(is, self.plan),
+            self.text(is, "v")
+        )
+    }
+}
+
+fn odd(one: f64) -> String {
+    if one.is_nan() {
+        "nan".to_string()
+    } else if one > 0.0 {
+        "inf".to_string()
+    } else {
+        "-inf".to_string()
+    }
+}
+
+fn escape(letter: char) -> String {
+    let code = u32::from(letter);
+    if code > 0xFFFF {
+        format!("\\U{code:08x}")
+    } else {
+        format!("\\u{code:04x}")
+    }
+}
+
+/// A variable's name, none of which is a word of Go's or the harness's.
+fn word(name: &str) -> String {
+    format!("{}_", camel(name))
+}
+
+impl Speaks for Go<'_> {
+    fn begin(&mut self, script: &Script<'_>) {
+        self.out.line("");
+        self.out.line(&format!(
+            "func {}(out *shown) {{",
+            camel(&function(&script.name))
+        ));
+        self.depth = 1;
+    }
+
+    fn end(&mut self) {
+        self.close();
+    }
+
+    fn bind(&mut self, name: &str, expr: &Expr<'_>) {
+        let own = self.expr(expr);
+        self.line(&format!("{} := {own}", word(name)));
+        self.line(&format!("_ = {}", word(name)));
+        if matches!(&expr.is, Is::Type(path) if self.plan.of(path).is_object()) {
+            self.line(&format!("defer {}.Close()", word(name)));
+        }
+    }
+
+    fn show(&mut self, expr: &Expr<'_>) {
+        let own = self.expr(expr);
+        if expr.is == Is::Nothing {
+            self.line(&own);
+            self.line("out.line(\"none\")");
+            return;
+        }
+        // Named once, however often its text asks for it.
+        self.line("{");
+        self.depth += 1;
+        self.line(&format!("v := {own}"));
+        let text = self.text(&expr.is, "v");
+        self.line(&format!("out.line({text})"));
+        self.close();
+    }
+
+    fn run(&mut self, expr: &Expr<'_>) {
+        let own = self.expr(expr);
+        let line = if expr.is == Is::Nothing {
+            own
+        } else {
+            format!("_ = {own}")
+        };
+        self.line(&line);
+    }
+
+    fn each(&mut self, name: &str, expr: &Expr<'_>) {
+        let own = self.expr(expr);
+        self.line(&format!("for _, {} := range {own} {{", word(name)));
+        self.depth += 1;
+        self.line(&format!("_ = {}", word(name)));
+    }
+
+    fn with(&mut self, name: &str, expr: &Expr<'_>) {
+        let own = self.expr(expr);
+        self.line(&format!("if v := {own}; v != nil {{"));
+        self.depth += 1;
+        let is_nilable = matches!(&expr.is, Is::Option(inner) if nilable(inner, self.plan));
+        let star = if is_nilable { "" } else { "*" };
+        self.line(&format!("{} := {star}v", word(name)));
+        self.line(&format!("_ = {}", word(name)));
+    }
+
+    fn close(&mut self) {
+        self.depth -= 1;
+        self.line("}");
+    }
+}

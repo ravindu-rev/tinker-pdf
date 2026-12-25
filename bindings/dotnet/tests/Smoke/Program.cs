@@ -1865,6 +1865,11 @@ using (var reopened = Document.Open(undisposed))
 }
 Console.WriteLine("DOTNET-PARITY: finalizer-only teardown released its handles without a crash");
 
+if (Environment.GetEnvironmentVariable("TINKER_PDF_PARITY_OUT") is { } to)
+{
+    Shown.RunAll(to);
+}
+
 Console.WriteLine("DOTNET-PARITY: RAN");
 return 0;
 

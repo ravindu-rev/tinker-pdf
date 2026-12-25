@@ -975,5 +975,8 @@ func main() {
 	streams := commandStreams(graphed)
 	fmt.Printf("READ sha256=%s surface=go script=command-stream bytes=%d\n", sum(streams), len(streams))
 	report("tagged", tagged())
+	if to := os.Getenv("TINKER_PDF_PARITY_OUT"); to != "" {
+		showAll(to)
+	}
 	fmt.Println("GO-PARITY: RAN")
 }

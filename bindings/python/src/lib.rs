@@ -14,8 +14,10 @@ use pyo3::types::PyBytes;
 mod docops;
 mod forms;
 mod graphics;
+mod projected;
 mod read;
 mod signatures;
+mod values;
 
 /// The file a path open reads (`docs/design/streaming-open.md`, "A
 /// file-backed source in the hosts that own files"): `tpdf`'s shape, copied,
@@ -1982,5 +1984,7 @@ fn module_init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     signatures::register(module)?;
     module.add_class::<forms::PyFormData>()?;
     module.add_class::<PyTag>()?;
+    values::register(module)?;
+    projected::register(module)?;
     Ok(())
 }

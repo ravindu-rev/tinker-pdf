@@ -35,6 +35,10 @@ mod graphics;
 pub use graphics::PdfExtGState;
 mod tagging;
 pub use tagging::PdfTag;
+#[cfg(feature = "whole-surface")]
+mod projected;
+#[cfg(feature = "whole-surface")]
+mod values;
 
 /// An open PDF document.
 #[wasm_bindgen]

@@ -28,6 +28,7 @@ pub mod names;
 pub mod parity;
 pub mod passwords;
 pub mod peaks;
+pub mod projection;
 pub mod ratchet;
 pub mod release;
 pub mod remap;
