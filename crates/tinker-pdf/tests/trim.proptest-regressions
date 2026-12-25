@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc a3dde8254ecf9050ace56104dd3eb31cec908cd1a360d3fc3771d770de729681 # shrinks to streams = [("", ["BT /F0 16 Tf 0 0 Td 4 Tr ET", "BT /F0 30 Tf 0 97.85000000000001 Td ( ) Tj ET", "/Mesh sh"]), ("", []), ("", []), ("", []), ("", [])], procedures = [("10 0 d0", []), ("10 0 d0", [])], corner = (96, 0), sides = (50, 50), excludes = false, dpi = 72.0

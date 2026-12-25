@@ -63,9 +63,11 @@ impl Through {
         meet(bounds, near).map(|_| meet(bounds, own).unwrap_or(own))
     }
 
-    /// Only what is in `path` is let through any more.
+    /// Only what is in `path` is let through any more: nothing, where it is of points alone that
+    /// no segment leads on from, for those enclose none and mark none (8.5.3.3.1).
     fn clip(&mut self, path: &[PathSegment], even_odd: bool) {
-        self.meet(Marks::filled(path));
+        let is_point = |segment: &PathSegment| matches!(segment, PathSegment::MoveTo { .. });
+        self.meet(Marks::filled(path).filter(|_| !path.iter().all(is_point)));
         let hole = even_odd.then(|| hole(path)).flatten();
         let mut free = self.holes.iter_mut().filter(|held| held.is_none());
         if let (Some(free), Some(_)) = (free.next(), hole) {
@@ -378,5 +380,17 @@ mod tests {
         assert_eq!(each.bounds(), Some([50.0, 50.0, 100.0, 70.0]));
         each.meet(None);
         assert_eq!((each.bounds(), each.shown(outer)), (None, None));
+
+        // A point that nothing leads on from is no pixel of one that is closed, or drawn to.
+        let point = PathSegment::MoveTo { x: 5.0, y: 5.0 };
+        let through = |path: &[PathSegment]| {
+            let mut through = Through::ALL;
+            through.clip(path, false);
+            through.shown(outer)
+        };
+        assert_eq!(through(&[point.clone(), point.clone()]), None);
+        for more in [PathSegment::Close, PathSegment::LineTo { x: 5.0, y: 5.0 }] {
+            assert_eq!(through(&[point.clone(), more]), Some([5.0; 4]));
+        }
     }
 }

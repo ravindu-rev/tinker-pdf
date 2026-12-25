@@ -395,6 +395,16 @@ fn text_that_clips_still_does() {
                 .to_owned()
         )
     );
+    // So it is over the point the clip to nothing is written with, which lets nothing through.
+    assert_eq!(
+        trims("over it", "5 Tr 50 165 Td (AB) Tj", "0 0 70 70 re f"),
+        (
+            (1, 0),
+            "1 0 0 rg q /F0 40 Tf BT 5 Tr 50 165 Td ET 0 0 m W n 0 0 70 70 re f Q \
+             50 45 20 9 re f"
+                .to_owned()
+        )
+    );
 }
 
 /// **An image goes by its square**, one written into the content too, and where nothing
