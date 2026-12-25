@@ -372,7 +372,7 @@ FJ-18's coverage check counts it as open work, not as done.
 
 **Exit criterion.** every member FJ-18's committed list names for it implemented and held to an expectation (H-70), FJ-18's coverage check reporting no open member of it; each editor-mapped member's result equals the editor operation's
 
-**Doc:** `design/form-scripting-host.md` (owed) · **Depends on:** FJ-10, AN-18, FJ-18, H-70
+**Doc:** `design/form-scripting-host.md` (owed) · **Depends on:** FJ-10, AN-18, AN-19, FJ-18, H-70
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
@@ -380,7 +380,7 @@ FJ-18's coverage check counts it as open work, not as done.
 | FJ-11.2 | build | `Doc`'s annotation and field members mapped onto editor operations. | `crates/tinker-pdf/src/script_host/doc.rs` (new), `crates/tinker-pdf/tests/script_doc.rs` (new) | `script_doc.rs` (new) `annotation_and_field_members_equal_the_editor`: each member's result equals the editor operation's and holds to its H-70 expectation. | FJ-11.1, FJ-10, FJ-18, H-70 |
 | FJ-11.3 | build | Page members: deletion, extraction, insertion, movement and replacement, boxes, labels, rotations and tab order. | `crates/tinker-pdf/src/script_host/doc.rs` (new), `crates/tinker-pdf/tests/script_doc.rs` (new) | `page_members_equal_the_editor`: each result equals the editor operation's. | FJ-11.2 |
 | FJ-11.4 | build | Scripts, links, watermarks, the outline root, data objects and icons. | `crates/tinker-pdf/src/script_host/doc.rs` (new), `crates/tinker-pdf/tests/script_doc.rs` (new) | `content_members_equal_the_editor`: each result equals the editor operation's. | FJ-11.2 |
-| FJ-11.5 | build | Export and import (FDF, XFDF, text), template spawning (`DocumentEditor::spawn_page`), submission and reset (`form_actions::submission`, `DocumentEditor::reset_fields`), and flattening. | `crates/tinker-pdf/src/script_host/doc.rs` (new), `crates/tinker-pdf/tests/script_doc.rs` (new) | `exchange_and_form_members_equal_the_editor`: each result equals the editor operation's. | FJ-11.2, AN-18 |
+| FJ-11.5 | build | Export and import (FDF, XFDF, text), template spawning (`DocumentEditor::spawn_page`), submission and reset (`form_actions::submission`, `DocumentEditor::reset_fields`), and flattening. | `crates/tinker-pdf/src/script_host/doc.rs` (new), `crates/tinker-pdf/tests/script_doc.rs` (new) | `exchange_and_form_members_equal_the_editor`: each result equals the editor operation's. | FJ-11.2, AN-18, AN-19 |
 | FJ-11.6 | build | Information, metadata, page count and number, dirty state, layout, zoom, word access by page and the security handler. | `crates/tinker-pdf/src/script_host/doc.rs` (new), `crates/tinker-pdf/tests/script_doc.rs` (new) | `state_members_hold`: each holds to its expectation. | FJ-11.2 |
 | FJ-11.7 | test | Close the object: FJ-18's coverage check reports no open `Doc` member. | `crates/tinker-pdf/tests/script_coverage.rs` (new), `docs/features/forms.md` | The coverage check names no open `Doc` member. | FJ-11.3, FJ-11.4, FJ-11.5, FJ-11.6 |
 

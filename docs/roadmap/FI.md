@@ -545,7 +545,7 @@ it.
 | --- | --- | --- | --- | --- | --- |
 | FI-23.1 | build | The decoders of GBK, gb18030, Big5, EUC-KR and Shift_JIS (`MultiByte::decode`), which hold to the vendored indexes, held to the encoding standard's test files too. | `crates/tinker-pdf-xml/tests` | A test: each of the files decodes to what the standard has for it. | H-90, H-116 |
 | FI-23.3 | build | EUC-JP and stateful ISO-2022-JP. *Note:* index jis0208 is compiled as a decoder reads it, beside the order its encoders search; index jis0212, which only EUC-JP's decoder reads, is vendored and not yet compiled. | `crates/tinker-pdf-xml/src/encoding.rs`, `crates/tinker-pdf-xml/build.rs` | Unit tests: each holds to its index and the standard's test files. | FI-23.1 |
-| FI-23.4 | build | The decoders wired into FB2, loose HTML and XHTML by their declarations and labels. | `crates/tinker-pdf/src/fb2.rs`, `crates/tinker-pdf/src/html.rs`, `crates/tinker-pdf/tests/legacy_encodings.rs` (new), `docs/features/opening.md` | `legacy_encodings.rs` (new): an FB2 in each encoding equals its UTF-8 twin, and so does a loose HTML page. | FI-23.3 |
+| FI-23.4 | build | The decoders wired into FB2, loose HTML and XHTML by their declarations and labels. | `crates/tinker-pdf/src/fb2.rs`, `crates/tinker-pdf/src/html.rs`, `crates/tinker-pdf/tests/legacy_encodings.rs` (new), `docs/features/opening.md` | `legacy_encodings.rs` (new): an FB2 in each encoding equals its UTF-8 twin, and so does a loose HTML page. | FI-23.2, FI-23.3 |
 
 ## FI-24 — Sniffing refusals
 
