@@ -277,6 +277,27 @@ fn holds(look: &Look, boxes: &[[f64; 4]], what: &str) {
     }
 }
 
+/// A font of a registered collection, over a program that says no character: Adobe-Japan1's
+/// CID 3284 is this day and its 3722 this root.
+fn collected() -> Case {
+    let kanji = boxes("Kanji", "\u{65E5}\u{672C}");
+    let program = kanji.cid_cff("Adobe", "Japan1", 6, &[3284, 3722]);
+    Case::of(
+        "a font of a registered collection",
+        Composite {
+            encoding: "UniJIS-UTF16-H",
+            system: "/Registry (Adobe) /Ordering (Japan1) /Supplement 6",
+            kind: CID_KEYED,
+            program: &program,
+            widths: "3284 [520] 3722 [540]".to_owned(),
+            says: Vec::new(),
+        }
+        .objects(),
+        "\u{672C}\u{65E5}",
+        line_of(&kanji, "\u{672C}\u{65E5}"),
+    )
+}
+
 /// The fonts a `/DR` holds: one that holds its glyphs behind codes a reader takes
 /// apart, and one that has a byte for some of the text and a glyph for the rest.
 fn cases() -> Vec<Case> {
@@ -328,24 +349,11 @@ fn cases() -> Vec<Case> {
         "bca",
         line_of(&face, "bca"),
     ));
-    // And one of a registered collection has the collection's: Adobe-Japan1's CID 3284
-    // is this day and its 3722 this root.
-    let kanji = boxes("Kanji", "\u{65E5}\u{672C}");
-    let collected = kanji.cid_cff("Adobe", "Japan1", 6, &[3284, 3722]);
-    cases.push(Case::of(
-        "a font of a registered collection",
-        Composite {
-            encoding: "UniJIS-UTF16-H",
-            system: "/Registry (Adobe) /Ordering (Japan1) /Supplement 6",
-            kind: CID_KEYED,
-            program: &collected,
-            widths: "3284 [520] 3722 [540]".to_owned(),
-            says: Vec::new(),
-        }
-        .objects(),
-        "\u{672C}\u{65E5}",
-        line_of(&kanji, "\u{672C}\u{65E5}"),
-    ));
+    // And one of a registered collection has the collection's, which its predefined CMap
+    // says: a build without those is `a_collections_font_is_not_guessed_at`'s.
+    if cfg!(feature = "cmap-predefined") {
+        cases.push(collected());
+    }
 
     // A simple font has a byte for what its encoding has a name for; what else its
     // program draws is reached by glyph.
@@ -692,33 +700,55 @@ fn embedded(document: &Document, look: &Look) -> Option<(FontMetrics, u16)> {
     Some((face, glyph))
 }
 
+/// A build without the predefined CMaps does not know what a registered collection's font
+/// has for a character, and guesses nothing: the text is in a face the build carries, or
+/// has no appearance.
+#[cfg(not(feature = "cmap-predefined"))]
+#[test]
+fn a_collections_font_is_not_guessed_at() {
+    let case = collected();
+    let fonts = format!("/F1 {FIRST_OBJECT} 0 R");
+    let (document, has_appearance) =
+        added(case.what, &fonts, &case.objects, case.font, case.contents);
+    assert_eq!(has_appearance, cfg!(feature = "cjk-fonts"), "{}", case.what);
+    if has_appearance {
+        assert_eq!(read(&document), case.contents);
+    }
+}
+
 /// A character no text font has is drawn in Symbol, in ZapfDingbats or in a font of a
 /// registered collection, which a file does not embed; and in a build that carries a
 /// face with it, in that one, embedded.
 #[test]
 fn what_no_text_font_has_is_in_a_symbol_a_dingbat_or_a_regions_font() {
     let em = SIZE / 1000.0;
+    let (text, regions) = (cfg!(feature = "bundled-fonts"), cfg!(feature = "cjk-fonts"));
     // The character, the one a reader looks for in the face it has for the font the
-    // default build names, its advance in that font, and whether a `bundled-fonts` build
-    // carries a face that has it. Symbol's Omega is the ohm sign in the glyph list.
-    for (c, looked_for, advance, carried) in [
-        ('\u{3A9}', '\u{2126}', 768.0, true),
+    // default build names, its advance in that font, and whether this build carries a
+    // face that is sure to have it. Symbol's Omega is the ohm sign in the glyph list.
+    let mut characters = vec![
+        ('\u{3A9}', '\u{2126}', 768.0, text),
         ('\u{2708}', '\u{2708}', 791.0, false),
-        ('\u{4E2D}', '\u{4E2D}', 1000.0, true),
-    ] {
+    ];
+    // A collection's font is written through a predefined CMap: a build with neither
+    // those nor a face is `what_nothing_draws_has_no_appearance`'s.
+    if regions || cfg!(feature = "cmap-predefined") {
+        characters.push(('\u{4E2D}', '\u{4E2D}', 1000.0, regions));
+    }
+    for (c, looked_for, advance, carried) in characters {
         let contents = format!("a{c}a");
         let what = contents.as_str();
         let document = written(what, "", &[], "Helv", what);
         assert_eq!(read(&document), what);
         let look = Look::of(&document);
         let own = embedded(&document, &look);
-        if cfg!(not(any(
+        if carried {
+            assert!(own.is_some(), "{what}: this build has a face to embed");
+        } else if cfg!(not(any(
             feature = "bundled-fonts",
             feature = "fallback-fonts"
         ))) {
             assert!(own.is_none(), "{what}: this build has no face to embed");
-        } else if carried && cfg!(feature = "bundled-fonts") {
-            assert!(own.is_some(), "{what}: this build has a face to embed");
         }
 
         let (advance, ink) = match own {
@@ -765,15 +795,18 @@ fn what_no_text_font_has_is_in_a_symbol_a_dingbat_or_a_regions_font() {
 
 /// What no font at hand draws leaves the annotation with no appearance, rather than one
 /// that shows something else: a letter of an alphabet the standard fonts do not have,
-/// in a build that carries no face with it, and letters that join where nothing has a
-/// program to join them with.
+/// in a build that carries no face with it; letters that join where nothing has a
+/// program to join them with; and an ideograph in a build with neither a face that has it
+/// nor the predefined CMaps, which a registered collection's font is written through.
 #[test]
 fn what_nothing_draws_has_no_appearance() {
     let scripts = cfg!(feature = "fallback-scripts");
+    let ideographs = cfg!(any(feature = "cjk-fonts", feature = "cmap-predefined"));
     for (contents, drawn) in [
         ("\u{416}", cfg!(feature = "bundled-fonts") || scripts),
         ("\u{628}\u{62A}", scripts),
         ("a\u{E000}", false),
+        ("a\u{4E2D}a", ideographs),
     ] {
         let (document, has_appearance) = added(contents, "", &[], "Helv", contents);
         assert_eq!(has_appearance, drawn, "{contents:?}");

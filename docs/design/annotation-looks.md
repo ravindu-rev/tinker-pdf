@@ -151,6 +151,12 @@ of these that draws it:
    region's is the font asked for's collection, else the text's language, else what
    its other characters say, else mainland China's.
 
+Which glyph a registered collection has for a character is in its predefined CMaps
+(9.7.5.2). A build that leaves them out (`cmap-predefined`) has no such font to name,
+and of the font asked for it knows nothing that only the collection says. It draws
+such a character where a program has it, the document's or a face's, and nowhere
+else.
+
 So the only fonts left to a reader are the ones it can be relied on to have: the
 standard fourteen, and those of the registered collections. The rest are the
 document's own or come with the appearance. Text none of the six draws is not
