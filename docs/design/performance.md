@@ -17,8 +17,8 @@ MS-02's paired run, MS-04's benchmark set and MS-07's corpus time ratchet.
 
 - **How a target gates**: tier P's six gate kinds — counted, factor,
   calibrated, relation, held and peak band — and the instrument that holds
-  each (`docs/roadmap/P.md:22-61`), for every row of tier 0 and tier P that
-  names a target.
+  each (`docs/roadmap/P.md`), for every row of tier 0 and tier P that names a
+  target.
 - **The `Work` tally** (MS-01): plain counters one operation carries from its
   door to its end, the tally's home in the crate graph, and how it rides each
   context an operation runs in — the page walk, the filter chain, a page's
@@ -45,36 +45,34 @@ MS-02's paired run, MS-04's benchmark set and MS-07's corpus time ratchet.
   never by `cargo test` (`docs/verification.md`, "Clocks: outside the suite,
   and not nowhere").
 - **A tally that refuses work.** Refusing is what the budgets do —
-  `ScriptBudget` (`crates/tinker-pdf-cos/src/form.rs:120`), the JBIG2 decoder's
-  own `Work` (`crates/tinker-pdf-filters/src/jbig2.rs:1739`, private to that
+  `ScriptBudget` (`crates/tinker-pdf-cos/src/form.rs`), the JBIG2 decoder's
+  own `Work` (`crates/tinker-pdf-filters/src/jbig2.rs`, private to that
   decoder and nothing to do with this one) and the caps in cos's `limits`. The
   tally only adds, and nothing but a door reads it.
 - **`unsafe`.** None in the tally, the doors or the guards. The one
   `unsafe impl` in this design is the counting allocator in
-  `crates/tinker-pdf/tests/guard_support/mod.rs`, which
-  `guard_allocations.rs` installs, forwarding every call to `System` as
-  `property_list_work.rs:27-31` and `svg_dash_memory.rs` already do; no
-  engine crate is touched by it.
+  `crates/tinker-pdf/tests/guard_support/mod.rs`, which `guard_allocations.rs`
+  installs, forwarding every call to `System` as `property_list_work.rs` and
+  `svg_dash_memory.rs` already do; no engine crate is touched by it.
 - **A count on `Document`, in a global or in a thread-local.** `Document` is
   `Send + Sync` and one is read by many threads at once
-  (`docs/architecture.md`, Concurrency; `tinker_parity.rs:323`), so a count
-  kept on it would mix two threads' lookups. The library owns no global
-  mutable state beyond once-cells (`docs/architecture.md:304-306`), and a
-  context is carried down the path that uses it rather than kept per thread,
-  for the reason `ResolveCtx` gives (`crates/tinker-pdf-cos/src/store.rs:118-122`).
+  (`docs/architecture.md`, Concurrency; `tinker_parity.rs`), so a count kept
+  on it would mix two threads' lookups. The library owns no global mutable
+  state beyond once-cells (`docs/architecture.md`), and a context is carried
+  down the path that uses it rather than kept per thread, for the reason
+  `ResolveCtx` gives (`crates/tinker-pdf-cos/src/store.rs`).
 - **A counter in a leaf.** No leaf gains a `Work` or an edge (ruling 8;
   `tinker-pdf-filters` depends on nothing). A leaf with a count to give
   returns it as a value in its own vocabulary, as `Jbig2SymbolExtent::work`
-  already does (`crates/tinker-pdf-filters/src/jbig2.rs:149-158`), and the
-  facade adds it to the operation's tally.
+  already does (`crates/tinker-pdf-filters/src/jbig2.rs`), and the facade adds
+  it to the operation's tally.
 - **The C ABI and the bindings.** MS-01 projects none of its doors; each is
   owed in `docs/features/bindings.md` to the step of SU-12 that projects it
   (ruling 11).
 - **The `cfg(test)` step counters** some crates' unit tests read. They stay
-  until a row that reads one
-  moves it onto the tally — K-05 for the HTML tree builder, whose crate is a
-  leaf and so reports its steps as a value — and no test loses the count it
-  has in the meantime.
+  until a row that reads one moves it onto the tally — K-05 for the HTML tree
+  builder, whose crate is a leaf and so reports its steps as a value — and no
+  test loses the count it has in the meantime.
 - **Wall-clock targets.** Factors, calibrations, relations and holds are
   MS-02's; peak memory is MS-05's; absolute figures are MS-03's.
 
@@ -84,12 +82,12 @@ MS-02's paired run, MS-04's benchmark set and MS-07's corpus time ratchet.
 
 Tier P states each target twice: as a figure measured on the planning machine
 at `61adcde`, and in its **Gate** column as a form a run on any machine checks
-and fails on (`docs/roadmap/P.md:22-61`). The form is what gates. The figure is what
-MS-03's pinned machine checks once it exists (H-110), a second and tighter check
-that never decides by itself whether a target is met. Every "Today" figure is
-re-derived by MS-04's benchmark set before it is quoted as current, and a
-target gates as tier P states it until H-77 re-states it, never because of the
-planning-time comparison that suggested the number, which is not re-run
+and fails on (`docs/roadmap/P.md`). The form is what gates. The figure is what
+MS-03's pinned machine checks once it exists (H-110), a second and tighter
+check that never decides by itself whether a target is met. Every "Today"
+figure is re-derived by MS-04's benchmark set before it is quoted as current,
+and a target gates as tier P states it until H-77 re-states it, never because
+of the planning-time comparison that suggested the number, which is not re-run
 (H-112).
 
 | Gate kind | What it compares | Instrument | Where its numbers live |
@@ -135,13 +133,13 @@ had, and every method that counts takes `&self` and adds with saturation.
 the interpreter and the renderer hold a `&PageResources` and reach it through
 `FontSource` and `GlyphSource`, whose methods take `&self`. A lock, because
 those contexts are shared between threads: a `DisplayList` is `Send + Sync`
-and keeps its `PageResources` (`crates/tinker-pdf/tests/display_list.rs:146-147`,
-`crates/tinker-pdf/src/display.rs:92`), so a tally a scope holds must be
-`Sync`. A lock that will not open drops the count rather than panicking, as the
-caches beside it do (`crates/tinker-pdf/src/resources.rs:626-641`); it can be
-poisoned only by a panic while it is held, and it is held for one addition or
-one insertion. The map is a `BTreeMap` for ruling 4's reason: no count may
-depend on hash order.
+and keeps its `PageResources` (`crates/tinker-pdf/tests/display_list.rs`,
+`crates/tinker-pdf/src/display.rs`), so a tally a scope holds must be `Sync`.
+A lock that will not open drops the count rather than panicking, as the caches
+beside it do (`crates/tinker-pdf/src/resources.rs`); it can be poisoned only
+by a panic while it is held, and it is held for one addition or one insertion.
+The map is a `BTreeMap` for ruling 4's reason: no count may depend on hash
+order.
 
 `Stats` is what a door hands out: `Copy`, `Default`, `PartialEq`, `Eq` and
 `Debug`, `#[non_exhaustive]`, every field a public `u64`. Non-exhaustive so that
@@ -162,12 +160,12 @@ beside it hold it.
 
 **Home.** `tinker-pdf-cos`, because it is the lowest crate with an operation
 context and three of the contexts the tally rides are in it: the page walk
-(`crates/tinker-pdf-cos/src/pages.rs:279-351`), the two entry points that run
-a stream's filter chain (`crates/tinker-pdf-cos/src/streams.rs:267`, `:290`)
-with the `Resolve` views over them (`crates/tinker-pdf-cos/src/resolve.rs:27-46`),
-and `DocumentEditor`, which a merge, a rotation, a split and a redaction all
-run through before any save door is reached
-(`crates/tinker-pdf-cos/src/edit/mod.rs:73`). Every other counting context is
+(`crates/tinker-pdf-cos/src/pages.rs`), the two entry points that run a
+stream's filter chain (`crates/tinker-pdf-cos/src/streams.rs`) with the
+`Resolve` views over them (`crates/tinker-pdf-cos/src/resolve.rs`), and
+`DocumentEditor`, which a merge, a rotation, a split and a redaction all run
+through before any save door is reached
+(`crates/tinker-pdf-cos/src/edit/mod.rs`). Every other counting context is
 above it. The graph rules out each alternative:
 
 - **Not lower.** Every crate under cos is a leaf, and a leaf's API carries no
@@ -175,7 +173,7 @@ above it. The graph rules out each alternative:
   nothing else. Nor can the tally sit in a crate under all the others:
   `tinker-pdf-css` must keep the empty dependency row that lets
   `unimplemented_property_does_not_build.rs` compile the crate's real source
-  with a bare `rustc` (`xtask/src/main.rs:321-328`, `:626`).
+  with a bare `rustc` (`xtask/src/main.rs`).
 - **Not in the facade.** The editor is cos's, and it has to carry the tally
   across a merge's imports before the facade's save door sees anything.
 - **Not a new crate.** That is a node and its edges in `ALLOWED` and an
@@ -186,9 +184,9 @@ above it. The graph rules out each alternative:
 `tinker-pdf-render` has no edge to cos (`ALLOWED`'s render row is content,
 raster, font and colour), so the renderer keeps its two counts — glyphs shown,
 outlines filled — in a plain struct of its own, as it already keeps
-`missing_fonts: u32` (`crates/tinker-pdf-render/src/lib.rs:790`), and hands it
-back with what `finish` returns (`:1124`); the door adds it to the render's
-`Work`. A leaf reports the same way, as a value.
+`missing_fonts: u32` (`crates/tinker-pdf-render/src/lib.rs`), and hands it
+back with what `finish` returns; the door adds it to the render's `Work`. A
+leaf reports the same way, as a value.
 
 So cos's `Stats` names counts that layers above cos make: glyphs shown, cache
 hits. That is the cost of one ledger an operation can carry through every
@@ -202,13 +200,13 @@ already carries it.
 
 | Counter | One unit is | Counted in | Step |
 | --- | --- | --- | --- |
-| `glyphs_shown` | a glyph the interpreter showed the renderer (`Device::show_glyph`, `crates/tinker-pdf-render/src/lib.rs:2847`) | the renderer | built |
+| `glyphs_shown` | a glyph the interpreter showed the renderer (`Device::show_glyph`, `crates/tinker-pdf-render/src/lib.rs`) | the renderer | built |
 | `outlines_filled` | a glyph outline the renderer built into a path and painted: on the path route, and for a glyph mask the render's cache did not hold | the renderer | built |
 | `glyph_masks_rasterised` | a filled glyph's mask rasterised: a key the render's cache did not hold — or the document's, under a stated budget — or a font with no identity (P-06, P-16.7) | the renderer | built |
 | `glyph_mask_hits` | a filled glyph drawn from a mask the render's cache held, or the document's under a stated budget (P-06, P-16.7) | the renderer | built |
 | `font_dictionaries_resolved` | a font dictionary a scope reads: once for each name its content selects a font by — the `/Font` entry, or a reserved name's object, when it is a dictionary — at the first question about the name or about the id another scope over the same dictionary handed out (P-02, "The font table") | the facade's scopes (`PageResources::scope_font`) | built |
-| `images_decoded` | an image decoder run: an image XObject's cache miss, and every inline image, which is never cached (`resources.rs:222-224`); in an image extraction, each entry it lists and every inline image; in a save's image pass, each image it codes again | the facade's scopes | built |
-| a `_hits` and a `_misses` for each of the five caches `Caches` holds — font programs, images, ICC transforms, glyph outlines, form scopes (`resources.rs:63-101`) | a lookup that found an entry, a cached `None` included, or one that did not | the facade's scopes | built |
+| `images_decoded` | an image decoder run: an image XObject's cache miss, and every inline image, which is never cached (`resources.rs`); in an image extraction, each entry it lists and every inline image; in a save's image pass, each image it codes again | the facade's scopes | built |
+| a `_hits` and a `_misses` for each of the five caches `Caches` holds — font programs, images, ICC transforms, glyph outlines, form scopes (`resources.rs`) | a lookup that found an entry, a cached `None` included, or one that did not | the facade's scopes | built |
 | `page_walks` | a walk of the page tree from its root | `collect_upto` itself, for every caller | built |
 | `page_nodes_visited` | a `/Pages` tree node a lookup or a walk read, leaves included, and the page object the linearized or hinted path reads with each ancestor the head holds (`page_alone` and `ancestors_in_the_head` in `pages.rs`) | cos's page walk | built |
 | `keys_looked_up` | a lookup by its bytes of a name the name table pre-interns (`Name::is_preinterned`): a key read where its constant answers, or a resource name that spells one (P-02) | the facade's scopes (`PageResources::name`) and the counting view (`Counting::intern`) | built |
@@ -265,22 +263,22 @@ creates it to the door that reads it. A context that outlives a call holds it
 as `Option<Arc<Work>>`; a call that only passes through takes `Option<&Work>`.
 `None` is the state of every operation nobody asked about, and in it nothing
 counts: no lock is taken, nothing is allocated, and the only cost is the
-`Option` each counting site tests. It is the shape the budgets already have — a
-value the operation owns, handed down the path that spends it
+`Option` each counting site tests. It is the shape the budgets already have —
+a value the operation owns, handed down the path that spends it
 (`fields_within(doc, budget: &mut ScriptBudget)`,
-`crates/tinker-pdf-cos/src/form.rs:322`) — except that a budget is spent and
-can refuse, and a tally is only added to.
+`crates/tinker-pdf-cos/src/form.rs`) — except that a budget is spent and can
+refuse, and a tally is only added to.
 
 | Context | How it carries the tally | Step |
 | --- | --- | --- |
-| A page lookup: `pages::at` and the walk under it (`pages.rs:488-499`) | a `Work` on the door's stack, passed as `Option<&Work>` down `at`, `collect_upto` and `walk`, and to the linearized and hinted paths | built |
-| A render: `Page::render` (`crates/tinker-pdf/src/lib.rs:2247`), `Page::render_form` and `Page::render_annotation` (`crates/tinker-pdf/src/render_part.rs:175`, `:230`), `DisplayList::render` (`display.rs:181`) | the render's `PageResources` holds it — built with it by `Page::render_layer` (`lib.rs:2269-2280`), handed it by `for_one_render` for a display list (`resources.rs:546`); `annots::draw` takes it for the appearances it draws; the page's content decode, made before the scope exists (`lib.rs:2248`), takes it too | built |
-| A scope a scope makes: a pattern cell's and a form's own in a render (`resources.rs:1858-1868`, `:872-890`); and `own_scope`'s — a pattern cell's, a mask group's or a form's in the save's font walk, which only `subset.rs` calls (`resources.rs:750-764`) | inherits its maker's | built |
-| A scope a cache keeps: a form's, a soft mask group's by `/G`'s stream and a Type 3 font's by its dictionary, in `form_scopes` (`resources.rs:856-869`) | kept without one, and handed out bound to the asker's, its caches shared so a hit stays a hit — a kept scope outlives the render that built it, and two renders of one display list may hold it at once | built |
+| A page lookup: `pages::at` and the walk under it (`pages.rs`) | a `Work` on the door's stack, passed as `Option<&Work>` down `at`, `collect_upto` and `walk`, and to the linearized and hinted paths | built |
+| A render: `Page::render` (`crates/tinker-pdf/src/lib.rs`), `Page::render_form` and `Page::render_annotation` (`crates/tinker-pdf/src/render_part.rs`), `DisplayList::render` (`display.rs`) | the render's `PageResources` holds it — built with it by `Page::render_layer` (`lib.rs`), handed it by `for_one_render` for a display list (`resources.rs`); `annots::draw` takes it for the appearances it draws; the page's content decode, made before the scope exists (`lib.rs`), takes it too | built |
+| A scope a scope makes: a pattern cell's and a form's own in a render (`resources.rs`); and `own_scope`'s — a pattern cell's, a mask group's or a form's in the save's font walk, which only `subset.rs` calls (`resources.rs`) | inherits its maker's | built |
+| A scope a cache keeps: a form's, a soft mask group's by `/G`'s stream and a Type 3 font's by its dictionary, in `form_scopes` (`resources.rs`) | kept without one, and handed out bound to the asker's, its caches shared so a hit stays a hit — a kept scope outlives the render that built it, and two renders of one display list may hold it at once | built |
 | The renderer | its own plain counts, handed back by `finish_counted`, `finish`'s sibling, and added by the door | built |
-| Text and image extraction | as a render: the content decode and the `PageResources` the door builds (`lib.rs:2533-2540`, `crates/tinker-pdf/src/images.rs:328-339`) | built |
-| Validation | `pdfa::validate`, `pdfua::validate` and `pdfx::validate` take it, so their page walks (`crates/tinker-pdf/src/pdfa/content.rs:90`) and their decodes count | built |
-| An editor | `DocumentEditor` holds it from `count_work` until it is dropped. Its own page and object operations count into it in cos — `page_refs`'s walk (`crates/tinker-pdf-cos/src/edit/page_ops.rs:16-24`), `import_page`'s `pages::collect(source)` (`:185`), its overlay's decodes (`edit/overlay.rs:48`) — and the facade's passes over it count into it too: a save's image and font passes (`crates/tinker-pdf/src/write.rs:337`; `subset::collect` builds a scope a page), a redaction, and page objects — the view a `Reader` takes, the pages read from it and the edits made to them (`docs/design/page-objects.md`). A rolled-back transaction keeps its counts: the work was done | built |
+| Text and image extraction | as a render: the content decode and the `PageResources` the door builds (`lib.rs`, `crates/tinker-pdf/src/images.rs`) | built |
+| Validation | `pdfa::validate`, `pdfua::validate` and `pdfx::validate` take it, so their page walks (`crates/tinker-pdf/src/pdfa/content.rs`) and their decodes count | built |
+| An editor | `DocumentEditor` holds it from `count_work` until it is dropped. Its own page and object operations count into it in cos — `page_refs`'s walk (`crates/tinker-pdf-cos/src/edit/page_ops.rs`), `import_page`'s `pages::collect(source)`, its overlay's decodes (`edit/overlay.rs`) — and the facade's passes over it count into it too: a save's image and font passes (`crates/tinker-pdf/src/write.rs`; `subset::collect` builds a scope a page), a redaction, and page objects — the view a `Reader` takes, the pages read from it and the edits made to them (`docs/design/page-objects.md`). A rolled-back transaction keeps its counts: the work was done | built |
 | A save | the editor's tally if it is counting, and one of the save's own if not; the serializer counts into whichever the save carries | built |
 | A stream decode | `CosDocument::stream_decoded` and `stream_image_input` have siblings that take `Option<&Work>`, `stream_decoded_counted` and `stream_image_input_counted`, and the uncounted ones delegate with `None`, so no caller outside an operation changes; `pages::content_bytes_counted` and `xmp_metadata_counted` are the content's and the catalog packet's. `Counting` is the counting view — a `Resolve` over any `Resolve` and a `&Work`, whose `stream_decoded` runs the inner one's and counts it — so code written against the trait counts when handed the view, as a font's CMap reads are (`font::read_in`; `read_cmap`), through the `Cached` view over it that decodes each once an operation (P-03). An editor counts its own: `stream_bytes` into its tally, `stream_bytes_counted` into the one a pass carries, and the serializer's deduplication into the save's through `save_counted`. A stream the editor holds unfiltered runs no chain and counts nothing; what a document decodes for itself, once — object streams, cross-reference streams, hint tables — is no operation's | built |
 
@@ -330,8 +328,9 @@ tree — or a list, or a verdict whose fields other code compares.
 `Bitmap::stats` is a public field rather than a method: a method needs a field
 the caller cannot see, and one private field would stop every hand-built
 `Bitmap` compiling, where a public one asks each of them for `stats: None`;
-nothing in the C ABI or the bindings builds one. `Saved::stats` joins `Saved`'s
-other public fields; its one literal is the facade's own (`write.rs:388`).
+nothing in the C ABI or the bindings builds one. `Saved::stats` joins
+`Saved`'s other public fields; its one literal is the facade's own
+(`write.rs`).
 
 The other doors that walk or decode — `Document::pages`,
 `Document::page_count` and the rest — gain counted siblings in the rows that
@@ -345,49 +344,49 @@ first need them, by these two rules, and not before.
 — ten thousand is 10⁴, so fan-out 10 over four levels is the shape under which
 the per-lookup bound is small enough to mean something, and the generator
 states its own shape and asserts it; documents of 1 000 and 4 000 pages for
-the A2 legs, one generator for all nine, which `guard_allocations.rs`
-reads too from `guard_support/mod.rs` — a line of text a page from a
-deflated content stream of its own, under a flat tree, with a packet claiming
-PDF/A-2b, which is the least that gives text, a render, subsetting and
-redaction glyphs, a rewrite, a rotation, a split and a merge pages, and a
-validation a claim to judge; a 5 600-glyph page of 80 distinct glyphs for A4,
-whose every glyph origin falls on a whole pixel at 72 dpi, so that its
-distinct (glyph, scale, phase) keys at that scale are its 80 glyphs; four
-documents of 100 pages to merge for A6, the same generator's, whose faces are
-one encoded stream and whose pages' contents all differ, so that a merge's
-deduplication meets both halves of its mechanism: the copies of the face the
-imports make, one encoding, and encodings that all differ under the dictionary
-the pages' contents share with the face; and, for A5, a document of 100 pages
-each drawing one embedded face with a `/ToUnicode`, which a save's every page
+the A2 legs, one generator for all nine, which `guard_allocations.rs` reads
+too from `guard_support/mod.rs` — a line of text a page from a deflated
+content stream of its own, under a flat tree, with a packet claiming PDF/A-2b,
+which is the least that gives text, a render, subsetting and redaction glyphs,
+a rewrite, a rotation, a split and a merge pages, and a validation a claim to
+judge; a 5 600-glyph page of 80 distinct glyphs for A4, whose every glyph
+origin falls on a whole pixel at 72 dpi, so that its distinct (glyph, scale,
+phase) keys at that scale are its 80 glyphs; four documents of 100 pages to
+merge for A6, the same generator's, whose faces are one encoded stream and
+whose pages' contents all differ, so that a merge's deduplication meets both
+halves of its mechanism: the copies of the face the imports make, one
+encoding, and encodings that all differ under the dictionary the pages'
+contents share with the face; and, for A5, a document of 100 pages each
+drawing one embedded face with a `/ToUnicode`, which a save's every page
 reads, and a page showing one form three times and one Type 3 glyph fifty
 times, whose form names the page's face in its own resources and draws an
 image in the ICC profile an image of the page's shares, every stream deflated,
-so that a render, a text extraction and an image extraction each meet a
-stream that several of their scopes, or several draws, read. Each is written in memory, object
-by object, by the generator itself, so a tree's shape is the generator's
-statement rather than the writer's choice, and each has a test that holds it
-to its shape. Pages carry the least content that exercises their leg, with
-their faces embedded — `tests/render_support`'s `curvy_font`
-(`crates/tinker-pdf/tests/render_support/mod.rs:434`) — so the default build
-and `bundled-fonts` count the same work. Nothing is read from disk, because
+so that a render, a text extraction and an image extraction each meet a stream
+that several of their scopes, or several draws, read. Each is written in
+memory, object by object, by the generator itself, so a tree's shape is the
+generator's statement rather than the writer's choice, and each has a test
+that holds it to its shape. Pages carry the least content that exercises their
+leg, with their faces embedded — `tests/render_support`'s `curvy_font`
+(`crates/tinker-pdf/tests/render_support/mod.rs`) — so the default build and
+`bundled-fonts` count the same work. Nothing is read from disk, because
 wasmtime, run with no directory granted, gives the `wasm32-wasip1` run no
 filesystem, and nothing is fetched.
 
 **The roster.** A `const` table with one entry per guard test: its guard, the
 clause it holds, its test's name, the file it is in, the row that owns it and
-the step it lands in, and whether it is landed or owed. `every_guard_is_landed_or_owed`
-reads each file the roster names through `include_str!`, since the wasm run
-has no filesystem to read them from, and fails when a landed entry is not an
-un-ignored `#[test]` there or an owed one already is;
-`the_roster_tells_a_running_test_from_every_other_case` holds that reading to
-a source with a test that runs, two that are ignored, a function that is no
-test and a name that is absent, so a reading gone blind cannot pass the
-roster. An owning row lands its entry in the commit that fixes the
-cause, flipping it from owed to landed. A guard that holds at the tip — A2's
-subset, validation and split legs (`subset::collect` in `crates/tinker-pdf/src/subset.rs`,
-`crates/tinker-pdf/src/pdfa/content.rs:90`) and A10's flat entries — lands
-green. An entry a later row adds already landed, as P-18.5 adds A2's book, is
-never owed.
+the step it lands in, and whether it is landed or owed.
+`every_guard_is_landed_or_owed` reads each file the roster names through
+`include_str!`, since the wasm run has no filesystem to read them from, and
+fails when a landed entry is not an un-ignored `#[test]` there or an owed one
+already is; `the_roster_tells_a_running_test_from_every_other_case` holds that
+reading to a source with a test that runs, two that are ignored, a function
+that is no test and a name that is absent, so a reading gone blind cannot pass
+the roster. An owning row lands its entry in the commit that fixes the cause,
+flipping it from owed to landed. A guard that holds at the tip — A2's subset,
+validation and split legs (`subset::collect` in
+`crates/tinker-pdf/src/subset.rs`, `crates/tinker-pdf/src/pdfa/content.rs`)
+and A10's flat entries — lands green. An entry a later row adds already
+landed, as P-18.5 adds A2's book, is never owed.
 
 **Pinned counts.** `the_tally_counts_the_same_on_every_target` holds the
 `Stats` of a render, a text extraction, a save and a page walk over fixed
@@ -413,8 +412,8 @@ not, the move is a bug in the fix.
 `render_support/mod.rs`, which they are built with, and every file the roster
 names — and fails on `Instant::now` or `SystemTime::now`, as
 `bounds_ledger.rs` holds the sources its ledger lists
-(`crates/tinker-pdf/tests/bounds_ledger.rs:3229-3255`); it puts its needles
-together, so that `guards.rs` does not hold them whole.
+(`crates/tinker-pdf/tests/bounds_ledger.rs`); it puts its needles together, so
+that `guards.rs` does not hold them whole.
 
 **A2's bound** is 1.1 times the ratio of the two sizes: 4.4 for 4 000 pages
 over 1 000, as the exit states it, and 11 for P-18.5's 1 000-chapter book over
@@ -432,7 +431,7 @@ thread-local `Cell` that neither allocates nor registers a destructor, so it
 can count from inside an allocation. A test reads its own thread's
 allocations, so a binary that installs it holds several tests without their
 counts mixing — where a process-wide count would need a binary a test, the
-rule `property_list_work.rs:30-31` keeps — and A10's guards land in
+rule `property_list_work.rs` keeps — and A10's guards land in
 `guard_allocations.rs` beside the measurement. Every operation A10 names runs
 on its caller's thread; an operation that handed work to other threads would
 count only its caller's share, so P-15, whose pool is the first that does,
@@ -556,14 +555,14 @@ thread.
 
 ## MS-02 — A paired base-versus-head wall-clock gate
 
-In this design, a change that makes an operation of MS-04's set slower
-fails the paired run that judges it, on whatever machine it runs on, with no
-time recorded for that machine to compare against. Base, head and the
-planning baseline `61adcde` are built in one run on one machine, every
-operation runs ten interleaved rounds on each, and each pair is judged on the
-median of its ten paired ratios and a sign test. The same rounds hold the
-head to the floors, calibrated targets and relations of tier P's Gate column
-against `61adcde` (`docs/roadmap/P.md:29-55`).
+In this design, a change that makes an operation of MS-04's set slower fails
+the paired run that judges it, on whatever machine it runs on, with no time
+recorded for that machine to compare against. Base, head and the planning
+baseline `61adcde` are built in one run on one machine, every operation runs
+ten interleaved rounds on each, and each pair is judged on the median of its
+ten paired ratios and a sign test. The same rounds hold the head to the
+floors, calibrated targets and relations of tier P's Gate column against
+`61adcde` (`docs/roadmap/P.md`).
 
 ### Scope
 
@@ -729,8 +728,7 @@ either side is refused (MS-02.2).
 #### The gates against `61adcde`
 
 The head's rounds are paired a second time, with `61adcde`'s, and each
-operation is held to what tier P's Gate column gives it
-(`docs/roadmap/P.md:29-55`):
+operation is held to what tier P's Gate column gives it (`docs/roadmap/P.md`):
 
 - **a floor** f, 1 until the P row that owns the operation raises it: the
   head-over-`61adcde` ratio against 1 ÷ f. **Held** is a floor of 1 that no
@@ -742,24 +740,23 @@ operation is held to what tier P's Gate column gives it
   factor as a floor is.
 - **calibrated**, where `61adcde` lacks the capability altogether: the head's
   figure over `61adcde`'s `calibration/text of 5 dense pages` in the same
-  round, against the target over 37.6 ms (`P.md:43-48`), so 0.5 ms reads as
-  at most 1/75.1.
+  round, against the target over 37.6 ms (`P.md`), so 0.5 ms reads as at most
+  1/75.1.
 - **a relation**: two operations of the head's group in the same round, the
   ratio of their per-call figures against the bound, in its direction.
 
-Tier P writes the factor as the median against 1 ÷ the floor
-(`P.md:32-35`) and the others as bounds. Read that way, a floor of 1 cannot
-be met by a head that runs an operation at `61adcde`'s speed: with the two
-speeds equal, the median of ten ratios lands above 1 in about half of all
-runs, by symmetry, so on a day when most of the set runs where `61adcde` left
-it, each of those operations fails about one run in two and the paired run
-cannot be read green. This design holds each gate to the regression pair's rule
-instead: the median beyond the bound by more than the operation's band, with
-at least eight of the ten rounds beyond the bound, a relation taking the
-wider of its two operations' bands. That loosens tier P's text by the band,
-and loosening a gate is H-78's, as H-77's default says; MS-02.7 asks for it
-with the bands H-109 approves, and until it is decided the run prints both
-readings.
+Tier P writes the factor as the median against 1 ÷ the floor (`P.md`) and the
+others as bounds. Read that way, a floor of 1 cannot be met by a head that
+runs an operation at `61adcde`'s speed: with the two speeds equal, the median
+of ten ratios lands above 1 in about half of all runs, by symmetry, so on a
+day when most of the set runs where `61adcde` left it, each of those
+operations fails about one run in two and the paired run cannot be read green.
+This design holds each gate to the regression pair's rule instead: the median
+beyond the bound by more than the operation's band, with at least eight of the
+ten rounds beyond the bound, a relation taking the wider of its two
+operations' bands. That loosens tier P's text by the band, and loosening a
+gate is H-78's, as H-77's default says; MS-02.7 asks for it with the bands
+H-109 approves, and until it is decided the run prints both readings.
 
 An operation whose gate names a baseline side that `61adcde`'s rounds lack
 is refused, not reported: the gate data says it can be judged, which MS-02.4's
@@ -813,12 +810,11 @@ alone. H-109 approves the bands; a band wider than the rule gives is H-78's.
 ],
 ```
 
-The block shows the shape, not measured figures. The reader cuts entries
-at `"machine":` and `"id":` (`xtask/src/bench.rs:542`, `:612`), which no key
-here contains. `cargo xtask baseline` refuses an operation with no gate and a
-relation naming an unknown operation (MS-02.3), and a band without its runs
-and spread (MS-02.7). H-112's planning comparison is in none of these
-places.
+The block shows the shape, not measured figures. The reader cuts entries at
+`"machine":` and `"id":` (`xtask/src/bench.rs`), which no key here contains.
+`cargo xtask baseline` refuses an operation with no gate and a relation naming
+an unknown operation (MS-02.3), and a band without its runs and spread
+(MS-02.7). H-112's planning comparison is in none of these places.
 
 #### The head's bench files on `61adcde`
 
@@ -878,7 +874,7 @@ its parts are:
 | Part | Cost | Read from |
 | --- | --- | --- |
 | Three checkouts, the toolchain and the cache | once | the run's log |
-| Three release builds of the bench binaries and `tpdf` | 3 × b, each bench binary a link under the release profile's thin LTO and single codegen unit (`Cargo.toml:86-88`) | the run's log |
+| Three release builds of the bench binaries and `tpdf` | 3 × b, each bench binary a link under the release profile's thin LTO and single codegen unit (`Cargo.toml`) | the run's log |
 | 10 rounds × 3 builds × n operations, 11 iterations each | 330 × Σt | MS-04.10's figures |
 | Setup inside an iteration, untimed | 330 × s, s the first render before `the quarter-size JPEG page at 300 dpi, second render in 64 MiB` (`iter_batched`) | MS-04.10's figures |
 | 30 × n processes: start, criterion's analysis, its files | 30 × n × p | the run's log |
@@ -940,9 +936,9 @@ the commit that adds the capability.
   write, sign, layout, fonts, threads, scripts, OCR and calibration, one bench
   file each over a shared support module; scripts and OCR arrive with the rows
   that add their operations, and threads is MS-09's.
-- **Every operation** of tier P's table (`docs/roadmap/P.md:63-135`) and of
-  the row's Item whose capability exists: its criterion id, its unit and what
-  one iteration covers, its input beside the input the table states, and where
+- **Every operation** of tier P's table (`docs/roadmap/P.md`) and of the row's
+  Item whose capability exists: its criterion id, its unit and what one
+  iteration covers, its input beside the input the table states, and where
   that input comes from.
 - **The inputs the tree cannot write** — another encoder's progressive JPEG
   and two of its JPEG 2000 codestreams at 2480×3508, and a face covering
@@ -1005,24 +1001,24 @@ crates/tinker-pdf/benches/
   baseline.json
 ```
 
-One `[[bench]]` per group file, `harness = false`. `inputs.rs`
-holds no criterion type, no clock and no spawn, so a test reaches it by path
-alone — MS-05's probe, `tests/peak_memory.rs`, for its cases, and
+One `[[bench]]` per group file, `harness = false`. `inputs.rs` holds no
+criterion type, no clock and no spawn, so a test reaches it by path alone —
+MS-05's probe, `tests/peak_memory.rs`, for its cases, and
 `tests/bench_inputs.rs` for the store — without compiling the harness or the
 child, and `samples.rs` holds no generator that writes a document, so
 `tests/level_six_counts.rs` and P-04.4's `deflate_size.rs` reach the level-6
 counts through it alone; `list.rs` holds none either, and that test reaches it
-the same way. `cli.rs` is the only file here that calls `Command::new`, so it is the
-one `SPAWNERS` row `cargo xtask oracles` needs (`xtask/src/main.rs:984-1048`,
-`:1076-1079`). Every input is generated in memory except what `data/` and
-the tree already hold, and each group file takes every input through the
-store: with `TINKER_BENCH_FIXTURES` naming a directory, each is read from
-the file of its name there and written there first when the directory holds
-none, which is how a paired run hands its three builds the same bytes
-(MS-02, "The inputs both sides are timed on"); without it, an input is
-generated in memory, and a file a CLI operation's child reads is written
-into `CARGO_TARGET_TMPDIR`'s `bench-fixtures/`, a directory cargo gives
-every bench target, each time the operation is defined.
+the same way. `cli.rs` is the only file here that calls `Command::new`, so it
+is the one `SPAWNERS` row `cargo xtask oracles` needs (`xtask/src/main.rs`).
+Every input is generated in memory except what `data/` and the tree already
+hold, and each group file takes every input through the store: with
+`TINKER_BENCH_FIXTURES` naming a directory, each is read from the file of its
+name there and written there first when the directory holds none, which is how
+a paired run hands its three builds the same bytes (MS-02, "The inputs both
+sides are timed on"); without it, an input is generated in memory, and a file
+a CLI operation's child reads is written into `CARGO_TARGET_TMPDIR`'s
+`bench-fixtures/`, a directory cargo gives every bench target, each time the
+operation is defined.
 
 The generators call only what `61adcde` already exposes — the builder calls
 used below (`archival`, `tagged`, `output_intent`, `add_embedded_font`,
@@ -1042,20 +1038,19 @@ written through `raw`.
 
 **The id** is criterion's, `<group>/<name>`: the group file opens its group,
 `Group::new(c, "<group>")`, named for its group, and names each operation in
-it through `Group::operation`.
-`bench.rs` keys every estimate by the directory criterion wrote it under
-(`xtask/src/bench.rs:1013-1044`), and criterion 0.5.1 makes each part of that
-path filename-safe — it replaces `?`, `"`, `/`, `\`, `*`, `<`, `>`, `:`, `|`
-and `^` with `_` and cuts the part at 64 bytes — so a name that breaks either
-rule is recorded under another key, reported "new, with no recorded figure"
-and never held to its band. Every name is therefore ASCII, at most 64 bytes,
-free of those ten characters (PDF-A, not PDF/A; 9-7 is spelled irreversible),
-and writes its numbers unspaced ("3000 pages"). A name says what the input is
-and never how often it is repeated. On Windows criterion also trims each
-part at its end and lowercases it (`criterion-0.5.1/src/report.rs:92-104`),
-and `bench-check` reads each such directory, in a plain run and in a pair's
-rounds, as the listed id it was made from (`xtask/src/bench.rs`,
-`listed_id`).
+it through `Group::operation`. `bench.rs` keys every estimate by the directory
+criterion wrote it under (`xtask/src/bench.rs`), and criterion 0.5.1 makes
+each part of that path filename-safe — it replaces `?`, `"`, `/`, `\`, `*`,
+`<`, `>`, `:`, `|` and `^` with `_` and cuts the part at 64 bytes — so a name
+that breaks either rule is recorded under another key, reported "new, with no
+recorded figure" and never held to its band. Every name is therefore ASCII, at
+most 64 bytes, free of those ten characters (PDF-A, not PDF/A; 9-7 is spelled
+irreversible), and writes its numbers unspaced ("3000 pages"). A name says
+what the input is and never how often it is repeated. On Windows criterion
+also trims each part at its end and lowercases it
+(`criterion-0.5.1/src/report.rs:92-104`), and `bench-check` reads each such
+directory, in a plain run and in a pair's rounds, as the listed id it was made
+from (`xtask/src/bench.rs`, `listed_id`).
 
 **The unit** is what an iteration processes: pages, pixels (printed as
 Mpixel/s), bytes (MB/s, a megabyte being 10⁶ bytes), outlines (tier P states
@@ -1071,10 +1066,10 @@ that target in the image's Mpixel/s.
 **The iteration** is one of four shapes, and the shape is part of what the
 operation measures.
 
-- **From bytes.** An iteration opens the document from its bytes, handed as
-  an `Arc<[u8]>` so no copy is timed (`Document::open`,
-  `crates/tinker-pdf/src/lib.rs:1369`), and does the operation. A render opens
-  its document every time, so that a cache a later row keeps on the document —
+- **From bytes.** An iteration opens the document from its bytes, handed as an
+  `Arc<[u8]>` so no copy is timed (`Document::open`,
+  `crates/tinker-pdf/src/lib.rs`), and does the operation. A render opens its
+  document every time, so that a cache a later row keeps on the document —
   P-16's — cannot turn a first render into a warm one unnoticed. An open is
   lazy, and small beside 20 ms.
 - **Over prebuilt state**, built once before the loop, the first time an
@@ -1127,22 +1122,22 @@ target computes the same bytes) and through the tree's own writers elsewhere.
 
 | Input | What it is | How it is written | Tier P's input |
 | --- | --- | --- | --- |
-| `dense(n, seed)` | n A4 pages (595 × 842 pt), each about 5 600 characters of seeded words in 70 lines, drawn from about 80 distinct glyphs with a few accented letters | Liberation Serif Regular (`crates/tinker-pdf-font/data/liberation/`) embedded whole — `add_embedded_font` (`crates/tinker-pdf-cos/src/build.rs:5694`) with `set_subset_fonts(false)` (`:6795`), so subset-on-save has a program to cut | "5 dense pages", "the text page" (`dense(1, 0)`); 5 600 characters a page is P-02's ≥ 5.6 M characters/s at 1 000 pages/s |
+| `dense(n, seed)` | n A4 pages (595 × 842 pt), each about 5 600 characters of seeded words in 70 lines, drawn from about 80 distinct glyphs with a few accented letters | Liberation Serif Regular (`crates/tinker-pdf-font/data/liberation/`) embedded whole — `add_embedded_font` (`crates/tinker-pdf-cos/src/build.rs`) with `set_subset_fonts(false)`, so subset-on-save has a program to cut | "5 dense pages", "the text page" (`dense(1, 0)`); 5 600 characters a page is P-02's ≥ 5.6 M characters/s at 1 000 pages/s |
 | `dense_sans(n, seed)` | `dense`'s pages in Liberation Sans Regular, whose `gasp` asks for grid-fitting from 9 pixels an em, where Liberation Serif Regular's asks for none up to 10: a page its face's instructions fit at 72 dpi | as `dense` | — |
 | `annotated_kinds()` | two A4 pages of one text: the first carries an annotation of each of the 27 subtypes with an appearance, each a form writing five short lines of `dense`'s words in standard-14 Helvetica; the second's content draws the same forms in the same places | `inputs.rs`, raw objects | — (FT-27.4's annotations) |
 | `bookended(n, seed)` | `dense`'s pages, the middle line of the first's and the last's one that holds four words no other page does | as `dense` | — (FT-21.6's document searches) |
 | `ruled(n, seed)` | `dense`'s pages marked up: an underline under the first two words of every third line, a highlight painted behind them on every fifth, a strike-out through them on every seventh, and down the margin a rule in seventy pieces end to end, 117 paths a page that are 48 vector blocks | as `dense`, each rule's length from the face's advances | — (FT-18.12's text model) |
 | `dense_part(n, seed, d)` | n pages a d-th of A4 each way (`page_part(d)`), each holding what of its dense page's text fits the same type there: its first 70 / d lines, each its words within 78 / d characters, at `dense`'s size and leading, the margins a d-th of its, so a page draws about a d²-th of the glyphs and the pixels a dense page does | as `dense` | "half-size text pages", "quarter-size pages" |
-| `producer(n)` | the dense pages' text in standard-14 Helvetica, unembedded, one `TJ` a line with kerning numbers | `add_base_font` (`build.rs:5561`) and `PageBuilder::raw` (`:4125`) | the Item's "100 producer-style standard-14 pages" |
+| `producer(n)` | the dense pages' text in standard-14 Helvetica, unembedded, one `TJ` a line with kerning numbers | `add_base_font` (`build.rs`) and `PageBuilder::raw` | the Item's "100 producer-style standard-14 pages" |
 | `type1_pages(n, seed)` | `dense`'s seeded lines, their ASCII characters alone, on n A4 pages, in a Type 1 program written by formula and embedded whole under `/FontFile`: `.notdef` and the 95 glyphs the Standard Encoding names from 32 to 126, each `hsbw`, a stem each way and a contour through eight shared subroutines, every seventh replacing its hints and every eleventh drawing a flex, under `/Encoding StandardEncoding` | `type1_program()`, both cipher layers in `inputs.rs` | — |
 | `source_han_sans_jp()` | the `CFF ` table of Source Han Sans JP Regular, the CJK fallback face, unpacked: a CID-keyed program of 17 944 glyphs, most of them ideographs that declare stems each way, hint masks and counter groups, under its Font DICTs' zones | read by path from `crates/tinker-pdf-font-cjk-jp/data/source-han-sans/` and unpacked by `woff::decode` | — |
 | `bold_italic_page()` | `dense(1, 0)`'s lines on one A4 page in `/Arial,BoldItalic`, an unembedded non-symbolic TrueType font under `WinAnsiEncoding` whose descriptor slopes 12 degrees, weighs 700 on a stem of 140 and stands a little taller than Liberation Sans Regular, and whose every width is 25 to 45 thousandths of an em wider than that face's | `inputs.rs`, raw objects, the widths read from the committed face | — (FT-14.7's page) |
 | `embed_pages(n, seed)` | `dense`'s seeded words that are letters alone on n A4 pages, the lines alternating between standard-14 Helvetica and `/Arial`, an unembedded non-symbolic TrueType font under `WinAnsiEncoding` whose every width is 600: fonts no program embeds | `inputs.rs`, raw objects | — |
-| `small(n)` | n pages of one Helvetica line each, the line `three_pages()` writes | the builder's flat page tree, one `/Kids` of every page (`build.rs:8508-8516`) | "small pages", "10 000-page document", "4 000 small pages", "rewrite 100 / 1 000 / 3 000 pages" |
+| `small(n)` | n pages of one Helvetica line each, the line `three_pages()` writes | the builder's flat page tree, one `/Kids` of every page (`build.rs`) | "small pages", "10 000-page document", "4 000 small pages", "rewrite 100 / 1 000 / 3 000 pages" |
 | `letters(n)` | n A4 pages of a draft letter in standard-14 Helvetica: a filled band, a heading in it, eight lines of body text, a ruled line with a foot under it, and the word DRAFT last | the builder | — (ED-01.19's edited pages) |
 | `three_pages()` | the document `open/open a 3-page document` opens | `support/inputs.rs` | — |
 | `report(n)` | n A4 pages of two columns of body text in the embedded face, a running head and foot, a page number and one ruled table each; untagged | the builder | "5 text pages", "5 pages" of the analysis rows |
-| `claiming(n)` | `report(n)` tagged (`PageBuilder::tagged`, `build.rs:2980`) under `DocumentBuilder::archival` (`:9047`), claiming PDF/A-2b, PDF/UA-1 and PDF/X-1a:2003 (`set_info`'s `GTS_PDFXVersion`, `:7744`; an output intent, `:3306`, carrying `fuzz/corpus/icc_profile/cmyk-lut.icc`), so each validator runs its rules rather than reporting no claim | the builder | "5 pages" of the validation row |
+| `claiming(n)` | `report(n)` tagged (`PageBuilder::tagged`, `build.rs`) under `DocumentBuilder::archival`, claiming PDF/A-2b, PDF/UA-1 and PDF/X-1a:2003 (`set_info`'s `GTS_PDFXVersion`; an output intent, carrying `fuzz/corpus/icc_profile/cmyk-lut.icc`), so each validator runs its rules rather than reporting no claim | the builder | "5 pages" of the validation row |
 | `tables(n)` | n A4 pages of ruled tables in the embedded face, four pages a table: a caption over its first page, a shaded header repeated on each, thirty-nine rows of three cells a page, a running head and a page number; untagged | the builder | the analysis group's row of a document's tables |
 | `chapters(n, tagged)` | n A4 pages of a heading in bold, two paragraphs of three rows filled as a paragraph's are, the first opening in bold, a list of three numbered items and a ruled table of three rows, between a running head and a page number, in two embedded faces, about eight hundred characters a page; tagged (`PageBuilder::tagged`), the head and the number in artifact scopes, or drawn the same with nothing marked | the builder | the analysis group's two rows of the export |
 | `formulas(n)` | n A4 pages, untagged, of seven paragraphs of five lines of `dense`'s seeded words, each begun by a formula and with a displayed one under it: a fraction over a radical beside a sum between its limits, or a matrix in parentheses drawn of parts beside a binomial; the words in Liberation Serif Regular and the letters in its italic, embedded whole, and the signs in Symbol, named and not embedded, each glyph where TeX puts it at ten points | the builder, `add_named_font` and `PageBuilder::raw` | — (FT-34.7's pages of mathematics) |
@@ -1151,26 +1146,26 @@ target computes the same bytes) and through the tree's own writers elsewhere.
 | `page_like()` | 1240×1755 RGB (6 528 600 bytes) of text-like marks on white, about a tenth of the pixels inked, by formula — never a render, so it cannot move with the renderer | `samples.rs`; its length and SHA-256 pinned beside the level-6 counts | "page-like data" |
 | `photo_like()` | `photo(1240, 1755, 0)`, 6 528 600 bytes, pinned the same way | `samples.rs` | "photo-like data" |
 | `noise()` | 6 528 600 seeded bytes whose deflate stream is between 90 % and 100 % of their length, so inflate decodes coded literals, not stored blocks (asserted) | `inputs.rs` | "incompressible data" |
-| `lzw(bytes)` | 7.4.4's LZW, 9- to 12-bit codes, early change 1, a clear code at 4 096 | an encoder in `inputs.rs`, about sixty lines, round-tripped through `lzw_decode` (`crates/tinker-pdf-filters/src/lib.rs:821`) whenever it runs | LZW-coded page-like data; the filters crate's test encoder packs the codes it is given and builds no dictionary from its input (`crates/tinker-pdf-filters/src/tiff/tests.rs:397`) |
-| `baseline_jpeg()`, `baseline_jpeg_part(d)` | `photo(2480, 3508, 0)` as a baseline JPEG, Annex K's tables; and `photo` at `scan_part(d)`'s size, 2480×3508 a d-th each way, the same way | `jpeg_encode` (`crates/tinker-pdf-filters/src/jpeg/encode.rs:819`) | "JPEG decode 1240×1754, baseline" (`baseline_jpeg_part(2)`); the JPEG page `tests/peak_memory.rs` holds the peak of (`baseline_jpeg()`) |
+| `lzw(bytes)` | 7.4.4's LZW, 9- to 12-bit codes, early change 1, a clear code at 4 096 | an encoder in `inputs.rs`, about sixty lines, round-tripped through `lzw_decode` (`crates/tinker-pdf-filters/src/lib.rs`) whenever it runs | LZW-coded page-like data; the filters crate's test encoder packs the codes it is given and builds no dictionary from its input (`crates/tinker-pdf-filters/src/tiff/tests.rs`) |
+| `baseline_jpeg()`, `baseline_jpeg_part(d)` | `photo(2480, 3508, 0)` as a baseline JPEG, Annex K's tables; and `photo` at `scan_part(d)`'s size, 2480×3508 a d-th each way, the same way | `jpeg_encode` (`crates/tinker-pdf-filters/src/jpeg/encode.rs`) | "JPEG decode 1240×1754, baseline" (`baseline_jpeg_part(2)`); the JPEG page `tests/peak_memory.rs` holds the peak of (`baseline_jpeg()`) |
 | `scan()`, `scan_at(dpi)` | `dense(1, 0)`'s page rendered at 300 dpi, or at `dpi`, and thresholded to one bit | the renderer | "G4 / JBIG2 scan page" |
-| `image_file()` | as many A4 pages as reach 23 000 000 bytes, each covered by its own image, `photo(2480, 3508, page)` DCT-coded, so no two pages share an image a writer could deduplicate | `jpeg_encode`, `add_image` (`build.rs:7206`) | "a 23 MB file", "a 23 MB image file" |
+| `image_file()` | as many A4 pages as reach 23 000 000 bytes, each covered by its own image, `photo(2480, 3508, page)` DCT-coded, so no two pages share an image a writer could deduplicate | `jpeg_encode`, `add_image` (`build.rs`) | "a 23 MB file", "a 23 MB image file" |
 | `small_image_file()` | the first page of `image_file()`'s pages alone, 2 496 733 bytes | the same | "a 2.5 MB image file", and the CBC pair's bytes |
-| `aes_file()` | `image_file()` saved at R6 with both passwords empty and fixed entropy, the file `tpdf encrypt` writes with neither password | `WriteOptions::encryption` (`crates/tinker-pdf-cos/src/write.rs:30-55`, `:124`) | the Item's "an AES-256 file" |
-| `jpeg_page()`, `jpeg_page_part(d)`, `flate_page(d)`, `cmyk_page(d)` | a page a d-th of A4 each way (`jpeg_page()` A4 itself) covered by one image at `scan_part(d)`'s size: `baseline_jpeg()` or `baseline_jpeg_part(d)`; `photo` at that size, seed 1, through `zlib_compress` (`deflate.rs:223`); `photo` converted to CMYK by formula and Flate-coded under `/ICCBased` with `cmyk-lut.icc` (`add_icc_color_space`, `build.rs:6356`) | `add_image` | "half-size JPEG page", "quarter-size JPEG page", "Flate RGB image page", "an ICC-based CMYK image"; the CMYK image is not DCT-coded, so its operation times the conversion and no JPEG decode; `jpeg_page()` is the peak test's |
-| `jpx_page()`, `jpx_page_part()` | an A4 page covered by `data/`'s 2480×3508 irreversible codestream, the peak test's; and a page a quarter of A4 each way covered by its 620×877 one | `ImageFilter::Jpx` (`build.rs:438`) | "full-page JPEG 2000" |
-| `g4_page(d)`, `jbig2_page(d)` | a page a d-th of A4 each way covered by `scan_at(300 / d)`: G4-coded (`ccitt_g4_encode`, `ccitt/encode.rs:386`, as `ImageFilter::CcittFax`); and the same page saved through the image pass's `BilevelCodec::Jbig2Generic` (`crates/tinker-pdf/src/recode.rs:188-197`), the builder having no JBIG2 filter | the builder, then `write::save` | "G4 / JBIG2 scan page" |
+| `aes_file()` | `image_file()` saved at R6 with both passwords empty and fixed entropy, the file `tpdf encrypt` writes with neither password | `WriteOptions::encryption` (`crates/tinker-pdf-cos/src/write.rs`) | the Item's "an AES-256 file" |
+| `jpeg_page()`, `jpeg_page_part(d)`, `flate_page(d)`, `cmyk_page(d)` | a page a d-th of A4 each way (`jpeg_page()` A4 itself) covered by one image at `scan_part(d)`'s size: `baseline_jpeg()` or `baseline_jpeg_part(d)`; `photo` at that size, seed 1, through `zlib_compress` (`deflate.rs`); `photo` converted to CMYK by formula and Flate-coded under `/ICCBased` with `cmyk-lut.icc` (`add_icc_color_space`, `build.rs`) | `add_image` | "half-size JPEG page", "quarter-size JPEG page", "Flate RGB image page", "an ICC-based CMYK image"; the CMYK image is not DCT-coded, so its operation times the conversion and no JPEG decode; `jpeg_page()` is the peak test's |
+| `jpx_page()`, `jpx_page_part()` | an A4 page covered by `data/`'s 2480×3508 irreversible codestream, the peak test's; and a page a quarter of A4 each way covered by its 620×877 one | `ImageFilter::Jpx` (`build.rs`) | "full-page JPEG 2000" |
+| `g4_page(d)`, `jbig2_page(d)` | a page a d-th of A4 each way covered by `scan_at(300 / d)`: G4-coded (`ccitt_g4_encode`, `ccitt/encode.rs`, as `ImageFilter::CcittFax`); and the same page saved through the image pass's `BilevelCodec::Jbig2Generic` (`crates/tinker-pdf/src/recode.rs`), the builder having no JBIG2 filter | the builder, then `write::save` | "G4 / JBIG2 scan page" |
 | `kinds_of_image_page()` | an A4 page of an image of each kind a page's images leave as: `baseline_jpeg_part(8)`, `scan_at(75)` as a G4 fax and as a JBIG2 generic region, and 16-bit RGB samples of `photo`'s, Flate-coded, under a 16-bit soft mask of their size | `inputs.rs`, raw objects over the filters' encoders | — (FT-29.10's image files) |
 | `paths(n)`, `curves(n)` | three in five of n filled polygons and closed curves at fractional coordinates, as `triangles()` draws them, and two in five stroked cubic curves, 0.5 to 4 pt wide, each of the nine cap-and-join pairs in turn, every fifth dashed; `curves(n)` is n such curves alone | `raw` | "250 paths", "100 paths", "the 250-path page's 100 stroked curves alone" |
 | `triangles()`, `axial()`, `axial_part(d)` | the render group's 300 triangles and full-page axial shading, and the same shading over a page a d-th of A4 each way | `support/inputs.rs` | "300 triangles", "axial shading" |
-| `tiling(fills)` | one tiling pattern (`add_tiling_pattern`, `build.rs:6276`) filling an A4 page in one rectangle, or in 50 strips that together cover what the one covers | the builder | "a page filled by one tiling pattern 50 times / once" |
-| `annotated(base)` | `base` with one 100×100 pt square annotation on its first page, appearance included (`DocumentEditor::add_annotation`, `crates/tinker-pdf-cos/src/edit/annotations.rs:214`; `annot::square`, `edit/annot.rs:84`) | the editor | "a changed 100×100 pt annotation", "a 1 000-page file", "a 10-page one" |
-| `book(chapters)` | an EPUB of a heading and one paragraph of about 600 characters a chapter, each chapter a page at the default box, Liberation Serif embedded through `@font-face` in the one stylesheet every chapter links so its glyphs are drawn in both builds | `tests/epub_support`'s OCF writer (`crates/tinker-pdf/tests/epub_support/mod.rs:543`), by path | "a generated 30-chapter book", "10 chapters" |
+| `tiling(fills)` | one tiling pattern (`add_tiling_pattern`, `build.rs`) filling an A4 page in one rectangle, or in 50 strips that together cover what the one covers | the builder | "a page filled by one tiling pattern 50 times / once" |
+| `annotated(base)` | `base` with one 100×100 pt square annotation on its first page, appearance included (`DocumentEditor::add_annotation`, `crates/tinker-pdf-cos/src/edit/annotations.rs`; `annot::square`, `edit/annot.rs`) | the editor | "a changed 100×100 pt annotation", "a 1 000-page file", "a 10-page one" |
+| `book(chapters)` | an EPUB of a heading and one paragraph of about 600 characters a chapter, each chapter a page at the default box, Liberation Serif embedded through `@font-face` in the one stylesheet every chapter links so its glyphs are drawn in both builds | `tests/epub_support`'s OCF writer (`crates/tinker-pdf/tests/epub_support/mod.rs`), by path | "a generated 30-chapter book", "10 chapters" |
 | `scripts_book()` | an EPUB of one chapter with a paragraph for every script the script groups' faces serve, which the CJK scripts, `cjk-fonts`', are none of, each the script's first sixteen letters in code point order that one of the faces maps, in words of four | `inputs.rs`, from the faces' own `cmap`s and the shape crate's script and letter tables, over `tests/epub_support`'s OCF writer; the planning baseline's build reads the head's bytes | — (FT-02.9's lookup) |
-| `html_report()`, `markdown()` | 20 pages each at the default page box. The report is 20 sections, each a heading, two paragraphs and a ruled table of six rows on a page of its own; the Markdown is 20 sections, each a heading, three paragraphs and a list of five items, in one flow, CommonMark having no table | `FromHtml` (`crates/tinker-pdf/src/html.rs:181`); CommonMark for `Document::open_markdown` (`crates/tinker-pdf/src/lib.rs:1472`) | "a generated 20-page HTML report / 20-page Markdown document" |
+| `html_report()`, `markdown()` | 20 pages each at the default page box. The report is 20 sections, each a heading, two paragraphs and a ruled table of six rows on a page of its own; the Markdown is 20 sections, each a heading, three paragraphs and a list of five items, in one flow, CommonMark having no table | `FromHtml` (`crates/tinker-pdf/src/html.rs`); CommonMark for `Document::open_markdown` (`crates/tinker-pdf/src/lib.rs`) | "a generated 20-page HTML report / 20-page Markdown document" |
 | `report_files()`, `made_in_code(files, box)` | 20 pages at the default page box: five depots of four, each a chapter of a heading, a floated picture, justified paragraphs with soft hyphens, a numbered list, two columns with a rule between them, and a ruled table of twelve months' rows with its header and its footer on each of its pages, in Liberation Serif's regular and bold faces; made with the layout API, and in the planning baseline's build from the markup that says the same | `support/made.rs`, by integer formula; `determinism.rs` holds the two forms to be one document and hashes its bytes | — (ED-44.8's layout made in code) |
 | `form(n)` | a form of n text fields of several lines over one page, the value of each a paragraph of about 600 characters, and in every tenth one word more that no other has | raw objects | — (AN-26.1's spelling) |
-| `message()` | 10 000 000 seeded bytes, and their RSA-2048 PKCS #1 v1.5 signature made in the bench with `pss-vect.txt`'s Example 10 key (`crates/tinker-pdf-crypto/tests/data/pkcs1/pss-vect.txt`) through `Modulus::pow` (`crates/tinker-pdf-crypto/src/bignum.rs:468`) | `inputs.rs` | "over 10 MB" |
+| `message()` | 10 000 000 seeded bytes, and their RSA-2048 PKCS #1 v1.5 signature made in the bench with `pss-vect.txt`'s Example 10 key (`crates/tinker-pdf-crypto/tests/data/pkcs1/pss-vect.txt`) through `Modulus::pow` (`crates/tinker-pdf-crypto/src/bignum.rs`) | `inputs.rs` | "over 10 MB" |
 | `colour_face()`, `colour_lines()` | a TrueType face whose 26 capitals are each a `COLR` version 1 graph of three layers — a disc under a radial gradient, two eyes in a solid of the brown at one or three quarters, a mouth under a linear gradient — over a `CPAL` of eight entries, and their outlines the discs; and 25 lines of 21 of them, the `j`th of line `k` the `(7k + 11j) mod 26`th | `inputs.rs`, by integer formula | — (FT-06.17a's page of colour glyphs) |
 | `varied_face()`, `varied_paragraph()` | a face of two axes, `wght` and `wdth`, whose `GSUB` and `GPOS` feature variations, class kerning, mark anchors and `HVAR` advances each move by a delta set of their own, and 1 000 characters of lower-case Latin words with combining marks, all of which it maps | `support/faces.rs`, by integer formula | — (FT-07a.7a's variable instance) |
 | `aat_face()`, `aat_paragraph()` | a face whose layout is Apple's: a `morx` of one chain running a subtable of every type — contextual, ligature, noncontextual, rearrangement, insertion — a `kerx` of one subtable of every format, 0, 1, 2, 4 and 6, and a `trak`, with no OpenType Layout table; and 1 000 characters of lower-case Latin words that between them meet every one | `support/faces.rs`, by integer formula | — (FT-07c.19's AAT paragraph) |
@@ -1182,13 +1177,13 @@ target computes the same bytes) and through the tree's own writers elsewhere.
 
 #### The operations
 
-Each group's table gives the operation's id, its unit and what one
-iteration covers, its input, tier P's figure and gate, where it stands
-against the window, and the step that adds it. Tier P's figures are the
-planning machine's at `61adcde` (`docs/roadmap/P.md:22-28`), in milliseconds
-unless marked, rescaled where an operation's input is smaller than tier P's,
-as tier P's table rescales them; "twin" is an in-process operation the table
-marks only for the CLI, which sits at floor 1 (MS-02.3's note).
+Each group's table gives the operation's id, its unit and what one iteration
+covers, its input, tier P's figure and gate, where it stands against the
+window, and the step that adds it. Tier P's figures are the planning machine's
+at `61adcde` (`docs/roadmap/P.md`), in milliseconds unless marked, rescaled
+where an operation's input is smaller than tier P's, as tier P's table
+rescales them; "twin" is an in-process operation the table marks only for the
+CLI, which sits at floor 1 (MS-02.3's note).
 
 **Window**, on the hosted runner, as MS-04.9's report-mode dispatch measured
 each operation and MS-04.11 sized it: *in* — one call inside 20–300 ms; *×n*
@@ -1206,8 +1201,8 @@ and the figures their fifteen dispatches recorded until MS-04.10 retires them
 | --- | --- | --- | --- | --- | --- |
 | `open/open a 3-page document` | bytes · the file a call | `three_pages()` | —; floor 1 | the seven's | built |
 | `open/open and count the 23 MB image file` | bytes · 100 × the file | `image_file()` | twin; floor 1 | ×100 | built |
-| `open/open the AES-256 file` | none · 6 calls | `aes_file()`, authenticated with the empty password (`lib.rs:1722`) and counted | the Item's; floor 1 | ×6 | built |
-| `open/every page's size, 3000 pages` | pages · 12 × 3 000 | `small(3000)`, `page(i)` then `Page::size` (`lib.rs:1773`, `:2198`) for every i | 2 569 → 3; 856× | ×12 | built |
+| `open/open the AES-256 file` | none · 6 calls | `aes_file()`, authenticated with the empty password (`lib.rs`) and counted | the Item's; floor 1 | ×6 | built |
+| `open/every page's size, 3000 pages` | pages · 12 × 3 000 | `small(3000)`, `page(i)` then `Page::size` (`lib.rs`) for every i | 2 569 → 3; 856× | ×12 | built |
 | `open/every page's size, 10000 pages` | pages · 4 × 10 000 | `small(10000)` | Θ(n²), about 28 500 from the 3 000-page figure → 10; relation ≤ 3.6 × 3 000 | ×4 | built |
 | `open/open and count the 23 MB image file, CLI` | bytes · 24 files | `tpdf info` | 36 → 6; 6× | ×24 | built |
 | `open/open a small file, CLI` | bytes · 10 files | `testdata/simple-text.pdf`, `tpdf info`, its page count read back | 4–5 → 5; held | ×10 | built |
@@ -1216,30 +1211,30 @@ and the figures their fifteen dispatches recorded until MS-04.10 retires them
 
 | Id | Unit · an iteration | Input | Tier P | Window | Step |
 | --- | --- | --- | --- | --- | --- |
-| `text/text of 5 dense pages` | pages · 5 | `dense(5, 0)`, every page's `text().plain_text()` by index, as `tpdf text` reads them (`tools/tpdf/src/main.rs:973-991`) | 37.6 → 5, rescaled from 100 pages' 751 → 100; 7.51× | in | built |
+| `text/text of 5 dense pages` | pages · 5 | `dense(5, 0)`, every page's `text().plain_text()` by index, as `tpdf text` reads them (`tools/tpdf/src/main.rs`) | 37.6 → 5, rescaled from 100 pages' 751 → 100; 7.51× | in | built |
 | `text/text of 5 dense pages, outline boxes` | pages · 5 | the same pages, each read with `CharBoxes::Outline`, every character's box its glyph's outline, which reads the font programs the default read never opens (FT-17.13, [extraction options](extraction-options.md)); held before it is timed to read the default's text with other boxes; the planning baseline, which has no box to choose, reads the default's in its place (`paired_with`) | not in tier P's table; floor 1; a target is the owner's (H-77) | untimed | built |
 | `text/layout text of 5 dense pages` | pages · 5 | the same pages laid out by `Document::layout_text` as a grid of fixed-width cells at each page's own pitch and leading, in UTF-8 (FT-19.8, [layout text](layout-text.md)); held before it is timed to the plain text's characters, white space aside, and a break a page; the planning baseline, which lays no page out, reads the plain text in its place (`paired_with`) | not in tier P's table; floor 1; a target is the owner's (H-77) | untimed | built |
 | `text/text of 20 standard-14 pages` | pages · 20 | `producer(20)` | the Item's; floor 1 | in | built |
 | `text/extract the text of a page's annotations` | pages · 10 | `annotated_kinds()`'s first page, opened once: the text of each of its 27 annotations, one of each subtype with an appearance, read from the appearance (`Page::annotation_text`; FT-27.4); held before it is timed to the length of the same appearances' text on the second page, whose content draws them; the planning baseline, which reads no annotation's text, reads that page in its place | not in tier P's table; floor 1; a target is the owner's (H-77) | untimed | built |
 | `text/text of 1000 small pages` | pages · 2 × 1 000 | `small(1000)` | twin (CLI 350); floor 1 | ×2 | built |
 | `text/text of 4000 small pages` | pages · 4 000 | `small(4000)` | twin (CLI Θ(n²): 36 000 at 10 000 pages); floor 1 | in | built |
-| `text/structured JSON of 5 pages` | pages · 5 | `dense(5, 0)` through `TextWriter`'s JSON, as `tpdf text --json` (`main.rs:962-972`) | twin (CLI 96.3, rescaled from 100 pages' 1 926); floor 1 | in | built |
+| `text/structured JSON of 5 pages` | pages · 5 | `dense(5, 0)` through `TextWriter`'s JSON, as `tpdf text --json` (`main.rs`) | twin (CLI 96.3, rescaled from 100 pages' 1 926); floor 1 | in | built |
 | `text/structured JSON of 5 ruled pages, vector blocks` | pages · 5 | `ruled(5, 0)`, the text model of its pages (`Document::text_model`), written as JSON: every path a vector block, merged where rules abut and read against the lines it decorates (FT-18.12, [structured text](structured-text.md)); held before it is timed to 48 vector blocks a page and no warning; the planning baseline, which has no model, writes the same pages' text as JSON in its place | not in tier P's table; floor 1; a target is the owner's (H-77) | untimed | built |
-| `text/search a phrase over 5 pages from scratch` | pages · 5 | `dense(5, 0)`, `TextPage::search` (`crates/tinker-pdf-content/src/text.rs:265`) | 36.1 → 5.5, rescaled from 100 pages' 722 → 110; 6.56× | in | built |
+| `text/search a phrase over 5 pages from scratch` | pages · 5 | `dense(5, 0)`, `TextPage::search` (`crates/tinker-pdf-content/src/text.rs`) | 36.1 → 5.5, rescaled from 100 pages' 722 → 110; 6.56× | in | built |
 | `text/search 20 dense pages, first to last` | pages · 20 | `bookended(20, 0)`, `Document::search` for the words its first and last pages alone hold, run from the document's start to its end: each page's text read as the cursor reaches it (FT-21.6, [document search](document-search.md)); 20 pages, whose text alone is longer than the window at a hundred; held before it is timed to find the first page and then the last; the planning baseline, which searches a page at a time, reads and searches every page for the same words in its place | not in tier P's table; floor 1; a target is the owner's (H-77) | untimed | built |
 | `text/search 20 dense pages, last to first` | pages · 20 | the same search run back from the document's end (`DocumentSearch::previous`); held to find the last page and then the first; the planning baseline searches the pages in reverse in its place | the same | untimed | built |
 | `text/search 100 pages' prebuilt text` | pages · 500 | the 100 `TextPage`s, built once | 36 → 6; 6× | ×5 | built |
-| `text/search 100 pages' prebuilt text, whole words, unaccented` | pages · 200 | the same, `search_with` whole-word and diacritic-insensitive (`search.rs:43-50`, `:108`) | 77 → 12; 6.41× | ×2 | built |
+| `text/search 100 pages' prebuilt text, whole words, unaccented` | pages · 200 | the same, `search_with` whole-word and diacritic-insensitive (`search.rs`) | 77 → 12; 6.41× | ×2 | built |
 | `text/search 100 pages' prebuilt text, patterns` | pages · 100 | the same 100 `TextPage`s, `search_pattern` for nine patterns read once, one a construct family of the syntax: literals escaped and by code point, any character, a class, the shorthands, the line anchors, a word boundary, alternation in a group, greedy and lazy repetition (FT-20.6, [regex search](regex-search.md)); held before it is timed to find hits for each; the planning baseline, which reads no pattern, searches the same text for its phrase as often | not in tier P's table; floor 1; a target is the owner's (H-77) | untimed | built |
 | `text/select and copy 100 pages' prebuilt text` | pages · 4 × 100 | the 100 `TextPage`s, each selected by a drag from the upper left corner of its text to the lower right one (`TextPage::select`) and the selection copied (`selection_text`; FT-23.4, [selection](selection.md)); held before it is timed to copy each page whole; the planning baseline, which selects nothing, writes each page's text in its place | not in tier P's table; floor 1; a target is the owner's (H-77) | untimed | built |
 | `text/write 20 dense pages' word boxes, five formats` | pages · 20 | `dense(20, 0)`'s words with their boxes at 300 pixels an inch, read beforehand (`Document::word_boxes`), written as TSV, bbox HTML, hOCR, ALTO and a PAGE document a page (FT-24.6, [word boxes](word-boxes.md)); 20 pages, whose 24 000 words in five formats are the window's; held before it is timed to more than 20 000 words and a TSV row for each; the planning baseline, which boxes no word, writes the pages' prebuilt text as JSON, XML and HTML in its place | not in tier P's table; floor 1; a target is the owner's (H-77) | untimed | built |
 | `text/build a text index of 100 third-size pages` | pages · 100 | `dense_part(100, 0, 3)`: the document opened, its pages' text read and every word posted at its place (`TextIndex::add`; FT-22.6, [text index](text-index.md)); a third of A4 each way, since a hundred A4 pages' text alone is longer than the window; held before it is timed to more than 10 000 words; the planning baseline, which has no index, reads the pages' text in its place | not in tier P's table; floor 1; a target is the owner's (H-77) | untimed | built |
 | `text/answer a query table from a text index` | pages · 60 × 100 | the same index, built once, answering ten queries a call: a term, a phrase, AND, OR, NOT, a proximity of terms and one of a phrase, and error-tolerant terms at one edit, at two and within an AND (`TextIndex::query`); held before it is timed to answer each; the planning baseline searches the pages' prebuilt text for the table's phrase in its place | the same | untimed | built |
-| `text/plain prebuilt search, folding and joining` | pages · 500 | the 100 `TextPage`s, each line's glyph texts lower-cased one by one and joined, and the needle, as `TextPage::search` does each call (`crates/tinker-pdf-content/src/text.rs:281`) | not in tier P's table; floor 1 | untimed | built |
+| `text/plain prebuilt search, folding and joining` | pages · 500 | the 100 `TextPage`s, each line's glyph texts lower-cased one by one and joined, and the needle, as `TextPage::search` does each call (`crates/tinker-pdf-content/src/text.rs`) | not in tier P's table; floor 1 | untimed | built |
 | `text/plain prebuilt search, find and its restarts` | pages · 500 | the same lines, folded and joined once: `str::find` from each restart | not in tier P's table; floor 1 | untimed | built |
 | `text/plain prebuilt search, mapping hits to glyphs` | pages · 500 | the same lines' hits, each walked back to its glyphs and their quad | not in tier P's table; floor 1 | untimed | built |
-| `text/unaccented whole-word search, folding and joining` | pages · 200 | the 100 `TextPage`s, folded as `search_with` folds them (`search.rs:83`): lower-cased, then `fold_diacritics` (`:59`) | not in tier P's table; floor 1 | untimed | built |
-| `text/unaccented whole-word search, UAX 29 word boundaries` | pages · 200 | the same lines, folded and joined once: `word_boundaries` (`crates/tinker-pdf-content/src/words.rs:158`) | not in tier P's table; floor 1 | untimed | built |
+| `text/unaccented whole-word search, folding and joining` | pages · 200 | the 100 `TextPage`s, folded as `search_with` folds them (`search.rs`): lower-cased, then `fold_diacritics` | not in tier P's table; floor 1 | untimed | built |
+| `text/unaccented whole-word search, UAX 29 word boundaries` | pages · 200 | the same lines, folded and joined once: `word_boundaries` (`crates/tinker-pdf-content/src/words.rs`) | not in tier P's table; floor 1 | untimed | built |
 | `text/unaccented whole-word search, find and its restarts` | pages · 200 | the same lines and their boundaries: `str::find` from each restart, a candidate off a boundary resuming one character on | not in tier P's table; floor 1 | untimed | built |
 | `text/unaccented whole-word search, mapping hits to glyphs` | pages · 200 | the same lines' hits, each walked back to its glyphs and their quad | not in tier P's table; floor 1 | untimed | built |
 | `text/text of 5 dense pages, CLI` | pages · 5 | `tpdf text` | 33.9 → 6.5, rescaled from 100 pages' 678 → 130; 5.21× | in | built |
@@ -1271,12 +1266,12 @@ timed them, so their window is *untimed*.
 | `analysis/text of the 5 report pages` | pages · 5 | `report(5)` | the relations' denominator; floor 1 | in | built |
 | `analysis/redact a rectangle on each of 5 pages` | pages · 14 × 5 | `report(5)`, `redact::apply` on every page of one editor a call (`crates/tinker-pdf/src/redact.rs`), unsaved: saving is the write group's | not measured; ≤ 1.5 × text | ×14 | built |
 | `analysis/reading order inferred over 5 pages` | pages · 5 | `report(5)`, `Document::inferred_orders` (`crates/tinker-pdf/src/reading_order.rs`); the document is untagged, so the default options infer (`InferenceOptions`'s `Default`) | not measured; ≤ 1.5 × text | in | built |
-| `analysis/tables inferred over 5 pages` | pages · 5 | `report(5)`, `Page::tables(TableSource::Inferred)` (`crates/tinker-pdf/src/tables.rs:448`) | not measured; ≤ 1.5 × text | in | built |
+| `analysis/tables inferred over 5 pages` | pages · 5 | `report(5)`, `Page::tables(TableSource::Inferred)` (`crates/tinker-pdf/src/tables.rs`) | not measured; ≤ 1.5 × text | in | built |
 | `analysis/mathematics inferred over 5 pages` | pages · 5 | `formulas(5)`, `Page::math` (`crates/tinker-pdf/src/math.rs`), each page's fourteen formulas found, built into trees and nothing of them written; held before it is timed to fourteen a page, each inferred, read and with nothing it had to tolerate; the planning baseline, which reads no mathematics, reads the same pages' text in its place | not in tier P's table; floor 1, against the planning baseline's text of the same pages; a target is the owner's (H-77) | untimed | built |
 | `analysis/text of the 5 claiming pages` | pages · 5 | `claiming(5)` | the validators' denominator; floor 1 | in | built |
-| `analysis/PDF-A validation of 5 pages` | pages · 10 × 5 | `claiming(5)`, `validate_pdfa` (`lib.rs:1990`) | not measured; ≤ 3 × text | ×10 | built |
-| `analysis/PDF-UA validation of 5 pages` | pages · 11 × 5 | `validate_pdfua` (`:2020`) | not measured; ≤ 3 × text | ×11 | built |
-| `analysis/PDF-X validation of 5 pages` | pages · 22 × 5 | `validate_pdfx` (`:2043`) | not measured; ≤ 3 × text | ×22 | built |
+| `analysis/PDF-A validation of 5 pages` | pages · 10 × 5 | `claiming(5)`, `validate_pdfa` (`lib.rs`) | not measured; ≤ 3 × text | ×10 | built |
+| `analysis/PDF-UA validation of 5 pages` | pages · 11 × 5 | `validate_pdfua` | not measured; ≤ 3 × text | ×11 | built |
+| `analysis/PDF-X validation of 5 pages` | pages · 22 × 5 | `validate_pdfx` | not measured; ≤ 3 × text | ×22 | built |
 | `analysis/the text page's box, transparency and overprint at 150 dpi` | pages · 5 | `dense(1, 0)`'s display list, recorded once untimed: `DisplayList::analysis` at 150 dpi (`crates/tinker-pdf/src/analysis.rs`), one walk of its events answering the box, transparency and overprint together; held before it is timed to a box over the page's lines inside the page, no transparency and no overprint; the planning baseline, which has no analysis, renders the page from the same list at 150 dpi in its place | not in tier P's table; floor 1, against the planning baseline's render of the same page; a target is the owner's (H-77) | untimed | built |
 | `analysis/the text page's grey test at 72 dpi` | pixels · 2 × 595×842 | `dense(1, 0)`, `Page::greyness` at 72 dpi with the default thresholds: the page drawn and every pixel read; held before it is timed to grey with no pixel coloured; the planning baseline, which has no grey test, draws the same render in its place | the same | untimed | built |
 | `analysis/vector items and drawings of a 5000-path page` | pages · 1 | `paths(5000)`, the render group's path page at the 5 000 paths its row is rescaled from, since reading a path costs less than drawing it: `Page::vector_data`, every fill and stroke an item and the items that meet clustered into drawings (FT-26.4, [vector data](vector-data.md)); held before it is timed to an item a path and each item in one drawing; the planning baseline, which hands out no path, records the page's display list in its place | the same | untimed | built |
@@ -1286,8 +1281,8 @@ timed them, so their window is *untimed*.
 | `analysis/the values of 1000 form fields checked for spelling` | bytes · the values' | `form(1000)`: `spelling::of` (`crates/tinker-pdf/src/spelling.rs`) with the words that the values are made of for a dictionary, each value split into its words and each word looked up (AN-26.1, [forms](../features/forms.md)); held before it is timed to find the word that every tenth field has besides, and no other; the planning baseline, which checks no spelling, reads the same values and looks up what is between two spaces | not in tier P's table; floor 1 | untimed | built |
 | `analysis/form fields detected on 24 flat forms` | pages · 24 | `drawn_forms()`, `Page::detected_fields` (`crates/tinker-pdf/src/form_detect.rs`) on each of them: the paths, the text and the images read, the boxes, lines and combs found, and each named by its label; held before it is timed to as many places on each form as its sheet has; the planning baseline, which finds none, reads the same pages' text in its place | the same | untimed | built |
 
-**render** — a page render is `Page::render` (`lib.rs:2247`) at
-`RenderOptions::at_dpi` (`:724`); "the text page" is `dense(1, 0)`'s page; a
+**render** — a page render is `Page::render` (`lib.rs`) at
+`RenderOptions::at_dpi`; "the text page" is `dense(1, 0)`'s page; a
 *half-size* page is half of A4 each way and a *quarter-size* one a quarter
 (`page_part`), its text, image or shading with it.
 
@@ -1297,7 +1292,7 @@ timed them, so their window is *untimed*.
 | `render/the text page at 150 dpi` | pixels · 2 × 1240×1755 | `dense(1, 0)` | 88 → 15; 5.86× | ×2 | built |
 | `render/the text page at 300 dpi` | pixels · 2480×3509 | `dense(1, 0)` | 171 → 35; 4.88× | in | built |
 | `render/the 300-dpi text page culled to a 256-pixel square` | pixels · 2 × 2480×3509 | `dense(1, 0)`, `RenderOptions::cull_to` one 256-pixel square in the page's middle (RC-12.5): every call interpreted and only those reaching the square painted; held before it is timed to the whole render inside the square, which holds text, and to a tenth of its ink at most; the planning baseline, which culls nothing, draws the whole render in its place | paired with `render/the text page at 300 dpi` | untimed | built |
-| `render/record the text page's display list` | pages · 5 | `Page::display_list` (`crates/tinker-pdf/src/display.rs:129`) | 6.3 → 1.2; 5.25× | ×5 | built |
+| `render/record the text page's display list` | pages · 5 | `Page::display_list` (`crates/tinker-pdf/src/display.rs`) | 6.3 → 1.2; 5.25× | ×5 | built |
 | `render/the 150-dpi text page scaled to a half` | pixels · 1240×1755, the render's | the text page's 150-dpi render, drawn once untimed, `Bitmap::scaled` to 620×877; the planning baseline renders the page in its place | not in tier P's table; floor 1, paired with the baseline's `the text page at 150 dpi`; a target is the owner's (H-77) | untimed | built |
 | `render/the 150-dpi text page scaled to two thirds` | pixels · 1240×1755, the render's | the same, scaled to 826×1170 | the same | untimed | built |
 | `render/the text page at 150 dpi in forced colours, fill to stroke` | pixels · 2 × 1240×1755 | `dense(1, 0)`, `RenderOptions::forced_colours` black on white with `fill_to_stroke`; the planning baseline draws the default render in its place | the same | untimed | built |
@@ -1323,13 +1318,13 @@ timed them, so their window is *untimed*.
 | `render/the transparency fixture at 150 dpi` | pixels · 9 bitmaps | `fuzz/corpus/render_page/transparency.pdf` | 8.4 → 3; 2.8× | ×9 | built |
 | `render/a page tiled by one pattern fill at 150 dpi` | pixels · 1240×1755 a call | `tiling(1)` | not measured; relation: 50 fills ≤ 1.2 × one; counted | in | built |
 | `render/a page tiled by 50 pattern fills at 150 dpi` | pixels · 1240×1755 a call | `tiling(50)` | the same relation | in | built |
-| `render/the 300-dpi text page in 4 bands on 4 threads` | pixels · 2480×3509 | `dense(1, 0)`, four `RenderOptions::region` bands (`lib.rs:584`), one scoped thread each | relation ≥ 3 × the 1-thread speed (`the text page at 300 dpi`); MS-09's floor inside one run ≥ 2.6 × it | in | built |
+| `render/the 300-dpi text page in 4 bands on 4 threads` | pixels · 2480×3509 | `dense(1, 0)`, four `RenderOptions::region` bands (`lib.rs`), one scoped thread each | relation ≥ 3 × the 1-thread speed (`the text page at 300 dpi`); MS-09's floor inside one run ≥ 2.6 × it | in | built |
 | `render/the 300-dpi text page in 256-row bands to PNG` | pixels · 2480×3509 | `dense(1, 0)` by `Page::render_into` in bands of 256 rows into a `PngSink` (RC-16.3, [banded output](banded-output.md)), each band handed to the PNG writer as it is drawn; held before it is timed to write the page's own PNG byte for byte; the planning baseline, which renders nothing in bands, renders the page whole and writes its PNG in its place, the work this row is paired with | not in tier P's table; floor 1; a target is the owner's (H-77) | untimed | built |
 | `render/8 half-size text pages at 150 dpi on 1 thread` | pages · 8 | `dense_part(8, 0, 2)` | 45.6 → 240 pages/s, rescaled from A4's 11.4 → 60; 5.26× | in | built |
-| `render/8 half-size text pages at 150 dpi on 4 threads` | pages · 8 | the same, on `std::thread::scope` over owned pages, as `crates/tinker-pdf/examples/parallel.rs:87` does | 172 → 800 pages/s, rescaled from A4's 43 → 200; 4.65×; relation ≥ 3.33 × 1 thread | in | built |
+| `render/8 half-size text pages at 150 dpi on 4 threads` | pages · 8 | the same, on `std::thread::scope` over owned pages, as `crates/tinker-pdf/examples/parallel.rs` does | 172 → 800 pages/s, rescaled from A4's 43 → 200; 4.65×; relation ≥ 3.33 × 1 thread | in | built |
 | `render/the annotated text page at 150 dpi` | pixels · 2 × 1240×1755 | `annotated(dense(1, 0))` | the next one's full-page render; floor 1 | ×2 | built |
 | `render/re-render a changed 100x100 pt annotation` | pixels · 1240×1755 | the same, its appearance replaced and appended through `write::append` untimed beside a copy of the full render's bitmap; the patch of that bitmap (`Appended::patch`) is timed; the planning baseline saves the change under `WriteMode::Incremental`, reopens the bytes and draws the changed page whole in its place | relation ≤ 10 % of the full-page render | in | built |
-| `render/replay the half-size Flate RGB image page at 150 dpi` | pixels · 620×878 | `flate_page(2)`'s display list, recorded once; its renders share the decoded image (`resources.rs:532-546`) | 87.5 → 10, rescaled from A4's 350 → 40; 8.75× | in | built |
+| `render/replay the half-size Flate RGB image page at 150 dpi` | pixels · 620×878 | `flate_page(2)`'s display list, recorded once; its renders share the decoded image (`resources.rs`) | 87.5 → 10, rescaled from A4's 350 → 40; 8.75× | in | built |
 | `render/a quarter-size ICC-based CMYK image to sRGB at 300 dpi` | pixels · 620×877, the image's | `cmyk_page(4)`, drawn at the image's own resolution so each sample is converted once | not measured → ≥ 100 Mpixel/s (≤ 5.4); calibrated | in | built |
 | `render/an ICC-based image to sRGB through a v5 multi-process profile` | pixels · 620×877, the image's | `v5_page(4, true)`: `photo(620, 877, 0)`, `cmyk_page`'s samples before they are inked, Flate-coded under `/ICCBased` over a version 5 display profile whose `A2B0` is multi-process elements — formula segments and a single sampled curve, a matrix and an extended grid — the profile `tests/icc_support/transforms.rs` builds (RC-20.10), drawn at the image's own resolution so each sample is converted once; held before it is timed to draw unlike the same samples as `/DeviceRGB`, as a refused profile would draw them; the planning baseline, which reads no version 5 profile, draws `cmyk_page(4)` in its place | not in tier P's table; floor 1, against the planning baseline's ICC image of as many samples; a target is the owner's (H-77) | untimed | built |
 | `render/render an ICC page under each rendering intent at 150 dpi` | pixels · 1240×1755 | `intents_page()`: in each of four columns, under one of Table 69's intents by `ri`, a fill, `photo(310, 438, 0)` and an axial shading in an `ICCBased` space over a profile carrying a table for each intent on a media white other than D50 (RC-01); held before it is timed to paint each column's fill, image and shading in four colours; the planning baseline, which reads no intent, draws the same page | not in tier P's table; floor 1 | untimed | built |
@@ -1390,11 +1385,11 @@ as they take the set's.
 
 | Id | Unit · an iteration | Input | Tier P | Window | Step |
 | --- | --- | --- | --- | --- | --- |
-| `encode/PNG of the 1240x1755 text page` | pixels · 1240×1755 | the text page's 150-dpi bitmap, rendered once, `Bitmap::to_png` (`lib.rs:861`) | 269 → 40; 6.72× | in | built |
+| `encode/PNG of the 1240x1755 text page` | pixels · 1240×1755 | the text page's 150-dpi bitmap, rendered once, `Bitmap::to_png` (`lib.rs`) | 269 → 40; 6.72× | in | built |
 | `encode/PNG of the near-blank page` | pixels · 2 × 1240×1755 | a 150-dpi bitmap of a page holding one line | 145 → 15; 9.66× | ×2 | built |
-| `encode/deflate page-like data` | bytes · 6 528 600 | `page_like()`, `deflate_at` at `DeflateLevel::Ratio` (`deflate.rs:1297`); the planning baseline runs `deflate` | 40 → 120 MB/s (163 → 54); 3×; size ≤ 1.02 × level 6's, exact | in | built |
+| `encode/deflate page-like data` | bytes · 6 528 600 | `page_like()`, `deflate_at` at `DeflateLevel::Ratio` (`deflate.rs`); the planning baseline runs `deflate` | 40 → 120 MB/s (163 → 54); 3×; size ≤ 1.02 × level 6's, exact | in | built |
 | `encode/deflate photo-like data` | bytes · 6 528 600 | `photo_like()`, the same | 28 → 40 MB/s (233 → 163); 1.4×; size likewise | in | built |
-| `encode/deflate page-like data, fast level` | bytes · 6 528 600 | `page_like()`, `deflate_at` at `DeflateLevel::Fast` (`deflate.rs:1297`); the planning baseline runs `deflate` in its place | ≥ 300 MB/s; 7.5×, paired with the baseline's deflate, at floor 1 until P-04.6 | untimed | built |
+| `encode/deflate page-like data, fast level` | bytes · 6 528 600 | `page_like()`, `deflate_at` at `DeflateLevel::Fast` (`deflate.rs`); the planning baseline runs `deflate` in its place | ≥ 300 MB/s; 7.5×, paired with the baseline's deflate, at floor 1 until P-04.6 | untimed | built |
 | `encode/deflate photo-like data, fast level` | bytes · 6 528 600 | `photo_like()`, the same | ≥ 150 MB/s; 5.27×, paired likewise, at floor 1 until P-04.6 | untimed | built |
 | `encode/Brotli page-like data` | bytes · 6 528 600 | `page_like()`, `brotli_compress` at `BrotliLevel::Ratio`; held before it is timed to decode to the input, in fewer bytes than the ratio level's deflate; the planning baseline, which writes no Brotli, runs `deflate` in its place | not in tier P's table; floor 1, paired with the baseline's deflate of the same bytes; a target is the owner's (H-77) | untimed | built |
 | `encode/Brotli a line of page-like data, dense level` | bytes · 89 280 | the 24 rows of `page_like()`'s first line of words, `brotli_compress` at `BrotliLevel::Dense`, held likewise; the planning baseline deflates the whole of `page_like()` in its place | not in tier P's table; floor 1, paired with the baseline's deflate of the whole, whose time is of the same order; a target is the owner's (H-77) | untimed | built |
@@ -1438,7 +1433,7 @@ it, so the named machine's entry names it unmeasured and its window is
 *untimed*: ED-27.7b takes its figure in the timing phase.
 
 **decode** — each through its `tinker-pdf-filters` entry point
-(`crates/tinker-pdf-filters/src/lib.rs:70-93`, `:721`, `:738`).
+(`crates/tinker-pdf-filters/src/lib.rs`).
 
 | Id | Unit · an iteration | Input | Tier P | Window | Step |
 | --- | --- | --- | --- | --- | --- |
@@ -1451,12 +1446,12 @@ it, so the named machine's entry names it unmeasured and its window is
 | `decode/JPEG decode at quarter scale` | pixels · 2 × 1240×1754, the stream's | `baseline_jpeg_part(2)` decoded at 1/4 through `jpeg_decode_strips` and gathered into one image; the planning baseline runs `jpeg_decode` at full size in its place | not available → ≤ 5, rescaled from 2480×3508's 20; 22.3×, paired with the baseline's full-size decode, at floor 1 until P-09.11 | ×2 | built |
 | `decode/irreversible JPEG 2000 620x877` | pixels · 620×877 | `data/irreversible-620x877.jp2` | 160 → 62.5, rescaled from 2480×3508's 2 566 → 1 000; 2.56× | in | built |
 | `decode/reversible JPEG 2000 310x438` | pixels · 310×438 | `data/reversible-310x438.jp2` | 102 → 42.2, rescaled from 2480×3508's 6 516 → 2 700; 2.41× | in | built |
-| `decode/irreversible JPEG 2000 620x877, two levels discarded` | pixels · 4 × 155×220 | `data/irreversible-620x877.jp2`, `jpx_decode_request` at a discard of 2 (`crates/tinker-pdf-filters/src/jpx/mod.rs:618`); the planning baseline runs `jpx_decode` in its place | not available → 6.3, rescaled from 2480×3508's 100; 25.6×, paired with the baseline's full decode, at floor 1 until P-10.13 | untimed | built |
+| `decode/irreversible JPEG 2000 620x877, two levels discarded` | pixels · 4 × 155×220 | `data/irreversible-620x877.jp2`, `jpx_decode_request` at a discard of 2 (`crates/tinker-pdf-filters/src/jpx/mod.rs`); the planning baseline runs `jpx_decode` in its place | not available → 6.3, rescaled from 2480×3508's 100; 25.6×, paired with the baseline's full decode, at floor 1 until P-10.13 | untimed | built |
 | `decode/reversible JPEG 2000 310x438, two levels discarded` | pixels · 8 × 78×110 | `data/reversible-310x438.jp2`, the same | not available → 2.8, rescaled from 2480×3508's 180; 36.2×, paired likewise, at floor 1 until P-10.13 | untimed | built |
 | `decode/irreversible JPEG 2000 620x877, its 310x438 centre` | pixels · 310×438 | `data/irreversible-620x877.jp2`, `jpx_decode_request` for the window at (155, 219) at the full size, held to that rectangle of the full decode; the planning baseline runs `jpx_decode` in its place | not in tier P's table; floor 1, paired with the baseline's full decode; a target is the owner's (H-77) | untimed | built |
 | `decode/reversible JPEG 2000 310x438, its 155x219 centre` | pixels · 155×219 | `data/reversible-310x438.jp2`, the window at (77, 109), held to that rectangle of `photo(310, 438, 0)` | the same | untimed | built |
 | `decode/irreversible JPEG 2000 620x877 on 4 threads` | pixels · 620×877 | `data/irreversible-620x877.jp2`, `jpx_decode_on` on `Parallelism::Threads(4)`, held to the one-thread decode sample for sample; the planning baseline runs `jpx_decode` on one thread in its place | 160 → 21.9, rescaled from 2480×3508's 2 566 → 350; 7.33×, paired with the baseline's one-thread decode, at floor 1 until P-10.13 | untimed | built |
-| `decode/decode the JBIG2 generic page` | pixels · `scan()`'s | `jbig2_generic_encode(scan())` (`jbig2/encode.rs:251`) | 255 → 60; 4.25× | in | built |
+| `decode/decode the JBIG2 generic page` | pixels · `scan()`'s | `jbig2_generic_encode(scan())` (`jbig2/encode.rs`) | 255 → 60; 4.25× | in | built |
 | `decode/decode the CCITT G4 page` | pixels · 2 × `scan()`'s | `ccitt_g4_encode(scan())` | 46 → 25; 1.84× | ×2 | built |
 | `decode/extract a Flate image with predictors` | pixels · 1240×1754 | `predicted_page(2)`: `photo(1240, 1754, 2)`, each row under PNG's five filters in turn, Flate-coded under predictor 15; the document opened and `Page::images` read, the samples held to the photo exactly | 276 → 280; held | in | built |
 
@@ -1472,24 +1467,24 @@ their window is *untimed*: MS-04.10's fifteen runs size them as they size the
 set.
 
 **write** — a rewrite is the editor's save under `WriteMode::Rewrite`, as
-`write/rewrite a document`'s is (`benches/write.rs`); merge and subset-on-save go through
-`write::save` (`crates/tinker-pdf/src/write.rs:337`) as `tpdf merge` does
-(`tools/tpdf/src/writing.rs:132-165`).
+`write/rewrite a document`'s is (`benches/write.rs`); merge and subset-on-save
+go through `write::save` (`crates/tinker-pdf/src/write.rs`) as `tpdf merge`
+does (`tools/tpdf/src/writing.rs`).
 
 | Id | Unit · an iteration | Input | Tier P | Window | Step |
 | --- | --- | --- | --- | --- | --- |
 | `write/rewrite 100 pages` | pages · 200 × 100 | `small(100)` | twin; floor 1 | ×200 | built |
 | `write/rewrite 1000 pages` | pages · 20 × 1 000 | `small(1000)` | twin (CLI 668); floor 1 | ×20 | built |
 | `write/rewrite 3000 pages` | pages · 7 × 3 000 | `small(3000)` | 5 480 → 40; 137× | ×7 | built |
-| `write/rewrite 100 pages into object streams` | pages · 200 × 100 | `small(100)`, `object_streams` (`crates/tinker-pdf-cos/src/write.rs:120`) | 2.6; held | ×200 | built |
-| `write/rewrite 100 pages linearized` | pages · 75 × 100 | `small(100)`, `linearize` (`:112`) | 3.7; held | ×75 | built |
-| `write/subset-on-save of 4 pages` | pages · 4 | `dense(4, 0)`, `SaveOptions::default()`: a rewrite, fonts subset (`crates/tinker-pdf/src/write.rs:144-157`) | twin (in-process 52.2, rescaled from 100 pages' 1 305); floor 1 | in | built |
+| `write/rewrite 100 pages into object streams` | pages · 200 × 100 | `small(100)`, `object_streams` (`crates/tinker-pdf-cos/src/write.rs`) | 2.6; held | ×200 | built |
+| `write/rewrite 100 pages linearized` | pages · 75 × 100 | `small(100)`, `linearize` | 3.7; held | ×75 | built |
+| `write/subset-on-save of 4 pages` | pages · 4 | `dense(4, 0)`, `SaveOptions::default()`: a rewrite, fonts subset (`crates/tinker-pdf/src/write.rs`) | twin (in-process 52.2, rescaled from 100 pages' 1 305); floor 1 | in | built |
 | `write/subset-on-save of 4 pages over a Type 1 font` | pages · 4 | `type1_pages(4, 0)`, `SaveOptions::default()`: a rewrite, the Type 1 program cut by `subset_type1` (FT-11.4); held before it is timed to cut the program; the planning baseline saves the same pages, writing the program whole | not in tier P's table; floor 1; a target is the owner's (H-77) | untimed | built |
 | `write/subset-on-save of 4 pages over a Type 1 font converted to CFF` | pages · 4 | `type1_pages(4, 0)` saved with `SaveOptions::type1` set to `Type1Programs::Convert`: the program converted by `type1_to_cff`, every shown code read again through the CFF's route and the cut taken by `subset_cff` (FT-11.8); held before it is timed to convert; the planning baseline, which converts nothing, saves through the default door in its place | not in tier P's table; floor 1, paired with the Type 1 subset; a target is the owner's (H-77) | untimed | built |
 | `write/embed-on-save of 4 pages over a standard-14 and a TrueType font` | pages · 4 | `embed_pages(4, 0)`, opened with a host provider of the synthesised face `tests/embed_support` builds, saved with `SaveOptions::embed` asking that provider: the embedding pass embeds and cuts the face for each font, and the font pass runs after it (FT-12.3); held before it is timed to embed both fonts and leave none; the planning baseline, which embeds nothing, runs subset-on-save of 4 pages in its place | not in tier P's table; floor 1, paired with subset-on-save of 4 pages; a target is the owner's (H-77) | untimed | built |
 | `write/merge 4 x 50 pages` | pages · 200 | `dense(50, 0..3)`: pages imported with `import_page`, saved with stream deduplication and `FontPolicy::Keep` | 1 428 → 12.5, rescaled from 4 × 100's 2 855 → 25; 114× | in | built |
-| `write/AES-256-CBC decrypt 2.5 MB` | bytes · the file | `small_image_file()`'s bytes, encrypted once, `cbc_decrypt_with_iv_prefix` (`crates/tinker-pdf-crypto/src/aes.rs:238`) | 32 → 150 MB/s (about 78 → 16.6); 4.68× | in | built |
-| `write/AES-256-CBC encrypt 2.5 MB` | bytes · the file | the same plain bytes, `cbc_encrypt_with_iv_prefix` (`:289`) | 57 → 80 MB/s (about 43.8 → 31.2); 1.4× | in | built |
+| `write/AES-256-CBC decrypt 2.5 MB` | bytes · the file | `small_image_file()`'s bytes, encrypted once, `cbc_decrypt_with_iv_prefix` (`crates/tinker-pdf-crypto/src/aes.rs`) | 32 → 150 MB/s (about 78 → 16.6); 4.68× | in | built |
+| `write/AES-256-CBC encrypt 2.5 MB` | bytes · the file | the same plain bytes, `cbc_encrypt_with_iv_prefix` | 57 → 80 MB/s (about 43.8 → 31.2); 1.4× | in | built |
 | `write/edit an annotation, save, reopen, 1000 pages` | pages · 170 × 1 000 | `annotated(small(1000))`: the appearance replaced (`DocumentEditor::put_stream`) and appended through `write::append`, the update section written and the document reopened over it; the planning baseline saves under `WriteMode::Incremental` and reopens the bytes in its place | not measured → ≤ 2 plus output bytes; relation ≤ 2 × the 10-page one | ×170 | built |
 | `write/edit an annotation, save, reopen, 10 pages` | pages · 2 700 × 10 | `annotated(small(10))` | the relation's other side | ×2 700 | built |
 | `write/no-op incremental save of 100 pages` | pages · 2 000 × 100 | `small(100)`, its editor saved unchanged under `WriteMode::Incremental`, the original bytes its prefix | 0.015 → 0.02; held | ×2 000 | built |
@@ -1549,13 +1544,13 @@ timing phase.
 | Id | Unit · an iteration | Input | Tier P | Window | Step |
 | --- | --- | --- | --- | --- | --- |
 | `sign/RSA-2048 private-key operation` | none · 13 calls | Example 10's modulus and private exponent, `Modulus::pow` | 6.0 → 2; 3×, paired with the baseline's `pow` | ×13 | built |
-| `sign/verify an RSA-2048 signature over 10 MB` | bytes · 10 000 000 | `message()`, digest and public operation (`RsaPublicKey`, `crates/tinker-pdf-crypto/src/rsa.rs:256`) | about 38 → 30; 1.26× | in | built |
-| `sign/SHA-256 of 10 MB` | bytes · 10 000 000 | `message()`, `sha256` (`crates/tinker-pdf-crypto/src/sha2.rs:473`) | 262 → 350 MB/s (38.2 → 28.6); 1.33× | in | built |
+| `sign/verify an RSA-2048 signature over 10 MB` | bytes · 10 000 000 | `message()`, digest and public operation (`RsaPublicKey`, `crates/tinker-pdf-crypto/src/rsa.rs`) | about 38 → 30; 1.26× | in | built |
+| `sign/SHA-256 of 10 MB` | bytes · 10 000 000 | `message()`, `sha256` (`crates/tinker-pdf-crypto/src/sha2.rs`) | 262 → 350 MB/s (38.2 → 28.6); 1.33× | in | built |
 
 **layout** — a book opens at the default box, 432 × 648 pt (`OpenOptions`,
-`crates/tinker-pdf/src/lib.rs:1128-1154`), which is the seven's box too; a
-container's synthesised PDF is `doc.cos().bytes()`
-(`crates/tinker-pdf-cos/src/doc.rs:1029`), opened again from those bytes.
+`crates/tinker-pdf/src/lib.rs`), which is the seven's box too; a container's
+synthesised PDF is `doc.cos().bytes()` (`crates/tinker-pdf-cos/src/doc.rs`),
+opened again from those bytes.
 
 | Id | Unit · an iteration | Input | Tier P | Window | Step |
 | --- | --- | --- | --- | --- | --- |
@@ -1606,14 +1601,13 @@ each renders its first page from the container and from its synthesised PDF,
 and the group's setup asserts the three counts.
 
 **fonts** — `Sfnt::parse` and `glyf::outline`
-(`crates/tinker-pdf-font/src/sfnt.rs:46`, `glyf.rs:67`), `Cff::parse` and
-`Cff::outline` (`cff.rs:218`, `:414`), a fresh `Shaper` a call as every
-caller makes one (`crates/tinker-pdf-shape/src/shape.rs:270`, `:426`;
-`crates/tinker-pdf/src/shaping.rs:198`), for hinted outlines `hint::Face` and
-`AtSize::glyph`, `Cff::hinted_outline`, `Type1::hinted_outline` and
-`FaceAnalysis::fit` (`docs/design/hinting.md`), and for a variable face
-`DesignSpace::location`, `glyf::outline_at` over `Gvar`,
-`Cff2::outline_with` over the blends computed once, and
+(`crates/tinker-pdf-font/src/sfnt.rs`, `glyf.rs`), `Cff::parse` and
+`Cff::outline` (`cff.rs`), a fresh `Shaper` a call as every caller makes one
+(`crates/tinker-pdf-shape/src/shape.rs`; `crates/tinker-pdf/src/shaping.rs`),
+for hinted outlines `hint::Face` and `AtSize::glyph`, `Cff::hinted_outline`,
+`Type1::hinted_outline` and `FaceAnalysis::fit` (`docs/design/hinting.md`),
+and for a variable face `DesignSpace::location`, `glyf::outline_at` over
+`Gvar`, `Cff2::outline_with` over the blends computed once, and
 `instance::instantiate` (`docs/design/variable-fonts.md`).
 
 | Id | Unit · an iteration | Input | Tier P | Window | Step |
@@ -1663,29 +1657,28 @@ CFF and Type 1 ones' figures and FT-04d.8b the autohinter's in the timing
 phase.
 
 **threads** — MS-09's: the CLI's pool, `tpdf render --jobs`
-(`tools/tpdf/src/main.rs:1338`), over one input on 1, 2, 4 and 8 jobs, so how
-the pool scales is a ratio between operations one run times in one process
-on one host. The input is cut by area rather than by count: a page drawn to
-PNG through `tpdf` costs its render and its PNG, each in proportion to its
-area, as the count record in `docs/verification.md` gives them for the text
-page, so the group draws 24 quarter-size pages, one job's call inside the
-window by that record and three pages for each of eight jobs. No run has
-timed them, so the named machine's entry names all four unmeasured and their
-window is *counted*. They embed their face, so every glyph is drawn. The
-facade's pool walks the same input on 1, 2, 4 and 8 threads,
-`Document::render_pages` with `Threads(n)` (`support::every_page_on`), each
-page drawn and no PNG written: the walk hands each page back on the
-caller's thread, where an encode would run one page at a time and the ratios
-would time it. The planning baseline's arm draws the pages on scoped threads
-of the caller's. No run has timed the four, so the named machine's entry
-names them unmeasured and their window is *untimed*: MS-04.10's fifteen runs
-size them as they size the set. The 300-dpi page in four bands is the render
-group's, beside the one-thread render it is held against there, so it is
-timed once. The scaling floors are relations `bench-check --machine` holds
-inside every plain run, the same for both pools, the oversubscription one
-armed only where the group's run recorded four logical CPUs, and the 8 jobs'
-and 8 threads' 6.5 times one only on the pinned machine where it recorded
-eight or more (`docs/verification.md`).
+(`tools/tpdf/src/main.rs`), over one input on 1, 2, 4 and 8 jobs, so how the
+pool scales is a ratio between operations one run times in one process on one
+host. The input is cut by area rather than by count: a page drawn to PNG
+through `tpdf` costs its render and its PNG, each in proportion to its area,
+as the count record in `docs/verification.md` gives them for the text page, so
+the group draws 24 quarter-size pages, one job's call inside the window by
+that record and three pages for each of eight jobs. No run has timed them, so
+the named machine's entry names all four unmeasured and their window is
+*counted*. They embed their face, so every glyph is drawn. The facade's pool
+walks the same input on 1, 2, 4 and 8 threads, `Document::render_pages` with
+`Threads(n)` (`support::every_page_on`), each page drawn and no PNG written:
+the walk hands each page back on the caller's thread, where an encode would
+run one page at a time and the ratios would time it. The planning baseline's
+arm draws the pages on scoped threads of the caller's. No run has timed the
+four, so the named machine's entry names them unmeasured and their window is
+*untimed*: MS-04.10's fifteen runs size them as they size the set. The 300-dpi
+page in four bands is the render group's, beside the one-thread render it is
+held against there, so it is timed once. The scaling floors are relations
+`bench-check --machine` holds inside every plain run, the same for both pools,
+the oversubscription one armed only where the group's run recorded four
+logical CPUs, and the 8 jobs' and 8 threads' 6.5 times one only on the pinned
+machine where it recorded eight or more.
 
 | Id | Unit · an iteration | Input | Tier P | Window | Step |
 | --- | --- | --- | --- | --- | --- |
@@ -1746,14 +1739,14 @@ result is first-party. It is the device
   README's record of it. The full-page one is the JPEG 2000 page whose peak
   `tests/peak_memory.rs` holds; the two smaller ones are the sizes the decode
   group and the render group's JPEG 2000 page are timed at.
-- **The Devanagari face** is vendored data rather than a fixture: a face
-  under OFL-1.1, which the allowlist admits (H-116's default), in
+- **The Devanagari face** is vendored data rather than a fixture: a face under
+  OFL-1.1, which the allowlist admits (H-116's default), in
   `crates/tinker-pdf-shape/data/devanagari/` with its `LICENSE`, declared in
-  `THIRDPARTY.md`'s table (`:24-38`) with its upstream, release and date.
-  There `cargo xtask vendor` finds it (`xtask/src/main.rs:1222-1242`),
-  `.gitattributes` already marks it (`:97`), and it sits beside the shape
-  crate's other script faces; Noto Sans Devanagari is the candidate, as the
-  Kannada and Balinese faces there are Noto's.
+  `THIRDPARTY.md`'s table with its upstream, release and date. There
+  `cargo xtask vendor` finds it (`xtask/src/main.rs`), `.gitattributes`
+  already marks it, and it sits beside the shape crate's other script faces;
+  Noto Sans Devanagari is the candidate, as the Kannada and Balinese faces
+  there are Noto's.
 - **LZW** is the exception: an encoder is sixty lines, so `inputs.rs` owns
   one and round-trips it, and nothing is committed.
 
@@ -1772,8 +1765,8 @@ Tier P marks thirteen operations CLI, and their figures include the process;
 `images.rs`), so each is timed by running it. `support/cli.rs` resolves `tpdf`
 beside the bench binary's profile directory — a bench binary lives in
 `target/<profile>/deps/`, so `tpdf` is `target/<profile>/tpdf` — the layout
-`xtask/src/corpus.rs:767-780` relies on for its own child, and refuses with
-the command that builds it when it is not there. Each call is one child, its
+`xtask/src/corpus.rs` relies on for its own child, and refuses with the
+command that builds it when it is not there. Each call is one child, its
 stdout and stderr written to files in the operation's scratch directory, its
 exit status checked every time: a failed child panics the bench, which the
 group's guard then counts short, and is never timed. Test mode reads the same
@@ -1782,7 +1775,7 @@ run.
 
 | Operation | Command | Calls |
 | --- | --- | --- |
-| open and count the 23 MB image file | `tpdf info image.pdf` (`tools/tpdf/src/main.rs:903-957`; P-05's Today is this command) | 24 |
+| open and count the 23 MB image file | `tpdf info image.pdf` (`tools/tpdf/src/main.rs`; P-05's Today is this command) | 24 |
 | text of 5 dense pages / 1000 / 4000 small pages | `tpdf text dense-5.pdf`, `small-1000.pdf`, `small-4000.pdf` | 1 / 2 / 1 |
 | structured JSON of 5 pages | `tpdf text dense-5.pdf --json` | 1 |
 | the half-size text page to PNG at 150 dpi / the quarter-size one at 300 dpi | `tpdf render dense-half-1.pdf --out DIR --dpi 150` / `dense-quarter-1.pdf --dpi 300` | 1 |
@@ -1796,18 +1789,17 @@ run.
 
 `tpdf` has no rewrite command. `merge` given one input writes that input again
 under `rewrite()` with stream deduplication and nothing else
-(`tools/tpdf/src/writing.rs:132-165`, `:547-552`), where `rotate --by 0` reads
-and writes every page through `rotate_page` first, a walk of the page tree
-each (`writing.rs:261-269`,
-`crates/tinker-pdf-cos/src/edit/page_ops.rs:71-83`), and `sanitise` takes
-something out; `61adcde`'s `merge` is the same code, so the planning baseline
-can run the same command line. Every writing command takes `--font-policy` and
-subsets by default (`tools/tpdf/src/main.rs:48`, `:102-104`), so each names
-its policy: `keep` everywhere but subset-on-save, so that each figure times
-one pass. `--entropy` names a file of 48 fixed bytes, because a figure must
-not depend on `/dev/urandom`. The child is this repository's binary, built
-from the same checkout in the same run, so the helper's `SPAWNERS` row says it
-hosts this engine and adjudicates nothing.
+(`tools/tpdf/src/writing.rs`), where `rotate --by 0` reads and writes every
+page through `rotate_page` first, a walk of the page tree each (`writing.rs`,
+`crates/tinker-pdf-cos/src/edit/page_ops.rs`), and `sanitise` takes something
+out; `61adcde`'s `merge` is the same code, so the planning baseline can run
+the same command line. Every writing command takes `--font-policy` and subsets
+by default (`tools/tpdf/src/main.rs`), so each names its policy: `keep`
+everywhere but subset-on-save, so that each figure times one pass. `--entropy`
+names a file of 48 fixed bytes, because a figure must not depend on
+`/dev/urandom`. The child is this repository's binary, built from the same
+checkout in the same run, so the helper's `SPAWNERS` row says it hosts this
+engine and adjudicates nothing.
 
 #### `baseline.json`'s lists
 
@@ -1910,24 +1902,24 @@ column: a short operation by its `calls`, a long one by a smaller input.
 Tier P holds the deflate ratio level to 1.02 times the size level 6's
 parameters give each of the two inputs, exactly: a planning number, computed
 once by a reference deflate outside the engine and never measured again
-against a build (`docs/roadmap/P.md:96-97`, `:137-141`; ruling 17). They live
-in `benches/support/samples.rs` as `PAGE_LIKE_LEVEL_SIX` and
+against a build (`docs/roadmap/P.md`; ruling 17). They live in
+`benches/support/samples.rs` as `PAGE_LIKE_LEVEL_SIX` and
 `PHOTO_LIKE_LEVEL_SIX`, two `LevelSix` constants beside `page_like()` and
 `photo_like()`. Each holds the length of the raw RFC 1951 stream level 6's
-parameters give on its input — a 32 KiB window, memory level 8 and the
-default strategy, with no RFC 1950 wrapper, since `deflate`, the call the
-encode group times, writes none — and the length and SHA-256 of the bytes it
-was taken on, which each generator asserts of its own output.
-Not in `baseline.json`, which holds a machine's times and is read as such: a
-byte count is neither. Beside the generators, because a count is a fact about
-those bytes alone, and a generator changed under it would leave it describing
-other bytes — so the digest fails the generator first, and a moved digest is
-a bug in the change that moved the generator, never re-pinned: the count was
-computed once, on those bytes (ruling 17), so no change accounts for a move
-(ruling 24). `tests/level_six_counts.rs` reaches them by path
-and runs both generators under `cargo test`; P-04.4's `deflate_size.rs` reads
-them the same way. Nothing in the tree runs level 6: no first-party encoder
-has it, and an outside one may not decide a build (ruling 13).
+parameters give on its input — a 32 KiB window, memory level 8 and the default
+strategy, with no RFC 1950 wrapper, since `deflate`, the call the encode group
+times, writes none — and the length and SHA-256 of the bytes it was taken on,
+which each generator asserts of its own output. Not in `baseline.json`, which
+holds a machine's times and is read as such: a byte count is neither. Beside
+the generators, because a count is a fact about those bytes alone, and a
+generator changed under it would leave it describing other bytes — so the
+digest fails the generator first, and a moved digest is a bug in the change
+that moved the generator, never re-pinned: the count was computed once, on
+those bytes (ruling 17), so no change accounts for a move (ruling 24).
+`tests/level_six_counts.rs` reaches them by path and runs both generators
+under `cargo test`; P-04.4's `deflate_size.rs` reads them the same way.
+Nothing in the tree runs level 6: no first-party encoder has it, and an
+outside one may not decide a build (ruling 13).
 
 #### How the seven retire
 
@@ -2042,36 +2034,34 @@ Two spans, each read from `std::time::Instant` and printed in whole
 microseconds.
 
 - **Open-and-count**: `Document::open` on the bytes the file's read returned
-  (`tools/tpdf/src/main.rs:860`), the face provider attached (`:861-864`), the
-  authentication with the empty password or the sidecar's (`:866-872`), and
-  the first `page_count` (`:2629`), which walks the page tree
-  (`crates/tinker-pdf/src/lib.rs:1754-1756`). The read itself
-  (`tools/tpdf/src/main.rs:859`) is outside, since it measures the machine's
-  disk; so are `ladder_level` and the `/Producer` read between the open and
-  the count (`:2606`, `:2618`), and every line the record prints. A file that
-  does not open has no span: its failure is the pass rate's, and the time it
-  spent failing stays in `millis`.
-- **A page**: `page.render` at the run's dpi (`:2663-2666`, `:2685`), once for
-  every page the loop reaches (`:2670`). The lookup before it,
-  `doc.page(index)` (`:2671`), is outside: the walk to a page gathers
-  every leaf up to it (MS-01.4, above), so a document's lookups grow with the
-  square of its pages, and tier P's figures put every page's size over 10 000
-  generated pages at about 28.5 s (`open/every page's size, 10000 pages`, in
-  MS-04's table above); a span that held the lookup would make verapdf's
-  figures its 10 000-page fixture's lookups. The structure join on a tagged file
-  (`:2678`) and the progress line (`:2684`) are outside too.
+  (`tools/tpdf/src/main.rs`), the face provider attached, the authentication
+  with the empty password or the sidecar's, and the first `page_count`, which
+  walks the page tree (`crates/tinker-pdf/src/lib.rs`). The read itself
+  (`tools/tpdf/src/main.rs`) is outside, since it measures the machine's disk;
+  so are `ladder_level` and the `/Producer` read between the open and the
+  count, and every line the record prints. A file that does not open has no
+  span: its failure is the pass rate's, and the time it spent failing stays in
+  `millis`.
+- **A page**: `page.render` at the run's dpi, once for every page the loop
+  reaches. The lookup before it, `doc.page(index)`, is outside: the walk to a
+  page gathers every leaf up to it (MS-01.4, above), so a document's lookups
+  grow with the square of its pages, and tier P's figures put every page's
+  size over 10 000 generated pages at about 28.5 s
+  (`open/every page's size, 10000 pages`, in MS-04's table above); a span that
+  held the lookup would make verapdf's figures its 10 000-page fixture's
+  lookups. The structure join on a tagged file and the progress line are
+  outside too.
 
-Neither span reaches the strict pass or the metamorphic pass (`:2727-2729`),
-which rewrite the document and render page one again (`:2129`, `:2159`,
-`:2163`, `:2173`). A child the runner kills writes no complete record, and
-the runner keeps nothing of one but its producer
-(`xtask/src/runner.rs:459-485`), so a file that timed out or stalled has no
-times; it is the pass rate's regression, and the producer table names it
-(`xtask/src/report.rs:825`). Each child renders on one thread: the engine
-spawns none outside its tests (the only `thread::spawn` under `crates/*/src`
-are in `tinker-pdf-cos`'s test modules, `name.rs:305` and `store.rs:234`), and
-P-15's pool, when it lands, runs serially unless a caller asks for threads
-(`docs/roadmap/P.md:604`).
+Neither span reaches the strict pass or the metamorphic pass, which rewrite
+the document and render page one again. A child the runner kills writes no
+complete record, and the runner keeps nothing of one but its producer
+(`xtask/src/runner.rs`), so a file that timed out or stalled has no times; it
+is the pass rate's regression, and the producer table names it
+(`xtask/src/report.rs`). Each child renders on one thread: the engine spawns
+none outside its tests (the only `thread::spawn` under `crates/*/src` are in
+`tinker-pdf-cos`'s test modules, `name.rs` and `store.rs`), and P-15's pool,
+when it lands, runs serially unless a caller asks for threads
+(`docs/roadmap/P.md`).
 
 #### The figures
 
@@ -2087,9 +2077,9 @@ Every figure is a time once pages/s is read as its reciprocal, so every band
 reads one way: the run's figure may be at most (100 + band) % of the bar's.
 The two means stay a count and a sum, and every comparison is a
 cross-multiplication in `u128`, as every other axis in `ratchet.rs` is
-(`xtask/src/ratchet.rs:1-26`, `:432-439`). Every key is a whole number, which
-`json.rs` holds exactly below 2⁵³ (`xtask/src/json.rs:42-46`, `:105-107`), and the
-largest, a corpus's summed render time in microseconds, sits far below it.
+(`xtask/src/ratchet.rs`). Every key is a whole number, which `json.rs` holds
+exactly below 2⁵³ (`xtask/src/json.rs`), and the largest, a corpus's summed
+render time in microseconds, sits far below it.
 
 **Over pages, not files**, because a page is what a reader waits on; it makes
 a corpus's percentiles its long documents': most of verapdf's pages are one
@@ -2103,20 +2093,19 @@ which is where the tail is read.
 #### A child a logical CPU, and what a pass of its own would cost
 
 `corpus-run` runs one child a logical CPU unless told otherwise
-(`xtask/src/corpus.rs:197`, `:678-706`), and a bar's run never tells it: four
-on a machine of four logical CPUs. A span is wall time, so a page's includes
-what its neighbours cost it — shared caches, memory bandwidth, and a core where
-two logical CPUs share one — and seldom a wait for a CPU: single-threaded
+(`xtask/src/corpus.rs`), and a bar's run never tells it: four on a machine of
+four logical CPUs. A span is wall time, so a page's includes what its
+neighbours cost it — shared caches, memory bandwidth, and a core where two
+logical CPUs share one — and seldom a wait for a CPU: single-threaded
 children, one a logical CPU, do not outnumber the machine's logical CPUs, and
-the runner's own worker threads sleep between polls
-(`xtask/src/runner.rs:451`). That cost has
-two parts. One is systematic, every child somewhat slower than it would run
-alone, and a bar measured at the same job count carries it inside its figures;
-the bar holds that constant by refusing times from a run at another job count.
-The other varies with which files share the machine with which, and the five
-runs' spread measures it. It sits under what a host does from one run to the
-next (`docs/verification.md`, "The named machine is `ubuntu-latest`"), which
-every band has to absorb anyway.
+the runner's own worker threads sleep between polls (`xtask/src/runner.rs`).
+That cost has two parts. One is systematic, every child somewhat slower than
+it would run alone, and a bar measured at the same job count carries it inside
+its figures; the bar holds that constant by refusing times from a run at
+another job count. The other varies with which files share the machine with
+which, and the five runs' spread measures it. It sits under what a host does
+from one run to the next (`docs/verification.md`, "The named machine is
+`ubuntu-latest`"), which every band has to absorb anyway.
 
 **So the times come from the shared run**: each bar's own `corpus-run`, at the
 job count it runs at. Its cost is two clock reads and one record line a page,
@@ -2127,40 +2116,35 @@ it does not buy enough of the smaller term to be worth that.
 
 #### The record, the report and the bar
 
-**The record** is version 7. After `pages`, a file that
-opened prints `time open <micros>`: `Document::open` on bytes already read,
-the faces, the authentication and the first `page_count`. The read, which
-times the machine's disk rather than the engine, is outside it, and so are the
-ladder, the producer and the lines printed between them
-(`tools/tpdf/src/main.rs:2613-2623`, `:2671-2675`). After each page's render
-it prints `time page <n> <micros>`, the render alone, n counted from 1 as the
-progress line counts (`:2729-2738`). The page's lookup is outside that span:
-the walk to page n gathers every leaf before it
-(`crates/tinker-pdf-cos/src/pages.rs:486-498`), so over a long document the
-lookups grow with the square of its pages. `time` is its own key; `page` is
-the progress line's, which the runner never reads (`:2725-2728`).
-Version 7 rather than a quiet new key, for `peak`'s reason
-(`xtask/src/runner.rs:604-617`): the time figures are made from the spans, so
-a version-6 child read as version 7 would be a corpus whose files timed
-nothing rather than a `tpdf` nobody rebuilt, and the handshake exists to name
-the second (`xtask/src/corpus.rs:799-844`). The runner keeps a file's open
-span as an `Option` and its page spans as a list of page and microseconds
-(`xtask/src/runner.rs:131-151`, `:222-229`), and drops a line that does not
-parse, or that names a page outside 1 to `pages`, rather than reading it as
-zero (`:690-703`, `:818-821`).
+**The record** is version 7. After `pages`, a file that opened prints
+`time open <micros>`: `Document::open` on bytes already read, the faces, the
+authentication and the first `page_count`. The read, which times the machine's
+disk rather than the engine, is outside it, and so are the ladder, the
+producer and the lines printed between them (`tools/tpdf/src/main.rs`). After
+each page's render it prints `time page <n> <micros>`, the render alone, n
+counted from 1 as the progress line counts. The page's lookup is outside that
+span: the walk to page n gathers every leaf before it
+(`crates/tinker-pdf-cos/src/pages.rs`), so over a long document the lookups
+grow with the square of its pages. `time` is its own key; `page` is the
+progress line's, which the runner never reads. Version 7 rather than a quiet
+new key, for `peak`'s reason (`xtask/src/runner.rs`): the time figures are
+made from the spans, so a version-6 child read as version 7 would be a corpus
+whose files timed nothing rather than a `tpdf` nobody rebuilt, and the
+handshake exists to name the second (`xtask/src/corpus.rs`). The runner keeps
+a file's open span as an `Option` and its page spans as a list of page and
+microseconds (`xtask/src/runner.rs`), and drops a line that does not parse, or
+that names a page outside 1 to `pages`, rather than reading it as zero.
 
 **The report** carries, per file, `open_micros`, `render_micros` (its pages'
 sum) and `slowest_page` (`{ "page", "micros" }`), each absent where there was
-nothing to time; per corpus, in its `summary` (`xtask/src/report.rs:541-591`),
-`time` — `files`, `open_micros`, `pages`, `render_micros`, `p50_micros`,
-`p95_micros` and `p99_micros` — and `slowest`, the ten slowest; `jobs` in its
-`settings` (`:331-356`, `:525-539`); and a `host` beside them,
-`/proc/cpuinfo`'s first model name and the logical CPU count, absent off
-Linux, so that a figure that moved with the host is attributed rather than
-banded. Its summary lines
-(`xtask/src/report.rs:704-806`) carry a `time` line per corpus — pages/s at the
-dpi, the latency and the three percentiles — and one for the run,
-`time   N pages timed   M files opened`.
+nothing to time; per corpus, in its `summary` (`xtask/src/report.rs`), `time`
+— `files`, `open_micros`, `pages`, `render_micros`, `p50_micros`, `p95_micros`
+and `p99_micros` — and `slowest`, the ten slowest; `jobs` in its `settings`;
+and a `host` beside them, `/proc/cpuinfo`'s first model name and the logical
+CPU count, absent off Linux, so that a figure that moved with the host is
+attributed rather than banded. Its summary lines carry a `time` line per
+corpus — pages/s at the dpi, the latency and the three percentiles — and one
+for the run, `time   N pages timed   M files opened`.
 
 **The bar** carries `time_runs` at its top and `time` and `slowest` in each
 corpus, and `jobs` but no `host` in its `settings`; each run's per-corpus
@@ -2194,27 +2178,25 @@ rule below, so none is typed by hand.
   fails the run alone. It refuses the times of a run at another dpi or job
   count than `time_runs`', and those of a corpus whose file count is not
   `time.total`, as it refuses a run under another `--fonts`
-  (`xtask/src/ratchet.rs:483-490`): each is a different measurement. A run
-  that timed fewer files or pages in a corpus than the fewest of the five
-  fails, as a peak over fewer children does (`:821-830`). A figure faster
-  than the five's fastest is a note, not an improvement, because one run
-  measures no band. A bar with no `time_runs` is an improvement, new with no
-  recorded band, and `SCHEMA` stays 2, as it does for `peak`
-  (`xtask/src/report.rs:23`, `xtask/src/ratchet.rs:82-90`).
-- **`--record`** writes every other axis from its run
-  (`xtask/src/corpus.rs:523-557`), and the run's ten slowest; it carries
-  `time_runs` and each corpus's `time` over from the committed bar unchanged,
-  and never writes a time figure from one run (`ratchet::carry_times`). A
-  figure from one run would ratchet the bar onto whichever host that run
-  was made on, and the next run on another host would fail on the
-  machine rather than on the code. A committed bar that does not read as JSON
-  is refused rather than overwritten, since overwriting it would drop the five
-  runs' figures.
+  (`xtask/src/ratchet.rs`): each is a different measurement. A run that timed
+  fewer files or pages in a corpus than the fewest of the five fails, as a
+  peak over fewer children does. A figure faster than the five's fastest is a
+  note, not an improvement, because one run measures no band. A bar with no
+  `time_runs` is an improvement, new with no recorded band, and `SCHEMA` stays
+  2, as it does for `peak` (`xtask/src/report.rs`, `xtask/src/ratchet.rs`).
+- **`--record`** writes every other axis from its run (`xtask/src/corpus.rs`),
+  and the run's ten slowest; it carries `time_runs` and each corpus's `time`
+  over from the committed bar unchanged, and never writes a time figure from
+  one run (`ratchet::carry_times`). A figure from one run would ratchet the
+  bar onto whichever host that run was made on, and the next run on another
+  host would fail on the machine rather than on the code. A committed bar that
+  does not read as JSON is refused rather than overwritten, since overwriting
+  it would drop the five runs' figures.
 - **`ratchet::parse`** refuses a time block of other than five runs, or whose
   runs do not match `dispatches`, or that sits in a bar with no `time_runs`; a
   run with more files than `total`; and a zero figure over files or pages that
   were timed, a band nothing can sit under, as it refuses a peak of zero bytes
-  (`xtask/src/ratchet.rs:1246-1251`).
+  (`xtask/src/ratchet.rs`).
 
 #### The band rule over five runs
 
@@ -2256,14 +2238,14 @@ counts, which no host moves.
 Per corpus, the ten files whose spans sum the most — open-and-count and every
 page — slowest first, ties by path, each with its corpus, its path, its pages
 timed and its sum, under its `/Producer` as the record states it
-(`xtask/src/runner.rs:159-168`; `(none stated)` is a producer,
-`tools/tpdf/src/main.rs:2618-2627`). The table is `producer_table`'s shape,
-with its escaping of a producer's pipe (`xtask/src/report.rs:825`, `:867`),
-printed after it on every run (`xtask/src/corpus.rs:505-510`), in each
-corpus's report summary, and in the bar as `slowest`; nothing compares it. A
-file with no spans is not ranked, so a file the runner killed is in the
-producer table instead. Ranking by a file's sum favours long documents; the
-report's `slowest_page` names the page that cost a file most.
+(`xtask/src/runner.rs`; `(none stated)` is a producer,
+`tools/tpdf/src/main.rs`). The table is `producer_table`'s shape, with its
+escaping of a producer's pipe (`xtask/src/report.rs`), printed after it on
+every run (`xtask/src/corpus.rs`), in each corpus's report summary, and in the
+bar as `slowest`; nothing compares it. A file with no spans is not ranked, so
+a file the runner killed is in the producer table instead. Ranking by a file's
+sum favours long documents; the report's `slowest_page` names the page that
+cost a file most.
 
 ### Risks
 
@@ -4010,8 +3992,8 @@ work again: it collects the page's lines, folds every glyph's text into a
 `String` of its own and joins them, computes the joined line's UAX #29
 boundaries for a whole-word search, runs `str::find` from each restart, and
 maps each hit back to its glyphs by walking the line from its start
-(`crates/tinker-pdf-content/src/text.rs:281`,
-`crates/tinker-pdf-content/src/search.rs:108`). This section decides where a
+(`crates/tinker-pdf-content/src/text.rs`,
+`crates/tinker-pdf-content/src/search.rs`). This section decides where a
 `TextPage` keeps the folded forms and the tables that map them back, when a
 form is built, how kept forms follow the blocks they were folded from, the
 boundaries kept beside them, the matcher that reads them, and the counted door
@@ -4103,11 +4085,10 @@ that fold folds nothing but its needle.
 A form is a function of the blocks' glyph texts, so it is right only while the
 blocks are the ones it was folded from. Today `blocks` is a public field, and
 it is written after extraction: the facade puts a page into logical order in
-place (`crates/tinker-pdf/src/text_order.rs:211`), places each `/ActualText`
-span's text, dropping its glyphs from every line after the first and lines
-and blocks left empty (`:256`, `:278`), and any caller may edit it. A form
-kept beside a field anyone can write is stale the moment someone does, and
-nothing could tell.
+place (`crates/tinker-pdf/src/text_order.rs`), places each `/ActualText`
+span's text, dropping its glyphs from every line after the first and lines and
+blocks left empty, and any caller may edit it. A form kept beside a field
+anyone can write is stale the moment someone does, and nothing could tell.
 
 So **`blocks` goes behind accessors**, and the one way to change the blocks
 drops the forms first:
@@ -4127,10 +4108,10 @@ caller sees the page.
 **The API change.** A `TextPage { … }` literal and a read or write of
 `page.blocks` stop compiling, and become `TextPage::new(…)`, `page.blocks()`
 and `page.blocks_mut()`. In the tree that is the content crate's own
-`TextDevice::finish` (`text.rs:523`) and its serialiser's tests; the facade's
+`TextDevice::finish` (`text.rs`) and its serialiser's tests; the facade's
 logical order, `/ActualText` placement, reading order, tables, word boxes,
-Markdown and EPUB paths, which read the blocks or reorder them; and the tests that
-build a page by literal, `text_serialize.rs:152` and `text_allocations.rs:62`
+Markdown and EPUB paths, which read the blocks or reorder them; and the tests
+that build a page by literal, `text_serialize.rs` and `text_allocations.rs`
 among them. The C ABI and the bindings read no field of a `TextPage` — they
 carry text across as the structured JSON — so nothing outside Rust moves. The
 workspace is at 0.0.1 and SU-18 has fixed no stability yet, so the change

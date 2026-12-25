@@ -68,15 +68,15 @@ The crate graph decides it, through three constraints that are each
 enforced:
 
 1. A `tinker-pdf-cos` test cannot reach the facade. `cargo xtask dag` holds
-   every crate to `ALLOWED` (`xtask/src/main.rs:783`), and
+   every crate to `ALLOWED` (`xtask/src/main.rs`), and
    `internal_dependencies` counts a dev-dependency as an edge
-   (`xtask/src/version.rs:373-382`), so the cos crate may not take
-   `tinker-pdf` even for its tests — and the profile validators are the
-   facade's (`crates/tinker-pdf/src/lib.rs:2093-2190`).
+   (`xtask/src/version.rs`), so the cos crate may not take `tinker-pdf` even
+   for its tests — and the profile validators are the facade's
+   (`crates/tinker-pdf/src/lib.rs`).
 2. The C ABI and the CLI reach the facade and nothing under it:
-   `("tinker-pdf-ffi", &["tinker-pdf"])` (`xtask/src/main.rs:954`) and
-   `TOOLS` (`xtask/src/main.rs:983`), ruling 11. Their test modules can name
-   `tinker_pdf` and not `tinker_pdf_cos`.
+   `("tinker-pdf-ffi", &["tinker-pdf"])` (`xtask/src/main.rs`) and `TOOLS`,
+   ruling 11. Their test modules can name `tinker_pdf` and not
+   `tinker_pdf_cos`.
 3. A crate's own `src` test modules cannot name the crate they are in:
    inside `tinker-pdf-cos`, `tinker_pdf_cos::` does not resolve, and inside
    the facade, `tinker_pdf::` does not.
@@ -151,39 +151,37 @@ A `#[cfg(test)]` declaration of the helper's file makes no unit of it:
 declared.
 
 A packaged crate's tests therefore name a file outside the package. That is
-already so — `crates/tinker-pdf/tests/pubsec_write.rs:39` takes
+already so — `crates/tinker-pdf/tests/pubsec_write.rs` takes
 `testdata/simple-text.pdf` by `include_bytes!` — and publishing builds the
 library, not its tests.
 
 ### The two readings are one strict implementation
 
 The cos reading opens with `CosDocument::open` and calls
-`tinker_pdf_cos::validate` (`crates/tinker-pdf-cos/src/validate.rs:772`).
-The facade reading opens with `Document::open` and calls
-`Document::validate`, which is `tinker_pdf_cos::validate` over the
-document's `inner` (`crates/tinker-pdf/src/lib.rs:1748-1750`), and `inner`
-is `CosDocument::open(bytes)` whenever the bytes are read as a PDF
-(`lib.rs:1491`). `Document::open` converts what it does not read as one — a
-container signature at a fixed position (`lib.rs:1466-1470`), a standalone
-SVG, image, HTML or FB2 file (`lib.rs:1477-1489`) — and `standalone::sniff`
-answers `None` for any bytes whose header window holds `%PDF-`
-(`crates/tinker-pdf/src/standalone.rs:184-191`). The facade reading fails a
-document whose `Document::archive()` (`lib.rs:1673`) is `Some`, so it
-validates the bytes it was handed, read as a PDF, or nothing. One function
-over one parse, in every tree.
+`tinker_pdf_cos::validate` (`crates/tinker-pdf-cos/src/validate.rs`). The
+facade reading opens with `Document::open` and calls `Document::validate`,
+which is `tinker_pdf_cos::validate` over the document's `inner`
+(`crates/tinker-pdf/src/lib.rs`), and `inner` is `CosDocument::open(bytes)`
+whenever the bytes are read as a PDF. `Document::open` converts what it does
+not read as one — a container signature at a fixed position, a standalone
+SVG, image, HTML or FB2 file — and `standalone::sniff` answers `None` for
+any bytes whose header window holds `%PDF-`
+(`crates/tinker-pdf/src/standalone.rs`). The facade reading fails a document
+whose `Document::archive()` (`lib.rs`) is `Some`, so it validates the bytes
+it was handed, read as a PDF, or nothing. One function over one parse, in
+every tree.
 
 ### Opening, and a locked document
 
 A door takes the bytes with a label, or `Locked { bytes, key }`, where `key`
 is `Key::Password` or `Key::Recipient` — the two ways a document is opened
 (`CosDocument::authenticate` and `authenticate_with_recipient`,
-`crates/tinker-pdf-cos/src/doc.rs:1211` and `:1236`, and the facade's at
-`lib.rs:1785` and `:2028`). `validate` wants an authenticated document,
-because a stream it cannot decrypt reads as one that does not decode
-(`validate.rs:765-772`). An encrypted document handed over with no key is
-tried with the empty user password, which `Document::open` leaves untried
-on purpose (`lib.rs:1806-1810`); if that fails, the door fails and says the
-key is missing. Bytes that do not open fail the
+`crates/tinker-pdf-cos/src/doc.rs`, and the facade's at `lib.rs`).
+`validate` wants an authenticated document, because a stream it cannot
+decrypt reads as one that does not decode (`validate.rs`). An encrypted
+document handed over with no key is tried with the empty user password,
+which `Document::open` leaves untried on purpose (`lib.rs`); if that fails,
+the door fails and says the key is missing. Bytes that do not open fail the
 door. A door never changes what it is handed: it opens its own copy, so no
 fingerprint and no pinned page moves when a test starts calling it.
 
@@ -199,9 +197,9 @@ Each verdict's findings become items as follows.
 
 A repair is classed by the warning it repaired, not by the phase of the
 reading that met it. `validate` reports each warning's label once
-(`seen_repairs`, `crates/tinker-pdf-cos/src/validate.rs:866`), in the first
-of three phases that meets it: the open, as `Repaired`; an object re-parsed
-at its entry's offset, as `ObjectRepaired`; or reading on, as
+(`seen_repairs`, `crates/tinker-pdf-cos/src/validate.rs`), in the first of
+three phases that meets it: the open, as `Repaired`; an object re-parsed at
+its entry's offset, as `ObjectRepaired`; or reading on, as
 `RepairedWhileReading`. Which phase meets a warning first depends on what
 the reader read before it, and a rewrite changes that — damage a rewrite
 copies through can be met at open in its input and while reading in its
@@ -215,12 +213,12 @@ phase.
 **`authored(label, bytes)`** — a document this engine wrote from nothing it
 did not write: built by `DocumentBuilder`, synthesised by a conversion, or
 saved from an input that was itself held as authored. Every verdict is
-empty. For the strict verdict that includes having opened on `Trust` with
-no repair, because the ladder and every repair the reader performed are the
+empty. For the strict verdict that includes having opened on `Trust` with no
+repair, because the ladder and every repair the reader performed are the
 validator's first rules (`DefectKind::OpenedLenient`, `Repaired` and
 `RepairedWhileReading`); the two leniencies `validate` does not count — a
-DCT stream left encoded, and a predefined CMap this build did not compile
-in — are its own call (`is_a_defect`, `validate.rs:852`).
+DCT stream left encoded, and a predefined CMap this build did not compile in
+— are its own call (`is_a_defect`, `validate.rs`).
 
 **`rewritten(label, input, output)`** — a save of an input this engine did
 not write: a committed fixture, a corpus file, a hand-built or damaged file.
@@ -235,8 +233,8 @@ own key.
   Owned items are then held to no more of each class than the input's, and
   to none at or past the input's length: the appended section, its objects
   and its trailer are the writer's. The trailer rules read the newest
-  section and carry no offset (`validate.rs:1346-1406`), so a trailer
-  defect the input did not have is a class it did not have, and fails.
+  section and carry no offset (`validate.rs`), so a trailer defect the input
+  did not have is a class it did not have, and fails.
 - An input with no section has no trailer of its own for those rules, and
   one of them reads it all the same: whether the root its document reads,
   through the trailer the repair scanner found, is a catalog — the
@@ -250,15 +248,15 @@ own key.
   (*A copy owes what its source owes*, below): its semantics findings are
   counted as its source's.
 
-Classes rather than findings, because a rewrite renumbers: a defect's
-object and offset move, and so do the kinds that carry a number
+Classes rather than findings, because a rewrite renumbers: a defect's object
+and offset move, and so do the kinds that carry a number
 (`PageParentWrong { found }`, `ObjStmNumberMismatch { container, .. }`),
 while a kind's label does not. It is the corpus report's own unit
-(`kind_counts`, `validate.rs:758`), but for a repair, which a rewrite can
-also move from one phase of the reading to another and which is classed by
-its warning. With a clean input, no more than nothing is nothing:
-`rewritten` is then `authored`, so choosing it cannot loosen a test whose
-input is this engine's.
+(`kind_counts`, `validate.rs`), but for a repair, which a rewrite can also
+move from one phase of the reading to another and which is classed by its
+warning. With a clean input, no more than nothing is nothing: `rewritten` is
+then `authored`, so choosing it cannot loosen a test whose input is this
+engine's.
 
 #### A copy owes what its source owes
 
@@ -335,50 +333,49 @@ its claim whatever groups it is asked for, and the helper takes the claim
 from the verdict it holds — one reading, the one the findings come from.
 
 - **PDF/A.** `validate_counting` reads the claim before any rule runs
-  (`crates/tinker-pdf/src/pdfa.rs:2274-2282`), through `flavour_of`
-  (`pdfa.rs:2336`). A document claims PDF/A unless its verdict's `flavour`
-  is `None` and the verdict holds `FindingKind::MetadataMissing` or
-  `FindingKind::NoFlavourClaimed` (`pdfa.rs:1219`, `:1221`): no packet, or a
-  packet that names no part. A `pdfaid:part` naming no part ISO 19005
-  defines is a claim and a finding (`PartUnknown`), and the door fails it.
-  The rule is written as the absence of a claim so that a malformed-claim
-  kind added later is held rather than passed.
-- **PDF/UA.** `claim_of` (`crates/tinker-pdf/src/pdfua.rs:878`) reports
-  `PdfUaIdentifierMissing` when the packet carries no `pdfuaid:part`
-  (`pdfua.rs:907-913`). A document claims PDF/UA unless its verdict holds
-  that finding; `PdfUaPartUnknown` is a claim, held and failed.
+  (`crates/tinker-pdf/src/pdfa.rs`), through `flavour_of`. A document claims
+  PDF/A unless its verdict's `flavour` is `None` and the verdict holds
+  `FindingKind::MetadataMissing` or `FindingKind::NoFlavourClaimed`: no
+  packet, or a packet that names no part. A `pdfaid:part` naming no part ISO
+  19005 defines is a claim and a finding (`PartUnknown`), and the door fails
+  it. The rule is written as the absence of a claim so that a
+  malformed-claim kind added later is held rather than passed.
+- **PDF/UA.** `claim_of` (`crates/tinker-pdf/src/pdfua.rs`) reports
+  `PdfUaIdentifierMissing` when the packet carries no `pdfuaid:part`. A
+  document claims PDF/UA unless its verdict holds that finding;
+  `PdfUaPartUnknown` is a claim, held and failed.
 - **PDF/X.** `GTS_PDFXVersion` in `/Info`, as a text string
-  (`crates/tinker-pdf/src/pdfx.rs:947`): the verdict's `claim` is `Some`, or
-  the document claims nothing. A value that is not a string is no claim, as
-  the validator reads it.
+  (`crates/tinker-pdf/src/pdfx.rs`): the verdict's `claim` is `Some`, or the
+  document claims nothing. A value that is not a string is no claim, as the
+  validator reads it.
 
 Held within the implemented coverage: `validate_pdfa`, `validate_pdfua` and
 `validate_pdfx` run every group this build has rules for
 (`PdfACoverage::IMPLEMENTED` and its two counterparts), and the door holds
 their `findings`. It never fails on what the build does not decide — PDF/A's
 staged rules, PDF/UA's and PDF/X's `abstained`, a claimed PDF/X level that
-`XFlavour::is_validated` (`pdfx.rs:140`) does not run — and prints them only
+`XFlavour::is_validated` (`pdfx.rs`) does not run — and prints them only
 beside a failure. A claimed level no rule runs under is held to nothing.
 
 The cos reading cannot run these validators, and it does not pass what it
 cannot hold. It refuses a document it is asked to hold that might claim a
 profile, by a test that over-reads every claim the facade's readers make:
 the catalog's decoded `/Metadata` packet (`tinker_pdf_cos::xmp_metadata`,
-`crates/tinker-pdf-cos/src/outline.rs:626`) containing `pdfaid`, `pdfuaid`
-or either identification namespace (`www.aiim.org/pdfa/ns/id/`,
-`www.aiim.org/pdfua/ns/id/`), in ASCII or in UTF-16 of either byte order;
-or a `/GTS_PDFXVersion` key in `/Info`, whatever its value. The refusal
-decides nothing about the document: it is the cos reading declining to
-vouch for what it cannot hold. It names the facade tree, and it costs a test
-a move, never a pass. The archival writer (`DocumentBuilder::archival` and
-`finish_archival`, `crates/tinker-pdf-cos/src/build.rs:9183` and `:9219`) is
-the cos crate's, and a test that finishes an archival document lives in the
-facade tree, as `pdfa_writer.rs` does.
+`crates/tinker-pdf-cos/src/outline.rs`) containing `pdfaid`, `pdfuaid` or
+either identification namespace (`www.aiim.org/pdfa/ns/id/`,
+`www.aiim.org/pdfua/ns/id/`), in ASCII or in UTF-16 of either byte order; or
+a `/GTS_PDFXVersion` key in `/Info`, whatever its value. The refusal decides
+nothing about the document: it is the cos reading declining to vouch for
+what it cannot hold. It names the facade tree, and it costs a test a move,
+never a pass. The archival writer (`DocumentBuilder::archival` and
+`finish_archival`, `crates/tinker-pdf-cos/src/build.rs`) is the cos crate's,
+and a test that finishes an archival document lives in the facade tree, as
+`pdfa_writer.rs` does.
 
 ### What `cargo xtask written` counts
 
 `xtask/src/written.rs`, run by `cargo xtask check`, the twelfth of the
-checks its count in `USAGE` names (`xtask/src/main.rs:50`).
+checks its count in `USAGE` names (`xtask/src/main.rs`).
 
 **The units**, each judged on its own text:
 
@@ -406,12 +403,12 @@ A `#[cfg(test)]` item that is not a module — a counter, a helper function —
 is not a unit, nothing under `xtask/`, `fuzz/`, `bindings/`, `benches/` or
 `examples/` is a unit of its own, and no doc comment is read.
 
-**Reading a unit.** Comments are dropped before matching, as
-`check_oracles` drops them (`xtask/src/main.rs:1301-1306`), but by a lexer
-that knows string and character literals: `line.split("//")` cuts a line
-at the `//` of a URL inside a literal, and an inline module's extent needs
-its braces counted outside literals. A writer named in a comment or inside
-a literal is not a write.
+**Reading a unit.** Comments are dropped before matching, as `check_oracles`
+drops them (`xtask/src/main.rs`), but by a lexer that knows string and
+character literals: `line.split("//")` cuts a line at the `//` of a URL
+inside a literal, and an inline module's extent needs its braces counted
+outside literals. A writer named in a comment or inside a literal is not a
+write.
 
 **What counts as a write.** A unit writes when its code names a writer
 entry point:
@@ -426,39 +423,36 @@ entry point:
 | the CLI | a writing command of `tools/tpdf/src/writing.rs` — `create`, `merge`, `convert`, `split`, `collate`, `rotate`, `encrypt`, `decrypt`, `attach`, `stamp`, `overlay`, `impose`, `sanitise`, `clean`, `repair`, `outline_text`, `recolour`, `trim`, `optimise`, `header_footer`, `bates`, `watermark` — called through `writing::`, or as a free call, not a method of the same name, from the test module of a file that defines them |
 | a conversion | `open_markdown`, `.archive()`, or a conversion fixture module — `epub_support`, `xps_support`, `cbz_support` — in a unit that names `Document` |
 
-The entry points are the public functions that hand back a document's
-bytes: `DocumentBuilder::finish`, `finish_reporting` and `finish_archival`
-(`crates/tinker-pdf-cos/src/build.rs:8322`, `:8335`, `:9219`);
-`DocumentEditor::save` and `save_sealed`
-(`crates/tinker-pdf-cos/src/edit/save.rs:265`, `:297`); `save_signed` and
-`save_timestamped` (`crates/tinker-pdf-cos/src/edit/signing.rs:38`, `:97`);
-`tinker_pdf::write::save` (`crates/tinker-pdf/src/write.rs:351`);
+The entry points are the public functions that hand back a document's bytes:
+`DocumentBuilder::finish`, `finish_reporting` and `finish_archival`
+(`crates/tinker-pdf-cos/src/build.rs`); `DocumentEditor::save` and
+`save_sealed` (`crates/tinker-pdf-cos/src/edit/save.rs`); `save_signed` and
+`save_timestamped` (`crates/tinker-pdf-cos/src/edit/signing.rs`);
+`tinker_pdf::write::save` (`crates/tinker-pdf/src/write.rs`);
 `write::incremental_update` and `linearize::linearize`
 (`crates/tinker-pdf-cos/src/write/update.rs`,
 `crates/tinker-pdf-cos/src/linearize.rs`); `tpdf_editor_save` and
-`tpdf_builder_finish` (`crates/tinker-pdf-ffi/src/lib.rs:2822`, `:4537`);
-and the CLI's commands, which all write through `write_saved`
-(`tools/tpdf/src/writing.rs:556`). The pairings keep a name that is not a
-writer from counting: `corrupt.rs`'s hand-built `b.finish("/Root 1 0 R")`
-(`crates/tinker-pdf-cos/tests/corrupt.rs:152`) and a digest's `.finish()`
-sit in units that name no `DocumentBuilder`. A conversion writes inside
+`tpdf_builder_finish` (`crates/tinker-pdf-ffi/src/lib.rs`); and the CLI's
+commands, which all write through `write_saved`
+(`tools/tpdf/src/writing.rs`). The pairings keep a name that is not a writer
+from counting: `corrupt.rs`'s hand-built `b.finish("/Root 1 0 R")`
+(`crates/tinker-pdf-cos/tests/corrupt.rs`) and a digest's `.finish()` sit in
+units that name no `DocumentBuilder`. A conversion writes inside
 `Document::open`, a name every reading test shares, so a conversion is
-recognised by what only a conversion test names: Markdown's own entry
-point (`Document::open_markdown`, `lib.rs:1535`), the synthesised document's
-report, and the modules that build EPUB, XPS and comic containers.
-`.archive()` is also the name of the XPS and EPUB package readers' accessor
-for their ZIP (`crates/tinker-pdf/src/xps/opc.rs:855`,
-`crates/tinker-pdf/src/epub/ocf.rs:798`), which only a conversion's own
-tests reach. A fixture module counts beside the `Document` a conversion
-opens its container as: a unit that takes one for its parts — a stylesheet
-a book holds, a layout of markup — and names no `Document` converts
-nothing. A fixture module that converts on its tests' behalf and reads the
-report holds what it converts itself, as `epub_support`'s `todays_answer`
-does, through the facade reading it takes by `#[path]`, and so does a
-support module that builds documents for its tests, as `render_support`
-does.
-`DocumentBuilder::from_html` hands back a builder and is counted by the
-builder row.
+recognised by what only a conversion test names: Markdown's own entry point
+(`Document::open_markdown`, `lib.rs`), the synthesised document's report,
+and the modules that build EPUB, XPS and comic containers. `.archive()` is
+also the name of the XPS and EPUB package readers' accessor for their ZIP
+(`crates/tinker-pdf/src/xps/opc.rs`, `crates/tinker-pdf/src/epub/ocf.rs`),
+which only a conversion's own tests reach. A fixture module counts beside
+the `Document` a conversion opens its container as: a unit that takes one
+for its parts — a stylesheet a book holds, a layout of markup — and names no
+`Document` converts nothing. A fixture module that converts on its tests'
+behalf and reads the report holds what it converts itself, as
+`epub_support`'s `todays_answer` does, through the facade reading it takes
+by `#[path]`, and so does a support module that builds documents for its
+tests, as `render_support` does. `DocumentBuilder::from_html` hands back a
+builder and is counted by the builder row.
 
 **What counts as calling the helper.** The unit names `written_support` —
 in a `mod`, a `use` or a `#[path]` — and calls a door, through it or
@@ -491,7 +485,7 @@ it in those two readings and nowhere else:
 
 - each reading runs it at the document's declared version: the later of the
   header's and the catalog's `/Version`, as `outline::version_string` reads
-  it (`crates/tinker-pdf-cos/src/outline.rs:295`) and `Document::pdf_version`
+  it (`crates/tinker-pdf-cos/src/outline.rs`) and `Document::pdf_version`
   returns it — the version read the way the engine already reads it;
 - its findings become a third verdict of items, not owned, whose class is
   the finding's kind and its object path and whose exact key is the kind.
@@ -532,14 +526,15 @@ path is outside the agreement.
    `crates/tinker-pdf/tests/written_helper.rs` (new) —
    `an_undamaged_written_document_passes` (a built document, its full
    rewrite, its incremental save, its linearized save and its encrypted save
-   with the key, each `authored`); `one_injected_structure_defect_fails_by_name`
-   (a cross-reference offset moved: `authored` fails naming the defect);
+   with the key, each `authored`);
+   `one_injected_structure_defect_fails_by_name` (a cross-reference offset
+   moved: `authored` fails naming the defect);
    `a_claimed_profile_with_a_finding_fails` (a PDF/A claim over an
    unembedded font — a plain builder's page draws a standard font and
-   `DocumentEditor::set_xmp_metadata`, `crates/tinker-pdf-cos/src/edit/metadata.rs:166`,
-   adds the claim, since the archival builder refuses the font at the call
-   — fails the facade reading naming the font finding, and the twin without
-   the claim passes);
+   `DocumentEditor::set_xmp_metadata`,
+   `crates/tinker-pdf-cos/src/edit/metadata.rs`, adds the claim, since the
+   archival builder refuses the font at the call — fails the facade reading
+   naming the font finding, and the twin without the claim passes);
    `the_expected_defects_form_passes_only_on_exactly_those_defects` (the
    moved offset with its exact defects passes; one fewer, one more, or one
    field wrong fails); and three of this design's —
@@ -548,9 +543,9 @@ path is outside the agreement.
    `/Subtype` — rewritten in full and incrementally, passes `rewritten` and
    fails `authored` naming `annot-subtype-missing`; a rewrite that adds a
    defect fails naming it; an incremental save damaged past the input's last
-   byte fails), `the_two_readings_give_one_strict_verdict` (the
-   cos reading, taken by `#[path]`, and the facade reading give the same
-   items for the same bytes, damaged and not), and
+   byte fails), `the_two_readings_give_one_strict_verdict` (the cos reading,
+   taken by `#[path]`, and the facade reading give the same items for the
+   same bytes, damaged and not), and
    `the_cos_reading_refuses_a_profile_claim` (documents claiming PDF/A and
    PDF/X fail the cos reading naming the facade tree, and their twins
    without the claim pass).
@@ -593,11 +588,10 @@ path is outside the agreement.
    commands, with no unit under `crates/tinker-pdf` left pending.
 7. **K-03.8, the cos crate, the C ABI and the CLI.** The cos crate's tests
    and `src` modules, `strict_validator.rs` through `expecting` in place of
-   its `verdict` and `refused` (`strict_validator.rs:121`, `:133`); the C
-   ABI's `src` test modules, their `validate().is_empty()` checks gone; the
-   CLI's test modules, their `assert_clean` gone;
-   `PENDING` emptied and deleted; `README.md` and `docs/verification.md` say
-   the rule holds by test. Exit: `written.rs`'s
+   its `verdict` and `refused`; the C ABI's `src` test modules, their
+   `validate().is_empty()` checks gone; the CLI's test modules, their
+   `assert_clean` gone; `PENDING` emptied and deleted; `README.md` and
+   `docs/verification.md` say the rule holds by test. Exit: `written.rs`'s
    `a_new_writing_test_without_the_helper_fails`; `cargo xtask check`;
    `cargo test --workspace`; and `cargo test -p tinker-pdf-cos` and
    `-p tinker-pdf` with `--no-default-features`.

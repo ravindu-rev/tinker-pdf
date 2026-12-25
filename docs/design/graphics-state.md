@@ -2,18 +2,17 @@
 
 *For [ROADMAP](../ROADMAP.md) row K-01.* `gs` (ISO 32000-1 8.4.5) sets the
 parameters a graphics state parameter dictionary — an `/ExtGState` resource —
-writes: the keys of Table 58 (Table 57 in ISO 32000-2) and the two that
-ISO 32000-2 adds, `/UseBlackPtComp` and `/HTO`. The interpreter asks the
-resource seam three questions at each `gs` — the alphas, the blend mode and
-the soft mask (`crates/tinker-pdf-content/src/interpret.rs:403-429`) — and
-each answer reads the dictionary again; every other key is read past, and
-`ri` and `i` set nothing (`interpret.rs:1078`). This design reads the
-dictionary once, into one typed value; applies each key whose mechanism the
-engine has through the code its operator runs; keeps the rest in
-`GraphicsState` for the rows that apply them; gives a font selected by
-reference a name the name-keyed font seam resolves; and states what the kept
-state costs a `q` and a recorded event, and how two recordings are held
-equal.
+writes: the keys of Table 58 (Table 57 in ISO 32000-2) and the two that ISO
+32000-2 adds, `/UseBlackPtComp` and `/HTO`. The interpreter asks the resource
+seam three questions at each `gs` — the alphas, the blend mode and the soft
+mask (`crates/tinker-pdf-content/src/interpret.rs`) — and each answer reads
+the dictionary again; every other key is read past, and `ri` and `i` set
+nothing. This design reads the dictionary once, into one typed value; applies
+each key whose mechanism the engine has through the code its operator runs;
+keeps the rest in `GraphicsState` for the rows that apply them; gives a font
+selected by reference a name the name-keyed font seam resolves; and states
+what the kept state costs a `q` and a recorded event, and how two recordings
+are held equal.
 
 ## Scope
 
@@ -21,9 +20,9 @@ equal.
   of Table 58 and the two 2.0 additions in one typed value, each parameter an
   `Option` whose `None` leaves it as it was. It replaces `ext_g_state_alpha`,
   `ext_g_state_blend` and `ext_g_state_soft_mask` in every source that
-  implements them: `PageResources` (`crates/tinker-pdf/src/resources.rs:1987-2118`),
-  `subset.rs`'s `Recorded` (`crates/tinker-pdf/src/subset.rs:967-990`), and
-  the test sources of `interpret.rs` (`:2183`) and `record.rs` (`:886`).
+  implements them: `PageResources` (`crates/tinker-pdf/src/resources.rs`),
+  `subset.rs`'s `Recorded` (`crates/tinker-pdf/src/subset.rs`), and the test
+  sources of `interpret.rs` and `record.rs`.
 - **Applied:** `/LW` `/LC` `/LJ` `/ML` `/D` through the code `w` `J` `j` `M`
   `d` run, `/Font` through the code `Tf` runs, and `/BM` `/SMask` `/CA` `/ca`
   as the three seam methods apply them now.
@@ -55,7 +54,7 @@ equal.
   and `/BM`'s array form as deprecated in 2.0. They are read as ISO 32000-1
   reads them; a warning for them is SD-18.6's.
 - **Writing a graphics state.** The builder's `ExtGState`
-  (`crates/tinker-pdf-cos/src/build.rs:670`) is unchanged; SD-18.2 writes
+  (`crates/tinker-pdf-cos/src/build.rs`) is unchanged; SD-18.2 writes
   `/UseBlackPtComp` and `/HTO`.
 - **Keeping a reading per name.** A `gs` reads its dictionary once; keeping
   that reading for the next `gs` of the same name is P-02.5's, which the seam's
@@ -63,9 +62,8 @@ equal.
 - **The text font across a form's own resources.** The interpreter holds the
   text font by name, and a form whose `/Resources` gives the name to another
   font draws in that one (the form runs under the inherited state in its own
-  scope, `interpret.rs:1606-1620`). A `gs` whose font the scope already names
-  takes that name and shares `Tf`'s behaviour there; changing it is not this
-  row's.
+  scope, `interpret.rs`). A `gs` whose font the scope already names takes that
+  name and shares `Tf`'s behaviour there; changing it is not this row's.
 - **PDF/A's and PDF/X's rules on these keys.** `crates/tinker-pdf/src/pdfa/colour.rs`
   reads `/TR`, `/TR2` and the rest for its own clauses, and is unchanged.
 
@@ -149,14 +147,14 @@ and the interpreter applies `Option`s:
 
 `PageResources::ext_g_state` reads the scope's `/ExtGState` and the named
 entry **where they lie**, through `read_resolved` and `read_key`
-(`resources.rs:635-665`), and walks the entry's keys once, matching each by
-its bytes and reading its value where it lies; a key it does not know is read
-past. The three methods it replaces each resolve both the table and the
-entry with `resolve_key`, which hands back a copy of a direct dictionary
-(`crates/tinker-pdf-cos/src/doc.rs:1233`), so a page whose `/ExtGState` is
-written inline in its resources copies it three times at every `gs`. The one
-reading copies nothing it does not keep, and costs the keys the dictionary
-writes rather than a lookup for each of the twenty-eight it could.
+(`resources.rs`), and walks the entry's keys once, matching each by its bytes
+and reading its value where it lies; a key it does not know is read past. The
+three methods it replaces each resolve both the table and the entry with
+`resolve_key`, which hands back a copy of a direct dictionary
+(`crates/tinker-pdf-cos/src/doc.rs`), so a page whose `/ExtGState` is written
+inline in its resources copies it three times at every `gs`. The one reading
+copies nothing it does not keep, and costs the keys the dictionary writes
+rather than a lookup for each of the twenty-eight it could.
 
 The answer is an `Arc` so that P-02.5, which keeps each name's reading in the
 scope's caches, hands every `gs` of a name the same value without copying a
@@ -167,31 +165,30 @@ from the answer's `soft_mask`, as `ext_g_state_soft_mask` does now.
 ### Applied keys run their operators' code
 
 Each applied parameter has one setter in the interpreter, called by its
-operator and by `gs` alike, so a twin cannot drift: line width (finite and
-not negative, else unchanged), cap and join (`LineCap::from_operand`,
+operator and by `gs` alike, so a twin cannot drift: line width (finite and not
+negative, else unchanged), cap and join (`LineCap::from_operand`,
 `LineJoin::from_operand`, so `/LC 7` is a butt cap as `7 J` is), miter limit
 (finite and at least 1, else unchanged), the dash (the check `set_dashes`
-makes, `interpret.rs:745`, with the operand-stack walk split from it: a
-negative or non-finite element or phase leaves the dash as it was, all zeros
-is a solid line), and the text font (a name and a finite size, as `Tf`'s arm
-at `interpret.rs:819` takes them). The facade hands the setters the operands
-as the dictionary writes them — `/LW`'s number, `/D`'s numbers and phase —
-and a value the operator could not have been handed (a string where a number
+makes, `interpret.rs`, with the operand-stack walk split from it: a negative
+or non-finite element or phase leaves the dash as it was, all zeros is a solid
+line), and the text font (a name and a finite size, as `Tf`'s arm at
+`interpret.rs` takes them). The facade hands the setters the operands as the
+dictionary writes them — `/LW`'s number, `/D`'s numbers and phase — and a
+value the operator could not have been handed (a string where a number
 belongs) makes the key absent, which leaves the parameter as the operator
 leaves it on an operand it cannot read. `/D` holds the bound `d` meets: an
 array longer than `d` could be handed on the operand stack, which keeps 512
-tokens (`interpret.rs:695`), is absent, as such a `d` is ignored, so a
-dictionary cannot put an array into every state copy that no content stream
-could.
+tokens, is absent, as such a `d` is ignored, so a dictionary cannot put an
+array into every state copy that no content stream could.
 
 **Order inside one `gs`.** Every parameter the dictionary sets is applied,
 then the soft mask runs, at the CTM in force (`run_soft_mask`,
-`interpret.rs:1738`). The alphas and the blend mode precede the mask in the
-arm that runs now (`interpret.rs:1233-1254`), and every other parameter joins
-them, so the mask group runs under the state the `gs` made, with the alphas
-and the blend mode reset inside it as they are now. `/CA`, `/ca`, `/BM` and
-`/SMask` are read and applied exactly as the three methods read and apply
-them, and K-01.2 pins that before it replaces them.
+`interpret.rs`). The alphas and the blend mode precede the mask in the arm
+that runs now, and every other parameter joins them, so the mask group runs
+under the state the `gs` made, with the alphas and the blend mode reset inside
+it as they are now. `/CA`, `/ca`, `/BM` and `/SMask` are read and applied
+exactly as the three methods read and apply them, and K-01.2 pins that before
+it replaces them.
 
 ### Stored parameters, one shared value in the state
 
@@ -229,8 +226,8 @@ A plain field starts at the value 8.4.1's tables (Tables 52 and 53) or 9.3.8
 give, which K-01.2 transcribes from the text and `state.rs`'s tests pin. An
 `Option` field's `None` is **the device's own**: what the renderer does with
 no key — its fixed flattening tolerance (`Renderer::tolerance`,
-`crates/tinker-pdf-render/src/lib.rs:846`), maximum undercolour removal
-(`rgb_to_cmyk`, `crates/tinker-pdf-raster/src/canvas.rs:1225`), no transfer
+`crates/tinker-pdf-render/src/lib.rs`), maximum undercolour removal
+(`rgb_to_cmyk`, `crates/tinker-pdf-raster/src/canvas.rs`), no transfer
 function, and the screen RC-06 gives its 1-bit output — and what `/Default`
 restores where a key admits it. That is what lets each of RC-08's steps say
 that a page without its key moves no byte: a plain field holding the
@@ -275,8 +272,8 @@ chosen because:
 
 - it fixes the precision at the `gs`, where the applying row is the one that
   knows the stage and the depth (an ink device's components; RC-07's 16-bit
-  samples) — RC-08.2 samples with `sample_transfer` (`resources.rs:6211`)
-  where it applies a function;
+  samples) — RC-08.2 samples with `sample_transfer` (`resources.rs`) where it
+  applies a function;
 - `/UCR` maps into −1 to 1, which a `[u8; 256]` cannot hold without an
   encoding of its own;
 - sampling runs every function 256 times at every `gs` of every page that
@@ -291,31 +288,29 @@ evaluate the recorded value itself.
 Type 1 carries its frequency, angle, accurate-screens flag, spot function (a
 function read as above, or one of the twenty-one predefined names the
 Arlington model lists for it, kept as its name; the array form the model also
-admits is K-01.4's to read from the text) and transfer function; type 5
-its entries by colorant, `/Default` among them; types 6, 10 and 16 their
-dimensions as written (`/Width` and `/Height`; `/Xsquare` and `/Ysquare`;
-type 16's second rectangle) and their transfer functions. **A threshold
-array is kept by its stream**: the stream's reference packed as
-`Form::stream` packs one (`num << 16 | gen`, a plain integer for the reason
-`interpret.rs:43-60` gives), which RC-08.9 decodes where it screens. The
-array is the one value whose size is the file's — width by height samples, up
-to `MAX_DECODED_STREAM` (`crates/tinker-pdf-cos/src/limits.rs:103`) — and
-nothing reads it until a 1-bit render screens with it, so decoding it at the
-`gs` would make every light render of a halftoned page pay for it. A
-dictionary whose shape is wrong — a missing required key,
-a type 5 with no `/Default`, an entry of a type a type 5 may not hold — is
-absent at the `gs`; a threshold stream that decodes short is found where it is
-decoded, which RC-08.9 screens as its design says.
+admits is K-01.4's to read from the text) and transfer function; type 5 its
+entries by colorant, `/Default` among them; types 6, 10 and 16 their
+dimensions as written (`/Width` and `/Height`; `/Xsquare` and `/Ysquare`; type
+16's second rectangle) and their transfer functions. **A threshold array is
+kept by its stream**: the stream's reference packed as `Form::stream` packs
+one (`num << 16 | gen`, a plain integer for the reason `interpret.rs` gives),
+which RC-08.9 decodes where it screens. The array is the one value whose size
+is the file's — width by height samples, up to `MAX_DECODED_STREAM`
+(`crates/tinker-pdf-cos/src/limits.rs`) — and nothing reads it until a 1-bit
+render screens with it, so decoding it at the `gs` would make every light
+render of a halftoned page pay for it. A dictionary whose shape is wrong — a
+missing required key, a type 5 with no `/Default`, an entry of a type a type 5
+may not hold — is absent at the `gs`; a threshold stream that decodes short is
+found where it is decoded, which RC-08.9 screens as its design says.
 
 **The soft mask's own `/TR` is read the same way.** `ext_g_state_soft_mask`
-resolves `/TR` before it hands it to `parse_function`
-(`resources.rs:2100-2108`), so a sampled or calculator transfer function, a
-stream, finds no reference and is read as `/Identity`, silently; the shading
-reader reads its entry as written for exactly that reason
-(`resources.rs:2661-2668`). K-01.3 reads every function entry through the one
+resolves `/TR` before it hands it to `parse_function` (`resources.rs`), so a
+sampled or calculator transfer function, a stream, finds no reference and is
+read as `/Identity`, silently; the shading reader reads its entry as written
+for exactly that reason. K-01.3 reads every function entry through the one
 reader, the soft mask's `/TR` included, and keeps sampling it to 256 entries,
-which the mask applies per pixel. The committed suites' soft masks carry
-type 2 functions only (`determinism.rs`, `render_regions.rs`,
+which the mask applies per pixel. The committed suites' soft masks carry type
+2 functions only (`determinism.rs`, `render_regions.rs`,
 `transparency_groups.rs`), which both readings read alike, so no fingerprint
 moves.
 
@@ -325,25 +320,23 @@ Every font question the interpreter asks is keyed by the text font's name —
 `decode`, `is_vertical`, `vertical_metrics`, `font_id`, `font_name`,
 `type3_glyph` — and everything downstream of the facade keys on that name or
 its id: the font program, the outline cache, `selection`, `font_object`
-(`resources.rs:2814-3010`). So `/Font [ref size]` is answered with **a name**,
-and `gs` sets `text.font` and `text.size` exactly as `Tf` does. The seam's
-font methods, the `Device` trait and every consumer of a glyph event are
-unchanged.
+(`resources.rs`). So `/Font [ref size]` is answered with **a name**, and `gs`
+sets `text.font` and `text.size` exactly as `Tf` does. The seam's font
+methods, the `Device` trait and every consumer of a glyph event are unchanged.
 
 **The name.** `fonts::state_font` (`crates/tinker-pdf/src/fonts.rs`, over any
 `Resolve`, so the document and the editor read it alike) answers it:
 
 1. **The scope's own name for the object**, when the scope's `/Font`
    subdictionary binds one to that reference — the first such entry in file
-   order (`Dict` keeps it, `crates/tinker-pdf-cos/src/object.rs:236-244`).
-   `PageResources` builds its scope's reverse map, reference to name, once,
-   on the first `gs` that sets a font; redaction and PDF/A, which walk a
-   stream once, scan the subdictionary at such a `gs`. Then `/F1 12 Tf` and
-   a `gs` whose `/Font` is `[5 0 R 12]`, in a scope binding `/F1 5 0 R`, set
-   the same name and size, so every later question, every glyph's `font_id`
-   (the interned name's id, `resources.rs:832`) and `font_name`, and every
-   recorded state are the same: the twin records what `Tf` records by
-   construction.
+   order (`Dict` keeps it, `crates/tinker-pdf-cos/src/object.rs`).
+   `PageResources` builds its scope's reverse map, reference to name, once, on
+   the first `gs` that sets a font; redaction and PDF/A, which walk a stream
+   once, scan the subdictionary at such a `gs`. Then `/F1 12 Tf` and a `gs`
+   whose `/Font` is `[5 0 R 12]`, in a scope binding `/F1 5 0 R`, set the same
+   name and size, so every later question, every glyph's `font_id` (the
+   interned name's id, `resources.rs`) and `font_name`, and every recorded
+   state are the same: the twin records what `Tf` records by construction.
 2. **Otherwise a reserved name**: a NUL byte followed by the reference's
    object and generation numbers in decimal (`\0` `5 0`). 7.3.5 allows any
    byte in a name except NUL, so no conforming resource dictionary binds the
@@ -373,25 +366,24 @@ and which is the same in every scope, so subsetting's `font_object` reads the
 object from the id itself wherever the glyph was shown. A scope's own name
 keeps the interned id `Tf`'s glyphs carry.
 
-**Every reader agrees because every reader asks the same two functions.**
-The read of what draws a form takes a Type 3 face's procedures at a `gs` that
-sets one, as at a `Tf` (`crates/tinker-pdf/src/drawers.rs`), and redaction's
-`Cutter` sets its pen's font and size at a `gs` from `fonts::font_of_state` as at
-a `Tf` from the operands (`crates/tinker-pdf/src/redact.rs`), each looking a name
-its scope's map (`fonts_in`) lacks up by the reference a reserved name spells
-(`fonts::reserved_reference`). PDF/A's walk sets its tracked font at a `gs` as at a `Tf`
-(`Op::font` in `crates/tinker-pdf/src/pdfa/content.rs`), and `pdfa/fonts.rs`'s
-`usage` and `widths` and `pdfua/fonts.rs`'s `drawn_codes` resolve it through
-`font_of`, which takes a font that stands in the resource dictionary itself as
-one that is an object.
-`Document::fonts` lists a font a scope's graphics state names, as its contract
-("what an interpreter could bind", `crates/tinker-pdf/src/lib.rs:1907`) then
-requires; its `resource_names` are the `/Font` names that reach it, none for a
-font only a state names. A content stream that spells the reserved name in a
-`Tf` through `#00`, which the tokenizer decodes
-(`crates/tinker-pdf-content/src/tokenizer.rs:157-180`), selects the object it
-spells in every one of these readers alike, so no reader draws a font another
-cannot see.
+**Every reader agrees because every reader asks the same two functions.** The
+read of what draws a form takes a Type 3 face's procedures at a `gs` that sets
+one, as at a `Tf` (`crates/tinker-pdf/src/drawers.rs`), and redaction's
+`Cutter` sets its pen's font and size at a `gs` from `fonts::font_of_state` as
+at a `Tf` from the operands (`crates/tinker-pdf/src/redact.rs`), each looking
+a name its scope's map (`fonts_in`) lacks up by the reference a reserved name
+spells (`fonts::reserved_reference`). PDF/A's walk sets its tracked font at a
+`gs` as at a `Tf` (`Op::font` in `crates/tinker-pdf/src/pdfa/content.rs`), and
+`pdfa/fonts.rs`'s `usage` and `widths` and `pdfua/fonts.rs`'s `drawn_codes`
+resolve it through `font_of`, which takes a font that stands in the resource
+dictionary itself as one that is an object. `Document::fonts` lists a font a
+scope's graphics state names, as its contract ("what an interpreter could
+bind", `crates/tinker-pdf/src/lib.rs`) then requires; its `resource_names` are
+the `/Font` names that reach it, none for a font only a state names. A content
+stream that spells the reserved name in a `Tf` through `#00`, which the
+tokenizer decodes (`crates/tinker-pdf-content/src/tokenizer.rs`), selects the
+object it spells in every one of these readers alike, so no reader draws a
+font another cannot see.
 
 **What a warning calls it.** A reserved name is never shown: the facade's
 missing-font list, and with it `TextWarning::UnknownFont`, and redaction's
@@ -403,28 +395,26 @@ warning names the object).
 `GraphicsState` gains one field, `stored`, and nothing else: the applied keys
 write fields it has, and the text font is the name `Tf` writes. So:
 
-- **A `q`** (`self.saved.push(self.gs.clone())`, `interpret.rs:781`), a form
-  (`:1616`), a mask group (`:1745`) and a Type 3 glyph (`:1920`) copy one
-  word more than now — `Option<Arc<_>>` is one pointer wide — and, on a page
-  that sets a stored parameter, raise one reference count. No copy allocates
-  anything it did not allocate before. The save stack's 64 states
-  (`interpret.rs:780`) share one value.
-- **A recorded event** (`RecordingDevice::snapshot`, `record.rs:642-644`)
-  boxes the same state, one word wider; `Event` itself is unchanged, since the
-  state is boxed, and `event_stays_small` (`record.rs:1178`) holds as it is.
-  An event recorded without the state (`Capture::state` off, as subsetting's
-  walk records) pays nothing.
+- **A `q`** (`self.saved.push(self.gs.clone())`, `interpret.rs`), a form , a
+  mask group and a Type 3 glyph copy one word more than now — `Option<Arc<_>>`
+  is one pointer wide — and, on a page that sets a stored parameter, raise one
+  reference count. No copy allocates anything it did not allocate before. The
+  save stack's 64 states share one value.
+- **A recorded event** (`RecordingDevice::snapshot`, `record.rs`) boxes the
+  same state, one word wider; `Event` itself is unchanged, since the state is
+  boxed, and `event_stays_small` holds as it is. An event recorded without the
+  state (`Capture::state` off, as subsetting's walk records) pays nothing.
 - **A set** pays one allocation of `StoredParameters` when it changes a value,
   and none when it does not.
 - **The display list's budget** (`MAX_DISPLAY_LIST_BYTES`,
-  `crates/tinker-pdf-render/src/display.rs:97`) counts each state at
+  `crates/tinker-pdf-render/src/display.rs`) counts each state at
   `size_of::<GraphicsState>()`, one word more, and counts the stored
   parameters — with their functions and halftones — **once per change**: the
   recorder remembers the value it last counted (`DisplayRecorder::count`,
-  `display.rs:408`) and counts again when an event holds another. That is at
-  least once per value the recording keeps alive, so the count stays an upper
-  bound of what it holds. The table of yardsticks in the cap's documentation
-  takes the new state size.
+  `display.rs`) and counts again when an event holds another. That is at least
+  once per value the recording keeps alive, so the count stays an upper bound
+  of what it holds. The table of yardsticks in the cap's documentation takes
+  the new state size.
 
 ### Comparing two recordings
 
