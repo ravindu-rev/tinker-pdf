@@ -681,6 +681,13 @@ mod tests {
             IconFit::stated(&editor, said.as_dict().expect("a dictionary")),
             Some(fit)
         );
+        // Fitted once more, it is drawn over the looks that it has just been given.
+        let anew = Dressing {
+            icon_fit: Some(IconFit::default()),
+            ..Dressing::default()
+        };
+        assert!(editor.dress_fields(&[(&apart, anew)]).is_empty());
+        assert_eq!(looks(&editor, 9), drawn);
 
         let dressed = Dressing {
             looks: Some([Some(at(11)), Some(at(11)), None]),

@@ -203,14 +203,15 @@ fn a_successful_fill_produces_the_bytes_it_always_did() {
     assert_eq!(fnv(&rewritten), 0x731b_34b7_ad72_8826, "full rewrite");
 
     // Two fills and a reset, so the pin covers `reset_form` and the second
-    // allocation path as well as the first.
+    // allocation path as well as the first. The reset draws each field over
+    // the look that the fill gave it, and the save has those two alone.
     let mut editor = DocumentEditor::new(form_document());
     assert!(editor.set_field_value("name", "Ada"));
     assert!(editor.set_field_value("short", "abcd"));
     assert!(editor.reset_form().is_empty());
     let reset = save(&editor, WriteMode::Incremental);
-    assert_eq!(reset.len(), 2500);
-    assert_eq!(fnv(&reset), 0x7add_adc4_e306_a306, "fill, fill, reset");
+    assert_eq!(reset.len(), 1965);
+    assert_eq!(fnv(&reset), 0x8c11_b396_d8d1_b97e, "fill, fill, reset");
 }
 
 // ---------------------------------------------------------------------------

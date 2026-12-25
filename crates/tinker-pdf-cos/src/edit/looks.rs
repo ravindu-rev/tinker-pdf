@@ -27,8 +27,9 @@ use crate::resolve::Resolve;
 use crate::write::Written;
 
 /// The objects this editor drew annotations' looks in, so that a look which takes the
-/// place of another is written over it: an annotation that is changed a hundred times
-/// is not a hundred looks in the file, all but one of them of what it used to say.
+/// place of another is written over it: an annotation that is changed a hundred times, or
+/// a field that is filled in as often, is not a hundred looks in the file, all but one of
+/// them of what it used to say.
 ///
 /// An object is here for as long as it is only its annotation's: as this editor wrote
 /// it, with nothing else that refers to it. Every write an editor makes passes
@@ -536,6 +537,41 @@ impl DocumentEditor {
     pub(super) fn remove_look(&mut self, r: ObjRef) {
         self.sweep_look(r, Vec::new());
         self.drawings.bases.forget(r);
+    }
+
+    /// Has the widget `r` look as `looks` draw it, each by its key of the `/AP` (12.5.5
+    /// Table 168), written over what this editor drew of it by those keys before.
+    pub(super) fn show_widget(&mut self, r: ObjRef, looks: Vec<(Name, Drawn)>) {
+        let Some(Object::Dict(mut widget)) = self.get(r) else {
+            return;
+        };
+        let key = self.intern(b"AP");
+        let mut appearances = self.appearances_of(&widget);
+        // What the widget has beside these, one of its other looks or an icon, stands.
+        let beside = widget.iter().filter(|(entry, _)| *entry != key);
+        let others = appearances
+            .iter()
+            .filter(|(kind, _)| looks.iter().all(|(look, _)| look != kind));
+        let mut kept = Vec::new();
+        for (_, value) in beside.chain(others) {
+            refs_in(value, &mut kept, 0);
+        }
+        let kept = kept.into_iter().map(|r| r.num).collect();
+        let mut numbers = Numbers {
+            left: self.undrawn(r, kept),
+            ..Numbers::default()
+        };
+        for (look, drawn) in looks {
+            let form = self.write_drawn(drawn, false, &mut numbers);
+            appearances.insert(look, Object::Ref(form));
+        }
+        widget.insert(key, Object::Dict(appearances));
+        // A widget showing a single appearance has no state to select, and a
+        // leftover /AS naming one would suppress it entirely.
+        let widget = without(&widget, self.intern(b"AS"));
+        self.put(r, Object::Dict(widget));
+        self.drawings.own(r, numbers.used);
+        self.drawings.spare.extend(numbers.left);
     }
 
     /// The object that annotation `index` of page `page` is, counted as its `/Annots`

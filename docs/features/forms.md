@@ -162,6 +162,12 @@ value is a text string written by the shared encoder (7.9.2.2,
 value, otherwise UTF-16BE behind `FE FF`, or UTF-8 behind `EF BB BF` in a
 document declaring 2.0 or later.
 
+A look that this editor drew of a widget is written over by the next one it
+draws of it, unless something else of the document has come to name it. So a
+field that is filled in again and again, or filled in and reset, is in the
+file once, as it looks last, and nothing of what it showed between is
+(`a_field_is_drawn_over_the_look_it_had`).
+
 **Non-Latin values are shaped** ([design/shaping.md](../design/shaping.md)).
 `tinker_pdf_cos::Font::program` walks `/DescendantFonts` →
 `/FontDescriptor` → `/FontFile2` (or `/FontFile3`, or `/FontFile`) and

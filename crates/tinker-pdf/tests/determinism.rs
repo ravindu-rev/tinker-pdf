@@ -15507,7 +15507,7 @@ fn a_rich_text_is_drawn_the_same_on_every_target() {
 }
 
 /// What [`rich_fields_are_drawn_the_same_on_every_target`] hashes.
-const RICH_FIELDS: &str = "d2edd8d1d567ab04a80ec93a38f2de4d36421f648e5c4e2f64c6cc5ac0c94599";
+const RICH_FIELDS: &str = "e84e54a4bb54a69fb2e20c38d60d0004d5a87882a4d71ae4be235dce8968e8f4";
 
 /// **Fields of rich text are drawn the same on every target** (AN-16.3): one of several lines
 /// in a bevelled box, as large as all of it fits, and one that is a line across its box, both

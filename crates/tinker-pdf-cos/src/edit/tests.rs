@@ -1872,6 +1872,67 @@ fn filling_a_text_field_writes_a_value_and_an_appearance() {
     assert!(text.starts_with("/Tx BMC"), "marked as a field appearance");
 }
 
+/// What the looks of `widget` are, by their keys.
+fn looks_of(editor: &DocumentEditor, widget: ObjRef) -> Vec<(Name, ObjRef)> {
+    let (_, widget) = editor.dictionary_at(widget).expect("a widget");
+    let looks = editor.appearances_of(&widget);
+    let looks = looks.iter().map(|(key, look)| (*key, look.as_objref()));
+    let looks = looks.map(|(key, look)| (key, look.expect("a look by itself")));
+    looks.collect()
+}
+
+/// How many forms an update with what `editor` has changed adds to the file.
+fn forms_added(editor: &DocumentEditor) -> usize {
+    let saved = reopen(editor, WriteMode::Incremental);
+    let added = &saved.bytes()[editor.document().bytes().len()..];
+    let added = String::from_utf8_lossy(added);
+    added.matches("/Subtype /Form").count()
+}
+
+/// What this editor drew of a widget is written over by what it draws of it next, so the file
+/// has a field that is filled in again and again as it looks last and not as it looked between.
+/// Something else that has come to show one of its looks goes on showing it.
+#[test]
+fn a_field_is_drawn_over_the_look_it_had() {
+    let mut editor = DocumentEditor::new(form_document());
+    let widget = ObjRef::new(10, 0);
+    assert!(editor.set_field_value("name", "Ada"));
+    let first = looks_of(&editor, widget);
+    for name in ["Eve", "Bob"] {
+        assert!(editor.set_field_value("name", name));
+        assert_eq!(looks_of(&editor, widget), first, "{name}");
+    }
+    assert!(editor.reset_form().is_empty());
+    assert!(editor.set_field_value("name", "Eve"));
+    assert_eq!(looks_of(&editor, widget), first);
+    assert_eq!(forms_added(&editor), 1);
+    let drawn = |editor: &DocumentEditor, look: ObjRef| {
+        let look = editor.stream_decoded(look).expect("a look");
+        String::from_utf8_lossy(&look).into_owned()
+    };
+    let look = first[0].1;
+    assert!(drawn(&editor, look).contains("(Eve) Tj"));
+
+    // The widget itself, by another key, and something else of the document.
+    let (_, mut dict) = editor.dictionary_at(widget).expect("a widget");
+    let mut looks = editor.appearances_of(&dict);
+    looks.insert(editor.intern(b"D"), Object::Ref(look));
+    dict.insert(editor.intern(b"AP"), Object::Dict(looks));
+    editor.put(widget, Object::Dict(dict));
+    assert!(editor.set_field_value("name", "Ada"));
+    let now = looks_of(&editor, widget);
+    assert_eq!(now[1], (editor.intern(b"D"), look));
+    assert!(drawn(&editor, look).contains("(Eve) Tj"));
+    assert!(drawn(&editor, now[0].1).contains("(Ada) Tj"));
+    assert_eq!(forms_added(&editor), 2);
+    let holder = editor.allocate();
+    editor.put(holder, Object::Array(vec![Object::Ref(now[0].1)]));
+    assert!(editor.set_field_value("name", "Bob"));
+    assert!(drawn(&editor, now[0].1).contains("(Ada) Tj"));
+    assert!(drawn(&editor, looks_of(&editor, widget)[0].1).contains("(Bob) Tj"));
+    assert_eq!(forms_added(&editor), 3);
+}
+
 /// Leaving `/NeedAppearances` set asks every viewer to throw away what was
 /// just written and rebuild it from its own idea of the field.
 #[test]

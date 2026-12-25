@@ -1187,6 +1187,7 @@ impl DocumentEditor {
         for widget in boxes {
             let layout = form.layout(&widget.da);
             let there = self.appearances_of(&widget.dict);
+            let mut looks = Vec::with_capacity(ButtonLook::ALL.len());
             for look in ButtonLook::ALL {
                 let key = self.intern(look.key());
                 if look != ButtonLook::Normal && !there.contains_key(key) {
@@ -1194,9 +1195,9 @@ impl DocumentEditor {
                 }
                 let (place, dict) = (&widget.place, &widget.dict);
                 let drawn = appearance::push_button(self, place, dict, look, &layout);
-                let drawn = self.add_drawn(drawn.into());
-                self.set_appearance(widget.at, key, Object::Ref(drawn));
+                looks.push((key, drawn.into()));
             }
+            self.show_widget(widget.at, looks);
         }
         skipped
     }
@@ -1213,8 +1214,7 @@ impl DocumentEditor {
         for widget in boxes {
             let layout = form.layout(&widget.da);
             let drawn = drawn(self, &widget.dict, &widget.place, &layout);
-            let form = self.add_drawn(drawn);
-            self.set_appearance(widget.at, self.intern(b"N"), Object::Ref(form));
+            self.show_widget(widget.at, vec![(self.intern(b"N"), drawn)]);
         }
         skipped
     }
@@ -1246,21 +1246,6 @@ impl DocumentEditor {
             });
         }
         (boxes, skipped)
-    }
-
-    /// Points `look`, one of the entries of a widget's `/AP`, at something.
-    fn set_appearance(&mut self, widget: ObjRef, look: Name, drawn: Object) {
-        let Some(Object::Dict(mut dict)) = self.get(widget) else {
-            return;
-        };
-        let ap = self.intern(b"AP");
-        let mut appearances = self.appearances_of(&dict);
-        appearances.insert(look, drawn);
-        dict.insert(ap, Object::Dict(appearances));
-        // A widget showing a single appearance has no state to select, and a
-        // leftover /AS naming one would suppress it entirely.
-        let dict = without(&dict, self.intern(b"AS"));
-        self.put(widget, Object::Dict(dict));
     }
 
     /// Selects which of a widget's appearance states is shown.
