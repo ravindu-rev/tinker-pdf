@@ -5,7 +5,8 @@
 //!
 //! `guards.rs` holds the guards over the tally a door hands back and the
 //! inputs only it reads; `guard_allocations.rs` counts the one thing no tally
-//! sees, the allocations an operation makes, over A2's documents.
+//! sees, the allocations an operation makes, over A2's documents. What an
+//! operation holds of them at once is counted for `layout_api.rs`.
 //!
 //! # Why the allow
 //!
@@ -160,7 +161,8 @@ pub fn document(part: usize, pages: usize) -> Vec<u8> {
 
 /// `System`, counting each allocation it hands out against the thread that
 /// asked for it: an allocation, a zeroed allocation and a reallocation are one
-/// each, and a release is none.
+/// each, and a release is none. Beside them it counts what the thread holds
+/// ([`Held`]).
 ///
 /// Counted a thread at a time, so a test reads its own thread's allocations
 /// and nothing another test makes beside it: the binary that installs it can
@@ -173,6 +175,44 @@ thread_local! {
     /// reading it neither allocates nor registers a destructor, and the
     /// allocator can count from inside an allocation.
     static ALLOCATIONS: Cell<u64> = const { Cell::new(0) };
+    /// What this thread has allocated and not released, on the same terms.
+    static HELD: Cell<Held> = const {
+        Cell::new(Held {
+            blocks: 0,
+            bytes: 0,
+            most: 0,
+        })
+    };
+}
+
+/// What a thread holds: how many blocks there are that it was given and has not
+/// released, and how many bytes they were asked for with. A block that one thread
+/// is given and another releases is counted wrongly by both, so what is measured
+/// must not hand any over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Held {
+    pub blocks: i64,
+    pub bytes: i64,
+    /// The most bytes there were at any time.
+    pub most: i64,
+}
+
+/// Counts so many more blocks and bytes held, or fewer.
+fn hold(blocks: i64, bytes: i64) {
+    let _ = HELD.try_with(|held| {
+        let now = held.get();
+        let bytes = now.bytes.wrapping_add(bytes);
+        held.set(Held {
+            blocks: now.blocks.wrapping_add(blocks),
+            bytes,
+            most: now.most.max(bytes),
+        });
+    });
+}
+
+/// A size as [`hold`] takes it: no block has more bytes than fit.
+fn size_of(layout: Layout) -> i64 {
+    layout.size() as i64
 }
 
 /// Counts one allocation on this thread. One made while the thread's locals
@@ -182,28 +222,32 @@ fn count() {
 }
 
 // SAFETY: every method forwards its arguments unchanged to `System`, whose
-// contract is the trait's; the count is a thread-local number, which neither
-// allocates nor reads anything a caller handed in.
+// contract is the trait's; the counts are thread-local numbers, which neither
+// allocate nor read anything a caller handed in.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         count();
+        hold(1, size_of(layout));
         // SAFETY: the caller's contract for `alloc` is `System::alloc`'s.
         unsafe { System.alloc(layout) }
     }
 
     unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
+        hold(-1, -size_of(layout));
         // SAFETY: `at` came from this allocator, which is `System`.
         unsafe { System.dealloc(at, layout) };
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         count();
+        hold(1, size_of(layout));
         // SAFETY: the caller's contract is `System::alloc_zeroed`'s.
         unsafe { System.alloc_zeroed(layout) }
     }
 
     unsafe fn realloc(&self, at: *mut u8, layout: Layout, size: usize) -> *mut u8 {
         count();
+        hold(0, size as i64 - size_of(layout));
         // SAFETY: `at` came from this allocator with `layout`, and the
         // caller's contract for `size` is `System::realloc`'s.
         unsafe { System.realloc(at, layout, size) }
@@ -221,4 +265,25 @@ pub fn allocations_of(run: impl FnOnce()) -> u64 {
     let before = allocations();
     run();
     allocations() - before
+}
+
+/// What `run` gives, and what this thread holds after it more than before, that
+/// among it; and the most that it held more at any time.
+pub fn held_by<T>(run: impl FnOnce() -> T) -> (T, Held) {
+    let before = HELD.with(|held| {
+        let now = held.get();
+        held.set(Held {
+            most: now.bytes,
+            ..now
+        });
+        now
+    });
+    let out = run();
+    let after = HELD.with(Cell::get);
+    let held = Held {
+        blocks: after.blocks - before.blocks,
+        bytes: after.bytes - before.bytes,
+        most: after.most - before.bytes,
+    };
+    (out, held)
 }

@@ -219,7 +219,7 @@ The tagging API, family by family:
   `open_tag(&Tag)`/`close_tag()` the explicit one, which spans drawing calls
   and pages — an element open when its page is pushed is closed there and
   reopened on the next page begun under a key of the builder's own, and the
-  halves merge at `finish` the way `tagged_keyed`'s do. An element that draws
+  halves merge the way `tagged_keyed`'s do. An element that draws
   nothing is kept when it carries a property or `Tag::keep_empty()`, and
   dropped when it says nothing. `DocumentBuilder::set_language` writes the
   catalog's `/Lang`. The page-level nesting cap is one below the reader's,
@@ -240,10 +240,21 @@ The tagging API, family by family:
   nothing, so folding early changes no object number in a document without
   such a link. `close_marked`'s take-back of an empty sequence removes
   the kid that named the id, which after a `link` call is not the element's
-  last.
+  last. A `/Link` holds the annotation that makes it one (14.8.4.4.2), so
+  `Tag::unlinked` has the type of an element whose link led nowhere in the end.
+- **Elements that are written before the end** (`build/structure.rs`). The pages'
+  elements that share a key and a parent are one, and `finish` folds them so. A
+  document that goes to a sink has each page folded in as it is added, and its
+  elements given their numbers then, so the page's array in the `/ParentTree` and
+  its annotations can name them; and `DocumentBuilder::end_elements` says that
+  some have all they will have, which are written then with everything under them.
+  Of one that is written its parent keeps the number, to list it, and where it
+  reads: what comes to the parent later reads after it, whatever order it is
+  given ([streaming-open.md](streaming-open.md), *Streaming write*).
 - **Table attributes and identifiers.** `Tag::id` writes `/ID`, claimed in
   reading order before an element's kids are written so the first element
-  to carry one keeps it, and `finish` writes the `/IDTree` through the name
+  to carry one keeps it, or one that was ended with it before that came, and
+  `finish` writes the `/IDTree` through the name
   tree writer the named destinations use, and the `/ParentTree` through its
   number-tree twin — one leaf while the keys fit and a balanced tree past
   sixty-four. **Limit:** past the 2^18 identifiers the tree writer keeps

@@ -34,15 +34,17 @@
 //! block-level. [`inline_box`] is that rule, and
 //! `a_paragraph_does_not_pay_its_own_margin_twice` is what holds it.
 
+use std::borrow::Borrow;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::hash::Hash;
 use std::sync::Arc;
 
 use tinker_pdf_cos::{gif_image, png_image, webp_image};
-use tinker_pdf_css::cascade::{cascade_from, ComputedStyle, Origin, PseudoBox, StyleTree};
+use tinker_pdf_css::cascade::{cascade_from, ComputedStyle, Origin, PseudoBox, Sheet, StyleTree};
 use tinker_pdf_css::font_face::FontFace;
 use tinker_pdf_css::media::MediaContext;
-use tinker_pdf_css::parser::Stylesheet;
+use tinker_pdf_css::parser::{Report, Stylesheet};
 use tinker_pdf_css::property::{
     Display, Float, ImageOrientation as Orienting, Overflow, Position, WhiteSpace,
 };
@@ -92,6 +94,30 @@ pub struct Census {
 }
 
 impl Census {
+    /// What a cascade could not honour, counted per element.
+    pub(super) fn of(report: &Report) -> Census {
+        Census {
+            unsupported: report.unsupported.clone(),
+            unknown: report.unknown.clone(),
+            ..Census::default()
+        }
+    }
+
+    /// What the author sheets of a document have that never reaches one.
+    ///
+    /// A sheet's own parse report is counted **per sheet**, not per element: a
+    /// declaration §5.4.4 threw away never reached the cascade at all, so there
+    /// is no element for it to have affected. The two numbers are kept apart
+    /// for that reason rather than summed into one that means neither.
+    pub(super) fn of_sheets<'s>(author: impl Iterator<Item = &'s Stylesheet>) -> Census {
+        let mut census = Census::default();
+        for sheet in author {
+            census.discarded_declarations += sheet.report.discarded_declarations;
+            census.discarded_rules += sheet.report.discarded_rules;
+        }
+        census
+    }
+
     /// Folds another census into this one, keeping the counts additive.
     pub fn absorb(&mut self, other: &Census) {
         for (property, count) in &other.unsupported {
@@ -489,50 +515,20 @@ pub fn read_dom<R: Resources + ?Sized>(
     // A caller's sheets come first, as a `<link>` at the top of `<head>` would:
     // §6.1's order of appearance then lets the document's own rules win a tie,
     // which is what an author who wrote a `<style>` element meant by it.
-    let author: Vec<&Stylesheet> = given.iter().chain(own.sheets.iter()).collect();
-    let mut sheets: Vec<(Origin, &Stylesheet)> =
-        ua.iter().map(|sheet| (Origin::UserAgent, sheet)).collect();
-    for sheet in &author {
-        sheets.push((Origin::Author, *sheet));
-    }
+    let author = || given.iter().chain(own.sheets.iter());
+    let sheets = in_order(ua, author());
 
     let styles = cascade_from(&sheets, &dom.nodes, css_limits, budget, initial)?;
 
-    let mut census = Census {
-        unsupported: styles.report.unsupported.clone(),
-        unknown: styles.report.unknown.clone(),
-        discarded_declarations: 0,
-        discarded_rules: 0,
-    };
-    // A sheet's own parse report is counted **per sheet**, not per element: a
-    // declaration §5.4.4 threw away never reached the cascade at all, so there
-    // is no element for it to have affected. The two numbers are kept apart
-    // for that reason rather than summed into one that means neither.
-    for sheet in &author {
-        census.discarded_declarations += sheet.report.discarded_declarations;
-        census.discarded_rules += sheet.report.discarded_rules;
-    }
-
-    // A `<style>` element's sheet has no address of its own, so `parse` left
-    // the base `None` even though the element is inside a document that does
-    // have one. Filling it in here rather than in `tinker-pdf-css` is ruling 8:
-    // the CSS crate knows what the sheet said and this one knows where the
-    // sheet was.
-    let mut font_faces: Vec<FontFace> = Vec::new();
-    for sheet in &author {
-        for face in &sheet.font_faces {
-            let mut face = face.clone();
-            if face.base.is_none() {
-                face.base = Some(path.to_owned());
-            }
-            font_faces.push(face);
-        }
-    }
+    let mut census = Census::of_sheets(author());
+    census.absorb(&Census::of(&styles.report));
+    let font_faces = font_faces(author(), path);
 
     // After the cascade and before the tree, which is the only place it can be:
     // the box tree needs each picture's dimensions and the cascade needs the
     // container's reader, which `author_sheets` is still holding until here.
-    let pictures = pictures(book, path, &dom, &styles, limits);
+    let mut files: PictureFiles<&str> = PictureFiles::default();
+    let pictures = pictures(book, path, &dom, &styles, limits, &mut files);
     let tree = box_tree(&dom, &styles, &pictures);
     Ok(Reading {
         dom,
@@ -547,16 +543,45 @@ pub fn read_dom<R: Resources + ?Sized>(
     })
 }
 
+/// Every sheet that a document is styled by, in the order of the cascade.
+pub(super) fn in_order<'s>(
+    ua: &'s [Stylesheet],
+    author: impl Iterator<Item = &'s Stylesheet>,
+) -> Vec<Sheet<'s>> {
+    let author = author.map(|sheet| (Origin::Author, sheet));
+    let ua = ua.iter().map(|sheet| (Origin::UserAgent, sheet));
+    ua.chain(author).collect()
+}
+
+/// Every `@font-face` that the author sheets of the document at `path` declare.
+///
+/// A `<style>` element's sheet has no address of its own, so `parse` left
+/// the base `None` even though the element is inside a document that does
+/// have one. Filling it in here rather than in `tinker-pdf-css` is ruling 8:
+/// the CSS crate knows what the sheet said and this one knows where the
+/// sheet was.
+pub(super) fn font_faces<'s>(
+    author: impl Iterator<Item = &'s Stylesheet>,
+    path: &str,
+) -> Vec<FontFace> {
+    let faces = author.flat_map(|sheet| &sheet.font_faces).cloned();
+    let based = faces.map(|mut face| {
+        face.base.get_or_insert_with(|| path.to_owned());
+        face
+    });
+    based.collect()
+}
+
 /// The stylesheets of a content document, and how many it is set without.
 #[derive(Default)]
-struct AuthorSheets {
+pub(super) struct AuthorSheets {
     /// Those that apply, in document order.
-    sheets: Vec<Stylesheet>,
+    pub(super) sheets: Vec<Stylesheet>,
     /// The references, a link's or an `@import`'s, that gave no sheet
     /// ([`Reading::unresolved_sheets`]).
-    unresolved: usize,
+    pub(super) unresolved: usize,
     /// Those that the CSS crate refuses ([`Reading::refused_sheets`]).
-    refused: usize,
+    pub(super) refused: usize,
 }
 
 impl AuthorSheets {
@@ -582,7 +607,7 @@ impl AuthorSheets {
 /// property at the same specificity are decided by which came later, and a
 /// build that read every `<link>` before every `<style>` would get that
 /// backwards for calibre's books, which write both.
-fn author_sheets<R: Resources + ?Sized>(
+pub(super) fn author_sheets<R: Resources + ?Sized>(
     book: &mut R,
     path: &str,
     dom: &Dom,
@@ -800,15 +825,15 @@ impl Pictures {
 /// An ornament between two scenes and a mark on every row of a table are one file
 /// named by many elements. It is asked for once and read once, and each of those
 /// elements holds the same bytes.
-fn pictures<R: Resources + ?Sized>(
+pub(super) fn pictures<'d, R: Resources + ?Sized, K: Reference<'d>>(
     book: &mut R,
     path: &str,
-    dom: &Dom,
+    dom: &'d Dom,
     styles: &StyleTree,
     limits: &Limits,
+    files: &mut PictureFiles<K>,
 ) -> Pictures {
     let mut out = Pictures::default();
-    let mut files = PictureFiles::default();
     for (element, node) in dom.nodes.iter().enumerate() {
         if !node.is_html() || node.name != "img" {
             continue;
@@ -841,48 +866,96 @@ struct PictureShared {
     data: Arc<PictureData>,
 }
 
-/// What a document's pictures came to so far, by its references as they are written,
-/// and by the path of each, for two that are written otherwise: each with whether it is
-/// shown the way up its file says.
-#[derive(Default)]
-struct PictureFiles<'a> {
-    by_reference: HashMap<(&'a str, bool), Result<PictureShared, ImageDefect>>,
+/// What a document's pictures came to so far: the path that each reference names, as
+/// it is written, and what is there, for two may name one, each with whether it is shown
+/// the way up its file says.
+///
+/// `K` is a reference as it is kept: borrowed from the document, or a copy where the
+/// document is there in parts.
+pub(super) struct PictureFiles<K> {
+    by_reference: HashMap<K, Result<Arc<str>, ImageDefect>>,
     by_path: HashMap<(Arc<str>, bool), Result<PictureShared, ImageDefect>>,
 }
 
-impl<'a> PictureFiles<'a> {
+/// A reference written in a document that lives for `'d`.
+pub(super) trait Reference<'d>: Borrow<str> + From<&'d str> + Eq + Hash {}
+
+impl<'d, K: Borrow<str> + From<&'d str> + Eq + Hash> Reference<'d> for K {}
+
+impl<K> Default for PictureFiles<K> {
+    fn default() -> PictureFiles<K> {
+        PictureFiles {
+            by_reference: HashMap::new(),
+            by_path: HashMap::new(),
+        }
+    }
+}
+
+impl<K: Borrow<str> + Eq + Hash> PictureFiles<K> {
     /// One reference, resolved and read, or the reason it was not.
-    fn read<R: Resources + ?Sized>(
+    fn read<'d, R: Resources + ?Sized>(
         &mut self,
         book: &mut R,
         path: &str,
-        href: &'a str,
+        href: &'d str,
         orientation: Orienting,
         limits: &Limits,
-    ) -> Result<PictureShared, ImageDefect> {
+    ) -> Result<PictureShared, ImageDefect>
+    where
+        K: Reference<'d>,
+    {
         let upright = orientation == Orienting::FromImage;
-        if let Some(found) = self.by_reference.get(&(href, upright)) {
-            return found.clone();
-        }
-        let found = match book.fetch(path, href, limits) {
-            Ok((path, bytes)) => {
-                let path: Arc<str> = path.into();
-                let file = self.by_path.entry((Arc::clone(&path), upright));
-                let file = file.or_insert_with(|| {
-                    let read = picture_data(bytes, orientation)?;
-                    Ok(PictureShared {
-                        path,
-                        intrinsic: read.intrinsic,
-                        orientation: read.orientation,
-                        data: Arc::new(read.data),
-                    })
-                });
-                file.clone()
+        if let Some(found) = self.by_reference.get(href) {
+            let file = (
+                Arc::clone(found.as_ref().map_err(|defect| *defect)?),
+                upright,
+            );
+            if let Some(file) = self.by_path.get(&file) {
+                return file.clone();
             }
-            Err(_) => Err(ImageDefect::Unresolved),
-        };
-        self.by_reference.insert((href, upright), found.clone());
-        found
+        }
+        let fetched = book.fetch(path, href, limits);
+        let fetched = fetched.map(|(path, bytes)| (Arc::<str>::from(path), bytes));
+        let fetched = fetched.map_err(|_| ImageDefect::Unresolved);
+        let named = fetched.as_ref().map(|(path, _)| Arc::clone(path));
+        self.by_reference
+            .insert(K::from(href), named.map_err(|defect| *defect));
+        let (path, bytes) = fetched?;
+        let file = self.by_path.entry((Arc::clone(&path), upright));
+        let file = file.or_insert_with(|| {
+            let read = picture_data(bytes, orientation)?;
+            Ok(PictureShared {
+                path,
+                intrinsic: read.intrinsic,
+                orientation: read.orientation,
+                data: Arc::new(read.data),
+            })
+        });
+        file.clone()
+    }
+
+    /// Forgets the file that `href` names: it is asked for again where something else
+    /// does.
+    pub(super) fn forget(&mut self, href: &str) {
+        if let Some(Ok(path)) = self.by_reference.remove(href) {
+            for upright in [true, false] {
+                self.by_path.remove(&(Arc::clone(&path), upright));
+            }
+        }
+    }
+
+    /// Lets go of the bytes of `picture`, which is in the document: it is asked for by
+    /// its path from here on, and for its size.
+    pub(super) fn let_go(&mut self, picture: &Picture) {
+        for upright in [true, false] {
+            let file = self.by_path.get_mut(&(Arc::clone(&picture.path), upright));
+            let Some(Ok(file)) = file else {
+                continue;
+            };
+            if file.orientation == picture.orientation {
+                file.data = Arc::new(PictureData::Jpeg(Vec::new()));
+            }
+        }
     }
 }
 

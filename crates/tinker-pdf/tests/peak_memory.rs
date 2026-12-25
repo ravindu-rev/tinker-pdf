@@ -26,9 +26,10 @@
 //! needs to run, so a budgeted case holds its budget when its peak is at most
 //! the peak of the case it extends, read in the same run, plus the budget:
 //! what the case's caches held unasked moves under the budget, and nothing
-//! they hold passes it ([`over_budget`]). The two cases that build a document
-//! open none, so they run as they are alone, and the one of ten times the
-//! pages is held to the peak of the other ([`over_a_page_count`]).
+//! they hold passes it ([`over_budget`]). The four cases that build a document
+//! open none, so they run as they are alone, and of each two, one of them with
+//! ten times the pages of the other or ten times the rows of its table, the
+//! longer is held to the peak of the shorter ([`over_a_page_count`]).
 //!
 //! The parent holds each case to its figure for this build in
 //! `peak_memory.tsv` plus [`TOLERANCE_PERCENT`], the tolerance the corpus bars
@@ -103,11 +104,11 @@ const BUILDS: [&str; 2] = ["default", "bundled-fonts"];
 /// opened and its page taken alone, the open-only baseline every banded case
 /// is read over; its first 256-row band drawn alone; and the page in 256-row
 /// bands to PNG and to PPM — at 300 dpi, and at 900 dpi, past
-/// `MAX_PAGE_PIXELS`, to PNG ([`over_band`]). The two after them build a
+/// `MAX_PAGE_PIXELS`, to PNG ([`over_band`]). The four after them build a
 /// document into a sink page by page ([`WRITTEN`]). The rest are the first
 /// fourteen again, each under [`BUDGET`] stated at open ([`operation`]), so a
 /// case and its budgeted twin are read in one run.
-const CASES: [&str; 30] = [
+const CASES: [&str; 32] = [
     "png-300",
     "jpeg-300",
     "jpx-72",
@@ -122,8 +123,10 @@ const CASES: [&str; 30] = [
     "ppm-300-in-bands",
     "png-900-one-band",
     "png-900-in-bands",
-    WRITTEN[0].0,
-    WRITTEN[1].0,
+    WRITTEN[0][0].0,
+    WRITTEN[0][1].0,
+    WRITTEN[1][0].0,
+    WRITTEN[1][1].0,
     "png-300-under-64-mib",
     "jpeg-300-under-64-mib",
     "jpx-72-under-64-mib",
@@ -197,48 +200,84 @@ fn over_band(measured: &[(&str, u64)]) -> Vec<String> {
         .collect()
 }
 
-/// The cases that build a document into a sink as it is made, each with its
-/// pages (`docs/design/streaming-open.md`, "Streaming write"): one, and one of
-/// ten times as many, whose peaks are read in the same run. They open no
-/// document, so no budget is stated for them.
-const WRITTEN: [(&str, u32); 2] = [("write-1000", 1_000), ("write-10000", 10_000)];
-
-/// The pages the document `case` builds has, where it is one of [`WRITTEN`].
-fn written_pages(case: &str) -> Option<u32> {
-    let written = WRITTEN.iter().find(|(name, _)| *name == case);
-    written.map(|(_, pages)| *pages)
+/// The document that a case builds into a sink as it is made.
+#[derive(Clone, Copy)]
+enum Made {
+    /// One of so many pages ([`written`]).
+    Pages(u32),
+    /// One with a table of so many rows, which are given one at a time
+    /// ([`tabled`]).
+    Rows(u32),
 }
 
-/// What holding the longer document of [`WRITTEN`] to the shorter finds: a
-/// line where its peak passes the other's, read in the same run, by more than
-/// [`TOLERANCE_PERCENT`], since what is held as a document is written does not
-/// grow with its pages, and one where the shorter was not measured beside it.
-/// Empty when it holds. A peak past the bound is a finding against what kept
-/// something of every page, never a wider bound.
+impl Made {
+    /// Builds it into `sink`.
+    fn into<W: std::io::Write + Send + 'static>(self, sink: W) -> W {
+        match self {
+            Made::Pages(pages) => written(pages, sink),
+            Made::Rows(rows) => tabled(rows, sink).1,
+        }
+    }
+}
+
+/// The cases that build a document into a sink as it is made
+/// (`docs/design/streaming-open.md`, "Streaming write"): of its pages one, and
+/// one of ten times as many, and the same of the rows of a table
+/// (`docs/design/layout-api.md`, "A table of any length"). The peaks of each two
+/// are read in the same run. They open no document, so no budget is stated for
+/// them.
+const WRITTEN: [[(&str, Made); 2]; 2] = [
+    [
+        ("write-1000", Made::Pages(1_000)),
+        ("write-10000", Made::Pages(10_000)),
+    ],
+    [
+        ("table-1000", Made::Rows(1_000)),
+        ("table-10000", Made::Rows(10_000)),
+    ],
+];
+
+/// What `case` builds, where it is one of [`WRITTEN`].
+fn made(case: &str) -> Option<Made> {
+    let mut written = WRITTEN.iter().flatten();
+    let written = written.find(|(name, _)| *name == case);
+    written.map(|(_, made)| *made)
+}
+
+/// What holding the longer document of each two of [`WRITTEN`] to the shorter
+/// finds: a line where its peak passes the other's, read in the same run, by
+/// more than [`TOLERANCE_PERCENT`], since what is held as a document is written
+/// does not grow with its pages, nor with the rows of a table on them, and one
+/// where the shorter was not measured beside it. Empty when it holds. A peak past
+/// the bound is a finding against what kept something of every page or row, never
+/// a wider bound.
 fn over_a_page_count(measured: &[(&str, u64)]) -> Vec<String> {
-    let [(shorter, _), (longer, pages)] = WRITTEN;
     let peak = |case: &str| {
         let read = measured.iter().find(|(other, _)| *other == case);
         read.map(|(_, bytes)| *bytes)
     };
-    let Some(bytes) = peak(longer) else {
-        return Vec::new();
+    let held = |[(shorter, _), (longer, made)]: &[(&str, Made); 2]| {
+        let bytes = peak(longer)?;
+        let Some(band) = peak(shorter) else {
+            return Some(format!(
+                "{longer}: {shorter} was not measured beside it, so its bound holds nothing"
+            ));
+        };
+        // The comparison [`judge`] makes, in the same width.
+        let allowed = u128::from(band) * u128::from(100 + TOLERANCE_PERCENT);
+        (u128::from(bytes) * 100 > allowed).then(|| {
+            let each = match made {
+                Made::Pages(pages) => format!("{pages} pages"),
+                Made::Rows(rows) => format!("{rows} rows"),
+            };
+            format!(
+                "{longer}: a peak of {bytes} bytes, past {shorter}'s {band} and its \
+                 {TOLERANCE_PERCENT} % tolerance: a finding against what kept something of each \
+                 of its {each}, never a wider bound"
+            )
+        })
     };
-    let Some(band) = peak(shorter) else {
-        return vec![format!(
-            "{longer}: {shorter} was not measured beside it, so its bound holds nothing"
-        )];
-    };
-    // The comparison [`judge`] makes, in the same width.
-    let allowed = u128::from(band) * u128::from(100 + TOLERANCE_PERCENT);
-    if u128::from(bytes) * 100 <= allowed {
-        return Vec::new();
-    }
-    vec![format!(
-        "{longer}: a peak of {bytes} bytes, past {shorter}'s {band} and its \
-         {TOLERANCE_PERCENT} % tolerance: a finding against what kept something of each of \
-         its {pages} pages, never a wider bound"
-    )]
+    WRITTEN.iter().filter_map(held).collect()
 }
 
 /// The cache budget every budgeted case states at open: P-16's for MS-05,
@@ -511,11 +550,11 @@ fn write_inputs(case: &str, dir: &Path) {
         }
         OPEN => write_open_input(dir, inputs::image_file()),
         "hold-64-mib" => {}
-        other => match written_pages(other) {
+        other => match made(other) {
             // The document the child writes to nowhere, made and held here,
             // where no peak is read.
-            Some(pages) => {
-                written_support::authored(other, written(pages, Vec::new()));
+            Some(made) => {
+                written_support::authored(other, made.into(Vec::new()));
             }
             None => panic!("no case is named {other}"),
         },
@@ -746,9 +785,9 @@ fn perform(case: &str, dir: &Path) {
         "hold-64-mib" => {
             black_box(vec![1u8; 64 << 20]);
         }
-        other => match written_pages(other) {
-            Some(pages) => {
-                black_box(written(pages, std::io::sink()));
+        other => match made(other) {
+            Some(made) => {
+                black_box(made.into(std::io::sink()));
             }
             None => panic!("no case is named {other}"),
         },
@@ -799,8 +838,8 @@ fn peak_memory_child() {
 /// budgeted case to its budget ([`over_budget`]) or, with the record switch
 /// set, printed for the table.
 #[test]
-#[ignore = "thirty processes, a dozen rendering at 300 or 900 dpi and two reading ten \
-            thousand pages: a release binary's run"]
+#[ignore = "thirty-two processes, a dozen rendering at 300 or 900 dpi, two reading ten \
+            thousand pages and one laying out ten thousand rows: a release binary's run"]
 fn peak_memory_of_every_case() {
     if !cfg!(target_os = "linux") {
         println!("SKIPPED: peak memory, read from /proc, which only Linux has");
@@ -829,20 +868,23 @@ fn peak_memory_of_every_case() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
-/// The two documents that are written as they are built, alone: the one of ten
-/// thousand pages is written at the peak of the one of a thousand.
+/// The documents that are written as they are built, alone: the one of ten
+/// thousand pages is written at the peak of the one of a thousand, and so is the
+/// table of ten thousand rows at that of the one of a thousand.
 #[test]
-#[ignore = "starts two child processes that write eleven thousand pages, as the peak-memory run \
-            does"]
+#[ignore = "starts four child processes that write eleven thousand pages and as many rows, as the \
+            peak-memory run does"]
 fn ten_times_the_pages_are_written_at_the_same_peak() {
     if !cfg!(target_os = "linux") {
         println!("SKIPPED: peak memory, read from /proc, which only Linux has");
         return;
     }
     let dir = input_dir("written");
-    let measured = WRITTEN.map(|(case, _)| (case, run_child(case, &dir)));
-    for (case, bytes) in measured {
-        println!("{}", line(BUILD, case, bytes));
+    let cases = WRITTEN.iter().flatten();
+    let measured = cases.map(|(case, _)| (*case, run_child(case, &dir)));
+    let measured: Vec<(&str, u64)> = measured.collect();
+    for (case, bytes) in &measured {
+        println!("{}", line(BUILD, case, *bytes));
     }
     let problems = over_a_page_count(&measured);
     assert!(problems.is_empty(), "{}", problems.join("\n"));
@@ -861,6 +903,24 @@ fn a_document_is_written_whole_as_it_is_built() {
         assert_eq!(last.text().plain_text().trim_end(), says);
         assert_eq!(last.links().len(), 2);
     }
+}
+
+/// And so is the table's: it is on the pages that its rows take, and is read as they
+/// were given, with the footer that every page has again once, at its end.
+#[test]
+fn a_table_is_written_whole_as_its_rows_are_given() {
+    let (pages, file) = tabled(120, Vec::new());
+    let document = written_support::authored("a table, written as built", file);
+    assert_eq!(document.page_count() as usize, pages);
+    assert!((2..=5).contains(&pages), "{pages} pages");
+    let text = |index: u32| document.page(index).expect("a page").text().plain_text();
+    let texts: Vec<String> = (0..document.page_count()).map(text).collect();
+    for number in 1..=120 {
+        let row = format!("Item {number} of the order");
+        assert!(texts.iter().any(|text| text.contains(&row)), "{row}");
+    }
+    let ends = |text: &String| text.contains("Carried over");
+    assert_eq!(texts.iter().position(ends), Some(pages - 1));
 }
 
 /// The probe sees what a child holds: one that touches 64 MiB reports a peak
@@ -949,12 +1009,13 @@ fn every_case_runs_again_under_its_budget() {
         open_options("jpeg-300-under-64-mib").cache_limits,
         Some(tinker_pdf::CacheLimits::new(BUDGET))
     );
-    let opens = |case: &&str| written_pages(case).is_none();
+    let opens = |case: &&str| made(case).is_none();
     let (plain, budgeted): (Vec<&str>, Vec<&str>) = CASES
         .iter()
         .filter(|case| opens(case))
         .partition(|case| operation(case).1.is_none());
-    assert_eq!(plain.len() + budgeted.len() + WRITTEN.len(), CASES.len());
+    let written = WRITTEN.iter().flatten().count();
+    assert_eq!(plain.len() + budgeted.len() + written, CASES.len());
     assert_eq!(plain.len(), budgeted.len(), "one budgeted twin a case");
     for case in &plain {
         assert!(
@@ -1138,7 +1199,7 @@ fn the_committed_table_names_every_case_in_both_builds() {
                 case.starts_with(THREADED)
                     || operation(case).1.is_some()
                     || banded_case(case)
-                    || written_pages(case).is_some(),
+                    || made(case).is_some(),
                 "{case} in the {build} build"
             );
         }
@@ -1264,35 +1325,47 @@ fn a_banded_case_holds_one_band_and_its_writers_state() {
     assert!(CASES.contains(&OPEN_ONLY) && banded_case(OPEN_ONLY));
 }
 
-/// **A document of ten times the pages is written at the peak of the other**:
-/// a peak at the tolerance over it holds, a byte more fails, and a run that did
-/// not read the shorter one says so, since the bound would hold nothing.
+/// **A document of ten times the pages or rows is written at the peak of the
+/// other**: a peak at the tolerance over it holds, a byte more fails, and a run
+/// that did not read the shorter one says so, since the bound would hold nothing.
+/// Each is held to its own.
 #[test]
 fn a_longer_document_is_held_to_the_peak_of_a_shorter_one() {
-    let [(shorter, few), (longer, many)] = WRITTEN;
-    assert_eq!(many, 10 * few);
-    assert!(over_a_page_count(&[(shorter, 1_000), (longer, 1_020)]).is_empty());
-    let problems = over_a_page_count(&[(shorter, 1_000), (longer, 1_021)]);
+    for (pair, each) in WRITTEN.iter().zip(["pages", "rows"]) {
+        let [(shorter, few), (longer, many)] = *pair;
+        let (few, many) = match (few, many) {
+            (Made::Pages(few), Made::Pages(many)) | (Made::Rows(few), Made::Rows(many)) => {
+                (few, many)
+            }
+            _ => panic!("{longer} is of the kind of {shorter}"),
+        };
+        assert_eq!(many, 10 * few);
+        assert!(over_a_page_count(&[(shorter, 1_000), (longer, 1_020)]).is_empty());
+        let problems = over_a_page_count(&[(shorter, 1_000), (longer, 1_021)]);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        let says = format!("{longer}: a peak of 1021 bytes, past {shorter}'s 1000");
+        assert!(problems[0].starts_with(&says), "{problems:?}");
+        let of = format!("of each of its {many} {each}, never a wider bound");
+        assert!(problems[0].ends_with(&of), "{problems:?}");
+        let alone = over_a_page_count(&[(longer, 1)]);
+        assert_eq!(alone.len(), 1, "{alone:?}");
+        let says = format!("{longer}: {shorter} was not measured");
+        assert!(alone[0].starts_with(&says), "{alone:?}");
+        assert!(over_a_page_count(&[(shorter, u64::MAX)]).is_empty());
+    }
+    let [[(pages, _), (more_pages, _)], [(rows, _), (more_rows, _)]] = WRITTEN;
+    let all = [(pages, 9), (more_pages, 9), (rows, 1), (more_rows, 9)];
+    let problems = over_a_page_count(&all);
     assert_eq!(problems.len(), 1, "{problems:?}");
-    assert!(
-        problems[0].starts_with("write-10000: a peak of 1021 bytes, past write-1000's 1000"),
-        "{problems:?}"
-    );
-    let alone = over_a_page_count(&[(longer, 1)]);
-    assert_eq!(alone.len(), 1, "{alone:?}");
-    assert!(
-        alone[0].starts_with("write-10000: write-1000 was not measured"),
-        "{alone:?}"
-    );
-    assert!(over_a_page_count(&[(shorter, u64::MAX)]).is_empty());
+    assert!(problems[0].starts_with(more_rows), "{problems:?}");
 }
 
 /// A document of `pages` pages built into `sink` as it is made, deflated: each
 /// has a line in an embedded face, which is cut down to all of them at the end,
 /// an image of its own, and links to the page before it and to the one after.
-/// One page in a thousand is a scan, A4 in colour at 300 dpi, which is what the
-/// peak is of. Without one it would be little more than the binary's own, which
-/// one run reads further from the next than [`TOLERANCE_PERCENT`].
+/// One page in a thousand is a scan ([`scan`]), which is what the peak is of.
+/// Without one it would be little more than the binary's own, which one run reads
+/// further from the next than [`TOLERANCE_PERCENT`].
 fn written<W: std::io::Write + Send + 'static>(pages: u32, sink: W) -> W {
     use tinker_pdf::{DestKind, DocumentBuilder, ImageData, Target, WriteOptions};
 
@@ -1311,10 +1384,8 @@ fn written<W: std::io::Write + Send + 'static>(pages: u32, sink: W) -> W {
     for page in 0..pages {
         builder.clear_image_resources();
         let is_scan = page % 1_000 == 500;
-        let (width, height) = if is_scan { (2_480, 3_508) } else { (64, 64) };
-        let samples: Vec<u8> = (0..width * height * 3u32)
-            .map(|at| (at / 3).wrapping_mul(page) as u8)
-            .collect();
+        let (width, height) = if is_scan { SCAN } else { (64, 64) };
+        let samples = samples(width, height, page);
         let image = ImageData::Rgb8 {
             width,
             height,
@@ -1373,4 +1444,76 @@ fn merged(dir: &Path, options: &tinker_pdf::OpenOptions) -> Vec<u8> {
         ..SaveOptions::default()
     };
     write::save(&mut editor, &options).bytes
+}
+
+/// How many samples a scan of an A4 page has across and down, at 300 dpi.
+const SCAN: (u32, u32) = (2_480, 3_508);
+
+/// The samples of a picture in colour that is no other's: the one of number `of`.
+fn samples(width: u32, height: u32, of: u32) -> Vec<u8> {
+    (0..width * height * 3)
+        .map(|at| (at / 3).wrapping_mul(of) as u8)
+        .collect()
+}
+
+/// A document with a table of `rows` rows that are given one at a time, built into `sink`
+/// as they come: an invoice in a face of its own, with a header and a footer on every page
+/// and the structure of all of its cells. One row in a thousand shows a scan, as
+/// [`written`]'s pages do. How many pages it is on, and the sink.
+fn tabled<W: std::io::Write + Send + 'static>(rows: u32, sink: W) -> (usize, W) {
+    use tinker_pdf::layout_api::{Cell, Column, Font, Image, Layout, Paragraph, Row, Style, Table};
+    use tinker_pdf::{Bitmap, BitmapSpace, DocumentBuilder, PageBox, PixelFormat, WriteOptions};
+
+    let shown = |number: u32| {
+        let (width, height) = SCAN;
+        let scan = Bitmap {
+            width,
+            height,
+            format: PixelFormat::Rgb8,
+            stride: width as usize * 3,
+            data: samples(width, height, number),
+            warnings: Vec::new(),
+            premultiplied: false,
+            stats: None,
+            space: BitmapSpace::Srgb,
+        };
+        let scan = Image::new(scan.to_png().expect("it is in colour"));
+        scan.alt("The slip that came with it")
+            .style(Style::new().width(24.0))
+    };
+    let row = |number: u32| {
+        let sum = u64::from(number) * 7_919 % 100_000;
+        let what = format!("Item {number} of the order, as it was sent");
+        let mut what = Cell::new(what);
+        if number % 1_000 == 500 {
+            what = what.add(shown(number));
+        }
+        Row::new([
+            Cell::from(format!("{number}")),
+            what,
+            format!("{}.{:02}", sum / 100, sum % 100).into(),
+        ])
+    };
+    let layout = Layout::new()
+        .title("Every item")
+        .language("en")
+        .font(Font::new("Own", inputs::serif()))
+        .style(Style::new().font_family("Own").font_size(10.0))
+        .add(Paragraph::heading(1, "Every item of the order"));
+    let table = Table::new()
+        .columns([Column::of(48.0), Column::new(), Column::of(72.0)])
+        .header(Row::new(["No.", "What", "Sum"]))
+        .footer(Row::new(["", "Carried over", ""]));
+    let options = WriteOptions {
+        compress: true,
+        ..WriteOptions::default()
+    };
+    let builder = DocumentBuilder::new().stream_to(sink, &options);
+    let mut builder = builder.expect("a document is written by these options as it is built");
+    let page = PageBox::new(595.0, 842.0).with_margin(48.0);
+    let stream = layout.stream_table(table, page, &mut builder);
+    let mut stream = stream.expect("the table is begun");
+    stream.rows((1..=rows).map(row)).expect("they are rows");
+    let pages = stream.finish().expect("the table ends").pages();
+    (pages, builder.finish().expect("the sink takes every byte"))
 }

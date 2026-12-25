@@ -38,6 +38,7 @@ use super::{
 use crate::flex;
 use crate::fragment;
 use crate::metrics::Metrics;
+use crate::part::NotInParts;
 use crate::position::{corner, heights_in, inset_px, Containing};
 use crate::style::{clamp_size, consume, max_length, min_length, Consumed};
 use crate::{BoxNode, Content, Refusal};
@@ -213,6 +214,23 @@ impl Placing {
         )
     }
 
+    /// Whether it would be elsewhere, or of another size, in a containing block like `rect`
+    /// of another height.
+    fn turns_on_height(&self, rect: &Containing) -> bool {
+        let anew = self.again.as_deref().map(|anew| &anew.node);
+        if anew.is_some_and(|node| {
+            let style = consume(&node.style);
+            is_of_a_height(&style, has_its_own_height(node, &style))
+        }) {
+            return true;
+        }
+        let down = |height: Option<f64>| {
+            let rect = Containing { height, ..*rect };
+            corner(&self.inset, &self.autos, &rect, self.place, self.size).1
+        };
+        down(rect.height) != down(rect.height.map(|height| height + 1000.0))
+    }
+
     /// Its records, where `at` is its corner and `moved` how far it is drawn from there.
     fn record(self, at: (f64, f64), moved: (f64, f64)) -> impl Iterator<Item = FloatRecord> {
         let own = FloatRecord {
@@ -222,10 +240,13 @@ impl Placing {
             bottom: self.laid,
             pushable: false,
             follows: None,
+            stamp: 0,
         };
+        let stamp = self.stamp;
         std::iter::once(own)
             .chain(self.floats)
             .map(move |mut record| {
+                record.stamp = stamp;
                 translate(&mut record.items, &mut record.blocks, at.0, at.1);
                 record.top += at.1;
                 record.bottom += at.1;
@@ -341,6 +362,7 @@ impl<M: Metrics> Builder<'_, M> {
         let Some(anchor) = self.positioned.get(at).copied() else {
             return Ok(());
         };
+        self.may_be_positioned(node, is_fixed, at)?;
         let before = match anchor.aside == self.aside {
             true => x - anchor.rect.left,
             false => x.max(0.0),
@@ -610,7 +632,18 @@ impl<M: Metrics> Builder<'_, M> {
             height: anchor.rect.height.or(Some(ends)),
             ..anchor.rect
         };
-        self.settle(self.positioned.len() - 1, anchor.from, rect, loose);
+        let at = self.positioned.len() - 1;
+        if anchor.rect.height.is_none() && self.holds_rows(block) {
+            // How high it is with the rows to come is what a part of a table does not know.
+            let waiting = self.placings.iter().skip(anchor.from);
+            let mut waiting = waiting.filter(|placing| placing.against == Against::Open(at));
+            if let Some(placing) = waiting.find(|placing| placing.turns_on_height(&rect)) {
+                let anchor = placing.blocks.first().and_then(|block| block.anchor);
+                self.refuse_parts(NotInParts::Height(anchor));
+                return;
+            }
+        }
+        self.settle(at, anchor.from, rect, loose);
     }
 
     /// Places what waits for a cell of a table, which are those from `from` on: its border
@@ -671,8 +704,10 @@ impl<M: Metrics> Builder<'_, M> {
         // Where the flow has a box that is on every page is where that is on the page which
         // it is met on.
         let stands_there = |placing: &Placing| placing.is_fixed && !placing.stated().1;
-        let tops = match paginate && self.placings.iter().any(|one| one.any(&stands_there)) {
-            true => fragment::tops(&self.flow, self.page.1),
+        self.flow.stands = self.placings.iter().any(|one| one.any(&stands_there));
+        let known = self.mark().map(|mark| mark.tops.clone());
+        let tops = match paginate && self.flow.stands {
+            true => known.unwrap_or_else(|| fragment::tops(&self.flow, self.page.1)),
             false => Vec::new(),
         };
         self.settle_in_page(Round::default(), &tops);

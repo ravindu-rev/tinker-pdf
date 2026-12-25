@@ -156,6 +156,31 @@ impl Table {
         let rows = std::mem::replace(&mut self.rows, Element::new("tbody"));
         self.groups.extend(some(rows));
     }
+
+    /// The table without the rows of its body, and those, in the groups they are in: with
+    /// it whether the next that comes is of the last of them.
+    pub(super) fn apart(mut self) -> (Around, Vec<Step>, bool) {
+        let goes_on = !self.rows.inside.is_empty();
+        self.end_group();
+        let mut over = self.caption;
+        over.extend(some(self.columns));
+        over.extend(some(self.header));
+        let around = Around {
+            head: self.element.head,
+            over,
+            under: some(self.footer),
+        };
+        (around, self.groups, goes_on)
+    }
+}
+
+/// A table without the rows of its body.
+pub(super) struct Around {
+    pub(super) head: Head,
+    /// What is in it over them: its caption, its columns and its header.
+    pub(super) over: Vec<Step>,
+    /// And under them, its footer.
+    pub(super) under: Vec<Step>,
 }
 
 impl Default for Table {
@@ -209,16 +234,13 @@ fn head_of(cell: &mut Head, scope: &'static str) {
 }
 
 impl From<Table> for Block {
-    fn from(mut table: Table) -> Block {
-        table.end_group();
-        let mut element = table.element;
-        element.inside = table.caption;
-        for part in [table.columns, table.header] {
-            element.inside.extend(some(part));
-        }
-        element.inside.extend(table.groups);
-        element.inside.extend(some(table.footer));
-        Block(element.steps())
+    fn from(table: Table) -> Block {
+        let (around, rows, _) = table.apart();
+        let mut inside = around.over;
+        inside.extend(rows);
+        inside.extend(around.under);
+        let head = around.head;
+        Block(Element { head, inside }.steps())
     }
 }
 
@@ -268,7 +290,7 @@ impl<L: Into<Length>> From<L> for Column {
 /// have.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RowGroup {
-    element: Element,
+    pub(super) element: Element,
 }
 
 impl RowGroup {
@@ -294,7 +316,7 @@ impl RowGroup {
 /// above it reaches into.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
-    element: Element,
+    pub(super) element: Element,
 }
 
 impl Row {

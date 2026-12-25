@@ -107,7 +107,7 @@
 //! one, draws such a character in the overflow font, as above.
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use tinker_pdf_cos::build::{
     written_number, DeviceSpace, DocumentBuilder, ExtGState, Function, Glyph, PageBuilder,
@@ -146,9 +146,11 @@ use tinker_pdf_shape::{ShapedRun, Tag};
 use tinker_pdf_svg::transform::{concat, invert, rotation, IDENTITY};
 
 use super::math_face::{grown, Grown};
+use super::parts::Numbers;
 use super::read::PX_TO_PT;
 use super::tagging::{
-    ancestry, draw_figure, figure_orders, table_cells, tag_runs, writing_modes, written, Tagging,
+    ancestry, directions, draw_figure, figure_orders, table_cells, tag_runs, writing_modes,
+    written, Tagging,
 };
 use super::typeface::{EmbeddedFace, FaceSet, Wanted};
 use super::xhtml::Dom;
@@ -1911,32 +1913,66 @@ impl Coded {
     }
 }
 
+/// What the characters of a document need of its faces, as far as they are met.
+#[derive(Clone, Debug, Default)]
+struct Needs {
+    /// Per standard face, in [`Face::all`] order, the characters that needed an
+    /// overflow code, in the order they were first met.
+    overflow: [Vec<char>; 12],
+    /// Which standard faces drew anything at all, so a book of Times does not
+    /// carry twelve font dictionaries.
+    used: [bool; 12],
+    /// Which standard faces drew a character in their CID-keyed fallback, so
+    /// only those embed a stand-in.
+    fallback: [bool; 12],
+    /// Which embedded faces drew anything, so a book that declares six faces
+    /// and uses two embeds two.
+    used_embedded: Vec<bool>,
+    /// The characters of formulas drawn in Symbol ([`super::math_face`]), in
+    /// the order they were first met, which their codes follow.
+    symbol: Vec<char>,
+}
+
+/// The codes that the characters of a document have, which is what of [`Fonts`]
+/// the next pages go on from in one that is written a few pages at a time.
+#[derive(Clone, Debug, Default)]
+pub struct Codes {
+    needs: Needs,
+    /// What of those needs the document has fonts for ([`Fonts::register`]).
+    registered: Needs,
+    /// Characters that could not be given a code at all.
+    unrepresented: usize,
+    /// Characters drawn in a face that has no glyph for them.
+    uncovered: usize,
+}
+
+impl Codes {
+    /// See [`Fonts::unrepresented`].
+    #[must_use]
+    pub fn unrepresented(&self) -> usize {
+        self.unrepresented
+    }
+
+    /// See [`Fonts::uncovered`].
+    #[must_use]
+    pub fn uncovered(&self) -> usize {
+        self.uncovered
+    }
+}
+
 /// The font resources a book needs, the codes its out-of-encoding characters
 /// were given, and what no face could draw.
 #[derive(Clone, Debug)]
 pub struct Fonts<'a> {
     faces: &'a FaceSet,
-    /// Per standard face, in [`Face::all`] order, the characters that needed an
-    /// overflow code, in the order they were first met.
-    overflow: Vec<Vec<char>>,
-    /// Which standard faces drew anything at all, so a book of Times does not
-    /// carry twelve font dictionaries.
-    used: Vec<bool>,
-    /// Which standard faces drew a character in their CID-keyed fallback, so
-    /// only those embed a stand-in.
-    fallback: Vec<bool>,
-    /// Which embedded faces drew anything, so a book that declares six faces
-    /// and uses two embeds two.
-    used_embedded: Vec<bool>,
-    /// Characters that could not be given a code at all.
-    unrepresented: usize,
+    codes: Codes,
     /// The page being drawn's shaping context: for each run, the text of its
     /// logical neighbours on the line where they are set in the same face.
     /// See [`Fonts::set_contexts`].
     contexts: RefCell<BTreeMap<RunKey, (String, String)>>,
     /// The page being drawn's runs on a line that holds another paragraph's
     /// text too ([`holds_two_paragraphs`]). See [`Fonts::set_contexts`].
-    shared: RefCell<std::collections::BTreeSet<RunKey>>,
+    shared: RefCell<BTreeSet<RunKey>>,
     /// The page being drawn's runs drawn otherwise than by the rules, where a
     /// reader read their line back otherwise. See [`Fonts::set_readings`].
     drawings: RefCell<BTreeMap<RunKey, Drawing>>,
@@ -1960,11 +1996,11 @@ pub struct Fonts<'a> {
     /// [`Fonts::read_back`].
     readings: RefCell<crate::text_order::Readings>,
     /// The direction the page being drawn's structure declares for each
-    /// run's characters, `true` for right to left, where it declares one
-    /// ([`super::tagging::Tagging::declared`]): what the reader reads a line
-    /// in where every run of it is declared alike. See
+    /// run's characters, `true` for right to left, where it declares one, and
+    /// whether that is certain ([`super::tagging::Tagging::declared`]): what
+    /// the reader reads a line in where every run of it is declared alike. See
     /// [`Fonts::set_readings_tagged`].
-    declared: RefCell<BTreeMap<RunKey, bool>>,
+    declared: RefCell<BTreeMap<RunKey, (bool, bool)>>,
     /// The table cell the page being drawn's structure has each run in, or
     /// that it is in none ([`super::tagging::Tagging::cell`]): the reader ends
     /// a line with its cell, however near the next one's text stands. Empty
@@ -1975,28 +2011,26 @@ pub struct Fonts<'a> {
     /// text the runs drawn from the one to the other draw, as typed. See
     /// [`Fonts::stated`].
     stated: RefCell<BTreeMap<usize, (usize, String)>>,
-    /// Characters drawn in a face that has no glyph for them.
-    uncovered: usize,
-    /// The characters of formulas drawn in Symbol ([`super::math_face`]), in
-    /// the order they were first met, which their codes follow.
-    symbol: Vec<char>,
 }
 
 impl<'a> Fonts<'a> {
     /// An empty registry over a book's faces.
     #[must_use]
     pub fn new(faces: &'a FaceSet) -> Fonts<'a> {
+        Fonts::resumed(faces, Codes::default())
+    }
+
+    /// The registry over `faces` that goes on from `codes`.
+    #[must_use]
+    pub fn resumed(faces: &'a FaceSet, mut codes: Codes) -> Fonts<'a> {
+        // Text that is met later may have asked for instances of a variable
+        // face, which are after those there were.
+        codes.needs.used_embedded.resize(faces.face_count(), false);
         Fonts {
             faces,
-            overflow: vec![Vec::new(); 12],
-            used: vec![false; 12],
-            fallback: vec![false; 12],
-            used_embedded: vec![false; faces.face_count()],
-            unrepresented: 0,
-            uncovered: 0,
-            symbol: Vec::new(),
+            codes,
             contexts: RefCell::new(BTreeMap::new()),
-            shared: RefCell::new(std::collections::BTreeSet::new()),
+            shared: RefCell::new(BTreeSet::new()),
             drawings: RefCell::new(BTreeMap::new()),
             along: RefCell::new(BTreeMap::new()),
             plans: RefCell::new(BTreeMap::new()),
@@ -2008,26 +2042,43 @@ impl<'a> Fonts<'a> {
         }
     }
 
+    /// What the pages after these go on from.
+    #[must_use]
+    pub fn into_codes(self) -> Codes {
+        self.codes
+    }
+
     /// The faces this registry chooses from.
     #[must_use]
     pub fn faces(&self) -> &FaceSet {
         self.faces
     }
 
+    /// [`Fonts::note`] for a run that a page has again
+    /// ([`LayoutPage::repeated`]), whose characters are the document's, and
+    /// counted, where they are of the text.
+    pub fn note_again(&mut self, run: &TextRun) {
+        let (unrepresented, uncovered) = (self.codes.unrepresented, self.codes.uncovered);
+        self.note(run);
+        self.codes.unrepresented = unrepresented;
+        self.codes.uncovered = uncovered;
+    }
+
     /// Records every character one run will draw.
     pub fn note(&mut self, run: &TextRun) {
         if super::math_face::is_symbol(run) {
             // Never past the codes there are: Symbol has 190 glyphs.
+            let symbol = &mut self.codes.needs.symbol;
             for ch in run.text.chars() {
-                if !self.symbol.contains(&ch) {
-                    self.symbol.push(ch);
+                if !symbol.contains(&ch) {
+                    symbol.push(ch);
                 }
             }
             return;
         }
         match grown(run, self.faces) {
             Some(Grown::Glyphs(index, _)) => {
-                if let Some(slot) = self.used_embedded.get_mut(index) {
+                if let Some(slot) = self.codes.needs.used_embedded.get_mut(index) {
                     *slot = true;
                 }
                 return;
@@ -2045,7 +2096,7 @@ impl<'a> Fonts<'a> {
             let slice = run.text.get(range).unwrap_or("");
             match chosen {
                 Chosen::Embedded(index) => {
-                    if let Some(slot) = self.used_embedded.get_mut(index) {
+                    if let Some(slot) = self.codes.needs.used_embedded.get_mut(index) {
                         *slot = true;
                     }
                 }
@@ -2064,31 +2115,33 @@ impl<'a> Fonts<'a> {
     /// [`Fonts::note`] for `ch`, drawn in the standard face `face`.
     fn note_standard(&mut self, face: Face, ch: char) {
         let index = face.index();
-        self.used[index] = true;
+        let codes = &mut self.codes;
+        codes.needs.used[index] = true;
         if winansi_code(ch).is_some() {
             return;
         }
         // Drawn, with its own glyph and its own `/ToUnicode` entry, in the
         // stand-in: neither a code spent nor a notdef.
         if fallback_glyph(face, ch).is_some() {
-            self.fallback[index] = true;
+            codes.needs.fallback[index] = true;
             return;
         }
-        if !self.overflow[index].contains(&ch) {
-            if self.overflow[index].len() >= OVERFLOW_CODES {
+        let overflow = &mut codes.needs.overflow[index];
+        if !overflow.contains(&ch) {
+            if overflow.len() >= OVERFLOW_CODES {
                 // No code at all: it is not on the page and not in
                 // `Page::text()` either, which is a different fact from being
                 // drawn as a notdef and is counted separately.
-                self.unrepresented += 1;
+                codes.unrepresented += 1;
                 return;
             }
-            self.overflow[index].push(ch);
+            overflow.push(ch);
         }
         // It has a code, so it extracts; the face has no glyph, so the page
         // shows a notdef. Counted **per occurrence**, because the number a
         // host wants is how much of the book is blank rather than how many
         // distinct characters are.
-        self.uncovered += 1;
+        codes.uncovered += 1;
     }
 
     /// Records, for every run on a page, the text of its logical neighbours
@@ -2287,7 +2340,7 @@ impl<'a> Fonts<'a> {
             crate::sort::map(
                 painted
                     .iter()
-                    .filter_map(|run| tagging.declared(run).map(|rtl| (run_key(run), rtl))),
+                    .filter_map(|run| tagging.declared(run).map(|of| (run_key(run), of))),
             )
         });
         *self.cells.borrow_mut() = tagging.map_or_else(BTreeMap::new, |tagging| {
@@ -2459,8 +2512,16 @@ impl<'a> Fonts<'a> {
         // drawn to read right by itself that reads otherwise there states its
         // text, and the page is read again with it stated, since the lines
         // round it are read with it. A round that finds none ends it.
+        let is_certain = self.declared.borrow().values().all(|(_, certain)| *certain);
         for _ in 0..PARAGRAPH_ROUNDS {
-            let turned = self.turned_in_paragraphs(runs, frame, effects, &mut kept);
+            let mut turned = self.turned_in_paragraphs(runs, frame, effects, &mut kept, false);
+            // What an element that is to be given more may declare it may not
+            // declare in the end: a line that reads right only with it states
+            // its text too.
+            if !is_certain {
+                let more = self.turned_in_paragraphs(runs, frame, effects, &mut kept, true);
+                turned.extend(more);
+            }
             if turned.is_empty() {
                 break;
             }
@@ -2557,13 +2618,15 @@ impl<'a> Fonts<'a> {
     /// a generated run an artifact that parts the lines round it. Only a line
     /// its paragraph turned is held to its words again, so a line a reader
     /// runs into another for some other reason keeps the drawing chosen for
-    /// it.
+    /// it. A direction that is not `certain` to be declared is not read where
+    /// only those are asked for.
     fn turned_in_paragraphs(
         &self,
         runs: &[TextRun],
         frame: &Frame,
         effects: &OnPage<'_>,
         kept: &mut Vec<ReadRight>,
+        certain: bool,
     ) -> Vec<(usize, usize)> {
         if kept.is_empty() {
             return Vec::new();
@@ -2597,7 +2660,8 @@ impl<'a> Fonts<'a> {
                 begin(&mut device, b"Artifact", None);
             } else {
                 let sequence = sequence_at(place);
-                if let Some(rtl) = self.declared.borrow().get(&run_key(run)) {
+                let of = self.declared.borrow().get(&run_key(run)).copied();
+                if let Some((rtl, _)) = of.filter(|(_, is_certain)| *is_certain || !certain) {
                     let direction = match rtl {
                         true => BaseDirection::RightToLeft,
                         false => BaseDirection::LeftToRight,
@@ -2626,7 +2690,7 @@ impl<'a> Fonts<'a> {
             }
         }
         let mut page = device.finish();
-        let turned: std::collections::BTreeSet<u32> = crate::text_order::into_logical_order_noting(
+        let turned: BTreeSet<u32> = crate::text_order::into_logical_order_noting(
             &mut page,
             &mut self.readings.borrow_mut(),
             Some(crate::text_order::Declared::BySequence(&declared)),
@@ -3322,7 +3386,7 @@ impl<'a> Fonts<'a> {
         let declared = self.declared.borrow();
         let mut found = None;
         for run in line.iter().filter(|run| !run.text.trim().is_empty()) {
-            let rtl = *declared.get(&run_key(run))?;
+            let (rtl, _) = *declared.get(&run_key(run))?;
             if found.is_some_and(|seen| seen != rtl) {
                 return None;
             }
@@ -3409,7 +3473,7 @@ impl<'a> Fonts<'a> {
     /// How many characters had no code, and are therefore not on any page.
     #[must_use]
     pub fn unrepresented(&self) -> usize {
-        self.unrepresented
+        self.codes.unrepresented
     }
 
     /// How many characters are drawn as a notdef because no available face has
@@ -3423,26 +3487,29 @@ impl<'a> Fonts<'a> {
     /// indistinguishable from one whose cannot.
     #[must_use]
     pub fn uncovered(&self) -> usize {
-        self.uncovered
+        self.codes.uncovered
     }
 
     /// How many overflow fonts the document carries.
     #[must_use]
     pub fn overflow_fonts(&self) -> usize {
-        self.overflow.iter().filter(|set| !set.is_empty()).count()
+        let sets = self.codes.needs.overflow.iter();
+        sets.filter(|set| !set.is_empty()).count()
     }
 
     /// How many CID-keyed fallback faces the document carries — none in a
     /// build without `bundled-fonts`.
     #[must_use]
     pub fn fallback_fonts(&self) -> usize {
-        self.fallback.iter().filter(|used| **used).count()
+        let needs = &self.codes.needs;
+        needs.fallback.iter().filter(|used| **used).count()
     }
 
     /// How many embedded faces the document actually carries.
     #[must_use]
     pub fn embedded_fonts(&self) -> usize {
-        self.used_embedded.iter().filter(|used| **used).count()
+        let needs = &self.codes.needs;
+        needs.used_embedded.iter().filter(|used| **used).count()
     }
 
     /// How many codes one face's overflow font spends.
@@ -3455,18 +3522,24 @@ impl<'a> Fonts<'a> {
     /// injection matrix is what found that nothing could see it.
     #[must_use]
     pub fn codes(&self, face: Face) -> usize {
-        self.overflow[face.index()].len()
+        self.codes.needs.overflow[face.index()].len()
     }
 
     /// Registers every face this book used on the document.
-    pub fn register(&self, builder: &mut DocumentBuilder) {
+    ///
+    /// Where the document has some of them already, those that it has not, and
+    /// again under its name a font of codes that more characters have come to:
+    /// the pages that are begun from here on have that one.
+    pub fn register(&mut self, builder: &mut DocumentBuilder) {
+        let Codes {
+            needs, registered, ..
+        } = &self.codes;
         for face in Face::all() {
             let index = face.index();
-            if !self.used[index] {
-                continue;
+            if needs.used[index] && !registered.used[index] {
+                builder.add_base_font(&face.resource(), face.base_font());
             }
-            builder.add_base_font(&face.resource(), face.base_font());
-            if self.fallback[index] {
+            if needs.fallback[index] && !registered.fallback[index] {
                 if let Some(program) = fallback_program(face) {
                     // `/Identity-H` over the stand-in: the code is the glyph,
                     // `/W` comes from its `hmtx` and `/ToUnicode` from the
@@ -3478,10 +3551,11 @@ impl<'a> Fonts<'a> {
                     );
                 }
             }
-            if self.overflow[index].is_empty() {
+            let overflow = &needs.overflow[index];
+            if overflow.len() == registered.overflow[index].len() {
                 continue;
             }
-            let names: Vec<String> = self.overflow[index]
+            let names: Vec<String> = overflow
                 .iter()
                 .map(|c| glyph_name_for_char(*c).unwrap_or_else(|| "space".to_owned()))
                 .collect();
@@ -3493,7 +3567,7 @@ impl<'a> Fonts<'a> {
             // disagreed with the layout would put a viewer's text cursor
             // somewhere the text is not — or, for a mark, put it past its
             // letter. [`standard_width`] is the number layout measured.
-            let widths: Vec<u16> = self.overflow[index]
+            let widths: Vec<u16> = overflow
                 .iter()
                 .map(|c| standard_width(face, *c).round().clamp(0.0, 65535.0) as u16)
                 .collect();
@@ -3505,8 +3579,8 @@ impl<'a> Fonts<'a> {
                 &widths,
             );
         }
-        if !self.symbol.is_empty() {
-            let glyphs: Vec<(&str, u16)> = self
+        if needs.symbol.len() > registered.symbol.len() {
+            let glyphs: Vec<(&str, u16)> = needs
                 .symbol
                 .iter()
                 .map(|c| {
@@ -3522,7 +3596,8 @@ impl<'a> Fonts<'a> {
             builder.add_named_font(SYMBOL_RESOURCE, b"Symbol", OVERFLOW_FIRST, &names, &widths);
         }
         for (index, face) in self.faces.drawn() {
-            if !self.used_embedded.get(index).copied().unwrap_or(false) {
+            let is_in = |needs: &Needs| needs.used_embedded.get(index).copied();
+            if is_in(needs) != Some(true) || is_in(registered) == Some(true) {
                 continue;
             }
             // A composite font, not a simple one, and the reason is the whole
@@ -3536,6 +3611,7 @@ impl<'a> Fonts<'a> {
             // measured in, embedded under its own resource.
             builder.add_cid_font(&face.resource, &base_font_name(&face.family), &face.program);
         }
+        self.codes.registered = self.codes.needs.clone();
     }
 
     /// The resource and the code or glyph one character is drawn with.
@@ -3565,7 +3641,8 @@ impl<'a> Fonts<'a> {
                         id,
                     });
                 }
-                let at = self.overflow[face.index()].iter().position(|c| *c == ch)?;
+                let overflow = &self.codes.needs.overflow[face.index()];
+                let at = overflow.iter().position(|c| *c == ch)?;
                 let code = OVERFLOW_FIRST.checked_add(u8::try_from(at).ok()?)?;
                 Some(Coded::Simple {
                     resource: face.overflow_resource(),
@@ -3695,7 +3772,7 @@ pub struct Effects {
     /// The same for the other colours that the chapter's pages are painted in
     /// and that are seen through, each once; `u32::MAX` for a fragment nobody
     /// anchored.
-    tints: std::collections::BTreeSet<(u16, &'static str, u32)>,
+    tints: BTreeSet<(u16, &'static str, u32)>,
     /// Whether those colours are to be painted as white paper has them, each
     /// mixed with it, for a page that nothing may be seen through on (ISO
     /// 19005-1 6.4). A document whose builder is held to that is written so
@@ -3710,34 +3787,27 @@ pub struct Effects {
     /// Each transformed element's list and origin, by element.
     transforms: BTreeMap<u32, (Vec<Transform>, TransformOrigin)>,
     /// Links whose active area a transform above them would move: the
-    /// annotation's rectangle is the run's, untransformed. Counted against
+    /// annotation's rectangle is the run's, untransformed. Told of as
     /// `transform` by [`Effects::register`].
-    turned_links: usize,
+    turned_links: BTreeSet<u32>,
     /// The elements one of whose gradient fragments was not drawn — a
     /// geometry the book's numbers made infinite, or a shading or pattern
     /// the writer refused — by element, `u32::MAX` for a fragment nobody
-    /// anchored. Counted against `background-image` by
-    /// [`Effects::register`].
-    refused_gradients: std::collections::BTreeSet<u32>,
+    /// anchored. Told of as `background-image` by [`Effects::register`].
+    refused_gradients: BTreeSet<u32>,
 }
 
-/// What [`Effects::register`] could not register, by the property it was for,
-/// counted by element.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Refused {
-    /// Elements drawn opaque that asked for `opacity`.
-    pub opacity: usize,
-    /// Elements that something of is drawn opaque whose colour is not, by the
-    /// property that has the colour: a `box-shadow`, a `background-color`, the
-    /// `color` of text.
-    pub colours: BTreeMap<&'static str, usize>,
-    /// Links inside a transformed element, whose active area is the run's
-    /// rectangle before the transform.
-    pub transform: usize,
-    /// Elements a gradient of which was not drawn: its geometry was not
-    /// finite, or the writer refused its shading or its pattern.
-    pub background_image: usize,
-}
+/// The elements that ask for what a page does not have, by the property that
+/// does: those drawn opaque that asked for `opacity`; those that something of
+/// is drawn opaque whose colour is not, by the property that has the colour, a
+/// `box-shadow`, a `background-color`, the `color` of text; the links in an
+/// element with a `transform`, whose active area is the run's rectangle before
+/// it; and, for `background-image`, those a gradient of which was not drawn,
+/// its geometry not finite or its shading or its pattern refused by the writer.
+///
+/// All but the colours that are not a shadow's are here whether or not there is
+/// an element of theirs.
+pub type Refused = BTreeMap<&'static str, BTreeSet<u32>>;
 
 /// A background image as one page draws it, in page points.
 #[derive(Clone, Debug, PartialEq)]
@@ -4456,9 +4526,15 @@ const ALPHA_STEPS: f64 = 10_000.0;
 
 impl Effects {
     /// Every element's composed opacity and clip chain, from the cascade's
-    /// tree, the document's, and the chapter's laid-out pages.
+    /// tree, the document's, and the chapter's laid-out pages, and the colours
+    /// that those of them are painted in that are `drawn`.
     #[must_use]
-    pub fn of(dom: &Dom, styles: &StyleTree, pages: &[LayoutPage]) -> Effects {
+    pub fn of(
+        dom: &Dom,
+        styles: &StyleTree,
+        pages: &[LayoutPage],
+        drawn: &[LayoutPage],
+    ) -> Effects {
         let mut composed: Vec<f64> = Vec::with_capacity(dom.nodes.len());
         for (at, node) in dom.nodes.iter().enumerate() {
             let own = styles.styles.get(at).map_or(1.0, |style| style.opacity);
@@ -4554,12 +4630,12 @@ impl Effects {
                     .collect(),
             );
         }
-        let tints = tints_of(pages, dom, styles, &alpha);
+        let tints = tints_of(drawn, dom, styles, &alpha);
         // Parents first, as above.
         let mut transformed_by: Vec<Option<u32>> = Vec::with_capacity(dom.nodes.len());
         let mut transformed_above: Vec<Option<u32>> = Vec::with_capacity(dom.nodes.len());
         let mut transforms = BTreeMap::new();
-        let mut turned_links = 0usize;
+        let mut turned_links = BTreeSet::new();
         for (at, node) in dom.nodes.iter().enumerate() {
             let above = node
                 .parent
@@ -4576,7 +4652,7 @@ impl Effects {
                 _ => above,
             };
             if own.is_some() && node.is_html() && node.name == "a" && node.attr("href").is_some() {
-                turned_links += 1;
+                turned_links.insert(u32::try_from(at).unwrap_or(u32::MAX));
             }
             transformed_by.push(own);
             transformed_above.push(above);
@@ -4594,7 +4670,7 @@ impl Effects {
             transformed_above,
             transforms,
             turned_links,
-            refused_gradients: std::collections::BTreeSet::new(),
+            refused_gradients: BTreeSet::new(),
         }
     }
 
@@ -4699,7 +4775,7 @@ impl Effects {
         image: impl Fn(&ImageRef, ImageOrientation) -> Option<(&'i [u8], (f64, f64))>,
         counter: &mut usize,
     ) {
-        let mut refused = std::collections::BTreeSet::new();
+        let mut refused = BTreeSet::new();
         let mut plan = |page: &LayoutPage, around: Option<&LayoutPage>| {
             let mut plans = Vec::new();
             let locals = self.locals(page, around, frame);
@@ -4835,16 +4911,21 @@ impl Effects {
             .unwrap_or(ALPHA_STEPS as u16)
     }
 
-    /// Registers one `/ExtGState` per distinct alpha below one. Returns how
-    /// many **elements** were left opaque because the writer refused their
+    /// Registers one `/ExtGState` per distinct alpha below one. Returns the
+    /// **elements** that were left opaque because the writer refused their
     /// alpha — an archival profile that forbids transparency refuses every
     /// one — so the caller can say so, by element, as it says every other
-    /// property it did not honour.
+    /// property it did not honour, and those of the other [`Refused`].
     ///
     /// Under such a profile a colour is not asked for: it can be painted as
     /// paper has it ([`Effects::on_paper`]), and what the writer refuses, the
-    /// document is refused for.
-    pub fn register(&mut self, builder: &mut DocumentBuilder) -> Refused {
+    /// document is refused for. It is asked once for each alpha: `opaque` are
+    /// those that it refused of what the document had before.
+    pub fn register(
+        &mut self,
+        builder: &mut DocumentBuilder,
+        opaque: &mut BTreeSet<u16>,
+    ) -> Refused {
         self.on_paper |= forbids_transparency(builder);
         let tints = || self.tints.iter().filter(|_| !self.on_paper);
         let mut wanted: Vec<u16> = self
@@ -4857,15 +4938,7 @@ impl Effects {
             .collect();
         crate::sort::ascending(&mut wanted);
         wanted.dedup();
-        let mut refused = Refused::default();
-        // A set and not a list: a refused alpha is every element of an
-        // archival book whose inherited shadow is translucent, and a `contains`
-        // per element would be quadratic in the elements.
-        let mut coloured: std::collections::BTreeSet<(&'static str, u32)> =
-            std::collections::BTreeSet::new();
-        for (_, property, element) in self.tints.iter().filter(|_| self.on_paper) {
-            coloured.insert((property, *element));
-        }
+        wanted.retain(|steps| !opaque.contains(steps));
         for steps in wanted {
             let alpha = f64::from(steps) / ALPHA_STEPS;
             let state = ExtGState {
@@ -4874,21 +4947,30 @@ impl Effects {
                 ..ExtGState::default()
             };
             if !builder.add_ext_gstate(&alpha_name(steps), &state) {
-                refused.opacity += self.alpha.iter().filter(|at| **at == steps).count();
-                for (_, property, element) in self
-                    .shadow_alphas
-                    .iter()
-                    .chain(tints())
-                    .filter(|(wanted, _, _)| *wanted == steps)
-                {
-                    coloured.insert((property, *element));
-                }
+                opaque.insert(steps);
             }
         }
-        refused.transform = self.turned_links;
-        refused.background_image = self.refused_gradients.len();
-        for (property, _) in coloured {
-            *refused.colours.entry(property).or_default() += 1;
+        let is_refused = |steps: &u16| opaque.contains(steps);
+        // Sets and not lists: a refused alpha is every element of an archival
+        // book whose inherited shadow is translucent, and a `contains` per
+        // element would be quadratic in the elements.
+        let seen_through = (0u32..).zip(&self.alpha);
+        let seen_through = seen_through.filter(|(_, steps)| is_refused(steps));
+        let mut refused = Refused::from([
+            (
+                "opacity",
+                crate::sort::set(seen_through.map(|(element, _)| element)),
+            ),
+            ("box-shadow", BTreeSet::new()),
+            ("text-shadow", BTreeSet::new()),
+            ("transform", self.turned_links.clone()),
+            ("background-image", self.refused_gradients.clone()),
+        ]);
+        let coloured = self.shadow_alphas.iter().chain(tints());
+        let coloured = coloured.filter(|(steps, _, _)| is_refused(steps));
+        let on_paper = self.tints.iter().filter(|_| self.on_paper);
+        for (_, property, element) in coloured.chain(on_paper) {
+            refused.entry(property).or_default().insert(*element);
         }
         refused
     }
@@ -5379,8 +5461,8 @@ fn tints_of(
     dom: &Dom,
     styles: &StyleTree,
     alpha: &[u16],
-) -> std::collections::BTreeSet<(u16, &'static str, u32)> {
-    let mut tints = std::collections::BTreeSet::new();
+) -> BTreeSet<(u16, &'static str, u32)> {
+    let mut tints = BTreeSet::new();
     // A colour of the element `of`, in which something of `anchor`'s is painted.
     let mut note_of = |of: Option<u32>, colour: Color, property, anchor: Option<u32>| {
         if is_translucent(colour) {
@@ -5562,10 +5644,12 @@ pub fn draw_page(
         return draw_page_tagged(builder, page, laid, frame, fonts, pictures, None, effects);
     };
     let pages = std::slice::from_ref(laid);
-    let figures = figure_orders(dom, pages);
-    let cells = table_cells(dom, &written(dom, pages, pictures));
-    let modes = writing_modes(dom, pages, &BTreeMap::new());
-    let none = std::collections::BTreeSet::new();
+    let figures = figure_orders(dom, pages, (0, 0));
+    let numbers = Numbers::default();
+    let mut cells = BTreeMap::new();
+    table_cells(dom, written(dom, pages, pictures), &numbers, &mut cells);
+    let modes = writing_modes(&directions(dom, pages, &BTreeMap::new()));
+    let none = BTreeSet::new();
     let tagging = Tagging {
         dom,
         chapter,
@@ -5573,11 +5657,13 @@ pub fn draw_page(
         figures: &figures,
         links: &none,
         path: "",
+        numbers,
         cells: &cells,
-        roles: &std::collections::BTreeSet::new(),
+        roles: &BTreeSet::new(),
         mathml: None,
         styles: &[],
         modes: &modes,
+        undecided: &BTreeMap::new(),
     };
     draw_page_tagged(
         builder,
@@ -6582,10 +6668,7 @@ fn one_embedded_face(
 /// The runs of `painted`, a page's, on a line that holds the text of more
 /// than one paragraph ([`holds_two_paragraphs`]), a line as [`page_lines`]
 /// finds it for a reader that knows nothing of the page's table cells.
-fn sharing_a_line(
-    painted: &[&TextRun],
-    along: &dyn Fn(&TextRun) -> f64,
-) -> std::collections::BTreeSet<RunKey> {
+fn sharing_a_line(painted: &[&TextRun], along: &dyn Fn(&TextRun) -> f64) -> BTreeSet<RunKey> {
     crate::sort::set(
         page_lines(painted, along, &|_| None)
             .into_iter()
@@ -7516,7 +7599,8 @@ fn draw_symbol(page: &mut PageBuilder, run: &TextRun, frame: &Frame, fonts: &Fon
         .text
         .chars()
         .filter_map(|ch| {
-            let at = fonts.symbol.iter().position(|known| *known == ch)?;
+            let symbol = &fonts.codes.needs.symbol;
+            let at = symbol.iter().position(|known| *known == ch)?;
             Some((ch, OVERFLOW_FIRST.checked_add(u8::try_from(at).ok()?)?))
         })
         .collect();
@@ -7908,7 +7992,7 @@ impl Atomics {
     /// `tree`, the box tree the chapter is laid out from, sets it.
     #[must_use]
     pub fn of(tree: &BoxNode, pages: &[LayoutPage]) -> Atomics {
-        let recorded: std::collections::BTreeSet<u32> = crate::sort::set(
+        let recorded: BTreeSet<u32> = crate::sort::set(
             pages
                 .iter()
                 .flat_map(|page| &page.atomics)

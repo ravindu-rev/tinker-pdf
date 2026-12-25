@@ -1,0 +1,599 @@
+//! A table of any number of rows, which are given one at a time and written as they are laid
+//! out (`docs/design/layout-api.md`, *A table of any length*).
+
+use core::fmt;
+
+use tinker_pdf_cos::DocumentBuilder;
+use tinker_pdf_css::Refusal as CssRefusal;
+use tinker_pdf_layout::part::NotInParts;
+use tinker_pdf_layout::Refusal as LayoutRefusal;
+
+use super::table::Around;
+use super::{Beside, Block, Element, Files, Head, Layout, LayoutError, Row, RowGroup, Step, Table};
+use crate::epub::parts::{Refused, Stream};
+use crate::epub::read::{NoResources, Resources};
+use crate::epub::xhtml::Dom;
+use crate::epub::Limits;
+use crate::html::{error_of, sheet_of, HtmlError, HtmlReport, PageBox};
+use crate::standalone::DataUrls;
+
+/// How much more there has to be of a table before it is laid out again ([`weight_of`]): some
+/// pages of an ordinary one, so that most of what is laid out is new.
+const FEW: usize = 1 << 14;
+
+/// How much an element weighs by itself, against a byte of what is in it.
+const ELEMENT: usize = 16;
+
+/// What laying out what these steps write comes to, by how many elements it is and how much
+/// there is in them.
+///
+/// # Errors
+/// [`LayoutError::Style`], of the first [`Style`](super::Style) in it that has one.
+fn weight_of(steps: &[Step]) -> Result<usize, LayoutError> {
+    let mut weight = 0;
+    for step in steps {
+        weight += match step {
+            Step::Open(head) => weight_of_head(head)?,
+            Step::Text(text) => text.len(),
+            Step::Close => 0,
+        };
+    }
+    Ok(weight)
+}
+
+fn weight_of_head(head: &Head) -> Result<usize, LayoutError> {
+    let style = head.style.attribute()?.map_or(0, |style| style.len());
+    let stated = head.attributes.iter().map(|(_, value)| value.len());
+    Ok(ELEMENT + style + stated.sum::<usize>())
+}
+
+/// The elements that these steps write, one after the other.
+fn elements_of(steps: Vec<Step>) -> Vec<Element> {
+    let mut elements: Vec<Element> = Vec::new();
+    // How many of what is in the last of them are open.
+    let mut open: Option<usize> = None;
+    for step in steps {
+        open = match (&step, open) {
+            (Step::Open(_), open) => Some(open.map_or(0, |open| open + 1)),
+            (Step::Close, open) => open.and_then(|open| open.checked_sub(1)),
+            (Step::Text(_), open) => open,
+        };
+        match (step, open) {
+            (Step::Open(head), Some(0)) => elements.push(Element {
+                head: *head,
+                inside: Vec::new(),
+            }),
+            (step, Some(_)) => {
+                if let Some(last) = elements.last_mut() {
+                    last.inside.push(step);
+                }
+            }
+            (_, None) => {}
+        }
+    }
+    elements
+}
+
+/// A row whose page is not done yet.
+struct Held {
+    steps: Vec<Step>,
+    weight: usize,
+}
+
+impl Held {
+    fn of(row: Element) -> Result<Held, LayoutError> {
+        let steps = row.steps();
+        Ok(Held {
+            weight: weight_of(&steps)?,
+            steps,
+        })
+    }
+}
+
+/// Some of the rows of the table's body, as far as they are held.
+struct Group {
+    head: Head,
+    rows: Vec<Held>,
+    /// What the group weighs without its rows.
+    weight: usize,
+}
+
+impl Group {
+    fn of(group: Element) -> Result<Group, LayoutError> {
+        let (head, inside) = (group.head, group.inside);
+        let rows = elements_of(inside).into_iter().map(Held::of);
+        Ok(Group {
+            weight: weight_of_head(&head)?,
+            rows: rows.collect::<Result<_, _>>()?,
+            head,
+        })
+    }
+
+    fn weight(&self) -> usize {
+        self.weight + self.rows.iter().map(|row| row.weight).sum::<usize>()
+    }
+}
+
+/// Why a table cannot be written as its rows come ([`LayoutError::Table`]): what is on the
+/// pages that are done would turn on rows that are not there yet.
+///
+/// A [`Table`] that is laid out as a whole has none of these. Which of them a table has is by
+/// what it and its style sheet say, and never by how many rows a page has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum NotStreamed {
+    /// The table is not a block in the column of the page: its style has it float, be out of
+    /// the flow or be displayed as something else, or has its groups in another order.
+    Table,
+    /// The row is not displayed as one of the table's body, or the style sheet has one there
+    /// that was not given, as with `tbody::before`.
+    Row,
+    /// The row has a cell past the last column. The columns are those that the header, the
+    /// footer, what [`Table::columns`] says and the first row with a cell in it have.
+    Columns {
+        /// How many columns there are.
+        columns: usize,
+    },
+    /// A box is out of the flow, in the row or after the table, that may be on a page before
+    /// the one where it is written, or on every page.
+    Positioned,
+    /// A box is placed or as high as it is by how high the box is that the table is in, and
+    /// no style states that.
+    Height,
+    /// The table is in a box that clips what is past its edges.
+    Clipped,
+    /// The style sheet asks of the row, or of what is round it, how the table goes on.
+    StillToCome {
+        /// What it asks by: a selector such as `:nth-last-child()`, or a counter.
+        asked: &'static str,
+    },
+}
+
+impl fmt::Display for NotStreamed {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            NotStreamed::Table => f.write_str("it is not a block in the column of the page"),
+            NotStreamed::Row => f.write_str("a row is not displayed as one of its body"),
+            NotStreamed::Columns { columns } => {
+                write!(f, "a cell is past the last of its {columns} columns")
+            }
+            NotStreamed::Positioned => {
+                f.write_str("a box out of the flow may be on a page that is written before it")
+            }
+            NotStreamed::Height => {
+                f.write_str("a box is placed by the height of the one that the table is in")
+            }
+            NotStreamed::Clipped => f.write_str("it is in a box that clips what is past its edges"),
+            NotStreamed::StillToCome { asked } => {
+                write!(
+                    f,
+                    "the style sheet asks by `{asked}` for rows that are still to come"
+                )
+            }
+        }
+    }
+}
+
+impl From<NotInParts> for NotStreamed {
+    fn from(why: NotInParts) -> NotStreamed {
+        match why {
+            NotInParts::Row(_) => NotStreamed::Row,
+            NotInParts::Columns { columns, .. } => NotStreamed::Columns { columns },
+            NotInParts::Positioned(_) => NotStreamed::Positioned,
+            NotInParts::Height(_) => NotStreamed::Height,
+            NotInParts::Clipped => NotStreamed::Clipped,
+            // The table itself, and whatever else is said of it as a whole.
+            _ => NotStreamed::Table,
+        }
+    }
+}
+
+/// Why nothing more of a table is written.
+#[derive(Clone, Copy)]
+enum Failure {
+    Html(HtmlError),
+    Table(Option<usize>, NotStreamed),
+    Sink(std::io::ErrorKind),
+}
+
+impl From<Failure> for LayoutError {
+    fn from(failure: Failure) -> LayoutError {
+        match failure {
+            Failure::Html(error) => LayoutError::Html(error),
+            Failure::Table(row, why) => LayoutError::Table { row, why },
+            Failure::Sink(kind) => LayoutError::Sink(kind),
+        }
+    }
+}
+
+/// A table that is given its rows one at a time, and whose pages are in the document as soon
+/// as they are full: of a [`Layout`], by [`Layout::stream_table`].
+///
+/// The rows of a page that is done are let go of. With a builder that writes to a file as it
+/// goes ([`DocumentBuilder::stream_to`]) a table may have any number of them, and what is in
+/// memory is as for a few pages.
+///
+/// ```
+/// use tinker_pdf::layout_api::{Layout, Paragraph, Row, Table};
+/// use tinker_pdf::{DocumentBuilder, PageBox, WriteOptions};
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// // A vector takes the document here, as a file would.
+/// let mut document = DocumentBuilder::new().stream_to(Vec::new(), &WriteOptions::default())?;
+/// let mut table = Layout::new()
+///     .add(Paragraph::heading(1, "Squares"))
+///     .stream_table(
+///         Table::new().header(Row::new(["Number", "Its square"])),
+///         PageBox::new(300.0, 200.0),
+///         &mut document,
+///     )?;
+/// for number in 1..=50u32 {
+///     table.row(Row::new([number.to_string(), (number * number).to_string()]))?;
+/// }
+/// let report = table.finish()?;
+/// let file = document.finish()?;
+/// # let document = tinker_pdf::Document::open(file)?;
+/// # assert_eq!(document.page_count() as usize, report.pages());
+/// # let last = document.page(document.page_count() - 1).expect("the last page");
+/// # assert!(last.text().plain_text().contains("2500"));
+/// # Ok(())
+/// # }
+/// ```
+///
+/// # Its pages
+///
+/// They are those of the [`Table`] with the same rows whose style has `table-layout: fixed`:
+/// nobody can say how wide a column needs to be for rows that are not there yet, so it is as
+/// wide as its [`Column`](super::Column) says or as a cell of the first row does, and what is
+/// left is shared by the others. A table whose style states no width is, with its border and
+/// its padding, as wide as what it is in, as that one is with `width: 100%` and
+/// `box-sizing: border-box`. The document has the same text, structure and links.
+///
+/// What the pages that are done would have to know of the rows to come is
+/// [`LayoutError::Table`], of the row that asks for it. It is told of by the time that the
+/// pages of the row are made, which is by some call after the one that gave it, or by
+/// [`TableStream::finish`].
+///
+/// # What is held
+///
+/// The layout without the table's rows, its faces, and what the document has of each picture,
+/// which may be on every page. The rows that are on no page yet that is done, which are as many
+/// as some pages have: a cell over many rows holds all of them, as they are on one page if one
+/// has the room. And of each row that is written a few bytes: the number of its element in the
+/// structure, and where in the file that is and each one in it. Of an element with an `id` it is
+/// the page as well, for what leads there.
+///
+/// # An error, and the end
+///
+/// After an error the table is done with, but for a [`LayoutError::Style`], which is of what
+/// the call was given: that is not in the table, which goes on. The pages that there are stay
+/// in the document. So they do where a stream is dropped without [`TableStream::finish`],
+/// which is how one is broken off; and what of it is on no page then is nowhere.
+#[must_use = "the last of its pages are made by `finish`"]
+pub struct TableStream<'b> {
+    builder: &'b mut DocumentBuilder,
+    resources: Option<&'b mut (dyn Resources + 'b)>,
+    parts: Stream,
+    page: PageBox,
+    /// All that is before the table.
+    layout: Layout,
+    around: Around,
+    /// What is after it.
+    below: Vec<Step>,
+    groups: Vec<Group>,
+    /// Whether the next row is of the last of them.
+    goes_on: bool,
+    /// How many rows were before the first of them.
+    done: usize,
+    /// What the layout weighs without the rows and what is after them.
+    constant: usize,
+    /// How much of what there is was laid out already and has to be again, and how much was
+    /// not.
+    again: usize,
+    new: usize,
+    failure: Option<Failure>,
+}
+
+impl fmt::Debug for TableStream<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let held: usize = self.groups.iter().map(|group| group.rows.len()).sum();
+        f.debug_struct("TableStream")
+            .field("done", &self.done)
+            .field("held", &held)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Layout {
+    /// Lays it out on new pages at the end of `builder`, with `table` under it, whose rows
+    /// come one after the other: each is given to the [`TableStream`], and is on a page of
+    /// the document, and let go of, as soon as that is full.
+    ///
+    /// What `table` has of rows are its first. The layout's title is the document's where
+    /// that has none. `builder` is one that writes the document as it is made
+    /// ([`DocumentBuilder::stream_to`]), or any other; other pages may be in it, and come
+    /// after.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Layout::pages`]; [`LayoutError::Table`] and [`LayoutError::Sink`] as
+    /// [`TableStream::row`] has them.
+    pub fn stream_table<'b>(
+        self,
+        table: Table,
+        page: PageBox,
+        builder: &'b mut DocumentBuilder,
+    ) -> Result<TableStream<'b>, LayoutError> {
+        TableStream::begin(self, table, page, builder, None)
+    }
+
+    /// [`Layout::stream_table`], with `resources` answering as in [`Layout::pages_with`], as
+    /// long as rows come.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Layout::stream_table`].
+    pub fn stream_table_with<'b, R: Resources>(
+        self,
+        table: Table,
+        page: PageBox,
+        builder: &'b mut DocumentBuilder,
+        resources: &'b mut R,
+    ) -> Result<TableStream<'b>, LayoutError> {
+        TableStream::begin(self, table, page, builder, Some(resources))
+    }
+}
+
+/// Who answers for what a layout's files are not.
+fn answering<'r, 'b: 'r>(
+    resources: &'r mut Option<&'b mut (dyn Resources + 'b)>,
+    nobody: &'r mut NoResources,
+) -> &'r mut (dyn Resources + 'r) {
+    match resources {
+        Some(resources) => &mut **resources,
+        None => nobody,
+    }
+}
+
+/// A tree of part of a layout, what its files are, and which of its elements the table is.
+type Tree = (Dom, Files, usize);
+
+/// The tree of a layout with a table under it that has the rows of these groups, and with
+/// what is below that where that is all of them.
+fn tree_of(
+    layout: &Layout,
+    around: &Around,
+    groups: &[Group],
+    below: Option<&[Step]>,
+) -> Result<Tree, LayoutError> {
+    let mut writer = layout.begun(Files::Part(Default::default()))?;
+    let table = writer.tree.nodes.len();
+    writer.open(&around.head)?;
+    writer.steps(&around.over)?;
+    for group in groups {
+        writer.open(&group.head)?;
+        for row in &group.rows {
+            writer.steps(&row.steps)?;
+        }
+        writer.close();
+    }
+    writer.steps(&around.under)?;
+    writer.close();
+    writer.steps(below.unwrap_or_default())?;
+    let (tree, files) = writer.whole();
+    Ok((tree, files, table))
+}
+
+impl<'b> TableStream<'b> {
+    fn begin(
+        layout: Layout,
+        table: Table,
+        page: PageBox,
+        builder: &'b mut DocumentBuilder,
+        mut resources: Option<&'b mut (dyn Resources + 'b)>,
+    ) -> Result<TableStream<'b>, LayoutError> {
+        let (around, rows, goes_on) = table.apart();
+        let groups = elements_of(rows).into_iter().map(Group::of);
+        let groups = groups.collect::<Result<Vec<Group>, LayoutError>>()?;
+        let mut constant = weight_of_head(&around.head)?;
+        for steps in [&layout.inside, &around.over, &around.under] {
+            constant += weight_of(steps)?;
+        }
+        // Its style sheets and its faces, which are read once.
+        let (tree, files, _) = tree_of(&layout, &around, &[], None)?;
+        let mut nobody = NoResources;
+        let mut beside = Beside {
+            files,
+            resources: answering(&mut resources, &mut nobody),
+        };
+        let parts = Stream::begin(
+            &mut DataUrls(&mut beside),
+            builder,
+            &tree,
+            &sheet_of(&layout.stylesheet, page).0,
+            &Limits::DEFAULT,
+        );
+        let parts = parts.map_err(error_of)?;
+        if let Some(title) = tree.title().filter(|_| !builder.has_info(b"Title")) {
+            builder.set_info(b"Title", &title);
+        }
+        let mut stream = TableStream {
+            builder,
+            resources,
+            parts,
+            page,
+            layout,
+            around,
+            below: Vec::new(),
+            new: constant + groups.iter().map(Group::weight).sum::<usize>(),
+            groups,
+            goes_on,
+            done: 0,
+            constant,
+            again: 0,
+            failure: None,
+        };
+        stream.go_on()?;
+        Ok(stream)
+    }
+
+    /// Gives it its next row, which is of the group that the last one is of
+    /// ([`TableStream::begin_group`]), or after a whole group of none.
+    ///
+    /// # Errors
+    ///
+    /// [`LayoutError::Style`], where the row has it: it is not in the table then, and the next
+    /// may be given. The others are the end of the table, and each call tells them again:
+    /// [`LayoutError::Table`] for this row or one before it, [`LayoutError::Html`], and
+    /// [`LayoutError::Sink`] where what the document is written to took no more.
+    pub fn row(&mut self, row: Row) -> Result<(), LayoutError> {
+        self.is_going()?;
+        let row = Held::of(row.element)?;
+        self.new += row.weight;
+        if !self.goes_on {
+            self.groups.push(Group::of(Element::new("tbody"))?);
+            self.goes_on = true;
+        }
+        if let Some(last) = self.groups.last_mut() {
+            last.rows.push(row);
+        }
+        self.go_on()
+    }
+
+    /// Gives it each of `rows`, as [`TableStream::row`] does.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`TableStream::row`], at the first row that has one: none after it is taken.
+    pub fn rows(&mut self, rows: impl IntoIterator<Item = Row>) -> Result<(), LayoutError> {
+        rows.into_iter().try_for_each(|row| self.row(row))
+    }
+
+    /// Gives it a whole group of rows, as [`Table::group`] does. The next row is of none.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`TableStream::row`]: with a [`LayoutError::Style`] none of the group is in the
+    /// table.
+    pub fn group(&mut self, group: RowGroup) -> Result<(), LayoutError> {
+        self.begin_group(group)?;
+        self.end_group();
+        Ok(())
+    }
+
+    /// Begins a group with the rows that `group` has, which the next rows are of until
+    /// [`TableStream::end_group`] or another group.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`TableStream::group`].
+    pub fn begin_group(&mut self, group: RowGroup) -> Result<(), LayoutError> {
+        self.is_going()?;
+        let group = Group::of(group.element)?;
+        self.new += group.weight();
+        self.groups.push(group);
+        self.goes_on = true;
+        self.go_on()
+    }
+
+    /// Ends the group that is begun: the next row is of none.
+    pub fn end_group(&mut self) {
+        self.goes_on = false;
+    }
+
+    /// Has `more` be under the table, after what is there. It is held until the end.
+    ///
+    /// # Errors
+    ///
+    /// [`LayoutError::Style`], where `more` has it: then it is not there. The others tell again
+    /// what [`TableStream::row`] did.
+    pub fn below(&mut self, more: impl Into<Block>) -> Result<(), LayoutError> {
+        self.is_going()?;
+        let more = more.into().0;
+        weight_of(&more)?;
+        self.below.extend(more);
+        Ok(())
+    }
+
+    /// Lays out what is left, which is all of a table that has had few rows, with what is
+    /// [`TableStream::below`] the table. The report is as [`Layout::pages`] has it.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`TableStream::row`] but [`LayoutError::Style`].
+    pub fn finish(mut self) -> Result<HtmlReport, LayoutError> {
+        self.is_going()?;
+        self.lay_out(false)?;
+        let (sheet, unusable) = sheet_of(&self.layout.stylesheet, self.page);
+        let (pages, mut warnings, cost) = self.parts.report();
+        warnings.splice(0..0, unusable);
+        Ok(HtmlReport::of(pages, warnings, cost, &sheet))
+    }
+
+    /// Tells again of what ended the table, if something did.
+    fn is_going(&mut self) -> Result<(), LayoutError> {
+        if self.failure.is_none() {
+            self.failure = self.builder.sink_error().map(Failure::Sink);
+        }
+        match self.failure {
+            Some(failure) => Err(failure.into()),
+            None => Ok(()),
+        }
+    }
+
+    /// Lays out what there is once there is as much more of it as there is to be laid out
+    /// again: so what all of it costs grows with what is given, however much is held.
+    fn go_on(&mut self) -> Result<(), LayoutError> {
+        match self.new >= self.again.max(FEW) {
+            true => self.lay_out(true),
+            false => self.is_going(),
+        }
+    }
+
+    /// Lays out what there is, and lets go of the rows that are done.
+    fn lay_out(&mut self, goes_on: bool) -> Result<(), LayoutError> {
+        let below = (!goes_on).then_some(&self.below[..]);
+        let (tree, files, table) = tree_of(&self.layout, &self.around, &self.groups, below)?;
+        let mut nobody = NoResources;
+        let mut beside = Beside {
+            files,
+            resources: answering(&mut self.resources, &mut nobody),
+        };
+        let mut resources = DataUrls(&mut beside);
+        let builder = &mut *self.builder;
+        let laid = self
+            .parts
+            .part(&mut resources, builder, tree, table, goes_on);
+        match laid {
+            Ok((groups, rows)) => {
+                let groups = self.groups.drain(..groups);
+                self.done += rows + groups.map(|group| group.rows.len()).sum::<usize>();
+                if let Some(first) = self.groups.first_mut() {
+                    first.rows.drain(..rows);
+                }
+            }
+            Err(refused) => self.failure = Some(self.told(refused)),
+        }
+        self.again = self.constant + self.groups.iter().map(Group::weight).sum::<usize>();
+        self.new = 0;
+        self.is_going()
+    }
+
+    /// Why a part was refused, as its caller is told.
+    fn told(&self, refused: Refused) -> Failure {
+        let given = |row: Option<usize>| row.map(|row| self.done + row);
+        match refused {
+            Refused::Styles(CssRefusal::StillToCome { asked, .. }, row) => {
+                Failure::Table(given(row), NotStreamed::StillToCome { asked })
+            }
+            Refused::Layout(LayoutRefusal::NotInParts(why), row) => {
+                Failure::Table(given(row), why.into())
+            }
+            Refused::Styles(..) => Failure::Html(HtmlError::StyleRefused),
+            Refused::Layout(..) => Failure::Html(HtmlError::LayoutRefused),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

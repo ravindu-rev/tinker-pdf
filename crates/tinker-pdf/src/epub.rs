@@ -94,6 +94,7 @@ pub mod obfuscation;
 pub mod ocf;
 pub mod package;
 pub mod paint;
+pub(crate) mod parts;
 pub(crate) mod places;
 pub mod read;
 pub mod svg;
@@ -101,11 +102,14 @@ mod tagging;
 pub mod typeface;
 pub mod xhtml;
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
-use tinker_pdf_cos::build::{ImageData, OutlineEntry, Target};
+use tinker_pdf_cos::build::{ImageData, OutlineEntry, Target, WrittenImage};
 use tinker_pdf_cos::dest::uri_of;
 use tinker_pdf_cos::DocumentBuilder;
+use tinker_pdf_crypto::sha2::sha256;
 use tinker_pdf_css::cascade::ComputedStyle;
 use tinker_pdf_css::font_face::FontFace;
 use tinker_pdf_css::media::MediaContext;
@@ -114,7 +118,7 @@ use tinker_pdf_css::property::ImageOrientation as Orienting;
 use tinker_pdf_css::{Budget as CssBudget, Limits as CssLimits, NoImports};
 use tinker_pdf_filters::ImageOrientation;
 use tinker_pdf_layout::{
-    layout_with, Budget as LayoutBudget, FrameFragment, FrameKind, Limits as LayoutLimits,
+    layout_with, BoxNode, Budget as LayoutBudget, FrameFragment, FrameKind, Limits as LayoutLimits,
     Options as LayoutOptions, Page as LayoutPage, TextRun, Warning as LayoutWarning,
 };
 use tinker_pdf_svg::Limits as SvgLimits;
@@ -129,6 +133,7 @@ use crate::host_resources::HostResources;
 use ocf::resolve_reference;
 use package::{FallbackDefect, Package, RenditionLayout};
 use paint::{draw_page_tagged, page_target, run_rect, BookMetrics, Fonts, Frame};
+use parts::Tally;
 use typeface::{FaceDefect, FaceSet};
 
 /// Every `@font-face` that did not become a face, deduplicated by family and
@@ -763,8 +768,14 @@ struct Chapter {
     /// of `pages` whose container leaves it to them, by its number
     /// (`paint::split_at_levels`): the direction its elements declare.
     bases: BTreeMap<usize, bool>,
-    /// The index of this chapter's first page in the whole document.
+    /// The index of the first page of this chapter that is written
+    /// ([`Chapter::written`]) in the whole document.
     first_page: usize,
+    /// The first of its pages that each element is on ([`first_pages`]).
+    first_pages: OnceCell<Vec<Option<u32>>>,
+    /// What it is of a document that is written in parts, or nothing of one that
+    /// is there as a whole.
+    part: Option<parts::Part>,
 }
 
 impl Chapter {
@@ -787,6 +798,28 @@ impl Chapter {
         self.pages.len().max(1)
     }
 
+    /// How many of its pages are before those that are written: of a document that
+    /// is written in parts what is on the pages that are.
+    fn pages_before(&self) -> usize {
+        self.part.as_ref().map_or(0, |part| part.whole.start)
+    }
+
+    /// Its pages that are written: all, but of a document that is written in parts
+    /// those that a part is done with.
+    fn written(&self) -> &[LayoutPage] {
+        match &self.part {
+            Some(part) => self.pages.get(part.whole.clone()).unwrap_or_default(),
+            None => &self.pages,
+        }
+    }
+
+    /// What its elements are numbered by.
+    fn numbers(&self) -> parts::Numbers {
+        self.part
+            .as_ref()
+            .map_or_else(Default::default, |part| part.numbers)
+    }
+
     /// The first page carrying text from `element` or from anything under it.
     ///
     /// Falls back to the chapter's own first page, which is the honest answer
@@ -798,17 +831,11 @@ impl Chapter {
         let Some(reading) = &self.reading else {
             return self.first_page;
         };
-        for (offset, page) in self.pages.iter().enumerate() {
-            for run in &page.runs {
-                let Some(anchor) = run.anchor else {
-                    continue;
-                };
-                if reading.dom.contains(element, anchor as usize) {
-                    return self.first_page + offset;
-                }
-            }
-        }
-        self.first_page
+        let pages = self
+            .first_pages
+            .get_or_init(|| first_pages(&reading.dom, self.written()));
+        let offset = pages.get(element).copied().flatten();
+        self.first_page + offset.map_or(0, |offset| offset as usize)
     }
 }
 
@@ -1011,6 +1038,8 @@ pub fn synthesise(
             pages: Vec::new(),
             bases: BTreeMap::new(),
             first_page: 0,
+            first_pages: OnceCell::new(),
+            part: None,
         });
     }
 
@@ -1512,6 +1541,73 @@ pub(crate) struct Sheet<'a> {
     pub paginated: bool,
 }
 
+/// What a loose content document is laid out against, before anything of it but
+/// its base is known.
+struct Setting {
+    /// The page of a reflowable one.
+    frame: Frame,
+    options: LayoutOptions,
+    media: MediaContext,
+    ua: Vec<Stylesheet>,
+    /// The caller's sheet, or nothing where the parser refuses it.
+    given: Option<Stylesheet>,
+    initial: ComputedStyle,
+    /// What the document has left of the style reader's budget.
+    css_budget: CssBudget,
+}
+
+impl Setting {
+    /// That of the document `name`, whose references resolve against `base`
+    /// where it states one.
+    fn of<R: read::Resources + ?Sized>(
+        resources: &mut R,
+        name: &str,
+        base: Option<&str>,
+        sheet: &Sheet<'_>,
+        limits: &Limits,
+    ) -> Setting {
+        let frame = Frame {
+            page: sheet.layout.page,
+            margin: sheet.margin,
+        };
+        let (width, height) = frame.content_px();
+        let media = MediaContext::screen(width, height);
+        let mut css_budget = CssBudget::new(&limits.css);
+        let ua = ua_sheet(&media, &limits.css, &mut css_budget);
+        resources.rebase(base, limits);
+        // The caller's sheet has no address of its own, so an `@import` in it is
+        // resolved against the document it is applied to — what a `<style>`
+        // element's would be.
+        //
+        // A sheet the parser refuses at one of `tinker-pdf-css`'s caps refuses the
+        // document, as the cascade refusing it would: laying the markup out
+        // without the sheet its caller handed over would be pages nobody asked for
+        // with a report saying nothing (ruling 10). Only `from_html`'s caller can
+        // reach this: a loose file opened by `Document::open` is laid out with an
+        // empty sheet or the committed `fb2::STYLESHEET`.
+        let given = css_parse(
+            sheet.author.as_bytes(),
+            Some(name),
+            &read::Imports::new(resources, *limits),
+            &media,
+            &limits.css,
+            &mut css_budget,
+        );
+        Setting {
+            frame,
+            options: LayoutOptions {
+                framed: !sheet.paginated,
+                ..LayoutOptions::new(width, height)
+            },
+            media,
+            ua,
+            given: given.ok(),
+            initial: initial_style(sheet.layout.font_size),
+            css_budget,
+        }
+    }
+}
+
 /// What laying one loose content document out wrote and tolerated.
 pub(crate) struct Laid {
     /// Everything tolerated, in the order it happened.
@@ -1651,7 +1747,8 @@ impl Composed {
         let chapter = self.chapters.first()?;
         let reading = chapter.reading.as_ref()?;
         let page = chapter.pages.first()?;
-        let effects = paint::Effects::of(&reading.dom, &reading.styles, &chapter.pages);
+        let pages = &chapter.pages;
+        let effects = paint::Effects::of(&reading.dom, &reading.styles, pages, pages);
         Some(of(reading, page, &effects.on(page, &chapter.frame, 0)))
     }
 
@@ -1748,55 +1845,25 @@ pub(crate) fn compose<R: read::Resources + ?Sized>(
     limits: &Limits,
 ) -> Composed {
     let Sheet {
-        author,
-        layout,
-        margin,
-        paginated,
+        layout, paginated, ..
     } = *sheet;
     let mut warnings: Vec<ArchiveWarning> = Vec::new();
-    let reflowable = Frame {
-        page: layout.page,
-        margin,
-    };
-    let (content_width, content_height) = reflowable.content_px();
-    let media = MediaContext::screen(content_width, content_height);
-    let options = LayoutOptions {
-        framed: !paginated,
-        ..LayoutOptions::new(content_width, content_height)
-    };
-    let mut css_budget = CssBudget::new(&limits.css);
     let mut layout_budget = LayoutBudget::new(&limits.layout);
-    let ua = ua_sheet(&media, &limits.css, &mut css_budget);
-    let initial = initial_style(layout.font_size);
     let base = match &content {
         Loose::Markup(dom) => dom.base(),
         Loose::Svg(_) => None,
     };
-    resources.rebase(base, limits);
-    // The caller's sheet has no address of its own, so an `@import` in it is
-    // resolved against the document it is applied to — what a `<style>`
-    // element's would be.
-    //
-    // A sheet the parser refuses at one of `tinker-pdf-css`'s caps refuses the
-    // document, as the cascade refusing it would: laying the markup out
-    // without the sheet its caller handed over would be pages nobody asked for
-    // with a report saying nothing (ruling 10). Only `from_html`'s caller can
-    // reach this: a loose file opened by `Document::open` is laid out with an
-    // empty sheet or the committed `fb2::STYLESHEET`.
-    let (given, sheet_refused) = {
-        let resolver = read::Imports::new(resources, *limits);
-        match css_parse(
-            author.as_bytes(),
-            Some(name),
-            &resolver,
-            &media,
-            &limits.css,
-            &mut css_budget,
-        ) {
-            Ok(sheet) => (vec![sheet], false),
-            Err(_) => (Vec::new(), true),
-        }
-    };
+    let Setting {
+        frame: reflowable,
+        options,
+        media,
+        ua,
+        given,
+        initial,
+        mut css_budget,
+    } = Setting::of(resources, name, base, sheet, limits);
+    let sheet_refused = given.is_none();
+    let given: Vec<Stylesheet> = given.into_iter().collect();
     let context = read::Context {
         ua: &ua,
         author: &given,
@@ -1866,6 +1933,8 @@ pub(crate) fn compose<R: read::Resources + ?Sized>(
         pages: Vec::new(),
         bases: BTreeMap::new(),
         first_page: 0,
+        first_pages: OnceCell::new(),
+        part: None,
     }];
 
     // A loose document has no package, so no `unique-identifier` to derive an
@@ -1979,6 +2048,18 @@ struct Passed {
     clipped: Vec<(String, usize)>,
 }
 
+impl Passed {
+    /// Adds what a layout tolerated to what others did.
+    fn meet(&mut self, warnings: Vec<(LayoutWarning, usize)>) {
+        for (warning, count) in warnings {
+            match self.warnings.iter_mut().find(|(seen, _)| *seen == warning) {
+                Some((_, all)) => *all += count,
+                None => self.warnings.push((warning, count)),
+            }
+        }
+    }
+}
+
 /// Pass 3 of [`synthesise`]: every chapter laid out.
 fn lay_chapters(
     chapters: &mut [Chapter],
@@ -1987,9 +2068,8 @@ fn lay_chapters(
     limits: &Limits,
     layout_budget: &mut LayoutBudget,
 ) -> Passed {
-    let mut layout_warnings: Vec<(LayoutWarning, usize)> = Vec::new();
     let metrics = BookMetrics::with(faces);
-    let mut clipped: Vec<(String, usize)> = Vec::new();
+    let mut met = Passed::default();
     for chapter in chapters.iter_mut() {
         let Some(reading) = &chapter.reading else {
             continue;
@@ -2029,12 +2109,7 @@ fn lay_chapters(
         ) {
             Err(_) => chapter.defect = Some(SpineDefect::NotFragmented),
             Ok(mut laid) => {
-                for (warning, count) in laid.warnings.drain(..) {
-                    match layout_warnings.iter_mut().find(|(w, _)| *w == warning) {
-                        Some(slot) => slot.1 += count,
-                        None => layout_warnings.push((warning, count)),
-                    }
-                }
+                met.meet(laid.warnings);
                 if chapter.fixed {
                     // §8.1.2's clip, counted. The flow was not cut, so every
                     // run is on the one page and the ones below the viewport's
@@ -2060,51 +2135,57 @@ fn lay_chapters(
                         })
                         .unwrap_or(0);
                     if lost > 0 {
-                        clipped.push((chapter.name.clone(), lost));
+                        met.clipped.push((chapter.name.clone(), lost));
                     }
                 }
+                chapter.bases = set_lines(&reading.tree, &mut laid.pages, &metrics, faces);
                 chapter.pages = laid.pages;
-                // The text each run draws first — its soft hyphens gone, and
-                // a hyphen where its line breaks at one (`paint::hyphenate`)
-                // — and then UAX #9 across each visual line of styled spans,
-                // before anything reads a run's position: drawing, links and
-                // tags all see one placement. A run that mixes directions is cut
-                // at the line's level boundaries first, so every run L2 moves
-                // is at one level (`paint::split_at_levels`,
-                // `paint::visual_lines`).
-                // The levels are each bidi paragraph's, resolved over every
-                // line of it, so the chapter's pages are cut together. An
-                // atomic inline is one unit of its line, which moves whole:
-                // each page records the ones its lines set, and the tree
-                // says what is set in each (`paint::Atomics`).
-                for page in &mut chapter.pages {
-                    paint::hyphenate(&mut page.runs);
-                    // And a formula's characters in the faces that have them
-                    // (`math_face`).
-                    math_face::dress(&mut page.runs, faces);
-                }
-                let atomics = paint::Atomics::of(&reading.tree, &chapter.pages);
-                let (_, bases) = paint::split_at_levels(&mut chapter.pages, &metrics, &atomics);
-                chapter.bases = bases;
-                for page in &mut chapter.pages {
-                    paint::visual_lines(page, &atomics);
-                }
-                // What a page has again of a table is the same text drawn once
-                // more, each by itself: its lines are not the chapter's
-                // paragraphs' a second time.
-                for again in chapter.pages.iter_mut().flat_map(|page| &mut page.repeated) {
-                    paint::hyphenate(&mut again.runs);
-                    math_face::dress(&mut again.runs, faces);
-                    paint::split_at_levels(std::slice::from_mut(again), &metrics, &atomics);
-                    paint::visual_lines(again, &atomics);
-                }
             }
         }
     }
-    Passed {
-        warnings: layout_warnings,
-        clipped,
+    met
+}
+
+/// What each run of a chapter's `pages` draws, and where on its line: the box
+/// tree that they are of is `tree`. Returns [`Chapter::bases`].
+///
+/// The text each run draws first — its soft hyphens gone, and a hyphen where its
+/// line breaks at one (`paint::hyphenate`) — and then UAX #9 across each visual
+/// line of styled spans, before anything reads a run's position: drawing, links
+/// and tags all see one placement. A run that mixes directions is cut at the
+/// line's level boundaries first, so every run L2 moves is at one level
+/// (`paint::split_at_levels`, `paint::visual_lines`).
+///
+/// The levels are each bidi paragraph's, resolved over every line of it, so the
+/// chapter's pages are cut together. An atomic inline is one unit of its line,
+/// which moves whole: each page records the ones its lines set, and the tree
+/// says what is set in each (`paint::Atomics`).
+fn set_lines(
+    tree: &BoxNode,
+    pages: &mut [LayoutPage],
+    metrics: &BookMetrics<'_>,
+    faces: &FaceSet,
+) -> BTreeMap<usize, bool> {
+    for page in &mut *pages {
+        paint::hyphenate(&mut page.runs);
+        // And a formula's characters in the faces that have them
+        // (`math_face`).
+        math_face::dress(&mut page.runs, faces);
     }
+    let atomics = paint::Atomics::of(tree, pages);
+    let (_, bases) = paint::split_at_levels(pages, metrics, &atomics);
+    for page in &mut *pages {
+        paint::visual_lines(page, &atomics);
+    }
+    // What a page has again of a table is the same text drawn once more, each by
+    // itself: its lines are not the chapter's paragraphs' a second time.
+    for again in pages.iter_mut().flat_map(|page| &mut page.repeated) {
+        paint::hyphenate(&mut again.runs);
+        math_face::dress(&mut again.runs, faces);
+        paint::split_at_levels(std::slice::from_mut(again), metrics, &atomics);
+        paint::visual_lines(again, &atomics);
+    }
+    bases
 }
 
 /// Pass 4 of [`synthesise`], and the writing: every character given a code, the
@@ -2139,186 +2220,269 @@ fn write_chapters<R: read::Resources + ?Sized>(
     language: Option<&str>,
     on_paper: bool,
 ) -> (Vec<PageOrigin>, usize) {
-    let metrics = BookMetrics::with(faces);
-    let mut at = 0usize;
+    let mut total_pages = 0usize;
     for chapter in chapters.iter_mut() {
-        chapter.first_page = at;
-        at += chapter.page_count();
+        chapter.first_page = total_pages;
+        total_pages += chapter.page_count();
     }
-    let total_pages = at;
-
-    // ---- pass 4: every face, and every character that needs a code ---------
-    let mut fonts = Fonts::new(faces);
-    // `font-kerning: normal` and an on `font-feature-settings` asked of text
-    // set in a face this build does not shape, by element: what the cascade
-    // could not count, since which face a character is set in is decided
-    // here (`Fonts::unshaped_settings`).
-    let mut unshaped: [usize; 2] = [0, 0];
-    // `hyphens: auto` asked of text whose language this build has no table
-    // for (`css-text-3` §5.3), by element, on the same terms: no language,
-    // one with no dictionary, or a build without the `hyphenation` feature.
-    // Layout set that text as `manual`.
-    let mut unhyphenated = 0usize;
-    // `text-justify: inter-character` asked of justified text that does not
-    // join, by element: its method there, the slack between every pair of
-    // typographic character units, is not built, and the text was justified
-    // over its spaces (`docs/design/shaping.md`, *Justification*).
-    let mut unspread = 0usize;
-    for chapter in chapters.iter() {
-        let mut asked: [std::collections::BTreeSet<u32>; 2] = Default::default();
-        let mut untabled: std::collections::BTreeSet<u32> = std::collections::BTreeSet::new();
-        let mut unjoined: std::collections::BTreeSet<u32> = std::collections::BTreeSet::new();
-        let styles = chapter
-            .reading
-            .as_ref()
-            .map(|reading| reading.styles.styles.as_slice());
-        for page in &chapter.pages {
-            for run in &page.runs {
-                if run.painted {
-                    fonts.note(run);
-                    let (kerning, features) = fonts.unshaped_settings(run);
-                    if let Some(anchor) = run.anchor.filter(|_| !run.generated) {
-                        if kerning {
-                            asked[0].insert(anchor);
-                        }
-                        if features {
-                            asked[1].insert(anchor);
-                        }
-                        let style = styles.and_then(|styles| styles.get(anchor as usize));
-                        if style.is_some_and(hyphenated_without_a_table) {
-                            untabled.insert(anchor);
-                        }
-                        if style.is_some_and(|style| spread_without_joining(style, &run.text)) {
-                            unjoined.insert(anchor);
-                        }
-                    }
-                }
-            }
-        }
-        unshaped[0] += asked[0].len();
-        unshaped[1] += asked[1].len();
-        unhyphenated += untabled.len();
-        unspread += unjoined.len();
-        // An SVG's characters need codes on the same terms and in the same
-        // pass: a PDF's font resources belong to the document rather than to a
-        // page, and a character outside `WinAnsiEncoding` needs a code chosen
-        // before anything is drawn. Doing it here rather than at the drawing is
-        // what makes SVG text and book text share one encoding decision.
-        if let Some(scene) = &chapter.svg {
-            svg::note(scene, &mut fonts);
-        }
-    }
-
-    // ---- what the caller is told, before any of it is drawn ----------------
-    let mut census = census.clone();
-    let counted: Vec<(&'static str, usize)> = [
-        ("font-kerning", unshaped[0]),
-        ("font-feature-settings", unshaped[1]),
-        ("hyphens", unhyphenated),
-        ("text-justify", unspread),
-    ]
-    .into_iter()
-    .filter(|(_, elements)| *elements > 0)
-    .collect();
-    census.absorb(&read::Census {
-        unsupported: counted,
-        ..read::Census::default()
-    });
-    for (property, elements) in census.ranked() {
-        warnings.push(ArchiveWarning::UnimplementedProperty { property, elements });
-    }
-    for (warning, count) in &passed.warnings {
-        warnings.push(ArchiveWarning::Layout {
-            warning: warning.clone(),
-            count: *count,
-        });
-    }
-    for (item, characters) in &passed.clipped {
-        warnings.push(ArchiveWarning::FixedLayoutContentClipped {
-            item: item.clone(),
-            characters: *characters,
-        });
-    }
-    // Ruling 10 for the `<img>` this build could not put on a page, and the
-    // reason it is counted per item and per defect rather than per element is
-    // `UnimplementedProperty`'s: a comic whose forty pictures are all AVIF is
-    // one sentence a host can act on and forty identical warnings is not.
-    for chapter in chapters.iter() {
-        let Some(reading) = &chapter.reading else {
-            continue;
-        };
-        let mut ranked: Vec<(ImageDefect, usize)> = Vec::new();
-        for (_, defect) in &reading.pictures.refused {
-            match ranked.iter_mut().find(|(seen, _)| seen == defect) {
-                Some(slot) => slot.1 += 1,
-                None => ranked.push((*defect, 1)),
-            }
-        }
-        crate::sort::by_key(&mut ranked, |(_, images)| std::cmp::Reverse(*images));
-        for (defect, images) in ranked {
-            warnings.push(ArchiveWarning::ImageNotDrawn {
-                item: chapter.name.clone(),
-                defect,
-                images,
-            });
-        }
-    }
-    if fonts.unrepresented() > 0 {
-        warnings.push(ArchiveWarning::UnrepresentedCharacters {
-            characters: fonts.unrepresented(),
-        });
-    }
-    if fonts.uncovered() > 0 {
-        warnings.push(ArchiveWarning::UncoveredCharacters {
-            characters: fonts.uncovered(),
-        });
-    }
-    // Ruling 10 for a `/Lang` this build did not write: an `xml:lang` or
-    // `lang` not shaped like a language tag, counted per content document.
-    for chapter in chapters.iter() {
-        let Some(reading) = &chapter.reading else {
-            continue;
-        };
-        let tags = tagging::malformed_language_tags(&reading.dom);
-        if tags > 0 {
-            warnings.push(ArchiveWarning::LanguageTagIgnored {
-                item: chapter.name.clone(),
-                tags,
-            });
-        }
-    }
-
-    // ---- write it ----------------------------------------------------------
-    let (width, height) = page;
-    fonts.register(builder);
-    // Every run has been measured and noted by now, so every instance a page
-    // draws in has been asked for, and what drawing a variable face at one
-    // could not do is known.
-    for (family, defect, rules) in ranked_face_defects(&faces.instance_defects()) {
-        warnings.push(ArchiveWarning::FontFace {
-            family,
-            defect,
-            rules,
-        });
-    }
-    let pictures = register_pictures(builder, chapters, warnings);
-    let backgrounds = register_backgrounds(resources, builder, chapters, limits, warnings);
-    let mut patterns = 0usize;
-
-    let links = cross_references(chapters, limits, total_pages);
-
+    let mut written = Written {
+        on_paper,
+        ..Written::new(page, limits, language)
+    };
+    written.write(resources, builder, chapters, faces);
+    written.tell(census, passed, warnings);
     let mut pages: Vec<PageOrigin> = Vec::with_capacity(total_pages);
-    let mut unwritable_runs = 0usize;
-    let mut refused_effects = paint::Refused::default();
-    for (spine_at, chapter) in chapters.iter().enumerate() {
+    for chapter in chapters.iter() {
+        let origin = || PageOrigin::laid_out(chapter.name.clone());
+        pages.extend(std::iter::repeat_with(origin).take(chapter.page_count()));
+    }
+    (pages, total_pages)
+}
+
+/// What there is of a document that is being written: what the pages to come
+/// need of those there are, and what the caller is told of them all.
+///
+/// **One writer for a document that is written at once and for one that is
+/// written in parts** ([`parts`]): each part goes on from what the one before it
+/// left here, and a book is written in one.
+struct Written {
+    /// The box a placeholder page is drawn at.
+    page: (f64, f64),
+    limits: Limits,
+    /// What the catalog's `/Lang` says.
+    language: Option<String>,
+    /// Whether the pages are for where nothing may be seen through
+    /// ([`paint::Effects::on_paper`]).
+    on_paper: bool,
+    /// The alphas that the writer refused ([`paint::Effects::register`]).
+    opaque: BTreeSet<u16>,
+    /// How many parts there are, that among them which is being written.
+    parts: usize,
+    codes: paint::Codes,
+    /// Each picture that the document has, by its file and by where the first
+    /// row and column of its samples go: nothing of one that the writer refused.
+    pictures: HashMap<(Arc<str>, ImageOrientation), Option<Shown>>,
+    backgrounds: Backgrounds,
+    /// How many tiling patterns it has.
+    patterns: usize,
+    /// What drawing a variable face at an instance could not do, and how often.
+    instances: Vec<(String, FaceDefect, usize)>,
+    /// How many runs could not be written.
+    unwritable_runs: usize,
+    /// What there is to tell of each content document, in their order.
+    told: Vec<Told>,
+    /// What the parts to come need besides, where there are any.
+    going: parts::Going,
+}
+
+/// An image that the document has, by the name that it is drawn by.
+#[derive(Debug)]
+struct Shown {
+    name: Vec<u8>,
+    image: Option<WrittenImage>,
+    /// The last part whose pages have the name.
+    part: usize,
+}
+
+impl Shown {
+    fn new(builder: &DocumentBuilder, name: Vec<u8>, part: usize) -> Shown {
+        Shown {
+            image: builder.image_named(&name),
+            name,
+            part,
+        }
+    }
+
+    /// Its name, which the pages of `part` have.
+    fn named(&mut self, builder: &mut DocumentBuilder, part: usize) -> &[u8] {
+        if self.part != part {
+            self.part = part;
+            if let Some(image) = self.image {
+                builder.name_image(&self.name, image);
+            }
+        }
+        &self.name
+    }
+}
+
+/// What there is to tell of one content document.
+#[derive(Default)]
+struct Told {
+    /// What a warning calls it.
+    name: String,
+    /// The elements whose text asks for what it does not get: `font-kerning:
+    /// normal` and an on `font-feature-settings` of text set in a face this
+    /// build does not shape, what the cascade could not count, since which face
+    /// a character is set in is decided here (`Fonts::unshaped_settings`);
+    /// `hyphens: auto` of text whose language this build has no table for
+    /// (`css-text-3` §5.3), on the same terms: no language, one with no
+    /// dictionary, or a build without the `hyphenation` feature. Layout set that
+    /// text as `manual`; and `text-justify: inter-character` of justified text
+    /// that does not join: its method there, the slack between every pair of
+    /// typographic character units, is not built, and the text was justified
+    /// over its spaces (`docs/design/shaping.md`, *Justification*).
+    unset: [Tally; 4],
+    /// The `<img>`s this build could not put on a page, by why.
+    ///
+    /// Ruling 10, and the reason they are counted per item and per defect rather
+    /// than per element is `UnimplementedProperty`'s: a comic whose forty
+    /// pictures are all AVIF is one sentence a host can act on and forty
+    /// identical warnings is not.
+    refused_pictures: Vec<(ImageDefect, Tally)>,
+    /// Those with a box of the right size and nothing in it
+    /// ([`Written::register_pictures`]).
+    undecodable: Tally,
+    /// The elements whose background did not reach the page, by why.
+    backgrounds: Vec<(ImageDefect, Tally)>,
+    /// Those with a language that no `/Lang` says.
+    languages: Tally,
+    /// The page that is a placeholder, and why.
+    placeholder: Option<(u32, SpineDefect)>,
+    /// How many references of an SVG name no picture.
+    svg_images: usize,
+    /// The element names that a full role map refused.
+    unmapped: BTreeSet<String>,
+    /// The elements that ask for what a page does not have, by property.
+    effects: Vec<(&'static str, Tally)>,
+}
+
+/// The properties that [`Told::unset`] counts by.
+const UNSET: [&str; 4] = [
+    "font-kerning",
+    "font-feature-settings",
+    "hyphens",
+    "text-justify",
+];
+
+impl Told {
+    /// Every count there is.
+    fn tallies(&mut self) -> impl Iterator<Item = &mut Tally> {
+        let by_defect = [&mut self.refused_pictures, &mut self.backgrounds];
+        let by_defect = by_defect.into_iter().flatten().map(|(_, tally)| tally);
+        let effects = self.effects.iter_mut().map(|(_, tally)| tally);
+        let one = [&mut self.undecodable, &mut self.languages];
+        by_defect.chain(effects).chain(one).chain(&mut self.unset)
+    }
+
+    /// Lets go of the elements that are counted of a chapter that is all there:
+    /// each of its counts is met at one time.
+    fn settle(&mut self, chapter: &Chapter) {
+        if chapter.part.is_none() {
+            self.tallies()
+                .for_each(|tally| tally.let_go(&(0..=u64::MAX)));
+        }
+    }
+}
+
+/// The count that goes by `key` in a list of them, which has a handful, in the
+/// order they are first met.
+fn tally_of<K: PartialEq>(counts: &mut Vec<(K, Tally)>, key: K) -> &mut Tally {
+    let known = counts.iter().position(|(seen, _)| *seen == key);
+    let at = known.unwrap_or(counts.len());
+    if known.is_none() {
+        counts.push((key, Tally::default()));
+    }
+    &mut counts[at].1
+}
+
+/// Each defect there is and how many elements have it, the most first, and those of as many
+/// by name.
+fn ranked_defects(counts: &[(ImageDefect, Tally)]) -> Vec<(ImageDefect, usize)> {
+    let counts = counts
+        .iter()
+        .map(|(defect, tally)| (*defect, tally.count()));
+    let mut ranked: Vec<(ImageDefect, usize)> = counts.filter(|(_, count)| *count > 0).collect();
+    crate::sort::by_key(&mut ranked, |(defect, count)| {
+        (std::cmp::Reverse(*count), format!("{defect:?}"))
+    });
+    ranked
+}
+
+impl Written {
+    fn new(page: (f64, f64), limits: &Limits, language: Option<&str>) -> Written {
+        Written {
+            page,
+            limits: *limits,
+            language: language.map(str::to_owned),
+            on_paper: false,
+            opaque: BTreeSet::new(),
+            parts: 0,
+            codes: paint::Codes::default(),
+            pictures: HashMap::new(),
+            backgrounds: Backgrounds::default(),
+            patterns: 0,
+            instances: Vec::new(),
+            unwritable_runs: 0,
+            told: Vec::new(),
+            going: parts::Going::default(),
+        }
+    }
+
+    /// Writes the pages of `chapters`, those there are to write
+    /// ([`Chapter::written`]), into `builder`.
+    fn write<R: read::Resources + ?Sized>(
+        &mut self,
+        resources: &mut R,
+        builder: &mut DocumentBuilder,
+        chapters: &[Chapter],
+        faces: &FaceSet,
+    ) {
+        self.parts += 1;
+        self.told.resize_with(chapters.len(), Told::default);
+
+        // ---- pass 4: every face, and every character that needs a code -----
+        let mut fonts = Fonts::resumed(faces, std::mem::take(&mut self.codes));
+        for (chapter, told) in chapters.iter().zip(&mut self.told) {
+            told.name.clone_from(&chapter.name);
+            note_characters(chapter, &mut fonts, told);
+            note_refusals(chapter, told);
+            told.settle(chapter);
+        }
+
+        // ---- write it ------------------------------------------------------
+        fonts.register(builder);
+        // Every run has been measured and noted by now, so every instance a page
+        // draws in has been asked for, and what drawing a variable face at one
+        // could not do is known.
+        self.instances = ranked_face_defects(&faces.instance_defects());
+        let mut pictures = Vec::with_capacity(chapters.len());
+        for (at, chapter) in chapters.iter().enumerate() {
+            pictures.push(self.register_pictures(builder, chapter, at));
+        }
+        for (at, chapter) in chapters.iter().enumerate() {
+            self.register_backgrounds(resources, builder, chapter, at);
+        }
+        for (at, pictures) in pictures.iter().enumerate() {
+            self.write_chapter(resources, builder, chapters, at, &fonts, pictures);
+            self.told[at].settle(&chapters[at]);
+        }
+        self.codes = fonts.into_codes();
+        self.backgrounds.forget_before(self.parts);
+    }
+
+    /// Writes the pages of one of `chapters`, which have the `pictures`: each an
+    /// element and the name of what it shows.
+    fn write_chapter<R: read::Resources + ?Sized>(
+        &mut self,
+        resources: &mut R,
+        builder: &mut DocumentBuilder,
+        chapters: &[Chapter],
+        spine_at: usize,
+        fonts: &Fonts<'_>,
+        pictures: &[(u32, Vec<u8>)],
+    ) {
+        let (Some(chapter), Some(told)) = (chapters.get(spine_at), self.told.get_mut(spine_at))
+        else {
+            return;
+        };
         if let Some(defect) = chapter.defect {
             let page = u32::try_from(chapter.first_page).unwrap_or(u32::MAX);
-            warnings.push(ArchiveWarning::SpinePage { page, defect });
+            told.placeholder = Some((page, defect));
+            let (width, height) = self.page;
             builder.add_page(width, height, |page| {
                 page.fill_rect(0.0, 0.0, width, height, PLACEHOLDER_GREY);
             });
-            pages.push(PageOrigin::laid_out(chapter.name.clone()));
-            continue;
+            return;
         }
         // §6.2's other content-document language, drawn rather than paginated:
         // an SVG is one page by construction, because it has no line boxes to
@@ -2330,6 +2494,7 @@ fn write_chapters<R: read::Resources + ?Sized>(
                 entry_limit: zip_limits::MAX_ZIP_ENTRY_BYTES,
             };
             let source = chapter.path.clone().unwrap_or_default();
+            let metrics = BookMetrics::with(fonts.faces());
             // **Registered before the page is begun, and that ordering is the
             // whole of it.** `begin_page` snapshots the document's resource
             // set, so a pattern, an `/ExtGState` or an image added afterwards is
@@ -2338,8 +2503,9 @@ fn write_chapters<R: read::Resources + ?Sized>(
             // transparency or the photograph is silently gone while every solid
             // stroke still draws. `svg::Registry` is that ordering as a type,
             // and since §14.5's groups it holds the page's operators whole.
+            let limits = &self.limits;
             let registry =
-                svg::register(builder, scene, placement, &fonts, &metrics, |href: &str| {
+                svg::register(builder, scene, placement, fonts, &metrics, |href: &str| {
                     // §5.7's reference, resolved against the container the
                     // document was read from — the caller's job, and the reason
                     // the leaf crate carries the href unread.
@@ -2350,56 +2516,54 @@ fn write_chapters<R: read::Resources + ?Sized>(
                 });
             let mut page = builder.begin_page(page_width, page_height);
             let drawn = svg::draw(&mut page, &registry);
-            unwritable_runs += drawn.refused;
-            if drawn.images_unresolved > 0 {
-                warnings.push(ArchiveWarning::SvgImageUnresolved {
-                    item: chapter.name.clone(),
-                    images: drawn.images_unresolved,
-                });
-            }
+            self.unwritable_runs += drawn.refused;
+            told.svg_images += drawn.images_unresolved;
             builder.push_page(page);
-            pages.push(PageOrigin::laid_out(chapter.name.clone()));
-            continue;
+            return;
         }
         // A content document whose text fitted nowhere — a cover whose only
         // content is an `<img>` — still gets its page, for the same reason a
         // placeholder does.
-        if chapter.pages.is_empty() {
+        if chapter.pages.is_empty() && chapter.part.is_none() {
             let (page_width, page_height) = chapter.frame.page;
             builder.add_page(page_width, page_height, |_| {});
-            pages.push(PageOrigin::laid_out(chapter.name.clone()));
-            continue;
+            return;
         }
         // What the painter applies per element, and the resources it names,
         // registered before the chapter's first page begins — `begin_page`
         // snapshots the resource set, so an `/ExtGState` added after it is
         // invisible to the page that names it.
-        let mut effects = chapter
-            .reading
-            .as_ref()
-            .map(|reading| paint::Effects::of(&reading.dom, &reading.styles, &chapter.pages))
-            .unwrap_or_default();
+        let effects = chapter.reading.as_ref().map(|reading| {
+            let (dom, styles) = (&reading.dom, &reading.styles);
+            paint::Effects::of(dom, styles, &chapter.pages, chapter.written())
+        });
+        let mut effects = effects.unwrap_or_default();
         // A relative `url()` in a `style=""` attribute is relative to the
         // document, which is the base a reference with none falls back to.
         let document = chapter.path.as_deref().unwrap_or("");
+        let backgrounds = &self.backgrounds;
         effects.plan_backgrounds(
             builder,
-            &chapter.pages,
+            chapter.written(),
             &chapter.frame,
             |image, orientation| {
                 let base = image.base.as_deref().unwrap_or(document);
                 backgrounds.find(base, &image.href, orientation)
             },
-            &mut patterns,
+            &mut self.patterns,
         );
-        effects.on_paper = on_paper;
-        let refused = effects.register(builder);
-        refused_effects.opacity += refused.opacity;
-        for (property, elements) in refused.colours {
-            *refused_effects.colours.entry(property).or_default() += elements;
+        effects.on_paper = self.on_paper;
+        let numbers = chapter.numbers();
+        for (property, elements) in effects.register(builder, &mut self.opaque) {
+            let elements = elements.into_iter().map(|at| numbers.of_anchor(at));
+            let tally = tally_of(&mut told.effects, property);
+            match property {
+                // Of the tree, whose elements that are not gone each part has
+                // again; the others are of what is on the pages.
+                "opacity" | "box-shadow" | "text-shadow" | "transform" => tally.set(elements),
+                _ => elements.for_each(|number| tally.add(number)),
+            }
         }
-        refused_effects.transform += refused.transform;
-        refused_effects.background_image += refused.background_image;
         // The elements a structure is written of: none of a box that is put on
         // the pages of another document, whose structure says nothing of it.
         let boxed = !chapter.paginated && !chapter.fixed;
@@ -2407,32 +2571,49 @@ fn write_chapters<R: read::Resources + ?Sized>(
         // Where each picture reads among the text, over the whole chapter
         // rather than per page: a picture's neighbours in reading order may be
         // on the page before.
+        let gone = self.going.gone_before(chapter.part.as_ref());
         let figures = tagged
-            .map(|reading| tagging::figure_orders(&reading.dom, &chapter.pages))
+            .map(|reading| tagging::figure_orders(&reading.dom, &chapter.pages, gone))
             .unwrap_or_default();
+        let links = links_of(chapters, chapter, builder, &mut self.going, &self.limits);
         // Every `<a>` of this chapter that will hold a link annotation, which
         // is what makes it a `/Link` rather than a `/Span`: 14.8.4.4.2 gives a
         // `/Link` an `/OBJR` to its annotation, and one with none would claim
         // an association the file does not contain. Decided over the whole
         // chapter so both halves of a link broken over a page are one type.
-        let linked: std::collections::BTreeSet<usize> = crate::sort::set(
-            (0..chapter.pages.len())
-                .filter_map(|offset| links.get(chapter.first_page + offset))
+        let linked: BTreeSet<usize> = crate::sort::set(
+            links
+                .iter()
                 .flatten()
                 .filter(|(rect, _, _)| tagging::is_link_rect(*rect))
                 .map(|(_, _, element)| *element),
         );
-        let written = tagged
-            .map(|reading| tagging::written(&reading.dom, &chapter.pages, &pictures[spine_at]))
+        let mut written = tagged
+            .map(|reading| tagging::written(&reading.dom, &chapter.pages, pictures))
             .unwrap_or_default();
-        let cells = tagged
-            .map(|reading| tagging::table_cells(&reading.dom, &written))
-            .unwrap_or_default();
+        if let Some(part) = &chapter.part {
+            written.retain(|element| part.is_certain(*element));
+        }
         // The direction each element declares, over the whole chapter, so
         // both halves of an element broken over a page declare alike.
-        let modes = tagged
-            .map(|reading| tagging::writing_modes(&reading.dom, &chapter.pages, &chapter.bases))
+        let mut directions = tagged
+            .map(|reading| tagging::directions(&reading.dom, &chapter.pages, &chapter.bases))
             .unwrap_or_default();
+        let modes = match (tagged, &chapter.part) {
+            (Some(reading), Some(part)) => self.going.modes(&reading.dom, part, &mut directions),
+            _ => parts::Modes {
+                decided: tagging::writing_modes(&directions),
+                ..parts::Modes::default()
+            },
+        };
+        let mut own = BTreeMap::new();
+        let cells = match chapter.part {
+            Some(_) => &mut self.going.cells,
+            None => &mut own,
+        };
+        if let Some(reading) = tagged {
+            tagging::table_cells(&reading.dom, written.iter().copied(), &numbers, cells);
+        }
         let path = chapter.path.as_deref().unwrap_or(chapter.name.as_str());
         let tagging::Roles {
             named: roles,
@@ -2441,12 +2622,7 @@ fn write_chapters<R: read::Resources + ?Sized>(
         } = tagged
             .map(|reading| tagging::register_roles(builder, &reading.dom, &written))
             .unwrap_or_default();
-        if unmapped > 0 {
-            warnings.push(ArchiveWarning::ElementNamesUnmapped {
-                item: chapter.name.clone(),
-                names: unmapped,
-            });
-        }
+        told.unmapped.extend(unmapped);
         let structure = tagged.map(|reading| tagging::Tagging {
             dom: &reading.dom,
             // **A base per content document.** Both an element index and a
@@ -2454,19 +2630,20 @@ fn write_chapters<R: read::Resources + ?Sized>(
             // chapters would otherwise name the same element and sort into
             // each other.
             chapter: (spine_at as u64) << 32,
-            document_language: language,
+            document_language: self.language.as_deref(),
             figures: &figures,
             links: &linked,
             path,
-            cells: &cells,
+            numbers,
+            cells,
             roles: &roles,
             mathml,
             styles: &reading.styles.styles,
-            modes: &modes,
+            modes: &modes.decided,
+            undecided: &modes.undecided,
         });
-        for (offset, laid) in chapter.pages.iter().enumerate() {
-            let index = chapter.first_page + offset;
-            let on_page = links.get(index).map_or(&[][..], Vec::as_slice);
+        let on_pages = links.iter().skip(chapter.pages_before());
+        for (offset, (laid, on_page)) in chapter.written().iter().zip(on_pages).enumerate() {
             let chapter_frame = chapter.frame;
             let (page_width, page_height) = chapter_frame.page;
             let clip = chapter.fixed;
@@ -2486,13 +2663,13 @@ fn write_chapters<R: read::Resources + ?Sized>(
             if clip {
                 page.raw(format!("q 0 0 {page_width} {page_height} re W n").as_bytes());
             }
-            unwritable_runs += draw_page_tagged(
+            self.unwritable_runs += draw_page_tagged(
                 builder,
                 &mut page,
                 laid,
                 &chapter_frame,
-                &fonts,
-                &pictures[spine_at],
+                fonts,
+                pictures,
                 structure.as_ref(),
                 &effects.on(laid, &chapter_frame, offset),
             );
@@ -2515,50 +2692,267 @@ fn write_chapters<R: read::Resources + ?Sized>(
                 };
             }
             builder.push_page(page);
-            pages.push(PageOrigin::laid_out(chapter.name.clone()));
+        }
+        if let Some(part) = &chapter.part {
+            for gone in part.gone() {
+                told.tallies().for_each(|tally| tally.let_go(&gone));
+            }
+            self.going
+                .let_go(builder, part, &chapter.pages, &directions, &modes);
         }
     }
 
-    if unwritable_runs > 0 {
-        warnings.push(ArchiveWarning::UnwritableTextRun {
-            runs: unwritable_runs,
+    /// Tells the caller what the document cost and what of it is not on its
+    /// pages: what its stylesheets ask for (`census`) and what laying it out met
+    /// (`passed`), and then what writing it did.
+    fn tell(self, census: &read::Census, passed: &Passed, warnings: &mut Vec<ArchiveWarning>) {
+        let mut census = census.clone();
+        let unset = UNSET.iter().enumerate().map(|(at, property)| {
+            let elements = self.told.iter().map(|told| told.unset[at].count());
+            (*property, elements.sum::<usize>())
         });
-    }
-    // An alpha that cannot be written — a profile that forbids transparency —
-    // is an `opacity`, or the colour of some property, this document does not
-    // honour, counted by element as the cascade counts every other one; a
-    // link under a transform keeps its untransformed active area; and a
-    // gradient whose numbers are not finite, or whose shading the writer
-    // refused, is not drawn.
-    for (property, elements) in std::iter::once(("opacity", refused_effects.opacity))
-        .chain(refused_effects.colours)
-        .chain([
-            ("transform", refused_effects.transform),
-            ("background-image", refused_effects.background_image),
-        ])
-    {
-        if elements > 0 {
+        census.absorb(&read::Census {
+            unsupported: unset.filter(|(_, elements)| *elements > 0).collect(),
+            ..read::Census::default()
+        });
+        for (property, elements) in census.ranked() {
             warnings.push(ArchiveWarning::UnimplementedProperty { property, elements });
         }
+        for (warning, count) in &passed.warnings {
+            warnings.push(ArchiveWarning::Layout {
+                warning: warning.clone(),
+                count: *count,
+            });
+        }
+        for (item, characters) in &passed.clipped {
+            warnings.push(ArchiveWarning::FixedLayoutContentClipped {
+                item: item.clone(),
+                characters: *characters,
+            });
+        }
+        for told in &self.told {
+            for (defect, images) in ranked_defects(&told.refused_pictures) {
+                warnings.push(ArchiveWarning::ImageNotDrawn {
+                    item: told.name.clone(),
+                    defect,
+                    images,
+                });
+            }
+        }
+        if self.codes.unrepresented() > 0 {
+            warnings.push(ArchiveWarning::UnrepresentedCharacters {
+                characters: self.codes.unrepresented(),
+            });
+        }
+        if self.codes.uncovered() > 0 {
+            warnings.push(ArchiveWarning::UncoveredCharacters {
+                characters: self.codes.uncovered(),
+            });
+        }
+        // Ruling 10 for a `/Lang` this build did not write: an `xml:lang` or
+        // `lang` not shaped like a language tag, counted per content document.
+        for told in self.told.iter().filter(|told| told.languages.count() > 0) {
+            warnings.push(ArchiveWarning::LanguageTagIgnored {
+                item: told.name.clone(),
+                tags: told.languages.count(),
+            });
+        }
+        for (family, defect, rules) in self.instances {
+            warnings.push(ArchiveWarning::FontFace {
+                family,
+                defect,
+                rules,
+            });
+        }
+        for told in self.told.iter().filter(|told| told.undecodable.count() > 0) {
+            warnings.push(ArchiveWarning::ImageNotDrawn {
+                item: told.name.clone(),
+                defect: ImageDefect::Undecodable,
+                images: told.undecodable.count(),
+            });
+        }
+        for told in &self.told {
+            for (defect, elements) in ranked_defects(&told.backgrounds) {
+                warnings.push(ArchiveWarning::BackgroundImageNotDrawn {
+                    item: told.name.clone(),
+                    defect,
+                    elements,
+                });
+            }
+        }
+        for told in &self.told {
+            if let Some((page, defect)) = told.placeholder {
+                warnings.push(ArchiveWarning::SpinePage { page, defect });
+            }
+            if told.svg_images > 0 {
+                warnings.push(ArchiveWarning::SvgImageUnresolved {
+                    item: told.name.clone(),
+                    images: told.svg_images,
+                });
+            }
+            if !told.unmapped.is_empty() {
+                warnings.push(ArchiveWarning::ElementNamesUnmapped {
+                    item: told.name.clone(),
+                    names: told.unmapped.len(),
+                });
+            }
+        }
+        if self.unwritable_runs > 0 {
+            warnings.push(ArchiveWarning::UnwritableTextRun {
+                runs: self.unwritable_runs,
+            });
+        }
+        // An alpha that cannot be written — a profile that forbids transparency
+        // — is an `opacity`, or the colour of some property, this document does
+        // not honour, counted by element as the cascade counts every other one;
+        // a link under a transform keeps its untransformed active area; and a
+        // gradient whose numbers are not finite, or whose shading the writer
+        // refused, is not drawn.
+        let mut refused: BTreeMap<(u8, &'static str), usize> = BTreeMap::new();
+        for (property, tally) in self.told.iter().flat_map(|told| &told.effects) {
+            // The colours by name, between the one and the others.
+            let place = match *property {
+                "opacity" => 0,
+                "transform" => 2,
+                "background-image" => 3,
+                _ => 1,
+            };
+            *refused.entry((place, *property)).or_default() += tally.count();
+        }
+        for ((_, property), elements) in refused {
+            if elements > 0 {
+                warnings.push(ArchiveWarning::UnimplementedProperty { property, elements });
+            }
+        }
     }
-
-    (pages, total_pages)
 }
 
-/// Where one reference points, once the spine has been paginated.
+/// Notes every character that the pages of a chapter draw, and the elements
+/// whose text does not get what it asks for.
 ///
-/// The one function both an `<a href>` and a table-of-contents entry go
-/// through, which is why it takes a reference and a referring path rather than
-/// an element. A cross-reference and an outline entry naming the same chapter
-/// and disagreeing about which page it is on would be two resolvers, and the
-/// disagreement would be invisible in every rendered comparison there is.
-fn resolve_target(
+/// **Page by page**, with what each has again of a table: the codes that the
+/// characters are given are in the order that the pages draw them, wherever a
+/// part ends.
+fn note_characters(chapter: &Chapter, fonts: &mut Fonts<'_>, told: &mut Told) {
+    let numbers = chapter.numbers();
+    let styles = chapter
+        .reading
+        .as_ref()
+        .map(|reading| reading.styles.styles.as_slice());
+    for page in chapter.written() {
+        for run in page.runs.iter().filter(|run| run.painted) {
+            fonts.note(run);
+            let (kerning, features) = fonts.unshaped_settings(run);
+            let Some(anchor) = run.anchor.filter(|_| !run.generated) else {
+                continue;
+            };
+            let style = styles.and_then(|styles| styles.get(anchor as usize));
+            let asked = [
+                kerning,
+                features,
+                style.is_some_and(hyphenated_without_a_table),
+                style.is_some_and(|style| spread_without_joining(style, &run.text)),
+            ];
+            for (tally, _) in told.unset.iter_mut().zip(asked).filter(|(_, asked)| *asked) {
+                tally.add(numbers.of_anchor(anchor));
+            }
+        }
+        let again = page.repeated.iter().flat_map(|again| &again.runs);
+        for run in again.filter(|run| run.painted) {
+            fonts.note_again(run);
+        }
+    }
+    // An SVG's characters need codes on the same terms and in the same
+    // pass: a PDF's font resources belong to the document rather than to a
+    // page, and a character outside `WinAnsiEncoding` needs a code chosen
+    // before anything is drawn. Doing it here rather than at the drawing is
+    // what makes SVG text and book text share one encoding decision.
+    if let Some(scene) = &chapter.svg {
+        svg::note(scene, fonts);
+    }
+}
+
+/// Notes the elements of a chapter that are not on its pages as they ask to be,
+/// whichever those are: the pictures that are none, and the languages that are.
+fn note_refusals(chapter: &Chapter, told: &mut Told) {
+    let Some(reading) = &chapter.reading else {
+        return;
+    };
+    let numbers = chapter.numbers();
+    let mut refused: Vec<(ImageDefect, Vec<u64>)> = Vec::new();
+    for (element, defect) in &reading.pictures.refused {
+        let number = numbers.of(*element);
+        match refused.iter_mut().find(|(seen, _)| seen == defect) {
+            Some((_, elements)) => elements.push(number),
+            None => refused.push((*defect, vec![number])),
+        }
+    }
+    // What a part has of the tree it has again of the one before it.
+    for (_, tally) in &mut told.refused_pictures {
+        tally.set([]);
+    }
+    for (defect, elements) in refused {
+        tally_of(&mut told.refused_pictures, defect).set(elements);
+    }
+    let tags = tagging::malformed_language_tags(&reading.dom);
+    told.languages.set(tags.map(|element| numbers.of(element)));
+}
+
+/// Where the links of `chapter` lead, on each of its pages
+/// ([`cross_references`]).
+fn links_of(
     chapters: &[Chapter],
-    referring: Option<&str>,
-    href: &str,
+    chapter: &Chapter,
+    builder: &mut DocumentBuilder,
+    going: &mut parts::Going,
     limits: &Limits,
-    total_pages: usize,
-) -> Option<Target> {
+) -> Vec<PageLinks> {
+    let referring = chapter.path.as_deref();
+    let (Some(part), Some(reading)) = (&chapter.part, &chapter.reading) else {
+        let total_pages = chapters
+            .last()
+            .map_or(0, |last| last.first_page + last.page_count());
+        return cross_references(chapter, |href| {
+            resolve_target(chapters, referring, href, limits, total_pages)
+        });
+    };
+    let pages = (chapter.first_page, chapter.written());
+    going.find_places(builder, &reading.dom, part, pages);
+    // One document, whose pages are not all there yet.
+    cross_references(chapter, |href| match named(referring, href, limits)? {
+        Named::Address(target) => Some(target),
+        Named::Place(path, fragment) => {
+            (referring == Some(path.as_str())).then(|| going.place(builder, part, fragment))
+        }
+    })
+}
+
+/// The first of `pages` that has text of each element, or of one in it.
+fn first_pages(dom: &xhtml::Dom, pages: &[LayoutPage]) -> Vec<Option<u32>> {
+    let mut first = vec![None; dom.nodes.len()];
+    for (offset, page) in (0u32..).zip(pages) {
+        for run in &page.runs {
+            let mut at = run.anchor.map(|anchor| anchor as usize);
+            // What is above one that has a page has one too.
+            while let Some(element) = at.filter(|at| matches!(first.get(*at), Some(None))) {
+                first[element] = Some(offset);
+                at = dom.nodes[element].parent;
+            }
+        }
+    }
+    first
+}
+
+/// What a reference names ([`resolve_target`]).
+enum Named<'h> {
+    /// Something that is not of the document.
+    Address(Target),
+    /// The content document at a path, or in it the element with an `id`.
+    Place(String, Option<&'h str>),
+}
+
+/// What `href` names, written in the content document at `referring`.
+fn named<'h>(referring: Option<&str>, href: &'h str, limits: &Limits) -> Option<Named<'h>> {
     let trimmed = href.trim();
     if trimmed.is_empty() {
         return None;
@@ -2586,7 +2980,7 @@ fn resolve_target(
         // mapping of an IRI to one, asked here so a refusal is a link this
         // build did not write rather than a `link()` that silently returned
         // false.
-        return uri_of(trimmed).map(Target::Uri);
+        return uri_of(trimmed).map(Target::Uri).map(Named::Address);
     }
 
     let (path, fragment) = match trimmed.split_once('#') {
@@ -2595,16 +2989,39 @@ fn resolve_target(
     };
     // An empty path is a same-document reference, which is what every
     // `href="#toc"` in this corpus is.
-    let target = if path.is_empty() {
+    let path = if path.is_empty() {
         referring?.to_owned()
     } else {
         resolve_reference(referring?, path, limits).ok()?
     };
+    Some(Named::Place(
+        path,
+        fragment.filter(|fragment| !fragment.is_empty()),
+    ))
+}
 
+/// Where one reference points, once the spine has been paginated.
+///
+/// The one function both an `<a href>` and a table-of-contents entry go
+/// through, which is why it takes a reference and a referring path rather than
+/// an element. A cross-reference and an outline entry naming the same chapter
+/// and disagreeing about which page it is on would be two resolvers, and the
+/// disagreement would be invisible in every rendered comparison there is.
+fn resolve_target(
+    chapters: &[Chapter],
+    referring: Option<&str>,
+    href: &str,
+    limits: &Limits,
+    total_pages: usize,
+) -> Option<Target> {
+    let (path, fragment) = match named(referring, href, limits)? {
+        Named::Address(target) => return Some(target),
+        Named::Place(path, fragment) => (path, fragment),
+    };
     let chapter = chapters
         .iter()
-        .find(|chapter| chapter.path.as_deref() == Some(target.as_str()))?;
-    let page = match fragment.filter(|f| !f.is_empty()) {
+        .find(|chapter| chapter.path.as_deref() == Some(path.as_str()))?;
+    let page = match fragment {
         Some(fragment) => {
             let element = chapter
                 .reading
@@ -2623,63 +3040,85 @@ fn resolve_target(
     (page < total_pages).then(|| page_target(u32::try_from(page).unwrap_or(u32::MAX)))
 }
 
-/// Every picture in the book, registered as an `/XObject` **before the first
-/// page begins**, indexed by spine item and then by element.
-///
-/// # The ordering is the whole of it
-///
-/// `DocumentBuilder::begin_page` *snapshots* the document's resource set, so an
-/// `/XObject` added after that call is invisible to the page that names it: the
-/// `Do` is written, the reader cannot resolve the name, and the photograph is
-/// silently gone while every word on the page still sets. That is the bug
-/// [`svg::Registry`] exists to make impossible for an SVG `<image>`, and this
-/// is the same sentence for an XHTML `<img>` — a pass of its own, run before
-/// the page loop, handing back names rather than a builder anything could add
-/// to.
-///
-/// # Only the pictures that reached a page
-///
-/// The set is taken from the **laid-out pages** rather than from the box tree,
-/// which is not an optimisation: an `<img>` inside a `display: none` subtree,
-/// or below a pre-paginated document's viewport, produces no fragment, and
-/// embedding it anyway would put a picture no page draws into every synthesised
-/// document and charge the caller's `max_synthesised` for it.
-///
-/// # One image for each file
-///
-/// Two elements of one path, whichever chapters they are in, are one `/XObject`, and
-/// one more where a document shows it both the way up its file says and as it is stored.
-fn register_pictures(
-    builder: &mut DocumentBuilder,
-    chapters: &[Chapter],
-    warnings: &mut Vec<ArchiveWarning>,
-) -> Vec<Vec<(u32, Vec<u8>)>> {
-    let mut out: Vec<Vec<(u32, Vec<u8>)>> = vec![Vec::new(); chapters.len()];
-    let mut by_path: HashMap<(&str, ImageOrientation), Option<Vec<u8>>> = HashMap::new();
-    for (at, chapter) in chapters.iter().enumerate() {
-        let Some(reading) = &chapter.reading else {
-            continue;
+impl Written {
+    /// Whether the document has the picture, or the writer refused it.
+    fn has(&self, picture: &read::Picture) -> bool {
+        let file = (Arc::clone(&picture.path), picture.orientation);
+        self.pictures.contains_key(&file)
+    }
+
+    /// Every picture of a chapter that is on its pages, registered as an
+    /// `/XObject` **before the first page begins**, by element.
+    ///
+    /// # The ordering is the whole of it
+    ///
+    /// `DocumentBuilder::begin_page` *snapshots* the document's resource set, so an
+    /// `/XObject` added after that call is invisible to the page that names it: the
+    /// `Do` is written, the reader cannot resolve the name, and the photograph is
+    /// silently gone while every word on the page still sets. That is the bug
+    /// [`svg::Registry`] exists to make impossible for an SVG `<image>`, and this
+    /// is the same sentence for an XHTML `<img>` — a pass of its own, run before
+    /// the page loop, handing back names rather than a builder anything could add
+    /// to.
+    ///
+    /// # Only the pictures that reached a page
+    ///
+    /// The set is taken from the **laid-out pages** rather than from the box tree,
+    /// which is not an optimisation: an `<img>` inside a `display: none` subtree,
+    /// or below a pre-paginated document's viewport, produces no fragment, and
+    /// embedding it anyway would put a picture no page draws into every synthesised
+    /// document and charge the caller's `max_synthesised` for it.
+    ///
+    /// Of a chapter that is written in parts the pages have some again whose own
+    /// place is on a page to come, those of a table's footer; and a row that a page
+    /// cuts may have some on a page to come, which are among what the row is
+    /// written with ([`tagging::written`]).
+    ///
+    /// # One image for each file
+    ///
+    /// Two elements of one path, whichever chapters they are in, are one `/XObject`, and
+    /// one more where a document shows it both the way up its file says and as it is stored.
+    fn register_pictures(
+        &mut self,
+        builder: &mut DocumentBuilder,
+        chapter: &Chapter,
+        spine_at: usize,
+    ) -> Vec<(u32, Vec<u8>)> {
+        let mut out = Vec::new();
+        let (Some(reading), Some(told)) = (&chapter.reading, self.told.get_mut(spine_at)) else {
+            return out;
         };
-        let mut refused = 0usize;
-        let fragments = chapter.pages.iter().flat_map(|page| page.replaced.iter());
-        let drawn: HashSet<u32> = fragments.filter_map(|fragment| fragment.anchor).collect();
+        fn anchors(page: &LayoutPage) -> impl Iterator<Item = u32> + '_ {
+            page.replaced.iter().filter_map(|fragment| fragment.anchor)
+        }
+        let drawn: HashSet<u32> = chapter.written().iter().flat_map(anchors).collect();
+        let mut besides: HashSet<u32> = HashSet::new();
+        if let Some(part) = &chapter.part {
+            let again = chapter.written().iter().flat_map(|page| &page.repeated);
+            besides.extend(again.flat_map(anchors));
+            let cut = chapter.pages.iter().flat_map(anchors);
+            besides.extend(cut.filter(|anchor| part.is_certain(*anchor as usize)));
+        }
+        let numbers = chapter.numbers();
         for picture in &reading.pictures.drawn {
             let anchor = u32::try_from(picture.element).unwrap_or(u32::MAX);
-            if !drawn.contains(&anchor) {
+            let is_drawn = drawn.contains(&anchor);
+            if !is_drawn && !besides.contains(&anchor) {
                 continue;
             }
             // One name per file across the whole document, unlike `cbz.rs`'s
             // single `/Im` per page: a book's pages may hold several pictures
             // each and two of them on one page would collide.
-            let next = by_path.len();
-            let file = by_path.entry((&*picture.path, picture.orientation));
-            let name = file.or_insert_with(|| {
+            let next = self.pictures.len();
+            let part = self.parts;
+            let file = (Arc::clone(&picture.path), picture.orientation);
+            let shown = self.pictures.entry(file).or_insert_with(|| {
                 let name = format!("Im{next}").into_bytes();
                 let added = add_picture(builder, &name, &picture.data, picture.orientation);
-                added.then_some(name)
+                added.then(|| Shown::new(builder, name, part))
             });
-            match name {
-                Some(name) => out[at].push((anchor, name.clone())),
+            match shown {
+                Some(shown) => out.push((anchor, shown.named(builder, part).to_vec())),
                 // The one case where this build does leave **a box of the right
                 // size with nothing in it**: the picture read, the box was laid
                 // out to its dimensions, and the writer then refused the bytes.
@@ -2687,18 +3126,58 @@ fn register_pictures(
                 // is already placed — so the honest answer is the geometry the
                 // page would have had with the picture, and a warning saying
                 // the picture is not in it.
-                None => refused += 1,
+                None if is_drawn => told.undecodable.add(numbers.of_anchor(anchor)),
+                None => {}
             }
         }
-        if refused > 0 {
-            warnings.push(ArchiveWarning::ImageNotDrawn {
-                item: chapter.name.clone(),
-                defect: ImageDefect::Undecodable,
-                images: refused,
-            });
+        out
+    }
+
+    /// Reads, decodes and registers every background image that a chapter's
+    /// pages draw, and notes by element which ones do not reach the page.
+    fn register_backgrounds<R: read::Resources + ?Sized>(
+        &mut self,
+        resources: &mut R,
+        builder: &mut DocumentBuilder,
+        chapter: &Chapter,
+        spine_at: usize,
+    ) {
+        let Some(told) = self.told.get_mut(spine_at) else {
+            return;
+        };
+        let numbers = chapter.numbers();
+        let document = chapter.path.as_deref().unwrap_or("");
+        // What a page has again is of an element that is counted where it is
+        // itself, which may be on a page to come.
+        let own = chapter.written().iter().flat_map(|page| &page.boxes);
+        let again = chapter.written().iter().flat_map(|page| &page.repeated);
+        let again = again.flat_map(|page| &page.boxes);
+        let own = own.map(|fragment| (fragment, true));
+        for (fragment, is_own) in own.chain(again.map(|fragment| (fragment, false))) {
+            // A gradient is drawn from its own geometry and needs no
+            // resource read.
+            let Some(layer) = &fragment.image else {
+                continue;
+            };
+            let tinker_pdf_css::property::Image::Url(image) = &layer.image else {
+                continue;
+            };
+            let named = (
+                image.base.as_deref().unwrap_or(document),
+                image.href.as_str(),
+                layer.orientation,
+            );
+            let read = self
+                .backgrounds
+                .read(resources, builder, named, &self.limits, self.parts);
+            // Counted by element and by defect: a book's forty boxes on one
+            // missing texture are one sentence.
+            if let Some(defect) = read.err().filter(|_| is_own) {
+                let anchor = fragment.anchor.unwrap_or(u32::MAX);
+                tally_of(&mut told.backgrounds, defect).add(numbers.of_anchor(anchor));
+            }
         }
     }
-    out
 }
 
 /// Registers a picture as `name`, its samples as its file stores them and drawn
@@ -2717,15 +3196,11 @@ fn add_picture(
     added && builder.orient_image(name, orientation)
 }
 
-/// What one `background-image` reference came to: the registered image and
-/// its size in CSS pixels, or why it is not on the page.
-type BackgroundImage = Result<(Vec<u8>, (f64, f64)), ImageDefect>;
-
-/// Every `background-image` the book's pages draw, read and registered once
+/// Every `background-image` the document's pages draw, read and registered once
 /// per reference.
 ///
 /// After layout and not before it, which is the difference from
-/// [`register_pictures`]'s `<img>`: a background moves no box, so nothing needs
+/// [`Written::register_pictures`]'s `<img>`: a background moves no box, so nothing needs
 /// its size until the painter, and reading it only for the fragments that
 /// reached a page means a book's unused texture — a rule for a class no element
 /// carries, a box under `display: none` — costs nothing at all.
@@ -2738,11 +3213,26 @@ type BackgroundImage = Result<(Vec<u8>, (f64, f64)), ImageDefect>;
 /// build where one shared name took one and a half.
 #[derive(Debug, Default)]
 struct Backgrounds {
-    /// What each reference came to, by the `base` the stylesheet wrote it
-    /// against and then by its `href`: those shown the way up their files say,
-    /// and those shown as they are stored ([`as_stored`]).
-    images: [BTreeMap<String, BTreeMap<String, BackgroundImage>>; 2],
+    /// What each reference names, by the `base` the stylesheet wrote it against and
+    /// then by its `href`: those shown the way up their files say, and those shown
+    /// as they are stored ([`as_stored`]).
+    images: [BTreeMap<String, BTreeMap<String, ReadFile>>; 2],
+    /// Each file: the registered image and its size in CSS pixels, or why it is
+    /// not on the page. So two spellings of one file — or one texture named by
+    /// two sheets — are one image in the document.
+    files: BTreeMap<FileKey, Result<Texture, ImageDefect>>,
 }
+
+/// The file that a reference names, or why it names none, and the last part of the
+/// document whose pages have it.
+type ReadFile = (Result<FileKey, ImageDefect>, usize);
+
+/// A file by the digest of its path, which of a `data:` URL is all of it, and by
+/// which way up it is shown ([`as_stored`]).
+type FileKey = ([u8; 32], usize);
+
+/// A registered image and its size in CSS pixels.
+type Texture = (Shown, (f64, f64));
 
 /// Which of two lists a picture shown by `orientation` is in.
 fn as_stored(orientation: Orienting) -> usize {
@@ -2753,121 +3243,90 @@ fn as_stored(orientation: Orienting) -> usize {
 }
 
 impl Backgrounds {
-    /// What a reference written against `base` came to, if it was read.
-    fn get(&self, base: &str, href: &str, orientation: Orienting) -> Option<&BackgroundImage> {
-        let images = &self.images[as_stored(orientation)];
-        images.get(base).and_then(|named| named.get(href))
-    }
-
     /// The registered image a reference written against `base` names.
     fn find(&self, base: &str, href: &str, orientation: Orienting) -> Option<(&[u8], (f64, f64))> {
-        self.get(base, href, orientation)
-            .and_then(|found| found.as_ref().ok())
-            .map(|(name, size)| (name.as_slice(), *size))
+        let images = &self.images[as_stored(orientation)];
+        let (file, _) = images.get(base).and_then(|named| named.get(href))?;
+        let (shown, size) = self.files.get(file.as_ref().ok()?)?.as_ref().ok()?;
+        Some((shown.name.as_slice(), *size))
     }
-}
 
-/// Reads, decodes and registers every background image a laid-out fragment
-/// names, and says by element which ones did not reach the page.
-fn register_backgrounds<R: read::Resources + ?Sized>(
-    resources: &mut R,
-    builder: &mut DocumentBuilder,
-    chapters: &[Chapter],
-    limits: &Limits,
-    warnings: &mut Vec<ArchiveWarning>,
-) -> Backgrounds {
-    let mut out = Backgrounds::default();
-    // One resource per resolved entry, so two spellings of one file — or one
-    // texture named by two sheets — are one image in the document.
-    let mut by_path = BTreeMap::new();
-    for chapter in chapters {
-        let document = chapter.path.as_deref().unwrap_or("");
-        // A defect is one of a handful, so its list is searched; the elements
-        // under one are as many as the chapter has, so they are a set.
-        let mut failed: Vec<(ImageDefect, BTreeSet<u32>)> = Vec::new();
-        for page in &chapter.pages {
-            for fragment in &page.boxes {
-                // A gradient is drawn from its own geometry and needs no
-                // resource read.
-                let Some(layer) = &fragment.image else {
-                    continue;
-                };
-                let tinker_pdf_css::property::Image::Url(image) = &layer.image else {
-                    continue;
-                };
-                let base = image.base.as_deref().unwrap_or(document);
-                let href = &image.href;
-                let orientation = layer.orientation;
-                let defect = match out.get(base, href, orientation) {
-                    Some(found) => found.as_ref().err().copied(),
-                    None => {
-                        let named = (base, href.as_str(), orientation);
-                        let found =
-                            read_background(resources, builder, named, limits, &mut by_path);
-                        let defect = found.as_ref().err().copied();
-                        out.images[as_stored(orientation)]
-                            .entry(base.to_owned())
-                            .or_default()
-                            .insert(href.clone(), found);
-                        defect
-                    }
-                };
-                // Counted by element and by defect: a book's forty boxes on one
-                // missing texture are one sentence.
-                if let Some(defect) = defect {
-                    let anchor = fragment.anchor.unwrap_or(u32::MAX);
-                    match failed.iter_mut().find(|(seen, _)| *seen == defect) {
-                        Some((_, elements)) => {
-                            elements.insert(anchor);
-                        }
-                        None => failed.push((defect, BTreeSet::from([anchor]))),
-                    }
-                }
+    /// Has the pages of `part` have the image that a reference written against
+    /// `base` names, or says why they do not.
+    fn read<R: read::Resources + ?Sized>(
+        &mut self,
+        resources: &mut R,
+        builder: &mut DocumentBuilder,
+        (base, href, orientation): (&str, &str, Orienting),
+        limits: &Limits,
+        part: usize,
+    ) -> Result<(), ImageDefect> {
+        let images = &mut self.images[as_stored(orientation)];
+        let known = images.get_mut(base).and_then(|named| named.get_mut(href));
+        let file = match known {
+            Some((file, last)) => {
+                *last = part;
+                *file
             }
+            None => {
+                let named = (base, href, orientation);
+                let file = self.read_file(resources, builder, named, limits, part);
+                self.images[as_stored(orientation)]
+                    .entry(base.to_owned())
+                    .or_default()
+                    .insert(href.to_owned(), (file, part));
+                file
+            }
+        }?;
+        match self.files.get_mut(&file) {
+            Some(Ok((shown, _))) => {
+                shown.named(builder, part);
+                Ok(())
+            }
+            Some(Err(defect)) => Err(*defect),
+            None => Err(ImageDefect::Unresolved),
         }
-        crate::sort::by_key(&mut failed, |(_, elements)| {
-            std::cmp::Reverse(elements.len())
+    }
+
+    /// One background reference, fetched against the sheet that wrote it, read by
+    /// the same reader an `<img>` takes, and registered — once per file, and once
+    /// again where it is shown both ways up.
+    fn read_file<R: read::Resources + ?Sized>(
+        &mut self,
+        resources: &mut R,
+        builder: &mut DocumentBuilder,
+        (base, href, orientation): (&str, &str, Orienting),
+        limits: &Limits,
+        part: usize,
+    ) -> Result<FileKey, ImageDefect> {
+        let (path, bytes) = resources
+            .fetch(base, href, limits)
+            .map_err(|_| ImageDefect::Unresolved)?;
+        let file = (sha256(path.as_bytes()), as_stored(orientation));
+        let next = self.files.len();
+        self.files.entry(file).or_insert_with(|| {
+            let picture = read::picture_data(bytes, orientation)?;
+            let name = format!("Bg{next}").into_bytes();
+            // The writer refusing the bytes after they read is
+            // `register_pictures`' one case of the same, and named the same way.
+            match add_picture(builder, &name, &picture.data, picture.orientation) {
+                true => Ok((Shown::new(builder, name, part), picture.intrinsic)),
+                false => Err(ImageDefect::Undecodable),
+            }
         });
-        for (defect, elements) in failed {
-            warnings.push(ArchiveWarning::BackgroundImageNotDrawn {
-                item: chapter.name.clone(),
-                defect,
-                elements: elements.len(),
+        Ok(file)
+    }
+
+    /// Forgets the references that no page of `part` has: a table may have one in
+    /// each of its rows. Its files are known by theirs.
+    fn forget_before(&mut self, part: usize) {
+        for images in &mut self.images {
+            images.retain(|_, named| {
+                named.retain(|_, (_, last)| *last == part);
+                !named.is_empty()
             });
         }
     }
-    out
-}
-
-/// One background reference, fetched against the sheet that wrote it, read by
-/// the same reader an `<img>` takes, and registered — once per entry, and once
-/// again where it is shown both ways up.
-fn read_background<R: read::Resources + ?Sized>(
-    resources: &mut R,
-    builder: &mut DocumentBuilder,
-    (base, href, orientation): (&str, &str, Orienting),
-    limits: &Limits,
-    by_path: &mut BTreeMap<(String, usize), BackgroundImage>,
-) -> BackgroundImage {
-    let (path, bytes) = resources
-        .fetch(base, href, limits)
-        .map_err(|_| ImageDefect::Unresolved)?;
-    let entry = (path, as_stored(orientation));
-    if let Some(found) = by_path.get(&entry) {
-        return found.clone();
-    }
-    let found = read::picture_data(bytes, orientation).and_then(|picture| {
-        let name = format!("Bg{}", by_path.len()).into_bytes();
-        // The writer refusing the bytes after they read is
-        // `register_pictures`' one case of the same, and named the same way.
-        if add_picture(builder, &name, &picture.data, picture.orientation) {
-            Ok((name, picture.intrinsic))
-        } else {
-            Err(ImageDefect::Undecodable)
-        }
-    });
-    by_path.insert(entry, found.clone());
-    found
 }
 
 /// One page's link annotations: a rectangle in the page's own points, where
@@ -2875,76 +3334,72 @@ fn read_background<R: read::Resources + ?Sized>(
 /// holds the annotation (14.8.4.4.2).
 type PageLinks = Vec<((f64, f64, f64, f64), Target, usize)>;
 
-/// Every `<a href>` in the book, as a rectangle on a page and a target.
+/// Every `<a href>` in a chapter that `resolve` finds a target of, as a
+/// rectangle on a page and that.
 ///
-/// Indexed by page, so the writer can hand one page its own annotations
-/// without searching the whole book for them, and each page's in the order of
-/// their elements.
+/// Indexed by the chapter's page, so the writer can hand one page its own
+/// annotations without searching the whole chapter for them, and each page's in
+/// the order of their elements.
 ///
 /// A link's rectangles are its **runs'** and its pictures', one each, and not one
 /// box round the lot: an anchor broken across a line break occupies two rectangles
 /// with the whole of the line between them, and a single bounding box would make
 /// every word on that line part of the link.
-fn cross_references(chapters: &[Chapter], limits: &Limits, total_pages: usize) -> Vec<PageLinks> {
-    let mut out: Vec<PageLinks> = vec![Vec::new(); total_pages];
-    for chapter in chapters {
-        let Some(reading) = &chapter.reading else {
-            continue;
-        };
-        // Where each element that is a link goes, and for each element the
-        // innermost link that it is or is in.
-        let nodes = &reading.dom.nodes;
-        let mut targets: std::collections::BTreeMap<usize, Target> = Default::default();
-        let mut within: Vec<Option<usize>> = Vec::with_capacity(nodes.len());
-        for (index, node) in nodes.iter().enumerate() {
-            let href = node
-                .attr("href")
-                .filter(|_| node.is_html() && node.name == "a");
-            let target = href.and_then(|href| {
-                resolve_target(chapters, chapter.path.as_deref(), href, limits, total_pages)
-            });
-            within.push(match target {
-                Some(target) => {
-                    targets.insert(index, target);
-                    Some(index)
-                }
-                None => node.parent.and_then(|parent| *within.get(parent)?),
-            });
-        }
-        if targets.is_empty() {
-            continue;
-        }
-        let frame = &chapter.frame;
-        for (offset, page) in chapter.pages.iter().enumerate() {
-            let Some(links) = out.get_mut(chapter.first_page + offset) else {
-                continue;
-            };
-            let runs = page
-                .runs
-                .iter()
-                .map(|run| (run.anchor, run_rect(run, frame)));
-            let pictures = page.replaced.iter().map(|picture| {
-                let (right, bottom) = (picture.x + picture.width, picture.y + picture.height);
-                let rect = (
-                    frame.x(picture.x),
-                    frame.y(bottom),
-                    frame.x(right),
-                    frame.y(picture.y),
-                );
-                (picture.anchor, rect)
-            });
-            for (anchor, rect) in runs.chain(pictures) {
-                let mut link = anchor.and_then(|anchor| *within.get(anchor as usize)?);
-                while let Some(index) = link {
-                    if let Some(target) = targets.get(&index) {
-                        links.push((rect, target.clone(), index));
-                    }
-                    let parent = nodes.get(index).and_then(|node| node.parent);
-                    link = parent.and_then(|parent| *within.get(parent)?);
-                }
+fn cross_references(
+    chapter: &Chapter,
+    mut resolve: impl FnMut(&str) -> Option<Target>,
+) -> Vec<PageLinks> {
+    let mut out: Vec<PageLinks> = vec![Vec::new(); chapter.pages.len()];
+    let Some(reading) = &chapter.reading else {
+        return out;
+    };
+    // Where each element that is a link goes, and for each element the
+    // innermost link that it is or is in.
+    let nodes = &reading.dom.nodes;
+    let mut targets: BTreeMap<usize, Target> = BTreeMap::new();
+    let mut within: Vec<Option<usize>> = Vec::with_capacity(nodes.len());
+    for (index, node) in nodes.iter().enumerate() {
+        let href = node
+            .attr("href")
+            .filter(|_| node.is_html() && node.name == "a");
+        within.push(match href.and_then(&mut resolve) {
+            Some(target) => {
+                targets.insert(index, target);
+                Some(index)
             }
-            crate::sort::by_key(links, |(_, _, element)| *element);
+            None => node.parent.and_then(|parent| *within.get(parent)?),
+        });
+    }
+    if targets.is_empty() {
+        return out;
+    }
+    let frame = &chapter.frame;
+    for (page, links) in chapter.pages.iter().zip(&mut out) {
+        let runs = page
+            .runs
+            .iter()
+            .map(|run| (run.anchor, run_rect(run, frame)));
+        let pictures = page.replaced.iter().map(|picture| {
+            let (right, bottom) = (picture.x + picture.width, picture.y + picture.height);
+            let rect = (
+                frame.x(picture.x),
+                frame.y(bottom),
+                frame.x(right),
+                frame.y(picture.y),
+            );
+            (picture.anchor, rect)
+        });
+        for (anchor, rect) in runs.chain(pictures) {
+            let mut link = anchor.and_then(|anchor| *within.get(anchor as usize)?);
+            while let Some(index) = link {
+                if let Some(target) = targets.get(&index) {
+                    links.push((rect, target.clone(), index));
+                }
+                let parent = nodes.get(index).and_then(|node| node.parent);
+                link = parent.and_then(|parent| *within.get(parent)?);
+            }
         }
+        crate::sort::by_key(links, |(_, _, element)| *element);
     }
     out
 }

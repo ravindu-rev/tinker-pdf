@@ -24,8 +24,8 @@ made in code and the HTML that says the same, equal page for page.
 - **Floats and columns** (ED-44.5), **justification and hyphenation** (ED-44.6).
 - **What it is laid out into**: the pages of a new document, and a box on a page
   that is there already.
-- **The reftest method**, the fingerprint and the speed row (ED-44.8), and a
-  table of any number of rows written as it is laid out (ED-44.7).
+- **A table of any number of rows**, written as it is laid out (ED-44.7).
+- **The reftest method**, the fingerprint and the speed row (ED-44.8).
 
 ## Non-goals
 
@@ -184,6 +184,12 @@ footer with the bottom edge (`F`), and which items of the flow they are. Then:
 - the table's box, and each one that it is in, reaches over what is added. The
   table's has its border round it on every page, and the others are cut.
 
+A copy is as the rows are where they are written, and so in the collapsed model a footer's
+has the borders that it has under the table's last row. A table of the fixed layout is there
+to be drawn "once the entire first row has been received" (CSS 2.2 §17.5.2.1): nothing that
+a page of it has turns on the rows after that page, and the copies of its footer have the
+borders that it has under the first.
+
 **A copy is not content.** The layout has it apart from what is the page's own, as a
 page of its own in the same coordinates (`Page::repeated`), and only the painter looks
 there: it is drawn as an artifact (ISO 32000-1 14.8.2.2) and is
@@ -233,25 +239,153 @@ engine can say, the layout crate's own tests hold.
 
 ### A table of any length
 
-`Table` holds its rows, which a table of ten thousand need not. `TableStream`
-(ED-44.7) is the same table given its rows one at a time and written as it is laid
-out, onto the builder's streaming mode (ED-38.3):
+`Table` holds its rows, which a table of ten thousand need not. `TableStream` is the
+same table given its rows one at a time (ED-44.7), whose pages go into a
+`DocumentBuilder` as they are full: on the builder's streaming mode (ED-38.3) into the
+file.
 
-- its columns are as wide as they are told to be or as its first rows make them
-  (`table-layout: fixed`, CSS 2.2 §17.5.2.1), since the automatic widths need every
-  row; its header, footer, caption and styles are given before the first row;
-- a row is styled and laid out when it comes, as a tree of one row in the table's
-  own computed style, and is the band it would be in the whole table;
-- bands gather until they and `F` are higher than a page; then the break is chosen
-  among them as above, the page is painted and handed to the streaming builder, and
-  what was drawn is dropped;
-- what is kept for the whole length is what the pages share: the faces with the
-  glyphs seen, the pictures, and of the structure tree the table's own element. A
-  row's elements are written with its page.
+```rust
+let mut document = DocumentBuilder::new().stream_to(file, &WriteOptions::default())?;
+let page = PageBox::new(595.0, 842.0);
+let mut table = layout.stream_table(table, page, &mut document)?;
+for entry in entries {
+    table.row(Row::new([entry.date(), entry.amount()]))?;
+}
+let report = table.finish()?;
+```
 
-So its memory is a page of rows with the shared parts, whatever its length, which
-ED-44.7 holds with a peak-memory band, and its pages are those of the `Table` with
-the same rows and `table-layout: fixed`, which a pair holds.
+The layout is what is over the table. The table has its caption, columns, header,
+footer and style, and the rows it has are the first. `row` and `rows` give it the next,
+`group`, `begin_group` and `end_group` row groups of their own, and `below` what is under
+it. `finish` makes the last pages and tells what was met, as `Layout::pages` does. The
+builder may have pages of the caller's before the table and after it, and other tables.
+
+**Its pages are those of the `Table`** with the same rows and `table-layout: fixed`: the
+same bitmaps, byte for byte, the same text and links, and the same structure tree. The
+automatic widths need every row (CSS 2.2 §17.5.2.2). The fixed ones are those that the
+table is told, and else those of its first row (§17.5.2.1). A table that states no width
+is, with its border, as wide as what it is in, as a block is: how wide it would be
+shrunk to what is in it is known by the last row alone. So the `Table` it equals says
+`width: 100%` and `box-sizing: border-box`.
+
+#### In parts, through the one path
+
+The table is laid out in **parts**. A part is an ordinary tree: all that is over the
+table, the table with its caption, columns, header and footer, and those of its rows that
+are held. It goes through the cascade, the box tree, the layout, the painter and the
+tagging as every tree does, and a table that is given whole is the one part that has all
+of its rows. So there is no second table to be kept equal to the first, and no answer
+that is right in one of them alone.
+
+What a part has not are the rows that are **gone**, whose pages are in the document, and
+those **to come**. Each stage is told of the first by what the part before left it, and
+refuses by name what would turn on the second:
+
+| Stage | What is left of the rows that are gone |
+| --- | --- |
+| The cascade (`tinker_pdf_css::part`) | how many there were and of which names, which of the selectors that a sheet can ask of a sibling the last of them matched, and any of them, and what the counters and the quotes were after them |
+| The layout (`tinker_pdf_layout::part`) | where the next page begins, and in which row; where the rows that are held are; how wide the columns are; the collapsed borders of the header and the footer, which are against the first row; how much is drawn of what floats or is positioned |
+| The document (`crates/tinker-pdf/src/epub/parts.rs`) | how many elements they were, so that each has one number in every part; the page of each with an `id`; the pictures and the faces that the document has |
+
+How far down the column a row is, and how high all the rows over it are, is what the last
+part says of it: what is added up from there is the same to the last bit whichever rows are
+there above it.
+
+**A page is done** when no row to come can change it. The last row that there is may turn
+out to be the last of its group or not, as a sheet asks by `:last-child`; what a cell
+spans may go on in the next; and a border that two rows share is not known before the
+second. So a page is done when none of this is open of the rows that are on it, nor of the
+one after them, by which it was chosen where the page ends. Its rows are let go of, but for
+the last, whose borders are the next one's too, and the next part begins with that. A row
+that a page cuts is in every part until the last of its pages is done.
+
+**A part is laid out** when it has as much more in it than the one before as there is to
+be laid out again, and some pages of rows at least. So a table costs what laying it out
+once does and as much again, however long it is and however many of its rows are held: a
+cell over a thousand rows holds them all, and each is laid out a few times and not once
+for every row after it.
+
+#### What is round the rows
+
+- **What is before the table** is in every part, since selectors, counters and margins
+  meet it, and is drawn once. The table may begin on a page under it, and a page that it
+  shares with the first rows is done with them.
+- **What is after it** is held until the end, as `below` is given it: where the table ends
+  is known by the last row.
+- **The table's own box** goes over all of its pages: its ground and its side borders are
+  on each, and with a header and a footer that repeat its border is round it on each. It
+  is as high as the rows that are there, which a page that is done does not show.
+- **The header and the footer** are laid out in every part. What a page has of the footer
+  before its own place is known turns on no row to come: as the columns are, it is told by
+  the table's first row ([Repeated headers and footers](#repeated-headers-and-footers)).
+- **The structure** is one tree. The table, its header and what is round it are open until
+  the end; the elements of a row are ended with the last page that it is on
+  (`DocumentBuilder::end_elements`) and written with the next. A cell names its header
+  cells by their identifiers, which stay.
+- **A link** to a row that is there leads to its page. One to a row that is not is written
+  when that comes. A link to an `id` that no element of the table has leads to the first
+  page of the layout at the end, as a whole one does with it in a layout.
+- **A document that claims PDF/A-1** has nothing on a page that is seen through (ISO
+  19005-1 6.4). A colour that is is painted as white paper has it, and counted in the
+  report, as in a box that is put on a page of such a document. An `opacity` and a shadow
+  are the builder's to refuse, each alpha once, however many parts have it.
+
+#### What is refused
+
+What the pages that are done would have to know of the rows to come is
+`LayoutError::Table`, with the row where it is of one and the reason, a `NotStreamed`:
+
+| Reason | What has it |
+| --- | --- |
+| `Table` | a table that floats, is positioned, is in columns or in a flex container, or is displayed as something else: where it stands, or whether it is on a page at all, is decided for the whole of it |
+| `Row` | a row that is not displayed as one of the table's body; one that a style sheet makes, `tbody::before` |
+| `Columns` | a cell past the last column. The columns are as many as the header, the footer, `Table::columns` and the first row with a cell in it have, and their widths are on the pages that are done |
+| `Positioned` | a box out of the flow that is on every page, or on one before that of its row: `position: fixed`, or `absolute` against something outside its cell |
+| `Height` | a box that is placed by the height of what the table is in, which no style states |
+| `Clipped` | a table in a box with `overflow: hidden`: whether there is anything past its edges turns on every row |
+| `StillToCome` | a selector that counts from the last, `:nth-last-child()`, or asks for the last group, `tbody:last-child`; a counter that the rows change and the footer shows |
+
+**What is refused does not turn on where a part ends.** A table is refused for what it and
+its sheet say, also where the part at hand could have answered; else a table would be
+laid out or not by how many rows were given before a page was full. The answer comes from
+the call that lays out the part, which is that of the row, a later one or `finish`.
+
+`:last-child` of a row is not refused, since the row is not let go of before the next is
+there. A sum that is known at the end alone is the last row, or a group of its own, and
+not the footer, which is on every page.
+
+A declaration that CSS does not have is `LayoutError::Style`, as in a layout, and what the
+call was given is not in the table, which goes on. After any other error nothing more is
+laid out, and every call tells it again: `LayoutError::Html`, for a cap, and
+`LayoutError::Sink`, when what the document is written to takes no more. The pages that
+are done stay in the document, which is whole with them. So it is with a stream that is
+dropped before its `finish`, which is how a caller gives one up.
+
+#### What is held, and what it costs
+
+| Of | What is held |
+| --- | --- |
+| the layout | what is over the table, its caption, columns, header, footer and style, and what is under it |
+| the rows | those from the one that the next page begins in, and as many after them as are laid out at once |
+| the faces and the pictures | each face once with the glyphs that it drew, and what the document has of each picture, whose bytes are let go of when it is in the file |
+| a page that is written | its number, where each of its objects begins in the file, a byte or two, and one entry in the structure's parent tree, with one for each link on it |
+| a row that is written | the number of its element, four bytes, which its group's element lists; and of that and of each element in it where it begins in the file, a byte or two |
+| an element with an `id` | its page, for the links to it |
+
+A row that is written leaves no block of its own in memory. A list that is as long as the
+document is in pieces, which are added to and never moved. An element of the structure is
+one object, though, which lists all that is directly in it (ISO 32000-1 14.7.2), so it is
+put together and spelled at once when its group ends: for that moment, some fifty bytes
+more of each row in the group. A table whose rows are in groups never lists more than one
+group's at a time.
+
+**The budgets are those of a book, made up as rows come.** The caps on boxes, matches,
+break work and layout work bound a tree that is there as a whole; a table that is given
+as it is written has no length to be bounded by. So a part is charged for what is new in
+it, by its share of what the part spent, and each new element makes up for one part in
+1 024 of each total. No part costs more than a book may, a row may cost what it may in a
+whole table, and rows that cost what rows do make up for themselves, however many they are.
+`MAX_LAYOUT_PAGES` bounds the pages of one part.
 
 ## Milestones
 
@@ -264,8 +398,10 @@ the same rows and `table-layout: fixed`, which a pair holds.
 4. **ED-44.5**, floats and columns: `floats_and_columns_equal_their_html`.
 5. **ED-44.6**, justification and hyphenation, in both builds:
    `justified_and_hyphenated_text_equals_its_html`.
-6. **ED-44.7**, a table written as it is laid out, over ED-38.3's streaming builder:
-   `a_streamed_table_stays_in_its_band`, 10 000 rows in the band of 1 000.
+6. **ED-44.7a**, a table written as it is laid out, over ED-38.3's streaming builder:
+   `a_streamed_table_stays_in_its_band` counts what is held of a table of some hundred
+   rows and of one of twice as many; **ED-44.7b** reads the peaks of a thousand rows and
+   of ten thousand, the second in the band of the first.
 7. **ED-44.8**, a report of 20 pages: the benchmark
    `layout/the 20-page report made in code to PDF`, and the fingerprint of its bytes,
    `a_layout_made_in_code_is_the_same_on_every_target`.
@@ -278,5 +414,8 @@ the same rows and `table-layout: fixed`, which a pair holds.
 | A pair is equal and wrong on both sides | each step has values worked out by hand beside its pairs, and the layout crate its own tests |
 | A header that repeats changes documents that are laid out today | it repeats only under `break-inside: avoid`, which the user agent's sheet does not set |
 | A copy of the header is read as content, once a page | copies are apart from the page's own content from the page cutter on, so that what reads a page does not meet them; the pairs compare structure trees and the text |
+| A table in parts comes to differ from the whole one | there is one path, and the tests hold tables with every kind of row to the whole ones with parts that end after each row, after some, by themselves and never; others are put together at random |
+| A part ends where a page that is done could still have changed | a question about rows to come is refused wherever it is asked, and the tests hold each to the same refusal however the parts are cut |
+| Something is kept of every row, and nobody notices | the bytes that are live are counted for a table and for one of twice as many rows, and what each more of them leaves is held to the few that the table above has |
 | Header and footer leave no room for a row | each is at most a quarter of the page, so half of it is left; a row higher than that is cut, or overflows with the warning it has today |
 | A typed method for each property of CSS | the typed ones are those that documents use; `declare` has the rest, checked by the same parser |

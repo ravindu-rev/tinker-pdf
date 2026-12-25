@@ -557,6 +557,84 @@ fn tagged() -> Made {
     }
 }
 
+/// A tagged document whose elements are ended as soon as they are drawn: the rows of a table,
+/// one of which is on two pages, with cells that name a header in a row that is gone, links
+/// to rows that come and to one that never does, and a link that comes after its row was
+/// ended; and paragraphs under a key that was ended, which are others.
+fn ended() -> Made {
+    fn line(page: &mut PageBuilder, x: f64, y: f64, text: &str) {
+        page.text(b"F", 12.0, x, y, text);
+    }
+    /// A row under this key, on a page of the table's, with a link to the row after it.
+    fn row(page: &mut PageBuilder, number: u64, y: f64) {
+        page.tagged_keyed(b"TR", 100 * number, number, |page| {
+            let mut head = TableAttributes::default();
+            head.scope = Some(TableScope::Row);
+            let id = format!("row-{number}").into_bytes();
+            let head = Tag::new(b"TH")
+                .id(&id)
+                .table(head)
+                .keyed(100 * number + 1, 0);
+            page.tagged_with(&head, |page| line(page, 10.0, y, &number.to_string()));
+            let mut cell = TableAttributes::default();
+            cell.headers = vec![format!("row-{}", number.saturating_sub(1).max(1)).into_bytes()];
+            let cell = Tag::new(b"TD").table(cell).keyed(100 * number + 2, 1);
+            page.tagged_with(&cell, |page| {
+                let key = 100 * number + 3;
+                let link = Tag::new(b"Link").unlinked(b"Span").keyed(key, 0);
+                page.tagged_with(&link, |page| line(page, 60.0, y, "next"));
+                let next = Target::Named(format!("row {}", number + 1).into_bytes());
+                assert!(page.link_for(key, 60.0, y - 2.0, 90.0, y + 10.0, &next));
+            });
+        });
+    }
+    fn pages(builder: &mut DocumentBuilder, numbers: Range<u64>) {
+        for number in numbers {
+            let on = u32::try_from(number).expect("a page");
+            let name = format!("row {number}").into_bytes();
+            assert!(builder.add_named_destination(&name, on, DestKind::Fit));
+            builder.add_page(SIZE.0, SIZE.1, |page| {
+                page.tagged_keyed(b"P", 7, number, |page| {
+                    line(page, 10.0, 140.0, &format!("Page {number}"));
+                });
+                page.tagged_keyed(b"Table", 1, 1_000, |page| {
+                    page.tagged_keyed(b"TBody", 2, 0, |page| {
+                        // The end of the row that the last page began.
+                        if number > 0 {
+                            page.tagged_keyed(b"TR", 100 * number, number, |page| {
+                                let cell = Tag::new(b"TD").keyed(100 * number + 4, 2);
+                                page.tagged_with(&cell, |page| line(page, 120.0, 100.0, "its end"));
+                            });
+                        }
+                        row(page, number + 1, 80.0);
+                    });
+                });
+                if number > 1 {
+                    let site = Target::Uri("https://example.org/".into());
+                    let gone = 100 * (number - 1) + 3;
+                    assert!(page.link_for(gone, 150.0, 0.0, 160.0, 10.0, &site));
+                }
+            });
+            builder.end_elements(7..=7);
+            if number > 0 {
+                builder.end_elements(100 * number..=100 * number + 99);
+            }
+        }
+    }
+    Made {
+        is_alike: false,
+        ..Made::new(
+            "a tagged document whose elements end",
+            |builder| {
+                builder.set_language("en");
+                assert!(builder.add_base_font(b"F", b"Helvetica"));
+                pages(builder, 0..4);
+            },
+            |builder| pages(builder, 4..9),
+        )
+    }
+}
+
 /// A document that claims to be PDF/A, with what that asks for.
 fn archival() -> Made {
     fn page(builder: &mut DocumentBuilder, text: &str) {
@@ -826,6 +904,7 @@ fn streamed_documents_match() {
         belongings(),
         shared(),
         tagged(),
+        ended(),
         archival(),
         placed(),
         many(),

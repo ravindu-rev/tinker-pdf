@@ -6,6 +6,7 @@ mod counter;
 mod defaulting;
 mod font_face;
 mod parser;
+mod part;
 mod pseudo;
 mod selector;
 mod tokenizer;

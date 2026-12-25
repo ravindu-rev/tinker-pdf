@@ -125,6 +125,7 @@ pub mod limits;
 pub mod longhand;
 pub mod media;
 pub mod parser;
+pub mod part;
 pub mod property;
 pub mod selector;
 mod sort;
@@ -141,7 +142,7 @@ pub use parser::{parse, parse_inline, Declared, Report, StyleRule, Stylesheet};
 /// The element side of matching, and the whole of what this crate knows about
 /// a document.
 ///
-/// Seven required methods and eight provided ones, and the shape is what keeps
+/// Seven required methods and eleven provided ones, and the shape is what keeps
 /// XHTML out of a CSS crate. [`Element::id`] and [`Element::classes`] exist
 /// rather than `attribute("id")` and `attribute("class")` because
 /// `selectors-4` §6.5 and §6.6 say the document language defines both — a
@@ -288,6 +289,19 @@ pub trait Element {
     fn ui_state(&self) -> selector::UiState {
         selector::UiState::NONE
     }
+
+    /// How the element's siblings come, where the document is given in parts
+    /// ([`part`]). The default is that they are all there.
+    fn listed(&self) -> part::Listed {
+        part::Listed::No
+    }
+
+    /// What stood right before this element among its siblings and is gone, where
+    /// the document is given in parts and this is the first that is there of a list.
+    /// [`Element::previous_sibling`] is the one before those.
+    fn passed(&self) -> Option<&part::Passed> {
+        None
+    }
 }
 
 /// Where the bytes of an `@import` come from.
@@ -433,6 +447,33 @@ impl Budget {
         Ok(())
     }
 
+    /// Ends a part of a document that is given in parts ([`part`]): it had `all`
+    /// elements, of which `new` were in no part before it, and `before` is the budget as
+    /// it began.
+    ///
+    /// The totals bound a book, which is there as a whole. A document that is given as it
+    /// is used has no length to be bounded by, and each part has elements again that the
+    /// one before it had. So a part is charged for its new elements alone, by their share
+    /// of what it spent; and each of them makes up for one part in 1 024 of each total, so
+    /// that what the whole may cost grows with what is given, and is at no point more
+    /// than a book may.
+    pub fn end_part(&mut self, before: &Budget, new: usize, all: usize) {
+        let left = |now: usize, before: usize, total: usize| {
+            let spent = now.saturating_sub(before) as u128;
+            let share = spent * new.min(all) as u128 / all.max(1) as u128;
+            let made_up = (total / 1024).saturating_mul(new);
+            let share = usize::try_from(share).unwrap_or(usize::MAX);
+            before.saturating_add(share).saturating_sub(made_up)
+        };
+        self.tokens = left(self.tokens, before.tokens, self.limits.max_tokens);
+        self.declarations = left(
+            self.declarations,
+            before.declarations,
+            self.limits.max_declarations,
+        );
+        self.matches = left(self.matches, before.matches, self.limits.max_matches);
+    }
+
     /// Tokens spent so far.
     pub fn tokens(&self) -> usize {
         self.tokens
@@ -498,6 +539,14 @@ pub enum Refusal {
         /// Which element.
         element: usize,
     },
+    /// In a document that is given in parts ([`part`]), a selector asks something of an
+    /// element that turns on siblings which are still to come.
+    StillToCome {
+        /// Which element.
+        element: usize,
+        /// What asks: the pseudo-class or the combinator, or `counter()`.
+        asked: &'static str,
+    },
 }
 
 impl fmt::Display for Refusal {
@@ -523,6 +572,9 @@ impl fmt::Display for Refusal {
             }
             Refusal::NotInDocumentOrder { element } => {
                 write!(f, "element {element} has a parent that does not precede it")
+            }
+            Refusal::StillToCome { asked, .. } => {
+                write!(f, "`{asked}` asks for what is still to come of a list")
             }
         }
     }

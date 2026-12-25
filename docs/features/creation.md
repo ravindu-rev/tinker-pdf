@@ -160,6 +160,27 @@ looks by methods that return it, and added to another, and a `Layout` is all of 
 - `Layout::pages(PageBox)` lays it out into a builder, from the page's margin on with no
   other round it, and `Layout::in_box(&HtmlBox)` into a box on a page that is there.
   `pages_with` and `in_box_with` take a provider for the URLs that styles name.
+- `Layout::stream_table(table, PageBox, &mut builder)` lays it out at the end of a builder
+  that is there, with a table under it that is given its rows one at a time, for a table of
+  any number of them. The `TableStream` takes a `row`, `rows`, a whole `group`, or one that
+  is begun and ended (`begin_group`, `end_group`), and what is `below` the table; each page
+  is in the document as soon as it is full, and its rows are let go of; and `finish` makes
+  the last pages and has the report. On a builder that writes as it goes (`stream_to`,
+  below) what is in memory is then a few pages of rows, however many there are, and of each
+  that is written a few bytes: the number of its element in the structure tree, and where
+  in the file that is and each one in it.
+- Such a table's pages are those of the `Table` with the same rows whose style has
+  `table-layout: fixed`: its columns are as wide as `Table::columns` or its first row says,
+  and where its style states no width it is, with its border, as wide as what it is in. Its
+  text, links and structure are the same too, and so are the caller's own pages and other
+  tables before it and after it. What a page that is done would have to know of rows to come
+  is refused by name, `LayoutError::Table` with the row and a `NotStreamed`: a cell past the
+  last column, a selector that counts from the last row, a table that floats. After that, a
+  cap or a sink that fails (`LayoutError::Sink`), the pages that are done stay; and so they
+  do where the stream is dropped.
+- The builder may be one that claims PDF/A (`DocumentBuilder::archival`). Under part 1
+  nothing on a page may be seen through (ISO 19005-1 6.4), so a colour that is is painted as
+  white paper has it, and the report counts the elements by the property that has it.
 
 Each element is written into the tree that markup is read into, and what is laid out is that
 tree, so a layout is the document that the markup which says the same is, to the byte: its
@@ -847,11 +868,12 @@ none of whose links leads anywhere, whose `/Annots` is empty where the other has
 draws, reads and validates alike (`streamed_documents_match`).
 
 *What is held to the end* is what is not finished before it: the fonts, which are cut down
-to what was drawn with them; the elements of a tagged document; and a link to a page that
-is not there yet, to a name that is not registered or of an element that comes later, which
-is written once that has come (`a_link_waits_for_what_it_leads_to`). An image, a form or a
-pattern is written with the page after it. Images of each page's own are taken off the
-resources of the ones after it by `clear_image_resources`, as in any document.
+to what was drawn with them; the elements of a tagged document, but for those that are
+ended before it (`end_elements`, [content-and-text](content-and-text.md)); and a link to a
+page that is not there yet, to a name that is not registered or of an element that comes
+later, which is written once that has come (`a_link_waits_for_what_it_leads_to`). An image,
+a form or a pattern is written with the page after it. Images of each page's own are taken
+off the resources of the ones after it by `clear_image_resources`, as in any document.
 
 *The options are the writer's own* — compression, its effort, the syntax, text alone,
 encryption, threads — but for the version, which is the one the document is built for. One
@@ -862,9 +884,10 @@ document has them as objects of their own.
 
 *A sink that fails* is given nothing more: pages are taken and let go, `finish()` has the
 first error, and `error()` says it before that
-(`a_sink_that_fails_says_so_at_the_end`). Whether an archival document keeps its profile is
-asked of `archival_refusal()` once its pages are there, which is what `finish_archival()`
-asks before it writes.
+(`a_sink_that_fails_says_so_at_the_end`), as does the builder's own `sink_error()` to what
+it is lent to: a table that is given its rows one at a time ends there. Whether an archival
+document keeps its profile is asked of `archival_refusal()` once its pages are there, which
+is what `finish_archival()` asks before it writes.
 
 ## API
 
@@ -918,9 +941,10 @@ let pdf = b.finish();
 ```
 
 A layout made in code is `layout_api::Layout` (`new`, `title`, `language`, `style`,
-`stylesheet`, `font`, `add`, `add_all`, `pages`, `pages_with`, `in_box`, `in_box_with`), of
-`Paragraph`, `Division`, `List`, `Table`, `Image` and `Break`, each a `Block`, and of
-`Span`, text and `Inline::line_break`, each an `Inline`:
+`stylesheet`, `font`, `add`, `add_all`, `pages`, `pages_with`, `in_box`, `in_box_with`,
+`stream_table`, `stream_table_with`), of `Paragraph`, `Division`, `List`, `Table`, `Image`
+and `Break`, each a `Block`, and of `Span`, text and `Inline::line_break`, each an
+`Inline`:
 
 ```rust
 use tinker_pdf::layout_api::{Image, Layout, Paragraph, Row, Rule, Span, Style, Table};
@@ -945,6 +969,30 @@ let letter = Layout::new()
     );
 let (builder, report) = letter.pages(PageBox::new(595.0, 842.0))?;
 let pdf = builder.finish();
+```
+
+A table that is given its rows one at a time is a `TableStream` (`row`, `rows`, `group`,
+`begin_group`, `end_group`, `below`, `finish`), and why one cannot be a `NotStreamed`:
+
+```rust
+use tinker_pdf::layout_api::{Layout, Paragraph, Row, Table};
+use tinker_pdf::{DocumentBuilder, PageBox, WriteOptions};
+
+let file = std::fs::File::create("entries.pdf")?;
+let mut document = DocumentBuilder::new().stream_to(file, &WriteOptions::default())?;
+let mut table = Layout::new()
+    .title("Every entry")
+    .add(Paragraph::heading(1, "Every entry"))
+    .stream_table(
+        Table::new().header(Row::new(["When", "What", "How much"])),
+        PageBox::new(595.0, 842.0),
+        &mut document,
+    )?;
+for entry in entries {
+    table.row(Row::new([entry.when(), entry.what(), entry.sum()]))?;
+}
+let report = table.finish()?;
+document.finish()?;
 ```
 
 HTML in a box is `HtmlBox` (`new`, `turned`, `lay_out`, `lay_out_with`, `lay_out_tree`,
@@ -1147,7 +1195,7 @@ outside any `/AF` sequence, and the call answers `false`
 | A raster coded as anything but deflate | `Rgb8` and `Gray8` are deflated, and so are the samples of a picture file that no filter reads; a fax's rows alone are coded as a fax | the builder is given samples and no word of whether they may lose any, or are black and white and would be smaller as JBIG2: `write::save`'s image policy is where a caller says so, over the document this one makes ([writing](writing.md)) | [filters](filters.md) |
 | A `Target::Uri` with nothing in it, or with a character no IRI has: a control character, a noncharacter, U+FFFD | `link` and `set_outline` return `false` | it stands for no URI (RFC 3987 2.2), and an unwritable target writes nothing rather than a plausible-and-wrong action | [document-model](document-model.md) |
 | Layout on the builder's own methods | none — positions are the caller's | [epub](epub.md)'s layout engine is a *consumer* of this API, and `FromHtml` and `layout_api` are where a caller reaches it: in the facade, because ruling 8 keeps the layout engine out of `tinker-pdf-cos` | — |
-| A table made in code that is written as its rows come | a `Table` holds its rows, and `Layout::pages` the document | the step of a programmatic layout API that writes one of any length needs a builder that writes its pages as they are made | [design/layout-api.md](../design/layout-api.md), [ROADMAP](../ROADMAP.md) ED-44 |
+| A table given its rows one at a time, for what a page that is done would have to know of those to come | `LayoutError::Table` with the row it is of and a `NotStreamed`, from the call that lays that row out or from `finish` | a row is let go of with its page; a `Table`, which holds its rows, has all of it, and what is refused is by what the table and its styles say and not by how many rows a page has | [design/layout-api.md](../design/layout-api.md) |
 | A cascade or layout cap spent | `HtmlError::{StyleRefused, LayoutRefused}` | a book keeps the page as a placeholder; a creation call has no page count to keep, so it is refused by which half refused it | [epub](epub.md) |
 | A barcode symbology other than Intelligent Mail, Australia Post's and Japan Post's | there is no encoder of its name, and `tpdf barcode` names the ones there are | each is held to its specification's own worked examples, and waits for that specification | [design/barcodes.md](../design/barcodes.md), [ROADMAP](../ROADMAP.md) ED-49 |
 | Everything an `ArchivalProfile` forbids | the call returns `false` and pushes a typed `ArchivalRefusal` naming its clause; `finish_archival` returns `Err` for what only a finished document can be judged on | a builder that emitted what the validator rejects would make the validator the last line of defence rather than the second | [pdfa](pdfa.md) |
@@ -1159,8 +1207,9 @@ outside any `/AF` sequence, and the call answers `false`
   be of whole, into a sink from their start, and into one from their middle, compressed,
   sealed and on threads: fonts of each kind, images that share segments, links back,
   forward and nowhere, layers, files and output intents, a tagged document whose elements
-  go on from page to page, an archival one, placed pages and a page tree of several levels
-  (`streamed_documents_match`). `crates/tinker-pdf-cos/src/build/stream.rs`'s own tests
+  go on from page to page and one whose elements are ended, an archival one, placed pages
+  and a page tree of several levels (`streamed_documents_match`).
+  `crates/tinker-pdf-cos/src/build/stream.rs`'s own tests
   count the objects the builder holds as each of some thousands of pages ends
   (`a_page_leaves_the_builder_as_it_is_added`), and
   `crates/tinker-pdf/tests/streaming_write_memory.rs` the bytes that are live while five
@@ -1336,6 +1385,17 @@ outside any `/AF` sequence, and the call answers `false`
   document too, its bytes and the pixels of a chapter of it are fingerprinted on every
   target (`determinism.rs`'s `a_layout_made_in_code_is_the_same_on_every_target`), and the
   benchmark set lays it out.
+- The same suite holds a **table given its rows one at a time** to the `Table` that has them
+  all: the pixels of each page, its text, its links and the structure tree
+  (`a_table_given_its_rows_one_at_a_time_is_the_whole_one`). The tests beside the code
+  (`layout_api/stream/tests.rs`) do so with its parts ended after each row, after some and
+  never, over headers, footers, captions, spans, keeps, breaks, borders of both kinds, text
+  from the right, pictures, links, selectors and counters, rows higher than a page, PDF/A,
+  and tables put together at random; and each reason to refuse one is given for the same row
+  however the parts end. What is live of a table is counted against one of twice as many
+  rows (`a_streamed_table_stays_in_its_band`), and the peak of a process that writes ten
+  thousand is held to that of one that writes a thousand ([verification](../verification.md),
+  *Peak memory, a process a case*).
 - `crates/tinker-pdf/tests/barcodes.rs` draws each symbology's symbol at
   several scales, with its text above, below and left out, and reads the page
   back: one path filled once in black, its rectangles the symbol's bars at that

@@ -1186,12 +1186,15 @@ nothing of where they go, so a file, a pipe or a host's own callback is the
 caller's, and `wasm32-unknown-unknown` has it as every target does. Building is
 calls that return nothing, so the first error a sink gives is kept: nothing is
 written after it, pages are taken and let go, and `finish` returns it. A builder
-that is to stop at once asks for it (`StreamedBuilder::error`).
+that is to stop at once asks for it (`StreamedBuilder::error`), and so does what
+the builder is lent to (`DocumentBuilder::sink_error`).
 
 A `StreamedBuilder` is a type of its own rather than a flag of the builder, since
 the two end differently: `DocumentBuilder::finish` returns a file, and there is
 none to return once most of it is gone. It lends the builder it holds, so whatever
-takes a builder to add pages to it, a layout or a merge, streams them too.
+takes a builder to add pages to it, a layout or a merge, streams them too. A table
+that is given its rows one at a time adds each page as its rows fill it
+([layout-api.md](layout-api.md), *A table of any length*).
 
 #### Numbers are reserved ahead of the objects
 
@@ -1204,11 +1207,12 @@ reserved and has no object at the end is a free one.
 
 Where each object begins is kept as the length of the one before it where the
 numbers follow each other, which they do but for what was reserved ahead, so it is
-a few bytes an object. That list and the one of the pages' numbers, which are all that
-grow with the document, are kept in pieces that stay where they are as more are
-added (`pieces.rs`): a vector moves all it has each time it grows, and leaves a hole
-of its old size that nothing of the next fits in. The table is written to the sink a
-piece at a time, without being held as text.
+a few bytes an object. That list, the one of the pages' numbers, and in a tagged
+document those of the elements that are written and of what the parent tree has a key
+for, which are all that grow with the document, are kept in pieces that stay where they
+are as more are added (`pieces.rs`): a vector moves all it has each time it grows, and
+leaves a hole of its old size that nothing of the next fits in. The table is written to
+the sink a piece at a time, without being held as text.
 
 #### What is written when
 
@@ -1216,8 +1220,9 @@ piece at a time, without being held as text.
 |---|---|
 | as a page is added | everything registered since the last one: images, forms, patterns, shadings, colour spaces, layers, each finished from when it is registered; then the page's content, its associated files, its annotations and its dictionary |
 | as it fills | a node of the page tree |
-| as what it waits for comes | the annotation of a link to a page that is not there yet, or that belongs to a structure element that is not |
-| when every page is added | the fonts; the structure tree; the profile's objects; the outline, the named destinations and the layers' configuration; the root of the page tree, the catalog and the document information |
+| as it is ended | an element of the structure tree, with everything under it: `end_elements` says so of those that have all they will have |
+| as what it waits for comes | the annotation of a link to a page that is not there yet, or that belongs to a structure element that is not; and an element that is ended, where a link of it may yet lead nowhere |
+| when every page is added | the fonts; what is left of the structure tree, with its parent tree and the names of its elements; the profile's objects; the outline, the named destinations and the layers' configuration; the root of the page tree, the catalog and the document information |
 | last | `/Encrypt`, the cross-reference table and the trailer |
 
 What a page drew with each font is added to the document's record of it as the
@@ -1249,10 +1254,13 @@ later ones therefore stays in memory, as annotations, until those are added.
 
 #### What is held to the end
 
-- **The structure tree.** An element goes on from page to page under the key its
-  caller gives it, and its kids are put in the caller's order once all of them are
-  there, so a tagged document holds its elements, and grows with them. Its marked
-  content does not stay: that is the pages'.
+- **The structure tree**, but for what is ended. An element goes on from page to page
+  under the key its caller gives it, and its kids are put in the caller's order once
+  all of them are there, so a tagged document holds its elements, and grows with them.
+  Its marked content does not stay: that is the pages'. Elements that have all they
+  will have are ended by their keys (`end_elements`) and written; the one they are in
+  keeps their numbers, and what comes to it later reads after them. That goes for every
+  document, so that one built whole by the same calls has the same tree.
 - **What the caller handed over whole**: the outline, the names, the document
   information, a profile.
 - **The names of resources.** A page's resources are those registered when it was
@@ -1290,22 +1298,25 @@ pass, so it is that of the whole writer for the same objects in the same order.
 2. **ED-38.3**, the builder's mode. `streamed_documents_match`
    (`crates/tinker-pdf/tests/streaming_write.rs`, where there is a renderer):
    generated documents built streaming validate strictly, and render and read as
-   their whole builds do. `a_page_leaves_the_builder_as_it_is_added`
+   their whole builds do, those whose elements are ended among them.
+   `a_page_leaves_the_builder_as_it_is_added`
    (`crates/tinker-pdf-cos/src/build/stream.rs`) counts the objects the builder
    holds as each page ends: those the pages share and those that wait, and none of
    any page before. `a_page_that_is_written_leaves_a_few_bytes`
    (`crates/tinker-pdf/tests/streaming_write_memory.rs`) counts the most bytes that are
    live at once, which are a few more for each page there is more.
 3. **ED-38.4**, the peak. MS-05 has a streamed document of a thousand pages and one
-   of ten thousand, and `over_a_page_count` (`crates/tinker-pdf/tests/peak_memory.rs`)
-   holds the second to the first's peak, read in the same run, within the tolerance
-   of a band.
+   of ten thousand, and a table of a thousand rows and one of ten thousand, and
+   `over_a_page_count` (`crates/tinker-pdf/tests/peak_memory.rs`)
+   holds the second of each to the first's peak, read in the same run, within the
+   tolerance of a band.
 
 ### Risks
 
 | Risk | Mitigation |
 |---|---|
-| An object is written before something changes it | What is registered is never written to again: the builder keeps what it still adds to, a font or an element, out of its objects until the end. A number that is written twice is an error of the writer's, not a second object |
+| An object is written before something changes it | What is registered is never written to again: the builder keeps what it still adds to, a font until the end or an element until it is ended, out of its objects. A number that is written twice is an error of the writer's, not a second object |
+| An element is ended, and more comes to it | What comes under its key is another element, in every document, and what comes to the one around it reads after it: the tree is that of the calls, whether or not there is a sink |
 | Something is kept for every page, and nobody notices | The count of `a_page_leaves_the_builder_as_it_is_added` is of objects, that of `a_page_that_is_written_leaves_a_few_bytes` of every byte the allocator gives, and the peak of ten thousand pages against a thousand is of the process |
 | The two builds part, since each has its own order | They write a page, a font and the document's own objects through the same functions; what is the mode's alone is when, and `streamed_documents_match` holds what comes of it |
 | A placed page needs what was copied for one before it, which is written and gone | It is copied again from the page's own document, whose objects all have their copies' numbers, so nothing is written twice |

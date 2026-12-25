@@ -122,6 +122,7 @@ pub mod hyphenate;
 pub mod limits;
 pub mod math;
 pub mod metrics;
+pub mod part;
 mod position;
 mod sort;
 pub mod style;
@@ -1179,6 +1180,39 @@ impl Budget {
         Ok(())
     }
 
+    /// Ends a part of a table that is laid out in parts ([`part`]): it had `all` boxes, of
+    /// which `new` with `text` bytes in them were in no part before it, and `before` is
+    /// the budget as it began.
+    ///
+    /// The totals bound a book, which is there as a whole. A table whose rows are given as
+    /// they are used has no length to be bounded by, and each part has rows again that
+    /// the one before it had. So a part is charged for its new boxes alone, by their share
+    /// of what it spent. Each of them then gives back one part in 1 024 of each total, and
+    /// each byte of their text sixteen of the units that breaking lines is counted in: what
+    /// the whole may cost grows with what is given, and no part of it costs more than a
+    /// book may.
+    pub fn end_part(&mut self, before: &Budget, new: usize, all: usize, text: usize) {
+        let left = |now: usize, before: usize, made_up: usize| {
+            let spent = now.saturating_sub(before) as u128;
+            let share = spent * new.min(all) as u128 / all.max(1) as u128;
+            let share = usize::try_from(share).unwrap_or(usize::MAX);
+            before.saturating_add(share).saturating_sub(made_up)
+        };
+        let each = |total: usize| (total / 1024).saturating_mul(new);
+        let broken = text.saturating_mul(16);
+        self.boxes = left(self.boxes, before.boxes, each(self.limits.max_boxes));
+        self.breaks = left(
+            self.breaks,
+            before.breaks,
+            each(self.limits.max_break_work).saturating_add(broken),
+        );
+        self.layout = left(
+            self.layout,
+            before.layout,
+            each(self.limits.max_layout_work),
+        );
+    }
+
     /// Boxes generated so far.
     #[must_use]
     pub fn boxes(&self) -> usize {
@@ -1233,6 +1267,9 @@ pub enum Refusal {
         /// How many it would have been.
         pages: usize,
     },
+    /// A table that is laid out in parts, of which something that is on the pages
+    /// that are done turns on the rows to come ([`part`]).
+    NotInParts(part::NotInParts),
     /// A page box with no usable area. A caller error rather than a hostile
     /// file, and refused by name because the alternative is an infinite number
     /// of empty pages.
@@ -1264,6 +1301,9 @@ impl fmt::Display for Refusal {
                 )
             }
             Refusal::TooManyPages { pages } => write!(f, "{pages} pages is past the cap"),
+            Refusal::NotInParts(why) => {
+                write!(f, "the table cannot be laid out a part at a time: {why}")
+            }
             Refusal::PageTooSmall { width, height } => {
                 write!(f, "a page of {width} by {height} has no room for a line")
             }
@@ -1482,15 +1522,16 @@ pub fn layout_with<M: metrics::Metrics>(
     limits: &Limits,
     budget: &mut Budget,
 ) -> Result<Layout, Refusal> {
-    if !(options.width.is_finite() && options.height.is_finite())
-        || options.width <= 0.0
-        || options.height <= 0.0
-    {
-        return Err(Refusal::PageTooSmall {
-            width: options.width,
-            height: options.height,
-        });
-    }
-    let flow = flow::build(root, metrics, options, limits, budget)?;
+    usable(options)?;
+    let flow = flow::build(root, metrics, options, limits, budget, None)?;
     fragment::paginate(flow, options, limits, budget)
+}
+
+/// Refuses a page box that nothing can be laid out in.
+fn usable(options: &Options) -> Result<(), Refusal> {
+    let Options { width, height, .. } = *options;
+    match width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0 {
+        true => Ok(()),
+        false => Err(Refusal::PageTooSmall { width, height }),
+    }
 }

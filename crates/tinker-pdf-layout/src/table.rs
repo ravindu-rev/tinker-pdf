@@ -989,6 +989,47 @@ impl Grid {
         grid.rows = grid.rows.max(top);
         Ok(grid)
     }
+
+    /// Which of [`Grid::slots`] begin in the grid's `rows`: they were placed a row at a
+    /// time, so those of a run of rows are together.
+    #[must_use]
+    pub fn slots_of(&self, rows: std::ops::Range<usize>) -> std::ops::Range<usize> {
+        let from = |row: usize| self.slots.partition_point(|slot| slot.top < row);
+        from(rows.start)..from(rows.end)
+    }
+
+    /// The bands of the grid's rows, each `(first, one past last)`.
+    ///
+    /// **A band, not a row.** A page may break between two rows and may not
+    /// break across a cell that spans them, so the unit the fragmenter sees
+    /// is the maximal run of rows a `rowspan` joins. With no `rowspan` in
+    /// the table every band is one row, which is where a book's table
+    /// breaks.
+    #[must_use]
+    pub fn bands(&self) -> Vec<(usize, usize)> {
+        let mut joined = vec![false; self.rows];
+        for slot in &self.slots {
+            for row in joined
+                .iter_mut()
+                .take(slot.top + slot.rows)
+                .skip(slot.top + 1)
+            {
+                *row = true;
+            }
+        }
+        let mut bands = Vec::new();
+        let mut start = 0usize;
+        for (row, joined) in joined.iter().enumerate().skip(1) {
+            if !joined {
+                bands.push((start, row));
+                start = row;
+            }
+        }
+        if self.rows > 0 {
+            bands.push((start, self.rows));
+        }
+        bands
+    }
 }
 
 /// Every group's rows as `(group, (first, one past last))`, in visual order.

@@ -28,6 +28,8 @@ use crate::{
     Intrinsic, Layout, Limits, Options, Refusal, Warning,
 };
 
+mod parts;
+
 /// One point of advance per point of font size.
 const METRICS: FixedPitch = FixedPitch {
     advance: 1.0,

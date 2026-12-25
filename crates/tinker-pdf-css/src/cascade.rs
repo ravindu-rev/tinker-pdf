@@ -1003,6 +1003,51 @@ pub struct StyleTree {
     /// into a lookup for the sake of a book that has none. `Generated::default`
     /// is three `None`s.
     pub generated: Vec<Generated>,
+    /// What could not be honoured in each element of a list of a document that is
+    /// given in parts ([`crate::part`]), by the element, and in none of the others:
+    /// it is told of once, when the element is done, and `report` has it not.
+    pub listed: Vec<(usize, Report)>,
+}
+
+/// What a cascade could not honour, as it is found.
+pub(crate) struct Reports {
+    whole: Report,
+    /// [`StyleTree::listed`].
+    listed: Vec<(usize, Report)>,
+    /// Which of those each element is in, where there are any.
+    of: Vec<Option<usize>>,
+}
+
+impl Reports {
+    pub(crate) fn of<E: Element>(elements: &[E]) -> Reports {
+        let mut reports = Reports {
+            whole: Report::default(),
+            listed: Vec::new(),
+            of: Vec::new(),
+        };
+        if !elements.iter().any(|one| one.listed().is_member()) {
+            return reports;
+        }
+        for (at, element) in elements.iter().enumerate() {
+            let around = element.parent().and_then(|parent| reports.of.get(parent));
+            let mut within = around.copied().flatten();
+            if element.listed().is_member() {
+                within = Some(reports.listed.len());
+                reports.listed.push((at, Report::default()));
+            }
+            reports.of.push(within);
+        }
+        reports
+    }
+
+    /// Where what is found in an element is told.
+    pub(crate) fn at(&mut self, element: usize) -> &mut Report {
+        let within = self.of.get(element).copied().flatten();
+        match within.and_then(|within| self.listed.get_mut(within)) {
+            Some((_, report)) => report,
+            None => &mut self.whole,
+        }
+    }
 }
 
 impl StyleTree {
@@ -1254,8 +1299,8 @@ fn cascade_with<E: Element>(
     }
 
     let matcher = Matcher::build(sheets);
-    let mut report = Report::default();
-    let attached = Attached::of(elements, &mut report, budget)?;
+    let mut reports = Reports::of(elements);
+    let attached = Attached::of(elements, &mut reports.whole, budget)?;
     let mut styles: Vec<ComputedStyle> = Vec::with_capacity(elements.len());
     let mut generated: Vec<Generated> = Vec::with_capacity(elements.len());
     let mut root_font_size = initial.font_size;
@@ -1267,7 +1312,8 @@ fn cascade_with<E: Element>(
     for index in 0..elements.len() {
         // Matched and reported for every element: the winners are the key,
         // and what they reach on this element is this element's to report.
-        let (winners, keys) = matcher.winners(elements, index, &attached, &mut report, budget)?;
+        let report = reports.at(index);
+        let (winners, keys) = matcher.winners(elements, index, &attached, report, budget)?;
         let parent_number = elements[index]
             .parent()
             .map(|parent| numbers.get(parent).copied().unwrap_or(0));
@@ -1333,7 +1379,7 @@ fn cascade_with<E: Element>(
                 index,
                 which,
                 &generating,
-                &mut report,
+                reports.at(index),
                 budget,
                 memoise.then_some(&mut memo.pseudos),
             )
@@ -1363,7 +1409,7 @@ fn cascade_with<E: Element>(
         ) {
             let language = style.language.as_ref().map_or("", Language::as_str);
             if casing_needs_language(language) {
-                note(&mut report.unsupported, "text-transform");
+                reports.at(index).note_unsupported("text-transform");
             }
         }
         styles.push(style);
@@ -1371,15 +1417,16 @@ fn cascade_with<E: Element>(
 
     // `css-lists-3` §4.5, over the finished styles. See [`crate::counter`]
     // for why it is a walk of its own.
-    crate::counter::resolve(elements, &styles, &mut generated, &mut report, budget)?;
-    note_flattened_opacity(elements, &styles, &mut report);
-    note_unturned_direction(elements, &styles, &mut report);
-    note_fixed_under_transform(elements, &styles, &mut report);
+    crate::counter::resolve(elements, &styles, &mut generated, &mut reports, budget)?;
+    note_flattened_opacity(elements, &styles, &mut reports);
+    note_unturned_direction(elements, &styles, &mut reports);
+    note_fixed_under_transform(elements, &styles, &mut reports);
 
     Ok(StyleTree {
         styles,
-        report,
+        report: reports.whole,
         generated,
+        listed: reports.listed,
     })
 }
 
@@ -1459,7 +1506,7 @@ fn casing_needs_language(language: &str) -> bool {
 fn note_unturned_direction<E: Element>(
     elements: &[E],
     styles: &[ComputedStyle],
-    report: &mut Report,
+    reports: &mut Reports,
 ) {
     // Per element, whether the containing block it gives an in-flow block
     // descendant reads right to left, and the same for an absolutely
@@ -1539,7 +1586,7 @@ fn note_unturned_direction<E: Element>(
             }
         };
         if laid_left_to_right || placed_from_the_left {
-            report.note_unsupported("direction");
+            reports.at(at).note_unsupported("direction");
         }
     }
 }
@@ -1594,21 +1641,8 @@ fn may_widen(style: &ComputedStyle) -> bool {
 fn note_flattened_opacity<E: Element>(
     elements: &[E],
     styles: &[ComputedStyle],
-    report: &mut Report,
+    reports: &mut Reports,
 ) {
-    let painted = |style: &ComputedStyle| {
-        style.display != Display::None
-            && (style.background_color.a != 0
-                || [Side::Top, Side::Right, Side::Bottom, Side::Left]
-                    .iter()
-                    .any(|side| {
-                        style.border_width.get(*side) > 0.0
-                            && !matches!(
-                                style.border_style.get(*side),
-                                BorderStyle::None | BorderStyle::Hidden
-                            )
-                    }))
-    };
     // Reverse document order: every child has an index greater than its
     // parent's, so a child's answer is final before its parent reads it.
     let mut covered = vec![false; elements.len()];
@@ -1616,19 +1650,61 @@ fn note_flattened_opacity<E: Element>(
         let Some(style) = styles.get(at) else {
             continue;
         };
-        let here = covered[at] || (painted(style) && !elements[at].is_empty());
+        let here = covered[at] || is_painted_under(&elements[at], style);
         covered[at] = here;
+        let gone = elements[at].passed().is_some_and(|gone| gone.is_painted);
         if let Some(parent) = elements[at].parent() {
             if let Some(slot) = covered.get_mut(parent) {
-                *slot |= here;
+                *slot |= here || gone;
             }
         }
     }
     for (at, style) in styles.iter().enumerate() {
         if style.opacity < 1.0 && style.display != Display::None && covered[at] {
-            report.note_unsupported("opacity");
+            reports.at(at).note_unsupported("opacity");
         }
     }
+}
+
+/// Whether an element paints a background or a border with content over it.
+fn is_painted_under<E: Element>(element: &E, style: &ComputedStyle) -> bool {
+    let is_drawn = |side: &Side| {
+        style.border_width.get(*side) > 0.0
+            && !matches!(
+                style.border_style.get(*side),
+                BorderStyle::None | BorderStyle::Hidden
+            )
+    };
+    let sides = [Side::Top, Side::Right, Side::Bottom, Side::Left];
+    style.display != Display::None
+        && (style.background_color.a != 0 || sides.iter().any(is_drawn))
+        && !element.is_empty()
+}
+
+/// Whether the element at `index` or something in it does.
+pub(crate) fn is_painted_in<E: Element>(
+    elements: &[E],
+    styles: &[ComputedStyle],
+    index: usize,
+) -> bool {
+    let mut is_in = vec![false; elements.len().saturating_sub(index)];
+    for (at, element) in elements.iter().enumerate().skip(index) {
+        let parent = element
+            .parent()
+            .and_then(|parent| parent.checked_sub(index));
+        if at != index && !parent.is_some_and(|parent| is_in[parent]) {
+            // In document order, so nothing after it is either.
+            return false;
+        }
+        is_in[at - index] = true;
+        if styles
+            .get(at)
+            .is_some_and(|style| is_painted_under(element, style))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Counts every `position: fixed` element with a transformed ancestor against
@@ -1645,7 +1721,7 @@ fn note_flattened_opacity<E: Element>(
 fn note_fixed_under_transform<E: Element>(
     elements: &[E],
     styles: &[ComputedStyle],
-    report: &mut Report,
+    reports: &mut Reports,
 ) {
     // Parents first: every parent's index is below its child's.
     let mut under = vec![false; elements.len()];
@@ -1664,7 +1740,7 @@ fn note_fixed_under_transform<E: Element>(
             continue;
         };
         if inherited && style.position == Position::Fixed && style.display != Display::None {
-            report.note_unsupported("transform");
+            reports.at(at).note_unsupported("transform");
         }
     }
 }

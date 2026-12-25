@@ -44,6 +44,11 @@
 # it is made (ED-38), are held to nothing here until their first runs are read
 # (ED-38.4b), and in every run the longer to the peak of the shorter, read in
 # the same run, and its 2 % (`over_a_page_count` in peak_memory.rs).
+#
+# table-1000 and table-10000, a document with a table of so many rows that are
+# given one at a time (ED-44.7), are held to nothing here until their first runs
+# are read (ED-44.7b), and in every run as those two are, the longer to the
+# shorter.
 
 default	png-300	88739840
 default	jpeg-300	138256384
@@ -61,6 +66,8 @@ default	png-900-one-band	unheld
 default	png-900-in-bands	unheld
 default	write-1000	unheld
 default	write-10000	unheld
+default	table-1000	unheld
+default	table-10000	unheld
 default	png-300-under-64-mib	unheld
 default	jpeg-300-under-64-mib	unheld
 default	jpx-72-under-64-mib	unheld
@@ -91,6 +98,8 @@ bundled-fonts	png-900-one-band	unheld
 bundled-fonts	png-900-in-bands	unheld
 bundled-fonts	write-1000	unheld
 bundled-fonts	write-10000	unheld
+bundled-fonts	table-1000	unheld
+bundled-fonts	table-10000	unheld
 bundled-fonts	png-300-under-64-mib	unheld
 bundled-fonts	jpeg-300-under-64-mib	unheld
 bundled-fonts	jpx-72-under-64-mib	unheld

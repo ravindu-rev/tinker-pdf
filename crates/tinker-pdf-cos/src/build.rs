@@ -31,15 +31,20 @@ pub(crate) mod image;
 mod image_pages;
 mod layers;
 mod placed;
+mod scope;
 mod shown;
 mod stream;
+mod structure;
 mod text;
 
 pub use cjk::{CjkFont, CjkFontError};
 pub use draw::{Fill, LineCap, LineJoin, Path, PathStyle, Stroke, QUARTER_ARC};
 pub use image_pages::{ImagePages, ImagePagesError, ImagePagesProblem};
+use scope::{Numbers, Scoped};
+#[doc(hidden)]
+pub use scope::{Scope, WrittenImage};
 pub use stream::StreamedBuilder;
-use stream::{Keyed, PageFonts, Pages, TaggedPage};
+use stream::{Keyed, PageFonts, Pages};
 use text::{text_width, Code, SimpleFont, TextRun};
 
 /// Image data to embed.
@@ -2902,6 +2907,8 @@ pub struct PageBuilder {
     /// The builder this page was begun on, whose [`LayerId`]s alone it
     /// takes.
     builder: BuilderSerial,
+    /// The scope of the keys and orders that are given to this page.
+    numbers: Numbers,
     /// Whether [`PageBuilder::output_intent`] may write: the document
     /// declares 2.0 or later and no archival profile writes its own intent.
     /// Copied at [`DocumentBuilder::begin_page`], as `archival_space` is.
@@ -2937,6 +2944,7 @@ pub struct PageBuilder {
 /// is what makes the tree correct by construction: there is no way to name a
 /// marked-content id that was never written, and no way to write one no
 /// element claims.
+#[derive(Clone)]
 struct TaggedNode {
     /// The structure type, which is also the content stream's tag.
     tag: Vec<u8>,
@@ -2957,7 +2965,7 @@ struct TaggedNode {
     /// with the document, or the halves merge into the wrong place. An element
     /// met again on a later page keeps the **earliest** position it was given,
     /// because that is where it reads.
-    order: u64,
+    order: Scoped,
     /// What the element says about itself beyond its type (14.9, and the
     /// attributes of 14.8.5). Boxed and optional because almost no element
     /// carries any of it, and a book is tagged run by run.
@@ -2975,7 +2983,7 @@ struct TaggedNode {
     /// 48.7 s to open, all of it there. A prefix rather than one running
     /// maximum because a kid can be taken back ([`PageBuilder::close_marked`]),
     /// and the greatest of the rest is then the entry before it.
-    reach: Vec<u64>,
+    reach: Vec<Scoped>,
 }
 
 impl TaggedNode {
@@ -3002,7 +3010,7 @@ impl TaggedNode {
     fn new(
         tag: Vec<u8>,
         key: Option<NodeKey>,
-        order: u64,
+        order: Scoped,
         props: Option<Box<ElementProps>>,
         keep: bool,
     ) -> TaggedNode {
@@ -3022,7 +3030,7 @@ impl TaggedNode {
     /// none — a sequence resumed in an element whose only one was taken back
     /// unwritten, as a span opening at its first glyph on a page takes it,
     /// reads where the element does, and not before everything.
-    fn next_order(&self) -> u64 {
+    fn next_order(&self) -> Scoped {
         self.reach.last().copied().unwrap_or(self.order)
     }
 
@@ -3060,8 +3068,8 @@ thread_local! {
 }
 
 /// One kid or element of the structure tree looked at: a kid's order read
-/// ([`TaggedKid::order`], [`MergedKid::order`]) or an element's key compared
-/// (`NodeKey`'s equality).
+/// ([`TaggedKid::order`], and that of [`structure`]'s merged ones) or an element's
+/// key compared (`NodeKey`'s equality).
 ///
 /// **Counted in the accessors, not in the loops**, because a count only the
 /// new code calls cannot see the old code come back: it first sat in the
@@ -3087,7 +3095,7 @@ fn look_at_kid() {
 #[derive(Clone, Copy, Debug, Eq, PartialOrd, Ord)]
 enum NodeKey {
     /// The caller's.
-    Caller(u64),
+    Caller(Scoped),
     /// The builder's, for an element carried over a page break.
     Carried(u64),
 }
@@ -3110,7 +3118,7 @@ impl PartialEq for NodeKey {
 struct CarriedTag {
     tag: Vec<u8>,
     key: NodeKey,
-    order: u64,
+    order: Scoped,
     props: Option<Box<ElementProps>>,
     keep: bool,
 }
@@ -3123,6 +3131,7 @@ struct CarriedTag {
 /// child element is a subtree, and an object reference is an annotation with
 /// no glyphs in any content stream — a writer that flattened them would have
 /// to guess which it meant on the way back.
+#[derive(Clone)]
 enum TaggedKid {
     /// A marked-content sequence on the page that opened it, and where it
     /// sits in the **document's** order.
@@ -3134,7 +3143,7 @@ enum TaggedKid {
     /// drawn.
     Content {
         mcid: u32,
-        order: u64,
+        order: Scoped,
     },
     Element(TaggedNode),
     /// A link annotation of this page, by its index in the page's links —
@@ -3142,14 +3151,14 @@ enum TaggedKid {
     /// `/StructParent` naming this element back (14.7.4.4).
     Object {
         link: usize,
-        order: u64,
+        order: Scoped,
     },
 }
 
 impl TaggedKid {
     /// Where this kid reads. Counted ([`look_at_kid`]): it is what a walk for
     /// where an element's kids reach reads at every kid.
-    fn order(&self) -> u64 {
+    fn order(&self) -> Scoped {
         look_at_kid();
         match self {
             TaggedKid::Content { order, .. } | TaggedKid::Object { order, .. } => *order,
@@ -3346,6 +3355,8 @@ struct ElementProps {
     namespace_attributes: Vec<(String, String)>,
     /// `/AF` (ISO 32000-2 14.13): files associated with the element.
     files: Vec<NewAssociatedFile>,
+    /// The type it is written as where it holds no link annotation.
+    unlinked: Option<Vec<u8>>,
 }
 
 impl ElementProps {
@@ -3365,6 +3376,7 @@ impl ElementProps {
             namespace,
             namespace_attributes,
             files,
+            unlinked,
         } = other;
         if self.files.is_empty() {
             self.files.clone_from(files);
@@ -3386,15 +3398,17 @@ impl ElementProps {
         fill(&mut self.list, list);
         fill(&mut self.writing_mode, writing_mode);
         fill(&mut self.namespace, namespace);
+        fill(&mut self.unlinked, unlinked);
     }
 
     /// Whether these say something about the element's content, which keeps
     /// an element that drew nothing. A namespace does not: it says what the
     /// element's *type* means, and an empty `/section` in a namespace is as
     /// empty as an empty `/Span` in none; nor do the attributes that
-    /// namespace defines, which say how the type is meant. Nor does a writing
-    /// mode, which says how the content is written where there is some, or a
-    /// list's numbering, which says how the items are where there are some.
+    /// namespace defines, which say how the type is meant, or the type of an
+    /// element with no link. Nor does a writing mode, which says how the
+    /// content is written where there is some, or a list's numbering, which
+    /// says how the items are where there are some.
     fn says_something(&self) -> bool {
         let ElementProps {
             title,
@@ -3409,6 +3423,7 @@ impl ElementProps {
             namespace: _,
             namespace_attributes: _,
             files,
+            unlinked: _,
         } = self;
         title.is_some()
             || lang.is_some()
@@ -3500,9 +3515,10 @@ impl Tag {
     /// cell's [`TableAttributes::headers`] names.
     ///
     /// Identifiers are unique in a document. The first element in the tree's
-    /// order to carry one keeps it; a later one is written without it, and
-    /// [`DocumentBuilder::duplicate_element_ids`] says which before the
-    /// document is finished.
+    /// order to carry one keeps it, or one that was ended with it before that
+    /// came ([`DocumentBuilder::end_elements`]); any other is written without
+    /// it, and [`DocumentBuilder::duplicate_element_ids`] says which before
+    /// the document is finished.
     #[must_use]
     pub fn id(mut self, id: &[u8]) -> Tag {
         self.props.id = Some(id.to_vec());
@@ -3537,6 +3553,16 @@ impl Tag {
     #[must_use]
     pub fn writing_mode(mut self, mode: LayoutWritingMode) -> Tag {
         self.props.writing_mode = Some(mode);
+        self
+    }
+
+    /// The type the element is written as where it holds no link annotation in
+    /// the end, for a `Link` whose target may yet turn out not to be there: a
+    /// link to a name no page is ever given ([`Target::Named`]) is not written,
+    /// and a `/Link` (14.8.4.4.2) holds the annotation that makes it one.
+    #[must_use]
+    pub fn unlinked(mut self, kind: &[u8]) -> Tag {
+        self.props.unlinked = Some(kind.to_vec());
         self
     }
 
@@ -4070,10 +4096,12 @@ impl PageBuilder {
         let props = props.filter(|held| **held != ElementProps::default());
 
         let mcid = self.open_marked(&tag.kind);
+        let Numbers { keys, order } = self.numbers;
+        let order = (order, tag.order);
         let mut node = TaggedNode::new(
             tag.kind.clone(),
-            tag.key.map(NodeKey::Caller),
-            tag.order,
+            tag.key.map(|key| NodeKey::Caller((keys, key))),
+            order,
             props,
             tag.keep,
         );
@@ -4085,10 +4113,7 @@ impl PageBuilder {
         // landed on. A `mark_order` method existed here and was deleted
         // when its counted injection fired zero twice, against a fixture
         // written specifically to catch it.
-        node.push_kid(TaggedKid::Content {
-            mcid,
-            order: tag.order,
-        });
+        node.push_kid(TaggedKid::Content { mcid, order });
         self.tag_stack.push(node);
         true
     }
@@ -4137,6 +4162,7 @@ impl PageBuilder {
         };
         self.close_marked();
         let mcid = self.open_marked(&tag);
+        let order = (self.numbers.order, order);
         if let Some(node) = self.tag_stack.last_mut() {
             node.push_kid(TaggedKid::Content { mcid, order });
         }
@@ -5275,6 +5301,7 @@ impl PageBuilder {
         y1: f64,
         target: &Target,
     ) -> bool {
+        let key = (self.numbers.keys, key);
         self.push_link(x0, y0, x1, y1, target, Some(key))
     }
 
@@ -5285,7 +5312,7 @@ impl PageBuilder {
         x1: f64,
         y1: f64,
         target: &Target,
-        owner: Option<u64>,
+        owner: Option<Scoped>,
     ) -> bool {
         if !all_finite(&[x0, y0, x1, y1]) {
             return false;
@@ -5304,7 +5331,6 @@ impl PageBuilder {
             rect,
             target: target.clone(),
             owner,
-            is_held: false,
             files: Vec::new(),
         });
         true
@@ -5508,6 +5534,10 @@ pub enum Target {
     /// normalise it. An empty name is refused — it cannot be told apart from
     /// a destination nobody named.
     Named(Vec<u8>),
+    /// A place that is said later ([`DocumentBuilder::place_ahead`]), written as the
+    /// [`Target::Page`] that it is said to be.
+    #[doc(hidden)]
+    Place((u32, u64)),
 }
 
 impl Target {
@@ -5517,6 +5547,7 @@ impl Target {
             Target::Page { view, .. } => view.is_writable(),
             Target::Uri(uri) => crate::dest::uri_of(uri).is_some(),
             Target::Named(name) => !name.is_empty(),
+            Target::Place(_) => true,
         }
     }
 
@@ -5524,7 +5555,7 @@ impl Target {
     fn name(&self) -> Option<&[u8]> {
         match self {
             Target::Named(name) => Some(name),
-            Target::Page { .. } | Target::Uri(_) => None,
+            Target::Page { .. } | Target::Uri(_) | Target::Place(_) => None,
         }
     }
 
@@ -5574,6 +5605,8 @@ impl Target {
                     );
                 }
             }
+            // One that is said is written as the page it is on.
+            Target::Place(_) => {}
         }
     }
 }
@@ -5587,10 +5620,7 @@ struct LinkAnnotation {
     target: Target,
     /// The key of the structure element it belongs to, for one added by
     /// [`PageBuilder::link_for`].
-    owner: Option<u64>,
-    /// Whether an element of its own page has it among its kids, as it is
-    /// found once the page is pushed.
-    is_held: bool,
+    owner: Option<Scoped>,
     /// Its `/AF`, from [`PageBuilder::associate_file_with_link`].
     files: Vec<NewAssociatedFile>,
 }
@@ -6304,6 +6334,8 @@ pub struct DocumentBuilder {
     /// A `BTreeMap`, so the tree's entries are in one order however they were
     /// registered — which is also the byte order 7.9.6 sorts keys in.
     destinations: BTreeMap<Vec<u8>, (u32, DestKind)>,
+    /// The page that each [`Target::Place`] is on, and the view.
+    places: BTreeMap<Scoped, (u32, DestKind)>,
     /// Each registered `/Separation` space by resource name: its colorant
     /// and the space's own object, for a `/DeviceN`'s `/Colorants` to name.
     separations: BTreeMap<Vec<u8>, (Vec<u8>, ObjRef)>,
@@ -6329,6 +6361,9 @@ pub struct DocumentBuilder {
     refusals: Vec<ArchivalRefusal>,
     /// Which builder this is, for the handles it gives out to carry.
     serial: BuilderSerial,
+    /// The scope of the keys and orders that are given from here on
+    /// ([`DocumentBuilder::scope`]).
+    numbers: Numbers,
     /// Structure elements the last pushed page left open, which the next page
     /// begun reopens, and how many refused opens were outstanding with them.
     /// See [`PageBuilder::open_tag`].
@@ -6336,6 +6371,10 @@ pub struct DocumentBuilder {
     carried_refused: usize,
     /// The next key an element carried over a page break takes.
     next_carry: u64,
+    /// What was said of the structure between two pages, by how many pages there
+    /// were: of a document that goes to no sink yet, whose elements are written
+    /// at `finish`. See [`DocumentBuilder::end_elements`].
+    said: BTreeMap<usize, Vec<structure::Said>>,
     /// The catalog's `/Lang`. See [`DocumentBuilder::set_language`].
     language: Option<String>,
     /// The structure tree root's `/RoleMap` (14.7.3), custom type to the type
@@ -6394,6 +6433,7 @@ impl DocumentBuilder {
             info: Dict::new(),
             outline: Vec::new(),
             destinations: BTreeMap::new(),
+            places: BTreeMap::new(),
             separations: BTreeMap::new(),
             inks: BTreeMap::new(),
             layers: Vec::new(),
@@ -6402,9 +6442,11 @@ impl DocumentBuilder {
             profile: None,
             refusals: Vec::new(),
             serial: BuilderSerial::next(),
+            numbers: Numbers::default(),
             carried: Vec::new(),
             carried_refused: 0,
             next_carry: 0,
+            said: BTreeMap::new(),
             language: None,
             role_map: BTreeMap::new(),
             namespaces: Vec::new(),
@@ -9893,6 +9935,7 @@ impl DocumentBuilder {
             refusals: Vec::new(),
             optional_depth: 0,
             builder: self.serial,
+            numbers: self.numbers,
             page_intents: self.declared_version() >= (2, 0) && self.profile.is_none(),
             output_intents: Vec::new(),
             associated_allowed: self.associated_files_allowed(),
@@ -10021,6 +10064,14 @@ impl DocumentBuilder {
         let value = encode_text_string(value, self.declared_version());
         self.info.insert(name, Object::String(value));
         true
+    }
+
+    /// Whether the document information says something as `key`
+    /// ([`DocumentBuilder::set_info`]).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn has_info(&self, key: &[u8]) -> bool {
+        self.info.get(self.names.intern(key)).is_some()
     }
 
     /// Sets the document outline (12.3.3).
@@ -10155,144 +10206,6 @@ impl DocumentBuilder {
         dangling.into_iter().collect()
     }
 
-    /// Writes the merged structure elements and returns the refs a parent
-    /// should list as its kids.
-    ///
-    /// `claims` is indexed by page and then by marked-content id, and filled
-    /// with the element that opened each one — the `/ParentTree` entry 14.7.4.4
-    /// asks for: the same relation as `/K`, stored the other way round, so a
-    /// consumer holding an id can find its element without walking the tree.
-    /// Both directions are written from the same walk so they cannot disagree.
-    ///
-    /// **An element's kids may name different pages**, which is 14.7.2 Table
-    /// 323's own model and what this builder used to be unable to express. So
-    /// `/Pg` is the element's **default** page — the page of its first content
-    /// kid — and a kid on any other page is written as an `/MCR` dictionary
-    /// carrying its own `/Pg`. An element with no content of its own inherits
-    /// nothing and states no `/Pg`, because it has no default to give.
-    ///
-    /// A link annotation the element holds is an `/OBJR` (14.7.4.3) naming
-    /// the annotation and its page, and `walk.objects` records which element
-    /// holds it so the annotation's `/ParentTree` entry can name it back.
-    fn write_struct_elements(
-        &mut self,
-        arena: &[Merged],
-        kids_of: &[MergedKid],
-        parent: ObjRef,
-        walk: &mut StructWalk<'_>,
-    ) -> Vec<Object> {
-        let mut out = Vec::new();
-        for kid in kids_of {
-            let MergedKid::Element(at) = kid else {
-                continue;
-            };
-            let node = &arena[*at];
-            let reference = self.allocate();
-            // An identifier is claimed **before** the element's kids are
-            // written, so "the first element to carry it" means the first in
-            // reading order, an element before its descendants.
-            let id = node
-                .props
-                .as_ref()
-                .and_then(|props| props.id.as_ref())
-                .filter(|id| match walk.ids.entry((*id).clone()) {
-                    std::collections::btree_map::Entry::Vacant(slot) => {
-                        slot.insert(reference);
-                        true
-                    }
-                    std::collections::btree_map::Entry::Occupied(_) => false,
-                });
-            // The default page: the first content this element holds anywhere
-            // under it, in the order the sort left them.
-            let default = default_page(arena, *at);
-            let mut written = Vec::with_capacity(node.kids.len());
-            for kid in &node.kids {
-                match kid {
-                    MergedKid::Content { page, mcid, .. } => {
-                        if let Some(slots) = walk.claims.get_mut(page) {
-                            if let Some(slot) = slots.get_mut(*mcid as usize) {
-                                *slot = Some(reference);
-                            }
-                        }
-                        if Some(*page) == default {
-                            written.push(Object::Int(i64::from(*mcid)));
-                        } else {
-                            let mut mcr = Dict::new();
-                            mcr.insert(Name::TYPE, Object::Name(self.names.intern(b"MCR")));
-                            mcr.insert(self.names.intern(b"Pg"), walk.pages.object(*page));
-                            mcr.insert(self.names.intern(b"MCID"), Object::Int(i64::from(*mcid)));
-                            written.push(Object::Dict(mcr));
-                        }
-                    }
-                    MergedKid::Object { page, link, .. } => {
-                        // An annotation `finish` did not write — a link naming
-                        // a dangling destination — has nothing to refer to.
-                        let Some(annotation) = walk.pages.annotations.get(&(*page, *link)) else {
-                            continue;
-                        };
-                        walk.objects.insert((*page, *link), reference);
-                        // `/Pg` always: Table 325 makes it the page the object
-                        // is rendered on, and an element holding nothing but
-                        // the annotation has no default page to lend it.
-                        let mut objr = Dict::new();
-                        objr.insert(Name::TYPE, Object::Name(self.names.intern(b"OBJR")));
-                        objr.insert(self.names.intern(b"Pg"), walk.pages.object(*page));
-                        objr.insert(self.names.intern(b"Obj"), Object::Ref(*annotation));
-                        written.push(Object::Dict(objr));
-                    }
-                    MergedKid::Element(_) => {
-                        written.extend(self.write_struct_elements(
-                            arena,
-                            std::slice::from_ref(kid),
-                            reference,
-                            walk,
-                        ));
-                    }
-                }
-            }
-
-            let mut element = Dict::new();
-            element.insert(Name::TYPE, Object::Name(self.names.intern(b"StructElem")));
-            element.insert(
-                self.names.intern(b"S"),
-                Object::Name(self.names.intern(&node.tag)),
-            );
-            element.insert(self.names.intern(b"P"), Object::Ref(parent));
-            if let Some(page) = default {
-                element.insert(self.names.intern(b"Pg"), walk.pages.object(page));
-            }
-            // `/K` is optional (Table 323) and an element kept empty states
-            // none, rather than an empty array that says the same thing in
-            // more bytes.
-            if !written.is_empty() {
-                element.insert(self.names.intern(b"K"), Object::Array(written));
-            }
-            if let Some(id) = id {
-                element.insert(
-                    self.names.intern(b"ID"),
-                    Object::String(PdfString::literal(id.clone())),
-                );
-            }
-            if let Some(props) = &node.props {
-                walk.mathml |= props
-                    .namespace
-                    .and_then(|namespace| self.own_namespace(namespace))
-                    .is_some_and(|at| self.namespaces[at].uri == MATHML_NAMESPACE);
-                self.write_element_props(&mut element, props, &walk.namespaces);
-                // ISO 32000-2 14.13: the files associated with the element,
-                // numbered after everything under it.
-                if !props.files.is_empty() {
-                    let af = self.write_associated_files(&props.files);
-                    element.insert(self.names.intern(b"AF"), af);
-                }
-            }
-            self.objects.insert(reference.num, Object::Dict(element));
-            self.flush_many();
-            out.push(Object::Ref(reference));
-        }
-        out
-    }
-
     /// The entries of Table 323 a [`Tag`] states, each only when stated —
     /// all but `/ID`, which is the walk's to decide.
     ///
@@ -10314,6 +10227,7 @@ impl DocumentBuilder {
             namespace,
             namespace_attributes,
             files: _,
+            unlinked: _,
         } = props;
         // ISO 32000-2 Table 355: an indirect reference to the namespace's
         // dictionary — which is why a handle this builder did not make, and so
@@ -10488,9 +10402,9 @@ impl DocumentBuilder {
         owner
     }
 
-    /// The identifiers [`Tag::id`] gave more than one element, which `finish`
-    /// writes on the first of them only (14.7.2: `/IDTree` maps each
-    /// identifier to one element).
+    /// The identifiers [`Tag::id`] gave more than one element, which are
+    /// written on one of them only (14.7.2: `/IDTree` maps each identifier to
+    /// one element).
     ///
     /// The two halves of one element — a keyed element drawn on two pages, or
     /// one carried over a page break — are one element and count once. Asked
@@ -10498,34 +10412,7 @@ impl DocumentBuilder {
     /// if the document ended now.
     #[must_use]
     pub fn duplicate_element_ids(&self) -> Vec<Vec<u8>> {
-        // Each identifier, with the elements carrying it: a key where the
-        // element has one, so halves count once, and a fresh number where it
-        // does not.
-        let mut seen: BTreeMap<Vec<u8>, BTreeSet<(u8, u64)>> = BTreeMap::new();
-        let mut anonymous = 0u64;
-        let mut stack: Vec<&TaggedNode> = self.tagged().collect();
-        while let Some(node) = stack.pop() {
-            if let Some(id) = node.props.as_ref().and_then(|props| props.id.as_ref()) {
-                let identity = match node.key {
-                    Some(NodeKey::Caller(key)) => (0, key),
-                    Some(NodeKey::Carried(key)) => (1, key),
-                    None => {
-                        anonymous += 1;
-                        (2, anonymous)
-                    }
-                };
-                seen.entry(id.clone()).or_default().insert(identity);
-            }
-            for kid in &node.kids {
-                if let TaggedKid::Element(child) = kid {
-                    stack.push(child);
-                }
-            }
-        }
-        seen.into_iter()
-            .filter(|(_, elements)| elements.len() > 1)
-            .map(|(id, _)| id)
-            .collect()
+        self.doubled_ids()
     }
 
     /// Serializes the document.
@@ -10638,27 +10525,26 @@ impl DocumentBuilder {
         self.number_pages(pages.len(), to);
         let first = to.written;
         to.written += pages.len();
-        for (at, page) in (first..).zip(&mut pages) {
-            to.take_structure(at, page);
-        }
         // 14.7.4.4: a page with marked content has a key of the `/ParentTree`,
         // and so has a link annotation that is a content item of an element.
         // Those come after the pages', in page and link order. One whose named
-        // destination dangles is not written (see `Target`), and has none.
-        for (at, page) in (first..).zip(&pages) {
-            if page.next_mcid > 0 {
-                to.keys.of(Keyed::Page(at));
-            }
+        // destination dangles is not written (see `Target`), and has none. In a
+        // document that goes to a sink a link has its key as it is written.
+        let mut keys = Vec::with_capacity(pages.len());
+        for (at, page) in (first..).zip(&mut pages) {
+            self.hear_before(at, to);
+            keys.push(self.take_structure(at, page, to));
         }
-        for (at, page) in (first..).zip(&pages) {
+        self.hear_before(to.written, to);
+        for (at, page) in (first..).zip(&pages).filter(|_| to.is_whole) {
             for (index, link) in page.links.iter().enumerate() {
-                if to.holds(link) && self.leads(link, to) {
+                if to.structure.holds((at, index)) && self.leads(link, to) {
                     to.keys.of(Keyed::Link(at, index));
                 }
             }
         }
 
-        for (at, mut page) in (first..).zip(pages) {
+        for ((at, mut page), key) in (first..).zip(pages).zip(keys) {
             let Some(reference) = to.page(at) else {
                 continue;
             };
@@ -10809,15 +10695,9 @@ impl DocumentBuilder {
             // `/StructParents` naming an empty `/Nums` entry is a statement
             // where its absence is not.
             // **The key only.** The elements themselves are written after
-            // every page has one, because an element may now hold content from
-            // more than one page and cannot be written until they all exist.
-            //
-            // Keyed on whether the page wrote a sequence rather than on whether
-            // it holds an element: an element kept empty is an element with no
-            // marked content, and a page holding only such elements has no
-            // sequence for a `/ParentTree` array to index.
-            if page.next_mcid > 0 {
-                let key = to.keys.of(Keyed::Page(at));
+            // every page has one, because an element may hold content from more
+            // than one page and cannot be written until it has all of it.
+            if let Some(key) = key {
                 dict.insert(self.names.intern(b"StructParents"), Object::Int(key));
             }
 
@@ -10949,74 +10829,34 @@ impl DocumentBuilder {
         // `/Document` element holds every page's roots, which is the shape
         // ISO 19005 Level A asks for and costs a document with one page
         // nothing it would not otherwise have.
-        let is_tagged = pages.tagged.iter().any(|page| !page.roots.is_empty());
+        let is_tagged = pages.structure.is_tagged;
         let struct_root = pages.struct_root;
         let struct_root = struct_root.or_else(|| is_tagged.then(|| self.allocate()));
         if let Some(root) = struct_root {
-            let document = self.allocate();
-
             // **One tree for the document, folded out of the pages' nodes.**
             // Elements the caller named are merged across every page
-            // they were opened on, then every kid list is put into the
+            // they were opened on, and every kid list is put into the
             // caller's order — which is the source document's, and is not page
             // order the moment anything was drawn on a page other than the one
             // it reads on.
-            //
-            // One claims array per **page**, not per element: `/ParentTree` is
-            // indexed by the page's `/StructParents` key and then by the id,
-            // and an id now belongs to an element that may be owned anywhere.
-            let tagged = std::mem::take(&mut pages.tagged);
-            let (arena, roots) = merge_tree(&tagged, &pages);
-            let claims = tagged.iter();
-            let claims = claims.map(|page| (page.at, vec![None; page.sequences as usize]));
-            let claims = crate::sort::map(claims);
-            drop(tagged);
-            let mut walk = StructWalk {
-                pages: &pages,
-                claims,
-                objects: BTreeMap::new(),
-                ids: BTreeMap::new(),
-                // Numbered before any element, so every `/NS` has a
-                // reference to name. None for a document with no namespace,
-                // which therefore numbers its objects as it always has.
-                namespaces: (0..self.namespaces.len())
-                    .map(|_| self.allocate())
-                    .collect(),
-                mathml: false,
-            };
-            let struct_kids = self.write_struct_elements(&arena, &roots, document, &mut walk);
+            let document = self.document_element(&mut pages);
+            // Numbered before any element, so every `/NS` has a
+            // reference to name. None for a document with no namespace,
+            // which therefore numbers its objects as it always has.
+            self.number_namespaces(&mut pages);
+            let struct_kids = self.write_structure(document, &mut pages);
             // An element of the MathML namespace is the inclusion of another
             // namespace's elements ISO/TS 32005 is the rules of, and 7.12.1
             // has a document that uses an extension say so.
-            if walk.mathml {
+            if pages.structure.mathml {
                 self.declare_extension(&DeveloperExtension::namespace_inclusion());
             }
             // Each key's entry, in key order: a page's is an array of what
             // claims each of its ids, and for an object that is a content item
             // in its own right the value is a reference to its parent element,
             // not an array (14.7.4.4).
-            let claimed = |claim: Option<&ObjRef>| match claim {
-                Some(reference) => Object::Ref(*reference),
-                // An id no element claims cannot happen from this builder —
-                // `tagged` opens both together — nor an annotation the walk
-                // does not reach, so a null here is a defect in this writer
-                // rather than in the caller's document. It is written rather
-                // than skipped so the array stays indexed by id, and the keys
-                // contiguous.
-                None => Object::Null,
-            };
-            let parent_tree: Vec<Object> = pages
-                .keys
-                .list
-                .iter()
-                .map(|key| match key {
-                    Keyed::Page(at) => {
-                        let claims = walk.claims.get(at).into_iter().flatten();
-                        Object::Array(claims.map(|claim| claimed(claim.as_ref())).collect())
-                    }
-                    Keyed::Link(page, link) => claimed(walk.objects.get(&(*page, *link))),
-                })
-                .collect();
+            let keys = pages.keys.list.from(0);
+            let parent_tree: Vec<Object> = keys.map(|key| pages.structure.parent_of(key)).collect();
 
             let mut element = Dict::new();
             element.insert(Name::TYPE, Object::Name(self.names.intern(b"StructElem")));
@@ -11093,11 +10933,8 @@ impl DocumentBuilder {
             // tree writer the named destinations use. Its one refusal is a tree
             // past the reader's cap; a tree refused is left out whole rather
             // than half written.
-            if !walk.ids.is_empty() {
-                let entries: Vec<(Vec<u8>, Object)> = std::mem::take(&mut walk.ids)
-                    .into_iter()
-                    .map(|(id, element)| (id, Object::Ref(element)))
-                    .collect();
+            let entries = pages.structure.take_ids();
+            if !entries.is_empty() {
                 let next = &mut self.next;
                 let objects = &mut self.objects;
                 let tree = crate::trees::write_name_tree(entries, &self.names, |node| {
@@ -11128,7 +10965,9 @@ impl DocumentBuilder {
             // mapping as the errata's EXAMPLE 1 does, `[/type ns]`.
             if !self.namespaces.is_empty() {
                 let mut listed = Vec::with_capacity(self.namespaces.len());
-                for (namespace, reference) in self.namespaces.iter().zip(&walk.namespaces) {
+                for (namespace, reference) in
+                    self.namespaces.iter().zip(&pages.structure.namespaces)
+                {
                     let mut entry = Dict::new();
                     entry.insert(Name::TYPE, Object::Name(self.names.intern(b"Namespace")));
                     entry.insert(
@@ -11138,7 +10977,8 @@ impl DocumentBuilder {
                     if !namespace.role_map.is_empty() {
                         let mut map = Dict::new();
                         for (custom, (target, at)) in &namespace.role_map {
-                            let Some(target_ref) = walk.namespaces.get(*at as usize) else {
+                            let target_ref = pages.structure.namespaces.get(*at as usize);
+                            let Some(target_ref) = target_ref else {
                                 continue;
                             };
                             map.insert(
@@ -11658,258 +11498,6 @@ fn archival_packet(profile: &ArchivalProfile, info: &Dict, names: &NameTable) ->
     out.into_bytes()
 }
 
-/// One element of the merged, **document-level** tree.
-///
-/// The per-page [`TaggedNode`]s are folded into these at `finish`: nodes that
-/// share a key and a parent are one element, however many pages they were
-/// opened on. Kids are held as indices into one arena rather than by value,
-/// because merging appends to a node already in the tree.
-struct Merged {
-    tag: Vec<u8>,
-    key: Option<NodeKey>,
-    /// The **earliest** position any of its halves was given.
-    order: u64,
-    /// What its halves said about it, the first half's statement standing
-    /// where two disagree.
-    props: Option<Box<ElementProps>>,
-    kids: Vec<MergedKid>,
-}
-
-/// What the walk writing the structure elements reads and fills.
-struct StructWalk<'a> {
-    /// Every page's object, and the annotations their links were written as.
-    pages: &'a Pages,
-    /// Per page, per marked-content id: the element that claims it.
-    claims: BTreeMap<usize, Vec<Option<ObjRef>>>,
-    /// Per `(page, link)`: the element that holds the annotation.
-    objects: BTreeMap<(usize, usize), ObjRef>,
-    /// Each identifier, and the first element in reading order to carry it —
-    /// the `/IDTree` (14.7.2).
-    ids: BTreeMap<Vec<u8>, ObjRef>,
-    /// Each registered namespace's dictionary, by index (ISO 32000-2 14.7.4).
-    namespaces: Vec<ObjRef>,
-    /// Whether an element in the MathML namespace was written.
-    mathml: bool,
-}
-
-/// A merged element's kid: a sequence on a **named** page, a child, or a link
-/// annotation of a named page by its index in that page's links.
-enum MergedKid {
-    Content {
-        page: usize,
-        mcid: u32,
-        order: u64,
-    },
-    Element(usize),
-    Object {
-        page: usize,
-        link: usize,
-        order: u64,
-    },
-}
-
-impl MergedKid {
-    /// Where this kid reads, which is what the sort below orders by. Counted
-    /// ([`look_at_kid`]), as [`TaggedKid::order`] is.
-    fn order(&self, arena: &[Merged]) -> u64 {
-        look_at_kid();
-        match self {
-            MergedKid::Content { order, .. } | MergedKid::Object { order, .. } => *order,
-            MergedKid::Element(at) => arena[*at].order,
-        }
-    }
-}
-
-/// The document-level tree folded out of every page's elements, in the
-/// caller's order, with each [`PageBuilder::link_for`] annotation appended to
-/// the element its key names.
-///
-/// `written` has the annotations that links were written as: a link naming a
-/// dangling destination was not, and an `/OBJR` to it would be a reference into
-/// nothing.
-///
-/// **Linear in the elements and links**, which it was not: a keyed element
-/// looked for its sibling, and a keyed link for its element and for where
-/// that element's kids reach, by walking them, and an EPUB keys every
-/// element and attaches every link by key — so a paragraph of n `<span>`s
-/// cost n squared here. Each is now an index built as the tree is.
-fn merge_tree(pages: &[TaggedPage], written: &Pages) -> (Vec<Merged>, Vec<MergedKid>) {
-    let mut arena: Vec<Merged> = Vec::new();
-    let mut roots: Vec<MergedKid> = Vec::new();
-    let mut keyed = BTreeMap::new();
-    for page in pages {
-        for node in &page.roots {
-            absorb(&mut arena, &mut roots, None, &mut keyed, node, page.at);
-        }
-    }
-    order_kids(&mut arena);
-    crate::sort::by_key(&mut roots, |kid| kid.order(&arena));
-
-    // The first element in the arena's order carrying each caller's key,
-    // which is the one a caller naming each element once means.
-    let mut first_with: BTreeMap<u64, usize> = BTreeMap::new();
-    for (at, merged) in arena.iter().enumerate() {
-        if let Some(NodeKey::Caller(key)) = merged.key {
-            first_with.entry(key).or_insert(at);
-        }
-    }
-    // Where each element's kids reach, worked out the first time a link
-    // asks. An annotation appended takes exactly that order, so it never
-    // moves the answer for the next one.
-    let mut reach: Vec<Option<u64>> = vec![None; arena.len()];
-    for page in pages {
-        let at = page.at;
-        for &(link, key) in &page.owned {
-            if !written.annotations.contains_key(&(at, link)) {
-                continue;
-            }
-            let Some(&element) = first_with.get(&key) else {
-                continue;
-            };
-            // After everything already there: an annotation is not a piece
-            // of the text the element reads, and putting it last keeps every
-            // sequence where the sort left it.
-            let order = match reach.get(element).copied().flatten() {
-                Some(order) => order,
-                None => arena[element]
-                    .kids
-                    .iter()
-                    .map(|kid| kid.order(&arena))
-                    .max()
-                    .unwrap_or(arena[element].order),
-            };
-            if let Some(slot) = reach.get_mut(element) {
-                *slot = Some(order);
-            }
-            arena[element].kids.push(MergedKid::Object {
-                page: at,
-                link,
-                order,
-            });
-        }
-    }
-    (arena, roots)
-}
-
-/// Each keyed element of the tree by the element it is a kid of (`None` for
-/// a root) and its key: the sibling [`absorb`] merges a keyed node into,
-/// found without walking the siblings.
-type KeyedSiblings = BTreeMap<(Option<usize>, NodeKey), usize>;
-
-/// Folds one page's nodes into the document tree.
-///
-/// `siblings` is the kid list the nodes join — the root list, or a merged
-/// element's own kids — and `parent` the element whose kids they are. A node
-/// with a key finds the sibling that shares it, through `keyed`, and appends
-/// to it; a node without one is always new, which is what keeps
-/// [`PageBuilder::tagged`]'s anonymous elements per page.
-fn absorb(
-    arena: &mut Vec<Merged>,
-    siblings: &mut Vec<MergedKid>,
-    parent: Option<usize>,
-    keyed: &mut KeyedSiblings,
-    node: &TaggedNode,
-    page: usize,
-) {
-    // Only this function adds an element to a kid list, and it records each
-    // keyed one here as it does, so the entry is the first sibling with the
-    // key: the one a walk over the siblings would have stopped at.
-    let existing = node.key.and_then(|key| keyed.get(&(parent, key)).copied());
-    let at = match existing {
-        Some(at) => {
-            // The element reads where its **first** half did: a paragraph
-            // continued onto a later page did not move, and a float met early
-            // and drawn late did not either.
-            arena[at].order = arena[at].order.min(node.order);
-            match (&mut arena[at].props, &node.props) {
-                (Some(mine), Some(theirs)) => mine.fill_from(theirs),
-                (slot @ None, Some(theirs)) => *slot = Some(theirs.clone()),
-                (_, None) => {}
-            }
-            at
-        }
-        None => {
-            arena.push(Merged {
-                tag: node.tag.clone(),
-                key: node.key,
-                order: node.order,
-                props: node.props.clone(),
-                kids: Vec::new(),
-            });
-            let at = arena.len() - 1;
-            siblings.push(MergedKid::Element(at));
-            if let Some(key) = node.key {
-                keyed.insert((parent, key), at);
-            }
-            at
-        }
-    };
-    for kid in &node.kids {
-        match kid {
-            TaggedKid::Content { mcid, order } => {
-                arena[at].kids.push(MergedKid::Content {
-                    page,
-                    mcid: *mcid,
-                    order: *order,
-                });
-            }
-            TaggedKid::Element(child) => {
-                // Taken out and put back so the arena and the kid list can be
-                // borrowed at once. Nothing else can reach this node in
-                // between: `absorb` is the only walker.
-                let mut kids = std::mem::take(&mut arena[at].kids);
-                absorb(arena, &mut kids, Some(at), keyed, child, page);
-                arena[at].kids = kids;
-            }
-            TaggedKid::Object { link, order } => {
-                arena[at].kids.push(MergedKid::Object {
-                    page,
-                    link: *link,
-                    order: *order,
-                });
-            }
-        }
-    }
-}
-
-/// The page an element states as its `/Pg`: where its first content sits.
-///
-/// 14.7.2 Table 323 makes `/Pg` a **default** for kids that do not name a page
-/// of their own, so the one that costs fewest `/MCR` dictionaries is the one
-/// most of its content is on — and the first is a good enough proxy for that
-/// while being stable, which matters more. An element with no content anywhere
-/// beneath it has no default to give and states none.
-fn default_page(arena: &[Merged], at: usize) -> Option<usize> {
-    for kid in &arena[at].kids {
-        match kid {
-            MergedKid::Content { page, .. } => return Some(*page),
-            // An annotation is not marked content: an `/OBJR` carries its own
-            // `/Pg`, and the default is for the integer kids that do not.
-            MergedKid::Object { .. } => {}
-            MergedKid::Element(child) => {
-                if let Some(page) = default_page(arena, *child) {
-                    return Some(page);
-                }
-            }
-        }
-    }
-    None
-}
-
-/// Sorts every element's kids into the document's order.
-///
-/// **Stable**, and that is the whole contract with the caller: kids it gave
-/// the same order keep the order they were drawn in, and only the ones it
-/// distinguished move. A caller that names nothing gets exactly what the
-/// per-page builder gave it.
-fn order_kids(arena: &mut [Merged]) {
-    for at in 0..arena.len() {
-        let mut kids = std::mem::take(&mut arena[at].kids);
-        crate::sort::by_key(&mut kids, |kid| kid.order(arena));
-        arena[at].kids = kids;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -12021,59 +11609,6 @@ mod tests {
         assert_eq!(content.matches("/Span <<").count(), spans);
     }
 
-    /// **A key merges an element with its own siblings only, and a keyed
-    /// link goes to the first element in the tree carrying the key** — what
-    /// the walks the indexes replaced answered. `Span` 7 is written under
-    /// `P` 1 on the first and third pages and under `Div` 2 on the second,
-    /// which links to key 7: the two `P`s and their spans merge, the `Div`'s
-    /// span stays its own, and the link joins the `P`'s span, the first in
-    /// the tree, after both of its sequences.
-    #[test]
-    fn a_key_merges_among_siblings_and_a_keyed_link_finds_the_first() {
-        let target = Target::Uri("https://example.org/".to_string());
-        let builder = DocumentBuilder::new();
-        let page_with = |parent: &[u8], key: u64, order: u64| {
-            let mut page = builder.begin_page(200.0, 200.0);
-            page.tagged_keyed(parent, key, order, |page| {
-                page.tagged_keyed(b"Span", 7, order + 1, |page| page.raw(b"0 0 1 1 re f"));
-            });
-            page
-        };
-        let first = page_with(b"P", 1, 0);
-        let mut second = page_with(b"Div", 2, 10);
-        assert!(second.link_for(7, 0.0, 0.0, 1.0, 1.0, &target));
-        let third = page_with(b"P", 1, 20);
-
-        let mut pages = Pages::whole();
-        for (at, page) in [first, second, third].iter_mut().enumerate() {
-            pages.take_structure(at, page);
-        }
-        // The one link there is, written as an annotation of the second page.
-        pages.annotations.insert((1, 0), ObjRef::new(9, 0));
-        let (arena, roots) = merge_tree(&pages.tagged, &pages);
-        let tags: Vec<&[u8]> = arena.iter().map(|merged| merged.tag.as_slice()).collect();
-        assert_eq!(tags, [&b"P"[..], b"Span", b"Div", b"Span"]);
-        assert!(matches!(
-            roots.as_slice(),
-            [MergedKid::Element(0), MergedKid::Element(2)]
-        ));
-        let kids = |at: usize| -> Vec<(usize, Option<u32>)> {
-            arena[at]
-                .kids
-                .iter()
-                .map(|kid| match kid {
-                    MergedKid::Content { page, mcid, .. } => (*page, Some(*mcid)),
-                    MergedKid::Object { page, .. } => (*page, None),
-                    MergedKid::Element(_) => (usize::MAX, None),
-                })
-                .collect()
-        };
-        // Each span's sequence is its page's first id: the paragraph's own
-        // sequences around it drew nothing and were taken back.
-        assert_eq!(kids(1), [(0, Some(0)), (2, Some(0)), (1, None)]);
-        assert_eq!(kids(3), [(1, Some(0))]);
-    }
-
     /// **An element with no kid gives a kid its own order**: a sequence
     /// resumed where the element's only one was taken back unwritten — a
     /// span opening at its first glyph on a page — reads where the element
@@ -12081,8 +11616,8 @@ mod tests {
     /// its first page.
     #[test]
     fn an_element_with_no_kid_gives_a_kid_its_own_order() {
-        let node = TaggedNode::new(b"P".to_vec(), None, 7, None, false);
-        assert_eq!(node.next_order(), 7);
+        let node = TaggedNode::new(b"P".to_vec(), None, (0, 7), None, false);
+        assert_eq!(node.next_order(), (0, 7));
     }
 
     /// **Where an element's kids reach is the greatest of their orders,

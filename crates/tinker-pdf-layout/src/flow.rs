@@ -60,6 +60,7 @@
 //! ordinary book right and every negative margin wrong, and a negative margin
 //! is what a book uses to pull a drop cap up.
 
+mod parts;
 mod placing;
 
 use std::collections::{BTreeMap, HashMap};
@@ -86,6 +87,7 @@ use crate::math::{self, Formula, MathElement, MathNode};
 use crate::metrics::{
     FirstStrong, FontRequest, Metrics, Neighbour, Shaper, ShapingContext, CONTEXT_BYTES,
 };
+use crate::part::{Band, NotInParts, Part};
 use crate::style::{clamp_size, consume, Consumed};
 use crate::table::{self, CellWidths, Edge, Grid, GroupKind, Origin, Slot, TableBox};
 use crate::text::{self, Collapser};
@@ -95,6 +97,8 @@ use crate::{
     BoxFragment, BoxNode, Budget, Content, Decoration, Embedding, EmbeddingKind, Intrinsic,
     Justified, Limits, Options, Refusal, TextRun, Warning,
 };
+pub(crate) use parts::{tell, Rows};
+use parts::{Parts, Seen};
 use placing::{Anchor, Placing};
 
 /// Slack for the comparisons a float's geometry and a line's fit need, in
@@ -473,6 +477,9 @@ pub(crate) struct FloatRecord {
     /// follows ([`Builder::column_set`]), and one in the column is drawn on
     /// the page that holds the item it follows ([`crate::fragment`]).
     pub follows: Option<usize>,
+    /// The number in the reading order of a positioned box, which the floats in it have
+    /// as well; zero for a float.
+    pub stamp: usize,
 }
 
 /// A whole book as one continuous column, before it is cut into pages.
@@ -492,6 +499,10 @@ pub(crate) struct Flow {
     /// The tables of the column whose header or footer is asked to be on each
     /// page that they are on, in the order they are in it.
     pub repeats: Vec<Repeats>,
+    /// The rows of the table that is laid out in parts, where one is.
+    pub rows: Option<Box<Rows>>,
+    /// Whether a box that is on every page stands where one of them has it in the flow.
+    pub stands: bool,
     /// How many bidi paragraphs there are, which is the last one's number
     /// ([`TextRun::paragraph`]).
     pub paragraphs: usize,
@@ -518,17 +529,54 @@ pub(crate) struct Repeats {
     pub refused: bool,
 }
 
-/// The rows of a table that a page has again.
+/// The rows of a table that a page has again, as a flow of their own.
 #[derive(Clone, Debug)]
 pub(crate) struct Again {
-    /// Their group's record in [`Flow::blocks`].
-    pub group: usize,
-    /// Their items: each band with the spacing over it, and the spacing under a
-    /// footer's last.
-    pub items: Range<usize>,
+    /// Their group's record, indexing these items.
+    pub group: BlockRecord,
+    /// Each band with the spacing over it, and the spacing under a footer's last.
+    pub items: Vec<Item>,
+    /// Where among the items the room begins that they take on such a page.
+    pub top: f64,
     /// The room they take: theirs with the spacing on both sides, and the table's
     /// own edge beyond that.
     pub height: f64,
+}
+
+impl Again {
+    /// Those of the group with the record `group` in `flow`, whose items there are
+    /// `items`, where the room of `height` begins at `top` in the column.
+    fn of(
+        flow: &Flow,
+        group: Option<usize>,
+        items: Range<usize>,
+        top: f64,
+        height: Option<f64>,
+    ) -> Option<Again> {
+        let height = height?;
+        let mut group = flow.blocks.get(group?)?.clone();
+        group.first = group.first.and_then(|first| first.checked_sub(items.start));
+        group.last = group.last.saturating_sub(items.start);
+        let items = flow.items.get(items)?.to_vec();
+        Some(Again {
+            group,
+            items,
+            top,
+            height,
+        })
+    }
+
+    /// Has them be one under the other from the top of their room on, wherever in the
+    /// column they are.
+    fn by_themselves(mut self) -> Again {
+        let mut y = 0.0;
+        for item in &mut self.items {
+            item.y = y;
+            y += item.height;
+        }
+        self.top = 0.0;
+        self
+    }
 }
 
 /// A table's header and its footer, and the room each takes on a page that has it
@@ -538,6 +586,9 @@ struct Ends {
     header: usize,
     /// Which row is its footer's first, or how many rows there are.
     footer: usize,
+    /// Whether what other pages have of the footer is told by the table's first row, as its
+    /// columns are: it is laid out by the fixed algorithm (CSS 2.2 §17.5.2.1).
+    by_first: bool,
     /// The header's [`Again::height`], where a page has it again.
     above: Option<f64>,
     /// The footer's.
@@ -547,48 +598,51 @@ struct Ends {
 }
 
 impl Ends {
-    /// `css-tables-3` §6.2, on a table whose rows begin at `tops`: a header or a
-    /// footer is on each page the table is on where it has `break-inside: avoid`
-    /// and is no higher than a quarter of the `page`, with the `spacing` round its
-    /// rows and the table's own edge of `edges`, its top one and its bottom one.
-    fn of(
-        tree: &TableBox<'_>,
-        rows_of: &[(usize, usize)],
-        tops: &[f64],
-        spacing: f64,
-        edges: (f64, f64),
-        page: f64,
-    ) -> Ends {
+    /// Which of a table's rows are its header's and its footer's.
+    fn of(tree: &TableBox<'_>, rows_of: &[(usize, usize)], by_first: bool) -> Ends {
         let are = |kind: GroupKind| move |row: &&(usize, usize)| tree.groups[row.0].kind == kind;
         let count = rows_of.len();
         let header = rows_of.iter().take_while(are(GroupKind::Header)).count();
         let footer = rows_of.iter().rev().take_while(are(GroupKind::Footer));
-        let footer = count - footer.count();
-        let mut ends = Ends {
+        Ends {
             header,
-            footer,
+            footer: count - footer.count(),
+            by_first,
             above: None,
             below: None,
             refused: false,
-        };
-        // With no row between the two there is none to have them on another page.
-        if header >= footer {
-            return ends;
         }
-        let asked = |row: usize| tree.groups[rows_of[row].0].keeps_together();
-        if header > 0 && asked(0) {
-            ends.above = Some(edges.0 + spacing + tops[header]);
-        }
-        if footer < count && asked(footer) {
-            ends.below = Some(spacing + tops[count] - tops[footer] + edges.1);
-        }
-        for room in [&mut ends.above, &mut ends.below] {
+    }
+
+    /// Whether the group that a row is in is asked to be on each page that the table is
+    /// on (`css-tables-3` §6.2): it has `break-inside: avoid`, and there are rows between
+    /// the header and the footer to have it on another page.
+    fn asks(&self, tree: &TableBox<'_>, rows_of: &[(usize, usize)], row: usize) -> bool {
+        let group = rows_of.get(row).map(|(group, _)| &tree.groups[*group]);
+        self.header < self.footer && group.is_some_and(|group| group.keeps_together())
+    }
+
+    /// Has the header or the footer be on each page the table is on where it is asked
+    /// for and is no higher than a quarter of the `page`. Of the two, `header` says where
+    /// its rows end, and `footer` where its own begin and end, each of them with the
+    /// spacing under it; there is `spacing` over the first of them as well, and beyond that
+    /// the table's own edge of `edges`, its top one and its bottom one.
+    fn give_room(
+        &mut self,
+        header: Option<f64>,
+        footer: Option<(f64, f64)>,
+        spacing: f64,
+        edges: (f64, f64),
+        page: f64,
+    ) {
+        self.above = header.map(|end| edges.0 + spacing + end);
+        self.below = footer.map(|(top, end)| spacing + end - top + edges.1);
+        for room in [&mut self.above, &mut self.below] {
             if room.is_some_and(|room| room > page / 4.0 + EPSILON) {
                 *room = None;
-                ends.refused = true;
+                self.refused = true;
             }
         }
-        ends
     }
 
     /// Whether the place over the row `at` is between a header or a footer that
@@ -598,14 +652,18 @@ impl Ends {
     }
 
     /// What [`crate::fragment`] is told of the table, whose record is `table` and
-    /// whose header's and footer's are `groups`, once its `bands` are items: the
-    /// spacing over the first is the item `first`, and each band has two.
+    /// whose header's and footer's are `groups`, once its `bands` are items of `flow`: the
+    /// spacing over the first is the item `first`, and each band has two. The first row of
+    /// its body begins at `body_top` in the column. `copy` has the footer's items where the
+    /// ones that other pages have are not its own.
     fn placed(
         &self,
+        flow: &Flow,
         table: usize,
         groups: [Option<usize>; 2],
-        bands: &[(usize, usize)],
-        first: usize,
+        (bands, first): (&[(usize, usize)], usize),
+        body_top: f64,
+        copy: Option<Vec<Item>>,
     ) -> Option<Repeats> {
         if self.above.is_none() && self.below.is_none() && !self.refused {
             return None;
@@ -613,21 +671,86 @@ impl Ends {
         let over = |row: usize| first + 2 * bands.partition_point(|band| band.0 < row);
         let (body, foot) = (over(self.header), over(self.footer));
         let end = first + 2 * bands.len();
-        let again = |group: Option<usize>, items: Range<usize>, height: Option<f64>| {
-            Some(Again {
-                group: group?,
-                items,
-                height: height?,
-            })
-        };
+        // The header is as far over the first row under it as over the body's first.
+        let top = body_top - self.above.unwrap_or(0.0);
+        let header = Again::of(flow, groups[0], first..body, top, self.above);
+        let top = flow.items.get(foot).map_or(0.0, |item| item.y);
+        let footer = Again::of(flow, groups[1], foot..end + 1, top, self.below);
+        let footer = footer.map(|footer| match (copy, self.by_first) {
+            (Some(items), _) => Again { items, ..footer }.by_themselves(),
+            (None, true) => footer.by_themselves(),
+            (None, false) => footer,
+        });
         Some(Repeats {
             table,
-            header: again(groups[0], first..body, self.above),
-            footer: again(groups[1], foot..end + 1, self.below),
+            header,
+            footer,
             body: body + 1..foot,
             end,
             refused: self.refused,
         })
+    }
+}
+
+/// A table whose columns are ruled: where each is, and what its rows are set in.
+#[derive(Clone, Copy)]
+struct Ruled<'t> {
+    tree: &'t TableBox<'t>,
+    grid: &'t Grid,
+    /// Every row, in the order they are drawn in.
+    rows_of: &'t [(usize, usize)],
+    columns: &'t [f64],
+    /// The left edge of each.
+    lefts: &'t [f64],
+    /// The left edge of the table's content, and how wide it is.
+    left: f64,
+    width: f64,
+    /// How wide what holds the table is.
+    containing: f64,
+    hspacing: f64,
+    vspacing: f64,
+    depth: usize,
+    avoid: bool,
+    /// Whether it is laid out in parts ([`crate::part`]).
+    in_parts: bool,
+    /// The rows whose place among the others is not told by those over them here, in
+    /// ascending order, and what it is ([`SetRows::tops`]).
+    begins: &'t [(usize, f64)],
+}
+
+impl Ruled<'_> {
+    /// How wide the cell in a slot is, with the spacing between its columns.
+    fn width_of(&self, slot: &Slot) -> f64 {
+        self.columns[slot.left..slot.left + slot.columns]
+            .iter()
+            .sum::<f64>()
+            + (slot.columns.saturating_sub(1)) as f64 * self.hspacing
+    }
+}
+
+/// Rows of a table whose cells are laid out, by their slots and their rows in the grid.
+struct SetRows {
+    laid: Vec<Option<Sublayout>>,
+    /// How far each cell's content is pushed down inside its own box.
+    lead: Vec<f64>,
+    heights: Vec<f64>,
+    /// Where each row begins, and the last ends: what the rows over it are high, each with
+    /// the spacing under it, added up from the first.
+    tops: Vec<f64>,
+    /// What was met in each row of a table that is laid out in parts.
+    seen: Vec<Seen>,
+}
+
+impl SetRows {
+    /// Where the spacing under a row ends, which is where the next begins but for the ones
+    /// that [`Ruled::begins`] names.
+    fn under(&self, row: usize, spacing: f64) -> f64 {
+        self.tops[row] + (self.heights[row] + spacing)
+    }
+
+    /// How high the rows from `from` to `to` are with the spacing between them.
+    fn height(&self, from: usize, to: usize, spacing: f64) -> f64 {
+        self.heights[from..to].iter().sum::<f64>() + (to - from).saturating_sub(1) as f64 * spacing
     }
 }
 
@@ -951,6 +1074,8 @@ struct Builder<'a, M: Metrics> {
     /// takes off the bottom edge it emits next, so the border box still ends
     /// at the padding box's used bottom.
     overhang: f64,
+    /// The table that is laid out in parts, where one is ([`crate::part`]).
+    part: Option<Box<Parts<'a>>>,
 }
 
 /// How wide a box's containing block is, where the box is laid out in another width
@@ -1112,7 +1237,7 @@ struct CellPass {
 
 /// One box's four resolved borders, §17.6.2.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Collapsed {
+pub(crate) struct Collapsed {
     width: Sides<f64>,
     style: Sides<BorderStyle>,
     color: Sides<Color>,
@@ -1616,13 +1741,15 @@ pub(crate) struct InlineBox {
     pub unit: TextRun,
 }
 
-/// Lays a tree out into one continuous column.
+/// Lays a tree out into one continuous column, which is of all that the document has but
+/// where the tree is one `part` of a table.
 pub(crate) fn build<M: Metrics>(
     root: &BoxNode,
     metrics: &M,
     options: &Options,
     limits: &Limits,
     budget: &mut Budget,
+    part: Option<&Part<'_>>,
 ) -> Result<Flow, Refusal> {
     let mut builder = Builder {
         metrics,
@@ -1671,8 +1798,12 @@ pub(crate) fn build<M: Metrics>(
         clipped: Vec::new(),
         deferred: None,
         overhang: 0.0,
+        part: part.map(|part| Box::new(Parts::new(part))),
     };
     builder.block(root, options.width, 0.0, 0, false, 0)?;
+    if !builder.has_met_parts() {
+        builder.refuse_parts(NotInParts::Table);
+    }
     if let Some(refusal) = builder.deferred.take() {
         return Err(refusal);
     }
@@ -2537,6 +2668,10 @@ impl<M: Metrics> Builder<'_, M> {
     ) -> Result<(f64, f64), Refusal> {
         let margins =
             style.margin_px(Side::Left, containing) + style.margin_px(Side::Right, containing);
+        if style.width == Size::Auto && self.is_in_parts(node) {
+            // It is as wide as what holds it ([`Builder::table`]).
+            return Ok((left, right));
+        }
         if let Size::Length(_) = style.width {
             // The width it states is the least it has.
             self.holder = self.holds(containing);
@@ -2625,6 +2760,7 @@ impl<M: Metrics> Builder<'_, M> {
                     bottom: line,
                     pushable: false,
                     follows: Some(keep),
+                    stamp: 0,
                 },
             );
         }
@@ -3681,7 +3817,12 @@ impl<M: Metrics> Builder<'_, M> {
         let mut bottom = None;
         if let (Some(edges), false) = (edges, self.floats.is_empty()) {
             let top = self.cursor() + margin_top;
-            bottom = self.beside_floats(node, style, edges, top, containing, depth)?;
+            let resume = self.sequence;
+            bottom = match self.under(node) {
+                Some(under) => under,
+                None => self.beside_floats(node, style, edges, top, containing, depth)?,
+            };
+            self.note_under(node, bottom, resume);
         }
         if style.clear != Clear::None {
             self.budget.spend_layout(self.floats.len())?;
@@ -3822,6 +3963,7 @@ impl<M: Metrics> Builder<'_, M> {
             // belongs whole on the next one.
             pushable: true,
             follows: None,
+            stamp: 0,
         });
         self.flow.floats.append(&mut nested);
         Ok(())
@@ -4351,6 +4493,14 @@ impl<M: Metrics> Builder<'_, M> {
                 self.budget.spend_box()?;
             }
         }
+        let rows_of = tree.visual_rows();
+        // Laid out in parts, it is what the mark of the last part says of the rows that
+        // are not here ([`crate::part`]).
+        let in_parts = self.is_in_parts(node);
+        let mark = self.mark().filter(|_| in_parts);
+        if in_parts {
+            self.begin_parts(&tree, &rows_of)?;
+        }
         // §17.4. HTML requires `<caption>` to be a table's first element child,
         // so for every conforming book this order is also document order --
         // which is what keeps the stamps ascending. `caption-side` is
@@ -4368,14 +4518,20 @@ impl<M: Metrics> Builder<'_, M> {
         // work, so the charge is made before the slots are marked rather than
         // as they are marked -- `MAX_LINE_BREAK_WORK`'s posture, and the reason
         // a `colspan="4000000000"` costs a refusal and not a gigabyte.
-        let grid = {
+        let mut grid = {
             let budget = &mut *self.budget;
             Grid::place(&tree, |slots| budget.spend_layout(slots))?
         };
-        if grid.clamped > 0 {
+        if in_parts {
+            self.hold_columns(&tree, &rows_of, &mut grid)?;
+        }
+        if grid.clamped > 0 && !mark.is_some_and(|mark| mark.clamped) {
             self.warn(Warning::RowspanPastTheRowGroup);
         }
-        if grid.columns == 0 || grid.slots.is_empty() {
+        if mark.is_none() && (grid.columns == 0 || grid.slots.is_empty()) {
+            if in_parts {
+                self.end_parts();
+            }
             return self.captions(&tree, content_x, content_width, capmin, depth, avoid);
         }
         // **The second.** The grid is rows by columns and neither factor bounds
@@ -4383,7 +4539,6 @@ impl<M: Metrics> Builder<'_, M> {
         // thousand slots.
         self.budget
             .spend_layout(grid.rows.saturating_mul(grid.columns))?;
-        let rows_of = tree.visual_rows();
         let mut occupancy = vec![vec![None; grid.columns]; grid.rows];
         for (at, slot) in grid.slots.iter().enumerate() {
             for row in occupancy.iter_mut().skip(slot.top).take(slot.rows) {
@@ -4421,15 +4576,49 @@ impl<M: Metrics> Builder<'_, M> {
             }
         }
 
+        // §17.5.2.1's own first sentence: *"a value of `auto` means use the
+        // automatic table layout algorithm"*. A build that ran the fixed
+        // algorithm whenever `table-layout: fixed` was declared divides the
+        // containing block evenly among the columns and draws a table nobody
+        // asked for.
+        //
+        // Of a table in parts nobody has all the contents that the automatic one is made
+        // by. The same section lets one *"in normal flow"* be laid out by the fixed one
+        // whatever its width says, as wide as §10.3.3 makes a block.
+        let fixed_layout = in_parts
+            || style.table_layout == TableLayout::Fixed && !matches!(style.width, Size::Auto);
+
+        // The fixed algorithm is there so that a table can be drawn *"once the entire first
+        // row has been received"*. So nothing that a page of such a table has turns on the
+        // rows after it, and no more does the footer that other pages have again: its
+        // borders are those that it has against the first row, and its places are its own.
+        // The automatic algorithm has every row, and has it there as it is under the last.
+        let mut ends = Ends::of(&tree, &rows_of, fixed_layout);
+        let has_again = [0, ends.footer].map(|row| ends.asks(&tree, &rows_of, row));
+        let has_again = [has_again[0] && ends.header > 0, has_again[1]];
+
         // §17.6.2, before anything is measured.
-        let borders: Vec<Option<Collapsed>> = if collapsing {
-            collapsed_borders(node, &tree, &grid, &occupancy, &rows_of)
+        let collapsed =
+            |slots, over| collapsed_borders(node, &tree, &grid, &occupancy, &rows_of, slots, over);
+        let mut borders: Vec<Option<Collapsed>> = match collapsing {
+            true => collapsed(0..grid.slots.len(), None)
                 .into_iter()
                 .map(Some)
-                .collect()
-        } else {
-            vec![None; grid.slots.len()]
+                .collect(),
+            false => vec![None; grid.slots.len()],
         };
+        let foot = grid.slots_of(ends.footer..grid.rows);
+        let is_there_again = has_again[1] && fixed_layout && self.aside == 0;
+        let mut under_first = match collapsing && is_there_again {
+            true => collapsed(foot.clone(), Some((ends.footer, ends.header))),
+            false => Vec::new(),
+        };
+        if let Some(mark) = mark {
+            for (own, first) in borders.iter_mut().zip(&mark.borders[0]) {
+                *own = Some(*first);
+            }
+            under_first.clone_from(&mark.borders[1]);
+        }
 
         // Document order over the slots, which is *not* the order they were
         // placed in: `Grid::place` walks the row groups in visual order.
@@ -4443,14 +4632,6 @@ impl<M: Metrics> Builder<'_, M> {
         let vspacing = style.border_spacing.vertical;
         let spacing_total = hspacing * (grid.columns as f64 + 1.0);
         let available = (content_width - spacing_total).max(0.0);
-        // §17.5.2.1's own first sentence: *"a value of `auto` means use the
-        // automatic table layout algorithm"*. A build that ran the fixed
-        // algorithm whenever `table-layout: fixed` was declared divides the
-        // containing block evenly among the columns and draws a table nobody
-        // asked for.
-        let fixed_layout =
-            style.table_layout == TableLayout::Fixed && !matches!(style.width, Size::Auto);
-
         let mut specified: Vec<Option<f64>> = vec![None; grid.slots.len()];
         let mut cells: Vec<CellWidths> = Vec::with_capacity(grid.slots.len());
         for &at in &document {
@@ -4503,7 +4684,9 @@ impl<M: Metrics> Builder<'_, M> {
         }
         self.budget.spend_layout(spread)?;
 
-        let columns: Vec<f64> = if fixed_layout {
+        let columns: Vec<f64> = if let Some(mark) = mark {
+            mark.columns.clone()
+        } else if fixed_layout {
             let first: Vec<CellWidths> = grid
                 .slots
                 .iter()
@@ -4542,8 +4725,8 @@ impl<M: Metrics> Builder<'_, M> {
         // And what it leaves of the containing block is its `auto` margins', which
         // for a width that is stated have had it ([`Builder::horizontal`]).
         let shift = match style.width {
-            Size::Auto => spare.max(0.0) * leading_share(style),
-            Size::Length(_) => 0.0,
+            Size::Auto if !in_parts => spare.max(0.0) * leading_share(style),
+            Size::Auto | Size::Length(_) => 0.0,
         };
         self.flow.blocks[block].x += shift;
         let content_x = content_x + shift;
@@ -4564,168 +4747,52 @@ impl<M: Metrics> Builder<'_, M> {
             lefts.push(x);
             x += width + hspacing;
         }
-        let span_width = |slot: &Slot| -> f64 {
-            columns[slot.left..slot.left + slot.columns]
-                .iter()
-                .sum::<f64>()
-                + (slot.columns.saturating_sub(1)) as f64 * hspacing
+        // The rows of its body are where the last part had them, and the footer that pages
+        // have before its place is known begins from itself.
+        let bands = grid.bands();
+        let known = mark.map_or(&[][..], |mark| &mark.bands);
+        let is_body = |band: &&(usize, usize)| (ends.header..ends.footer).contains(&band.0);
+        let body = bands.iter().filter(is_body).zip(known);
+        let mut begins: Vec<(usize, f64)> = body.map(|(band, known)| (band.0, known.top)).collect();
+        if is_there_again {
+            begins.push((ends.footer, 0.0));
+        }
+        let table = Ruled {
+            tree: &tree,
+            grid: &grid,
+            rows_of: &rows_of,
+            columns: &columns,
+            lefts: &lefts,
+            left: content_x,
+            width: table_width,
+            containing: content_width,
+            hspacing,
+            vspacing,
+            depth,
+            avoid,
+            in_parts,
+            begins: &begins,
         };
+        let mut set = self.set_rows(&table, &borders, 0..grid.rows)?;
 
-        // Step 7: every cell, at its column's width, in document order.
-        let mut laid: Vec<Option<Sublayout>> = (0..grid.slots.len()).map(|_| None).collect();
-        for &at in &document {
-            let slot = grid.slots[at];
-            let group = &tree.groups[slot.group];
-            let row = &group.rows[slot.row];
-            let cell = &row.cells[slot.cell];
-            let width = span_width(&slot);
-            self.cell = Some(CellPass {
-                width: Some(width),
-                borders: borders[at],
-            });
-            self.holder = self.holds(content_width);
-            let round = self.decorate(group.node.into_iter().chain(row.node))?;
-            laid[at] = Some(self.sublayout(cell.content.node(), width, depth + 1, avoid)?);
-            self.undecorate(round);
+        // The footer that other pages have, where its borders are not those of the one
+        // under the last row.
+        let mut against = borders.clone();
+        for (at, border) in foot.zip(&under_first) {
+            against[at] = Some(*border);
         }
-
-        // **§17.5.3's `vertical-align`, which is where the property does most
-        // of its work in a real book.** Four values apply to a cell -- `top`,
-        // `middle`, `bottom` and `baseline` -- and §17.5.3 says the other four
-        // *"behave as `baseline`"*, which is why the match below has no arm for
-        // them rather than an arm that guesses.
-        //
-        // `baseline` is the initial value and it is **not** the same as `top`:
-        // it puts every cell's first line on one row baseline, so a row holding
-        // a large heading and small body text has them sitting on a line rather
-        // than both starting at the row's top edge. It is also the one value
-        // that changes how tall the row has to be, which is why it is settled
-        // here, before the heights, and the other three below them.
-        let alignment: Vec<VerticalAlign> = grid
-            .slots
-            .iter()
-            .map(|slot| {
-                let cell = &tree.groups[slot.group].rows[slot.row].cells[slot.cell];
-                consume(&cell.content.node().style).vertical_align
-            })
-            .collect();
-        let cell_baseline: Vec<f64> = laid
-            .iter()
-            .map(|sub| sub.as_ref().and_then(first_baseline).unwrap_or(0.0))
-            .collect();
-        // How far each cell's content is pushed down inside its own box.
-        let mut lead = vec![0.0f64; grid.slots.len()];
-        let mut row_baseline = vec![0.0f64; grid.rows];
-        for (at, slot) in grid.slots.iter().enumerate() {
-            // A spanning cell has no single row to share a baseline with, so
-            // §17.5.3's alignment is taken over its whole box below instead.
-            if slot.rows == 1 && matches!(alignment[at], VerticalAlign::Top) {
-                continue;
-            }
-            if slot.rows == 1
-                && !matches!(alignment[at], VerticalAlign::Middle | VerticalAlign::Bottom)
-            {
-                row_baseline[slot.top] = row_baseline[slot.top].max(cell_baseline[at]);
-            }
-        }
-        for (at, slot) in grid.slots.iter().enumerate() {
-            if slot.rows == 1
-                && !matches!(
-                    alignment[at],
-                    VerticalAlign::Top | VerticalAlign::Middle | VerticalAlign::Bottom
-                )
-            {
-                lead[at] = (row_baseline[slot.top] - cell_baseline[at]).max(0.0);
-            }
-        }
-
-        // §17.5.3's row heights: the rows a cell does not span first, then the
-        // ones it does. The order is the same as the width algorithm's and for
-        // the same reason -- a spanning cell met first would put its whole
-        // height into its top row.
-        let mut heights = vec![0.0f64; grid.rows];
-        for (grid_row, (group, row)) in rows_of.iter().enumerate() {
-            if let Some(row_node) = tree.groups[*group].rows[*row].node {
-                heights[grid_row] = definite_height(&consume(&row_node.style)).unwrap_or(0.0);
-            }
-        }
-        for (at, slot) in grid.slots.iter().enumerate() {
-            if slot.rows == 1 {
-                // The lead is part of the height: a cell pushed down to reach
-                // its row's baseline needs the room it was pushed into, and a
-                // build that added the two the other way round draws the last
-                // line of the tallest-baselined cell over the row below.
-                let height = laid[at].as_ref().map_or(0.0, |sub| sub.height) + lead[at];
-                heights[slot.top] = heights[slot.top].max(height);
-            }
-        }
-        for (at, slot) in grid.slots.iter().enumerate() {
-            if slot.rows <= 1 {
-                continue;
-            }
-            let have: f64 = heights[slot.top..slot.top + slot.rows].iter().sum::<f64>()
-                + (slot.rows - 1) as f64 * vspacing;
-            let want = laid[at].as_ref().map_or(0.0, |sub| sub.height);
-            if want > have {
-                let extra = (want - have) / slot.rows as f64;
-                for height in &mut heights[slot.top..slot.top + slot.rows] {
-                    *height += extra;
-                }
-            }
-        }
-        // And now the three values that are measured against the cell's box
-        // rather than against its row's baseline, which needs the heights.
-        for (at, slot) in grid.slots.iter().enumerate() {
-            let alignment = alignment[at];
-            if !matches!(
-                alignment,
-                VerticalAlign::Top | VerticalAlign::Middle | VerticalAlign::Bottom
-            ) {
-                continue;
-            }
-            let box_height = heights[slot.top..slot.top + slot.rows].iter().sum::<f64>()
-                + (slot.rows.saturating_sub(1)) as f64 * vspacing;
-            let content = laid[at].as_ref().map_or(0.0, |sub| sub.height);
-            let free = (box_height - content).max(0.0);
-            lead[at] = match alignment {
-                VerticalAlign::Bottom => free,
-                VerticalAlign::Middle => free / 2.0,
-                _ => 0.0,
-            };
-        }
-
-        let mut tops = Vec::with_capacity(grid.rows + 1);
-        let mut y = 0.0;
-        for height in &heights {
-            tops.push(y);
-            y += height + vspacing;
-        }
-        tops.push(y);
-
-        // **A band, not a row.** A page may break between two rows and may not
-        // break across a cell that spans them, so the unit the fragmenter sees
-        // is the maximal run of rows a `rowspan` joins. With no `rowspan` in
-        // the table every band is one row, which is where a book's table
-        // breaks.
-        let mut joined = vec![false; grid.rows];
-        for slot in &grid.slots {
-            for row in joined
-                .iter_mut()
-                .take(slot.top + slot.rows)
-                .skip(slot.top + 1)
-            {
-                *row = true;
-            }
-        }
-        let mut bands: Vec<(usize, usize)> = Vec::new();
-        let mut start = 0usize;
-        for (row, joined) in joined.iter().enumerate().skip(1) {
-            if !joined {
-                bands.push((start, row));
-                start = row;
-            }
-        }
-        bands.push((start, grid.rows));
+        let mut copy = match against == borders {
+            true => None,
+            false => Some(self.set_again(&table, &against, ends.footer..grid.rows)?),
+        };
+        let footer = &copy.as_ref().unwrap_or(&set).tops;
+        ends.give_room(
+            has_again[0].then(|| set.under(ends.header - 1, vspacing)),
+            has_again[1].then(|| (footer[ends.footer], footer[grid.rows])),
+            vspacing,
+            edges,
+            self.page.1,
+        );
 
         // Step 8: emit, in visual order. The margins standing at this position
         // are committed first -- CSS 2.2 §8.3.1 does not collapse a table's
@@ -4739,11 +4806,24 @@ impl<M: Metrics> Builder<'_, M> {
             self.pending.breaks.extend(over);
         }
         self.commit_margin();
-        let ends = Ends::of(&tree, &rows_of, &tops, vspacing, edges, self.page.1);
         let first_item = self.flow.items.len();
         let mut groups = [None; 2];
         let mut open_group: Option<usize> = None;
-        for &(from, to) in &bands {
+        // Where the body's rows are that the last part knew of, one after the other.
+        let mut known = known.iter();
+        let mut body = None;
+        let mut ys = Vec::new();
+        let mut body_top = 0.0;
+        for (at, &(from, to)) in bands.iter().enumerate() {
+            if from == ends.header {
+                body_top = self.y + vspacing;
+            }
+            let is_body = (ends.header..ends.footer).contains(&from);
+            if is_body && in_parts {
+                self.y = known.next().map_or(self.y, |band| band.y);
+                ys.push(self.y);
+                body = body.or(Some(first_item + 2 * at));
+            }
             let group_index = rows_of[from].0;
             if open_group != Some(group_index) {
                 if open_group.is_some() {
@@ -4771,28 +4851,17 @@ impl<M: Metrics> Builder<'_, M> {
             for row in from + 1..to {
                 if self.row_break(&tree, &rows_of, row, avoid, &ends).forced {
                     self.warn(Warning::BreakAcrossARowspan);
+                    if let Some(seen) = set.seen.get_mut(row) {
+                        tell(&mut seen.warnings, &[(Warning::BreakAcrossARowspan, 1)]);
+                    }
                 }
             }
-            let band = self.band(
-                &tree,
-                &grid,
-                &rows_of,
-                &mut laid,
-                &lead,
-                &heights,
-                &tops,
-                &lefts,
-                &columns,
-                from,
-                to,
-                content_x,
-                table_width,
-                hspacing,
-                vspacing,
-            )?;
-            let height: f64 = heights[from..to].iter().sum::<f64>()
-                + (to - from).saturating_sub(1) as f64 * vspacing;
-            self.emit(height, ItemKind::Rows(Box::new(band)), true);
+            let band = self.band(&table, &mut set, from, to)?;
+            self.emit(
+                set.height(from, to, vspacing),
+                ItemKind::Rows(Box::new(band)),
+                true,
+            );
         }
         if open_group.is_some() {
             self.open.pop();
@@ -4807,10 +4876,265 @@ impl<M: Metrics> Builder<'_, M> {
             ..MarginBreak::default()
         };
         self.emit(vspacing, ItemKind::Margin(last), true);
-        self.flow
-            .repeats
-            .extend(ends.placed(block, groups, &bands, first_item));
+        let copy = match &mut copy {
+            Some(copy) => Some(self.again(&table, copy, &bands, ends.footer)?),
+            None => None,
+        };
+        let repeats = ends.placed(
+            &self.flow,
+            block,
+            groups,
+            (&bands, first_item),
+            body_top,
+            copy,
+        );
+        self.flow.repeats.extend(repeats);
+        if in_parts {
+            self.end_parts();
+            if let Some(body) = body {
+                let head = grid.slots_of(0..ends.header);
+                let head = borders[head].iter().copied().flatten().collect();
+                self.note_rows(
+                    &table,
+                    &ends,
+                    (&bands, &ys),
+                    body,
+                    &set,
+                    collapsing,
+                    [head, under_first],
+                );
+            }
+        }
         Ok(())
+    }
+
+    /// Step 7: the cells of `rows`, each at its columns' width and in document order, and
+    /// how high that makes their rows, `borders` being those of each slot of the grid.
+    fn set_rows(
+        &mut self,
+        table: &Ruled<'_>,
+        borders: &[Option<Collapsed>],
+        rows: Range<usize>,
+    ) -> Result<SetRows, Refusal> {
+        let Ruled {
+            tree,
+            grid,
+            rows_of,
+            vspacing,
+            ..
+        } = *table;
+        let slots = grid.slots_of(rows.clone());
+        let mut document: Vec<usize> = slots.clone().collect();
+        crate::sort::by_key(&mut document, |at| {
+            let slot = &grid.slots[*at];
+            (slot.group, slot.row, slot.cell)
+        });
+        let mut laid: Vec<Option<Sublayout>> = (0..grid.slots.len()).map(|_| None).collect();
+        let mut seen: Vec<Seen> = Vec::new();
+        for &at in &document {
+            let slot = grid.slots[at];
+            let group = &tree.groups[slot.group];
+            let row = &group.rows[slot.row];
+            let cell = &row.cells[slot.cell];
+            let width = table.width_of(&slot);
+            while table.in_parts && seen.len() <= slot.top {
+                seen.push(self.begin_row(table, rows.start, seen.len()));
+            }
+            self.cell = Some(CellPass {
+                width: Some(width),
+                borders: borders[at],
+            });
+            self.holder = self.holds(table.containing);
+            let round = self.decorate(group.node.into_iter().chain(row.node))?;
+            let before = table.in_parts.then(|| std::mem::take(&mut self.warnings));
+            let sub = self.sublayout(cell.content.node(), width, table.depth + 1, table.avoid)?;
+            if let (Some(before), Some(row)) = (before, seen.last_mut()) {
+                let said = std::mem::replace(&mut self.warnings, before);
+                let said: Vec<(Warning, usize)> = said.into_iter().collect();
+                for (warning, count) in &said {
+                    *self.warnings.entry(warning.clone()).or_insert(0) += count;
+                }
+                tell(&mut row.warnings, &said);
+            }
+            laid[at] = Some(sub);
+            self.undecorate(round);
+        }
+        while table.in_parts && seen.len() < rows.end {
+            seen.push(self.begin_row(table, rows.start, seen.len()));
+        }
+
+        // **§17.5.3's `vertical-align`, which is where the property does most
+        // of its work in a real book.** Four values apply to a cell -- `top`,
+        // `middle`, `bottom` and `baseline` -- and §17.5.3 says the other four
+        // *"behave as `baseline`"*, which is why the match below has no arm for
+        // them rather than an arm that guesses.
+        //
+        // `baseline` is the initial value and it is **not** the same as `top`:
+        // it puts every cell's first line on one row baseline, so a row holding
+        // a large heading and small body text has them sitting on a line rather
+        // than both starting at the row's top edge. It is also the one value
+        // that changes how tall the row has to be, which is why it is settled
+        // here, before the heights, and the other three below them.
+        let slots = || slots.clone().map(|at| (at, &grid.slots[at]));
+        let mut alignment = vec![VerticalAlign::Baseline; grid.slots.len()];
+        for (at, slot) in slots() {
+            let cell = &tree.groups[slot.group].rows[slot.row].cells[slot.cell];
+            alignment[at] = consume(&cell.content.node().style).vertical_align;
+        }
+        let cell_baseline: Vec<f64> = laid
+            .iter()
+            .map(|sub| sub.as_ref().and_then(first_baseline).unwrap_or(0.0))
+            .collect();
+        // How far each cell's content is pushed down inside its own box.
+        let mut lead = vec![0.0f64; grid.slots.len()];
+        let mut row_baseline = vec![0.0f64; grid.rows];
+        for (at, slot) in slots() {
+            // A spanning cell has no single row to share a baseline with, so
+            // §17.5.3's alignment is taken over its whole box below instead.
+            if slot.rows == 1 && matches!(alignment[at], VerticalAlign::Top) {
+                continue;
+            }
+            if slot.rows == 1
+                && !matches!(alignment[at], VerticalAlign::Middle | VerticalAlign::Bottom)
+            {
+                row_baseline[slot.top] = row_baseline[slot.top].max(cell_baseline[at]);
+            }
+        }
+        for (at, slot) in slots() {
+            if slot.rows == 1
+                && !matches!(
+                    alignment[at],
+                    VerticalAlign::Top | VerticalAlign::Middle | VerticalAlign::Bottom
+                )
+            {
+                lead[at] = (row_baseline[slot.top] - cell_baseline[at]).max(0.0);
+            }
+        }
+
+        // §17.5.3's row heights: the rows a cell does not span first, then the
+        // ones it does. The order is the same as the width algorithm's and for
+        // the same reason -- a spanning cell met first would put its whole
+        // height into its top row.
+        let mut heights = vec![0.0f64; grid.rows];
+        for grid_row in rows.clone() {
+            let (group, row) = rows_of[grid_row];
+            if let Some(row_node) = tree.groups[group].rows[row].node {
+                heights[grid_row] = definite_height(&consume(&row_node.style)).unwrap_or(0.0);
+            }
+        }
+        for (at, slot) in slots() {
+            if slot.rows == 1 {
+                // The lead is part of the height: a cell pushed down to reach
+                // its row's baseline needs the room it was pushed into, and a
+                // build that added the two the other way round draws the last
+                // line of the tallest-baselined cell over the row below.
+                let height = laid[at].as_ref().map_or(0.0, |sub| sub.height) + lead[at];
+                heights[slot.top] = heights[slot.top].max(height);
+            }
+        }
+        for (at, slot) in slots() {
+            if slot.rows <= 1 {
+                continue;
+            }
+            let have: f64 = heights[slot.top..slot.top + slot.rows].iter().sum::<f64>()
+                + (slot.rows - 1) as f64 * vspacing;
+            let want = laid[at].as_ref().map_or(0.0, |sub| sub.height);
+            if want > have {
+                let extra = (want - have) / slot.rows as f64;
+                for height in &mut heights[slot.top..slot.top + slot.rows] {
+                    *height += extra;
+                }
+            }
+        }
+        let mut tops = vec![0.0; grid.rows + 1];
+        let mut y = 0.0;
+        let first = rows.start;
+        let known = table.begins.iter().skip_while(|(at, _)| *at < first);
+        let mut known = known.peekable();
+        for row in rows {
+            y = known
+                .next_if(|(at, _)| *at == row)
+                .map_or(y, |known| known.1);
+            tops[row] = y;
+            y += heights[row] + vspacing;
+            tops[row + 1] = y;
+        }
+        let mut set = SetRows {
+            laid,
+            lead,
+            heights,
+            tops,
+            seen,
+        };
+        // And now the three values that are measured against the cell's box
+        // rather than against its row's baseline, which needs the heights.
+        for (at, slot) in slots() {
+            let alignment = alignment[at];
+            if !matches!(
+                alignment,
+                VerticalAlign::Top | VerticalAlign::Middle | VerticalAlign::Bottom
+            ) {
+                continue;
+            }
+            let box_height = set.height(slot.top, slot.top + slot.rows, vspacing);
+            let content = set.laid[at].as_ref().map_or(0.0, |sub| sub.height);
+            let free = (box_height - content).max(0.0);
+            set.lead[at] = match alignment {
+                VerticalAlign::Bottom => free,
+                VerticalAlign::Middle => free / 2.0,
+                _ => 0.0,
+            };
+        }
+        Ok(set)
+    }
+
+    /// The footer's `rows` as other pages have them, whose `borders` are not those that
+    /// they have under the last row. They are the same rows: what was not honoured in them
+    /// is told of already, and their text is read as theirs is.
+    fn set_again(
+        &mut self,
+        table: &Ruled<'_>,
+        borders: &[Option<Collapsed>],
+        rows: Range<usize>,
+    ) -> Result<SetRows, Refusal> {
+        let warnings = std::mem::take(&mut self.warnings);
+        let resume = self.sequence;
+        let set = self.set_rows(table, borders, rows);
+        self.sequence = resume;
+        self.warnings = warnings;
+        let mut set = set?;
+        for sub in set.laid.iter_mut().flatten() {
+            // What is out of the flow in it is on the page that has the footer itself.
+            sub.placings.clear();
+        }
+        Ok(set)
+    }
+
+    /// The items of those rows, from the one at `first` on, one after the other.
+    fn again(
+        &mut self,
+        table: &Ruled<'_>,
+        set: &mut SetRows,
+        bands: &[(usize, usize)],
+        first: usize,
+    ) -> Result<Vec<Item>, Refusal> {
+        let spacing = || Item {
+            y: 0.0,
+            height: table.vspacing,
+            kind: ItemKind::Margin(MarginBreak::default()),
+        };
+        let mut items = Vec::new();
+        for &(from, to) in bands.iter().filter(|band| band.0 >= first) {
+            items.push(spacing());
+            let band = self.band(table, set, from, to)?;
+            items.push(Item {
+                y: 0.0,
+                height: set.height(from, to, table.vspacing),
+                kind: ItemKind::Rows(Box::new(band)),
+            });
+        }
+        items.push(spacing());
+        Ok(items)
     }
 
     /// What §13.3.3's rules say of a page break over the row `at` of a table.
@@ -6069,28 +6393,26 @@ impl<M: Metrics> Builder<'_, M> {
     }
 
     /// One band of rows, as one flow item's worth of content.
-    #[allow(clippy::too_many_arguments)]
     fn band(
         &mut self,
-        tree: &TableBox<'_>,
-        grid: &Grid,
-        rows_of: &[(usize, usize)],
-        laid: &mut [Option<Sublayout>],
-        lead: &[f64],
-        heights: &[f64],
-        tops: &[f64],
-        lefts: &[f64],
-        columns: &[f64],
+        table: &Ruled<'_>,
+        set: &mut SetRows,
         from: usize,
         to: usize,
-        content_x: f64,
-        table_width: f64,
-        hspacing: f64,
-        vspacing: f64,
     ) -> Result<Abreast, Refusal> {
+        let Ruled {
+            tree,
+            grid,
+            rows_of,
+            lefts,
+            hspacing,
+            vspacing,
+            ..
+        } = *table;
         let mut items: Vec<Item> = Vec::new();
         let mut blocks: Vec<BlockRecord> = Vec::new();
-        let band_top = tops[from];
+        let band_top = set.tops[from];
+        let slots = grid.slots_of(from..to);
 
         // CSS 2.2 §17.5.1's second and third layers, under everything else in
         // the band: a column group's and a column's background *"covers
@@ -6113,43 +6435,37 @@ impl<M: Metrics> Builder<'_, M> {
                 style.visible && style.background_color.a == u8::MAX
             })
         };
-        for grid_row in from..to {
-            for slot in grid.slots.iter().filter(|slot| slot.top == grid_row) {
-                let rows_covered = (slot.top..slot.top + slot.rows).all(|row| {
-                    rows_of
-                        .get(row)
-                        .is_some_and(|(group, row)| opaque(tree.groups[*group].rows[*row].node))
-                });
-                let cell = &tree.groups[slot.group].rows[slot.row].cells[slot.cell];
-                if opaque(Some(cell.content.node()))
-                    || rows_covered
-                    || opaque(tree.groups[slot.group].node)
-                {
-                    continue;
-                }
-                let column = tree.columns.get(slot.left);
-                let layers = [
-                    column.and_then(|column| column.group),
-                    column.and_then(|column| column.node),
-                ];
-                let area = (
-                    lefts[slot.left],
-                    columns[slot.left..slot.left + slot.columns]
-                        .iter()
-                        .sum::<f64>()
-                        + slot.columns.saturating_sub(1) as f64 * hspacing,
-                    tops[slot.top] - band_top,
-                    heights[slot.top..slot.top + slot.rows].iter().sum::<f64>()
-                        + slot.rows.saturating_sub(1) as f64 * vspacing,
-                );
-                let mut painted_any = false;
-                for node in layers.into_iter().flatten() {
-                    painted_any |= self.background_layer(node, area, &mut items, &mut blocks)?;
-                }
-                if painted_any {
-                    if let Some(group) = tree.groups[slot.group].node {
-                        self.background_layer(group, area, &mut items, &mut blocks)?;
-                    }
+        for slot in &grid.slots[slots.clone()] {
+            let rows_covered = (slot.top..slot.top + slot.rows).all(|row| {
+                rows_of
+                    .get(row)
+                    .is_some_and(|(group, row)| opaque(tree.groups[*group].rows[*row].node))
+            });
+            let cell = &tree.groups[slot.group].rows[slot.row].cells[slot.cell];
+            if opaque(Some(cell.content.node()))
+                || rows_covered
+                || opaque(tree.groups[slot.group].node)
+            {
+                continue;
+            }
+            let column = tree.columns.get(slot.left);
+            let layers = [
+                column.and_then(|column| column.group),
+                column.and_then(|column| column.node),
+            ];
+            let area = (
+                lefts[slot.left],
+                table.width_of(slot),
+                set.tops[slot.top] - band_top,
+                set.height(slot.top, slot.top + slot.rows, vspacing),
+            );
+            let mut painted_any = false;
+            for node in layers.into_iter().flatten() {
+                painted_any |= self.background_layer(node, area, &mut items, &mut blocks)?;
+            }
+            if painted_any {
+                if let Some(group) = tree.groups[slot.group].node {
+                    self.background_layer(group, area, &mut items, &mut blocks)?;
                 }
             }
         }
@@ -6157,16 +6473,15 @@ impl<M: Metrics> Builder<'_, M> {
         // The row boxes next, so a cell's background covers a row's rather
         // than the other way round -- CSS 2.2 §17.5.1's layer order, and the
         // reason these records come before the cells' in this vector.
-        for grid_row in from..to {
-            let (group, row) = rows_of[grid_row];
-            let Some(row_node) = tree.groups[group].rows[row].node else {
+        for (grid_row, (group, row)) in rows_of.iter().enumerate().take(to).skip(from) {
+            let Some(row_node) = tree.groups[*group].rows[*row].node else {
                 continue;
             };
             self.budget.spend_box()?;
             let mut record = decorate(
                 row_node,
-                content_x + hspacing,
-                (table_width - 2.0 * hspacing).max(0.0),
+                table.left + hspacing,
+                (table.width - 2.0 * hspacing).max(0.0),
             );
             if !record.painted && !self.framed {
                 continue;
@@ -6179,8 +6494,8 @@ impl<M: Metrics> Builder<'_, M> {
             // build and the short one in another, and both look like a row.
             let spacer = items.len();
             items.push(Item {
-                y: tops[grid_row] - band_top,
-                height: heights[grid_row],
+                y: set.tops[grid_row] - band_top,
+                height: set.heights[grid_row],
                 kind: ItemKind::Edge,
             });
             record.first = Some(spacer);
@@ -6188,92 +6503,80 @@ impl<M: Metrics> Builder<'_, M> {
             blocks.push(record);
         }
 
-        for grid_row in from..to {
-            for (at, slot) in grid.slots.iter().enumerate() {
-                if slot.top != grid_row {
-                    continue;
+        for at in slots {
+            let slot = &grid.slots[at];
+            let Some(sub) = set.laid[at].take() else {
+                continue;
+            };
+            let cell_x = lefts[slot.left];
+            let cell_top = set.tops[slot.top] - band_top;
+            let cell_width = table.width_of(slot);
+            let cell_height = set.height(slot.top, slot.top + slot.rows, vspacing);
+            let lead = set.lead[at];
+            let Sublayout {
+                items: mut inner,
+                blocks: mut records,
+                floats,
+                placings,
+                height: _,
+            } = sub;
+            // §17.5.3: the content moves inside the cell and the cell's
+            // own box does not. The spacer below is the box, which is why
+            // it is pushed at `cell_top` and this at `cell_top + lead`.
+            translate(&mut inner, &mut records, cell_x, cell_top + lead);
+            if let (Some(record), false) = (records.first_mut(), placings.is_empty()) {
+                // The band begins where the flow has come to.
+                let from = self.placings.len();
+                let top = self.y + cell_top;
+                self.adopt(placings, cell_x, top + lead);
+                self.settle_cell(
+                    from,
+                    &record.border_width,
+                    (cell_x, top),
+                    (cell_width, cell_height),
+                );
+            }
+            // §17.5.3: a cell's box is its row's height, whatever its
+            // content came to. The spacer is what says so; without it a
+            // one-line cell in a five-line row is painted one line tall,
+            // which is a table with ragged backgrounds.
+            let spacer = items.len();
+            items.push(Item {
+                y: cell_top,
+                height: cell_height,
+                kind: ItemKind::Edge,
+            });
+            let base = items.len();
+            let tail = inner.len() + items_of(&floats);
+            for (index, mut record) in records.into_iter().enumerate() {
+                if index == 0 {
+                    record.x = cell_x;
+                    record.width = cell_width;
+                    record.first = Some(spacer);
+                    record.last = spacer + 1;
+                    record.tail = tail;
+                } else if let Some(first) = record.first {
+                    record.first = Some(first + base);
+                    record.last += base;
                 }
-                let Some(sub) = laid[at].take() else {
-                    continue;
-                };
-                let cell_x = lefts[slot.left];
-                let cell_top = tops[slot.top] - band_top;
-                let cell_width = columns[slot.left..slot.left + slot.columns]
-                    .iter()
-                    .sum::<f64>()
-                    + slot.columns.saturating_sub(1) as f64 * hspacing;
-                let cell_height = heights[slot.top..slot.top + slot.rows].iter().sum::<f64>()
-                    + slot.rows.saturating_sub(1) as f64 * vspacing;
-                let Sublayout {
-                    items: mut inner,
-                    blocks: mut records,
-                    floats,
-                    placings,
-                    height: _,
-                } = sub;
-                // §17.5.3: the content moves inside the cell and the cell's
-                // own box does not. The spacer below is the box, which is why
-                // it is pushed at `cell_top` and this at `cell_top + lead`.
-                translate(&mut inner, &mut records, cell_x, cell_top + lead[at]);
-                if let (Some(record), false) = (records.first_mut(), placings.is_empty()) {
-                    // The band begins where the flow has come to.
-                    let from = self.placings.len();
-                    let top = self.y + cell_top;
-                    self.adopt(placings, cell_x, top + lead[at]);
-                    self.settle_cell(
-                        from,
-                        &record.border_width,
-                        (cell_x, top),
-                        (cell_width, cell_height),
-                    );
-                }
-                // §17.5.3: a cell's box is its row's height, whatever its
-                // content came to. The spacer is what says so; without it a
-                // one-line cell in a five-line row is painted one line tall,
-                // which is a table with ragged backgrounds.
-                let spacer = items.len();
-                items.push(Item {
-                    y: cell_top,
-                    height: cell_height,
-                    kind: ItemKind::Edge,
-                });
-                let base = items.len();
-                let tail = inner.len() + items_of(&floats);
-                for (index, mut record) in records.into_iter().enumerate() {
-                    if index == 0 {
-                        record.x = cell_x;
-                        record.width = cell_width;
-                        record.first = Some(spacer);
-                        record.last = spacer + 1;
-                        record.tail = tail;
-                    } else if let Some(first) = record.first {
-                        record.first = Some(first + base);
-                        record.last += base;
+                blocks.push(record);
+            }
+            items.append(&mut inner);
+            // A float inside a cell stays inside the band: its own
+            // formatting context is the cell's, so it cannot reach past the
+            // row it is in and there is nothing for the page cutter to
+            // carry forward.
+            for mut float in floats {
+                translate(&mut float.items, &mut float.blocks, cell_x, cell_top + lead);
+                let float_base = items.len();
+                for mut record in float.blocks {
+                    if let Some(first) = record.first {
+                        record.first = Some(first + float_base);
+                        record.last += float_base;
                     }
                     blocks.push(record);
                 }
-                items.append(&mut inner);
-                // A float inside a cell stays inside the band: its own
-                // formatting context is the cell's, so it cannot reach past the
-                // row it is in and there is nothing for the page cutter to
-                // carry forward.
-                for mut float in floats {
-                    translate(
-                        &mut float.items,
-                        &mut float.blocks,
-                        cell_x,
-                        cell_top + lead[at],
-                    );
-                    let float_base = items.len();
-                    for mut record in float.blocks {
-                        if let Some(first) = record.first {
-                            record.first = Some(first + float_base);
-                            record.last += float_base;
-                        }
-                        blocks.push(record);
-                    }
-                    items.extend(float.items);
-                }
+                items.extend(float.items);
             }
         }
         Ok(Abreast { items, blocks })
@@ -8156,13 +8459,22 @@ fn specified_edge(node: &BoxNode, side: Side, origin: Origin) -> Edge {
 /// that half inside. The ink is the same width either way and the table is half
 /// a border narrower than a browser's, which is the divergence and is named in
 /// `docs/features/epub.md`'s refusal table.
+///
+/// Of the cells in `slots`. `over` has the row at its first number have the one at its
+/// second over it, in place of the row before it.
 fn collapsed_borders(
     table: &BoxNode,
     tree: &TableBox<'_>,
     grid: &Grid,
     occupancy: &[Vec<Option<usize>>],
     rows_of: &[(usize, usize)],
+    slots: Range<usize>,
+    over: Option<(usize, usize)>,
 ) -> Vec<Collapsed> {
+    let over = |row: usize| match over {
+        Some((under, over)) if under == row => Some(over),
+        _ => row.checked_sub(1),
+    };
     let row_node = |grid_row: usize| -> Option<&BoxNode> {
         rows_of
             .get(grid_row)
@@ -8180,8 +8492,8 @@ fn collapsed_borders(
             None => (None, None),
         }
     };
-    let mut out = Vec::with_capacity(grid.slots.len());
-    for slot in &grid.slots {
+    let mut out = Vec::with_capacity(slots.len());
+    for slot in &grid.slots[slots] {
         let mut edges: [Vec<Edge>; 4] = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
         let cell = |at: usize| -> &BoxNode {
             let slot = &grid.slots[at];
@@ -8200,7 +8512,24 @@ fn collapsed_borders(
         if let Some(node) = row_node(slot.top) {
             edges[0].push(specified_edge(node, Side::Top, Origin::Row));
         }
-        if slot.top == 0 {
+        let above = over(slot.top);
+        if let Some(above) = above {
+            for cell_above in occupancy[above]
+                .iter()
+                .take(last_column)
+                .skip(slot.left)
+                .flatten()
+            {
+                edges[0].push(specified_edge(
+                    cell(*cell_above),
+                    Side::Bottom,
+                    Origin::Cell,
+                ));
+            }
+            if let Some(node) = row_node(above) {
+                edges[0].push(specified_edge(node, Side::Bottom, Origin::Row));
+            }
+        } else {
             edges[0].push(specified_edge(table, Side::Top, Origin::Table));
             for column in slot.left..last_column {
                 let (col, group) = column_nodes(column);
@@ -8211,24 +8540,12 @@ fn collapsed_borders(
                     edges[0].push(specified_edge(node, Side::Top, Origin::ColumnGroup));
                 }
             }
-        } else {
-            for above in occupancy[slot.top - 1]
-                .iter()
-                .take(last_column)
-                .skip(slot.left)
-                .flatten()
-            {
-                edges[0].push(specified_edge(cell(*above), Side::Bottom, Origin::Cell));
-            }
-            if let Some(node) = row_node(slot.top - 1) {
-                edges[0].push(specified_edge(node, Side::Bottom, Origin::Row));
-            }
         }
-        if group_of(slot.top) != slot.top.checked_sub(1).and_then(group_of) {
+        if group_of(slot.top) != above.and_then(group_of) {
             if let Some(node) = group_node(slot.top) {
                 edges[0].push(specified_edge(node, Side::Top, Origin::RowGroup));
             }
-            if let Some(node) = slot.top.checked_sub(1).and_then(group_node) {
+            if let Some(node) = above.and_then(group_node) {
                 edges[0].push(specified_edge(node, Side::Bottom, Origin::RowGroup));
             }
         }

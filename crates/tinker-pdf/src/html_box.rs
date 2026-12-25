@@ -238,7 +238,8 @@ impl HtmlBox {
         } else {
             None
         };
-        let report = HtmlReport::of(laid, &reading.sheet(scale));
+        let sheet = reading.sheet(scale);
+        let report = HtmlReport::of(laid.pages.len(), laid.warnings, laid.cost, &sheet);
         Ok(LaidHtml {
             how: self.clone(),
             scale,

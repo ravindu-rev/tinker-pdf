@@ -2207,6 +2207,66 @@ fn a_picture_many_elements_show_is_read_once() {
     assert_eq!(reading.pictures.refused.len(), 2);
 }
 
+/// **A picture that a document in parts shows is asked for once**, by any of them: when it is
+/// in the document, what is held of it is its size. One that is forgotten is asked for again.
+#[test]
+fn a_picture_that_is_in_the_document_is_held_by_its_size() {
+    use super::read::{pictures, PictureData, PictureFiles, Pictures};
+    use std::sync::Arc;
+
+    /// A GIF of one sample.
+    const DOT: &[u8] = b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xff\xff\xff\
+        ,\0\0\0\0\x01\0\x01\0\0\x02\x02\x44\x01\0;";
+    const MARKUP: &str = concat!(
+        r#"<html xmlns="http://www.w3.org/1999/xhtml"><body><p>text"#,
+        r#"<img src="../img/dot.gif"/><img src="none.gif"/>"#,
+        r#"<img src="../text/../img/dot.gif"/></p></body></html>"#
+    );
+    let mut files = Files {
+        files: vec![("img/dot.gif", DOT)],
+        asked: Vec::new(),
+    };
+    let (_, reading) = read_through(&mut files, MARKUP);
+    let mut held: PictureFiles<Arc<str>> = PictureFiles::default();
+    // What a part shows of them, and what it asks for.
+    let mut part = |held: &mut PictureFiles<Arc<str>>| -> (Pictures, Vec<String>) {
+        files.asked.clear();
+        let (dom, styles, l) = (&reading.dom, &reading.styles, limits());
+        let shown = pictures(&mut files, "text/doc.xhtml", dom, styles, &l, held);
+        let asked = files.asked.iter().map(|(_, name)| name.clone());
+        (shown, asked.collect())
+    };
+    let is_there = |shown: &Pictures| {
+        let there = shown.drawn.iter().map(|picture| match &*picture.data {
+            PictureData::Jpeg(bytes) => !bytes.is_empty(),
+            _ => true,
+        });
+        there.collect::<Vec<_>>()
+    };
+    let all = ["../img/dot.gif", "none.gif", "../text/../img/dot.gif"].map(str::to_owned);
+    let (first, asked) = part(&mut held);
+    assert_eq!((is_there(&first), &asked[..]), (vec![true; 2], &all[..]));
+    let (again, asked) = part(&mut held);
+    assert_eq!((is_there(&again), asked), (vec![true; 2], vec![]));
+
+    held.let_go(&first.drawn[0]);
+    let (shown, asked) = part(&mut held);
+    assert_eq!((is_there(&shown), asked), (vec![false; 2], vec![]));
+    assert_eq!(shown.refused, first.refused);
+    for (shown, first) in shown.drawn.iter().zip(&first.drawn) {
+        assert_eq!((&shown.path, shown.element), (&first.path, first.element));
+        assert_eq!(shown.intrinsic, first.intrinsic);
+        assert_eq!(shown.orientation, first.orientation);
+    }
+
+    // By one reference, which the other is then found by.
+    held.forget(&all[0]);
+    held.forget(&all[1]);
+    held.forget("never.gif");
+    let (shown, asked) = part(&mut held);
+    assert_eq!((is_there(&shown), &asked[..]), (vec![true; 2], &all[..2]));
+}
+
 /// **A document with nothing beside it** reads every reference as missing:
 /// the stylesheet is not applied, and the picture is refused by name.
 #[test]

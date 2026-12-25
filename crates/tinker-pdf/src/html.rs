@@ -105,14 +105,20 @@ pub struct HtmlReport {
 }
 
 impl HtmlReport {
-    /// What laying one document out on `sheet` came to.
-    pub(crate) fn of(laid: epub::Laid, sheet: &epub::Sheet<'_>) -> HtmlReport {
+    /// What laying one document out on `sheet` came to: how many pages it has, what
+    /// was tolerated and what it cost.
+    pub(crate) fn of(
+        pages: usize,
+        warnings: Vec<ArchiveWarning>,
+        cost: BookCost,
+        sheet: &epub::Sheet<'_>,
+    ) -> HtmlReport {
         HtmlReport {
-            pages: laid.pages.len(),
-            warnings: laid.warnings,
+            warnings,
+            pages,
             layout: sheet.layout,
             margin: sheet.margin,
-            cost: laid.cost,
+            cost,
         }
     }
 
@@ -177,10 +183,14 @@ impl std::error::Error for HtmlError {}
 /// What a creation call answers for a document that is a placeholder page
 /// instead of itself.
 pub(crate) fn refused(defect: Option<SpineDefect>) -> Result<(), HtmlError> {
+    defect.map_or(Ok(()), |defect| Err(error_of(defect)))
+}
+
+/// What it answers where this is why there is no page.
+pub(crate) fn error_of(defect: SpineDefect) -> HtmlError {
     match defect {
-        Some(SpineDefect::NotStyled) => Err(HtmlError::StyleRefused),
-        Some(_) => Err(HtmlError::LayoutRefused),
-        None => Ok(()),
+        SpineDefect::NotStyled => HtmlError::StyleRefused,
+        _ => HtmlError::LayoutRefused,
     }
 }
 
@@ -336,13 +346,12 @@ impl FromHtml for DocumentBuilder {
     }
 }
 
-/// A builder holding the pages that a content document is laid out into.
-pub(crate) fn pages_of<R: Resources>(
-    dom: Dom,
+/// What a document under `stylesheet` is laid out on into pages of `page`, and what of
+/// that no page can have, for which there is something else.
+pub(crate) fn sheet_of(
     stylesheet: &str,
     page: PageBox,
-    resources: &mut R,
-) -> Result<(DocumentBuilder, HtmlReport), HtmlError> {
+) -> (epub::Sheet<'_>, impl Iterator<Item = ArchiveWarning>) {
     let (layout, mut unusable) = BookLayout::sanitised(page.size, page.font_size);
     // A margin that leaves no content area is the caller's number and not a
     // claim about the markup, so it is replaced and named rather than
@@ -354,18 +363,29 @@ pub(crate) fn pages_of<R: Resources>(
         unusable.push(BookOptionDefect::Margin);
         PAGE_MARGIN.min(shortest / 4.0)
     };
-
-    let limits = epub::Limits::DEFAULT;
-    let mut builder = epub::builder_for([&dom]);
-    if let Some(title) = dom.title() {
-        builder.set_info(b"Title", &title);
-    }
     let sheet = epub::Sheet {
         author: stylesheet,
         layout,
         margin,
         paginated: true,
     };
+    let unusable = unusable.into_iter();
+    (sheet, unusable.map(ArchiveWarning::UnusableOption))
+}
+
+/// A builder holding the pages that a content document is laid out into.
+pub(crate) fn pages_of<R: Resources>(
+    dom: Dom,
+    stylesheet: &str,
+    page: PageBox,
+    resources: &mut R,
+) -> Result<(DocumentBuilder, HtmlReport), HtmlError> {
+    let limits = epub::Limits::DEFAULT;
+    let mut builder = epub::builder_for([&dom]);
+    if let Some(title) = dom.title() {
+        builder.set_info(b"Title", &title);
+    }
+    let (sheet, unusable) = sheet_of(stylesheet, page);
     let laid = epub::lay_out_one(
         &mut DataUrls(resources),
         &mut builder,
@@ -375,8 +395,8 @@ pub(crate) fn pages_of<R: Resources>(
         &limits,
     );
     refused(laid.defect)?;
-    let mut report = HtmlReport::of(laid, &sheet);
-    let unusable = unusable.into_iter().map(ArchiveWarning::UnusableOption);
-    report.warnings.splice(0..0, unusable);
+    let mut warnings = laid.warnings;
+    warnings.splice(0..0, unusable);
+    let report = HtmlReport::of(laid.pages.len(), warnings, laid.cost, &sheet);
     Ok((builder, report))
 }

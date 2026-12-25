@@ -39,11 +39,19 @@
 //! same budget the selectors spend bounds both the time and the instances live
 //! at once (one at most per operation), and refuses such a book exactly as a
 //! book whose selectors defeat the index is refused.
+//!
+//! # In a document that is given in parts
+//!
+//! The first element after those that are gone ([`crate::part`]) says what the
+//! counters were after them, and the walk goes on from that. An element that
+//! every part has after a list — a table's footer — reads the same in each, so
+//! it may read no counter that something in the list has moved: what that comes
+//! to is known when the list ends, and is refused by name before.
 
 use std::collections::BTreeMap;
 
-use crate::cascade::{ComputedStyle, Generated};
-use crate::parser::Report;
+use crate::cascade::{ComputedStyle, Generated, Reports, StyleTree};
+use crate::part;
 use crate::property::{ContentItem, Display, ListStyleType, QuoteKeyword, Quotes};
 use crate::{Budget, Element, Refusal};
 
@@ -51,12 +59,31 @@ use crate::{Budget, Element, Refusal};
 /// `css-lists-3` §4.6.
 pub const LIST_ITEM: &str = "list-item";
 
+/// One counter.
+#[derive(Clone, Copy)]
+struct Instance {
+    /// The parent of the element that instantiated it; `None` for the root.
+    owner: Option<usize>,
+    value: i64,
+    /// Whether something in a list has changed it since it was set outside of one.
+    is_moved: bool,
+}
+
+/// The counters where an element begins, for a walk that goes on there over other
+/// elements: each owner is how deep it is in what is open.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Counters {
+    /// Every instance in the order they were made.
+    instances: Vec<(String, Option<usize>, i64, bool)>,
+    quote_depth: usize,
+    is_quote_moved: bool,
+}
+
 /// The live counters at one point of the walk.
 #[derive(Default)]
 struct Scope {
-    /// Per name, the instances in scope, outermost first, each with its owner
-    /// (the parent of the element that instantiated it; `None` for the root).
-    by_name: BTreeMap<String, Vec<(Option<usize>, i64)>>,
+    /// Per name, the instances in scope, outermost first.
+    by_name: BTreeMap<String, Vec<Instance>>,
     /// Every instance pushed, in order, so that closing an element pops what it
     /// owns without searching.
     log: Vec<(String, Option<usize>)>,
@@ -67,6 +94,14 @@ struct Scope {
     quote_depth: usize,
     /// Whether a quote keyword met `quotes: auto` in the box being resolved.
     auto_quoted: bool,
+    /// Whether something in a list left the depth other than it was before it.
+    is_quote_moved: bool,
+    /// Whether the walk is in an element of a list, and whether it is in one that every
+    /// part has after a list.
+    is_listed: bool,
+    is_after: bool,
+    /// The element that it is at.
+    at: usize,
 }
 
 impl Scope {
@@ -80,16 +115,56 @@ impl Scope {
     ) -> Result<(), Refusal> {
         budget.spend_match()?;
         let stack = self.by_name.entry(name.to_owned()).or_default();
+        let made = Instance {
+            owner,
+            value,
+            is_moved: self.is_listed,
+        };
         match stack.last_mut() {
             // The innermost instance came from this element or a previous
             // sibling: §4.5 removes it, and a new one at the same depth with
             // the same owner is that instance overwritten.
-            Some((at, held)) if *at == owner => *held = value,
+            Some(held) if held.owner == owner => *held = made,
             _ => {
-                stack.push((owner, value));
+                stack.push(made);
                 self.log.push((name.to_owned(), owner));
             }
         }
+        Ok(())
+    }
+
+    /// Refuses to read what a list has changed where the rest of it is still to come.
+    fn is_known(&self, is_moved: bool) -> Result<(), Refusal> {
+        match is_moved && self.is_after {
+            true => Err(part::still_to_come(self.at, "counter()")),
+            false => Ok(()),
+        }
+    }
+
+    /// The value of the innermost instance.
+    fn read(
+        &mut self,
+        name: &str,
+        owner: Option<usize>,
+        budget: &mut Budget,
+    ) -> Result<i64, Refusal> {
+        let held = *self.innermost(name, owner, budget)?;
+        self.is_known(held.is_moved)?;
+        Ok(held.value)
+    }
+
+    /// Changes the value of the innermost instance.
+    fn change(
+        &mut self,
+        name: &str,
+        owner: Option<usize>,
+        budget: &mut Budget,
+        to: impl Fn(i64) -> i64,
+    ) -> Result<(), Refusal> {
+        let is_listed = self.is_listed;
+        let held = self.innermost(name, owner, budget)?;
+        held.value = to(held.value);
+        held.is_moved |= is_listed;
         Ok(())
     }
 
@@ -100,16 +175,20 @@ impl Scope {
         name: &str,
         owner: Option<usize>,
         budget: &mut Budget,
-    ) -> Result<&mut i64, Refusal> {
+    ) -> Result<&mut Instance, Refusal> {
         budget.spend_match()?;
         let stack = self.by_name.entry(name.to_owned()).or_default();
         if stack.is_empty() {
-            stack.push((owner, 0));
+            stack.push(Instance {
+                owner,
+                value: 0,
+                is_moved: false,
+            });
             self.log.push((name.to_owned(), owner));
         }
         // At least one: the branch above pushed one where there was none.
         let last = stack.len() - 1;
-        Ok(&mut stack[last].1)
+        Ok(&mut stack[last])
     }
 
     /// Every instance in scope, outermost first, for `counters()`.
@@ -120,15 +199,20 @@ impl Scope {
         budget: &mut Budget,
     ) -> Result<Vec<i64>, Refusal> {
         self.innermost(name, owner, budget)?;
-        let values: Vec<i64> = self
-            .by_name
-            .get(name)
-            .map(|stack| stack.iter().map(|(_, value)| *value).collect())
-            .unwrap_or_default();
+        let held = self.by_name.get(name).map_or(&[][..], Vec::as_slice);
+        self.is_known(held.iter().any(|one| one.is_moved))?;
+        let values: Vec<i64> = held.iter().map(|one| one.value).collect();
         for _ in 1..values.len() {
             budget.spend_match()?;
         }
         Ok(values)
+    }
+
+    /// The walk is at an element, or at the end of it.
+    fn goes_to(&mut self, element: &Open) {
+        self.at = element.at;
+        self.is_listed = element.is_listed;
+        self.is_after = element.is_after;
     }
 
     /// An element's subtree has ended: what its children instantiated goes.
@@ -159,17 +243,55 @@ impl Scope {
         let mut list_item_named = false;
         for change in &style.counter_increment {
             list_item_named |= change.name == LIST_ITEM;
-            let value = self.innermost(&change.name, owner, budget)?;
-            *value = value.saturating_add(i64::from(change.value));
+            let by = i64::from(change.value);
+            self.change(&change.name, owner, budget, |value| {
+                value.saturating_add(by)
+            })?;
         }
         if list_item && !list_item_named {
-            let value = self.innermost(LIST_ITEM, owner, budget)?;
-            *value = value.saturating_add(1);
+            self.change(LIST_ITEM, owner, budget, |value| value.saturating_add(1))?;
         }
         for change in &style.counter_set {
-            *self.innermost(&change.name, owner, budget)? = i64::from(change.value);
+            self.change(&change.name, owner, budget, |_| i64::from(change.value))?;
         }
         Ok(())
+    }
+
+    /// The counters as they are, with what is open.
+    fn snapshot(&self, open: &[Open]) -> Counters {
+        let mut taken: BTreeMap<&str, usize> = BTreeMap::new();
+        let instances = self.log.iter().filter_map(|(name, owner)| {
+            let nth = taken.entry(name.as_str()).or_insert(0);
+            let held = self.by_name.get(name)?.get(*nth)?;
+            *nth += 1;
+            let depth = open.iter().position(|one| Some(one.at) == *owner);
+            Some((name.clone(), depth, held.value, held.is_moved))
+        });
+        Counters {
+            instances: instances.collect(),
+            quote_depth: self.quote_depth,
+            is_quote_moved: self.is_quote_moved,
+        }
+    }
+
+    /// Goes on from what the counters were after elements that are gone.
+    fn restore(&mut self, counters: &Counters, open: &[Open]) {
+        self.by_name.clear();
+        self.log.clear();
+        for (name, depth, value, is_moved) in &counters.instances {
+            let owner = depth.and_then(|depth| open.get(depth)).map(|one| one.at);
+            self.by_name
+                .entry(name.clone())
+                .or_default()
+                .push(Instance {
+                    owner,
+                    value: *value,
+                    is_moved: *is_moved,
+                });
+            self.log.push((name.clone(), owner));
+        }
+        self.quote_depth = counters.quote_depth;
+        self.is_quote_moved = counters.is_quote_moved;
     }
 
     /// One quote keyword: the mark it produces, and the depth moved.
@@ -236,10 +358,15 @@ impl Scope {
                 // the empty string, which is the specification's own answer.
                 ContentItem::Attr(name) => text.push_str(element.attribute(name).unwrap_or("")),
                 ContentItem::Counter { name, style } => {
-                    let value = *self.innermost(name, owner, budget)?;
+                    let value = self.read(name, owner, budget)?;
                     text.push_str(&represent(value, *style));
                 }
-                ContentItem::Quote(keyword) => text.push_str(&self.quote(*keyword, quotes)),
+                ContentItem::Quote(keyword) => {
+                    if matches!(keyword, QuoteKeyword::Open | QuoteKeyword::Close) {
+                        self.is_known(self.is_quote_moved)?;
+                    }
+                    text.push_str(&self.quote(*keyword, quotes));
+                }
                 ContentItem::Counters {
                     name,
                     separator,
@@ -259,6 +386,20 @@ impl Scope {
     }
 }
 
+/// An element that the walk is in.
+#[derive(Clone, Copy)]
+struct Open {
+    at: usize,
+    /// Whether it generates a box.
+    boxed: bool,
+    /// Whether it is in an element of a list, or is one, and whether it is in one that
+    /// comes after a list, or is that.
+    is_listed: bool,
+    is_after: bool,
+    /// The quote depth where it began.
+    quotes: usize,
+}
+
 /// Walks the tree, writing every generated box's text and every list item's
 /// marker into `generated`.
 ///
@@ -268,34 +409,106 @@ pub(crate) fn resolve<E: Element>(
     elements: &[E],
     styles: &[ComputedStyle],
     generated: &mut [Generated],
-    report: &mut Report,
+    reports: &mut Reports,
     budget: &mut Budget,
 ) -> Result<(), Refusal> {
-    let mut scope = Scope::default();
-    // The open elements, outermost first, and whether each generates a box.
-    let mut open: Vec<(usize, bool)> = Vec::new();
-    for at in 0..elements.len() {
-        let parent = elements[at].parent();
-        while let Some(&(top, boxed)) = open.last() {
-            if Some(top) == parent {
-                break;
-            }
-            open.pop();
-            finish(elements, generated, &mut scope, top, boxed, report, budget)?;
+    let (mut scope, mut open) = walk(elements, styles, generated, elements.len(), reports, budget)?;
+    while let Some(top) = open.pop() {
+        finish(elements, generated, &mut scope, top, reports, budget)?;
+    }
+    Ok(())
+}
+
+/// The counters where the element at `index` begins.
+pub(crate) fn before<E: Element>(
+    elements: &[E],
+    tree: &mut StyleTree,
+    index: usize,
+    budget: &mut Budget,
+) -> Result<Counters, Refusal> {
+    let StyleTree {
+        styles, generated, ..
+    } = tree;
+    // What it writes is what is there, and what it could not honour is told of.
+    let mut told = Reports::of(elements);
+    let (mut scope, mut open) = walk(elements, styles, generated, index, &mut told, budget)?;
+    let element = elements.get(index);
+    let parent = element.and_then(Element::parent);
+    close_to(
+        parent, elements, generated, &mut scope, &mut open, &mut told, budget,
+    )?;
+    if let Some(passed) = element.and_then(Element::passed) {
+        // Nothing more than what was gone before this part is before the element.
+        scope.restore(&passed.counters, &open);
+    }
+    Ok(scope.snapshot(&open))
+}
+
+/// Ends the elements that are open down to `parent`.
+#[allow(clippy::too_many_arguments)]
+fn close_to<E: Element>(
+    parent: Option<usize>,
+    elements: &[E],
+    generated: &mut [Generated],
+    scope: &mut Scope,
+    open: &mut Vec<Open>,
+    reports: &mut Reports,
+    budget: &mut Budget,
+) -> Result<(), Refusal> {
+    while let Some(&top) = open.last() {
+        if Some(top.at) == parent {
+            break;
         }
+        open.pop();
+        finish(elements, generated, scope, top, reports, budget)?;
+    }
+    Ok(())
+}
+
+/// The walk over the elements before `end`. Returns the counters there and the open
+/// elements, outermost first.
+fn walk<E: Element>(
+    elements: &[E],
+    styles: &[ComputedStyle],
+    generated: &mut [Generated],
+    end: usize,
+    reports: &mut Reports,
+    budget: &mut Budget,
+) -> Result<(Scope, Vec<Open>), Refusal> {
+    let mut scope = Scope::default();
+    let mut open: Vec<Open> = Vec::new();
+    for at in 0..end.min(elements.len()) {
+        let parent = elements[at].parent();
+        close_to(
+            parent, elements, generated, &mut scope, &mut open, reports, budget,
+        )?;
         let Some(style) = styles.get(at) else {
             continue;
         };
-        let parent_boxed = open.last().is_none_or(|(_, boxed)| *boxed);
-        let boxed = parent_boxed && style.display != Display::None;
-        open.push((at, boxed));
-        if !boxed {
+        if let Some(passed) = elements[at].passed() {
+            scope.restore(&passed.counters, &open);
+        }
+        let outer = open.last();
+        let is_member = elements[at].listed().is_member();
+        let previous = elements[at].previous_sibling();
+        let is_next = previous.is_some_and(|previous| elements[previous].listed().is_member());
+        let is_after = outer.is_some_and(|outer| outer.is_after) || (is_next && !is_member);
+        let element = Open {
+            at,
+            boxed: outer.is_none_or(|outer| outer.boxed) && style.display != Display::None,
+            is_listed: outer.is_some_and(|outer| outer.is_listed) || is_member,
+            is_after,
+            quotes: scope.quote_depth,
+        };
+        open.push(element);
+        if !element.boxed {
             continue;
         }
+        scope.goes_to(&element);
         let list_item = style.display == Display::ListItem;
         scope.apply(style, parent, list_item, budget)?;
         let marker = if list_item {
-            let value = *scope.innermost(LIST_ITEM, parent, budget)?;
+            let value = scope.read(LIST_ITEM, parent, budget)?;
             Some(marker_text(style.list_style_type, value))
         } else {
             None
@@ -314,21 +527,18 @@ pub(crate) fn resolve<E: Element>(
                     Some(at),
                     budget,
                 )?;
-                note_auto(&mut scope, report);
+                note_auto(&mut scope, reports);
             }
         }
     }
-    while let Some((top, boxed)) = open.pop() {
-        finish(elements, generated, &mut scope, top, boxed, report, budget)?;
-    }
-    Ok(())
+    Ok((scope, open))
 }
 
 /// A box whose quote keywords met `quotes: auto` is a gap in `quotes`, counted
 /// once per box — `UnimplementedProperty`'s by-element count.
-fn note_auto(scope: &mut Scope, report: &mut Report) {
+fn note_auto(scope: &mut Scope, reports: &mut Reports) {
     if std::mem::take(&mut scope.auto_quoted) {
-        report.note_unsupported("quotes");
+        reports.at(scope.at).note_unsupported("quotes");
     }
 }
 
@@ -337,12 +547,13 @@ fn finish<E: Element>(
     elements: &[E],
     generated: &mut [Generated],
     scope: &mut Scope,
-    at: usize,
-    boxed: bool,
-    report: &mut Report,
+    element: Open,
+    reports: &mut Reports,
     budget: &mut Budget,
 ) -> Result<(), Refusal> {
-    if boxed {
+    let at = element.at;
+    if element.boxed {
+        scope.goes_to(&element);
         if let Some(after) = generated.get_mut(at).and_then(|slot| slot.after.as_mut()) {
             if after.style.display != Display::None {
                 scope.apply(&after.style, Some(at), false, budget)?;
@@ -353,10 +564,12 @@ fn finish<E: Element>(
                     Some(at),
                     budget,
                 )?;
-                note_auto(scope, report);
+                note_auto(scope, reports);
             }
         }
     }
+    let is_member = elements[at].listed().is_member();
+    scope.is_quote_moved |= is_member && scope.quote_depth != element.quotes;
     scope.close(at);
     Ok(())
 }

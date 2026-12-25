@@ -69,6 +69,7 @@
 use std::collections::HashMap;
 
 use crate::parser::{BlockKind, ComponentValue};
+use crate::part::{self, matches_each, Listed, Passed};
 use crate::tokenizer::{HashKind, Token};
 use crate::{Budget, Element, Refusal, Warning};
 
@@ -79,7 +80,7 @@ use crate::{Budget, Element, Refusal, Warning};
 /// one A. A build that packed it into a single number with a base — the classic
 /// `a * 100 + b * 10 + c` — is wrong for any book with eleven classes on one
 /// selector, and no book announces that it has one.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Specificity {
     /// Id selectors.
     pub a: u32,
@@ -103,7 +104,7 @@ impl Specificity {
 }
 
 /// §14's four combinators. There is no fifth in `selectors-4`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Combinator {
     /// `a b`
     Descendant,
@@ -116,7 +117,7 @@ pub enum Combinator {
 }
 
 /// §6.3's attribute matchers.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum AttributeMatch {
     /// `[href]`
     Exists,
@@ -135,7 +136,7 @@ pub enum AttributeMatch {
 }
 
 /// One `[…]` selector.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct AttributeSelector {
     /// The attribute's name, compared case-sensitively (XML's rule).
     pub name: String,
@@ -151,7 +152,7 @@ pub struct AttributeSelector {
 /// two edges of the microsyntax are `A == 0` — which is not a step at all but
 /// the single position `B` — and a **negative** `A`, where `-n+3` counts the
 /// first three and `3n-2` does not.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Nth {
     /// The step. May be zero (a single position) or negative (a countdown).
     pub a: i64,
@@ -189,7 +190,7 @@ impl Nth {
 /// without a combinator is a **descendant** relation and not a bare match:
 /// `p:has(.a .b)` is false when the `.a` is outside the `p`, and a build that
 /// simply matched `.a .b` against every descendant would say it is true.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Relative {
     /// The combinator between `:scope` and the selector's leftmost compound.
     pub combinator: Combinator,
@@ -237,7 +238,7 @@ impl UiState {
 }
 
 /// A pseudo-class, split by whether the state it names exists here at all.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum PseudoClass {
     /// `:root`
     Root,
@@ -324,7 +325,7 @@ pub enum PseudoClass {
 }
 
 /// `selectors-4` §7's pseudo-elements, to the four a book uses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PseudoElement {
     /// `::before`
     Before,
@@ -349,7 +350,7 @@ impl PseudoElement {
 }
 
 /// One compound selector: everything between two combinators.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Compound {
     /// A type selector, or `None` for the universal selector or none at all.
     pub type_name: Option<String>,
@@ -365,7 +366,7 @@ pub struct Compound {
 }
 
 /// A complex selector: compounds left to right, and the combinators between.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Selector {
     /// Leftmost first. The rightmost is the subject.
     pub compounds: Vec<Compound>,
@@ -1240,12 +1241,17 @@ pub fn matches_originating<E: Element>(
 /// where `:scope` sits: a `:not()` nested inside a `:has()` argument starts
 /// again with no scope, because its own subject is the element it is testing.
 #[derive(Clone, Copy)]
-struct Scope {
+pub(crate) struct Scope {
     at: usize,
     combinator: Combinator,
 }
 
-fn match_from<E: Element>(
+/// Whether the selector up to `compound` matches the element at `index`.
+///
+/// In a document that is given in parts ([`crate::part`]) the element before one can be
+/// gone, which says what it was, or be still to come, where that is before an element
+/// that every part has: after a list of others that is not all there.
+pub(crate) fn match_from<E: Element>(
     selector: &Selector,
     compound: usize,
     elements: &[E],
@@ -1272,10 +1278,20 @@ fn match_from<E: Element>(
             match_from(selector, compound - 1, elements, parent, scope, budget)
         }
         Combinator::NextSibling => {
+            let left = compound - 1;
+            let still = || part::still_to_come(index, "+");
+            if let Some(passed) = element.passed() {
+                let is_match = passed.last_matches(selector, left);
+                return is_match.filter(|_| scope.is_none()).ok_or_else(still);
+            }
             let Some(previous) = element.previous_sibling() else {
                 return Ok(false);
             };
-            match_from(selector, compound - 1, elements, previous, scope, budget)
+            if is_after_a_list(elements, index, previous) {
+                let each = matches_each(selector, left, elements, previous, scope, budget)?;
+                return each.ok_or_else(still);
+            }
+            match_from(selector, left, elements, previous, scope, budget)
         }
         Combinator::Descendant => {
             let mut at = element.parent();
@@ -1288,16 +1304,51 @@ fn match_from<E: Element>(
             Ok(false)
         }
         Combinator::SubsequentSibling => {
-            let mut at = element.previous_sibling();
-            while let Some(sibling) = at {
-                if match_from(selector, compound - 1, elements, sibling, scope, budget)? {
-                    return Ok(true);
+            let left = compound - 1;
+            let still = || part::still_to_come(index, "~");
+            let is_member = element.listed().is_member();
+            // What the elements of a list say that this one comes after: all the same, or
+            // it is not known.
+            let mut each = None;
+            let mut at = index;
+            loop {
+                if let Some(passed) = elements[at].passed().filter(|_| is_member) {
+                    let is_match = passed.any_matches(selector, left);
+                    if is_match.filter(|_| scope.is_none()).ok_or_else(still)? {
+                        return Ok(true);
+                    }
                 }
-                at = elements[sibling].previous_sibling();
+                let Some(sibling) = elements[at].previous_sibling() else {
+                    break;
+                };
+                at = sibling;
+                if !is_after_a_list(elements, index, sibling) {
+                    if match_from(selector, left, elements, sibling, scope, budget)? {
+                        return Ok(true);
+                    }
+                    continue;
+                }
+                budget.spend_match()?;
+                if each.is_none() {
+                    let one = matches_each(selector, left, elements, sibling, scope, budget)?;
+                    if one == Some(true) {
+                        return Ok(true);
+                    }
+                    each = Some(one);
+                }
             }
-            Ok(false)
+            match each {
+                Some(None) => Err(still()),
+                _ => Ok(false),
+            }
         }
     }
+}
+
+/// Whether the element at `index` is after a list that is given in parts, `sibling` being
+/// one of that.
+fn is_after_a_list<E: Element>(elements: &[E], index: usize, sibling: usize) -> bool {
+    !elements[index].listed().is_member() && elements[sibling].listed().is_member()
 }
 
 /// Is `index` in the stated relation to the `:scope` element?
@@ -1315,7 +1366,9 @@ fn related<E: Element>(
     let element = &elements[index];
     Ok(match scope.combinator {
         Combinator::Child => element.parent() == Some(scope.at),
-        Combinator::NextSibling => element.previous_sibling() == Some(scope.at),
+        Combinator::NextSibling => {
+            element.previous_sibling() == Some(scope.at) && element.passed().is_none()
+        }
         Combinator::Descendant => {
             let mut at = element.parent();
             loop {
@@ -1383,12 +1436,13 @@ fn matches_pseudo_class<E: Element>(
     budget: &mut Budget,
 ) -> Result<bool, Refusal> {
     let element = &elements[index];
+    let of_type = Counted::OfType(element.local_name());
     Ok(match class {
         PseudoClass::Root => element.parent().is_none(),
-        PseudoClass::FirstChild => element.previous_sibling().is_none(),
-        PseudoClass::LastChild => element.next_sibling().is_none(),
+        PseudoClass::FirstChild => is_first(element),
+        PseudoClass::LastChild => is_last(elements, index, &Counted::All, budget)?,
         PseudoClass::OnlyChild => {
-            element.previous_sibling().is_none() && element.next_sibling().is_none()
+            is_first(element) && is_last(elements, index, &Counted::All, budget)?
         }
         // §6.6.3, and the one structural pseudo-class the tree here cannot
         // answer: an element's children are not links this trait carries, and
@@ -1399,29 +1453,35 @@ fn matches_pseudo_class<E: Element>(
         // local name: this build has no namespace syntax in selectors, so a
         // type selector already compares local names and `:first-of-type`
         // agreeing with it is the only self-consistent reading.
-        PseudoClass::FirstOfType => position_of_type(elements, index, false, budget)? == 1,
-        PseudoClass::LastOfType => position_of_type(elements, index, true, budget)? == 1,
+        PseudoClass::FirstOfType => position(elements, index, &of_type, false, budget)? == 1,
+        PseudoClass::LastOfType => is_last(elements, index, &of_type, budget)?,
         PseudoClass::OnlyOfType => {
-            position_of_type(elements, index, false, budget)? == 1
-                && position_of_type(elements, index, true, budget)? == 1
+            position(elements, index, &of_type, false, budget)? == 1
+                && is_last(elements, index, &of_type, budget)?
         }
-        PseudoClass::NthChild(nth) => nth.contains(position(elements, index, false, budget)?),
-        PseudoClass::NthLastChild(nth) => nth.contains(position(elements, index, true, budget)?),
+        PseudoClass::NthChild(nth) => {
+            nth.contains(position(elements, index, &Counted::All, false, budget)?)
+        }
+        PseudoClass::NthLastChild(nth) => {
+            nth.contains(position(elements, index, &Counted::All, true, budget)?)
+        }
         // §14.4.1: the element must match `S` itself — a hidden row is at no
         // position among the shown ones — and only `S`'s matches are counted.
         PseudoClass::NthChildOf(nth, list) => {
+            let of = Counted::Of(list);
             matches_any(list, elements, index, budget)?
-                && nth.contains(position_among(list, elements, index, false, budget)?)
+                && nth.contains(position(elements, index, &of, false, budget)?)
         }
         PseudoClass::NthLastChildOf(nth, list) => {
+            let of = Counted::Of(list);
             matches_any(list, elements, index, budget)?
-                && nth.contains(position_among(list, elements, index, true, budget)?)
+                && nth.contains(position(elements, index, &of, true, budget)?)
         }
         PseudoClass::NthOfType(nth) => {
-            nth.contains(position_of_type(elements, index, false, budget)?)
+            nth.contains(position(elements, index, &of_type, false, budget)?)
         }
         PseudoClass::NthLastOfType(nth) => {
-            nth.contains(position_of_type(elements, index, true, budget)?)
+            nth.contains(position(elements, index, &of_type, true, budget)?)
         }
         // §6.5.1: the element's language is the nearest one an ancestor
         // declares, which is a walk this crate can do because the tree is
@@ -1490,7 +1550,7 @@ fn matches_pseudo_class<E: Element>(
 }
 
 /// Whether any selector of a list matches the element, `:is()`'s question.
-fn matches_any<E: Element>(
+pub(crate) fn matches_any<E: Element>(
     list: &[Selector],
     elements: &[E],
     index: usize,
@@ -1514,87 +1574,159 @@ fn matches_any<E: Element>(
     Ok(false)
 }
 
-/// The one-based position of an element among the siblings a selector list
-/// matches, from either end — each sibling tested as `:is()` tests it, and
-/// every test charged as any match is.
-fn position_among<E: Element>(
-    list: &[Selector],
-    elements: &[E],
-    index: usize,
-    from_end: bool,
-    budget: &mut Budget,
-) -> Result<i64, Refusal> {
-    let mut position = 1i64;
-    let step = |at: usize| {
-        if from_end {
-            elements[at].next_sibling()
-        } else {
-            elements[at].previous_sibling()
-        }
-    };
-    let mut at = step(index);
-    while let Some(sibling) = at {
-        budget.spend_match()?;
-        if matches_any(list, elements, sibling, budget)? {
-            position += 1;
-        }
-        at = step(sibling);
-    }
-    Ok(position)
+/// Which siblings of an element are counted to find its position.
+enum Counted<'a> {
+    /// Each of them.
+    All,
+    /// Those of a name, which is what *type* means here.
+    OfType(&'a str),
+    /// Those that a selector list matches, each tested as `:is()` tests it.
+    Of(&'a Vec<Selector>),
 }
 
-/// The one-based position of an element among its siblings, from either end.
+impl Counted<'_> {
+    fn admits<E: Element>(
+        &self,
+        elements: &[E],
+        sibling: usize,
+        budget: &mut Budget,
+    ) -> Result<bool, Refusal> {
+        match self {
+            Counted::All => Ok(true),
+            Counted::OfType(name) => Ok(elements[sibling].local_name() == *name),
+            Counted::Of(list) => matches_any(list, elements, sibling, budget),
+        }
+    }
+
+    /// Whether any element can be admitted of the list that `member` is of.
+    fn may_admit<E: Element>(
+        &self,
+        elements: &[E],
+        member: usize,
+        budget: &mut Budget,
+    ) -> Result<bool, Refusal> {
+        let Counted::Of(list) = self else {
+            return self.admits(elements, member, budget);
+        };
+        for selector in *list {
+            let last = selector.compounds.len() - 1;
+            if matches_each(selector, last, elements, member, None, budget)? != Some(false) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// How many are admitted of those that are gone.
+    fn gone(&self, passed: &Passed) -> Option<i64> {
+        match self {
+            Counted::All => Some(passed.elements),
+            Counted::OfType(name) => Some(passed.of_name(name)),
+            Counted::Of(list) => passed.of_list(list),
+        }
+    }
+
+    /// The pseudo-class that asks for a position among them.
+    fn asked(&self, from_end: bool) -> &'static str {
+        match (self, from_end) {
+            (Counted::All, false) => ":nth-child()",
+            (Counted::All, true) => ":nth-last-child()",
+            (Counted::OfType(_), false) => ":nth-of-type()",
+            (Counted::OfType(_), true) => ":nth-last-of-type()",
+            (Counted::Of(_), false) => ":nth-child(of)",
+            (Counted::Of(_), true) => ":nth-last-child(of)",
+        }
+    }
+}
+
+/// Whether nothing comes before an element among its siblings.
+fn is_first<E: Element>(element: &E) -> bool {
+    element.previous_sibling().is_none() && element.passed().is_none()
+}
+
+/// Whether none of those that are `counted` comes after an element among its siblings.
+///
+/// Of a list that is given in parts, the last that there is so far may be the last of all,
+/// if it is styled again when it is not ([`Listed::Tentative`]).
+fn is_last<E: Element>(
+    elements: &[E],
+    index: usize,
+    counted: &Counted<'_>,
+    budget: &mut Budget,
+) -> Result<bool, Refusal> {
+    let own = elements[index].listed();
+    let still = || match counted {
+        Counted::All => part::still_to_come(index, ":last-child"),
+        _ => part::still_to_come(index, ":last-of-type"),
+    };
+    if own == Listed::Followed {
+        return Err(still());
+    }
+    let mut at = index;
+    while let Some(sibling) = elements[at].next_sibling() {
+        let listed = elements[sibling].listed();
+        let is_known = own != Listed::Settled || !listed.is_member();
+        if is_known && counted.admits(elements, sibling, budget)? {
+            return Ok(false);
+        }
+        if listed == Listed::Followed {
+            return Err(still());
+        }
+        budget.spend_match()?;
+        at = sibling;
+    }
+    match own {
+        Listed::Settled => Err(still()),
+        _ => Ok(true),
+    }
+}
+
+/// One plus the number of siblings before (or after) `index` that are `counted` — §6.6.2
+/// counts **from one**, so an element with no preceding sibling is at position 1 rather
+/// than 0, and an off-by-one here turns every `:nth-child(odd)` into `:nth-child(even)`.
+/// Every sibling is charged, and every test of one as any match is.
 fn position<E: Element>(
     elements: &[E],
     index: usize,
+    counted: &Counted<'_>,
     from_end: bool,
     budget: &mut Budget,
 ) -> Result<i64, Refusal> {
-    count_siblings(elements, index, from_end, budget, |_| true)
-}
-
-/// The same, counting only siblings of the same type.
-fn position_of_type<E: Element>(
-    elements: &[E],
-    index: usize,
-    from_end: bool,
-    budget: &mut Budget,
-) -> Result<i64, Refusal> {
-    let name = elements[index].local_name();
-    count_siblings(elements, index, from_end, budget, |sibling: &E| {
-        sibling.local_name() == name
-    })
-}
-
-/// One plus the number of siblings before (or after) `index` that the
-/// predicate admits — §6.6.2 counts **from one**, so an element with no
-/// preceding sibling is at position 1 rather than 0, and an off-by-one here
-/// turns every `:nth-child(odd)` into `:nth-child(even)`.
-fn count_siblings<E: Element, F: Fn(&E) -> bool>(
-    elements: &[E],
-    index: usize,
-    from_end: bool,
-    budget: &mut Budget,
-    admit: F,
-) -> Result<i64, Refusal> {
-    let mut position = 1i64;
-    let mut at = if from_end {
-        elements[index].next_sibling()
-    } else {
-        elements[index].previous_sibling()
-    };
-    while let Some(sibling) = at {
-        budget.spend_match()?;
-        if admit(&elements[sibling]) {
-            position += 1;
-        }
-        at = if from_end {
-            elements[sibling].next_sibling()
-        } else {
-            elements[sibling].previous_sibling()
-        };
+    let own = elements[index].listed();
+    let still = || part::still_to_come(index, counted.asked(from_end));
+    if from_end && own != Listed::No {
+        return Err(still());
     }
-    Ok(position)
+    let mut position = 1i64;
+    let mut at = index;
+    loop {
+        // Those that are gone are of a list, and of no other than the element's own: one
+        // that it comes after is asked for as a whole.
+        let gone = elements[at]
+            .passed()
+            .filter(|_| !from_end && own.is_member());
+        if let Some(passed) = gone {
+            position += counted.gone(passed).ok_or_else(still)?;
+        }
+        let next = match from_end {
+            true => elements[at].next_sibling(),
+            false => elements[at].previous_sibling(),
+        };
+        let Some(sibling) = next else {
+            return Ok(position);
+        };
+        budget.spend_match()?;
+        if is_after_a_list(elements, index, sibling) {
+            if counted.may_admit(elements, sibling, budget)? {
+                return Err(still());
+            }
+        } else if from_end && elements[sibling].listed() == Listed::Followed {
+            return Err(still());
+        } else {
+            position += i64::from(counted.admits(elements, sibling, budget)?);
+        }
+        at = sibling;
+    }
 }
 
 /// The nearest value an element or one of its ancestors declares.
@@ -1670,16 +1802,38 @@ fn matches_has<E: Element>(
     index: usize,
     budget: &mut Budget,
 ) -> Result<bool, Refusal> {
+    let mut is_known = true;
     for relative in list {
         if relative.selector.pseudo_element.is_some() {
             continue;
         }
+        let is_after = matches!(
+            relative.combinator,
+            Combinator::NextSibling | Combinator::SubsequentSibling
+        );
+        if is_after && elements[index].listed() != Listed::No {
+            is_known = false;
+            continue;
+        }
         let (start, end) = relative_range(elements, index, relative.combinator, budget)?;
+        let mut end = end.min(elements.len());
         let scope = Scope {
             at: index,
             combinator: relative.combinator,
         };
-        for candidate in start..end.min(elements.len()) {
+        let mut candidate = start;
+        while candidate < end {
+            // What is in a list is not all there, and what is after the element that the
+            // list is in is there in the last part alone.
+            let listed = elements[candidate].listed();
+            is_known &= listed == Listed::No;
+            if listed.is_member() {
+                candidate = subtree_end(elements, candidate, budget)?;
+                continue;
+            }
+            if listed == Listed::Followed {
+                end = end.min(subtree_end(elements, candidate, budget)?);
+            }
             if match_from(
                 &relative.selector,
                 relative.selector.compounds.len() - 1,
@@ -1690,9 +1844,13 @@ fn matches_has<E: Element>(
             )? {
                 return Ok(true);
             }
+            candidate += 1;
         }
     }
-    Ok(false)
+    match is_known {
+        true => Ok(false),
+        false => Err(part::still_to_come(index, ":has()")),
+    }
 }
 
 /// The half-open range of indices a relative selector's subject can occupy.

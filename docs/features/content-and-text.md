@@ -3700,10 +3700,23 @@ open** is a content item of that element: its `/K` gains an `/OBJR`
 element named by `tagged_keyed`'s key, on any page and whether it is open
 or not, for a layout that measures link rectangles after drawing. A link
 outside every element is written in no structure; one `finish` does not
-write — a dangling named destination — leaves no `/OBJR` and takes no key.
+write — a dangling named destination — leaves no `/OBJR` and takes no key,
+and `Tag::unlinked(kind)` says what an element is written as that has no
+annotation in the end, for a `Link` whose target may yet turn out not to be
+there.
+`DocumentBuilder::end_elements(keys)` says that the elements with these keys
+have all they will have, and so has every one under them. A document that goes
+to a sink ([creation](creation.md), *A document written as it is built*) writes
+them then, each once it is known of its links whether they lead anywhere, and
+holds no more of them than their numbers, so that a tagged document of any
+length need not be held; and whether or not it goes to one, a page that opens
+such a key after that opens another element, and what comes later to the
+element around it reads after it
+(`tinker-pdf-cos`'s `build/structure.rs` has the tests).
 `Tag::id(bytes)` writes `/ID` and the root's `/IDTree` (14.7.2 Table
-322); an identifier is one element's, so the first in reading order keeps it
-and `DocumentBuilder::duplicate_element_ids()` names the rest before
+322); an identifier is one element's, so the first in reading order keeps it,
+or one that was ended with it before that came, and
+`DocumentBuilder::duplicate_element_ids()` names the rest before
 `finish`. `Tag::table(TableAttributes)` writes an attribute object owned by
 `/Table` (14.8.5.7): `/Headers` (identifiers of the header cells that head a
 cell), `/Scope` (`TableScope::Row`, `Column`, `Both`), `/Summary`, and the

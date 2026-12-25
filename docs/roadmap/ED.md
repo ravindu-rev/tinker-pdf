@@ -173,7 +173,7 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-44.7 | measure | A 10 000-row table streamed through the layout API onto ED-38's streaming writer, its peak memory held in an MS-05 band. | `crates/tinker-pdf/src/layout_api.rs`, `crates/tinker-pdf/tests/layout_api.rs` | The 10 000-row table's peak lies in the same committed MS-05 band as a 1 000-row table's. | ED-44.4, ED-38.3, MS-05 |
+| ED-44.7b | measure | Read the peaks of `peak_memory.rs`'s two tables that are given their rows one at a time, `table-1000` and `table-10000`, and hold them: two local Linux runs of `cargo test --release -p tinker-pdf --test peak_memory -- --ignored` in each build, each case's figure the larger of two runs within 2 % of each other, committed in place of `unheld` and held at 2 % in `peak_memory.tsv`, the longer one's figure in the band of the shorter one's. *Note:* ED-44.7a landed the cases unmeasured, and the relation every run holds between the two (`over_a_page_count`). The owner moved the long proofs, the peak-memory runs among them, after the list (MS-25.2b). | `crates/tinker-pdf/tests/peak_memory.tsv`, `crates/tinker-pdf/tests/peak_memory.rs`, `docs/verification.md` | The 10 000-row table's peak lies in the same committed MS-05 band as a 1 000-row table's. | MS-05 |
 
 ## ED-49 — Vector barcodes
 

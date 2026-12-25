@@ -30,6 +30,7 @@ use super::formula;
 use super::paint::{
     artifact_or_run, draw_replaced, opens_right_to_left, picture_at, Effects, Fonts, Frame, OnPage,
 };
+use super::parts::Numbers;
 use super::xhtml::{html_integer, Child, Dom, Node};
 
 /// The bit that tells a `/Formula`'s key from its `math` element's: above any
@@ -58,9 +59,12 @@ pub(crate) struct Tagging<'a> {
     /// structure element's `/ID` is unique in the **document** (14.7.2), and
     /// two chapters may both say `id="h1"`.
     pub path: &'a str,
-    /// Every table cell carrying an `id` that is written, by that id. See
-    /// [`table_cells`].
-    pub cells: &'a BTreeMap<String, usize>,
+    /// What its elements are numbered by where the document has more of them
+    /// than its tree ([`super::parts`]).
+    pub numbers: Numbers,
+    /// The number of every table cell carrying an `id` that is written, by that
+    /// id. See [`table_cells`].
+    pub cells: &'a BTreeMap<String, u64>,
     /// The element names written as themselves and role-mapped. See
     /// [`register_roles`].
     pub roles: &'a BTreeSet<String>,
@@ -74,16 +78,41 @@ pub(crate) struct Tagging<'a> {
     /// The direction each element declares, `true` for right to left. See
     /// [`writing_modes`].
     pub modes: &'a BTreeMap<usize, bool>,
+    /// The direction that all paragraphs of an element have so far, for one
+    /// that is to be given more: it may declare it in the end and may not.
+    pub undecided: &'a BTreeMap<usize, bool>,
+}
+
+/// What the runs of an element say of the direction it is written in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Directions {
+    /// Whether one of them holds a right-to-left character.
+    rtl: bool,
+    /// The one direction of all their paragraphs, `true` for right to left,
+    /// where they agree on one.
+    pub one: Option<bool>,
+}
+
+impl Directions {
+    /// What these say with the runs of `more` among them.
+    pub(crate) fn join(&mut self, more: Directions) {
+        self.rtl |= more.rtl;
+        if self.one != more.one {
+            self.one = None;
+        }
+    }
+
+    /// The direction that the element declares ([`writing_modes`]).
+    pub(crate) fn declared(&self) -> Option<bool> {
+        self.one.filter(|_| self.rtl)
+    }
 }
 
 /// The direction each element of a content document declares as its
 /// `/WritingMode` (ISO 32000-2 §14.8.5.4.2), `true` for right to left: its
 /// paragraph's, for an element a painted run under which holds a
 /// right-to-left character and every painted run under which is set in a
-/// paragraph of that one direction (`TextRun::paragraph_rtl`, or the base
-/// P2 and P3 found where the container leaves it to them, `bases`, by
-/// paragraph). Decided over every page of the content document, so the
-/// halves of an element on two pages declare alike.
+/// paragraph of that one direction ([`directions`]).
 ///
 /// **One direction or none.** A declaration reaches every character drawn
 /// in the element's sequences and in its descendants' that declare none, and
@@ -93,18 +122,23 @@ pub(crate) struct Tagging<'a> {
 /// so whatever reaches a run is its own paragraph's direction. An element
 /// holding no right-to-left character declares nothing either, and a
 /// content document with none is written as before, byte for byte.
-pub(crate) fn writing_modes(
+pub(crate) fn writing_modes(directions: &BTreeMap<usize, Directions>) -> BTreeMap<usize, bool> {
+    let declared = directions.iter();
+    let declared = declared.filter_map(|(element, of)| Some((*element, of.declared()?)));
+    crate::sort::map(declared)
+}
+
+/// What the runs of each element of a content document say of its direction, by
+/// their paragraphs' (`TextRun::paragraph_rtl`, or the base P2 and P3 found
+/// where the container leaves it to them, `bases`, by paragraph). Asked of every
+/// page of the content document, so the halves of an element on two pages declare
+/// alike.
+pub(crate) fn directions(
     dom: &Dom,
     pages: &[LayoutPage],
     bases: &BTreeMap<usize, bool>,
-) -> BTreeMap<usize, bool> {
-    /// What an element's runs say: whether one holds a right-to-left
-    /// character, and their paragraphs' one direction, where they agree.
-    struct Seen {
-        rtl: bool,
-        direction: Option<bool>,
-    }
-    let mut seen: BTreeMap<usize, Seen> = BTreeMap::new();
+) -> BTreeMap<usize, Directions> {
+    let mut seen: BTreeMap<usize, Directions> = BTreeMap::new();
     for run in pages
         .iter()
         .flat_map(|page| &page.runs)
@@ -113,20 +147,15 @@ pub(crate) fn writing_modes(
         let direction = run
             .paragraph_rtl
             .or_else(|| bases.get(&run.paragraph).copied());
-        let rtl = run.text.chars().any(opens_right_to_left);
+        let of = Directions {
+            rtl: run.text.chars().any(opens_right_to_left),
+            one: direction,
+        };
         for element in ancestry(dom, run.anchor) {
-            let at = seen.entry(element).or_insert(Seen { rtl, direction });
-            at.rtl |= rtl;
-            if at.direction != direction {
-                at.direction = None;
-            }
+            seen.entry(element).or_insert(of).join(of);
         }
     }
-    crate::sort::map(
-        seen.into_iter()
-            .filter(|(_, at)| at.rtl)
-            .filter_map(|(element, at)| at.direction.map(|rtl| (element, rtl))),
-    )
+    seen
 }
 
 /// The elements of a content document that are **written**, not merely there.
@@ -171,25 +200,29 @@ pub(crate) fn written(
     drawn
 }
 
-/// Every `<th>` and `<td>` of a content document that carries an `id` **and
-/// is [`written`]**, by that id, the first such cell winning where a
-/// document repeats one — which is the set a cell's `headers` may name and the
-/// cells that are written with an `/ID`. A `/Headers` entry that names any
-/// other would be an identifier no element has (Table 349).
-pub(crate) fn table_cells(dom: &Dom, written: &BTreeSet<usize>) -> BTreeMap<String, usize> {
-    let mut out = BTreeMap::new();
-    for &at in written {
+/// Adds to `cells`, by its `id`, the number of every `<th>` and `<td>` of a
+/// content document that carries one **and is [`written`]**, the first such cell
+/// winning where a document repeats one — which is the set a cell's `headers` may
+/// name and the cells that are written with an `/ID`. A `/Headers` entry that
+/// names any other would be an identifier no element has (Table 349).
+pub(crate) fn table_cells(
+    dom: &Dom,
+    written: impl IntoIterator<Item = usize>,
+    numbers: &Numbers,
+    cells: &mut BTreeMap<String, u64>,
+) {
+    for at in written {
         let Some(node) = dom.nodes.get(at) else {
             continue;
         };
         if !node.is_html() || !matches!(node.name.as_str(), "th" | "td") {
             continue;
         }
-        if let Some(id) = node.id.as_deref().filter(|id| !id.is_empty()) {
-            out.entry(id.to_string()).or_insert(at);
+        let id = node.id.as_deref().filter(|id| !id.is_empty());
+        if let Some(id) = id.filter(|id| !cells.contains_key(*id)) {
+            cells.insert(id.to_owned(), numbers.of(at));
         }
     }
-    out
 }
 
 /// Whether a link rectangle is one `PageBuilder::link_for` will write: finite,
@@ -243,7 +276,7 @@ impl Tagging<'_> {
     /// The key of an element: what makes its halves on two pages one element,
     /// and what a link annotation names its `/Link` by.
     pub(crate) fn key(&self, element: usize) -> u64 {
-        self.chapter.saturating_add(element as u64)
+        self.chapter.saturating_add(self.numbers.of(element))
     }
 
     /// A run's reading position, **doubled**, so that a picture can be given
@@ -293,17 +326,18 @@ impl Tagging<'_> {
             };
         }
         let name = node.map_or("", |node| node.name.as_str());
-        // An `<a>` holding an annotation is a `/Link`; one holding none — no
-        // `href`, or one this build could not resolve — is what any other
-        // inline element is.
-        let kind = if self.links.contains(&element) {
-            "Link"
-        } else if self.roles.contains(name) {
-            name
-        } else {
-            structure_type(name)
+        let kind = match self.roles.contains(name) {
+            true => name,
+            false => structure_type(name),
         };
-        let tag = Tag::new(kind.as_bytes()).keyed(self.key(element), order);
+        // An `<a>` holding an annotation is a `/Link`; one holding none — no
+        // `href`, one this build could not resolve, or one to a place that never
+        // comes — is what any other inline element is.
+        let tag = match self.links.contains(&element) {
+            true => Tag::new(b"Link").unlinked(kind.as_bytes()),
+            false => Tag::new(kind.as_bytes()),
+        };
+        let tag = tag.keyed(self.key(element), order);
         self.list(self.table(self.said(tag, element, level), element), element)
     }
 
@@ -367,18 +401,22 @@ impl Tagging<'_> {
     }
 
     /// The direction the reader finds declared for `run`'s characters, `true`
-    /// for right to left: the first element of its chain, from its own
-    /// outwards, that declares one ([`writing_modes`]), as the reader
-    /// inherits a `/WritingMode` along `/P`. `None` for a run no element
-    /// holds, an artifact, or one whose every element declares nothing.
-    pub(crate) fn declared(&self, run: &TextRun) -> Option<bool> {
+    /// for right to left, and whether it is certain that it does: that of the
+    /// first element of its chain, from its own outwards, that declares one
+    /// ([`Directions::declared`]), as the reader inherits a `/WritingMode` along
+    /// `/P`. `None` for a run no element holds, an artifact, or one whose every
+    /// element declares nothing.
+    pub(crate) fn declared(&self, run: &TextRun) -> Option<(bool, bool)> {
         if run.generated {
             return None;
         }
         ancestry(self.dom, run.anchor)
             .iter()
             .rev()
-            .find_map(|element| self.modes.get(element).copied())
+            .find_map(|element| {
+                let decided = self.modes.get(element).map(|rtl| (*rtl, true));
+                decided.or_else(|| self.undecided.get(element).map(|rtl| (*rtl, false)))
+            })
     }
 
     /// The table cell the reader finds `run`'s characters in, the nearest
@@ -414,7 +452,7 @@ impl Tagging<'_> {
             }
             "th" | "td" => {
                 if let Some(id) = node.id.as_deref() {
-                    if self.cells.get(id) == Some(&element) {
+                    if self.cells.get(id) == Some(&self.numbers.of(element)) {
                         tag = tag.id(self.qualified(id).as_bytes());
                     }
                 }
@@ -569,12 +607,11 @@ fn well_formed_language(dom: &Dom, element: usize) -> Option<&str> {
     declared_language(dom, element).filter(|language| is_language_tag(language))
 }
 
-/// How many elements of a content document declare a language that is not
+/// The elements of a content document that declare a language that is not
 /// shaped like a language tag, and so are written with no `/Lang`.
-pub(crate) fn malformed_language_tags(dom: &Dom) -> usize {
+pub(crate) fn malformed_language_tags(dom: &Dom) -> impl Iterator<Item = usize> + '_ {
     (0..dom.nodes.len())
         .filter(|at| declared_language(dom, *at).is_some_and(|tag| !is_language_tag(tag)))
-        .count()
 }
 
 /// The element chain a run sits under, outermost first.
@@ -988,7 +1025,17 @@ fn open_around(
 /// white space, and the ancestor's runs, taken in order, use them up. White
 /// space is left out of the count because collapsing it is the one thing the
 /// layout does to text that changes its length.
-pub(crate) fn figure_orders(dom: &Dom, pages: &[LayoutPage]) -> Figures {
+///
+/// A picture looks at its ancestors alone, and never goes through the runs: a
+/// table may have one in each of its rows. What the tree has no more, before the
+/// element `gone` says, read until the place it says.
+pub(crate) fn figure_orders(dom: &Dom, pages: &[LayoutPage], gone: (usize, u64)) -> Figures {
+    let drawn = pages.iter().flat_map(|page| page.replaced.iter());
+    let drawn = drawn.filter_map(|fragment| fragment.anchor);
+    let pictures = crate::sort::set(drawn.filter(|at| (*at as usize) < dom.nodes.len()));
+    if pictures.is_empty() {
+        return Figures::default();
+    }
     let mut runs: Vec<&TextRun> = pages
         .iter()
         .flat_map(|page| page.runs.iter())
@@ -996,55 +1043,58 @@ pub(crate) fn figure_orders(dom: &Dom, pages: &[LayoutPage]) -> Figures {
         .collect();
     crate::sort::by_key(&mut runs, |run| run.order);
 
-    let mut out = BTreeMap::new();
-    for fragment in pages.iter().flat_map(|page| page.replaced.iter()) {
-        let Some(anchor) = fragment.anchor else {
-            continue;
-        };
-        let picture = anchor as usize;
-        if picture >= dom.nodes.len() || out.contains_key(&anchor) {
-            continue;
+    // Of each element's own runs, in order: how many characters that are not white
+    // space there are to the end of it, and where it reads.
+    let mut own: BTreeMap<usize, Vec<(usize, u64)>> = BTreeMap::new();
+    let mut last = vec![0u64; dom.nodes.len()];
+    for run in &runs {
+        let element = run.anchor.map_or(usize::MAX, |anchor| anchor as usize);
+        let order = run.order as u64;
+        let own = own.entry(element).or_default();
+        let before = own.last().map_or(0, |(count, _)| *count);
+        own.push((before + solid(&run.text), order));
+        if let Some(last) = last.get_mut(element) {
+            *last = order;
         }
-        // Each ancestor, with how many non-white-space characters of its own
-        // text come before the child on the path to the picture.
-        let mut before: BTreeMap<usize, usize> = BTreeMap::new();
-        let mut child = picture;
-        while let Some(parent) = dom.nodes[child].parent {
-            let mut count = 0usize;
-            if let Some(node) = dom.nodes.get(parent) {
-                for kid in &node.children {
-                    match kid {
-                        super::xhtml::Child::Element(at) if *at == child => break,
-                        super::xhtml::Child::Text(text) => {
-                            count += text.chars().filter(|c| !c.is_whitespace()).count();
-                        }
-                        super::xhtml::Child::Element(_) => {}
+    }
+    let last = Greatest::of(&last);
+    // How many such characters of the text that its parent has itself are before each
+    // element.
+    let mut before = vec![0usize; dom.nodes.len()];
+    for node in &dom.nodes {
+        let mut count = 0usize;
+        for child in &node.children {
+            match child {
+                Child::Text(text) => count += solid(text),
+                Child::Element(at) => {
+                    if let Some(before) = before.get_mut(*at) {
+                        *before = count;
                     }
                 }
             }
-            before.insert(parent, count);
-            child = parent;
         }
+    }
 
-        let mut used: BTreeMap<usize, usize> = BTreeMap::new();
-        let mut last = 0u64;
-        for run in &runs {
-            let Some(element) = run.anchor.map(|anchor| anchor as usize) else {
-                continue;
-            };
-            let precedes = match before.get(&element) {
-                Some(budget) => {
-                    let total = used.entry(element).or_insert(0);
-                    *total += run.text.chars().filter(|c| !c.is_whitespace()).count();
-                    *total <= *budget
-                }
-                None => element < picture,
-            };
-            if precedes {
-                last = last.max(run.order as u64);
-            }
+    let mut out = BTreeMap::new();
+    for anchor in pictures {
+        let mut at = anchor as usize;
+        // What is before the picture, from the last of it to the first: all that is
+        // between two of its ancestors, and of what each of those has itself as much as
+        // is before the one that the picture is in.
+        let mut order = match at < gone.0 {
+            true => 0,
+            false => gone.1,
+        };
+        while let Some(parent) = dom.nodes.get(at).and_then(|node| node.parent) {
+            order = order.max(last.within(parent + 1..at));
+            let own = own.get(&parent).map_or(&[][..], Vec::as_slice);
+            let count = own.partition_point(|(count, _)| *count <= before[at]);
+            let own = count.checked_sub(1).and_then(|last| own.get(last));
+            order = order.max(own.map_or(0, |(_, order)| *order));
+            at = parent;
         }
-        out.insert(anchor, last.saturating_mul(2).saturating_add(1));
+        order = order.max(last.within(0..at));
+        out.insert(anchor, order.saturating_mul(2).saturating_add(1));
     }
     let mut by_order: Vec<(u64, u32)> = out
         .iter()
@@ -1057,6 +1107,50 @@ pub(crate) fn figure_orders(dom: &Dom, pages: &[LayoutPage]) -> Figures {
     }
 }
 
+/// How many characters of `text` are not white space.
+fn solid(text: &str) -> usize {
+    text.chars().filter(|c| !c.is_whitespace()).count()
+}
+
+/// The greatest of any run of some numbers, found in as many steps as the count of them
+/// has digits.
+struct Greatest {
+    /// The numbers from the middle on, and before them the greater of each two.
+    of: Vec<u64>,
+}
+
+impl Greatest {
+    fn of(numbers: &[u64]) -> Greatest {
+        let count = numbers.len();
+        let mut of = vec![0; count];
+        of.extend(numbers);
+        for at in (1..count).rev() {
+            of[at] = of[2 * at].max(of[2 * at + 1]);
+        }
+        Greatest { of }
+    }
+
+    /// The greatest of those at `range`, and 0 of none.
+    fn within(&self, range: std::ops::Range<usize>) -> u64 {
+        let count = self.of.len() / 2;
+        let (mut from, mut to) = (range.start + count, range.end.min(count) + count);
+        let mut greatest = 0;
+        while from < to {
+            if from % 2 == 1 {
+                greatest = greatest.max(self.of[from]);
+                from += 1;
+            }
+            if to % 2 == 1 {
+                to -= 1;
+                greatest = greatest.max(self.of[to]);
+            }
+            from /= 2;
+            to /= 2;
+        }
+        greatest
+    }
+}
+
 /// What [`register_roles`] registered of a content document's names.
 #[derive(Default)]
 pub(crate) struct Roles {
@@ -1064,17 +1158,17 @@ pub(crate) struct Roles {
     pub named: BTreeSet<String>,
     /// The namespace its formulas' elements are written in.
     pub mathml: Option<NamespaceId>,
-    /// How many names a full role map refused.
-    pub unmapped: usize,
+    /// The names a full role map refused.
+    pub unmapped: BTreeSet<String>,
 }
 
 /// Registers a `/RoleMap` entry (14.7.3) for the name of each of `elements`,
 /// what of a content document is [`written`], whose standard type is not its
 /// own spelling, and returns the names it registered — the ones
-/// [`Tagging::tag`] then writes as themselves — and how many it could not,
+/// [`Tagging::tag`] then writes as themselves — and those it could not,
 /// because the document's role map was full (`DocumentBuilder::map_role` stops at the entries one dictionary
 /// can carry to this engine's reader). Those are written as their standard
-/// type, the way a refused standard name is, and are counted so the caller
+/// type, the way a refused standard name is, and are given back so the caller
 /// can say so.
 ///
 /// **The XHTML name is kept and its meaning stated**, rather than the name
@@ -1098,7 +1192,7 @@ pub(crate) fn register_roles(
     elements: &BTreeSet<usize>,
 ) -> Roles {
     let mut out = BTreeSet::new();
-    let mut unmapped: BTreeSet<&str> = BTreeSet::new();
+    let mut unmapped: BTreeSet<String> = BTreeSet::new();
     let namespaces = dom.has_formula().then(|| {
         (
             builder.add_namespace(MATHML_NAMESPACE),
@@ -1114,14 +1208,11 @@ pub(crate) fn register_roles(
                 && !node.name.is_empty()
                 && !builder.map_role_in(mathml, node.name.as_bytes(), b"Span", standard)
             {
-                unmapped.insert(node.name.as_str());
+                unmapped.insert(node.name.clone());
             }
             continue;
         }
-        if !elements.contains(&at)
-            || out.contains(&node.name)
-            || unmapped.contains(node.name.as_str())
-        {
+        if !elements.contains(&at) || out.contains(&node.name) || unmapped.contains(&node.name) {
             continue;
         }
         let standard = structure_type(&node.name);
@@ -1135,13 +1226,13 @@ pub(crate) fn register_roles(
             // standard type, it is always mapped to the same standard type,
             // and a standard type is never mapped onwards, so no loop. What
             // is left is a full map.
-            unmapped.insert(node.name.as_str());
+            unmapped.insert(node.name.clone());
         }
     }
     Roles {
         named: out,
         mathml,
-        unmapped: unmapped.len(),
+        unmapped,
     }
 }
 
@@ -1194,5 +1285,170 @@ pub(crate) fn structure_type(name: &str) -> &'static str {
         // because the alternative is inventing a type from a class attribute.
         "div" | "body" | "html" | "form" | "fieldset" => "Div",
         _ => "Span",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::epub::xhtml;
+    use tinker_pdf_layout::Page;
+
+    /// Where each picture reads as [`figure_orders`] says it, found by asking it of every
+    /// run.
+    fn asked_of_each(dom: &Dom, runs: &[TextRun], picture: usize) -> u64 {
+        let mut before: BTreeMap<usize, usize> = BTreeMap::new();
+        let mut child = picture;
+        while let Some(parent) = dom.nodes[child].parent {
+            let kids = dom.nodes[parent].children.iter();
+            let kids = kids.take_while(|kid| **kid != Child::Element(child));
+            let text = kids.map(|kid| match kid {
+                Child::Text(text) => solid(text),
+                Child::Element(_) => 0,
+            });
+            before.insert(parent, text.sum());
+            child = parent;
+        }
+        let mut used: BTreeMap<usize, usize> = BTreeMap::new();
+        let precedes = |run: &&TextRun| {
+            let element = run.anchor.expect("each has one") as usize;
+            match before.get(&element) {
+                Some(budget) => {
+                    let used = used.entry(element).or_insert(0);
+                    *used += solid(&run.text);
+                    *used <= *budget
+                }
+                None => element < picture,
+            }
+        };
+        let last = runs.iter().filter(precedes).map(|run| run.order).max();
+        last.unwrap_or(0) as u64 * 2 + 1
+    }
+
+    /// **A picture reads after the text before it and before the text after it**, however
+    /// deep it is and whatever is beside it: what its ancestors say of that is what every
+    /// run says of it. A run for each word, so that the text beside a picture is some runs
+    /// before it and some after it; some words are drawn in no run, as hidden ones are.
+    #[test]
+    fn a_picture_reads_where_every_run_says() {
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = |below: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % below
+        };
+        let mut seen = 0;
+        for _ in 0..200 {
+            let mut markup = String::from("<body>");
+            let mut open = 0;
+            for _ in 0..40 {
+                match next(6) {
+                    0 if open < 6 => {
+                        markup.push_str("<div>");
+                        open += 1;
+                    }
+                    1 if open > 0 => {
+                        markup.push_str("</div>");
+                        open -= 1;
+                    }
+                    2 | 3 => markup.push_str("<img/>"),
+                    _ => markup.push_str(" word and\u{a0}another "),
+                }
+            }
+            markup.push_str(&"</div>".repeat(open));
+            markup.push_str("</body>");
+            let limits = tinker_pdf_xml::Limits::default();
+            let dom = xhtml::read(markup.as_bytes(), &limits).expect("it is well-formed");
+            let (mut page, mut order) = (Page::default(), 0);
+            let mut walk = vec![Child::Element(0)];
+            let mut within = vec![0];
+            while let Some(child) = walk.pop() {
+                let around = within.pop().expect("one for each");
+                match child {
+                    Child::Text(text) => {
+                        for word in text.split_whitespace() {
+                            order += 1 + next(3) as usize;
+                            let run = TextRun {
+                                text: word.to_owned(),
+                                anchor: Some(around),
+                                order,
+                                ..run()
+                            };
+                            if next(5) > 0 {
+                                page.runs.push(run);
+                            }
+                        }
+                    }
+                    Child::Element(at) => {
+                        let node = &dom.nodes[at];
+                        let at = at as u32;
+                        if node.name == "img" {
+                            page.replaced.push(ReplacedFragment {
+                                anchor: Some(at),
+                                x: 0.0,
+                                y: 0.0,
+                                width: 1.0,
+                                height: 1.0,
+                            });
+                        }
+                        for child in node.children.iter().rev() {
+                            walk.push(child.clone());
+                            within.push(at);
+                        }
+                    }
+                }
+            }
+            let runs = page.runs.clone();
+            let found = figure_orders(&dom, std::slice::from_ref(&page), (0, 0));
+            for (anchor, order) in &found.by_anchor {
+                let expected = asked_of_each(&dom, &runs, *anchor as usize);
+                assert_eq!(*order, expected, "{anchor} of {markup}");
+            }
+            assert_eq!(found.by_anchor.len(), page.replaced.len());
+            seen += page.replaced.len();
+        }
+        assert!(seen > 1000, "{seen} pictures are too few to say so");
+    }
+
+    /// A run that says nothing of itself.
+    fn run() -> TextRun {
+        use tinker_pdf_css::property::{
+            Color, FontKerning, FontOpticalSizing, FontStyle, FontVariant,
+        };
+        TextRun {
+            x: 0.0,
+            y: 0.0,
+            width: 0.0,
+            text: String::new(),
+            font_size: 12.0,
+            families: Vec::new(),
+            weight: 400,
+            style: FontStyle::Normal,
+            variant: FontVariant::Normal,
+            kerning: FontKerning::Auto,
+            features: Vec::new(),
+            variations: Vec::new(),
+            optical_sizing: FontOpticalSizing::Auto,
+            language: None,
+            paragraph_rtl: Some(false),
+            paragraph: 0,
+            embeddings: Default::default(),
+            bidi_level: None,
+            bidi_gap: None,
+            bidi_line_rtl: false,
+            hyphenated: false,
+            color: Color::BLACK,
+            decorations: Default::default(),
+            painted: true,
+            rise: 0.0,
+            letter_spacing: 0.0,
+            word_spacing: 0.0,
+            justified: None,
+            generated: false,
+            anchor: None,
+            order: 1,
+            math: None,
+        }
     }
 }

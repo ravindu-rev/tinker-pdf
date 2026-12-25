@@ -3,16 +3,21 @@
 //! Each element is held to the markup that says the same, written as its author would
 //! write it with its rules in a sheet: the two are one document, to the byte. Two that
 //! are equal may both be wrong, so what a layout is worked out to be by hand is held
-//! beside them.
+//! beside them. A table that is given its rows one at a time is held to the one that has
+//! them all.
 
 mod epub_support;
+mod guard_support;
 mod pagination_support;
 mod render_support;
 mod written_support;
 
+use std::io::Write;
 use std::path::PathBuf;
+use std::sync::mpsc::{channel, Sender};
 
 use epub_support::typeface::Face;
+use guard_support::{held_by, Counting, Held};
 use pagination_support::{chars, content, drawn, lines, report, saved};
 use render_support::ink;
 use tinker_pdf::epub::read::{Resources, Unavailable};
@@ -24,10 +29,13 @@ use tinker_pdf::layout_api::{
     Table, VerticalAlign,
 };
 use tinker_pdf::{
-    ArchiveWarning, Color, Document, DocumentBuilder, FromHtml, HtmlBox, LaidHtml, PageBox,
-    WriteMode,
+    Action, ArchiveWarning, Color, Destination, Document, DocumentBuilder, FromHtml, HtmlBox,
+    LaidHtml, PageBox, WriteMode, WriteOptions,
 };
 use written_support::authored;
+
+#[global_allocator]
+static COUNTING: Counting = Counting;
 
 /// The box on a page that a pair is laid out in as well.
 const PLACE: [f64; 4] = [40.0, 90.0, 260.0, 310.0];
@@ -1591,4 +1599,209 @@ fn a_layout_nested_past_the_depth_keeps_its_text() {
     let text = made.page(0).expect("a page").text().plain_text();
     let words: Vec<&str> = text.split_whitespace().collect();
     assert_eq!(words.join(" "), "a a a in the middle after it");
+}
+
+/// What a document is written to, which sends on whatever comes.
+struct Wire(Sender<Vec<u8>>);
+
+impl Write for Wire {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.send(bytes.to_vec()).expect("it is read");
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// What a page of a document has: what is drawn, its text, and where its links lead.
+fn shown(document: &Document, index: u32) -> (Vec<u8>, String, Vec<String>) {
+    let page = document.page(index).expect("a page");
+    let links = page.links().into_iter().map(|link| match link.target {
+        Some(Action::GoTo(Destination::Explicit {
+            page_index, kind, ..
+        })) => format!("{page_index:?} {kind:?}"),
+        target => format!("{target:?}"),
+    });
+    let text = page.text().plain_text();
+    (drawn(document, index).data, text, links.collect())
+}
+
+/// What each element of a document's structure says of itself, in the order they are read.
+fn tagged(document: &Document) -> Vec<String> {
+    let tree = document.structure().expect("a structure tree");
+    let told = tree.elements().into_iter().map(|element| {
+        let kids = element.kids.len();
+        let (kind, page, alt) = (&element.raw_type, element.page, &element.alt);
+        let text = &element.actual_text;
+        format!(
+            "{kind} {page:?} {alt:?} {text:?} {:?} of {kids}",
+            element.table
+        )
+    });
+    told.collect()
+}
+
+/// **A table that is given its rows one at a time is on the pages that it would be on were
+/// it given all of them**, where its columns are as wide as that says: as much of it as is
+/// laid out at once as that is, with the text over it and under it, a header, a footer and a
+/// caption, cells over rows, groups, breaks and rows that stay together, borders that are one
+/// where they meet, pictures and links.
+#[test]
+fn a_table_given_its_rows_one_at_a_time_is_the_whole_one() {
+    let row = |number: usize| {
+        let seal = Image::new(picture(16, 8))
+            .alt("a seal")
+            .style(Style::new().width(12.0));
+        let next = Span::new("the next").link(&format!("#line-{}", number + 1));
+        let name = format!("line {number}, of an invoice that has so many of them");
+        let row = Row::new([Cell::new(number.to_string())]);
+        let row = match number % 9 {
+            0 => row.cell(Cell::new(name).span(1, 3)),
+            1 | 2 => row,
+            3 => row.cell(Cell::new(name).add(seal)),
+            _ => row.cell(name),
+        };
+        let row = row.cell(next).id(&format!("line-{number}"));
+        match number % 40 {
+            7 => row.style(Style::new().keep_with_next()),
+            23 => row.style(Style::new().background(RED).break_before()),
+            _ => row,
+        }
+    };
+    let table = Table::new()
+        .caption("Every line of it")
+        .columns([
+            Column::of(24.0),
+            Column::new(),
+            Column::of(Length::Percent(25.0)),
+        ])
+        .header(Row::new(["No.", "What", "Then"]))
+        .footer(Row::new(["", "carried over", ""]))
+        .style(Style::new().collapsed_borders().border(Rule::solid(0.75)));
+    let layout = || {
+        let own = Style::new().font_family("Own").font_size(8.0);
+        Layout::new()
+            .title("Every line")
+            .language("en")
+            .font(Font::new("Own", serif("Regular")))
+            .stylesheet(".whole { table-layout: fixed; width: 100%; box-sizing: border-box }")
+            .style(own)
+            .add(Paragraph::heading(1, "An invoice"))
+    };
+    let under = || Paragraph::new("and no more than that").style(Style::new().keep_with_previous());
+    let page = PageBox::new(220.0, 260.0).with_margin(12.0);
+    let group = |rows: std::ops::Range<usize>| {
+        RowGroup::new(rows.map(row)).style(Style::new().keep_together().background(BLUE))
+    };
+
+    let whole = table.clone().rows((1..140).map(row)).group(group(140..146));
+    let whole = whole
+        .group(RowGroup::new((146..220).map(row)))
+        .class("whole");
+    let whole = layout().add(whole).add(under());
+    let (builder, told) = whole.pages(page).expect("it is laid out");
+    let whole = authored("a table with all of its rows", builder.finish());
+
+    let (wire, written) = channel();
+    let builder = DocumentBuilder::new().stream_to(Wire(wire), &WriteOptions::default());
+    let mut builder = builder.expect("nothing is refused");
+    let stream = layout().stream_table(table, page, &mut builder);
+    let mut stream = stream.expect("it is begun");
+    stream.rows((1..140).map(row)).expect("they are rows");
+    stream.group(group(140..146)).expect("they are rows");
+    let mut file: Vec<u8> = written.try_iter().flatten().collect();
+    let boxes = file.windows(9).filter(|at| at == b"/MediaBox").count();
+    assert!(boxes > 3, "{boxes} pages are written before the last rows");
+    let begun = stream.begin_group(RowGroup::new([]));
+    begun.expect("it has nothing in it");
+    stream.rows((146..220).map(row)).expect("they are rows");
+    stream.below(under()).expect("it is under it");
+    let report = stream.finish().expect("it is laid out");
+    builder.finish().expect("the wire takes it");
+    file.extend(written.try_iter().flatten());
+    let streamed = authored("a table given its rows one at a time", file);
+
+    assert_eq!(
+        (report.pages(), report.warnings()),
+        (told.pages(), told.warnings())
+    );
+    assert!(told.pages() > 15, "{} pages", told.pages());
+    assert_eq!(streamed.page_count(), whole.page_count());
+    for index in 0..whole.page_count() {
+        let [ours, theirs] = [&streamed, &whole].map(|document| shown(document, index));
+        assert!(ours.0 == theirs.0, "page {index} is another picture");
+        assert_eq!((ours.1, ours.2), (theirs.1, theirs.2), "page {index}");
+    }
+    assert_eq!(tagged(&streamed), tagged(&whole));
+    let title = |document: &Document| document.metadata().title;
+    assert_eq!(
+        (title(&streamed), title(&whole)),
+        (Some("Every line".to_owned()), Some("Every line".to_owned()))
+    );
+}
+
+/// A table of `rows` rows, streamed to where nothing is kept of it: how many pages it is on,
+/// what is held of the document once the table is all there, and the most that was at any
+/// time.
+fn streamed(rows: usize) -> (usize, Held) {
+    let row = |number: usize| {
+        let place = format!("{:05}", number * 7_919 % 100_000);
+        Row::new([
+            format!("{number:06}"),
+            format!("a line of a long list, in place {place}"),
+        ])
+    };
+    let layout = Layout::new()
+        .title("Every line")
+        .language("en")
+        .font(Font::new("Own", serif("Regular")))
+        .style(Style::new().font_family("Own").font_size(9.0))
+        .add(Paragraph::heading(1, "Every line of it"));
+    let table = Table::new()
+        .header(Row::new(["No.", "What"]))
+        .footer(Row::new(["", "carried over"]));
+    let page = PageBox::new(220.0, 260.0).with_margin(12.0);
+    let ((_, pages), held) = held_by(|| {
+        let builder = DocumentBuilder::new().stream_to(std::io::sink(), &WriteOptions::default());
+        let mut builder = builder.expect("nothing is refused");
+        let stream = layout.stream_table(table, page, &mut builder);
+        let mut stream = stream.expect("it is begun");
+        stream.rows((0..rows).map(row)).expect("they are rows");
+        let report = stream.finish().expect("it is laid out");
+        // The elements that a page ends go out with the next.
+        builder.add_page(220.0, 260.0, |_| {});
+        (builder, report.pages())
+    });
+    (pages, held)
+}
+
+/// **What is in memory of a table that is written as its rows come is as much for many of
+/// them as for some**: the most at any time is within the tolerance that a peak has (MS-05),
+/// and what is left of each row that is done is the number that its element has in the file
+/// and, of that and of each in it, how far on it begins, which are a few bytes and no block
+/// of its own; and of each page what a document that is streamed keeps of one.
+#[test]
+fn a_streamed_table_stays_in_its_band() {
+    const ROWS: [usize; 2] = [600, 1_200];
+    let [(few_pages, few), (pages, many)] = ROWS.map(streamed);
+    let more = ROWS[1] - ROWS[0];
+    let more_pages = pages - few_pages;
+    assert!(
+        more_pages > 60 && more > 7 * more_pages,
+        "{more_pages} pages more"
+    );
+    assert!(
+        many.most * 100 <= few.most * 102,
+        "{} bytes at once for {} rows, and {} for {}",
+        many.most,
+        ROWS[1],
+        few.most,
+        ROWS[0]
+    );
+    let of = |each: usize, page: usize| (each * more + page * more_pages) as i64;
+    let left = (many.blocks - few.blocks, many.bytes - few.bytes);
+    assert!(left.0 <= of(0, 1), "{} blocks more", left.0);
+    assert!(left.1 <= of(4 + 3 * 2, 128), "{} bytes more", left.1);
 }

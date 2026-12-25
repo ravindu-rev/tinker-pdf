@@ -7,13 +7,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Write};
-use std::ops::{Deref, DerefMut};
+use std::ops::{Deref, DerefMut, RangeInclusive};
 use std::sync::{Arc, Mutex};
 
-use super::{
-    DocumentBuilder, EmbeddedWhole, FontNumber, LinkAnnotation, NodeKey, PageBuilder, TaggedKid,
-    TaggedNode, Target,
-};
+use super::scope::Scoped;
+use super::structure::Structure;
+use super::{DocumentBuilder, EmbeddedWhole, FontNumber, LinkAnnotation, PageBuilder, Target};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::pieces::Pieces;
@@ -73,16 +72,12 @@ pub(super) struct Pages {
     pub(super) profiles: BTreeMap<([u8; 32], u32), ObjRef>,
     /// The structure tree's root, where it had to have a number before the pages had theirs.
     pub(super) struct_root: Option<ObjRef>,
+    /// The element around every page's outermost ones, once an element is written.
+    pub(super) document: Option<ObjRef>,
+    pub(super) structure: Structure,
     pub(super) keys: ParentKeys,
-    /// The pages that have a part in the structure.
-    pub(super) tagged: Vec<TaggedPage>,
-    /// The first page that has none.
+    /// The first page that has no part in the structure.
     pub(super) untagged: Option<usize>,
-    /// The keys callers gave the elements on them.
-    elements: BTreeSet<u64>,
-    /// The annotation of each link that belongs to an element, by its page and its place
-    /// among that one's links.
-    pub(super) annotations: BTreeMap<(usize, usize), ObjRef>,
     /// The links that are not written yet, by what they wait for.
     waiting: BTreeMap<Awaited, Vec<Waiting>>,
     /// What some of them wait for and is there.
@@ -91,28 +86,17 @@ pub(super) struct Pages {
     lists: BTreeMap<usize, List>,
 }
 
-/// A page's part in the document's structure.
-pub(super) struct TaggedPage {
-    /// Which page it is, from zero.
-    pub(super) at: usize,
-    /// The elements closed on it.
-    pub(super) roots: Vec<TaggedNode>,
-    /// How many marked-content sequences it has.
-    pub(super) sequences: u32,
-    /// Its links that belong to the element of a key ([`PageBuilder::link_for`]), each by
-    /// its place among them.
-    pub(super) owned: Vec<(usize, u64)>,
-}
-
 /// What a link waits for that is not there yet.
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Awaited {
     /// A page, by its index.
     Page(u32),
     /// A destination of this name.
     Name(Vec<u8>),
+    /// A place of this number.
+    Place(Scoped),
     /// An element of this key.
-    Element(u64),
+    Element(Scoped),
 }
 
 /// A link of a page, to be written.
@@ -155,51 +139,6 @@ impl Pages {
         self.page(index).map_or(Object::Null, Object::Ref)
     }
 
-    /// Takes the part `page`, which is the one at `at`, has in the structure.
-    pub(super) fn take_structure(&mut self, at: usize, page: &mut PageBuilder) {
-        let owned = page.links.iter().enumerate();
-        let owned = owned.filter_map(|(link, annotation)| Some((link, annotation.owner?)));
-        let owned: Vec<(usize, u64)> = owned.collect();
-        if page.tag_roots.is_empty() {
-            self.untagged.get_or_insert(at);
-            if owned.is_empty() {
-                return;
-            }
-        }
-        let roots = std::mem::take(&mut page.tag_roots);
-        let mut stack: Vec<&TaggedNode> = roots.iter().collect();
-        while let Some(node) = stack.pop() {
-            if let Some(NodeKey::Caller(key)) = node.key {
-                if self.elements.insert(key) {
-                    self.arrives(Awaited::Element(key));
-                }
-            }
-            for kid in &node.kids {
-                match kid {
-                    TaggedKid::Element(child) => stack.push(child),
-                    TaggedKid::Object { link, .. } => {
-                        if let Some(link) = page.links.get_mut(*link) {
-                            link.is_held = true;
-                        }
-                    }
-                    TaggedKid::Content { .. } => {}
-                }
-            }
-        }
-        self.tagged.push(TaggedPage {
-            at,
-            roots,
-            sequences: page.next_mcid,
-            owned,
-        });
-    }
-
-    /// Whether `link` belongs to an element that is there: one of its own page it was drawn
-    /// in, or any that has the key it names.
-    pub(super) fn holds(&self, link: &LinkAnnotation) -> bool {
-        link.is_held || link.owner.is_some_and(|key| self.elements.contains(&key))
-    }
-
     /// Notes that `what` is there now, where a link waits for it.
     fn arrives(&mut self, what: Awaited) {
         if self.waiting.contains_key(&what) {
@@ -222,7 +161,7 @@ impl Pages {
 #[derive(Default)]
 pub(super) struct ParentKeys {
     /// Each by its key.
-    pub(super) list: Vec<Keyed>,
+    pub(super) list: Pieces<Keyed>,
     keys: BTreeMap<Keyed, i64>,
 }
 
@@ -233,17 +172,28 @@ pub(super) enum Keyed {
     Page(usize),
     /// The link at a place among those of a page.
     Link(usize, usize),
+    /// Either, by the object that is the entry of its key: the array of the elements that
+    /// have the marked content, or the element that has the link.
+    Is(ObjRef),
 }
 
 impl ParentKeys {
     /// The key of `what`, which is the next there is where it has none yet.
     pub(super) fn of(&mut self, what: Keyed) -> i64 {
-        let next = i64::try_from(self.list.len()).unwrap_or(i64::MAX);
-        let key = *self.keys.entry(what).or_insert(next);
-        if key == next {
-            self.list.push(what);
+        match self.keys.get(&what) {
+            Some(key) => *key,
+            None => {
+                let key = self.next(what);
+                self.keys.insert(what, key);
+                key
+            }
         }
-        key
+    }
+
+    /// The next key there is, which is of `what`.
+    pub(super) fn next(&mut self, what: Keyed) -> i64 {
+        self.list.push(what);
+        i64::try_from(self.list.len() - 1).unwrap_or(i64::MAX)
     }
 }
 
@@ -440,9 +390,7 @@ impl<W> StreamedBuilder<W> {
     /// built to its end for that.
     #[must_use]
     pub fn error(&self) -> Option<io::ErrorKind> {
-        let stream = self.builder.stream.as_ref()?;
-        let out = stream.out.lock_safe();
-        out.error.as_ref().map(io::Error::kind)
+        self.builder.sink_error()
     }
 
     /// Writes what is left of the document — the fonts, the structure, the root of the page
@@ -476,8 +424,9 @@ impl DocumentBuilder {
     /// The file draws, reads and validates as the one [`DocumentBuilder::finish`] returns
     /// does, with its objects in another order and under other numbers. A few things are held
     /// to the end, since they are not finished before it: the fonts, which are cut down to
-    /// what was drawn with them; the structure of a tagged document; and a link to a page
-    /// that is not there yet, until that is.
+    /// what was drawn with them; the structure of a tagged document, but for the elements
+    /// that are ended before ([`DocumentBuilder::end_elements`]); and a link to a page that
+    /// is not there yet, until that is.
     ///
     /// `options` say how objects are written, but for the version, which is the one the
     /// document is built for.
@@ -542,6 +491,14 @@ impl DocumentBuilder {
             builder: self,
             sink,
         })
+    }
+
+    /// How the sink of a document that goes to one failed, where it did
+    /// ([`StreamedBuilder::error`]). `None` for one that goes to none.
+    #[must_use]
+    pub fn sink_error(&self) -> Option<io::ErrorKind> {
+        let out = self.stream.as_ref()?.out.lock_safe();
+        out.error.as_ref().map(io::Error::kind)
     }
 
     /// Writes each of `pages` to the sink, and lets go of it.
@@ -611,8 +568,17 @@ impl DocumentBuilder {
         }
     }
 
+    /// Notes that a place is said ([`DocumentBuilder::put_place`]).
+    pub(super) fn note_place(&mut self, place: Scoped) {
+        if let Some(stream) = &mut self.stream {
+            stream.pages.arrives(Awaited::Place(place));
+        }
+    }
+
     /// How many pages there are.
-    pub(super) fn pages_there(&self) -> usize {
+    #[doc(hidden)]
+    #[must_use]
+    pub fn pages_there(&self) -> usize {
         let streamed = self.stream.as_ref();
         self.pages.len() + streamed.map_or(0, |stream| stream.pages.numbers.len())
     }
@@ -632,11 +598,22 @@ impl DocumentBuilder {
         named.chain(streamed.flat_map(|stream| stream.pages.awaited_names()))
     }
 
-    /// The outermost elements of every page.
-    pub(super) fn tagged(&self) -> impl Iterator<Item = &TaggedNode> {
-        let held = self.pages.iter().flat_map(|page| page.tag_roots.iter());
-        let streamed = self.stream.iter().flat_map(|stream| &stream.pages.tagged);
-        held.chain(streamed.flat_map(|page| page.roots.iter()))
+    /// Takes the part `page`, which is the one at `at`, has in the structure, and gives the
+    /// key of its marked content.
+    pub(super) fn take_structure(
+        &mut self,
+        at: usize,
+        page: &mut PageBuilder,
+        to: &mut Pages,
+    ) -> Option<i64> {
+        if page.tag_roots.is_empty() {
+            to.untagged.get_or_insert(at);
+        }
+        let (key, came) = self.fold_structure(at, page, to);
+        for key in came {
+            to.arrives(Awaited::Element(key));
+        }
+        key
     }
 
     /// The first page that has no part in the structure.
@@ -656,18 +633,26 @@ impl DocumentBuilder {
         }
     }
 
-    /// Whether `link` is written: one that leads to a name with no page behind it is not
-    /// ([`Target`]).
+    /// Whether `link` is written: one that leads to a name or a place with no page behind it
+    /// is not ([`Target`]).
     pub(super) fn leads(&self, link: &LinkAnnotation, to: &Pages) -> bool {
-        let name = link.target.name();
-        name.is_none_or(|name| self.resolves(name, to.numbers.len()))
+        let pages = to.numbers.len();
+        match &link.target {
+            Target::Named(name) => self.resolves(name, pages),
+            Target::Place(place) => {
+                let place = self.places.get(place);
+                place.is_some_and(|(index, _)| (*index as usize) < pages)
+            }
+            Target::Page { .. } | Target::Uri(_) => true,
+        }
     }
 
     /// What `link` waits for before it can be written, where anything can still come.
-    fn awaited(&self, link: &LinkAnnotation, to: &Pages) -> Option<Awaited> {
+    fn awaited(&self, waiting: &Waiting, to: &Pages) -> Option<Awaited> {
         if to.is_whole {
             return None;
         }
+        let link = &waiting.link;
         let index = match &link.target {
             Target::Uri(_) => None,
             Target::Page { index, .. } => Some(*index),
@@ -675,11 +660,16 @@ impl DocumentBuilder {
                 Some((index, _)) => Some(*index),
                 None => return Some(Awaited::Name(name.clone())),
             },
+            Target::Place(place) => match self.places.get(place) {
+                Some((index, _)) => Some(*index),
+                None => return Some(Awaited::Place(*place)),
+            },
         };
         if let Some(index) = index.filter(|index| to.page(*index as usize).is_none()) {
             return Some(Awaited::Page(index));
         }
-        let key = link.owner.filter(|key| !to.elements.contains(key))?;
+        let is_held = to.structure.holds((waiting.page, waiting.index));
+        let key = link.owner.filter(|_| !is_held)?;
         Some(Awaited::Element(key))
     }
 
@@ -695,22 +685,24 @@ impl DocumentBuilder {
         let mut listed = Vec::with_capacity(links.len());
         let mut waits = 0;
         for (index, link) in links.into_iter().enumerate() {
-            let awaited = self.awaited(&link, to);
-            let is_named = link.target.name().is_some();
+            let may_dangle = matches!(link.target, Target::Named(_) | Target::Place(_));
             let mut link = Waiting {
                 page: at,
                 index,
                 link,
                 at: None,
             };
-            let Some(awaited) = awaited else {
+            let Some(awaited) = self.awaited(&link, to) else {
                 listed.push(self.write_link(link, to));
                 continue;
             };
-            if is_named && !matches!(awaited, Awaited::Element(_)) {
+            if may_dangle && !matches!(awaited, Awaited::Element(_)) {
                 waits += 1;
+                to.structure.unsettle((at, index));
             } else {
-                link.at = Some(self.allocate());
+                let number = self.allocate();
+                link.at = Some(number);
+                to.structure.annotations.insert((at, index), number);
             }
             listed.push(link.at);
             to.wait(awaited, link);
@@ -728,8 +720,17 @@ impl DocumentBuilder {
         Some(reference)
     }
 
+    /// Writes `link` as an annotation, and gives the number it has; and with it the element
+    /// it belongs to, where that waited for it and is all there.
+    fn write_link(&mut self, link: Waiting, to: &mut Pages) -> Option<ObjRef> {
+        let at = (link.page, link.index);
+        let written = self.write_annotation(link, to);
+        self.write_settled(at, to);
+        written
+    }
+
     /// Writes `link` as an annotation (12.5.6.5), and gives the number it has.
-    fn write_link(&mut self, waiting: Waiting, to: &mut Pages) -> Option<ObjRef> {
+    fn write_annotation(&mut self, waiting: Waiting, to: &mut Pages) -> Option<ObjRef> {
         let Waiting {
             page,
             index,
@@ -756,13 +757,24 @@ impl DocumentBuilder {
         // every annotation it builds and is this one's too.
         annot.insert(self.names.intern(b"F"), Object::Int(4));
         let page_at = |index: u32| to.page(index as usize);
-        link.target
-            .write(&self.names, &page_at, &|_| true, &mut annot);
+        let place = match &link.target {
+            Target::Place(place) => self.places.get(place),
+            _ => None,
+        };
+        let place = place.map(|(index, view)| Target::Page {
+            index: *index,
+            view: *view,
+        });
+        let target = place.as_ref().unwrap_or(&link.target);
+        target.write(&self.names, &page_at, &|_| true, &mut annot);
         // 14.7.4.4: an annotation that is a content item in its own
         // right finds its element through its own key.
-        let is_held = to.holds(&link);
+        let is_held = to.structure.holds((page, index));
         if is_held {
-            let key = to.keys.of(Keyed::Link(page, index));
+            let key = match to.structure.holder((page, index)) {
+                Some(element) => to.keys.next(Keyed::Is(element)),
+                None => to.keys.of(Keyed::Link(page, index)),
+            };
             annot.insert(self.names.intern(b"StructParent"), Object::Int(key));
         }
         // ISO 32000-2 14.13: the files associated with the annotation.
@@ -773,10 +785,25 @@ impl DocumentBuilder {
 
         let annot_ref = at.unwrap_or_else(|| self.allocate());
         self.objects.insert(annot_ref.num, Object::Dict(annot));
-        if is_held {
-            to.annotations.insert((page, index), annot_ref);
+        // One that waited has had its number noted, and what it belongs to may be written
+        // with it already.
+        if is_held && at.is_none() {
+            to.structure.annotations.insert((page, index), annot_ref);
+        } else if !is_held {
+            to.structure.annotations.remove(&(page, index));
         }
         Some(annot_ref)
+    }
+
+    /// Writes every link that waits for an element of one of `keys`, which is not to come.
+    pub(super) fn write_disowned(&mut self, keys: &RangeInclusive<Scoped>, to: &mut Pages) {
+        let keys = Awaited::Element(*keys.start())..=Awaited::Element(*keys.end());
+        while let Some((what, _)) = to.waiting.range(keys.clone()).next() {
+            let what = what.clone();
+            for link in to.waiting.remove(&what).unwrap_or_default() {
+                self.write_waiting(link, to);
+            }
+        }
     }
 
     /// Writes every link that waited for what is there now, unless there is more it waits
@@ -784,7 +811,7 @@ impl DocumentBuilder {
     fn write_arrived(&mut self, to: &mut Pages) {
         for what in std::mem::take(&mut to.arrived) {
             for link in to.waiting.remove(&what).unwrap_or_default() {
-                match self.awaited(&link.link, to) {
+                match self.awaited(&link, to) {
                     Some(next) => to.wait(next, link),
                     None => self.write_waiting(link, to),
                 }
@@ -832,11 +859,12 @@ impl DocumentBuilder {
     }
 
     /// Notes how many objects there are as a page ends: those of its own and those the pages
-    /// share that are not written yet, links that wait among them.
+    /// share that are not written yet, links that wait and elements of the structure among
+    /// them.
     #[cfg(test)]
     fn note_held(&mut self, to: &Pages) {
         let waiting: usize = to.waiting.values().map(Vec::len).sum();
-        let held = self.objects.len() + waiting + to.lists.len();
+        let held = self.objects.len() + waiting + to.lists.len() + to.structure.open();
         if let Some(stream) = &mut self.stream {
             stream.held.push(held);
         }

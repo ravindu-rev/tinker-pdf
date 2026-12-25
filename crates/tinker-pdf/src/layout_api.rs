@@ -36,10 +36,12 @@
 
 use core::fmt;
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::ops::RangeInclusive;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use tinker_pdf_cos::DocumentBuilder;
+use tinker_pdf_crypto::sha2::sha256;
 
 use crate::epub::read::{NoResources, Resources, Unavailable};
 use crate::epub::xhtml::{Dom, MarkupDefect, XHTML_NAMESPACE};
@@ -48,15 +50,17 @@ use crate::html::{pages_of, HtmlError, HtmlReport, PageBox};
 use crate::html_box::{HtmlBox, HtmlBoxError, LaidHtml};
 
 mod list;
+mod stream;
 mod style;
 mod table;
 
 pub use list::{Item, List, Marker};
+pub use stream::{NotStreamed, TableStream};
 pub use style::{Align, Edges, Hyphens, Length, Line, Rule, Side, Style, VerticalAlign};
 pub use table::{Cell, Column, Row, RowGroup, Table};
 
-/// What a layout's own pictures and faces are named by in its tree, before the number
-/// of each: a scheme that nothing else has.
+/// What a layout's own pictures and faces are named by in its tree, before what tells
+/// each from the others: a scheme that nothing else has.
 const OWN: &str = "layout:";
 
 /// Why a layout was not laid out.
@@ -75,6 +79,17 @@ pub enum LayoutError {
     Html(HtmlError),
     /// The box it was to be laid out in is none that anything can be.
     Box(HtmlBoxError),
+    /// A table that is written as its rows come cannot be ([`Layout::stream_table`]).
+    Table {
+        /// Which of the rows that it was given is the reason, the first being 0, where
+        /// one is.
+        row: Option<usize>,
+        /// The reason.
+        why: NotStreamed,
+    },
+    /// What the document goes to as it is made took no more of it
+    /// ([`DocumentBuilder::sink_error`]).
+    Sink(std::io::ErrorKind),
 }
 
 impl fmt::Display for LayoutError {
@@ -85,6 +100,16 @@ impl fmt::Display for LayoutError {
             }
             LayoutError::Html(error) => error.fmt(f),
             LayoutError::Box(error) => error.fmt(f),
+            LayoutError::Table { row, why } => {
+                f.write_str("the table cannot be written as its rows come: ")?;
+                match row {
+                    Some(row) => write!(f, "{why}, in the row at {row}"),
+                    None => why.fmt(f),
+                }
+            }
+            LayoutError::Sink(kind) => {
+                write!(f, "what the document goes to took no more of it: {kind}")
+            }
         }
     }
 }
@@ -92,7 +117,7 @@ impl fmt::Display for LayoutError {
 impl std::error::Error for LayoutError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            LayoutError::Style { .. } => None,
+            LayoutError::Style { .. } | LayoutError::Table { .. } | LayoutError::Sink(_) => None,
             LayoutError::Html(error) => Some(error),
             LayoutError::Box(error) => Some(error),
         }
@@ -150,18 +175,49 @@ impl Head {
 }
 
 /// The bytes of a picture or of a face.
-#[derive(Clone, PartialEq, Eq, Hash)]
-struct File(Arc<[u8]>);
+#[derive(Clone)]
+struct File(Arc<Bytes>);
+
+struct Bytes {
+    all: Vec<u8>,
+    /// Their SHA-256, once it is asked for.
+    digest: OnceLock<[u8; 32]>,
+}
 
 impl File {
     fn new(bytes: impl Into<Vec<u8>>) -> File {
-        File(bytes.into().into())
+        File(Arc::new(Bytes {
+            all: bytes.into(),
+            digest: OnceLock::new(),
+        }))
+    }
+
+    fn bytes(&self) -> &[u8] {
+        &self.0.all
+    }
+
+    fn digest(&self) -> &[u8; 32] {
+        self.0.digest.get_or_init(|| sha256(&self.0.all))
+    }
+}
+
+impl PartialEq for File {
+    fn eq(&self, other: &File) -> bool {
+        self.bytes() == other.bytes()
+    }
+}
+
+impl Eq for File {}
+
+impl Hash for File {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.bytes().hash(state);
     }
 }
 
 impl fmt::Debug for File {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} bytes", self.0.len())
+        write!(f, "{} bytes", self.bytes().len())
     }
 }
 
@@ -728,7 +784,13 @@ impl Layout {
     /// The tree that the markup which says the same would be read into, and the files
     /// that it names.
     fn written(&self) -> Result<(Dom, Files), LayoutError> {
-        let mut writer = Writer::new();
+        Ok(self.begun(Files::default())?.whole())
+    }
+
+    /// That tree as far as what is in the layout, whose blocks may have others after them:
+    /// `files` says how it names a file.
+    fn begun(&self, files: Files) -> Result<Writer, LayoutError> {
+        let mut writer = Writer::new(files);
         let mut document = Element::new("html");
         if let Some(language) = &self.language {
             document.head.set("lang", language.clone());
@@ -756,16 +818,8 @@ impl Layout {
         body.head.set("marginheight", "0".to_owned());
         body.head.style = self.style.clone();
         writer.open(&body.head)?;
-        for step in &self.inside {
-            match step {
-                Step::Open(head) => writer.open(head)?,
-                Step::Text(text) => writer.text(text),
-                Step::Close => writer.close(),
-            }
-        }
-        writer.close();
-        writer.close();
-        Ok(writer.whole())
+        writer.steps(&self.inside)?;
+        Ok(writer)
     }
 }
 
@@ -783,10 +837,10 @@ struct Writer {
 }
 
 impl Writer {
-    fn new() -> Writer {
+    fn new(files: Files) -> Writer {
         Writer {
             tree: Dom::default(),
-            files: Files::default(),
+            files,
             open: Vec::new(),
             deepest: Limits::DEFAULT.xml.max_depth,
             past: 0,
@@ -830,6 +884,18 @@ impl Writer {
         }
     }
 
+    fn steps(&mut self, steps: &[Step]) -> Result<(), LayoutError> {
+        for step in steps {
+            match step {
+                Step::Open(head) => self.open(head)?,
+                Step::Text(text) => self.text(text),
+                Step::Close => self.close(),
+            }
+        }
+        Ok(())
+    }
+
+    /// The tree, with the elements closed that are open.
     fn whole(self) -> (Dom, Files) {
         let mut tree = self.tree.whole();
         if self.too_deep {
@@ -839,47 +905,81 @@ impl Writer {
     }
 }
 
-/// The files that a layout holds, each of them once: a tree names one by its place here.
+/// The files that a layout holds, by what its tree names them by.
+enum Files {
+    /// A tree of all of it names each by its place among them.
+    Whole(Held),
+    /// A tree of a part of it names each by its digest, which it has in every part.
+    Part(HashMap<String, File>),
+}
+
+/// The files of a whole layout, each of them once.
 #[derive(Default)]
-struct Files {
-    held: Vec<File>,
+struct Held {
+    files: Vec<File>,
     by_bytes: HashMap<File, usize>,
     /// Where each was met, by the address of its bytes: one that many elements share is
     /// read through once.
     by_address: HashMap<usize, usize>,
 }
 
+impl Default for Files {
+    fn default() -> Files {
+        Files::Whole(Held::default())
+    }
+}
+
+impl Held {
+    fn place(&mut self, file: &File) -> usize {
+        let address = Arc::as_ptr(&file.0) as usize;
+        if let Some(at) = self.by_address.get(&address) {
+            return *at;
+        }
+        let next = self.files.len();
+        let at = *self.by_bytes.entry(file.clone()).or_insert(next);
+        if at == next {
+            self.files.push(file.clone());
+        }
+        self.by_address.insert(address, at);
+        at
+    }
+}
+
 impl Files {
     fn name(&mut self, file: &File) -> String {
-        let address = Arc::as_ptr(&file.0).cast::<u8>() as usize;
-        let at = match self.by_address.get(&address) {
-            Some(at) => *at,
-            None => {
-                let next = self.held.len();
-                let at = *self.by_bytes.entry(file.clone()).or_insert(next);
-                if at == next {
-                    self.held.push(file.clone());
+        match self {
+            Files::Whole(held) => format!("{OWN}{}", held.place(file)),
+            Files::Part(named) => {
+                let mut name = OWN.to_owned();
+                for byte in file.digest() {
+                    name.push_str(&format!("{byte:02x}"));
                 }
-                self.by_address.insert(address, at);
-                at
+                if !named.contains_key(&name) {
+                    named.insert(name.clone(), file.clone());
+                }
+                name
             }
-        };
-        format!("{OWN}{at}")
+        }
     }
 
     fn named(&self, reference: &str) -> Option<&File> {
-        let at = reference.strip_prefix(OWN)?.parse::<usize>();
-        self.held.get(at.ok()?)
+        match self {
+            Files::Whole(held) => {
+                let at = reference.strip_prefix(OWN)?.parse::<usize>();
+                held.files.get(at.ok()?)
+            }
+            Files::Part(named) => named.get(reference),
+        }
     }
 }
 
 /// A layout's own files, and beside them what its caller answers for.
-struct Beside<'a, R> {
+struct Beside<'a, R: ?Sized> {
     files: Files,
     resources: &'a mut R,
 }
 
-impl<R: Resources> Resources for Beside<'_, R> {
+impl<R: Resources + ?Sized> Resources for Beside<'_, R> {
     fn fetch(
         &mut self,
         referring: &str,
@@ -887,7 +987,7 @@ impl<R: Resources> Resources for Beside<'_, R> {
         limits: &Limits,
     ) -> Result<(String, Vec<u8>), Unavailable> {
         match self.files.named(reference) {
-            Some(file) => Ok((reference.to_owned(), file.0.to_vec())),
+            Some(file) => Ok((reference.to_owned(), file.bytes().to_vec())),
             None => self.resources.fetch(referring, reference, limits),
         }
     }

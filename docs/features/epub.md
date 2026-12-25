@@ -295,7 +295,10 @@ header over the first of its rows on a page that it goes on to, the footer under
 the last on one that it goes on from, and the table's box round both, whole on
 every page. The page is laid out round them, so a row moves to the next page or is
 cut with the room that they leave, and neither is on a page without a row of the
-table. What is there again is drawn as a pagination artifact (14.8.2.2.2): the
+table. Where borders are one (`border-collapse: collapse`), a footer that is there
+again has those that it has under the table's last row, or in a table of the fixed
+layout (CSS 2.2 §17.5.2.1) under its first, since no page of that turns on a row
+after it. What is there again is drawn as a pagination artifact (14.8.2.2.2): the
 text, the structure tree and the links have a header once, where it is written. The
 user agent's sheet does not set the property, so a table that says nothing of it has
 its header on its first page. One in a cell, a column, a float or a positioned box,
@@ -995,9 +998,10 @@ covers is painted once: a side ends at the diagonals between it and the sides
 beside it (`css-backgrounds-3` §5.4), and sides of one colour are one path. In
 a clear colour, `transparent` or one of no alpha, nothing is painted; text is
 written in the rendering mode that paints nothing (9.3.6), so it is found,
-read and copied where it stands. A PDF/A-1 page that an HTML box is put on
-takes no transparency: there a colour is written as white paper shows it,
-mixed with white by its alpha ([creation](creation.md), *HTML in a box*).
+read and copied where it stands. A PDF/A-1 page that an HTML box is put on, or
+a table that is given its rows one at a time, takes no transparency: there a
+colour is written as white paper shows it, mixed with white by its alpha
+([creation](creation.md), *HTML in a box* and *A layout made in code*).
 
 **`border-radius`** (`css-backgrounds-3` §5, the four longhands and the
 shorthand with `/`) rounds a box's background and border: each corner one
