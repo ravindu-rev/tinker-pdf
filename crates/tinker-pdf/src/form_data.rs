@@ -212,7 +212,8 @@ pub enum FormDataWarning {
         field: String,
     },
     /// An entry that this reader reads, and that is not what the standard has it
-    /// be, or for which there is no room left: nothing of it is read. Of what is
+    /// be, or for which there is no room left: nothing of it is read. Of a list of
+    /// fields (`/Fields`, `/Kids`), of what a field is called (`/T`), and of what is
     /// beside the names and the values of the fields, which only [`FdfFile::read`]
     /// reads.
     Unreadable {
@@ -221,8 +222,9 @@ pub enum FormDataWarning {
         /// The field it was met in, or empty for the file itself.
         field: String,
     },
-    /// The same of a part of an entry whose rest is read: an action on an event that
-    /// there is none of, a script without a name, a file that is not named.
+    /// The same of a part of an entry whose rest is read: a field that is no
+    /// dictionary, an action on an event that there is none of, a script without a
+    /// name, a file that is not named.
     PartUnreadable {
         /// The key.
         what: String,
@@ -512,7 +514,8 @@ fn read_opened(doc: &CosDocument, whole: Option<Whole>) -> Result<Answer, FormDa
     }
 
     if let Some(fields) = fdf.get(fields_key) {
-        read_fields(doc, fields, &mut answer)?;
+        let read = read_fields(doc, fields, &mut answer)?;
+        answer.unread(read, "Fields".to_owned(), "")?;
     }
     if let Some(pages) = pages {
         let read = pages::read(doc, pages, &mut answer)?;
@@ -521,23 +524,19 @@ fn read_opened(doc: &CosDocument, whole: Option<Whole>) -> Result<Answer, FormDa
     Ok(answer)
 }
 
-/// Reads the fields that `fields`, a `/Fields`, has at its root.
+/// Reads the fields that `fields`, a `/Fields`, has at its root, and answers how much of it they
+/// are.
 fn read_fields(
     doc: &CosDocument,
     fields: &Object,
     answer: &mut Answer,
-) -> Result<(), FormDataError> {
+) -> Result<whole::Read, FormDataError> {
     let mut visited = HashSet::new();
-    let mut name = String::new();
     let Some(roots) = walked(doc, fields, &mut visited) else {
-        return answer.tree_cut("");
+        answer.tree_cut("")?;
+        return Ok(whole::Read::All);
     };
-    let roots = roots.as_array().unwrap_or_default();
-    answer.goes_through(roots.len())?;
-    for entry in roots {
-        read_fdf_field(doc, entry, &mut name, 0, &mut visited, answer)?;
-    }
-    Ok(())
+    read_fdf_list(doc, &roots, &mut String::new(), 0, &mut visited, answer)
 }
 
 /// Reads an XFDF file: the core named in the module comment.
@@ -1282,8 +1281,34 @@ fn held<'o>(doc: &CosDocument, object: &'o Object) -> Held<'o> {
     }
 }
 
-/// One entry of a `/Fields` or `/Kids` array. `name` is the qualified name of
-/// its parent on the way in, and is again on the way out.
+/// The fields of `list`, a `/Fields` or a `/Kids`, beneath one whose qualified
+/// name is `name`, and how much of it they are. There is none in a list that is
+/// null, which is one that is not there (7.3.9).
+fn read_fdf_list(
+    doc: &CosDocument,
+    list: &Object,
+    name: &mut String,
+    depth: u32,
+    visited: &mut HashSet<u32>,
+    answer: &mut Answer,
+) -> Result<whole::Read, FormDataError> {
+    let entries = match list {
+        Object::Array(entries) => entries,
+        Object::Null => return Ok(whole::Read::All),
+        _ => return Ok(whole::Read::Nothing),
+    };
+    answer.goes_through(entries.len())?;
+    let mut read = whole::Read::All;
+    for entry in entries {
+        if !read_fdf_field(doc, entry, name, depth, visited, answer)? {
+            read = whole::Read::Part;
+        }
+    }
+    Ok(read)
+}
+
+/// One entry of a `/Fields` or `/Kids` array: whether it is a field. `name` is
+/// the qualified name of its parent on the way in, and is again on the way out.
 fn read_fdf_field(
     doc: &CosDocument,
     entry: &Object,
@@ -1291,32 +1316,35 @@ fn read_fdf_field(
     depth: u32,
     visited: &mut HashSet<u32>,
     answer: &mut Answer,
-) -> Result<(), FormDataError> {
+) -> Result<bool, FormDataError> {
     let Some(resolved) = walked(doc, entry, visited) else {
-        return answer.tree_cut(name);
+        answer.tree_cut(name)?;
+        return Ok(true);
     };
     let Some(dict) = resolved.as_dict() else {
-        return Ok(());
+        return Ok(false);
     };
 
     let mark = name.len();
     if let Some(title) = dict.get(doc.intern(b"T")) {
-        let own = held(doc, title)
-            .as_string()
-            .map(|s| answer.encoding.text(&s.bytes));
-        if let Some(own) = own {
-            // An inline /T is read once, because the walk reads its field
-            // once, unless that is a page's; an indirect one may be every
-            // field's /T, and is paid for each time it is read.
-            if title.as_objref().is_some() || answer.is_of_a_page {
-                answer.charge(own.len())?;
+        match &*held(doc, title) {
+            Object::String(own) => {
+                let own = answer.encoding.text(&own.bytes);
+                // An inline /T is read once, because the walk reads its field
+                // once, unless that is a page's; an indirect one may be every
+                // field's /T, and is paid for each time it is read.
+                if title.as_objref().is_some() || answer.is_of_a_page {
+                    answer.charge(own.len())?;
+                }
+                extend(name, &own);
             }
-            extend(name, &own);
+            Object::Null => {}
+            _ => answer.unread(whole::Read::Nothing, "T".to_owned(), name)?,
         }
     }
     let read = read_fdf_entries(doc, dict, name, depth, visited, answer);
     name.truncate(mark);
-    read
+    read.map(|()| true)
 }
 
 /// The rest of a field dictionary, once its name is known.
@@ -1352,12 +1380,10 @@ fn read_fdf_entries(
         Some(None) => (None, true),
         Some(Some(kids)) => (Some(kids), false),
     };
-    let kids = kids
-        .as_deref()
-        .and_then(Object::as_array)
-        .filter(|k| !k.is_empty());
+    let has_kids = kids.as_ref().and_then(|kids| kids.as_array());
+    let has_kids = has_kids.is_some_and(|kids| !kids.is_empty());
     let value = dict.get(doc.intern(b"V"));
-    if value.is_some() || (kids.is_none() && !cut) {
+    if value.is_some() || !(has_kids || cut) {
         let read = read_value(doc, value, answer)?;
         if matches!(read, FieldValue::None) && value.is_some() {
             answer.value_unreadable(name)?;
@@ -1367,16 +1393,14 @@ fn read_fdf_entries(
     if cut {
         return answer.tree_cut(name);
     }
+    // The field tree's own bound: nothing a document's tree could hold is
+    // refused here, and nothing deeper is followed.
+    if has_kids && depth >= limits::MAX_NEST_DEPTH {
+        return answer.tree_cut(name);
+    }
     if let Some(kids) = kids {
-        // The field tree's own bound: nothing a document's tree could hold is
-        // refused here, and nothing deeper is followed.
-        if depth >= limits::MAX_NEST_DEPTH {
-            return answer.tree_cut(name);
-        }
-        answer.goes_through(kids.len())?;
-        for kid in kids {
-            read_fdf_field(doc, kid, name, depth + 1, visited, answer)?;
-        }
+        let read = read_fdf_list(doc, &kids, name, depth + 1, visited, answer)?;
+        answer.unread(read, "Kids".to_owned(), name)?;
     }
     Ok(())
 }
@@ -1545,6 +1569,50 @@ mod tests {
             .collect();
         assert_eq!(groups.len(), 50);
         assert!(groups.iter().all(|group| group.kids.nodes.len() == 100));
+    }
+
+    /// What stands where a field is to be and is none is told, by the list that it is in and the
+    /// field that this is beneath, and so is a name that is no text. What is null is not there.
+    #[test]
+    fn what_is_no_field_is_told() {
+        for (fields, names, told) in [
+            ("(none)", "", &["Fields cannot be read"][..]),
+            ("null", "", &[]),
+            ("[]", "", &[]),
+            (
+                "[<< /T (a) >> (b) 2 0 R << /T (c) >>]",
+                "a c",
+                &["part of Fields cannot be read"],
+            ),
+            (
+                "[<< /T (a) /Kids << /T (b) >> >>]",
+                "a",
+                &["a: Kids cannot be read"],
+            ),
+            (
+                "[<< /T (a) /Kids [<< /T (b) >> /c] >>]",
+                "a.b",
+                &["a: part of Kids cannot be read"],
+            ),
+            ("[<< /T (a) /Kids null >>]", "a", &[]),
+            (
+                "[<< /T (a) /Kids [<< /T /b /V (1) >>] >>]",
+                "a",
+                &["a: T cannot be read"],
+            ),
+        ] {
+            let bytes = format!(
+                "%FDF-1.2\n1 0 obj\n<< /FDF << /Fields {fields} >> >>\nendobj\ntrailer\n\
+                 << /Root 1 0 R >>\n%%EOF\n"
+            );
+            let read = read_fdf(bytes.as_bytes()).expect(fields);
+            let there: Vec<&str> = read.fields.iter().map(|field| &*field.name).collect();
+            assert_eq!(there.join(" "), names, "{fields}");
+            let said: Vec<String> = read.warnings.iter().map(ToString::to_string).collect();
+            assert_eq!(said, told, "{fields}");
+            let whole = FdfFile::read(bytes.as_bytes()).expect(fields);
+            assert_eq!(whole.data, read, "{fields}");
+        }
     }
 
     #[test]

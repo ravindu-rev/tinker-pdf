@@ -187,12 +187,11 @@ fn read_template(
         }
     }
     if let Some(fields) = stated(b"Fields") {
-        is_all &= held(doc, fields).as_array().is_some();
         // They are read as those of the file are, to be those of the template.
         let of_the_file = std::mem::take(&mut whole.file.fields);
         let values = std::mem::take(&mut answer.data.fields);
         answer.is_of_a_page = true;
-        read_fields(doc, fields, answer)?;
+        is_all &= read_fields(doc, fields, answer)? == Read::All;
         answer.is_of_a_page = false;
         template.values = std::mem::replace(&mut answer.data.fields, values);
         if let Some(whole) = answer.whole.as_mut() {

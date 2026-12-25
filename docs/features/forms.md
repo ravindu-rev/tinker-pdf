@@ -365,11 +365,14 @@ warnings), charged before each copy is made, because a copy is where a small
 file becomes a large allocation: a field's name is copied into every warning met
 inside it, and one indirect `/T` or `/V` into every field beneath or beside it.
 A file that asks for more is refused whole, `FormDataError::TooLarge`, since
-part of a form's data imports as a different form. An entry whose qualified name
-is empty — no `/T` or `name`, or an empty one, and no named ancestor — is not
-read but named (`FormDataWarning::Unnamed`), and `apply` refuses the empty name
-in data built by hand: the field-tree walk gives `""` to every field with no
-`/T` up its tree, so it would land in whichever of those came first. Written,
+part of a form's data imports as a different form. What stands in `/Fields` or
+`/Kids` and is no dictionary is told as a part of that list
+(`FormDataWarning::PartUnreadable`), and a list that is no array, or a `/T` that
+is no string, by its key (`what_is_no_field_is_told`). An entry whose qualified
+name is empty — no `/T` or `name`, or an empty one, and no named ancestor — is
+not read but named (`FormDataWarning::Unnamed`), and `apply` refuses the empty
+name in data built by hand: the field-tree walk gives `""` to every field with
+no `/T` up its tree, so it would land in whichever of those came first. Written,
 the qualified names go back into a tree — `/T` is a *partial* name — a state is
 a name, and a cross-reference table is included although 12.7.7 makes it
 optional. XFDF is the XML form, read by `tinker-pdf-xml` under its default
