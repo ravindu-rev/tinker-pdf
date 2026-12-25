@@ -10,6 +10,7 @@ use tinker_pdf_cos::edit::byte_file_name;
 use tinker_pdf_cos::write::write_object;
 use tinker_pdf_cos::{
     encode_text_string, limits, Dict, DocumentEditor, Name, ObjRef, Object, PdfString, Resolve,
+    StreamObj,
 };
 
 use super::write_string;
@@ -96,10 +97,13 @@ impl Beside {
             let object = Resolve::get(editor, from);
             let mut copy = Vec::new();
             match object.as_deref() {
-                Ok(Object::Stream(stream)) => {
+                // One that the editor wrote is had as its dictionary.
+                Ok(Object::Stream(StreamObj { dict, .. }) | Object::Dict(dict))
+                    if editor.is_stream(from) =>
+                {
                     let data = editor.stored_data(from).ok().flatten().unwrap_or_default();
                     // Never the number of an object that has it (12.7.7.1).
-                    let mut dict = stream.dict.clone();
+                    let mut dict = dict.clone();
                     dict.insert(Name::LENGTH, Object::Int(data.len() as i64));
                     let dict = self.renumbered_dict(&dict, &mut open, 0);
                     write_object(&mut copy, &Object::Dict(dict), names);
@@ -213,6 +217,7 @@ fn is_of_pages(editor: &DocumentEditor, object: &Object) -> bool {
 mod tests {
     use std::sync::Arc;
 
+    use tinker_pdf_cos::write::StreamData;
     use tinker_pdf_cos::{CosDocument, WarningKind};
 
     use super::*;
@@ -263,5 +268,40 @@ mod tests {
         assert_eq!(said(6), "7");
         let data = fdf.stream_raw(ObjRef::new(2, 0)).expect("its data");
         assert_eq!(data, b"a look");
+    }
+
+    /// A stream that the editor wrote, which it hands back as a dictionary, is copied with its
+    /// data as one of the file is, and nothing is of one that it deleted.
+    #[test]
+    fn a_stream_that_the_editor_wrote_is_copied_with_its_data() {
+        let file = b"%PDF-1.6\n1 0 obj\n<< /Type /Catalog >>\nendobj\n\
+            2 0 obj\n<< /Length 3 /Is /Old >>\nstream\nold\nendstream\nendobj\n\
+            3 0 obj\n<< /Length 4 >>\nstream\ngone\nendstream\nendobj\n\
+            trailer\n<< /Size 4 /Root 1 0 R >>\n%%EOF\n";
+        let document = CosDocument::open(file.to_vec()).expect("the document opens");
+        let mut editor = DocumentEditor::new(Arc::new(document));
+        let [changed, gone] = [2, 3].map(|number| ObjRef::new(number, 0));
+        let made = editor.allocate();
+        for (at, data) in [(changed, b"new".to_vec()), (made, b"made".to_vec())] {
+            let mut dict = Dict::new();
+            dict.insert(editor.intern(b"Of"), Object::Ref(made));
+            editor.put_stream(at, StreamData { dict, data });
+        }
+        editor.delete(gone);
+        let list = Object::Array([changed, made, gone].map(Object::Ref).to_vec());
+        let mut beside = Beside::default();
+        assert_eq!(beside.copied(&editor, &list), b"[2 0 R 3 0 R 4 0 R]");
+        let fdf = CosDocument::open(beside.into_file(b"<< >>")).expect("it opens");
+        let of = fdf.intern(b"Of");
+        for (number, data) in [(2, b"new".as_slice()), (3, b"made")] {
+            let at = ObjRef::new(number, 0);
+            assert_eq!(fdf.stream_raw(at).as_deref(), Ok(data));
+            let stream = fdf.get(at).expect("an object");
+            let dict = stream.as_dict().expect("a dictionary");
+            assert_eq!(dict.get_ref(of), Some(ObjRef::new(3, 0)));
+            assert_eq!(dict.get_int(Name::LENGTH), Some(data.len() as i64));
+        }
+        let gone = fdf.get(ObjRef::new(4, 0)).expect("an object");
+        assert!(gone.is_null());
     }
 }
