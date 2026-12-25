@@ -287,23 +287,46 @@ fn header_tokens(lexer: &mut Lexer<'_>, scratch: &mut WarningSink) -> Option<Obj
     ))
 }
 
-/// The offset of `%PDF-`, and hence the uniform shift every stored offset
+/// The header of a file: where it is, and what of.
+pub(crate) enum Header {
+    /// `%PDF-` (7.5.2).
+    Pdf(usize),
+    /// `%FDF-` (12.7.7.2.2), a file of form data.
+    Fdf(usize),
+}
+
+/// The first header in what a file begins with, which is the file's own: an FDF
+/// file may have the document it is for within it, header and all, a few bytes
+/// after its own.
+pub(crate) fn first_header(buf: &[u8]) -> Option<Header> {
+    let window = buf.get(..buf.len().min(limits::MAX_HEADER_SCAN))?;
+    let fdf = find_from(window, b"%FDF-", 0);
+    let pdf = find_from(window, b"%PDF-", 0);
+    match fdf.filter(|fdf| pdf.is_none_or(|pdf| *fdf < pdf)) {
+        Some(at) => Some(Header::Fdf(at)),
+        None => pdf.map(Header::Pdf),
+    }
+}
+
+/// The offset of the header, and hence the uniform shift every stored offset
 /// needs (7.5.2).
 ///
 /// Bytes before the header are the most common corruption in the wild: the
 /// file was concatenated onto something, so every offset in it is short by
 /// exactly the header's position.
 pub(crate) fn header_shift(buf: &[u8], sink: &mut WarningSink) -> u64 {
-    let window = buf.len().min(limits::MAX_HEADER_SCAN);
-    match buf.get(..window).and_then(|w| find_from(w, b"%PDF-", 0)) {
-        Some(0) => 0,
-        Some(at) => {
+    match first_header(buf) {
+        Some(Header::Pdf(0)) => 0,
+        Some(Header::Pdf(at)) => {
             sink.warn(at as u64, WarningKind::HeaderNotAtStart);
             at as u64
         }
-        None => {
+        header => {
             sink.warn(0, WarningKind::HeaderMissing);
-            0
+            match header {
+                Some(Header::Fdf(at)) => at as u64,
+                _ => 0,
+            }
         }
     }
 }
@@ -1606,12 +1629,19 @@ mod tests {
             sink.warnings().iter().map(|w| w.kind).collect::<Vec<_>>(),
             [WarningKind::HeaderNotAtStart]
         );
-        let mut sink = WarningSink::new();
-        assert_eq!(header_shift(b"nothing here", &mut sink), 0);
-        assert_eq!(
-            sink.warnings().iter().map(|w| w.kind).collect::<Vec<_>>(),
-            [WarningKind::HeaderMissing]
-        );
+        // A file of form data has none of a PDF's, and what it has within it is not its own.
+        for (file, shift) in [
+            (&b"nothing here"[..], 0),
+            (b"%FDF-1.2\nstream\n%PDF-1.7\n", 0),
+            (b"JUNK%FDF-1.2\nstream\n%PDF-1.7\n", 4),
+        ] {
+            let mut sink = WarningSink::new();
+            assert_eq!(header_shift(file, &mut sink), shift);
+            assert_eq!(
+                sink.warnings().iter().map(|w| w.kind).collect::<Vec<_>>(),
+                [WarningKind::HeaderMissing]
+            );
+        }
     }
 
     #[test]

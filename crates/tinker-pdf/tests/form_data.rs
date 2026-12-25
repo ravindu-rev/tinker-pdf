@@ -1014,3 +1014,36 @@ trailer\n<< /Root 1 0 R >>\n%%EOF\n";
         .iter()
         .any(|w| matches!(w, FormDataWarning::TreeCut { .. })));
 }
+
+/// A file is what its own header says, and not the document that it has within it, whose header
+/// comes soon after: it needs no table that says where its objects are (12.7.7.1), and the one
+/// of the document is whole.
+#[test]
+fn a_file_is_not_the_document_that_is_within_it() {
+    let document = testdata("form-fields.pdf");
+    assert!(document.starts_with(b"%PDF-"));
+    let length = document.len();
+    let of = |before: &str| {
+        [
+            format!(
+                "{before}%FDF-1.2\n1 0 obj\n<< /Type /EmbeddedFile /Length {length} >>\nstream\n"
+            )
+            .as_bytes(),
+            &document,
+            b"\nendstream\nendobj\n2 0 obj\n<< /FDF << /Fields [<< /T (name) /V (Ada) >>] \
+              /F << /Type /Filespec /F (form.pdf) /EF << /F 1 0 R >> >> >> >>\nendobj\n\
+              trailer\n<< /Root 2 0 R >>\n%%EOF\n",
+        ]
+        .concat()
+    };
+    for before in ["", "from somewhere\n"] {
+        let data = read_fdf(&of(before)).expect("it is a file of form data");
+        assert_eq!(data.source.as_deref(), Some("form.pdf"));
+        let ada = FieldData {
+            name: "name".to_owned(),
+            value: FieldValue::Text("Ada".to_owned()),
+        };
+        assert_eq!(data.fields, [ada], "{before:?}");
+        assert_eq!(data.warnings, []);
+    }
+}

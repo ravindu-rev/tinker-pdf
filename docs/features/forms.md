@@ -345,7 +345,10 @@ group takes the name of its state, as the filling paragraph above says. A choice
 field is exported as the export values of the options it has selected (12.7.4.4
 Table 231), and takes them, or the options' texts, with `select_options`: all of
 several, and none for an empty list. FDF (12.7.7) is read by the same object
-reader every PDF is: the `/FDF` dictionary's `/Fields` tree, `/T` partial names
+reader every PDF is, which goes by the file's own header, `%FDF-`, and not by that
+of a document that is within it
+(`a_file_is_not_the_document_that_is_within_it`): the `/FDF` dictionary's
+`/Fields` tree, `/T` partial names
 joined as 12.7.3.2 joins them, `/V` as a text string, a name, an array of either
 or a file specification, whose path a field for a file has for its value, and
 `/F`. A name or a value that is a string is in the encoding that the file's

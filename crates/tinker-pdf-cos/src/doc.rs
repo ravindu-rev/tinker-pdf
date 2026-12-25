@@ -1534,7 +1534,8 @@ impl CosDocument {
         crate::outline::text_version(self)
     }
 
-    /// The version from the `%PDF-` header (7.5.2), as "1.7".
+    /// The version from the `%PDF-` header (7.5.2), as "1.7"; `None` for a file
+    /// of form data, whose header is another (12.7.7.2.2).
     ///
     /// Read from the buffer rather than stored at open, because a document
     /// with junk before its header has one at a shifted offset and the scan
@@ -1544,10 +1545,10 @@ impl CosDocument {
         // a buffer is a copy of its first page. Both the keyword and the
         // digits after it lie inside it by 7.5.2's own scan limit.
         let window = self.buffer.window(0..limits::MAX_HEADER_SCAN as u64).ok()?;
-        let at = window
-            .windows(5)
-            .position(|w| w == b"%PDF-")
-            .map(|p| p + 5)?;
+        let at = match xref::first_header(&window)? {
+            xref::Header::Pdf(at) => at + b"%PDF-".len(),
+            xref::Header::Fdf(_) => return None,
+        };
         let digits: Vec<u8> = window
             .get(at..(at + 8).min(window.len()))?
             .iter()
