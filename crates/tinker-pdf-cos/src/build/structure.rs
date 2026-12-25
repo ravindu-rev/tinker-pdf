@@ -142,8 +142,9 @@ pub(super) struct Structure {
     arena: Vec<Option<Merged>>,
     /// The places of those that were, which others take.
     free: Vec<usize>,
-    /// The outermost elements.
+    /// The outermost elements, and the greatest of the orders they were given.
     roots: Kids,
+    reach: Scoped,
     keyed: KeyedSiblings,
     /// The first element to have each key a caller gave, which is the one a caller naming
     /// each element once means.
@@ -309,8 +310,10 @@ impl Structure {
         };
         // The element reads where its **first** half did: a paragraph continued onto a later
         // page did not move, and a float met early and drawn late did not either. But
-        // nothing comes to read before what was ended.
-        if floor.is_none_or(|floor| order > floor) {
+        // nothing comes to read before what was ended; and one that its caller gave no key,
+        // and so no order, reads where it began.
+        let has_order = matches!(element.key, Some(NodeKey::Caller(_)));
+        if has_order && floor.is_none_or(|floor| order > floor) {
             element.order = element.order.min(order);
         }
         match (&mut element.props, props) {
@@ -332,6 +335,16 @@ impl Structure {
         fold: &mut Fold<'_>,
     ) -> usize {
         let at = self.free.pop().unwrap_or(self.arena.len());
+        // One that was given no order reads where it is drawn, which for one of the outermost
+        // is after the others there are; its page has settled it for one in another
+        // ([`PageBuilder::open_tag`]).
+        let order = match (parent, key) {
+            (Some(_), _) | (None, Some(NodeKey::Caller(_))) => order,
+            (None, _) => order.max(self.reach),
+        };
+        if parent.is_none() {
+            self.reach = self.reach.max(order);
+        }
         let (mut place, mut reads) = (0, order);
         if let Some(kids) = self.kids_mut(parent) {
             place = kids.rest.len();
@@ -1389,6 +1402,81 @@ mod tests {
         assert_eq!(said, expected);
     }
 
+    /// **An element without a key reads where it is drawn**: after what was drawn before it in
+    /// the one that it is in, whatever order that has, and before what that draws next; so it
+    /// does where the two go on to the next page, on which each goes on from what it has on
+    /// this, and where that one was continued at an order between two that it has; and one of
+    /// the outermost reads after the others there are. One with a key reads where its order
+    /// says.
+    #[test]
+    fn an_element_without_a_key_reads_where_it_is_drawn() {
+        fn mark(page: &mut PageBuilder) {
+            page.raw(MARK);
+        }
+        let said = either_way("elements without a key among some with one", |builder| {
+            builder.add_page(200.0, 100.0, |page| {
+                page.tagged(b"H1", mark);
+                page.tagged_keyed(b"P", 1, 10, |page| {
+                    mark(page);
+                    page.tagged(b"Span", mark);
+                    mark(page);
+                });
+                page.tagged(b"Note", mark);
+                assert!(page.open_tag(&Tag::new(b"P").keyed(2, 20)));
+                mark(page);
+                page.tagged_keyed(b"Em", 3, 25, mark);
+                mark(page);
+                assert!(page.open_tag(&Tag::new(b"Span")));
+                mark(page);
+            });
+            builder.add_page(200.0, 100.0, |page| {
+                mark(page);
+                assert!(page.close_tag());
+                page.tagged(b"Em", mark);
+                mark(page);
+                assert!(page.close_tag());
+                page.tagged(b"Note", mark);
+                page.tagged_keyed(b"P", 4, 15, mark);
+                assert!(page.open_tag(&Tag::new(b"Div")));
+                page.tagged_keyed(b"P", 7, 7, mark);
+            });
+            builder.add_page(200.0, 100.0, |page| {
+                mark(page);
+                assert!(page.close_tag());
+                page.tagged_keyed(b"P", 5, 30, |page| {
+                    page.tagged_keyed(b"Figure", 6, 40, mark);
+                    assert!(page.continue_at(31));
+                    page.tagged(b"Span", mark);
+                    assert!(page.continue_at(32));
+                    mark(page);
+                    page.tagged(b"Em", mark);
+                    mark(page);
+                });
+            });
+        });
+        let expected = [
+            "Document - on None: element, element, element, element, element, element, element, \
+             element",
+            "  H1 - on Some(0): 0 on Some(0)",
+            "  P - on Some(0): 1 on Some(0), element, 3 on Some(0)",
+            "    Span - on Some(0): 2 on Some(0)",
+            "  Note - on Some(0): 4 on Some(0)",
+            "  P - on Some(1): 4 on Some(1)",
+            "  P - on Some(0): 5 on Some(0), element, 7 on Some(0), element, element, 2 on Some(1)",
+            "    Em - on Some(0): 6 on Some(0)",
+            "    Span - on Some(0): 8 on Some(0), 0 on Some(1)",
+            "    Em - on Some(1): 1 on Some(1)",
+            "  Note - on Some(1): 3 on Some(1)",
+            "  Div - on Some(1): element, 0 on Some(2)",
+            "    P - on Some(1): 5 on Some(1)",
+            "  P - on Some(2): element, 3 on Some(2), element, element, 5 on Some(2)",
+            "    Span - on Some(2): 2 on Some(2)",
+            "    Em - on Some(2): 4 on Some(2)",
+            "    Figure - on Some(2): 1 on Some(2)",
+        ];
+        assert_eq!(said, expected);
+    }
+
     /// **An identifier is the first's to carry it in reading order**, which is that of the
     /// tree: elements in different ones read as those do, whatever they are given themselves,
     /// and one reads before those in it. One that is ended has it where none that is there
@@ -1436,12 +1524,12 @@ mod tests {
         let expected = [
             "Document - on None: element, element, element, element, element, element, element, \
              element, element, element",
-            "  Span once on Some(0): 9 on Some(0)",
-            "  Div - on Some(1): element, element, 0 on Some(0)",
+            "  Div - on Some(0): 0 on Some(0), element, element",
             "    Span open on Some(1): 0 on Some(1)",
             "    Span - on Some(1): 1 on Some(1)",
         ];
         assert_eq!(said[..expected.len()], expected);
+        assert_eq!(said[said.len() - 1], "  Span once on Some(0): 9 on Some(0)");
         let having = |id: &str| -> Vec<usize> {
             let having = |line: &String| line.contains(&format!(" {id} on"));
             (0..said.len()).filter(|at| having(&said[*at])).collect()

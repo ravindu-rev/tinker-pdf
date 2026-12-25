@@ -2983,6 +2983,9 @@ struct TaggedNode {
     /// 48.7 s to open, all of it there. A prefix rather than one running
     /// maximum because a kid can be taken back ([`PageBuilder::close_marked`]),
     /// and the greatest of the rest is then the entry before it.
+    ///
+    /// An element that goes on from the page before has one entry more ahead of
+    /// those: where the kids reach that it has there.
     reach: Vec<Scoped>,
 }
 
@@ -3034,6 +3037,17 @@ impl TaggedNode {
         self.reach.last().copied().unwrap_or(self.order)
     }
 
+    /// Where what is drawn in it now reads, which is where the sequence open
+    /// in it does: past every kid it has, but where
+    /// [`PageBuilder::continue_at`] said otherwise.
+    fn here(&self) -> Scoped {
+        let open = self.kids.iter().rev().find_map(|kid| match kid {
+            TaggedKid::Content { order, .. } => Some(*order),
+            TaggedKid::Element(_) | TaggedKid::Object { .. } => None,
+        });
+        open.unwrap_or_else(|| self.next_order())
+    }
+
     /// Appends `kid`, and where the kids now reach.
     fn push_kid(&mut self, kid: TaggedKid) {
         let order = kid.order();
@@ -3049,8 +3063,9 @@ impl TaggedNode {
         if at >= self.kids.len() {
             return;
         }
+        let carried = self.reach.len().saturating_sub(self.kids.len());
         self.kids.remove(at);
-        self.reach.truncate(at);
+        self.reach.truncate(carried + at);
         let mut reach = self.reach.last().copied();
         for kid in self.kids.get(at..).unwrap_or_default() {
             let order = kid.order();
@@ -3119,6 +3134,9 @@ struct CarriedTag {
     tag: Vec<u8>,
     key: NodeKey,
     order: Scoped,
+    /// Where what it has on that page reaches: what it has on the next reads
+    /// after it.
+    reach: Scoped,
     props: Option<Box<ElementProps>>,
     keep: bool,
 }
@@ -3964,13 +3982,15 @@ impl PageBuilder {
     /// written: a marked sequence with nothing in it is a node the reader
     /// would report and nobody asked for.
     ///
+    /// The element reads where it is drawn, whatever orders the others were
+    /// given ([`PageBuilder::tagged_keyed`]): inside another, at the place in
+    /// that one's text where it is opened; as one of the outermost, after every
+    /// one drawn before it, on its page and the pages before.
+    ///
     /// Past [`MAX_TAG_DEPTH`] the content is drawn untagged rather than
     /// refused (ruling 2). The reader caps its own walk at the same depth, so
     /// an element written below it is one this engine could not read back.
     pub fn tagged(&mut self, tag: &[u8], draw: impl FnOnce(&mut PageBuilder)) {
-        // An anonymous element has no position of its own; a stable sort
-        // then leaves every one of them exactly where it was drawn, which
-        // is what a caller that names nothing had before any of this.
         self.tagged_with(&Tag::new(tag), draw);
     }
 
@@ -3983,10 +4003,10 @@ impl PageBuilder {
     /// `finish` merges them and writes the kids on other pages as `/MCR`
     /// dictionaries carrying their own `/Pg`.
     ///
-    /// The key is also the **order** the element takes among its siblings, so
-    /// a caller whose keys ascend in document order gets a tree in document
-    /// order however the pages fell. Nothing here checks that they ascend: a
-    /// key is the caller's statement about its own document, the way
+    /// `order` is where the element reads among its siblings, so a caller whose
+    /// orders ascend as its document reads gets a tree that does however the
+    /// pages fell. Nothing here checks that they ascend: an order is the
+    /// caller's statement about its own document, the way
     /// [`crate::PageBuilder::tagged`]'s nesting already is.
     pub fn tagged_keyed(
         &mut self,
@@ -4078,7 +4098,8 @@ impl PageBuilder {
         // The parent's sequence closes before the child's opens: 14.7.4.2
         // scopes content to the innermost sequence, and leaving the parent's
         // open would make the child's content belong to both.
-        if !self.tag_stack.is_empty() {
+        let here = self.tag_stack.last().map(TaggedNode::here);
+        if here.is_some() {
             self.close_marked();
         }
 
@@ -4097,7 +4118,14 @@ impl PageBuilder {
 
         let mcid = self.open_marked(&tag.kind);
         let Numbers { keys, order } = self.numbers;
-        let order = (order, tag.order);
+        let order = match here {
+            // One without a key was given no order, and reads where it is
+            // drawn. For one of the outermost that is after those of the pages
+            // before too, so it is settled where they are all known
+            // ([`structure`]).
+            Some(here) if tag.key.is_none() => here,
+            _ => (order, tag.order),
+        };
         let mut node = TaggedNode::new(
             tag.kind.clone(),
             tag.key.map(|key| NodeKey::Caller((keys, key))),
@@ -4257,12 +4285,17 @@ impl PageBuilder {
                 tag: node.tag.clone(),
                 key,
                 order: node.order,
+                reach: node.order,
                 props: node.props.clone(),
                 keep: node.keep,
             });
         }
         self.floor = (0, 0);
-        while !self.tag_stack.is_empty() {
+        // From the innermost: each of the others has the one in it by then.
+        for tag in carried.iter_mut().rev() {
+            if let Some(node) = self.tag_stack.last() {
+                tag.reach = node.next_order();
+            }
             self.close_top();
         }
         // A span still open is ended on its page, round sequences that are
@@ -4279,13 +4312,15 @@ impl PageBuilder {
     /// innermost one's sequence so what is drawn first belongs to it.
     fn reopen(&mut self, carried: &[CarriedTag], refused: usize) {
         for tag in carried {
-            self.tag_stack.push(TaggedNode::new(
+            let mut node = TaggedNode::new(
                 tag.tag.clone(),
                 Some(tag.key),
                 tag.order,
                 tag.props.clone(),
                 tag.keep,
-            ));
+            );
+            node.reach.push(tag.reach);
+            self.tag_stack.push(node);
         }
         self.refused_opens = refused;
         self.resume_parent();

@@ -3611,6 +3611,12 @@ On the write side, `PageBuilder::tagged(tag, |page| …)` draws inside a
 marked-content sequence and records the element that claims it, so the tree
 is correct by construction: there is no way to name a marked-content id
 that was never written, and none to write one no element claims.
+`tagged_keyed(tag, key, order, |page| …)` names the element as well: what is
+drawn under one key on several pages is one element, which reads among its
+siblings where `order` says. One that is given no key reads where it is drawn:
+inside another element, at the place in that one's text where it is opened; as
+one of the outermost, after every one drawn before it
+(`an_element_without_a_key_reads_where_it_is_drawn`).
 
 `tagged_with(&Tag, |page| …)` is the same with what an element says about
 itself: `Tag::new(b"Figure").alt("…")`, `.actual_text`, `.expansion` (`/E`),
