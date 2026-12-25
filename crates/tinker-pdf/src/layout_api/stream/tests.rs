@@ -131,7 +131,7 @@ impl Given {
         layout.stylesheet += ".whole { table-layout: fixed }";
         if !self.is_sized {
             // As wide with its border as what it is in.
-            layout.stylesheet += ".whole { width: 100%; box-sizing: border-box }";
+            layout.stylesheet += ".whole { width: 100% }";
         }
         layout.add(table).add_all(self.under.clone())
     }
@@ -1934,8 +1934,6 @@ fn at_random(dice: &mut Dice) -> Given {
     });
     table = table.style(declared_at_random(dice, &RULES, 2));
     table = table.style(declared_at_random(dice, &ANY, 2));
-    // As the whole one has it, which a height is stated by.
-    table = table.style(Style::new().declare("box-sizing", "border-box"));
     table = table
         .repeat_header(!dice.one_in(4))
         .repeat_footer(!dice.one_in(4));

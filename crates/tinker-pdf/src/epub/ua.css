@@ -79,11 +79,18 @@ center {
  *
  * `border-spacing: 2px` is HTML's own default and it is not decoration -- it is
  * the gap between the cells of every unstyled table in every book, and a sheet
- * that left it out draws a table whose cells touch. */
+ * that left it out draws a table whose cells touch.
+ *
+ * `box-sizing: border-box` has the width that a table states be its own with its
+ * border, so one of `width: 100%` is no wider than what it is in. `text-indent`
+ * is inherited, and what indents the first line of a paragraph says nothing of
+ * the cells of a table that is among them. */
 table {
   display: table;
+  box-sizing: border-box;
   border-collapse: separate;
   border-spacing: 2px;
+  text-indent: initial;
 }
 caption { display: table-caption; }
 colgroup { display: table-column-group; }

@@ -266,7 +266,7 @@ automatic widths need every row (CSS 2.2 §17.5.2.2). The fixed ones are those t
 table is told, and else those of its first row (§17.5.2.1). A table that states no width
 is, with its border, as wide as what it is in, as a block is: how wide it would be
 shrunk to what is in it is known by the last row alone. So the `Table` it equals says
-`width: 100%` and `box-sizing: border-box`.
+`width: 100%`, which HTML has a table be with its border and its padding (§15.3.8).
 
 #### In parts, through the one path
 

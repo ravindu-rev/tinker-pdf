@@ -246,8 +246,8 @@ impl From<Failure> for LayoutError {
 /// nobody can say how wide a column needs to be for rows that are not there yet, so it is as
 /// wide as its [`Column`](super::Column) says or as a cell of the first row does, and what is
 /// left is shared by the others. A table whose style states no width is, with its border and
-/// its padding, as wide as what it is in, as that one is with `width: 100%` and
-/// `box-sizing: border-box`. The document has the same text, structure and links.
+/// its padding, as wide as what it is in, as that one is with `width: 100%`. The document has
+/// the same text, structure and links.
 ///
 /// What the pages that are done would have to know of the rows to come is
 /// [`LayoutError::Table`], of the row that asks for it. It is told of by the time that the

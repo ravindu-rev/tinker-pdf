@@ -539,6 +539,33 @@ fn a_table_that_is_not_a_table_element_inherits_its_border_collapse() {
     );
 }
 
+/// **HTML's sheet has the width that a table states be its own with its border and its
+/// padding, and no indent of the text round it reach its cells** (§15.3.8). A `<div>` that
+/// is a table has neither rule, and is as wide as it says with both of them beyond that.
+#[test]
+fn a_tables_width_has_its_border_in_it_and_its_cells_no_indent() {
+    let style = "width: 100%; border: 10px solid #000000; padding: 5px; border-spacing: 0";
+    let laid = |table: &str| {
+        let body = format!("<div style=\"width: 300px; text-indent: 40px\">{table}</div>");
+        let laid = engine(&body, 600.0, 800.0).2;
+        let table = laid.pages[0].boxes[0].clone();
+        (table.x, table.width, run_of(&laid, "aaa").x)
+    };
+    let table = format!("<table style=\"{style}\"><tr><td>aaa</td></tr></table>");
+    // The body's margin is eight, and a cell's padding one.
+    assert_eq!(laid(&table), (8.0, 300.0, 24.0));
+    let division = format!(
+        "<div style=\"display: table; {style}\"><div style=\"display: table-cell\">aaa</div></div>"
+    );
+    assert_eq!(laid(&division), (8.0, 330.0, 63.0));
+
+    // A stated height is with them as well.
+    let high = "<table style=\"height: 100px; border: 10px solid #000000; border-spacing: 0\">\
+                <tr><td>aaa</td></tr></table>";
+    let laid = engine(high, 600.0, 800.0).2;
+    assert_eq!(laid.pages[0].boxes[0].height, 100.0);
+}
+
 // ---- conservation, across every table fixture -----------------------------------
 
 /// **A whole book of tables conserves every character of its spine.**

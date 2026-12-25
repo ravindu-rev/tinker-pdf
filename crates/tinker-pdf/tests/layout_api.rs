@@ -1686,7 +1686,7 @@ fn a_table_given_its_rows_one_at_a_time_is_the_whole_one() {
             .title("Every line")
             .language("en")
             .font(Font::new("Own", serif("Regular")))
-            .stylesheet(".whole { table-layout: fixed; width: 100%; box-sizing: border-box }")
+            .stylesheet(".whole { table-layout: fixed; width: 100% }")
             .style(own)
             .add(Paragraph::heading(1, "An invoice"))
     };

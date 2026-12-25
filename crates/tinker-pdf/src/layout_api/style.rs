@@ -105,9 +105,11 @@ impl Style {
         /// How much further in the first line of a paragraph begins; the others do,
         /// where it is less than nothing and the paragraph is as much further in.
         indent: "text-indent";
-        /// How wide what is in the box is, without its padding and its border.
+        /// How wide what is in the box is, without its padding and its border. A
+        /// [`Table`](super::Table) is as wide as this with the two.
         width: "width";
-        /// How high what is in the box is. What is higher goes on past its edge.
+        /// How high what is in the box is, and how high a table is with its padding and
+        /// its border. What is higher goes on past the box's edge.
         height: "height";
         /// How wide what is in the box is at the most.
         max_width: "max-width";
