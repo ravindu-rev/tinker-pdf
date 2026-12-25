@@ -1448,20 +1448,48 @@ const EDITS: &[Edit] = &[
         let left = review::over(editor).comments.len();
         told(&(gone, left, review::migrate(document, editor)))
     }),
+    ("put its annotations in again from a file", |_, editor| {
+        let exported = export_annotations(editor, &AnnotationExport::default());
+        let file = exported.expect("it is open").data.to_fdf();
+        let data = form_data::read_fdf_annotations(&file).expect("it is read");
+        // Every other comment is gone, and the rest are as they are in the file.
+        let gone = without_each(editor, 2);
+        let how = AnnotationImport {
+            known: KnownAnnotations::Replace,
+            ..AnnotationImport::default()
+        };
+        told(&(gone, import_annotations(editor, &data, &how)))
+    }),
     (
-        "put its annotations in again from a file",
+        "put what became of its annotations on the next page",
         |document, editor| {
-            let exported = export_annotations(editor, &AnnotationExport::default());
-            let file = exported.expect("it is open").data.to_fdf();
-            let data = form_data::read_fdf_annotations(&file).expect("it is read");
-            // Every other of them is gone, and the rest are as they are in the file.
-            let pages = 0..document.page_count();
-            let gone = pages.map(|page| (page, (0..40).step_by(2).collect::<Vec<usize>>()));
-            let gone = annotate::remove_from(editor, &gone.collect());
-            let how = AnnotationImport {
-                known: KnownAnnotations::Replace,
+            let gone = without_each(editor, 3);
+            // One without a name that its page holds is known by what it says alone.
+            let mut done = Vec::new();
+            for comment in review::over(editor).comments {
+                let own = annotate::reference_of(editor, comment.page, comment.index);
+                let own = own.expect("the comment is there");
+                let mut says = annotate::read(editor, own).expect("the comment is there");
+                says.contents = Some("Changed".to_owned());
+                done.push(match says.unique_name {
+                    Some(_) => annotate::update(editor, own, &says).map(|_| ()),
+                    None => annotate::redraw(editor, own),
+                });
+            }
+            let since = AnnotationExport {
+                since: Some(document.revision_count()),
+                ..AnnotationExport::default()
             };
-            told(&(gone.is_ok(), import_annotations(editor, &data, &how)))
+            let delta = export_annotations(editor, &since).expect("it is open");
+            let annotations: Vec<_> = delta.data.annotations().collect();
+            let count = document.page_count();
+            let next = (0..count).map(|page| (page, (page + 1) % count));
+            let how = AnnotationImport {
+                known: KnownAnnotations::Keep,
+                pages: Some(next.collect()),
+            };
+            let put = import_annotations(editor, &delta.data, &how);
+            told(&(gone, done, annotations, delta.removed, delta.left, put))
         },
     ),
     ("take the first page out", |_, editor| {
@@ -1694,6 +1722,16 @@ const EDITS: &[Edit] = &[
         told(&files.collect::<Vec<_>>())
     }),
 ];
+
+/// Takes the first of each `count` comments off the pages that the document of `editor` has, and
+/// says where each was that is gone.
+fn without_each(editor: &mut DocumentEditor, count: usize) -> BTreeMap<u32, Vec<usize>> {
+    let mut gone: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+    for comment in review::over(editor).comments.iter().step_by(count) {
+        gone.entry(comment.page).or_default().push(comment.index);
+    }
+    annotate::remove_from(editor, &gone).expect("they are there")
+}
 
 /// What the edits are done on: documents that hold something each of them changes.
 fn edited() -> Vec<(String, Vec<u8>)> {

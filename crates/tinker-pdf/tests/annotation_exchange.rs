@@ -3,7 +3,7 @@
 //! `form_data::import_annotations`, held to the annotations as the document has them, entry by
 //! entry and through every object that they reach.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 
 use tinker_pdf::form_data::{
@@ -12,8 +12,8 @@ use tinker_pdf::form_data::{
     FormData, FormDataError, FormDataWarning, ImportOutcome, ImportedAnnotation, KnownAnnotations,
 };
 use tinker_pdf::{
-    Annotation, AnnotationKind, Document, DocumentEditor, Encryption, FieldValue, ObjRef, Object,
-    WriteMode, WriteOptions,
+    annotate, Annotation, AnnotationKind, Document, DocumentEditor, Encryption, FieldValue, ObjRef,
+    Object, WriteMode, WriteOptions,
 };
 use tinker_pdf_cos::{decode_text_string, CosDocument, Dict};
 
@@ -28,6 +28,11 @@ type Named = Vec<(&'static str, String)>;
 
 /// The document of `objects`, numbered in their order, the first its catalogue.
 fn document(objects: &Named) -> Vec<u8> {
+    raw_pdf(&bodies(objects))
+}
+
+/// What each of `objects` is in the file of them.
+fn bodies(objects: &Named) -> Vec<Vec<u8>> {
     let number = |name: &str| {
         let at = objects.iter().position(|(own, _)| *own == name);
         at.unwrap_or_else(|| panic!("there is no object {name}")) + 1
@@ -42,7 +47,32 @@ fn document(objects: &Named) -> Vec<u8> {
         }
         body.into_bytes()
     });
-    raw_pdf(&bodies.collect::<Vec<_>>())
+    bodies.collect()
+}
+
+/// The document of `was` with an update that makes it the one of `now` (7.5.6).
+fn updated(was: &Named, now: &Named) -> Vec<u8> {
+    let mut file = document(was);
+    let text = String::from_utf8_lossy(&file);
+    let (_, end) = text.rsplit_once("startxref\n").expect("where its table is");
+    let previous = end.lines().next().expect("a number").to_owned();
+    let (was, now) = (bodies(was), bodies(now));
+    let mut table = String::new();
+    for (at, body) in now.iter().enumerate() {
+        if was.get(at) != Some(body) {
+            let _ = write!(table, "{} 1\n{:010} 00000 n \n", at + 1, file.len());
+            file.extend_from_slice(format!("{} 0 obj\n", at + 1).as_bytes());
+            file.extend_from_slice(body);
+            file.extend_from_slice(b"\nendobj\n");
+        }
+    }
+    let (size, xref) = (now.len() + 1, file.len());
+    let end = format!(
+        "xref\n{table}trailer\n<< /Size {size} /Root 1 0 R /Prev {previous} >>\n\
+         startxref\n{xref}\n%%EOF\n"
+    );
+    file.extend_from_slice(end.as_bytes());
+    file
 }
 
 /// The object that `name` is in the document of `objects`.
@@ -346,9 +376,27 @@ fn reviewed(is_original: bool) -> Named {
 /// a layer as its name, and any other dictionary or stream as what it says where it is first come
 /// to, and as when that was from then on.
 struct Told<'d> {
+    document: &'d Document,
     doc: &'d CosDocument,
     pages: Vec<ObjRef>,
+    /// What each page is called, by the number of its object.
+    names: HashMap<u32, String>,
     seen: HashMap<u32, usize>,
+    to: To,
+}
+
+/// How far annotations are told.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum To {
+    /// To the end, each object once.
+    All,
+    /// To the end, and an object that is told already again, whether or not it is the same one:
+    /// only within itself is it when it was come to. An artwork that a comment is made for is its
+    /// name, which a file may have of it (Table 313).
+    Says,
+    /// So as well, but what is of the document and of no annotation, and any other annotation,
+    /// is its number.
+    Own,
 }
 
 /// The subtypes that no file of form data has (Table 243), and those of a later edition than the
@@ -366,28 +414,105 @@ const NOT_IN_FILES: [AnnotationKind; 8] = [
 
 /// The annotations that a file may have of each page of `document`, as text.
 fn told(document: &Document) -> Vec<(u32, String)> {
-    let mut told = Told {
-        doc: document.cos(),
-        pages: document.editor().page_refs(),
-        seen: HashMap::new(),
-    };
-    let mut all = Vec::new();
-    for page in 0..document.page_count() {
-        let listed = document.page(page).expect("a page").annotations();
-        let object = told.doc.resolve(&Object::Ref(told.pages[page as usize]));
-        let list = told.entry(object.as_dict().expect("a page"), "Annots");
-        let list = list.as_array().unwrap_or_default();
-        assert_eq!(listed.len(), list.len());
-        for (annotation, entry) in listed.iter().zip(list) {
-            if !NOT_IN_FILES.contains(&annotation.kind) {
-                all.push((page, told.annotation(entry, page)));
-            }
-        }
-    }
-    all
+    let mut told = Told::of(document, To::All, |page, _| page.to_string());
+    let pages = 0..document.page_count();
+    let all = pages.flat_map(|page| {
+        let listed = told.listed(page).into_iter();
+        let listed: Vec<_> = listed
+            .map(|(_, _, entry)| (page, told.annotation(&entry, page)))
+            .collect();
+        listed
+    });
+    all.collect()
+}
+
+/// Those of each page, each told by itself, in whatever order the page has them. A page is called
+/// what `name` has, given which one it is and the object.
+fn each_of(document: &Document, name: impl Fn(usize, ObjRef) -> String) -> Vec<Vec<String>> {
+    let mut told = Told::of(document, To::Says, name);
+    let pages = (0..document.page_count()).map(|page| {
+        let listed = told.listed(page).into_iter();
+        let each = listed.map(|(_, _, entry)| {
+            told.seen.clear();
+            told.annotation(&entry, page)
+        });
+        let mut each: Vec<String> = each.collect();
+        each.sort();
+        each
+    });
+    pages.collect()
+}
+
+/// What a page is by the object that it is.
+fn by_number(_: usize, own: ObjRef) -> String {
+    format!("{} 0 R", own.num)
 }
 
 impl Told<'_> {
+    /// What is told of `document`, whose pages are called as `name` has them, by where each is
+    /// and the object that it is.
+    fn of(document: &Document, to: To, name: impl Fn(usize, ObjRef) -> String) -> Told<'_> {
+        let pages = document.editor().page_refs();
+        let names = pages.iter().enumerate();
+        Told {
+            document,
+            doc: document.cos(),
+            names: names.map(|(at, own)| (own.num, name(at, *own))).collect(),
+            pages,
+            seen: HashMap::new(),
+            to,
+        }
+    }
+
+    /// What `page` lists of the kinds that a file may have, and where.
+    fn listed(&self, page: u32) -> Vec<(usize, AnnotationKind, Object)> {
+        let listed = self.document.page(page).expect("a page").annotations();
+        let object = self.doc.get(self.pages[page as usize]).expect("a page");
+        let list = self.entry(object.as_dict().expect("a page"), "Annots");
+        let list = list.as_array().unwrap_or_default();
+        assert_eq!(listed.len(), list.len());
+        let list = listed.into_iter().zip(list).enumerate();
+        list.filter(|(_, (annotation, _))| !NOT_IN_FILES.contains(&annotation.kind))
+            .map(|(place, (annotation, entry))| (place, annotation.kind, entry.clone()))
+            .collect()
+    }
+
+    /// What each annotation of `page` says itself and in its window, and nothing of the others
+    /// there: its place in the list, and the object that it is.
+    fn alone(&mut self, page: u32) -> Vec<(usize, Option<u32>, String)> {
+        let listed = self.listed(page).into_iter();
+        let each = listed.filter(|(_, kind, _)| *kind != AnnotationKind::Popup);
+        let each = each.map(|(place, _, entry)| {
+            self.seen.clear();
+            let object = self.doc.resolve(&entry);
+            let dict = object.as_dict().expect("an annotation");
+            let window = self.entry(dict, "Popup");
+            let mut says = self.entries(dict);
+            if let Some(window) = window.as_dict() {
+                says.push_str(&self.entries(window));
+            }
+            (place, entry.as_objref().map(|own| own.num), says)
+        });
+        each.collect()
+    }
+
+    /// Whether `object` is no part of the annotation that leads to it.
+    fn is_other(&self, object: &Object) -> bool {
+        let Object::Dict(dict) = object else {
+            return false;
+        };
+        let own = self.entry(dict, "Type").as_name().map(|own| self.name(own));
+        let of_document = [
+            "/Annot",
+            "/Thread",
+            "/Bead",
+            "/StructElem",
+            "/StructTreeRoot",
+        ];
+        own.is_some_and(|own| of_document.contains(&own.as_str()))
+            || dict.contains_key(self.doc.intern(b"Kids"))
+    }
+
     fn entry(&self, dict: &Dict, key: &str) -> Object {
         (*self.doc.resolve_key(dict, self.doc.intern(key.as_bytes()))).clone()
     }
@@ -399,10 +524,8 @@ impl Told<'_> {
             return self.value(entry);
         };
         let mut held = held.clone();
-        held.insert(
-            self.doc.intern(b"P"),
-            Object::Ref(self.pages[page as usize]),
-        );
+        let page = self.pages[page as usize];
+        held.insert(self.doc.intern(b"P"), Object::Ref(page));
         let number = self.seen.len();
         self.seen.insert(u32::MAX - number as u32, number);
         format!("#{number}={}", self.entries(&held))
@@ -411,7 +534,7 @@ impl Told<'_> {
     fn value(&mut self, value: &Object) -> String {
         match value {
             Object::Ref(r) => {
-                if let Some(page) = self.pages.iter().position(|page| page.num == r.num) {
+                if let Some(page) = self.names.get(&r.num) {
                     return format!("page {page}");
                 }
                 let object = self.doc.get(*r).expect("an object");
@@ -419,6 +542,9 @@ impl Told<'_> {
                     if self.entry(dict, "Type") == Object::Name(self.doc.intern(b"OCG")) {
                         return format!("layer {:?}", self.entry(dict, "Name"));
                     }
+                }
+                if self.to == To::Own && self.is_other(&object) {
+                    return by_number(0, *r);
                 }
                 // Any value may be an object of its own (7.3.10), and which dictionary one is
                 // is what tells an annotation from another.
@@ -438,6 +564,9 @@ impl Told<'_> {
                     }
                     object => self.value(object),
                 };
+                if self.to != To::All {
+                    self.seen.remove(&r.num);
+                }
                 format!("#{next}={says}")
             }
             Object::Array(items) => {
@@ -463,16 +592,32 @@ impl Told<'_> {
         let entries: BTreeMap<String, Object> = (dict.iter())
             .map(|(key, value)| (self.name(*key), value.clone()))
             .filter(|(key, _)| !["/Length", "/StructParent"].contains(&key.as_str()))
+            .filter(|(_, value)| !self.doc.resolve(value).is_null())
             .collect();
-        let entries = entries
-            .iter()
-            .map(|(key, value)| format!("{key} {}", self.value(value)));
+        let entries = entries.iter().map(|(key, value)| {
+            let artwork = self.doc.resolve(value);
+            let artwork = artwork
+                .as_dict()
+                .filter(|_| key == "/3DA" && self.to == To::Says);
+            match artwork.map(|artwork| self.entry(artwork, "NM")) {
+                Some(name) => format!("{key} {}", self.value(&name)),
+                None => format!("{key} {}", self.value(value)),
+            }
+        });
         format!("<<{}>>", entries.collect::<Vec<_>>().join(" "))
     }
 }
 
 fn open(objects: &Named) -> Document {
     Document::open(document(objects)).expect("the document opens")
+}
+
+/// What became of the annotations of a document since its revision `number`.
+fn since(number: u32) -> AnnotationExport {
+    AnnotationExport {
+        since: Some(number),
+        ..AnnotationExport::default()
+    }
 }
 
 /// All the annotations of the document that `editor` has that a file may have.
@@ -486,7 +631,10 @@ fn imported(
     data: &AnnotationData,
     known: KnownAnnotations,
 ) -> Vec<ImportedAnnotation> {
-    let how = AnnotationImport { known };
+    let how = AnnotationImport {
+        known,
+        ..AnnotationImport::default()
+    };
     import_annotations(editor, data, &how).expect("it is imported")
 }
 
@@ -724,6 +872,7 @@ fn what_does_not_go_along_is_told() {
     let places = BTreeMap::from([(0, vec![0, 9, 99]), (4, vec![1])]);
     let which = AnnotationExport {
         places: Some(places),
+        ..AnnotationExport::default()
     };
     let some = export_annotations(&document.editor(), &which).expect("it is exported");
     assert_eq!(some.data.len(), 2, "the square, and its window");
@@ -847,6 +996,7 @@ fn what_the_document_has_is_said_another_way() {
     let places = BTreeMap::from([(0, vec![list.split_whitespace().count() - 1])]);
     let which = AnnotationExport {
         places: Some(places),
+        ..AnnotationExport::default()
     };
     let comment = export_annotations(&document.editor(), &which).expect("it is exported");
     let file = comment.data.to_fdf();
@@ -970,6 +1120,7 @@ fn an_answer_finds_what_it_answers_on_its_page() {
     // What Bob answered, and what Ada made of that, without what Bob answered.
     let which = AnnotationExport {
         places: Some(BTreeMap::from([(0, vec![3, 4])])),
+        ..AnnotationExport::default()
     };
     let answers = export_annotations(&source.editor(), &which).expect("it is exported");
     assert_eq!((answers.data.len(), answers.cut.len()), (2, 0));
@@ -1016,6 +1167,7 @@ fn an_answer_finds_what_it_answers_on_its_page() {
     let theirs = page_of("@one @two", &[("one", &text("one", "")), ("two", &turned)]);
     let which = AnnotationExport {
         places: Some(BTreeMap::from([(0, vec![1])])),
+        ..AnnotationExport::default()
     };
     let theirs = export_annotations(&open(&theirs).editor(), &which).expect("it is exported");
     let mut editor = open(&ours).editor();
@@ -1045,6 +1197,7 @@ fn what_has_no_name_of_its_own_is_known_all_the_same() {
     let source = open(&reviewed(false));
     let which = AnnotationExport {
         places: Some(BTreeMap::from([(2, vec![1, 2])])),
+        ..AnnotationExport::default()
     };
     let second = export_annotations(&source.editor(), &which).expect("it is exported");
     changes_nothing(&source, &second.data);
@@ -1198,8 +1351,10 @@ fn a_locked_document_is_opened_first() {
         ..WriteOptions::default()
     };
     let locked = Document::open(plain.editor().save(&options)).expect("it opens");
-    let refused = export_annotations(&locked.editor(), &AnnotationExport::default());
-    assert_eq!(refused.map(|_| ()), Err(FormDataError::Locked));
+    for which in [AnnotationExport::default(), since(1)] {
+        let refused = export_annotations(&locked.editor(), &which);
+        assert_eq!(refused.map(|_| ()), Err(FormDataError::Locked));
+    }
     let data = exported(&plain.editor()).data;
     let mut editor = locked.editor();
     let refused = import_annotations(&mut editor, &data, &AnnotationImport::default());
@@ -1211,6 +1366,17 @@ fn a_locked_document_is_opened_first() {
     let said = told_of(&file);
     assert_eq!(said[0].1.as_deref(), Some("Is this so?"));
     assert_eq!(said, told_of(&data.to_fdf()));
+
+    // What it was before is as locked as it is, and is opened with it.
+    let mut editor = locked.editor();
+    let new = Annotation::text((0.0, 0.0, 9.0, 9.0), "New");
+    annotate::add(&mut editor, 2, &new).expect("it is added");
+    let after = Document::open(saved(&editor, WriteMode::Incremental)).expect("it opens");
+    let delta = || export_annotations(&after.editor(), &since(1));
+    assert_eq!(delta().map(|_| ()), Err(FormDataError::Locked));
+    after.authenticate("one").expect("its password");
+    let delta = delta().expect("it is open").data.to_fdf();
+    assert_eq!(told_of(&delta), [(2, Some("New".to_owned()), None)]);
 }
 
 /// What the annotations of a file say, by their pages.
@@ -1507,4 +1673,621 @@ fn a_file_that_asks_for_too_much_is_refused() {
         "a file of {} bytes",
         file.len()
     );
+}
+
+/// Places of the lists of pages, as they are asked for.
+fn places(of: &[(u32, usize)]) -> BTreeMap<u32, Vec<usize>> {
+    let mut places: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+    for (page, place) in of {
+        places.entry(*page).or_default().push(*place);
+    }
+    for places in places.values_mut() {
+        places.sort_unstable();
+        places.dedup();
+    }
+    places
+}
+
+/// `objects` with each `from` in the text of one of them as `to`.
+fn edited(mut objects: Named, edits: &[(&str, &str, &str)]) -> Named {
+    for (name, from, to) in edits {
+        let own = objects.iter_mut().find(|(own, _)| own == name);
+        let (_, text) = own.expect("an object of that name");
+        assert!(text.contains(from), "{name} has no {from}");
+        *text = text.replace(from, to);
+    }
+    objects
+}
+
+/// Which annotations of `head` are not as `base` has them on the same page. One is as it was
+/// that is the same object, or is none as it was none, and says the same.
+fn changed_since(base: &Document, head: &Document) -> Vec<(u32, usize)> {
+    let [mut base, mut head] = [base, head].map(|it| Told::of(it, To::Own, by_number));
+    let mut changed = Vec::new();
+    for (page, own) in (0..).zip(head.pages.clone()) {
+        let before = base.pages.iter().position(|was| was.num == own.num);
+        let mut was = before.map_or(Vec::new(), |before| base.alone(before as u32));
+        for (place, number, says) in head.alone(page) {
+            let mut before = was.iter();
+            match before.position(|(_, own, said)| (*own, said) == (number, &says)) {
+                Some(same) => drop(was.swap_remove(same)),
+                None => changed.push((page, place)),
+            }
+        }
+    }
+    changed
+}
+
+/// What tells the annotations of a file from each other.
+fn told_apart(data: &AnnotationData) -> Vec<String> {
+    let each = data.annotations().map(|it| {
+        let own = it.annotation;
+        let says = (own.kind, own.rect, own.title, own.contents);
+        format!("{} {says:?}", it.page)
+    });
+    each.collect()
+}
+
+/// What an import of `data` with `how` makes of `document`, which is in the file `original`.
+fn put_into(
+    what: &str,
+    (original, document): (&[u8], &Document),
+    removed: &BTreeMap<u32, Vec<usize>>,
+    data: &AnnotationData,
+    how: &AnnotationImport,
+) -> (Document, Vec<ImportedAnnotation>) {
+    let mut editor = document.editor();
+    annotate::remove_from(&mut editor, removed).expect("they are there");
+    let told = import_annotations(&mut editor, data, how).expect("it is imported");
+    let output = saved(&editor, WriteMode::Rewrite);
+    (rewritten(what, original, &output), told)
+}
+
+/// Holds what became of the annotations between two revisions of a document, which was `was` and
+/// is `now`, to what each of them says. The file has those that are not as they were, and the
+/// ones at `along`, and the ones at `gone` are told; and it makes the one revision the other
+/// ([`a_delta_makes`]).
+fn a_delta_holds(
+    what: &str,
+    was: &Named,
+    now: &Named,
+    along: &[(u32, usize)],
+    gone: &[(u32, usize)],
+) -> ExportedAnnotations {
+    let delta = a_delta_makes(what, was, now);
+    assert_eq!(delta.removed, places(gone), "{what}");
+    let [base, head] = [document(was), updated(was, now)].map(Document::open);
+    let [base, head] = [base, head].map(|document| document.expect("it opens"));
+    let changed = changed_since(&base, &head);
+    let which = AnnotationExport {
+        places: Some(places(&[&changed, along].concat())),
+        ..AnnotationExport::default()
+    };
+    let wanted = export_annotations(&head.editor(), &which).expect("it is exported");
+    assert_eq!(told_apart(&delta.data), told_apart(&wanted.data), "{what}");
+    assert_eq!(delta.cut, wanted.cut, "{what}");
+    delta
+}
+
+/// What a document that was `was` and is `now` says has changed is what makes the one of the
+/// other: the first revision without the annotations that are gone has those of the second when
+/// it is given the file, which then changes nothing more.
+fn a_delta_makes(what: &str, was: &Named, now: &Named) -> ExportedAnnotations {
+    let head = Document::open(updated(was, now)).expect("it opens");
+    let original = document(was);
+    let base = Document::open(original.clone()).expect("it opens");
+    let delta = export_annotations(&head.editor(), &since(1)).expect("it is exported");
+
+    // The pages of the one that the other has.
+    let [were, are] = [&base, &head].map(|document| document.editor().page_refs());
+    let pages = (0..).zip(&are).filter_map(|(page, own)| {
+        let before = were.iter().position(|was| was.num == own.num)?;
+        Some((page, before as u32))
+    });
+    let how = AnnotationImport {
+        known: KnownAnnotations::Replace,
+        pages: Some(pages.collect()),
+    };
+    // The action of a stamp may be about something that is not in the file, which is told.
+    let listed = Told::of(&head, To::Says, by_number);
+    let is_stamp = |(page, place): &(u32, usize)| {
+        let mut on_page = listed.listed(*page).into_iter();
+        on_page.any(|(at, kind, _)| (at, kind) == (*place, AnnotationKind::Stamp))
+    };
+    assert!(delta.cut.iter().all(is_stamp), "{what}: {:?}", delta.cut);
+    let says = |document: &Document| {
+        let mut says = each_of(document, by_number);
+        if !delta.cut.is_empty() {
+            for says in &mut says {
+                says.retain(|says| !says.contains("/Subtype /Stamp"));
+            }
+        }
+        says
+    };
+
+    let wanted = says(&head);
+    // What was taken out is the file that is written of it.
+    let file = delta.data.to_fdf();
+    let data = &read_fdf_annotations(&file).expect("it is read");
+    assert!(data.to_fdf() == file, "{what}");
+    let target = (&original[..], &base);
+    let (after, told) = put_into(what, target, &delta.removed, data, &how);
+    for one in &told {
+        let is_in = matches!(one.outcome, ImportOutcome::Added | ImportOutcome::Replaced);
+        assert!(is_in && one.unanswered.is_none(), "{what}: {one:?}");
+    }
+    let (again, _) = put_into(what, (&original, &after), &BTreeMap::new(), data, &how);
+    for after in [&after, &again].map(says) {
+        for (page, before) in how.pages.iter().flatten() {
+            let [page, before] = [page, before].map(|at| *at as usize);
+            are_the_same(what, &after[before], &wanted[page]);
+        }
+    }
+    let mut editor = after.editor();
+    let keep = AnnotationImport {
+        pages: how.pages.clone(),
+        ..AnnotationImport::default()
+    };
+    let kept = import_annotations(&mut editor, data, &keep).expect("it is imported");
+    let is_kept = |it: &ImportedAnnotation| it.outcome == ImportOutcome::Kept;
+    assert!(kept.iter().all(is_kept) && !editor.is_dirty(), "{what}");
+    delta
+}
+
+/// That what two pages have says the same, or where it first does not.
+fn are_the_same(what: &str, ours: &[String], theirs: &[String]) {
+    for (one, other) in ours.iter().zip(theirs) {
+        let at = one.bytes().zip(other.bytes()).position(|(a, b)| a != b);
+        let at = at.unwrap_or(one.len().min(other.len()));
+        let near = |says: &str| {
+            let part = says.as_bytes().get(at.saturating_sub(80)..);
+            let part = part.map(|part| &part[..part.len().min(160)]);
+            String::from_utf8_lossy(part.unwrap_or_default()).into_owned()
+        };
+        assert!(one == other, "{what}: {} is not {}", near(one), near(other));
+    }
+    assert_eq!(ours.len(), theirs.len(), "{what}");
+}
+
+/// Where the annotation `name` of [`reviewed`] is.
+fn at(name: &str) -> (u32, usize) {
+    let of = |list: &[(&str, &str)]| Some(list.iter().position(|(own, _)| *own == name)? + 1);
+    let third = ["twin", "twin-other", "told-apart"];
+    let on_third = || Some((2, third.iter().position(|own| *own == name)?));
+    let place = of(&FIRST).map(|place| (0, place));
+    let place = place.or_else(|| Some((1, of(&SECOND)?))).or_else(on_third);
+    place.expect("one of that name")
+}
+
+/// A set of annotations gets onto the pages that a map has for it, and a delta has those that are
+/// not as a revision had them: whichever object of the document is another one now, exactly the
+/// annotations that say something else.
+#[test]
+fn mapping_and_deltas() {
+    // The pages of the document with another order: the last first, an empty one, and the others.
+    let source = open(&reviewed(false));
+    let data = exported(&source.editor()).data;
+    let kids = "[@third @empty @second @first]";
+    let page = "<< /Type /Page /Parent @pages /MediaBox [0 0 9 9] /Resources << >> >>";
+    let ordered = changed(
+        reviewed(true),
+        &[
+            (
+                "pages",
+                &format!("<< /Type /Pages /Kids {kids} /Count 4 >>"),
+            ),
+            ("empty", page),
+        ],
+    );
+    let original = document(&ordered);
+    let target = Document::open(original.clone()).expect("it opens");
+    let counts = [15, 10, 3];
+    let of_source = each_of(&source, |page, _| page.to_string());
+    let maps = [
+        BTreeMap::from([(0, 3), (1, 2), (2, 0)]),
+        // One of them was cut, to which an action of another goes.
+        BTreeMap::from([(1, 2), (2, 0)]),
+        BTreeMap::from([(0, 3)]),
+        BTreeMap::new(),
+        BTreeMap::from([(0, 4), (2, 0)]),
+    ];
+    for map in maps {
+        let how = AnnotationImport {
+            pages: Some(map.clone()),
+            ..AnnotationImport::default()
+        };
+        let nothing = BTreeMap::new();
+        let (after, told) = put_into("a map", (&original, &target), &nothing, &data, &how);
+        for one in &told {
+            let onto = one.page.and_then(|page| map.get(&page).copied());
+            let outcome = match onto {
+                None => ImportOutcome::Refused(AnnotationRefusal::Nowhere),
+                Some(4) => ImportOutcome::Refused(AnnotationRefusal::NoSuchPage),
+                Some(_) => ImportOutcome::Added,
+            };
+            assert_eq!(
+                (one.outcome, one.onto),
+                (outcome, onto.filter(|it| *it < 4))
+            );
+            // Which goes to the last page, and to the first.
+            let is_cut = one.kind == AnnotationKind::Stamp && map.get(&1) == Some(&2);
+            assert_eq!(one.is_cut, is_cut && !map.contains_key(&0), "{one:?}");
+        }
+        let is_whole = map.contains_key(&0) || !map.contains_key(&1);
+        // The pages by what they are called in the file.
+        let from = |page: usize| {
+            let from = map.iter().find(|(_, onto)| **onto as usize == page);
+            from.map(|(from, _)| *from as usize)
+        };
+        let name =
+            |page: usize, _: ObjRef| from(page).map_or("none".to_owned(), |from| from.to_string());
+        for (page, there) in each_of(&after, name).iter().enumerate() {
+            let what = format!("page {page} of {map:?}");
+            let count = from(page).map_or(0, |from| counts[from]);
+            assert_eq!(there.len(), count, "{what}");
+            if let Some(from) = from(page).filter(|from| is_whole || *from != 1) {
+                are_the_same(&what, there, &of_source[from]);
+            }
+        }
+        let mut editor = after.editor();
+        import_annotations(&mut editor, &data, &how).expect("it is imported");
+        assert!(!editor.is_dirty());
+    }
+
+    // Another text of each object of the document.
+    let was = reviewed(false);
+    for (at, (name, text)) in was.iter().enumerate() {
+        let other = match text.as_bytes().first() {
+            Some(b'<') => text.replacen("<<", "<< /Changed 1", 1),
+            Some(b'(') => "(Changed)".to_owned(),
+            Some(b'@') => "@look-down".to_owned(),
+            _ => text.replace("100]", "99]"),
+        };
+        let mut now = was.clone();
+        now[at].1 = other;
+        // One of two that say the same is not known by what it said, which the other still does.
+        let gone: &[(u32, usize)] = match *name {
+            "twin" => &[(2, 0)],
+            _ => &[],
+        };
+        a_delta_holds(name, &was, &now, &[], gone);
+    }
+}
+
+/// Annotations come and go between two revisions, and become others by what they are known by:
+/// their names, their kinds, whose they are. What answers one that is gone goes along with it and
+/// comes again.
+#[test]
+fn what_became_of_annotations_is_in_a_delta() {
+    let was = reviewed(false);
+    let text = |more: &str| format!("<< /Type /Annot /Subtype /Text /Rect [9 9 19 19] {more} >>");
+    let ruled = &was[named(&was, "ruled").num as usize - 1].1;
+    let new = [
+        ("new", text("/NM (new) /P @first")),
+        ("unnamed", text("/P @first /Contents (Unnamed)")),
+        ("likewise", ruled.clone()),
+        ("to-box", text("/P @first /IRT @box /Contents (To the box)")),
+        ("to-likewise", text("/P @first /IRT @likewise")),
+        ("to-twin", text("/P @third /IRT @twin-other /RT /Group")),
+    ];
+    let more: Named = [was.clone(), new.to_vec()].concat();
+
+    let [answer, state, oval, stamp] = ["answer", "state", "oval", "stamp"].map(at);
+    let whole = |name: &str| was[named(&was, name).num as usize - 1].1.clone();
+    let (note, window) = (whole("note"), whole("note-window"));
+    let page_two: Vec<(u32, usize)> = (1..10).map(|place| (1, place)).collect();
+    type Edits<'e> = Vec<(&'e str, &'e str, &'e str)>;
+    type Places<'p> = &'p [(u32, usize)];
+    let cases: [(&str, Edits<'_>, Places<'_>, Places<'_>); 13] = [
+        (
+            "one of a group is gone",
+            vec![("first", "@oval ", "")],
+            &[],
+            &[at("oval")],
+        ),
+        (
+            "what others answer is gone, and they are still there",
+            vec![
+                ("first", "@note @note-window ", ""),
+                ("note", &note, "null"),
+                ("note-window", &window, "null"),
+                ("answer", "/IRT @note /RT /R ", ""),
+            ],
+            &[(0, 2)],
+            &[at("note")],
+        ),
+        (
+            "some are new",
+            vec![
+                (
+                    "first",
+                    "@struck ",
+                    "@struck @new @unnamed @likewise @to-box @to-likewise ",
+                ),
+                ("third-list", "@told-apart", "@told-apart @to-twin"),
+            ],
+            &[],
+            &[],
+        ),
+        (
+            "one has another name",
+            vec![("note", "/NM (note)", "/NM (other)")],
+            &[answer, state, stamp],
+            &[at("note")],
+        ),
+        (
+            "one gets a name",
+            vec![("box", "/Rect", "/NM (box) /Rect")],
+            &[oval],
+            &[at("box")],
+        ),
+        (
+            "one is another user's",
+            vec![("line", "/NM (line)", "/NM (line) /T (Eve)")],
+            &[],
+            &[at("line")],
+        ),
+        (
+            "one is of another kind",
+            vec![("caret", "/Caret", "/Square")],
+            &[at("struck")],
+            &[at("caret")],
+        ),
+        (
+            "one that its page holds is changed",
+            vec![("first", "(Held)", "(Held up)")],
+            &[],
+            &[(0, 15)],
+        ),
+        (
+            "one that others answer is changed",
+            vec![("answer", "/T (Bob)", "/T (Bob) /M (D:20260203040506Z)")],
+            &[],
+            &[],
+        ),
+        (
+            "one has another place in the structure",
+            vec![("ruled", "/Rect", "/StructParent 5 /Rect")],
+            &[],
+            &[],
+        ),
+        (
+            "a layer has another name",
+            vec![("notes", "(Notes)", "(Remarks)")],
+            &[],
+            &[],
+        ),
+        (
+            "a link goes elsewhere",
+            vec![("link", "/Fit]", "/FitB]")],
+            &[],
+            &[],
+        ),
+        (
+            "a page is gone, and the others are in another order",
+            vec![
+                (
+                    "pages",
+                    "[@first @second @third] /Count 3",
+                    "[@third @first] /Count 2",
+                ),
+                ("twin-other", "90 715]", "90 716]"),
+                ("line", "/NM (line)", "/NM (line) /Contents (Now)"),
+            ],
+            &[],
+            &page_two,
+        ),
+    ];
+    for (what, edits, along, gone) in cases {
+        let now = edited(more.clone(), &edits);
+        let delta = a_delta_holds(what, &more, &now, along, gone);
+        let left: Vec<_> = delta.left.iter().map(|it| (it.index, it.why)).collect();
+        let link = [(0, AnnotationRefusal::Subtype)];
+        let wanted = if what.starts_with("a link") {
+            &link[..]
+        } else {
+            &[]
+        };
+        assert_eq!(left, wanted, "{what}");
+    }
+
+    // Another object that says the same is the one that was there: what refers to it says the
+    // same as well.
+    let again = |name: &str| whole(name).replace("@box", "@box-again");
+    let new = [
+        ("line-again", again("line")),
+        ("box-again", again("box")),
+        ("art-again", again("art")),
+        ("drawn-again", again("drawn")),
+    ];
+    let more: Named = [was.clone(), new.to_vec()].concat();
+    let now = edited(
+        more.clone(),
+        &[
+            ("first", "@box ", "@box-again "),
+            ("first", "@line ", "@line-again "),
+            ("second", "@drawn ", "@drawn-again "),
+            ("second", "@art ", "@art-again "),
+            ("oval", "@box", "@box-again"),
+            ("remark", "@art", "@art-again"),
+        ],
+    );
+    let head = Document::open(updated(&more, &now)).expect("it opens");
+    let delta = export_annotations(&head.editor(), &since(1)).expect("it is exported");
+    assert_eq!(told_apart(&delta.data), Vec::<String>::new());
+    assert_eq!((delta.removed, delta.left), (BTreeMap::new(), Vec::new()));
+}
+
+/// An annotation that has no name is known by what it says, and by what it said where it says
+/// something else now: whichever others say the same before or after, and whichever answers it.
+#[test]
+fn what_has_no_name_is_followed_among_its_likes() {
+    /// What three annotations say, or 0 where one is not there, and what one says that is new.
+    type Says = [usize; 4];
+    // What the three say, as far as they say the same, and which each of them answers.
+    let befores = [
+        [1, 1, 1, 0],
+        [1, 1, 2, 0],
+        [1, 2, 1, 0],
+        [1, 2, 2, 0],
+        [1, 2, 3, 0],
+    ];
+    let answering = [[None; 3], [None, None, Some(0)], [None, Some(0), Some(1)]];
+    // All that they can say then, each on a page of its own.
+    let afters = (0..4usize.pow(4)).map(|now| [0, 1, 2, 3].map(|at| now / 4usize.pow(at) % 4));
+    let afters: Vec<Says> = afters.collect();
+    for (before, answers) in befores.iter().flat_map(|it| answering.map(|to| (*it, to))) {
+        let pages = |says: &dyn Fn(usize) -> Says| -> Named {
+            let kids = (0..afters.len()).map(|page| format!("@page-{page} "));
+            let kids = kids.collect::<String>();
+            let count = afters.len();
+            let pages = format!("<< /Type /Pages /Kids [{kids}] /Count {count} >>");
+            let mut objects = vec![
+                ("catalogue", "<< /Type /Catalog /Pages @pages >>".to_owned()),
+                ("pages", pages),
+            ];
+            for page in 0..afters.len() {
+                let says = says(page);
+                let mut list = String::new();
+                for (at, own) in says.iter().enumerate() {
+                    let name = format!("one-{page}-{at}");
+                    if *own == 0 {
+                        objects.push((name.leak(), "null".to_owned()));
+                        continue;
+                    }
+                    let to = answers.get(at).copied().flatten();
+                    let to = to.filter(|to| says[*to] > 0);
+                    let to = to.map_or(String::new(), |to| format!("/IRT @one-{page}-{to}"));
+                    let one = format!(
+                        "<< /Type /Annot /Subtype /Square /P @page-{page} /Rect [0 0 9 9] \
+                         /Contents ({own}) {to} >>"
+                    );
+                    let _ = write!(list, "@{name} ");
+                    objects.push((name.leak(), one));
+                }
+                let own = format!(
+                    "<< /Type /Page /Parent @pages /MediaBox [0 0 9 9] /Annots [{list}] >>"
+                );
+                objects.push((format!("page-{page}").leak(), own));
+            }
+            objects
+        };
+        let what = format!("{before:?}, by {answers:?}");
+        let delta = a_delta_makes(&what, &pages(&|_| before), &pages(&|page| afters[page]));
+
+        let mut in_file: BTreeMap<u32, Vec<String>> = BTreeMap::new();
+        for one in delta.data.annotations() {
+            let says = one.annotation.contents.unwrap_or_default();
+            in_file.entry(one.page).or_default().push(says);
+        }
+        for (page, after) in (0..).zip(&afters) {
+            // Where nobody else says what one of them does, before or after, those that are gone
+            // are told, and those that are not as they were are in the file.
+            let mut said = [const { BTreeSet::new() }; 4];
+            for (who, says) in before.iter().enumerate().chain(after.iter().enumerate()) {
+                said[*says].insert(who);
+            }
+            if said[1..].iter().any(|who| who.len() > 1) {
+                continue;
+            }
+            let is_gone = |at: usize| before[at] > 0 && after[at] == 0;
+            let gone: Vec<usize> = (0..3).filter(|at| is_gone(*at)).collect();
+            let removed = delta.removed.get(&page).cloned().unwrap_or_default();
+            assert_eq!(removed, gone, "{what}, then {after:?}");
+            // What answers one that is gone is taken out with it, and comes again.
+            let is_along = |mut at: usize| loop {
+                match answers.get(at).copied().flatten() {
+                    None => break false,
+                    Some(to) if is_gone(to) => break true,
+                    Some(to) => at = to,
+                }
+            };
+            let is_new = |at: &usize| after[*at] != before[*at] || is_along(*at);
+            let new = (0..4).filter(|at| after[*at] > 0 && is_new(at));
+            let new: Vec<String> = new.map(|at| after[at].to_string()).collect();
+            let there = in_file.remove(&page).unwrap_or_default();
+            assert_eq!(there, new, "{what}, then {after:?}");
+        }
+    }
+}
+
+/// What an editor has not saved yet is new since the last revision, as it is once that is saved,
+/// and of the annotations that are asked for those go along that are new.
+#[test]
+fn a_delta_has_what_is_not_saved_yet() {
+    let document = open(&reviewed(false));
+    let mut editor = document.editor();
+    let delta = |editor: &DocumentEditor, which: &AnnotationExport| {
+        let exported = export_annotations(editor, which).expect("it is exported");
+        (exported.data.to_fdf(), exported.removed, exported.left)
+    };
+    let nothing = delta(&editor, &since(1));
+    assert_eq!(told_of(&nothing.0), []);
+    assert_eq!((&nothing.1, &nothing.2), (&BTreeMap::new(), &Vec::new()));
+
+    let new = Annotation::text((0.0, 0.0, 9.0, 9.0), "New");
+    annotate::add(&mut editor, 2, &new).expect("it is added");
+    let (page, place) = at("oval");
+    let oval = annotate::reference_of(&mut editor, page, place).expect("it is there");
+    let mut round = annotate::read(&editor, oval).expect("it is there");
+    round.contents = Some("Round".to_owned());
+    annotate::update(&mut editor, oval, &round).expect("it is changed");
+    let gone = places(&[at("ruled"), at("typed")]);
+    annotate::remove_from(&mut editor, &gone).expect("they are there");
+
+    let changed = delta(&editor, &since(1));
+    // The box that it answers has no name, and stays behind: the file says what that is called.
+    let answered = told_of(&changed.0)[0].2.clone();
+    assert!(answered.is_some_and(|name| name.starts_with("unnamed-")));
+    let says = |file: &[u8]| {
+        let told = told_of(file).into_iter();
+        let told = told.map(|(page, contents, _)| (page, contents.unwrap_or_default()));
+        told.collect::<Vec<_>>()
+    };
+    let [round, new] = [(0, "Round".to_owned()), (2, "New".to_owned())];
+    assert_eq!(says(&changed.0), [round.clone(), new]);
+    assert_eq!((&changed.1, &changed.2), (&gone, &Vec::new()));
+
+    // Of those asked for one is as it was, and one is not there.
+    let asked = AnnotationExport {
+        places: Some(places(&[at("oval"), at("box"), (0, 40)])),
+        ..since(1)
+    };
+    let asked = delta(&editor, &asked);
+    assert_eq!((says(&asked.0), &asked.1), (vec![round], &gone));
+    let left: Vec<_> = asked.2.iter().map(|it| (it.index, it.why)).collect();
+    assert_eq!(left, [(40, AnnotationRefusal::NotThere)]);
+
+    let original = self::document(&reviewed(false));
+    let after = saved(&editor, WriteMode::Incremental);
+    let after = rewritten("a delta", &original, &after);
+    assert_eq!(after.revision_count(), 2);
+    assert!(delta(&after.editor(), &since(1)) == changed);
+    assert!(delta(&after.editor(), &since(2)) == nothing);
+    for number in [0, 3, u32::MAX] {
+        let refused = export_annotations(&after.editor(), &since(number));
+        let refused = refused.map(|_| ()).expect_err("there is none");
+        assert_eq!(refused, FormDataError::NoSuchRevision);
+        assert_eq!(refused.to_string(), "the document has no such revision");
+    }
+}
+
+/// Any number of annotations may lead to one change through the same long way, which is gone for
+/// each of them. What that may come to is bounded, and past it nothing is said of any.
+#[test]
+fn what_changed_is_found_within_a_bound() {
+    let text = format!("[({}) @changed]", "t".repeat(1 << 20));
+    let square =
+        "<< /Type /Annot /Subtype /Square /Rect [0 0 9 9] /P @page /Of << /List @text >> >> ";
+    for (count, is_found) in [(20, true), (400, false)] {
+        let list = square.repeat(count);
+        let was = page_of(&list, &[("text", &text), ("changed", "<< /V 1 >>")]);
+        let now = edited(was.clone(), &[("changed", "1", "2")]);
+        let document = Document::open(updated(&was, &now)).expect("it opens");
+        let all = exported(&document.editor()).data.len();
+        let delta = export_annotations(&document.editor(), &since(1));
+        let changed = delta.map(|delta| delta.data.len());
+        let wanted = is_found.then_some(count).ok_or(FormDataError::TooLarge);
+        assert_eq!((all, changed), (count, wanted));
+    }
 }

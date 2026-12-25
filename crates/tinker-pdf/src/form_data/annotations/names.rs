@@ -4,7 +4,8 @@
 //! An annotation's `/NM` is its own among those of its page, and it need not have one (Table
 //! 164). One that has none is called by what it says: a name made of a digest of its entries.
 //! That is the same wherever it is read, in a document, in a file of it and in the document
-//! that this was put into, for as long as nobody changes it.
+//! that this was put into, for as long as nobody changes it. Where a file has it for one that
+//! says something else, that is one which was changed since, and says what it was.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -59,6 +60,28 @@ impl Names {
         is_its: impl Fn(&str, &Dict, &mut Copies) -> bool,
         budget: &mut Copies,
     ) -> Names {
+        Names::among(doc, entries, places, is_in_files, is_its, budget)
+    }
+
+    /// [`Names::of`] for those among them that no file may have: a link, a field.
+    pub(super) fn of_others(
+        doc: &dyn Resolve,
+        entries: &[Object],
+        places: impl IntoIterator<Item = usize>,
+        budget: &mut Copies,
+    ) -> Names {
+        let is_other = |kind: &AnnotationKind| !is_in_files(kind);
+        Names::among(doc, entries, places, is_other, |_, _, _| true, budget)
+    }
+
+    fn among(
+        doc: &dyn Resolve,
+        entries: &[Object],
+        places: impl IntoIterator<Item = usize>,
+        is_meant: impl Fn(&AnnotationKind) -> bool,
+        is_its: impl Fn(&str, &Dict, &mut Copies) -> bool,
+        budget: &mut Copies,
+    ) -> Names {
         let mut names = Names::default();
         let mut unnamed = Vec::new();
         for place in places {
@@ -74,7 +97,7 @@ impl Names {
                 continue;
             };
             let kind = kind_of(doc, dict);
-            let is_called = is_in_files(&kind) && kind != AnnotationKind::Popup;
+            let is_called = is_meant(&kind) && kind != AnnotationKind::Popup;
             match own_name(doc, dict, budget) {
                 Some(name) if !is_called => {
                     names.others.entry(name).or_insert(place);
@@ -157,8 +180,9 @@ pub(super) fn is_same(
 }
 
 /// Whether `name`, the `/NM` of `dict`, was made for it when it was written into a file, because
-/// it has none and something answers it: where it goes, it is called that without it. The second
-/// or a later of several that say the same is called so where the one before it `is_there`.
+/// it has none and the file has to say which it is: where it goes, it is called that without it.
+/// The second or a later of several that say the same is called so where the one before it
+/// `is_there`.
 pub(super) fn is_made_for(
     doc: &dyn Resolve,
     dict: &Dict,
@@ -166,24 +190,32 @@ pub(super) fn is_made_for(
     is_there: impl Fn(&str) -> bool,
     budget: &mut Copies,
 ) -> bool {
-    if !name.starts_with(MADE) {
-        return false;
-    }
-    let first = made_of(doc, dict, budget);
-    let Some(rest) = name.strip_prefix(first.as_str()) else {
+    let Some((first, which)) = parted(name) else {
         return false;
     };
-    let which = rest
-        .strip_prefix('-')
-        .and_then(|which| which.parse::<usize>().ok());
-    let before = which
-        .filter(|which| *which > 1)
-        .map(|which| nth(&first, which - 1));
-    rest.is_empty() || before.is_some_and(|before| is_there(&before))
+    first == made_of(doc, dict, budget) && (which == 1 || is_there(&nth(first, which - 1)))
+}
+
+/// Whether `name`, the `/NM` of `dict`, was made for it when it said something else.
+pub(super) fn is_outdated(doc: &dyn Resolve, dict: &Dict, name: &str, budget: &mut Copies) -> bool {
+    parted(name).is_some_and(|(first, _)| first != made_of(doc, dict, budget))
+}
+
+/// A name that was made: what the first of those is called that say the same, and which of them
+/// it is, counted from one.
+pub(super) fn parted(name: &str) -> Option<(&str, usize)> {
+    let (first, rest) = name.split_at_checked(MADE.len() + 2 * DIGITS)?;
+    let mut digits = first.strip_prefix(MADE)?.bytes();
+    let is_made = digits.all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'));
+    let which = match rest.strip_prefix('-') {
+        None => 1,
+        Some(which) => which.parse().ok()?,
+    };
+    (is_made && nth(first, which) == name).then_some((first, which))
 }
 
 /// What the `which`th is called of those that say the same, the first of them `first`.
-fn nth(first: &str, which: usize) -> String {
+pub(super) fn nth(first: &str, which: usize) -> String {
     match which {
         0 | 1 => first.to_owned(),
         _ => format!("{first}-{which}"),
@@ -191,7 +223,7 @@ fn nth(first: &str, which: usize) -> String {
 }
 
 /// The name that is made of what `dict` says.
-fn made_of(doc: &dyn Resolve, dict: &Dict, budget: &mut Copies) -> String {
+pub(super) fn made_of(doc: &dyn Resolve, dict: &Dict, budget: &mut Copies) -> String {
     let of_its_place = |key: &[u8]| OF_ITS_PLACE.contains(&key) || PLACES.contains(&key);
     let mut entries: Vec<(Arc<[u8]>, &Object)> = dict
         .iter()

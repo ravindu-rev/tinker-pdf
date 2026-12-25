@@ -101,13 +101,10 @@ fn said_of(source: &mut Source<'_>, item: &Item) -> Dict {
     }
     let own = item.read(doc, |dict| {
         let entries = dict.iter().filter(|(key, _)| !other.contains(key));
-        Object::Dict(entries.cloned().collect())
+        entries.cloned().collect()
     });
-    let own = own.unwrap_or_else(|| Object::Dict(Dict::new()));
-    let mut dict = match source.taken_whole(&own).unwrap_or(own) {
-        Object::Dict(dict) => dict,
-        _ => Dict::new(),
-    };
+    let own: Dict = own.unwrap_or_default();
+    let mut dict = source.annotation(&own).unwrap_or(own);
     if let Some(own) = &item.name {
         let own = encode_text_string(own, source.editor.text_version());
         dict.insert(name, Object::String(own));

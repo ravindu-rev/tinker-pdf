@@ -301,6 +301,9 @@ pub enum FormDataError {
     /// Bytes of the document that annotations are taken out of, or put into, have
     /// not arrived or cannot be read.
     Unreadable(OpenError),
+    /// The document that annotations are taken out of has no revision of the
+    /// number that they are to be new since.
+    NoSuchRevision,
 }
 
 impl core::fmt::Display for FormDataError {
@@ -326,6 +329,7 @@ impl core::fmt::Display for FormDataError {
             FormDataError::Unreadable(error) => {
                 write!(f, "the document cannot be read whole: {error}")
             }
+            FormDataError::NoSuchRevision => f.write_str("the document has no such revision"),
         }
     }
 }

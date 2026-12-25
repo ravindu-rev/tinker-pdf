@@ -1627,6 +1627,106 @@ fn what_is_apart_or_not_compared_to_the_end_is_not_alike() {
     }
 }
 
+/// A document is held against a revision of itself, one value after another: what is
+/// asked of two places is as it is answered, an object is gone through once however many
+/// lead to it, and data that is still where it was is not read.
+#[test]
+fn a_document_is_held_to_a_revision_of_itself() {
+    let data = "0 0 m 9 9 l S ".repeat(1 << 12);
+    let length = data.len();
+    let look = format!("<< /Length {length} >>\nstream\n{data}\nendstream");
+    let document = graph(&["<< /N 5 0 R /Next 6 0 R >>", &look, "[4 0 R 3 0 R (a)]"]);
+    let base = document.at_revision(1).expect("as it was written");
+    let mut editor = DocumentEditor::new(Arc::clone(&document));
+    let ask = |_: Option<ObjRef>, _: Option<ObjRef>| None;
+    let once = |editor: &DocumentEditor, fuel| {
+        let mut held = editor.held_to(&base, fuel);
+        held.are_alike(&START, &START, ask)
+    };
+    let cost = (0..length as u64).find(|fuel| once(&editor, *fuel).is_some());
+    let cost = cost.expect("less than reading the data takes");
+    assert_eq!(once(&editor, cost), Some(true));
+    let mut held = editor.held_to(&base, cost);
+    for _ in 0..3 {
+        assert_eq!(held.are_alike(&START, &START, ask), Some(true));
+    }
+    let given = Object::Array(vec![START]);
+    assert_eq!(held.are_alike(&given, &given, ask), None, "it takes more");
+
+    // The page of either, where that is answered for.
+    let mut asked = Vec::new();
+    let mut held = editor.held_to(&base, u64::MAX);
+    let answer = held.are_alike(&START, &START, |one, other| {
+        asked.push(one.zip(other).map(|(one, other)| (one.num, other.num)));
+        one.is_some_and(|one| one.num == 3).then_some(false)
+    });
+    assert_eq!(answer, Some(false));
+    assert_eq!(
+        asked,
+        [
+            Some((4, 4)),
+            Some((5, 5)),
+            Some((6, 6)),
+            Some((4, 4)),
+            Some((3, 3))
+        ]
+    );
+    let is_page = |one: Option<ObjRef>, _: Option<ObjRef>| (one?.num == 3).then_some(true);
+    assert_eq!(held.are_alike(&START, &START, is_page), Some(true));
+
+    // And once it is edited, which leaves the revision as it was.
+    let other = Object::Array(vec![START, Object::Int(3)]);
+    editor.put(ObjRef::new(6, 0), other);
+    assert_eq!(once(&editor, u64::MAX), Some(false));
+    editor.put(ObjRef::new(6, 0), Object::Null);
+    assert_eq!(once(&editor, u64::MAX), Some(false));
+    assert_eq!(base.difference(&START, &document, &START), None);
+
+    // Data that is another now is read once too, and what leads there is another as well.
+    let look = Object::Ref(ObjRef::new(5, 0));
+    let with = |data: Vec<u8>| {
+        let mut editor = DocumentEditor::new(Arc::clone(&document));
+        let dict = Dict::new();
+        editor.put_stream(ObjRef::new(5, 0), StreamData { dict, data });
+        editor
+    };
+    assert_eq!(once(&with(data.into_bytes()), u64::MAX), Some(true));
+    let other = with(vec![b' '; length]);
+    let is_known = |asked: usize, fuel| {
+        let mut held = other.held_to(&base, fuel);
+        let mut answers = (0..asked).map(|_| held.are_alike(&START, &START, ask));
+        answers.all(|answer| answer == Some(false))
+            && held.are_alike(&look, &look, ask) == Some(false)
+    };
+    let once_read = 3 * length as u64;
+    assert!(is_known(20, once_read), "twice the data, and little more");
+    assert!(
+        !is_known(2, length as u64),
+        "nothing is left for the second"
+    );
+}
+
+/// Where two values part is not where the objects do that these are in, if a value within the
+/// one was held against the whole of the other.
+#[test]
+fn what_parts_within_an_object_is_not_the_object() {
+    let document = graph(&[
+        "<< /X << /V 1 >> /V 2 >>",
+        "<< /V 2 /X << /V 1 >> >>",
+        "<< /X 5 0 R /V 2 >>",
+    ]);
+    let base = document.at_revision(1).expect("as it was written");
+    let editor = DocumentEditor::new(Arc::clone(&document));
+    let mut held = editor.held_to(&base, u64::MAX);
+    let ask = |_: Option<ObjRef>, _: Option<ObjRef>| None;
+    let [one, same, other] = [4, 5, 6].map(|num| Object::Ref(ObjRef::new(num, 0)));
+    let ours = Object::Array(vec![one.clone(), one.clone()]);
+    let theirs = Object::Array(vec![same.clone(), other.clone()]);
+    assert_eq!(held.are_alike(&ours, &theirs, ask), Some(false));
+    assert_eq!(held.are_alike(&one, &same, ask), Some(true));
+    assert_eq!(held.are_alike(&one, &other, ask), Some(false));
+}
+
 /// A value of more keys than a dictionary is looked through for is compared by
 /// a table of them, to the same end.
 #[test]

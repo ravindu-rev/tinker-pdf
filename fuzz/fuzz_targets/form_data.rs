@@ -31,12 +31,13 @@
 //!
 //! The annotations of an FDF file have a reader of their own, and every input
 //! goes to it as well (`fuzz/src/form_annotations.rs`): what it reads is
-//! written again in the same bytes, gets into a document once and no more, and
-//! is taken out of that as it went in. The seeds that begin with `annots-` are
-//! of it, each named for what it has: a list that holds itself, windows that
-//! are each other's, a thousand ways to one object, one long name that many
-//! annotations are called by, kinds that no such file may have, names that
-//! something else on the page has.
+//! written again in the same bytes, gets into a document once and no more, onto
+//! the pages that are meant for it, and is taken out of that as it went in; and
+//! what has changed of the document since makes the one that was before the
+//! same. The seeds that begin with `annots-` are of it, each named for what it
+//! has: a list that holds itself, windows that are each other's, a thousand
+//! ways to one object, one long name that many annotations are called by, kinds
+//! that no such file may have, names that something else on the page has.
 //!
 //! It does not check that a reader is right about the files it is given, nor that a field has
 //! what the file says of it. Those are `crates/tinker-pdf/tests/form_data.rs` and

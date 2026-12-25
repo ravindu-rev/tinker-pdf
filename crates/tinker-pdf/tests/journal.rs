@@ -373,6 +373,7 @@ fn passes() -> Vec<Row> {
                 let exported = form_data::export_annotations(&other, &AnnotationExport::default());
                 let how = AnnotationImport {
                     known: KnownAnnotations::Replace,
+                    ..AnnotationImport::default()
                 };
                 let data = exported.expect("it is written").data;
                 let told = form_data::import_annotations(editor, &data, &how).expect("it is read");

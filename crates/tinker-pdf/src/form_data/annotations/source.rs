@@ -66,6 +66,9 @@ pub(super) struct Source<'d> {
     pub(super) along: HashSet<u32>,
     /// Those of them that something names.
     pub(super) named: HashSet<u32>,
+    /// What annotations are called in the file that have no name, by their pages and places,
+    /// where that is not only for those that others answer.
+    pub(super) called: HashMap<(u32, usize), String>,
     /// Whether each object that was asked about is the document's.
     known: HashMap<u32, bool>,
     /// Whether what is below each object that was asked about is in the structure tree.
@@ -110,6 +113,7 @@ impl<'d> Source<'d> {
             pages: None,
             along: HashSet::new(),
             named: HashSet::new(),
+            called: HashMap::new(),
             known: HashMap::new(),
             in_tree: HashMap::new(),
             fields: HashMap::new(),
@@ -147,6 +151,12 @@ impl<'d> Source<'d> {
     /// stands, and null where nothing is said of it.
     pub(super) fn taken(&mut self, value: &Object) -> Option<Object> {
         self.taken_at(value, 1)
+    }
+
+    /// The entries of `dict`, an annotation, as they go along; `None` where that is as they
+    /// stand. It is no action, whatever it says.
+    pub(super) fn annotation(&mut self, dict: &Dict) -> Option<Dict> {
+        self.entries_but(dict, &[], 0)
     }
 
     /// `object`, one that an annotation reaches and that goes along, as it does.
@@ -195,9 +205,14 @@ impl<'d> Source<'d> {
     }
 
     fn entries(&mut self, dict: &Dict, depth: u32) -> Option<Dict> {
+        let said = self.said(dict);
+        self.entries_but(dict, &said, depth)
+    }
+
+    /// The entries of `dict`, of which `said` has some in another way.
+    fn entries_but(&mut self, dict: &Dict, said: &[(Name, Object)], depth: u32) -> Option<Dict> {
         let doc = self.doc();
         let places = PLACES.map(|key| doc.intern(key));
-        let said = self.said(dict);
         let mut is_other = false;
         let mut now = Vec::with_capacity(dict.len());
         for (key, value) in dict.iter() {
@@ -225,7 +240,7 @@ impl<'d> Source<'d> {
     // ---- what is the document's --------------------------------------------
 
     /// Whether what `r` names is the document's and does not go along.
-    fn is_apart(&mut self, r: ObjRef) -> bool {
+    pub(super) fn is_apart(&mut self, r: ObjRef) -> bool {
         let doc = self.doc();
         let Some(own) = doc.object_named(&Object::Ref(r)) else {
             return false;

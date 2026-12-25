@@ -537,6 +537,7 @@ fn a_copy_within_a_document_that_arrives_is_whole_too() {
     holds_within("the annotations of a file", &bytes, |editor, _| {
         let how = AnnotationImport {
             known: KnownAnnotations::Replace,
+            ..AnnotationImport::default()
         };
         made(import_annotations(editor, &exported, &how), |error| {
             matches!(
@@ -545,6 +546,29 @@ fn a_copy_within_a_document_that_arrives_is_whole_too() {
             )
         })
     });
+    // What is new in it is known where all of the revision before it has come as well.
+    let since = AnnotationExport {
+        since: Some(1),
+        ..AnnotationExport::default()
+    };
+    let delta = |document: &Document| {
+        let exported = export_annotations(&document.editor(), &since)?;
+        assert!(exported.removed.is_empty() && exported.left.is_empty());
+        Ok(exported.data.to_fdf())
+    };
+    let whole: Result<Vec<u8>, FormDataError> = delta(&version);
+    let mut refused = 0;
+    without_each_part(&commented, &OpenOptions::default(), |document, source| {
+        match delta(document) {
+            Err(FormDataError::Unreadable(tinker_pdf_cos::OpenError::SourceUnavailable(_))) => {
+                refused += 1;
+            }
+            told => assert!(told == whole, "without {:?}", source.lacks),
+        }
+        source.come();
+        assert!(delta(document) == whole, "without {:?}", source.lacks);
+    });
+    assert!(refused > 0 && whole.is_ok_and(|file| !file.is_empty()));
     holds_within("the comments of another version", &bytes, |editor, _| {
         made(review::migrate(&version, editor), |error| {
             matches!(

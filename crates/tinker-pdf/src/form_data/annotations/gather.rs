@@ -368,6 +368,10 @@ fn tie(
     // A file has the name of what is answered there, and a document has the annotation itself.
     let mut refer = Vec::new();
     for (at, item) in items.iter_mut().enumerate() {
+        let called = item
+            .index
+            .and_then(|place| source.called.get(&(item.page, place)));
+        item.name = called.cloned();
         let says = item.read(doc, |dict| {
             (*Looked::key(doc, dict, irt)).as_string().cloned()
         });
@@ -412,6 +416,8 @@ fn tie(
         source.pay(name.len())?;
         if names.is_made(to) {
             let version = source.editor.text_version();
+            let called = source.called.get(&(item.page, to));
+            let name = called.map_or(name, String::as_str);
             item.answers = Some(encode_text_string(name, version));
             if let Some(to) = at.get(&to).and_then(|to| items.get_mut(*to)) {
                 to.name = Some(name.to_owned());

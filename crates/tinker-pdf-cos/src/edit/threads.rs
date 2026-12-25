@@ -291,15 +291,35 @@ impl DocumentEditor {
     #[doc(hidden)]
     #[must_use]
     pub fn annotations_with(&self, page: ObjRef, places: &[usize]) -> Vec<ObjRef> {
+        let going = self.going_with(page, places).into_iter();
+        going.filter_map(|(_, own)| own).collect()
+    }
+
+    /// The places of that list that they leave, in order, which are the ones that
+    /// [`DocumentEditor::remove_annotations`] answers with.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn places_with(&self, page: ObjRef, places: &[usize]) -> Vec<usize> {
+        let going = self.going_with(page, places).into_iter();
+        going.filter_map(|(place, _)| place).collect()
+    }
+
+    /// Those that go where the ones at `places` of the list of the page `page` do: the place
+    /// that each has there, where it is not a window that the list is without, and the object
+    /// that it is.
+    fn going_with(&self, page: ObjRef, places: &[usize]) -> Vec<(Option<usize>, Option<ObjRef>)> {
         let Some((_, dict)) = self.dictionary_at(page) else {
             return Vec::new();
         };
-        let members = self.members(&self.annotations_of(&dict));
+        let list = self.annotations_of(&dict);
+        let members = self.members(&list);
         let asked = places.iter().filter_map(|at| members.get(*at));
         let asked: Vec<Id> = asked.map(|(id, _)| *id).collect();
         let gone = threads(&members, &asked, |_| true);
-        let its = members.iter().filter(|(id, _)| gone.contains(id));
-        its.filter_map(|(_, ties)| ties.own).collect()
+        let its = members.iter().enumerate();
+        its.filter(|(_, (id, _))| gone.contains(id))
+            .map(|(at, (_, ties))| ((at < list.len()).then_some(at), ties.own))
+            .collect()
     }
 
     /// Removes the annotations at `places` of the list of the page `page` as
@@ -1041,13 +1061,19 @@ mod tests {
             }
 
             let mut together = editor([&list, ""], &THREAD);
+            let going = together.places_with(FIRST, &[b, a]);
             let gone = together.remove_annotations(&on(0, &[b, a]));
             assert_eq!(state(&together), state(&each), "without {a} and {b}");
             let left = listed(&each, FIRST);
             let went = (0..10).filter(|at| !left.contains(&numbers[*at]));
             let went: Vec<usize> = went.collect();
             assert_eq!(gone, Some(on(0, &went)), "with {a} and {b}");
+            assert_eq!(going, went, "before {a} and {b}");
         }
+        // A window that the list does not have is no place of it.
+        let one = editor(["5 0 R", ""], &THREAD);
+        assert_eq!(one.places_with(FIRST, &[0]), [0]);
+        assert_eq!(one.annotations_with(FIRST, &[0]), [r(5), r(6)]);
     }
 
     /// A window of two goes when both do, and what is no annotation is only taken off the

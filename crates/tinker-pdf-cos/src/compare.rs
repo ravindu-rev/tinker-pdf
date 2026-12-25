@@ -147,6 +147,92 @@ impl DocumentEditor {
         *fuel = sides.fuel.get();
         found.is_none() && *fuel > 0
     }
+
+    /// The values that this editor has, to be held against those of `other`, a revision of
+    /// the document that it edits, for `fuel` in all, spent as
+    /// [`DocumentEditor::is_alike`] spends it.
+    ///
+    /// Plumbing, hidden as [`DocumentEditor::record_copy`] is and for its reason: the facade
+    /// asks it which annotations of a document are not as they were.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn held_to<'v>(&'v self, other: &'v CosDocument, fuel: u64) -> HeldTo<'v> {
+        let sides = Sides {
+            one_key: self.document().encrypt_params() == other.encrypt_params(),
+            ..Sides::of(self, other, false)
+        };
+        sides.fuel.set(fuel);
+        HeldTo {
+            sides,
+            alike: HashSet::new(),
+            unlike: HashSet::new(),
+        }
+    }
+}
+
+/// The values of an editor held against those of a revision of its document, pair after pair
+/// ([`DocumentEditor::held_to`]): what was found alike once is not gone through again, nor what
+/// was found not to be, however many of them lead to it.
+#[doc(hidden)]
+pub struct HeldTo<'v> {
+    sides: Sides<'v, DocumentEditor, CosDocument>,
+    /// Places found to be the same, with every pair they lead to.
+    alike: HashSet<(Place, Place)>,
+    /// Objects that two values were found to part in.
+    unlike: HashSet<(Place, Place)>,
+}
+
+impl HeldTo<'_> {
+    /// Whether `ours`, a value of the editor's, and `theirs`, one of the revision's, say the
+    /// same, or `None` where the fuel was spent before that was known. Of any two places that
+    /// they both lead to, `known` is asked first, with the object that each is where it is
+    /// one: what it answers is so, whatever they say, and it answers the same of the same two
+    /// each time.
+    pub fn are_alike(
+        &mut self,
+        ours: &Object,
+        theirs: &Object,
+        mut known: impl FnMut(Option<ObjRef>, Option<ObjRef>) -> Option<bool>,
+    ) -> Option<bool> {
+        let mut met = HashSet::new();
+        let (alike, unlike) = (&self.alike, &self.unlike);
+        let found = self.sides.given(ours, theirs, |one, other| {
+            match known(one.object(), other.object()) {
+                Some(true) => return Taken::Alike,
+                Some(false) => return Taken::unlike(one, other),
+                None => {}
+            }
+            let places = (one.place(), other.place());
+            if unlike.contains(&places) {
+                return Taken::unlike(one, other);
+            }
+            match alike.contains(&places) || !met.insert(places) {
+                true => Taken::Alike,
+                false => Taken::New,
+            }
+        });
+        if let Some(found) = found {
+            // They part within these two objects, and so do these where no value within either
+            // was held against the other.
+            let numbers = [found.left, found.right].map(|own| own.map(|own| own.num));
+            let is_there = |(one, other): &(Place, Place)| [one.0, other.0] == numbers;
+            let mut there = met.into_iter().filter(is_there);
+            if let (Some(pair), None) = (there.next(), there.next()) {
+                let is_object = |place: &Place| place.0.is_some() && place.1.is_empty();
+                if is_object(&pair.0) && is_object(&pair.1) {
+                    self.unlike.insert(pair);
+                }
+            }
+            return Some(false);
+        }
+        if self.sides.fuel.get() == 0 {
+            return None;
+        }
+        // The two that were given are not the next that are.
+        let is_kept = |(one, other): &(Place, Place)| one.0.is_some() && other.0.is_some();
+        self.alike.extend(met.into_iter().filter(is_kept));
+        Some(true)
+    }
 }
 
 /// Two values, `path` on from `base`, that are not the same.
@@ -164,7 +250,7 @@ pub(crate) trait Stored: Resolve {
     /// `r`'s data, decrypted and still encoded as its `/Filter` says; `None`
     /// where it is no stream or cannot be read.
     fn stored(&self, r: ObjRef) -> Option<Vec<u8>>;
-    /// Where in its file `r`'s data lies, where the view is of a file alone.
+    /// Where in its file `r`'s data lies, where the view has it out of a file.
     fn lies(&self, _r: ObjRef) -> Option<Range<u64>> {
         None
     }
@@ -384,6 +470,13 @@ enum Taken {
     Alike,
     /// Where they part.
     Unlike(Difference),
+}
+
+impl Taken {
+    /// That `one` and `other` are not the same, whatever they say.
+    fn unlike(one: &Spot, other: &Spot) -> Taken {
+        Taken::Unlike(parted(&(one.clone(), other.clone()), Vec::new()))
+    }
 }
 
 /// Two places met together.
@@ -637,21 +730,31 @@ impl<'v, L: Stored + ?Sized, R: Stored + ?Sized> Sides<'v, L, R> {
             one_view,
             ..Classes::default()
         };
-        let given = (Arc::new(ours.clone()), Arc::new(theirs.clone()));
-        let start = (
-            Vec::new(),
-            Operand::of(ours, Vec::new),
-            Operand::of(theirs, Vec::new),
-        );
-        self.first(&given, Default::default(), start, |one, other| {
+        self.given(ours, theirs, |one, other| {
             if apart(one, other) {
-                return Taken::Unlike(parted(&(one.clone(), other.clone()), Vec::new()));
+                return Taken::unlike(one, other);
             }
             match classes.join(one, other) {
                 true => Taken::New,
                 false => Taken::Alike,
             }
         })
+    }
+
+    /// Where `ours` and `theirs` first part ([`Sides::first`]).
+    fn given(
+        &self,
+        ours: &Object,
+        theirs: &Object,
+        taken: impl FnMut(&Spot, &Spot) -> Taken,
+    ) -> Option<Difference> {
+        let given = (Arc::new(ours.clone()), Arc::new(theirs.clone()));
+        let start = (
+            Vec::new(),
+            Operand::of(ours, Vec::new),
+            Operand::of(theirs, Vec::new),
+        );
+        self.first(&given, Default::default(), start, taken)
     }
 
     fn spend(&self, fuel: usize) {

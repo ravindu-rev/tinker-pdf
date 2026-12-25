@@ -469,11 +469,12 @@ of its fields or without any (12.7.7.3.4), so what a reviewer has written goes t
 of the document as a file of its own.
 
 `export_annotations(&editor, &which)` takes annotations out of the document as the editor has
-it: all of them, or those at the places of its pages that `which` has. Each has in the file
-every entry that it has in the document, and with it all that it reaches, each object once: its
-looks of every kind and state, its pop-up window, an attached file, a sound, a picture, a
-measure, its layer, its actions (`fdf_round_trips_every_dictionary`). What it says of the rest of
-its document it says there as a file has it:
+it: all of them, or those at the places of its pages that `which` has, or of either those that
+are not as a revision of the document has them. Each has in the file every entry that it has in
+the document, and with it all that it reaches, each object once: its looks of every kind and
+state, its pop-up window, an attached file, a sound, a picture, a measure, its layer, its actions
+(`fdf_round_trips_every_dictionary`). What it says of the rest of its document it says there as a
+file has it:
 
 | In the document | In the file |
 | --- | --- |
@@ -525,11 +526,43 @@ is the caller's to say, for only the caller knows which is the newer:
 - `KnownAnnotations::Replace` puts the file's in its place, the same object at the same place of
   the page's list and of the structure tree, with the window that the file has for it
   (`an_annotation_that_its_page_has_is_kept_or_replaced`). One without a name that was changed
-  since is known by nothing, and comes as a new one.
+  since is known by nothing, and comes as a new one, unless the file is of what changed.
 
 An annotation whose name something else on the page has, a link, a field or what another user
 made, comes without it, and `is_unnamed` says so. What answers it in the file answers it all the
 same (`an_annotation_that_has_another_s_name_is_another`).
+
+The pages of the file need not be those of the document: one that was cut, put in another order
+or into another document has them under other numbers. `AnnotationImport::pages` has for each page
+of the file the page of the document that it is, both counted from zero. A page that it does not
+have goes nowhere, and what is on it stays out (`AnnotationRefusal::Nowhere`); several may go to
+one. The page that a go-to action leads to is mapped as well, and where that goes nowhere the
+action does too, which `is_cut` says. `ImportedAnnotation::onto` is the page that has the
+annotation. Without a map each page is the one of its number (`mapping_and_deltas`).
+
+`AnnotationExport::since` takes out what became of the annotations since a revision of the same
+document, as `Document::at_revision` numbers them: those that are new, and those of which
+anything is another now, however far from them: their looks, their windows, a file, a picture, the
+name of their layer. What is not saved yet is new since every revision
+(`a_delta_has_what_is_not_saved_yet`). A page, a field and an annotation that one names are the
+same where they are the same object, whatever became of them, so what answers a changed one is not
+changed by that; and where an annotation is in the list of its page or in the structure tree is no
+part of it. A link or a field that was changed is told with those that stay behind.
+
+An FDF file has no way to say that an annotation is gone, so the answer says it:
+`ExportedAnnotations::removed` has the places where the revision has those, as
+`annotate::remove_from` takes them. The revision without them, given the file with
+`KnownAnnotations::Replace`, has the annotations of the document, and is not changed by the file
+again (`what_became_of_annotations_is_in_a_delta`). What answers one that is gone leaves with it;
+where the document still has it, the file has it, changed or not.
+
+An annotation of the document is the one of the revision that an import would take it for. So one
+whose name, kind, user or time of making is another now is gone, and is new. One that has no name
+is the same object there, and may say something else since; the file calls it by what it said, as
+it calls what is answered and has no name, and that is what an import finds it by. Where others
+of its page said the same, or say now what it does, that may not tell which it is; then it is gone
+and new too (`what_has_no_name_is_followed_among_its_likes`). An annotation that its page holds in
+place is no object, and is known by what it says alone.
 
 A file is somebody else's, and may have anything in it. What is read of one is written anew by
 the writer that an export has, so what no file is to have does not get out of it: no field, link
@@ -537,12 +570,13 @@ or script of a page, no page, nothing that leads to one but by its number
 (`what_no_file_may_have_does_not_get_in`). What is copied is no more than the file is long and
 `MAX_FORM_DATA_BYTES`; the lists of annotations that are gone through, the names that are said
 again and what is compared of annotations without a name are no more than `MAX_FORM_DATA_BYTES`;
-and a file or a document that has more is refused whole, `FormDataError::TooLarge`
-(`a_file_that_asks_for_too_much_is_refused`). Each annotation of the file that is not in the
-document is told with an `AnnotationRefusal`: one of a kind that no file may have, one that is
-listed before, a window of nothing, one that says no page, and one of a page that the document
-does not have. An import is one change of the document, undone as one, and changes nothing where
-it is refused.
+what is compared with a revision is bounded by the size of the document
+(`what_changed_is_found_within_a_bound`); and a file or a document that has more is refused
+whole, `FormDataError::TooLarge` (`a_file_that_asks_for_too_much_is_refused`). Each annotation of
+the file that is not in the document is told with an `AnnotationRefusal`: one of a kind that no
+file may have, one that is listed before, a window of nothing, one that says no page, one of a
+page that the document does not have, and one of a page that goes nowhere. An import is one change
+of the document, undone as one, and changes nothing where it is refused.
 
 One file may have both: `AnnotationData::to_fdf_with(&fields)` writes the annotations beside the
 values of a `FormData`, which `read_fdf` reads, naming `/Annots` as what it does not, while
@@ -1208,7 +1242,9 @@ let bytes = editor.save(&WriteOptions::default());
 | The pages of an FDF file (`/Pages`), and pages as the looks of a push button (`/APRef`) | `FormDataWarning::NotRead`, naming the key and the field | each is read by more than its own entry says, and one that is not read is told | [ROADMAP](../ROADMAP.md) AN-08, AN-23 |
 | What an FDF file says of a field that has no place for it — the options of a check box, the looks of a text field, the default appearance of one option | `UnfitEntry`, naming the field and the entry; the rest of the file is put in | the entries are each for a field of one kind (Table 246), and written elsewhere would be read as something else | 12.7.7.3.2 |
 | A link, a movie, a widget, a printer's mark, a screen, a trap network, a projection or rich media in an FDF file, taken out of a document or read | `AnnotationRefusal::Subtype`, in `ExportedAnnotations::left` or `AnnotationData::refused` | Table 243 has an FDF file hold none of the first six, and does not list the other two | 12.7.7.3.1 |
-| An annotation of an FDF file that says no page, or one that the document does not have | `AnnotationRefusal::NoPage`, `NoSuchPage` | what it is about is on no page that is known | 12.7.7.3.4 |
+| An annotation of an FDF file that says no page, or one that the document does not have or that goes nowhere in it | `AnnotationRefusal::NoPage`, `NoSuchPage`, `Nowhere` | what it is about is on no page that is known | 12.7.7.3.4 |
+| That an annotation is gone since a revision, in an FDF file of what changed | `ExportedAnnotations::removed`, by its page and its place in the revision | the file has annotations and no word for one that there is none of | 12.7.7.3.1 |
+| What changed since a revision that the document does not have | `FormDataError::NoSuchRevision` | everything would be new | — |
 | A document's annotations taken out, or a file's put in, while the document is locked | `FormDataError::Locked`, nothing written | what they say is encrypted | — |
 | An FDF file that is encrypted for the holders of certificates or by a handler of its own, or within another by a revision other than 1 | `FormDataError::UnsupportedEncryption` | no password opens the first two, so that asking for a better one leads nowhere; and revision 1 is the only one there is | 7.6.5, 12.7.7.3.1 |
 | An FDF or XFDF that asks for more than 64 MiB of names, values and warnings | `FormDataError::TooLarge` (`MAX_FORM_DATA_BYTES`) | each copy repeats something the file says once, so a small file can ask for terabytes; part of a form's data imports as a different form | [ruling 1](../rulings.md) |

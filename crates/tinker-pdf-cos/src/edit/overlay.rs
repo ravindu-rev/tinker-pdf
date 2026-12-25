@@ -6,6 +6,7 @@
 //! from it discards the first.
 
 use std::borrow::Cow;
+use std::ops::Range;
 use std::sync::Arc;
 
 use super::DocumentEditor;
@@ -124,6 +125,11 @@ impl Stored for DocumentEditor {
             return None;
         }
         self.stored_data(r).ok().flatten()
+    }
+
+    fn lies(&self, r: ObjRef) -> Option<Range<u64>> {
+        let is_edited = self.deleted.contains(&r.num) || self.overlay.contains_key(&r.num);
+        self.doc.lies(r).filter(|_| !is_edited)
     }
 }
 

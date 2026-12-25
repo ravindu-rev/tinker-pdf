@@ -176,6 +176,8 @@ pub use edit::{
 pub use edit::{DrawnItem, Holders, Unsaid};
 // The object graph on the editor: by path, compared, and copied from one
 // document to another.
+#[doc(hidden)]
+pub use compare::HeldTo;
 pub use compare::{Difference, DifferenceKind};
 pub use edit::{GraftMap, ObjectPath, ObjectPathError};
 pub use embedded::{

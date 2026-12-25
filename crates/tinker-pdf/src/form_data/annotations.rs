@@ -7,13 +7,17 @@
 //! whichever way its annotations came. [`gather`] says which go along, of a document or of a file
 //! that somebody else wrote, and [`source`] what they do not take with them; so nothing that a
 //! file is not to have gets into one, and nothing gets out of one that was put there all the
-//! same. [`import`] puts them into a document.
+//! same. [`delta`] says which of a document are not as an earlier revision has them, and
+//! [`import`] puts those of a file into a document.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
-use tinker_pdf_cos::{CosDocument, DocumentEditor, ObjRef, Object, OpenError, Resolve};
+use tinker_pdf_cos::{
+    CosDocument, DocumentEditor, ObjRef, Object, OpenError, Resolve, RevisionError,
+};
 
+use self::delta::Delta;
 use self::gather::Gathered;
 use self::source::Source;
 use self::write::Written;
@@ -21,6 +25,7 @@ use super::{Beside, FormData, FormDataError, MAX_FORM_DATA_BYTES};
 use crate::annotations::{self, Annotation, AnnotationKind, Annots, Read, MAX_ANNOTATION_BYTES};
 use crate::glyph_match::locked;
 
+mod delta;
 mod gather;
 mod import;
 mod names;
@@ -107,8 +112,10 @@ pub enum AnnotationRefusal {
     Window,
     /// The file does not say which page it is on.
     NoPage,
-    /// The document does not have the page that it is on.
+    /// The document does not have the page that it is on, or that this goes to.
     NoSuchPage,
+    /// The page that it is on goes nowhere in the document ([`AnnotationImport::pages`]).
+    Nowhere,
 }
 
 impl core::fmt::Display for AnnotationRefusal {
@@ -121,6 +128,7 @@ impl core::fmt::Display for AnnotationRefusal {
             AnnotationRefusal::Window => "it is a window of no annotation that goes along",
             AnnotationRefusal::NoPage => "the file does not say which page it is on",
             AnnotationRefusal::NoSuchPage => "the document has no such page",
+            AnnotationRefusal::Nowhere => "the page it is on goes nowhere",
         })
     }
 }
@@ -131,6 +139,11 @@ impl core::fmt::Display for AnnotationRefusal {
 pub struct AnnotationExport {
     /// Those at these places of the lists of these pages, both counted from zero.
     pub places: Option<BTreeMap<u32, Vec<usize>>>,
+    /// Those that this revision of the document does not have, or has otherwise, and what answers
+    /// one that is gone since, which leaves with that. It is numbered as
+    /// [`crate::Document::at_revision`] has it, and what an editor has not saved yet came after
+    /// them all.
+    pub since: Option<u32>,
 }
 
 /// The annotations that [`export_annotations`] took out of a document.
@@ -144,6 +157,11 @@ pub struct ExportedAnnotations {
     /// Those that name something of their document which the file does not say, by their pages
     /// and places: an action that is about an annotation that stayed behind, a reply to nothing.
     pub cut: Vec<(u32, usize)>,
+    /// Those that are gone since [`AnnotationExport::since`], which no file can say, by the pages
+    /// of that revision and their places there: what [`crate::annotate::remove_from`] takes off
+    /// it. There are only such as a file may have, and among them those that an import would take
+    /// for others now, by their names, their kinds, who made them or when, which are new as well.
+    pub removed: BTreeMap<u32, Vec<usize>>,
 }
 
 /// An annotation that a file has: what [`AnnotationData::annotations`] goes through.
@@ -175,6 +193,14 @@ pub struct ExchangedAnnotation {
 /// The document is read as it is opened, so the file of an encrypted one has its annotations in
 /// the clear.
 ///
+/// With [`AnnotationExport::since`] a file has what became of the annotations since a revision of
+/// the document: those that are new, and those of which anything was changed, their looks, their
+/// windows and all else that they reach among it. What was taken out is told
+/// ([`ExportedAnnotations::removed`]). Once that is taken out of that revision as well,
+/// [`import_annotations`] with [`KnownAnnotations::Replace`] makes the annotations of it those of
+/// the document. An annotation is the one that the revision has by the same name, if the same user
+/// made it at the same time, and where it has no name the same object, or one that says the same.
+///
 /// ```
 /// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
 /// # let mut builder = DocumentBuilder::new();
@@ -198,15 +224,22 @@ pub struct ExchangedAnnotation {
 /// # Errors
 ///
 /// [`FormDataError::Locked`] for a document that no password has opened,
-/// [`FormDataError::Unreadable`] for one that something of has not arrived, and
-/// [`FormDataError::TooLarge`] where the lists of its pages and the names in them come to more
-/// than [`MAX_FORM_DATA_BYTES`].
+/// [`FormDataError::Unreadable`] for one that something of has not arrived,
+/// [`FormDataError::NoSuchRevision`], and [`FormDataError::TooLarge`] where the lists of its pages
+/// and the names in them come to more than [`MAX_FORM_DATA_BYTES`], or where its annotations lead
+/// to the same objects so often that they cannot all be compared with those of the revision.
 pub fn export_annotations(
     editor: &DocumentEditor,
     which: &AnnotationExport,
 ) -> Result<ExportedAnnotations, FormDataError> {
     let mut beside = Beside::default();
-    let (gathered, written) = write_annotations(editor, which.places.as_ref(), &mut beside)?;
+    let delta = which.since.map(|since| changes_since(editor, since));
+    let mut delta = delta.transpose()?;
+    let places = delta.as_ref().map(|it| it.places(which.places.as_ref()));
+    let places = places.as_ref().or(which.places.as_ref());
+    let called = (delta.as_mut()).map(|delta| std::mem::take(&mut delta.called));
+    let called = called.unwrap_or_default();
+    let (gathered, written) = write_annotations(editor, places, called, &mut beside)?;
     let items = gathered.items.iter().zip(&written.items);
     let cut = items.filter(|(_, written)| written.is_cut);
     let cut = cut.filter_map(|(item, _)| {
@@ -223,31 +256,61 @@ pub fn export_annotations(
         data,
         left: gathered.left,
         cut,
+        removed: delta.unwrap_or_default().removed,
     })
 }
 
 /// Writes the annotations at `places` of the document that `editor` has, or all of them, into
-/// `beside`.
+/// `beside`. Those that `called` has are called that there, by their pages and places.
 fn write_annotations(
     editor: &DocumentEditor,
     places: Option<&BTreeMap<u32, Vec<usize>>>,
+    called: HashMap<(u32, usize), String>,
     beside: &mut Beside,
 ) -> Result<(Gathered, Written), FormDataError> {
+    read_whole(editor, || {
+        let mut source = Source::document(editor);
+        source.called = called;
+        let gathered = Gathered::of_document(&mut source, places)?;
+        let written = write::write(&mut source, &gathered, beside)?;
+        Ok((gathered, written))
+    })
+}
+
+/// What became of the annotations of the document that `editor` has since the revision `since` of
+/// it.
+fn changes_since(editor: &DocumentEditor, since: u32) -> Result<Delta, FormDataError> {
+    read_whole(editor, || {
+        let base = editor.document().at_revision(since);
+        let base = base.map_err(|error| match error {
+            RevisionError::Locked => FormDataError::Locked,
+            RevisionError::NoObjects => FormDataError::Unreadable(OpenError::NoObjects),
+            RevisionError::SourceUnavailable(miss) => {
+                FormDataError::Unreadable(OpenError::SourceUnavailable(miss))
+            }
+            _ => FormDataError::NoSuchRevision,
+        })?;
+        let base = DocumentEditor::new(Arc::new(base));
+        read_whole(&base, || Delta::of(editor, &base))
+    })
+}
+
+/// What `read` makes of the document that `editor` has, where that is open and nothing that it
+/// asked for of it is missing.
+fn read_whole<T>(
+    editor: &DocumentEditor,
+    read: impl FnOnce() -> Result<T, FormDataError>,
+) -> Result<T, FormDataError> {
     if locked(editor.document()) {
         return Err(FormDataError::Locked);
     }
-    let read = editor.document().misses().from_now();
-    let mut source = Source::document(editor);
-    let gathered = Gathered::of_document(&mut source, places);
-    let written = gathered.and_then(|gathered| {
-        let written = write::write(&mut source, &gathered, beside)?;
-        Ok((gathered, written))
-    });
-    match read.missed() {
+    let since = editor.document().misses().from_now();
+    let read = read();
+    match since.missed() {
         Some(miss) => Err(FormDataError::Unreadable(OpenError::SourceUnavailable(
             miss,
         ))),
-        None => written,
+        None => read,
     }
 }
 

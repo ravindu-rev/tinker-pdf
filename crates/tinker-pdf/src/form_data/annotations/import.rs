@@ -11,7 +11,7 @@ use std::sync::Arc;
 use tinker_pdf_cos::resolve::Looked;
 use tinker_pdf_cos::{answers, Dict, DocumentEditor, GraftMap, ObjRef, Object, OpenError, Resolve};
 
-use super::names::{is_made_for, is_same, own_name, Names};
+use super::names::{is_made_for, is_outdated, is_same, own_name, parted, Names};
 use super::source::{led_to, page_of};
 use super::{AnnotationData, AnnotationRefusal, RefusedAnnotation};
 use crate::annotate;
@@ -37,6 +37,21 @@ pub enum KnownAnnotations {
 pub struct AnnotationImport {
     /// What becomes of an annotation that its page has already.
     pub known: KnownAnnotations,
+    /// Which page of the document each page of the file is, both counted from zero, where the one
+    /// is not a copy of the other: one that was cut or reordered, or whose pages went into
+    /// another. A page of the file that is not there goes nowhere, and what is on it with it.
+    /// `None` has each page be the one of its number.
+    pub pages: Option<BTreeMap<u32, u32>>,
+}
+
+impl AnnotationImport {
+    /// The page of the document that the page `page` of the file is.
+    fn onto(&self, page: u32) -> Option<u32> {
+        match &self.pages {
+            None => Some(page),
+            Some(pages) => pages.get(&page).copied(),
+        }
+    }
 }
 
 /// What became of an annotation of a file in a document.
@@ -66,6 +81,9 @@ pub struct ImportedAnnotation {
     pub kind: AnnotationKind,
     /// What became of it.
     pub outcome: ImportOutcome,
+    /// The page of the document that has it, counted from zero: the first, where the document has
+    /// that page more than once. `None` where none has it.
+    pub onto: Option<u32>,
     /// The annotation of the document that it is. `None` where it is none, where its page holds
     /// it in place, and for the window of one that its page had already.
     pub reference: Option<ObjRef>,
@@ -92,6 +110,7 @@ impl ImportedAnnotation {
             page,
             kind: kind.clone(),
             outcome,
+            onto: None,
             reference: None,
             unanswered: None,
             is_unnamed: false,
@@ -101,18 +120,21 @@ impl ImportedAnnotation {
 }
 
 /// Puts the annotations of a file into the document that `editor` has, each on the page that the
-/// file says, after those that this has already. Returns what became of each, in the order of the
-/// file, those among them that were none when it was read ([`AnnotationData::refused`]).
+/// file says, or that `how` has in its place, after those that this has already. Returns what
+/// became of each, in the order of the file, those among them that were none when it was read
+/// ([`AnnotationData::refused`]).
 ///
 /// An annotation gets in as the file has it, with all that it reaches; for one that comes without
 /// a look none is drawn ([`crate::annotate::redraw`] does). A layer that the document has too, by
 /// its name, is that one, and any other comes along. What answers another answers the one of the
-/// file, or else the one that the page has of that name.
+/// file, or else the one that the page has of that name. An action that goes to a page goes to
+/// that page of the document, as `how` has it, or nowhere.
 ///
 /// One that its page has already is not put there again, and `how` says which of the two the page
 /// has then. It is the same by its name, its kind, who made it and when, or where it has no name
-/// by what it says: its kind, its place, its text, its colour, all that is no part of its look.
-/// So a file put in again changes nothing.
+/// by what it says: its kind, its place, its text, its colour, all that is no part of its look. Of
+/// one that was changed since a revision ([`super::AnnotationExport::since`]) the file has what it
+/// said there as well. So a file put in again changes nothing.
 ///
 /// This is one change of the document, and is undone as one.
 ///
@@ -164,14 +186,15 @@ fn imported(
 
     let gone = plan.pages.iter().filter(|(_, page)| !page.gone.is_empty());
     let gone = gone.map(|(at, page)| (*at, page.gone.iter().copied().collect()));
-    let mut writer = Writer::new(editor, staying, &goes, &says, layers);
+    let mut writer = Writer::new(editor, (staying, how), &goes, &says, layers);
     writer.write(&gone.collect());
     let Writer { is, cut, loose, .. } = writer;
 
     let told = data.items.iter().zip(&plan.goes);
     let mut told: Vec<ImportedAnnotation> = told
-        .map(|(item, goes)| {
-            ImportedAnnotation::new(item.index, Some(item.page), &item.kind, goes.outcome())
+        .map(|(item, goes)| ImportedAnnotation {
+            onto: goes.onto(),
+            ..ImportedAnnotation::new(item.index, Some(item.page), &item.kind, goes.outcome())
         })
         .collect();
     for (at, (place, item)) in stays.iter().zip(&staying.items).enumerate() {
@@ -223,27 +246,43 @@ enum Goes {
     Over(u32, usize),
     /// It is that annotation, which stays as it is.
     Is(u32, usize),
-    /// It is the window of one that is there already, which stays as it is.
-    WithOwner,
+    /// It is the window of one that this page has already, which stays as it is.
+    WithOwner(u32),
     Refused(AnnotationRefusal),
 }
 
 impl Goes {
+    /// Where one goes that `page` has at `known`, or nowhere yet.
+    fn on(page: u32, known: Option<usize>, how: KnownAnnotations) -> Goes {
+        match (known, how) {
+            (None, _) => Goes::To(page),
+            (Some(place), KnownAnnotations::Keep) => Goes::Is(page, place),
+            (Some(place), KnownAnnotations::Replace) => Goes::Over(page, place),
+        }
+    }
+
     fn outcome(self) -> ImportOutcome {
         match self {
             Goes::To(_) => ImportOutcome::Added,
             Goes::Over(..) => ImportOutcome::Replaced,
-            Goes::Is(..) | Goes::WithOwner => ImportOutcome::Kept,
+            Goes::Is(..) | Goes::WithOwner(_) => ImportOutcome::Kept,
             Goes::Refused(why) => ImportOutcome::Refused(why),
+        }
+    }
+
+    /// The page that has it now.
+    fn onto(self) -> Option<u32> {
+        match self {
+            Goes::To(page) | Goes::Over(page, _) | Goes::Is(page, _) | Goes::WithOwner(page) => {
+                Some(page)
+            }
+            Goes::Refused(_) => None,
         }
     }
 
     /// The page that has it now, where it is an annotation there that another can name.
     fn page(self) -> Option<u32> {
-        match self {
-            Goes::To(page) | Goes::Over(page, _) | Goes::Is(page, _) => Some(page),
-            Goes::WithOwner | Goes::Refused(_) => None,
-        }
+        self.onto().filter(|_| !matches!(self, Goes::WithOwner(_)))
     }
 
     /// The page that it is written for.
@@ -272,6 +311,60 @@ struct Page {
 }
 
 impl Page {
+    /// The page that lists `own` and gets those at `places` of `entries`, what a file lists, each
+    /// list with what it is read from. Beside it is where the page has each of them already, or
+    /// `None` for one that it has not; a window is not among them, and goes with what it is of.
+    fn of(
+        (doc, own): (&dyn Resolve, &[Object]),
+        (file, entries): (&dyn Resolve, &[Object]),
+        places: &[usize],
+        budget: &mut Copies,
+    ) -> (Page, BTreeMap<usize, Option<usize>>) {
+        let has = Names::of(doc, own, 0..own.len(), |_, _, _| true, budget);
+        let is_one = |place: usize, said: &Dict, budget: &mut Copies| {
+            let own = own.get(place).map(|own| Looked::at(doc, own));
+            let own = own.as_ref().and_then(|own| own.as_dict());
+            own.is_some_and(|own| is_same((doc, own), (file, said), budget))
+        };
+        // The name of one that has none says what it said when that was made, and what it says now
+        // comes before that: it may have been put here since.
+        let is_its = |name: &str, said: &Dict, budget: &mut Copies| {
+            let place = has.place(name);
+            let is_own = place.is_some_and(|place| !has.is_made(place));
+            if !is_own && is_outdated(file, said, name, budget) {
+                return false;
+            }
+            match place {
+                Some(place) => is_one(place, said, budget),
+                None => has.other(name).is_none(),
+            }
+        };
+        let gets = Names::of(file, entries, places.iter().copied(), is_its, budget);
+        let known = places.iter().filter_map(|at| Some((*at, gets.at(*at)?)));
+        let known = known.map(|(at, name)| (at, has.place(name)));
+        let mut known: BTreeMap<usize, Option<usize>> = known.collect();
+
+        let mut taken: HashSet<usize> = known.values().flatten().copied().collect();
+        for (at, known) in &mut known {
+            if known.is_some() || !gets.is_made(*at) {
+                continue;
+            }
+            let said = entries.get(*at).map(|entry| file.resolve(entry));
+            let was = said
+                .as_ref()
+                .and_then(|said| said.as_dict())
+                .and_then(|said| {
+                    let name = own_name(file, said, budget)?;
+                    let place = parted(&name).and_then(|_| has.place(&name))?;
+                    let is_it = has.is_made(place) && is_one(place, said, budget);
+                    is_it.then_some(place)
+                });
+            *known = was.filter(|place| taken.insert(*place));
+        }
+        let gone = BTreeSet::new();
+        (Page { has, gets, gone }, known)
+    }
+
     /// Whether an annotation that it has or gets is called `name`.
     fn is_called(&self, name: &str) -> bool {
         self.has.place(name).is_some() || self.gets.place(name).is_some()
@@ -301,8 +394,14 @@ impl Plan {
             first.entry(reference.num).or_insert(page);
         }
         let mut on: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+        let mut goes = Vec::with_capacity(data.items.len());
         for (at, item) in data.items.iter().enumerate() {
-            let onto = references.get(item.page as usize);
+            let onto = how.onto(item.page);
+            goes.push(Goes::Refused(match onto {
+                None => AnnotationRefusal::Nowhere,
+                Some(_) => AnnotationRefusal::NoSuchPage,
+            }));
+            let onto = onto.and_then(|onto| references.get(onto as usize));
             if let Some(onto) = onto.and_then(|onto| first.get(&onto.num)) {
                 on.entry(*onto).or_default().push(at);
             }
@@ -311,7 +410,7 @@ impl Plan {
         let entries: Vec<Object> = entries.collect();
 
         let mut plan = Plan {
-            goes: vec![Goes::Refused(AnnotationRefusal::NoSuchPage); data.items.len()],
+            goes,
             pages: BTreeMap::new(),
         };
         for (page, places) in on {
@@ -319,30 +418,14 @@ impl Plan {
                 continue;
             };
             let list = Annots::of(editor, *reference);
-            let own = list.entries();
-            let has = Names::of(editor, own, 0..own.len(), |_, _, _| true, budget);
-            let is_its = |name: &str, said: &Dict, budget: &mut Copies| {
-                let Some(known) = has.place(name).and_then(|place| own.get(place)) else {
-                    return has.other(name).is_none();
-                };
-                let known = Looked::at(editor, known);
-                let known = known.as_dict().map(|known| (editor as &dyn Resolve, known));
-                known.is_some_and(|known| is_same(known, (&*data.file, said), budget))
-            };
-            let gets = Names::of(&*data.file, &entries, places.clone(), is_its, budget);
-            for at in places {
-                // A window is called nothing, and goes with what it is of.
-                let (Some(name), Some(goes)) = (gets.at(at), plan.goes.get_mut(at)) else {
-                    continue;
-                };
-                *goes = match (has.place(name), how.known) {
-                    (None, _) => Goes::To(page),
-                    (Some(place), KnownAnnotations::Keep) => Goes::Is(page, place),
-                    (Some(place), KnownAnnotations::Replace) => Goes::Over(page, place),
-                };
+            let here = (editor as &dyn Resolve, list.entries());
+            let (here, known) = Page::of(here, (&*data.file, &entries), &places, budget);
+            for (at, known) in known {
+                if let Some(goes) = plan.goes.get_mut(at) {
+                    *goes = Goes::on(page, known, how.known);
+                }
             }
-            let gone = BTreeSet::new();
-            plan.pages.insert(page, Page { has, gets, gone });
+            plan.pages.insert(page, here);
         }
         plan.take_windows(editor, data, &references);
         plan
@@ -361,7 +444,7 @@ impl Plan {
             if let (Some(owner), Some(goes)) = (owner, self.goes.get_mut(at)) {
                 *goes = match owner {
                     Goes::To(page) | Goes::Over(page, _) => Goes::To(page),
-                    Goes::Is(..) | Goes::WithOwner => Goes::WithOwner,
+                    Goes::Is(page, _) | Goes::WithOwner(page) => Goes::WithOwner(page),
                     Goes::Refused(why) => Goes::Refused(why),
                 };
             }
@@ -417,9 +500,11 @@ impl Plan {
                 },
                 Some(name) => {
                     let is_there = |name: &str| here.is_called(name);
+                    let is_other = here.gets.is_made(*at);
                     match is_made_for(file, dict, &name, is_there, budget) {
                         true => Name::Made,
-                        false if here.gets.is_made(*at) => Name::Lost,
+                        false if is_other && parted(&name).is_some() => Name::Made,
+                        false if is_other => Name::Lost,
                         false => Name::Said,
                     }
                 }
@@ -483,7 +568,7 @@ enum Name {
     /// It says it, or has none.
     #[default]
     Said,
-    /// It was made for it, so that it could be answered in the file.
+    /// It was made for it, so that the file could say which it is.
     Made,
     /// Something else on its page has it.
     Lost,
@@ -522,6 +607,7 @@ fn layers_of_both(
 struct Writer<'w> {
     editor: &'w mut DocumentEditor,
     data: &'w AnnotationData,
+    how: &'w AnnotationImport,
     goes: &'w [Goes],
     says: &'w [Says],
     pages: Vec<ObjRef>,
@@ -537,7 +623,7 @@ struct Writer<'w> {
 impl<'w> Writer<'w> {
     fn new(
         editor: &'w mut DocumentEditor,
-        data: &'w AnnotationData,
+        (data, how): (&'w AnnotationData, &'w AnnotationImport),
         goes: &'w [Goes],
         says: &'w [Says],
         layers: Vec<(ObjRef, ObjRef)>,
@@ -550,6 +636,7 @@ impl<'w> Writer<'w> {
             pages: editor.page_refs(),
             editor,
             data,
+            how,
             goes,
             says,
             map,
@@ -576,7 +663,7 @@ impl<'w> Writer<'w> {
                 Goes::To(_) => Some(self.editor.allocate()),
                 Goes::Over(page, place) => self.listed(page, place, true),
                 Goes::Is(page, place) => self.listed(page, place, is_needed),
-                Goes::WithOwner | Goes::Refused(_) => None,
+                Goes::WithOwner(_) | Goes::Refused(_) => None,
             };
             if let Some(is) = is {
                 self.map.set(item.own, is);
@@ -647,7 +734,9 @@ impl<'w> Writer<'w> {
             return;
         };
         if self.data.paged.contains_key(&item.own.num) {
-            self.lead(&mut copy, at);
+            for value in copy.values_mut() {
+                self.lead_within(value, at);
+            }
         }
         if let Some(page) = self.pages.get(page as usize) {
             copy.insert(self.editor.intern(b"P"), Object::Ref(*page));
@@ -710,7 +799,8 @@ impl<'w> Writer<'w> {
             let (page, rest) = to.as_array()?.split_first()?;
             let page = Looked::at(doc, page);
             page.as_number()?;
-            let page = page_of(&page).and_then(|page| self.pages.get(page as usize));
+            let page = page_of(&page).and_then(|page| self.how.onto(page));
+            let page = page.and_then(|page| self.pages.get(page as usize));
             Some(page.map(|page| led_to(doc, Object::Ref(*page), rest)))
         });
         match led.flatten() {
