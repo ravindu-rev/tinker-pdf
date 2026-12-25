@@ -17,6 +17,10 @@ mod written_support;
 use arriving_support::without_each_part;
 use icc_support::{cmyk_proof_profile, grey_profile, rgb_profile};
 use render_support::{raw_pdf, raw_stream};
+use tinker_pdf::form_data::{
+    export_annotations, import_annotations, AnnotationExport, AnnotationImport, FormDataError,
+    KnownAnnotations,
+};
 use tinker_pdf::impose::{impose, Grid, ImposeError};
 use tinker_pdf::overlay::{Overlay, OverlayError, PageMap};
 use tinker_pdf::page_ranges::PageNumber;
@@ -148,7 +152,7 @@ fn made<T, E: std::fmt::Debug>(edit: Result<T, E>, unread: fn(&E) -> bool) -> bo
 }
 
 /// Every way a document has of taking something out of another one.
-const COPIES: [(&str, Copies); 11] = [
+const COPIES: [(&str, Copies); 12] = [
     ("pages", |editor, from, _| {
         editor.import_pages(from.cos(), &[0, 1], 1).is_some()
     }),
@@ -217,6 +221,18 @@ const COPIES: [(&str, Copies); 11] = [
             matches!(
                 error,
                 MigrateError::Unreadable(tinker_pdf_cos::OpenError::SourceUnavailable(_))
+            )
+        })
+    }),
+    ("its annotations as a file has them", |editor, from, _| {
+        let exported = export_annotations(&from.editor(), &AnnotationExport::default());
+        let put = exported.and_then(|exported| {
+            import_annotations(editor, &exported.data, &AnnotationImport::default())
+        });
+        made(put, |error| {
+            matches!(
+                error,
+                FormDataError::Unreadable(tinker_pdf_cos::OpenError::SourceUnavailable(_))
             )
         })
     }),
@@ -516,6 +532,19 @@ fn a_copy_within_a_document_that_arrives_is_whole_too() {
     };
     rewritten("commented", bytes.as_slice(), commented.as_slice());
     let version = open(&commented);
+    let exported = export_annotations(&version.editor(), &AnnotationExport::default());
+    let exported = exported.expect("all of it is there").data;
+    holds_within("the annotations of a file", &bytes, |editor, _| {
+        let how = AnnotationImport {
+            known: KnownAnnotations::Replace,
+        };
+        made(import_annotations(editor, &exported, &how), |error| {
+            matches!(
+                error,
+                FormDataError::Unreadable(tinker_pdf_cos::OpenError::SourceUnavailable(_))
+            )
+        })
+    });
     holds_within("the comments of another version", &bytes, |editor, _| {
         made(review::migrate(&version, editor), |error| {
             matches!(

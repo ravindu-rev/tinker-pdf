@@ -27,7 +27,10 @@ use tinker_pdf::form_actions::{
     import_data, submission, Sender, SubmitForm, SubmitFormat, SubmitMethod,
 };
 use tinker_pdf::form_batch::{export, ExportFormat};
-use tinker_pdf::form_data::{self, FormData};
+use tinker_pdf::form_data::{
+    self, export_annotations, import_annotations, AnnotationExport, AnnotationImport, FormData,
+    KnownAnnotations,
+};
 use tinker_pdf::form_detect::create_fields;
 use tinker_pdf::geometry::{self, Insets, PaperSize, Resize};
 use tinker_pdf::media::MediaContent;
@@ -294,6 +297,12 @@ fn readings(document: &Document) -> Readings {
         });
         say("submission", told(&sent));
     }
+    let exported = export_annotations(&document.editor(), &AnnotationExport::default());
+    let exported = exported.map(|exported| {
+        let annotations: Vec<_> = exported.data.annotations().collect();
+        (annotations, exported.left, exported.cut)
+    });
+    say("annotations of a file", told(&exported));
     say("calculation order", told(&document.calculation_order()));
     say("scripts", told(&document.document_scripts()));
     say("catalog scripts", told(&document.catalog_scripts()));
@@ -590,7 +599,8 @@ fn of_everything() -> Vec<u8> {
              /ArtBox [20 20 280 280] \
              /Group << /Type /Group /S /Transparency /CS /DeviceRGB /I true /K false >> \
              /Annots [80 0 R 81 0 R 82 0 R 83 0 R 84 0 R 85 0 R 86 0 R 87 0 R 88 0 R 92 0 R \
-             93 0 R 94 0 R 95 0 R 96 0 R 54 0 R 63 0 R 18 0 R 29 0 R 42 0 R] /B [47 0 R] \
+             93 0 R 94 0 R 95 0 R 96 0 R 54 0 R 63 0 R 18 0 R 29 0 R 42 0 R 102 0 R 103 0 R \
+             104 0 R] /B [47 0 R] \
              /Resources << /Font << /F1 60 0 R /F2 62 0 R /T3 64 0 R >> \
              /ExtGState << /G1 72 0 R >> /Properties << /L0 50 0 R /L1 51 0 R >> \
              /ColorSpace << /Lab [/Lab << /WhitePoint [0.9505 1 1.089] /Range [-100 100 -100 \
@@ -1003,6 +1013,25 @@ fn of_everything() -> Vec<u8> {
             96,
             "<< /Type /Annot /Subtype /Link /Rect [140 275 160 285] /Dest [1 /FitH 100] >>",
         ),
+        // What a file of form data may have, and says of its document in another way: a page, an
+        // article, a field, and an annotation without a name that is answered.
+        (
+            102,
+            "<< /Type /Annot /Subtype /Stamp /Rect [240 190 280 210] /F 4 /Name /Approved \
+             /OC 50 0 R /AP << /N 90 0 R >> /A << /S /GoTo /D [3 0 R /XYZ 0 90 0] \
+             /Next [<< /S /Thread /D 44 0 R /B 45 0 R >> << /S /SubmitForm \
+             /F << /FS /URL /F (https://example.org/form) >> /Fields [35 0 R (name)] >>] >> >>",
+        ),
+        (
+            103,
+            "<< /Type /Annot /Subtype /FileAttachment /Rect [240 215 250 230] /F 4 /Name /Tag \
+             /FS 40 0 R >>",
+        ),
+        (
+            104,
+            "<< /Type /Annot /Subtype /Square /Rect [225 180 235 190] /F 4 /C [0 0 1] \
+             /IRT 84 0 R /RT /Group >>",
+        ),
     ];
     let form = "/Type /XObject /Subtype /Form";
     let streams: &[(usize, &str, &str)] = &[
@@ -1103,7 +1132,7 @@ fn of_everything() -> Vec<u8> {
         (90, "/BBox [0 0 16 16]"),
         (91, "/BBox [0 0 16 16]"),
     ];
-    let mut bodies = vec![b"null".to_vec(); 101];
+    let mut bodies = vec![b"null".to_vec(); 104];
     for (number, body) in objects {
         bodies[number - 1] = body.as_bytes().to_vec();
     }
@@ -1406,6 +1435,22 @@ const EDITS: &[Edit] = &[
         let left = review::over(editor).comments.len();
         told(&(gone, left, review::migrate(document, editor)))
     }),
+    (
+        "put its annotations in again from a file",
+        |document, editor| {
+            let exported = export_annotations(editor, &AnnotationExport::default());
+            let file = exported.expect("it is open").data.to_fdf();
+            let data = form_data::read_fdf_annotations(&file).expect("it is read");
+            // Every other of them is gone, and the rest are as they are in the file.
+            let pages = 0..document.page_count();
+            let gone = pages.map(|page| (page, (0..40).step_by(2).collect::<Vec<usize>>()));
+            let gone = annotate::remove_from(editor, &gone.collect());
+            let how = AnnotationImport {
+                known: KnownAnnotations::Replace,
+            };
+            told(&(gone.is_ok(), import_annotations(editor, &data, &how)))
+        },
+    ),
     ("take the first page out", |_, editor| {
         told(&editor.delete_page(0))
     }),

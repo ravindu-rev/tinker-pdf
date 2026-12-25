@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use pagination_support::{band, pages, report, style, DATE};
 use tinker_pdf::content_filter::{self, ContentEdits, ContentFilter, ContentOperation};
 use tinker_pdf::form_actions;
-use tinker_pdf::form_data::{self, FormData};
+use tinker_pdf::form_data::{self, AnnotationExport, AnnotationImport, FormData, KnownAnnotations};
 use tinker_pdf::form_detect;
 use tinker_pdf::geometry::{self, Bleed, BoxExtent, Insets, PaperSize, Resize};
 use tinker_pdf::overlay::{Overlay, PageMap};
@@ -32,8 +32,8 @@ use tinker_pdf::write::ContentPolicy;
 use tinker_pdf::{
     annotate, bates, clean, outline_text, redact, trim, write, Annotation, DestKind, Document,
     DocumentBuilder, DocumentEditor, FieldKind, FieldValue, JournalError, Merge, MergeOptions,
-    OutlineEntry, PageBoundary, Rect, SaveOptions, StampPlacement, Stamps, Target, WriteMode,
-    WriteOptions,
+    ObjRef, OutlineEntry, PageBoundary, Rect, SaveOptions, StampPlacement, Stamps, Target,
+    WriteMode, WriteOptions,
 };
 
 /// A pass over a document that changes something.
@@ -77,6 +77,16 @@ fn square() -> Annotation {
 
 fn noted(editor: &mut DocumentEditor) {
     annotate::add(editor, 0, &square()).expect("a square");
+}
+
+/// Puts a note that has a name and a window on the first page.
+fn named(editor: &mut DocumentEditor) -> ObjRef {
+    let mut note = Annotation::text((20.0, 20.0, 40.0, 40.0), "There");
+    note.unique_name = Some("note".to_owned());
+    let note = annotate::add(editor, 0, &note).expect("a note");
+    let window = Annotation::popup_window(note, (60.0, 20.0, 160.0, 80.0));
+    annotate::add(editor, 0, &window).expect("its window");
+    note
 }
 
 fn numbered() -> HeaderFooter {
@@ -328,6 +338,30 @@ fn passes() -> Vec<Row> {
                 form_data::apply(editor, &data).expect("it is filled in");
             })
         },
+        // One takes the place of the page's own, with its window, and two are new.
+        after(
+            "form_data::import_annotations",
+            |editor| {
+                named(editor);
+            },
+            |document, editor| {
+                let mut other = document.editor();
+                let note = named(&mut other);
+                let mut said = annotate::read(&other, note).expect("the note");
+                said.contents = Some("Changed".to_owned());
+                annotate::update(&mut other, note, &said).expect("it says so");
+                for page in [1, 2] {
+                    annotate::add(&mut other, page, &square()).expect("a square");
+                }
+                let exported = form_data::export_annotations(&other, &AnnotationExport::default());
+                let how = AnnotationImport {
+                    known: KnownAnnotations::Replace,
+                };
+                let data = exported.expect("it is written").data;
+                let told = form_data::import_annotations(editor, &data, &how).expect("it is read");
+                assert_eq!(told.len(), 4);
+            },
+        ),
         Row {
             document: form,
             ..row("form_actions::import_data", |document, editor| {

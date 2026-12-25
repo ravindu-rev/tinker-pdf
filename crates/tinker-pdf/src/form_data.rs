@@ -27,8 +27,9 @@
 //! selection) or a file specification (the path that a field for a file has).
 //! What an FDF may also carry — `/Annots`, `/Pages` templates,
 //! `/JavaScript`, a field's `/AP`, `/Ff`, `/SetFf`, `/Opt` and rich-text
-//! `/RV` — is not read, and each key met is named in
-//! [`FormData::warnings`] rather than skipped in silence (ruling 10). An
+//! `/RV` — is not read into it, and each key met is named in
+//! [`FormData::warnings`] rather than skipped in silence (ruling 10). The
+//! annotations have a reader of their own ([`read_fdf_annotations`]). An
 //! encrypted FDF is refused ([`FormDataError::Encrypted`]).
 //!
 //! XFDF: **the commonly documented core**, because the specification that
@@ -64,6 +65,7 @@
 //! the walk extends and truncates, not a string per level, so the walk itself
 //! holds one name however deep it goes.
 
+mod annotations;
 mod fdf;
 
 use std::borrow::Cow;
@@ -71,9 +73,14 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::mem::size_of;
 use std::sync::Arc;
 
+pub use annotations::{
+    export_annotations, import_annotations, read_fdf_annotations, AnnotationData, AnnotationExport,
+    AnnotationImport, AnnotationRefusal, ExchangedAnnotation, ExportedAnnotations, ImportOutcome,
+    ImportedAnnotation, KnownAnnotations, RefusedAnnotation,
+};
 use tinker_pdf_cos::{
     decode_text_string, encode_text_string, limits, CosDocument, DocumentEditor, Field, FieldKind,
-    FieldValue, FillError, FillRejection, Given, Name, Object, PdfString, SkippedWidget,
+    FieldValue, FillError, FillRejection, Given, Name, Object, OpenError, PdfString, SkippedWidget,
 };
 // 7.3.5's one spelling of a name, for the content streams the colour glyphs
 // write as for the FDF values here.
@@ -230,8 +237,15 @@ pub enum FormDataError {
     NotRepresentable(String),
     /// Reading the file would hand back more than [`MAX_FORM_DATA_BYTES`] of
     /// names, values and warnings. Refused whole, because part of a form's
-    /// data imports as a different form.
+    /// data imports as a different form. So is what is said of annotations that
+    /// comes to more, in a file or in a document.
     TooLarge,
+    /// The document that annotations are taken out of, or put into, is encrypted
+    /// and no password has opened it.
+    Locked,
+    /// Bytes of the document that annotations are taken out of, or put into, have
+    /// not arrived or cannot be read.
+    Unreadable(OpenError),
 }
 
 impl core::fmt::Display for FormDataError {
@@ -249,6 +263,10 @@ impl core::fmt::Display for FormDataError {
                 f,
                 "the file asks for more than {MAX_FORM_DATA_BYTES} bytes of form data"
             ),
+            FormDataError::Locked => f.write_str("the document is encrypted and not unlocked"),
+            FormDataError::Unreadable(error) => {
+                write!(f, "the document cannot be read whole: {error}")
+            }
         }
     }
 }

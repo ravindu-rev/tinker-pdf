@@ -3650,6 +3650,8 @@ already is left as it is there, and is given the replies and the states that it 
 the same comments brought again change nothing (`comments_that_are_there_are_left`). A
 comment is the same by its name (`/NM`), its kind, its author and its `/CreationDate`, and
 one without a name by all of what it says and its place.
+Comments that go to another copy of the same version, without the document that they were
+made in, travel in a file of form data ([forms](forms.md), "Exchanging annotations").
 
 What the comments of one review take is bounded by `MAX_ANNOTATION_BYTES`: their text, a
 kilobyte for each annotation read and 32 bytes for each that is listed. A page the rest

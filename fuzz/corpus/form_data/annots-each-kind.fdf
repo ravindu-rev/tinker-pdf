@@ -1,0 +1,55 @@
+%FDF-1.2
+1 0 obj
+<< /FDF << /Annots [2 0 R 3 0 R 4 0 R 5 0 R 6 0 R 7 0 R 8 0 R
+<< /Subtype /Square /Page 1 /Rect [10 10 50 50] /C [1 0 0] /IC [0 1 0] /BE << /S /C /I 2 >> >>
+<< /Subtype /Circle /Page 1 /Rect [60 10 90 50] /BS << /W 2 /S /D /D [3 1] >> >>
+<< /Subtype /Polygon /Page 1 /Rect [0 0 90 90] /Vertices [1 1 80 1 40 80] >>
+<< /Subtype /PolyLine /Page 1 /Rect [0 0 90 90] /Vertices [1 1 80 1 40 80] /LE [/Butt /Slash] >>
+<< /Subtype /Highlight /Page 1 /Rect [0 0 90 20] /QuadPoints [0 20 90 20 0 0 90 0] >>
+<< /Subtype /Underline /Page 1 /Rect [0 0 90 20] /QuadPoints [0 20 90 20 0 0 90 0] >>
+<< /Subtype /Squiggly /Page 1 /Rect [0 0 90 20] /QuadPoints [0 20 90 20 0 0 90 0] >>
+<< /Subtype /StrikeOut /Page 1 /Rect [0 0 90 20] /QuadPoints [0 20 90 20 0 0 90 0] >>
+<< /Subtype /Stamp /Page 3 /Rect [0 0 90 20] /Name /Draft >>
+<< /Subtype /Caret /Page 3 /Rect [0 0 9 9] /RD [1 1 1 1] /Sy /P >>
+<< /Subtype /Ink /Page 3 /Rect [0 0 90 90] /InkList [[1 1 40 80 80 1] [5 5]] >>
+<< /Subtype /Watermark /Page 3 /Rect [0 0 90 90] /FixedPrint << /Type /FixedPrint /H 0.5 >> >>
+<< /Subtype /Redact /Page 3 /Rect [0 0 90 90] /OverlayText (gone) /Repeat true /DA (/F1 9 Tf) >>
+<< /Subtype /FileAttachment /Page 3 /Rect [0 0 9 9] /Name /Tag /FS (notes.txt) >>
+<< /Subtype /3D /Page 3 /Rect [0 0 90 90] /NM (ship) /3DD null >> ] >> >>
+endobj
+2 0 obj
+<< /Type /Annot /Subtype /Text /Page 0 /Rect [10 10 30 30] /NM (one) /T (Ada) /Contents (Is this so?)
+/Popup 3 0 R /M (D:20260102030405Z) /F 28 /Name /Comment >>
+endobj
+3 0 obj
+<< /Type /Annot /Subtype /Popup /Page 0 /Rect [30 10 90 60] /Parent 2 0 R /Open true >>
+endobj
+4 0 obj
+<< /Type /Annot /Subtype /Text /Page 0 /Rect [10 10 30 30] /NM (two) /T (Ben) /Contents (It is.)
+/IRT (one) >>
+endobj
+5 0 obj
+<< /Type /Annot /Subtype /Text /Page 0 /Rect [10 10 30 30] /T (Ada) /IRT (two) /State (Accepted)
+/StateModel (Review) >>
+endobj
+6 0 obj
+<< /Type /Annot /Subtype /FreeText /Page 0 /Rect [100 10 190 60] /DA (/F1 9 Tf 0 g) /Contents (Call)
+/RC (<body xmlns="http://www.w3.org/1999/xhtml"><p>Call <b>us</b></p></body>) /DS (font-size:9pt)
+/CL [90 10 95 30 100 40] /IT /FreeTextCallout >>
+endobj
+7 0 obj
+<< /Type /Annot /Subtype /Line /Page 0 /Rect [0 0 90 90] /L [1 1 80 80] /IRT (one) /RT /Group /LL 4
+/Measure << /Type /Measure /Subtype /RL /R (1 in = 1 ft) >> >>
+endobj
+8 0 obj
+<< /Type /Annot /Subtype /Sound /Page 0 /Rect [0 0 9 9] /Sound 9 0 R >>
+endobj
+9 0 obj
+<< /Type /Sound /R 8000 /Length 4 >>
+stream
+beep
+endstream
+endobj
+trailer
+<< /Root 1 0 R >>
+%%EOF

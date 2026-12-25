@@ -381,6 +381,91 @@ line feed. A name with an empty partial name (`.x`, `a..b`) is written whole,
 and a name deeper than a quarter of the object parser's nesting bound keeps its
 tail in the deepest `/T`, so every name reads back as the name it was.
 
+**Exchanging annotations** (`form_data::{export_annotations, read_fdf_annotations,
+import_annotations}`). An FDF file may have the annotations of a document, beside the values
+of its fields or without any (12.7.7.3.4), so what a reviewer has written goes to another copy
+of the document as a file of its own.
+
+`export_annotations(&editor, &which)` takes annotations out of the document as the editor has
+it: all of them, or those at the places of its pages that `which` has. Each has in the file
+every entry that it has in the document, and with it all that it reaches, each object once: its
+looks of every kind and state, its pop-up window, an attached file, a sound, a picture, a
+measure, its layer, its actions (`fdf_round_trips_every_dictionary`). What it says of the rest of
+its document it says there as a file has it:
+
+| In the document | In the file |
+| --- | --- |
+| Its page, `/P` | `/Page`, the page's number, the first being 0 (Table 251) |
+| What it answers or is grouped with, `/IRT` | The `/NM` of that (Table 170). What is answered and has no name of its own is given one, `unnamed-` and 32 hexadecimal digits made of what it says, which an import takes off again (`a_file_says_pages_by_number_and_answers_by_name`) |
+| Its window, `/Popup`, whose `/Parent` it is | The same. A window goes with what it is of, whether or not the page lists it, and never alone (12.5.6.14) |
+| The page that a go-to action leads to | The page's number |
+| The fields that an action submits, resets or hides | Their full names |
+| The article that an action leads to, and the bead of it | Their places (Table 205) |
+| The movie that an action plays, and the 3D annotation that a comment is made for | Its title, and its name |
+
+An FDF file cannot carry the rest:
+
+- Links, movies, widgets, printer's marks, screens and trap networks, which Table 243 has none
+  of, and projections and rich media, which it does not list. Those that were asked for stay
+  behind, and `ExportedAnnotations::left` has each with its reason
+  (`what_does_not_go_along_is_told`).
+- What an action or a comment is about that has no name: the screen of a rendition, a page that is
+  none of the document's, a field without a name, an element of the structure tree. The action
+  goes without it, and `ExportedAnnotations::cut` says which annotations have such a one
+  (`what_the_document_has_is_said_another_way`).
+- What is the document's: the place of an annotation in the structure tree; the fonts that a
+  `/DA` names among the resources of the document's form, so that a text box has its look in the
+  file, and is drawn anew in the font which the document that it gets into has of that name; and
+  which of its layers are shown.
+- That the document is encrypted: what is taken out of it once it is open stands in the file in
+  the clear, as what is submitted of one does (`a_locked_document_is_opened_first`).
+
+`read_fdf_annotations(bytes)` reads the annotations of a file and `import_annotations(&mut
+editor, &data, &how)` puts them into a document, each on the page that the file says, after
+those that the page has. It gets in with all that it reaches and as the file has it: none is
+given a look that came without one, which `annotate::redraw` does. A layer that the document has
+too, under a name that is one layer's alone in each, is the document's own, and any other comes
+along (`a_layer_is_the_document_s_own_where_it_has_it`). What answers another answers the one of
+that name on its page of the file, or else the one that the page of the document has; an
+annotation that would answer nothing, or itself in the end, answers none, and
+`ImportedAnnotation::unanswered` has the name that it gave
+(`an_answer_finds_what_it_answers_on_its_page`).
+
+An annotation that its page has already is not put there a second time, so the same file again
+changes nothing. Two are the same where they have one name (`/NM`), which is one annotation's
+alone on its page (Table 164), are of one kind, and were made by one user at one time, as
+`review::migrate` has it. Where they have no name of their own they are the same where they say
+the same: every number, name and text of their entries, their place and their colour among
+them, and nothing of their looks and of what else they reach. Which of the two the page has then
+is the caller's to say, for only the caller knows which is the newer:
+
+- `KnownAnnotations::Keep`, the default, leaves the page's own as it is, with its window.
+- `KnownAnnotations::Replace` puts the file's in its place, the same object at the same place of
+  the page's list and of the structure tree, with the window that the file has for it
+  (`an_annotation_that_its_page_has_is_kept_or_replaced`). One without a name that was changed
+  since is known by nothing, and comes as a new one.
+
+An annotation whose name something else on the page has, a link, a field or what another user
+made, comes without it, and `is_unnamed` says so. What answers it in the file answers it all the
+same (`an_annotation_that_has_another_s_name_is_another`).
+
+A file is somebody else's, and may have anything in it. What is read of one is written anew by
+the writer that an export has, so what no file is to have does not get out of it: no field, link
+or script of a page, no page, nothing that leads to one but by its number
+(`what_no_file_may_have_does_not_get_in`). What is copied is no more than the file is long and
+`MAX_FORM_DATA_BYTES`; the lists of annotations that are gone through, the names that are said
+again and what is compared of annotations without a name are no more than `MAX_FORM_DATA_BYTES`;
+and a file or a document that has more is refused whole, `FormDataError::TooLarge`
+(`a_file_that_asks_for_too_much_is_refused`). Each annotation of the file that is not in the
+document is told with an `AnnotationRefusal`: one of a kind that no file may have, one that is
+listed before, a window of nothing, one that says no page, and one of a page that the document
+does not have. An import is one change of the document, undone as one, and changes nothing where
+it is refused.
+
+One file may have both: `AnnotationData::to_fdf_with(&fields)` writes the annotations beside the
+values of a `FormData`, which `read_fdf` reads, naming `/Annots` as what it does not, while
+`read_fdf_annotations` reads those (`one_file_has_fields_and_annotations`).
+
 **Filling by the batch** (`tinker_pdf::form_batch`). A `FormTable` has a column
 for a field, by its fully qualified name, and a row for each copy of the form
 there is to be. `from_csv` reads comma-separated values as RFC 4180 has them, the
@@ -869,6 +954,25 @@ let mut editor = other.editor();
 form_data::apply(&mut editor, &form_data::read_xfdf(xfdf.as_bytes())?)?;
 ```
 
+The annotations of a file are in the same module: `export_annotations(&editor,
+&AnnotationExport)`, which answers with `ExportedAnnotations`, `read_fdf_annotations(bytes)` and
+`import_annotations(&mut editor, &data, &AnnotationImport)`, which answers with an
+`ImportedAnnotation` for each, its `ImportOutcome` and the reference that it has in the document.
+`AnnotationData::{annotations, len, is_empty, refused, to_fdf, to_fdf_with}` read and write what
+is between them, each an `ExchangedAnnotation` with its page and the name of what it answers.
+
+```rust
+let exported = form_data::export_annotations(&reviewed.editor(), &AnnotationExport::default())?;
+let file = exported.data.to_fdf();
+let mut editor = original.editor();
+let data = form_data::read_fdf_annotations(&file)?;
+for one in form_data::import_annotations(&mut editor, &data, &AnnotationImport::default())? {
+    if let ImportOutcome::Refused(why) = one.outcome {
+        report(one.page, one.kind, why);
+    }
+}
+```
+
 Filling by the batch lives in `tinker_pdf::form_batch`: `FormTable::{from_csv,
 from_json, push, push_copy, to_csv, to_json, columns, len, is_empty, row}`,
 `fill(&template, &data)`, `fill_each(&template, &table)`, `join(copies, options)` with
@@ -993,7 +1097,10 @@ let bytes = editor.save(&WriteOptions::default());
 | Drawing the rich text of a comb, or of a field whose `/DA` names a font that writes columns | `WarningKind::RichText` with `RichTextFault::Unset` against the field, and its value is drawn | a comb has a cell for each character and a column none for lines, and XHTML is laid out in lines | 12.7.4.3 |
 | Creating a list box that starts with an option it does not have, or with several where it takes one | `AddFieldError::SelectionUnusable` | a value that names no option reads back as one that was never chosen | — |
 | A button export value that is empty, `Off`, repeated, or not a name | `AddFieldError::ExportUnusable` | 12.7.4.2.3 reserves `Off`, and two buttons answering to one state are one button | — |
-| XFDF beyond the commonly documented core, and FDF beyond `/Fields` and `/F` — annotations, page templates, JavaScript, appearances, flags, rich text | `FormDataWarning::NotRead`, naming the key or element and the field | ISO 19444-1 was not available to this build, and a skipped construct would read as one that was not there | — |
+| XFDF beyond the commonly documented core, its annotations among it, and FDF beyond `/Fields`, `/F` and the annotations that have a reader of their own — page templates, JavaScript, appearances, flags, rich text | `FormDataWarning::NotRead`, naming the key or element and the field | ISO 19444-1 was not available to this build, and a skipped construct would read as one that was not there | — |
+| A link, a movie, a widget, a printer's mark, a screen, a trap network, a projection or rich media in an FDF file, taken out of a document or read | `AnnotationRefusal::Subtype`, in `ExportedAnnotations::left` or `AnnotationData::refused` | Table 243 has an FDF file hold none of the first six, and does not list the other two | 12.7.7.3.1 |
+| An annotation of an FDF file that says no page, or one that the document does not have | `AnnotationRefusal::NoPage`, `NoSuchPage` | what it is about is on no page that is known | 12.7.7.3.4 |
+| A document's annotations taken out, or a file's put in, while the document is locked | `FormDataError::Locked`, nothing written | what they say is encrypted | — |
 | An encrypted FDF | `FormDataError::Encrypted` | reading one needs a key, and this reader takes none | — |
 | An FDF or XFDF that asks for more than 64 MiB of names, values and warnings | `FormDataError::TooLarge` (`MAX_FORM_DATA_BYTES`) | each copy repeats something the file says once, so a small file can ask for terabytes; part of a form's data imports as a different form | [ruling 1](../rulings.md) |
 | An entry with no name, read or imported — no `/T` or `name` anywhere up its tree | `FormDataWarning::Unnamed` when read; `FillError::NoSuchField` from `apply` | `""` addresses whichever of the document's nameless fields comes first, not the one the data meant | — |
@@ -1114,6 +1221,20 @@ small to past it by `hostile_input.rs`'s
 returns; a nameless entry is neither read nor imported; and a unit test
 beside the writer counts that writing names back into a tree compares each
 partial name with one sibling at most.
+
+`crates/tinker-pdf/tests/annotation_exchange.rs` exchanges annotations. A document has one of
+every kind that a file may have, with looks of every kind and state, windows, replies, groups, a
+state, rich text, an attached file, a sound, a picture, border effects, measures and actions. It is
+taken out and put into the document as that was before its review, both as it was exported and as
+a file of it is read, and what each page has then is held to the first entry by entry, through
+every object that it reaches: a page is to be the page that it was, and a layer the one of its
+name. Each type of action that names something of its document is held to what a file says in the
+place of that. A file with everything that none may have is held to what gets in of it and what is
+told of the rest, and one whose every value is an object of its own to the same as it is without.
+`hostile_input.rs`'s `mutated_form_data_never_panics` holds every seed of the `form_data` target,
+and those of annotations damaged, to what the target asks of a file: written and read again it has
+the same bytes, it gets into a document once, and what is taken out of that changes nothing in
+it.
 
 `crates/tinker-pdf/tests/form_batch.rs` fills a template that has a field of every type
 that takes a value from the same rows as comma-separated values and as JSON, both written in

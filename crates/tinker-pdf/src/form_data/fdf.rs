@@ -18,6 +18,10 @@ use super::write_string;
 /// The number of the first object after the catalogue, which is the first of them.
 const FIRST: u32 = 2;
 
+/// What is written of an object that is copied, which is given the number that it has in the
+/// file; `None` where that is what it is.
+type Take<'t> = dyn FnMut(u32, &Object) -> Option<Object> + 't;
+
 /// What an FDF file says that no [`FormData`](super::FormData) holds.
 #[derive(Default)]
 pub(crate) struct Beside {
@@ -32,9 +36,26 @@ pub(crate) struct Beside {
     objects: Vec<Vec<u8>>,
     /// The objects of the document that have a copy here, by their numbers there.
     copies: HashMap<u32, u32>,
+    /// How many bytes the objects may be, where that is not left to what is copied: any number
+    /// of streams of one file may have the same bytes.
+    most: Option<usize>,
+    held: usize,
 }
 
 impl Beside {
+    /// What may hold no more than `most` bytes of objects, and copies none once it has them.
+    pub(crate) fn within(most: usize) -> Beside {
+        Beside {
+            most: Some(most),
+            ..Beside::default()
+        }
+    }
+
+    /// Whether there was more to copy than it may hold.
+    pub(crate) fn is_over(&self) -> bool {
+        self.most.is_some_and(|most| self.held > most)
+    }
+
     /// Says that what is held here is of a version up to `version`.
     pub(crate) fn is_of(&mut self, version: (u8, u8)) {
         self.version = self.version.max(Some(version));
@@ -47,8 +68,20 @@ impl Beside {
         number
     }
 
-    fn put(&mut self, number: u32, object: Vec<u8>) {
+    /// The number of what `own`, an object of the document, is to be here; or, where there is
+    /// none, of an object that is only here. Whoever asks for it puts it there.
+    pub(crate) fn number_for(&mut self, own: Option<ObjRef>) -> u32 {
+        let known = own.and_then(|own| self.copies.get(&own.num).copied());
+        known.unwrap_or_else(|| {
+            let number = self.next();
+            self.copies.extend(own.map(|own| (own.num, number)));
+            number
+        })
+    }
+
+    pub(crate) fn put(&mut self, number: u32, object: Vec<u8>) {
         if let Some(place) = self.objects.get_mut((number - FIRST) as usize) {
+            self.held = self.held.saturating_add(object.len());
             *place = object;
         }
     }
@@ -88,17 +121,31 @@ impl Beside {
     /// named: nothing that a field is sent with is drawn with them, and any of them would
     /// bring the whole of the document along.
     pub(crate) fn copied(&mut self, editor: &DocumentEditor, value: &Object) -> Vec<u8> {
+        self.copied_as(editor, value, &mut |_, _| None)
+    }
+
+    /// [`Beside::copied`] of what `take` has of each object that `value` reaches.
+    pub(crate) fn copied_as(
+        &mut self,
+        editor: &DocumentEditor,
+        value: &Object,
+        take: &mut Take<'_>,
+    ) -> Vec<u8> {
         self.is_of(editor.text_version());
         let names = editor.document().names_table();
         let mut open = Vec::new();
         let mut said = Vec::new();
         write_object(&mut said, &self.renumbered(value, &mut open, 0), names);
         while let Some((from, to)) = open.pop() {
-            let object = Resolve::get(editor, from);
+            if self.is_over() {
+                break;
+            }
+            let object = Resolve::get(editor, from).ok();
+            let taken = object.as_ref().and_then(|object| take(to, object));
             let mut copy = Vec::new();
-            match object.as_deref() {
+            match taken.as_ref().or(object.as_deref()) {
                 // One that the editor wrote is had as its dictionary.
-                Ok(Object::Stream(StreamObj { dict, .. }) | Object::Dict(dict))
+                Some(Object::Stream(StreamObj { dict, .. }) | Object::Dict(dict))
                     if editor.is_stream(from) =>
                 {
                     let data = editor.stored_data(from).ok().flatten().unwrap_or_default();
@@ -109,7 +156,7 @@ impl Beside {
                     write_object(&mut copy, &Object::Dict(dict), names);
                     write_data(&mut copy, &data);
                 }
-                Ok(object) if !is_of_pages(editor, object) => {
+                Some(object) if !is_of_pages(editor, object) => {
                     write_object(&mut copy, &self.renumbered(object, &mut open, 0), names);
                 }
                 _ => copy.extend_from_slice(b"null"),

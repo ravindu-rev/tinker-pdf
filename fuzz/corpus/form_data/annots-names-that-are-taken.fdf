@@ -1,0 +1,22 @@
+%FDF-1.2
+1 0 obj
+<< /FDF << /Annots [
+<< /Subtype /Text /Page 0 /Rect [0 0 9 9] /NM (link) /Contents (A link has the name) >>
+<< /Subtype /Text /Page 0 /Rect [0 0 9 9] /NM (field) /IRT (link) >>
+<< /Subtype /Text /Page 0 /Rect [0 0 9 9] /NM (note) /Contents (Another) /T (Ben) >>
+<< /Subtype /Text /Page 0 /Rect [0 0 9 9] /NM (note) /Contents (A third) >>
+<< /Subtype /Square /Page 0 /Rect [20 20 60 60] /C [1 0 0] /Contents (Held) >>
+<< /Subtype /Square /Page 0 /Rect [20 20 60 60] /C [1 0 0] /Contents (Held) >>
+<< /Subtype /Text /Page 0 /Rect [0 0 9 9] /NM (a) /IRT (b) /RT /Group >>
+<< /Subtype /Text /Page 0 /Rect [0 0 9 9] /NM (b) /IRT (a) /RT /R >>
+<< /Subtype /Text /Page 0 /Rect [0 0 9 9] /NM (c) /IRT (note) >>
+<< /Subtype /Text /Page 0 /Rect [0 0 9 9] /NM (d) /IRT (d) >>
+<< /Subtype /Text /Page 1 /Rect [0 0 20 20] /NM (note) /IRT (a) >>
+<< /Subtype /Text /Page 2 /Rect [0 0 20 20] /NM (note) /IRT (c) >>
+<< /Subtype /Text /Page 3 /Rect [0 0 9 9] /NM () /IRT () >>
+<< /Subtype /Text /Page 3 /Rect [0 0 9 9] /NM (unnamed-0123456789abcdef0123456789abcdef-2) >>
+] >> >>
+endobj
+trailer
+<< /Root 1 0 R >>
+%%EOF

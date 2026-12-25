@@ -16,6 +16,7 @@ pub mod cos;
 pub mod css;
 pub mod document;
 pub mod edits;
+pub mod form_annotations;
 pub mod glyf;
 pub mod hinting;
 pub mod jbig2_encode;

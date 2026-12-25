@@ -155,6 +155,17 @@ impl GraftMap {
     pub fn set(&mut self, source: ObjRef, target: ObjRef) {
         self.grafts.given.insert(source.num, target);
     }
+
+    /// What `source`, an object of the source, was copied to by the editor that it was last
+    /// used with; `None` for one that nothing copied so far has reached.
+    ///
+    /// Plumbing, hidden as [`GraftMap::of_whole`] is: the facade has more to say of some of
+    /// the objects that a copy brings along.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn copy_of(&self, source: ObjRef) -> Option<ObjRef> {
+        self.grafts.copies.get(&source.num).copied()
+    }
 }
 
 /// What a walk has made of its source's objects, by their numbers there.

@@ -1,0 +1,18 @@
+%FDF-1.2
+1 0 obj
+<< /FDF << /Annots [2 0 R null 7 (text) [2 0 R] 99 0 R
+<< /Subtype /Widget /Page 0 /Rect [0 0 9 9] /FT /Tx /T (smuggled) /V (in) >>
+<< /Subtype /Screen /Page 0 /Rect [0 0 9 9] >> << /Subtype /Movie /Page 0 /Rect [0 0 9 9] >>
+<< /Subtype /PrinterMark /Page 0 >> << /Subtype /TrapNet /Page 0 >> << /Subtype /RichMedia /Page 0 >>
+<< /Subtype /Projection /Page 0 >> << /Subtype /Unheard /Page 0 >> << /Page 0 >>
+<< /Subtype /Text /Page (0) >> << /Subtype /Text /Page -1 >> << /Subtype /Text /Page 1.5 >>
+<< /Subtype /Text /Page 4294967296 >> << /Subtype /Text /Page 1 0 R >> << /Subtype /Text >>
+<< /Subtype /Text /Page 4 >> << /Subtype /Text /Page 3.0 >> << /Subtype /Popup /Page 0 >>
+<< /Subtype /Text /Page 0 /Popup 2 0 R /IRT 2 0 R /A << /S /GoTo /D [2 0 R /Fit] >> >>] >> >>
+endobj
+2 0 obj
+<< /Type /Annot /Subtype /Link /Page 0 /Rect [0 0 9 9] /NM (new) /A << /S /JavaScript /JS (x) >> >>
+endobj
+trailer
+<< /Root 1 0 R >>
+%%EOF

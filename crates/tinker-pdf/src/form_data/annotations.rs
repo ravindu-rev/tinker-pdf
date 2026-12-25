@@ -1,0 +1,426 @@
+//! The annotations of a document in a file of form data, and those of a file in a document
+//! (12.7.7.3.4).
+//!
+//! Feature documentation: `docs/features/forms.md`, *Exchanging annotations*.
+//!
+//! There is one model, [`AnnotationData`], and it is a file: one that [`mod@write`] made,
+//! whichever way its annotations came. [`gather`] says which go along, of a document or of a file
+//! that somebody else wrote, and [`source`] what they do not take with them; so nothing that a
+//! file is not to have gets into one, and nothing gets out of one that was put there all the
+//! same. [`import`] puts them into a document.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use tinker_pdf_cos::{CosDocument, DocumentEditor, ObjRef, Object, OpenError, Resolve};
+
+use self::gather::Gathered;
+use self::source::Source;
+use self::write::Written;
+use super::{Beside, FormData, FormDataError, MAX_FORM_DATA_BYTES};
+use crate::annotations::{self, Annotation, AnnotationKind, Annots, Read, MAX_ANNOTATION_BYTES};
+use crate::glyph_match::locked;
+
+mod gather;
+mod import;
+mod names;
+mod source;
+mod write;
+
+pub use self::import::{
+    import_annotations, AnnotationImport, ImportOutcome, ImportedAnnotation, KnownAnnotations,
+};
+
+/// What each entry of a list of annotations costs that is gone through, whatever it is.
+const LISTED: usize = 1 << 4;
+
+/// What each object costs that is looked at to say what another is called.
+const LOOKED_AT: usize = size_of::<Object>();
+
+/// Annotations as a file of form data has them: those of a document that
+/// [`export_annotations`] took out of it, or those of a file that [`read_fdf_annotations`]
+/// read.
+///
+/// An FDF file may have the annotations of Table 169 but links, movies, widgets, printer's
+/// marks, screens and trap networks, so there is none of those here. Each has with it all that
+/// it reaches: what it looks like, the pop-up window it is read in, a file, a sound, a picture,
+/// the layer it is on. It has nothing of the pages, the fields and the structure tree of its
+/// document.
+#[derive(Clone)]
+pub struct AnnotationData {
+    /// The file that [`mod@write`] made of them.
+    file: Arc<CosDocument>,
+    items: Vec<Kept>,
+    refused: Vec<RefusedAnnotation>,
+    /// The numbers of the objects that lead to a page by its number, each with the place of the
+    /// first annotation that reaches it.
+    paged: BTreeMap<u32, usize>,
+    layers: Vec<ObjRef>,
+}
+
+/// An annotation of a file.
+#[derive(Clone, Debug)]
+struct Kept {
+    /// The object that it is there.
+    own: ObjRef,
+    page: u32,
+    /// Its place in the list that it was read from, or `None` for a window that was on none.
+    index: Option<usize>,
+    kind: AnnotationKind,
+    /// The place among them all of the annotation that a window is of.
+    owner: Option<usize>,
+    /// Whether anything that another reaches names it.
+    is_named: bool,
+    is_cut: bool,
+}
+
+/// An annotation that did not go along, and why not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct RefusedAnnotation {
+    /// Its page, counted from zero: the document's, or the one that its file says (Table 251),
+    /// `None` where that says none.
+    pub page: Option<u32>,
+    /// Its place in the list of its page, or in the one of its file.
+    pub index: usize,
+    /// What it is.
+    pub kind: AnnotationKind,
+    /// Why it did not go along.
+    pub why: AnnotationRefusal,
+}
+
+/// Why an annotation is not in the file that is written of a document, or did not get out of a
+/// file and into one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum AnnotationRefusal {
+    /// There is none at the place that was asked for.
+    NotThere,
+    /// What the list has in its place is no dictionary.
+    Unreadable,
+    /// An FDF file may have none of its kind (Table 243).
+    Subtype,
+    /// It was listed before: an annotation is on one page (12.5.2), and there once.
+    Listed,
+    /// It is a pop-up window of nothing, or of an annotation that did not go along, and does not
+    /// appear alone (12.5.6.14).
+    Window,
+    /// The file does not say which page it is on.
+    NoPage,
+    /// The document does not have the page that it is on.
+    NoSuchPage,
+}
+
+impl core::fmt::Display for AnnotationRefusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            AnnotationRefusal::NotThere => "there is no such annotation",
+            AnnotationRefusal::Unreadable => "it is no dictionary",
+            AnnotationRefusal::Subtype => "an FDF file may have none of its kind",
+            AnnotationRefusal::Listed => "it is listed before",
+            AnnotationRefusal::Window => "it is a window of no annotation that goes along",
+            AnnotationRefusal::NoPage => "the file does not say which page it is on",
+            AnnotationRefusal::NoSuchPage => "the document has no such page",
+        })
+    }
+}
+
+/// Which annotations [`export_annotations`] takes out of a document: all of them, unless a field
+/// says otherwise.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AnnotationExport {
+    /// Those at these places of the lists of these pages, both counted from zero.
+    pub places: Option<BTreeMap<u32, Vec<usize>>>,
+}
+
+/// The annotations that [`export_annotations`] took out of a document.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct ExportedAnnotations {
+    /// They as a file has them.
+    pub data: AnnotationData,
+    /// Those that were asked for and are not among them.
+    pub left: Vec<RefusedAnnotation>,
+    /// Those that name something of their document which the file does not say, by their pages
+    /// and places: an action that is about an annotation that stayed behind, a reply to nothing.
+    pub cut: Vec<(u32, usize)>,
+}
+
+/// An annotation that a file has: what [`AnnotationData::annotations`] goes through.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ExchangedAnnotation {
+    /// Its place in the list of the file, or `None` for a pop-up window that the file has and does
+    /// not list.
+    pub index: Option<usize>,
+    /// The page it is on, counted from zero.
+    pub page: u32,
+    /// What it says. What it refers to is of the file that [`AnnotationData::to_fdf`] writes.
+    pub annotation: Annotation,
+    /// The name of the annotation that it answers, which an FDF file has in the place of a
+    /// reference (Table 170).
+    pub answers: Option<String>,
+    /// Whether it named something that is not to be had out of a file, and does no more.
+    pub is_cut: bool,
+}
+
+/// Takes annotations out of the document that `editor` has, as it is now, for a file of form data
+/// (12.7.7).
+///
+/// Each keeps what it says, entry by entry, and takes along all that it reaches. Its page is said
+/// by number and what it answers by name, as a file has them; and so is what its actions are
+/// about: the page that one leads to, the fields that one sends, resets or hides, an article, a
+/// movie. What has no such name there is left out ([`ExportedAnnotations::cut`]).
+///
+/// The document is read as it is opened, so the file of an encrypted one has its annotations in
+/// the clear.
+///
+/// ```
+/// # use tinker_pdf::{annotate, Annotation, Document, DocumentBuilder};
+/// # let mut builder = DocumentBuilder::new();
+/// # builder.add_page(200.0, 100.0, |_| {});
+/// # let pdf = builder.finish();
+/// use tinker_pdf::form_data::{self, AnnotationExport, AnnotationImport};
+///
+/// let mut reviewed = Document::open(pdf.clone())?.editor();
+/// annotate::add(&mut reviewed, 0, &Annotation::text((20.0, 60.0, 40.0, 80.0), "Is this so?"))?;
+/// let exported = form_data::export_annotations(&reviewed, &AnnotationExport::default())?;
+/// let file = exported.data.to_fdf();
+///
+/// let mut original = Document::open(pdf)?.editor();
+/// let data = form_data::read_fdf_annotations(&file)?;
+/// form_data::import_annotations(&mut original, &data, &AnnotationImport::default())?;
+/// let page = annotate::on_page(&original, 0).ok_or("the page is there")?;
+/// assert_eq!(page.annotations[0].contents.as_deref(), Some("Is this so?"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// # Errors
+///
+/// [`FormDataError::Locked`] for a document that no password has opened,
+/// [`FormDataError::Unreadable`] for one that something of has not arrived, and
+/// [`FormDataError::TooLarge`] where the lists of its pages and the names in them come to more
+/// than [`MAX_FORM_DATA_BYTES`].
+pub fn export_annotations(
+    editor: &DocumentEditor,
+    which: &AnnotationExport,
+) -> Result<ExportedAnnotations, FormDataError> {
+    let mut beside = Beside::default();
+    let (gathered, written) = write_annotations(editor, which.places.as_ref(), &mut beside)?;
+    let items = gathered.items.iter().zip(&written.items);
+    let cut = items.filter(|(_, written)| written.is_cut);
+    let cut = cut.filter_map(|(item, _)| {
+        let owner = item.owner.and_then(|owner| gathered.items.get(owner));
+        Some((item.page, item.index.or_else(|| owner?.index)?))
+    });
+    let cut = cut.collect();
+    let mut data = AnnotationData::of(&gathered, &written, beside)?;
+    // As whoever reads the file finds them.
+    for (index, item) in data.items.iter_mut().enumerate() {
+        item.index = Some(index);
+    }
+    Ok(ExportedAnnotations {
+        data,
+        left: gathered.left,
+        cut,
+    })
+}
+
+/// Writes the annotations at `places` of the document that `editor` has, or all of them, into
+/// `beside`.
+fn write_annotations(
+    editor: &DocumentEditor,
+    places: Option<&BTreeMap<u32, Vec<usize>>>,
+    beside: &mut Beside,
+) -> Result<(Gathered, Written), FormDataError> {
+    if locked(editor.document()) {
+        return Err(FormDataError::Locked);
+    }
+    let read = editor.document().misses().from_now();
+    let mut source = Source::document(editor);
+    let gathered = Gathered::of_document(&mut source, places);
+    let written = gathered.and_then(|gathered| {
+        let written = write::write(&mut source, &gathered, beside)?;
+        Ok((gathered, written))
+    });
+    match read.missed() {
+        Some(miss) => Err(FormDataError::Unreadable(OpenError::SourceUnavailable(
+            miss,
+        ))),
+        None => written,
+    }
+}
+
+/// Reads the annotations of an FDF file, which [`super::read_fdf`] names in its warnings.
+///
+/// Whatever the file has more than annotations is left alone, and an annotation that no such file
+/// may have, or that says too little, is told of ([`AnnotationData::refused`]). A file that was
+/// written by somebody else may have anything in it: what is read is written anew, without what
+/// would lead out of it, and bounded by the file's own size and [`MAX_FORM_DATA_BYTES`].
+///
+/// # Errors
+///
+/// [`FormDataError::NotFdf`], [`FormDataError::NoFdfDictionary`] and
+/// [`FormDataError::Encrypted`], as [`super::read_fdf`] has them, and
+/// [`FormDataError::TooLarge`].
+pub fn read_fdf_annotations(bytes: &[u8]) -> Result<AnnotationData, FormDataError> {
+    let file = CosDocument::open(bytes.to_vec()).map_err(|_| FormDataError::NotFdf)?;
+    if file.is_encrypted() {
+        return Err(FormDataError::Encrypted);
+    }
+    let editor = DocumentEditor::new(Arc::new(file));
+    let annots = Annots::within(&editor, fdf_of(&editor)?);
+    let mut source = Source::file(&editor);
+    let gathered = Gathered::of_file(&mut source, &annots, None)?;
+    let mut beside = Beside::within(bytes.len().saturating_add(MAX_FORM_DATA_BYTES));
+    let written = write::write(&mut source, &gathered, &mut beside)?;
+    let mut data = AnnotationData::of(&gathered, &written, beside)?;
+    data.refused = gathered.left;
+    Ok(data)
+}
+
+/// The FDF dictionary of the file that `editor` has (12.7.7.3.1).
+fn fdf_of(editor: &DocumentEditor) -> Result<Arc<Object>, FormDataError> {
+    let doc: &dyn Resolve = editor;
+    let fdf = doc
+        .catalog()
+        .map(|root| doc.resolve_key(&root, doc.intern(b"FDF")));
+    fdf.filter(|fdf| fdf.as_dict().is_some())
+        .ok_or(FormDataError::NoFdfDictionary)
+}
+
+impl AnnotationData {
+    /// Those that `gathered` has, as they were `written` into `beside`.
+    fn of(
+        gathered: &Gathered,
+        written: &Written,
+        beside: Beside,
+    ) -> Result<AnnotationData, FormDataError> {
+        let file = FormData::default().to_fdf_with(beside);
+        let file = CosDocument::open(file).map_err(|_| FormDataError::NotFdf)?;
+        let at = |number: &u32| ObjRef::new(*number, 0);
+        let items = gathered.items.iter().zip(&written.items);
+        let items = items.map(|(item, written)| Kept {
+            own: at(&written.number),
+            page: item.page,
+            index: item.index,
+            kind: item.kind.clone(),
+            owner: item.owner,
+            is_named: written.is_named,
+            is_cut: written.is_cut,
+        });
+        Ok(AnnotationData {
+            file: Arc::new(file),
+            items: items.collect(),
+            refused: Vec::new(),
+            paged: written.paged.clone(),
+            layers: written.layers.iter().map(at).collect(),
+        })
+    }
+
+    /// Those of them at `places`, which has the owner of each window that it has. What names
+    /// another no longer does.
+    fn only(&self, places: &BTreeSet<usize>) -> Result<AnnotationData, FormDataError> {
+        let editor = DocumentEditor::new(Arc::clone(&self.file));
+        let annots = Annots::within(&editor, fdf_of(&editor)?);
+        let mut source = Source::file(&editor);
+        let gathered = Gathered::of_file(&mut source, &annots, Some(places))?;
+        let mut beside = Beside::default();
+        let written = write::write(&mut source, &gathered, &mut beside)?;
+        let mut data = AnnotationData::of(&gathered, &written, beside)?;
+        for item in &mut data.items {
+            // Its place in the file is its place among these.
+            if let Some(was) = item.index.and_then(|at| self.items.get(at)) {
+                item.index = was.index;
+                item.is_cut |= was.is_cut;
+            }
+        }
+        Ok(data)
+    }
+
+    /// How many annotations there are, pop-up windows among them.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    /// Whether there is none.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    /// Those that the file they were read from has and that are not here. There are none of what
+    /// was taken out of a document, whose export says so itself
+    /// ([`ExportedAnnotations::left`]).
+    #[must_use]
+    pub fn refused(&self) -> &[RefusedAnnotation] {
+        &self.refused
+    }
+
+    /// The annotations, in the order of the file, each read as it is asked for. What all of them
+    /// say is read within [`MAX_ANNOTATION_BYTES`], and one that this does not do for is
+    /// [`Annotation::incomplete`].
+    pub fn annotations(&self) -> impl Iterator<Item = ExchangedAnnotation> + '_ {
+        let doc: &dyn Resolve = &*self.file;
+        let mut read = Read::new(doc, MAX_ANNOTATION_BYTES);
+        self.items.iter().map(move |item| {
+            let entry = Object::Ref(item.own);
+            let annotation = annotations::read_one(&mut read, &entry);
+            let object = doc.resolve(&entry);
+            let answers = object.as_dict().and_then(|dict| read.text(dict, b"IRT"));
+            ExchangedAnnotation {
+                index: item.index,
+                page: item.page,
+                annotation,
+                answers,
+                is_cut: item.is_cut,
+            }
+        })
+    }
+
+    /// The annotations as an FDF file.
+    #[must_use]
+    pub fn to_fdf(&self) -> Vec<u8> {
+        self.file.bytes().to_vec()
+    }
+
+    /// The annotations in one FDF file with `fields`, which [`super::read_fdf`] reads out of it,
+    /// and [`read_fdf_annotations`] these.
+    #[must_use]
+    pub fn to_fdf_with(&self, fields: &FormData) -> Vec<u8> {
+        let editor = DocumentEditor::new(Arc::clone(&self.file));
+        let list = self.items.iter().map(|item| Object::Ref(item.own));
+        let mut beside = Beside::default();
+        let list = beside.copied(&editor, &Object::Array(list.collect()));
+        beside.entries.extend_from_slice(b" /Annots ");
+        beside.entries.extend_from_slice(&list);
+        fields.to_fdf_with(beside)
+    }
+}
+
+impl core::fmt::Debug for AnnotationData {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("AnnotationData")
+            .field("annotations", &self.items.len())
+            .field("refused", &self.refused)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Whether an FDF file may have annotations of `kind`: what is a standard type of Table 169 but
+/// for the six that Table 243 has none of. Of what a later edition added, it says nothing.
+fn is_in_files(kind: &AnnotationKind) -> bool {
+    let is_none_there = matches!(
+        kind,
+        AnnotationKind::Link
+            | AnnotationKind::Movie
+            | AnnotationKind::PrinterMark
+            | AnnotationKind::Projection
+            | AnnotationKind::RichMedia
+            | AnnotationKind::Screen
+            | AnnotationKind::TrapNet
+            | AnnotationKind::Widget
+    );
+    kind.is_covered() && !is_none_there
+}

@@ -1,0 +1,64 @@
+%FDF-1.2
+1 0 obj
+<< /FDF << /Annots [2 0 R 3 0 R 4 0 R 5 0 R] >> >>
+endobj
+2 0 obj
+<< /Type /Annot /Subtype /Stamp /Page 0 /Rect [10 10 50 50] /NM (seal) /AS /On /OC 9 0 R
+/AP << /N << /On 6 0 R /Off 7 0 R >> /D 7 0 R >> >>
+endobj
+3 0 obj
+<< /Type /Annot /Subtype /FileAttachment /Page 0 /Rect [10 10 50 50] /OC << /Type /OCMD /OCGs
+[9 0 R 10 0 R] /P /AnyOn >> /FS << /Type /Filespec /UF (a.txt) /EF << /F 8 0 R >> >> >>
+endobj
+4 0 obj
+<< /Type /Annot /Subtype /Text /Page 3 /Rect [10 10 50 50] /A << /S /GoTo /D [3 /XYZ 0 90 1]
+/Next [<< /S /Hide /T [(field) 2 0 R] >> << /S /GoTo /D [77 /Fit] >> 11 0 R] >> >>
+endobj
+5 0 obj
+<< /Type /Annot /Subtype /Square /Page 3 /Rect [10 10 50 50] /StructParent 4 /P 1 0 R
+/AA << /E 11 0 R /X << /S /SubmitForm /F (x) /Fields [(field) 12 0 R] >> >> /Q 13 0 R >>
+endobj
+6 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 40 40] /StructParents 2 /OC 10 0 R
+/Resources << /XObject << /F 7 0 R /Me 6 0 R >> >> /Length 6 >>
+stream
+/F Do
+
+endstream
+endobj
+7 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 40 40] /Length 12 >>
+stream
+0 0 9 9 re f
+endstream
+endobj
+8 0 obj
+<< /Type /EmbeddedFile /Params << /Size 5 >> /Length 5 >>
+stream
+notes
+endstream
+endobj
+9 0 obj
+<< /Type /OCG /Name (Layer) >>
+endobj
+10 0 obj
+<< /Type /OCG /Name (Other) /Usage << /Print << /PrintState /ON >> >> >>
+endobj
+11 0 obj
+<< /S /GoTo /D [0 /FitR 1 2 3 4] /Next << /S /Thread /D 0 /B 14 0 R >> >>
+endobj
+12 0 obj
+<< /T (inner) /Parent 15 0 R >>
+endobj
+13 0 obj
+<< /Type /Page /Annots [2 0 R] >>
+endobj
+14 0 obj
+<< /N 14 0 R /V 14 0 R /P 13 0 R /R [0 0 1 1] >>
+endobj
+15 0 obj
+<< /T (outer) /Kids [12 0 R] /Parent 15 0 R >>
+endobj
+trailer
+<< /Root 1 0 R >>
+%%EOF

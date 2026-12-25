@@ -732,21 +732,32 @@ pub(crate) fn of_page(
 pub(crate) struct Annots {
     /// The array where it is an object of its own, or else the page.
     holder: Arc<Object>,
+    own: Option<ObjRef>,
     key: Name,
 }
 
 impl Annots {
     /// Those of the page that `page` names.
     pub(crate) fn of(doc: &dyn Resolve, page: ObjRef) -> Annots {
+        Annots::within(doc, doc.resolve(&Object::Ref(page)))
+    }
+
+    /// Those that `holder` lists: a page, or what a file of form data says (Table 243).
+    pub(crate) fn within(doc: &dyn Resolve, holder: Arc<Object>) -> Annots {
         let key = doc.intern(b"Annots");
-        let page = doc.resolve(&Object::Ref(page));
-        let apart = page.as_dict().and_then(|page| page.get(key));
-        let apart = apart.filter(|list| list.as_objref().is_some());
-        let apart = apart.map(|list| doc.resolve(list));
+        let list = holder.as_dict().and_then(|holder| holder.get(key));
+        let own = list.and_then(|list| doc.object_named(list));
+        let apart = own.map(|own| doc.resolve(&Object::Ref(own)));
         Annots {
-            holder: apart.unwrap_or(page),
+            holder: apart.unwrap_or(holder),
+            own,
             key,
         }
+    }
+
+    /// The object that the array is, where it is one of its own.
+    pub(crate) fn object(&self) -> Option<ObjRef> {
+        self.own
     }
 
     pub(crate) fn entries(&self) -> &[Object] {

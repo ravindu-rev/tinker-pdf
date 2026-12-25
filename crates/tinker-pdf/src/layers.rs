@@ -26,6 +26,8 @@
 //! `/Order` ([`LayerTree`]): the same groups, nested and labelled as the file
 //! presents them, each with the state the same reader gives it.
 
+use std::collections::BTreeMap;
+
 use tinker_pdf_cos::{decode_text_string, CosDocument, ObjRef, Object};
 
 use crate::copies::Copies;
@@ -85,6 +87,27 @@ pub struct OptionalGroup {
 /// and this is the decision.
 pub(crate) fn of_document(doc: &CosDocument, configuration: Option<usize>) -> Vec<OptionalGroup> {
     named_within(doc, configuration, Copies::new(MAX_NAME_BYTES))
+}
+
+/// Which of `layers`, those of another document by their names, `doc` has too, each with that: a
+/// layer is the one of its name, where that is no other layer's in either.
+pub(crate) fn of_both(
+    layers: impl IntoIterator<Item = (String, ObjRef)>,
+    doc: &CosDocument,
+) -> Vec<(ObjRef, ObjRef)> {
+    let by_name = |layers: &mut dyn Iterator<Item = (String, ObjRef)>| {
+        let mut own: BTreeMap<String, Option<ObjRef>> = BTreeMap::new();
+        for (name, layer) in layers {
+            let one = own.entry(name).or_insert(Some(layer));
+            *one = one.filter(|one| *one == layer);
+        }
+        own
+    };
+    let has = of_document(doc, None).into_iter();
+    let has = by_name(&mut has.map(|layer| (layer.name, layer.reference)));
+    let both = by_name(&mut layers.into_iter()).into_iter();
+    let both = both.filter_map(|(name, layer)| Some((layer?, has.get(&name).copied()??)));
+    both.collect()
 }
 
 /// [`of_document`], the names copied within `names`.

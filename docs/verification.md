@@ -251,6 +251,12 @@ family.
 being pages, and each seed cut at every byte and damaged to the run the target
 makes of it, whose file the test includes by path.
 
+`form_data` reads FDF and XFDF, which are text, and the annotations of an FDF
+file. Its seeds of those begin with `annots-`. `hostile_input.rs`'s
+`mutated_form_data_never_panics` holds **every** seed to the run the target makes
+of the annotations, whose file the test includes by path, and those seeds to
+having some, and damaged.
+
 `cff_charstrings`, `content_stream`, `cos_syntax`, `crypt`, `crypt_ciphers`,
 `css_structured`, `form_script`, `glyf_outlines`, `html_structured`,
 `jbig2_encode`, `jpx_codestream`, `layout`, `render_page`, `render_rewrite`,

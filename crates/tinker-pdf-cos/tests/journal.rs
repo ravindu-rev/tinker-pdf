@@ -612,6 +612,16 @@ fn on_annotations() -> Vec<Row> {
             let square = square(editor, "1 0 0");
             editor.add_annotation_stated(0, square, None).is_some()
         }),
+        after(
+            "list_annotations",
+            |editor| {
+                let square = square(editor, "1 0 0");
+                let made = editor.allocate();
+                editor.put_stated(made, Object::Dict(square));
+                Some(vec![made])
+            },
+            |editor, made| editor.list_annotations(0, made),
+        ),
         // The first of the page's, and a field's.
         row("take_annotations", |editor, _| {
             editor.take_annotations(at(3), &[0, 5]) == 2

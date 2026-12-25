@@ -214,20 +214,42 @@ impl DocumentEditor {
         annotations: Vec<(Dict, Look)>,
         put: fn(&mut Self, ObjRef, Object),
     ) -> Option<Vec<ObjRef>> {
-        let (reference, mut dict) = self.page_dict(page)?;
+        self.page_dict(page)?;
         let mut added = Vec::with_capacity(annotations.len());
         for (annotation, look) in annotations {
             added.push(self.add_with_look(annotation, look, put));
         }
+        self.list_together(page, &added)?;
+        Some(added)
+    }
+
+    /// Has page `page` list `annotations`, which are objects of this document already, after
+    /// those that it lists: they are left as they stand, and no look is drawn for one that
+    /// has none. False, with nothing changed, for a page there is not.
+    ///
+    /// Plumbing, hidden as [`DocumentEditor::record_copy`] is and for its reason: the facade
+    /// writes the annotations of a file as that has them, each of which may name any other.
+    #[doc(hidden)]
+    pub fn list_annotations(&mut self, page: u32, annotations: &[ObjRef]) -> bool {
+        let _entry = self.enter("list_annotations");
+        self.list_together(page, annotations).is_some()
+    }
+
+    fn list_together(&mut self, page: u32, annotations: &[ObjRef]) -> Option<()> {
+        let (reference, mut dict) = self.page_dict(page)?;
         // Written back directly, which is always legal.
         let mut list = self.annotations_of(&dict);
-        list.extend(added.iter().map(|annotation| Object::Ref(*annotation)));
+        list.extend(
+            annotations
+                .iter()
+                .map(|annotation| Object::Ref(*annotation)),
+        );
         dict.insert(self.intern(b"Annots"), Object::Array(list));
         self.put(reference, Object::Dict(dict));
-        for annotation in &added {
+        for annotation in annotations {
             self.whereabouts.note(*annotation, reference);
         }
-        Some(added)
+        Some(())
     }
 
     /// Adds a link annotation to a page that opens `uri` (12.6.4.7), live

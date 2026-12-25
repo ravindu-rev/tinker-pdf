@@ -15,6 +15,7 @@ use super::anchor::Goes;
 use super::{is_window, Became, Copied, Listing, Migrated, Onto, Place, Plan};
 use crate::annotate::{self, AnnotateError};
 use crate::annotations;
+use crate::layers;
 use crate::Document;
 
 impl Plan<'_> {
@@ -62,23 +63,13 @@ impl Plan<'_> {
     }
 }
 
-/// What copies from `old` into `new`, a layer that both have being one: one whose name is no
-/// other layer's in either.
+/// What copies from `old` into `new`, a layer that both have being one.
 fn with_layers_of_both(old: &Document, new: &Document) -> GraftMap {
-    let by_name = |document: &Document| {
-        let mut layers: HashMap<String, Option<ObjRef>> = HashMap::new();
-        for layer in document.layers() {
-            let own = layers.entry(layer.name).or_insert(Some(layer.reference));
-            *own = own.filter(|own| *own == layer.reference);
-        }
-        layers
-    };
     let mut map = GraftMap::new(Arc::clone(&old.inner));
-    let has = by_name(new);
-    for (name, layer) in by_name(old) {
-        if let Some((layer, own)) = layer.zip(has.get(&name).copied().flatten()) {
-            map.set(layer, own);
-        }
+    let layers = old.layers().into_iter();
+    let layers = layers.map(|layer| (layer.name, layer.reference));
+    for (layer, own) in layers::of_both(layers, &new.inner) {
+        map.set(layer, own);
     }
     map
 }

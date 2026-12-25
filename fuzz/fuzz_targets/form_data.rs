@@ -41,9 +41,19 @@
 //! at the wrong period or lost a selection fails here on the first input that
 //! exercises it.
 //!
-//! What it does not check: that either reader is right about the files it is
+//! The annotations of an FDF file have a reader of their own, and every input
+//! goes to it as well (`fuzz/src/form_annotations.rs`): what it reads is
+//! written again in the same bytes, gets into a document once and no more, and
+//! is taken out of that as it went in. The seeds that begin with `annots-` are
+//! of it, each named for what it has: a list that holds itself, windows that
+//! are each other's, a thousand ways to one object, one long name that many
+//! annotations are called by, kinds that no such file may have, names that
+//! something else on the page has.
+//!
+//! What it does not check: that any reader is right about the files it is
 //! given. That is the hand-authored fixtures in
-//! `crates/tinker-pdf/tests/form_data.rs`.
+//! `crates/tinker-pdf/tests/form_data.rs`, and
+//! `crates/tinker-pdf/tests/annotation_exchange.rs`.
 //!
 //! # Before the first session
 //!
@@ -92,6 +102,7 @@ fn same_fields(a: &FormData, b: &FormData, text_only: bool) -> bool {
 }
 
 fuzz_target!(|data: &[u8]| {
+    let _ = tinker_pdf_fuzz::form_annotations::exercise(data);
     if let Ok(read) = read_fdf(data) {
         let again = read_fdf(&read.to_fdf()).expect("our own FDF reads back");
         assert!(same_fields(&read, &again, false), "FDF round trip");

@@ -27,6 +27,9 @@ use tinker_pdf::{Action, Document, RenderOptions, RenderWarning, ShreddedSource,
 #[path = "../../../fuzz/src/content_text.rs"]
 mod content_text;
 mod export_support;
+/// What `fuzz/fuzz_targets/form_data.rs` asks of the annotations of a file.
+#[path = "../../../fuzz/src/form_annotations.rs"]
+mod form_annotations;
 mod written_support;
 use written_support::{authored, synthesised};
 
@@ -901,6 +904,11 @@ trailer\n<< /Size 2 /Root 1 0 R >>\n%%EOF\n",
 /// writers take names and values a hostile file chose.
 /// `fuzz/fuzz_targets/form_data.rs` is the deep version of this; this is the
 /// one that runs on every commit.
+///
+/// The annotations of a file have a reader of their own, which has the seeds of
+/// `fuzz/corpus/form_data/` whose names say that they are of it, damaged in the
+/// same way: whatever it reads of one is written, read again and put into a
+/// document, as the target does it.
 #[test]
 fn mutated_form_data_never_panics() {
     use tinker_pdf::form_data::{read_fdf, read_xfdf, FormData};
@@ -941,6 +949,31 @@ fn mutated_form_data_never_panics() {
             }
         }
     }
+
+    let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus/form_data");
+    let seeds = std::fs::read_dir(corpus).expect("the target has a corpus");
+    let mut seeds: Vec<PathBuf> = seeds.flatten().map(|seed| seed.path()).collect();
+    seeds.sort();
+    let (mut had, mut damaged) = (0, 0);
+    for seed in &seeds {
+        let name = seed.file_name().unwrap_or_default().to_string_lossy();
+        let original = std::fs::read(seed).expect("a seed reads");
+        let _guard = Guard(&name);
+        let read = form_annotations::exercise(&original);
+        if !name.starts_with("annots-") {
+            continue;
+        }
+        assert!(read.is_ok_and(|annotations| annotations > 0), "{name}");
+        had += 1;
+        let mut rng = Rng(0x0041_4e4e_4f54_0001 ^ name.len() as u64);
+        for case in 0..sweep(2000) {
+            let label = format!("{name} case {case}");
+            let _guard = Guard(&label);
+            let annotations = form_annotations::exercise(&mutate(&original, &mut rng));
+            damaged += annotations.unwrap_or_default();
+        }
+    }
+    assert!(had > 0 && damaged > 0, "no annotation was read of a seed");
 }
 
 /// Annotated content text (`DocumentBuilder::add_content_text`): the seeds of
