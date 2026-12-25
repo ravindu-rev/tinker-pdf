@@ -60,37 +60,34 @@ each page of its table — `text`, `curves`, `shading`, `pattern`, `optional`,
 `jpeg_minified`, `jpx_minified`, `intents`, `substituted_cjk`,
 `substituted_symbols`, `multiple_master`, `colour_glyphs`, `overprint`,
 `darkened_text`, `hinted_text`, `variable_instances`, `variable_cff2`,
-`type42`, `metric_matched`, `edited`,
-in a build with the `hyphenation` feature `hyphenation`, and in a build with
-`fallback-fonts` `fallback_produced` and `fallback_read` — each a hash of
-rendered pixels
-plus the page dimensions and
-ink counts it is computed from. `strokes` is the stroker's whole pen: the
-three caps and the three joins
-(8.4.3.3, 8.4.3.4), a corner a miter limit bevels beside one it lets through
-(8.4.3.5), two dash patterns at two phases along two curves (8.4.3.6) and a
-star filled under the even-odd rule; `crates/tinker-pdf/tests/render_regions.rs`
-tiles the same page, built by the same function. `bilevel` is one raster of
-one-bit samples drawn five ways — DeviceGray as the samples stand and as a
-CCITT G4 fax, under `/Decode [1 0]`, through a two-colour `/Indexed` palette
-and as an `/ImageMask` in a fill colour — each magnified, at 1:1 and minified
-2:1 and 3:1 at fractional offsets, and `render_regions.rs` tiles the same
-page, built by the same function in `tests/render_support/`. `jpeg_minified`
-is a baseline and a progressive 4:2:0 JPEG, both odd-sized, each drawn at
-exactly a half, a quarter and an eighth of its size — flipped, quarter-turned
-and clipped among them — so each is decoded at the scale it is drawn at
-([rendering](rendering.md), "Images drawn smaller than they are"): the
-reduced inverse transforms, the reduced grid's placement and its cut at the
-image's edge, on every target; `render_regions.rs` tiles it too.
-`jpx_minified` is six JPEG 2000 codestreams of both wavelets — two odd-sized,
-one of components sampled every second column and row — each drawn at the
-sizes that drop one resolution level and two, flipped, quarter-turned,
-sheared and clipped among them, and once at a size that would drop a level
-its codestream does not have: the low bands, the reduced grid's placement
-and its cut at the image's edge, on every target; `render_regions.rs` tiles
-it too. `gs_text` is the
-`text` page with its font selected by graphics states (8.4.5's `/Font`) and
-its `/Font` taken away, so it holds the `text` page's own fingerprint: a font a
+`type42`, `metric_matched`, `edited`, in a build with the `hyphenation`
+feature `hyphenation`, and in a build with `fallback-fonts`
+`fallback_produced` and `fallback_read` — each a hash of rendered pixels plus
+the page dimensions and ink counts it is computed from. `strokes` is the
+stroker's whole pen: the three caps and the three joins (8.4.3.3, 8.4.3.4), a
+corner a miter limit bevels beside one it lets through (8.4.3.5), two dash
+patterns at two phases along two curves (8.4.3.6) and a star filled under the
+even-odd rule; `crates/tinker-pdf/tests/render_regions.rs` tiles the same
+page, built by the same function. `bilevel` is one raster of one-bit samples
+drawn five ways — DeviceGray as the samples stand and as a CCITT G4 fax, under
+`/Decode [1 0]`, through a two-colour `/Indexed` palette and as an
+`/ImageMask` in a fill colour — each magnified, at 1:1 and minified 2:1 and
+3:1 at fractional offsets, and `render_regions.rs` tiles the same page, built
+by the same function in `tests/render_support/`. `jpeg_minified` is a baseline
+and a progressive 4:2:0 JPEG, both odd-sized, each drawn at exactly a half, a
+quarter and an eighth of its size — flipped, quarter-turned and clipped among
+them — so each is decoded at the scale it is drawn at
+([rendering](rendering.md), "Images drawn smaller than they are"): the reduced
+inverse transforms, the reduced grid's placement and its cut at the image's
+edge, on every target; `render_regions.rs` tiles it too. `jpx_minified` is six
+JPEG 2000 codestreams of both wavelets — two odd-sized, one of components
+sampled every second column and row — each drawn at the sizes that drop one
+resolution level and two, flipped, quarter-turned, sheared and clipped among
+them, and once at a size that would drop a level its codestream does not have:
+the low bands, the reduced grid's placement and its cut at the image's edge,
+on every target; `render_regions.rs` tiles it too. `gs_text` is the `text`
+page with its font selected by graphics states (8.4.5's `/Font`) and its
+`/Font` taken away, so it holds the `text` page's own fingerprint: a font a
 state selects draws as its `Tf` twin on every target. `default_spaces` is the
 one page that names a default colour space (8.6.5.6), each of the three
 through its own arithmetic: a CalGray's `pow`, a CalRGB's matrix and an ICC
@@ -98,40 +95,39 @@ profile's lookup table. `icc` converts through every model of profile the
 engine reads, each built in the test: an 8-bit CMYK image through a
 four-channel `mft2` table into Lab, the same samples as `/DeviceCMYK` beside
 it, an RGB image and a fill through one matrix/TRC profile, and a grey-profile
-image, every sample drawn ten pixels square, so each pixel is one
-conversion's colour. `intents` paints, in each of four columns under one of
-Table 69's rendering intents by `ri` (8.6.5.8), a fill, a 2 × 2 image and an
-axial shading in an `ICCBased` space over a profile carrying a table for each
-intent and a media white other than D50, so each intent's table, and
-absolute colorimetric's scaling by the media white, are one picture on every
-target; `crates/tinker-pdf/tests/rendering_intents.rs`
-holds the same page, built by the same function in `tests/render_support/`,
-to the transforms recomputed from ICC.1. `substituted_cjk` is unembedded
-Adobe-Japan1 text drawn by a face a provider substitutes, a face built in
-`tests/render_support/` whose glyph at each CID's number is a decoy: `日本語A`
-under `UniJIS-UTF16-H` and `、` under `UniJIS-UTF16-V`, each reached through
-the collection's inverted `Uni*-UTF32` CMaps and the face's `cmap`, and the
-comma through the face's `vert` ([fonts](fonts.md)), so the inversion and the
-vertical form are one picture on every target; `substitute_fonts.rs` reads
-the same page.
-`substituted_symbols` is every code of Symbol's and ZapfDingbats' built-in
-encodings in unembedded fonts, each alone in its cell, drawn by a face built
-in `tests/render_support/` whose `post` table names each of its glyphs, a
-box of its own size: each code reaches its glyph through its built-in
-encoding's name ([fonts](fonts.md)), so the route by name is one picture on
-every target; `substitute_fonts.rs` reads the same page box by box.
-`multiple_master` is an `/MMType1` font embedding a two-axis, four-master
-Type 1 program, built in `tests/type1_support/`, drawn at the instance its
-`/BaseFont` names: the design vector read from the name, normalised through
-the program's maps, the masters weighted by their corners and blended by the
-blend othersubrs ([fonts](fonts.md)), so the instance is one picture on every
-target; `multiple_master.rs` holds the same page to a plain Type 1 twin drawn
-from the instance's outlines. `type42` is three fonts embedding Type 42
-programs, built in `tests/type42_support/` around the `text` page's face: a
-`/TrueType` font's in hexadecimal strings under `/FontFile2`, read through the
-face's `cmap`; a `/Type1` font's in binary strings under `/FontFile`, read by
-name through `/CharStrings`; and a composite font's under `/FontFile3`, read
-by CID ([fonts](fonts.md)), so the wrapper's reassembly and each route are one
+image, every sample drawn ten pixels square, so each pixel is one conversion's
+colour. `intents` paints, in each of four columns under one of Table 69's
+rendering intents by `ri` (8.6.5.8), a fill, a 2 × 2 image and an axial
+shading in an `ICCBased` space over a profile carrying a table for each intent
+and a media white other than D50, so each intent's table, and absolute
+colorimetric's scaling by the media white, are one picture on every target;
+`crates/tinker-pdf/tests/rendering_intents.rs` holds the same page, built by
+the same function in `tests/render_support/`, to the transforms recomputed
+from ICC.1. `substituted_cjk` is unembedded Adobe-Japan1 text drawn by a face
+a provider substitutes, a face built in `tests/render_support/` whose glyph at
+each CID's number is a decoy: `日本語A` under `UniJIS-UTF16-H` and `、` under
+`UniJIS-UTF16-V`, each reached through the collection's inverted `Uni*-UTF32`
+CMaps and the face's `cmap`, and the comma through the face's `vert`
+([fonts](fonts.md)), so the inversion and the vertical form are one picture on
+every target; `substitute_fonts.rs` reads the same page. `substituted_symbols`
+is every code of Symbol's and ZapfDingbats' built-in encodings in unembedded
+fonts, each alone in its cell, drawn by a face built in
+`tests/render_support/` whose `post` table names each of its glyphs, a box of
+its own size: each code reaches its glyph through its built-in encoding's name
+([fonts](fonts.md)), so the route by name is one picture on every target;
+`substitute_fonts.rs` reads the same page box by box. `multiple_master` is an
+`/MMType1` font embedding a two-axis, four-master Type 1 program, built in
+`tests/type1_support/`, drawn at the instance its `/BaseFont` names: the
+design vector read from the name, normalised through the program's maps, the
+masters weighted by their corners and blended by the blend othersubrs
+([fonts](fonts.md)), so the instance is one picture on every target;
+`multiple_master.rs` holds the same page to a plain Type 1 twin drawn from the
+instance's outlines. `type42` is three fonts embedding Type 42 programs, built
+in `tests/type42_support/` around the `text` page's face: a `/TrueType` font's
+in hexadecimal strings under `/FontFile2`, read through the face's `cmap`; a
+`/Type1` font's in binary strings under `/FontFile`, read by name through
+`/CharStrings`; and a composite font's under `/FontFile3`, read by CID
+([fonts](fonts.md)), so the wrapper's reassembly and each route are one
 picture on every target; `type42_fonts.rs` holds the same page to its twin
 embedding the face itself under `/FontFile2`. `metric_matched` is an
 unembedded TrueType font drawn by a face built in `tests/matching_support/`,
@@ -141,65 +137,63 @@ face's: every glyph is emboldened, scaled, fitted and sheared through
 `tinker_pdf_math`'s tangent ([fonts](fonts.md)), so the transforms are one
 picture on every target; `metric_substitution.rs` holds each of its glyphs to
 the design's arithmetic. `edited` is a page drawn under a turned and scaled
-matrix with one edit of each kind made to it ([editing](editing.md)): an object
-removed, one drawn under another matrix, one filled and stroked in other colours,
-one dashed, one blended and one drawn earlier, a run given other text, one another
-matrix and one another font, operators and a copy inserted, and the same inside its
-form.
-`colour_glyphs` is a colour face's glyphs
-written as Type 3 procedures ([fonts](fonts.md)), built in
+matrix with one edit of each kind made to it ([editing](editing.md)): an
+object removed, one drawn under another matrix, one filled and stroked in
+other colours, one dashed, one blended and one drawn earlier, a run given
+other text, one another matrix and one another font, operators and a copy
+inserted, and the same inside its form. `colour_glyphs` is a colour face's
+glyphs written as Type 3 procedures ([fonts](fonts.md)), built in
 `tests/colour_support/`: a `COLR` version 1 graph — a reflected linear
 gradient multiplied over a padded radial one with a translucent stop, each a
-calculator of the colour line in linear light, a soft mask and a blend mode
-— an `sbix` PNG with an alpha placed by its strike's metrics, and an `SVG `
+calculator of the colour line in linear light, a soft mask and a blend mode —
+an `sbix` PNG with an alpha placed by its strike's metrics, and an `SVG `
 element of a path, a gradient and a `<use>` through the book's scene writer,
 so the shadings' programs, the transparency they need and the scene's
 operators are one picture on every target; `colour_fonts.rs` holds each kind
-to its formulas.
-`overprint` is a page of two `/Separation` spots, built in
+to its formulas. `overprint` is a page of two `/Separation` spots, built in
 `benches/support/plates.rs` so the render bench draws the same bytes, over
 whose process and spot inks a fill, a spot fill, a glyph, an image, a shading
 and a transparency group are drawn under one graphics state setting `/OP`,
 `/op` and `/OPM 1`, and it is one of three pages of the table rendered with
 options of its own — each fixture names the `RenderOptions` it is hashed with,
-the defaults for every other — and this one
-simulates overprint ([design/overprint-separations.md](../design/overprint-separations.md)),
-so each paint's composite by the overprint model and the composite's
-conversion to the output space are one picture on every target, through the
-bands, the threads, the caches and a display list's replay alike;
-`overprint.rs` holds the model to its closed form. A page with options of its
-own must hash otherwise when drawn with the defaults, or its fingerprint would
-pin nothing the options switch on. A command stream draws as a render with the
-switch off, so its replay of the page is held to that render.
-`darkened_text` is the `text` page drawn with `stem_darkening` on, each glyph
-moved outward before it is filled
-([design/hinting.md](../design/hinting.md), "Stem darkening"). `hinted_text`
-is three lines of Liberation Sans Regular, embedded whole, at 16, 11 and 8
-points, drawn with `hinting` set to the face's own programs and antialiasing
-off: each glyph fitted to the grid by its `fpgm`, `prep` and glyph programs
-([design/hinting.md](../design/hinting.md)), every pixel whole or empty.
-`the_hinted_text_page_is_drawn_hinted` holds the page to report no warning
-and to differ from the same page drawn without hinting, so a face whose
-programs stopped reaching the interpreter fails rather than becoming the
+the defaults for every other — and this one simulates overprint
+([design/overprint-separations.md](../design/overprint-separations.md)), so
+each paint's composite by the overprint model and the composite's conversion
+to the output space are one picture on every target, through the bands, the
+threads, the caches and a display list's replay alike; `overprint.rs` holds
+the model to its closed form. A page with options of its own must hash
+otherwise when drawn with the defaults, or its fingerprint would pin nothing
+the options switch on. A command stream draws as a render with the switch off,
+so its replay of the page is held to that render. `darkened_text` is the
+`text` page drawn with `stem_darkening` on, each glyph moved outward before it
+is filled ([design/hinting.md](../design/hinting.md), "Stem darkening").
+`hinted_text` is three lines of Liberation Sans Regular, embedded whole, at
+16, 11 and 8 points, drawn with `hinting` set to the face's own programs and
+antialiasing off: each glyph fitted to the grid by its `fpgm`, `prep` and
+glyph programs ([design/hinting.md](../design/hinting.md)), every pixel whole
+or empty. `the_hinted_text_page_is_drawn_hinted` holds the page to report no
+warning and to differ from the same page drawn without hinting, so a face
+whose programs stopped reaching the interpreter fails rather than becoming the
 pin. `variable_instances` is the builder's static instances of the committed
 variable faces ([design/variable-fonts.md](../design/variable-fonts.md)): the
 `glyf` face at its Black named instance and at coordinates no instance names,
 and the CFF2 face at its heavy and wide named instance, a CID-keyed `CFF `
 face, a line each, so the instancer's varied outlines are what is hashed.
-`variable_cff2` is the committed CFF2 face itself in a `/FontFile3` `/OpenType`
-stream, drawn at its default instance through a simple font and a composite
-one, each `blend` at its default. Both faces are included by bytes, so the
-`wasm32-wasip1` leg reads no file. Beside it and outside the table, `postscript_hinting_is_stable_across_targets`
-pins the page `postscript_support` builds byte by byte: `HImi-` in a bare
-CFF, an `OTTO` face, a CID-keyed CFF and a Type 1 program, a line at each
-size from 9 to 16 points, drawn at 1x with `hinting` set to the glyphs' own
-hints, so each glyph's stems, edge hints, zones, hint-mask and replacement
-regions, counter group and flex are fitted by `stem_hints` at its size
+`variable_cff2` is the committed CFF2 face itself in a `/FontFile3`
+`/OpenType` stream, drawn at its default instance through a simple font and a
+composite one, each `blend` at its default. Both faces are included by bytes,
+so the `wasm32-wasip1` leg reads no file. Beside it and outside the table,
+`postscript_hinting_is_stable_across_targets` pins the page
+`postscript_support` builds byte by byte: `HImi-` in a bare CFF, an `OTTO`
+face, a CID-keyed CFF and a Type 1 program, a line at each size from 9 to 16
+points, drawn at 1x with `hinting` set to the glyphs' own hints, so each
+glyph's stems, edge hints, zones, hint-mask and replacement regions, counter
+group and flex are fitted by `stem_hints` at its size
 ([design/hinting.md](../design/hinting.md), "CFF and Type 1 hint
-application"). Before its hash is compared the page is held to its ink
-floor, to report no warning, and to differ from the same page drawn
-unhinted, so a glyph the fitter stopped reaching fails rather than becoming
-the pin. Beside it, `autohinted_text_is_stable_across_targets` pins the page
+application"). Before its hash is compared the page is held to its ink floor,
+to report no warning, and to differ from the same page drawn unhinted, so a
+glyph the fitter stopped reaching fails rather than becoming the pin. Beside
+it, `autohinted_text_is_stable_across_targets` pins the page
 `autohint_support` builds byte by byte: `Hlnoxz` in a face that carries no
 hints, as a TrueType face with no `fpgm`, `prep` or glyph program, a bare CFF,
 an `OTTO` face, a CID-keyed CFF and a Type 1 program, none of whose glyphs
@@ -210,37 +204,35 @@ by the autohinter at its size ([design/hinting.md](../design/hinting.md), "An
 autohinter"). Before its hash is compared the page is held to its ink floor,
 to report no warning, to measure each of its five faces once, and to differ
 from the same page drawn unhinted, so a glyph the autohinter stopped reaching
-fails rather than becoming the pin.
-`hyphenation` is the first page of a book generated in the test, one
-chapter in British English whose paragraph of long words is set in
-`hyphens: auto`, opened at 288 × 360 points: its lines break at the vendored
-`en-GB` dictionary's points ([design/hyphenation.md](../design/hyphenation.md))
-and draw a hyphen there, so the trie's walk, the points joined to the line
-breaker's opportunities and the hyphen at a line's end are one picture on
-every target. Its text holds no hyphen of its own, and the fixture asserts
-that at least one of the page's lines ends in one, at an automatic point,
-before it is hashed. It needs the dictionaries, so the page, and its entry
-in each of the file's tables, exist only in a build with the feature, and
-the file is run once without it and once with it on every target.
-`fallback_produced` is an HTML document laid out by
-`DocumentBuilder::from_html`, a word each of Armenian, Georgian, Ethiopic
-and Cherokee and a line of mathematics, each drawn in the face the fallback
-lookup gives it and embedded as a composite font ([fonts](fonts.md), "The
-fallback lookup"): the lookup, the faces' shaping and their embedding are one
-picture on every target, and the page asserts it embeds two fallback faces at
-least before it is hashed. `fallback_read` draws the same scripts'
-characters through the reading path: an unembedded simple font whose
-`/Differences` names them, which no provider draws, each glyph a character
-of its own in the face the lookup gives it, and with `bundled-fonts` the
-summation in the font's Liberation substitute, which has it; before it is
-hashed each glyph's ink is held to the box its face's outline fills there,
-so the page draws from the fallback faces. They need the faces, so the two
-pages, and their entries in each of the file's tables, exist only in a build
-with `fallback-fonts`, which runs the file natively and under
-`wasm32-wasip1`; a build with `bundled-fonts` as well holds entries of its
-own where it draws a page otherwise: `fallback_read`'s summation, and
-`fallback_produced`'s spaces drawn through their substitute, its command
-stream alone.
+fails rather than becoming the pin. `hyphenation` is the first page of a book
+generated in the test, one chapter in British English whose paragraph of long
+words is set in `hyphens: auto`, opened at 288 × 360 points: its lines break
+at the vendored `en-GB` dictionary's points
+([design/hyphenation.md](../design/hyphenation.md)) and draw a hyphen there,
+so the trie's walk, the points joined to the line breaker's opportunities and
+the hyphen at a line's end are one picture on every target. Its text holds no
+hyphen of its own, and the fixture asserts that at least one of the page's
+lines ends in one, at an automatic point, before it is hashed. It needs the
+dictionaries, so the page, and its entry in each of the file's tables, exist
+only in a build with the feature, and the file is run once without it and once
+with it on every target. `fallback_produced` is an HTML document laid out by
+`DocumentBuilder::from_html`, a word each of Armenian, Georgian, Ethiopic and
+Cherokee and a line of mathematics, each drawn in the face the fallback lookup
+gives it and embedded as a composite font ([fonts](fonts.md), "The fallback
+lookup"): the lookup, the faces' shaping and their embedding are one picture
+on every target, and the page asserts it embeds two fallback faces at least
+before it is hashed. `fallback_read` draws the same scripts' characters
+through the reading path: an unembedded simple font whose `/Differences` names
+them, which no provider draws, each glyph a character of its own in the face
+the lookup gives it, and with `bundled-fonts` the summation in the font's
+Liberation substitute, which has it; before it is hashed each glyph's ink is
+held to the box its face's outline fills there, so the page draws from the
+fallback faces. They need the faces, so the two pages, and their entries in
+each of the file's tables, exist only in a build with `fallback-fonts`, which
+runs the file natively and under `wasm32-wasip1`; a build with `bundled-fonts`
+as well holds entries of its own where it draws a page otherwise:
+`fallback_read`'s summation, and `fallback_produced`'s spaces drawn through
+their substitute, its command stream alone.
 
 The `analytic_` pages are a different kind of fixture from the rest: their
 pixels have a **closed-form right answer**, which
