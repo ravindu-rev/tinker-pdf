@@ -1323,7 +1323,8 @@ fn read_fdf_entries(
 /// stream of text, a name, an array of strings and names, or the path that a file
 /// specification has — each copy paid for before the next is made, so an array
 /// naming one shared string a million times stops at the budget rather than after
-/// the millionth copy.
+/// the millionth copy, and so does one with a million of what is no text that every
+/// field shares.
 fn read_value(
     doc: &CosDocument,
     value: Option<&Object>,
@@ -1350,7 +1351,11 @@ fn read_value(
                 let text = match &*held(doc, item) {
                     Object::String(text) => encoding.text(&text.bytes),
                     Object::Name(name) => name_text(doc, *name),
-                    _ => continue,
+                    _ => {
+                        // Every field may have this one array, and goes through all of it.
+                        answer.charge(size_of::<String>())?;
+                        continue;
+                    }
                 };
                 answer.charge(size_of::<String>().saturating_add(text.len()))?;
                 values.push(text);

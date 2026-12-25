@@ -748,6 +748,16 @@ fn a_file_that_asks_for_more_than_the_budget_is_refused() {
     assert!(values.len() < 150 * 1024);
     assert_eq!(read_fdf(&values), Err(FormDataError::TooLarge));
 
+    // An array of values that are none hands nothing back, and is gone through for every
+    // field that has it: two thousand of them, each with one array of two thousand.
+    let fields: String = (0..2_000)
+        .map(|i| format!("<< /T (f{i}) /V 2 0 R >> "))
+        .collect();
+    let nothing = format!("2 0 obj\n[{}]\nendobj\n", "0 ".repeat(2_000));
+    let nothing = fdf_of(&fields, &nothing);
+    assert!(nothing.len() < 64 * 1024);
+    assert_eq!(read_fdf(&nothing), Err(FormDataError::TooLarge));
+
     // XFDF: a 32 KiB `name` and four thousand elements it does not read.
     let xfdf = format!(
         "<xfdf><fields><field name=\"{name}\">{}<value>v</value></field></fields></xfdf>",
