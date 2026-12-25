@@ -979,7 +979,7 @@ fn parent_of(doc: &dyn Resolve, popup: &Dict) -> Option<Arc<Object>> {
             return None;
         }
         seen.push(at);
-        let object = doc.get(at).ok()?;
+        let object = doc.resolve(&Object::Ref(at));
         let dict = object.as_dict()?;
         // The parent of a pop-up is a markup annotation, which is not itself
         // a pop-up. A chain of pop-ups is a malformation; following it to the
@@ -1217,6 +1217,22 @@ mod tests {
         assert_eq!(popup.title.as_deref(), Some("Ada"));
         assert_eq!(popup.modified.as_deref(), Some("D:20260101"));
         assert_eq!(popup.parent.map(|r| r.num), Some(20));
+    }
+
+    /// The parent is found through as many references as lead to it, as every
+    /// other value is.
+    #[test]
+    fn a_popup_finds_its_parent_through_an_object_that_is_a_reference() {
+        let doc = page_with(
+            "/Annots [21 0 R]",
+            "20 0 obj\n<< /Type /Annot /Subtype /Text /Rect [0 0 10 10] /Contents (Ada's) \
+             >>\nendobj\n\
+             21 0 obj\n<< /Type /Annot /Subtype /Popup /Rect [10 0 20 10] /Contents (mine) \
+             /Parent 22 0 R >>\nendobj\n\
+             22 0 obj\n20 0 R\nendobj\n",
+        );
+        let annots = doc.page(0).expect("a page").annotations();
+        assert_eq!(annots[0].contents.as_deref(), Some("Ada's"));
     }
 
     /// A pop-up with no `/Parent` keeps its own entries: the override is
