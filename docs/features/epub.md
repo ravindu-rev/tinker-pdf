@@ -210,8 +210,7 @@ a line or a box stands in the room it has is no part of it, so a centred heading
 leaves its column as wide as its words are. It is no wider than there is room for,
 and no narrower than the longest word and the widest box in it. A percentage is of
 the containing block's width, and is none where that turns on the box itself
-(§5.2.1). A caption is set in its table's width, and has the table no narrower than
-it can be itself (CSS 2.2 §17.5.2.2).
+(§5.2.1).
 
 **What a box leaves of the width it is in is its `auto` margins'** (§10.3.3): half
 of it to each of two, and all of it to one. A table is as wide as its columns come
@@ -296,6 +295,15 @@ an inline box has a use for is `baseline`. A cell with no line in it, an empty
 one or one that holds a picture that is a block, is at the top of its row: the
 section has the foot of its content on the baseline, which would set the words
 beside a picture down at the picture's foot.
+
+**A caption is over its table's box and not in it** (CSS 2.2 §17.4). The table's
+border, its padding, its ground and its height are round its rows alone. Its
+margins, its `position` and a transform are of the box that is round both: they
+move the caption with the table, and what is positioned in a table goes by the
+corner of that box, whether or not it has a caption. A caption is as wide as the
+table is with its border, and has it no narrower than it can be itself
+(§17.5.2.2). No margin of a caption meets one of the table's or of what is in it
+(§9.4.1).
 
 **Where a table's borders are one, each line of it is drawn once**
 (`border-collapse: collapse`, CSS 2.2 §17.6.2). What is drawn at a line is what

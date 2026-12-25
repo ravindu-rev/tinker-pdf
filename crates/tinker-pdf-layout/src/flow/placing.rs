@@ -294,9 +294,20 @@ pub(super) fn has_its_own_height(node: &BoxNode, style: &Consumed) -> bool {
     matches!(node.content, Content::Replaced(_)) || style.is_table()
 }
 
+/// What a box has round the containing block that it is of what is positioned in it: its
+/// border, and nothing where it is a table, whose `position` is that of the box round it and
+/// its captions (§17.4).
+fn outside(style: &Consumed) -> Sides<f64> {
+    match style.is_table() {
+        true => Sides::all(0.0),
+        false => style.border_width,
+    }
+}
+
 impl<M: Metrics> Builder<'_, M> {
     /// Opens the containing block that a box is of what is positioned absolutely in it, `x`
-    /// and `width` its border box: its **padding box**, which §10.1 says in as many words.
+    /// and `width` its border box: its **padding box**, which §10.1 says in as many words
+    /// ([`outside`]).
     #[inline(never)]
     pub(super) fn open_anchor(
         &mut self,
@@ -305,7 +316,7 @@ impl<M: Metrics> Builder<'_, M> {
         containing: f64,
         is_cell: bool,
     ) {
-        let border = style.border_width;
+        let border = outside(style);
         // A table's cell and a table are no less high than they say, and may be higher.
         let stated = definite_height(style).filter(|_| !is_cell && !style.is_table());
         let height = stated.map(|height| {
@@ -611,15 +622,15 @@ impl<M: Metrics> Builder<'_, M> {
     /// Never inlined, and a refusal is kept for the next box and not returned
     /// ([`Builder::deferred`]), both for the frame of [`Builder::block`].
     #[inline(never)]
-    pub(super) fn settle_block(&mut self, block: usize) {
+    pub(super) fn settle_block(&mut self, style: &Consumed, block: usize) {
         let Some(anchor) = self.positioned.last().copied() else {
             return;
         };
         if anchor.is_cell || anchor.from >= self.placings.len() {
             return;
         }
+        let border = outside(style);
         let record = self.flow.blocks.get(block);
-        let border = record.map_or(Sides::all(0.0), |record| record.border_width);
         let first = record.and_then(|record| self.flow.items.get(record.first?));
         let top = first.map_or(self.cursor(), |item| item.y) + border.top;
         let loose = match first {

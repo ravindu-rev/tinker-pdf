@@ -2062,14 +2062,14 @@ fn a_break_at_a_boxs_first_or_last_child_is_one_at_the_box() {
     let kept = [page("a", &[]), page("bc", &[(12.0, 16.0)])];
     assert_eq!(grounds(noted, 38.0), kept);
 
-    // A caption is its table's first child.
+    // A caption is the first thing in the box round it and its table.
     let mut table = table_of(vec![caption_of(base(), "b"), row_of(vec![cell_of("c")])]);
     if let Content::Children(children) = &mut table.content {
         children[0].style.page_break_before = PageBreak::Always;
     }
     table.style = tinted(table.style);
     table.style.padding.top = LengthPercentage::Px(5.0);
-    let over = [page("a", &[]), page("bc", &[(0.0, 29.0)])];
+    let over = [page("a", &[]), page("bc", &[(12.0, 17.0)])];
     assert_eq!(grounds(vec![para("a"), table], 400.0), over);
 }
 
@@ -9878,6 +9878,162 @@ fn a_tables_text_is_conserved_across_a_page_boundary() {
 }
 
 // ---- §17.4 and §17.5.3, the rest of the model ------------------------------
+
+/// A table with an edge on every side, five of border and four of padding, seven under
+/// what is over it, with a caption in `style`, a cell of three letters and what else is
+/// `set`.
+fn edged(style: ComputedStyle, set: &dyn Fn(&mut ComputedStyle)) -> BoxNode {
+    let mut table = bordered(styled(Display::Table), 5.0);
+    table.padding = Sides::all(LengthPercentage::Px(4.0));
+    table.margin.top = px(7.0);
+    set(&mut table);
+    let children = vec![caption_of(style, "cap"), row_of(vec![cell_of("aaa")])];
+    BoxNode::element(table, children)
+}
+
+/// §17.4: a caption is no part of its table's box, whose border and padding are round its
+/// rows alone. It is as wide as that box, and the table has its margin over both.
+///
+/// The rows are thirty wide and twelve high, and the edges make eighteen more of each.
+#[test]
+fn a_tables_box_is_under_its_caption_and_not_round_it() {
+    let boxes = |tree: &BoxNode| rules(&run(tree, 300.0, 400.0));
+    let table = [0.0, 19.0, 48.0, 30.0];
+    let plain = edged(base(), &|_| {});
+    assert_eq!(boxes(&plain), [(table, [5.0; 4])]);
+    let laid = run(&plain, 300.0, 400.0);
+    assert_eq!(placed(&laid, "cap"), (0.0, 7.0));
+    assert_eq!(placed(&laid, "aaa"), (9.0, 28.0));
+    let caption = ([0.0, 7.0, 48.0, 12.0], [0.0; 4]);
+    let ground = edged(tinted(base()), &|_| {});
+    assert_eq!(boxes(&ground), [caption, (table, [5.0; 4])]);
+
+    // A stated height is the table's own, less its edges.
+    let high = edged(base(), &|table| table.height = basis(50.0));
+    assert_eq!(boxes(&high), [([0.0, 19.0, 48.0, 68.0], [5.0; 4])]);
+
+    // The caption has the table no narrower than it is itself, edges and all.
+    let mut wide = edged(base(), &|_| {});
+    if let Content::Children(children) = &mut wide.content {
+        children[0] = caption_of(base(), "a bbbbbbbb");
+    }
+    assert_eq!(boxes(&wide), [([0.0, 31.0, 80.0, 30.0], [5.0; 4])]);
+    assert_eq!(shrunk(block(), vec![wide]), 80.0);
+
+    // One with no row has its edges, as wide as what holds it.
+    let children = vec![caption_of(base(), "cap")];
+    let empty = BoxNode::element(bordered(styled(Display::Table), 5.0), children);
+    let laid = run(
+        &BoxNode::element(block(), vec![empty, para("b")]),
+        300.0,
+        400.0,
+    );
+    assert_eq!(rules(&laid), [([0.0, 12.0, 300.0, 10.0], [5.0; 4])]);
+    assert_eq!(placed(&laid, "b"), (0.0, 22.0));
+}
+
+/// The box round a table and its captions is a formatting context (§17.4), and so is each
+/// caption (§9.4.1): no margin of a caption meets one of the table, or one in it one of its
+/// own, and a float in a caption has the caption reach over it.
+#[test]
+fn the_margins_of_a_caption_meet_none_of_its_tables() {
+    let table = |caption: BoxNode| {
+        let mut style = bordered(styled(Display::Table), 5.0);
+        style.margin.top = px(7.0);
+        BoxNode::element(style, vec![caption, row_of(vec![cell_of("aaa")])])
+    };
+    let mut style = styled(Display::TableCaption);
+    style.margin.top = px(3.0);
+    style.margin.bottom = px(6.0);
+    let inner = para_with("cap", |style| {
+        style.margin.top = px(2.0);
+        style.margin.bottom = px(4.0);
+    });
+    let caption = BoxNode::element(tinted(style.clone()), vec![inner]);
+    let laid = run(&table(caption), 300.0, 400.0);
+    // Seven and three over the caption, two and four round the line in it, six under it.
+    assert_eq!(placed(&laid, "cap"), (0.0, 12.0));
+    assert_eq!(
+        rules(&laid),
+        [
+            ([0.0, 10.0, 40.0, 18.0], [0.0; 4]),
+            ([0.0, 34.0, 40.0, 22.0], [5.0; 4]),
+        ]
+    );
+
+    let mut long = floated(Float::Left, 10.0);
+    long.height = basis(50.0);
+    let float = BoxNode::element(long, vec![text("f")]);
+    let caption = BoxNode::element(style, vec![float, text("c")]);
+    let laid = run(&table(caption), 300.0, 400.0);
+    assert_eq!(placed(&laid, "c"), (10.0, 10.0));
+    assert_eq!(rules(&laid), [([0.0, 66.0, 40.0, 22.0], [5.0; 4])]);
+}
+
+/// §17.4 has a table's `position` be that of the box round it and its captions. So what is
+/// positioned in it is by the corner of that one, and its insets move the captions as well.
+#[test]
+fn a_positioned_table_is_the_box_round_its_captions() {
+    let apart = placed_at(Position::Absolute, Some(1.0), Some(2.0), None);
+    let apart = BoxNode::element(apart, vec![text("p")]);
+    let row = row_of(vec![BoxNode::element(
+        styled(Display::TableCell),
+        vec![text("aaa"), apart],
+    )]);
+    let mut style = bordered(styled(Display::Table), 5.0);
+    style.position = Position::Relative;
+    style.margin.top = px(7.0);
+    let at = |style: &ComputedStyle, children: Vec<BoxNode>| {
+        let laid = run(&BoxNode::element(style.clone(), children), 300.0, 400.0);
+        let at = ["cap", "aaa", "p"].map(|text| match laid.text().contains(text) {
+            true => placed(&laid, text),
+            false => (0.0, 0.0),
+        });
+        (at, rules(&laid)[0].0)
+    };
+    let caption = || caption_of(base(), "cap");
+    let table = [0.0, 19.0, 40.0, 22.0];
+    assert_eq!(
+        at(&style, vec![caption(), row.clone()]),
+        ([(0.0, 7.0), (5.0, 24.0), (2.0, 8.0)], table)
+    );
+    assert_eq!(
+        at(&style, vec![row.clone()]),
+        (
+            [(0.0, 0.0), (5.0, 12.0), (2.0, 8.0)],
+            [0.0, 7.0, 40.0, 22.0]
+        )
+    );
+    style.inset.top = Inset::Length(LengthPercentage::Px(100.0));
+    assert_eq!(
+        at(&style, vec![caption(), row]),
+        (
+            [(0.0, 107.0), (5.0, 124.0), (2.0, 108.0)],
+            [0.0, 119.0, 40.0, 22.0]
+        )
+    );
+}
+
+/// A table that is transformed turns about the box round it and its captions
+/// (`css-transforms-1` §3), which is there for that alone and draws nothing.
+#[test]
+fn a_transformed_table_turns_with_its_captions() {
+    let turned = edged(base(), &|table| {
+        table.transform = vec![tinker_pdf_css::property::Transform::Rotate(90.0)];
+        table.background_color = Color::BLACK;
+    });
+    let laid = run(&turned.with_anchor(3), 300.0, 400.0);
+    assert_eq!(
+        rules(&laid),
+        [
+            ([0.0, 7.0, 48.0, 42.0], [0.0; 4]),
+            ([0.0, 19.0, 48.0, 30.0], [5.0; 4]),
+        ]
+    );
+    let boxes = &laid.pages[0].boxes;
+    assert_eq!((boxes[0].anchor, boxes[1].anchor), (Some(3), Some(3)));
+    assert_eq!(boxes[0].background.a, 0);
+}
 
 /// §17.4: a caption is set above its table.
 #[test]

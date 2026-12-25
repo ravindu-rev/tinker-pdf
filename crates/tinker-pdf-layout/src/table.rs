@@ -371,8 +371,8 @@ impl RowGroup<'_> {
 ///
 /// `css-break-3` §3.1.1 has a break value of a first or a last child be its
 /// container's. There is no gap between a table's edge and its rows on that side
-/// for a page to break in, but where a caption is over the first row: there the
-/// caption's own break value and the row's meet, inside the table.
+/// for a page to break in, but where a caption is over the table: there the
+/// caption's own break value and the first row's meet.
 #[must_use]
 pub fn breaks_outside(table: &BoxNode, after: bool) -> [PageBreak; 2] {
     let states = |node: &BoxNode| {
@@ -397,6 +397,13 @@ pub fn breaks_outside(table: &BoxNode, after: bool) -> [PageBreak; 2] {
         }
         false => none,
     }
+}
+
+/// Whether [`generate`] finds a caption in `table`.
+#[must_use]
+pub fn has_captions(table: &BoxNode) -> bool {
+    let is_caption = |node: &BoxNode| node.style.display == Display::TableCaption;
+    kids(table).iter().any(is_caption)
 }
 
 /// Whether [`generate`] makes a cell of anything in `table`, which the first of its rows

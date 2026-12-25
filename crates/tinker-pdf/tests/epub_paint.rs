@@ -1192,6 +1192,47 @@ fn a_line_of_a_collapsed_table_is_painted_once() {
     assert!(inks(&apart).iter().all(|ink| ink.colour != PAINTED));
 }
 
+/// **A table's border and its ground are round its rows, and not round its
+/// caption** (CSS 2.2 §17.4), which is over them and as wide as they are with the
+/// border. A transform turns the two together, about the middle of both.
+///
+/// The caption is 30 pixels high, and the table 60 with its border.
+#[test]
+fn a_tables_border_and_ground_are_under_its_caption() {
+    const CAPTION: [u8; 3] = [0, 0, 255];
+    const BORDER: [u8; 3] = [255, 0, 0];
+    const GROUND: [u8; 3] = [0, 255, 0];
+    for turned in [false, true] {
+        let turn = if turned { "rotate(180deg)" } else { "none" };
+        let style = format!(
+            "table {{ box-sizing: border-box; width: 200px; border: 10px solid #ff0000; \
+             background-color: #00ff00; border-spacing: 0; transform: {turn} }} \
+             caption {{ height: 30px; background-color: #0000ff }} \
+             td {{ height: 40px; padding: 0 }}"
+        );
+        let doc = open(
+            &style,
+            "<table><caption></caption><tr><td></td></tr></table>",
+        );
+        for (x, y, colour) in [
+            (3.0, 3.0, CAPTION),
+            (197.0, 27.0, CAPTION),
+            (3.0, 33.0, BORDER),
+            (100.0, 37.0, BORDER),
+            (5.0, 60.0, BORDER),
+            (195.0, 60.0, BORDER),
+            (100.0, 85.0, BORDER),
+            (13.0, 43.0, GROUND),
+            (187.0, 77.0, GROUND),
+            (205.0, 60.0, [255; 3]),
+        ] {
+            let y = if turned { 90.0 - y } else { y };
+            assert_eq!(rgb_at(&doc, x, y), colour, "{turn} at {x}, {y}");
+        }
+        assert_eq!(rgb_at(&doc, 100.0, 95.0), [255; 3], "{turn}");
+    }
+}
+
 /// **A side in a clear colour paints nothing, and the side beside it ends
 /// where the two meet**: a box of no size whose one side is seen is a
 /// triangle, which is how a sheet draws one.

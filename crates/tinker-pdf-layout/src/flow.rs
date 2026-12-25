@@ -2103,18 +2103,29 @@ impl<M: Metrics> Builder<'_, M> {
             self.open_anchor(&style, (left, border_box_width), containing, is_cell);
         }
         let floats_before = self.flow.floats.len();
-        let top_edge = border.top + padding.top;
+        let edges = Sides {
+            top: border.top + padding.top,
+            right: border.right + padding.right,
+            bottom: border.bottom + padding.bottom,
+            left: border.left + padding.left,
+        };
+        // They are this box's own, but for those of a table with captions: there they are
+        // the edges of a box in this one, which begins under the captions (§17.4,
+        // [`Builder::captioned`]).
+        let mut own = block;
+        let is_round = style.is_table() && self.is_captioned(node);
+        let is_opened = (edges.top > 0.0 || contained) && !is_round;
         // **And so does a formatting context of its own**, with nothing
         // between the two at all: §8.3.1 says *"margins of elements that
         // establish new block formatting contexts ... do not collapse with
         // their in-flow children"*. An edge of no height is what opens the
         // box's border box here, so the first child's margin is committed
         // **inside** it rather than beside it.
-        if top_edge > 0.0 || contained {
+        if is_opened {
             // A border or a padding between the parent and its first child is
             // exactly what stops case 2 from happening, so the margin is
             // committed here and the two do not meet.
-            self.open_edge(top_edge);
+            self.open_edge(edges.top);
         }
 
         let content_x = left + border.left + padding.left;
@@ -2127,13 +2138,7 @@ impl<M: Metrics> Builder<'_, M> {
         self.open_clip(clip, contained);
         self.arm_marker(node, &style, ordinal);
         if let Some(size) = replaced {
-            self.replaced_content(
-                block,
-                node,
-                &style,
-                (border.left + padding.left, top_edge),
-                size,
-            );
+            self.replaced_content(block, node, &style, (edges.left, edges.top), size);
         } else if let Content::Math(formula) = &node.content {
             self.math(formula, &style, content_x, content_width, containing, depth)?;
         } else if style.is_table() {
@@ -2142,8 +2147,7 @@ impl<M: Metrics> Builder<'_, M> {
             // properties -- is the ordinary block box a table also is, and
             // reusing it is what stops a table from being a second, quietly
             // different, box model.
-            let edges = (top_edge, border.bottom + padding.bottom);
-            self.table(
+            own = self.table(
                 node,
                 &style,
                 content_x,
@@ -2184,30 +2188,35 @@ impl<M: Metrics> Builder<'_, M> {
         if contained {
             self.leave_context(&style);
         }
-        let content_height =
-            self.y - self.content_start(block, before, top_edge > 0.0 || contained);
+        let begins = match is_opened {
+            true => before,
+            false => self.content_start(own, is_round.then_some(edges.top)),
+        };
 
         // §10.6.3's height and §10.7's clamp. See [`Builder::fill_height`].
         self.fill_height(
             &style,
-            content_height,
-            block,
+            self.y - begins,
+            own,
             floats_before,
             clip,
             padding.bottom,
         );
 
-        let bottom_edge = border.bottom + padding.bottom - std::mem::take(&mut self.overhang);
+        let bottom_edge = edges.bottom - std::mem::take(&mut self.overhang);
         if bottom_edge > 0.0 {
             self.commit_last();
             self.emit(bottom_edge, ItemKind::Edge, true);
+        }
+        if own != block {
+            self.open.pop();
         }
         self.open.pop();
         if let Some(measured) = &mut self.measured {
             measured.close();
         }
         if anchors {
-            self.settle_block(block);
+            self.settle_block(&style, block);
         }
         if style.page_break_inside == PageBreakInside::Avoid {
             self.open_avoid.pop();
@@ -2539,11 +2548,11 @@ impl<M: Metrics> Builder<'_, M> {
         }
     }
 
-    /// Where a block box's content begins, which is what its used height is
-    /// measured from.
+    /// Where the content of a block box that no edge opened begins, which is
+    /// what its used height is measured from.
     ///
-    /// **Not where the cursor stood when the box was opened**, unless an edge
-    /// opened it. Without a top border, padding or formatting context of its
+    /// **Not where the cursor stood when the box was opened**, as it is where
+    /// one did. Without a top border, padding or formatting context of its
     /// own, a box's top margin collapses with the margins adjoining it — its
     /// first child's, the previous sibling's — and §8.3.1's collapsed margin
     /// is committed by the box's first content, **outside** its border box
@@ -2556,15 +2565,15 @@ impl<M: Metrics> Builder<'_, M> {
     ///
     /// A box with no item at all has no content, whatever margins were
     /// committed while it was open: they were committed outside it.
+    ///
+    /// The box of a table under its captions is opened later than the one that
+    /// is round both, and begins with the `edge` that it has, if any.
     #[inline(never)]
-    fn content_start(&self, block: usize, before: f64, opened: bool) -> f64 {
-        if opened {
-            return before;
-        }
+    fn content_start(&self, block: usize, edge: Option<f64>) -> f64 {
         self.flow.blocks[block]
             .first
             .and_then(|first| self.flow.items.get(first))
-            .map_or(self.y, |item| item.y)
+            .map_or(self.y, |item| item.y + edge.unwrap_or(0.0))
     }
 
     /// A box that clips, opened: a scroll container's fresh float context
@@ -4485,7 +4494,7 @@ impl<M: Metrics> Builder<'_, M> {
     ///
     /// 1. §17.2.1 generates the boxes the document left out — [`table::generate`];
     /// 2. §17.4's captions say how narrow the table may be, and are laid out above
-    ///    its rows once it is known how wide it is;
+    ///    it once it is known how wide it is ([`Builder::captioned`]);
     /// 3. §17.5 places every cell in the grid, `colspan` and `rowspan` included;
     /// 4. §17.6.2 resolves the collapsing borders, which must happen **before**
     ///    any measuring because a collapsed border changes how much room a cell
@@ -4502,6 +4511,9 @@ impl<M: Metrics> Builder<'_, M> {
     ///
     /// Steps 7 and 8 being different orders is milestone 10's finding in two
     /// dimensions, and [`crate::TextRun::order`] is what makes it survivable.
+    ///
+    /// `edges` are the table's borders with its padding. Returns the record of the box
+    /// that has them, which is `block` where there is no caption.
     #[allow(clippy::too_many_arguments)]
     fn table(
         &mut self,
@@ -4512,8 +4524,8 @@ impl<M: Metrics> Builder<'_, M> {
         depth: usize,
         avoid: bool,
         block: usize,
-        edges: (f64, f64),
-    ) -> Result<(), Refusal> {
+        edges: Sides<f64>,
+    ) -> Result<usize, Refusal> {
         let mut tree = table::generate(node);
         for step in table::Step::ALL {
             for _ in 0..tree.generated.count(step) {
@@ -4535,11 +4547,13 @@ impl<M: Metrics> Builder<'_, M> {
         // reported gap rather than a caption drawn in the wrong place.
         //
         // It is set in the table's width, which is not known yet, and has the table
-        // no narrower than it can be itself: §17.5.2.2's CAPMIN.
+        // no narrower than it can be itself: §17.5.2.2's CAPMIN, of which the table's
+        // own edges are a part.
         let mut capmin = 0.0f64;
         for caption in &tree.captions {
             capmin = capmin.max(self.measure_content(caption, 0.0, depth + 1, avoid)?);
         }
+        let capmin = (capmin - edges.left - edges.right).max(0.0);
         // **The first of the three places the layout total is charged.** A
         // `colspan` is a number in the file and the slots it occupies are the
         // work, so the charge is made before the slots are marked rather than
@@ -4559,7 +4573,11 @@ impl<M: Metrics> Builder<'_, M> {
             if in_parts {
                 self.end_parts();
             }
-            return self.captions(&tree, content_x, content_width, capmin, depth, avoid);
+            if let Some(measured) = &mut self.measured {
+                measured.reach(content_x + capmin);
+            }
+            let within = (content_x, content_width);
+            return self.captioned(&tree, None, block, within, edges, depth, avoid);
         }
         // **The second.** The grid is rows by columns and neither factor bounds
         // the other: five cells of `colspan="1000"` are five boxes and five
@@ -4784,7 +4802,12 @@ impl<M: Metrics> Builder<'_, M> {
         if table_width > content_width + EPSILON {
             self.warn(Warning::ContentOverflowedPage);
         }
-        self.captions(&tree, content_x, table_width, table_width, depth, avoid)?;
+        if let Some(measured) = &mut self.measured {
+            measured.reach(content_x + table_width);
+        }
+        let first = rows_of.first().copied();
+        let within = (content_x, table_width);
+        let own = self.captioned(&tree, first, block, within, edges, depth, avoid)?;
 
         let mut lefts = Vec::with_capacity(grid.columns);
         let mut x = content_x + hspacing;
@@ -4836,21 +4859,13 @@ impl<M: Metrics> Builder<'_, M> {
             has_again[0].then(|| set.under(ends.header - 1, vspacing)),
             has_again[1].then(|| (footer[ends.footer], footer[grid.rows])),
             vspacing,
-            edges,
+            (edges.top, edges.bottom),
             self.page.1,
         );
 
         // Step 8: emit, in visual order. The margins standing at this position
         // are committed first -- CSS 2.2 §8.3.1 does not collapse a table's
         // margins through it, and the first thing emitted here is not a margin.
-        //
-        // Under a caption, the break values over the first row meet the
-        // caption's ([`table::breaks_outside`]).
-        if let Some(first) = rows_of.first().filter(|_| !tree.captions.is_empty()) {
-            let over = tree.breaks_over(*first);
-            let over = over.map(|value| (Meets::Begins, value));
-            self.pending.breaks.extend(over);
-        }
         self.commit_margin();
         let first_item = self.flow.items.len();
         let mut groups = [None; 2];
@@ -4928,7 +4943,7 @@ impl<M: Metrics> Builder<'_, M> {
         };
         let repeats = ends.placed(
             &self.flow,
-            block,
+            own,
             groups,
             (&bands, first_item),
             body_top,
@@ -4951,7 +4966,7 @@ impl<M: Metrics> Builder<'_, M> {
                 );
             }
         }
-        Ok(())
+        Ok(own)
     }
 
     /// Step 7: the cells of `rows`, each at its columns' width and in document order, and
@@ -5351,7 +5366,7 @@ impl<M: Metrics> Builder<'_, M> {
         // The container is the innermost box that is open, and what it holds is
         // counted from here where an edge of its own is above it.
         let block = self.open.last().copied().unwrap_or_default();
-        let opened = (self.y, self.flow.blocks[block].first.is_some());
+        let opened = self.flow.blocks[block].first.map(|_| self.y);
         // §6's `column-span: all`: a spanning box *"interrupts"* the columns,
         // is laid out across the container's whole width, and the columns
         // resume beneath it — so a container with spanning children is
@@ -5396,7 +5411,7 @@ impl<M: Metrics> Builder<'_, M> {
             self.commit_margin();
             from = at + 1;
         }
-        let held = self.y - self.content_start(block, opened.0, opened.1);
+        let begins = opened.unwrap_or_else(|| self.content_start(block, None));
         self.column_run(
             node,
             &children[from..],
@@ -5405,7 +5420,7 @@ impl<M: Metrics> Builder<'_, M> {
             depth,
             avoid,
             geometry,
-            Filling::of(style, held),
+            Filling::of(style, self.y - begins),
         )
     }
 
@@ -6308,25 +6323,67 @@ impl<M: Metrics> Builder<'_, M> {
         Ok(())
     }
 
-    /// A table's captions, §17.4, `width` wide and over what is laid out next — or,
-    /// where the flow is measured, no more than that the table is `counted` wide.
-    fn captions(
+    /// Whether a table has a caption that is laid out over it. A flow that is measured
+    /// has none: it is as wide as it has the table be ([`Builder::table`]).
+    fn is_captioned(&self, table: &BoxNode) -> bool {
+        self.measured.is_none() && table::has_captions(table)
+    }
+
+    /// §17.4: a table with captions is a block box round them and round the table's own
+    /// box, *"rendered as normal block boxes inside the table wrapper box"* one under the
+    /// other. The outer one is the record `block`, which the table's margins, its
+    /// `position` and its insets are of, and it is a formatting context. The other has all
+    /// else that the table states, and `edges`; between them its content is, from `x` on
+    /// and `width` wide.
+    ///
+    /// Lays out the captions, opens the table's own box, whose `first` row meets what is
+    /// under them, and returns its record: `block` for a table that has no caption.
+    #[allow(clippy::too_many_arguments)]
+    fn captioned(
         &mut self,
         tree: &TableBox<'_>,
-        content_x: f64,
-        width: f64,
-        counted: f64,
+        first: Option<(usize, usize)>,
+        block: usize,
+        (x, width): (f64, f64),
+        edges: Sides<f64>,
         depth: usize,
         avoid: bool,
-    ) -> Result<(), Refusal> {
-        if let Some(measured) = &mut self.measured {
-            measured.reach(content_x + counted);
-            return Ok(());
+    ) -> Result<usize, Refusal> {
+        if self.measured.is_some() || tree.captions.is_empty() {
+            return Ok(block);
         }
+        let round = &mut self.flow.blocks[block];
+        let mut table = round.clone();
+        // It is what the table turns about, where it is transformed (`css-transforms-1`
+        // §3), and draws nothing.
+        round.painted &= round.paint.as_ref().is_some_and(|paint| paint.transformed);
+        round.paint = None;
+        round.background = Color::TRANSPARENT;
+        round.border_width = Sides::all(0.0);
+
+        self.open_edge(0.0);
+        let (x, width) = (x - edges.left, width + edges.left + edges.right);
         for caption in &tree.captions {
-            self.block(caption, width, content_x, depth + 1, avoid, 0)?;
+            // A caption is a formatting context as well (§9.4.1).
+            self.outermost = true;
+            self.block(caption, width, x, depth + 1, avoid, 0)?;
         }
-        Ok(())
+
+        table.order = Some(self.order());
+        let own = self.flow.blocks.len();
+        self.flow.blocks.push(table);
+        self.open.push(own);
+        // The break values over the first row meet the last caption's
+        // ([`table::breaks_outside`]).
+        if let Some(first) = first {
+            let over = tree.breaks_over(first);
+            let over = over.map(|value| (Meets::Begins, value));
+            self.pending.breaks.extend(over);
+        }
+        if edges.top > 0.0 {
+            self.open_edge(edges.top);
+        }
+        Ok(own)
     }
 
     /// One trial layout's height, with the item's own box stripped — §9.2's
