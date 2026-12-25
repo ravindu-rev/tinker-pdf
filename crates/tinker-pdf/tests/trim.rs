@@ -1543,20 +1543,22 @@ fn a_page_stays_uncropped_that_nothing_is_known_of() {
 #[test]
 fn what_counts_as_drawn_is_asked_for() {
     let resources = "/Resources << /Font << /F0 5 0 R /H 8 0 R /S 11 0 R >> >>";
-    let font = |name: &str, more: &str| {
-        let own = "<< /Type /Font /Subtype /Type1 /Encoding /WinAnsiEncoding";
-        format!("{own} /BaseFont /{name} {more} >>").into_bytes()
+    let font = |name: &str, encoding: &str, more: &str| {
+        let own = "<< /Type /Font /Subtype /Type1";
+        format!("{own} /BaseFont /{name} /Encoding {encoding} {more} >>").into_bytes()
     };
     let more = [
-        font("Helvetica", ""),
+        font("Helvetica", "/WinAnsiEncoding", ""),
         b"<< /Type /Annot /Subtype /Square /Rect [150 20 170 40] /AP << /N 10 0 R >> >>".to_vec(),
         raw_stream(
             "/Subtype /Form /BBox [0 0 20 20]",
             b"0 0 1 rg 0 0 20 20 re f",
         ),
-        // Symbols of its own (9.8.2), which no build has a face for.
+        // Symbols of its own (9.8.2), its `M` by a name that says no character, so that no
+        // build has a face for it.
         font(
             "Unheard",
+            "<< /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [77 /unheard] >>",
             "/FontDescriptor << /Type /FontDescriptor /FontName /Unheard /Flags 4 \
              /FontBBox [0 0 0 0] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 \
              /StemV 80 /MissingWidth 500 >>",
