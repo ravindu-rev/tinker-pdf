@@ -52,8 +52,8 @@ covers the producing half of the engine only.
   instance — the normalised coordinates FT-05 draws it at — its
   `FeatureVariations` selecting feature tables in `GSUB` and `GPOS`, `rvrn`
   run first, `GDEF`'s item variation store moving value records, anchors and
-  ligature carets, and its runs' advances the instance's — *Variation-aware
-  shaping* below.
+  ligature carets, and its runs' advances and columns' metrics the
+  instance's — *Variation-aware shaping* below.
 - **Vertical shaping** (FT-07b): a top-to-bottom direction; each character's
   orientation by UAX #50's `Vertical_Orientation` in the itemizer; the
   vertical feature plan for an upright run; vertical metrics from `vhea`,
@@ -460,7 +460,9 @@ metrics, which §5.1.1 requires of a layout engine and leaves the heuristic
 of: one em down, the vertical origin `880/1000` of an em above the baseline
 and half the advance width in — the ideographic em box, and the default a
 PDF CIDFont's `/DW2` states (ISO 32000-2 9.7.4.3) — and the run records
-`Warning::VerticalMetricsSynthesized` once.
+`Warning::VerticalMetricsSynthesized` once. A variable face shaped at an
+instance stands on the instance's metrics (*Variation-aware shaping*, *A
+column's metrics*).
 
 **The convention.** Every number is still a font design unit with y up, and
 a glyph is still drawn at the pen plus its offset.
@@ -627,9 +629,20 @@ column whose face has no `GPOS` writes no number.
     beyond `locl`, `ccmp`, `vert` and `vrt2` writes the bytes it wrote before
     the column moved onto the plan.
 16. A variable face's column (FT-07b.7): its advances and origins at the
-    coordinates FT-07a threads through the shaper, from `VVAR`. Exit,
-    `vertical.rs`'s `a_variable_column_takes_its_instances_advances`; at the
-    default instance it shapes as milestones 13 and 14 left it.
+    coordinates FT-07a threads through the shaper (*A column's metrics*).
+    Exit, `vertical.rs`: `a_variable_column_takes_its_instances_advances` —
+    a column at two instances, through a synthetic face for each place a
+    metric comes from, has the heights, origins and half widths the test
+    computes from the deltas it wrote, and at the default instance and with
+    no coordinates shapes as milestones 13 and 14 left it;
+    `a_variable_columns_metrics_are_its_static_instances`, every glyph of the
+    committed `glyf` face and of a CFF2 one held to the static instance; and
+    `a_columns_refused_or_spent_variation_data_is_named_once`. Its
+    fingerprint, `fingerprints.rs`'s
+    `varied_columns_are_stable_across_targets`, folds those faces' columns
+    at instances across their design space into `VARIED_COLUMNS`; the
+    `shape_text` fuzz target sets each paragraph as a column at its face's
+    extremes too.
 17. The fingerprint (FT-07b.8): vertical paragraphs of mixed orientation
     through synthetic faces built by `tests/column_face`, which `vertical.rs`
     shares, `fingerprints.rs`'s `vertical_shaping_is_stable_across_targets`,
@@ -1250,13 +1263,13 @@ its layout tables': a `FeatureVariations` table in `GSUB` or `GPOS` replaces
 a feature's lookups in a region of the design space, and `GDEF`'s item
 variation store moves the `GPOS` values, anchors and ligature carets that name
 a delta set. A run of such a face is shaped at an instance — the coordinates
-FT-05 draws the face at — by applying both, and its advances are the
-instance's. The rules are read from OpenType 1.9.1: *OpenType Layout Common
-Table Formats* ('FeatureVariations table', 'Device and VariationIndex
-tables'), the `GPOS` and `GDEF` chapters' sections on font variations, the
-`fvar` chapter, the feature registry's `rvrn` and the *OpenType Font
-Variations Overview*; from no implementation (ruling 21). The arithmetic is
-FT-05's numeric model, called as it stands.
+FT-05 draws the face at — by applying both, and its advances, or in a column
+the metrics it stands on, are the instance's. The rules are read from
+OpenType 1.9.1: *OpenType Layout Common Table Formats* ('FeatureVariations
+table', 'Device and VariationIndex tables'), the `GPOS` and `GDEF` chapters'
+sections on font variations, the `fvar` chapter, the feature registry's
+`rvrn` and the *OpenType Font Variations Overview*; from no implementation
+(ruling 21). The arithmetic is FT-05's numeric model, called as it stands.
 
 ### Scope
 
@@ -1271,6 +1284,10 @@ FT-05's numeric model, called as it stands.
   ligature carets, from `GDEF`'s item variation store, in integers.
 - **A run's advances at the instance** (FT-07a.4): `HVAR`'s, or a `glyf`
   face's phantom points', as a static instance's `hmtx` carries them.
+- **A column's metrics at the instance** (FT-07b.7): advance heights from
+  `VVAR` or the phantom points, vertical origins from the phantom points or
+  `VVAR` over a `VORG`, as a static instance's `vmtx` and `VORG` carry them,
+  and half the instance's widths.
 - **The producers** (FT-07a.5): every path that draws a variable face at an
   instance shapes what it draws at the same coordinates.
 - **The proof**: the fuzz targets at the edges of the design space, the
@@ -1298,10 +1315,6 @@ FT-05's numeric model, called as it stands.
   draws (*The producers*), whose `hmtx` and `glyf` are the instance's, so a
   book's Graphite run at an instance is set at the instance's advances and
   boxes.
-- **A column's metrics at an instance.** An upright run's advance heights
-  and origins from `VVAR` are FT-07b.7's; until then an upright run of a
-  variable face takes its varied lookups and `GPOS` deltas over the default's
-  `vmtx`.
 - **`MVAR` and `BASE`**: neither holds a quantity a run is shaped by. `JSTF`
   names lookups by index, which no feature variation reaches, and its
   `JstfMax` lookups' values take their deltas through the runner below when
@@ -1539,8 +1552,43 @@ computed once a glyph a run. `HVAR` refused, a
 `gvar` refused, or a glyph's phantom points refused gives `hmtx`'s advance and
 is named once a run (`Warning::VariationDataRefused`, `table` `HVAR` or
 `gvar`). The advance fill is shared by a run shaped through OpenType Layout
-and one shaped through a face's AAT chain or its `kerx`; an upright run's is
-`vmtx`'s (FT-07b.7). With no coordinates the advances are `hmtx`'s.
+and one shaped through a face's AAT chain or its `kerx`. With no coordinates
+the advances are `hmtx`'s.
+
+#### A column's metrics
+
+An upright run stands on **the instance's metrics**, each by the rule FT-05
+writes the static instance's `vmtx` and `VORG` with:
+
+| Metric | Where it comes from |
+| --- | --- |
+| Advance height | `vmtx`'s plus `VVAR`'s advance delta, through its advance map or the glyph id; with no `VVAR`, the third phantom point's y less the fourth's, as `gvar` moves them; with neither, `vmtx`'s |
+| Vertical origin's y, a face of `glyf` outlines | the third phantom point's y as `gvar` moves it, with a `VVAR` or without: the point stands at the default where the glyph's top and its top side bearing put it, and a top that moves without it leaves it there; with no `gvar`, the face's own |
+| Vertical origin's y, a `VORG` and no `glyf` | `VORG`'s plus the delta `VVAR`'s origin map names; with no such map, which alone gives an origin a delta, `VORG`'s |
+| Vertical origin's x | half the instance's advance width (*A run's advances*), rounded down |
+
+Each 16.16 sum is rounded once, a half rounding toward +∞, and held to the
+range of the entry it is written in, so **a column at an instance stands on
+what the static instance FT-05 writes there states**, which a test holds
+glyph by glyph. A glyph whose height or origin the face does not state is
+synthesized at every instance as at the default, and only its width moves; a
+CFF2 face with no `VORG` states none of its origins, its outlines being read
+for no metric. A glyph past `maxp`'s count takes the last glyph's height and
+width, and an origin nothing moves.
+
+**At the default instance a column is the face as it stands**, its metrics as
+written and no variation table read: with no coordinates, and with every
+coordinate zero.
+
+A run reads each glyph's phantom points once, whichever of its width, height
+and origin asks for them, and keeps a glyph's metrics once computed. A
+`VVAR` or a `gvar` refused, a map or a delta set past the store, and a
+glyph's points refused leave the metrics they would have moved where the face
+has them, the other tables moving theirs, and are named once a run
+(`Warning::VariationDataRefused`, `table` `VVAR` or `gvar`).
+`Shaper::vertical_metrics` and `Shaper::column_metrics` answer at the
+shaper's coordinates, for a consumer that takes these metrics off what a run
+says.
 
 #### The producers
 
@@ -1575,16 +1623,17 @@ Ruling 1 bounds the work a hostile face can ask for, in `Limits`:
 - **`Limits::max_variation_reads`**: how many entries of a face's variation
   data one reader may read in a run. The readers are each table's selection
   — a record, a condition and a substitution record counting one each —
-  `GDEF`'s store and `HVAR`'s — each region's axis, each region index of a
-  data subtable and each delta of a row counting one — and the phantom
-  points, each a glyph's decoded point deltas, as FT-05 counts them; and,
-  for a face shaped through its AAT tables, `kerx`'s vectors and the control
-  points `gvar` moves for its attachments (*AAT shaping*, *Variation
-  vectors*). Each reader reads under its own allowance, so a run reads at
-  most seven times it: two selections, two stores, the phantom points, the
-  vectors and the control points. **One million, or
-  four thousand a glyph where that is more**, scaled by
-  `Limits::for_glyphs`: a shipped face's selection reads a few dozen
+  `GDEF`'s store, `HVAR`'s and, in a column, `VVAR`'s — each region's axis,
+  each region index of a data subtable and each delta of a row counting one —
+  and the phantom points, each a glyph's decoded point deltas, as FT-05
+  counts them; and, for a face shaped through its AAT tables, `kerx`'s
+  vectors and the control points `gvar` moves for its attachments (*AAT
+  shaping*, *Variation vectors*). Each reader reads under its own allowance,
+  so a run reads at most eight times it: two selections, three stores, the
+  phantom points, the vectors and the control points. **One million, or four
+  thousand a glyph where that is more**, scaled by `Limits::for_glyphs` — by
+  a run's glyphs, and by the face's for the view `Shaper::column_metrics`
+  gives, which reads each once: a shipped face's selection reads a few dozen
   entries, its store a few thousand a run, and a phantom point a few
   thousand a glyph. Past it the reader stops where it stands — a selection
   selects no record and the feature list's tables apply, a store and the
@@ -1608,7 +1657,7 @@ run its walk once and each feature a bisection.
 | --- | --- |
 | `FeatureVariationsNotRead { table }` | the table's `FeatureVariations` is of another major version, or its header runs past the table |
 | `VariationRecordRefused { table, record }` | the first record of a run's selection whose condition cannot be read or whose substitution table is rejected |
-| `VariationDataRefused { table, error }` | the first refusal of a run by the variation reader of `fvar`, `GDEF`'s store, `HVAR` or `gvar`, with its `VariationError` |
+| `VariationDataRefused { table, error }` | the first refusal of a run by the variation reader of `fvar`, `GDEF`'s store, `HVAR`, `VVAR` or `gvar`, with its `VariationError` |
 | `VariationBudgetExceeded { table }` | the reader of that table's variation data reached `Limits::max_variation_reads` |
 
 #### What H-64's person writes for (FT-07a.8)
@@ -1697,7 +1746,7 @@ each of the five, so a set that shrinks cannot read as one that passes.
 | Risk | Mitigation |
 | --- | --- |
 | A coordinate on a range's bound is read the other way round | The chapter's comparison, `≥` its minimum and `≤` its maximum, on the exact 2.14 value FT-05 stores, never a fraction; FT-07a.2's test puts a coordinate on each bound |
-| Two evaluators of the store disagree in the last bit — the shaper's and FT-05's, or a run's advances and its static instance's `hmtx` | One evaluator, `ItemVariationData::delta`, which FT-05's own `ItemVariationStore::delta` calls; one rounding; FT-07a.4 holds every advance at three instances to the static instance's `hmtx` |
+| Two evaluators of the store disagree in the last bit — the shaper's and FT-05's, or a run's advances and its static instance's `hmtx` | One evaluator, `ItemVariationData::delta`, which FT-05's own `ItemVariationStore::delta` calls; one rounding; FT-07a.4 holds every advance at three instances to the static instance's `hmtx`, and FT-07b.7 every glyph's metrics in a column to the static instance's |
 | A hostile store's region and delta-set counts, or a `FeatureVariations` of a million records, make the walk the denial of service | `Limits::max_variation_reads`, beside the crate's other ceilings, under FT-05's own bounds; a substitution table checked ascending once and bisected after; the `shape` and `shape_text` fuzz targets at the design space's edges |
 | Feature variations at the default change a variable face's shaping with no coordinates | Only where a record holds at the default, which the specification asks for; no committed face carries one, and `aots.rs`, `text_rendering.rs` and `SHAPING` do not move |
 | A producer measures one program and draws another | Every producer shapes the program it draws at the coordinates it drew it at; `shaped_creation.rs` and `epub_shaped.rs` compare the measured line with the drawn one |

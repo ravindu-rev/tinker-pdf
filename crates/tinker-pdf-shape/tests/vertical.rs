@@ -20,16 +20,27 @@
 use std::ops::Range;
 use std::path::PathBuf;
 
-use tinker_pdf_font::Sfnt;
+use tinker_pdf_font::variation::{Instance, VariationError};
+use tinker_pdf_font::{instantiate, Sfnt};
 use tinker_pdf_shape::bidi::{BaseDirection, Level, Paragraph};
 use tinker_pdf_shape::shape::{itemize, itemize_vertical, Run};
 use tinker_pdf_shape::unicode::{self, Script, VerticalOrientation};
-use tinker_pdf_shape::{Direction, Orientation, ShapedGlyph, ShapedRun, Shaper, Tag, Warning};
+use tinker_pdf_shape::{
+    Direction, Limits, Orientation, Plans, ShapedGlyph, ShapedRun, Shaper, Tag, VerticalMetrics,
+    Warning,
+};
 
 // The face assembler, shared with `fingerprints.rs`: every OpenType Layout
 // table a test writes, and the face around them.
 mod column_face;
 use column_face::*;
+
+// The writer of the variation tables a variable face carries.
+mod variation_face;
+use variation_face::{
+    coordinates_of, delta_set_index_map, glyph_variation, gvar_table, item_variation_store,
+    rebuilt, user, vvar, Data,
+};
 
 /// The runs `text` shapes to as a column, through `shaper`.
 fn column_runs(shaper: &Shaper<'_>, text: &str) -> Vec<ShapedRun> {
@@ -994,4 +1005,360 @@ fn a_cursive_join_closes_the_gap_down_a_column() {
         );
         assert!(glyphs.iter().all(|glyph| glyph.x_advance == 0));
     }
+}
+
+// --- a variable face ---------------------------------------------------------
+
+/// `漢、字`, which stands upright whole, and the glyphs it shapes to through
+/// [`variable_ideographs`]: the comma's vertical form in the comma's place.
+const COLUMN: (&str, [u16; 3]) = ("\u{6F22}\u{3001}\u{5B57}", [1, 3, 4]);
+
+/// The one upright run [`COLUMN`]'s text shapes to: its glyphs, and what it
+/// said.
+fn upright_run(shaper: &Shaper<'_>) -> (Vec<ShapedGlyph>, Vec<Warning>) {
+    let runs = column_runs(shaper, COLUMN.0);
+    assert_eq!(runs.len(), 1, "one upright run");
+    assert_eq!(runs[0].orientation(), Orientation::Upright);
+    (runs[0].glyphs().to_vec(), runs[0].warnings().to_vec())
+}
+
+/// [`COLUMN`]'s glyphs, each standing on what `metrics` gives it.
+fn standing_on(metrics: impl Fn(u16) -> VerticalMetrics) -> Vec<ShapedGlyph> {
+    let (text, glyphs) = COLUMN;
+    glyphs
+        .iter()
+        .zip(clusters(text))
+        .map(|(glyph, cluster)| standing(*glyph, cluster, metrics(*glyph)))
+        .collect()
+}
+
+/// FT-07b.7: an upright run of a variable face at an instance stands on the
+/// instance's metrics, each computed here from the deltas the test's tables
+/// state: its advance heights `vmtx`'s and `VVAR`'s delta, or the phantom
+/// points' where the face has no `VVAR`; its vertical origins the phantom
+/// points' of a face of outlines `gvar` moves, and otherwise `VORG`'s and the
+/// delta `VVAR`'s origin map names; and half its widths, by `HVAR` or the
+/// phantom points. A face with no heights or no origins of its own takes the
+/// synthesized ones at any instance, and moves its widths. As the face stands
+/// — with no coordinates, and at the default instance — the run is the one an
+/// invariable face with the same tables shapes, whatever the variation tables
+/// say.
+#[test]
+fn a_variable_column_takes_its_instances_advances() {
+    let instances = [
+        user(&[(*b"wght", 650.0), (*b"wdth", 75.0)]),
+        user(&[(*b"wght", 800.0), (*b"wdth", 60.0)]),
+    ];
+    for (name, varying) in variable_columns() {
+        let bytes = varying.build();
+        let sfnt = Sfnt::parse(&bytes).expect("the face parses");
+        let plans = Plans::new();
+        let synthesized = varying.face.expected(1).synthesized;
+        let said = if synthesized {
+            vec![Warning::VerticalMetricsSynthesized]
+        } else {
+            Vec::new()
+        };
+
+        let still = standing_on(|glyph| varying.face.expected(glyph));
+        let shaper = Shaper::new(&sfnt).with_plans(&plans);
+        for shaper in [shaper, shaper.with_coordinates(&[0, 0])] {
+            let (glyphs, warnings) = upright_run(&shaper);
+            assert_eq!(glyphs, still, "{name}, as it stands");
+            assert_eq!(warnings, said, "{name}, as it stands");
+        }
+        let invariable = varying.face.build();
+        let invariable = Sfnt::parse(&invariable).expect("the face parses");
+        assert_eq!(upright_run(&Shaper::new(&invariable)).0, still, "{name}");
+
+        let mut seen = vec![still];
+        for instance in &instances {
+            let coordinates = coordinates_of(&bytes, instance);
+            let shaper = shaper.with_coordinates(&coordinates);
+            let (glyphs, warnings) = upright_run(&shaper);
+            let expected = standing_on(|glyph| varying.expected(glyph, &coordinates));
+            assert_eq!(glyphs, expected, "{name} at {instance:?}");
+            assert_eq!(warnings, said, "{name} at {instance:?}");
+            let mut columns = shaper.column_metrics();
+            for glyph in 0..5 {
+                let expected = varying.expected(glyph, &coordinates);
+                assert_eq!(shaper.vertical_metrics(glyph), expected, "{name}, {glyph}");
+                assert_eq!(columns.of(glyph), expected, "{name}, {glyph}");
+            }
+            assert!(!seen.contains(&glyphs), "{name}: {instance:?} moves it");
+            seen.push(glyphs);
+        }
+    }
+}
+
+/// The variable `glyf` face FT-05 commits: a `VVAR` and `vmtx` beside the
+/// phantom points its `gvar` moves, over four axes behind an `avar`.
+const VARIABLE_GLYF: &[u8] =
+    include_bytes!("../../tinker-pdf-font/tests/variable/variable-glyf.ttf");
+
+/// [`VARIABLE_GLYF`] varied by a `gvar` of its own alone, which moves `I`'s
+/// two upper points and its phantom points at the heaviest weight and at the
+/// narrowest width, so that its top and its vertical origin part: a glyph of
+/// four points, whose phantom points are numbered from 4.
+fn moved_origins() -> Vec<u8> {
+    let varied = glyph_variation(&[
+        (
+            0,
+            &[2, 3, 5, 6, 7],
+            &[0, 0, 41, 0, 0],
+            &[30, 30, 0, 45, -27],
+        ),
+        (
+            1,
+            &[2, 3, 5, 6, 7],
+            &[0, 0, -60, 0, 0],
+            &[-9, -9, 0, 17, 11],
+        ),
+    ]);
+    let mut glyphs = vec![None; 8];
+    glyphs[5] = Some(varied);
+    let gvar = gvar_table(4, &[&[WHOLE, 0, 0, 0], &[0, -WHOLE, 0, 0]], &glyphs);
+    rebuilt(
+        VARIABLE_GLYF,
+        &[*b"HVAR", *b"VVAR", *b"gvar"],
+        vec![(*b"gvar", gvar)],
+    )
+}
+
+/// The variable CFF2 face FT-05 commits: seven glyphs over two axes, with no
+/// vertical metrics of its own.
+const VARIABLE_CFF2: &[u8] =
+    include_bytes!("../../tinker-pdf-font/tests/variable/variable-cff2.otf");
+
+/// [`VARIABLE_CFF2`] given the vertical metrics a CFF2 face states: a `vmtx`,
+/// a `VORG`, and a `VVAR` that moves its heights by glyph and its origins
+/// through a map.
+fn cff2_column() -> Vec<u8> {
+    let heights = [1000, 1000, 960, 940, 1000, 1020, 980].map(|advance| (advance, 60));
+    let peaks = [[WHOLE, 0], [0, -WHOLE], [WHOLE, WHOLE]];
+    let regions: Vec<variation_face::Region> = peaks
+        .iter()
+        .map(|peak| variation_face::peak_region(peak))
+        .collect();
+    let rows = |first: i16, step: i16| Data {
+        regions: vec![0, 1, 2],
+        rows: (0..7)
+            .map(|glyph| vec![first + step * glyph, 13 - 9 * glyph, 4 * glyph - 11])
+            .collect(),
+    };
+    let store = item_variation_store(2, &regions, &[Some(rows(40, 7)), Some(rows(-31, 5))]);
+    let origins: Vec<(u16, u16)> = (0..7).map(|glyph| (1, 6 - glyph)).collect();
+    rebuilt(
+        VARIABLE_CFF2,
+        &[],
+        vec![
+            (*b"vhea", vhea(7)),
+            (*b"vmtx", vmtx(&heights)),
+            (*b"VORG", vorg(880, &[(2, 860), (3, 855), (5, 901)])),
+            (
+                *b"VVAR",
+                vvar(store, None, Some(delta_set_index_map(&origins))),
+            ),
+        ],
+    )
+}
+
+/// FT-07b.7: at an instance every glyph of a variable face stands in a column
+/// as it does in the static instance FT-05's instancer writes there, which
+/// has nothing left to vary: the committed `glyf` face through its `HVAR` and
+/// `VVAR`, and through its phantom points where the face is given neither,
+/// whose origins stay where they are while the outlines' tops move; that face
+/// through a `gvar` that moves an origin and a top apart; and a CFF2 face
+/// through `VVAR` over a `VORG` — a glyph past the last taking the last one's
+/// advances in each.
+#[test]
+fn a_variable_columns_metrics_are_its_static_instances() {
+    let four_axes = user(&[
+        (*b"wght", 250.0),
+        (*b"wdth", 110.0),
+        (*b"slnt", -5.0),
+        (*b"opsz", 30.0),
+    ]);
+    let two_axes = user(&[(*b"wght", 750.0), (*b"wdth", 80.0)]);
+    let glyf = [Instance::Named(4), Instance::Named(6), four_axes];
+    let cff2 = [Instance::Named(1), Instance::Named(4), two_axes];
+    // Each face, its instances, and whether they move a height, a width and
+    // an origin.
+    let faces = [
+        (
+            "HVAR and VVAR",
+            VARIABLE_GLYF.to_vec(),
+            glyf.clone(),
+            [true, true, false],
+        ),
+        (
+            "phantom points",
+            rebuilt(VARIABLE_GLYF, &[*b"HVAR", *b"VVAR"], Vec::new()),
+            glyf.clone(),
+            [true, true, false],
+        ),
+        ("an origin that moves", moved_origins(), glyf, [true; 3]),
+        ("CFF2", cff2_column(), cff2, [true; 3]),
+    ];
+    for (name, face, instances, moves) in &faces {
+        let sfnt = Sfnt::parse(face).expect("the face is an sfnt");
+        let count = sfnt.glyph_count().expect("a maxp");
+        let mut still = Shaper::new(&sfnt).column_metrics();
+        let mut moved = [false; 3];
+        for instance in instances {
+            let coordinates = coordinates_of(face, instance);
+            let written = instantiate(face, instance).expect("FT-05 writes the instance");
+            let fixed = Sfnt::parse(&written).expect("the static instance is an sfnt");
+            let mut varied = Shaper::new(&sfnt)
+                .with_coordinates(&coordinates)
+                .column_metrics();
+            let mut instanced = Shaper::new(&fixed).column_metrics();
+            for glyph in 0..count + 2 {
+                let (at, was) = (varied.of(glyph), still.of(glyph));
+                assert_eq!(
+                    at,
+                    instanced.of(glyph),
+                    "{name}: glyph {glyph} at {instance:?}"
+                );
+                moved[0] |= at.advance != was.advance;
+                moved[1] |= at.origin_x != was.origin_x;
+                moved[2] |= at.origin_y != was.origin_y;
+            }
+        }
+        assert_eq!(moved, *moves, "{name}: which metrics the instances move");
+    }
+}
+
+/// Variation data a column's metrics refuse or run out of is named once a
+/// run, however many glyphs asked for it, and leaves what it would have moved
+/// where the face has it, the other tables moving theirs: a `VVAR` of another
+/// version, of another axis count, and whose maps name a delta set past its
+/// store; a `gvar` of another axis count, which here every metric comes from;
+/// and a `VVAR` and a `gvar` of more entries than a run may read.
+#[test]
+fn a_columns_refused_or_spent_variation_data_is_named_once() {
+    let coordinates = [HALFWAY, -HALFWAY];
+    let vvar_tag = Tag::new(b"VVAR");
+    let gvar_tag = Tag::new(b"gvar");
+    let refused =
+        |table: Tag, error: VariationError| Warning::VariationDataRefused { table, error };
+    let outlines = variable_ideographs(true, [true, false, true]);
+    let recorded = variable_ideographs(false, [false, false, false]);
+    let points = variable_ideographs(true, [false, false, false]);
+    let with = |face: &VariableFace, tag: [u8; 4], table: Vec<u8>| {
+        let mut face = face.clone();
+        face.face.beside.push((tag, table));
+        face.build()
+    };
+    let run = |bytes: &[u8], limits: Option<Limits>| {
+        let sfnt = Sfnt::parse(bytes).expect("the face parses");
+        let shaper = Shaper::new(&sfnt).with_coordinates(&coordinates);
+        upright_run(&limits.map_or(shaper, |limits| shaper.with_limits(limits)))
+    };
+    // The heights the face's own, and the origins and the widths moved.
+    let heights_stand = standing_on(|glyph| VerticalMetrics {
+        advance: outlines.face.expected(glyph).advance,
+        ..outlines.expected(glyph, &coordinates)
+    });
+    let recorded_stand = standing_on(|glyph| recorded.face.expected(glyph));
+    let points_stand = standing_on(|glyph| points.face.expected(glyph));
+
+    let whole = VariableFace {
+        carries: [true, true, true],
+        ..outlines.clone()
+    };
+    let mut newer = whole.vvar();
+    newer[1] = 2;
+    let major = VariationError::UnknownVersion {
+        table: *b"VVAR",
+        major: 2,
+        minor: 0,
+    };
+    assert_eq!(
+        run(&with(&outlines, *b"VVAR", newer), None),
+        (heights_stand.clone(), vec![refused(vvar_tag, major)]),
+        "a VVAR of another version"
+    );
+
+    let one_axis = item_variation_store(1, &[vec![(0, WHOLE, WHOLE)]], &[None]);
+    let axes = VariationError::AxisCount {
+        table: *b"VVAR",
+        found: 1,
+        expected: 2,
+    };
+    assert_eq!(
+        run(&with(&outlines, *b"VVAR", vvar(one_axis, None, None)), None),
+        (heights_stand, vec![refused(vvar_tag, axes)]),
+        "a VVAR of another axis count"
+    );
+
+    // Both maps past the store's one subtable: the heights' first refusal is
+    // the one named.
+    let store = item_variation_store(
+        2,
+        &[vec![(0, WHOLE, WHOLE), (0, 0, 0)]],
+        &[Some(Data {
+            regions: vec![0],
+            rows: vec![vec![40]],
+        })],
+    );
+    let past = |outer: u16| Some(delta_set_index_map(&[(outer, 0)]));
+    let outer = |outer: u16| VariationError::DeltaSetIndex { outer, inner: 0 };
+    assert_eq!(
+        run(
+            &with(&recorded, *b"VVAR", vvar(store.clone(), past(3), past(4))),
+            None
+        ),
+        (recorded_stand.clone(), vec![refused(vvar_tag, outer(3))]),
+        "maps past the store"
+    );
+    let (glyphs, warnings) = run(
+        &with(&recorded, *b"VVAR", vvar(store, past(0), past(4))),
+        None,
+    );
+    assert_eq!(warnings, vec![refused(vvar_tag, outer(4))]);
+    assert_eq!(
+        glyphs,
+        standing_on(|glyph| VerticalMetrics {
+            advance: recorded.face.expected(glyph).advance + 20,
+            ..recorded.face.expected(glyph)
+        }),
+        "the origins past the store, and every height by its one row"
+    );
+
+    let three_axes = gvar_table(3, &[&[WHOLE, 0, 0]], &[]);
+    let axes = VariationError::AxisCount {
+        table: *b"gvar",
+        found: 3,
+        expected: 2,
+    };
+    assert_eq!(
+        run(&with(&points, *b"gvar", three_axes), None),
+        (points_stand.clone(), vec![refused(gvar_tag, axes)]),
+        "a gvar of another axis count"
+    );
+
+    let none = Limits {
+        max_variation_reads: 0,
+        ..Limits::DEFAULT
+    };
+    let spent = |table: Tag| vec![Warning::VariationBudgetExceeded { table }];
+    let records = VariableFace {
+        carries: [false, true, false],
+        ..recorded
+    };
+    assert_eq!(
+        run(&records.build(), Some(none)),
+        (recorded_stand, spent(vvar_tag)),
+        "a VVAR past the budget"
+    );
+    let moved = VariableFace {
+        carries: [false, false, true],
+        ..points
+    };
+    assert_eq!(
+        run(&moved.build(), Some(none)),
+        (points_stand, spent(gvar_tag)),
+        "a gvar past the budget"
+    );
 }

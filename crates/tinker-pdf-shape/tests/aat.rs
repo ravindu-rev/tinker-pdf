@@ -6362,84 +6362,19 @@ fn a_tuple_count_leaves_an_attachment_subtable_running() {
 // Each scalar is computed here from the shared tuples the test wrote, by the
 // overview's interpolation (`variation_face::region_scalar`).
 
+use variation_face::{glyph_variation, gvar_table};
+
 /// The variable kerning faces' two axes, `wght` and `wdth`, as their `fvar`
 /// states them.
 fn weight_and_width() -> Vec<u8> {
     variation_face::fvar(&[(*b"wght", 100, 400, 900), (*b"wdth", 75, 100, 125)], &[])
 }
 
-/// A `gvar` of `axes` axes whose shared tuples are the peaks `shared`, and
-/// whose glyphs' variation data `glyphs` gives, `None` an empty range; its
-/// offsets long (`gvar`, 'gvar header' and 'Shared tuples records').
-fn gvar_table(axes: u16, shared: &[&[i16]], glyphs: &[Option<Vec<u8>>]) -> Vec<u8> {
-    let shared_at = 20 + (glyphs.len() + 1) * 4;
-    let array_at = shared_at + shared.len() * usize::from(axes) * 2;
-    let mut out = u16s(&[1, 0, axes, count16(shared.len())]);
-    out.extend(count32(shared_at).to_be_bytes());
-    out.extend(u16s(&[count16(glyphs.len()), 1]));
-    out.extend(count32(array_at).to_be_bytes());
-    let mut array: Vec<u8> = Vec::new();
-    out.extend(0u32.to_be_bytes());
-    for glyph in glyphs {
-        if let Some(data) = glyph {
-            array.extend_from_slice(data);
-        }
-        out.extend(count32(array.len()).to_be_bytes());
-    }
-    for peak in shared {
-        assert_eq!(peak.len(), usize::from(axes), "a coordinate an axis");
-        out.extend(peak.iter().flat_map(|coordinate| coordinate.to_be_bytes()));
-    }
-    out.extend(array);
-    out
-}
-
-/// One tuple variation table of a glyph: the shared tuple it names, the
-/// points it moves, and their X and Y deltas.
-type GlyphTuple<'t> = (u16, &'t [u16], &'t [i16], &'t [i16]);
-
-/// One glyph's `GlyphVariationData`: each table names a shared tuple, lists
-/// the points it moves as private point numbers — one run of byte
-/// differences — and gives their X and Y deltas, each axis one run of words.
-fn glyph_variation(tuples: &[GlyphTuple<'_>]) -> Vec<u8> {
-    let mut headers: Vec<u8> = Vec::new();
-    let mut data: Vec<u8> = Vec::new();
-    for (shared, points, x, y) in tuples {
-        let count = u8::try_from(points.len()).expect("a few points");
-        let mut serialized = vec![count, count - 1];
-        let mut last = 0u16;
-        for point in points.iter() {
-            serialized.push(u8::try_from(point - last).expect("a near point"));
-            last = *point;
-        }
-        for deltas in [x, y] {
-            let run = u8::try_from(deltas.len() - 1).expect("a few deltas");
-            serialized.push(0x40 | run);
-            serialized.extend(deltas.iter().flat_map(|delta| delta.to_be_bytes()));
-        }
-        // PRIVATE_POINT_NUMBERS, and the shared tuple's index.
-        headers.extend(u16s(&[count16(serialized.len()), 0x2000 | *shared]));
-        data.extend(serialized);
-    }
-    let mut out = u16s(&[count16(tuples.len()), count16(4 + headers.len())]);
-    out.extend(headers);
-    out.extend(data);
-    out
-}
-
 /// The scalar a shared tuple, a peak, has at `coordinates`, in 16.16: the
 /// region a peak implies — from zero to the peak, on its side, an axis whose
 /// peak is zero ignored — by the overview's interpolation, computed here.
 fn peak_scalar(peak: &[i16], coordinates: &[i16]) -> i64 {
-    let region: variation_face::Region = peak
-        .iter()
-        .map(|peak| match *peak {
-            p if p > 0 => (0, p, p),
-            p if p < 0 => (p, p, 0),
-            _ => (0, 0, 0),
-        })
-        .collect();
-    variation_face::region_scalar(&region, coordinates)
+    variation_face::region_scalar(&variation_face::peak_region(peak), coordinates)
 }
 
 /// What `vector` kerns by at `coordinates` in a face whose shared tuples are

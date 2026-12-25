@@ -31,7 +31,7 @@
 //!
 //! # What the corpora are
 //!
-//! Seven, because there are seven things to pin. The shaping one drives the
+//! Eight, because there are eight things to pin. The shaping one drives the
 //! committed text-rendering-tests faces through [`Shaper::shape_text`], the
 //! entry point a consumer calls, and Hangul syllables through a face built
 //! here that covers their jamo and not them, and folds in every field of
@@ -51,17 +51,23 @@
 //! same (FT-07d.15). The variation one drives texts through a variable face
 //! built here — feature variations in `GSUB` and `GPOS`, `GDEF` deltas and an
 //! `HVAR` — as it stands and at instances across its design space, and folds
-//! in each instance's coordinates and the same (FT-07a.6). The justification
-//! one justifies runs through a Latin face under a `JSTF` and an Arabic face
-//! kashida elongates (`Shaper::justify`) to a list of widths, and folds in
-//! each width, what the call took, by which priority and how many glyphs it
+//! in each instance's coordinates and the same (FT-07a.6). The variable
+//! column one drives a column through a variable face for each place a
+//! column's metrics come from — `HVAR`, `VVAR`, `gvar`'s phantom points and a
+//! `VORG` — at the same instances, through
+//! [`Shaper::shape_text_vertical`], and folds in each instance's coordinates
+//! and what the vertical one does (FT-07b.7). The justification one justifies
+//! runs through a Latin face under a `JSTF` and an Arabic face kashida
+//! elongates (`Shaper::justify`) to a list of widths, and folds in each
+//! width, what the call took, by which priority and how many glyphs it
 //! inserted, and the same (FT-07e.4).
 //!
 //! The first two, the AAT sections and the vendored Graphite faces are
 //! `include_str!`/`include_bytes!` rather than read from disk, and the jamo
 //! face, the vertical faces, the AAT one, the synthetic Graphite ones, the
-//! variable one and the justified ones are built here byte by byte (the jamo
-//! and vertical ones by `column_face`, which `vertical.rs` shares, the
+//! variable ones and the justified ones are built here byte by byte (the jamo
+//! and vertical ones and the variable columns' by `column_face`, which
+//! `vertical.rs` shares, the
 //! Graphite ones by `graphite_face`, which `graphite.rs` shares, the variable
 //! one by `variation_face`, which `synthetic.rs` and `variations.rs` share,
 //! and the justified ones by `justify_face`, which `justify.rs` shares),
@@ -74,13 +80,13 @@ use std::collections::BTreeMap;
 use tinker_pdf_font::Sfnt;
 use tinker_pdf_shape::bidi::{BaseDirection, Paragraph};
 use tinker_pdf_shape::shape::itemize;
-use tinker_pdf_shape::{Orientation, Plans, Shaper, Tag};
+use tinker_pdf_shape::{Orientation, Plans, ShapedRun, Shaper, Tag};
 
 // The face assembler `vertical.rs` writes its columns' faces with.
 mod column_face;
 use column_face::{
     cursive_pos, gdef, layout_table, ligature_subst, lookup, mark_pos, pair_pos, single_pos,
-    single_subst, Face,
+    single_subst, variable_columns, Face,
 };
 
 /// FNV-1a, 64 bits. Integer, associative over a byte stream, and identical on
@@ -637,37 +643,43 @@ fn vertical() -> (String, usize, usize, usize) {
             let (paragraph, runs) = shaper.shape_text_vertical(text, BaseDirection::Auto);
             digest.byte(paragraph.base_level().number());
             for run in &runs {
-                let direction = run.direction();
-                digest.byte(u8::from(direction.is_vertical()));
-                digest.byte(u8::from(direction.is_forward()));
-                digest.byte(match run.orientation() {
-                    Orientation::Horizontal => 0,
-                    Orientation::Upright => {
-                        upright += 1;
-                        1
-                    }
-                    Orientation::Sideways => {
-                        sideways += 1;
-                        2
-                    }
-                });
-                let span = run.text();
-                for at in [span.start, span.end, run.warnings().len()] {
-                    digest.bytes(&u32::try_from(at).unwrap_or(u32::MAX).to_be_bytes());
+                match run.orientation() {
+                    Orientation::Horizontal => {}
+                    Orientation::Upright => upright += 1,
+                    Orientation::Sideways => sideways += 1,
                 }
-                for glyph in run.glyphs() {
-                    digest.bytes(&glyph.glyph.to_be_bytes());
-                    digest.bytes(&glyph.cluster.to_be_bytes());
-                    digest.i32(glyph.x_advance);
-                    digest.i32(glyph.y_advance);
-                    digest.i32(glyph.x_offset);
-                    digest.i32(glyph.y_offset);
-                    glyphs += 1;
-                }
+                glyphs += fold_column_run(&mut digest, run);
             }
         }
     }
     (digest.finish(), glyphs, upright, sideways)
+}
+
+/// Folds one run of a column into `digest` — its direction, how it stands,
+/// the text it covers and how many warnings it carries, and every field of
+/// every glyph — and says how many glyphs it has.
+fn fold_column_run(digest: &mut Digest, run: &ShapedRun) -> usize {
+    let direction = run.direction();
+    digest.byte(u8::from(direction.is_vertical()));
+    digest.byte(u8::from(direction.is_forward()));
+    digest.byte(match run.orientation() {
+        Orientation::Horizontal => 0,
+        Orientation::Upright => 1,
+        Orientation::Sideways => 2,
+    });
+    let span = run.text();
+    for at in [span.start, span.end, run.warnings().len()] {
+        digest.bytes(&u32::try_from(at).unwrap_or(u32::MAX).to_be_bytes());
+    }
+    for glyph in run.glyphs() {
+        digest.bytes(&glyph.glyph.to_be_bytes());
+        digest.bytes(&glyph.cluster.to_be_bytes());
+        digest.i32(glyph.x_advance);
+        digest.i32(glyph.y_advance);
+        digest.i32(glyph.x_offset);
+        digest.i32(glyph.y_offset);
+    }
+    run.glyphs().len()
 }
 
 // --- the AAT corpus (FT-07c.18) ---------------------------------------------
@@ -1813,6 +1825,21 @@ const VARIED_INSTANCES: &[&[i16]] = &[
     &[-0x3000],
 ];
 
+/// Folds a position in a design space into `digest`: none, or its
+/// coordinates and how many there are.
+fn fold_position(digest: &mut Digest, coordinates: Option<&[i16]>) {
+    match coordinates {
+        None => digest.byte(0),
+        Some(at) => {
+            digest.byte(1);
+            digest.bytes(&len32(at.len()).to_be_bytes());
+            for coordinate in at {
+                digest.bytes(&coordinate.to_be_bytes());
+            }
+        }
+    }
+}
+
 /// The variation fingerprint, how many glyphs went into it, and how many an
 /// instance moved off the face as it stands: every text of [`VARIED_TEXTS`]
 /// shaped through [`varied_face`] with no coordinates and at each of
@@ -1840,16 +1867,7 @@ fn varied_with(plans: Option<&Plans>) -> (String, usize, usize) {
         let positions = core::iter::once(None).chain(VARIED_INSTANCES.iter().copied().map(Some));
         for coordinates in positions {
             digest.bytes(text.as_bytes());
-            match coordinates {
-                None => digest.byte(0),
-                Some(at) => {
-                    digest.byte(1);
-                    digest.bytes(&len32(at.len()).to_be_bytes());
-                    for coordinate in at {
-                        digest.bytes(&coordinate.to_be_bytes());
-                    }
-                }
-            }
+            fold_position(&mut digest, coordinates);
             for (index, run) in shape(coordinates).iter().enumerate() {
                 glyphs += fold_run(&mut digest, &face, run).0;
                 if let Some(still) = standing.get(index) {
@@ -1869,6 +1887,47 @@ fn varied_with(plans: Option<&Plans>) -> (String, usize, usize) {
 /// [`varied_with`], through no `Plans`.
 fn varied() -> (String, usize, usize) {
     varied_with(None)
+}
+
+// --- the variable column corpus (FT-07b.7) -----------------------------------
+
+/// The text every variable column is set in: `漢、字漢`, upright whole.
+const VARIED_COLUMN: &str = "\u{6F22}\u{3001}\u{5B57}\u{6F22}";
+
+/// The variable column fingerprint, how many glyphs went into it, and how
+/// many an instance moved off the face as it stands: [`VARIED_COLUMN`] set as
+/// a column through every face of [`variable_columns`] with no coordinates
+/// and at each of [`VARIED_INSTANCES`].
+fn varied_columns() -> (String, usize, usize) {
+    let mut digest = Digest::new();
+    let (mut glyphs, mut moved) = (0usize, 0usize);
+    for (name, varying) in variable_columns() {
+        let bytes = varying.build();
+        let face = Sfnt::parse(&bytes).expect("a face built here is a valid sfnt");
+        digest.bytes(name.as_bytes());
+        digest.bytes(&face.units_per_em.to_be_bytes());
+        let shape = |coordinates: Option<&[i16]>| {
+            let shaper = Shaper::new(&face);
+            let shaper = match coordinates {
+                Some(coordinates) => shaper.with_coordinates(coordinates),
+                None => shaper,
+            };
+            shaper
+                .shape_text_vertical(VARIED_COLUMN, BaseDirection::Auto)
+                .1
+        };
+        let standing = shape(None);
+        let positions = core::iter::once(None).chain(VARIED_INSTANCES.iter().copied().map(Some));
+        for coordinates in positions {
+            fold_position(&mut digest, coordinates);
+            for (run, still) in shape(coordinates).iter().zip(&standing) {
+                glyphs += fold_column_run(&mut digest, run);
+                let pairs = run.glyphs().iter().zip(still.glyphs());
+                moved += pairs.filter(|(at, stood)| at != stood).count();
+            }
+        }
+    }
+    (digest.finish(), glyphs, moved)
 }
 
 // --- the justification corpus (FT-07e.4) -------------------------------------
@@ -2124,6 +2183,14 @@ const GRAPHITE: &str = "76a1a929bf2f00a2";
 /// computed.
 const VARIED: &str = "75415c749c5ed69b";
 
+/// The variable column fingerprint (FT-07b.7): [`varied_columns`]' corpus, a
+/// column through a face for each place its metrics come from, as it stands
+/// and at each of the variation corpus's instances. A run's output, recorded
+/// where Linux and `wasm32-wasip1` agree on it; a move fails
+/// `varied_columns_are_stable_across_targets` alone, which prints the value
+/// it computed.
+const VARIED_COLUMNS: &str = "9223e3379a9d6f36";
+
 /// The justification fingerprint (FT-07e.4): [`justified`]'s corpus, the
 /// Latin face's runs justified by its `JSTF` and the Arabic face's elongated
 /// by kashida, each to every width its case lists. A run's output, recorded
@@ -2165,6 +2232,12 @@ const LEAST_GRAPHITE_CHANGED: usize = 40;
 const LEAST_VARIED_GLYPHS: usize = 238;
 /// See [`LEAST_VARIED_GLYPHS`].
 const LEAST_VARIED_MOVED: usize = 191;
+/// The variable column corpus's floors: the glyphs its columns shape to at
+/// every position, and the glyphs an instance moves off the face as it
+/// stands.
+const LEAST_VARIED_COLUMN_GLYPHS: usize = 504;
+/// See [`LEAST_VARIED_COLUMN_GLYPHS`].
+const LEAST_VARIED_COLUMN_MOVED: usize = 252;
 /// The justification corpus's floors: the glyphs its justified runs hold,
 /// the extender glyphs kashida inserted, and the runs a `JSTF` priority took
 /// width in.
@@ -2286,6 +2359,36 @@ fn graphite_shaping_is_stable_across_targets() {
     assert_eq!(
         fingerprint, GRAPHITE,
         "Graphite shaping moved. If that was deliberate, update this constant \
+         in the same commit and say what changed; if two targets disagree, the \
+         constant is not the thing to change"
+    );
+}
+
+/// **A variable face's column is stable across targets** (FT-07b.7): a
+/// column set through each face of [`variable_columns`] as it stands and at
+/// each of [`VARIED_INSTANCES`] hashes to [`VARIED_COLUMNS`], after checking
+/// that it shaped what it claims: the glyphs, and the glyphs the instances
+/// moved, since a column standing on the default's metrics everywhere hashes
+/// as stably as one that stands on its instance's. [`VERTICAL`] and
+/// [`VARIED`] are not moved by it: a move in either is a finding.
+#[test]
+fn varied_columns_are_stable_across_targets() {
+    let (fingerprint, glyphs, moved) = varied_columns();
+    assert!(
+        glyphs >= LEAST_VARIED_COLUMN_GLYPHS,
+        "the variable column corpus produced {glyphs} glyphs, fewer than the \
+         {LEAST_VARIED_COLUMN_GLYPHS} it is supposed to: it is measuring less \
+         than it claims, and its fingerprint is not evidence about anything \
+         until that is fixed"
+    );
+    assert!(
+        moved >= LEAST_VARIED_COLUMN_MOVED,
+        "the variable column corpus's instances moved {moved} glyphs, fewer \
+         than the {LEAST_VARIED_COLUMN_MOVED} its deltas move"
+    );
+    assert_eq!(
+        fingerprint, VARIED_COLUMNS,
+        "a variable column moved. If that was deliberate, update this constant \
          in the same commit and say what changed; if two targets disagree, the \
          constant is not the thing to change"
     );

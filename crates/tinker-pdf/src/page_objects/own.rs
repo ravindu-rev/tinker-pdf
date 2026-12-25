@@ -319,7 +319,7 @@ impl Program {
             true => Orientation::Upright,
             false => Orientation::Horizontal,
         };
-        let columns = column.then(|| shaper.column_metrics());
+        let mut columns = column.then(|| shaper.column_metrics());
         let mut out = Vec::new();
         for run in said.over(of) {
             let turns = run.level.is_rtl() && !column;
@@ -341,7 +341,7 @@ impl Program {
                 let text = said.text.get(from..to).unwrap_or_default();
                 out.push(Cluster {
                     of: from..to,
-                    glyphs: self.drawn(cluster, text, turns, em, columns.as_ref()),
+                    glyphs: self.drawn(cluster, text, turns, em, columns.as_mut()),
                 });
                 (from, rest) = (to, after);
             }
@@ -364,7 +364,7 @@ impl Program {
         text: &str,
         turns: bool,
         em: f64,
-        columns: Option<&ColumnMetrics<'_>>,
+        mut columns: Option<&mut ColumnMetrics<'_>>,
     ) -> Option<Vec<OwnGlyph>> {
         let told = |c: char| {
             if is_drawn_over(c) {
@@ -394,7 +394,7 @@ impl Program {
             }
             let ems = |units: i32| f64::from(units) / em;
             let across = self.says().advance(of).unwrap_or_default() / em;
-            let down = columns.map(|columns| columns.of(of));
+            let down = columns.as_mut().map(|columns| columns.of(of));
             let (offset, further, rise) = match &down {
                 None => (
                     ems(glyph.x_offset),

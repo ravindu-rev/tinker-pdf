@@ -679,6 +679,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf-shape/tests/fingerprints.rs",
         test: "vertical_shaping_is_stable_across_targets",
     },
+    // FT-07b.7: columns of the variable faces built in the test, as they
+    // stand and at instances across their design space.
+    Fingerprint {
+        file: "crates/tinker-pdf-shape/tests/fingerprints.rs",
+        test: "varied_columns_are_stable_across_targets",
+    },
     // FT-07c.18: the `MORX` sections and a face built in the test, shaped
     // through their AAT tables at a size.
     Fingerprint {

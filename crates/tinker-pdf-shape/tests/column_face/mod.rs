@@ -4,8 +4,9 @@
 //! (`docs/design/shaping.md`, *Vertical shaping*) — and `synthetic.rs`, whose
 //! per-cluster confinement test shapes a Balinese run through one.
 //!
-//! Every face is written here byte by byte, so the `wasm32-wasip1` run, which
-//! has no filesystem, builds the same faces as every other target.
+//! Every face is written here byte by byte — a variable one's variation
+//! tables through `variation_face` — so the `wasm32-wasip1` run, which has no
+//! filesystem, builds the same faces as every other target.
 
 #![allow(
     dead_code,
@@ -13,6 +14,11 @@
 )]
 
 use tinker_pdf_shape::{ShapedGlyph, VerticalMetrics};
+
+use crate::variation_face::{
+    delta_set_index_map, fvar, glyph_variation, gvar_table, hvar, item_variation_store, moved_by,
+    peak_region, vvar, Data, GlyphTuple, Region,
+};
 
 // --- a face assembler ----------------------------------------------------
 //
@@ -146,6 +152,53 @@ pub struct Face {
     pub gsub: Option<Vec<u8>>,
     pub gpos: Option<Vec<u8>>,
     pub gdef: Option<Vec<u8>>,
+    /// Tables written beside these as they are given.
+    pub beside: Vec<([u8; 4], Vec<u8>)>,
+}
+
+/// A `vhea` naming `count` long metrics.
+pub fn vhea(count: u16) -> Vec<u8> {
+    let mut out = vec![0u8; 36];
+    out[0..4].copy_from_slice(&0x0001_1000u32.to_be_bytes());
+    out[34..36].copy_from_slice(&count.to_be_bytes());
+    out
+}
+
+/// A `vmtx` of long metrics alone: each glyph's advance height and top side
+/// bearing.
+pub fn vmtx(metrics: &[(u16, i16)]) -> Vec<u8> {
+    metrics
+        .iter()
+        .flat_map(|(advance, bearing)| [advance.to_be_bytes(), bearing.to_be_bytes()].concat())
+        .collect()
+}
+
+/// A `VORG`: its default origin and its records, sorted by glyph.
+pub fn vorg(default: i16, records: &[(u16, i16)]) -> Vec<u8> {
+    let mut out = u16s(&[1, 0]);
+    out.extend(default.to_be_bytes());
+    out.extend(u16s(&[u16::try_from(records.len()).expect("a small VORG")]));
+    let mut records = records.to_vec();
+    records.sort_unstable();
+    for (glyph, origin) in records {
+        out.extend(glyph.to_be_bytes());
+        out.extend(origin.to_be_bytes());
+    }
+    out
+}
+
+/// A glyph as an upright run gives it to `GPOS`, standing on `metrics`: the
+/// pen moved down by its advance height, and its vertical origin at the pen.
+pub fn standing(glyph: u16, cluster: u32, metrics: VerticalMetrics) -> ShapedGlyph {
+    ShapedGlyph {
+        glyph,
+        cluster,
+        x_advance: 0,
+        y_advance: -metrics.advance,
+        x_offset: -metrics.origin_x,
+        y_offset: -metrics.origin_y,
+        inserted: false,
+    }
 }
 
 impl Face {
@@ -206,16 +259,7 @@ impl Face {
     /// The glyph as an upright run gives it to `GPOS`: its vertical
     /// metrics, the vertical origin at the pen.
     pub fn upright(&self, glyph: u16, cluster: u32) -> ShapedGlyph {
-        let metrics = self.expected(glyph);
-        ShapedGlyph {
-            glyph,
-            cluster,
-            x_advance: 0,
-            y_advance: -metrics.advance,
-            x_offset: -metrics.origin_x,
-            y_offset: -metrics.origin_y,
-            inserted: false,
-        }
+        standing(glyph, cluster, self.expected(glyph))
     }
 
     /// The glyph as a line gives it: its `hmtx` advance and nothing else.
@@ -273,18 +317,9 @@ impl Face {
         tables.push((*b"cmap", cmap));
 
         if let Some(metrics) = &self.vertical {
-            let mut vhea = vec![0u8; 36];
-            vhea[0..4].copy_from_slice(&0x0001_1000u32.to_be_bytes());
             let count = u16::try_from(metrics.len()).expect("a small vmtx");
-            vhea[34..36].copy_from_slice(&count.to_be_bytes());
-            tables.push((*b"vhea", vhea));
-            let vmtx: Vec<u8> = metrics
-                .iter()
-                .flat_map(|(advance, bearing)| {
-                    [advance.to_be_bytes(), bearing.to_be_bytes()].concat()
-                })
-                .collect();
-            tables.push((*b"vmtx", vmtx));
+            tables.push((*b"vhea", vhea(count)));
+            tables.push((*b"vmtx", vmtx(metrics)));
         }
         if let Some(tops) = &self.tops {
             let mut glyf = Vec::new();
@@ -303,16 +338,7 @@ impl Face {
             ));
         }
         if let Some((default, records)) = &self.vorg {
-            let mut vorg = u16s(&[1, 0]);
-            vorg.extend(default.to_be_bytes());
-            vorg.extend(u16s(&[u16::try_from(records.len()).expect("a small VORG")]));
-            let mut records = records.clone();
-            records.sort_unstable();
-            for (glyph, origin) in records {
-                vorg.extend(glyph.to_be_bytes());
-                vorg.extend(origin.to_be_bytes());
-            }
-            tables.push((*b"VORG", vorg));
+            tables.push((*b"VORG", vorg(*default, records)));
         }
         for (tag, table) in [
             (*b"GDEF", &self.gdef),
@@ -323,6 +349,7 @@ impl Face {
                 tables.push((tag, table.clone()));
             }
         }
+        tables.extend(self.beside.iter().cloned());
         tables.sort_by_key(|(tag, _)| *tag);
 
         let mut out = Vec::new();
@@ -350,6 +377,330 @@ impl Face {
         out.extend(body);
         out
     }
+}
+
+// --- a variable face ---------------------------------------------------------
+
+/// A whole axis's range, in 2.14.
+pub const WHOLE: i16 = 0x4000;
+/// Half of it.
+pub const HALFWAY: i16 = 0x2000;
+
+/// How far one glyph's metrics move, a delta for each of the face's peaks.
+///
+/// A shipped face's tables agree: its `VVAR` moves a height by what its `gvar`
+/// moves the phantom points apart by. These need not, and the faces below
+/// state each its own, so a metric shows the table it was read from.
+#[derive(Clone, Debug, Default)]
+pub struct Moves {
+    /// The advance width's, in `HVAR`.
+    pub width: Vec<i16>,
+    /// The advance height's, in `VVAR`.
+    pub height: Vec<i16>,
+    /// The `VORG` origin's, through `VVAR`'s origin map.
+    pub origin: Vec<i16>,
+    /// The second phantom point's x, in `gvar`.
+    pub right: Vec<i16>,
+    /// The third phantom point's y: the vertical origin's.
+    pub top: Vec<i16>,
+    /// The fourth phantom point's y: the origin's, less the advance height's.
+    pub bottom: Vec<i16>,
+}
+
+/// A variable face for a column: the face as it stands, and how far its
+/// glyphs' metrics move across its design space, by the tables it carries.
+#[derive(Clone, Debug)]
+pub struct VariableFace {
+    /// The face as it stands.
+    pub face: Face,
+    /// `fvar`'s axes: each its tag, and its minimum, default and maximum.
+    pub axes: Vec<([u8; 4], i32, i32, i32)>,
+    /// The peaks the deltas are stated at, a coordinate an axis, each of the
+    /// region a peak implies.
+    pub peaks: Vec<Vec<i16>>,
+    /// Each glyph's moves.
+    pub moves: Vec<Moves>,
+    /// Whether it carries `HVAR`, `VVAR` and `gvar`.
+    pub carries: [bool; 3],
+}
+
+impl VariableFace {
+    fn axis_count(&self) -> u16 {
+        u16::try_from(self.axes.len()).expect("a few axes")
+    }
+
+    /// An item variation store over the face's peaks, a subtable for each
+    /// list of rows.
+    fn store(&self, subtables: &[Vec<Vec<i16>>]) -> Vec<u8> {
+        let regions: Vec<Region> = self.peaks.iter().map(|peak| peak_region(peak)).collect();
+        let columns: Vec<u16> = (0..self.peaks.len())
+            .map(|column| u16::try_from(column).expect("a few peaks"))
+            .collect();
+        let data: Vec<Option<Data>> = subtables
+            .iter()
+            .map(|rows| {
+                Some(Data {
+                    regions: columns.clone(),
+                    rows: rows.clone(),
+                })
+            })
+            .collect();
+        item_variation_store(self.axis_count(), &regions, &data)
+    }
+
+    /// `HVAR`: a row a glyph, by its id.
+    pub fn hvar(&self) -> Vec<u8> {
+        hvar(self.store(&[self.moves.iter().map(|moves| moves.width.clone()).collect()]))
+    }
+
+    /// `VVAR`. With no `VORG`, a row a glyph by its id, through no map. With
+    /// one, the heights' rows last glyph first and the origins' in a subtable
+    /// of their own, each through its map.
+    pub fn vvar(&self) -> Vec<u8> {
+        let heights: Vec<Vec<i16>> = self
+            .moves
+            .iter()
+            .map(|moves| moves.height.clone())
+            .collect();
+        if self.face.vorg.is_none() {
+            return vvar(self.store(&[heights]), None, None);
+        }
+        let count = u16::try_from(heights.len()).expect("a small face");
+        let reversed: Vec<Vec<i16>> = heights.into_iter().rev().collect();
+        let origins: Vec<Vec<i16>> = self
+            .moves
+            .iter()
+            .map(|moves| moves.origin.clone())
+            .collect();
+        let by_height: Vec<(u16, u16)> = (0..count).map(|glyph| (0, count - 1 - glyph)).collect();
+        let by_origin: Vec<(u16, u16)> = (0..count).map(|glyph| (1, glyph)).collect();
+        vvar(
+            self.store(&[reversed, origins]),
+            Some(delta_set_index_map(&by_height)),
+            Some(delta_set_index_map(&by_origin)),
+        )
+    }
+
+    /// `gvar`: each glyph's second, third and fourth phantom points, which
+    /// are its points 1, 2 and 3, its outline having none.
+    pub fn gvar(&self) -> Vec<u8> {
+        let peaks: Vec<&[i16]> = self.peaks.iter().map(Vec::as_slice).collect();
+        let glyphs: Vec<Option<Vec<u8>>> = self
+            .moves
+            .iter()
+            .map(|moves| {
+                let deltas: Vec<([i16; 3], [i16; 3])> = moves
+                    .right
+                    .iter()
+                    .zip(moves.top.iter().zip(&moves.bottom))
+                    .map(|(right, (top, bottom))| ([*right, 0, 0], [0, *top, *bottom]))
+                    .collect();
+                let tuples: Vec<GlyphTuple<'_>> = deltas
+                    .iter()
+                    .zip(0u16..)
+                    .map(|((x, y), peak)| (peak, [1u16, 2, 3].as_slice(), &x[..], &y[..]))
+                    .collect();
+                (!tuples.is_empty()).then(|| glyph_variation(&tuples))
+            })
+            .collect();
+        gvar_table(self.axis_count(), &peaks, &glyphs)
+    }
+
+    /// The sfnt, with the variation tables [`VariableFace::carries`] names.
+    pub fn build(&self) -> Vec<u8> {
+        let [has_hvar, has_vvar, has_gvar] = self.carries;
+        let mut face = self.face.clone();
+        face.beside.push((*b"fvar", fvar(&self.axes, &[])));
+        if has_hvar {
+            face.beside.push((*b"HVAR", self.hvar()));
+        }
+        if has_vvar {
+            face.beside.push((*b"VVAR", self.vvar()));
+        }
+        if has_gvar {
+            face.beside.push((*b"gvar", self.gvar()));
+        }
+        face.build()
+    }
+
+    /// What a glyph stands on at `coordinates`, computed from the numbers the
+    /// tables are written from: `HVAR`'s width, `VVAR`'s height and `VORG`'s
+    /// origin as `VVAR` moves it, and the phantom points' width and height
+    /// where the face has neither table, and their origin where it has
+    /// outlines; a metric the face states none of synthesized as
+    /// [`Face::expected`] has it.
+    pub fn expected(&self, glyph: u16, coordinates: &[i16]) -> VerticalMetrics {
+        let [has_hvar, has_vvar, has_gvar] = self.carries;
+        let regions: Vec<Region> = self.peaks.iter().map(|peak| peak_region(peak)).collect();
+        let by = |deltas: Vec<i16>| {
+            let columns = (0..deltas.len()).map(|column| u16::try_from(column).expect("few"));
+            let data = Data {
+                regions: columns.collect(),
+                rows: vec![deltas],
+            };
+            moved_by(&regions, &data, 0, coordinates)
+        };
+        let at = usize::from(glyph);
+        let moves = &self.moves[at];
+        let still = self.face.expected(glyph);
+        let width = i32::from(self.face.advances[at])
+            + match (has_hvar, has_gvar) {
+                (true, _) => by(moves.width.clone()),
+                (false, true) => by(moves.right.clone()),
+                (false, false) => 0,
+            };
+        let height = match (has_vvar, has_gvar) {
+            (true, _) => by(moves.height.clone()),
+            (false, true) => {
+                let apart = moves.top.iter().zip(&moves.bottom);
+                by(apart.map(|(top, bottom)| top - bottom).collect())
+            }
+            (false, false) => 0,
+        };
+        let origin = match (&self.face.tops, &self.face.vorg) {
+            (Some(_), _) if has_gvar => by(moves.top.clone()),
+            (None, Some(_)) if has_vvar => by(moves.origin.clone()),
+            _ => 0,
+        };
+        let stands_on = self.face.vertical.is_some();
+        let placed = stands_on || self.face.vorg.is_some();
+        VerticalMetrics {
+            advance: still.advance + if stands_on { height } else { 0 },
+            origin_x: width / 2,
+            origin_y: still.origin_y + if placed { origin } else { 0 },
+            synthesized: still.synthesized,
+        }
+    }
+}
+
+/// `漢`, `、` and `字` over two axes, `wght` 100 to 900 and `wdth` 50 to 200,
+/// with a vertical form of the comma that only `vert` reaches, every glyph's
+/// metrics moving at the heaviest weight, at the narrowest width, at the two
+/// together and halfway to the heaviest: a face of outlines, whose `gvar`
+/// moves its origins, or one with none, whose origins a `VORG` states.
+pub fn variable_ideographs(outlines: bool, carries: [bool; 3]) -> VariableFace {
+    let mut face = Face::new(5, &[('\u{6F22}', 1), ('\u{3001}', 2), ('\u{5B57}', 4)]);
+    face.advances = vec![500, 1000, 990, 1001, 1010];
+    face.vertical = Some(vec![
+        (1000, 100),
+        (1100, 80),
+        (1000, 700),
+        (950, 50),
+        (1050, 90),
+    ]);
+    if outlines {
+        face.tops = Some(vec![0, 800, 150, 850, 790]);
+    } else {
+        face.vorg = Some((880, vec![(1, 871), (3, 902)]));
+    }
+    face.gsub = Some(layout_table(
+        &[*b"DFLT"],
+        &[(*b"vert", vec![0])],
+        &[lookup(1, 0, &[single_subst(&[(2, 3)])])],
+    ));
+    let moves = |rows: [[i16; 4]; 6]| {
+        let [width, height, origin, right, top, bottom] = rows.map(|row| row.to_vec());
+        Moves {
+            width,
+            height,
+            origin,
+            right,
+            top,
+            bottom,
+        }
+    };
+    VariableFace {
+        face,
+        axes: vec![(*b"wght", 100, 400, 900), (*b"wdth", 50, 100, 200)],
+        peaks: vec![
+            vec![WHOLE, 0],
+            vec![0, -WHOLE],
+            vec![WHOLE, -WHOLE],
+            vec![HALFWAY, 0],
+        ],
+        moves: vec![
+            moves([[0; 4]; 6]),
+            moves([
+                [61, -140, 9, 5],
+                [83, -31, 7, -13],
+                [35, -12, 3, 8],
+                [57, -144, 11, 3],
+                [41, -15, 5, 10],
+                [-38, 18, -3, 21],
+            ]),
+            moves([
+                [44, -90, -6, 2],
+                [51, 19, -9, 4],
+                [-22, 7, 13, -5],
+                [39, -97, 4, -8],
+                [-17, 6, 14, -3],
+                [27, -11, 2, 6],
+            ]),
+            moves([
+                [73, -155, 12, -7],
+                [97, -44, 15, 9],
+                [29, 16, -8, -11],
+                [69, -161, 17, 1],
+                [33, 21, -10, -9],
+                [-55, 13, 4, 12],
+            ]),
+            moves([
+                [58, -133, -3, 11],
+                [77, -26, -5, 3],
+                [47, -9, 6, -4],
+                [52, -127, 8, -6],
+                [43, -13, 9, -2],
+                [-29, 24, -7, 5],
+            ]),
+        ],
+        carries,
+    }
+}
+
+/// The variable faces a column is set in, one for each place a metric at an
+/// instance comes from: `HVAR` and `VVAR` beside `gvar`'s phantom points,
+/// whose origins alone are read; the phantom points beside an `HVAR`, and
+/// alone; `HVAR` and `VVAR` of outlines no `gvar` moves; `VVAR` over a
+/// `VORG`, with an `HVAR` and without; a `VORG` with nothing to move it; the
+/// origins alone of a face with no heights; and a face with no vertical
+/// metrics, whose widths alone move.
+pub fn variable_columns() -> Vec<(&'static str, VariableFace)> {
+    let mut origins = variable_ideographs(false, [true, true, false]);
+    origins.face.vertical = None;
+    let mut without = origins.clone();
+    without.face.vorg = None;
+    vec![
+        (
+            "HVAR, VVAR and gvar",
+            variable_ideographs(true, [true, true, true]),
+        ),
+        (
+            "HVAR and gvar",
+            variable_ideographs(true, [true, false, true]),
+        ),
+        (
+            "gvar alone",
+            variable_ideographs(true, [false, false, true]),
+        ),
+        (
+            "HVAR, VVAR and outlines that stand",
+            variable_ideographs(true, [true, true, false]),
+        ),
+        (
+            "HVAR, and VVAR over a VORG",
+            variable_ideographs(false, [true, true, false]),
+        ),
+        (
+            "VVAR over a VORG",
+            variable_ideographs(false, [false, true, false]),
+        ),
+        (
+            "a VORG alone",
+            variable_ideographs(false, [true, false, false]),
+        ),
+        ("a VORG and no heights", origins),
+        ("no vertical metrics", without),
+    ]
 }
 
 // --- GPOS ------------------------------------------------------------------

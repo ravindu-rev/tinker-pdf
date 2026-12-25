@@ -64,7 +64,7 @@ use core::ops::Range;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use tinker_pdf_font::{Sfnt, VerticalOrigins};
+use tinker_pdf_font::Sfnt;
 
 use crate::aat::{Feat, Kerx, Morx, Selection, Trak};
 use crate::apply::LookupIndex;
@@ -80,7 +80,7 @@ use crate::limits::Limits;
 use crate::read::Bytes;
 use crate::unicode::{self, Script};
 use crate::universal;
-use crate::variation::Advances;
+use crate::variation::{Advances, Columns};
 use crate::{Layout, LayoutTable, MarkWidths, Table, Warning};
 
 /// The `GSUB` features the default shaper turns on, in the order they are
@@ -287,19 +287,18 @@ pub struct VerticalMetrics {
 }
 
 /// What every glyph of a face stands on in a column
-/// ([`Shaper::column_metrics`]): one view of the face's vertical origins,
-/// asked once per glyph.
+/// ([`Shaper::column_metrics`]): one view of the face's vertical metrics, at
+/// the shaper's instance, each glyph's read once however often it is asked.
 #[derive(Clone, Debug)]
 pub struct ColumnMetrics<'a> {
-    shaper: Shaper<'a>,
-    origins: VerticalOrigins<'a, 'a>,
+    columns: Columns<'a>,
 }
 
 impl ColumnMetrics<'_> {
     /// [`Shaper::vertical_metrics`] of `glyph`.
     #[must_use]
-    pub fn of(&self, glyph: u16) -> VerticalMetrics {
-        self.shaper.metrics_of(&self.origins, glyph)
+    pub fn of(&mut self, glyph: u16) -> VerticalMetrics {
+        self.columns.of(glyph)
     }
 }
 
@@ -1137,8 +1136,13 @@ impl<'a> Shaper<'a> {
     /// refuses is named once a run ([`Warning::VariationDataRefused`],
     /// [`Warning::VariationBudgetExceeded`]).
     ///
-    /// An upright run's metrics are `vmtx`'s, and a Graphite run's the
-    /// face's own, at any coordinates.
+    /// An upright run stands on the instance's metrics too: each advance
+    /// height `vmtx`'s plus `VVAR`'s delta, or the phantom points' where the
+    /// face has no `VVAR`; each vertical origin a `glyf` face's third phantom
+    /// point, or `VORG`'s plus the delta `VVAR`'s origin map names; and each
+    /// half advance width the instance's (`docs/design/shaping.md`, *A
+    /// column's metrics*). A Graphite run's are the face's own at any
+    /// coordinates.
     #[must_use]
     pub const fn with_coordinates(mut self, coordinates: &'a [i16]) -> Self {
         self.coordinates = Some(coordinates);
@@ -1541,45 +1545,38 @@ impl<'a> Shaper<'a> {
     ///
     /// The advance is `vmtx`'s, the origin's y the `vmtx` clause's
     /// ([`tinker_pdf_font::Sfnt::vertical_origin`]) and its x half the glyph's
-    /// advance width. Where the face has none of its own the shaper
-    /// synthesizes them — one em down, the origin `880/1000` of an em above
-    /// the baseline, CSS Writing Modes 3 §5.1.1 requiring a layout engine to
-    /// synthesize what a face lacks and leaving the heuristic open — and says
-    /// so in [`VerticalMetrics::synthesized`]. A consumer that places glyphs
-    /// by metrics of its own subtracts these to keep only what `GPOS`
-    /// changed. For a CFF face without `VORG`, each call parses the face's
-    /// `CFF ` table; shaping a run parses it once, and a caller asking for
-    /// many glyphs makes one [`Shaper::column_metrics`] and asks it.
+    /// advance width, each at the shaper's instance where it has one
+    /// ([`Shaper::with_coordinates`]). Where the face has none of its own the
+    /// shaper synthesizes them — one em down, the origin `880/1000` of an em
+    /// above the baseline, CSS Writing Modes 3 §5.1.1 requiring a layout
+    /// engine to synthesize what a face lacks and leaving the heuristic open —
+    /// and says so in [`VerticalMetrics::synthesized`]. A consumer that places
+    /// glyphs by metrics of its own subtracts these to keep only what `GPOS`
+    /// changed. Each call reads the face's metrics anew — a CFF face's `CFF `
+    /// table where it has no `VORG`, an instance's variation data; shaping a
+    /// run reads them once, and a caller asking for many glyphs makes one
+    /// [`Shaper::column_metrics`] and asks it.
     #[must_use]
     pub fn vertical_metrics(&self, glyph: u16) -> VerticalMetrics {
         self.column_metrics().of(glyph)
     }
 
     /// [`Shaper::vertical_metrics`] for as many glyphs as a caller asks,
-    /// through one view of the face's vertical origins.
+    /// through one view of the face's vertical metrics.
+    ///
+    /// At an instance the view reads the face's variation data under the
+    /// shaper's limits ([`Shaper::with_limits`]), or a run's of as many glyphs
+    /// as the face has, each of which it reads once ([`Limits::for_glyphs`]).
+    /// It names nothing: what the data refuses, the run whose glyphs are asked
+    /// about has named.
     #[must_use]
     pub fn column_metrics(&self) -> ColumnMetrics<'a> {
+        let limits = self
+            .limits
+            .unwrap_or_else(|| Limits::for_glyphs(self.face.glyph_count().map_or(0, usize::from)));
+        let axes = self.layout.axes_at(self.coordinates);
         ColumnMetrics {
-            shaper: *self,
-            origins: self.face.vertical_origins(),
-        }
-    }
-
-    /// [`Shaper::vertical_metrics`], through a view of the face's origins
-    /// made once for a run.
-    fn metrics_of(&self, origins: &VerticalOrigins<'_, '_>, glyph: u16) -> VerticalMetrics {
-        let em = i32::from(self.face.units_per_em);
-        let advance = self.face.vertical_advance(glyph).map(i32::from);
-        let origin_y = origins.origin(glyph);
-        VerticalMetrics {
-            advance: advance.unwrap_or(em),
-            // `vmtx` leaves the vertical origin's x unspecified, and ISO
-            // 32000-2 9.7.4.3 puts a PDF glyph's at half its width.
-            origin_x: i32::from(self.face.advance(glyph).unwrap_or(0)) / 2,
-            // The ideographic em box, and a PDF CIDFont's `/DW2` default:
-            // `[880 -1000]`. At most 65 535 × 880, inside `i32`.
-            origin_y: origin_y.unwrap_or(em * 880 / 1000),
-            synthesized: advance.is_none() || origin_y.is_none(),
+            columns: Columns::at(self.face, self.coordinates, axes, &limits),
         }
     }
 
@@ -2115,7 +2112,7 @@ impl<'a> Shaper<'a> {
         // one: `HVAR`'s, or the phantom points', as the static instance's
         // `hmtx` carries them (`docs/design/shaping.md`, *A run's advances*).
         if orientation == Orientation::Upright {
-            this.stand_upright(&mut buffer, &mut warnings);
+            this.stand_upright(&mut buffer, &limits, &mut warnings);
         } else {
             let mut advances = Advances::at(
                 this.face,
@@ -2376,16 +2373,22 @@ impl<'a> Shaper<'a> {
     /// Gives every glyph of an upright run its vertical metrics: the pen
     /// moves down by the advance height, and the offsets put the glyph's
     /// vertical origin at the pen (`docs/design/shaping.md`, *The
-    /// convention*). A run any glyph of which took synthesized metrics says
-    /// so, once.
-    fn stand_upright(&self, buffer: &mut Buffer, warnings: &mut Vec<Warning>) {
-        let origins = self.face.vertical_origins();
+    /// convention*); at an instance the instance's, and what reading its
+    /// variation data refused named (*A column's metrics*). A run any glyph of
+    /// which took synthesized metrics says so, once.
+    fn stand_upright(&self, buffer: &mut Buffer, limits: &Limits, warnings: &mut Vec<Warning>) {
+        let mut columns = Columns::at(
+            self.face,
+            self.layout.coordinates(),
+            self.layout.axes(),
+            limits,
+        );
         let mut synthesized = false;
         for at in 0..buffer.len() {
             let Some(glyph) = buffer.glyph(at).map(|g| g.glyph) else {
                 continue;
             };
-            let metrics = self.metrics_of(&origins, glyph);
+            let metrics = columns.of(glyph);
             synthesized |= metrics.synthesized;
             if let Some(slot) = buffer.glyph_mut(at) {
                 slot.x_advance = 0;
@@ -2394,6 +2397,7 @@ impl<'a> Shaper<'a> {
                 slot.y_offset = metrics.origin_y.saturating_neg();
             }
         }
+        warnings.extend(columns.take_warnings());
         if synthesized {
             warnings.push(Warning::VerticalMetricsSynthesized);
         }

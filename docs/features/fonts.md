@@ -2168,14 +2168,15 @@ What it does:
   coordinates is read as such a static instance, its layout tables'
   variation data applied at them and its `hmtx` taken as it stands. A
   shaper given none shapes the face as it stands: `hmtx`'s advances and the
-  values as written. An upright run's metrics are `vmtx`'s and a Graphite
-  run's the face's own, at any coordinates. A producer shapes what it draws
-  at the coordinates it drew it at: a book's instance of a variable face is
-  measured and drawn through a shaper at its coordinates ([epub](epub.md)),
-  and `tinker_pdf::shaping::at_instance` gives a document's caller the
-  static instance `DocumentBuilder::add_cid_font_at` embeds, with the
-  coordinates a `shaping::Run`'s shaper over it is made at. A form field
-  shapes the program the PDF embeds, with none.
+  values as written. An upright run stands on the instance's metrics as well
+  (*A column, shaped*, below); a Graphite run's are the face's own at any
+  coordinates. A producer shapes what it draws at the coordinates it drew it
+  at: a book's instance of a variable face is measured and drawn through a
+  shaper at its coordinates ([epub](epub.md)), and
+  `tinker_pdf::shaping::at_instance` gives a document's caller the static
+  instance `DocumentBuilder::add_cid_font_at` embeds, with the coordinates a
+  `shaping::Run`'s shaper over it is made at. A form field shapes the program
+  the PDF embeds, with none.
 - **The default shaper.** `cmap` through `tinker_pdf_font::Sfnt`, plus `cmap`
   format 14 read here because a variation selector is consumed by a shaper and
   never reaches a renderer; script itemization; `locl`/`ccmp`/`rlig`/`liga`/
@@ -2365,7 +2366,15 @@ What it does:
   pen: half its advance width in, and the `vmtx` clause's origin down. A face
   without vertical metrics is set on a synthesized em box — one em down, the
   origin 880/1000 of an em above the baseline — and the run records
-  `Warning::VerticalMetricsSynthesized` once. Its `GPOS` features are
+  `Warning::VerticalMetricsSynthesized` once. At an instance of a variable
+  face the advance is `vmtx`'s plus `VVAR`'s delta, or where the face has no
+  `VVAR` its third phantom point's y less its fourth's as `gvar` moves them;
+  the origin is a `glyf` face's third phantom point there, or `VORG`'s plus
+  the delta `VVAR`'s origin map names; and half the width is half the
+  instance's: each what the static instance FT-05 writes there states, and at
+  the default instance the face's own. What the face states no height or
+  origin for stays synthesized at every instance, a CFF2 face's origins
+  without a `VORG` among it. Its `GPOS` features are
   `shape::VERTICAL_GPOS_FEATURES` — `vkrn` in place of `kern`, `valt` beside
   `abvm`, `blwm`, `dist`, `curs`, `mark` and `mkmk` — with `vhal`, `vpal`,
   `vapk` and `vchw` turned on through settings and the registry's
@@ -3544,16 +3553,29 @@ corpora already vendored here. So every name stays on the list.
   a sideways run's line plan and `vrtr`, Mongolian joined sideways and
   isolated upright, `vkrn` down a column, `vhal`, `vpal` and `valt` with
   their interactions, a mark on its base and a cursive join down a column,
-  each anchor pair drawn at one point. The `shape_text` fuzz target shapes
-  every paragraph as a column too. Its face assembler,
-  `tests/column_face`, is shared with `fingerprints.rs`, whose
+  each anchor pair drawn at one point. A variable face's column is held at
+  two instances to the heights, origins and half widths the test computes
+  from its deltas, through a face for each place a metric comes from —
+  `HVAR`, `VVAR`, the phantom points and a `VORG`, with each other and
+  without — and at the default instance to the column of the same face with
+  no variation tables; every glyph of FT-05's committed `glyf` face, through
+  its `VVAR`, through its phantom points and through a `gvar` that moves an
+  origin and a top apart, and of its CFF2 face given a `VVAR` over a `VORG`,
+  to the static instance's; and a `VVAR` or a `gvar` refused or past the
+  budget to one warning and the face's own metrics. The `shape_text` fuzz
+  target shapes every paragraph as a column too, as its face stands and at
+  its extremes. Its face assembler, `tests/column_face`, is shared with
+  `fingerprints.rs`, whose
   `vertical_shaping_is_stable_across_targets` hashes columns of mixed
   orientation through faces built there — ideographs and kana upright with
   their `vert` and `vrt2` forms, a cursive join, `vkrn` and a mark; Latin,
   digits, a Hebrew word and Mongolian sideways; the comma's heights under
   each setting that moves them; a `VORG` face and a synthesized one — on
   every target, after checking the glyphs and the upright and sideways runs
-  it shaped.
+  it shaped, and whose `varied_columns_are_stable_across_targets` hashes the
+  variable faces' column as they stand and at instances across their design
+  space, after checking the glyphs it shaped and the glyphs its instances
+  moved.
 - `crates/tinker-pdf-shape/tests/justify.rs` — `JSTF` read back from a table
   the test assembles from the chapter's field lists, the chapter's own
   examples among it: every script, extender glyph, language system — by

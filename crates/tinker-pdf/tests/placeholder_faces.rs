@@ -513,7 +513,7 @@ fn a_value_goes_down_a_column_in_another_face() {
     let rest = |of: &[Shown], until: usize| stand(&[&of[..2], &of[until..]].concat());
     assert_eq!(rest(&is, 6), rest(&was, 5));
     let sfnt = Sfnt::parse(&kana).expect("the face reads");
-    let columns = Shaper::new(&sfnt).column_metrics();
+    let mut columns = Shaper::new(&sfnt).column_metrics();
     let down = f64::from(columns.of(1).advance) / 1000.0;
     // Each a letter an em wide, but for one of the run's own.
     let glyphs = [

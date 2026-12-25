@@ -37,6 +37,16 @@
 //! an instance takes the advances its static instance carries. The phantom
 //! points read under an allowance of their own, a glyph's decoded point
 //! deltas counted as FT-05 counts them.
+//!
+//! # A column's metrics
+//!
+//! [`Columns`] gives each glyph of an upright run what it stands on at its
+//! instance (*A column's metrics*): its advance height from `VVAR`, or from
+//! the phantom points where the face has none; where its vertical origin
+//! stands, from the phantom points of a `glyf` face `gvar` moves and from
+//! `VVAR`'s origin map over a `VORG`; and half its advance width at the
+//! instance. The heights and origins are the static instance's there too, and
+//! at the default instance a column is the face as it stands.
 
 use std::collections::BTreeMap;
 
@@ -45,21 +55,26 @@ use tinker_pdf_font::variation::gvar::Gvar;
 use tinker_pdf_font::variation::item_store::{
     DeltaSetIndex, ItemVariationData, ItemVariationStore,
 };
-use tinker_pdf_font::variation::metrics::Hvar;
+use tinker_pdf_font::variation::metrics::{Hvar, Vvar};
 use tinker_pdf_font::variation::{Fixed, Location, VariationError};
-use tinker_pdf_font::Sfnt;
+use tinker_pdf_font::{Sfnt, VerticalOrigins};
 
 use crate::common::{Device, Tag};
 use crate::gdef::Gdef;
 use crate::limits::Limits;
+use crate::shape::VerticalMetrics;
 use crate::Warning;
 
 /// `GDEF`, as the table directory spells it.
 const GDEF: Tag = Tag::new(b"GDEF");
 /// `HVAR`.
 const HVAR: Tag = Tag::new(b"HVAR");
+/// `VVAR`.
+const VVAR: Tag = Tag::new(b"VVAR");
 /// `gvar`.
 const GVAR: Tag = Tag::new(b"gvar");
+/// `glyf`.
+const GLYF: Tag = Tag::new(b"glyf");
 
 /// The deltas a variable face's item variation store gives at one instance:
 /// what a `VariationIndex` table adds to the value it is attached to.
@@ -269,8 +284,8 @@ impl<'a> Deltas<'a> {
         self.reader.is_some()
     }
 
-    /// Names what a reader beside the store refused — `HVAR`'s advance map —
-    /// under the store's table, the first refusal of a run.
+    /// Names what a reader beside the store refused — `HVAR`'s advance map,
+    /// `VVAR`'s maps — under the store's table, the first refusal of a run.
     fn refuse(&mut self, error: VariationError) {
         if let Some(reader) = self.reader.as_mut() {
             reader.refuse(error, &mut self.warnings);
@@ -314,6 +329,7 @@ impl Reader<'_> {
 /// The advances a run takes (`docs/design/shaping.md`, *A run's advances*):
 /// `hmtx`'s, or the instance's where the run is shaped at one, each glyph's
 /// computed once a run.
+#[derive(Clone, Debug)]
 pub(crate) struct Advances<'a> {
     face: &'a Sfnt<'a>,
     source: Source<'a>,
@@ -323,9 +339,10 @@ pub(crate) struct Advances<'a> {
 }
 
 /// Where a run's advances come from.
+#[derive(Clone, Debug)]
 enum Source<'a> {
     /// `hmtx` alone: no instance, a face that does not vary or carries
-    /// neither `HVAR` nor `gvar`, or the one it carries was refused.
+    /// neither `HVAR` nor `gvar`, or an `HVAR` that was refused.
     Metrics,
     /// `HVAR`'s advance deltas, through its advance map.
     Hvar(Hvar<'a>, Deltas<'a>),
@@ -334,8 +351,10 @@ enum Source<'a> {
 }
 
 /// `gvar`'s phantom points, read under an allowance of their own.
+#[derive(Clone, Debug)]
 struct Phantoms<'a> {
-    gvar: Gvar<'a>,
+    /// `None` for a table the reader refused, which gives no glyph's.
+    gvar: Option<Gvar<'a>>,
     location: Location,
     /// What is left of [`Limits::max_variation_reads`].
     left: u32,
@@ -343,7 +362,13 @@ struct Phantoms<'a> {
     refused: bool,
     /// Whether the allowance ran out.
     spent: bool,
+    /// The last glyph asked for and its points: a column asks for a glyph's
+    /// width, height and origin one after another.
+    last: Option<(u16, Option<Points>)>,
 }
+
+/// A glyph's four phantom points at an instance, in 16.16.
+type Points = [[Fixed; 2]; 4];
 
 impl<'a> Advances<'a> {
     /// The advances `face` gives a run at `coordinates` — 2.14, one an axis
@@ -388,20 +413,10 @@ impl<'a> Advances<'a> {
                     Source::Metrics
                 }
             },
-            (None, Some(table)) => match Gvar::parse(table, count) {
-                Ok(gvar) => Source::Phantoms(Phantoms {
-                    gvar,
-                    location: Location::new(coordinates.to_vec()),
-                    left: limits.max_variation_reads,
-                    refused: false,
-                    spent: false,
-                }),
-                Err(error) => {
-                    out.warnings
-                        .push(Warning::VariationDataRefused { table: GVAR, error });
-                    Source::Metrics
-                }
-            },
+            (None, Some(table)) => {
+                let phantoms = Phantoms::read(table, count, coordinates, limits, &mut out.warnings);
+                Source::Phantoms(phantoms)
+            }
             (None, None) => Source::Metrics,
         };
         out
@@ -418,10 +433,7 @@ impl<'a> Advances<'a> {
                 // A glyph past `maxp`'s count takes the last glyph's advance,
                 // as it takes the last long metric of the static instance's
                 // `hmtx`, which holds the advances of the glyphs it counts.
-                let glyph = match self.face.glyph_count() {
-                    Some(count) if count > 0 && glyph >= count => count - 1,
-                    _ => glyph,
-                };
+                let glyph = past_the_end(self.face, glyph).unwrap_or(glyph);
                 let stated = Fixed::from_int(i32::from(self.face.advance(glyph).unwrap_or(0)));
                 let varied = match source {
                     Source::Hvar(hvar, deltas) if deltas.reads() => {
@@ -434,14 +446,11 @@ impl<'a> Advances<'a> {
                         }
                     }
                     Source::Phantoms(phantoms) => phantoms
-                        .advance(self.face, glyph, &mut self.warnings)
-                        .unwrap_or(stated),
+                        .points(self.face, glyph, &mut self.warnings)
+                        .map_or(stated, |points| points[1][0].saturating_sub(points[0][0])),
                     _ => stated,
                 };
-                // Rounded once and held to an `hmtx` entry's range, as the
-                // static instance writes it.
-                let rounded = varied.round().clamp(0, i64::from(u16::MAX));
-                i32::try_from(rounded).unwrap_or(0)
+                written_advance(varied)
             }
         };
         self.kept.insert(glyph, advance);
@@ -458,21 +467,77 @@ impl<'a> Advances<'a> {
     }
 }
 
-impl Phantoms<'_> {
-    /// `glyph`'s advance at the location: its second phantom point's x less
-    /// its first's, in 16.16; `None` where the glyph's points are refused —
-    /// named, the first of a run — or the allowance is spent.
-    fn advance(
+/// The glyph whose metrics a glyph at or past `maxp`'s count takes, the last
+/// one's; `None` for a glyph the face counts.
+fn past_the_end(face: &Sfnt<'_>, glyph: u16) -> Option<u16> {
+    face.glyph_count()
+        .filter(|count| *count > 0 && glyph >= *count)
+        .map(|count| count - 1)
+}
+
+/// An advance at an instance as its static instance writes it: rounded once
+/// and held to an `hmtx` or a `vmtx` entry's range.
+fn written_advance(varied: Fixed) -> i32 {
+    i32::try_from(varied.round().clamp(0, i64::from(u16::MAX))).unwrap_or(0)
+}
+
+impl<'a> Phantoms<'a> {
+    /// `table`, a face's `gvar` in a design space of `count` axes, to be read
+    /// at `coordinates`; one the reader refuses is named and gives no points.
+    fn read(
+        table: &'a [u8],
+        count: u16,
+        coordinates: &[i16],
+        limits: &Limits,
+        warnings: &mut Vec<Warning>,
+    ) -> Phantoms<'a> {
+        let gvar = match Gvar::parse(table, count) {
+            Ok(gvar) => Some(gvar),
+            Err(error) => {
+                warnings.push(Warning::VariationDataRefused { table: GVAR, error });
+                None
+            }
+        };
+        Phantoms {
+            gvar,
+            location: Location::new(coordinates.to_vec()),
+            left: limits.max_variation_reads,
+            refused: false,
+            spent: false,
+            last: None,
+        }
+    }
+
+    /// `glyph`'s phantom points at the location; `None` where the table was
+    /// refused, the glyph's points are — named, the first of a run — or the
+    /// allowance is spent.
+    fn points(
         &mut self,
         face: &Sfnt<'_>,
         glyph: u16,
         warnings: &mut Vec<Warning>,
-    ) -> Option<Fixed> {
+    ) -> Option<Points> {
+        if let Some((_, points)) = self.last.filter(|(last, _)| *last == glyph) {
+            return points;
+        }
+        let points = self.moved(face, glyph, warnings);
+        self.last = Some((glyph, points));
+        points
+    }
+
+    /// [`Phantoms::points`], read and charged.
+    fn moved(
+        &mut self,
+        face: &Sfnt<'_>,
+        glyph: u16,
+        warnings: &mut Vec<Warning>,
+    ) -> Option<Points> {
         if self.spent {
             return None;
         }
+        let gvar = self.gvar.as_ref()?;
         let (points, work) =
-            glyf::phantom_points_at_counted(face, glyph, Some(&self.gvar), &self.location);
+            glyf::phantom_points_at_counted(face, glyph, Some(gvar), &self.location);
         match u32::try_from(work)
             .ok()
             .and_then(|work| self.left.checked_sub(work))
@@ -486,7 +551,7 @@ impl Phantoms<'_> {
             }
         }
         match points {
-            Ok(points) => Some(points[1][0].saturating_sub(points[0][0])),
+            Ok(points) => Some(points),
             Err(error) => {
                 if !self.refused {
                     self.refused = true;
@@ -495,6 +560,206 @@ impl Phantoms<'_> {
                 None
             }
         }
+    }
+}
+
+/// What the glyphs of an upright run stand on (`docs/design/shaping.md`,
+/// *A column's metrics*): the face's own, or the instance's where the run is
+/// shaped at one, each glyph's computed once a run.
+#[derive(Clone, Debug)]
+pub(crate) struct Columns<'a> {
+    face: &'a Sfnt<'a>,
+    /// The vertical origins the face states. A glyph without one has none at
+    /// any instance.
+    origins: VerticalOrigins<'a, 'a>,
+    /// The widths, half of one being how far in a glyph's vertical origin
+    /// stands.
+    advances: Advances<'a>,
+    heights: Heights<'a>,
+    /// `gvar`'s phantom points where the widths, which come from `HVAR`, do
+    /// not read them: a glyph's are read once, whatever asks for them.
+    phantoms: Option<Phantoms<'a>>,
+    /// Each glyph's metrics as first computed.
+    kept: BTreeMap<u16, VerticalMetrics>,
+    warnings: Vec<Warning>,
+}
+
+/// Where a column's advance heights come from.
+#[derive(Clone, Debug)]
+enum Heights<'a> {
+    /// `vmtx` alone: no instance, the default one, a face that does not vary
+    /// or carries neither `VVAR` nor `gvar`, or a `VVAR` that was refused.
+    Metrics,
+    /// `VVAR`'s advance deltas, through its advance map; the deltas a `VORG`'s
+    /// origins take, through its origin map, are its store's too.
+    Vvar(Box<Vvar<'a>>, Deltas<'a>),
+    /// The phantom points, the third's y less the fourth's.
+    Phantoms,
+}
+
+impl<'a> Columns<'a> {
+    /// What `face` gives a column at `coordinates` — 2.14, one an axis in
+    /// `fvar`'s order — in a design space of `axes` axes, by the rules FT-05
+    /// writes a static instance's `vmtx` and `VORG` with. `None` coordinates,
+    /// no axes, and the default instance, every coordinate zero, are the face
+    /// as it stands; so is a face with neither heights nor origins, whose
+    /// static instance has none, but for the widths. A table the variation
+    /// reader refuses is named ([`Warning::VariationDataRefused`]), and what
+    /// it would have moved stays where the face has it.
+    pub(crate) fn at(
+        face: &'a Sfnt<'a>,
+        coordinates: Option<&[i16]>,
+        axes: usize,
+        limits: &Limits,
+    ) -> Columns<'a> {
+        let coordinates =
+            coordinates.filter(|at| axes > 0 && at.iter().any(|coordinate| *coordinate != 0));
+        let mut out = Columns {
+            face,
+            origins: face.vertical_origins(),
+            advances: Advances::at(face, coordinates, axes, limits),
+            heights: Heights::Metrics,
+            phantoms: None,
+            kept: BTreeMap::new(),
+            warnings: Vec::new(),
+        };
+        let stated = face.vertical_advance(0).is_some() || out.origins.origin(0).is_some();
+        let Some(coordinates) = coordinates.filter(|_| stated) else {
+            return out;
+        };
+        // As [`Advances::at`]'s.
+        let count = u16::try_from(axes).unwrap_or(u16::MAX);
+        let gvar = face.table(GVAR.0);
+        if let Some(table) = gvar.filter(|_| !matches!(out.advances.source, Source::Phantoms(_))) {
+            let phantoms = Phantoms::read(table, count, coordinates, limits, &mut out.warnings);
+            out.phantoms = Some(phantoms);
+        }
+        out.heights = match (face.table(VVAR.0), gvar) {
+            (Some(table), _) => match Vvar::parse(table, count) {
+                Ok(vvar) => {
+                    let store = Ok(vvar.store().clone());
+                    let deltas = Deltas::over(VVAR, store, coordinates, axes, limits);
+                    Heights::Vvar(Box::new(vvar), deltas)
+                }
+                Err(error) => {
+                    out.warnings
+                        .push(Warning::VariationDataRefused { table: VVAR, error });
+                    Heights::Metrics
+                }
+            },
+            (None, Some(_)) => Heights::Phantoms,
+            (None, None) => Heights::Metrics,
+        };
+        out
+    }
+
+    /// What `glyph` stands on, in whole font units; synthesized where the
+    /// face states no height or no origin for it.
+    pub(crate) fn of(&mut self, glyph: u16) -> VerticalMetrics {
+        if let Some(kept) = self.kept.get(&glyph) {
+            return *kept;
+        }
+        let em = i32::from(self.face.units_per_em);
+        let advance = self.height(glyph);
+        let origin_y = self.origin(glyph);
+        let metrics = VerticalMetrics {
+            advance: advance.unwrap_or(em),
+            // `vmtx` leaves the vertical origin's x unspecified, and ISO
+            // 32000-2 9.7.4.3 puts a PDF glyph's at half its width.
+            origin_x: self.advances.of(glyph) / 2,
+            // The ideographic em box, and a PDF CIDFont's `/DW2` default:
+            // `[880 -1000]`. At most 65 535 × 880, inside `i32`.
+            origin_y: origin_y.unwrap_or(em * 880 / 1000),
+            synthesized: advance.is_none() || origin_y.is_none(),
+        };
+        self.kept.insert(glyph, metrics);
+        metrics
+    }
+
+    /// `glyph`'s advance height; `None` where `vmtx` gives it none.
+    fn height(&mut self, glyph: u16) -> Option<i32> {
+        let stated = i32::from(self.face.vertical_advance(glyph)?);
+        // As [`Advances::of`] takes a glyph past `maxp`'s count.
+        let glyph = past_the_end(self.face, glyph).unwrap_or(glyph);
+        let varied = match &mut self.heights {
+            Heights::Vvar(vvar, deltas) if deltas.reads() => match vvar.advance_index(glyph) {
+                Ok(index) => Fixed::from_int(stated).saturating_add(deltas.delta(index)),
+                Err(error) => {
+                    deltas.refuse(error);
+                    return Some(stated);
+                }
+            },
+            Heights::Phantoms => {
+                let Some(points) = self.points(glyph) else {
+                    return Some(stated);
+                };
+                points[2][1].saturating_sub(points[3][1])
+            }
+            _ => return Some(stated),
+        };
+        Some(written_advance(varied))
+    }
+
+    /// The y of `glyph`'s vertical origin; `None` where the face states none.
+    fn origin(&mut self, glyph: u16) -> Option<i32> {
+        let stated = self.origins.origin(glyph)?;
+        // No glyph past `maxp`'s count has an outline or a `VORG` record of
+        // its own in the static instance.
+        if past_the_end(self.face, glyph).is_some() {
+            return Some(stated);
+        }
+        if self.face.table(GLYF.0).is_some() {
+            let Some(points) = self.points(glyph) else {
+                return Some(stated);
+            };
+            // Held to what a glyph's top and its bearing add up to, which is
+            // how the static instance states an origin.
+            let range = 2 * i64::from(i16::MIN)..=2 * i64::from(i16::MAX);
+            let written = points[2][1].round().clamp(*range.start(), *range.end());
+            return Some(i32::try_from(written).unwrap_or(stated));
+        }
+        let Heights::Vvar(vvar, deltas) = &mut self.heights else {
+            return Some(stated);
+        };
+        // `VVAR`'s origin map moves what `VORG` records.
+        if self.face.vorg_origin(glyph).is_none() || !deltas.reads() {
+            return Some(stated);
+        }
+        match vvar.origin_index(glyph) {
+            Ok(Some(index)) => {
+                let varied = Fixed::from_int(stated).saturating_add(deltas.delta(index));
+                let written = varied
+                    .round()
+                    .clamp(i64::from(i16::MIN), i64::from(i16::MAX));
+                Some(i32::try_from(written).unwrap_or(stated))
+            }
+            Ok(None) => Some(stated),
+            Err(error) => {
+                deltas.refuse(error);
+                Some(stated)
+            }
+        }
+    }
+
+    /// `glyph`'s phantom points at the instance, from the run's one reader of
+    /// them; `None` where the run has none, or it gives none.
+    fn points(&mut self, glyph: u16) -> Option<Points> {
+        let (phantoms, warnings) = match (&mut self.advances.source, &mut self.phantoms) {
+            (Source::Phantoms(phantoms), _) => (phantoms, &mut self.advances.warnings),
+            (_, Some(phantoms)) => (phantoms, &mut self.warnings),
+            _ => return None,
+        };
+        phantoms.points(self.face, glyph, warnings)
+    }
+
+    /// What reading the instance's metrics refused or ran out of.
+    pub(crate) fn take_warnings(&mut self) -> Vec<Warning> {
+        let mut warnings = self.advances.take_warnings();
+        warnings.extend(core::mem::take(&mut self.warnings));
+        if let Heights::Vvar(_, deltas) = &mut self.heights {
+            warnings.extend(deltas.take_warnings());
+        }
+        warnings
     }
 }
 

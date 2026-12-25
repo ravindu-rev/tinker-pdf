@@ -13,14 +13,14 @@
 
 mod variation_face;
 
-use tinker_pdf_font::variation::{DesignSpace, Instance, UserCoordinate};
+use tinker_pdf_font::variation::Instance;
 use tinker_pdf_font::{instantiate, Sfnt};
 use tinker_pdf_shape::bidi::BaseDirection;
 use tinker_pdf_shape::{Plans, ShapedGlyph, Shaper, Tag, Warning};
 use variation_face::{
-    anchor3, axis_range, feature_variations, fvar, gdef, hvar, item_variation_store, layout_table,
-    ligature_subst, lookup, mark_base_pos, moved_by, pair_pos, single_subst, Data, Face, Record,
-    Region, Value,
+    anchor3, axis_range, coordinates_of, feature_variations, fvar, gdef, hvar,
+    item_variation_store, layout_table, ligature_subst, lookup, mark_base_pos, moved_by, pair_pos,
+    rebuilt, single_subst, user, Data, Face, Record, Region, Value,
 };
 
 /// The variable glyf face FT-05 commits: four axes behind an `avar`, seven
@@ -69,26 +69,6 @@ fn shaped(shaper: &Shaper<'_>, text: &str) -> (Vec<ShapedGlyph>, Vec<Warning>) {
         .flat_map(|run| run.warnings().to_vec())
         .collect();
     (glyphs, warnings)
-}
-
-/// The normalised coordinates of `instance` in `face`'s design space, as
-/// FT-05 draws the face there.
-fn coordinates_of(face: &[u8], instance: &Instance) -> Vec<i16> {
-    let sfnt = Sfnt::parse(face).expect("the face is an sfnt");
-    let space = DesignSpace::read(&sfnt).expect("a design space FT-05 reads");
-    let location = space.location(instance).expect("an instance of the face");
-    location.coordinates().to_vec()
-}
-
-/// A user instance of the axes given, each a tag and a value in the axis's
-/// user scale.
-fn user(coordinates: &[([u8; 4], f64)]) -> Instance {
-    Instance::User(
-        coordinates
-            .iter()
-            .map(|(tag, value)| UserCoordinate::new(*tag, *value))
-            .collect(),
-    )
 }
 
 // --- the synthetic face --------------------------------------------------------
@@ -385,24 +365,6 @@ fn a_run_at_an_instance_takes_its_advances_and_its_varied_lookups() {
 }
 
 // --- the committed glyf face -----------------------------------------------
-
-/// `face` with the tables `dropped` taken out and `added` put in.
-fn rebuilt(face: &[u8], dropped: &[[u8; 4]], added: Vec<([u8; 4], Vec<u8>)>) -> Vec<u8> {
-    let sfnt = Sfnt::parse(face).expect("the committed face is an sfnt");
-    let mut tables: Vec<([u8; 4], Vec<u8>)> = sfnt
-        .tags()
-        .into_iter()
-        .filter(|tag| !dropped.contains(tag))
-        .map(|tag| {
-            let table = sfnt
-                .table(u32::from_be_bytes(tag))
-                .expect("a table the directory lists");
-            (tag, table.to_vec())
-        })
-        .collect();
-    tables.extend(added);
-    variation_face::sfnt(tables)
-}
 
 /// The layout tables [`VARIABLE_GLYF`] is given here, over its four axes —
 /// `wght`, `wdth`, `slnt` and `opsz`: `liga` joining `OO`, and two periods

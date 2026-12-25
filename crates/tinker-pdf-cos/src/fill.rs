@@ -572,7 +572,7 @@ impl Shapeable {
         // What the shaper gave each glyph of a column before `GPOS` ran, so
         // what `GPOS` changed can be told from it; one view of the face's
         // vertical origins for the whole line.
-        let own = column.then(|| shaper.column_metrics());
+        let mut own = column.then(|| shaper.column_metrics());
         let levels: Vec<_> = runs.iter().map(|run| run.level).collect();
         let order: Vec<usize> = if column {
             (0..shaped.len()).collect()
@@ -582,7 +582,7 @@ impl Shapeable {
 
         for index in order {
             if let Some(run) = shaped.get(index) {
-                let own = own.as_ref().map(|metrics| (metrics, font));
+                let own = own.as_mut().map(|metrics| (metrics, font));
                 place_run(text, run, own, &code_for, &mut out);
             }
         }
@@ -685,7 +685,7 @@ pub(crate) fn shaper<'s>(
 pub(crate) fn place_run(
     text: &str,
     run: &ShapedRun,
-    column: Option<(&ColumnMetrics<'_>, &Font)>,
+    mut column: Option<(&mut ColumnMetrics<'_>, &Font)>,
     code_for: impl Fn(u16) -> Option<(u32, u8)>,
     line: &mut ShapedLine,
 ) {
@@ -713,7 +713,7 @@ pub(crate) fn place_run(
             continue;
         };
         let pen = line.advance;
-        let (x, rise, advance) = if let Some((own, font)) = column {
+        let (x, rise, advance) = if let Some((own, font)) = &mut column {
             // 9.7.4.3: `w1` is negative for text running down, and the
             // column's length is its sum. What `GPOS` did is measured from
             // the metrics the shaper gave the glyph: a placement up the

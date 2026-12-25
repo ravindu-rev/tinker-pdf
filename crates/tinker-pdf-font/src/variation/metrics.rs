@@ -337,6 +337,19 @@ impl<'a> Vvar<'a> {
         mapped_delta(&self.store, self.bottom.as_ref(), glyph, scalars)
     }
 
+    /// The delta set of a glyph's vertical origin, through the origin map;
+    /// `None` for a table without one, which varies no origin.
+    ///
+    /// # Errors
+    ///
+    /// A map entry whose outer index needs more than sixteen bits.
+    pub fn origin_index(&self, glyph: u16) -> Result<Option<DeltaSetIndex>, VariationError> {
+        self.origin
+            .as_ref()
+            .map(|map| map.get(u32::from(glyph)))
+            .transpose()
+    }
+
     /// A glyph's vertical-origin adjustment, where the table varies it — a
     /// CFF2 face's, whose origins `VORG` records.
     ///

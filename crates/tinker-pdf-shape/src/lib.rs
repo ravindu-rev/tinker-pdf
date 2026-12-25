@@ -483,10 +483,12 @@ pub enum Warning {
     /// whose values then keep the table's own; and a run's advances at an
     /// instance, from an `HVAR` refused, its store, its advance map or a
     /// delta set past them, or a `gvar` refused or a glyph's phantom points
-    /// it refuses, whose advances are then `hmtx`'s; and a `kerx` at an
-    /// instance, from a `gvar` refused, whose vectors then kern by their
-    /// defaults, or a glyph's points it refuses, which an attachment then
-    /// reads as stored. The first refusal of a run for each table, once.
+    /// it refuses, whose advances are then `hmtx`'s; an upright run's metrics
+    /// there, from a `VVAR` or a `gvar` refused the same ways, whose heights
+    /// and origins are then the face's own; and a `kerx` at an instance, from
+    /// a `gvar` refused, whose vectors then kern by their defaults, or a
+    /// glyph's points it refuses, which an attachment then reads as stored.
+    /// The first refusal of a run for each table, once.
     VariationDataRefused {
         /// The table whose data was refused, as the face's table directory
         /// spells it.
@@ -497,15 +499,16 @@ pub enum Warning {
     /// A reader of a table's variation data reached
     /// [`Limits::max_variation_reads`], so it stopped where it stood: a
     /// `FeatureVariations` selection selected no record, and the table's
-    /// features resolved through its feature list as written; `GDEF`'s or
-    /// `HVAR`'s item variation store, whose regions or rows a run read past
-    /// it, added nothing more; `gvar`'s phantom points, whose decoded point
-    /// deltas a run's advances read past it, moved no more advances, which
-    /// were then `hmtx`'s; `kerx`'s vectors, whose shared tuples' axes and
-    /// deltas a run read past it, which then kerned by their defaults; and
-    /// the control points `gvar` moves for a `kerx` attachment, whose
-    /// decoded point deltas a run read past it, which were then read as
-    /// stored. Recorded once a run for each table.
+    /// features resolved through its feature list as written; `GDEF`'s,
+    /// `HVAR`'s or `VVAR`'s item variation store, whose regions or rows a run
+    /// read past it, added nothing more; `gvar`'s phantom points, whose
+    /// decoded point deltas a run's metrics read past it, moved no more
+    /// advances and no more vertical origins, which were then the face's own;
+    /// `kerx`'s vectors, whose shared tuples' axes and deltas a run read past
+    /// it, which then kerned by their defaults; and the control points `gvar`
+    /// moves for a `kerx` attachment, whose decoded point deltas a run read
+    /// past it, which were then read as stored. Recorded once a run for each
+    /// table.
     VariationBudgetExceeded {
         /// The table, as the face's table directory spells it.
         table: Tag,
@@ -1007,9 +1010,14 @@ impl<'a> Layout<'a> {
     /// is refused, which does not vary.
     #[must_use]
     pub fn axes(&self) -> usize {
+        self.axes_at(self.coordinates)
+    }
+
+    /// [`Layout::axes`], were the layout placed at `coordinates`.
+    pub(crate) fn axes_at(&self, coordinates: Option<&[i16]>) -> usize {
         match self.space {
             Space::Axes(axes) => usize::from(axes),
-            Space::Unstated => self.coordinates.map_or(0, <[i16]>::len),
+            Space::Unstated => coordinates.map_or(0, <[i16]>::len),
             Space::Refused(_) => 0,
         }
     }

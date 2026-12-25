@@ -65,11 +65,11 @@
 //! - **An instance is shaped as the face as it stands is.** Every paragraph
 //!   is shaped again with every axis at its minimum and with every axis at
 //!   its maximum (`Shaper::with_coordinates`), where a mutator's `fvar`,
-//!   feature variations, `GDEF` store, `HVAR` and `gvar` phantom points are
-//!   read — three axes for a face with no `fvar`, which is then read as a
-//!   static instance. Each is held to every structural property above,
-//!   twice over for determinism, and through the kept `Plans` too, whose
-//!   plans a selected record must key apart from the default's.
+//!   feature variations, `GDEF` store, `HVAR`, `VVAR` and `gvar` phantom
+//!   points are read — three axes for a face with no `fvar`, which is then
+//!   read as a static instance. Each is held to every structural property
+//!   above, twice over for determinism, and through the kept `Plans` too,
+//!   whose plans a selected record must key apart from the default's.
 //! - **A justify call takes no more than it is asked for.** Every run is
 //!   justified by its face's `JSTF` (`Shaper::justify`) to a quarter of its
 //!   advance and one unit more, and shrunk by as much, and extended by as

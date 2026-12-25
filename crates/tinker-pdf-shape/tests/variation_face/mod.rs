@@ -2,24 +2,29 @@
 //! feature variations and deltas to tables a test wrote, `variations.rs`,
 //! which shapes whole variable faces at instances, and `fingerprints.rs`,
 //! which hashes such runs on every target (`docs/design/shaping.md`,
-//! *Variation-aware shaping*); `aat.rs`, whose `kerx` vectors are kerned at
-//! the instances of an `fvar` written here, by scalars computed here (*AAT
-//! shaping*, *Variation vectors*); and `justify_face`, which writes the faces
-//! `justify.rs` and `fingerprints.rs` justify runs through, a `JSTF` among
-//! their tables (*Justification*).
+//! *Variation-aware shaping*); `column_face`, which writes the variable faces
+//! `vertical.rs` and `fingerprints.rs` set columns in (*A column's metrics*);
+//! `aat.rs`, whose `kerx` vectors are kerned at the instances of an `fvar`
+//! written here, by scalars computed here (*AAT shaping*, *Variation
+//! vectors*); and `justify_face`, which writes the faces `justify.rs` and
+//! `fingerprints.rs` justify runs through, a `JSTF` among their tables
+//! (*Justification*).
 //!
 //! Every table is written here byte by byte from OpenType 1.9.1's layouts —
 //! *OpenType Layout Common Table Formats*' `FeatureVariations`, the item
 //! variation store of *OpenType Font Variations Common Table Formats*, `fvar`,
-//! `HVAR` and the `GDEF` and `GPOS` structures that name a delta set — so the
-//! `wasm32-wasip1` run, which has no filesystem, builds the same faces as
-//! every other target, and a test computes what it expects from the numbers
-//! it wrote.
+//! `gvar`, `HVAR`, `VVAR` and the `GDEF` and `GPOS` structures that name a
+//! delta set — so the `wasm32-wasip1` run, which has no filesystem, builds the
+//! same faces as every other target, and a test computes what it expects from
+//! the numbers it wrote.
 
 #![allow(
     dead_code,
-    reason = "shared by five test binaries; each uses a different subset"
+    reason = "shared by six test binaries; each uses a different subset"
 )]
+
+use tinker_pdf_font::variation::{DesignSpace, Instance, UserCoordinate};
+use tinker_pdf_font::Sfnt;
 
 pub fn u16s(values: &[u16]) -> Vec<u8> {
     values.iter().flat_map(|v| v.to_be_bytes()).collect()
@@ -570,6 +575,148 @@ pub fn hvar(store: Vec<u8>) -> Vec<u8> {
     out.extend(20u32.to_be_bytes());
     out.extend(vec![0u8; 12]);
     out.extend(store);
+    out
+}
+
+/// A `DeltaSetIndexMap` of format 0: each entry's delta set, four bytes an
+/// entry, its inner index in the low sixteen bits.
+pub fn delta_set_index_map(entries: &[(u16, u16)]) -> Vec<u8> {
+    // The format, and `entryFormat`: four bytes less one in bits 4 and 5,
+    // sixteen bits less one in the low four.
+    let mut out = vec![0u8, 0x3F];
+    out.extend(u16s(&[u16::try_from(entries.len()).expect("a small map")]));
+    for (outer, inner) in entries {
+        out.extend(u16s(&[*outer, *inner]));
+    }
+    out
+}
+
+/// A `VVAR` holding `store`, its advance heights through the map `advance` —
+/// with none, a glyph's height takes the delta set of its glyph id in the
+/// store's first data subtable — and its `VORG` origins through `origin`; no
+/// top or bottom side bearing map.
+pub fn vvar(store: Vec<u8>, advance: Option<Vec<u8>>, origin: Option<Vec<u8>>) -> Vec<u8> {
+    let mut head = u16s(&[1, 0]);
+    head.extend(vec![0u8; 20]);
+    assemble32(head, &[4, 8, 20], &[Some(store), advance, origin])
+}
+
+/// The region a tuple variation table with no intermediate region has from
+/// its peak: from zero to the peak on its side of an axis, and an axis whose
+/// peak is zero not spanned.
+pub fn peak_region(peak: &[i16]) -> Region {
+    peak.iter()
+        .map(|peak| match *peak {
+            p if p > 0 => (0, p, p),
+            p if p < 0 => (p, p, 0),
+            _ => (0, 0, 0),
+        })
+        .collect()
+}
+
+/// A `gvar` of `axes` axes whose shared tuples are the peaks `shared`, and
+/// whose glyphs' variation data `glyphs` gives, `None` an empty range; its
+/// offsets long (`gvar`, 'gvar header' and 'Shared tuples records').
+pub fn gvar_table(axes: u16, shared: &[&[i16]], glyphs: &[Option<Vec<u8>>]) -> Vec<u8> {
+    let count = |n: usize| u16::try_from(n).expect("a small table");
+    let offset = |n: usize| u32::try_from(n).expect("a small table").to_be_bytes();
+    let shared_at = 20 + (glyphs.len() + 1) * 4;
+    let array_at = shared_at + shared.len() * usize::from(axes) * 2;
+    let mut out = u16s(&[1, 0, axes, count(shared.len())]);
+    out.extend(offset(shared_at));
+    out.extend(u16s(&[count(glyphs.len()), 1]));
+    out.extend(offset(array_at));
+    let mut array: Vec<u8> = Vec::new();
+    out.extend(offset(0));
+    for glyph in glyphs {
+        if let Some(data) = glyph {
+            array.extend_from_slice(data);
+        }
+        out.extend(offset(array.len()));
+    }
+    for peak in shared {
+        assert_eq!(peak.len(), usize::from(axes), "a coordinate an axis");
+        out.extend(i16s(peak));
+    }
+    out.extend(array);
+    out
+}
+
+/// One tuple variation table of a glyph: the shared tuple it names, the
+/// points it moves, and their X and Y deltas.
+pub type GlyphTuple<'t> = (u16, &'t [u16], &'t [i16], &'t [i16]);
+
+/// One glyph's `GlyphVariationData`: each table names a shared tuple, lists
+/// the points it moves as private point numbers — one run of byte
+/// differences — and gives their X and Y deltas, each axis one run of words.
+pub fn glyph_variation(tuples: &[GlyphTuple<'_>]) -> Vec<u8> {
+    let mut headers: Vec<u8> = Vec::new();
+    let mut data: Vec<u8> = Vec::new();
+    for (shared, points, x, y) in tuples {
+        let count = u8::try_from(points.len()).expect("a few points");
+        let mut serialized = vec![count, count - 1];
+        let mut last = 0u16;
+        for point in points.iter() {
+            serialized.push(u8::try_from(point - last).expect("a near point"));
+            last = *point;
+        }
+        for deltas in [x, y] {
+            let run = u8::try_from(deltas.len() - 1).expect("a few deltas");
+            serialized.push(0x40 | run);
+            serialized.extend(i16s(deltas));
+        }
+        let size = u16::try_from(serialized.len()).expect("a small table");
+        // PRIVATE_POINT_NUMBERS, and the shared tuple's index.
+        headers.extend(u16s(&[size, 0x2000 | *shared]));
+        data.extend(serialized);
+    }
+    let mut out = u16s(&[
+        u16::try_from(tuples.len()).expect("a few tables"),
+        u16::try_from(4 + headers.len()).expect("small headers"),
+    ]);
+    out.extend(headers);
+    out.extend(data);
+    out
+}
+
+/// The normalised coordinates of `instance` in `face`'s design space, as
+/// FT-05 draws the face there.
+pub fn coordinates_of(face: &[u8], instance: &Instance) -> Vec<i16> {
+    let sfnt = Sfnt::parse(face).expect("the face is an sfnt");
+    let space = DesignSpace::read(&sfnt).expect("a design space FT-05 reads");
+    let location = space.location(instance).expect("an instance of the face");
+    location.coordinates().to_vec()
+}
+
+/// A user instance of the axes given, each a tag and a value in the axis's
+/// user scale.
+pub fn user(coordinates: &[([u8; 4], f64)]) -> Instance {
+    Instance::User(
+        coordinates
+            .iter()
+            .map(|(tag, value)| UserCoordinate::new(*tag, *value))
+            .collect(),
+    )
+}
+
+/// `face` with the tables `dropped` taken out and `added` put in, its sfnt
+/// version its own.
+pub fn rebuilt(face: &[u8], dropped: &[[u8; 4]], added: Vec<([u8; 4], Vec<u8>)>) -> Vec<u8> {
+    let parsed = Sfnt::parse(face).expect("the committed face is an sfnt");
+    let mut tables: Vec<([u8; 4], Vec<u8>)> = parsed
+        .tags()
+        .into_iter()
+        .filter(|tag| !dropped.contains(tag))
+        .map(|tag| {
+            let table = parsed
+                .table(u32::from_be_bytes(tag))
+                .expect("a table the directory lists");
+            (tag, table.to_vec())
+        })
+        .collect();
+    tables.extend(added);
+    let mut out = sfnt(tables);
+    out[0..4].copy_from_slice(&face[0..4]);
     out
 }
 

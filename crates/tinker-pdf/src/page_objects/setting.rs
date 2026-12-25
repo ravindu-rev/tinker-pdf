@@ -1473,7 +1473,7 @@ impl<'s> Setter<'s> {
         let sfnt = Sfnt::parse(&face.program)?;
         let shaper = Shaper::new(&sfnt).with_plans(&face.plans);
         let shaper = at_size(shaper, self.size().abs());
-        let columns = self.vertical.then(|| shaper.column_metrics());
+        let mut columns = self.vertical.then(|| shaper.column_metrics());
         // 9.7.4.3: every glyph stands upright in a column.
         let orientation = match self.vertical {
             true => Orientation::Upright,
@@ -1495,7 +1495,7 @@ impl<'s> Setter<'s> {
                 Wanted {
                     id: glyph.glyph,
                     says: (!glyph.inserted).then(says),
-                    down: columns.as_ref().map(|columns| {
+                    down: columns.as_mut().map(|columns| {
                         let metrics = columns.of(glyph.glyph);
                         let [across, up] = [metrics.origin_x, metrics.origin_y].map(thousandth);
                         [-thousandth(metrics.advance), across, up]

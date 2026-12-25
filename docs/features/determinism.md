@@ -1181,9 +1181,11 @@ halftones, its render controls and its layout-only render; `lcd_text.rs`'s text 
 toolbox outputs; `separations.rs`'s plates of the separations fixture;
 `soft_proof.rs`'s proofed pages; `device_state.rs`'s device-dependent
 pages; the
-shaper's seven fingerprints — its shaping, its bidi
+shaper's eight fingerprints — its shaping, its bidi
 levels, its columns of mixed orientation, shaped through faces
-`crates/tinker-pdf-shape/tests/column_face` builds byte by byte, its AAT
+`crates/tinker-pdf-shape/tests/column_face` builds byte by byte, its columns
+of the variable faces built there, as they stand and at instances across
+their design space (`varied_columns_are_stable_across_targets`), its AAT
 shaping, the `MORX` sections and a face `fingerprints.rs` builds with a
 `kerx` of every format, a `trak`, a `feat` and an `ankr`, shaped at a size
 (`aat_shaping_is_stable_across_targets`), its Graphite shaping, the
