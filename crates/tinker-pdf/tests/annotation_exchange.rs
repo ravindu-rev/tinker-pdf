@@ -26,7 +26,7 @@ use tinker_pdf_cos::{decode_text_string, CosDocument, Dict};
 mod render_support;
 use render_support::raw_pdf;
 mod written_support;
-use written_support::rewritten;
+use written_support::{rewritten, Key, Locked};
 
 /// The objects of a document by their names, each with its text, in which `@name` is a
 /// reference to the one of that name.
@@ -1615,7 +1615,8 @@ fn what_a_whole_file_cannot_have_is_told() {
 /// its annotations are taken out in the clear.
 #[test]
 fn a_locked_document_is_opened_first() {
-    let plain = open(&reviewed(false));
+    let file = document(&reviewed(false));
+    let plain = Document::open(file.clone()).expect("the document opens");
     let options = WriteOptions {
         encryption: Some(Encryption {
             user_password: "one".to_owned(),
@@ -1625,7 +1626,13 @@ fn a_locked_document_is_opened_first() {
         }),
         ..WriteOptions::default()
     };
-    let locked = Document::open(plain.editor().save(&options)).expect("it opens");
+    let bytes = plain.editor().save(&options);
+    let written = Locked {
+        bytes: bytes.clone(),
+        key: Key::Password("one"),
+    };
+    rewritten("a document with a password", &file, written);
+    let locked = Document::open(bytes).expect("it opens");
     for which in [AnnotationExport::default(), since(1)] {
         let refused = export_annotations(&locked.editor(), &which);
         assert_eq!(refused.map(|_| ()), Err(FormDataError::Locked));

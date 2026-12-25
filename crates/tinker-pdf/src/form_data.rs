@@ -306,8 +306,8 @@ pub enum FormDataError {
     /// data imports as a different form. So is what is said of annotations that
     /// comes to more, in a file or in a document.
     TooLarge,
-    /// The document that annotations are taken out of, or put into, is encrypted
-    /// and no password has opened it.
+    /// The document that annotations are taken out of, or put into, or whose
+    /// form is to be submitted, is encrypted and no password has opened it.
     Locked,
     /// Bytes of the document that annotations are taken out of, or put into, have
     /// not arrived or cannot be read.

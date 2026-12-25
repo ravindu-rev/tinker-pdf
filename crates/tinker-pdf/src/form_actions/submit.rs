@@ -22,6 +22,7 @@ use crate::form_data::{
     has_markup, value_cost, write_markup, write_names, write_string, Beside, FieldData, FormData,
     FormDataError, MAX_FORM_DATA_BYTES,
 };
+use crate::glyph_match::locked;
 
 /// What gives the contents of the file at a path, and nothing where there is none to be read.
 pub type ReadFile<'a> = &'a dyn Fn(&str) -> Option<Vec<u8>>;
@@ -84,8 +85,8 @@ pub enum SubmitError {
         /// The path that it holds.
         path: String,
     },
-    /// The data cannot be written in the format that is asked for, or there are more of them
-    /// than [`MAX_FORM_DATA_BYTES`].
+    /// The data cannot be written in the format that is asked for, there are more of them than
+    /// [`MAX_FORM_DATA_BYTES`], or no password has opened the document that has them.
     Data(FormDataError),
     /// The document goes along, and its bytes are not all to be had.
     DocumentUnread,
@@ -168,6 +169,10 @@ pub fn submission(
     if let SubmitFormat::Pdf { method } = action.format {
         let sent = posted(url, "application/pdf", document_of(editor)?);
         return Ok(Submission { method, ..sent });
+    }
+    if locked(editor.document()) {
+        // Its names and values are encrypted, which who gets them cannot tell from the text.
+        return Err(SubmitError::Data(FormDataError::Locked));
     }
 
     let fields = editor.fields();

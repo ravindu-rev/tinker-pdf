@@ -8,17 +8,18 @@ use tinker_pdf::form_actions::{
     Submission, SubmitError, SubmitForm, SubmitFormat, SubmitMethod,
 };
 use tinker_pdf::form_data::{
-    import_annotations, read_fdf_annotations, AnnotationImport, FormDataError, ImportOutcome,
+    import_annotations, read_fdf, read_fdf_annotations, AnnotationImport, FormDataError,
+    ImportOutcome,
 };
 use tinker_pdf::{
-    annotate, Action, Document, DocumentEditor, Field, FieldValue, FillError, ObjRef, Object,
-    PdfString, WriteMode, WriteOptions,
+    annotate, Action, Document, DocumentEditor, Encryption, Field, FieldValue, FillError, ObjRef,
+    Object, PdfString, WriteMode, WriteOptions,
 };
 
 mod render_support;
 use render_support::{raw_pdf, raw_stream};
 mod written_support;
-use written_support::rewritten;
+use written_support::{rewritten, Key, Locked};
 
 /// What a field of the form has for a value.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1117,6 +1118,52 @@ fn what_cannot_be_sent_is_refused() {
         submission(&editor, &asked, &nothing),
         Err(SubmitError::Data(error))
     );
+}
+
+/// The names and values of a form that no password has opened are encrypted, and are not sent. The
+/// document itself is, as it stands.
+#[test]
+fn a_locked_form_is_sent_as_a_document_alone() {
+    // An FDF file, an HTML form, XFDF and the document.
+    let actions = [0, 1 << 2, 1 << 5, 1 << 8].map(|flags| asked(flags, ""));
+    let file = form(&actions);
+    let plain = Document::open(file.clone()).expect("the form opens");
+    let bytes = plain.editor().save(&WriteOptions {
+        encryption: Some(Encryption {
+            user_password: "one".to_owned(),
+            owner_password: "two".to_owned(),
+            permissions: -4,
+            entropy: [0x31; 48],
+        }),
+        ..WriteOptions::default()
+    });
+    let written = Locked {
+        bytes: bytes.clone(),
+        key: Key::Password("one"),
+    };
+    rewritten("a form with a password", &file, written);
+    let locked = Document::open(bytes.clone()).expect("it opens");
+    let sent = |document: &Document, at: u32| {
+        let action = action(&plain, 40 + at);
+        let sent = submission(&document.editor(), &action, &Sender::default());
+        sent.map(|sent| sent.body)
+    };
+    for at in 0..3 {
+        let refused = SubmitError::Data(FormDataError::Locked);
+        assert_eq!(sent(&locked, at), Err(refused), "{at}");
+    }
+    assert_eq!(sent(&locked, 3), Ok(bytes));
+
+    locked.authenticate("one").expect("its password");
+    let fields = |document: &Document| {
+        let data = read_fdf(&sent(document, 0).expect("a payload"));
+        data.expect("an FDF file").fields
+    };
+    assert_eq!(fields(&locked), fields(&plain));
+    for at in 1..3 {
+        assert_eq!(sent(&locked, at), sent(&plain, at), "{at}");
+        assert!(sent(&locked, at).is_ok(), "{at}");
+    }
 }
 
 /// The characters of an HTML form are in the encoding that the action names, and one that this
