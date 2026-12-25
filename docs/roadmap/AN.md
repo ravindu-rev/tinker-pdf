@@ -93,18 +93,6 @@ rows. Form JavaScript has its own tier, next.
 | AN-17.1 | build | A signature field signed from the form layer: an empty field found by name and signed through SG-06's path, its widget given the signature's appearance. | `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/src/signature.rs`, `crates/tinker-pdf/tests/signature_fields.rs` (new), `docs/features/forms.md` | `signature_fields.rs` (new) `a_field_signed_through_the_form_layer_verifies`: a field created, signed and verified through the form layer gives the verdict the signing path gives. | SG-06.6, AN-14.3 |
 | AN-17.2 | build | Clearing a signature field from the form layer through SG-17's operation, retiring the refusal in the forms doc. | `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/signature_fields.rs` (new), `docs/features/forms.md` | `a_cleared_field_signs_again`: the cleared field carries no value, earlier signatures still verify, and it signs again. | AN-17.1, SG-17.1 |
 
-## AN-19 — Submit, reset and import as payloads
-
-**Submit, reset and import as payloads**: the submit flags for annotations in what `form_actions::submission` makes for the host to send
-
-**Exit criterion.** each flag combination's payload equals the bytes computed in the test from 12.7.6.2's rules
-
-**Doc:** — · **Depends on:** AN-08
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| AN-19.2b | build | The markup annotations of a submission: `/Annots` in what flag 8 asks for, and with flag 11 those of the user that the host names, in place of `SubmitError::Flag(8)`. | `crates/tinker-pdf/src/form_actions/submit.rs`, `crates/tinker-pdf/tests/submit.rs`, `docs/features/forms.md` | `every_flag_shapes_the_payload`: each flag's payload equals the test's computation, over a form with markup annotations of two authors too. | AN-08.3 |
-
 ## AN-23 — The rest of FDF and XFDF
 
 **The rest of FDF and XFDF**: the named pages of an FDF file; and what XFDF says beside values

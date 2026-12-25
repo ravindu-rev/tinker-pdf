@@ -18,7 +18,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use tinker_pdf_cos::resolve::Looked;
 use tinker_pdf_cos::{answers, Answer, Dict, DocumentEditor, HeldTo, ObjRef, Object, Resolve};
 
-use super::gather::{Gathered, Item};
+use super::gather::{Gathered, Item, Which};
 use super::names::{is_same, nth, parted, Names};
 use super::source::{type_of, Source, PLACES};
 use super::AnnotationRefusal;
@@ -200,7 +200,7 @@ struct One {
 
 impl Listing {
     fn of(source: &mut Source<'_>) -> Result<Listing, FormDataError> {
-        let Gathered { items, left, .. } = Gathered::of_document(source, None)?;
+        let Gathered { items, left, .. } = Gathered::of_document(source, Which::All)?;
         let mut listed: BTreeMap<u32, BTreeMap<usize, bool>> = BTreeMap::new();
         for item in items.iter().filter(|item| item.owner.is_none()) {
             let page = listed.entry(item.page).or_default();

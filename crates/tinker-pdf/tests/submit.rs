@@ -7,10 +7,12 @@ use tinker_pdf::form_actions::{
     import_data, submission, ActionTarget, Applied, FilePath, NamedFile, Performed, Sender,
     Submission, SubmitError, SubmitForm, SubmitFormat, SubmitMethod,
 };
-use tinker_pdf::form_data::FormDataError;
+use tinker_pdf::form_data::{
+    import_annotations, read_fdf_annotations, AnnotationImport, FormDataError, ImportOutcome,
+};
 use tinker_pdf::{
-    Action, Document, DocumentEditor, Field, FieldValue, FillError, ObjRef, Object, PdfString,
-    WriteMode, WriteOptions,
+    annotate, Action, Document, DocumentEditor, Field, FieldValue, FillError, ObjRef, Object,
+    PdfString, WriteMode, WriteOptions,
 };
 
 mod render_support;
@@ -55,12 +57,19 @@ const CHOSEN: (&str, &[u8]) = ("C:\\docs\\my \"cv\".txt", b"--\r\n\0a file\xff")
 
 /// A form with a field of every kind, and after its objects those of `more`, from number 40.
 fn form(more: &[String]) -> Vec<u8> {
+    form_on(&[String::new()], more)
+}
+
+/// [`form`] on as many pages as `annotations` has lists of what else is on each. Any but the first
+/// are the last objects.
+fn form_on(annotations: &[String], more: &[String]) -> Vec<u8> {
     let look = |state: &str| format!("/AP << /N << /Off 30 0 R /{state} 30 0 R >> >>");
     let mut objects: Vec<Vec<u8>> = [
         "<< /Type /Catalog /Pages 2 0 R /AcroForm << /DA (/Helv 0 Tf 0 g) /Fields \
          [5 0 R 10 0 R 11 0 R 12 0 R 13 0 R 16 0 R 17 0 R 18 0 R 19 0 R 20 0 R 21 0 R 22 0 R] >> >>",
-        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [6 0 R 20 0 R] >>",
+        // The pages, and the first of them.
+        "null",
+        "null",
         "null",
         // The group, and what is in it.
         "<< /T (person) /FT /Tx /Kids [6 0 R 7 0 R 8 0 R 9 0 R] >>",
@@ -109,6 +118,21 @@ fn form(more: &[String]) -> Vec<u8> {
     objects.push(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Of 3 0 R >>".to_vec());
     objects.resize(39, b"null".to_vec());
     objects.extend(more.iter().map(|object| object.clone().into_bytes()));
+    let page = |list: String| {
+        let page = "/Type /Page /Parent 2 0 R /MediaBox [0 0 200 200]";
+        format!("<< {page} /Annots [{list}] >>").into_bytes()
+    };
+    let mut kids = "3 0 R".to_owned();
+    for (at, list) in annotations.iter().enumerate() {
+        if at == 0 {
+            objects[2] = page(format!("6 0 R 20 0 R{list}"));
+        } else {
+            objects.push(page(list.clone()));
+            kids += &format!(" {} 0 R", objects.len());
+        }
+    }
+    let count = annotations.len();
+    objects[1] = format!("<< /Type /Pages /Kids [{kids}] /Count {count} >>").into_bytes();
     identified(&raw_pdf(&objects))
 }
 
@@ -311,8 +335,30 @@ fn fdf(
     whole: Option<&[u8]>,
     update: Option<&[u8]>,
 ) -> Vec<u8> {
-    let mut objects: Vec<Vec<u8>> = Vec::new();
-    let mut is_newer = false;
+    fdf_with(&[], sent, contents, file, whole, update)
+}
+
+/// [`fdf`] with annotations (flags 8 and 11), which are the first of its objects, and what they
+/// are drawn with after them.
+fn fdf_with(
+    marks: &[String],
+    sent: &[(&'static str, Has)],
+    contents: Option<&[u8]>,
+    file: &str,
+    whole: Option<&[u8]>,
+    update: Option<&[u8]>,
+) -> Vec<u8> {
+    let mut objects: Vec<Vec<u8>> = marks.iter().map(|it| it.clone().into_bytes()).collect();
+    let mut is_newer = !marks.is_empty();
+    let annotations = marks
+        .iter()
+        .zip(2..)
+        .filter(|(it, _)| it.contains("/Annot/"));
+    let annotations = annotations.map(|(_, number)| format!(" {number} 0 R"));
+    let annotations = match annotations.collect::<String>() {
+        none if none.is_empty() => none,
+        list => format!(" /Annots [{list} ]"),
+    };
     let stream = |entries: &str, data: &[u8]| {
         let head = format!("<< {entries} /Length {} >>\nstream\n", data.len());
         [head.as_bytes(), data, b"\nendstream"].concat()
@@ -401,7 +447,7 @@ fn fdf(
         false => "",
     };
     let catalogue =
-        format!("<< {version}/FDF << /Fields [{fields} ]{file}{update} /ID [(one) <00FF>] >> >>");
+        format!("<< {version}/FDF << /Fields [{fields} ]{annotations}{file}{update} /ID [(one) <00FF>] >> >>");
     objects.insert(0, catalogue.into_bytes());
 
     let mut out = b"%FDF-1.2\n%\xe2\xe3\xcf\xd3\n".to_vec();
@@ -578,6 +624,155 @@ fn payloads_equal_their_computation() {
     assert_eq!(seen, [1024, 512, 80, 88, 88, 256]);
 }
 
+/// An annotation that the pages of a form have.
+struct Mark {
+    /// Its page, from 0.
+    page: usize,
+    kind: &'static str,
+    /// Who made it, and what it is called, where it says so.
+    by: &'static str,
+    name: &'static str,
+    /// Which of them it answers, and whether it is in the group of that.
+    to: Option<(usize, bool)>,
+    /// Which of them is its window, or has it for one.
+    window: Option<usize>,
+}
+
+const GRACE: &str = "Grace H\u{f6}pper";
+
+/// The annotations that two users and somebody else have put on the pages of a form.
+const MARKS: [Mark; 14] = [
+    mark(0, "Text", "Ada", "note").with_window(1),
+    mark(0, "Popup", GRACE, "").with_window(0),
+    mark(0, "Text", GRACE, "reply").answering(0, false),
+    // What a subordinate says of its user "shall be ignored" (12.5.6.2).
+    mark(0, "Highlight", GRACE, "mark"),
+    mark(0, "Ink", "Ada", "").answering(3, true),
+    mark(0, "Caret", GRACE, "caret").answering(0, true),
+    mark(0, "Square", "", "").answering(5, true),
+    mark(0, "Text", "Ada", "").answering(2, false),
+    // No markup annotations, whoever made them (Table 169), and a window of nothing.
+    mark(0, "Link", "Ada", ""),
+    mark(1, "Watermark", "Ada", ""),
+    mark(1, "Popup", "Ada", ""),
+    mark(1, "Stamp", "Ada", ""),
+    mark(1, "Circle", "", ""),
+    mark(1, "FreeText", "ada", ""),
+];
+
+const fn mark(page: usize, kind: &'static str, by: &'static str, name: &'static str) -> Mark {
+    Mark {
+        page,
+        kind,
+        by,
+        name,
+        to: None,
+        window: None,
+    }
+}
+
+impl Mark {
+    const fn answering(self, to: usize, in_group: bool) -> Mark {
+        Mark {
+            to: Some((to, in_group)),
+            ..self
+        }
+    }
+
+    const fn with_window(self, window: usize) -> Mark {
+        Mark {
+            window: Some(window),
+            ..self
+        }
+    }
+
+    /// Whether it goes along where the annotations of `user` are asked for, or all of them.
+    fn is_sent(&self, user: Option<&str>) -> bool {
+        if self.kind == "Popup" {
+            return self.window.is_some_and(|of| MARKS[of].is_sent(user));
+        }
+        let mut primary = self;
+        while let Some((above, true)) = primary.to {
+            primary = &MARKS[above];
+        }
+        let is_markup = !["Link", "Watermark"].contains(&self.kind);
+        is_markup && user.is_none_or(|user| primary.by == user)
+    }
+
+    /// Its dictionary, but for what a file says in another way than a document. `at` has the
+    /// number of the object that each of them is, and of the look of a stamp.
+    fn says(&self, at: &dyn Fn(usize) -> usize) -> String {
+        let mut says = format!("/Type /Annot/Subtype /{}/Rect [0 0 9 9]", self.kind);
+        for (key, text) in [("T", self.by), ("NM", self.name)] {
+            if !text.is_empty() {
+                says += &format!("/{key} {}", string(text));
+            }
+        }
+        if let Some(window) = self.window {
+            let key = if self.kind == "Popup" {
+                "Parent"
+            } else {
+                "Popup"
+            };
+            says += &format!("/{key} {} 0 R", at(window));
+        }
+        if self.to.is_some_and(|(_, in_group)| in_group) {
+            says += "/RT /Group";
+        }
+        if self.kind == "Stamp" {
+            says += &format!("/AP <</N {} 0 R>>", at(MARKS.len()));
+        }
+        says
+    }
+}
+
+/// [`MARKS`] as the objects of a document from the number `first` on, and what lists those of each
+/// of its pages.
+fn marks_from(first: usize) -> (Vec<String>, [String; 2]) {
+    let at = |mark: usize| {
+        if mark == MARKS.len() {
+            30
+        } else {
+            first + mark
+        }
+    };
+    let mut lists = [const { String::new() }; 2];
+    let marks = MARKS.iter().enumerate().map(|(place, mark)| {
+        lists[mark.page] += &format!(" {} 0 R", first + place);
+        let answers = mark
+            .to
+            .map_or(String::new(), |(to, _)| format!("/IRT {} 0 R", first + to));
+        format!("<<{}{answers}>>", mark.says(&at))
+    });
+    (marks.collect(), lists)
+}
+
+/// The objects that a file has of [`MARKS`], which are its first: those that go along of `user`,
+/// or of all, with the numbers of their pages and the names of what they answer.
+fn marks_of(user: Option<&str>) -> Vec<String> {
+    let sent: Vec<usize> = (0..MARKS.len())
+        .filter(|at| MARKS[*at].is_sent(user))
+        .collect();
+    // The look comes after them all.
+    let at = |mark: usize| 2 + sent.iter().position(|it| *it == mark).unwrap_or(sent.len());
+    let mut objects = Vec::new();
+    for mark in sent.iter().map(|at| &MARKS[*at]) {
+        let answers = mark.to.map_or(String::new(), |(to, _)| {
+            format!("/IRT {}", string(MARKS[to].name))
+        });
+        objects.push(format!(
+            "<<{}/Page {}{answers}>>",
+            mark.says(&at),
+            mark.page
+        ));
+    }
+    if sent.iter().any(|at| MARKS[*at].kind == "Stamp") {
+        let look = "<</Type /XObject/Subtype /Form/BBox [0 0 9 9]/Length 0>>\nstream\n\nendstream";
+        objects.push(look.to_owned());
+    }
+    objects
+}
+
 /// An action that has these flags and lists these fields.
 fn asked(flags: u32, list: &str) -> String {
     format!("<< /S /SubmitForm /F (https://example.org/form) {list} /Flags {flags} >>")
@@ -593,8 +788,11 @@ fn every_flag_shapes_the_payload() {
     const COORDINATES: u32 = 1 << 4;
     const XFDF: u32 = 1 << 5;
     const UPDATES: u32 = 1 << 6;
-    const ANNOTATIONS: u32 = 1 << 7 | 1 << 10;
+    const ALL: u32 = 1 << 7;
+    const PDF: u32 = 1 << 8;
     const DATES: u32 = 1 << 9;
+    const OWN: u32 = 1 << 10;
+    const ANNOTATIONS: u32 = ALL | OWN;
 
     // 5: where the button was pressed, from the upper left corner of its rectangle, which is
     // [100 100 150 120], under the mapping name of its field.
@@ -649,7 +847,7 @@ fn every_flag_shapes_the_payload() {
     }
 
     // 7: the update that has what has changed since the document was opened, which makes the
-    // form of it that is filled in. 8 and 11: the markup annotations, of which it has none.
+    // form of it that is filled in. 8 and 11 ask for nothing of a document that has none.
     let actions = [
         asked(UPDATES | ANNOTATIONS, list),
         asked(0, list),
@@ -682,6 +880,84 @@ fn every_flag_shapes_the_payload() {
     let now = fields.iter().find(|field| field.name == "person.none");
     let now = now.map(|field| &field.value);
     assert_eq!(now, Some(&FieldValue::Text("now".to_owned())));
+
+    // 8: the markup annotations of the document, each with its window, and by itself or with 11
+    // those that the user made who sends them. 11 says nothing without 8, nor either of them
+    // where the data are not in FDF.
+    let actions = [
+        asked(ALL, list),
+        asked(ANNOTATIONS, list),
+        asked(OWN, list),
+        asked(HTML | ANNOTATIONS, list),
+        asked(XFDF | ANNOTATIONS, list),
+        asked(PDF | ANNOTATIONS, list),
+    ];
+    let (marks, lists) = marks_from(40 + actions.len());
+    let objects = [&actions[..], &marks].concat();
+    let file = form_on(&lists, &objects);
+    let document = Document::open(file.clone()).expect("the form opens");
+    let editor = document.editor();
+    for user in [None, Some("Ada"), Some(GRACE), Some("Eve")] {
+        let sender = Sender {
+            user,
+            ..Sender::default()
+        };
+        let with = |marks: &[String]| fdf_with(marks, &ticked, None, "", None, None);
+        for (at, expected) in [
+            (0, Ok(with(&marks_of(None)))),
+            (
+                1,
+                user.map(|user| with(&marks_of(Some(user))))
+                    .ok_or(SubmitError::Flag(11)),
+            ),
+            (2, Ok(with(&[]))),
+            (3, Ok(b"agree=Yes".to_vec())),
+            (4, Ok(xfdf(&ticked, None))),
+            (5, Ok(file.clone())),
+        ] {
+            let said = submission(&editor, &action(&document, 40 + at), &sender);
+            let said = said.map(|said| said.body);
+            let text = |it: &Result<Vec<u8>, SubmitError>| match it {
+                Ok(body) => String::from_utf8_lossy(body).into_owned(),
+                Err(error) => error.to_string(),
+            };
+            let (said_text, expected_text) = (text(&said), text(&expected));
+            assert!(
+                said == expected,
+                "{at} by {user:?}:\n{said_text}\n---\n{expected_text}"
+            );
+
+            // Whoever gets them has the annotations then, on a copy without any.
+            let Some(body) = said.ok().filter(|_| at < 2) else {
+                continue;
+            };
+            let data = read_fdf_annotations(&body).expect("the annotations are read");
+            let blank = form_on(&[String::new(), String::new()], &[]);
+            let mut copy = Document::open(blank).expect("the form opens").editor();
+            let told = import_annotations(&mut copy, &data, &AnnotationImport::default());
+            let told = told.expect("they are imported");
+            assert!(told.iter().all(|it| it.outcome == ImportOutcome::Added));
+            let user = user.filter(|_| at == 1);
+            for page in 0..2 {
+                let has = annotate::on_page(&copy, page)
+                    .expect("the page")
+                    .annotations;
+                let has = has.into_iter().filter(|it| it.kind.as_name() != "Widget");
+                let has: Vec<_> = has
+                    .map(|it| (it.kind.as_name().to_owned(), it.title.unwrap_or_default()))
+                    .collect();
+                let on_page = MARKS.iter().filter(|it| it.page == page as usize);
+                let sent = on_page.filter(|it| it.is_sent(user));
+                // A window has no text of its own but what its parent has.
+                let by = |it: &Mark| match (it.kind, it.window) {
+                    ("Popup", Some(of)) => MARKS[of].by,
+                    _ => it.by,
+                };
+                let sent = sent.map(|it| (it.kind.to_owned(), by(it).to_owned()));
+                assert_eq!(has, sent.collect::<Vec<_>>(), "{at} by {user:?}");
+            }
+        }
+    }
 
     // 10: what a script of the field takes for a date, as 7.9.4 has it.
     let dates = [
@@ -750,6 +1026,46 @@ fn every_flag_shapes_the_payload() {
         };
         assert!(said == expected, "{at}: {}", String::from_utf8_lossy(&said));
     }
+}
+
+/// The look of a button and an annotation may reach one object. It is in the file once, and says
+/// there what it does of a page by its number, as the annotation's is to (Table 251).
+#[test]
+fn what_an_annotation_shares_with_a_button_is_said_in_words_of_the_file() {
+    let widget = "/T (send) /FT /Btn /Ff 65536 /Subtype /Widget /Rect [0 0 9 9]";
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [5 0 R] >> >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Annots [5 0 R 6 0 R] >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] >>".to_owned(),
+        format!("<< {widget} /AP << /N 7 0 R >> >>"),
+        "<< /Type /Annot /Subtype /Stamp /Rect [0 0 9 9] /A 8 0 R >>".to_owned(),
+        String::new(),
+        "<< /S /GoTo /D [4 0 R /Fit] >>".to_owned(),
+        asked(1 << 7, "/Fields [(send)]"),
+    ];
+    let mut objects = objects.map(String::into_bytes);
+    objects[6] = raw_stream("/Subtype /Form /BBox [0 0 9 9] /Also 8 0 R", b"");
+    let document = Document::open(identified(&raw_pdf(&objects))).expect("the form opens");
+    let said = submission(
+        &document.editor(),
+        &action(&document, 9),
+        &Sender::default(),
+    );
+    let body = said.expect("a payload").body;
+    let body = String::from_utf8_lossy(&body);
+    assert!(
+        body.contains("/Subtype /Stamp/Rect [0 0 9 9]/A 3 0 R/Page 0>>"),
+        "{body}"
+    );
+    assert!(
+        body.contains("3 0 obj\n<</S /GoTo/D [1 /Fit]>>\n"),
+        "{body}"
+    );
+    assert!(
+        body.contains("/BBox [0 0 9 9]/Also 3 0 R/Length 0>>"),
+        "{body}"
+    );
 }
 
 /// What is asked for is made whole or not at all: an action that says no URL, a file that is

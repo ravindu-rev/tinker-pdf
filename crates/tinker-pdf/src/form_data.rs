@@ -89,6 +89,7 @@ pub use annotations::{
     AnnotationImport, AnnotationRefusal, ExchangedAnnotation, ExportedAnnotations, ImportOutcome,
     ImportedAnnotation, KnownAnnotations, RefusedAnnotation,
 };
+pub(crate) use annotations::{has_markup, write_markup};
 use tinker_pdf_cos::{
     decode_text_string, encode_text_string, limits, CosDocument, DocumentEditor, Field, FieldKind,
     FieldValue, FillError, FillRejection, Given, Name, Object, OpenError, PdfString, Resolve,

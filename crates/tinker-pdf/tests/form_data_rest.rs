@@ -970,7 +970,7 @@ fn what_is_submitted_goes_into_another_copy() {
     let sender = Sender {
         file: Some("a form.pdf"),
         read: Some(&read),
-        pressed: None,
+        ..Sender::default()
     };
     let sent = submission(&editor, &action, &sender).expect("a payload");
     let file = FdfFile::read(&sent.body).expect("it reads");

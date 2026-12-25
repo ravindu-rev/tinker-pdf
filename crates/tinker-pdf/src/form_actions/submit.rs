@@ -3,7 +3,6 @@
 //!
 //! Feature documentation: `docs/features/forms.md`, which has it flag by flag.
 
-use std::collections::HashSet;
 use std::fmt;
 
 use tinker_pdf_cos::dest::{
@@ -18,11 +17,11 @@ use tinker_pdf_cos::{
 };
 
 use super::html::{self, Content, Entry};
+use crate::field_flags;
 use crate::form_data::{
-    value_cost, write_names, write_string, Beside, FieldData, FormData, FormDataError,
-    MAX_FORM_DATA_BYTES,
+    has_markup, value_cost, write_markup, write_names, write_string, Beside, FieldData, FormData,
+    FormDataError, MAX_FORM_DATA_BYTES,
 };
-use crate::{field_flags, AnnotationKind};
 
 /// What gives the contents of the file at a path, and nothing where there is none to be read.
 pub type ReadFile<'a> = &'a dyn Fn(&str) -> Option<Vec<u8>>;
@@ -39,6 +38,10 @@ pub struct Sender<'a> {
     /// The widget whose click set the action off, and where in it the click was: across and up
     /// its page, as its rectangle is. Of an action that none did there is nothing to say.
     pub pressed: Option<(ObjRef, f64, f64)>,
+    /// What the server calls the user who sends the data. The markup annotations whose `/T` is
+    /// this name (Table 170) are the user's, and an action may ask for those alone (Table 237,
+    /// flag 11). An empty name is none.
+    pub user: Option<&'a str>,
 }
 
 impl fmt::Debug for Sender<'_> {
@@ -47,6 +50,7 @@ impl fmt::Debug for Sender<'_> {
             .field("file", &self.file)
             .field("read", &self.read.is_some())
             .field("pressed", &self.pressed)
+            .field("user", &self.user)
             .finish()
     }
 }
@@ -87,7 +91,9 @@ pub enum SubmitError {
     DocumentUnread,
     /// The document goes along, and may not be written.
     Save(SaveRefusal),
-    /// What the flag at this position asks for (Table 237, counted from 1) is not made.
+    /// What the flag at this position asks for (Table 237, counted from 1) is not to be told of
+    /// the document: 11, the markup annotations that the user made, where it has any and
+    /// [`Sender::user`] does not say who that is.
     Flag(u32),
 }
 
@@ -101,6 +107,9 @@ impl fmt::Display for SubmitError {
             SubmitError::Data(error) => write!(f, "{error}"),
             SubmitError::DocumentUnread => f.write_str("the document cannot be read whole"),
             SubmitError::Save(refusal) => write!(f, "{refusal}"),
+            SubmitError::Flag(11) => f.write_str(
+                "flag 11 of the action asks for the annotations of the user, who is not known",
+            ),
             SubmitError::Flag(position) => {
                 write!(
                     f,
@@ -118,7 +127,9 @@ impl std::error::Error for SubmitError {}
 ///
 /// A field with no value is sent where the action says so, by its name alone. The value of a
 /// push button is its appearance, which FDF alone can carry, and it is sent where the action
-/// lists fields; what signs a document is no value here, and goes with the document.
+/// lists fields; what signs a document is no value here, and goes with the document. The markup
+/// annotations that it may ask for go along in FDF as
+/// [`export_annotations`](crate::form_data::export_annotations) takes them out of the document.
 ///
 /// ```
 /// # use tinker_pdf::{Document, DocumentBuilder, NewField, NewFieldKind, Rect};
@@ -153,9 +164,6 @@ pub fn submission(
 ) -> Result<Submission, SubmitError> {
     let url = action.url.as_deref().filter(|url| !url.is_empty());
     let url = url.ok_or(SubmitError::NoUrl)?;
-    if let Some(position) = refused(editor, action) {
-        return Err(SubmitError::Flag(position));
-    }
     // All of the document, whatever the action says of its fields.
     if let SubmitFormat::Pdf { method } = action.format {
         let sent = posted(url, "application/pdf", document_of(editor)?);
@@ -202,42 +210,6 @@ fn posted(url: &str, content_type: &str, body: Vec<u8>) -> Submission {
         body,
         missing: Vec::new(),
     }
-}
-
-/// The flag of `action` that asks for what is not made of the document in `editor`.
-fn refused(editor: &DocumentEditor, action: &SubmitForm) -> Option<u32> {
-    let SubmitFormat::Fdf { annotations, .. } = action.format else {
-        return None;
-    };
-    let is_asked = annotations != SentAnnotations::None;
-    (is_asked && has_markup(editor)).then_some(8)
-}
-
-/// Whether a page of the document has a markup annotation (12.5.6.2).
-fn has_markup(editor: &DocumentEditor) -> bool {
-    let (annots, subtype) = (editor.intern(b"Annots"), editor.intern(b"Subtype"));
-    let is_markup = |annotation: &Object| {
-        let annotation = Resolve::resolve(editor, annotation);
-        let kind = annotation
-            .as_dict()
-            .map(|dict| Resolve::resolve_key(editor, dict, subtype));
-        let kind = kind.and_then(|kind| editor.document().name_bytes(kind.as_name()?));
-        kind.is_some_and(|kind| AnnotationKind::from_name(&kind).is_markup())
-    };
-    // Any number of pages may have one list, and any number of places in the tree one page.
-    let mut read = HashSet::new();
-    editor.page_refs().into_iter().any(|page| {
-        if !read.insert(page) {
-            return false;
-        }
-        let page = Resolve::get(editor, page).ok();
-        let Some(page) = page.as_ref().and_then(|page| page.as_dict()) else {
-            return false;
-        };
-        let is_known = page.get_ref(annots).is_some_and(|list| !read.insert(list));
-        let list = Resolve::resolve_key(editor, page, annots);
-        !is_known && list.as_array().unwrap_or_default().iter().any(is_markup)
-    })
 }
 
 // ---- the fields ----------------------------------------------------------
@@ -442,8 +414,18 @@ fn as_fdf(
     action: &SubmitForm,
     sender: &Sender<'_>,
 ) -> Result<Vec<u8>, SubmitError> {
+    let (updates, annotations, file) = match action.format {
+        SubmitFormat::Fdf {
+            updates,
+            annotations,
+            file,
+        } => (updates, annotations, file),
+        _ => <_>::default(),
+    };
     let mut data = FormData::default();
     let mut beside = Beside::default();
+    // First, since they say in words of the file what the look of a button may reach as well.
+    add_markup(editor, annotations, sender, &mut beside)?;
     for Sent { field, value } in sent {
         let mut value = value.clone();
         let entry = match &mut value {
@@ -465,10 +447,6 @@ fn as_fdf(
         data.fields.push(FieldData { name, value });
     }
 
-    let (updates, file) = match action.format {
-        SubmitFormat::Fdf { updates, file, .. } => (updates, file),
-        _ => (false, SentFile::default()),
-    };
     match file {
         SentFile::Unsaid => {}
         // As it was opened: what has changed since is an update to it.
@@ -518,6 +496,29 @@ fn as_fdf(
         }
     }
     Ok(data.to_fdf_with(beside))
+}
+
+/// Puts into `beside` those markup annotations of the document that are `asked` for.
+fn add_markup(
+    editor: &DocumentEditor,
+    asked: SentAnnotations,
+    sender: &Sender<'_>,
+    beside: &mut Beside,
+) -> Result<(), SubmitError> {
+    let by = match asked {
+        SentAnnotations::None => return Ok(()),
+        SentAnnotations::All => None,
+        SentAnnotations::Own => {
+            let user = sender.user.filter(|user| !user.is_empty());
+            if user.is_none() {
+                // Whose any of them is, nobody says.
+                let is_any = has_markup(editor).map_err(SubmitError::Data)?;
+                return (!is_any).then_some(()).ok_or(SubmitError::Flag(11));
+            }
+            user
+        }
+    };
+    write_markup(editor, by, beside).map_err(SubmitError::Data)
 }
 
 /// The value of a field for a file (12.7.4.3): a specification of the file at `path`, with
@@ -674,10 +675,11 @@ mod tests {
         }
     }
 
-    /// What a flag asks for that is not made is named by its position, and is no hindrance
-    /// where the format has no such thing or the document none of it.
+    /// Whose annotations flag 11 asks for the program has to say, as the server calls that user;
+    /// where it does not, the flag is named, unless the format has no such thing or the document
+    /// none of it. The name is a text, however it is written down.
     #[test]
-    fn markup_annotations_are_refused_by_their_flag() {
+    fn whose_annotations_are_asked_for_is_to_be_said() {
         let page = |annotations: &str| {
             let file = format!(
                 "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
@@ -689,30 +691,52 @@ mod tests {
             let document = Document::open(file.into_bytes()).expect("the document opens");
             document.editor()
         };
-        let link = "<< /Subtype /Link /Rect [0 0 9 9] >>";
+        let link = "<< /Subtype /Link /T (Ad\\350le) /Rect [0 0 9 9] >>";
         let plain = page(link);
-        let marked = page(&format!("{link} << /Subtype 5 0 R /Rect [0 0 9 9] >>"));
+        let marked = page(&format!(
+            "{link} << /Subtype 5 0 R /T (Ad\\350le) /Rect [0 0 9 9] >> \
+             << /Subtype /Ink /T <FEFF0041006400E8006C0065> /Rect [0 0 9 9] >> \
+             << /Subtype /Caret /T () /Rect [0 0 9 9] >>"
+        ));
         let fdf = |annotations| SubmitFormat::Fdf {
             updates: true,
             annotations,
             file: SentFile::Named,
         };
         let method = SubmitMethod::Post;
-        for (editor, format, position) in [
-            (&marked, SubmitFormat::Pdf { method }, None),
-            (&marked, SubmitFormat::Xfdf, None),
-            (&marked, fdf(SentAnnotations::None), None),
-            (&marked, fdf(SentAnnotations::All), Some(8)),
-            (&marked, fdf(SentAnnotations::Own), Some(8)),
-            (&plain, fdf(SentAnnotations::All), None),
+        let (all, own) = (fdf(SentAnnotations::All), fdf(SentAnnotations::Own));
+        for (editor, format, user, sent) in [
+            (&marked, SubmitFormat::Pdf { method }, None, Ok(0)),
+            (&marked, SubmitFormat::Xfdf, None, Ok(0)),
+            (&marked, fdf(SentAnnotations::None), None, Ok(0)),
+            (&marked, all, None, Ok(3)),
+            (&marked, all, Some("Ad\u{e8}le"), Ok(3)),
+            (&marked, own, Some("Ad\u{e8}le"), Ok(2)),
+            (&marked, own, Some("ad\u{e8}le"), Ok(0)),
+            (&marked, own, None, Err(SubmitError::Flag(11))),
+            (&marked, own, Some(""), Err(SubmitError::Flag(11))),
+            (&plain, all, None, Ok(0)),
+            (&plain, own, None, Ok(0)),
         ] {
             let action = SubmitForm {
                 url: Some("https://example.org/".to_owned()),
                 format,
                 ..SubmitForm::default()
             };
-            let said = submission(editor, &action, &Sender::default());
-            assert_eq!(said.err(), position.map(SubmitError::Flag), "{format:?}");
+            let sender = Sender {
+                user,
+                ..Sender::default()
+            };
+            let said = submission(editor, &action, &sender);
+            let count = |said: Submission| {
+                let read = crate::form_data::read_fdf_annotations(&said.body);
+                read.map_or(0, |annotations| annotations.len())
+            };
+            assert_eq!(said.map(count), sent, "{format:?} by {user:?}");
         }
+        assert_eq!(
+            SubmitError::Flag(11).to_string(),
+            "flag 11 of the action asks for the annotations of the user, who is not known"
+        );
     }
 }

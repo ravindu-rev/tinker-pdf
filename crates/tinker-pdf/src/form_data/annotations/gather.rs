@@ -8,7 +8,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use tinker_pdf_cos::resolve::Looked;
-use tinker_pdf_cos::{answers, encode_text_string, Dict, ObjRef, Object, PdfString, Resolve};
+use tinker_pdf_cos::{
+    answers, encode_text_string, Answer, Dict, ObjRef, Object, PdfString, Resolve,
+};
 
 use super::names::Names;
 use super::source::{page_of, Source};
@@ -63,6 +65,16 @@ impl Item {
             (None, held) => held.as_ref()?.as_dict().map(read),
         }
     }
+}
+
+/// Which annotations of a document go along, of those that a file may have.
+#[derive(Clone, Copy)]
+pub(super) enum Which<'w> {
+    All,
+    /// Those at the places that this has for a page.
+    At(&'w BTreeMap<u32, Vec<usize>>),
+    /// Its markup annotations (12.5.6.2), or those of them that the user of this name made.
+    Markup(Option<&'w str>),
 }
 
 /// The annotations of a document or of a file that go along, in the order of its lists, and
@@ -122,24 +134,27 @@ struct Window {
 }
 
 impl Gathered {
-    /// Those of the document that `source` is, or of them the ones at the places that `which` has
-    /// for a page.
+    /// Those of the document that `source` is that `which` means.
     pub(super) fn of_document(
         source: &mut Source<'_>,
-        which: Option<&BTreeMap<u32, Vec<usize>>>,
+        which: Which<'_>,
     ) -> Result<Gathered, FormDataError> {
         let pages = source.editor.page_refs();
         let mut gathered = Gathered::default();
-        if let Some(which) = which {
-            for (page, places) in which {
+        if let Which::At(places) = which {
+            for (page, places) in places {
                 let asked = places.iter().copied().collect();
                 let reference = pages.get(*page as usize).copied();
                 gathered.take_page(source, *page, reference, Some(&asked))?;
             }
-        } else {
-            for (page, reference) in (0..=u32::MAX).zip(pages) {
-                gathered.take_page(source, page, Some(reference), None)?;
-            }
+            return Ok(gathered);
+        }
+        for (page, reference) in (0..=u32::MAX).zip(pages) {
+            let asked = match which {
+                Which::Markup(by) => Some(markup_of(source, reference, by)?),
+                _ => None,
+            };
+            gathered.take_page(source, page, Some(reference), asked.as_ref())?;
         }
         Ok(gathered)
     }
@@ -353,6 +368,72 @@ impl Gathered {
         });
         Ok(())
     }
+}
+
+/// Where `page` lists its markup annotations, or those of them that the user called `by` made.
+/// Who that is their `/T` says (Table 170), and for all of a group the one of its primary: what
+/// a subordinate has there "shall be ignored" (12.5.6.2).
+fn markup_of(
+    source: &mut Source<'_>,
+    page: ObjRef,
+    by: Option<&str>,
+) -> Result<BTreeSet<usize>, FormDataError> {
+    let doc = source.doc();
+    let annots = Annots::of(doc, page);
+    let entries = annots.entries();
+    source.pay(entries.len().saturating_mul(LISTED))?;
+    let is_markup = |entry: &Object| {
+        let annotation = Looked::at(doc, entry);
+        let kind = annotation.as_dict().map(|dict| kind_of(doc, dict));
+        kind.is_some_and(|kind| kind.is_markup())
+    };
+    let markup = entries.iter().enumerate();
+    let markup = markup.filter(|(_, entry)| is_markup(entry));
+    let mut markup: BTreeSet<usize> = markup.map(|(place, _)| place).collect();
+    if let Some(by) = by {
+        let primaries = primaries(&answers(doc, entries));
+        let mut is_by: HashMap<usize, bool> = HashMap::new();
+        markup.retain(|place| {
+            let primary = primaries.get(*place).copied().unwrap_or(*place);
+            *is_by.entry(primary).or_insert_with(|| {
+                let annotation = entries.get(primary).map(|entry| Looked::at(doc, entry));
+                let annotation = annotation.as_ref().and_then(|it| it.as_dict());
+                let user = annotation.and_then(|dict| source.budget().text(doc, dict, b"T"));
+                user.as_deref() == Some(by)
+            })
+        });
+    }
+    Ok(markup)
+}
+
+/// The primary of the group that each annotation of a list is in, or itself where it is in none,
+/// by what they answer.
+fn primaries(answers: &[Option<Answer>]) -> Vec<usize> {
+    let mut primaries: Vec<Option<usize>> = vec![None; answers.len()];
+    let mut way = Vec::new();
+    for start in 0..answers.len() {
+        let mut place = start;
+        // None is gone over again, and there is no ring of them ([`answers`]).
+        let primary = loop {
+            if let Some(known) = primaries.get(place).copied().flatten() {
+                break known;
+            }
+            way.push(place);
+            match answers.get(place).copied().flatten() {
+                Some(answer) if answer.in_group => place = answer.to,
+                _ => break place,
+            }
+        };
+        for place in way.drain(..) {
+            if let Some(slot) = primaries.get_mut(place) {
+                *slot = Some(primary);
+            }
+        }
+    }
+    let primaries = primaries.into_iter().enumerate();
+    primaries
+        .map(|(place, primary)| primary.unwrap_or(place))
+        .collect()
 }
 
 /// Has each of `items`, those of `list` that go along, name what it answers, and has that be

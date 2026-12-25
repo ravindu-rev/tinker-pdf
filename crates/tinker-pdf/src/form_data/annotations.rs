@@ -18,7 +18,7 @@ use tinker_pdf_cos::{
 };
 
 use self::delta::Delta;
-use self::gather::Gathered;
+use self::gather::{Gathered, Which};
 use self::source::Source;
 use self::write::Written;
 use super::{Beside, FormData, FormDataError, MAX_FORM_DATA_BYTES};
@@ -237,6 +237,7 @@ pub fn export_annotations(
     let mut delta = delta.transpose()?;
     let places = delta.as_ref().map(|it| it.places(which.places.as_ref()));
     let places = places.as_ref().or(which.places.as_ref());
+    let places = places.map_or(Which::All, Which::At);
     let called = (delta.as_mut()).map(|delta| std::mem::take(&mut delta.called));
     let called = called.unwrap_or_default();
     let (gathered, written) = write_annotations(editor, places, called, &mut beside)?;
@@ -260,18 +261,43 @@ pub fn export_annotations(
     })
 }
 
-/// Writes the annotations at `places` of the document that `editor` has, or all of them, into
-/// `beside`. Those that `called` has are called that there, by their pages and places.
+/// Writes the markup annotations (12.5.6.2) of the document that `editor` has into `beside`, as
+/// [`export_annotations`] takes them out of it, or those of them that the user called `by` made.
+pub(crate) fn write_markup(
+    editor: &DocumentEditor,
+    by: Option<&str>,
+    beside: &mut Beside,
+) -> Result<(), FormDataError> {
+    let before = beside.entries.len();
+    let (gathered, _) = write_annotations(editor, Which::Markup(by), HashMap::new(), beside)?;
+    if gathered.items.is_empty() {
+        // An empty list says what none does.
+        beside.entries.truncate(before);
+    }
+    Ok(())
+}
+
+/// Whether [`write_markup`] has anything to write of the document that `editor` has.
+pub(crate) fn has_markup(editor: &DocumentEditor) -> Result<bool, FormDataError> {
+    read_whole(editor, || {
+        let mut source = Source::document(editor);
+        let gathered = Gathered::of_document(&mut source, Which::Markup(None))?;
+        Ok(!gathered.items.is_empty())
+    })
+}
+
+/// Writes the annotations of the document that `editor` has which `which` means into `beside`.
+/// Those that `called` has are called that there, by their pages and places.
 fn write_annotations(
     editor: &DocumentEditor,
-    places: Option<&BTreeMap<u32, Vec<usize>>>,
+    which: Which<'_>,
     called: HashMap<(u32, usize), String>,
     beside: &mut Beside,
 ) -> Result<(Gathered, Written), FormDataError> {
     read_whole(editor, || {
         let mut source = Source::document(editor);
         source.called = called;
-        let gathered = Gathered::of_document(&mut source, places)?;
+        let gathered = Gathered::of_document(&mut source, which)?;
         let written = write::write(&mut source, &gathered, beside)?;
         Ok((gathered, written))
     })

@@ -6,6 +6,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 
+use tinker_pdf::form_actions::{
+    submission, Sender, SentAnnotations, SentFile, SubmitError, SubmitForm, SubmitFormat,
+};
 use tinker_pdf::form_data::{
     export_annotations, import_annotations, read_fdf, read_fdf_annotations, AnnotationData,
     AnnotationExport, AnnotationImport, AnnotationRefusal, ExportedAnnotations, FieldData,
@@ -1476,6 +1479,10 @@ fn a_locked_document_is_opened_first() {
         let refused = export_annotations(&locked.editor(), &which);
         assert_eq!(refused.map(|_| ()), Err(FormDataError::Locked));
     }
+    for user in [None, Some("Ada")] {
+        let refused = submitted(&locked.editor(), user);
+        assert_eq!(refused, Err(SubmitError::Data(FormDataError::Locked)));
+    }
     let data = exported(&plain.editor()).data;
     let mut editor = locked.editor();
     let refused = import_annotations(&mut editor, &data, &AnnotationImport::default());
@@ -1498,6 +1505,61 @@ fn a_locked_document_is_opened_first() {
     after.authenticate("one").expect("its password");
     let delta = delta().expect("it is open").data.to_fdf();
     assert_eq!(told_of(&delta), [(2, Some("New".to_owned()), None)]);
+}
+
+/// The form of the document that `editor` has, submitted with its markup annotations, or with
+/// those of them that `user` made (Table 237, flags 8 and 11).
+fn submitted(editor: &DocumentEditor, user: Option<&str>) -> Result<Vec<u8>, SubmitError> {
+    let action = SubmitForm {
+        url: Some("https://example.org/".to_owned()),
+        format: SubmitFormat::Fdf {
+            updates: false,
+            annotations: user.map_or(SentAnnotations::All, |_| SentAnnotations::Own),
+            file: SentFile::Unsaid,
+        },
+        ..SubmitForm::default()
+    };
+    let sender = Sender {
+        user,
+        ..Sender::default()
+    };
+    submission(editor, &action, &sender).map(|sent| sent.body)
+}
+
+/// What is submitted of the markup annotations of a document is what an export of them has, with
+/// all that they reach.
+#[test]
+fn a_submission_has_what_an_export_has() {
+    let document = open(&reviewed(false));
+    let editor = document.editor();
+    let on_page = |page: u32| {
+        let page = annotate::on_page(&editor, page).expect("the page");
+        page.annotations.into_iter().enumerate()
+    };
+    for user in [None, Some("Ada"), Some("Bob")] {
+        // Here no group has an annotation of another user than its primary.
+        let is_asked = |it: &Annotation| {
+            it.kind.is_markup() && (user.is_none() || it.title.as_deref() == user)
+        };
+        let places = (0..3).map(|page| {
+            let markup = on_page(page).filter(|(_, it)| is_asked(it));
+            (page, markup.map(|(place, _)| place).collect::<Vec<usize>>())
+        });
+        let which = AnnotationExport {
+            places: Some(places.collect()),
+            ..AnnotationExport::default()
+        };
+        let taken = export_annotations(&editor, &which).expect("they are taken out");
+        assert!(!taken.data.is_empty() && taken.data.len() < exported(&editor).data.len());
+        let sent = submitted(&editor, user).expect("a payload");
+        let read = |file: &[u8]| read_fdf_annotations(file).expect("it is read").to_fdf();
+        let (sent, taken) = (read(&sent), read(&taken.data.to_fdf()));
+        assert!(
+            sent == taken,
+            "{user:?}: {}",
+            String::from_utf8_lossy(&sent)
+        );
+    }
 }
 
 /// What the annotations of a file say, by their pages.

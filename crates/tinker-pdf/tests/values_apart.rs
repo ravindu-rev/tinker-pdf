@@ -24,7 +24,8 @@ use arriving_support::without_each_part;
 use render_support::{curvy_font, raw_pdf, raw_stream, SpotSpaces};
 use tinker_pdf::bookmarks::{self, GenerateOptions};
 use tinker_pdf::form_actions::{
-    import_data, import_file, submission, Sender, SubmitForm, SubmitFormat, SubmitMethod,
+    import_data, import_file, submission, Sender, SentAnnotations, SentFile, SubmitForm,
+    SubmitFormat, SubmitMethod,
 };
 use tinker_pdf::form_batch::{export, ExportFormat};
 use tinker_pdf::form_data::{
@@ -277,6 +278,11 @@ fn readings(document: &Document) -> Readings {
     let coordinates = false;
     for format in [
         SubmitFormat::default(),
+        SubmitFormat::Fdf {
+            updates: false,
+            annotations: SentAnnotations::Own,
+            file: SentFile::Named,
+        },
         SubmitFormat::Xfdf,
         SubmitFormat::Html {
             method,
@@ -289,10 +295,18 @@ fn readings(document: &Document) -> Readings {
             format,
             ..SubmitForm::default()
         };
-        let sent = submission(&document.editor(), &action, &Sender::default());
+        let sender = Sender {
+            user: Some("Ada"),
+            ..Sender::default()
+        };
+        let sent = submission(&document.editor(), &action, &sender);
         // An FDF file has the identifier of the document it is of, which its twin has not.
         let sent = sent.map(|sent| match form_data::read_fdf(&sent.body) {
-            Ok(data) => told(&data),
+            Ok(data) => {
+                let annotations = form_data::read_fdf_annotations(&sent.body);
+                let annotations = annotations.expect("the same file");
+                told(&(data, annotations.annotations().collect::<Vec<_>>()))
+            }
             Err(_) => String::from_utf8_lossy(&sent.body).into_owned(),
         });
         say("submission", told(&sent));

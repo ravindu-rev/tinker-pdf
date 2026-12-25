@@ -710,7 +710,8 @@ those that `--page` or `--pages` names.
 no file. `submission(editor, action, sender)` gives the URL, the method, the MIME type and
 the body, whole, of the form as the editor has it, and what the action lists that no field
 is. What the document does not say, a `Sender` does: where its file is, what the file at a
-path holds that a field has, and where the click was that set the action off.
+path holds that a field has, where the click was that set the action off, and what the server
+calls the user.
 
 Sent are the fields that the action's `FieldSelection` has, by their qualified names,
 without those whose flags say `NO_EXPORT` and those that have no name. One without a `/V` is
@@ -733,13 +734,20 @@ where the `Sender` gives its contents, and has no value in XFDF. In an HTML form
 file itself: the whole is then a `multipart/form-data` body, by POST
 (`payloads_equal_their_computation`).
 
-Three flags say what else goes along (`every_flag_shapes_the_payload`):
+Five flags say what else goes along (`every_flag_shapes_the_payload`):
 
 - Flag 5 adds to an HTML form where its widget was clicked, `name.x` and `name.y`, in whole
   units from the left of the widget's rectangle and down from its top. The name is the
   mapping name of the field, `/TM`, where it has one, and none where that is one space.
 - Flag 7 puts the incremental update into an FDF file, `/Differences`, that has all of what
   was changed since the document was opened, a signature among it.
+- Flag 8 puts the markup annotations of the document (12.5.6.2) into an FDF file, `/Annots`,
+  each with its window, as `export_annotations` takes them out of it: comments, drawings,
+  stamps, sounds and attached files, and no link, field or watermark. What a file cannot have
+  of one is left out, as *Exchanging annotations* says. With flag 11 they are only those that
+  the user made who sends them, whose `/T` is what the `Sender` calls that user, letter for
+  letter. All of a group is its primary's, whatever the others of it have there. A reply is its
+  author's, and names what it answers also where that does not go along.
 - Flag 10 writes a date as 7.9.4 does, `D:YYYYMMDDHHmmSS`, as much of it as is given. What a
   field holds is one where the script that formats it or watches over what is typed there
   takes it for one, by a call of `AFDate_Format`, `AFDate_Keystroke`, the `Ex` of either,
@@ -1264,7 +1272,7 @@ let bytes = editor.save(&WriteOptions::default());
 | A form whose fields are more than 2^28 bytes of text, exported | `ExportError::TooLarge` | any number of widgets may share one caption or one state, so a small file can ask for terabytes; part of a form is another form | [ruling 1](../rulings.md) |
 | A row with a value that its field refuses, or for a field the form has not | `FillRejection`, naming the field, for that row alone | a copy with part of its row is another's, and the other rows are not the worse for it | — |
 | A submission for an action that does not say where to, or of an HTML form whose field is for a file that the program does not give | `SubmitError::NoUrl`, `SubmitError::FileUnread` with the field and the path | what is asked for is made whole or not at all: a server takes what it gets for all that there is | — |
-| A submission with the markup annotations of the document, flag 8, where it has any | `SubmitError::Flag(8)` | a server that asked for them would take the payload for one that has them | [ROADMAP](../ROADMAP.md) AN-19 |
+| A submission with those markup annotations that the user made, flag 11, where the document has any and the `Sender` does not say who the user is | `SubmitError::Flag(11)` | the server would take what it gets for all that the user made, and nobody has said whose any of them is | 12.7.5.2 |
 | The places of a flat form whose page draws more lines, filled rectangles, other shapes or images than `MAX_TABLE_RULES` of each, or more paths than `MAX_VECTOR_BYTES` | `form_detect::DetectionWarning::TooMuchDrawn`; none is found on the page | part of a page's lines close in other boxes than all of them do | [design](../design/form-detection.md) |
 | The boxes of a flat form that lines make which divide the page more finely than millimetre paper | `form_detect::DetectionWarning::TooManySlots`; the page's other places are found | the slots of a net are the square of its lines, so a small file can ask for any number | [design](../design/form-detection.md) |
 | The characters of a value upright in a field that is made of a place on a form written down the page | they lie on their sides, and the value runs down the place | a field is made in Helvetica, which has no vertical writing, and a comb's cells run across its box (12.7.4.3) | [design](../design/form-detection.md) |
@@ -1443,12 +1451,14 @@ for every combination of the flags that say which fields are sent, how and with 
 over lists of fields by reference and by name; and holds the URL, the method, the type and
 each byte of what is sent to what the test computes of them by its own writers, with a file
 chosen in the form and without one. The flags that add to a payload are held to the same
-writers, and the update that one has makes the filled form of the file. Encodings and
-refusals have tests beside these. The units hold the escapes of an HTML form, the parts of
-one with a file, file specifications, dates by their patterns, and that what is copied into
-an FDF file is there once. Resets of every kind of field by lists of several shapes, and an
-import after one, leave what the test works out, in the form that is saved and opened again
-too, and what is sent of one copy makes the same of another.
+writers: the update that one has makes the filled form of the file, and the annotations that
+another has, of two users and of nobody, with windows, replies and groups, are had by a copy
+that they are put into. Encodings and refusals have tests beside these. The units hold the
+escapes of an HTML form, the parts of one with a file, file specifications, dates by their
+patterns, that what is copied into an FDF file is there once, and whose an annotation is.
+Resets of every kind of field by lists of several shapes, and an import after one, leave what
+the test works out, in the form that is saved and opened again too, and what is sent of one
+copy makes the same of another.
 
 `crates/tinker-pdf/tests/spelling.rs` checks a form of every type of field whose value is
 typed, or is not, with words planted in the values that a dictionary of two languages does
