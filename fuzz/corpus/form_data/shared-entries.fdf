@@ -1,0 +1,42 @@
+%FDF-1.2
+1 0 obj
+<< /FDF << /Fields [
+  << /T (name) /Ff 7 0 R /AA 2 0 R /RV 3 0 R >> << /T (notes) /SetFf 7 0 R /AA 2 0 R /RV 3 0 R >>
+  << /T (letter) /RV 3 0 R /V 3 0 R /AA 2 0 R /A 6 0 R >> << /T (size) /Opt 4 0 R /V 8 0 R >>
+  << /T (days) /Opt 4 0 R /V 4 0 R >> << /T (go) /AP << /N 5 0 R /R 5 0 R /D 5 0 R >> /A 6 0 R >>
+  << /T (name) /AA 2 0 R >> << /T (person) /AA 2 0 R /Kids [<< /T (born) /AA 2 0 R /A 6 0 R >>] >> ]
+  /F 9 0 R /EmbeddedFDFs [9 0 R 9 0 R 9 0 R] /JavaScript << /Doc [8 0 R 3 0 R 8 0 R 3 0 R] /Before 3 0 R >> >> >>
+endobj
+2 0 obj
+<< /E 6 0 R /X 6 0 R /D 6 0 R /U 6 0 R /Fo 6 0 R /Bl 6 0 R /K 6 0 R /F 6 0 R /V 6 0 R /C 6 0 R >>
+endobj
+3 0 obj
+<< /Length 70 >>
+stream
+<body xmlns="http://www.w3.org/1999/xhtml"><p>a <b>word</b></p></body>
+endstream
+endobj
+4 0 obj
+[8 0 R 8 0 R [8 0 R 8 0 R]]
+endobj
+5 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 10 10] /Resources << >> /Length 23 >>
+stream
+1 0 0 rg 0 0 10 10 re f
+endstream
+endobj
+6 0 obj
+<< /S /JavaScript /JS 3 0 R /Next 6 0 R >>
+endobj
+7 0 obj
+4096
+endobj
+8 0 obj
+(small)
+endobj
+9 0 obj
+<< /Type /Filespec /F (all.pdf) /EF << /F 3 0 R >> >>
+endobj
+trailer
+<< /Root 1 0 R >>
+%%EOF

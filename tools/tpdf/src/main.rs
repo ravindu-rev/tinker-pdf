@@ -594,7 +594,9 @@ writing options:
   --data FILE  with forms fill, what the fields are given: a .csv file, whose first
                line names them and each later one is a copy; a .json file, a list
                of objects, one for each copy, or the object of one; or an .fdf or
-               .xfdf file, which has one copy's
+               .xfdf file, which has one copy's. An .fdf file may say what the
+               fields are, look like and do too, and have scripts for the document:
+               fill in none that you do not know the source of
   --join       with forms fill and a .csv or .json file, one document of all the
                copies rather than a file for each. A field of any but the first
                has another name there, as --renaming says
@@ -1160,8 +1162,10 @@ row is a file, `<stem>-NNNN.pdf` by its number, in the directory that `--out` is
 with `--join` a copy among the others in one document. Where a row has nothing for a
 field, that is as the form has it. A row that names a field there is none of, or gives
 one what it does not take, is listed and nothing is written of it, nor of any other
-where they are to be joined. `forms reset` gives the fields the values they began with
-in the form, and none to those that began without.
+where they are to be joined. Of an .fdf file all that it says of the form is put into
+it, and what the form has no place for is listed, as is what the file says to whoever
+has sent the form. `forms reset` gives the fields the values they began with in the
+form, and none to those that began without.
 
 `clean` changes nothing that is drawn or read: it writes the content of every
 page, and of every stream the pages name, plainly, with every `q` given its

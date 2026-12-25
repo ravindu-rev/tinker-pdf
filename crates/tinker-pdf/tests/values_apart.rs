@@ -24,12 +24,12 @@ use arriving_support::without_each_part;
 use render_support::{curvy_font, raw_pdf, raw_stream, SpotSpaces};
 use tinker_pdf::bookmarks::{self, GenerateOptions};
 use tinker_pdf::form_actions::{
-    import_data, submission, Sender, SubmitForm, SubmitFormat, SubmitMethod,
+    import_data, import_file, submission, Sender, SubmitForm, SubmitFormat, SubmitMethod,
 };
 use tinker_pdf::form_batch::{export, ExportFormat};
 use tinker_pdf::form_data::{
-    self, export_annotations, import_annotations, AnnotationExport, AnnotationImport, FormData,
-    KnownAnnotations,
+    self, export_annotations, import_annotations, AnnotationExport, AnnotationImport, FdfFile,
+    FormData, KnownAnnotations,
 };
 use tinker_pdf::form_detect::create_fields;
 use tinker_pdf::geometry::{self, Insets, PaperSize, Resize};
@@ -1362,6 +1362,19 @@ const EDITS: &[Edit] = &[
             << /T (tongues) /V [(en) (de)] >> << /T (group) /Kids [<< /T (nobody) /V (x) >>] >>] \
             >> >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF";
         told(&import_data(editor, file))
+    }),
+    ("put in all that a file says of a form", |_, editor| {
+        let file = b"%FDF-1.2\n1 0 obj\n<< /FDF << /Fields [\
+            << /T (name) /V (Ada 12) /SetFf 2 /SetF 2 /AA << /F 2 0 R >> >> \
+            << /T (tongues) /Opt [(en) (de) (fr)] /V [(fr)] >> << /T (city) /Opt [(Rome)] >> \
+            << /T (send) /IF << /SW /N >> /A 2 0 R >> << /T (total) /AA << /K 2 0 R >> >> \
+            << /T (group) /SetFf 1 >>] /JavaScript << /Doc [(open) (var a;)] >> >> >>\nendobj\n\
+            2 0 obj\n<< /S /Named /N /NextPage >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF";
+        let file = FdfFile::read(file).expect("it is one");
+        // An action that another takes the place of stays in the file, and is an object there
+        // of the twin alone.
+        editor.shed_loose();
+        told(&import_file(editor, file))
     }),
     ("add fields to a group", |_, editor| {
         let text = NewFieldKind::Text {

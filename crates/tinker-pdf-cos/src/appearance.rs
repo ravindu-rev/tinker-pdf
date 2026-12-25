@@ -143,6 +143,7 @@ pub use faces::codes_of_characters;
 pub use field::{FieldBorder, FieldBorderStyle, FieldLook};
 pub use own::{StandIn, StandInAsked, StandIns};
 pub use placed::{form_space, streams_of, AppearanceKind};
+pub use poster::IconFit;
 pub(crate) use rich::{default_style, RichText};
 pub use rich::{
     rich_text_of, RichTextAsked, RichTextFault, RichTextLine, RichTextLines, RichTextSet, RichTexts,
@@ -153,7 +154,7 @@ pub(crate) use widget::{button, signature, ButtonStyle};
 
 pub(crate) use art::{Art, Frame};
 pub(crate) use entries::{blend_of, rect_of};
-pub(crate) use face::{push_button, Icon};
+pub(crate) use face::{push_button, ButtonLook, Icon};
 pub(crate) use field::{operator, FieldBox, FILLING};
 pub(crate) use list_box::Rows;
 pub(crate) use placed::{

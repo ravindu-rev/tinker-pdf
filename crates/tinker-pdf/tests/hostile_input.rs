@@ -15,13 +15,20 @@
 //! file that opens is not required to be *right* — half of them are nonsense,
 //! and reporting nonsense calmly is the whole point of the leniency ladder.
 
+use std::mem::size_of;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use tinker_pdf::form_data::{
+    FdfField, FdfFile, FdfNamedFile, FdfOption, FieldData, FormData, FormDataWarning,
+    MAX_FORM_DATA_BYTES,
+};
 use tinker_pdf::media::{MediaContent, Sound};
 use tinker_pdf::three_d::scene::Budget;
 use tinker_pdf::three_d::ArtworkRendering;
-use tinker_pdf::{Action, Document, RenderOptions, RenderWarning, ShreddedSource, SliceSource};
+use tinker_pdf::{
+    Action, Document, FieldValue, RenderOptions, RenderWarning, ShreddedSource, SliceSource,
+};
 
 /// The run `fuzz/fuzz_targets/content_text.rs` makes of an input.
 #[path = "../../../fuzz/src/content_text.rs"]
@@ -30,6 +37,8 @@ mod export_support;
 /// What `fuzz/fuzz_targets/form_data.rs` asks of the annotations of a file.
 #[path = "../../../fuzz/src/form_annotations.rs"]
 mod form_annotations;
+#[path = "../../../fuzz/src/form_data.rs"]
+mod form_data;
 mod written_support;
 use written_support::{authored, synthesised};
 
@@ -895,15 +904,13 @@ trailer\n<< /Size 2 /Root 1 0 R >>\n%%EOF\n",
     }
 }
 
-/// FDF and XFDF (`tinker_pdf::form_data`), damaged the same way.
-///
-/// The four hand-authored fixtures in `tests/form_data/`, put through the
-/// sweep above: both readers see every mutation — the two formats announce
-/// themselves, so a damaged FDF is a hostile XFDF too — and whatever either
-/// reads is written back out in both formats and read again, because the
-/// writers take names and values a hostile file chose.
-/// `fuzz/fuzz_targets/form_data.rs` is the deep version of this; this is the
-/// one that runs on every commit.
+/// FDF and XFDF (`tinker_pdf::form_data`), damaged the same way: the four
+/// hand-authored fixtures in `tests/form_data/` and the seeds of
+/// `fuzz/corpus/form_data/`. The run is the fuzz target's own, over every
+/// reader: whatever one reads is written back out and read again, because
+/// the writers take names and values a hostile file chose, and what a whole
+/// FDF file says is put into a form. `fuzz/fuzz_targets/form_data.rs` is the
+/// deep version of this; this is the one that runs on every commit.
 ///
 /// The annotations of a file have a reader of their own, which has the seeds of
 /// `fuzz/corpus/form_data/` whose names say that they are of it, damaged in the
@@ -911,9 +918,8 @@ trailer\n<< /Size 2 /Root 1 0 R >>\n%%EOF\n",
 /// document, as the target does it.
 #[test]
 fn mutated_form_data_never_panics() {
-    use tinker_pdf::form_data::{read_fdf, read_xfdf, FormData};
-
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/form_data");
+    let tests = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/form_data");
+    let seeds = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus/form_data");
     let mut inputs: Vec<(String, Vec<u8>)> = Vec::new();
     for name in [
         "form-fields.fdf",
@@ -921,34 +927,49 @@ fn mutated_form_data_never_panics() {
         "form-fields.xfdf",
         "hierarchy.xfdf",
     ] {
-        let bytes = std::fs::read(dir.join(name)).unwrap_or_default();
+        let bytes = std::fs::read(tests.join(name)).unwrap_or_default();
         assert!(
             !bytes.is_empty(),
             "{name} is missing, so this proves nothing"
         );
         inputs.push((name.to_string(), bytes));
     }
+    let seeds = std::fs::read_dir(&seeds).expect("the target has a corpus");
+    let mut seeds: Vec<(String, Vec<u8>)> = seeds
+        .flatten()
+        .map(|seed| {
+            let bytes = std::fs::read(seed.path()).expect("a seed reads");
+            (seed.file_name().to_string_lossy().into_owned(), bytes)
+        })
+        .collect();
+    seeds.sort();
+    seeds.retain(|(name, _)| !inputs.iter().any(|(there, _)| there == name));
+    assert!(!seeds.is_empty(), "no seed, so this proves less");
 
-    let rewrite = |data: &FormData| {
-        let _ = read_fdf(&data.to_fdf());
-        if let Ok(xml) = data.to_xfdf() {
-            let _ = read_xfdf(xml.as_bytes());
-        }
+    let (mut read, mut applied, mut refused) = (0, 0, 0);
+    let mut exercise = |label: &str, bytes: &[u8]| {
+        let _guard = Guard(label);
+        let found = form_data::exercise(bytes);
+        read += usize::from(found.is_fdf || found.is_xfdf);
+        applied += usize::from(found.is_applied);
+        refused += usize::from(found.is_fdf && !found.is_applied);
+        found.is_fdf || found.is_xfdf
     };
-    for (name, original) in &inputs {
-        let mut rng = Rng(0xF0F0_1207_8000_0001 ^ name.len() as u64);
-        for case in 0..sweep(2000) {
-            let mutated = mutate(original, &mut rng);
-            let label = format!("{name} case {case}");
-            let _guard = Guard(&label);
-            if let Ok(data) = read_fdf(&mutated) {
-                rewrite(&data);
-            }
-            if let Ok(data) = read_xfdf(&mutated) {
-                rewrite(&data);
+    for (cases, inputs) in [(2000, &inputs), (1000, &seeds)] {
+        for (name, original) in inputs {
+            assert!(exercise(name, original), "{name} is not read");
+            let mut rng = Rng(0xF0F0_1207_8000_0001 ^ name.len() as u64);
+            for case in 0..sweep(cases) {
+                let mutated = mutate(original, &mut rng);
+                exercise(&format!("{name} case {case}"), &mutated);
             }
         }
     }
+    assert!(
+        read > 0 && applied > 0 && refused > 0,
+        "{read} were read, of which the form took {applied} and refused {refused}, so a part of \
+         this proves nothing"
+    );
 
     let corpus = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus/form_data");
     let seeds = std::fs::read_dir(corpus).expect("the target has a corpus");
@@ -1037,12 +1058,7 @@ fn mutated_content_texts_are_pages_or_leave_nothing() {
 /// walked `2^256` times, and now returns.
 #[test]
 fn form_data_hands_back_no_more_than_its_budget() {
-    use std::mem::size_of;
-    use tinker_pdf::form_data::{
-        read_fdf, read_xfdf, FieldData, FormData, FormDataError, FormDataWarning,
-        MAX_FORM_DATA_BYTES,
-    };
-    use tinker_pdf::FieldValue;
+    use tinker_pdf::form_data::{read_fdf, read_xfdf, FormDataError};
 
     type Shape<'a> = (
         &'a str,
@@ -1058,34 +1074,6 @@ fn form_data_hands_back_no_more_than_its_budget() {
         )
         .into_bytes()
     }
-    /// What `data` holds, counted the way the budget counts it.
-    fn held(data: &FormData) -> usize {
-        let value = |value: &FieldValue| match value {
-            FieldValue::Text(text) | FieldValue::State(text) => text.len(),
-            FieldValue::Many(values) => values.iter().map(|v| size_of::<String>() + v.len()).sum(),
-            _ => 0,
-        };
-        let fields: usize = data
-            .fields
-            .iter()
-            .map(|f| size_of::<FieldData>() + f.name.len() + value(&f.value))
-            .sum();
-        let warnings: usize = data
-            .warnings
-            .iter()
-            .map(|w| {
-                size_of::<FormDataWarning>()
-                    + match w {
-                        FormDataWarning::NotRead { what, field } => what.len() + field.len(),
-                        FormDataWarning::ValueUnreadable { field }
-                        | FormDataWarning::TreeCut { field } => field.len(),
-                        _ => 0,
-                    }
-            })
-            .sum();
-        fields + warnings + data.source.as_ref().map_or(0, String::len)
-    }
-
     let name = "n".repeat(32 * 1024);
     let shared = format!("2 0 obj\n({})\nendobj\n", "s".repeat(16 * 1024));
     let shapes: Vec<Shape<'_>> = vec![
@@ -1184,6 +1172,122 @@ fn form_data_hands_back_no_more_than_its_budget() {
     );
     let data = read_fdf(&doubling).expect("a self-naming /Kids array reads, and returns");
     assert!(held(&data) < 1024);
+}
+
+/// What `data` holds, counted the way the budget counts it.
+fn held(data: &FormData) -> usize {
+    let value = |value: &FieldValue| match value {
+        FieldValue::Text(text) | FieldValue::State(text) => text.len(),
+        FieldValue::Many(values) => values.iter().map(|v| size_of::<String>() + v.len()).sum(),
+        _ => 0,
+    };
+    let fields: usize = data
+        .fields
+        .iter()
+        .map(|f| size_of::<FieldData>() + f.name.len() + value(&f.value))
+        .sum();
+    let warnings: usize = data
+        .warnings
+        .iter()
+        .map(|w| {
+            size_of::<FormDataWarning>()
+                + match w {
+                    FormDataWarning::NotRead { what, field }
+                    | FormDataWarning::Unreadable { what, field }
+                    | FormDataWarning::PartUnreadable { what, field } => what.len() + field.len(),
+                    FormDataWarning::ValueUnreadable { field }
+                    | FormDataWarning::TreeCut { field } => field.len(),
+                    _ => 0,
+                }
+        })
+        .sum();
+    fields + warnings + data.source.as_ref().map_or(0, String::len)
+}
+
+/// What a whole FDF file (`FdfFile::read`) says beside the names and the
+/// values has as much room again, on every shape that has one entry in many
+/// places: a rich text or a list of options in every field, a script under
+/// every name, a file under every place of a list. At every scale the values
+/// are read, what there is of the rest is within the room, and whatever has
+/// found none is told; the largest scale of every shape is past it.
+#[test]
+fn a_whole_fdf_file_says_no_more_than_there_is_room_for() {
+    /// What is beside the values, counted the way its room is.
+    fn beside(file: &FdfFile) -> usize {
+        let text = |text: &Option<String>| text.as_ref().map_or(0, String::len);
+        let fields = file.fields.iter().map(|field| {
+            let options = field.options.iter().flatten();
+            let options = options.map(|option| {
+                let appearance = option.appearance.as_ref().map_or(0, Vec::len);
+                size_of::<FdfOption>() + option.text.len() + appearance
+            });
+            let options: usize = options.sum();
+            size_of::<FdfField>() + field.name.len() + text(&field.rich_text) + options
+        });
+        let embedded = file.embedded.iter();
+        let embedded = embedded.map(|file| size_of::<FdfNamedFile>() + file.name.len());
+        let scripts = file.scripts.document.iter();
+        let scripts =
+            scripts.map(|(name, script)| size_of::<(String, String)>() + name.len() + script.len());
+        fields.sum::<usize>() + embedded.sum::<usize>() + scripts.sum::<usize>()
+    }
+
+    let shared = "s".repeat(16 * 1024);
+    let fields = |n: usize, entry: &str| -> String {
+        let fields = (0..n).map(|i| format!("<< /T (f{i}) /V (v) {entry} >> "));
+        format!("/Fields [{}]", fields.collect::<String>())
+    };
+    type Shape<'a> = (&'a str, &'a dyn Fn(usize) -> String, String, [usize; 4]);
+    let shapes: [Shape<'_>; 4] = [
+        (
+            "one rich text in every field",
+            &|n| fields(n, "/RV 2 0 R"),
+            format!("({shared})"),
+            [1000, 2000, 4500, 5500],
+        ),
+        (
+            "one list of options in every field",
+            &|n| fields(n, "/Opt 2 0 R"),
+            format!("[{}]", "()".repeat(8 * 1024)),
+            [50, 100, 300, 500],
+        ),
+        (
+            "one script under every name",
+            &|n| format!("/JavaScript << /Doc [{}] >>", "2 0 R ".repeat(2 * n)),
+            format!("({shared})"),
+            [500, 1000, 2500, 3500],
+        ),
+        (
+            "one file in every place of a list",
+            &|n| format!("/EmbeddedFDFs [{}]", "2 0 R ".repeat(n)),
+            format!("({shared})"),
+            [1000, 2000, 4500, 5500],
+        ),
+    ];
+    for (label, entries, object, scales) in shapes {
+        for (at, scale) in scales.into_iter().enumerate() {
+            let bytes = format!(
+                "%FDF-1.2\n1 0 obj\n<< /FDF << {} >> >>\nendobj\n2 0 obj\n{object}\nendobj\n\
+                 trailer\n<< /Root 1 0 R >>\n%%EOF\n",
+                entries(scale)
+            );
+            let label = format!("{label} at {scale}");
+            assert!(bytes.len() < 200 * 1024, "{label}: the input is small");
+            let file = FdfFile::read(bytes.as_bytes()).expect("its values are few");
+            let (values, beside) = (held(&file.data), beside(&file));
+            assert!(values <= MAX_FORM_DATA_BYTES, "{label}: {values} of values");
+            assert!(beside <= MAX_FORM_DATA_BYTES, "{label}: {beside} beside");
+            let is_whole = file.data.warnings.is_empty();
+            assert_eq!(is_whole, at < 2, "{label}: what has no room is told");
+            assert!(
+                is_whole || beside > MAX_FORM_DATA_BYTES / 2,
+                "{label}: {beside}"
+            );
+            let is_a_field = entries(1).starts_with("/Fields");
+            let there = file.data.fields.len();
+            assert_eq!(there, if is_a_field { scale } else { 0 }, "{label}");
+        }
+    }
 }
 
 /// One-file documents that are not PDFs (tier 5's formats row), damaged the

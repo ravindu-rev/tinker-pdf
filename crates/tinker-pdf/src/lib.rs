@@ -574,6 +574,9 @@ pub use tinker_pdf_content::{Black, Cull};
 /// [`AnnotationAppearance::kind`] says, [`annotate::set_appearance`] sets and
 /// [`Page::render_annotation_appearance`] draws.
 pub use tinker_pdf_cos::appearance::AppearanceKind;
+/// How a push button has its icon fitted into it (12.7.7.3.2 Table 247), as an FDF file says
+/// it ([`form_data::FdfField::icon_fit`]).
+pub use tinker_pdf_cos::appearance::IconFit;
 /// How the look of a rich text is not as that says ([`WarningKind::RichText`]).
 pub use tinker_pdf_cos::appearance::RichTextFault;
 /// How a field's widget looks and what a push button shows (12.5.6.19): what
@@ -881,6 +884,9 @@ pub use tinker_pdf_cos::{Difference, DifferenceKind, GraftMap};
 /// [`Document::embedded_file_data`] answer with.
 pub use tinker_pdf_cos::{EmbeddedFileData, EmbeddedFileInfo, FileChecksum};
 pub use tinker_pdf_cos::{EntropySource, PubSecError, PublicKeyEncryption, Recipient, SealError};
+/// What becomes of a field's flags, and on what an action of it is done, as an FDF file says
+/// it ([`form_data::FdfField`]).
+pub use tinker_pdf_cos::{FieldEvent, FlagChange};
 /// Lines, shapes and curves for [`PageBuilder::draw`]: a [`Path`] and the
 /// [`Stroke`] and [`Fill`] of its [`PathStyle`]. A stroke's ends and corners
 /// are the [`LineCap`] and [`LineJoin`] a page's drawings are read back with.

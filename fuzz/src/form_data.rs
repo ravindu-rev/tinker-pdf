@@ -1,0 +1,251 @@
+//! The `form_data` target's run: a file of form data (`docs/features/forms.md`, *Exchanging form
+//! data*), read, written, read again and put into a form.
+//!
+//! The input is the file, whole, and the form is [`form`], which has a field of every kind.
+//!
+//! The file reads `std` and `tinker_pdf` alone, so `crates/tinker-pdf/tests/hostile_input.rs`
+//! includes it by path and holds the corpus, and the corpus damaged, to it on stable, as the
+//! target runs it.
+
+use std::sync::OnceLock;
+
+use tinker_pdf::form_actions::import_file;
+use tinker_pdf::form_data::{read_fdf, read_xfdf, FdfFile, FieldData, FormData, FormDataError};
+use tinker_pdf::{
+    field_flags, ButtonFace, ChoiceOption, Document, DocumentBuilder, DocumentEditor, FieldValue,
+    LadderLevel, NewField, NewFieldKind, RadioButton, Rect, WriteOptions,
+};
+
+/// What a run has found its input to be.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Found {
+    /// It is an FDF file.
+    pub is_fdf: bool,
+    /// It is an FDF file whose values are all such as the form takes.
+    pub is_applied: bool,
+    /// It is an XFDF file.
+    pub is_xfdf: bool,
+}
+
+/// Reads `data` as a file of either kind, and asserts what the target's header states of one that
+/// is read.
+pub fn exercise(data: &[u8]) -> Found {
+    let mut found = Found::default();
+    let values = read_fdf(data);
+    if let Ok(values) = &values {
+        found.is_fdf = true;
+        in_fdf(values);
+    }
+    match (values, FdfFile::read(data)) {
+        (Ok(values), Ok(file)) => {
+            assert_eq!(
+                values.fields, file.data.fields,
+                "the values of a whole file"
+            );
+            assert_eq!(values.source, file.data.source, "what a whole file is for");
+            whole(&file);
+            found.is_applied = put_in(file);
+        }
+        // What the values are read without costs a warning each.
+        (Err(FormDataError::TooLarge), Ok(_)) => {}
+        (values, file) => assert_eq!(values.err(), file.err(), "one is read, the other is not"),
+    }
+    if let Ok(values) = read_xfdf(data) {
+        found.is_xfdf = true;
+        if let Ok(xml) = values.to_xfdf() {
+            let again = read_xfdf(xml.as_bytes()).expect("our own XFDF reads back");
+            assert!(same_fields(&values, &again, true), "XFDF round trip");
+        }
+        in_fdf(&values);
+    }
+    found
+}
+
+/// The values, written as FDF and read again.
+fn in_fdf(values: &FormData) {
+    let again = read_fdf(&values.to_fdf()).expect("our own FDF reads back");
+    assert!(same_fields(values, &again, false), "FDF round trip");
+    assert_eq!(values.source, again.source);
+}
+
+/// A whole file, written and read again. What it names and has not got, or is of the pages of a
+/// document, is gone then, and what is left of it stays as it is.
+fn whole(file: &FdfFile) {
+    let read = |file: &FdfFile| {
+        let read = FdfFile::read(&file.to_fdf()).expect("our own FDF reads back");
+        assert_eq!(read.data.warnings, [], "of a file that this wrote");
+        read
+    };
+    let once = read(file);
+    assert_eq!(file.data.source, once.data.source);
+    assert_eq!((&file.id, &file.status), (&once.id, &once.status));
+    assert_eq!((&file.target, &file.scripts), (&once.target, &once.scripts));
+    assert_eq!(file.embedded.len(), once.embedded.len());
+    assert_eq!(once, read(&once), "a whole file, written twice");
+}
+
+/// Whether all of the values of `file` are such as the form takes, which has all that it says of
+/// a field then; and otherwise nothing of it.
+fn put_in(file: FdfFile) -> bool {
+    let form = form();
+    let mut editor = form.editor();
+    let is_applied = match file.apply(&mut editor) {
+        Ok(_) => {
+            still_the_form(&editor);
+            let scripts = editor_scripts(&editor);
+            let stated = file.scripts.document.iter();
+            let mut stated = stated.map(|(name, _)| name);
+            assert!(stated.all(|name| scripts.contains(name)), "{scripts:?}");
+            true
+        }
+        Err(_) => {
+            assert!(
+                !editor.is_dirty(),
+                "a file that is refused leaves something"
+            );
+            false
+        }
+    };
+    let mut editor = form.editor();
+    let done = import_file(&mut editor, file);
+    assert!(!is_applied || done.refused.is_empty(), "{:?}", done.refused);
+    still_the_form(&editor);
+    is_applied
+}
+
+/// The names of the scripts that the document of `editor` has.
+fn editor_scripts(editor: &DocumentEditor) -> Vec<String> {
+    let document = opened(editor.save(&WriteOptions::default()));
+    let scripts = document.document_scripts().into_iter();
+    scripts.map(|script| script.name).collect()
+}
+
+/// Asserts that `editor` has the fields of the form, no more and no fewer, in a document that is
+/// whole.
+fn still_the_form(editor: &DocumentEditor) {
+    let document = opened(editor.save(&WriteOptions::default()));
+    assert_eq!(document.ladder_level(), LadderLevel::Trust);
+    let names = |document: &Document| {
+        let fields = document.form_fields().into_iter();
+        fields.map(|field| field.name).collect::<Vec<_>>()
+    };
+    assert_eq!(names(&document), names(form()));
+}
+
+fn opened(bytes: Vec<u8>) -> Document {
+    Document::open(bytes).expect("a form that data was put into opens")
+}
+
+/// A field as a comparable pair, values as text lists.
+fn key(field: &FieldData, text_only: bool) -> (String, u8, Vec<String>) {
+    let (kind, values) = match &field.value {
+        FieldValue::Text(text) => (1, vec![text.clone()]),
+        FieldValue::State(state) => (if text_only { 1 } else { 2 }, vec![state.clone()]),
+        FieldValue::Many(values) => (3, values.clone()),
+        _ => (0, Vec::new()),
+    };
+    (field.name.clone(), kind, values)
+}
+
+fn same_fields(a: &FormData, b: &FormData, text_only: bool) -> bool {
+    let mut left: Vec<_> = a.fields.iter().map(|f| key(f, text_only)).collect();
+    let mut right: Vec<_> = b.fields.iter().map(|f| key(f, text_only)).collect();
+    left.sort();
+    right.sort();
+    left == right
+}
+
+/// A form with a field of every kind that has a value, a push button and a group.
+pub fn form() -> &'static Document {
+    static FORM: OnceLock<Document> = OnceLock::new();
+    FORM.get_or_init(|| {
+        let mut builder = DocumentBuilder::new();
+        builder.add_page(200.0, 300.0, |_| {});
+        let mut editor = opened(builder.finish()).editor();
+        let rect = |row: u32| Rect {
+            x0: 20.0,
+            y0: f64::from(row) * 25.0,
+            x1: 180.0,
+            y1: f64::from(row) * 25.0 + 20.0,
+        };
+        let text = |row| NewFieldKind::Text {
+            page: 0,
+            rect: rect(row),
+            value: None,
+            max_len: None,
+        };
+        let options = ["small", "medium", "large"].map(ChoiceOption::new);
+        let buttons = (0..).zip(["red", "green", "blue"]).map(|(at, export)| {
+            let mut rect = rect(4);
+            rect.x0 += f64::from(at) * 40.0;
+            rect.x1 = rect.x0 + 20.0;
+            RadioButton {
+                page: 0,
+                rect,
+                export: export.to_owned(),
+            }
+        });
+        let fields = [
+            ("name", 0, text(1)),
+            ("notes", field_flags::MULTILINE, text(2)),
+            (
+                "agree",
+                0,
+                NewFieldKind::Checkbox {
+                    page: 0,
+                    rect: rect(3),
+                    export: "On".to_owned(),
+                    checked: false,
+                },
+            ),
+            (
+                "colour",
+                0,
+                NewFieldKind::Radio {
+                    buttons: buttons.collect(),
+                    selected: None,
+                },
+            ),
+            (
+                "size",
+                0,
+                NewFieldKind::ComboBox {
+                    page: 0,
+                    rect: rect(5),
+                    options: options.to_vec(),
+                    editable: false,
+                    value: None,
+                },
+            ),
+            (
+                "days",
+                field_flags::MULTI_SELECT,
+                NewFieldKind::ListBox {
+                    page: 0,
+                    rect: rect(6),
+                    options: options.to_vec(),
+                    selected: Vec::new(),
+                    top: 0,
+                },
+            ),
+            (
+                "go",
+                0,
+                NewFieldKind::PushButton {
+                    page: 0,
+                    rect: rect(7),
+                    face: ButtonFace::Caption("Go".to_owned()),
+                },
+            ),
+            ("letter", field_flags::RICH_TEXT, text(8)),
+            ("person.name", 0, text(9)),
+            ("person.born", 0, text(10)),
+        ];
+        for (name, flags, kind) in fields {
+            let mut field = NewField::new(name, kind);
+            field.flags = flags;
+            editor.add_field(&field).expect("a field");
+        }
+        opened(editor.save(&WriteOptions::default()))
+    })
+}

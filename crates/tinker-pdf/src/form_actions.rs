@@ -56,7 +56,7 @@ mod html;
 mod import;
 mod submit;
 
-pub use import::{import_data, ImportedData};
+pub use import::{import_data, import_file, ImportedData};
 pub use submit::{submission, ReadFile, Sender, Submission, SubmitError};
 pub use tinker_pdf_cos::dest::{
     ActionTarget, ArtworkView, AttachedBy, AttachedTo, BeadTarget, CommandArgument, EmbeddedStep,

@@ -50,6 +50,16 @@ impl Copies {
         paid
     }
 
+    /// What there is left of the budget.
+    pub(crate) fn left(&self) -> usize {
+        self.left
+    }
+
+    /// Whether that is nothing.
+    pub(crate) fn is_spent(&self) -> bool {
+        self.left == 0
+    }
+
     /// How many copies the budget has refused so far. A reader compares this
     /// before and after an entry to say whether that entry lost anything.
     pub(crate) fn refused(&self) -> usize {

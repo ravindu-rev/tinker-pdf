@@ -16,7 +16,9 @@ use std::path::{Path, PathBuf};
 use pagination_support::{band, pages, report, style, DATE};
 use tinker_pdf::content_filter::{self, ContentEdits, ContentFilter, ContentOperation};
 use tinker_pdf::form_actions;
-use tinker_pdf::form_data::{self, AnnotationExport, AnnotationImport, FormData, KnownAnnotations};
+use tinker_pdf::form_data::{
+    self, AnnotationExport, AnnotationImport, FdfFile, FormData, KnownAnnotations,
+};
 use tinker_pdf::form_detect;
 use tinker_pdf::geometry::{self, Bleed, BoxExtent, Insets, PaperSize, Resize};
 use tinker_pdf::overlay::{Overlay, PageMap};
@@ -125,6 +127,21 @@ fn outlined(editor: &mut DocumentEditor) {
 fn form() -> Document {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/form-fields.pdf");
     Document::open(std::fs::read(path).expect("the fixture")).expect("it opens")
+}
+
+/// What an FDF file says of a text field of `form`: a value, its flags and an action, and a
+/// script for the document.
+fn said_of_a_text(form: &Document) -> FdfFile {
+    let fields = form.form_fields();
+    let text = fields.iter().find(|field| field.kind == FieldKind::Text);
+    let action = "<< /S /Named /N /NextPage >>";
+    let file = format!(
+        "%FDF-1.2\n1 0 obj << /FDF << /Fields [<< /T ({}) /V (another) /SetFf 2 /SetF 2 \
+         /A {action} >>] /JavaScript << /Doc [(new) (var added;)] >> >> >> endobj\n\
+         trailer << /Root 1 0 R >>\n%%EOF\n",
+        text.expect("a text field").name
+    );
+    FdfFile::read(file.as_bytes()).expect("it is read")
 }
 
 /// A document whose one page is set in a face that is embedded whole.
@@ -375,6 +392,21 @@ fn passes() -> Vec<Row> {
                 );
                 let done = form_actions::import_data(editor, file.as_bytes());
                 assert_eq!(done.expect("it is read").filled.len(), 1);
+            })
+        },
+        Row {
+            document: form,
+            ..row("form_data::FdfFile::apply", |document, editor| {
+                let done = said_of_a_text(document).apply(editor);
+                let done = done.expect("it is put in");
+                assert_eq!((done.filled.len(), done.changed.len()), (1, 1));
+            })
+        },
+        Row {
+            document: form,
+            ..row("form_actions::import_file", |document, editor| {
+                let done = form_actions::import_file(editor, said_of_a_text(document));
+                assert_eq!((done.filled.len(), done.changed.len()), (1, 1));
             })
         },
         row("content_filter::page", |_, editor| {

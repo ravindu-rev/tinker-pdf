@@ -1,16 +1,16 @@
 //! What an FDF file holds beside the names and the values of its fields, and the objects of
-//! it (12.7.7.2): what a submission of a form sends (12.7.5.2) that
-//! [`FormData`](super::FormData) has no place for.
+//! it (12.7.7.2): what a submission of a form sends (12.7.5.2), and what a whole file says
+//! ([`FdfFile`](super::FdfFile)), that [`FormData`](super::FormData) has no place for.
 //!
-//! What is of the document is copied, with all that it reaches, each object once.
+//! What is of a document is copied, with all that it reaches, each object once.
 
 use std::collections::{BTreeMap, HashMap};
 
 use tinker_pdf_cos::edit::byte_file_name;
 use tinker_pdf_cos::write::write_object;
 use tinker_pdf_cos::{
-    encode_text_string, limits, Dict, DocumentEditor, Name, ObjRef, Object, PdfString, Resolve,
-    StreamObj,
+    encode_text_string, limits, CosDocument, Dict, DocumentEditor, Name, ObjRef, Object, PdfString,
+    Resolve, StreamObj,
 };
 
 use super::write_string;
@@ -28,14 +28,23 @@ pub(crate) struct Beside {
     /// The entry that a field has for its value, where that is none that a `FieldValue`
     /// says, by the field's place among them all.
     pub(crate) fields: BTreeMap<usize, Vec<u8>>,
+    /// The entries that a field has beside its value, by the same place.
+    pub(super) said: BTreeMap<usize, Vec<u8>>,
+    /// The entries of what is none of the fields, by its name: one that some are beneath, or
+    /// one of which no value is said.
+    pub(super) others: Vec<(String, Vec<u8>)>,
+    /// The entry `/F` of the FDF dictionary, where the name that the data has for its source is
+    /// not all that is said of that.
+    pub(super) source: Option<Vec<u8>>,
     /// Entries of the FDF dictionary (Table 243).
     pub(crate) entries: Vec<u8>,
     /// The version that all of this is of, where it is later than the header's (Table 242).
     version: Option<(u8, u8)>,
     /// What stands in each object, from [`FIRST`].
     objects: Vec<Vec<u8>>,
-    /// The objects of the document that have a copy here, by their numbers there.
-    copies: HashMap<u32, u32>,
+    /// The objects of a document that have a copy here, by where that is held and their numbers
+    /// there: whoever writes holds it until all is written.
+    copies: HashMap<(*const CosDocument, u32), u32>,
     /// How many bytes the objects may be, where that is not left to what is copied: any number
     /// of streams of one file may have the same bytes.
     most: Option<usize>,
@@ -68,13 +77,14 @@ impl Beside {
         number
     }
 
-    /// The number of what `own`, an object of the document, is to be here; or, where there is
-    /// none, of an object that is only here. Whoever asks for it puts it there.
-    pub(crate) fn number_for(&mut self, own: Option<ObjRef>) -> u32 {
-        let known = own.and_then(|own| self.copies.get(&own.num).copied());
+    /// The number of what `own`, an object of the document that `editor` has, is to be here; or,
+    /// where there is none, of an object that is only here. Whoever asks for it puts it there.
+    pub(crate) fn number_for(&mut self, editor: &DocumentEditor, own: Option<ObjRef>) -> u32 {
+        let own = own.map(|own| (std::ptr::from_ref(editor.document()), own.num));
+        let known = own.and_then(|own| self.copies.get(&own).copied());
         known.unwrap_or_else(|| {
             let number = self.next();
-            self.copies.extend(own.map(|own| (own.num, number)));
+            self.copies.extend(own.map(|own| (own, number)));
             number
         })
     }
@@ -86,32 +96,41 @@ impl Beside {
         }
     }
 
-    /// Adds a stream of `data`, whose dictionary has `entries` beside its length; its number.
-    pub(crate) fn stream(&mut self, entries: &str, data: &[u8]) -> u32 {
+    /// Adds `object`, in the syntax of the file; its number.
+    pub(super) fn object(&mut self, object: Vec<u8>) -> u32 {
         let number = self.next();
-        let mut object = format!("<< {entries}/Length {} >>", data.len()).into_bytes();
-        write_data(&mut object, data);
         self.put(number, object);
         number
+    }
+
+    /// Adds a stream of `data`, whose dictionary has `entries` beside its length; its number.
+    pub(crate) fn stream(&mut self, entries: &str, data: &[u8]) -> u32 {
+        let mut object = format!("<< {entries}/Length {} >>", data.len()).into_bytes();
+        write_data(&mut object, data);
+        self.object(object)
     }
 
     /// Adds a file specification of `path` that has the file with it, whose type and contents
     /// these are: an object of its own, as Table 44 has one; its number.
     pub(crate) fn file(&mut self, path: &str, media_type: &str, data: &[u8]) -> u32 {
+        let file = self.contents(media_type, data);
+        let mut object = b"<< ".to_vec();
+        write_names(&mut object, path);
+        object.extend_from_slice(format!(" /EF << /F {file} 0 R /UF {file} 0 R >> >>").as_bytes());
+        // `/UF`.
+        self.is_of((1, 7));
+        self.object(object)
+    }
+
+    /// Adds the stream of a file that is within, whose type and contents these are (7.11.4); its
+    /// number.
+    pub(super) fn contents(&mut self, media_type: &str, data: &[u8]) -> u32 {
         // 7.3.5: a solidus is written by its number in a name.
         let media_type = media_type.replace('/', "#2F");
         let size = data.len();
         let entries =
             format!("/Type /EmbeddedFile /Subtype /{media_type} /Params << /Size {size} >> ");
-        let file = self.stream(&entries, data);
-        let number = self.next();
-        let mut object = b"<< ".to_vec();
-        write_names(&mut object, path);
-        object.extend_from_slice(format!(" /EF << /F {file} 0 R /UF {file} 0 R >> >>").as_bytes());
-        self.put(number, object);
-        // `/UF`.
-        self.is_of((1, 7));
-        number
+        self.stream(&entries, data)
     }
 
     /// `value`, one of the document that `editor` has, in the syntax of the file, with a copy
@@ -132,10 +151,25 @@ impl Beside {
         take: &mut Take<'_>,
     ) -> Vec<u8> {
         self.is_of(editor.text_version());
+        self.copy_with(editor, value, take)
+    }
+
+    /// [`Beside::copied`], of whichever version it is.
+    pub(super) fn copy_of(&mut self, editor: &DocumentEditor, value: &Object) -> Vec<u8> {
+        self.copy_with(editor, value, &mut |_, _| None)
+    }
+
+    fn copy_with(
+        &mut self,
+        editor: &DocumentEditor,
+        value: &Object,
+        take: &mut Take<'_>,
+    ) -> Vec<u8> {
+        let of = std::ptr::from_ref(editor.document());
         let names = editor.document().names_table();
         let mut open = Vec::new();
         let mut said = Vec::new();
-        write_object(&mut said, &self.renumbered(value, &mut open, 0), names);
+        write_object(&mut said, &self.renumbered(of, value, &mut open, 0), names);
         while let Some((from, to)) = open.pop() {
             if self.is_over() {
                 break;
@@ -152,12 +186,13 @@ impl Beside {
                     // Never the number of an object that has it (12.7.7.1).
                     let mut dict = dict.clone();
                     dict.insert(Name::LENGTH, Object::Int(data.len() as i64));
-                    let dict = self.renumbered_dict(&dict, &mut open, 0);
+                    let dict = self.renumbered_dict(of, &dict, &mut open, 0);
                     write_object(&mut copy, &Object::Dict(dict), names);
                     write_data(&mut copy, &data);
                 }
                 Some(object) if !is_of_pages(editor, object) => {
-                    write_object(&mut copy, &self.renumbered(object, &mut open, 0), names);
+                    let object = self.renumbered(of, object, &mut open, 0);
+                    write_object(&mut copy, &object, names);
                 }
                 _ => copy.extend_from_slice(b"null"),
             }
@@ -166,18 +201,25 @@ impl Beside {
         said
     }
 
-    /// `value` with the numbers that the objects it names have here; those named for the first
-    /// time are put in `open`, by both of their numbers.
-    fn renumbered(&mut self, value: &Object, open: &mut Vec<(ObjRef, u32)>, depth: u32) -> Object {
+    /// `value`, one of the document that is held at `of`, with the numbers that the objects it
+    /// names have here; those named for the first time are put in `open`, by both of their
+    /// numbers.
+    fn renumbered(
+        &mut self,
+        of: *const CosDocument,
+        value: &Object,
+        open: &mut Vec<(ObjRef, u32)>,
+        depth: u32,
+    ) -> Object {
         if depth > limits::MAX_NEST_DEPTH {
             return Object::Null;
         }
         match value {
             Object::Ref(from) => {
-                let known = self.copies.get(&from.num).copied();
+                let known = self.copies.get(&(of, from.num)).copied();
                 let number = known.unwrap_or_else(|| {
                     let number = self.next();
-                    self.copies.insert(from.num, number);
+                    self.copies.insert((of, from.num), number);
                     open.push((*from, number));
                     number
                 });
@@ -185,21 +227,24 @@ impl Beside {
             }
             Object::Array(items) => {
                 let items = items.iter();
-                Object::Array(
-                    items
-                        .map(|item| self.renumbered(item, open, depth + 1))
-                        .collect(),
-                )
+                let items = items.map(|item| self.renumbered(of, item, open, depth + 1));
+                Object::Array(items.collect())
             }
-            Object::Dict(dict) => Object::Dict(self.renumbered_dict(dict, open, depth)),
+            Object::Dict(dict) => Object::Dict(self.renumbered_dict(of, dict, open, depth)),
             other => other.clone(),
         }
     }
 
-    fn renumbered_dict(&mut self, dict: &Dict, open: &mut Vec<(ObjRef, u32)>, depth: u32) -> Dict {
+    fn renumbered_dict(
+        &mut self,
+        of: *const CosDocument,
+        dict: &Dict,
+        open: &mut Vec<(ObjRef, u32)>,
+        depth: u32,
+    ) -> Dict {
         let mut copy = Dict::with_capacity(dict.len());
         for (key, value) in dict.iter() {
-            copy.insert(*key, self.renumbered(value, open, depth + 1));
+            copy.insert(*key, self.renumbered(of, value, open, depth + 1));
         }
         copy
     }

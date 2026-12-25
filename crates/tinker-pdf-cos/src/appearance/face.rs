@@ -13,7 +13,7 @@ use crate::write::StreamData;
 use super::entries::{dict_in, text_in};
 use super::field::FieldBox;
 use super::paint::boxed;
-use super::poster::{box_of, Fit, Turned};
+use super::poster::{box_of, IconFit, Turned};
 use super::stamp::size_of;
 use super::text::{paragraphs, CAPITAL, LEADING};
 use super::Look;
@@ -87,16 +87,22 @@ impl ButtonFace {
         kind_in(doc, widget).filter(|kind| *kind == FieldKind::PushButton)?;
         let object = doc.get(widget).ok()?;
         let looks = dict_in(doc, object.as_dict()?, b"MK").ok().flatten();
-        Some(ButtonFace::said_by(doc, &looks.unwrap_or_default()))
+        let looks = looks.unwrap_or_default();
+        Some(ButtonFace::said_by(doc, &looks, ButtonLook::Normal))
     }
 
-    /// The face that `looks`, a push button's `/MK`, says.
-    fn said_by(doc: &dyn Resolve, looks: &Dict) -> ButtonFace {
-        let caption = text_in(doc, looks, b"CA").ok().flatten();
+    /// The face that `looks`, a push button's `/MK`, says it has in one of its looks: its own
+    /// there, and that of the normal one where it has none.
+    fn said_by(doc: &dyn Resolve, looks: &Dict, look: ButtonLook) -> ButtonFace {
+        let (captions, icons) = look.faces();
+        let mut captions = captions.iter();
+        let caption = captions.find_map(|key| text_in(doc, looks, key).ok().flatten());
         let caption = caption.unwrap_or_default();
-        let icon = looks.get(doc.intern(b"I"));
-        let icon = icon.and_then(|icon| doc.object_named(icon));
-        let icon = icon.filter(|icon| doc.is_stream(*icon));
+        let mut icons = icons.iter();
+        let icon = icons.find_map(|key| {
+            let icon = doc.object_named(looks.get(doc.intern(key))?)?;
+            doc.is_stream(icon).then_some(icon)
+        });
         let position = integer_at(doc, looks, doc.intern(b"TP")).unwrap_or(0);
         match (position, icon) {
             (1, Some(icon)) => ButtonFace::Icon(icon),
@@ -144,6 +150,42 @@ impl ButtonFace {
     }
 }
 
+/// One of the looks of a push button (12.5.5 Table 168).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ButtonLook {
+    /// The one it has.
+    Normal,
+    /// The one it has with the cursor on it.
+    Rollover,
+    /// The one it has while it is pressed.
+    Down,
+}
+
+impl ButtonLook {
+    /// Every one there is.
+    pub(crate) const ALL: [ButtonLook; 3] =
+        [ButtonLook::Normal, ButtonLook::Rollover, ButtonLook::Down];
+
+    /// The entry of an appearance dictionary that it is.
+    pub(crate) fn key(self) -> &'static [u8] {
+        match self {
+            ButtonLook::Normal => b"N",
+            ButtonLook::Rollover => b"R",
+            ButtonLook::Down => b"D",
+        }
+    }
+
+    /// The entries of `/MK` that its caption is, and those that its icon is: the first of
+    /// each that is there.
+    fn faces(self) -> (&'static [&'static [u8]], &'static [&'static [u8]]) {
+        match self {
+            ButtonLook::Normal => (&[b"CA"], &[b"I"]),
+            ButtonLook::Rollover => (&[b"RC", b"CA"], &[b"RI", b"I"]),
+            ButtonLook::Down => (&[b"AC", b"CA"], &[b"IX", b"I"]),
+        }
+    }
+}
+
 /// What an XObject given for an icon is.
 pub(crate) enum Icon {
     /// A form, with a box of some size.
@@ -162,17 +204,18 @@ impl Icon {
     }
 }
 
-/// The look of `widget`, a push button's, in `place`: what its `/MK` says it shows, the
+/// One look of `widget`, a push button's, in `place`: what its `/MK` says it shows there, the
 /// caption set as `layout` says and the icon fitted as `/IF` does.
 pub(crate) fn push_button(
     doc: &dyn Resolve,
     place: &FieldBox,
     widget: &Dict,
+    look: ButtonLook,
     layout: &TextLayout<'_>,
 ) -> StreamData {
     let looks = dict_in(doc, widget, b"MK").ok().flatten();
     let looks = looks.unwrap_or_default();
-    let face = ButtonFace::said_by(doc, &looks);
+    let face = ButtonFace::said_by(doc, &looks, look);
     let texts: Vec<&str> = match face.caption() {
         Some(caption) if !caption.is_empty() => paragraphs(caption).collect(),
         _ => Vec::new(),
@@ -184,7 +227,7 @@ pub(crate) fn push_button(
     let icon = face.icon();
     let icon = icon.map(Object::Ref);
     let icon = icon.and_then(|icon| box_of(doc, &icon).ok().map(|own| (icon, own)));
-    let fit = Fit::of(doc, &looks).unwrap_or_default();
+    let fit = IconFit::of(doc, &looks).unwrap_or_default();
     let mut icons = if fit.whole {
         place.whole()
     } else {
@@ -326,6 +369,11 @@ mod tests {
     /// What a button 100 by 40 with these entries of `/MK` is drawn as, its caption at ten
     /// units, and whether it has an icon to draw it by.
     fn drawn(looks: &str) -> (String, bool) {
+        drawn_as(looks, ButtonLook::Normal)
+    }
+
+    /// [`drawn`], of one of its looks.
+    fn drawn_as(looks: &str, look: ButtonLook) -> (String, bool) {
         let doc = doc();
         let widget = parsed(&doc, &format!("<< /MK << {looks} >> >>"));
         let rect = Rect {
@@ -344,7 +392,7 @@ mod tests {
             resources: resources.as_ref(),
             field: None,
         };
-        let form = push_button(&doc, &place, &widget, &layout);
+        let form = push_button(&doc, &place, &widget, look, &layout);
         let own = form.dict.get_dict(Name::RESOURCES).expect("resources");
         let icons = own.get_dict(doc.intern(b"XObject"));
         let icon = icons.and_then(|icons| icons.get_ref(doc.intern(b"Im0")));
@@ -429,6 +477,35 @@ mod tests {
             "0 0 100 40",
             "1 0 0 1 0 30",
         );
+    }
+
+    /// A button that is pointed at or pressed has the caption and the icon that are said for
+    /// that, and where one is not said the one it always has (12.5.6.19 Table 189).
+    #[test]
+    fn a_face_is_another_while_the_button_is_used() {
+        let whole = "2 2 96.00 36.00";
+        let own = caption(whole, "43.33 16.40");
+        let single = |text: &str| caption(whole, "46.66 16.40").replace("(AB)", text);
+        let captions = "/CA (AB) /RC (A) /AC (B)";
+        for (look, said, expected) in [
+            (ButtonLook::Normal, captions, own.clone()),
+            (ButtonLook::Rollover, captions, single("(A)")),
+            (ButtonLook::Down, captions, single("(B)")),
+            (ButtonLook::Rollover, "/CA (AB) /AC (B)", own.clone()),
+            (ButtonLook::Down, "/CA (AB) /RC (A)", own),
+        ] {
+            assert_eq!(drawn_as(said, look).0, expected, "{look:?} of {said}");
+        }
+        for (look, said, has_icon) in [
+            (ButtonLook::Normal, "/RI 6 0 R /IX 6 0 R", false),
+            (ButtonLook::Rollover, "/RI 6 0 R", true),
+            (ButtonLook::Rollover, "/IX 6 0 R", false),
+            (ButtonLook::Down, "/IX 6 0 R", true),
+            (ButtonLook::Down, "/I 6 0 R", true),
+        ] {
+            let shown = drawn_as(&format!("/TP 1 {said}"), look).1;
+            assert_eq!(shown, has_icon, "{look:?} of {said}");
+        }
     }
 
     /// Lines of a caption stand in the middle together, and one whose size is left open is as

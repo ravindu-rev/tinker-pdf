@@ -149,12 +149,13 @@ pub use calc::{
 pub use decrypt::{CryptFilterParams, Decryptor, EncryptParams, IdentityDecryptor};
 pub use dest::{links, Action, DestKind, Destination, Link, Resolver};
 pub use doc::{CosDocument, CosError, FullOpen, LadderLevel, OpenError, Reopened};
-#[doc(hidden)]
-pub use edit::Given;
 pub use edit::{
     annot, AddFieldError, AddFieldRejection, ChoiceOption, DocumentEditor, EditCheckpoint,
-    FillError, FillRejection, NewField, NewFieldKind, RadioButton, SkippedWidget, WidgetDefect,
+    FieldEvent, FillError, FillRejection, FlagChange, NewField, NewFieldKind, RadioButton,
+    SkippedWidget, WidgetDefect,
 };
+#[doc(hidden)]
+pub use edit::{Dressing, Given};
 pub use edit::{Journal, JournalEntry, JournalError};
 pub use edit::{SpawnError, SpawnedPage, ToUnicodeAdded, ToUnicodeError};
 
@@ -186,6 +187,8 @@ pub use flight::{fill_open, Filled, Flights, OpenFill};
 // The pool's one knob, so a caller of this crate alone can ask the writer for
 // threads (`WriteOptions::parallelism`).
 pub use font::{CharacterCollection, DecodedCode, EmbeddedProgram, Font, FontKind, ProgramKey};
+#[doc(hidden)]
+pub use form::FieldGroup;
 pub use form::{
     acro_form, calculation_order, catalog_scripts, catalog_scripts_within, document_scripts,
     document_scripts_within, field_value, fields, fields_within, script_summary, DocumentScript,

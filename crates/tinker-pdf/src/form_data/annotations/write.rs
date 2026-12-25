@@ -45,7 +45,7 @@ pub(super) fn write(
     let mut written = Written::default();
     for item in &gathered.items {
         written.items.push(WrittenItem {
-            number: beside.number_for(item.own),
+            number: beside.number_for(editor, item.own),
             is_named: false,
             is_cut: item.is_untied,
         });

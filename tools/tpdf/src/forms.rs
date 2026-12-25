@@ -8,25 +8,27 @@
 //! in what [`tinker_pdf::Page::detected_fields`] does, or makes fields of them by
 //! [`create_fields`]. `export` gathers what copies of a form have into a table,
 //! and `fill` makes such copies: one with the values the command line has or a file of form
-//! data, or one for each row of a table, each in a file of its own or all of them in one
-//! document. `reset` performs what a button of a form does it by, [`Action::ResetForm`]. The
-//! two that write a document save as every writing command does (`writing`'s documentation)
-//! and set [`WriteOptions::garbage_collect`]: what a field showed before is not left in the
-//! file.
+//! data, and all else that an FDF file says of the form ([`FdfFile`]), or one for each row of a
+//! table, each in a file of its own or all of them in one document. `reset` performs what a
+//! button of a form does it by, [`Action::ResetForm`]. The two that write a document save as
+//! every writing command does (`writing`'s documentation) and set
+//! [`WriteOptions::garbage_collect`]: what a field showed before is not left in the file.
 //!
 //! None gives less than it was asked for. A field that is not there, or refuses what it is
 //! given, is told of, and nothing of that copy is written; the other rows of a table are, each
 //! under its own number, but where they are to be one document. Nor is there a table short of
 //! a copy that cannot be read.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fmt::Display;
 use std::io::Write as _;
 use std::path::Path;
 
 use tinker_pdf::form_actions::{ActionTarget, Applied, FieldSelection, Performed};
 use tinker_pdf::form_batch::{self, fill_each, join, ExportFormat, Filled, FormTable};
-use tinker_pdf::form_data::{read_fdf, read_xfdf, FieldData, FormData, FormDataError};
+use tinker_pdf::form_data::{
+    read_xfdf, AppliedFdf, FdfEntry, FdfFile, FdfMatch, FieldData, FormData, FormDataError,
+};
 use tinker_pdf::form_detect::{create_fields, DetectedField, DetectedKind};
 use tinker_pdf::{
     field_flags, Action, Document, DocumentEditor, Field, FieldValue, FillRejection, MergeOptions,
@@ -343,6 +345,8 @@ fn print(text: &str) -> Result<(), String> {
 enum Values {
     /// The values of one copy.
     Copy(FormData),
+    /// An FDF file, which has those of one copy and may say more of it.
+    File(Box<FdfFile>),
     /// Those of a copy for each row.
     Rows(FormTable),
 }
@@ -363,15 +367,13 @@ fn values_in(file: &str) -> Result<Values, String> {
         let text = std::str::from_utf8(&bytes).map_err(|_| format!("{file} is not UTF-8"))?;
         read(text).map(Values::Rows).map_err(|no| is_none(&no))
     };
-    let data = |read: fn(&[u8]) -> Result<FormData, FormDataError>| {
-        read(&bytes).map(Values::Copy).map_err(|no| is_none(&no))
+    let data = match ending.as_str() {
+        "csv" => return table(FormTable::from_csv),
+        "json" => return table(FormTable::from_json),
+        "fdf" => FdfFile::read(&bytes).map(|file| Values::File(Box::new(file))),
+        _ => read_xfdf(&bytes).map(Values::Copy),
     };
-    match ending.as_str() {
-        "csv" => table(FormTable::from_csv),
-        "json" => table(FormTable::from_json),
-        "fdf" => data(read_fdf),
-        _ => data(read_xfdf),
-    }
+    data.map_err(|no: FormDataError| is_none(&no))
 }
 
 /// What each `--field NAME=VALUE` gives, and where a name is there several times all that it
@@ -437,8 +439,8 @@ pub(crate) fn fill(options: &Options) -> Result<Vec<String>, String> {
     };
     let what = match (&values, is_joined) {
         (Values::Rows(_), false) => "DIR",
-        (Values::Rows(_), true) | (Values::Copy(_), false) => "FILE",
-        (Values::Copy(_), true) => {
+        (Values::Rows(_), true) | (Values::Copy(_) | Values::File(_), false) => "FILE",
+        (Values::Copy(_) | Values::File(_), true) => {
             return Err("--join is of the rows of a table, and there is one copy".to_string())
         }
     };
@@ -461,6 +463,7 @@ pub(crate) fn fill(options: &Options) -> Result<Vec<String>, String> {
     };
     match values {
         Values::Copy(data) => job.copy(&data),
+        Values::File(file) => job.whole(&file),
         Values::Rows(table) if table.is_empty() => Err("there is no row to fill in".to_string()),
         Values::Rows(table) if is_joined => job.joined(&table),
         Values::Rows(table) => job.each(&table),
@@ -478,6 +481,22 @@ impl Job<'_> {
         let left = data.warnings.iter().map(ToString::to_string);
         lines.extend(left.chain(said).map(|line| format!("    {line}")));
         lines.extend(self.save(&mut filled.editor, self.out)?);
+        Ok(lines)
+    }
+
+    /// One copy, with all that `file` says of the form.
+    fn whole(&self, file: &FdfFile) -> Result<Vec<String>, String> {
+        let path = self.path;
+        let filled = form_batch::fill_file(self.form, file);
+        let (mut editor, done) = filled.map_err(|no| format!("{path}: {no}"))?;
+        let said = finished(self.options, &mut editor, &done.skipped);
+        let said = said.map_err(|no| format!("{path}: {no}"))?;
+        let count = plural(done.filled.len(), "field", "fields");
+        let mut lines = vec![format!("  {path}: {count} filled in")];
+        let left = file.data.warnings.iter().map(ToString::to_string);
+        let left = left.chain(beside(file, &done, self.form));
+        lines.extend(left.chain(said).map(|line| format!("    {line}")));
+        lines.extend(self.save(&mut editor, self.out)?);
         Ok(lines)
     }
 
@@ -596,6 +615,67 @@ impl Job<'_> {
             refused.join("\n")
         )
     }
+}
+
+/// What there is to say of `file`, which was put into `form` with what is `done`, beside the
+/// values: what it says to whoever has sent the form, whether it is for another, what of it the
+/// form has no place for, what the document does from now on that the file says, and what is in
+/// the file for a program to use and not for the form.
+fn beside(file: &FdfFile, done: &AppliedFdf, form: &Document) -> Vec<String> {
+    let mut lines = Vec::new();
+    let status = file.status.iter();
+    lines.extend(status.map(|status| format!("the file says {status:?}")));
+    if file.is_for(form) == FdfMatch::Other {
+        lines.push("the file is for another document".to_string());
+    }
+    let missing = done.missing.iter();
+    lines.extend(missing.map(|name| format!("{name}: there is no such field")));
+    lines.extend(done.unfit.iter().map(ToString::to_string));
+
+    let mut count = |count: usize, one: &str, many: &str| {
+        if count > 0 {
+            lines.push(plural(count, one, many));
+        }
+    };
+    let missing = done.missing.iter().map(String::as_str);
+    let missing: BTreeSet<&str> = missing.collect();
+    let unfit = done.unfit.iter();
+    let unfit: HashSet<(&str, FdfEntry)> = unfit.map(|it| (&*it.field, it.entry)).collect();
+    let acting = file.fields.iter().filter(|field| {
+        let has = |entry| !unfit.contains(&(&*field.name, entry));
+        let on_events = field.events.iter().any(|events| !events.is_empty());
+        let acts = field.action.is_some() && has(FdfEntry::Action);
+        (acts || on_events && has(FdfEntry::Events)) && !missing.contains(&*field.name)
+    });
+    let acting: BTreeSet<&str> = acting.map(|field| &*field.name).collect();
+    count(
+        acting.len(),
+        "field has actions from the file",
+        "fields have actions from the file",
+    );
+    let scripts = &file.scripts;
+    count(
+        scripts.document.len(),
+        "script from the file is run whenever the document is opened",
+        "scripts from the file are run whenever the document is opened",
+    );
+    let of_the_import = [&scripts.before, &scripts.after, &scripts.after_permissions];
+    count(
+        of_the_import.into_iter().flatten().count(),
+        "script that is for the import is not run",
+        "scripts that are for the import are not run",
+    );
+    let files = file.fields.iter().filter_map(|field| field.file.as_ref());
+    let files = files.chain(&file.document).chain(&file.embedded);
+    count(
+        files.filter(|file| file.data.is_some()).count(),
+        "file that is within the file is not used",
+        "files that are within the file are not used",
+    );
+    if file.differences.is_some() {
+        lines.push("the updates to a document that are in the file are not made".to_string());
+    }
+    lines
 }
 
 /// `tpdf forms reset <file.pdf> --out FILE [--field NAME...] [--exclude] [--calculate]`: the
@@ -1105,6 +1185,64 @@ mod tests {
             let renamed = lines.iter().any(|line| line.contains(second));
             assert!(renamed, "{lines:?}");
         }
+    }
+
+    /// All that an FDF file says of the form is put into it, as the facade does it, and what
+    /// is for another place or for none is told.
+    #[test]
+    fn fill_puts_in_all_that_an_fdf_file_says() {
+        let dir = scratch("forms-fill-whole");
+        let source = fixture("form-fields.pdf");
+        let action = "<< /S /Named /N /NextPage >>";
+        let fdf = format!(
+            "%FDF-1.2\n1 0 obj\n<< /FDF << /ID [(no) (one)] /Status (Received) /Annots [] \
+             /F << /F (form.pdf) /EF << /F 2 0 R >> >> /Differences 2 0 R \
+             /EmbeddedFDFs [(more.fdf) << /F (all.fdf) /EF << /F 2 0 R >> >>] \
+             /JavaScript << /Before (a) /After (b) /Doc [(new) (var added;)] >> /Fields [\
+             << /T (name) /V (Ada) /SetFf 1 /A {action} >> << /T (agree) /V /On /Opt [(On)] >> \
+             << /T (nobody) /Ff 1 /A {action} >>] >> >>\nendobj\n\
+             2 0 obj\n<< /Length 0 >>\nstream\n\nendstream\nendobj\n\
+             trailer\n<< /Root 1 0 R >>\n%%EOF"
+        );
+        let data = write(&dir, "whole.fdf", fdf.as_bytes());
+        let out = format!("{dir}/out.pdf");
+        let args = [&source, "--data", &data, "--out", &out];
+        let lines = fill(&parse(&args)).expect("it is filled in");
+        let written = std::fs::read(&out).expect("the output");
+        assert_eq!(
+            lines,
+            [
+                &format!("  {source}: 2 fields filled in"),
+                "    Annots is not read",
+                "    the file says \"Received\"",
+                "    the file is for another document",
+                "    nobody: there is no such field",
+                "    agree: it has no place for options",
+                "    1 field has actions from the file",
+                "    1 script from the file is run whenever the document is opened",
+                "    2 scripts that are for the import are not run",
+                "    2 files that are within the file are not used",
+                "    the updates to a document that are in the file are not made",
+                &format!("    {LEFT}"),
+                &format!("wrote {out} (1 page, {} bytes)", written.len()),
+                "  fonts: nothing embedded to cut",
+            ]
+        );
+        let file = FdfFile::read(fdf.as_bytes()).expect("it is one");
+        let form = reopen(&source, None);
+        let (mut editor, _) = form_batch::fill_file(&form, &file).expect("it is filled in");
+        assert!(written == saved(&mut editor, false));
+        held("the form, with all of it", (&source, None), &out, None);
+        let name = reopen(&out, None).form_fields().swap_remove(0);
+        assert_eq!((name.value, name.flags), (text("Ada"), 1));
+
+        let of_nobody = fdf.replace("(nobody) /Ff 1", "(nobody) /V (x)");
+        let data = write(&dir, "nobody.fdf", of_nobody.as_bytes());
+        let out = format!("{dir}/none.pdf");
+        let refused = fill(&parse(&[&source, "--data", &data, "--out", &out]));
+        let no = format!("{source}: nobody: no such field");
+        assert_eq!(refused.err(), Some(no));
+        assert!(!Path::new(&out).exists());
     }
 
     /// A list box is given each of several, and a field that is worked out is where that is

@@ -47,7 +47,7 @@ use tinker_pdf_cos::{
     DocumentEditor, Field, FieldKind, FieldValue, FillRejection, SkippedWidget, WriteOptions,
 };
 
-use crate::form_data::{self, FormData};
+use crate::form_data::{self, AppliedFdf, FdfFile, FdfRejection, FormData};
 use crate::json;
 use crate::merge::{NameKind, OutlineMode};
 use crate::{field_flags, Document, Merge, MergeError, MergeOptions, Merged, OpenError};
@@ -179,6 +179,24 @@ pub fn fill(template: &Document, data: &FormData) -> Result<Filled, FillRejectio
         template,
         values.map(|field| (field.name.as_str(), &field.value)),
     )
+}
+
+/// Puts `file` into `template`, all of its values or, where a field refuses the one it is given,
+/// nothing, and answers the document with what has become of it. Nothing the form works out is
+/// worked out.
+///
+/// That is [`FdfFile::apply`], each value being taken as [`fill`] takes it.
+///
+/// # Errors
+///
+/// [`FdfRejection`].
+pub fn fill_file(
+    template: &Document,
+    file: &FdfFile,
+) -> Result<(DocumentEditor, AppliedFdf), FdfRejection> {
+    let mut editor = template.editor();
+    let put = form_data::put(&mut editor, file, as_given, true)?;
+    Ok((editor, put.applied))
 }
 
 /// Fills `template` once for each row of `table`, as [`fill`] does, one after another as they

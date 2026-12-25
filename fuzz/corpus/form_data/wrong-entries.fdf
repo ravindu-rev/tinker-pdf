@@ -1,0 +1,19 @@
+%FDF-1.2
+1 0 obj
+<< /FDF << /Fields [
+  << /T (name) /Ff (2) /F /4 /V (Ada) >> << /T (notes) /SetFf [1] /ClrFf 1.5 /SetF -1 /ClrF null >>
+  << /T (size) /Opt [(small) [(huge)]] >> << /T (days) /Opt (small) >> << /T (letter) /RV 4 >>
+  << /T (go) /AP << /N << /On 2 0 R >> >> /IF /A /A 9 0 R /AA << /E (none) /O 2 0 R /Q << >> >> >>
+  << /T (agree) /AP 2 0 R /Opt [(On)] >> << /T (nobody) /A << >> /AA << >> >> << /T (person) /V (all) >> ]
+  /F 7 /ID [(one)] /Status 7 /Target << >> /Differences (none) /EmbeddedFDFs [7 (more.fdf)] /Annots []
+  /JavaScript << /Before 7 /During (a) /Doc [(first) (var a;) (second)] >> >> >>
+endobj
+2 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 10 10] /Resources << >> /Length 23 >>
+stream
+1 0 0 rg 0 0 10 10 re f
+endstream
+endobj
+trailer
+<< /Root 1 0 R >>
+%%EOF

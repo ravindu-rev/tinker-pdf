@@ -22,15 +22,15 @@
 //!
 //! # What is read, and what is named rather than read
 //!
-//! FDF: the `/FDF` dictionary's `/Fields`, `/F` and `/Encoding`. A field's `/V`
-//! as a text string, a name (a button's state), an array of either (a multiple
-//! selection) or a file specification (the path that a field for a file has).
-//! What an FDF may also carry — `/Annots`, `/Pages` templates,
-//! `/JavaScript`, a field's `/AP`, `/Ff`, `/SetFf`, `/Opt` and rich-text
-//! `/RV` — is not read into it, and each key met is named in
-//! [`FormData::warnings`] rather than skipped in silence (ruling 10). The
-//! annotations have a reader of their own ([`read_fdf_annotations`]). An
-//! encrypted FDF is refused ([`FormDataError::Encrypted`]).
+//! FDF: [`read_fdf`] reads the names and the values: the `/FDF` dictionary's `/Fields`,
+//! `/F` and `/Encoding`, and a field's `/V` as a text string or a stream of text, a name
+//! (a button's state), an array of either (a multiple selection) or a file specification
+//! (the path that a field for a file has). [`FdfFile::read`] reads the rest of the file as
+//! well: what it says of the fields beside their values, and of the document they are in.
+//! Each key that is met and not read is named in [`FormData::warnings`] rather than
+//! skipped in silence (ruling 10), the annotations among them, which have a reader of
+//! their own ([`read_fdf_annotations`]). An encrypted FDF is refused
+//! ([`FormDataError::Encrypted`]).
 //!
 //! XFDF: **the commonly documented core**, because the specification that
 //! defines it — Adobe's *XML Forms Data Format Specification*, standardised
@@ -64,10 +64,18 @@
 //! ([`FormDataError::TooLarge`]). The qualified name being built is one buffer
 //! the walk extends and truncates, not a string per level, so the walk itself
 //! holds one name however deep it goes.
+//!
+//! What a whole FDF file says beside the names and the values spends as large a
+//! budget of its own, and what finds nothing left of that is named in the warnings
+//! and does not have the file refused: the values are what a form's data are.
 
 mod annotations;
+mod applied;
 mod encoding;
 mod fdf;
+mod file;
+mod whole;
+mod written;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -81,15 +89,23 @@ pub use annotations::{
 };
 use tinker_pdf_cos::{
     decode_text_string, encode_text_string, limits, CosDocument, DocumentEditor, Field, FieldKind,
-    FieldValue, FillError, FillRejection, Given, Name, Object, OpenError, PdfString, SkippedWidget,
+    FieldValue, FillError, FillRejection, Given, Name, Object, OpenError, PdfString, Resolve,
+    SkippedWidget,
 };
 // 7.3.5's one spelling of a name, for the content streams the colour glyphs
 // write as for the FDF values here.
+pub(crate) use applied::{put, ReadAs};
+pub use applied::{AppliedFdf, FdfEntry, FdfRejection, UnfitEntry};
 pub(crate) use fdf::{write_names, Beside};
+pub use file::{
+    ButtonLooks, FdfData, FdfField, FdfFile, FdfMatch, FdfNamedFile, FdfObject, FdfOption,
+    FdfScripts,
+};
 pub(crate) use tinker_pdf_cos::write::write_name;
 use tinker_pdf_xml::{Event, Limits, Source};
 
 use encoding::Encoding;
+use whole::Whole;
 
 /// The XFDF namespace, which an `<xfdf>` element normally declares.
 pub const XFDF_NAMESPACE: &str = "http://ns.adobe.com/xfdf/";
@@ -122,6 +138,8 @@ pub const XFDF_NAMESPACE: &str = "http://ns.adobe.com/xfdf/";
 /// A file that asks for more is **refused whole**, [`FormDataError::TooLarge`],
 /// rather than read in part: an import is every field of the file or none of
 /// them, and the part of a file that fitted imports as a different form.
+/// [`FdfFile::read`] has as many bytes again for what the file says beside its
+/// names and values, and tells what of that finds none left.
 ///
 /// | | Bytes |
 /// | --- | --- |
@@ -179,9 +197,27 @@ pub enum FormDataWarning {
         /// The field it was met in, or empty for the file itself.
         field: String,
     },
-    /// A field's `/V` that is neither a string, a name, an array of them nor a
-    /// file specification — a number, another dictionary, a stream. The field is
-    /// kept with no value.
+    /// An entry that this reader reads, and that is not what the standard has it
+    /// be, or for which there is no room left: nothing of it is read. Of what is
+    /// beside the names and the values of the fields, which only [`FdfFile::read`]
+    /// reads.
+    Unreadable {
+        /// The key.
+        what: String,
+        /// The field it was met in, or empty for the file itself.
+        field: String,
+    },
+    /// The same of a part of an entry whose rest is read: an action on an event that
+    /// there is none of, a script without a name, a file that is not named.
+    PartUnreadable {
+        /// The key.
+        what: String,
+        /// The field it was met in, or empty for the file itself.
+        field: String,
+    },
+    /// A field's `/V` that is neither a string, a stream of text, a name, an array
+    /// of strings and names nor a file specification — a number, another
+    /// dictionary. The field is kept with no value.
     ValueUnreadable {
         /// The field it belongs to.
         field: String,
@@ -206,6 +242,8 @@ impl core::fmt::Display for FormDataWarning {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let (field, what) = match self {
             FormDataWarning::NotRead { what, field } => (field.as_str(), what.as_str()),
+            FormDataWarning::Unreadable { what, field }
+            | FormDataWarning::PartUnreadable { what, field } => (field.as_str(), what.as_str()),
             FormDataWarning::ValueUnreadable { field } => (field.as_str(), "its value"),
             FormDataWarning::TreeCut { field } => {
                 (field.as_str(), "what is beneath it, which is no tree,")
@@ -215,7 +253,11 @@ impl core::fmt::Display for FormDataWarning {
         if !field.is_empty() {
             write!(f, "{field}: ")?;
         }
-        write!(f, "{what} is not read")
+        match self {
+            FormDataWarning::Unreadable { .. } => write!(f, "{what} cannot be read"),
+            FormDataWarning::PartUnreadable { .. } => write!(f, "part of {what} cannot be read"),
+            _ => write!(f, "{what} is not read"),
+        }
     }
 }
 
@@ -314,15 +356,32 @@ impl FormData {
 
     /// [`FormData::to_fdf`] with what is said beside this data.
     pub(crate) fn to_fdf_with(&self, mut beside: Beside) -> Vec<u8> {
-        let entries = std::mem::take(&mut beside.fields);
-        let tree = Tree::of(&self.fields, &entries);
+        let (values, said) = (
+            std::mem::take(&mut beside.fields),
+            std::mem::take(&mut beside.said),
+        );
+        let mut entries: BTreeMap<usize, Entries<'_>> = BTreeMap::new();
+        for (at, value) in &values {
+            entries.entry(*at).or_default().value = Some(value);
+        }
+        for (at, said) in &said {
+            entries.entry(*at).or_default().others = said;
+        }
+        let others = std::mem::take(&mut beside.others);
+        let mut tree = Tree::of(&self.fields, &entries);
+        for (name, said) in &others {
+            tree.say(name, said);
+        }
         let mut body = b"<< /Fields [".to_vec();
         for node in &tree.roots.nodes {
             body.push(b' ');
             write_fdf_node(&mut body, node);
         }
         body.extend_from_slice(b" ]");
-        if let Some(source) = &self.source {
+        if let Some(source) = beside.source.take() {
+            body.extend_from_slice(b" /F ");
+            body.extend_from_slice(&source);
+        } else if let Some(source) = &self.source {
             body.extend_from_slice(b" /F ");
             write_string(&mut body, &encode_text_string(source, (1, 7)));
         }
@@ -395,26 +454,44 @@ impl FormData {
 /// root with no `/FDF`, and [`FormDataError::TooLarge`] for a file that asks
 /// for more than [`MAX_FORM_DATA_BYTES`].
 pub fn read_fdf(bytes: &[u8]) -> Result<FormData, FormDataError> {
+    Ok(read_opened(&opened(bytes)?, None)?.data)
+}
+
+/// The file that `bytes` are.
+fn opened(bytes: &[u8]) -> Result<CosDocument, FormDataError> {
     let doc = CosDocument::open(bytes.to_vec()).map_err(|_| FormDataError::NotFdf)?;
-    if doc.is_encrypted() {
-        return Err(FormDataError::Encrypted);
+    match doc.is_encrypted() {
+        true => Err(FormDataError::Encrypted),
+        false => Ok(doc),
     }
+}
+
+/// Reads the file `doc`: the names and the values of its fields, and the rest into `whole`.
+fn read_opened(doc: &CosDocument, whole: Option<Whole>) -> Result<Answer, FormDataError> {
     let root = doc.catalog().ok_or(FormDataError::NoFdfDictionary)?;
     let fdf = doc.resolve_key(&root, doc.intern(b"FDF"));
     let fdf = fdf.as_dict().ok_or(FormDataError::NoFdfDictionary)?;
 
     let mut answer = Answer::new();
+    answer.whole = whole;
     let fields_key = doc.intern(b"Fields");
     let source_key = doc.intern(b"F");
-    let encoding = Encoding::of(&doc, fdf);
+    let encoding = Encoding::of(doc, fdf);
     let encoding_key = encoding.map(|_| doc.intern(b"Encoding"));
     answer.encoding = encoding.unwrap_or_default();
-    for (key, _) in fdf.iter() {
-        if *key != fields_key && *key != source_key && Some(*key) != encoding_key {
-            answer.not_read(name_text(&doc, *key), "")?;
+    for (key, value) in fdf.iter() {
+        if *key == fields_key || Some(*key) == encoding_key {
+            continue;
+        }
+        let bytes = doc.name_bytes(*key).unwrap_or_default();
+        let read = answer.whole.as_mut();
+        match read.and_then(|whole| whole.entry(&bytes, value)) {
+            Some(read) => answer.unread(read, name_text(doc, *key), "")?,
+            None if *key == source_key => {}
+            None => answer.not_read(name_text(doc, *key), "")?,
         }
     }
-    if let Some(source) = file_name(&doc, &doc.resolve_key(fdf, source_key)) {
+    if let Some(source) = file_name(doc, &doc.resolve_key(fdf, source_key)) {
         answer.charge(source.len())?;
         answer.data.source = Some(source);
     }
@@ -422,16 +499,16 @@ pub fn read_fdf(bytes: &[u8]) -> Result<FormData, FormDataError> {
     let mut visited = HashSet::new();
     let mut name = String::new();
     if let Some(fields) = fdf.get(fields_key) {
-        match walked(&doc, fields, &mut visited) {
+        match walked(doc, fields, &mut visited) {
             Some(roots) => {
                 for entry in roots.as_array().unwrap_or_default() {
-                    read_fdf_field(&doc, entry, &mut name, 0, &mut visited, &mut answer)?;
+                    read_fdf_field(doc, entry, &mut name, 0, &mut visited, &mut answer)?;
                 }
             }
             None => answer.tree_cut("")?,
         }
     }
-    Ok(answer.data)
+    Ok(answer)
 }
 
 /// Reads an XFDF file: the core named in the module comment.
@@ -590,6 +667,28 @@ struct Answer {
     left: usize,
     /// What the strings of an FDF file are in.
     encoding: Encoding,
+    /// What its values that are streams say.
+    streams: TextStreams,
+    /// What it says beside the names and the values, where that is read as well.
+    whole: Option<Whole>,
+}
+
+/// What streams of text say (7.9.3), by their numbers: any number of entries may name one,
+/// which is decoded for the first of them.
+#[derive(Default)]
+struct TextStreams(HashMap<u32, Option<Arc<str>>>);
+
+impl TextStreams {
+    /// What the stream says that `value` names. `None` where that is none, or cannot be
+    /// decoded, or was first asked for where it is longer than the `left` that it may be.
+    fn text(&mut self, doc: &CosDocument, value: &Object, left: usize) -> Option<Arc<str>> {
+        let stream = doc.stream_named(value)?;
+        let read = || {
+            let text = decode_text_string(&doc.stream_decoded(stream).ok()?);
+            (text.len() <= left).then(|| Arc::from(text))
+        };
+        self.0.entry(stream.num).or_insert_with(read).clone()
+    }
 }
 
 impl Answer {
@@ -598,6 +697,8 @@ impl Answer {
             data: FormData::default(),
             left: MAX_FORM_DATA_BYTES,
             encoding: Encoding::default(),
+            streams: TextStreams::default(),
+            whole: None,
         }
     }
 
@@ -641,6 +742,27 @@ impl Answer {
             FormDataWarning::NotRead {
                 what,
                 field: field.to_string(),
+            }
+        })
+    }
+
+    /// Tells of the entry `what` what of it is not `read`.
+    fn unread(
+        &mut self,
+        read: whole::Read,
+        what: String,
+        field: &str,
+    ) -> Result<(), FormDataError> {
+        let is_part = match read {
+            whole::Read::All => return Ok(()),
+            whole::Read::Part => true,
+            whole::Read::Nothing => false,
+        };
+        self.warn(what.len().saturating_add(field.len()), || {
+            let field = field.to_string();
+            match is_part {
+                true => FormDataWarning::PartUnreadable { what, field },
+                false => FormDataWarning::Unreadable { what, field },
             }
         })
     }
@@ -711,7 +833,7 @@ pub fn apply(
 pub(crate) fn put_all<'d>(
     editor: &mut DocumentEditor,
     values: impl Iterator<Item = (&'d str, &'d FieldValue)>,
-    read: for<'v> fn(&DocumentEditor, &Field, &'v FieldValue) -> Cow<'v, FieldValue>,
+    read: ReadAs,
 ) -> Result<Vec<SkippedWidget>, FillRejection> {
     let values = values.filter(|(_, value)| !matches!(value, FieldValue::None));
     let values: Vec<(&str, &FieldValue)> = values.collect();
@@ -738,8 +860,7 @@ pub(crate) fn given<'v>(field: &Field, value: Cow<'v, FieldValue>) -> Result<Giv
         }
     };
     if matches!(field.kind, FieldKind::ComboBox | FieldKind::ListBox) {
-        let places = texts.iter().map(|text| field.option_exported_as(text));
-        if let Some(places) = places.collect::<Option<Vec<usize>>>() {
+        if let Some(places) = field.options_exported_as(&texts) {
             return Ok(Given::Options(places));
         }
     }
@@ -756,6 +877,8 @@ pub(crate) fn given<'v>(field: &Field, value: Cow<'v, FieldValue>) -> Result<Giv
 struct Node<'a> {
     partial: &'a str,
     leaf: Option<Leaf<'a>>,
+    /// The entries that an FDF file has for what is no leaf ([`Beside::others`]).
+    said: &'a [u8],
     kids: Level<'a>,
 }
 
@@ -763,8 +886,16 @@ struct Node<'a> {
 #[derive(Clone, Copy)]
 struct Leaf<'a> {
     value: &'a FieldValue,
-    /// The entry that an FDF file has in the place of that ([`Beside::fields`]).
-    entry: Option<&'a [u8]>,
+    entries: Entries<'a>,
+}
+
+/// The entries that an FDF file has of a field.
+#[derive(Clone, Copy, Default)]
+struct Entries<'a> {
+    /// The one in the place of its value ([`Beside::fields`]).
+    value: Option<&'a [u8]>,
+    /// Those beside that ([`Beside::said`]).
+    others: &'a [u8],
 }
 
 /// The nodes of one level, in first-seen order, and an index into them.
@@ -824,27 +955,59 @@ impl<'a> Tree<'a> {
     /// Each field is its own leaf: a name that repeats gets a second node
     /// beside the first rather than overwriting it, so what is written is
     /// everything that was given.
-    fn of(fields: &'a [FieldData], entries: &'a BTreeMap<usize, Vec<u8>>) -> Tree<'a> {
+    fn of(fields: &'a [FieldData], entries: &BTreeMap<usize, Entries<'a>>) -> Tree<'a> {
         let mut roots = Level::default();
         let mut compared = 0;
         for (at, field) in fields.iter().enumerate() {
-            // A name with an empty partial name in it — a leading, trailing
-            // or doubled period — is written whole. Split, the empty `/T`
-            // would read back as no name at all, which is how a reader joins
-            // one (12.7.3.2: a node without `/T` contributes nothing), and
-            // `.x` would come back as `x`.
-            let parts: Vec<&str> = if field.name.split('.').any(str::is_empty) {
-                vec![field.name.as_str()]
-            } else {
-                field.name.splitn(WRITTEN_DEPTH, '.').collect()
-            };
             let leaf = Leaf {
                 value: &field.value,
-                entry: entries.get(&at).map(Vec::as_slice),
+                entries: entries.get(&at).copied().unwrap_or_default(),
             };
-            insert(&mut roots, &parts, leaf, &mut compared);
+            insert(&mut roots, &parts_of(&field.name), leaf, &mut compared);
         }
         Tree { roots, compared }
+    }
+
+    /// Has the file say `said` of `name`, which none of the fields has: of what some of them
+    /// are beneath, where it is that and nothing is said of it yet, and otherwise of one that
+    /// has no value.
+    fn say(&mut self, name: &'a str, said: &'a [u8]) {
+        let mut level = &mut self.roots;
+        let parts = parts_of(name);
+        for (depth, part) in parts.iter().enumerate() {
+            let is_last = depth + 1 == parts.len();
+            let there = level.parents.get(part).copied();
+            let is_free = |node: &Node<'_>| !is_last || node.leaf.is_none() && node.said.is_empty();
+            let there = there.filter(|at| level.nodes.get(*at).is_some_and(is_free));
+            let at = there.unwrap_or_else(|| {
+                level.push(Node {
+                    partial: part,
+                    leaf: None,
+                    said: &[],
+                    kids: Level::default(),
+                })
+            });
+            let Some(node) = level.nodes.get_mut(at) else {
+                return;
+            };
+            if is_last {
+                node.said = said;
+            }
+            level = &mut node.kids;
+        }
+    }
+}
+
+/// The partial names that a file has for a field called `name`, the outermost first.
+///
+/// A name with an empty partial name in it — a leading, trailing or doubled
+/// period — is written whole. Split, the empty `/T` would read back as no name at
+/// all, which is how a reader joins one (12.7.3.2: a node without `/T` contributes
+/// nothing), and `.x` would come back as `x`.
+fn parts_of(name: &str) -> Vec<&str> {
+    match name.split('.').any(str::is_empty) {
+        true => vec![name],
+        false => name.splitn(WRITTEN_DEPTH, '.').collect(),
     }
 }
 
@@ -884,6 +1047,7 @@ fn insert<'a>(level: &mut Level<'a>, parts: &[&'a str], leaf: Leaf<'a>, compared
         level.push(Node {
             partial: first,
             leaf: Some(leaf),
+            said: &[],
             kids: Level::default(),
         });
         return;
@@ -893,6 +1057,7 @@ fn insert<'a>(level: &mut Level<'a>, parts: &[&'a str], leaf: Leaf<'a>, compared
         None => level.push(Node {
             partial: first,
             leaf: None,
+            said: &[],
             kids: Level::default(),
         }),
     };
@@ -906,12 +1071,13 @@ fn insert<'a>(level: &mut Level<'a>, parts: &[&'a str], leaf: Leaf<'a>, compared
 fn write_fdf_node(out: &mut Vec<u8>, node: &Node<'_>) {
     out.extend_from_slice(b"<< /T ");
     write_string(out, &encode_text_string(node.partial, (1, 7)));
-    let entry = node.leaf.and_then(|leaf| leaf.entry);
-    if let Some(entry) = entry {
+    let entries = node.leaf.map_or(Entries::default(), |leaf| leaf.entries);
+    if let Some(entry) = entries.value {
         out.push(b' ');
         out.extend_from_slice(entry);
     }
-    let value = node.leaf.filter(|_| entry.is_none()).map(|leaf| leaf.value);
+    let value = node.leaf.filter(|_| entries.value.is_none());
+    let value = value.map(|leaf| leaf.value);
     match value {
         Some(FieldValue::Text(text)) => {
             out.extend_from_slice(b" /V ");
@@ -931,6 +1097,8 @@ fn write_fdf_node(out: &mut Vec<u8>, node: &Node<'_>) {
         }
         _ => {}
     }
+    out.extend_from_slice(entries.others);
+    out.extend_from_slice(node.said);
     if !node.kids.nodes.is_empty() {
         out.extend_from_slice(b" /Kids [");
         for kid in &node.kids.nodes {
@@ -1093,11 +1261,19 @@ fn read_fdf_entries(
     visited: &mut HashSet<u32>,
     answer: &mut Answer,
 ) -> Result<(), FormDataError> {
+    // What nothing can address has nothing said of it.
+    let encoding = answer.encoding;
+    let whole = answer.whole.as_mut().filter(|_| !name.is_empty());
+    let unread = whole.map(|whole| whole.field(dict, name, encoding));
     for (key, _) in dict.iter() {
         let bytes = doc.name_bytes(*key).unwrap_or_default();
-        if !FIELD_KEYS_READ.contains(&bytes.as_ref()) {
+        let is_read = unread.is_some() && whole::is_of_a_field(&bytes);
+        if !is_read && !FIELD_KEYS_READ.contains(&bytes.as_ref()) {
             answer.not_read(String::from_utf8_lossy(&bytes).into_owned(), name)?;
         }
+    }
+    for (key, read) in unread.into_iter().flatten() {
+        answer.unread(read, key.to_owned(), name)?;
     }
 
     // A /Kids array another field already has is cut rather than walked
@@ -1136,10 +1312,11 @@ fn read_fdf_entries(
     Ok(())
 }
 
-/// A `/V` as the field-tree reader types one (12.7.7.3.2): a text string, a
-/// name, an array of either, or the path that a file specification has — each
-/// copy paid for before the next is made, so an array naming one shared string
-/// a million times stops at the budget rather than after the millionth copy.
+/// A `/V` as the field-tree reader types one (12.7.7.3.2): a text string or a
+/// stream of text, a name, an array of strings and names, or the path that a file
+/// specification has — each copy paid for before the next is made, so an array
+/// naming one shared string a million times stops at the budget rather than after
+/// the millionth copy.
 fn read_value(
     doc: &CosDocument,
     value: Option<&Object>,
@@ -1177,6 +1354,14 @@ fn read_value(
                 FieldValue::Many(values)
             }
         }
+        // 12.7.4.3: a text may be in a stream.
+        Object::Stream(_) => match answer.streams.text(doc, value, usize::MAX) {
+            Some(text) => {
+                answer.charge(text.len())?;
+                FieldValue::Text(text.to_string())
+            }
+            None => FieldValue::None,
+        },
         // The file that a field for one names (12.7.4.3).
         file => match file_name(doc, file) {
             Some(path) => {
@@ -1292,9 +1477,18 @@ mod tests {
             what: "/AP".into(),
             field,
         };
+        let what = || "/Opt".to_string();
         let said = [
             not_read(field()),
             not_read(String::new()),
+            FormDataWarning::Unreadable {
+                what: what(),
+                field: field(),
+            },
+            FormDataWarning::PartUnreadable {
+                what: what(),
+                field: String::new(),
+            },
             FormDataWarning::ValueUnreadable { field: field() },
             FormDataWarning::TreeCut { field: field() },
             FormDataWarning::Unnamed,
@@ -1305,6 +1499,8 @@ mod tests {
             [
                 "address.street: /AP is not read",
                 "/AP is not read",
+                "address.street: /Opt cannot be read",
+                "part of /Opt cannot be read",
                 "address.street: its value is not read",
                 "address.street: what is beneath it, which is no tree, is not read",
                 "a field without a name is not read",

@@ -345,42 +345,41 @@ group takes the name of its state, as the filling paragraph above says. A choice
 field is exported as the export values of the options it has selected (12.7.4.4
 Table 231), and takes them, or the options' texts, with `select_options`: all of
 several, and none for an empty list. FDF (12.7.7) is read by the same object
-reader every PDF is, which goes by the file's own header, `%FDF-`, and not by that
-of a document that is within it
+reader every PDF is, which goes by the file's own header, `%FDF-`, and not by
+that of a document that is within it
 (`a_file_is_not_the_document_that_is_within_it`): the `/FDF` dictionary's
-`/Fields` tree, `/T` partial names
-joined as 12.7.3.2 joins them, `/V` as a text string, a name, an array of either
-or a file specification, whose path a field for a file has for its value, and
-`/F`. A name or a value that is a string is in the encoding that the file's
-`/Encoding` names, unless it begins with the mark of a Unicode one: any that
-Table 243 lists, `Shift_JIS`, `BigFive`, `GBK`, `UHC`, `utf_8` and `utf_16`, or
-that the Encoding Standard has a label for and `tinker_pdf_xml::encoding`
-decodes (`the_strings_of_a_file_are_in_the_encoding_it_names`). `/Kids` is
-walked with a visited set holding every field, every `/Kids` array and every
-link of a reference chain to either — so a `/Kids` array two fields share, or
-one whose entries name it as their own `/Kids`, is walked once and the second
-parent named as a `TreeCut` — and the field tree's own depth bound. What both
-readers hand back is held to one budget, `MAX_FORM_DATA_BYTES` (64 MiB of names,
-values and warnings), charged before each copy is made, because a copy is where
-a small file becomes a large allocation: a field's name is copied into every
-warning met inside it, and one indirect `/T` or `/V` into every field beneath or
-beside it. A file that asks for more is refused whole,
-`FormDataError::TooLarge`, since part of a form's data imports as a different
-form. An entry whose qualified name is empty — no `/T` or `name`, or an empty
-one, and no named ancestor — is not read but named (`FormDataWarning::Unnamed`),
-and `apply` refuses the empty name in data built by hand: the field-tree walk
-gives `""` to every field with no `/T` up its tree, so it would land in
-whichever of those came first. Written, the qualified names go back into a tree
-— `/T` is a *partial* name — a state is a name, and a cross-reference table is
-included although 12.7.7 makes it optional. XFDF is the XML form, read by
-`tinker-pdf-xml` under its default bounds, which refuse a document type
-declaration outright. **What XFDF is read as is the commonly documented core** —
-`<xfdf>`, `<f href>`, `<fields>`, nested `<field name>`, repeated `<value>` —
-because the specification that defines it, Adobe's *XML Forms Data Format
-Specification*, standardised as ISO 19444-1, was not available to this build; a
-value is text, and the field it lands in decides whether `On` is a state.
-Everything either reader meets and does not read — FDF's `/Annots`, `/Pages`,
-`/JavaScript`, a field's `/AP`, `/Ff`, `/SetFf`, `/Opt`, `/RV`; XFDF's
+`/Fields` tree, `/T` partial names joined as 12.7.3.2 joins them, `/V` as a text
+string, a name, an array of either or a file specification, whose path a field
+for a file has for its value, and `/F`. A name or a value that is a string is in
+the encoding that the file's `/Encoding` names, unless it begins with the mark
+of a Unicode one: any that Table 243 lists, `Shift_JIS`, `BigFive`, `GBK`,
+`UHC`, `utf_8` and `utf_16`, or that the Encoding Standard has a label for and
+`tinker_pdf_xml::encoding` decodes
+(`the_strings_of_a_file_are_in_the_encoding_it_names`). `/Kids` is walked with a
+visited set holding every field, every `/Kids` array and every link of a
+reference chain to either — so a `/Kids` array two fields share, or one whose
+entries name it as their own `/Kids`, is walked once and the second parent named
+as a `TreeCut` — and the field tree's own depth bound. What both readers hand
+back is held to one budget, `MAX_FORM_DATA_BYTES` (64 MiB of names, values and
+warnings), charged before each copy is made, because a copy is where a small
+file becomes a large allocation: a field's name is copied into every warning met
+inside it, and one indirect `/T` or `/V` into every field beneath or beside it.
+A file that asks for more is refused whole, `FormDataError::TooLarge`, since
+part of a form's data imports as a different form. An entry whose qualified name
+is empty — no `/T` or `name`, or an empty one, and no named ancestor — is not
+read but named (`FormDataWarning::Unnamed`), and `apply` refuses the empty name
+in data built by hand: the field-tree walk gives `""` to every field with no
+`/T` up its tree, so it would land in whichever of those came first. Written,
+the qualified names go back into a tree — `/T` is a *partial* name — a state is
+a name, and a cross-reference table is included although 12.7.7 makes it
+optional. XFDF is the XML form, read by `tinker-pdf-xml` under its default
+bounds, which refuse a document type declaration outright. **What XFDF is read
+as is the commonly documented core** — `<xfdf>`, `<f href>`, `<fields>`, nested
+`<field name>`, repeated `<value>` — because the specification that defines it,
+Adobe's *XML Forms Data Format Specification*, standardised as ISO 19444-1, was
+not available to this build; a value is text, and the field it lands in decides
+whether `On` is a state. Everything either reader meets and does not read — what
+an FDF file says beside the values, all of which a whole one has (below); XFDF's
 `<annots>`, `<ids>`, `<value-richtext>` — is named in `FormData::warnings`
 rather than skipped. A value XML 1.0 cannot carry (a C0 control other than tab,
 line feed and carriage return) is refused by `to_xfdf` rather than written some
@@ -388,6 +387,56 @@ other way, and a carriage return is written `&#13;` so it does not come back a
 line feed. A name with an empty partial name (`.x`, `a..b`) is written whole,
 and a name deeper than a quarter of the object parser's nesting bound keeps its
 tail in the deepest `/T`, so every name reads back as the name it was.
+
+**A whole FDF file** (`form_data::FdfFile`). An FDF file says more of a form than its
+values, and more of the document that the form is in. `FdfFile::read` reads all of that
+with the `FormData` in it, `FdfFile::to_fdf` writes it, and what is read and written again
+reads as the same; what the file has beside is named by the warnings, `/Annots` and
+`/Pages` among it. `FdfFile::apply` puts it into a document, `form_batch::fill_file` into a
+copy of one, and `form_actions::import_file` puts in as much as the form takes.
+
+- **A field** (`FdfField`, 12.7.7.3.2 Table 246) has its flags and those of its widgets,
+  as they are to be (`/Ff`, `/F`) or as those to turn on and those to turn off (`/SetFf`
+  and `/ClrFf`, `/SetF` and `/ClrF`); what a choice field has to choose from (`/Opt`);
+  the value with its styles (`/RV`); the file that the value is the name of, where the
+  FDF file has it within; the looks of a push button (`/AP`) and how its icon is fitted
+  (`/IF`); and what is done with it (`/A`, `/AA`). Each takes the place of what the field
+  has or takes from one above it, and every field that has the name takes it. What a
+  field has no place for, such as the options of a check box, is told (`UnfitEntry`), and
+  the rest of the file is put in (`every_entry_of_a_field_is_applied`).
+- **The file** (Table 243) has the document that it is for, by a path or a URL or with it
+  within (`/F`), and the identifier of that (`/ID`): `FdfFile::is_for` says whether the
+  document at hand is that one, that one saved since, or another. `/Status` is there to be
+  shown, `/Target` is the frame of a browser that the document is to open in,
+  `/Differences` the updates that were made to it, and `/EmbeddedFDFs` are other files,
+  each of which `FdfFile::read` reads. A file that is within is read when it is asked for
+  (`what_a_file_says_of_the_document_is_read`).
+- **The scripts** (Table 245) under `/Doc` are added to those of the document, each under
+  its name or, where another has that, under the next that is free. `/Before`, `/After` and
+  `/AfterPermsReady` are the host's: the engine runs none that a file brings.
+
+The flags come first, then what there is to choose from, then the values, then the looks
+and the actions, so that a value fits the field as the file has it: one that the file makes
+writable takes the value beside that, and so does one that it makes read-only. Only one
+that is read-only before and after refuses it. Of check boxes and radio buttons with one
+name, those that have no look for the state another of them takes are off. All of the
+values are put in or, where a field refuses one, nothing of the file
+(`a_value_that_is_refused_keeps_all_of_a_file_out`), and it is one operation of the
+journal. What a field had before is in the file that is saved until a save collects what
+nothing names (`WriteOptions::garbage_collect`), as with any value that is filled in.
+
+**An FDF file is as trusted as whoever wrote it.** Its scripts and the actions of its
+fields are the document's own once it is applied, and any program that opens the document
+runs and performs them as it does those of its author. `FdfFile::remove_actions` takes
+them out before, as a program does that does not know where a file is from.
+`FdfScripts::document`, `FdfField::action` and `FdfField::events` have what they are for one
+that would show it.
+
+What a file says beside its values has a room of its own, as large as the values have:
+what finds none is told (`FormDataWarning::Unreadable`) and does not have the file refused.
+A text or a list that any number of entries name takes room for each of them, and an action
+or a look that they name is one object in the document
+(`what_many_fields_share_is_not_multiplied`).
 
 **Exchanging annotations** (`form_data::{export_annotations, read_fdf_annotations,
 import_annotations}`). An FDF file may have the annotations of a document, beside the values
@@ -563,18 +612,22 @@ the states are only their places (12.7.4.2.3).
 (`exports_re_import_to_the_values`, `a_form_is_made_again_of_its_export`).
 
 **On the command line** (`tools/tpdf/src/forms.rs`). `tpdf forms list` prints a line for
-each field with its type, its flags, what it has and what a reset leaves it with, and
-under it what there is to choose; or, with `--csv`, `--json` or `--xml`, what `export`
-writes. `tpdf forms export` prints the table of the copies it is given, in either text,
-and names one that cannot be read or has no fields rather than print a table short of it
-(`export_prints_the_facades_table`). `tpdf forms fill` fills a form with
-what each `--field NAME=VALUE` gives, or with what a file has that `--data` names: an
-`.fdf` or an `.xfdf` file is one copy's, and a `.csv` or a `.json` file is a table, whose
-rows are a file each, `<stem>-NNNN.pdf` by the number of the row, or with `--join` one
-document, its names and its outline as `merge` has them. A row that is refused is named
-with the field and the reason, and the others are written, unless they are to be joined
-(`a_row_that_is_refused_is_named`). `tpdf forms reset` performs a reset-form action: of every
-field, of those that `--field` names, or with `--exclude` of all but those. With
+each field with its type, its flags, what it has and what a reset leaves it with, and under
+it what there is to choose; or, with `--csv`, `--json` or `--xml`, what `export` writes.
+`tpdf forms export` prints the table of the copies it is given, in either text, and names
+one that cannot be read or has no fields rather than print a table short of it
+(`export_prints_the_facades_table`). `tpdf forms fill` fills a form with what each `--field
+NAME=VALUE` gives, or with what a file has that `--data` names: an `.fdf` or an `.xfdf`
+file is one copy's, and a `.csv` or a `.json` file is a table, whose rows are a file each,
+`<stem>-NNNN.pdf` by the number of the row, or with `--join` one document, its names and
+its outline as `merge` has them. Of an `.fdf` file all is put in, and a line says what the
+file says to whoever sent the form, whether it is for another document, what of it the form
+has no place for, how many fields and scripts of the document do something from then on
+that the file has them do, and what in it is not for the form
+(`fill_puts_in_all_that_an_fdf_file_says`). A row that is refused is named with the field
+and the reason, and the others are written, unless they are to be joined
+(`a_row_that_is_refused_is_named`). `tpdf forms reset` performs a reset-form action: of
+every field, of those that `--field` names, or with `--exclude` of all but those. With
 `--calculate` either runs the calculations of the form before it saves, and each widget
 that could not be drawn is named. Both save as every writing command does
 ([editing](editing.md)) and leave out what nothing names any more, so that what a field
@@ -638,13 +691,16 @@ for action in document.actions_of(button) {
 ```
 
 **Importing data** (`form_actions::import_data`). An import-data action names an FDF file
-(12.7.5.4), which the program that performs it reads and hands over: each field is given the
-value that the file has under its name, as `apply` gives it, and a read-only field too, whose
-flag bars the user and is there for a value that comes from elsewhere (Table 221). It is no
-matter of all or nothing: `ImportedData` says which fields were filled, which names no field
-has, which fields do not take the value that is there for them and so keep their own, and
-what of the file is not read. What a server answers a submission with is imported the same
-(`reset_and_import`).
+(12.7.5.4), which the program that performs it reads and hands over: all that the file says
+of the form is put into it, as `FdfFile::apply` does it, and a read-only field is given its
+value too, whose flag bars the user and is there for a value that comes from elsewhere
+(Table 221). It is no matter of all or nothing: `ImportedData` says which fields were filled
+and which were changed otherwise, which names no field has, which fields do not take the
+value that is there for them and so keep their own, what has no place in the form, and what
+of the file is not read; and it has the file, with what that says to the host. What a server
+answers a submission with is imported the same (`reset_and_import`), and what one copy of a
+form sends goes into another (`what_is_submitted_goes_into_another_copy`). `import_file`
+does it with a file that is read already, such as one whose actions were taken out.
 
 **Spell checking** (`tinker_pdf::spelling`). `spelling::of(&document, &dictionary)` finds the
 words in the values of a form's fields that a dictionary of the host's does not know, and
@@ -942,24 +998,39 @@ font size and a `FieldLook` — and answers the terminal field's `ObjRef` or an
 an `AddFieldRejection` that names the first refused. The facade re-exports them all, and
 `Rect` with them.
 
-Form data lives in the facade module `tinker_pdf::form_data`:
-`read_fdf(bytes)`, `read_xfdf(bytes)`, `FormData::{from_fields, to_fdf,
-to_xfdf}`, `apply(editor, &data)`, the types `FormData`, `FieldData`,
-`FormDataWarning` and `FormDataError`, and the readers' budget
-`MAX_FORM_DATA_BYTES`. Both halves cross the C ABI and every binding
+Form data lives in the facade module `tinker_pdf::form_data`: `read_fdf(bytes)`,
+`read_xfdf(bytes)`, `FormData::{from_fields, to_fdf, to_xfdf}`, `apply(editor,
+&data)`, the types `FormData`, `FieldData`, `FormDataWarning` and
+`FormDataError`, and the readers' budget `MAX_FORM_DATA_BYTES`. A whole FDF file
+is `FdfFile::{read, to_fdf, apply, is_for, remove_actions}`, with an `FdfField`
+for each field that it says something of beside a value, its `FdfOption`s,
+`ButtonLooks`, `FlagChange`s, `IconFit` and `FieldEvent`s, `FdfScripts`, an
+`FdfNamedFile` with its `FdfData` for a file that it names or has within, and an
+`FdfObject` for an action or a look, which `FdfObject::new` takes from any
+document. Applying one answers with `AppliedFdf`, or with an `FdfRejection`.
+Values and the creation of fields cross the C ABI and every binding
 ([bindings](bindings.md)): `add_field` as four calls, for the kinds `Text`,
 `Checkbox`, `Radio` and `Choice` (`tpdf_editor_add_text_field`, `_add_checkbox`,
 `_add_radio_group`, `_add_choice_field`), and form data as an owned
-`TpdfFormData` — read from FDF or XFDF, taken from a document, or built a
-field at a time; written back as either; applied with
-`tpdf_editor_apply_form_data` — with a reader's or writer's refusal as
-`TpdfStatus::FormDataRefused` (17).
+`TpdfFormData` — read from FDF or XFDF, taken from a document, or built a field
+at a time; written back as either; applied with `tpdf_editor_apply_form_data` —
+with a reader's or writer's refusal as `TpdfStatus::FormDataRefused` (17).
 
 ```rust
 let data = form_data::FormData::from_fields(&document.form_fields());
 let xfdf = data.to_xfdf()?;                      // or data.to_fdf()
 let mut editor = other.editor();
 form_data::apply(&mut editor, &form_data::read_xfdf(xfdf.as_bytes())?)?;
+```
+
+```rust
+let mut file = FdfFile::read(&bytes)?;
+if file.is_for(&document) == FdfMatch::Other {
+    ask_whether_to_go_on();
+}
+file.remove_actions();                           // of a file from nobody that is known
+let done = file.apply(&mut editor)?;
+for unfit in &done.unfit { eprintln!("{unfit}"); }
 ```
 
 The annotations of a file are in the same module: `export_annotations(&editor,
@@ -981,13 +1052,13 @@ for one in form_data::import_annotations(&mut editor, &data, &AnnotationImport::
 }
 ```
 
-Filling by the batch lives in `tinker_pdf::form_batch`: `FormTable::{from_csv,
-from_json, push, push_copy, to_csv, to_json, columns, len, is_empty, row}`,
-`fill(&template, &data)`, `fill_each(&template, &table)`, `join(copies, options)` with
-the merge's own `MergeOptions`, `fields_from_json(&text)`, `export(&document, format)`
-and `import(&text, format)` with an `ExportFormat`, `choices(&document, &field)`, the
-types `Filled`, `Joined` and `JoinedCopy`, and the errors `ImportError`, with its line
-and its `ImportDefect`, `ExportError` and `JoinError`.
+Filling by the batch lives in `tinker_pdf::form_batch`: `FormTable::{from_csv, from_json,
+push, push_copy, to_csv, to_json, columns, len, is_empty, row}`, `fill(&template, &data)`,
+`fill_file(&template, &file)` of a whole FDF file, `fill_each(&template, &table)`,
+`join(copies, options)` with the merge's own `MergeOptions`, `fields_from_json(&text)`,
+`export(&document, format)` and `import(&text, format)` with an `ExportFormat`,
+`choices(&document, &field)`, the types `Filled`, `Joined` and `JoinedCopy`, and the errors
+`ImportError`, with its line and its `ImportDefect`, `ExportError` and `JoinError`.
 
 ```rust
 let table = FormTable::from_csv(&text)?;
@@ -1018,8 +1089,8 @@ for index in 0..document.page_count() {
 What an action sends is in `tinker_pdf::form_actions`, beside what the actions of a document
 say ([document model](document-model.md)): `submission(&editor, &action, &sender)` with a
 `Sender`, the `Submission` it makes and a `SubmitError`. So is what one takes in:
-`import_data(&mut editor, &file)`, which answers with `ImportedData`, or with the
-`FormDataError` of a file that is no FDF file.
+`import_data(&mut editor, &bytes)`, which answers with `ImportedData`, or with the
+`FormDataError` of a file that is no FDF file, and `import_file(&mut editor, file)`.
 
 Spell checking lives in `tinker_pdf::spelling`: `of(&document, &dictionary)`,
 `over(&editor, &dictionary)`, `of_page(&page, &dictionary)` and `over_page(&editor, page,
@@ -1105,7 +1176,9 @@ let bytes = editor.save(&WriteOptions::default());
 | Drawing the rich text of a comb, or of a field whose `/DA` names a font that writes columns | `WarningKind::RichText` with `RichTextFault::Unset` against the field, and its value is drawn | a comb has a cell for each character and a column none for lines, and XHTML is laid out in lines | 12.7.4.3 |
 | Creating a list box that starts with an option it does not have, or with several where it takes one | `AddFieldError::SelectionUnusable` | a value that names no option reads back as one that was never chosen | — |
 | A button export value that is empty, `Off`, repeated, or not a name | `AddFieldError::ExportUnusable` | 12.7.4.2.3 reserves `Off`, and two buttons answering to one state are one button | — |
-| XFDF beyond the commonly documented core, its annotations among it, and FDF beyond `/Fields`, `/F`, `/Encoding` and the annotations that have a reader of their own — page templates, JavaScript, appearances, flags, rich text | `FormDataWarning::NotRead`, naming the key or element and the field | ISO 19444-1 was not available to this build, and a skipped construct would read as one that was not there | — |
+| XFDF beyond the commonly documented core — annotations, identifiers, rich text | `FormDataWarning::NotRead`, naming the element and the field | ISO 19444-1 was not available to this build, and a skipped construct would read as one that was not there | — |
+| The pages of an FDF file (`/Pages`), and pages as the looks of a push button (`/APRef`) | `FormDataWarning::NotRead`, naming the key and the field | each is read by more than its own entry says, and one that is not read is told | [ROADMAP](../ROADMAP.md) AN-08, AN-23 |
+| What an FDF file says of a field that has no place for it — the options of a check box, the looks of a text field, the default appearance of one option | `UnfitEntry`, naming the field and the entry; the rest of the file is put in | the entries are each for a field of one kind (Table 246), and written elsewhere would be read as something else | 12.7.7.3.2 |
 | A link, a movie, a widget, a printer's mark, a screen, a trap network, a projection or rich media in an FDF file, taken out of a document or read | `AnnotationRefusal::Subtype`, in `ExportedAnnotations::left` or `AnnotationData::refused` | Table 243 has an FDF file hold none of the first six, and does not list the other two | 12.7.7.3.1 |
 | An annotation of an FDF file that says no page, or one that the document does not have | `AnnotationRefusal::NoPage`, `NoSuchPage` | what it is about is on no page that is known | 12.7.7.3.4 |
 | A document's annotations taken out, or a file's put in, while the document is locked | `FormDataError::Locked`, nothing written | what they say is encrypted | — |
@@ -1207,28 +1280,38 @@ text out at each, `a_rich_field_is_in_the_box_that_its_widget_has` has a border,
 a turn round one, and `a_rich_field_that_cannot_be_set_says_its_value` holds what is drawn
 then to the look of a field of plain text.
 
-`crates/tinker-pdf/tests/form_data.rs` covers the exchange: export then
-import reproduces every terminal field's value,
-in both formats, on `testdata/form-fields.pdf` before and after a fill, and
-on a form `add_field` builds with names three deep, a list box, a combo box,
-a check box and a radio group, and values that need every escape both
-formats have. Four hand-written fixtures in `tests/form_data/` — not written
-by this writer, and their README says what was and was not available to
-write them from — are read value by value, and imported into the form they
-were written for. The refusals, the unread keys and a name ten thousand
-partial names deep are asserted; `hostile_input.rs`'s
-`mutated_form_data_never_panics` sweeps the fixtures, and
-`form_data` is a fuzz target whose body is a round-trip property rather than
-a crash hunt. A valueless field with other fields beneath it, and a name
-`.x`, round-trip as written. The copy budget is asserted on each shape that
-multiplies a copy (one field's name in thousands of warnings, one indirect
-`/T` down many inline and indirect levels, one `/V` in thousands of fields,
-thousands of kids under one long name, the XFDF equivalents) and swept from
-small to past it by `hostile_input.rs`'s
-`form_data_hands_back_no_more_than_its_budget`; a self-naming `/Kids` array
-returns; a nameless entry is neither read nor imported; and a unit test
-beside the writer counts that writing names back into a tree compares each
-partial name with one sibling at most.
+`crates/tinker-pdf/tests/form_data.rs` covers the exchange: export then import
+reproduces every terminal field's value, in both formats, on
+`testdata/form-fields.pdf` before and after a fill, and on a form `add_field`
+builds with names three deep, a list box, a combo box, a check box and a radio
+group, and values that need every escape both formats have. Four hand-written
+fixtures in `tests/form_data/` — not written by this writer, and their README
+says what was and was not available to write them from — are read value by
+value, and imported into the form they were written for. The refusals, the
+unread keys and a name ten thousand partial names deep are asserted; `form_data`
+is a fuzz target that holds what is read and written again to what was read, and
+a form that a file is put into to its fields, and `hostile_input.rs`'s
+`mutated_form_data_never_panics` sweeps the fixtures and the seeds of the target
+by its own run. A valueless field with other fields beneath it, and a name `.x`,
+round-trip as written. The copy budget is asserted on each shape that multiplies
+a copy (one field's name in thousands of warnings, one indirect `/T` down many
+inline and indirect levels, one `/V` in thousands of fields, thousands of kids
+under one long name, the XFDF equivalents) and swept from small to past it by
+`hostile_input.rs`'s `form_data_hands_back_no_more_than_its_budget`; a
+self-naming `/Kids` array returns; a nameless entry is neither read nor
+imported; and a unit test beside the writer counts that writing names back into
+a tree compares each partial name with one sibling at most.
+
+`crates/tinker-pdf/tests/form_data_rest.rs` holds a whole FDF file, written by hand from
+Tables 243 to 247, to a form that is written by hand too and has a field of every kind,
+fields of one name, a group that its fields take their flags from and a field with
+actions: each entry changes what it is for, read by its keys in the document that is
+saved, and what it has no place in is told and changes nothing. What a file says of the
+document, what it says wrongly, what a program makes of its own and what one copy of the
+form submits are read, and each of those files is written again and read as the same.
+`hostile_input.rs`'s `a_whole_fdf_file_says_no_more_than_there_is_room_for` has a text and a
+list in thousands of fields, a script under thousands of names and a file in thousands of
+places, and sweeps each shape past the room there is.
 
 `crates/tinker-pdf/tests/annotation_exchange.rs` exchanges annotations. A document has one of
 every kind that a file may have, with looks of every kind and state, windows, replies, groups, a

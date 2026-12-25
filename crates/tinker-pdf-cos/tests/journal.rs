@@ -25,14 +25,14 @@ use tinker_pdf_cos::edit::{PageDrawing, Performed};
 use tinker_pdf_cos::form::flags;
 use tinker_pdf_cos::{
     limits, pages, parse_object_at, Action, ArticleThread, Bead, ChoiceOption, CosDocument, Date,
-    DestKind, DeveloperExtension, Dict, DigestAlgorithm, DocumentEditor, EmbeddedFile, Encryption,
-    FlattenPolicy, FormXObject, Given, GraftMap, ImageData, Journal, JournalEntry, JournalError,
-    LabelStyle, LayerMembership, LayerPolicy, LayerUsage, MarkInfo, Metadata, NewField,
-    NewFieldKind, NewLayerConfiguration, ObjRef, Object, OutlineEntry, PageArrangement,
-    PageBoundary, PageForm, PageLabelRange, PageLayout, PageMode, PageTransition, Rect, Resolve,
-    Sanitise, ScriptPolicy, SignRefused, Signer, SigningRequest, SigningTarget, StampPlacement,
-    StreamData, Target, TimestampRequest, Timestamper, TransitionStyle, Trapped, ValidationData,
-    ViewerPreferences, WarningSink, WriteMode, WriteOptions,
+    DestKind, DeveloperExtension, Dict, DigestAlgorithm, DocumentEditor, Dressing, EmbeddedFile,
+    Encryption, Field, FlagChange, FlattenPolicy, FormXObject, Given, GraftMap, ImageData, Journal,
+    JournalEntry, JournalError, LabelStyle, LayerMembership, LayerPolicy, LayerUsage, MarkInfo,
+    Metadata, NewField, NewFieldKind, NewLayerConfiguration, ObjRef, Object, OutlineEntry,
+    PageArrangement, PageBoundary, PageForm, PageLabelRange, PageLayout, PageMode, PageTransition,
+    Rect, Resolve, Sanitise, ScriptPolicy, SignRefused, Signer, SigningRequest, SigningTarget,
+    StampPlacement, StreamData, Target, TimestampRequest, Timestamper, TransitionStyle, Trapped,
+    ValidationData, ViewerPreferences, WarningSink, WriteMode, WriteOptions,
 };
 
 // ---- the document ------------------------------------------------------------
@@ -1031,12 +1031,8 @@ fn on_forms() -> Vec<Row> {
             },
         ),
         row("give", |editor, _| {
-            let net = editor
-                .fields()
-                .into_iter()
-                .find(|field| field.name == "net");
             let given = Given::Value("200".into());
-            net.is_some_and(|net| editor.give(&net, &given).is_ok())
+            field_named(editor, "net").is_some_and(|net| editor.give(&net, &given).is_ok())
         }),
         after("give_all", listed, |editor, _| {
             let values = [("net", "200"), ("size", "")];
@@ -1090,7 +1086,40 @@ fn on_forms() -> Vec<Row> {
         row("spawn_page", |editor, _| {
             editor.spawn_page(b"REPEAT", 3).is_ok()
         }),
+        row("restate_flags", |editor, _| {
+            let Some(net) = field_named(editor, "net") else {
+                return false;
+            };
+            editor.restate_flags(&[(net.reference, net.flags, FlagChange::To(1))]);
+            field_named(editor, "net").is_some_and(|net| net.is_read_only())
+        }),
+        after("restate_options", listed, |editor, _| {
+            let options = ["none".to_owned()];
+            let size = field_named(editor, "size");
+            size.is_some_and(|size| editor.restate_options(&size, &options).options == options)
+        }),
+        row("redraw_field", |editor, _| {
+            let net = field_named(editor, "net");
+            net.is_some_and(|net| editor.redraw_field(&net).is_empty())
+        }),
+        row("dress_fields", |editor, _| {
+            let dressing = Dressing {
+                flags: Some(FlagChange::By { set: 4, clear: 0 }),
+                ..Dressing::default()
+            };
+            let net = field_named(editor, "net");
+            net.is_some_and(|net| editor.dress_fields(&[(&net, dressing)]).is_empty())
+        }),
+        row("add_document_scripts", |editor, _| {
+            let scripts = [("new".to_owned(), "var a = 1;".to_owned())];
+            editor.add_document_scripts(&scripts).is_ok()
+        }),
     ]
+}
+
+/// The field of this name.
+fn field_named(editor: &DocumentEditor, name: &str) -> Option<Field> {
+    editor.fields().into_iter().find(|field| field.name == name)
 }
 
 /// A list with a field of its own, `size`, of whose three options the first is selected.

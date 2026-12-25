@@ -1,0 +1,57 @@
+%FDF-1.2
+1 0 obj
+<< /FDF << /Fields [
+  << /T (name) /V (Ada) /Ff 2 /F 4 >>
+  << /T (notes) /V (kept) /SetFf 1 /ClrFf 4096 /SetF 2 /ClrF 4 >>
+  << /T (size) /Opt [(small) [(huge) (/Helv 9 Tf)]] /V (huge) >>
+  << /T (days) /Opt [(large) (small)] /V [(small) (large)] >>
+  << /T (letter) /V (a word) /RV (<body xmlns="http://www.w3.org/1999/xhtml"><p>a <b>word</b></p></body>) >>
+  << /T (go) /AP << /N 2 0 R /D 2 0 R >> /IF << /SW /S /S /A /A [0 1] /FB true >>
+     /A 3 0 R /AA << /E 3 0 R /X << /S /Named /N /NextPage >> >> >>
+  << /T (person) /SetFf 1 /Kids [<< /T (name) /V 4 0 R
+     /AA << /K 3 0 R /C << /S /JavaScript /JS (event.value = 1;) >> >> >>] >> ]
+  /F << /Type /Filespec /FS /URL /F (https://example.org/form.pdf) >>
+  /ID [<00FF> (two)] /Status (Thank you) /Target (top) /Differences 5 0 R
+  /EmbeddedFDFs [<< /Type /Filespec /F (more.fdf) /EF << /F 6 0 R >> >> (elsewhere.fdf)]
+  /JavaScript << /Before (a) /After 4 0 R /AfterPermsReady (c) /Doc [(first) (var a;) /second 4 0 R] >> >> >>
+endobj
+2 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 10 10] /Resources << >> /Length 23 >>
+stream
+1 0 0 rg 0 0 10 10 re f
+endstream
+endobj
+3 0 obj
+<< /S /URI /URI (https://example.org/) /Next [<< /S /Named /N /FirstPage >> 3 0 R] >>
+endobj
+4 0 obj
+<< /Length 17 >>
+stream
+words of a stream
+endstream
+endobj
+5 0 obj
+<< /Length 20 >>
+stream
+1 0 obj
+null
+endobj
+
+endstream
+endobj
+6 0 obj
+<< /Type /EmbeddedFile /Subtype /application#2Fvnd.fdf /Length 109 >>
+stream
+%FDF-1.2
+1 0 obj
+<< /FDF << /Fields [<< /T (name) /V (more) >>] >> >>
+endobj
+trailer
+<< /Root 1 0 R >>
+%%EOF
+
+endstream
+endobj
+trailer
+<< /Root 1 0 R >>
+%%EOF

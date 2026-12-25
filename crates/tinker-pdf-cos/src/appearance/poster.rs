@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use crate::name::NameTable;
 use crate::object::{Dict, Object};
 use crate::pages::Rect;
 use crate::resolve::Resolve;
@@ -218,20 +219,27 @@ pub(super) fn movie(
     Some(())
 }
 
-/// How the icon of a screen or a push button is fitted to its box (12.7.7.3.2
-/// Table 247), every entry at its default where there is no `/IF`.
-pub(super) struct Fit {
-    /// Whether an icon smaller than its box is scaled up, and one that is
-    /// larger down.
-    grows: bool,
-    shrinks: bool,
-    in_proportion: bool,
-    pub(super) share: (f64, f64),
-    /// Whether the box is all of the annotation's, its border's room too.
-    pub(super) whole: bool,
+/// How the icon of a push button or of a screen is fitted into its box (12.5.6.19 Table 189):
+/// the icon fit dictionary (12.7.7.3.2 Table 247) that the `/MK` of its annotation has as its
+/// `/IF`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IconFit {
+    /// Whether an icon that is smaller than the box is scaled up: a `/SW` of `A` or `S`.
+    pub grows: bool,
+    /// Whether one that is larger is scaled down: a `/SW` of `A` or `B`.
+    pub shrinks: bool,
+    /// Whether it is as wide for its height as it was, a `/S` of `P`, and does not fill the
+    /// box whatever that is, as `A` has it.
+    pub in_proportion: bool,
+    /// How much of the room that it leaves is at the left of it, and how much under it, each
+    /// from 0 to 1 (`/A`).
+    pub share: (f64, f64),
+    /// Whether the box is all of the annotation's, its border's room too (`/FB`).
+    pub whole: bool,
 }
 
-impl Default for Fit {
+/// An icon fit dictionary that says nothing: in the middle of the box, as large as fits.
+impl Default for IconFit {
     fn default() -> Self {
         Self {
             grows: true,
@@ -243,7 +251,42 @@ impl Default for Fit {
     }
 }
 
-impl Fit {
+impl IconFit {
+    /// What the `/IF` of `holder` says, a widget's `/MK` or a field of an FDF file, or that of
+    /// one that says nothing where it has none; and `None` for one that is not as its table
+    /// has it.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn stated(doc: &dyn Resolve, holder: &Dict) -> Option<IconFit> {
+        IconFit::of(doc, holder).ok()
+    }
+
+    /// The entries of its dictionary, whose names are of `names`.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn entries(&self, names: &NameTable) -> Dict {
+        let name = |name: &[u8]| Object::Name(names.intern(name));
+        let circumstances: &[u8] = match (self.grows, self.shrinks) {
+            (true, true) => b"A",
+            (false, true) => b"B",
+            (true, false) => b"S",
+            (false, false) => b"N",
+        };
+        let scaling: &[u8] = if self.in_proportion { b"P" } else { b"A" };
+        let share = [self.share.0, self.share.1].map(Object::Real);
+        let mut entries: Dict = [
+            (names.intern(b"SW"), name(circumstances)),
+            (names.intern(b"S"), name(scaling)),
+            (names.intern(b"A"), Object::Array(share.to_vec())),
+        ]
+        .into_iter()
+        .collect();
+        if self.whole {
+            entries.insert(names.intern(b"FB"), Object::Bool(true));
+        }
+        entries
+    }
+
     pub(super) fn of(doc: &dyn Resolve, looks: &Dict) -> Result<Self, Malformed> {
         let fit = dict_in(doc, looks, b"IF")?.unwrap_or_default();
         let (grows, shrinks) = match name_of(doc, &fit, b"SW")?.as_deref() {
@@ -354,7 +397,7 @@ pub(super) fn screen(
         }
         _ => None,
     };
-    let fit = Fit::of(doc, &looks).ok()?;
+    let fit = IconFit::of(doc, &looks).ok()?;
     // The icon is the look, and what is not said round it is not drawn.
     let ground = icon.is_none().then_some(GROUND);
     let edge = icon.is_none().then_some(EDGE);
@@ -619,6 +662,54 @@ mod tests {
             .unwrap_or("")
             .to_owned();
         Some((placed, content))
+    }
+
+    /// An icon fit dictionary reads as what Table 247 has each entry mean, one that says
+    /// nothing as their defaults, and as the same when it is written again; one with an entry
+    /// that is none of those reads as none.
+    #[test]
+    fn an_icon_fit_is_what_its_table_has() {
+        let doc = media();
+        let read = |fit: &str| IconFit::stated(&doc, &parsed(&doc, &format!("<< /IF {fit} >>")));
+        let own = IconFit::default();
+        let none = IconFit::stated(&doc, &Dict::new());
+        assert_eq!((none, read("<< >>")), (Some(own), Some(own)));
+        let turned = |grows, shrinks| IconFit {
+            grows,
+            shrinks,
+            ..own
+        };
+        for (said, expected) in [
+            ("/SW /A /S /P /A [0.5 0.5] /FB false", own),
+            ("/SW /B", turned(false, true)),
+            ("/SW /S", turned(true, false)),
+            ("/SW /N", turned(false, false)),
+            (
+                "/S /A /A [0 1] /FB true",
+                IconFit {
+                    in_proportion: false,
+                    share: (0.0, 1.0),
+                    whole: true,
+                    ..own
+                },
+            ),
+        ] {
+            assert_eq!(read(&format!("<< {said} >>")), Some(expected), "{said}");
+            let entries = expected.entries(doc.names_table());
+            let holder = [(doc.intern(b"IF"), Object::Dict(entries))];
+            let holder = holder.into_iter().collect();
+            assert_eq!(IconFit::stated(&doc, &holder), Some(expected), "{said}");
+        }
+        for malformed in [
+            "(a)",
+            "<< /SW /X >>",
+            "<< /S /S >>",
+            "<< /A [0.5] >>",
+            "<< /A [0 2] >>",
+            "<< /FB 1 >>",
+        ] {
+            assert_eq!(read(malformed), None, "{malformed}");
+        }
     }
 
     /// The ground, the border just inside it, and a ring with a triangle in it

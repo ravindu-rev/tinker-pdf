@@ -7,8 +7,8 @@ use std::collections::{HashMap, HashSet};
 
 use super::{without, Applied, DocumentEditor};
 use crate::appearance::{
-    self, operator, ButtonFace, ButtonStyle, Drawn, FieldBorderStyle, FieldBox, FieldLook, Icon,
-    RichText, Rows, FILLING,
+    self, operator, ButtonFace, ButtonLook, ButtonStyle, Drawn, FieldBorderStyle, FieldBox,
+    FieldLook, Icon, RichText, Rows, FILLING,
 };
 use crate::build::{number, FormXObject};
 use crate::dest::FieldSelection;
@@ -72,6 +72,13 @@ enum Writer {
 pub enum Given<'v> {
     /// A text, or the name of a button's state ([`DocumentEditor::fill_field`]).
     Value(Cow<'v, str>),
+    /// What a field of rich text says, as [`DocumentEditor::fill_rich_text`] has it.
+    Rich {
+        /// Its characters alone.
+        value: Cow<'v, str>,
+        /// The rich text string.
+        rich: Cow<'v, str>,
+    },
     /// Those of a choice field's options that are at these places
     /// ([`DocumentEditor::select_options`]).
     Options(Vec<usize>),
@@ -325,6 +332,8 @@ impl DocumentEditor {
     ) -> Result<Vec<SkippedWidget>, FillError> {
         match given {
             Given::Value(value) => self.write_in(field, value, None, writer),
+            Given::Rich { .. } if !is_rich(field) => Err(FillError::ValueRefused),
+            Given::Rich { value, rich } => self.write_in(field, value, Some(rich), writer),
             Given::Options(places) => self.select_in(field, places),
         }
     }
@@ -350,6 +359,7 @@ impl DocumentEditor {
                 **value == *"Off" || offered.contains(&self.intern(value.as_bytes()))
             }
             Given::Value(value) => takes(field, value, writer),
+            Given::Rich { value, .. } => is_rich(field) && takes(field, value, writer),
         };
         if !is_taken {
             return Err(FillError::ValueRefused);
@@ -457,11 +467,11 @@ impl DocumentEditor {
     ) -> Result<Vec<SkippedWidget>, FillError> {
         let _entry = self.enter("fill_rich_text");
         let field = self.fields().into_iter().find(|field| field.name == name);
-        let field = field.ok_or(FillError::NoSuchField)?;
-        if field.kind != form::FieldKind::Text || field.flags & flags::RICH_TEXT == 0 {
-            return Err(FillError::ValueRefused);
-        }
-        self.write_in(&field, value, Some(rich), Writer::User)
+        let given = Given::Rich {
+            value: Cow::Borrowed(value),
+            rich: Cow::Borrowed(rich),
+        };
+        self.write_given(&field.ok_or(FillError::NoSuchField)?, &given, Writer::User)
     }
 
     /// Has `dict`, that of a field of `flags`, say `value` as a rich text string
@@ -567,7 +577,7 @@ impl DocumentEditor {
     /// Has `dict`, a choice field's of `flags`, say in `/I` that the options at
     /// `places` are the ones selected, where it is a field that takes several,
     /// and nothing where it is not (12.7.4.4 Table 231).
-    fn say_places(&self, dict: &mut Dict, places: &[usize], flags: i64) {
+    pub(super) fn say_places(&self, dict: &mut Dict, places: &[usize], flags: i64) {
         let key = self.intern(b"I");
         if flags & flags::MULTI_SELECT != 0 && !places.is_empty() {
             let places = places.iter().map(|at| place_object(*at));
@@ -1080,16 +1090,8 @@ impl DocumentEditor {
                     skipped.extend(self.regenerate_box(&field));
                 }
                 _ => {
-                    let value = match &field.default {
-                        form::FieldValue::Text(text) => text.clone(),
-                        _ => String::new(),
-                    };
-                    // A default that is an option's export value shows as the option.
-                    let is_typed = field.flags & flags::EDIT != 0;
-                    let chosen = field.selected.first().filter(|_| !is_typed);
-                    let chosen = chosen.and_then(|at| field.options.get(*at)).cloned();
-                    let value = chosen.unwrap_or(value);
-                    skipped.extend(self.regenerate_value(&field, &value));
+                    let shown = shown_by(&field, &field.default).to_owned();
+                    skipped.extend(self.regenerate_value(&field, &shown));
                 }
             }
         }
@@ -1121,7 +1123,11 @@ impl DocumentEditor {
     /// choice field, for a value already stored, returning the widgets it could
     /// not draw. A list box is redrawn with the options of `field` that are
     /// selected, scrolled to the first of them.
-    fn regenerate_value(&mut self, field: &form::Field, value: &str) -> Vec<SkippedWidget> {
+    pub(super) fn regenerate_value(
+        &mut self,
+        field: &form::Field,
+        value: &str,
+    ) -> Vec<SkippedWidget> {
         if field.kind != form::FieldKind::ListBox {
             return self.regenerate_text(field, value);
         }
@@ -1172,12 +1178,27 @@ impl DocumentEditor {
         })
     }
 
-    /// Rewrites a push button's appearance for the face its widgets state,
-    /// returning those it could not draw.
-    fn regenerate_face(&mut self, field: &form::Field) -> Vec<SkippedWidget> {
-        self.draw_widgets(field, |editor, widget, place, layout| {
-            appearance::push_button(editor, place, widget, layout).into()
-        })
+    /// Rewrites the looks of a push button for the faces its widgets state, the
+    /// normal one of each and those it has beside that, returning the widgets it
+    /// could not draw.
+    pub(super) fn regenerate_face(&mut self, field: &form::Field) -> Vec<SkippedWidget> {
+        let form = FormText::of(self, field);
+        let (boxes, skipped) = self.boxes_of(field);
+        for widget in boxes {
+            let layout = form.layout(&widget.da);
+            let there = self.appearances_of(&widget.dict);
+            for look in ButtonLook::ALL {
+                let key = self.intern(look.key());
+                if look != ButtonLook::Normal && !there.contains_key(key) {
+                    continue;
+                }
+                let (place, dict) = (&widget.place, &widget.dict);
+                let drawn = appearance::push_button(self, place, dict, look, &layout);
+                let drawn = self.add_drawn(drawn.into());
+                self.set_appearance(widget.at, key, Object::Ref(drawn));
+            }
+        }
+        skipped
     }
 
     /// Gives each widget of `field` the appearance `drawn` makes of it in its
@@ -1193,7 +1214,7 @@ impl DocumentEditor {
             let layout = form.layout(&widget.da);
             let drawn = drawn(self, &widget.dict, &widget.place, &layout);
             let form = self.add_drawn(drawn);
-            self.set_normal_appearance(widget.at, Object::Ref(form));
+            self.set_appearance(widget.at, self.intern(b"N"), Object::Ref(form));
         }
         skipped
     }
@@ -1227,15 +1248,14 @@ impl DocumentEditor {
         (boxes, skipped)
     }
 
-    /// Points a widget's `/AP` `/N` at something.
-    fn set_normal_appearance(&mut self, widget: ObjRef, normal: Object) {
+    /// Points `look`, one of the entries of a widget's `/AP`, at something.
+    fn set_appearance(&mut self, widget: ObjRef, look: Name, drawn: Object) {
         let Some(Object::Dict(mut dict)) = self.get(widget) else {
             return;
         };
         let ap = self.intern(b"AP");
-        let n = self.intern(b"N");
         let mut appearances = self.appearances_of(&dict);
-        appearances.insert(n, normal);
+        appearances.insert(look, drawn);
         dict.insert(ap, Object::Dict(appearances));
         // A widget showing a single appearance has no state to select, and a
         // leftover /AS naming one would suppress it entirely.
@@ -1268,7 +1288,7 @@ impl DocumentEditor {
     /// the file's, which cost twice when `/AcroForm` sits directly in the
     /// catalog: the flag an earlier edit had set was not seen, and the file's
     /// catalog was written back over every earlier change to it.
-    fn clear_need_appearances(&mut self) {
+    pub(super) fn clear_need_appearances(&mut self) {
         let key = self.intern(b"AcroForm");
         let flag = self.intern(b"NeedAppearances");
         let Some(catalog) = self.catalog() else {
@@ -1809,6 +1829,25 @@ fn is_ticked(field: &form::Field) -> bool {
         field.kind,
         form::FieldKind::Checkbox | form::FieldKind::Radio
     )
+}
+
+/// The text that `field`, of text or of choice, shows where `value` is its value: one that is
+/// an option's export value shows as the option, unless the field takes any text, which is
+/// then what was typed.
+pub(super) fn shown_by<'f>(field: &'f form::Field, value: &'f form::FieldValue) -> &'f str {
+    let is_typed = field.flags & flags::EDIT != 0;
+    let chosen = field.selected.first().filter(|_| !is_typed);
+    let chosen = chosen.and_then(|at| field.options.get(*at));
+    let value = match value {
+        form::FieldValue::Text(text) => text.as_str(),
+        _ => "",
+    };
+    chosen.map_or(value, String::as_str)
+}
+
+/// Whether what `field` says is rich text (12.7.3.4).
+fn is_rich(field: &form::Field) -> bool {
+    field.kind == form::FieldKind::Text && field.flags & flags::RICH_TEXT != 0
 }
 
 /// Whether `field` takes the text `value` from `writer`.

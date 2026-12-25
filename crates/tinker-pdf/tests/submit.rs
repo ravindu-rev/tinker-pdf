@@ -7,7 +7,7 @@ use tinker_pdf::form_actions::{
     import_data, submission, ActionTarget, Applied, FilePath, NamedFile, Performed, Sender,
     Submission, SubmitError, SubmitForm, SubmitFormat, SubmitMethod,
 };
-use tinker_pdf::form_data::{FormDataError, FormDataWarning};
+use tinker_pdf::form_data::FormDataError;
 use tinker_pdf::{
     Action, Document, DocumentEditor, Field, FieldValue, FillError, ObjRef, Object, PdfString,
     WriteMode, WriteOptions,
@@ -1040,12 +1040,10 @@ fn reset_and_import() {
         ]
     );
     assert_eq!(done.skipped, []);
-    // By which the file says which document it is of: no value, and told.
-    let identifier = FormDataWarning::NotRead {
-        what: "ID".to_owned(),
-        field: String::new(),
-    };
-    assert_eq!(done.warnings, [identifier]);
+    // The file says which document it is of, and nothing in it is not read.
+    assert_eq!(done.warnings, []);
+    let identifier = done.file.id.as_ref().expect("its identifier");
+    assert_eq!(identifier[0], b"one");
     let text = |text: &str| FieldValue::Text(text.to_owned());
     let after = answers().map(|(name, _, default)| {
         let value = match name {

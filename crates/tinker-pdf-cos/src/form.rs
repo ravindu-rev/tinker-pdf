@@ -311,6 +311,26 @@ impl Field {
         exported.or_else(|| self.options.iter().position(|option| option == value))
     }
 
+    /// [`Field::option_exported_as`] of each of `values`, and `None` where one of them is of no
+    /// option.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn options_exported_as(&self, values: &[String]) -> Option<Vec<usize>> {
+        if let [value] = values {
+            return Some(vec![self.option_exported_as(value)?]);
+        }
+        let exports = self.exports.iter().map(Option::as_deref);
+        let texts = self.options.iter().map(|text| Some(text.as_str()));
+        let mut places: HashMap<&str, usize> = HashMap::new();
+        for (at, text) in exports.enumerate().chain(texts.enumerate()) {
+            if let Some(text) = text {
+                places.entry(text).or_insert(at);
+            }
+        }
+        let places = values.iter().map(|value| places.get(value.as_str()));
+        places.map(Option::<&usize>::copied).collect()
+    }
+
     fn exported(&self, value: &str) -> Option<usize> {
         let mut exports = self.exports.iter();
         exports.position(|export| export.as_deref() == Some(value))
@@ -441,26 +461,53 @@ pub fn fields_in<R: Resolve + ?Sized>(doc: &R, budget: &mut ScriptBudget) -> Vec
 
 /// [`fields_in`], as far as there is `room` for what the fields say.
 fn read_fields<R: Resolve + ?Sized>(doc: &R, budget: &mut ScriptBudget, room: Room) -> Vec<Field> {
+    let mut reading = Reading::new(budget, room);
+    read_form(doc, &mut reading);
+    reading.fields
+}
+
+/// A field that others are beneath (12.7.3.1), which has no value and no widget of its own:
+/// what it says of a field is for them.
+#[doc(hidden)]
+#[derive(Clone, Debug)]
+pub struct FieldGroup {
+    /// Its own object.
+    pub reference: ObjRef,
+    /// Its fully qualified name, as [`Field::name`] is a field's.
+    pub name: String,
+    /// The flags, `/Ff`, that those beneath it have where they say none.
+    pub flags: i64,
+}
+
+/// [`fields_in`], and the fields that others are beneath, each before those.
+pub(crate) fn fields_and_groups_in<R: Resolve + ?Sized>(doc: &R) -> (Vec<Field>, Vec<FieldGroup>) {
+    let mut budget = ScriptBudget::new();
+    let mut reading = Reading::new(&mut budget, Room::default());
+    reading.groups = Some(Vec::new());
+    read_form(doc, &mut reading);
+    (reading.fields, reading.groups.unwrap_or_default())
+}
+
+/// The walk of all that the form lists.
+fn read_form<R: Resolve + ?Sized>(doc: &R, reading: &mut Reading<'_>) {
     let Some(form) = acro_form_in(doc) else {
-        return Vec::new();
+        return;
     };
     let roots = doc.resolve_key(&form, doc.intern(b"Fields"));
     let Some(roots) = roots.as_array() else {
-        return Vec::new();
+        return;
     };
 
     let inherited = Inherited::of(doc, &form);
-    let mut reading = Reading::new(budget, room);
     for entry in roots {
         if let Some(reference) = entry.as_objref() {
-            walk(doc, reference, "", inherited, 0, &mut reading);
+            walk(doc, reference, "", inherited, 0, reading);
         }
     }
     if reading.walked.is_cut() {
         doc.document()
             .warn_once(None, WarningKind::FieldTreeTruncated);
     }
-    reading.fields
 }
 
 /// The field at `field`, to which the nodes `above` lead from the form's `/Fields`, as
@@ -551,6 +598,8 @@ struct Reading<'b> {
     streams: TextStreams,
     scripts: Scripts<'b>,
     fields: Vec<Field>,
+    /// The fields that others are beneath, where they are asked for.
+    groups: Option<Vec<FieldGroup>>,
 }
 
 impl<'b> Reading<'b> {
@@ -561,6 +610,7 @@ impl<'b> Reading<'b> {
             streams: TextStreams::default(),
             scripts: Scripts::new(budget),
             fields: Vec::new(),
+            groups: None,
         }
     }
 }
@@ -705,6 +755,13 @@ fn read_field<R: Resolve + ?Sized>(
     }
 
     if !field_kids.is_empty() {
+        if let Some(groups) = &mut reading.groups {
+            groups.push(FieldGroup {
+                reference,
+                name: name.clone(),
+                flags: inherited.flags,
+            });
+        }
         for kid in field_kids {
             walk(doc, kid, &name, inherited, depth + 1, reading);
         }
@@ -1674,6 +1731,25 @@ trailer\n<< /Size 12 /Root 1 0 R >>\n%%EOF\n";
         let field = choice("<< /FT /Ch /T (c) /Opt [[(1) (2)] [(2) (1)]] >>");
         assert_eq!(field.option_of("1"), Some(1));
         assert_eq!(field.option_exported_as("1"), Some(0));
+        // Of several each is found as one of them is, and all of them or none.
+        let options = "[[(1) (2)] [(2) (1)] (3) (3) [(4) (2)]]";
+        let field = choice(&format!("<< /FT /Ch /T (c) /Opt {options} >>"));
+        let places = |values: &[&str]| {
+            let values: Vec<String> = values.iter().map(|value| (*value).to_owned()).collect();
+            let one: Option<Vec<usize>> = values
+                .iter()
+                .map(|value| field.option_exported_as(value))
+                .collect();
+            assert_eq!(field.options_exported_as(&values), one, "{values:?}");
+            one
+        };
+        assert_eq!(
+            places(&["2", "1", "3", "4", "2"]),
+            Some(vec![1, 0, 2, 4, 1])
+        );
+        assert_eq!(places(&["4"]), Some(vec![4]));
+        assert_eq!(places(&["1", "5"]), None);
+        assert_eq!(places(&[]), Some(Vec::new()));
         // No other type of field has options to select.
         let text = choice("<< /FT /Tx /T (c) /V (a) /I [0] /TI 3 /Opt [(a)] >>");
         assert_eq!((text.selected.len(), text.top_index), (0, 0));
