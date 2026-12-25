@@ -76,6 +76,7 @@ mod encoding;
 mod encrypted;
 mod fdf;
 mod file;
+mod others;
 mod pages;
 mod whole;
 mod written;
@@ -99,7 +100,7 @@ use tinker_pdf_cos::{
 };
 // 7.3.5's one spelling of a name, for the content streams the colour glyphs
 // write as for the FDF values here.
-pub(crate) use applied::{put, ReadAs};
+pub(crate) use applied::{as_stated, put, ReadAs};
 pub use applied::{
     AddedPage, AddedTemplate, AppliedFdf, FdfEntry, FdfRejection, PageError, PagePlace, UnfitEntry,
     UnplacedPage,

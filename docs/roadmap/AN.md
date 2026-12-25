@@ -95,7 +95,7 @@ rows. Form JavaScript has its own tier, next.
 
 ## AN-23 — The rest of FDF and XFDF
 
-**The rest of FDF and XFDF**: the named pages of an FDF file that are in another file; and what XFDF says beside values
+**The rest of FDF and XFDF**: what XFDF says beside values
 
 **Exit criterion.** every key read and applied
 
@@ -103,7 +103,6 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-23.1d | build | The named pages of an FDF file that are in another file (Table 250 `/F`): one that is within the FDF file, or that the host gives, for a page of the document and for the look of a push button, in place of `PageError::NoSuchFile`. | `crates/tinker-pdf/src/form_data`, `crates/tinker-pdf-cos/src/edit/templates`, `crates/tinker-pdf/tests/form_data_rest.rs`, `docs/features/forms.md` | `form_data_rest.rs` `a_page_of_another_file_is_brought_in`: a page of a file within and of one that the host gives is drawn, filled in and named as the same page of the document is; a file that is not there is told by its name. | — |
 | AN-23.1e | build | The rest of XFDF read and applied, retiring `FormDataWarning::NotRead` for each element. *Note:* ISO 19444-1 is what it is read by (H-102). | `crates/tinker-pdf/src/form_data.rs`, `crates/tinker-pdf/tests/form_data_rest.rs`, `docs/features/forms.md` | `form_data_rest.rs`: fixtures carrying each element apply it, and none warns `NotRead`. | AN-08, H-102 |
 
 ## AN-24 — Barcode fields for paper forms

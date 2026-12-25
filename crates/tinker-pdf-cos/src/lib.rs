@@ -155,7 +155,9 @@ pub use edit::{
     SkippedWidget, WidgetDefect,
 };
 #[doc(hidden)]
-pub use edit::{Dressing, Given, LaidTemplate, MadePage, MadeTemplate, Unlaid};
+pub use edit::{
+    Dressing, Given, LaidTemplate, MadePage, MadePages, MadeTemplate, TemplateSource, Unlaid,
+};
 pub use edit::{Journal, JournalEntry, JournalError};
 pub use edit::{SpawnError, SpawnedPage, ToUnicodeAdded, ToUnicodeError};
 

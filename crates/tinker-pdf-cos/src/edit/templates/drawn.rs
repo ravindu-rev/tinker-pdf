@@ -4,7 +4,7 @@
 use std::mem::size_of;
 use std::rc::Rc;
 
-use super::{Making, Unlaid};
+use super::{Making, TemplateSource, Unlaid};
 use crate::edit::shared::Weigh;
 use crate::edit::stamp::{drawn, form_dict, Bracket};
 use crate::edit::{DocumentEditor, StampPlacement};
@@ -37,17 +37,32 @@ pub(super) enum Over {
 }
 
 impl DocumentEditor {
-    /// The page at `page`, of this document as this editor has it, as a form XObject that a push
-    /// button can have for a look: what it draws, within its crop box and turned as it is. Its
-    /// annotations are no part of that. It need not be one that a reader is shown.
+    /// The page at `page`, of this document as this editor has it or of `other`, as a form XObject
+    /// that a push button can have for a look: what it draws, within its crop box and turned as it
+    /// is. Its annotations are no part of that. It need not be one that a reader is shown.
     ///
     /// What is read and written for that comes to no more than `room` bytes, which has what is
-    /// left of it after. `None`, and nothing changed, where that is too little, and for what is
-    /// no page.
+    /// left of it after, and to what the other holds. `None`, and nothing changed, where that is
+    /// too little, and for what is no page.
     #[doc(hidden)]
-    pub fn page_as_a_look(&mut self, page: ObjRef, room: &mut usize) -> Option<ObjRef> {
+    pub fn page_as_a_look(
+        &mut self,
+        page: ObjRef,
+        other: Option<&mut TemplateSource>,
+        room: &mut usize,
+    ) -> Option<ObjRef> {
         let _entry = self.enter("page_as_a_look");
-        let form = self.form_of(page, true, room)?;
+        let form = match other {
+            None => self.form_of(page, true, room)?,
+            Some(other) => {
+                let (there, map) = other.parts();
+                let form = there.form_of(page, true, room)?;
+                let Object::Dict(dict) = self.graft(map, &Object::Dict(form.dict)) else {
+                    return None;
+                };
+                StreamData { dict, ..form }
+            }
+        };
         let made = self.allocate();
         self.put_stream_stated(made, form);
         Some(made)
@@ -85,9 +100,14 @@ impl DocumentEditor {
         })
     }
 
-    /// What the template at `template` draws where it is laid over another.
-    pub(super) fn over(&self, template: ObjRef, making: &mut Making) -> Result<Over, Unlaid> {
-        if let Some(known) = making.forms.get(&template.num) {
+    /// What the template at `template`, of the document at `from`, draws where it is laid over
+    /// another.
+    pub(super) fn over(
+        &self,
+        (from, template): (usize, ObjRef),
+        making: &mut Making,
+    ) -> Result<Over, Unlaid> {
+        if let Some(known) = making.forms.get(&(from, template.num)) {
             return Ok(known.map_or(Over::Nothing, Over::Form));
         }
         let form = self.form_of(template, false, &mut making.left);
@@ -98,10 +118,11 @@ impl DocumentEditor {
         })
     }
 
-    /// Writes what is `over`, the template at `template`, if it is not there yet.
+    /// Writes what is `over`, the template at `template` of the document at `from`, if it is not
+    /// there yet.
     pub(super) fn put_over(
         &mut self,
-        template: ObjRef,
+        (from, template): (usize, ObjRef),
         over: Over,
         making: &mut Making,
     ) -> Option<ObjRef> {
@@ -109,18 +130,25 @@ impl DocumentEditor {
             Over::Nothing => None,
             Over::Form(form) => Some(form),
             Over::New(form) => {
+                let dict = self.brought(Object::Dict(form.dict), from, making);
+                let dict = dict.as_dict().cloned().unwrap_or_default();
                 let made = self.allocate();
-                self.put_stream_stated(made, form);
+                self.put_stream_stated(made, StreamData { dict, ..form });
                 Some(made)
             }
         };
-        making.forms.insert(template.num, form);
+        making.forms.insert((from, template.num), form);
         form
     }
 
-    /// What a page has that draws the template at `template` and something over it.
-    pub(super) fn first(&self, template: ObjRef, making: &mut Making) -> Result<Rc<First>, Unlaid> {
-        if let Some(known) = making.firsts.get(&template.num) {
+    /// What a page has that draws the template at `template`, of the document at `from`, and
+    /// something over it.
+    pub(super) fn first(
+        &self,
+        (from, template): (usize, ObjRef),
+        making: &mut Making,
+    ) -> Result<Rc<First>, Unlaid> {
+        if let Some(known) = making.firsts.get(&(from, template.num)) {
             return Ok(Rc::clone(known));
         }
         let (_, dict) = self.dictionary_at(template).ok_or(Unlaid::NoPage)?;
@@ -138,20 +166,22 @@ impl DocumentEditor {
             bracket,
             resources,
         });
-        making.firsts.insert(template.num, Rc::clone(&first));
+        making
+            .firsts
+            .insert((from, template.num), Rc::clone(&first));
         Ok(first)
     }
 
     /// Has the page at `page`, whose dictionary is `dict` and which draws a template by what
-    /// `first` has of it, draw `forms` over that, each after the one before, and writes it.
+    /// `first` has of it, with these `resources`, draw `forms` over that, each after the one
+    /// before, and writes it.
     pub(super) fn put_page_over(
         &mut self,
         page: ObjRef,
         mut dict: Dict,
-        first: &First,
+        (first, mut resources): (&First, Dict),
         forms: &[ObjRef],
     ) {
-        let mut resources = first.resources.clone();
         let mut each = forms.to_vec();
         each.sort_unstable();
         each.dedup();
@@ -173,6 +203,11 @@ impl DocumentEditor {
 }
 
 impl First {
+    /// What the template draws with, as its document has that.
+    pub(super) fn resources(&self) -> &Dict {
+        &self.resources
+    }
+
     /// How many bytes more a page comes to that something is drawn over.
     pub(super) fn weight(&self) -> usize {
         self.weight

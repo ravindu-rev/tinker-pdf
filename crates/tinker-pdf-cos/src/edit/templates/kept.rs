@@ -12,7 +12,7 @@ use std::rc::Rc;
 use super::named::{At, Named};
 use super::read::{Key, OfTheWidgets, Titled};
 use super::{LaidTemplate, Making};
-use crate::edit::forms::shown_by;
+use crate::edit::forms::{shown_by, SkippedWidget};
 use crate::edit::{without, DocumentEditor};
 use crate::form::{inherited_in, kind_in, on_state_in, states_in, Field, FieldKind, FieldValue};
 use crate::name::Name;
@@ -52,8 +52,8 @@ pub(super) struct NewField {
     /// What it is called itself, and those above it, from the first on.
     titles: Vec<String>,
     dict: Dict,
-    /// What it is made of.
-    of: ObjRef,
+    /// What it is made of, after the place of the document that this is in.
+    of: (usize, ObjRef),
     /// Whether that says what each of its widgets stands for.
     has_options: bool,
     /// Where it is, once it is there.
@@ -76,7 +76,7 @@ impl More {
     }
 }
 
-impl Making {
+impl Making<'_> {
     /// Where the field `at` is, unless it is one that is still to be made.
     pub(super) fn stands_at(&self, at: At) -> Option<ObjRef> {
         match at {
@@ -103,10 +103,13 @@ impl DocumentEditor {
         let mut met = HashSet::new();
         let laid = pages.iter().flatten().filter(|laid| !laid.is_renamed);
         let laid = laid.filter_map(|laid| self.laid_at(laid, making));
-        let templates: Vec<ObjRef> = laid.filter(|laid| met.insert(laid.num)).collect();
+        let templates = laid.filter(|(from, laid)| met.insert((*from, laid.num)));
+        let templates: Vec<(usize, ObjRef)> = templates.collect();
         let mut merged = BTreeMap::new();
         for template in &templates {
-            let Some((widgets, fields)) = self.widgets_of(*template, making) else {
+            let view = making.view(template.0);
+            let there = view.as_deref().unwrap_or(self);
+            let Some((widgets, fields)) = there.widgets_of(*template, making) else {
                 return;
             };
             let mut met = HashSet::new();
@@ -122,7 +125,7 @@ impl DocumentEditor {
                     ..
                 }) = making.names.get(&field.name)
                 {
-                    if self.kind_to_share(widget, field, &fields) == Some(*kind) {
+                    if there.kind_to_share(widget, field, &fields) == Some(*kind) {
                         merged.insert(*at, field.name.clone());
                     }
                 }
@@ -137,7 +140,8 @@ impl DocumentEditor {
             let named = named.map(|named| Object::Ref(named.reference));
             on.extend(named.filter_map(|named| self.object_named(&named)));
             let laid = pages.iter().flatten();
-            on.extend(laid.filter_map(|laid| self.laid_at(laid, making)));
+            let laid = laid.filter_map(|laid| self.laid_at(laid, making));
+            on.extend(laid.filter(|(from, _)| *from == 0).map(|(_, laid)| laid));
             let mut met = HashSet::new();
             on.retain(|page| met.insert(page.num));
             parted = self.part_merged(merged.keys().copied(), &on);
@@ -145,26 +149,30 @@ impl DocumentEditor {
                 making.names.part(name);
             }
         }
-        for template in templates {
-            let Some((widgets, fields)) = self.widgets_of(template, making) else {
+        for (from, template) in templates {
+            let view = making.view(from);
+            let there = view.as_deref().unwrap_or(self);
+            let Some((widgets, fields)) = there.widgets_of((from, template), making) else {
                 return;
             };
-            let mut kept = self.kept_of(&widgets, &fields, making);
-            let was_both = widgets.iter().filter_map(|widget| {
-                let field = fields.all.get(&widget.num)?.above?;
-                let is_it = parted.get(&field) == Some(widget);
-                is_it.then_some((field, widget.num))
-            });
-            kept.parted = was_both.collect();
-            making.kept.insert(template.num, Rc::new(kept));
+            let mut kept = there.kept_of(&widgets, &fields, (self, from), making);
+            if from == 0 {
+                let was_both = widgets.iter().filter_map(|widget| {
+                    let field = fields.all.get(&widget.num)?.above?;
+                    let is_it = parted.get(&field) == Some(widget);
+                    is_it.then_some((field, widget.num))
+                });
+                kept.parted = was_both.collect();
+            }
+            making.kept.insert((from, template.num), Rc::new(kept));
         }
     }
 
-    /// The widgets on the page at `template`, and the fields that they are of: none, for what is
-    /// no page. `None` where there is no room to read them.
+    /// The widgets on the page at `template`, of the document at `from`, and the fields that they
+    /// are of: none, for what is no page. `None` where there is no room to read them.
     fn widgets_of(
         &self,
-        template: ObjRef,
+        (from, template): (usize, ObjRef),
         making: &mut Making,
     ) -> Option<(Vec<ObjRef>, OfTheWidgets)> {
         let Some((template, dict)) = self.dictionary_at(template) else {
@@ -173,7 +181,7 @@ impl DocumentEditor {
         let annotations = self.annotations_on(template, &dict);
         making.pay(annotations.weight()).ok()?;
         let widgets = annotations.widgets(self);
-        let fields = self.fields_of(&widgets, making);
+        let fields = self.fields_of(&widgets, from, making);
         making.pay(fields.weight(self)).ok()?;
         Some((widgets, fields))
     }
@@ -203,8 +211,15 @@ impl DocumentEditor {
         (!is_above).then_some(kind)
     }
 
-    /// What the `widgets` of a template are on each page of it, which are of these `fields`.
-    fn kept_of(&self, widgets: &[ObjRef], fields: &OfTheWidgets, making: &mut Making) -> Kept {
+    /// What the `widgets` of a template are on each page of it, which are of these `fields`, on
+    /// the pages of `ours`, for which this document is the one at `from`.
+    fn kept_of(
+        &self,
+        widgets: &[ObjRef],
+        fields: &OfTheWidgets,
+        (ours, from): (&DocumentEditor, usize),
+        making: &mut Making,
+    ) -> Kept {
         let mut kept = Kept::default();
         let mut shares: HashMap<u32, Option<Shares>> = HashMap::new();
         for widget in widgets {
@@ -214,10 +229,10 @@ impl DocumentEditor {
             let shares = match shares.entry(field.at.num) {
                 Entry::Occupied(known) => known.into_mut(),
                 Entry::Vacant(new) => {
-                    let shared = self.share(*widget, field, fields, making);
+                    let shared = self.share((*widget, field), fields, (ours, from), making);
                     match &shared {
                         None => kept.moved.push(field.name.clone()),
-                        Some(shared) if shared.field == At::Here(field.at) => {}
+                        Some(shared) if from == 0 && shared.field == At::Here(field.at) => {}
                         Some(shared) => {
                             kept.fields.insert(field.at.num, shared.field);
                         }
@@ -251,17 +266,16 @@ impl DocumentEditor {
         kept
     }
 
-    /// Has the widgets of `field`, of which `widget` is one, be of the field that has its name.
-    /// `None` where they cannot be.
+    /// Has the widgets of `field`, of which `widget` is one, be of the field of `ours` that has its
+    /// name, as [`DocumentEditor::kept_of`] has it. `None` where they cannot be.
     fn share(
         &self,
-        widget: ObjRef,
-        field: &Titled,
+        (widget, field): (ObjRef, &Titled),
         fields: &OfTheWidgets,
+        (ours, from): (&DocumentEditor, usize),
         making: &mut Making,
     ) -> Option<Shares> {
         let kind = self.kind_to_share(widget, field, fields)?;
-        let options = self.intern(b"Opt");
         let is_button = matches!(kind, FieldKind::Checkbox | FieldKind::Radio);
         let options_here = field.has(Key::Options).filter(|_| is_button);
         let (to, is_stale, size) = match making.names.get(&field.name).copied() {
@@ -271,13 +285,18 @@ impl DocumentEditor {
                 is_merged: false,
                 size,
             }) if of == kind => {
+                let of = (from, field.at.num);
                 let is_it = match at {
-                    At::Here(at) => at.num == field.at.num,
-                    At::New(new) => making.new.get(new).is_some_and(|new| new.of == field.at),
+                    At::Here(at) => (0, at.num) == of,
+                    At::New(new) => {
+                        let new = making.new.get(new);
+                        new.is_some_and(|new| (new.of.0, new.of.1.num) == of)
+                    }
                 };
                 let has_options = match at {
                     At::Here(at) => {
-                        inherited_in(self, at, options, |options| !options.is_null()).is_some()
+                        let options = ours.intern(b"Opt");
+                        inherited_in(ours, at, options, |options| !options.is_null()).is_some()
                     }
                     At::New(new) => {
                         let new = making.new.get(new);
@@ -292,7 +311,10 @@ impl DocumentEditor {
                 (at, !is_it, size)
             }
             Some(_) => return None,
-            None => (self.new_field(field, kind, fields, making)?, false, 0),
+            None => {
+                let new = self.new_field((field, kind), fields, from, making)?;
+                (new, false, 0)
+            }
         };
         let options = options_here.map(|options| Resolve::resolve(self, options));
         let options = options.as_ref().and_then(|options| options.as_array());
@@ -303,9 +325,15 @@ impl DocumentEditor {
         let kids = kids.chain([Some(field.at)]).zip(0usize..);
         let mut stands_for = HashMap::new();
         for (kid, place) in kids {
-            let option = options.and_then(|options| options.get(place));
+            let option = options.and_then(|options| options.get(place)).cloned();
+            // A text that is an object of its own is that of another document.
+            let option = match from {
+                0 => option,
+                _ => option.map(|option| Object::clone(&Resolve::resolve(self, &option))),
+            };
+            let option = option.filter(|option| from == 0 || option.as_string().is_some());
             if let Some((kid, option)) = kid.zip(option) {
-                stands_for.entry(kid.num).or_insert_with(|| option.clone());
+                stands_for.entry(kid.num).or_insert(option);
             }
         }
         Some(Shares {
@@ -316,14 +344,15 @@ impl DocumentEditor {
         })
     }
 
-    /// Has a field be made of `field`, one of `fields` that is not in the form, with its name and
-    /// its value, once a page has a widget of it. `None` where something that has a part of its
-    /// name can have none beneath it, or has its name in front.
+    /// Has a field be made of `field`, one of `fields` of the document at `from` that is of this
+    /// `kind` and not in the form, with its name and its value, once a page has a widget of it.
+    /// `None` where something that has a part of its name can have none beneath it, or has its
+    /// name in front.
     fn new_field(
         &self,
-        field: &Titled,
-        kind: FieldKind,
+        (field, kind): (&Titled, FieldKind),
         fields: &OfTheWidgets,
+        from: usize,
         making: &mut Making,
     ) -> Option<At> {
         let mut titles = Vec::new();
@@ -372,7 +401,7 @@ impl DocumentEditor {
         making.new.push(NewField {
             titles,
             dict,
-            of: field.at,
+            of: (from, field.at),
             has_options,
             at: None,
         });
@@ -390,31 +419,37 @@ impl DocumentEditor {
         }
         let at = self.allocate();
         new.at = Some(at);
-        let (titles, mut dict) = (
+        let (titles, dict) = (
             std::mem::take(&mut new.titles),
             std::mem::take(&mut new.dict),
         );
-        let of = new.of;
+        let (from, of) = new.of;
         let above = match titles.split_last() {
             Some((_, above)) => self.groups(above, making),
             None => None,
         };
-        if let Some(above) = above {
+        let mut dict = self.brought(Object::Dict(dict), from, making);
+        if let (Object::Dict(dict), Some(above)) = (&mut dict, above) {
             dict.insert(Name::PARENT, Object::Ref(above));
         }
-        self.put_stated(at, Object::Dict(dict));
-        self.record_copy(at, of);
+        self.put_stated(at, dict);
+        self.is_made_of(at, from, of);
         making.beneath(above, at);
-        let order = making.order.get(&of.num);
+        let order = making.sources.get(from);
+        let order = order.and_then(|source| source.order.get(&of.num));
         making
             .kept_calculated
-            .extend(order.map(|order| (*order, at)));
+            .extend(order.map(|order| ((from, *order), at)));
         Some(at)
     }
 
     /// Gives each field the widgets that it has got, and has those show its value that showed
-    /// another's.
-    pub(super) fn give_widgets(&mut self, joined: BTreeMap<u32, (ObjRef, More)>) {
+    /// another's, or that are `undrawn`. Those that could not be drawn.
+    pub(super) fn give_widgets(
+        &mut self,
+        joined: BTreeMap<u32, (ObjRef, More)>,
+        undrawn: &HashSet<u32>,
+    ) -> Vec<SkippedWidget> {
         let options = self.intern(b"Opt");
         let is_a_list = |options: &Object| options.as_array().is_some();
         let mut stale = HashSet::new();
@@ -458,26 +493,34 @@ impl DocumentEditor {
             self.put_stated(at, Object::Dict(dict));
             stale.extend(more.stale.iter().map(|widget| widget.num));
         }
-        if stale.is_empty() {
-            return;
+        let mut skipped = Vec::new();
+        if stale.is_empty() && undrawn.is_empty() {
+            return skipped;
         }
         for field in self.fields() {
-            let widgets = field.widgets.iter().copied();
-            let widgets = widgets.filter(|widget| stale.contains(&widget.num));
+            // The face of a push button is its own, whatever the others show.
+            let is_a_face = field.kind == FieldKind::PushButton;
+            let is_one = |widget: &ObjRef| {
+                undrawn.contains(&widget.num) || !is_a_face && stale.contains(&widget.num)
+            };
+            let widgets = field.widgets.iter().copied().filter(is_one);
             let widgets: Vec<ObjRef> = widgets.collect();
             if !widgets.is_empty() {
-                self.show_value(&Field { widgets, ..field });
+                skipped.extend(self.show_value(&Field { widgets, ..field }));
             }
         }
+        skipped
     }
 
-    /// Has the widgets of `field` show its value.
-    fn show_value(&mut self, field: &Field) {
+    /// Has the widgets of `field` show its value, or a push button its face. Those that could not
+    /// be drawn.
+    fn show_value(&mut self, field: &Field) -> Vec<SkippedWidget> {
         match field.kind {
             FieldKind::Text | FieldKind::ComboBox | FieldKind::ListBox => {
                 let shown = shown_by(field, &field.value).to_owned();
-                self.regenerate_value(field, &shown);
+                return self.regenerate_value(field, &shown);
             }
+            FieldKind::PushButton => return self.regenerate_face(field),
             FieldKind::Checkbox | FieldKind::Radio => {
                 let off = self.intern(b"Off");
                 let state = match &field.value {
@@ -489,7 +532,8 @@ impl DocumentEditor {
                     self.set_appearance_state(*widget, if is_on { state } else { off });
                 }
             }
-            FieldKind::PushButton | FieldKind::Signature | FieldKind::Unknown => {}
+            FieldKind::Signature | FieldKind::Unknown => {}
         }
+        Vec::new()
     }
 }

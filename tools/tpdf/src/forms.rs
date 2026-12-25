@@ -23,7 +23,8 @@ use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 use std::fmt::Display;
 use std::io::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use tinker_pdf::form_actions::{ActionTarget, Applied, FieldSelection, Performed};
 use tinker_pdf::form_batch::{self, fill_each, join, ExportFormat, Filled, FormTable};
@@ -33,8 +34,9 @@ use tinker_pdf::form_data::{
 };
 use tinker_pdf::form_detect::{create_fields, DetectedField, DetectedKind};
 use tinker_pdf::{
-    field_flags, Action, Document, DocumentEditor, Field, FieldValue, FillRejection, MergeOptions,
-    OutlineMode, SkippedWidget, TextFormat, WriteOptions,
+    field_flags, Action, Document, DocumentEditor, Field, FieldValue, FillRejection, HostResources,
+    MergeOptions, OutlineMode, ResourceName, ResourceProvider, SkippedWidget, TextFormat,
+    WriteOptions,
 };
 
 use crate::annots::{self, is_given};
@@ -51,6 +53,8 @@ pub(crate) struct Forms {
     data: Option<String>,
     /// `--data-password`: what opens that file, or the one that `annots import` is given.
     pub(crate) data_password: Option<String>,
+    /// `--pages-from DIR`: where the files are that the pages of that file are in.
+    pages_from: Option<String>,
     /// `--field`, once for each: `NAME=VALUE` with `fill`, `NAME` with `reset`.
     fields: Vec<String>,
 }
@@ -66,6 +70,7 @@ impl Forms {
         match flag {
             "--data" => self.data = Some(value()?),
             "--data-password" => self.data_password = Some(value()?),
+            "--pages-from" => self.pages_from = Some(value()?),
             "--field" => self.fields.push(value()?),
             // Whether one was given is read from the flags there were.
             "--join" | "--calculate" | "--csv" => {}
@@ -356,8 +361,25 @@ enum Values {
     Rows(FormTable),
 }
 
-/// The values of `file`, by what its name ends in, which `password` opens where it is encrypted.
-fn values_in(file: &str, password: Option<&str>) -> Result<Values, String> {
+/// The files of a directory, for the pages that an FDF file has in them.
+struct Folder(PathBuf);
+
+impl ResourceProvider for Folder {
+    fn resource(&self, name: &ResourceName) -> Option<Vec<u8>> {
+        // Nothing is asked of a server.
+        let ResourceName::Beside(path) = name else {
+            return None;
+        };
+        let path = self.0.join(path);
+        path.is_file().then(|| std::fs::read(path).ok())?
+    }
+}
+
+/// What there is to say of an FDF file and of no other, by the flags that say it.
+const OF_A_FILE: [&str; 2] = ["--data-password", "--pages-from"];
+
+/// The values of `file`, by what its name ends in.
+fn values_in(options: &Options, file: &str) -> Result<Values, String> {
     let ending = Path::new(file).extension().unwrap_or_default();
     let ending = ending.to_string_lossy().to_lowercase();
     if !["csv", "json", "fdf", "xfdf"].contains(&ending.as_str()) {
@@ -366,8 +388,9 @@ fn values_in(file: &str, password: Option<&str>) -> Result<Values, String> {
              .fdf or an .xfdf file"
         ));
     }
-    if password.is_some() && ending != "fdf" {
-        return Err(format!("{file}: --data-password is for an .fdf file"));
+    let of_a_file = OF_A_FILE.iter().find(|flag| is_given(options, flag));
+    if let Some(flag) = of_a_file.filter(|_| ending != "fdf") {
+        return Err(format!("{file}: {flag} is for an .fdf file"));
     }
     let bytes = std::fs::read(file).map_err(|e| format!("reading {file}: {e}"))?;
     let is_none = |why: &dyn Display| format!("{file}: {why}");
@@ -379,7 +402,7 @@ fn values_in(file: &str, password: Option<&str>) -> Result<Values, String> {
         "csv" => return table(FormTable::from_csv),
         "json" => return table(FormTable::from_json),
         "fdf" => {
-            let file = match password {
+            let file = match &options.forms.data_password {
                 Some(password) => FdfFile::read_with_password(&bytes, password),
                 None => FdfFile::read(&bytes),
             };
@@ -426,15 +449,16 @@ struct Job<'a> {
 }
 
 /// `tpdf forms fill <form.pdf> --out FILE --field NAME=VALUE... | --data FILE [--data-password
-/// PASSWORD] [--calculate]`: the form with those values; and of a table, a form for each row in
-/// the directory `--out`, `<stem>-NNNN.pdf` by the number of the row, or with `--join` a document
-/// of all of them.
+/// PASSWORD] [--pages-from DIR] [--calculate]`: the form with those values; and of a table, a form
+/// for each row in the directory `--out`, `<stem>-NNNN.pdf` by the number of the row, or with
+/// `--join` a document of all of them.
 pub(crate) fn fill(options: &Options) -> Result<Vec<String>, String> {
     const COMMAND: &str = "forms fill";
     const JOINING: [&str; 2] = ["--renaming", "--outline"];
     let own = [
         "--data",
         "--data-password",
+        "--pages-from",
         "--field",
         "--join",
         "--calculate",
@@ -448,12 +472,21 @@ pub(crate) fn fill(options: &Options) -> Result<Vec<String>, String> {
             ));
         }
     }
-    let password = options.forms.data_password.as_deref();
-    if password.is_some() && options.forms.data.is_none() {
-        return Err("--data-password opens what --data names".to_string());
+    if options.forms.data.is_none() {
+        if options.forms.data_password.is_some() {
+            return Err("--data-password opens what --data names".to_string());
+        }
+        if options.forms.pages_from.is_some() {
+            return Err("--pages-from has pages for what --data names".to_string());
+        }
+    }
+    if let Some(dir) = &options.forms.pages_from {
+        if !Path::new(dir).is_dir() {
+            return Err(format!("--pages-from {dir}: there is no such directory"));
+        }
     }
     let values = match (&options.forms.data, &options.forms.fields[..]) {
-        (Some(file), []) => values_in(file, password)?,
+        (Some(file), []) => values_in(options, file)?,
         (None, fields @ [_, ..]) => Values::Copy(values_of(fields)?),
         (Some(_), _) => return Err("choose one of --field and --data".to_string()),
         (None, []) => {
@@ -512,7 +545,13 @@ impl Job<'_> {
     /// One copy, with all that `file` says of the form.
     fn whole(&self, file: &FdfFile) -> Result<Vec<String>, String> {
         let path = self.path;
-        let filled = form_batch::fill_file(self.form, file);
+        let filled = match &self.options.forms.pages_from {
+            Some(dir) => {
+                let mut files = HostResources::new(Arc::new(Folder(dir.into())));
+                form_batch::fill_file_with(self.form, file, &mut files)
+            }
+            None => form_batch::fill_file(self.form, file),
+        };
         let (mut editor, done) = filled.map_err(|no| format!("{path}: {no}"))?;
         let said = finished(self.options, &mut editor, &done.skipped);
         let said = said.map_err(|no| format!("{path}: {no}"))?;
@@ -1298,12 +1337,9 @@ pub(crate) mod tests {
         assert!(!Path::new(&out).exists());
     }
 
-    /// The pages that an FDF file has for the form are added to it, with what the file says of
-    /// the fields on them; and a page that a button is to look like is told of where it is not
-    /// there.
-    #[test]
-    fn fill_adds_the_pages_of_an_fdf_file() {
-        let dir = scratch("forms-fill-pages");
+    /// The path of a form in `dir` that has a button `go`, and a template `ROW` of a text field
+    /// `item` and another `count`.
+    fn with_rows(dir: &str) -> String {
         let widget = "/Type /Annot /Subtype /Widget /F 4";
         let bodies = [
             "<< /Type /Catalog /Pages 2 0 R /Names << /Templates << /Names [(ROW) 4 0 R] >> >> \
@@ -1323,7 +1359,16 @@ pub(crate) mod tests {
                 .to_owned(),
         ];
         let bodies = bodies.map(String::into_bytes);
-        let source = write(&dir, "rows.pdf", &crate::tests::file_of(&bodies));
+        write(dir, "rows.pdf", &crate::tests::file_of(&bodies))
+    }
+
+    /// The pages that an FDF file has for the form are added to it, with what the file says of
+    /// the fields on them; and a page that a button is to look like is told of where it is not
+    /// there.
+    #[test]
+    fn fill_adds_the_pages_of_an_fdf_file() {
+        let dir = scratch("forms-fill-pages");
+        let source = with_rows(&dir);
         let action = "<< /S /Named /N /NextPage >>";
         let row = "/TRef << /Name (ROW) >>";
         let fdf = format!(
@@ -1360,6 +1405,59 @@ pub(crate) mod tests {
         let refused = fill(&parse(&[&source, "--data", &data, "--out", &out]));
         let no = "page 1 of the file: the template `COLUMN` is not in the document";
         assert_eq!(refused.err(), Some(format!("{source}: {no}")));
+        assert!(!Path::new(&out).exists());
+    }
+
+    /// The pages that an FDF file has for the form in other files are brought in from the
+    /// directory that `--pages-from` names, and from nowhere else.
+    #[test]
+    fn fill_brings_in_the_pages_of_other_files() {
+        let dir = scratch("forms-fill-pages-from");
+        let source = fixture("form-fields.pdf");
+        let files = format!("{dir}/files/of rows");
+        std::fs::create_dir_all(&files).expect("a directory");
+        with_rows(&files);
+        with_rows(&dir);
+        let from = |place: &str| {
+            let fdf = format!(
+                "%FDF-1.3\n1 0 obj\n<< /FDF << /Pages [<< /Templates [<< /TRef << /Name (ROW) \
+                 /F ({place}) >> /Fields [<< /T (item) /V (Pen) >>] >>] >>] >> >>\nendobj\n\
+                 trailer\n<< /Root 1 0 R >>\n%%EOF"
+            );
+            write(&dir, "rows.fdf", fdf.as_bytes())
+        };
+        let data = from("of rows/rows.pdf");
+        let out = format!("{dir}/out.pdf");
+        let args = [&source, "--data", &data, "--out", &out];
+        let from_there = ["--pages-from", &format!("{dir}/files")];
+        let lines = fill(&parse(&[&args[..], &from_there].concat())).expect("it is filled in");
+        let first = format!("  {source}: 1 field filled in");
+        assert_eq!(lines[..2], [&first, "    1 page is added"]);
+        held(
+            "the form, with a page of another file",
+            (&source, None),
+            &out,
+            None,
+        );
+        assert_eq!(value(&out, "P2.ROW_0.item"), text("Pen"));
+
+        std::fs::remove_file(&out).expect("it is there");
+        let no = |args: &[&str]| fill(&parse(args)).expect_err("it is refused");
+        let told = |file: &str, why: &str| {
+            format!("{source}: page 1 of the file: the template `ROW` is in `{file}`, {why}")
+        };
+        let is_nowhere = "which is not at hand";
+        assert_eq!(no(&args), told("of rows/rows.pdf", is_nowhere));
+        let climbing = "../rows.pdf";
+        from(climbing);
+        let args = [&args[..], &from_there].concat();
+        assert_eq!(no(&args), told(climbing, is_nowhere));
+        from("of rows");
+        assert_eq!(no(&args), told("of rows", is_nowhere));
+        write(&files, "none.pdf", b"no document");
+        from("of rows/none.pdf");
+        let is_none = "which is no PDF document that can be read";
+        assert_eq!(no(&args), told("of rows/none.pdf", is_none));
         assert!(!Path::new(&out).exists());
     }
 
@@ -1617,6 +1715,21 @@ pub(crate) mod tests {
                 fill,
                 &["--field", "name=Ada", "--data-password", "sesame"],
                 "--data-password opens what --data names".to_owned(),
+            ),
+            (
+                fill,
+                &["--data", &table, "--pages-from", &dir],
+                format!("{table}: --pages-from is for an .fdf file"),
+            ),
+            (
+                fill,
+                &["--field", "name=Ada", "--pages-from", &dir],
+                "--pages-from has pages for what --data names".to_owned(),
+            ),
+            (
+                fill,
+                &["--data", &locked, "--pages-from", &absent],
+                format!("--pages-from {absent}: there is no such directory"),
             ),
             (
                 fill,

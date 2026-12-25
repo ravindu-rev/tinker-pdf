@@ -199,7 +199,8 @@ impl DocumentEditor {
     }
 }
 
-fn size_to_show(value: &FieldValue, options: &[String], kind: FieldKind) -> usize {
+/// How many bytes are read of a field for one widget of it to show its value.
+pub(super) fn size_to_show(value: &FieldValue, options: &[String], kind: FieldKind) -> usize {
     let size = |texts: &[String]| {
         let texts = texts.iter().map(|text| size_of::<String>() + text.len());
         texts.fold(0, usize::saturating_add)

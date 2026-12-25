@@ -2,20 +2,21 @@
 //! data*), read, written, read again and put into a form.
 //!
 //! The input is the file, whole, and the form is [`form`], which has a field of every kind and
-//! templates for pages with more of them.
+//! templates for pages with more of them. The host has the same form for whatever other file the
+//! input names.
 //!
 //! The file reads `std` and `tinker_pdf` alone, so `crates/tinker-pdf/tests/hostile_input.rs`
 //! includes it by path and holds the corpus, and the corpus damaged, to it on stable, as the
 //! target runs it.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
-use tinker_pdf::form_actions::import_file;
+use tinker_pdf::form_actions::import_file_with;
 use tinker_pdf::form_data::{read_fdf, read_xfdf, FdfFile, FieldData, FormData, FormDataError};
 use tinker_pdf::{
     field_flags, ButtonFace, ChoiceOption, Dict, Document, DocumentBuilder, DocumentEditor,
-    FieldValue, LadderLevel, NewField, NewFieldKind, Object, PdfString, RadioButton, Rect,
-    WriteOptions,
+    FieldValue, HostResources, LadderLevel, NewField, NewFieldKind, Object, PdfString, RadioButton,
+    Rect, ResourceName, ResourceProvider, WriteOptions,
 };
 
 /// The password of the files of the corpus that are encrypted.
@@ -110,6 +111,15 @@ fn whole(file: &FdfFile) {
     assert_eq!(once, read(&once), "a whole file, written twice");
 }
 
+/// A host that has the form by whatever name it is asked for one.
+struct Shelf;
+
+impl ResourceProvider for Shelf {
+    fn resource(&self, _: &ResourceName) -> Option<Vec<u8>> {
+        Some(form().cos().bytes().to_vec())
+    }
+}
+
 /// How many templates each page of `file` has.
 fn templates(file: &FdfFile) -> Vec<usize> {
     let pages = file.pages.iter();
@@ -121,12 +131,19 @@ fn templates(file: &FdfFile) -> Vec<usize> {
 fn put_in(file: FdfFile) -> bool {
     let form = form();
     let made = templates(&file);
+    // A page of a file that is within this one can have any field, under the name that it has.
+    let mut on_pages = file.pages.iter().flat_map(|page| &page.templates);
+    let is_bringing = on_pages.any(|template| {
+        let file = template.page.file.as_ref();
+        !template.is_renamed && file.is_some_and(|file| file.data.is_some())
+    });
+    let mut host = HostResources::new(Arc::new(Shelf));
     let mut editor = form.editor();
-    let is_applied = match file.apply(&mut editor) {
+    let is_applied = match file.apply_with(&mut editor, &mut host) {
         Ok(done) => {
             let there = done.pages.iter().map(|page| page.templates.len());
             assert_eq!(there.collect::<Vec<_>>(), made, "pages of a file");
-            still_the_form(&editor, made.len());
+            still_the_form(&editor, made.len(), is_bringing);
             let scripts = editor_scripts(&editor);
             let stated = file.scripts.document.iter();
             let mut stated = stated.map(|(name, _)| name);
@@ -142,11 +159,11 @@ fn put_in(file: FdfFile) -> bool {
         }
     };
     let mut editor = form.editor();
-    let done = import_file(&mut editor, file);
+    let done = import_file_with(&mut editor, file, &mut host);
     let pages = done.pages.len();
     let is_whole = done.refused.is_empty() && pages == made.len();
     assert!(!is_applied || is_whole, "{:?}", done.refused);
-    still_the_form(&editor, pages);
+    still_the_form(&editor, pages, is_bringing);
     is_applied
 }
 
@@ -158,9 +175,9 @@ fn editor_scripts(editor: &DocumentEditor) -> Vec<String> {
 }
 
 /// Asserts that `editor` has as many pages more than the form as are `added`, and beside the
-/// fields that are called after one of these those of the form, no more and no fewer, in a
-/// document that is whole.
-fn still_the_form(editor: &DocumentEditor, added: usize) {
+/// fields that are called after one of these those of the form, no fewer and, where the pages are
+/// not `bringing` any, no more, in a document that is whole.
+fn still_the_form(editor: &DocumentEditor, added: usize, bringing: bool) {
     let document = opened(editor.save(&WriteOptions::default()));
     assert_eq!(document.ladder_level(), LadderLevel::Trust);
     let there = usize::try_from(document.page_count()).expect("a number of pages");
@@ -175,7 +192,11 @@ fn still_the_form(editor: &DocumentEditor, added: usize) {
             .filter(|name| !is_of_a_page(name))
             .collect::<Vec<_>>()
     };
-    assert_eq!(names(&document), names(form()));
+    let (there, own) = (names(&document), names(form()));
+    let mut among = there.iter();
+    let has_all = own.iter().all(|name| among.any(|there| there == name));
+    assert!(has_all, "{there:?} is short of the form's fields");
+    assert!(bringing || there.len() == own.len(), "{there:?}");
 }
 
 fn opened(bytes: Vec<u8>) -> Document {

@@ -466,6 +466,16 @@ fn read_fields<R: Resolve + ?Sized>(doc: &R, budget: &mut ScriptBudget, room: Ro
     reading.fields
 }
 
+/// The same with as many bytes of `room` left after as the fields have not taken.
+pub(crate) fn fields_in_room<R: Resolve + ?Sized>(doc: &R, room: &mut usize) -> Vec<Field> {
+    let most = limits::MAX_FIELD_BYTES.min(*room);
+    let mut budget = ScriptBudget::new();
+    let mut reading = Reading::new(&mut budget, Room(most));
+    read_form(doc, &mut reading);
+    *room -= most.saturating_sub(reading.room.0);
+    reading.fields
+}
+
 /// A field that others are beneath (12.7.3.1), which has no value and no widget of its own:
 /// what it says of a field is for them.
 #[doc(hidden)]

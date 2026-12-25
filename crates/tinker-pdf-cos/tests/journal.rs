@@ -31,9 +31,9 @@ use tinker_pdf_cos::{
     MarkInfo, Metadata, NewField, NewFieldKind, NewLayerConfiguration, ObjRef, Object,
     OutlineEntry, PageArrangement, PageBoundary, PageForm, PageLabelRange, PageLayout, PageMode,
     PageTransition, Rect, Resolve, Sanitise, ScriptPolicy, SignRefused, Signer, SigningRequest,
-    SigningTarget, StampPlacement, StreamData, Target, TimestampRequest, Timestamper,
-    TransitionStyle, Trapped, ValidationData, ViewerPreferences, WarningSink, WriteMode,
-    WriteOptions,
+    SigningTarget, StampPlacement, StreamData, Target, TemplateSource, TimestampRequest,
+    Timestamper, TransitionStyle, Trapped, ValidationData, ViewerPreferences, WarningSink,
+    WriteMode, WriteOptions,
 };
 
 // ---- the document ------------------------------------------------------------
@@ -1092,20 +1092,29 @@ fn on_forms() -> Vec<Row> {
             // template over that.
             let [form, over] =
                 [(at(3), b"FORM"), (at(6), b"OVER")].map(|(template, name)| LaidTemplate {
+                    other: None,
                     template: Some(template),
                     name: name.to_vec(),
                     is_renamed: false,
                 });
-            let made = editor.make_pages(&[vec![form, over]], &mut { usize::MAX });
+            // And one of a page of another document.
+            let of_another = LaidTemplate {
+                other: Some(0),
+                ..form.clone()
+            };
+            let mut others = [TemplateSource::new(&other())];
+            let pages = [vec![form, over], vec![of_another]];
+            let made = editor.make_pages(&pages, &mut others, &mut { usize::MAX });
             let all_laid = made
+                .pages
                 .iter()
                 .flat_map(|page| &page.templates)
                 .all(Result::is_ok);
-            made.len() == 1 && all_laid && editor.page_count() == 4
+            made.pages.len() == 2 && all_laid && editor.page_count() == 5
         }),
         row("page_as_a_look", |editor, _| {
             let mut room = usize::MAX;
-            editor.page_as_a_look(at(3), &mut room).is_some()
+            editor.page_as_a_look(at(3), None, &mut room).is_some()
         }),
         row("restate_flags", |editor, _| {
             let Some(net) = field_named(editor, "net") else {

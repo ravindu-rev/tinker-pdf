@@ -19,13 +19,14 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use arriving_support::without_each_part;
 use render_support::{curvy_font, raw_pdf, raw_stream, SpotSpaces};
 use tinker_pdf::bookmarks::{self, GenerateOptions};
 use tinker_pdf::form_actions::{
-    import_data, import_file, submission, Sender, SentAnnotations, SentFile, SubmitForm,
-    SubmitFormat, SubmitMethod,
+    import_data, import_file, import_file_with, submission, Sender, SentAnnotations, SentFile,
+    SubmitForm, SubmitFormat, SubmitMethod,
 };
 use tinker_pdf::form_batch::{export, ExportFormat};
 use tinker_pdf::form_data::{
@@ -46,12 +47,12 @@ use tinker_pdf::write::{ContentPolicy, Standard14Programs};
 use tinker_pdf::{
     annotate, clean, field_flags, impose, outline_text, redact, structure, trim, write,
     AnnotationKind, BilevelCodec, Bitmap, CacheLimits, ContinuousCodec, Date, Dict, Document,
-    DocumentEditor, ExportOptions, Field, FieldKind, FlattenPolicy, HtmlBox, ImagePolicy,
-    ImageRecoding, InferenceOptions, LayerBase, LayerEntry, LayerMembership, LayerPolicy, MarkInfo,
-    MathOptions, Merge, MergeOptions, Name, NewField, NewFieldKind, NewLayerConfiguration, ObjRef,
-    Object, OpenOptions, PageArrangement, PageMode, PageTransition, Rect, RenderOptions, Sanitise,
-    SaveOptions, StampPlacement, SvgOptions, TableOptions, TableSource, TransitionStyle,
-    VisualOptions, WriteMode, WriteOptions,
+    DocumentEditor, ExportOptions, Field, FieldKind, FlattenPolicy, HostResources, HtmlBox,
+    ImagePolicy, ImageRecoding, InferenceOptions, LayerBase, LayerEntry, LayerMembership,
+    LayerPolicy, MarkInfo, MathOptions, Merge, MergeOptions, Name, NewField, NewFieldKind,
+    NewLayerConfiguration, ObjRef, Object, OpenOptions, PageArrangement, PageMode, PageTransition,
+    Rect, RenderOptions, ResourceName, ResourceProvider, Sanitise, SaveOptions, StampPlacement,
+    SvgOptions, TableOptions, TableSource, TransitionStyle, VisualOptions, WriteMode, WriteOptions,
 };
 use tinker_pdf_cos::form::needs_appearances;
 use tinker_pdf_cos::WarningKind;
@@ -1326,6 +1327,29 @@ fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Rect {
     Rect { x0, y0, x1, y1 }
 }
 
+/// An FDF file that has pages for a document, and looks for a button, which are the named pages of
+/// [`of_everything`]: those that the document has, or that `file` says that a file has.
+fn with_pages(file: &str) -> FdfFile {
+    let [first, slip] = ["FIRST", "SLIP"].map(|name| format!("<< /Name ({name}) {file} >>"));
+    let file = format!(
+        "%FDF-1.3\n1 0 obj\n<< /FDF << /Fields [<< /T (send) /APRef << /N {first} /D {slip} >> >>] \
+         /Pages [<< /Templates [<< /TRef {slip} /Fields [<< /T (slip) /V (Ada 12) >>] >> \
+         << /TRef {first} >>] >> << /Templates [<< /TRef {first} /Rename false >> \
+         << /TRef {slip} /Rename false >>] >>] >> >>\nendobj\n\
+         trailer\n<< /Root 1 0 R >>\n%%EOF"
+    );
+    FdfFile::read(file.as_bytes()).expect("it is one")
+}
+
+/// A host that has these bytes by every name.
+struct Shelf(Vec<u8>);
+
+impl ResourceProvider for Shelf {
+    fn resource(&self, _: &ResourceName) -> Option<Vec<u8>> {
+        Some(self.0.clone())
+    }
+}
+
 /// An edit by its name, and what it says it did.
 type Edit = (&'static str, fn(&Document, &mut DocumentEditor) -> String);
 
@@ -1391,15 +1415,17 @@ const EDITS: &[Edit] = &[
         told(&import_file(editor, file))
     }),
     ("put in the pages of a file", |_, editor| {
-        let file = b"%FDF-1.3\n1 0 obj\n<< /FDF << /Fields [<< /T (send) /APRef << \
-            /N << /Name (FIRST) >> /D << /Name (SLIP) >> >> >>] /Pages [\
-            << /Templates [<< /TRef << /Name (SLIP) >> /Fields [<< /T (slip) /V (Ada 12) >>] >> \
-            << /TRef << /Name (FIRST) >> >>] >> << /Templates [<< /TRef << /Name (FIRST) >> \
-            /Rename false >> << /TRef << /Name (SLIP) >> /Rename false >>] >>] >> >>\nendobj\n\
-            trailer\n<< /Root 1 0 R >>\n%%EOF";
-        let file = FdfFile::read(file).expect("it is one");
-        told(&import_file(editor, file))
+        told(&import_file(editor, with_pages("")))
     }),
+    (
+        "put in the pages of another document",
+        |document, editor| {
+            let shelf = Shelf(document.cos().bytes().to_vec());
+            let mut host = HostResources::new(Arc::new(shelf));
+            let file = with_pages("/F (other.pdf)");
+            told(&import_file_with(editor, file, &mut host))
+        },
+    ),
     ("add fields to a group", |_, editor| {
         let text = NewFieldKind::Text {
             page: 0,

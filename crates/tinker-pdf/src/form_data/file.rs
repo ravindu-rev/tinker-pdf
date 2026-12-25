@@ -280,6 +280,10 @@ impl FdfNamedFile {
 #[derive(Clone)]
 pub struct FdfData(Contents);
 
+/// [`FdfData::which`]: where the bytes are, or the document whose stream they are.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct WhichData(usize, Option<ObjRef>);
+
 #[derive(Clone)]
 enum Contents {
     Bytes(Arc<[u8]>),
@@ -303,6 +307,16 @@ impl FdfData {
         match &self.0 {
             Contents::Bytes(_) => None,
             Contents::Stream(document, stream) => Some((document, *stream)),
+        }
+    }
+
+    /// What tells it from every other that is there at the same time.
+    pub(super) fn which(&self) -> WhichData {
+        match &self.0 {
+            Contents::Bytes(data) => WhichData(data.as_ptr().addr(), None),
+            Contents::Stream(document, stream) => {
+                WhichData(Arc::as_ptr(document).addr(), Some(*stream))
+            }
         }
     }
 

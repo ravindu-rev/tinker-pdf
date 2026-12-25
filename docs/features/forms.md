@@ -396,7 +396,9 @@ values, and more of the document that the form is in. `FdfFile::read` reads all 
 with the `FormData` in it, `FdfFile::to_fdf` writes it, and what is read and written again
 reads as the same; what the file has beside is named by the warnings. `FdfFile::apply`
 puts it into a document, `form_batch::fill_file` into a copy of one, and
-`form_actions::import_file` puts in as much as the form takes.
+`form_actions::import_file` puts in as much as the form takes. Each does so too with a host
+to ask for other files that the file names: `apply_with`, `fill_file_with`,
+`import_file_with`.
 
 - **A field** (`FdfField`, 12.7.7.3.2 Table 246) has its flags and those of its widgets,
   as they are to be (`/Ff`, `/F`) or as those to turn on and those to turn off (`/SetFf`
@@ -439,11 +441,12 @@ and it is one operation of the journal. What a field had before is in the file t
 saved until a save collects what nothing names (`WriteOptions::garbage_collect`), as with
 any value that is filled in.
 
-**The pages of an FDF file** (12.7.7.3.3) are made of the pages of the document that have a
-name (**Page templates**, above). The first of the templates that the file has for a page is
-what that page is, with its size and its turn, as `spawn_page` makes one; what each of the
-others draws is drawn over it, one after the other, with its annotations, in the space of
-the page as it is (`a_page_of_the_file_is_made_of_its_templates`).
+**The pages of an FDF file** (12.7.7.3.3) are made of pages that have a name (**Page
+templates**, above), of the document or of another file. The first of the templates that the
+file has for a page is what that page is, with its size and its turn, as `spawn_page` makes
+one; what each of the others draws is drawn over it, one after the other, with its
+annotations, in the space of the page as it is
+(`a_page_of_the_file_is_made_of_its_templates`).
 
 - The fields of a template are called otherwise on the page, by the scheme of Annex J: in
   front stands `P5.REPEAT_0.`, for the fifth page of the document and the first of the
@@ -464,13 +467,38 @@ A page that is one of the looks of a button is drawn in it as it is shown, with 
 without its annotations, once for all of the buttons that have it
 (`a_button_looks_like_a_page`).
 
-The file calls a page by its name (`/TRef`, Table 250), which is one of the document's by its
-bytes or else by the text that they are. One that it has in a file (`/F`) is the document's
-where that is the file which the FDF file is for, by the name that it has for both. Where a
-template is not there `FdfFile::apply` puts in nothing, and `import_file` makes the page of
-the others; a look that is not there is left out, and the button is as it was without its
-normal one. `UnplacedPage` says of each what it is called, where it was to be, and why it is
-not.
+The file calls a page by its name (`/TRef`, Table 250), by the bytes of that or else by the
+text that they are. Where a template is not there `FdfFile::apply` puts in nothing, and
+`import_file` makes the page of the others; a look that is not there is left out, and the
+button is as it was without its normal one. `UnplacedPage` says of each what it is called,
+where it was to be, and why it is not.
+
+**A page of another file** is one that the FDF file has in a file (`/F`) which is not the one
+that it is for, by the name that it has for both. That file is the one that is within the FDF
+file or, where there is none or it cannot be read, the one that the host has: `apply_with`,
+`fill_file_with` and `import_file_with` ask a `HostResources` for it
+([opening](opening.md), "What a document names outside itself"), once, by its path from where
+the FDF file is or by its URL, and `apply`, `fill_file` and `import_file` ask nobody. One that
+is encrypted is read where it opens without a password. `PageError` tells a file that nobody
+has from one that is no document, one that needs its password, and one that has no page of the
+name (`a_page_that_is_not_in_another_file_is_told`).
+
+The page is copied out of its file with its annotations and what it draws with, once for all
+that is made of it, and its fields are called, filled in and drawn as those of a template of
+the document are (`a_page_of_another_file_is_brought_in`):
+
+- What the form there says for all of its fields, their text's style and how it is set (Table
+  218 `/DA`, `/Q`), each says itself here. The faces and the colours that a style names
+  (`/DR`) are added to those of the form here, under another name where that has something
+  else by theirs. A field that is left to be drawn there (`/NeedAppearances`) is drawn.
+- A field that keeps its name where the form here has one of that name is a further widget
+  of that one, and is drawn with the value that this has here.
+- An action that is done to a field which is not on the page names that by what it is called,
+  so that it is the document's own field of the name, if any. A link to a page that has a name
+  there goes to one of the pages that the FDF file has made of that, and leads nowhere where
+  it has none, as any other link does.
+- Nothing else of that document comes along: not its scripts, nor its named destinations. A
+  field that calculates by a script of its document does so by the document's here.
 
 **An FDF file is as trusted as whoever wrote it.** Its scripts and the actions of its
 fields and annotations are the document's own once it is applied, and any program that opens
@@ -489,8 +517,9 @@ they name is one object in the document (`what_many_fields_share_is_not_multipli
 fields of a template are read for each page that has it, out of what there is for names
 and values, so that a file which has more of them than that is refused. What is read and
 written of the document for the pages of a file, and for looks that are pages, is held to
-256 MiB, beside as much for what the fields are given: a template that finds no room is
-one that is not there, `PageError::TooMuch`.
+256 MiB, beside as much for what the fields are given; each other file that they are in
+counts for its bytes and 1 MiB. A template that finds no room is one that is not there,
+`PageError::TooMuch`.
 
 **An encrypted FDF file** opens with its password, whichever of the two ways it is encrypted
 in (`an_encrypted_fdf_opens_with_its_password`). One that has an `/Encrypt` entry in its
@@ -746,7 +775,9 @@ no place for, how many pages it has made, what became of its annotations, how ma
 annotations and scripts of the document do something from then on that the file has them do,
 and what in it is not for the form (`fill_puts_in_all_that_an_fdf_file_says`,
 `fill_adds_the_pages_of_an_fdf_file`). `--data-password` opens one that is encrypted, where
-`--password` is the form's (`fill_opens_a_file_with_its_password`). A row that is
+`--password` is the form's (`fill_opens_a_file_with_its_password`), and `--pages-from` names
+the directory of the other files that it has pages of
+(`fill_brings_in_the_pages_of_other_files`). A row that is
 refused is named with the field and the reason, and the others are written, unless they are
 to be joined (`a_row_that_is_refused_is_named`). `tpdf forms reset` performs a reset-form
 action: of every field, of those that `--field` names, or with `--exclude` of all but those.
@@ -1144,8 +1175,9 @@ document, and the `AnnotationData` of its annotations. A page of it is an
 button that is a page. Applying one answers with `AppliedFdf`, which has an
 `AddedPage` for each page with its `AddedTemplate`s and an `UnplacedPage` for
 each that is not there, with its `PagePlace` and a `PageError`, and an
-`ImportedAnnotation` for each annotation; or with an `FdfRejection`. Values and
-the creation of fields cross the C ABI and every binding
+`ImportedAnnotation` for each annotation; or with an `FdfRejection`.
+`FdfFile::apply_with` asks a `HostResources` for the other files that its pages
+are in. Values and the creation of fields cross the C ABI and every binding
 ([bindings](bindings.md)): `add_field` as four calls, for the kinds `Text`,
 `Checkbox`, `Radio` and `Choice` (`tpdf_editor_add_text_field`, `_add_checkbox`,
 `_add_radio_group`, `_add_choice_field`), and form data as an owned
@@ -1193,7 +1225,8 @@ for one in form_data::import_annotations(&mut editor, &data, &AnnotationImport::
 
 Filling by the batch lives in `tinker_pdf::form_batch`: `FormTable::{from_csv, from_json,
 push, push_copy, to_csv, to_json, columns, len, is_empty, row}`, `fill(&template, &data)`,
-`fill_file(&template, &file)` of a whole FDF file, `fill_each(&template, &table)`,
+`fill_file(&template, &file)` of a whole FDF file and `fill_file_with(&template, &file,
+&mut files)` with a host to ask for others, `fill_each(&template, &table)`,
 `join(copies, options)` with the merge's own `MergeOptions`, `fields_from_json(&text)`,
 `export(&document, format)` and `import(&text, format)` with an `ExportFormat`,
 `choices(&document, &field)`, the types `Filled`, `Joined` and `JoinedCopy`, and the errors
@@ -1229,7 +1262,8 @@ What an action sends is in `tinker_pdf::form_actions`, beside what the actions o
 say ([document model](document-model.md)): `submission(&editor, &action, &sender)` with a
 `Sender`, the `Submission` it makes and a `SubmitError`. So is what one takes in:
 `import_data(&mut editor, &bytes)`, which answers with `ImportedData`, or with the
-`FormDataError` of a file that is no FDF file, and `import_file(&mut editor, file)`.
+`FormDataError` of a file that is no FDF file, `import_file(&mut editor, file)`, and
+`import_file_with(&mut editor, file, &mut files)` with a host to ask for others.
 
 Spell checking lives in `tinker_pdf::spelling`: `of(&document, &dictionary)`,
 `over(&editor, &dictionary)`, `of_page(&page, &dictionary)` and `over_page(&editor, page,
@@ -1309,7 +1343,7 @@ let bytes = editor.save(&WriteOptions::default());
 | Making a page whose fields would be under one that is there to fill in, such as one called `P5` | `SpawnError::NameTaken`, naming it, nothing written (`a_page_that_cannot_be_made_is_refused`) | a terminal field's kids are widgets | 12.7.3.2 |
 | A part for a page that is made of a template in the structure tree and in the articles the template is in | it has none: what it draws is claimed by no element, and no bead is on it | an element and a bead are of one page, and the template's are the template's | 14.7, 12.4.3 |
 | Making a page of a template by `spawn_page` with its fields under the names they have there, or laid over a page that is there | not offered: an FDF file has the first made (`FdfTemplate::is_renamed`) | two fields of one name are one field, so that the page has none of its own; and a page is laid over another by `overlay` ([editing](editing.md)) | 12.7.3.2 |
-| A named page of an FDF file that is in another file than the document | `PageError::NoSuchFile`, naming the file | the engine opens no file, and nothing is asked for one yet | [ROADMAP](../ROADMAP.md) AN-23 |
+| A named page of an FDF file that is in a file which needs a password | `PageError::NeedsPassword`, naming the file | an FDF file has no entry for one, and a host that knows it can answer with the file decrypted | 12.7.7.3.3 |
 | What an FDF file says of a page that it has for the document (`/Info`, Table 248) | `FdfPage::info`, for the host to read; nothing is written of it | the standard says that it is information about the page, and of no entry in it | 12.7.7.3.3 |
 | Creating a field whose flags decide a different kind, or a list box marked editable | `AddFieldError::FlagsContradictKind` | Radio, Pushbutton, Combo and Edit are what `NewFieldKind` says, and a second answer to that question is a field that reads back as something else | — |
 | Creating a comb without a greatest length, or one that is multiline, a password or a file's name | `AddFieldError::FlagsContradictKind` | 12.7.4.3 Table 228 has the flag on no other field, and a reader is free to draw such a one as no comb | — |
@@ -1456,16 +1490,19 @@ value of it in an object of its own. Another form has templates that each draw a
 their own colour, and a file has pages made of them: which is over which is read from what
 the page draws, and the names, the values and the widgets of its fields, renamed and not,
 from the document that is saved. So is the look of a button that is one of them, one shown
-turned among them. Each way in which a page is not there is told of a file that is refused
-for it and of one that is imported without it, and `every_key_reads_and_applies` has every
-entry of the tables in two files. Files that another program encrypted, by an `/Encrypt` and
-by the revision of Table 244, open with their passwords and with no other; and each way in
-which a password and damage show or do not is a file made for it, the words of the password
-in either encoding among them. `hostile_input.rs`'s
-`a_whole_fdf_file_says_no_more_than_there_is_room_for` has a text and a list in thousands of
-fields, a script under thousands of names, a file in thousands of places and a template on
-thousands of pages, and sweeps each shape past the room there is. The units beside the code
-hold what is read of a page to what is paid for it, and what is written to the tables.
+turned among them. The same pages in another file, one that is within the FDF file or that a
+host has, are drawn, called and filled in alike once they are brought into that form, or
+into one that says nothing for all of its fields. Each way in which a page is not there is
+told of a file that is refused for it and of one that is imported without it, and
+`every_key_reads_and_applies` has every entry of the tables in two files. Files that another
+program encrypted, by an `/Encrypt` and by the revision of Table 244, open with their
+passwords and with no other; and each way in which a password and damage show or do not is a
+file made for it, the words of the password in either encoding among them.
+`hostile_input.rs`'s `a_whole_fdf_file_says_no_more_than_there_is_room_for` has a text and a
+list in thousands of fields, a script under thousands of names, a file in thousands of
+places and a template on thousands of pages, and sweeps each shape past the room there is.
+The units beside the code hold what is read of a page to what is paid for it, and what is
+written to the tables.
 
 `crates/tinker-pdf/tests/annotation_exchange.rs` exchanges annotations. A document has one of
 every kind that a file may have, with looks of every kind and state, windows, replies, groups, a

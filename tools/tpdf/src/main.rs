@@ -248,7 +248,7 @@ takes the image flags too):
   tpdf forms detect <flat.pdf> --out FILE [--page N | --pages LIST]
   tpdf forms fill <form.pdf> --out FILE --field NAME=VALUE... [--calculate]
   tpdf forms fill <form.pdf> --out FILE|DIR --data FILE [--calculate]
-                           [--data-password PASSWORD]
+                           [--data-password PASSWORD] [--pages-from DIR]
                            [--join [--renaming numbered|named]
                                    [--outline joined|per-document]]
   tpdf forms reset <file.pdf> --out FILE [--field NAME... [--exclude]]
@@ -617,6 +617,10 @@ writing options:
   --data-password PASSWORD
                with that and with annots import, what opens an .fdf file that is
                encrypted; --password is the document's
+  --pages-from DIR
+               with --data, the directory of the files that an .fdf file has pages
+               of for the form: it names them, and what is on those pages gets into
+               the form
   --join       with forms fill and a .csv or .json file, one document of all the
                copies rather than a file for each. A field of any but the first
                has another name there, as --renaming says

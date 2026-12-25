@@ -48,6 +48,7 @@ use tinker_pdf_cos::{
 };
 
 use crate::form_data::{self, AppliedFdf, FdfFile, FdfRejection, FormData};
+use crate::host_resources::HostResources;
 use crate::json;
 use crate::merge::{NameKind, OutlineMode};
 use crate::{field_flags, Document, Merge, MergeError, MergeOptions, Merged, OpenError};
@@ -195,7 +196,23 @@ pub fn fill_file(
     file: &FdfFile,
 ) -> Result<(DocumentEditor, AppliedFdf), FdfRejection> {
     let mut editor = template.editor();
-    let put = form_data::put(&mut editor, file, as_given, true)?;
+    let put = form_data::put(&mut editor, (file, None), as_given, true)?;
+    Ok((editor, put.applied))
+}
+
+/// [`fill_file`], with `files` to ask for the other files that the named pages of `file` are in,
+/// as [`FdfFile::apply_with`] asks.
+///
+/// # Errors
+///
+/// [`FdfRejection`].
+pub fn fill_file_with(
+    template: &Document,
+    file: &FdfFile,
+    files: &mut HostResources,
+) -> Result<(DocumentEditor, AppliedFdf), FdfRejection> {
+    let mut editor = template.editor();
+    let put = form_data::put(&mut editor, (file, Some(files)), as_given, true)?;
     Ok((editor, put.applied))
 }
 

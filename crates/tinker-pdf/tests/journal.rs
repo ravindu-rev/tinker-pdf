@@ -12,6 +12,7 @@ mod render_support;
 mod written_support;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use pagination_support::{band, pages, report, style, DATE};
 use tinker_pdf::content_filter::{self, ContentEdits, ContentFilter, ContentOperation};
@@ -33,9 +34,9 @@ use tinker_pdf::watermark::{Watermark, WatermarkSource};
 use tinker_pdf::write::ContentPolicy;
 use tinker_pdf::{
     annotate, bates, clean, outline_text, redact, trim, write, Annotation, DestKind, Document,
-    DocumentBuilder, DocumentEditor, FieldKind, FieldValue, JournalError, Merge, MergeOptions,
-    ObjRef, OutlineEntry, PageBoundary, Rect, SaveOptions, StampPlacement, Stamps, Target,
-    WriteMode, WriteOptions,
+    DocumentBuilder, DocumentEditor, FieldKind, FieldValue, HostResources, JournalError, Merge,
+    MergeOptions, ObjRef, OutlineEntry, PageBoundary, Rect, ResourceName, ResourceProvider,
+    SaveOptions, StampPlacement, Stamps, Target, WriteMode, WriteOptions,
 };
 
 /// A pass over a document that changes something.
@@ -142,6 +143,31 @@ fn said_of_a_text(form: &Document) -> FdfFile {
         text.expect("a text field").name
     );
     FdfFile::read(file.as_bytes()).expect("it is read")
+}
+
+/// An FDF file with a page of another file, and the host that has this: a document whose page is
+/// called `T` and has a text field.
+fn of_another_file() -> (FdfFile, HostResources) {
+    struct Shelf;
+    impl ResourceProvider for Shelf {
+        fn resource(&self, _: &ResourceName) -> Option<Vec<u8>> {
+            let document: &[u8] = b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Names << \
+                /Pages << /Names [(T) 3 0 R] >> >> /AcroForm << /Fields [4 0 R] \
+                /DA (/Courier 9 Tf) /DR << /Font << /Courier 5 0 R >> >> >> >>\nendobj\n\
+                2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n\
+                3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 90 90] /Resources << >> \
+                /Annots [4 0 R] >>\nendobj\n\
+                4 0 obj\n<< /Subtype /Widget /T (a) /FT /Tx /Rect [0 0 90 20] >>\nendobj\n\
+                5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>\nendobj\n\
+                trailer\n<< /Root 1 0 R >>\n%%EOF";
+            Some(document.to_vec())
+        }
+    }
+    let file = b"%FDF-1.3\n1 0 obj << /FDF << /Pages [<< /Templates [<< /TRef << /Name (T) \
+        /F (forms.pdf) >> /Fields [<< /T (a) /V (x) >>] >>] >>] >> >> endobj\n\
+        trailer << /Root 1 0 R >>\n%%EOF\n";
+    let file = FdfFile::read(file).expect("it is read");
+    (file, HostResources::new(Arc::new(Shelf)))
 }
 
 /// A document whose one page is set in a face that is embedded whole.
@@ -408,6 +434,22 @@ fn passes() -> Vec<Row> {
             ..row("form_actions::import_file", |document, editor| {
                 let done = form_actions::import_file(editor, said_of_a_text(document));
                 assert_eq!((done.filled.len(), done.changed.len()), (1, 1));
+            })
+        },
+        Row {
+            document: form,
+            ..row("form_data::FdfFile::apply_with", |_, editor| {
+                let (file, mut host) = of_another_file();
+                let done = file.apply_with(editor, &mut host).expect("it is put in");
+                assert_eq!((done.filled.len(), done.pages.len()), (1, 1));
+            })
+        },
+        Row {
+            document: form,
+            ..row("form_actions::import_file_with", |_, editor| {
+                let (file, mut host) = of_another_file();
+                let done = form_actions::import_file_with(editor, file, &mut host);
+                assert_eq!((done.filled.len(), done.pages.len()), (1, 1));
             })
         },
         row("content_filter::page", |_, editor| {

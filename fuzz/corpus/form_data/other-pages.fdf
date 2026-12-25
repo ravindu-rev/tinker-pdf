@@ -1,0 +1,76 @@
+%FDF-1.3
+1 0 obj
+<< /FDF << /Fields [<< /T (go) /APRef << /N << /Name (NOTE) /F 2 0 R >> /D << /Name (SEAL) /F (the/form.pdf) >> >> >>]
+  /Pages [
+  << /Templates [<< /TRef << /Name (LINE) /F 2 0 R >> /Fields [<< /T (sum) /V (2) >>] >>
+    << /TRef << /Name (ROW) /F (the/form.pdf) >> /Rename false /Fields [<< /T (tick) /V /Yes >>] >>] >>
+  << /Templates [<< /TRef << /Name (NOTE) /F 2 0 R >> /Rename false >>
+    << /TRef << /Name (SEAL) /F << /FS /URL /F (https://example.org/form.pdf) >> >>
+      /Fields [<< /T (by) /V (Ada) >>] >>] >>] >> >>
+endobj
+2 0 obj
+<< /Type /Filespec /F (pages.pdf) /EF << /F 3 0 R >> >>
+endobj
+3 0 obj
+<< /Type /EmbeddedFile /Length 1413 >>
+stream
+%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /Names << /Templates << /Names [(LINE) 3 0 R (NOTE) 4 0 R] >> >>
+/AcroForm << /Fields [5 0 R 6 0 R 7 0 R] /CO [6 0 R] /NeedAppearances true /DA (/Helv 9 Tf 0 g) /Q 1
+/DR << /Font << /Helv 9 0 R >> >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [] /Count 0 >>
+endobj
+3 0 obj
+<< /Type /Template /MediaBox [0 0 90 60] /Resources << /Font << /F 9 0 R >> >> /Contents 8 0 R
+/Annots [5 0 R 6 0 R << /Subtype /Link /Rect [0 0 9 9] /Dest [4 0 R /Fit] >>] >>
+endobj
+4 0 obj
+<< /Type /Template /MediaBox [0 0 90 60] /Resources << >>
+/Annots [7 0 R << /Subtype /Link /Rect [0 0 9 9] /Dest [3 0 R /Fit] >>] >>
+endobj
+5 0 obj
+<< /Subtype /Widget /T (item) /FT /Tx /V (ink) /Rect [0 0 40 10] >>
+endobj
+6 0 obj
+<< /Subtype /Widget /T (sum) /FT /Tx /Rect [0 20 40 30] /AA << /C << /S /JavaScript
+/JS (event.value = 3;) >> >> >>
+endobj
+7 0 obj
+<< /Subtype /Widget /T (press) /FT /Btn /Ff 65536 /Rect [0 0 40 10] /MK << /CA (No) >>
+/A << /S /Hide /T [5 0 R 7 0 R (item)] >> >>
+endobj
+8 0 obj
+<< /Length 16 >>
+stream
+1 g 0 0 9 9 re f
+endstream
+endobj
+9 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>
+endobj
+xref
+0 10
+0000000000 65535 f 
+0000000009 00000 n 
+0000000261 00000 n 
+0000000313 00000 n 
+0000000504 00000 n 
+0000000652 00000 n 
+0000000735 00000 n 
+0000000866 00000 n 
+0000001013 00000 n 
+0000001079 00000 n 
+trailer
+<< /Size 10 /Root 1 0 R >>
+startxref
+1147
+%%EOF
+
+endstream
+endobj
+trailer
+<< /Root 1 0 R >>
+%%EOF

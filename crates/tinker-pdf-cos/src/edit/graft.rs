@@ -166,6 +166,17 @@ impl GraftMap {
     pub fn copy_of(&self, source: ObjRef) -> Option<ObjRef> {
         self.grafts.copies.get(&source.num).copied()
     }
+
+    /// Takes back all that [`GraftMap::set`] has said.
+    pub(super) fn unset(&mut self) {
+        self.grafts.given.clear();
+    }
+
+    /// Says that `source` is a page of the source, which its page tree need not have, as a page
+    /// that has a name need not be in it (12.7.6): it is not copied for being named.
+    pub(super) fn has_page(&mut self, source: ObjRef) {
+        self.grafts.unlisted.insert(source.num);
+    }
 }
 
 /// What a walk has made of its source's objects, by their numbers there.
@@ -181,6 +192,8 @@ pub(super) struct Grafts {
     pages: HashMap<u32, ObjRef>,
     /// Objects a caller said stand for others ([`GraftMap::set`]).
     given: HashMap<u32, ObjRef>,
+    /// Pages that a caller said are so ([`GraftMap::has_page`]).
+    unlisted: HashSet<u32>,
     /// What says how each object is copied, where the source is copied whole
     /// ([`GraftMap::of_whole`]).
     whole: Option<Arc<Rewrite>>,
@@ -635,7 +648,7 @@ impl DocumentEditor {
     }
 
     /// Whether `object`, `r` of the source, is one of its pages: a leaf its
-    /// page tree reaches.
+    /// page tree reaches, or one that the map was told of.
     ///
     /// The tree is asked only of a dictionary that could be one, so that a walk
     /// which meets none costs no pass over the pages.
@@ -643,6 +656,9 @@ impl DocumentEditor {
         let Object::Dict(dict) = object else {
             return false;
         };
+        if graft.grafts.unlisted.contains(&r.num) {
+            return true;
+        }
         let typed = self.type_in(graft.from, dict);
         let page = self.named_in(graft.from, b"Page");
         let shaped = [Name::PARENT, Name::MEDIA_BOX, Name::CONTENTS];

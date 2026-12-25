@@ -20,16 +20,27 @@ use tinker_pdf_cos::{
 };
 
 use super::file::{ButtonLooks, FdfField, FdfFile, FdfNamedFile, FdfObject, FdfOption};
+use super::others::{NamedPages, Others};
 use super::pages::{FdfNamedPage, FdfTemplate};
 use super::{
     given, import_annotations, value_cost, AnnotationImport, FieldData, FormDataError,
     ImportedAnnotation,
 };
 use crate::field_flags as flags;
+use crate::host_resources::HostResources;
 use crate::rich_text;
 
 /// As what a field takes a value.
 pub(crate) type ReadAs = for<'v> fn(&DocumentEditor, &Field, &'v FieldValue) -> Cow<'v, FieldValue>;
+
+/// As the value that it is.
+pub(crate) fn as_stated<'v>(
+    _: &DocumentEditor,
+    _: &Field,
+    value: &'v FieldValue,
+) -> Cow<'v, FieldValue> {
+    Cow::Borrowed(value)
+}
 
 /// What an FDF file has changed in a document ([`FdfFile::apply`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -135,8 +146,24 @@ pub enum PagePlace {
 pub enum PageError {
     /// The document has no page of this name.
     NoSuchPage,
-    /// It is in this file, which is not at hand.
+    /// It is in this file, which has no page of this name.
+    NotInFile {
+        /// The name that the FDF file has for it.
+        file: String,
+    },
+    /// It is in this file, which is not at hand: the FDF file has it not within, and nobody else
+    /// has it either.
     NoSuchFile {
+        /// The name that the FDF file has for it.
+        file: String,
+    },
+    /// It is in this file, which is no PDF document that can be read.
+    NoDocument {
+        /// The name that the FDF file has for it.
+        file: String,
+    },
+    /// It is in this file, which is encrypted and does not open without a password.
+    NeedsPassword {
         /// The name that the FDF file has for it.
         file: String,
     },
@@ -147,7 +174,7 @@ pub enum PageError {
         field: String,
     },
     /// It comes to more than there is room for: what an FDF file has pages made of, and buttons
-    /// drawn with, is held to 256 MiB in all.
+    /// drawn with, is held to 256 MiB in all, and the other files that these are in with it.
     TooMuch,
 }
 
@@ -162,7 +189,17 @@ impl fmt::Display for UnplacedPage {
         }
         match &self.reason {
             PageError::NoSuchPage => f.write_str(" is not in the document"),
+            PageError::NotInFile { file } => write!(f, " is not in `{file}`"),
             PageError::NoSuchFile { file } => write!(f, " is in `{file}`, which is not at hand"),
+            PageError::NoDocument { file } => {
+                write!(
+                    f,
+                    " is in `{file}`, which is no PDF document that can be read"
+                )
+            }
+            PageError::NeedsPassword { file } => {
+                write!(f, " is in `{file}`, which does not open without a password")
+            }
             PageError::NameTaken { field } => {
                 write!(f, " has fields that would be under {field}, one to fill in")
             }
@@ -266,12 +303,13 @@ impl FdfFile {
     /// no look for the state that another of them takes are off. Otherwise a value is taken as
     /// [`apply`](super::apply) takes it.
     ///
-    /// Each of [`FdfFile::pages`] is a page after the last one that there is, made of the pages of
-    /// the document that have the names of its templates (12.7.6). The first of these is what the
-    /// page is, as [`DocumentEditor::spawn_page`] makes one, and what each of the others draws is
-    /// drawn over that, with its annotations, in the space of the page as it is. Its fields are
-    /// under a name of the page's own, by the number that it has and the place of the template, or
-    /// they keep their names and are further widgets of the fields that there are
+    /// Each of [`FdfFile::pages`] is a page after the last one that there is, made of the pages
+    /// that have the names of its templates (12.7.6), in the document or in another file
+    /// ([`FdfNamedPage::file`]). The first of these is what the page is, as
+    /// [`DocumentEditor::spawn_page`] makes one, and what each of the others draws is drawn over
+    /// that, with its annotations, in the space of the page as it is. Its fields are under a name
+    /// of the page's own, by the number that it has and the place of the template, or they keep
+    /// their names and are further widgets of the fields that there are
     /// ([`FdfTemplate::is_renamed`]). They take what the file has for them on the page, and a new
     /// one also where it is read-only. A page that is one of the looks of a button
     /// ([`FdfField::page_looks`]) is drawn there as it is shown, without its annotations.
@@ -286,17 +324,40 @@ impl FdfFile {
     /// is a page that a button is to look like and that is not there. Nothing is calculated
     /// ([`DocumentEditor::recalculate`]), and nothing is made of what is not for the document:
     /// [`FdfFile::status`], [`FdfFile::target`], [`FdfFile::differences`], [`FdfFile::embedded`],
-    /// [`FdfNamedFile::data`], [`FdfPage::info`](super::FdfPage::info) and the scripts for the time
-    /// of the import. No file is opened: a named page that is in another than the document has no
-    /// place then.
+    /// [`FdfPage::info`](super::FdfPage::info) and the scripts for the time of the import.
+    ///
+    /// A named page that is in another file is copied out of that, with what it draws with and its
+    /// annotations, and its fields say themselves what the form there says for all of its own.
+    /// What else that document has stays there: its scripts, its named destinations, and each page
+    /// that this file makes none of, so that a link to one leads nowhere. The file is the one that
+    /// this file has within ([`FdfNamedFile::data`]). Nobody is asked for another:
+    /// [`FdfFile::apply_with`] does that.
     ///
     /// # Errors
     ///
     /// [`FdfRejection`], with nothing written.
     pub fn apply(&self, editor: &mut DocumentEditor) -> Result<AppliedFdf, FdfRejection> {
         let _entry = editor.enter("form_data::FdfFile::apply");
-        let put = put(editor, self, |_, _, value| Cow::Borrowed(value), true)?;
-        Ok(put.applied)
+        Ok(put(editor, (self, None), as_stated, true)?.applied)
+    }
+
+    /// [`FdfFile::apply`], with `files` to ask for the other files that its named pages are in
+    /// and that it has not within: each by the path or the URL that this file has for it, from
+    /// where `files` has this one lie, and once.
+    ///
+    /// Whoever wrote this file says which are asked for, and gets what is on their pages into the
+    /// document.
+    ///
+    /// # Errors
+    ///
+    /// [`FdfRejection`], with nothing written.
+    pub fn apply_with(
+        &self,
+        editor: &mut DocumentEditor,
+        files: &mut HostResources,
+    ) -> Result<AppliedFdf, FdfRejection> {
+        let _entry = editor.enter("form_data::FdfFile::apply_with");
+        Ok(put(editor, (self, Some(files)), as_stated, true)?.applied)
     }
 }
 
@@ -428,15 +489,16 @@ pub(crate) struct Put {
 
 /// Puts what `file` says into the document that `editor` has, each value as `read` has it for
 /// the field: as [`FdfFile::apply`] where that `is_strict`, and otherwise as much of it as the
-/// document takes, whether or not a field is read-only.
+/// document takes, whether or not a field is read-only. With it is who is asked for the files
+/// that it names.
 pub(crate) fn put(
     editor: &mut DocumentEditor,
-    file: &FdfFile,
+    (file, host): (&FdfFile, Option<&mut HostResources>),
     read: ReadAs,
     is_strict: bool,
 ) -> Result<Put, FdfRejection> {
     editor.transaction(|editor| {
-        let mut import = Import::new(editor, file, read, is_strict);
+        let mut import = Import::new(editor, (file, Others::of(host)), read, is_strict);
         let on_pages = import.pages()?;
         let mut names = Names::of(&file.data.fields, &file.fields);
         for (name, stated) in &on_pages {
@@ -475,38 +537,7 @@ const DRAWN: i64 = flags::MULTILINE
     | flags::PUSH_BUTTON
     | flags::RADIO;
 
-/// The pages of a document that have a name, by what they are filed under, and by the text that
-/// this is.
-#[derive(Default)]
-struct NamedPages {
-    pages: Vec<PageTemplate>,
-    by_name: HashMap<Vec<u8>, usize>,
-    by_text: HashMap<String, usize>,
-}
-
-impl NamedPages {
-    fn of(editor: &DocumentEditor) -> NamedPages {
-        let mut named = NamedPages {
-            pages: editor.page_templates(),
-            ..NamedPages::default()
-        };
-        for (at, page) in named.pages.iter().enumerate() {
-            named.by_name.entry(page.name.clone()).or_insert(at);
-            let text = decode_text_string(&page.name);
-            named.by_text.entry(text).or_insert(at);
-        }
-        named
-    }
-
-    /// The one that is called `name`, or else the first that says the same in another encoding.
-    fn find(&self, name: &[u8]) -> Option<&PageTemplate> {
-        let by_text = || self.by_text.get(&decode_text_string(name));
-        let at = self.by_name.get(name).or_else(by_text)?;
-        self.pages.get(*at)
-    }
-}
-
-struct Import<'e, 'f> {
+struct Import<'e, 'f, 'h> {
     editor: &'e mut DocumentEditor,
     file: &'f FdfFile,
     read: ReadAs,
@@ -515,10 +546,11 @@ struct Import<'e, 'f> {
     left: usize,
     /// How many bytes may yet be read and written for pages, and for looks that are one.
     room: usize,
-    /// The pages of the document that have a name, once one is asked for.
+    /// The pages of the document that have a name, once one is asked for, and the other files.
     named: Option<NamedPages>,
-    /// The looks that are a page, by the number of that.
-    looks: HashMap<u32, Result<ObjRef, PageError>>,
+    others: Others<'h>,
+    /// The looks that are a page, by the place of the other file that this is in and its number.
+    looks: HashMap<(Option<usize>, u32), Result<ObjRef, PageError>>,
     /// The fields that there were before the pages of the file, where it has some and that
     /// matters.
     there: Option<HashSet<ObjRef>>,
@@ -527,13 +559,13 @@ struct Import<'e, 'f> {
     put: Put,
 }
 
-impl<'e, 'f> Import<'e, 'f> {
+impl<'e, 'f, 'h> Import<'e, 'f, 'h> {
     fn new(
         editor: &'e mut DocumentEditor,
-        file: &'f FdfFile,
+        (file, others): (&'f FdfFile, Others<'h>),
         read: ReadAs,
         is_strict: bool,
-    ) -> Import<'e, 'f> {
+    ) -> Import<'e, 'f, 'h> {
         Import {
             editor,
             file,
@@ -542,6 +574,7 @@ impl<'e, 'f> Import<'e, 'f> {
             left: limits::MAX_FIELD_BYTES,
             room: limits::MAX_FIELD_BYTES,
             named: None,
+            others,
             looks: HashMap::new(),
             there: None,
             copies: Copies::default(),
@@ -566,17 +599,20 @@ impl<'e, 'f> Import<'e, 'f> {
                 // One that is not there has its place among them all the same.
                 let page = self.page_of(&template.page).ok();
                 LaidTemplate {
-                    template: page.map(|page| page.reference),
-                    name: page.map(|page| page.name.clone()).unwrap_or_default(),
+                    other: page.and_then(|(other, _)| other),
+                    template: page.map(|(_, page)| page.reference),
+                    name: page.map(|(_, page)| page.name.clone()).unwrap_or_default(),
                     is_renamed: template.is_renamed,
                 }
             });
             templates.collect()
         });
         let laid: Vec<Vec<LaidTemplate>> = laid.collect();
-        let made = self.editor.make_pages(&laid, &mut self.room);
+        let others = &mut self.others.sources;
+        let made = self.editor.make_pages(&laid, others, &mut self.room);
+        self.skip(made.skipped);
         let mut on_pages = Vec::new();
-        for (index, (page, made)) in pages.iter().zip(made).enumerate() {
+        for (index, (page, made)) in pages.iter().zip(made.pages).enumerate() {
             let mut templates = Vec::new();
             for (at, (template, laid)) in page.templates.iter().zip(made.templates).enumerate() {
                 let made = match laid {
@@ -661,38 +697,57 @@ impl<'e, 'f> Import<'e, 'f> {
         Ok(())
     }
 
-    /// The page of the document that `page` is.
-    fn page_of(&mut self, page: &FdfNamedPage) -> Result<&PageTemplate, PageError> {
-        if let Some(file) = &page.file {
-            // One may say of itself what the FDF file says of the document.
-            let FdfFile { data, document, .. } = self.file;
-            let document = document.as_ref().filter(|_| data.source.is_some());
-            let is_url = document.is_some_and(|document| document.is_url);
-            let is_the_document = file.data.is_none()
-                && file.is_url == is_url
-                && data.source.as_ref() == Some(&file.name);
-            if !is_the_document {
-                let file = file.name.clone();
-                return Err(PageError::NoSuchFile { file });
-            }
-        }
-        let editor = &*self.editor;
-        let named = self.named.get_or_insert_with(|| NamedPages::of(editor));
-        named.find(&page.name).ok_or(PageError::NoSuchPage)
+    /// The page that `page` is: where it is not in the document, after the place of the other
+    /// file that it is in.
+    fn page_of(
+        &mut self,
+        page: &FdfNamedPage,
+    ) -> Result<(Option<usize>, &PageTemplate), PageError> {
+        let file = page
+            .file
+            .as_ref()
+            .filter(|file| !self.is_the_document(file));
+        let Some(file) = file else {
+            let editor = &*self.editor;
+            let named = || NamedPages::of(editor.page_templates());
+            let named = self.named.get_or_insert_with(named).find(&page.name);
+            return Ok((None, named.ok_or(PageError::NoSuchPage)?));
+        };
+        let other = self.others.place_of(file, &mut self.room)?;
+        let named = self.others.named(other);
+        let named = named.and_then(|named| named.find(&page.name));
+        let file = || file.name.clone();
+        let named = named.ok_or_else(|| PageError::NotInFile { file: file() })?;
+        Ok((Some(other), named))
+    }
+
+    /// Whether `file` is the document that the FDF file is for, by what this says that it is
+    /// called.
+    fn is_the_document(&self, file: &FdfNamedFile) -> bool {
+        let FdfFile { data, document, .. } = self.file;
+        let document = document.as_ref().filter(|_| data.source.is_some());
+        let is_url = document.is_some_and(|document| document.is_url);
+        let is_called = data.source.as_ref() == Some(&file.name);
+        file.data.is_none() && file.is_url == is_url && is_called
     }
 
     /// `page` as the look of a button.
     fn look_of(&mut self, page: &FdfNamedPage) -> Result<ObjRef, PageError> {
-        let page = self.page_of(page)?.reference;
-        if let Some(known) = self.looks.get(&page.num) {
+        let (other, named) = self.page_of(page)?;
+        let (named, at) = (named.reference, (other, named.reference.num));
+        if let Some(known) = self.looks.get(&at) {
             return known.clone();
         }
-        let look = self.editor.page_as_a_look(page, &mut self.room);
-        let look = look.ok_or(match self.room {
-            0 => PageError::TooMuch,
-            _ => PageError::NoSuchPage,
+        let other = other.and_then(|other| self.others.sources.get_mut(other));
+        let look = self.editor.page_as_a_look(named, other, &mut self.room);
+        let look = look.ok_or_else(|| match (self.room, &page.file) {
+            (0, _) => PageError::TooMuch,
+            (_, Some(file)) => PageError::NotInFile {
+                file: file.name.clone(),
+            },
+            (_, None) => PageError::NoSuchPage,
         });
-        self.looks.insert(page.num, look.clone());
+        self.looks.insert(at, look.clone());
         look
     }
 
@@ -1172,14 +1227,20 @@ mod tests {
             pages: vec![FdfPage::new(vec![template.clone()]); pages],
             ..FdfFile::default()
         };
-        let read: ReadAs = |_, _, value| Cow::Borrowed(value);
+        fn import_of<'e, 'f>(
+            editor: &'e mut DocumentEditor,
+            file: &'f FdfFile,
+            is_strict: bool,
+        ) -> Import<'e, 'f, 'static> {
+            Import::new(editor, (file, Others::default()), as_stated, is_strict)
+        }
         let place = |page: usize| PagePlace::Page { page, template: 0 };
         let too_much = |page_of_it: usize| unplaced(&page, place(page_of_it), PageError::TooMuch);
 
         let [one, two] = [1, 2].map(|pages| {
             let file = of(pages);
             let mut editor = document.editor();
-            let mut import = Import::new(&mut editor, &file, read, false);
+            let mut import = import_of(&mut editor, &file, false);
             let stated = import.pages().map(|stated| stated.len());
             assert_eq!((stated, &import.put.applied.unplaced), (Ok(pages), &vec![]));
             limits::MAX_FIELD_BYTES - import.room
@@ -1189,7 +1250,7 @@ mod tests {
         let file = of(2);
         for (room, made) in [(0, 0), (one - 1, 0), (one, 1), (two - 1, 1), (two, 2)] {
             let mut editor = document.editor();
-            let mut import = Import::new(&mut editor, &file, read, false);
+            let mut import = import_of(&mut editor, &file, false);
             import.room = room;
             let stated = import.pages().map(|stated| stated.len());
             assert_eq!(stated, Ok(made), "{room}");
@@ -1197,7 +1258,7 @@ mod tests {
             let applied = &import.put.applied;
             assert_eq!((applied.pages.len(), &applied.unplaced), (made, &lost));
             let mut editor = document.editor();
-            let mut import = Import::new(&mut editor, &file, read, true);
+            let mut import = import_of(&mut editor, &file, true);
             import.room = room;
             let no = import.pages().err();
             let first = lost.into_iter().next().map(FdfRejection::Page);
@@ -1205,14 +1266,14 @@ mod tests {
         }
 
         let mut editor = document.editor();
-        let mut import = Import::new(&mut editor, &file, read, false);
+        let mut import = import_of(&mut editor, &file, false);
         import.room = 1;
         assert_eq!(import.look_of(&page), Err(PageError::TooMuch));
         assert_eq!(import.room, 0);
 
         // A name of its own is one that the page brings along: `P1.T_0.a`.
         let mut editor = document.editor();
-        let mut import = Import::new(&mut editor, &file, read, false);
+        let mut import = import_of(&mut editor, &file, false);
         import.left = 8;
         let stated = import.pages().expect("what there is");
         assert_eq!(stated.len(), 1);
@@ -1223,7 +1284,7 @@ mod tests {
         };
         assert_eq!(import.put.refused, std::slice::from_ref(&no));
         let mut editor = document.editor();
-        let mut import = Import::new(&mut editor, &file, read, true);
+        let mut import = import_of(&mut editor, &file, true);
         import.left = 8;
         let refused = import.pages().err();
         assert_eq!(refused, Some(FdfRejection::Field(no)));

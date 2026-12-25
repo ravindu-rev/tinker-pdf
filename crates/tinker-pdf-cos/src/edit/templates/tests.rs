@@ -10,23 +10,27 @@ use crate::write::{write_object, WriteMode, WriteOptions};
 use crate::written_support::rewritten;
 
 /// A document of `objects`, the first of them its catalogue, whose next object is 100.
-fn editor(objects: &[(u32, &str)]) -> DocumentEditor {
+pub(super) fn document(objects: &[(u32, &str)]) -> Arc<CosDocument> {
     let mut file = String::from("%PDF-1.7\n");
     for (number, object) in objects {
         file.push_str(&format!("{number} 0 obj\n{object}\nendobj\n"));
     }
     file.push_str("99 0 obj\nnull\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n");
-    let document = CosDocument::open(file.into_bytes()).expect("it opens");
-    DocumentEditor::new(Arc::new(document))
+    Arc::new(CosDocument::open(file.into_bytes()).expect("it opens"))
 }
 
-fn at(number: u32) -> ObjRef {
+pub(super) fn editor(objects: &[(u32, &str)]) -> DocumentEditor {
+    DocumentEditor::new(document(objects))
+}
+
+pub(super) fn at(number: u32) -> ObjRef {
     ObjRef::new(number, 0)
 }
 
 /// The template at `number`, called `name`, whose fields are called otherwise on the page.
-fn renamed(number: u32, name: &str) -> LaidTemplate {
+pub(super) fn renamed(number: u32, name: &str) -> LaidTemplate {
     LaidTemplate {
+        other: None,
         template: Some(at(number)),
         name: name.as_bytes().to_vec(),
         is_renamed: true,
@@ -34,7 +38,7 @@ fn renamed(number: u32, name: &str) -> LaidTemplate {
 }
 
 /// The same whose fields keep their names.
-fn kept(number: u32, name: &str) -> LaidTemplate {
+pub(super) fn kept(number: u32, name: &str) -> LaidTemplate {
     LaidTemplate {
         is_renamed: false,
         ..renamed(number, name)
@@ -42,7 +46,7 @@ fn kept(number: u32, name: &str) -> LaidTemplate {
 }
 
 /// What object `number` is by now, as it is written.
-fn written(editor: &DocumentEditor, number: u32) -> String {
+pub(super) fn written(editor: &DocumentEditor, number: u32) -> String {
     let object = editor.get(at(number)).expect("the object");
     let mut out = Vec::new();
     write_object(&mut out, &object, editor.document().names_table());
@@ -55,8 +59,17 @@ fn drawn(editor: &DocumentEditor, page: ObjRef) -> String {
     String::from_utf8(content).expect("operators")
 }
 
+/// What the look of the widget at `widget` draws, where it has one.
+pub(super) fn shows(editor: &DocumentEditor, widget: u32) -> Option<String> {
+    let widget = editor.dictionary_at(at(widget)).expect("a widget").1;
+    let looks = Resolve::resolve_key(editor, &widget, editor.intern(b"AP"));
+    let look = looks.as_dict()?.get_ref(editor.intern(b"N"))?;
+    let look = editor.stream_bytes(look).expect("content");
+    Some(String::from_utf8(look).expect("operators"))
+}
+
 /// Saved in both ways the document is one that reads as it was written.
-fn holds(editor: &DocumentEditor) {
+pub(super) fn holds(editor: &DocumentEditor) {
     for mode in [WriteMode::Incremental, WriteMode::Rewrite] {
         let saved = editor.save(&WriteOptions {
             mode,
@@ -68,12 +81,12 @@ fn holds(editor: &DocumentEditor) {
     }
 }
 
-fn names(editor: &DocumentEditor) -> Vec<String> {
+pub(super) fn names(editor: &DocumentEditor) -> Vec<String> {
     let fields = editor.fields().into_iter();
     fields.map(|field| field.name).collect()
 }
 
-fn named(editor: &DocumentEditor, name: &str) -> Field {
+pub(super) fn named(editor: &DocumentEditor, name: &str) -> Field {
     let mut fields = editor.fields().into_iter();
     fields.find(|field| field.name == name).expect("a field")
 }
@@ -135,11 +148,11 @@ fn several_templates_are_one_page() {
         renamed(6, "C"),
         renamed(5, "B"),
     ];
-    let made = editor.make_pages(&[page.to_vec()], &mut { usize::MAX });
+    let made = editor.make_pages(&[page.to_vec()], &mut [], &mut { usize::MAX });
     let [MadePage {
         page: Some(page),
         templates,
-    }] = made.as_slice()
+    }] = made.pages.as_slice()
     else {
         panic!("one page: {made:?}");
     };
@@ -318,7 +331,7 @@ fn a_page_has_more_widgets_of_the_fields_there_are() {
     let of_the_form = ["name", "pay", "g.sum", "sign", "one", "go"];
     assert_eq!(names(&editor), of_the_form);
     let pages = [vec![kept(4, "K"), kept(6, "L")], vec![kept(4, "K")]];
-    let made = editor.make_pages(&pages, &mut { usize::MAX });
+    let made = editor.make_pages(&pages, &mut [], &mut { usize::MAX });
     let laid = |prefix: &str, moved: &str| {
         Ok(MadeTemplate {
             prefix: prefix.to_owned(),
@@ -332,7 +345,7 @@ fn a_page_has_more_widgets_of_the_fields_there_are() {
     };
     let first = vec![laid("P2.K_0.", "sign"), laid("P2.L_1.", "pay")];
     let second = vec![laid("P3.K_0.", "sign")];
-    assert_eq!(made, [page(105, first), page(121, second)]);
+    assert_eq!(made.pages, [page(105, first), page(121, second)]);
 
     for (number, expected) in [
         // Each that was its own widget is apart from that, for the structure too.
@@ -416,15 +429,6 @@ fn a_page_has_more_widgets_of_the_fields_there_are() {
 
     // What was drawn for the value of another field is drawn for this one's, as its own
     // widget has it.
-    let shows = |editor: &DocumentEditor, widget: u32| {
-        let widget = editor.dictionary_at(at(widget)).expect("a widget").1;
-        let looks = Resolve::resolve_key(editor, &widget, editor.intern(b"AP"));
-        let look = looks
-            .as_dict()
-            .and_then(|looks| looks.get_ref(editor.intern(b"N")));
-        let look = look.map(|look| editor.stream_bytes(look).expect("content"));
-        look.map(|look| String::from_utf8(look).expect("operators"))
-    };
     let look = shows(&editor, 114).expect("a look");
     assert!(
         look.contains("/Helv 7.00 Tf\n1 g\n") && look.contains("(Ada) Tj"),
@@ -493,7 +497,7 @@ fn a_template_that_cannot_be_laid_is_left_out() {
         vec![template("")],
         vec![template("a..b"), kept(4, "T")],
     ];
-    let made = editor.make_pages(&pages, &mut { usize::MAX });
+    let made = editor.make_pages(&pages, &mut [], &mut { usize::MAX });
     let prefixes = |page: &MadePage| {
         let templates = page.templates.iter();
         let prefixes = templates.map(|template| match template {
@@ -503,7 +507,7 @@ fn a_template_that_cannot_be_laid_is_left_out() {
         });
         (page.page.is_some(), prefixes.collect::<Vec<String>>())
     };
-    let made: Vec<_> = made.iter().map(prefixes).collect();
+    let made: Vec<_> = made.pages.iter().map(prefixes).collect();
     let expected = [
         (false, &["P2 is there"][..]),
         (true, &[""]),
@@ -539,19 +543,20 @@ fn a_template_that_cannot_be_laid_is_left_out() {
 #[test]
 fn no_page_changes_nothing() {
     let mut editor = of_two_templates();
-    assert!(editor.make_pages(&[], &mut { usize::MAX }).is_empty());
+    let none = editor.make_pages(&[], &mut [], &mut { usize::MAX });
+    assert_eq!(none, MadePages::default());
     let nowhere = LaidTemplate {
         template: None,
         ..renamed(4, "K")
     };
     let pages = [vec![], vec![renamed(99, "T"), nowhere]];
-    let made = editor.make_pages(&pages, &mut { usize::MAX });
+    let made = editor.make_pages(&pages, &mut [], &mut { usize::MAX });
     let none = |templates| MadePage {
         page: None,
         templates,
     };
     let no_page = vec![Err(Unlaid::NoPage); 2];
-    assert_eq!(made, [none(Vec::new()), none(no_page)]);
+    assert_eq!(made.pages, [none(Vec::new()), none(no_page)]);
     assert!(!editor.is_dirty());
 }
 
@@ -567,7 +572,7 @@ fn pages_are_made_as_far_as_there_is_room() {
     let laid = |room: usize| {
         let mut editor = of_two_templates();
         let mut left = room;
-        let made = editor.make_pages(&pages, &mut left);
+        let made = editor.make_pages(&pages, &mut [], &mut left).pages;
         assert!(left <= room);
         let there = made.iter().filter_map(|page| page.page).collect::<Vec<_>>();
         assert_eq!(editor.page_refs()[1..], there, "{room}");
@@ -744,8 +749,8 @@ fn new_fields_are_in_the_order_of_their_widgets() {
     let widgets = widgets.iter();
     objects.extend(widgets.map(|(number, widget)| (*number, widget.as_str())));
     let mut editor = editor(&objects);
-    let made = editor.make_pages(&[vec![kept(4, "K")]], &mut { usize::MAX });
-    assert!(made[0].page.is_some(), "{made:?}");
+    let made = editor.make_pages(&[vec![kept(4, "K")]], &mut [], &mut { usize::MAX });
+    assert!(made.pages[0].page.is_some(), "{made:?}");
     assert_eq!(names(&editor), order.map(|number| format!("f{number}")));
     assert_eq!(
         written(&editor, 5),
@@ -774,14 +779,17 @@ fn what_is_taken_from_above_is_paid_for_by_each_field() {
         (13, &fields[2]),
     ]);
     let kind = Kind {
+        from: 0,
         template: at(4),
         is_renamed: true,
         is_first: true,
     };
     let said = |room: usize| {
-        let mut making = Making::of(&editor, usize::MAX);
+        let mut making = Making::of(&editor, &mut [], usize::MAX);
         making.titles = room;
-        let template = editor.read_template(kind, &mut making).expect("a template");
+        let version = editor.text_version();
+        let template = editor.read_template(kind, version, &mut making);
+        let template = template.expect("a template");
         let warnings = editor.document().warnings();
         let is_told = warnings
             .iter()
@@ -835,8 +843,9 @@ fn a_value_is_paid_for_by_each_widget_that_is_to_show_it() {
             (7, &same),
         ]);
         let pages = vec![vec![kept(4, "K")]; 50];
-        let made = editor.make_pages(&pages, &mut { 200_000 });
-        let there = made.iter().filter(|page| page.page.is_some()).count();
+        let made = editor.make_pages(&pages, &mut [], &mut { 200_000 });
+        let there = made.pages.iter().filter(|page| page.page.is_some());
+        let there = there.count();
         assert!((1..=10).contains(&there), "{there}");
         assert_eq!(named(&editor, "a").widgets.len(), there + 1);
         holds(&editor);
@@ -871,7 +880,8 @@ fn a_page_is_a_look_as_it_is_shown() {
         (7, "<< /Length 3 >>\nstream\nQ Q\nendstream"),
     ]);
     let mut room = 1 << 20;
-    let look = editor.page_as_a_look(at(3), &mut room).expect("a look");
+    let look = editor.page_as_a_look(at(3), None, &mut room);
+    let look = look.expect("a look");
     assert_eq!(
         written(&editor, look.num),
         "<</Type /XObject/Subtype /Form/BBox [10 20 90 60]/Matrix [0 -2 2 0 -40 180]\
@@ -884,7 +894,8 @@ fn a_page_is_a_look_as_it_is_shown() {
     assert!((1..4096).contains(&used), "{used}");
 
     // One that draws nothing is a look that shows nothing.
-    let blank = editor.page_as_a_look(at(4), &mut room).expect("a look");
+    let blank = editor.page_as_a_look(at(4), None, &mut room);
+    let blank = blank.expect("a look");
     assert_eq!(
         written(&editor, blank.num),
         "<</Type /XObject/Subtype /Form/BBox [0 0 90 80]/Matrix [1 0 0 1 0 0]/Resources <<>>>>"
@@ -893,12 +904,12 @@ fn a_page_is_a_look_as_it_is_shown() {
 
     // With too little there is none, and no room for another after it.
     let mut room = used - 1;
-    assert_eq!(editor.page_as_a_look(at(3), &mut room), None);
+    assert_eq!(editor.page_as_a_look(at(3), None, &mut room), None);
     assert_eq!(room, 0);
     let mut room = used;
-    assert!(editor.page_as_a_look(at(3), &mut room).is_some());
+    assert!(editor.page_as_a_look(at(3), None, &mut room).is_some());
     assert_eq!(room, 0);
-    assert_eq!(editor.page_as_a_look(at(4), &mut room), None);
-    assert_eq!(editor.page_as_a_look(at(99), &mut (1 << 20)), None);
+    assert_eq!(editor.page_as_a_look(at(4), None, &mut room), None);
+    assert_eq!(editor.page_as_a_look(at(99), None, &mut (1 << 20)), None);
     holds(&editor);
 }

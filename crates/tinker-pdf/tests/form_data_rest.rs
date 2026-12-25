@@ -3,11 +3,12 @@
 //! Every file here is written by hand from the clause's tables, and so is every form that has
 //! more than a text field.
 
-use std::sync::Arc;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 
 use tinker_pdf::form_actions::{
-    import_file, submission, ActionTarget, FieldSelection, Sender, SentAnnotations, SentFile,
-    SubmitForm, SubmitFormat,
+    import_file, import_file_with, submission, ActionTarget, FieldSelection, Sender,
+    SentAnnotations, SentFile, SubmitForm, SubmitFormat,
 };
 use tinker_pdf::form_data::{
     apply, read_fdf, read_fdf_annotations, read_fdf_annotations_with_password, ButtonLooks,
@@ -16,9 +17,10 @@ use tinker_pdf::form_data::{
     UnfitEntry, UnplacedPage, MAX_FORM_DATA_BYTES,
 };
 use tinker_pdf::{
-    AnnotationKind, Document, DocumentBuilder, DocumentEditor, Field, FieldEvent, FieldValue,
-    FileChecksum, FillError, FillRejection, FlagChange, IconFit, NewField, NewFieldKind, ObjRef,
-    Object, Rect, RenderOptions, Script, WriteOptions,
+    AnnotationKind, Document, DocumentBuilder, DocumentEditor, Encryption, Field, FieldEvent,
+    FieldValue, FileChecksum, FillError, FillRejection, FlagChange, HostResources, IconFit,
+    NewField, NewFieldKind, ObjRef, Object, Rect, RenderOptions, ResourceName, ResourceProvider,
+    Script, WriteOptions,
 };
 use tinker_pdf_cos::write::write_object;
 use tinker_pdf_cos::CosDocument;
@@ -29,7 +31,7 @@ use tinker_pdf_crypto::rc4::rc4;
 mod render_support;
 use render_support::{pixel, raw_pdf, raw_stream};
 mod written_support;
-use written_support::{authored, rewritten};
+use written_support::{authored, rewritten, Key, Locked};
 
 fn text(value: &str) -> FieldValue {
     FieldValue::Text(value.to_owned())
@@ -2090,5 +2092,277 @@ fn a_wrong_password_is_told_from_a_damaged_file() {
         ("damaged", (&sealed, "/EncryptionRevision 1 /Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 0 >>", "key"), (absent, Err(FormDataError::NotFdf))),
     ] {
         assert_eq!(read(data, entries, password), is, "{label}");
+    }
+}
+
+/// A host that has files, each under what it is asked for by, and keeps what it was asked for.
+#[derive(Default)]
+struct Shelf {
+    files: Vec<(&'static str, Vec<u8>)>,
+    asked: Mutex<Vec<String>>,
+}
+
+impl ResourceProvider for Shelf {
+    fn resource(&self, name: &ResourceName) -> Option<Vec<u8>> {
+        let name = name.as_str();
+        let mut asked = self.asked.lock().expect("no one else asks");
+        asked.push(name.to_owned());
+        let mut files = self.files.iter();
+        let file = files.find(|(called, _)| *called == name);
+        file.map(|(_, bytes)| bytes.clone())
+    }
+}
+
+/// A document of one page with a button on it, whose form says nothing for its fields.
+fn with_a_button() -> Document {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [10 0 R] >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 100 100] >>",
+        "<< /Type /Page /Parent 2 0 R /Resources << >> /Annots [10 0 R] >>",
+        "null",
+        "null",
+        "null",
+        "null",
+        "null",
+        "null",
+        "<< /T (go) /FT /Btn /Ff 65536 /Type /Annot /Subtype /Widget /F 4 /Rect [5 5 25 13] >>",
+    ];
+    let objects: Vec<Vec<u8>> = objects.iter().map(|it| it.as_bytes().to_vec()).collect();
+    Document::open(raw_pdf(&objects)).expect("the form opens")
+}
+
+/// A page that a file has for the document may be in another file, which the FDF file has within
+/// it or its host has: it is brought in, and is drawn, called and filled in there as the same
+/// page of the document is, and so is the look of a button. A host is asked for a file once.
+#[test]
+fn a_page_of_another_file_is_brought_in() {
+    // A widget that a field gets here is drawn with what that has, as those of the template are
+    // once this one of them has a look too.
+    let form = with_templates();
+    let mut editor = form.editor();
+    let item = whole("/Fields [<< /T (item) /V (none) >>]", b"");
+    let done = import_file(&mut editor, item);
+    assert_eq!(done.filled, [ObjRef::new(12, 0)]);
+    let form = saved("the form, with each value drawn", &form, &editor);
+    let of = |file: &str| {
+        let page = |name: &str| format!("<< /Name ({name}) {file} >>");
+        let [order, seal, legal] = ["ORDER", "SEAL", "LEGAL"].map(page);
+        let pages = format!(
+            "/Pages [<< /Templates [<< /TRef {order} /Fields [50 0 R 51 0 R 52 0 R 53 0 R \
+             54 0 R] >> << /TRef {seal} /Fields [55 0 R] >> << /TRef {legal} >>] >> \
+             << /Templates [<< /TRef {order} /Rename false /Fields [51 0 R 52 0 R] >>] >>]"
+        );
+        let button = format!("/Fields [<< /T (go) /APRef << /N {legal} /D {seal} >> >>]");
+        let objects = [
+            OF_THE_TEMPLATES.as_bytes(),
+            &embedded(60, form.cos().bytes()),
+        ]
+        .concat();
+        [pages, button].map(|entries| whole(&entries, &objects))
+    };
+    // What there is once `files` are applied: how much each has done, the pages as they are drawn,
+    // the fields on them by what they are called behind the number of the page, and the button.
+    let applied = |label: &str, document: &Document, files: &[FdfFile; 2], shelf: &Arc<Shelf>| {
+        let mut editor = document.editor();
+        let mut host = HostResources::new(shelf.clone());
+        let done = files.each_ref().map(|file| {
+            let done = file.apply_with(&mut editor, &mut host).expect(label);
+            let lost = (done.missing, done.unfit, done.unplaced, done.skipped);
+            assert_eq!(lost, (vec![], vec![], vec![], vec![]), "{label}");
+            (done.pages.len(), done.filled.len(), done.changed.len())
+        });
+        let saved = saved(label, document, &editor);
+        let first = document.page_count();
+        let drawn = |page: u32| {
+            let page = saved.page(page).expect("a page");
+            let drawn = page.render(&RenderOptions::default());
+            (drawn.width, drawn.height, drawn.data, drawn.warnings)
+        };
+        let pages = [first, first + 1].map(drawn);
+        let on_it = |field: &Field| {
+            let mut on_it = saved.page(first).into_iter().chain(saved.page(first + 1));
+            on_it.any(|page| {
+                let mut annotations = page.annotations().into_iter();
+                annotations.any(|it| it.reference.is_some_and(|it| field.widgets.contains(&it)))
+            })
+        };
+        let front = format!("P{}.", first + 1);
+        let fields = saved.form_fields();
+        let fields = fields.iter().filter(|field| on_it(field)).map(|field| {
+            let name = field.name.strip_prefix(&front).unwrap_or(&field.name);
+            (
+                name.to_owned(),
+                (field.value.clone(), field.flags, field.options.clone()),
+            )
+        });
+        let fields: BTreeMap<_, _> = fields.collect();
+        assert_eq!(fields.len(), 11, "{label}: {fields:?}");
+        let button = saved
+            .page(0)
+            .expect("a page")
+            .render(&RenderOptions::default());
+        (done, pages, fields, pixel(&button, 7, 93))
+    };
+    let shelf = |files: &[&'static str]| {
+        let files = files
+            .iter()
+            .map(|name| (*name, form.cos().bytes().to_vec()));
+        Arc::new(Shelf {
+            files: files.collect(),
+            ..Shelf::default()
+        })
+    };
+    let none = shelf(&[]);
+    let own = applied("pages of the document's own", &form, &of(""), &none);
+    assert_eq!((own.0, own.3), ([(2, 7, 4), (0, 0, 1)], (255, 0, 0)));
+
+    let bare = with_a_button();
+    let within = "/F << /Type /Filespec /F (pages.pdf) /EF << /F 60 0 R >> >>";
+    for (file, asked) in [
+        (within, None),
+        ("/F (more/the pages.pdf)", Some("more/the pages.pdf")),
+        (
+            "/F << /FS /URL /F (https://Example.org/pages.pdf) >>",
+            Some("https://example.org/pages.pdf"),
+        ),
+    ] {
+        let shelf = shelf(asked.as_slice());
+        for (label, document) in [("the form", &form), ("another form", &bare)] {
+            let label = format!("{label}, with pages {file}");
+            assert!(
+                applied(&label, document, &of(file), &shelf) == own,
+                "{label}"
+            );
+        }
+        // Twice, once for each of the two hosts.
+        let asked: Vec<&str> = asked.into_iter().chain(asked).collect();
+        assert_eq!(*shelf.asked.lock().expect("it is done"), asked, "{file}");
+    }
+}
+
+/// Of a named page that is in another file and not to be had it is told why not, with what the
+/// FDF file calls that; and what is on a page that is brought in is the page's own.
+#[test]
+fn a_page_that_is_not_in_another_file_is_told() {
+    let form = with_templates();
+    let locked = |user_password: &str| {
+        let options = WriteOptions {
+            encryption: Some(Encryption {
+                user_password: user_password.to_owned(),
+                owner_password: "owner".to_owned(),
+                permissions: -1,
+                entropy: [0x5A; 48],
+            }),
+            ..WriteOptions::default()
+        };
+        let bytes = form.editor().save(&options);
+        let key = Key::Password(user_password);
+        rewritten(
+            "a locked form",
+            form.cos().bytes(),
+            Locked {
+                bytes: bytes.clone(),
+                key,
+            },
+        );
+        bytes
+    };
+    let shelf = Arc::new(Shelf {
+        files: vec![
+            ("open.pdf", locked("")),
+            ("locked.pdf", locked("sesame")),
+            ("none.pdf", b"This is no document.".to_vec()),
+        ],
+        ..Shelf::default()
+    });
+    let within = |name: &str| format!("/F << /Type /Filespec /F ({name}) /EF << /F 60 0 R >> >>");
+    let file = |name: &str| name.to_owned();
+    for (page, reason) in [
+        ("/Name (SEAL) /F (open.pdf)".to_owned(), None),
+        // What is within is damaged, and the host has the file.
+        (format!("/Name (SEAL) {}", within("open.pdf")), None),
+        (
+            "/Name (NONE) /F (open.pdf)".to_owned(),
+            Some(PageError::NotInFile {
+                file: file("open.pdf"),
+            }),
+        ),
+        (
+            "/Name (SEAL) /F (gone.pdf)".to_owned(),
+            Some(PageError::NoSuchFile {
+                file: file("gone.pdf"),
+            }),
+        ),
+        // Outside of what the host has.
+        (
+            "/Name (SEAL) /F (../open.pdf)".to_owned(),
+            Some(PageError::NoSuchFile {
+                file: file("../open.pdf"),
+            }),
+        ),
+        (
+            "/Name (SEAL) /F (none.pdf)".to_owned(),
+            Some(PageError::NoDocument {
+                file: file("none.pdf"),
+            }),
+        ),
+        (
+            format!("/Name (SEAL) {}", within("gone.pdf")),
+            Some(PageError::NoDocument {
+                file: file("gone.pdf"),
+            }),
+        ),
+        (
+            "/Name (SEAL) /F (locked.pdf)".to_owned(),
+            Some(PageError::NeedsPassword {
+                file: file("locked.pdf"),
+            }),
+        ),
+    ] {
+        let entries = format!(
+            "/Pages [<< /Templates [<< /TRef << {page} >> /Fields [<< /T (by) /V (Ada) >>] >>] \
+             >>] /Fields [<< /T (go) /F 6 /APRef << /N << {page} >> >> >>]"
+        );
+        let file = whole(&entries, &embedded(60, b"%PDF-1.7 and no more"));
+        let mut host = HostResources::new(shelf.clone());
+        let mut editor = form.editor();
+        let done = file.apply_with(&mut editor, &mut host);
+        let Some(reason) = reason else {
+            let done = done.expect(&page);
+            assert_eq!(done.pages[0].templates[0].prefix, "P3.SEAL_0.", "{page}");
+            let saved = saved(&page, &form, &editor);
+            let fields = saved.form_fields();
+            let by = fields.iter().find(|field| field.name == "P3.SEAL_0.by");
+            assert_eq!(by.map(|by| by.value.clone()), Some(text("Ada")), "{page}");
+            assert!(drawn(&saved, 10, "AP/N").contains("0 0 1 rg"), "{page}");
+            continue;
+        };
+        match done {
+            Err(FdfRejection::Page(no)) => assert_eq!(no.reason, reason, "{page}"),
+            done => panic!("{page}: {done:?}"),
+        }
+        assert!(!editor.is_dirty(), "{page}");
+        // An import has the rest of the file, without the page and without the look.
+        let done = import_file_with(&mut editor, file, &mut host);
+        let reasons: Vec<&PageError> = done.unplaced.iter().map(|no| &no.reason).collect();
+        assert_eq!((done.pages.len(), reasons), (0, vec![&reason; 2]), "{page}");
+        let saved = saved(&page, &form, &editor);
+        assert_eq!(
+            (saved.page_count(), at(&saved, 10, "F")),
+            (2, "6".into()),
+            "{page}"
+        );
+        // Nobody is asked where no one is there to be.
+        let done = import_file(&mut form.editor(), done.file);
+        let file = match &reason {
+            // The one within is all that there is.
+            PageError::NoDocument { file } if file == "gone.pdf" => reason.clone(),
+            PageError::NotInFile { file }
+            | PageError::NoSuchFile { file }
+            | PageError::NoDocument { file }
+            | PageError::NeedsPassword { file } => PageError::NoSuchFile { file: file.clone() },
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(done.unplaced[0].reason, file, "{page}");
     }
 }

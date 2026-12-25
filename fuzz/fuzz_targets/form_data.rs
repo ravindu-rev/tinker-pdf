@@ -6,7 +6,7 @@
 //! themselves (`%FDF-` and `<?xml`/`<xfdf`), so a seed of either kind is a seed of the other's
 //! refusal path too, and a mutation that turns one into the other is one this target wants to
 //! see. The form is `tinker_pdf_fuzz::form_data`'s, whose fields are called as those of the seeds
-//! are.
+//! are, and so is the host, which has that form for every file that an FDF file has a page of.
 //!
 //! # What this target checks, and what it does not
 //!
@@ -26,9 +26,10 @@
 //!   refused for what the values are. One that is encrypted, and one that is so within another, is read with the password that
 //!   the seeds called `encrypted…` have, and is what any other is then.
 //! - A file that the form does not take leaves nothing in it. One that it takes leaves the same
-//!   fields, beside those that are called after a page of the file, in a document that opens
-//!   without repair and has every page and all the scripts of the file; and what the form takes
-//!   whole, it takes field by field and page by page.
+//!   fields, beside those that are called after a page of the file and those that the page of a
+//!   document within it brings, in a document that opens without repair and has every page and all
+//!   the scripts of the file; and what the form takes whole, it takes field by field and page by
+//!   page.
 //!
 //! The annotations of an FDF file have a reader of their own, and every input
 //! goes to it as well (`fuzz/src/form_annotations.rs`): what it reads is

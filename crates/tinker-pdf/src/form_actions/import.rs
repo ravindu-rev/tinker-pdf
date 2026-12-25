@@ -3,14 +3,13 @@
 //!
 //! Feature documentation: `docs/features/forms.md`.
 
-use std::borrow::Cow;
-
 use tinker_pdf_cos::{DocumentEditor, FillRejection, ObjRef, SkippedWidget, TreeWriteError};
 
 use crate::form_data::{
-    put, AddedPage, FdfFile, FormDataError, FormDataWarning, ImportedAnnotation, UnfitEntry,
-    UnplacedPage,
+    as_stated, put, AddedPage, FdfFile, FormDataError, FormDataWarning, ImportedAnnotation,
+    UnfitEntry, UnplacedPage,
 };
+use crate::host_resources::HostResources;
 
 /// What an import has done to a form ([`import_data`], [`import_file`]).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -105,11 +104,29 @@ pub fn import_data(
 /// of its templates that there are, and is not made where that is none; what the file has for
 /// the fields of another is given to none. Nothing is calculated
 /// ([`DocumentEditor::recalculate`]).
-pub fn import_file(editor: &mut DocumentEditor, mut file: FdfFile) -> ImportedData {
+pub fn import_file(editor: &mut DocumentEditor, file: FdfFile) -> ImportedData {
     let _entry = editor.enter("form_actions::import_file");
+    imported(editor, file, None)
+}
+
+/// [`import_file`], with `files` to ask for the other files that the named pages of `file` are
+/// in, as [`FdfFile::apply_with`] asks.
+pub fn import_file_with(
+    editor: &mut DocumentEditor,
+    file: FdfFile,
+    files: &mut HostResources,
+) -> ImportedData {
+    let _entry = editor.enter("form_actions::import_file_with");
+    imported(editor, file, Some(files))
+}
+
+fn imported(
+    editor: &mut DocumentEditor,
+    mut file: FdfFile,
+    files: Option<&mut HostResources>,
+) -> ImportedData {
     // Nothing is refused of a file that is not taken strictly.
-    let put = put(editor, &file, |_, _, value| Cow::Borrowed(value), false);
-    let put = put.unwrap_or_default();
+    let put = put(editor, (&file, files), as_stated, false).unwrap_or_default();
     ImportedData {
         filled: put.applied.filled,
         changed: put.applied.changed,
