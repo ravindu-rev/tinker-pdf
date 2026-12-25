@@ -31,7 +31,16 @@
 //! (14.7.2 Table 355) and no action needs, so a structure element role-mapped
 //! to `URI` in the structure tree, where no viewer runs anything, is not
 //! mistaken for one. A value that is an action by the test its place calls
-//! for, directly or by reference, is removed wherever it sits.
+//! for, directly or by reference, is removed wherever it sits. A reference to
+//! an object that is one itself is followed, as it is by whoever runs what is
+//! behind it.
+//!
+//! # What else a viewer runs
+//!
+//! Two scripts are no action's, and are found by the entry that names them: the
+//! one that is run for the artwork of a 3D annotation (13.6.3 Table 300
+//! `/OnInstantiate`), and those that are run as rich media are activated (ISO
+//! 32000-2 Table 335 `/Scripts`), of an activation and nowhere else.
 //!
 //! # A link whose action goes, goes with it
 //!
@@ -75,10 +84,12 @@ pub struct Sanitise {
     /// Every JavaScript action (12.6.4.17) — a `/S /JavaScript`, a `/URI`
     /// action whose URI is a `javascript:` one, a `/Rendition` carrying
     /// `/JS` — wherever an action sits; the document-level scripts in
-    /// `/Names /JavaScript` (7.7.4); and from `/AcroForm`, the calculation
-    /// order `/CO`, which orders calculate scripts that no longer exist
-    /// (12.7.2 Table 218), and `/XFA`, whose packets carry scripts of their
-    /// own.
+    /// `/Names /JavaScript` (7.7.4); the script that is run for the artwork of
+    /// a 3D annotation (13.6.3 `/OnInstantiate`), and those that rich media are
+    /// activated with (ISO 32000-2 13.7 `/Scripts`); and from `/AcroForm`, the
+    /// calculation order `/CO`, which orders calculate scripts that no longer
+    /// exist (12.7.2 Table 218), and `/XFA`, whose packets carry scripts of
+    /// their own.
     pub javascript: bool,
     /// Every action that reaches outside the document, sends its data
     /// somewhere or plays media: `/Launch`, `/URI`, `/SubmitForm`,
@@ -112,7 +123,8 @@ impl Sanitise {
 /// Why something was removed.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Removal {
-    /// A JavaScript action ([`Sanitise::javascript`]).
+    /// A JavaScript action, or a script that something else than an action
+    /// names ([`Sanitise::javascript`]).
     JavaScript,
     /// `/Names /JavaScript`: the document-level scripts.
     DocumentJavaScript,
@@ -243,6 +255,8 @@ struct Slot {
     triggers: bool,
     /// A page's `/Annots` (12.5.2): a link this pass leaves targetless goes.
     annots: bool,
+    /// How rich media are activated: a viewer runs its `/Scripts`.
+    activation: bool,
 }
 
 impl Slot {
@@ -251,6 +265,7 @@ impl Slot {
         action: false,
         triggers: false,
         annots: false,
+        activation: false,
     };
 
     fn union(self, other: Slot) -> Slot {
@@ -258,6 +273,7 @@ impl Slot {
             action: self.action || other.action,
             triggers: self.triggers || other.triggers,
             annots: self.annots || other.annots,
+            activation: self.activation || other.activation,
         }
     }
 
@@ -302,6 +318,48 @@ struct Keys {
     link: Name,
     dest: Name,
     a: Name,
+    on_instantiate: Name,
+    activation: Name,
+    scripts: Name,
+}
+
+impl Keys {
+    fn of(editor: &DocumentEditor) -> Keys {
+        let intern = |b: &[u8]| editor.intern(b);
+        Keys {
+            s: intern(b"S"),
+            p: intern(b"P"),
+            k: intern(b"K"),
+            next: intern(b"Next"),
+            pa: intern(b"PA"),
+            na: intern(b"NA"),
+            open_action: intern(b"OpenAction"),
+            aa: intern(b"AA"),
+            js: intern(b"JS"),
+            uri: intern(b"URI"),
+            metadata: intern(b"Metadata"),
+            ef: intern(b"EF"),
+            rf: intern(b"RF"),
+            info: Name::INFO,
+            names: intern(b"Names"),
+            acro_form: intern(b"AcroForm"),
+            javascript: intern(b"JavaScript"),
+            embedded_files: intern(b"EmbeddedFiles"),
+            collection: intern(b"Collection"),
+            co: intern(b"CO"),
+            xfa: intern(b"XFA"),
+            action: intern(b"Action"),
+            embedded_file: intern(b"EmbeddedFile"),
+            annots: intern(b"Annots"),
+            subtype: intern(b"Subtype"),
+            link: intern(b"Link"),
+            dest: intern(b"Dest"),
+            a: intern(b"A"),
+            on_instantiate: intern(b"OnInstantiate"),
+            activation: intern(b"Activation"),
+            scripts: intern(b"Scripts"),
+        }
+    }
 }
 
 /// One pass's read-only half: what each object becomes and what was taken
@@ -335,9 +393,9 @@ impl Sweep<'_> {
     }
 
     /// Why `value` is removed, when it is an action this pass removes —
-    /// written in place or reached through one reference. `slotted` when it
-    /// sits in an action slot (see the module documentation for the two
-    /// tests).
+    /// written in place or reached through references, one that leads to
+    /// another among them. `slotted` when it sits in an action slot (see the
+    /// module documentation for the two tests).
     ///
     /// Through [`Resolve::get`], which lends the file's objects from its cache
     /// rather than copying them: this is asked of every reference in every
@@ -347,7 +405,7 @@ impl Sweep<'_> {
         match value {
             Object::Dict(dict) => self.verdict(dict, slotted),
             Object::Ref(r) => {
-                let object = Resolve::get(self.editor, *r).ok()?;
+                let (_, object) = self.editor.object_behind(*r)?;
                 self.verdict(object.as_dict()?, slotted)
             }
             _ => None,
@@ -373,7 +431,7 @@ impl Sweep<'_> {
         }
         let s = match dict.get(self.keys.s)? {
             Object::Name(name) => *name,
-            Object::Ref(r) => Resolve::get(self.editor, *r).ok()?.as_name()?,
+            Object::Ref(r) => self.editor.object_behind(*r)?.1.as_name()?,
             _ => return None,
         };
         let s = self.bytes(s);
@@ -403,6 +461,7 @@ impl Sweep<'_> {
                 || (chains && key == keys.next),
             triggers: key == keys.aa,
             annots: key == keys.annots,
+            activation: key == keys.activation,
         }
     }
 
@@ -478,7 +537,10 @@ impl Sweep<'_> {
     /// `/Dest` whose `/A` this pass removes (12.5.6.5).
     fn link_verdict(&self, dict: &Dict) -> Option<Removal> {
         let subtype = self.editor.resolve_key(dict, self.keys.subtype);
-        if subtype.as_name() != Some(self.keys.link) || dict.contains_key(self.keys.dest) {
+        if subtype.as_name() != Some(self.keys.link) {
+            return None;
+        }
+        if !self.editor.resolve_key(dict, self.keys.dest).is_null() {
             return None;
         }
         self.verdict_of(dict.get(self.keys.a)?, true)
@@ -488,7 +550,10 @@ impl Sweep<'_> {
     /// place, or one by reference the first pass found.
     fn annots_verdict(&self, item: &Object) -> Option<Removal> {
         match item {
-            Object::Ref(r) => self.links.get(&r.num).cloned(),
+            Object::Ref(_) => {
+                let at = self.editor.object_named(item)?;
+                self.links.get(&at.num).cloned()
+            }
             Object::Dict(dict) => self.link_verdict(dict),
             _ => None,
         }
@@ -510,10 +575,21 @@ impl Sweep<'_> {
     }
 
     /// Why the entry `key` of a dictionary in `role` is removed whole, if it
-    /// is; `inner` is the slot the entry's value sits in.
-    fn entry_verdict(&self, role: Role, key: Name, value: &Object, inner: Slot) -> Option<Removal> {
+    /// is; `slot` is where the dictionary sits, and `inner` where the entry's
+    /// value does.
+    fn entry_verdict(
+        &self,
+        (role, slot): (Role, Slot),
+        key: Name,
+        value: &Object,
+        inner: Slot,
+    ) -> Option<Removal> {
         let keys = &self.keys;
         let what = self.what;
+        let is_a_script = key == keys.on_instantiate || slot.activation && key == keys.scripts;
+        if what.javascript && is_a_script {
+            return Some(Removal::JavaScript);
+        }
         match role {
             Role::Names if what.javascript && key == keys.javascript => {
                 return Some(Removal::DocumentJavaScript)
@@ -582,7 +658,8 @@ impl Sweep<'_> {
                 for (key, entry) in dict.iter() {
                     path.push(PathStep::Key(self.bytes(*key)));
                     let inner_slot = self.entry_slot(slot, chains, *key);
-                    if let Some(why) = self.entry_verdict(role, *key, entry, inner_slot) {
+                    let verdict = self.entry_verdict((role, slot), *key, entry, inner_slot);
+                    if let Some(why) = verdict {
                         self.removed.push((path.clone(), why.clone()));
                         self.roots.push((entry.clone(), why));
                         changed = true;
@@ -636,6 +713,16 @@ impl Sweep<'_> {
     }
 }
 
+/// What a sweep has found, before anything is written.
+struct Swept {
+    /// What each object becomes that something is taken out of.
+    pending: BTreeMap<u32, Object>,
+    /// What that is.
+    found: BTreeMap<u32, Vec<Found>>,
+    /// Every value that goes, for the deletion pass to follow.
+    roots: Vec<(Object, Removal)>,
+}
+
 impl DocumentEditor {
     /// Takes out of the document what `what` names, and reports every entry
     /// and object that left.
@@ -664,126 +751,26 @@ impl DocumentEditor {
         if *what == Sanitise::default() {
             return report;
         }
-        let intern = |b: &[u8]| self.intern(b);
-        let keys = Keys {
-            s: intern(b"S"),
-            p: intern(b"P"),
-            k: intern(b"K"),
-            next: intern(b"Next"),
-            pa: intern(b"PA"),
-            na: intern(b"NA"),
-            open_action: intern(b"OpenAction"),
-            aa: intern(b"AA"),
-            js: intern(b"JS"),
-            uri: intern(b"URI"),
-            metadata: intern(b"Metadata"),
-            ef: intern(b"EF"),
-            rf: intern(b"RF"),
-            info: Name::INFO,
-            names: intern(b"Names"),
-            acro_form: intern(b"AcroForm"),
-            javascript: intern(b"JavaScript"),
-            embedded_files: intern(b"EmbeddedFiles"),
-            collection: intern(b"Collection"),
-            co: intern(b"CO"),
-            xfa: intern(b"XFA"),
-            action: intern(b"Action"),
-            embedded_file: intern(b"EmbeddedFile"),
-            annots: intern(b"Annots"),
-            subtype: intern(b"Subtype"),
-            link: intern(b"Link"),
-            dest: intern(b"Dest"),
-            a: intern(b"A"),
-        };
-        let catalog_ref = Resolve::trailer(self).get_ref(Name::ROOT);
-        let catalog = self.catalog();
-        let names_ref = catalog.as_ref().and_then(|c| c.get_ref(keys.names));
-        let acro_form_ref = catalog.as_ref().and_then(|c| c.get_ref(keys.acro_form));
-
         // Every object the editor has, ascending, so the report is in object
         // order whatever order the overlay's map keeps.
         let numbers = self.object_numbers();
-
-        // The read-only half: what every object becomes.
-        let mut sweep = Sweep {
-            editor: self,
-            what: *what,
-            keys,
-            catalog: catalog_ref.map(|r| r.num),
-            names: names_ref.map(|r| r.num),
-            acro_form: acro_form_ref.map(|r| r.num),
-            links: HashMap::new(),
-            placed: HashMap::new(),
-            removed: Vec::new(),
-            roots: Vec::new(),
-        };
-        // First, the links that leave with their actions, and the slot every
-        // object written on its own sits in: marked out from every object,
-        // then again from each object as it is placed, until nothing new is
-        // placed. A slot only gains flags, so each object is walked at most
-        // once per flag.
-        let mut work: Vec<(u32, Slot)> = Vec::new();
-        for &num in &numbers {
-            let Ok(object) = Resolve::get(sweep.editor, ObjRef::new(num, 0)) else {
-                continue;
-            };
-            if let Some(why) = object.as_dict().and_then(|d| sweep.link_verdict(d)) {
-                sweep.links.insert(num, why);
-            }
-            sweep.mark(&object, Slot::PLAIN, 0, &mut work);
-        }
-        while let Some((num, slot)) = work.pop() {
-            let known = sweep.placed.get(&num).copied().unwrap_or_default();
-            let joined = known.union(slot);
-            if joined == known {
-                continue;
-            }
-            sweep.placed.insert(num, joined);
-            if let Ok(object) = Resolve::get(sweep.editor, ObjRef::new(num, 0)) {
-                sweep.mark(&object, joined, 0, &mut work);
-            }
-        }
-
-        let mut pending: BTreeMap<u32, Object> = BTreeMap::new();
-        let mut found: BTreeMap<u32, Vec<Found>> = BTreeMap::new();
-        for &num in &numbers {
-            let Ok(object) = Resolve::get(sweep.editor, ObjRef::new(num, 0)) else {
-                continue;
-            };
-            let slot = sweep.placed.get(&num).copied().unwrap_or_default();
-            // An orphan the file carries — a script nothing runs, a stream
-            // nothing names — is found by what it is.
-            if let Some(why) = sweep.object_verdict(&object, slot) {
-                sweep.roots.push((Object::Ref(ObjRef::new(num, 0)), why));
-            }
-            let role = if Some(num) == sweep.catalog {
-                Role::Catalog
-            } else if Some(num) == sweep.names {
-                Role::Names
-            } else if Some(num) == sweep.acro_form {
-                Role::AcroForm
-            } else {
-                Role::Other
-            };
-            let mut path = Vec::new();
-            if let Some(cleaned) = sweep.clean(&object, role, slot, &mut path, 0) {
-                pending.insert(num, cleaned);
-                found.insert(num, std::mem::take(&mut sweep.removed));
-            }
-            sweep.removed.clear();
-        }
+        let mut swept = self.swept(what, &numbers);
 
         // The trailer's `/Info` (7.5.5 Table 15).
         let mut trailer = self.merged_trailer();
         let mut trailer_removed = false;
         if what.metadata {
             if let Some(info) = trailer.get(Name::INFO).cloned() {
-                sweep.roots.push((info, Removal::Info));
+                swept.roots.push((info, Removal::Info));
                 trailer = super::without(&trailer, Name::INFO);
                 trailer_removed = true;
             }
         }
-        let roots = std::mem::take(&mut sweep.roots);
+        let Swept {
+            pending,
+            mut found,
+            roots,
+        } = swept;
 
         // What only removed entries reach: everything the removed values
         // reach, as the document was.
@@ -849,6 +836,88 @@ impl DocumentEditor {
         report
     }
 
+    /// The read-only half of [`DocumentEditor::sanitise`]: what every object of
+    /// `numbers` becomes.
+    fn swept(&self, what: &Sanitise, numbers: &[u32]) -> Swept {
+        let keys = Keys::of(self);
+        let named = |dict: &Dict, key| self.object_named(dict.get(key)?);
+        let root = named(&Resolve::trailer(self), Name::ROOT);
+        let catalog = root.and_then(|root| Some(self.dictionary_at(root)?.1));
+        let of_the_catalog = |key| Some(named(catalog.as_ref()?, key)?.num);
+        let mut sweep = Sweep {
+            editor: self,
+            what: *what,
+            catalog: root.map(|root| root.num),
+            names: of_the_catalog(keys.names),
+            acro_form: of_the_catalog(keys.acro_form),
+            keys,
+            links: HashMap::new(),
+            placed: HashMap::new(),
+            removed: Vec::new(),
+            roots: Vec::new(),
+        };
+        // First, the links that leave with their actions, and the slot every
+        // object written on its own sits in: marked out from every object,
+        // then again from each object as it is placed, until nothing new is
+        // placed. A slot only gains flags, so each object is walked at most
+        // once per flag.
+        let mut work: Vec<(u32, Slot)> = Vec::new();
+        for &num in numbers {
+            let Ok(object) = Resolve::get(sweep.editor, ObjRef::new(num, 0)) else {
+                continue;
+            };
+            if let Some(why) = object.as_dict().and_then(|d| sweep.link_verdict(d)) {
+                sweep.links.insert(num, why);
+            }
+            sweep.mark(&object, Slot::PLAIN, 0, &mut work);
+        }
+        while let Some((num, slot)) = work.pop() {
+            let known = sweep.placed.get(&num).copied().unwrap_or_default();
+            let joined = known.union(slot);
+            if joined == known {
+                continue;
+            }
+            sweep.placed.insert(num, joined);
+            if let Ok(object) = Resolve::get(sweep.editor, ObjRef::new(num, 0)) {
+                sweep.mark(&object, joined, 0, &mut work);
+            }
+        }
+
+        let mut pending: BTreeMap<u32, Object> = BTreeMap::new();
+        let mut found: BTreeMap<u32, Vec<Found>> = BTreeMap::new();
+        for &num in numbers {
+            let Ok(object) = Resolve::get(sweep.editor, ObjRef::new(num, 0)) else {
+                continue;
+            };
+            let slot = sweep.placed.get(&num).copied().unwrap_or_default();
+            // An orphan the file carries — a script nothing runs, a stream
+            // nothing names — is found by what it is.
+            if let Some(why) = sweep.object_verdict(&object, slot) {
+                sweep.roots.push((Object::Ref(ObjRef::new(num, 0)), why));
+            }
+            let role = if Some(num) == sweep.catalog {
+                Role::Catalog
+            } else if Some(num) == sweep.names {
+                Role::Names
+            } else if Some(num) == sweep.acro_form {
+                Role::AcroForm
+            } else {
+                Role::Other
+            };
+            let mut path = Vec::new();
+            if let Some(cleaned) = sweep.clean(&object, role, slot, &mut path, 0) {
+                pending.insert(num, cleaned);
+                found.insert(num, std::mem::take(&mut sweep.removed));
+            }
+            sweep.removed.clear();
+        }
+        Swept {
+            pending,
+            found,
+            roots: sweep.roots,
+        }
+    }
+
     /// Puts `object` at `r`, keeping the stream data when `r` is a stream —
     /// the editor's own, or the file's bytes as stored (decrypted, still
     /// encoded, with the `/Filter` the new dictionary keeps).
@@ -883,40 +952,10 @@ mod tests {
     }
 
     fn sweep(editor: &DocumentEditor, what: Sanitise) -> Sweep<'_> {
-        let i = |b: &[u8]| editor.intern(b);
         Sweep {
             editor,
             what,
-            keys: Keys {
-                s: i(b"S"),
-                p: i(b"P"),
-                k: i(b"K"),
-                next: i(b"Next"),
-                pa: i(b"PA"),
-                na: i(b"NA"),
-                open_action: i(b"OpenAction"),
-                aa: i(b"AA"),
-                js: i(b"JS"),
-                uri: i(b"URI"),
-                metadata: i(b"Metadata"),
-                ef: i(b"EF"),
-                rf: i(b"RF"),
-                info: Name::INFO,
-                names: i(b"Names"),
-                acro_form: i(b"AcroForm"),
-                javascript: i(b"JavaScript"),
-                embedded_files: i(b"EmbeddedFiles"),
-                collection: i(b"Collection"),
-                co: i(b"CO"),
-                xfa: i(b"XFA"),
-                action: i(b"Action"),
-                embedded_file: i(b"EmbeddedFile"),
-                annots: i(b"Annots"),
-                subtype: i(b"Subtype"),
-                link: i(b"Link"),
-                dest: i(b"Dest"),
-                a: i(b"A"),
-            },
+            keys: Keys::of(editor),
             catalog: None,
             names: None,
             acro_form: None,

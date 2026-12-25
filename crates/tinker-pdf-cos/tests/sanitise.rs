@@ -175,13 +175,18 @@ trailer
 %%EOF
 ";
 
+fn fixture() -> Arc<CosDocument> {
+    well_formed("fixture", FIXTURE)
+}
+
 /// Hand-written bytes carry no cross-reference table, so they open through
 /// the repair scanner; a rewrite gives the same graph, at the same object
 /// numbers, inside a well-formed file.
-fn fixture() -> Arc<CosDocument> {
-    let raw = Arc::new(CosDocument::open(FIXTURE.as_bytes().to_vec()).expect("the fixture opens"));
+#[track_caller]
+fn well_formed(label: &str, text: &str) -> Arc<CosDocument> {
+    let raw = Arc::new(CosDocument::open(text.as_bytes().to_vec()).expect("the fixture opens"));
     let written = held_save(
-        "fixture",
+        label,
         &DocumentEditor::new(raw),
         &WriteOptions {
             mode: WriteMode::Rewrite,
@@ -713,25 +718,12 @@ trailer
 %%EOF
 ";
 
-fn dressed() -> Arc<CosDocument> {
-    let raw = Arc::new(CosDocument::open(DRESSED.as_bytes().to_vec()).expect("the fixture opens"));
-    let written = held_save(
-        "dressed",
-        &DocumentEditor::new(raw),
-        &WriteOptions {
-            mode: WriteMode::Rewrite,
-            ..WriteOptions::default()
-        },
-    );
-    Arc::new(CosDocument::open(written).expect("the rewrite reopens"))
-}
-
 /// An action is what sits where a viewer runs one: `Sanitise::ALL` takes
 /// every dressed action out, `script_summary` reads nothing afterwards, and
 /// none of their scripts is left in the rewrite's bytes.
 #[test]
 fn an_action_dressed_as_something_else_is_still_taken_out() {
-    let doc = dressed();
+    let doc = well_formed("dressed", DRESSED);
     assert_eq!(
         script_summary(&doc).catalog_actions,
         2,
@@ -811,6 +803,207 @@ fn an_action_dressed_as_something_else_is_still_taken_out() {
             }
         }
     }
+}
+
+/// Whatever leads to what a viewer runs is a reference to an object that is
+/// one itself: to the document's names and its form, to an action and to what
+/// says that it is one, to what is done on an event, and to the annotations and
+/// to each of them.
+const BEHIND: &str = "%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /Names 21 0 R /AcroForm 22 0 R /OpenAction 23 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots 24 0 R /AA 25 0 R >>
+endobj
+11 0 obj
+<< /JavaScript << /Names [(init) << /S /JavaScript /JS (as named) >>] >> >>
+endobj
+12 0 obj
+<< /Fields [] /CO [] /XFA (as packets) >>
+endobj
+13 0 obj
+<< /S 26 0 R /JS (as opened) >>
+endobj
+14 0 obj
+[27 0 R 28 0 R]
+endobj
+15 0 obj
+<< /O << /S /JavaScript /JS (as shown) >> >>
+endobj
+16 0 obj
+/JavaScript
+endobj
+17 0 obj
+<< /Type /Annot /Subtype /Link /Rect [10 10 100 30] /Dest null /A 29 0 R >>
+endobj
+18 0 obj
+<< /Type /Annot /Subtype /Text /Rect [10 40 30 60] /Contents (as it was) >>
+endobj
+19 0 obj
+<< /S /Launch /F (as launched) >>
+endobj
+21 0 obj
+11 0 R
+endobj
+22 0 obj
+12 0 R
+endobj
+23 0 obj
+13 0 R
+endobj
+24 0 obj
+14 0 R
+endobj
+25 0 obj
+15 0 R
+endobj
+26 0 obj
+16 0 R
+endobj
+27 0 obj
+17 0 R
+endobj
+28 0 obj
+18 0 R
+endobj
+29 0 obj
+19 0 R
+endobj
+trailer
+<< /Root 1 0 R >>
+%%EOF
+";
+
+/// A reference to a reference hides nothing: who runs what is behind one follows
+/// them all.
+#[test]
+fn what_a_reference_to_a_reference_leads_to_is_taken_out() {
+    let mut editor = DocumentEditor::new(well_formed("behind", BEHIND));
+    let report = editor.sanitise(&Sanitise::ALL);
+    let launch = || Removal::Action(b"Launch".to_vec());
+    for (holder, expected) in [
+        (1, vec![(vec![k("OpenAction")], Removal::JavaScript)]),
+        (
+            11,
+            vec![(vec![k("JavaScript")], Removal::DocumentJavaScript)],
+        ),
+        (
+            12,
+            vec![
+                (vec![k("CO")], Removal::CalculationOrder),
+                (vec![k("XFA")], Removal::XfaForm),
+            ],
+        ),
+        (14, vec![(vec![PathStep::Index(0)], launch())]),
+        (15, vec![(vec![k("O")], Removal::JavaScript)]),
+    ] {
+        assert_eq!(removed_at(&report, holder), expected, "{holder}");
+    }
+    assert_eq!(deleted(&report), [13, 16, 17, 19, 23, 26, 27, 29]);
+    for mode in [WriteMode::Incremental, WriteMode::Rewrite] {
+        let (bytes, after) = saved(&editor, mode);
+        assert!(script_summary(&after).is_empty(), "{mode:?}");
+        let has = |text: &str| {
+            let text = text.as_bytes();
+            bytes.windows(text.len()).any(|window| window == text)
+        };
+        assert!(has("as it was"), "{mode:?}");
+        for gone in [
+            "as named",
+            "as packets",
+            "as opened",
+            "as shown",
+            "as launched",
+        ] {
+            assert_eq!(has(gone), mode == WriteMode::Incremental, "{gone}");
+        }
+    }
+}
+
+/// A page with an artwork that has a script, and with rich media that have one as
+/// they are activated. The same words mean nothing elsewhere.
+const PLAYED: &str = "%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R 5 0 R]
+   /PieceInfo << /Example << /LastModified (D:20260926) /Private << /Scripts [7 0 R] >> >> >> >>
+endobj
+4 0 obj
+<< /Type /Annot /Subtype /3D /Rect [10 10 100 30] /3DD 6 0 R >>
+endobj
+5 0 obj
+<< /Type /Annot /Subtype /RichMedia /Rect [10 40 100 60]
+   /RichMediaContent << /Assets << /Names [(play.js) 7 0 R] >> >> /RichMediaSettings 9 0 R >>
+endobj
+6 0 obj
+<< /Type /3D /Subtype /U3D /OnInstantiate 8 0 R /Length 3 >>
+stream
+U3D
+endstream
+endobj
+7 0 obj
+<< /Type /Filespec /F (play.js) >>
+endobj
+8 0 obj
+<< /Length 7 >>
+stream
+turning
+endstream
+endobj
+9 0 obj
+<< /Activation << /Condition /PO /Scripts [7 0 R] >> >>
+endobj
+trailer
+<< /Root 1 0 R >>
+%%EOF
+";
+
+/// What a viewer runs for an artwork as it is shown, and for rich media as they
+/// are activated, are scripts that no action is: they go with the scripts, and
+/// what they are for stays.
+#[test]
+fn the_scripts_of_artworks_and_rich_media_go_with_the_scripts() {
+    let doc = well_formed("played", PLAYED);
+    let of = |what: Sanitise| {
+        let mut editor = DocumentEditor::new(Arc::clone(&doc));
+        let report = editor.sanitise(&what);
+        (editor, report)
+    };
+    let (_, report) = of(Sanitise {
+        actions: true,
+        embedded_files: true,
+        metadata: true,
+        ..Sanitise::default()
+    });
+    assert!(report.is_empty(), "{report:?}");
+
+    let (editor, report) = of(Sanitise {
+        javascript: true,
+        ..Sanitise::default()
+    });
+    assert_eq!(
+        removed_at(&report, 6),
+        [(vec![k("OnInstantiate")], Removal::JavaScript)]
+    );
+    assert_eq!(
+        removed_at(&report, 9),
+        [(vec![k("Activation"), k("Scripts")], Removal::JavaScript)]
+    );
+    assert_eq!((report.removed.len(), deleted(&report)), (2, vec![8]));
+    let (bytes, after) = saved(&editor, WriteMode::Rewrite);
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(!text.contains("turning") && !text.contains("/OnInstantiate"));
+    assert!(text.contains("/Condition /PO") && text.contains("play.js"));
+    assert_eq!(after.stream_decoded(r(6)).expect("the artwork"), b"U3D");
 }
 
 // ---- pages a save has not yet put in the tree --------------------------------

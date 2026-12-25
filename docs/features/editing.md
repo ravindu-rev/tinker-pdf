@@ -957,7 +957,9 @@ its extension, and no two have one path, nor one that of a folder: the later has
 **Sanitising.** `sanitise(&Sanitise) -> SanitiseReport` takes out what the
 four switches name: `javascript` (every JavaScript action — `/S
 /JavaScript`, a `javascript:` URI, a `/Rendition` carrying `/JS` — plus
-`/Names /JavaScript` and `/AcroForm`'s `/CO` and `/XFA`), `actions` (the
+`/Names /JavaScript`, `/AcroForm`'s `/CO` and `/XFA`, and the scripts that a
+viewer runs without an action: that of a 3D artwork, `/OnInstantiate`, and
+those that rich media are activated with, `/Scripts`), `actions` (the
 ones that leave the document, send its data or play media: `/Launch`,
 `/URI`, `/SubmitForm`, `/ImportData`, `/GoToR`, `/GoToE`, `/Sound`,
 `/Movie`, `/Rendition`, `/RichMediaExecute`; navigation inside it stays),
@@ -979,22 +981,25 @@ place a dictionary sits and at its `/S`, resolving a reference, and at
 nothing more, so in an *action slot* — `/A`, `/PA`, `/NA`, `/OpenAction`,
 every entry of an `/AA`, and an action's `/Next`, one action or an array of
 them — a dictionary whose `/S` names a Table 198 type is an action whatever
-else it carries: an extra `/K` or `/P`, a `/Type /Whatever` or an `/S 9 0 R`
-does not hide it. An object written on its own sits in every slot a reference
-to it does, found by following the slots out from every object before
-anything is cleaned, so an indirect `/AA` dictionary or `/Next` array is
-swept as what it is. Anywhere else a stricter test finds actions in places
-that list does not name — the `/S`, a `/Type` of `/Action` or none, and
-neither `/P` nor `/K`, the keys every structure element has — so a structure
-element role-mapped to `URI` in the structure tree, where nothing runs, is
-not mistaken for one. A value that is an action by the test its place calls
-for, in place or by reference, is removed wherever it sits. Arrays lose
-elements in two kinds of place only, an array in an action slot and a page's
-`/Annots`: a name tree's `/Names` is positional, and taking an element out
-elsewhere could shift every key onto the wrong value. A `/Link` whose `/A` goes and which has no `/Dest`
+else it carries: an extra `/K` or `/P`, a `/Type /Whatever` or an `/S 9 0
+R` does not hide it. An object written on its own sits in every slot a
+reference to it does, found by following the slots out from every object
+before anything is cleaned, so an indirect `/AA` dictionary or `/Next`
+array is swept as what it is, and a reference to an object that is itself a
+reference is followed to the end
+(`what_a_reference_to_a_reference_leads_to_is_taken_out`). Anywhere else a
+stricter test finds actions in places that list does not name — the `/S`, a
+`/Type` of `/Action` or none, and neither `/P` nor `/K`, the keys every
+structure element has — so a structure element role-mapped to `URI` in the
+structure tree, where nothing runs, is not mistaken for one. A value that
+is an action by the test its place calls for, in place or by reference, is
+removed wherever it sits. Arrays lose elements in two kinds of place only,
+an array in an action slot and a page's `/Annots`: a name tree's `/Names`
+is positional, and taking an element out elsewhere could shift every key
+onto the wrong value. A `/Link` whose `/A` goes and which has no `/Dest`
 goes with it, out of `/Annots` — a link to nowhere is a hot spot the strict
-validator refuses (12.5.6.5) — while a widget whose `/A` goes stays, because
-it is a field first.
+validator refuses (12.5.6.5) — while a widget whose `/A` goes stays,
+because it is a field first.
 
 **What is deleted is decided on the document as it will be.** An entry
 removed is a reference removed; an object only removed entries reached is
@@ -5922,6 +5927,12 @@ no file is written (`what_cannot_be_told_is_refused`).
   an indirect action with an odd `/Type` whose `/Next` is an indirect array,
   all taken out by `Sanitise::ALL` with `script_summary` empty after, beside
   a structure element role-mapped to `URI` that stays;
+  `what_a_reference_to_a_reference_leads_to_is_taken_out` — the same where
+  the document's names and form, a page's annotations and events, and an
+  action and its `/S` are each behind a reference to a reference;
+  `the_scripts_of_artworks_and_rich_media_go_with_the_scripts` — an artwork's
+  `/OnInstantiate` and an activation's `/Scripts`, which the other three
+  switches leave, and a `/Scripts` elsewhere that stays;
   `an_imported_page_keeps_its_content_when_its_link_goes` — the content and
   font of a page `import_page` added survive sanitising its link, and both
   saves draw what the source drew; and
