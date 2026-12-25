@@ -32,7 +32,7 @@ rows. Form JavaScript has its own tier, next.
 | --- | --- | --- | --- | --- | --- |
 | AN-08.1 | build | XFDF export of every markup subtype: appearance data, popups, replies, states, rich text, ink and attachments, through the XML crate's writer, from the `AnnotationData` that an FDF file is written of, all of them or what changed since a base revision. | `crates/tinker-pdf/src/form_data/annotations.rs`, `crates/tinker-pdf/tests/annotation_exchange.rs`, `docs/features/forms.md` | `annotation_exchange.rs` `xfdf_export_holds_every_entry`: each subtype's export, read by the test as XML, holds every entry ISO 19444-1 names for it. | AN-06, H-102 |
 | AN-08.2 | build | XFDF import, retiring `FormDataWarning::NotRead` for annotations: the file read into an `AnnotationData`, which `import_annotations` puts into a document as it does an FDF file's, with its page map. | `crates/tinker-pdf/src/form_data/annotations.rs`, `crates/tinker-pdf/tests/annotation_exchange.rs` | `export_then_import_reproduces_every_dictionary`: for each subtype, export then import reproduces its annotation dictionary. | AN-08.1 |
-| AN-08.5 | build | `tpdf annots export` and `import`. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | CLI tests exchange a generated set between two documents and the annotations match. | — |
+| AN-08.5b | build | `tpdf annots export` and `import` of XFDF files, which are told from FDF by the name of the one to be written and by what is in the one to be read. | `tools/tpdf/src/annots.rs` | CLI tests exchange a generated set between two documents through an XFDF file and the annotations match. | AN-08.2 |
 
 ## AN-11a — 3D assets
 

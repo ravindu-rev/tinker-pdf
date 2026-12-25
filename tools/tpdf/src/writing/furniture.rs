@@ -26,7 +26,8 @@ use tinker_pdf::watermark::{
 use tinker_pdf::{Artwork, Date, Document, StampPlacement};
 
 use super::{
-    check, needs_out, only_input, open_input, pages, plural, rewrite, save_to, takes, within,
+    are_one, check, needs_out, only_input, open_input, pages, plural, rewrite, save_to, takes,
+    within,
 };
 use crate::{Options, BUNDLED};
 
@@ -584,8 +585,7 @@ fn each_into<'a>(dir: &str, files: &'a [String]) -> Result<Vec<(&'a str, String)
                 "{path}: another of the files is named {name}, and both would be written to {out}"
             ));
         }
-        let real = |path: &str| std::fs::canonicalize(path).ok();
-        if real(path).is_some_and(|path| Some(path) == real(&out)) {
+        if are_one(path, &out) {
             return Err(format!(
                 "{path} is in {dir} itself, and would be written over"
             ));

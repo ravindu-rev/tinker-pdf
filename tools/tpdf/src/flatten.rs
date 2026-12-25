@@ -129,7 +129,7 @@ fn why(why: WhyKept) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::annots::list_lines;
     use crate::writing::tests::{fixture, held, objects, parse, reopen, scratch, write};
@@ -156,7 +156,7 @@ mod tests {
     }
 
     /// What `editor` is as the facade saves it for these commands.
-    fn saved(editor: &mut DocumentEditor) -> Vec<u8> {
+    pub(crate) fn saved(editor: &mut DocumentEditor) -> Vec<u8> {
         let write = WriteOptions {
             mode: WriteMode::Rewrite,
             garbage_collect: true,
@@ -170,7 +170,7 @@ mod tests {
     }
 
     /// The pixels of each page of `doc`, on a screen and in a print.
-    fn looks(doc: &Document) -> Vec<Vec<u8>> {
+    pub(crate) fn looks(doc: &Document) -> Vec<Vec<u8>> {
         let mut drawn = Vec::new();
         for usage in [Usage::View, Usage::Print] {
             let options = RenderOptions {

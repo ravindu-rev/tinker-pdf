@@ -4959,7 +4959,25 @@ with no flag that says which, for a number the page does not have or one without
 its page where there are several, for a subtype that neither ISO 32000 nor the
 file has, and for a form's widget that is asked for by its number or its subtype,
 which it otherwise leaves and counts (`remove_refuses_what_it_cannot_tell`,
-`the_widgets_of_a_form_are_left`). `annots flatten`, `forms flatten` and `bake`
+`the_widgets_of_a_form_are_left`). `annots export` is `form_data::export_annotations`
+of every annotation, or of those that the same flags name, written as the FDF file
+that it makes, and with `--since N` of those that are not as revision N has them.
+`annots import` is `form_data::import_annotations` of such a file into a document,
+where `--replace` is `KnownAnnotations::Replace` and `--page-map 3:1,5-7:2` says that
+page 3 of the data is page 1 of the document and pages 5 to 7 are 2 to 4
+([forms](forms.md), *Exchanging annotations*;
+`one_copy_is_given_what_another_is_marked_up_with`,
+`the_pages_of_the_data_are_mapped`). Each says how many went, how many stayed behind of
+each subtype that no FDF file has, any other that did with why, and which go without
+something that they had (`what_does_not_go_along_is_told`). What is gone since the
+revision, which the file cannot say, `export` prints with the `annots remove` that takes
+it out of an older copy: that, and the file imported with `--replace`, make of it what the
+newer one is (`an_older_copy_is_brought_up_to_date`). With nothing written `export` refuses
+an annotation that is asked for by its number or its subtype and may not be in such a file,
+and `import` a map to a page that the document does not have, or of one page twice
+(`the_exchange_refuses_what_it_cannot_do`). What `export` writes of an encrypted document
+is not encrypted (`the_annotations_of_an_encrypted_document_are_exported`).
+`annots flatten`, `forms flatten` and `bake`
 (`tools/tpdf/src/flatten.rs`) are `flatten` of the pages asked for: of every
 annotation but a form's widgets, of those, and of both. `--usage
 all|print|screen` is the policy's `usage` and `--covering` its `covering`, and
@@ -5006,7 +5024,7 @@ rewrite and takes `--font-policy subset|keep`, defaulting to the facade's
 subset, or to the preset's under `optimise`, and printing the report above, a
 program left whole named with its reason; the image policy is there too, off unless asked
 ([writing](writing.md)), but with `redact`, which codes nothing anew. `split`, `outline-text`,
-`recolour`, `trim --area`, `redact`, `annots remove`,
+`recolour`, `trim --area`, `redact`, `annots import`, `annots remove`,
 `attachments remove`, `forms fill`, `forms reset` and the three that flatten set
 `garbage_collect`, the option that the documentation of what each calls pairs with it, and
 `merge`, `convert --insert`, `collate` of two files and `forms fill --join`

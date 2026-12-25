@@ -26,10 +26,10 @@ use tinker_pdf::{
     Document, DocumentEditor, LayerConfiguration, LayerNode, LayerUsage, ObjRef, OptionalGroup,
 };
 
-use crate::annots::{self, each, is_asked, is_given, named};
+use crate::annots::{self, is_given, Picked};
 use crate::writing::{
     check, needs_out, only_input, open_input, plural, rewrite, save_options, save_to, takes,
-    write_pages, write_saved,
+    write_saved,
 };
 use crate::Options;
 
@@ -285,13 +285,7 @@ pub(crate) fn add(options: &Options) -> Result<Vec<String>, String> {
     let mut editor = doc.editor();
     let inputs = [(path, doc.is_encrypted())];
     check(&editor, &rewrite(), &inputs, "adding a layer to it")?;
-    let picked = match annots::PICKED.iter().any(|flag| is_given(options, flag)) {
-        true => {
-            let of = write_pages(options, doc.page_count(), path)?;
-            annotations(options, path, &editor, &of)?
-        }
-        false => Vec::new(),
-    };
+    let picked = annots::picked(options, path, &editor)?.unwrap_or_default();
 
     let layer = editor.add_layer(name, visible, &usage);
     let how = match (visible, usage.print) {
@@ -302,7 +296,7 @@ pub(crate) fn add(options: &Options) -> Result<Vec<String>, String> {
     };
     let mut lines = vec![format!("  {path}: the layer {name:?}, {how}")];
     let mut within = 0usize;
-    for (page, at, named) in picked {
+    for Picked { page, at, named } in picked {
         let annotation = annotate::reference_of(&mut editor, page, at);
         match annotation.is_some_and(|it| editor.set_layer_of(it, Some(layer))) {
             true => {
@@ -318,35 +312,6 @@ pub(crate) fn add(options: &Options) -> Result<Vec<String>, String> {
     }
     lines.extend(save_to(options, &mut editor, out, rewrite())?);
     Ok(lines)
-}
-
-/// The annotations of the pages `of` that the flags name, each by its page, its place there and
-/// what a line calls it.
-fn annotations(
-    options: &Options,
-    path: &str,
-    editor: &DocumentEditor,
-    of: &[u32],
-) -> Result<Vec<(u32, usize, String)>, String> {
-    annots::numbers_are_of_one(options, path, of, editor.page_count())?;
-    let mut picked = Vec::new();
-    let mut unseen = options.subtypes.clone().unwrap_or_default();
-    for &page in of {
-        let read = |first| {
-            annotate::on_page_from(editor, page, first)
-                .ok_or_else(|| format!("{path}: page {} could not be read", page + 1))
-        };
-        let listed = each(read, |at, annotation| {
-            unseen.retain(|name| name != annotation.kind.as_name());
-            if is_asked(options, at, annotation) {
-                picked.push((page, at, named(page, at, annotation)));
-            }
-            Ok(())
-        })?;
-        annots::numbers_are_there(options, page, listed).map_err(|e| format!("{path}: {e}"))?;
-    }
-    annots::subtypes_are_known(path, &unseen)?;
-    Ok(picked)
 }
 
 /// `tpdf layers set <file.pdf> [--show LAYERS]... [--hide LAYERS]... [--configuration N] --out

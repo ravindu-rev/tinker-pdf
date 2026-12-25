@@ -102,6 +102,9 @@ usage:
   tpdf metadata get <file.pdf> --xmp [--password P]
   tpdf annots list <file.pdf>... [--page N | --pages LIST]
                           [--number LIST] [--subtype LIST] [--password P]
+  tpdf annots export <file.pdf> --out FILE [--page N | --pages LIST]
+                          [--number LIST] [--subtype LIST] [--since N]
+                          [--password P]
   tpdf attachments list <file.pdf>... [--name NAME | --page N | --pages LIST]
                           [--number LIST] [--password P]
   tpdf attachments extract <file.pdf> --out DIR [--folders]
@@ -236,6 +239,8 @@ takes the image flags too):
                            [--line-art covered|touched|none] [--leave LIST]
                            [--flatten [--dpi D] [--fonts PATH]
                            [--metric-matching on|off]]
+  tpdf annots import <file.pdf> <data.fdf> --out FILE [--page-map LIST]
+                           [--replace]
   tpdf annots remove <file.pdf> --out FILE [--page N | --pages LIST]
                            [--number LIST] [--subtype LIST] [--all]
   tpdf annots flatten <file.pdf> --out FILE [--page N | --pages LIST]
@@ -554,7 +559,8 @@ writing options:
                that of layers add what the layer is called
   --replace    with attachments add, the file takes the place of the one of
                its name, whose type and description it has where no flag gives
-               it others
+               it others; with annots import, an annotation takes the place of
+               the one that is the same on its page, which else stays
   --folders    with attachments extract, each file of a portfolio in a
                directory for every folder that it is in
   --stamp FILE, --stamp-page N, --under
@@ -579,6 +585,15 @@ writing options:
                with attachments and media, --number is whose files they
                are of; with layers add, the annotations that are put in the
                layer, which are none where no flag names any
+  --since N    with annots export, only the annotations that are new since
+               revision N of the file, as `revisions` counts them, or that are
+               not what they were in it. Those that are gone are printed
+  --page-map LIST
+               with annots import, which pages of the file those of the data
+               are, for a file that has them in another order or not all of
+               them: `3:1`, page 3 of the data is page 1 of the file; `5-7:2`,
+               pages 5 to 7 are 2 to 4; `9-last:5`, page 9 is 5, and so on to
+               the last. What is on any other page of the data is left out
   --usage all|print|screen
                with annots flatten, forms flatten and bake, the annotations
                that are seen on a screen or in a print (the default), only
@@ -935,6 +950,18 @@ comment, the subordinates of a group's first and each one's pop-up window.
 What only they referred to is not written either. A form's widget is its
 field's and stays: asked for by its number or its subtype it is refused, and
 otherwise left and counted.
+
+`annots export` writes the annotations of a file, or those its flags name, as an
+FDF file, each with all it has: its look, its window, the file it attaches. `annots
+import` puts those of such a file into another copy of the document, each on its
+page. One that is there already is not put there a second time: it stays as it is,
+or with `--replace` is made the one of the data. An FDF file may have no link, no
+widget and no movie: asked for by its number or its subtype such a one is refused,
+and otherwise left and counted. With `--since` the data has what became of the
+annotations since a revision. That one is gone it cannot say, so this is printed,
+with the `annots remove` that takes it out of an older copy; after that `annots
+import --replace` makes the rest what they are now. The data of an encrypted file
+is not encrypted.
 
 `annots flatten` writes the file with its annotations made a part of what its
 pages draw, so that nobody can move one, hide one or open one any more; `forms
@@ -1321,6 +1348,7 @@ fn main() -> ExitCode {
         "images" => run(&options, images::images),
         "outline" => run(&options, outline),
         "annots list" => run(&options, annots::list),
+        "annots export" => writing::print(&options, annots::export(&options)),
         "attachments list" => run(&options, attachments::list),
         "attachments extract" => writing::print(&options, attachments::extract(&options)),
         "forms list" => forms::list(&options),
@@ -1360,6 +1388,7 @@ fn main() -> ExitCode {
         "trim" => writing::print(&options, writing::trim(&options)),
         "optimise" => writing::print(&options, writing::optimise(&options)),
         "redact" => writing::print(&options, redact::redact(&options)),
+        "annots import" => writing::print(&options, annots::import(&options)),
         "annots remove" => writing::print(&options, annots::remove(&options)),
         "annots flatten" => writing::print(&options, flatten::annotations(&options)),
         "forms fill" => writing::print(&options, forms::fill(&options)),
@@ -1388,7 +1417,7 @@ fn main() -> ExitCode {
 
 /// The commands whose second word says what is done, each with those words.
 const FAMILIES: [(&str, &[&str]); 8] = [
-    ("annots", &["list", "remove", "flatten"]),
+    ("annots", &["list", "export", "import", "remove", "flatten"]),
     ("attachments", &["list", "add", "remove", "extract"]),
     ("bookmarks", &["get", "set"]),
     (
@@ -1566,7 +1595,8 @@ struct Options {
     /// under; and for `layers add` what the layer is called.
     name: Option<String>,
     /// `--replace`, for `attachments add`: in the place of the file that is
-    /// filed under the name.
+    /// filed under the name; and for `annots import`, of the annotation that is
+    /// the same.
     replace: bool,
     /// `--mime TYPE`, for `attach`: the embedded file stream's `/Subtype`.
     mime: Option<String>,
@@ -1652,6 +1682,8 @@ struct Options {
     forms: forms::Forms,
     /// The flags of `layers`: which are shown, and in which configuration.
     layers: layers::Flags,
+    /// The flags of `annots export` and `annots import` that no other command has.
+    annots: annots::Flags,
     /// `--files`, with `images --out`: each image written as the file the
     /// facade hands back (`Page::image_files`) rather than its samples;
     /// `--out` alone writes the samples.
@@ -1871,6 +1903,7 @@ impl Options {
             redaction: redact::Redaction::default(),
             forms: forms::Forms::default(),
             layers: layers::Flags::default(),
+            annots: annots::Flags::default(),
             as_files: false,
             given: Vec::new(),
             extract: None,
@@ -2400,6 +2433,7 @@ impl Options {
                         || options.assembly.take(arg, &mut value)?
                         || options.saving.take(arg, &mut value)?
                         || options.layers.take(arg, &mut value)?
+                        || options.annots.take(arg, &mut value)?
                         || options.settings.take(command, arg, &mut value)?
                         || options.forms.take(arg, &mut value)?;
                     if !known {
@@ -7983,7 +8017,8 @@ mod tests {
             let given = args(given);
             assert_eq!(command(&given), Ok((name.to_string(), &args(rest)[..])));
         }
-        let how = "annots is followed by what it does: list or remove or flatten";
+        let how = "annots is followed by what it does: \
+                   list or export or import or remove or flatten";
         for given in [&["annots"][..], &["annots", "a.pdf"], &["annots", "--all"]] {
             assert_eq!(command(&args(given)), Err(how.to_string()), "{given:?}");
         }

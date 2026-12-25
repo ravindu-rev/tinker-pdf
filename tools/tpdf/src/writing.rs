@@ -1038,7 +1038,7 @@ pub(crate) fn repair(options: &Options) -> Result<Vec<String>, String> {
 }
 
 /// The first [`REPAIRS_LISTED`] of `things`, a line each, and how many more there are.
-fn listed<T: std::fmt::Display>(things: &[T]) -> Vec<String> {
+pub(crate) fn listed<T: std::fmt::Display>(things: &[T]) -> Vec<String> {
     let first = things.iter().take(REPAIRS_LISTED);
     let mut lines: Vec<String> = first.map(|thing| format!("    {thing}")).collect();
     if let Some(more) = things
@@ -1652,6 +1652,12 @@ pub(crate) fn needs_out<'a>(
         .out
         .as_deref()
         .ok_or_else(|| format!("{command} needs --out {what}"))
+}
+
+/// Whether the two paths lead to one file, which is there.
+pub(crate) fn are_one(path: &str, other: &str) -> bool {
+    let real = |path: &str| std::fs::canonicalize(path).ok();
+    real(path).is_some_and(|path| Some(path) == real(other))
 }
 
 /// The one file a command that rewrites a single document was given.

@@ -1246,14 +1246,15 @@ so the caps are properties of inputs, not of machines.
 
 - **`tpdf`** (`tools/tpdf`): the CLI over the facade. Its read commands are
   `info`, `text`, `grep`, `render`, `fields`, `fonts`, `images`, `outline`,
-  `bookmarks get`, `labels get`, `metadata get`, `annots list`, `attachments list`,
-  `attachments extract`, `forms list`, `forms detect`, `forms export`, `layers list`,
-  `media list`, `media extract`, `objects`, `revisions`, `compare`, `check` and `probe`,
+  `bookmarks get`, `labels get`, `metadata get`, `annots list`, `annots export`,
+  `attachments list`, `attachments extract`, `forms list`, `forms detect`, `forms export`,
+  `layers list`, `media list`, `media extract`, `objects`, `revisions`, `compare`, `check`
+  and `probe`,
   and its write commands `create`, `merge`, `convert`, `split`, `collate`, `rotate`,
   `encrypt`, `decrypt`, `attach`, `stamp`, `overlay`, `impose`, `sanitise`, `clean`,
   `linearize`, `repair`, `outline-text`, `recolour`, `trim`, `optimise`, `redact`,
-  `header-footer`, `bates`, `watermark`, `annots remove`, `annots flatten`,
-  `forms fill`, `forms reset`, `forms flatten`, `bake`, `attachments add`,
+  `header-footer`, `bates`, `watermark`, `annots import`, `annots remove`,
+  `annots flatten`, `forms fill`, `forms reset`, `forms flatten`, `bake`, `attachments add`,
   `attachments remove`, `layers add`, `layers set`, `layers choose`, `bookmarks set`,
   `labels set`, `metadata set` and `barcode`.
   `check --strict` runs the validator and exits by its verdict; `probe` is what the
@@ -1285,6 +1286,8 @@ so the caps are properties of inputs, not of machines.
   `optimise` those of a save by each preset, with what each flag puts in the place of a
   preset's, `redact` those of its redaction in each mode, of rectangles, of what a search
   finds and of marks, and of a page left as one image, with what went and what was left,
+  `annots export` the file of the facade's export and `annots import` those of its import of
+  it, a copy of a document then saying and looking what the one that is marked up does,
   `annots flatten`, `forms flatten` and `bake` those of its flattening, each with what
   stays and why, `forms fill` those of its filling, a copy, a row at a time and all rows
   in one document, `forms reset` those of its reset, `forms detect --out` those of a flat

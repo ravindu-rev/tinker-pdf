@@ -584,6 +584,9 @@ One file may have both: `AnnotationData::to_fdf_with(&fields)` writes the annota
 values of a `FormData`, which `read_fdf` reads, naming `/Annots` as what it does not, while
 `read_fdf_annotations` reads those (`one_file_has_fields_and_annotations`).
 
+`tpdf annots export` and `tpdf annots import` are the two on the command line
+([editing](editing.md), *From the command line*).
+
 **Filling by the batch** (`tinker_pdf::form_batch`). A `FormTable` has a column
 for a field, by its fully qualified name, and a row for each copy of the form
 there is to be. `from_csv` reads comma-separated values as RFC 4180 has them, the
@@ -1391,6 +1394,17 @@ every object that it reaches: a page is to be the page that it was, and a layer 
 name. Each type of action that names something of its document is held to what a file says in the
 place of that. A file with everything that none may have is held to what gets in of it and what is
 told of the rest, and one whose every value is an object of its own to the same as it is without.
+The file is put onto the pages of a document that has them in another order, by maps of all of them,
+of some and of none, and each page is held to the one that the map has for it.
+
+What became of a document since a revision is held in two ways: the file has just those annotations
+that say something else, an entry or anything that they reach, and the revision that is rid of what
+is gone and is given the file has the annotations of the document. Each object of the document is
+made another in its turn; annotations come, go, and become others by name, kind and user; pages go
+and change places; and three that have no name say every combination of the same and of something
+else before and after, whichever of them answers another. What is not saved is held to what it is
+once it is saved. The tests of `tools/tpdf/src/annots.rs` exchange by its two commands what the
+constructors of `Annotation` make and what `testdata/annotations.pdf` has.
 `hostile_input.rs`'s `mutated_form_data_never_panics` holds every seed of the `form_data` target,
 and those of annotations damaged, to what the target asks of a file: written and read again it has
 the same bytes, it gets into a document once, and what is taken out of that changes nothing in
