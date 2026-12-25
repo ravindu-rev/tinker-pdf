@@ -1,5 +1,5 @@
-//! The encoders held to the published indexes (`docs/design/layout-text.md`,
-//! *Encodings*; ROADMAP row FT-19).
+//! The encoders and the multi-byte decoders held to the published indexes
+//! (`docs/design/layout-text.md`, *Encodings*).
 //!
 //! Each vendored `index-*.txt` is read here, by the test, from the file the
 //! WHATWG publishes — not from the tables `build.rs` compiled from it, which
@@ -11,7 +11,8 @@
 //! unencodable. A multi-byte one (§10 to §13) gives an ASCII code point its
 //! own byte, any other the bytes its pointer makes by that encoding's
 //! arithmetic, the pointer the one §5 says the encoder takes, with the code
-//! points the encoder names itself.
+//! points the encoder names itself. Its decoder goes from two bytes to the
+//! pointer they are, and to the code point the index has there.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -392,5 +393,162 @@ fn every_multi_byte_index_encodes_as_published() {
     for code in only {
         let c = char::from_u32(code).expect("an index maps scalar values");
         assert!(!MultiByte::EucJp.holds(c), "U+{code:04X}");
+    }
+}
+
+/// **Every multi-byte index decodes as published.** For each of the five
+/// multi-byte encodings that decode, every byte past ASCII by itself and before
+/// every other byte, against the standard's decoder over the index read here:
+/// the code point of the pointer the two make, a byte that is a character by
+/// itself, and otherwise a U+FFFD, after which an ASCII byte is itself. So every
+/// row of each index is read, as the code point it has.
+#[test]
+fn every_multi_byte_index_decodes_as_published() {
+    let code = |code: u32| char::from_u32(code).expect("an index maps scalar values");
+    let rows = |name: &str, count| -> BTreeMap<u32, char> {
+        let rows = multi_byte_rows(name, count).into_iter();
+        rows.map(|(pointer, of)| (pointer, code(of))).collect()
+    };
+    let gb18030 = rows("gb18030", 23_940);
+    let big5 = rows("big5", 18_590);
+    let jis0208 = rows("jis0208", 7_724);
+    let euc_kr = rows("euc-kr", 17_048);
+    for (encoding, index) in [
+        (MultiByte::Gbk, &gb18030),
+        (MultiByte::Gb18030, &gb18030),
+        (MultiByte::Big5, &big5),
+        (MultiByte::ShiftJis, &jis0208),
+        (MultiByte::EucKr, &euc_kr),
+    ] {
+        let is_gb = matches!(encoding, MultiByte::Gbk | MultiByte::Gb18030);
+        let mut read = std::collections::BTreeSet::new();
+        for lead in 0x80..=0xFFu8 {
+            let first = u32::from(lead);
+            // What the byte is by itself, and whether it begins two bytes.
+            let (alone, is_lead) = match encoding {
+                MultiByte::ShiftJis => match first {
+                    0x80 => (Some('\u{80}'), false),
+                    0xA1..=0xDF => (Some(code(0xFF61 - 0xA1 + first)), false),
+                    _ => (None, matches!(first, 0x81..=0x9F | 0xE0..=0xFC)),
+                },
+                _ if is_gb && first == 0x80 => (Some('\u{20AC}'), false),
+                _ => (None, matches!(first, 0x81..=0xFE)),
+            };
+            let one = alone.unwrap_or('\u{FFFD}').to_string();
+            let errors = usize::from(alone.is_none());
+            assert_eq!(encoding.decode(&[lead]), Some((one.clone(), errors)));
+
+            for trail in 0..=0xFFu8 {
+                let bytes = [lead, trail];
+                let second = u32::from(trail);
+                // Four bytes of gb18030 begin so.
+                if is_gb && is_lead && trail.is_ascii_digit() {
+                    continue;
+                }
+                let pointer = is_lead.then(|| match encoding {
+                    MultiByte::Big5 => {
+                        let offset = if second < 0x7F { 0x40 } else { 0x62 };
+                        matches!(second, 0x40..=0x7E | 0xA1..=0xFE)
+                            .then(|| (first - 0x81) * 157 + second - offset)
+                    }
+                    MultiByte::EucKr => {
+                        matches!(second, 0x41..=0xFE).then(|| (first - 0x81) * 190 + second - 0x41)
+                    }
+                    MultiByte::ShiftJis => {
+                        let offset = if second < 0x7F { 0x40 } else { 0x41 };
+                        let lead_offset = if first < 0xA0 { 0x81 } else { 0xC1 };
+                        matches!(second, 0x40..=0x7E | 0x80..=0xFC)
+                            .then(|| (first - lead_offset) * 188 + second - offset)
+                    }
+                    _ => {
+                        let offset = if second < 0x7F { 0x40 } else { 0x41 };
+                        matches!(second, 0x40..=0x7E | 0x80..=0xFE)
+                            .then(|| (first - 0x81) * 190 + second - offset)
+                    }
+                });
+                let pointer = pointer.flatten();
+                let two = match (encoding, pointer) {
+                    (MultiByte::Big5, Some(1133)) => Some("\u{CA}\u{304}".to_owned()),
+                    (MultiByte::Big5, Some(1135)) => Some("\u{CA}\u{30C}".to_owned()),
+                    (MultiByte::Big5, Some(1164)) => Some("\u{EA}\u{304}".to_owned()),
+                    (MultiByte::Big5, Some(1166)) => Some("\u{EA}\u{30C}".to_owned()),
+                    (MultiByte::ShiftJis, Some(pointer @ 8836..=10_715)) => {
+                        Some(code(0xE000 - 8836 + pointer).to_string())
+                    }
+                    (_, pointer) => pointer
+                        .and_then(|pointer| index.get(&pointer))
+                        .map(ToString::to_string),
+                };
+                if let (Some(pointer), Some(_)) = (pointer, &two) {
+                    read.insert(pointer);
+                }
+                let want = match two {
+                    Some(two) => (two, 0),
+                    None if is_lead && !trail.is_ascii() => ("\u{FFFD}".to_owned(), 1),
+                    // The two by themselves.
+                    None => {
+                        let (after, more) = encoding.decode(&[trail]).expect("it decodes");
+                        (format!("{one}{after}"), errors + more)
+                    }
+                };
+                assert_eq!(
+                    encoding.decode(&bytes),
+                    Some(want),
+                    "{encoding:?} {bytes:X?}"
+                );
+            }
+        }
+        // The rows of index jis0208 past where two bytes of Shift_JIS reach are
+        // EUC-JP's alone; every other index is read whole.
+        let last = if encoding == MultiByte::ShiftJis {
+            8835
+        } else {
+            u32::MAX
+        };
+        for pointer in index.keys().filter(|pointer| **pointer <= last) {
+            assert!(read.contains(pointer), "{encoding:?}: pointer {pointer}");
+        }
+    }
+}
+
+/// **gb18030's four bytes decode as its ranges are published**: every pointer of
+/// plane 0, and in the planes past it the ends of each and one in a thousand,
+/// against §5's *index gb18030 ranges code point* over the file read here.
+#[test]
+fn every_range_of_gb18030_decodes_as_published() {
+    let ranges = multi_byte_rows("gb18030-ranges", 207);
+    let planes = (0..=0x10u32).flat_map(|plane| {
+        let start = 189_000 + (plane << 16);
+        [start - 1, start]
+    });
+    let past = planes.chain((188_990..1_237_700).step_by(997));
+    for pointer in (0..39_430u32).chain(past) {
+        let byte = |value: u32| u8::try_from(value).expect("a byte");
+        let bytes = [
+            byte(pointer / 12_600 + 0x81),
+            byte(pointer / 1_260 % 10 + 0x30),
+            byte(pointer / 10 % 126 + 0x81),
+            byte(pointer % 10 + 0x30),
+        ];
+        let is_none = matches!(pointer, 39_420..=188_999) || pointer > 1_237_575;
+        let want = (!is_none).then(|| {
+            let row = ranges.iter().rev().find(|(start, _)| *start <= pointer);
+            let &(start, code) = row.expect("a range starts at pointer 0");
+            let code = if pointer == 7457 {
+                0xE7C7
+            } else {
+                code + pointer - start
+            };
+            char::from_u32(code).expect("a range maps scalar values")
+        });
+        let read = (want.unwrap_or('\u{FFFD}').to_string(), usize::from(is_none));
+        for encoding in [MultiByte::Gbk, MultiByte::Gb18030] {
+            let decoded = encoding.decode(&bytes);
+            assert_eq!(
+                decoded.as_ref(),
+                Some(&read),
+                "{encoding:?}: pointer {pointer}"
+            );
+        }
     }
 }

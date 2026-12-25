@@ -1,11 +1,12 @@
 //! The WHATWG Encoding Standard's labels, its single-byte decoders and
-//! encoders, and its multi-byte encoders.
+//! encoders, its multi-byte encoders, and five of its multi-byte decoders.
 //!
-//! Four jobs, all of them tables: which encoding a label names (§4.2's *get
+//! Five jobs, all of them tables: which encoding a label names (§4.2's *get
 //! an encoding*), what each byte of a single-byte encoding is (§9's *single-
 //! byte decoder* over the encoding's index), which byte a character is in
-//! one (§9's *single-byte encoder*, the same index read backwards), and which
-//! bytes one is in a multi-byte encoding (§10 to §13's encoders over theirs).
+//! one (§9's *single-byte encoder*, the same index read backwards), which
+//! bytes one is in a multi-byte encoding (§10 to §13's encoders over theirs),
+//! and which character some bytes of one are (the same sections' decoders).
 //! The tables are vendored verbatim from `whatwg/encoding` under
 //! `data/encoding-indexes` and compiled by `build.rs`; nothing under `data/`
 //! is opened at run time.
@@ -18,14 +19,15 @@
 //! C1 control ISO 8859-1 puts there. A reader that took the label at its word
 //! would set every such byte as an invisible control.
 //!
-//! **Only the single-byte encodings decode.** The multi-byte ones — GBK,
-//! gb18030, Big5, EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR — are labels this
-//! module recognises and a caller is told it does not decode
-//! ([`Label::Unsupported`], whose name [`MultiByte::named`] reads): it writes
-//! them ([`MultiByte::encode`]), which layout text asks for, and reads none.
+//! **A document is read in a single-byte encoding, or in a Unicode one.** The
+//! multi-byte ones — GBK, gb18030, Big5, EUC-JP, ISO-2022-JP, Shift_JIS,
+//! EUC-KR — are labels this module recognises and answers
+//! [`Label::Unsupported`], whose name [`MultiByte::named`] reads. It writes all
+//! seven ([`MultiByte::encode`]), which layout text asks for, and has the
+//! decoders of five ([`MultiByte::decode`]), which form data is read by.
 //!
-//! Decoding cannot expand: one byte in is one `char` out, three bytes of UTF-8
-//! at most, and an unmapped byte is U+FFFD — the standard's own *replacement*
+//! Decoding cannot expand: a byte in is one `char` out at most, three bytes of
+//! UTF-8, and bytes that are none are U+FFFD — the standard's own *replacement*
 //! error mode — counted so the caller can say how many there were.
 //!
 //! **Encoding goes by the standard's own choice of pointer.** An index may map
@@ -209,10 +211,10 @@ impl SingleByte {
 /// variant reaches — `single_byte_tables_cover_every_variant` holds that.
 static EMPTY: [u16; 128] = [0; 128];
 
-/// One of the Encoding Standard's multi-byte encodings, which this crate
-/// writes and does not read: [`lookup`] answers its labels
-/// [`Label::Unsupported`] with the name [`MultiByte::name`] gives, and
-/// [`MultiByte::encode`] is the standard's encoder for it.
+/// One of the Encoding Standard's multi-byte encodings: [`lookup`] answers its
+/// labels [`Label::Unsupported`] with the name [`MultiByte::name`] gives,
+/// [`MultiByte::encode`] is the standard's encoder for it, and
+/// [`MultiByte::decode`] its decoder, of all but EUC-JP and ISO-2022-JP.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum MultiByte {
@@ -298,6 +300,121 @@ impl MultiByte {
             out.extend_from_slice(Iso2022Set::Ascii.escape());
         }
         (out, lacked)
+    }
+
+    /// `bytes` as text, by the standard's decoder for this encoding (§10 to
+    /// §13), and how many errors it has in them: bytes that are no character,
+    /// or the first ones of one that ends too early, each of which is read as
+    /// U+FFFD. An ASCII byte is itself wherever it does not complete a
+    /// character.
+    ///
+    /// GBK is read as gb18030 is, which has all of it and more. `None` for
+    /// EUC-JP and ISO-2022-JP, which nothing here reads.
+    #[must_use]
+    pub fn decode(self, bytes: &[u8]) -> Option<(String, usize)> {
+        if matches!(self, MultiByte::EucJp | MultiByte::Iso2022Jp) {
+            return None;
+        }
+        let mut out = String::with_capacity(bytes.len());
+        let mut errors = 0;
+        let mut rest = bytes;
+        while let Some(&first) = rest.first() {
+            let taken = if first.is_ascii() {
+                out.push(char::from(first));
+                1
+            } else if let Some(pair) = self.pair(rest) {
+                out.extend(pair);
+                2
+            } else {
+                let (code, taken) = self.read(first, rest);
+                out.push(code.and_then(char::from_u32).unwrap_or_else(|| {
+                    errors += 1;
+                    '\u{FFFD}'
+                }));
+                taken
+            };
+            rest = rest.get(taken..).unwrap_or(&[]);
+        }
+        Some((out, errors))
+    }
+
+    /// The two characters that `bytes` begin with where the two bytes they are in
+    /// are both of them: a letter and the mark over it, which Big5 has and
+    /// Unicode has no one character for (§11.1).
+    fn pair(self, bytes: &[u8]) -> Option<[char; 2]> {
+        match (self, bytes) {
+            (MultiByte::Big5, [0x88, 0x62, ..]) => Some(['\u{CA}', '\u{304}']),
+            (MultiByte::Big5, [0x88, 0x64, ..]) => Some(['\u{CA}', '\u{30C}']),
+            (MultiByte::Big5, [0x88, 0xA3, ..]) => Some(['\u{EA}', '\u{304}']),
+            (MultiByte::Big5, [0x88, 0xA5, ..]) => Some(['\u{EA}', '\u{30C}']),
+            _ => None,
+        }
+    }
+
+    /// The code point that `bytes`, which begin with `lead`, past ASCII, begin
+    /// with, and how many of them it is; `None` for an error, and how many bytes
+    /// that is: an ASCII one that follows is read by itself.
+    fn read(self, lead: u8, bytes: &[u8]) -> (Option<u32>, usize) {
+        let is_gb = matches!(self, MultiByte::Gbk | MultiByte::Gb18030);
+        let is_lead = match (self, lead) {
+            (MultiByte::Gbk | MultiByte::Gb18030, 0x80) => return (Some(0x20AC), 1),
+            (MultiByte::ShiftJis, 0x80) => return (Some(0x80), 1),
+            (MultiByte::ShiftJis, 0xA1..=0xDF) => {
+                return (Some(0xFF61 + u32::from(lead - 0xA1)), 1);
+            }
+            (MultiByte::ShiftJis, _) => matches!(lead, 0x81..=0x9F | 0xE0..=0xFC),
+            _ => matches!(lead, 0x81..=0xFE),
+        };
+        let trail = match bytes.get(1) {
+            Some(&trail) if is_lead => trail,
+            _ => return (None, 1),
+        };
+        if is_gb && trail.is_ascii_digit() {
+            return match (bytes.get(2), bytes.get(3)) {
+                (Some(&third @ 0x81..=0xFE), Some(&fourth @ b'0'..=b'9')) => {
+                    (gb18030_of([lead, trail, third, fourth]), 4)
+                }
+                (None, _) | (Some(0x81..=0xFE), None) => (None, bytes.len()),
+                // The digit and what is after it are read again.
+                _ => (None, 1),
+            };
+        }
+        let code = self.pointer(lead, trail).and_then(|pointer| match self {
+            // The user's own, which Shift_JIS has private use characters for.
+            MultiByte::ShiftJis if (8836..=10_715).contains(&pointer) => {
+                Some(0xE000 - 8836 + u32::from(pointer))
+            }
+            MultiByte::ShiftJis => JIS0208.code(pointer),
+            MultiByte::Big5 => BIG5.code(pointer),
+            MultiByte::EucKr => EUC_KR.code(pointer),
+            _ => GB18030.code(pointer),
+        });
+        let taken = if code.is_none() && trail.is_ascii() {
+            1
+        } else {
+            2
+        };
+        (code, taken)
+    }
+
+    /// The pointer that a lead byte and the byte after it are in this encoding's
+    /// index: the arithmetic [`MultiByte::written`] writes a pointer by, read
+    /// backwards. `None` for a byte that is none a character ends in.
+    fn pointer(self, lead: u8, trail: u8) -> Option<u16> {
+        let (first, row, start) = match (self, trail) {
+            (MultiByte::Gbk | MultiByte::Gb18030, 0x40..=0x7E) => (0x81, 190, 0x40),
+            (MultiByte::Gbk | MultiByte::Gb18030, 0x80..=0xFE) => (0x81, 190, 0x41),
+            (MultiByte::Big5, 0x40..=0x7E) => (0x81, 157, 0x40),
+            (MultiByte::Big5, 0xA1..=0xFE) => (0x81, 157, 0x62),
+            (MultiByte::EucKr, 0x41..=0xFE) => (0x81, 190, 0x41),
+            (MultiByte::ShiftJis, 0x40..=0x7E) if lead < 0xA0 => (0x81, 188, 0x40),
+            (MultiByte::ShiftJis, 0x40..=0x7E) => (0xC1, 188, 0x40),
+            (MultiByte::ShiftJis, 0x80..=0xFC) if lead < 0xA0 => (0x81, 188, 0x41),
+            (MultiByte::ShiftJis, 0x80..=0xFC) => (0xC1, 188, 0x41),
+            _ => return None,
+        };
+        let lead = u16::from(lead.checked_sub(first)?);
+        Some(lead * row + u16::from(trail.checked_sub(start)?))
     }
 
     /// `code`'s bytes in this encoding, or `None` where it lacks it: §10 to
@@ -440,6 +557,16 @@ struct Index {
 }
 
 impl Index {
+    /// The code point `pointer` maps to: the low sixteen bits of it in the plane
+    /// that has the pointer among those of such a code point.
+    fn code(&self, pointer: u16) -> Option<u32> {
+        let low = *self.codes.get(usize::from(pointer))?;
+        let low = u32::from(low);
+        let planes = [0, 0x2_0000].into_iter();
+        let mut codes = planes.map(|plane| plane + low);
+        codes.find(|code| *code != 0 && self.pointers(*code).contains(&pointer))
+    }
+
     /// The pointers that map to `code`, the first first.
     fn pointers(&self, code: u32) -> &'static [u16] {
         let (plane, order) = if code < 0x1_0000 {
@@ -534,6 +661,25 @@ fn gb18030_four(code: u32) -> Option<Written> {
     ]))
 }
 
+/// The code point that four bytes of gb18030 are, [`gb18030_four`] read
+/// backwards (§5's *index gb18030 ranges code point*); `None` for a pointer
+/// between the ranges of plane 0 and the planes past it, or past them.
+fn gb18030_of([first, second, third, fourth]: [u8; 4]) -> Option<u32> {
+    let digit = |byte: u8, offset: u8| byte.checked_sub(offset).map(u32::from);
+    let pointer = ((digit(first, 0x81)? * 10 + digit(second, 0x30)?) * 126 + digit(third, 0x81)?)
+        * 10
+        + digit(fourth, 0x30)?;
+    if matches!(pointer, 39_420..=188_999) || pointer > 1_237_575 {
+        return None;
+    }
+    if pointer == 7457 {
+        return Some(0xE7C7);
+    }
+    let past = GB18030_RANGES.partition_point(|&(start, _)| start <= pointer);
+    let (start, code) = GB18030_RANGES.get(past.checked_sub(1)?)?;
+    Some(code + (pointer - start))
+}
+
 /// What a label names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -546,8 +692,8 @@ pub enum Label {
     Utf16BigEndian,
     /// A single-byte encoding, which [`SingleByte::decode`] reads.
     SingleByte(SingleByte),
-    /// An encoding the standard defines and this crate does not decode, by the
-    /// standard's name for it: one of the multi-byte encodings,
+    /// An encoding the standard defines and this crate reads no document in, by
+    /// the standard's name for it: one of the multi-byte encodings,
     /// `replacement`, or `x-user-defined`.
     Unsupported(&'static str),
 }
@@ -711,7 +857,75 @@ mod tests {
                 multi.name()
             );
             assert_eq!(multi.encode(""), (Vec::new(), 0), "{}", multi.name());
+            // Read back, but for what it lacks.
+            let is_read = !matches!(multi, MultiByte::EucJp | MultiByte::Iso2022Jp);
+            let lacks = |c: char| if multi.holds(c) { c } else { '?' };
+            let back = is_read.then(|| (text.chars().map(lacks).collect(), 0));
+            assert_eq!(multi.decode(bytes), back, "{}", multi.name());
             assert!(multi.holds('?') && multi.holds('\n') && !multi.holds('\u{E5E5}'));
+        }
+    }
+
+    /// Bytes that are no character are one U+FFFD each time the standard's decoder
+    /// has an error: a byte that begins none, a lead byte with nothing after it or
+    /// with a byte that ends no character, of which an ASCII one is itself, and four
+    /// bytes of gb18030 that end too early or are past Unicode. Two bytes of Big5 are
+    /// two characters.
+    #[test]
+    fn what_is_no_character_is_a_replacement() {
+        for (multi, bytes, text, errors) in [
+            (MultiByte::Gbk, &b"a\xFFb\xBA"[..], "a\u{FFFD}b\u{FFFD}", 2),
+            // A lead byte before a quotation mark, and before a byte of no character.
+            (
+                MultiByte::Gbk,
+                b"\xBA\"x\xBA\xFFy",
+                "\u{FFFD}\"x\u{FFFD}y",
+                2,
+            ),
+            // The digit after a lead byte is read again where no four bytes are.
+            (MultiByte::Gb18030, b"\x810x", "\u{FFFD}0x", 1),
+            (
+                MultiByte::Gb18030,
+                b"\x810\x81\xFFx",
+                "\u{FFFD}0\u{FFFD}x",
+                2,
+            ),
+            (MultiByte::Gb18030, b"\x810", "\u{FFFD}", 1),
+            (MultiByte::Gb18030, b"\x810\x81", "\u{FFFD}", 1),
+            (MultiByte::Gb18030, b"\x810\x810", "\u{80}", 0),
+            (MultiByte::Gb18030, b"\xE32\x9A5", "\u{10FFFF}", 0),
+            (MultiByte::Gb18030, b"\xE32\x9A6", "\u{FFFD}", 1),
+            (MultiByte::Gb18030, b"\x841\xA50", "\u{FFFD}", 1),
+            (
+                MultiByte::Big5,
+                b"\x88\x62\x88\xA5\x80",
+                "\u{CA}\u{304}\u{EA}\u{30C}\u{FFFD}",
+                1,
+            ),
+            (MultiByte::Big5, b"\x81\x40\x81\x90", "\u{FFFD}@\u{FFFD}", 2),
+            (
+                MultiByte::EucKr,
+                b"\x81A\xC7\x20\xC7",
+                "\u{AC02}\u{FFFD} \u{FFFD}",
+                2,
+            ),
+            (
+                MultiByte::ShiftJis,
+                b"\x80\xA0\xF0\x40\xFD\x81",
+                "\u{80}\u{FFFD}\u{E000}\u{FFFD}\u{FFFD}",
+                3,
+            ),
+        ] {
+            let read = multi.decode(bytes);
+            assert_eq!(
+                read,
+                Some((text.to_owned(), errors)),
+                "{} {bytes:X?}",
+                multi.name()
+            );
+        }
+        for multi in [MultiByte::EucJp, MultiByte::Iso2022Jp] {
+            assert_eq!(multi.decode(b"a"), None, "{}", multi.name());
         }
     }
 

@@ -348,15 +348,20 @@ several, and none for an empty list. FDF (12.7.7) is read by the same object
 reader every PDF is: the `/FDF` dictionary's `/Fields` tree, `/T` partial names
 joined as 12.7.3.2 joins them, `/V` as a text string, a name, an array of either
 or a file specification, whose path a field for a file has for its value, and
-`/F`; `/Kids` is walked with a visited set holding every field, every `/Kids`
-array and every link of a reference chain to either — so a `/Kids` array two
-fields share, or one whose entries name it as their own `/Kids`, is walked once
-and the second parent named as a `TreeCut` — and the field tree's own depth
-bound. What both readers hand back is held to one budget, `MAX_FORM_DATA_BYTES`
-(64 MiB of names, values and warnings), charged before each copy is made,
-because a copy is where a small file becomes a large allocation: a field's name
-is copied into every warning met inside it, and one indirect `/T` or `/V` into
-every field beneath or beside it. A file that asks for more is refused whole,
+`/F`. A name or a value that is a string is in the encoding that the file's
+`/Encoding` names, unless it begins with the mark of a Unicode one: any that
+Table 243 lists, `Shift_JIS`, `BigFive`, `GBK`, `UHC`, `utf_8` and `utf_16`, or
+that the Encoding Standard has a label for and `tinker_pdf_xml::encoding`
+decodes (`the_strings_of_a_file_are_in_the_encoding_it_names`). `/Kids` is
+walked with a visited set holding every field, every `/Kids` array and every
+link of a reference chain to either — so a `/Kids` array two fields share, or
+one whose entries name it as their own `/Kids`, is walked once and the second
+parent named as a `TreeCut` — and the field tree's own depth bound. What both
+readers hand back is held to one budget, `MAX_FORM_DATA_BYTES` (64 MiB of names,
+values and warnings), charged before each copy is made, because a copy is where
+a small file becomes a large allocation: a field's name is copied into every
+warning met inside it, and one indirect `/T` or `/V` into every field beneath or
+beside it. A file that asks for more is refused whole,
 `FormDataError::TooLarge`, since part of a form's data imports as a different
 form. An entry whose qualified name is empty — no `/T` or `name`, or an empty
 one, and no named ancestor — is not read but named (`FormDataWarning::Unnamed`),
@@ -1097,7 +1102,7 @@ let bytes = editor.save(&WriteOptions::default());
 | Drawing the rich text of a comb, or of a field whose `/DA` names a font that writes columns | `WarningKind::RichText` with `RichTextFault::Unset` against the field, and its value is drawn | a comb has a cell for each character and a column none for lines, and XHTML is laid out in lines | 12.7.4.3 |
 | Creating a list box that starts with an option it does not have, or with several where it takes one | `AddFieldError::SelectionUnusable` | a value that names no option reads back as one that was never chosen | — |
 | A button export value that is empty, `Off`, repeated, or not a name | `AddFieldError::ExportUnusable` | 12.7.4.2.3 reserves `Off`, and two buttons answering to one state are one button | — |
-| XFDF beyond the commonly documented core, its annotations among it, and FDF beyond `/Fields`, `/F` and the annotations that have a reader of their own — page templates, JavaScript, appearances, flags, rich text | `FormDataWarning::NotRead`, naming the key or element and the field | ISO 19444-1 was not available to this build, and a skipped construct would read as one that was not there | — |
+| XFDF beyond the commonly documented core, its annotations among it, and FDF beyond `/Fields`, `/F`, `/Encoding` and the annotations that have a reader of their own — page templates, JavaScript, appearances, flags, rich text | `FormDataWarning::NotRead`, naming the key or element and the field | ISO 19444-1 was not available to this build, and a skipped construct would read as one that was not there | — |
 | A link, a movie, a widget, a printer's mark, a screen, a trap network, a projection or rich media in an FDF file, taken out of a document or read | `AnnotationRefusal::Subtype`, in `ExportedAnnotations::left` or `AnnotationData::refused` | Table 243 has an FDF file hold none of the first six, and does not list the other two | 12.7.7.3.1 |
 | An annotation of an FDF file that says no page, or one that the document does not have | `AnnotationRefusal::NoPage`, `NoSuchPage` | what it is about is on no page that is known | 12.7.7.3.4 |
 | A document's annotations taken out, or a file's put in, while the document is locked | `FormDataError::Locked`, nothing written | what they say is encrypted | — |

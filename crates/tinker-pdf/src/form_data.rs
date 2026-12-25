@@ -22,8 +22,8 @@
 //!
 //! # What is read, and what is named rather than read
 //!
-//! FDF: the `/FDF` dictionary's `/Fields` and `/F`. A field's `/V` as a text
-//! string, a name (a button's state), an array of either (a multiple
+//! FDF: the `/FDF` dictionary's `/Fields`, `/F` and `/Encoding`. A field's `/V`
+//! as a text string, a name (a button's state), an array of either (a multiple
 //! selection) or a file specification (the path that a field for a file has).
 //! What an FDF may also carry — `/Annots`, `/Pages` templates,
 //! `/JavaScript`, a field's `/AP`, `/Ff`, `/SetFf`, `/Opt` and rich-text
@@ -66,6 +66,7 @@
 //! holds one name however deep it goes.
 
 mod annotations;
+mod encoding;
 mod fdf;
 
 use std::borrow::Cow;
@@ -87,6 +88,8 @@ use tinker_pdf_cos::{
 pub(crate) use fdf::{write_names, Beside};
 pub(crate) use tinker_pdf_cos::write::write_name;
 use tinker_pdf_xml::{Event, Limits, Source};
+
+use encoding::Encoding;
 
 /// The XFDF namespace, which an `<xfdf>` element normally declares.
 pub const XFDF_NAMESPACE: &str = "http://ns.adobe.com/xfdf/";
@@ -403,8 +406,11 @@ pub fn read_fdf(bytes: &[u8]) -> Result<FormData, FormDataError> {
     let mut answer = Answer::new();
     let fields_key = doc.intern(b"Fields");
     let source_key = doc.intern(b"F");
+    let encoding = Encoding::of(&doc, fdf);
+    let encoding_key = encoding.map(|_| doc.intern(b"Encoding"));
+    answer.encoding = encoding.unwrap_or_default();
     for (key, _) in fdf.iter() {
-        if *key != fields_key && *key != source_key {
+        if *key != fields_key && *key != source_key && Some(*key) != encoding_key {
             answer.not_read(name_text(&doc, *key), "")?;
         }
     }
@@ -582,6 +588,8 @@ fn extend(name: &mut String, partial: &str) {
 struct Answer {
     data: FormData,
     left: usize,
+    /// What the strings of an FDF file are in.
+    encoding: Encoding,
 }
 
 impl Answer {
@@ -589,6 +597,7 @@ impl Answer {
         Answer {
             data: FormData::default(),
             left: MAX_FORM_DATA_BYTES,
+            encoding: Encoding::default(),
         }
     }
 
@@ -1059,7 +1068,7 @@ fn read_fdf_field(
     if let Some(title) = dict.get(doc.intern(b"T")) {
         let own = held(doc, title)
             .as_string()
-            .map(|s| decode_text_string(&s.bytes));
+            .map(|s| answer.encoding.text(&s.bytes));
         if let Some(own) = own {
             // An inline /T is read once, because the walk reads its field
             // once; an indirect one may be every field's /T, and is paid for
@@ -1139,9 +1148,10 @@ fn read_value(
     let Some(value) = value else {
         return Ok(FieldValue::None);
     };
+    let encoding = answer.encoding;
     Ok(match &*held(doc, value) {
         Object::String(text) => {
-            let text = decode_text_string(&text.bytes);
+            let text = encoding.text(&text.bytes);
             answer.charge(text.len())?;
             FieldValue::Text(text)
         }
@@ -1154,7 +1164,7 @@ fn read_value(
             let mut values = Vec::new();
             for item in items {
                 let text = match &*held(doc, item) {
-                    Object::String(text) => decode_text_string(&text.bytes),
+                    Object::String(text) => encoding.text(&text.bytes),
                     Object::Name(name) => name_text(doc, *name),
                     _ => continue,
                 };
