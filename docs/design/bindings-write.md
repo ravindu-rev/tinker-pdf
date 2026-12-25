@@ -16,7 +16,8 @@ about that: the facade grows the closure-free equivalents first, and every
 binding stays a 1:1 projection with no logic of its own. *The read half*,
 below, states how the facade's read-only items cross — lists, borrowed data,
 values with arms, warnings — and the recipient callback public-key opening
-needs, for every step of SU-12 to apply.
+needs; *The rest of the surface* states the rules for everything else, and the
+generator that applies them all, for every step of SU-12 to use.
 
 ## Scope
 
@@ -258,11 +259,11 @@ own.
 
 - **Laziness across the boundary.** An iterator crosses collected; nothing on
   a surface holds a document's internals open between calls.
-- **Counted work** (`Stats`), and the other shapes these rules do not cover
-  (values a host builds, handles whose methods change them, closures, sources
-  and items naming types the facade does not export): SU-12.25 states their
-  rules and SU-12.26 sorts the converters' parts, for the steps of SU-12 that
-  owe them.
+- **Counted work** (`Stats`), and the other shapes these rules do not cover:
+  values a host builds, handles whose methods change them, closures, sources
+  and items naming types the facade does not export. *The rest of the surface*
+  states their rules; which rule each of the converters' parts takes is
+  SU-12.26's.
 - **Warnings and progress during an operation**: SU-21's callbacks (ruling
   20). A value's own warnings cross with it, as below.
 - **Typed exceptions per status**: SU-14.1's, over the statuses these rules
@@ -270,32 +271,32 @@ own.
 
 ### Lists and trees
 
-- **The C ABI hands back a list handle**, on the `TpdfSignatures` pattern: the
-  call fills an opaque handle holding the engine's own copy of the value, so
-  the list outlives the document it was read from; `tpdf_<items>_count` gives
-  its length and one accessor a field reads entry `i`
-  (`tpdf_<item>_<field>(list, i, out)`); `tpdf_<items>_free` releases it and
-  accepts null. An index past the end is the family's own status where it has
-  one (`NoSuchSignature`) and `BadArgument` otherwise, never a null on `Ok`.
+- **On the C ABI a list is a value** (*Values*, below): the engine's own copy,
+  so it outlives the document it was read from, with its length, its entries by
+  their index and one `tpdf_value_free` for the whole. An index past the end is
+  null. The lists with handles of their own — signatures and verdicts, the
+  outline, a page's links, attachments, page labels, warnings, defects — are
+  read by an accessor a field (`tpdf_<item>_<field>(list, i, out)`), where an
+  index past the end is the family's own status (`NoSuchSignature`) or
+  `BadArgument`, never a null on `Ok`.
 - **An iterator crosses collected**, in the facade's order and under the
   facade's bound where it has one (`MAX_*`): the list is what the facade's
   iterator yields, taken once at the call.
-- **A tree crosses as its nodes in pre-order**, each with its parent's index
-  (the root's is `UINT32_MAX`) and its depth, so the structure tree, the
-  structured text and an outline cross as one list, and a host rebuilds the
-  tree in one pass.
-- **Python and JavaScript hand back the language's own list** of frozen
-  objects, each built at the call with every field the facade's value has:
-  PyO3 classes with `get_all`, wasm-bindgen classes with getters.
+- **A tree crosses as the facade holds it.** One nested in its own type is a
+  record with the list of its children; one held in a table of nodes (the
+  structure tree, a tree of HTML) is a live object with the facade's own calls,
+  and its nodes cross in pre-order where the facade hands out a list of them.
+- **Python and JavaScript hand back the language's own list** of read-only
+  objects, each built at the call with every field the facade's value has.
 
 ### Borrowed data
 
-- **On the C ABI a borrow lives as long as its handle**, the
-  `tpdf_bitmap_data` rule: a pointer into a list's storage with its length,
-  valid until the list is freed, never caller-freed. Text the facade lends is
+- **On the C ABI a borrow lives as long as its handle or its value**, the
+  `tpdf_bitmap_data` rule: a pointer into its storage with its length, valid
+  until it is freed, never caller-freed. Text that is a call's whole answer is
   handed back as a fresh UTF-8 string freed with `tpdf_string_free`, a null
-  on `Ok` meaning the field is absent; bytes, which may hold a zero, always
-  cross with their length.
+  on `Ok` meaning the field is absent, and bytes as a `TpdfBuffer`; bytes,
+  which may hold a zero, always cross with their length.
 - **Python copies into `bytes`**, or hands a `memoryview` over an object it
   owns; **JavaScript always copies** into a `Uint8Array` — wasm memory growth
   detaches a view across any engine call, the refusal table's wasm
@@ -306,17 +307,15 @@ own.
 - **A C-like enum crosses as its number**, append-only and pinned by a test,
   as `TpdfStatus` is; a caller-supplied one is an `int` checked on entry, as
   every enum a caller hands over is.
-- **An enum whose arms carry payloads crosses as its arm and an accessor a
-  payload field**: `tpdf_<value>_kind` gives the arm's number, and
-  `tpdf_<value>_<arm>_<field>` each of that arm's fields, refusing with
-  `BadArgument` — and a message naming the arm the value is — for another
-  arm's. This is how SU-12's verdict and finding steps carry the payloads the
-  refusal table's "payloads inside a signature enum" row keeps off the C ABI
-  today; that row leaves with the steps that apply this rule.
-- **A verdict is a value with lists inside it**: a handle with the verdict's
-  own fields and, for each list it holds — findings, abstentions, timestamps,
-  gaps — a count and the list's per-index accessors, each entry's arms by the
-  rule above. A finding keeps its rule, its clause, its kind and the object it
+- **An enum whose arms carry payloads crosses as a record**: its arm's number
+  and that arm's fields, read by `tpdf_<value>_kind` and
+  `tpdf_<value>_<arm>_<field>`, a field of another arm answering as an absent
+  one does. This is how SU-12's verdict and finding steps carry the payloads
+  the refusal table's "payloads inside a signature enum" row keeps off the C
+  ABI; that row leaves with the steps that apply this rule.
+- **A verdict is a value with lists inside it**: its own fields and its lists —
+  findings, abstentions, timestamps, gaps — each entry's arms by the rule
+  above. A finding keeps its rule, its clause, its kind and the object it
   names.
 - **Python and JavaScript** give such a value a `kind` — the facade's variant
   name in snake case — and the payload's fields as attributes, `None` or
@@ -324,29 +323,25 @@ own.
 
 ### Warnings
 
-- **A value's warnings cross with it** as a warnings list on the
-  `TpdfWarnings` pattern: for each, its kind's number, the object it names —
-  number and generation, `0 0` for none (ruling 10's provenance) — its message,
-  and its payload by the arm rule. A call handing back a value and warnings
-  puts the warnings on the value's handle (`tpdf_<value>_warnings`), so the two
-  are never read from different calls.
+- **A value's warnings cross with it**, inside it where the facade has them
+  there and beside it in one value where a call hands back both, so the two are
+  never read from different calls: for each, its kind with its payload by the
+  arm rule, the object it names (ruling 10's provenance), and its message.
 - **Python and JavaScript** give the value a `warnings` attribute, a list of
   warning objects with `kind`, the object and the message.
 
 ### Read-side options and errors
 
-- **An options struct crosses as a `#[repr(C)]` struct whose first field is
-  its size in bytes**, filled with the facade's defaults by
-  `tpdf_<options>_init`; the engine reads the fields the size covers and takes
-  the facade's defaults for the rest, so a field the facade appends to its
-  `#[non_exhaustive]` options breaks no caller built against the older header.
-  Python takes keyword arguments defaulting to the facade's values, and
-  JavaScript an options class whose constructor holds them, as
-  `PdfWriteOptions` does.
+- **An options struct is a value the host builds** (*Values a host builds*,
+  below): made with the facade's defaults, its fields set after, and a field
+  the facade appends to its `#[non_exhaustive]` options left at its default by
+  a caller that does not know it. Python takes keyword arguments and
+  JavaScript an object whose missing fields are the defaults.
+  `TpdfWriteOptions` and `TpdfCommandBudgets` are structs of their own.
 - **An error crosses as a status and `tpdf_last_error_message`**: a family of
   typed errors appends its arms to `TpdfStatus` once, each keeping its number,
   and the error's own sentence is the message; Python raises and JavaScript
-  throws with it.
+  throws with it. *Errors*, below, adds the error itself as a value.
 
 ### Retained objects
 
@@ -401,36 +396,420 @@ not hold the key for.
   trampoline, **Ruby** a `Fiddle::Closure`, and **Java** an upcall stub in an
   arena closed after the call.
 
-### Which steps follow
+### Risks
 
-Each applies the rules above to its area, and its owed rows leave
-`features/bindings.md` when it lands:
+| Risk | Mitigation |
+| --- | --- |
+| A list copies a large value — a page's images with their samples | The copy is the value the facade hands back, so no surface holds more than the facade's caller would; it is freed whole, and Python and JavaScript hold it once |
+| A payload's reader asked for another arm reads garbage | It answers as an absent field does; the arm numbers are pinned as the statuses are |
+| An options struct grows and breaks a caller built against the older header | A record with fewer fields leaves the rest at the facade's defaults |
+| A host's recipient fails and the failure reads as "not mine" | That is the facade's own contract for `unseal`; the host keeps its error, and the engine's `NoMatchingRecipient` says no envelope was answered |
+| A host calls back into the engine from inside `unseal`, or from another thread | The machinery's rules forbid both, as the streaming vtable's thread-safety rule is stated; each binding's callback runs on the calling thread and is released when the call returns |
+| The unsealed key outlives its use | It is a secret operand: copied in, used to derive the file key, and zeroised (ruling 20) |
 
-| Step | What it projects | The rules it applies |
+## The rest of the surface
+
+*For [ROADMAP](../ROADMAP.md) row SU-12.* The facade has some thousands of
+public items, and each crosses to seven surfaces: the C ABI, the four
+wrappers over it, Python and JavaScript. Nearly all of them have a shape a
+rule can carry — numbers, texts, bytes, lists, records, enums, errors, and
+objects with calls on them. This section states those rules and the generator
+that applies them, so that a shape is written once, as a rule, and not once an
+item and a surface. What no rule carries is written by hand and named here.
+
+### Scope
+
+- **Values**: data, which crosses whole in both directions.
+- **Live objects**: what has state of its own, or calls that change it.
+- **Counted work**, **closures**, **byte sources**, **constants**, and what
+  the C ABI carries under another name.
+- **Items whose signature names a type the facade does not export.**
+- **The generator** (`cargo xtask bindings-project`), its spec, its ledger
+  and its checks.
+- **Parity scripts** written once for every surface.
+
+### Non-goals
+
+- **A second engine surface.** Nothing here gives a surface an item, a
+  default or an order the facade does not have (ruling 11).
+- **A foreign generator.** The generator is this repository's own, in
+  `xtask`, and what it writes is committed, as the C header is: `cargo build`
+  runs nothing outside rustc, and a Go or a C caller needs the files in the
+  tree.
+- **Replacing what crosses by hand.** The calls written by hand keep their
+  names and shapes, and the generator writes beside them.
+
+### The projection is generated
+
+`cargo xtask bindings-project` reads the facade's public items as
+`cargo xtask bindings-coverage` does, from their sources, and with each its
+signature, its fields or arms, its derives and its doc comment. It gives every
+type one of the shapes below, writes each surface's part, and writes nothing a
+rule does not decide.
+
+**The spec**, `bindings/projection.spec`, is what a person writes. It gives
+each area its step, its items and the names of its files, and it states only
+what the sources do not say: a name where two types of the facade share one,
+how a type with private fields is taken apart and put together, the calls
+written by hand, and an item left out with its reason. An item the spec leaves
+to a rule that cannot carry it stops the generator with the item's name and
+the part of its signature no rule has.
+
+**The ledger**, `bindings/projection.ledger`, is what must not move: the
+number of every arm and of every status, and the place of every field in its
+record. The generator appends to it and never renumbers, so a facade enum that
+gains an arm in its middle, or a struct that sorts its fields anew, changes no
+number a caller was compiled against. An arm or a field that leaves the facade
+leaves its number unused.
+
+**What it writes** is committed, begins by saying that it is generated, and
+stands in files of its own beside those written by hand:
+
+| Surface | Files |
+| --- | --- |
+| values | `crates/tinker-pdf-values/src/projected/`, a module an area: each type taken apart and put together |
+| C ABI | `crates/tinker-pdf-ffi/src/projected/`, from which cbindgen writes `tinker_pdf.h`, and `include/tinker_pdf_values.h`, the typed readers |
+| .NET | `bindings/dotnet/Projected/` |
+| Go | `bindings/go/projected_<area>.go` |
+| Java | `bindings/java/src/…/tinkerpdf/`, a file a public type |
+| Ruby | `bindings/ruby/lib/tinker_pdf/` |
+| Python | `bindings/python/src/projected/` |
+| JavaScript | `bindings/js/src/projected/` |
+
+**Its checks.** `cargo xtask check` generates everything again in memory and
+fails on a file that differs, and `bindings-coverage` reads what is committed,
+as it reads what is written by hand: it takes nothing from the generator, so
+an item the generator lost is an item a surface lacks.
+
+### Values
+
+A facade type is a **value** when it is data and nothing else: an enum, or a
+struct whose fields are all public. A value crosses whole, as a copy, once: no
+call is made for a field, nothing is borrowed from a document, and a list of a
+thousand records is one crossing. A type that is one number behind calls
+(`Permissions`, the flag sets) is a value of that number, which the spec says
+how to read and to make.
+
+**A value is a tree of nodes**: nothing, a boolean, a signed or an unsigned
+64-bit integer, a double, text, bytes, a list, a record, or a live object. The
+rules are the facade's own types, one by one:
+
+| In the facade | Crosses as |
+| --- | --- |
+| `bool`, an integer, a float | a boolean, an integer of its sign, a double |
+| `char` | its code point, unsigned |
+| `String`, `&str`; `Vec<u8>`, `&[u8]`, an array of bytes | text; bytes |
+| `Name` (7.3.5) | its bytes: a name's number is its own document's |
+| `Option<T>` | nothing, or `T` |
+| `Vec<T>`, a slice, an array, an iterator, a set | a list, in the facade's order |
+| a tuple, a `Range` | a list of its parts |
+| a map | a list of pairs, in the facade's order |
+| `Duration` | nanoseconds, unsigned |
+| an enum without payloads | its arm's number, unsigned |
+| an enum with payloads | a record: its arm's number and that arm's fields |
+| a struct | a record: its fields, in the ledger's order |
+| `Box`, `Arc`, `Cow`, a reference | what it holds |
+| a live object | the object, which the host takes out of the value and then owns |
+
+**A record grows at its end.** One with fewer fields than the engine knows
+leaves the rest at the facade's defaults, and one with more is refused, so a
+field the facade gains breaks no caller built before it.
+
+**On the C ABI** a value is a `TpdfValue`: `tpdf_value_kind`,
+`tpdf_value_count`, `tpdf_value_at`, `tpdf_value_arm` and one call a kind of
+node read it, `tpdf_value_new_*` and `tpdf_value_push` build one, and
+`tpdf_value_free` releases it whole. What is read out of it — an entry, a text
+with its length, bytes with theirs — is borrowed until then. Each type has a C
+type of its own that is a value under its name (`TpdfRect`), so a declaration
+says what it takes and gives, and `tinker_pdf_values.h` reads and builds each
+by inline functions: `tpdf_rect_x0(rect)`, `tpdf_clause_kind(clause)`, a field
+of another arm answering as an absent one does. They are not exports, so a
+field costs the library nothing.
+
+**In one block.** `tpdf_value_encode` hands a value over as one buffer, and
+`tpdf_value_decode` makes one of such a buffer, which is how the four wrappers
+move values: one crossing each way, whatever is in them. A block is one node,
+its tag a byte and every number after it little-endian:
+
+| Tag | Node | After the tag |
+| ---: | --- | --- |
+| 0 | nothing | |
+| 1, 2 | false, true | |
+| 3, 4 | a signed, an unsigned integer | 8 bytes |
+| 5 | a double | 8 bytes, IEEE 754 |
+| 6, 7 | text in UTF-8, bytes | its length, 8 bytes; what it says |
+| 8 | a list | its length, 8 bytes; its nodes |
+| 9 | a record | its arm, 2 bytes; how many fields, 2 bytes; the fields |
+| 10 | a live object | its place among the value's objects, 4 bytes |
+
+A block is decoded as untrusted bytes are (ruling 1): a length past its end, a
+tag not in the table, text that is not UTF-8, or nodes nested deeper than
+`MAX_VALUE_DEPTH` are `BadArgument` with where.
+
+**On each surface** a value is the language's own data, made at the call:
+
+| Surface | A struct | An enum with payloads | An enum without |
+| --- | --- | --- | --- |
+| .NET | a `sealed record` | an `abstract record`, a sealed one an arm inside it | an `enum` |
+| Go | a struct | an interface, a struct an arm | an integer type and its constants |
+| Java | a `record` | a `sealed interface`, a record an arm inside it | an `enum` |
+| Ruby | a `Struct` with keywords | a module, a `Struct` an arm inside it | a module of constants |
+| Python | a class of read-only attributes, compared and shown by them | the same, with `kind` | the arm's name, in snake case |
+| JavaScript | an object, with a TypeScript interface | the same, with `kind` | the arm's name, in snake case |
+
+**A method of a value** is a call on it: the wrapper hands the value over with
+the call and takes the answer back, and nothing is kept between. A method that
+changes one (`Annotation::move_by`) hands back the value it became, beside its
+answer.
+
+### Values a host builds
+
+A value built by the host — a `Rect`, a `Dict`, a `SearchOptions` — is made of
+the language's own data and **copied by the call that takes it**, so the host
+frees or drops its own whenever it likes.
+
+- **A struct with every field public** is made of all of them; one the facade
+  has a default for starts there: `tpdf_<type>_default` on the C ABI,
+  `SearchOptions.Default` in .NET, `DefaultSearchOptions()` in Go,
+  `SearchOptions.defaults()` in Java, `SearchOptions.default` in Ruby, keyword
+  arguments left out in Python, and fields left out of the object in
+  JavaScript. The defaults are the facade's, asked for at the call; no surface
+  has a copy of them.
+- **A struct the facade marks `#[non_exhaustive]` without a default** is made
+  by the facade's own constructors, each a call, and its fields set after.
+- **An enum** is made of an arm and that arm's fields.
+- **A mistake is refused before the facade is called**: a value of another
+  shape than the type is `BadArgument`, naming the argument, the field and
+  what stands there.
+
+### Live objects
+
+What is not data is a **live object**: a struct with private fields, whose
+calls read or change what it holds (`TextIndex`, `Merge`, `GraftMap`,
+`ScriptScope`, `TpdfCos`). It crosses as a handle, as the document, the editor
+and the builder do.
+
+- **The host owns it and frees it**, by `tpdf_<type>_free` on the C ABI, which
+  accepts null; by `Dispose`, `Close` or `close` in a wrapper, whose garbage
+  collector frees one that was forgotten; by dropping it in Python; by `free()`
+  in JavaScript. It may be freed on any thread: a type that could not be is
+  one the C crate does not compile with.
+- **A call that changes it** takes the handle as one that is written, and no
+  two threads may make such a call at once, nor one beside any other call on
+  the same handle: the host keeps them apart, as it keeps two writers of one
+  of its own objects apart. A call that reads may be made from any thread.
+- **A call that consumes it** (`Merge::finish`) leaves the handle spent: a
+  later call on it is `SpentHandle`, naming the call that spent it, and it is
+  freed as any other. Where the facade can clone the type, a consuming call
+  takes a clone, so a chain of `with_…` calls leaves each handle as it was.
+- **Its public fields**, where it has any, are calls that hand back values.
+- **What it hands back is a copy or an object of its own**, never a pointer
+  into it, so no order of freeing is wrong.
+
+**A page is its document and its index.** `Page` borrows its document in Rust.
+On the C ABI each of its calls takes the document and the index
+(`tpdf_page_analysis(doc, index, out)`), and a page past the end is
+`NoSuchPage`. The wrappers, Python and JavaScript have a `Page` that holds the
+two, which `Document::page` and `Document::pages` hand out.
+
+**`Document::cos` is a `TpdfCos`**, which holds a share of the document of its
+own and outlives it; `CosDocument::open`, `open_appended`, `reopen`,
+`at_revision`, and the editor's `document`, `shared_document` and `view` hand
+back the same type.
+
+**`CancelToken`** is the one handle another thread may use while a call holds
+it: a render keeps a share of it, `tpdf_cancel_token_cancel` may be called
+from anywhere at any time, and it may be freed while the render still runs.
+
+### Errors
+
+An error the facade returns crosses three ways at once:
+
+- **as a status**: each arm of each error type has a `TpdfStatus` of its own,
+  appended by the ledger, so a caller can branch on it;
+- **as its sentence**, by `tpdf_last_error_message`;
+- **as a value**, by `tpdf_last_error_value`: the facade's error whole, with
+  what its arm carries.
+
+A wrapper throws its one exception with all three, the value typed; Go
+returns its `Error`; Python raises and JavaScript throws with the value as the
+exception's `error`. An `Err` that is a value of its own, inside a list, stays
+in the list as a record: arm 0 what went right, arm 1 what did not.
+
+### Counted work
+
+`Stats` is a value, so it grows as every record does: a caller reads the
+counters it knows. A counted sibling (`Document::page_counted`) is a call of
+its own beside the door it counts, handing back what the door does and the
+`Stats`. The doors that share one tally between them take a `Work`, a live
+object the host makes, hands to each, and reads as `Stats` at the end.
+
+### Closures
+
+No closure crosses as such. Each item that takes one has an answer here:
+
+- **`DocumentBuilder::add_page`** is `begin_page` and `push_page`.
+- **`DocumentEditor::transaction`** is `checkpoint` and `restore`, with each
+  language's sugar over them.
+- **`DocumentEditor::update_catalog`** is `catalog` and `set_catalog`, the
+  catalog read and written back, which the facade grows first.
+- **`DocumentBuilder::add_content_text`** takes the files a text names beside
+  it, a list of names and bytes, in place of a closure that fetches them.
+- **`Document::render_pages` and `Document::walk_pages`** take a **sink**: a
+  function and a context, called for each page in the facade's order on the
+  calling thread. `walk_pages`' work is a second function, called on the
+  workers under `TpdfSourceVtable`'s thread rule, which hands back a pointer
+  the sink is given. In a wrapper both are the language's own functions; in
+  Python the work holds the GIL, so it gains nothing from a second worker, and
+  in JavaScript and Ruby, which have one thread for the engine to call on, the
+  work runs on the calling thread.
+
+Every callback keeps the rules *The recipient callback* has: it is called
+before the call returns and never after, no unwind crosses it — an exception
+is kept, the walk is ended, and it is raised again when the call returns — and
+it does not call into the document it is walking.
+
+### Byte sources
+
+A `TpdfSource` is a handle an open takes in place of a vtable. The facade's
+own sources make one — `tpdf_slice_source_new` of bytes,
+`tpdf_counting_source_new` and `tpdf_shredded_source_new` of another source —
+and so does a host's `TpdfSourceVtable`, so each wraps any other. A
+`CountingSource` is read while its document lives: the handle and the document
+share it. Go and Python implement one in their own language, under the
+vtable's thread rule; one Ruby implements is refused by its row.
+
+### Constants
+
+A constant is a C function without arguments that hands it back: a number as
+its result, a text or bytes as a pointer that is never freed and a length. It
+is a constant in .NET, Go, Java and Ruby, read from that function, and an
+attribute of the module in Python and JavaScript.
+
+### Carried under another name
+
+What the C ABI carries by hand under a name of its own keeps it, and the
+**Projections** table of [bindings](../features/bindings.md) names it: an enum
+that is an `int` field of a struct (`StateMask`, `MaskKind`, `DeviceSpace`),
+the `TPDF_SCRIPT_*` bits (`ScriptPolicy`), `TpdfDate` (`Date`),
+`TpdfPageBoundary`. The methods of such a type are calls over the carried
+value. Where a value holds one, it stands there as the rules above have it,
+and each wrapper makes its own type of it, so a language has one type for it.
+
+### Types the facade does not export
+
+An item whose signature names a type the facade does not export makes the
+facade export the type first (ruling 11), unless the item is **plumbing**:
+public only so that one engine crate can serve another, or taking state that
+no caller of the facade can build. Plumbing is `#[doc(hidden)]`, as
+`DocumentEditor::record_copy` is, and is no item.
+
+| Area | Exported for a caller | Hidden as plumbing |
 | --- | --- | --- |
-| SU-12.5 | associated files and their readers, page output intents, links | lists; borrowed data |
-| SU-12.6 | the reporting finish and the archival builder | lists; values with arms (`ArchivalRefusal`) |
-| SU-12.7 | editor pages and annotations, `Page::annotation_list` | lists; values with arms (the annotation payloads); warnings |
-| SU-12.9 | `check_save`, `check_decrypt`, the save options | values with arms (`SaveRefusal` with its `Permissions`); options |
-| SU-12.12 | stamping, form XObjects, `Page::images` | lists; borrowed data (the samples) |
-| SU-12.13 | tagged writing's tables, namespaces and identifiers | options; lists |
-| SU-12.14 | a signature's `/Contents`, `/M`, `/ContactInfo`, `/Filter`, warnings and `modifications` | borrowed data; warnings; lists |
-| SU-12.15 | timestamps and validation data | lists; values with arms (`TimestampVerdict`); warnings |
-| SU-12.16 | public-key opening and sealing | the recipient callback |
-| SU-12.18 | the standalone openers | options; errors |
-| SU-12.19 | `to_svg`, `display_list`, recoding | retained objects; warnings; options |
-| SU-12.20 | PDF/A, PDF/UA and PDF/X verdicts | values with arms; lists |
-| SU-12.21 | redaction and search | lists; options |
-| SU-12.22 | the structured-text writers, reading order, tables, font listing | trees; lists; options |
-| SU-12.23 | `render_form`, `render_annotation`, the layer listing, the subset report | errors; lists |
+| the object model | `Reopened`, which `CosDocument::reopen` hands back; `EncryptParams` and its `CryptFilterParams`, which `CosDocument::encrypt_params` does; `StreamData`, which `DocumentEditor::put_stream` takes | `CosDocument::set_decryptor`, `set_decryptor_with_key` and `file_key`, whose key is a secret operand (ruling 20); `filter_chain`, `names_table` and `prefix`, the decoder's and the writer's; `charge_objects_to` and `objects_charged`, the cache's; `warn`, `warn_object` and `warn_once`, which write into the warnings a document hands back; `stream_decoded_noting`, `stream_image_input_noting` and `stream_decoded_unrecorded`, which leave out of them what another reader has noted |
+| the byte sources | nothing: `LadderLevel`, `SourceMiss` and `ByteSource` are the facade's already | nothing |
+| the font seam | nothing: `FontRequest`, `FaceDescription` and the providers are the facade's already | nothing |
+| counted work | `Work`, the tally of `CosDocument::open_counted`, `reopen_counted`, `get_counted`, `stream_decoded_counted` and `stream_image_input_counted`, and of `DocumentEditor::work`, `save_counted`, `stream_bytes_counted` and `view_counted`; it is read as `Stats` by `Work::stats` | the calls by which the engine counts into one: `Work::add`, `decoded`, `png_held` and their like |
+
+Three kinds of item are public in Rust and have nothing to be anywhere else.
+They are **refused by name** in [bindings](../features/bindings.md), not
+hidden, since a Rust caller uses them:
+
+- **a name's number**: `CosDocument::intern` and `name_bytes`,
+  `DocumentEditor::intern`, `Name::id` and `Name::is_preinterned`, since a
+  name crosses as its bytes;
+- **a place to change a value in**: `Dict::values_mut`,
+  `Annotation::callout_mut` and `endings_mut`, `TextPage::blocks_mut`, since
+  a host sets a field and hands the value back;
+- **a size asked for in advance**: `Dict::with_capacity`.
+
+### JavaScript's profile
+
+The projected items of the JavaScript binding stand behind the feature
+`whole-surface`, off by default, a build profile of its own with a footprint
+of its own (ruling 19). wasm-bindgen exports what is compiled in, so every
+item in the default module would bring the code behind it along, the
+validators, the converters and the 3D reader among them, and the default
+profile is the one whose size the release gates. A host that wants the rest of
+the facade builds or loads that profile. Python and the C ABI have no such
+gate and carry everything.
+
+### Parity scripts
+
+A parity script is written once, in `bindings/parity/<name>.parity`, and the
+generator makes a program of it on every surface, the facade's own example
+among them. A script opens committed fixtures, makes calls and writes down
+what they answer:
+
+```text
+let doc = Document.open(@testdata/form-fields.pdf)
+show doc.page_count()
+each page in doc.pages() {
+    show page.media_box()
+}
+```
+
+- **`show`** writes a value in one text form, the same in every language: its
+  nodes as the table above has them, a double by its shortest digits. A
+  script's `READ` hash is the SHA-256 of what it wrote; a script that saves
+  prints `WROTE`, of the bytes.
+- **The facade's leg is the answer.** `cargo xtask bindings-parity` holds each
+  surface to the recorded hash, and the C ABI's leg, a test of
+  `tinker-pdf-ffi`, compares what it wrote with what the facade wrote, line by
+  line, so a difference is named where it is.
+- **Every item is called.** The generator fails on an item of a step that no
+  script of that step calls, so a step's scripts are the tests its row asks
+  for of each surface.
 
 ### Risks
 
 | Risk | Mitigation |
 | --- | --- |
-| A list handle copies a large value — a page's images with their samples | The copy is the value the facade hands back, so no surface holds more than the facade's caller would; the handle frees it, and Python and JavaScript hold it once |
-| A payload accessor asked for another arm reads garbage | It refuses with `BadArgument` naming the arm the value is; the arm numbers are pinned as the statuses are |
-| An options struct grows and breaks a caller built against the older header | Its first field is its size, and the engine reads only what the size covers |
-| A host's recipient fails and the failure reads as "not mine" | That is the facade's own contract for `unseal`; the host keeps its error, and the engine's `NoMatchingRecipient` says no envelope was answered |
-| A host calls back into the engine from inside `unseal`, or from another thread | The machinery's rules forbid both, as the streaming vtable's thread-safety rule is stated; each binding's callback runs on the calling thread and is released when the call returns |
-| The unsealed key outlives its use | It is a secret operand: copied in, used to derive the file key, and zeroised (ruling 20) |
+| A generated mistake is made seven times over | One script a step runs on every surface against the facade's own answer, and an item that no script calls stops the generator |
+| A renumbered enum or a moved field breaks a caller built before | The ledger appends and never renumbers, and the check generates again and compares |
+| The generated files are edited by hand | Each says that it is generated, and `cargo xtask check` fails on one that differs from what the generator writes |
+| A block handed in by a host is malformed | It is decoded as untrusted bytes are: every length held to what is there, the depth capped, a mistake named with its place |
+| A garbage collector frees a handle on another thread | A type that cannot move to another thread does not compile as a live object |
+| A value of a large document is copied | It is the copy the facade's caller would hold, made once: a list of records is one block, not a call a field |
+| The default JavaScript module outgrows its gate | Projected items are in a profile of their own |
+| The generator hides a shape no rule fits | It stops at such an item and names it; the item is given to the spec, by hand, or refused by name |
+
+## Which steps follow
+
+Each applies the rules above to its area, and its owed rows leave
+`features/bindings.md` when it lands. A step's scripts are its tests: each
+prints its recorded hash on every surface in `cargo xtask bindings-parity`.
+
+| Step | What it projects | The rules it applies | Its scripts |
+| --- | --- | --- | --- |
+| SU-12.77 | the generator, over the first values: `Rect`, `Quad`, `BuildInfo` | all of *The projection is generated*, *Values* and *Parity scripts* | `first-values` |
+| SU-12.5 | associated files and their readers, page output intents, links | values; values a host builds | by its row |
+| SU-12.6 | the reporting finish and the archival builder | values; errors (`ArchivalRefusal`); closures (the streamed document's sink) | by its row |
+| SU-12.7 | editor pages and annotations, `Page::annotation_list` | values (the annotation payloads), those a host builds and those a method changes; warnings; errors | by its row |
+| SU-12.9 | `check_save`, `check_decrypt`, the save options | errors (`SaveRefusal` with its `Permissions`); values a host builds | by its row |
+| SU-12.12 | stamping, form XObjects, `Page::images` | values (the samples as bytes); live objects (`Stamps`, `Artwork`) | by its row |
+| SU-12.13 | tagged writing's tables, namespaces and identifiers | values a host builds | by its row |
+| SU-12.14 | a signature's `/Contents`, `/M`, `/ContactInfo`, `/Filter`, warnings and `modifications` | borrowed data; warnings; values | by its row |
+| SU-12.15 | timestamps and validation data | values (`TimestampVerdict`); warnings; a callback on SG-09.4's machinery | by its row |
+| SU-12.16 | public-key opening and sealing | the recipient callback | by its row |
+| SU-12.18 | the standalone openers | values a host builds; errors | by its row |
+| SU-12.19 | `to_svg`, `display_list`, recoding | retained objects; warnings; values a host builds | by its row |
+| SU-12.20 | PDF/A, PDF/UA and PDF/X verdicts | values with arms | by its row |
+| SU-12.21 | redaction and search | values; live objects (`TextIndex`, `DocumentSearch`) | by its row |
+| SU-12.22 | the structured-text writers, reading order, tables, font listing | trees; values; live objects (`TextWriter`, `TableWriter`) | by its row |
+| SU-12.23 | `render_form`, `render_annotation`, the layer listing, the subset report | errors; values | by its row |
+| SU-12.27 | documents, pages and their values | values; live objects (the page); errors; constants; carried under another name | `documents` |
+| SU-12.28 | a warning's kind and the sanitise report's values | values with arms; carried under another name | `warning-kinds`, and `sanitise-report` and `read-surface` unchanged |
+| SU-12.29 | the object model behind `Document::cos` | live objects (`TpdfCos`, `XrefTable`); values (`Object`, `Dict`, `Revision`); errors; types exported and plumbing hidden | `object-model` |
+| SU-12.30 | the editor's object calls | values a host builds; live objects (`GraftMap`); closures (`update_catalog`, `transaction`); errors | `object-edits` |
+| SU-12.31 | byte sources and what a streamed open fetched | byte sources; values; constants | `sources` |
+| SU-12.32 | the font seam | values; live objects (`BundledFonts`) | `font-seam` |
+| SU-12.33 | a document's scripts and the controls that run them | live objects (`ScriptBudget`, `ScriptScope`); carried under another name (`ScriptPolicy`); errors | `scripts` |
+| SU-12.34 | the builder's graphics state and page drawing | carried under another name; values a host builds; live objects (`Path`); closures (`add_page`, `add_content_text`) | `graphics-state` |
+| SU-12.35 | image inputs | values a host builds; live objects (`PictureFile`, `Picture`); errors | `compressed-images` |
+| SU-12.36 | rendering by options | values a host builds; live objects (`CancelToken`, `SoftProof`, `IccDestination`, `Spots`); warnings; errors; constants | `render-options` |
+| SU-12.37 | bitmaps, PNG and a page's analysis | live objects (the bitmap); values; errors | `bitmaps` |
+| SU-12.38 | separations | values; constants | `separations` |
+| SU-12.39 | page walks | closures (a sink and a worker) | `page-walks` |
+| SU-12.40 | counted work | counted work; types exported (`Work`) | `counted` |
+| SU-12.41 | text layers from an OCR engine's output | values; errors; constants | `ocr-layer` |
