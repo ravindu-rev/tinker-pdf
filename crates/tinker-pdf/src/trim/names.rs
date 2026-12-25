@@ -142,16 +142,17 @@ impl Used {
         (holder, stated): (ObjRef, &Object),
         names: Option<Names>,
     ) {
-        let (object, within) = match stated.as_objref() {
+        let (object, within) = match editor.object_named(stated) {
             Some(shared) => (shared, Vec::new()),
             None => (holder, vec![Name::RESOURCES]),
         };
         let resources = Resolve::resolve(editor, stated);
         for category in CATEGORIES.map(|category| editor.intern(category)) {
             let own = resources.as_dict().and_then(|own| own.get(category));
-            let written = match own {
-                Some(Object::Ref(shared)) => (*shared, Vec::new()),
-                Some(Object::Dict(_)) => (object, [&within[..], &[category]].concat()),
+            let shared = own.and_then(|own| editor.object_named(own));
+            let written = match (shared, own) {
+                (Some(shared), _) => (shared, Vec::new()),
+                (None, Some(Object::Dict(_))) => (object, [&within[..], &[category]].concat()),
                 _ => continue,
             };
             let used = self.by.entry(written).or_insert_with(|| Some(Names::new()));

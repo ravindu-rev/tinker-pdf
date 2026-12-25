@@ -250,13 +250,15 @@ fails; every leniency emits a `WarningKind` variant instead of a log line, so
 a file that parses with an empty sink is a file that obeyed 7.2 and 7.3.
 
 **A value is read wherever it stands.** Any value may be an object of its own,
-named by a reference (7.3.10), down to one item of an array, and a reader takes it
-as if it were written in its place: `Resolve::resolve_key` gives what a dictionary
-has under a key and `Resolve::resolve` what an item of an array is, each at the end
-of its chain of references. Only what the standard has written where it is used is
-read there and nowhere else: the trailer and the entries of a cross-reference
-stream (7.5.5, 7.5.8.2), which are read before any reference can be, the extensions
-a catalog declares (7.12.1) and the operands of a content stream.
+named by a reference (7.3.10), down to one item of an array, and a reader takes
+it as if it were written in its place: `Resolve::resolve_key` gives what a
+dictionary has under a key and `Resolve::resolve` what an item of an array is,
+each at the end of its chain of references. An edit writes such a value where
+its chain ends (`Resolve::object_behind`), so that whatever else names it has it
+too. Only what the standard has written where it is used is read there and
+nowhere else: the trailer and the entries of a cross-reference stream (7.5.5,
+7.5.8.2), which are read before any reference can be, the extensions a catalog
+declares (7.12.1) and the operands of a content stream.
 
 **Cross-references, every flavour.** Classic tables (7.5.4) with 19- and
 21-byte entries resynchronised on the entry grammar; cross-reference streams
@@ -730,10 +732,11 @@ The tests that cover opening ([verification](../verification.md)):
 - **`crates/tinker-pdf/tests/values_apart.rs`** — each committed document, the books
   and drawings of `testdata/formats` as they are converted, a page for each way a page
   paints, and one that states something of everything a reader asks for, against a twin
-  whose every value is an object of its own: what the engine reads, extracts, exports,
-  validates and draws of the two is one, and so is what each edit says and leaves, what
-  a save makes of their fonts and images, and their pages imposed on sheets. A document
-  whose values are wrong is found wrong in the same ways.
+  whose every value is an object of its own, named by way of a second one that is the
+  reference to it: what the engine reads, extracts, exports, validates and draws of the
+  two is one, and so is what each edit says and leaves, what a save makes of their fonts
+  and images, and their pages imposed on sheets. A document whose values are wrong is
+  found wrong in the same ways.
 - **`crates/tinker-pdf-cos/tests/reopen.rs`** — a document over an original
   and its update section held to the document over the two joined, fact for
   fact — every entry, object, stream, page, revision and warning — over a

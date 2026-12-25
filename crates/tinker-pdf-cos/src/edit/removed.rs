@@ -352,7 +352,8 @@ impl DocumentEditor {
             self.update_catalog(|catalog| *catalog = without(catalog, key));
             return;
         };
-        let at = self.catalog().and_then(|catalog| catalog.get_ref(key));
+        let catalog = self.catalog();
+        let at = catalog.and_then(|catalog| self.object_named(catalog.get(key)?));
         match at {
             Some(at) => {
                 self.put_dict_stated(at, dict);
@@ -873,7 +874,7 @@ impl DocumentEditor {
         let [outlines, first, last] =
             [&b"Outlines"[..], b"First", b"Last"].map(|key| self.intern(key));
         let at = self.catalog().and_then(|catalog| catalog.get_ref(outlines));
-        let Some((at, mut root)) = at.and_then(|at| Some((at, self.dict_of(at)?))) else {
+        let Some((at, mut root)) = at.and_then(|at| self.dictionary_at(at)) else {
             return;
         };
         let items = self.items(root.get_ref(first), first, gone, &mut BTreeSet::new(), 0);
@@ -1024,8 +1025,10 @@ impl DocumentEditor {
                 continue;
             }
             // A destination and an action that leads away are told where they
-            // are named, and only there is it known in which document they go.
+            // are named, and only there is it known in which document they go;
+            // and so is what a reference leads to.
             let itself = match (&*object, gone.elements.get(&at.num)) {
+                (Object::Ref(_), _) => Told::Same,
                 (Object::Array(items), _) if self.is_destination(items, gone) => Told::Same,
                 (object, page) => match object.as_dict() {
                     Some(action) if page.is_none() && self.goes_there(action, gone) => Told::Same,

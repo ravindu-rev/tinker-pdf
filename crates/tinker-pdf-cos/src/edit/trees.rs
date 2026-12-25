@@ -65,17 +65,6 @@ struct TreeWalk<'c, 'k> {
 }
 
 impl DocumentEditor {
-    /// The root of the tree that `root` is, a reference to it or the dictionary itself.
-    fn tree_root(&self, root: &Object) -> Option<(Option<ObjRef>, Dict)> {
-        match root {
-            Object::Dict(root) => Some((None, root.clone())),
-            other => {
-                let (r, root) = self.dictionary_at(other.as_objref()?)?;
-                Some((Some(r), root))
-            }
-        }
-    }
-
     /// What the tree whose root is `root` has under those of `keys` it has at all, each
     /// node read once however many they are.
     pub(super) fn tree_values<'k>(
@@ -84,7 +73,7 @@ impl DocumentEditor {
         keys: &BTreeSet<TreeKey<'k>>,
     ) -> BTreeMap<TreeKey<'k>, Object> {
         let mut values = BTreeMap::new();
-        let (Some(key), Some((_, root))) = (keys.first(), self.tree_root(root)) else {
+        let (Some(key), Some((_, root))) = (keys.first(), self.dictionary_of(root)) else {
             return values;
         };
         let leaf = self.intern(key.leaf());
@@ -193,7 +182,7 @@ impl DocumentEditor {
         changes: &TreeChanges<'_>,
     ) -> Option<Object> {
         let (key, _) = changes.first_key_value()?;
-        let (r, root) = self.tree_root(root)?;
+        let (r, root) = self.dictionary_of(root)?;
         let mut walk = TreeWalk {
             changes,
             leaf: self.intern(key.leaf()),

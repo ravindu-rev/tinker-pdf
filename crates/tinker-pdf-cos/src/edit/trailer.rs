@@ -163,27 +163,14 @@ impl DocumentEditor {
     /// [`DocumentEditor::set_info`] for a value already built: a text string,
     /// or the name `/Trapped` holds (14.3.3 Table 349).
     pub(super) fn set_info_entry(&mut self, key: Name, value: Object) {
-        match self.merged_trailer().get(Name::INFO).cloned() {
-            Some(Object::Ref(info)) => {
-                let mut dict = match self.get(info) {
-                    Some(Object::Dict(dict)) => dict,
-                    // A reference to something that is not a dictionary is
-                    // not an information dictionary; the object is replaced.
-                    _ => Dict::new(),
-                };
-                dict.insert(key, value);
-                self.put(info, Object::Dict(dict));
-            }
-            existing => {
-                let mut dict = match existing {
-                    Some(Object::Dict(dict)) => dict,
-                    _ => Dict::new(),
-                };
-                dict.insert(key, value);
-                let info = self.allocate();
-                self.put(info, Object::Dict(dict));
-                Arc::make_mut(&mut self.trailer).insert(Name::INFO, Object::Ref(info));
-            }
+        // A reference to something that is not a dictionary is not to an
+        // information dictionary; the object is replaced.
+        let (mut dict, at) = self.dictionary_in(self.merged_trailer().get(Name::INFO));
+        dict.insert(key, value);
+        let info = at.unwrap_or_else(|| self.allocate());
+        self.put(info, Object::Dict(dict));
+        if at.is_none() {
+            Arc::make_mut(&mut self.trailer).insert(Name::INFO, Object::Ref(info));
         }
     }
 }

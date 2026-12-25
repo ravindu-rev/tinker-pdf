@@ -544,6 +544,7 @@ impl DocumentEditor {
     /// content has made of that by then: `form` itself, or a copy whose
     /// `/Matrix` takes back what the content did.
     pub(super) fn stood(&mut self, form: ObjRef, at: Option<Standing>) -> ObjRef {
+        let form = self.object_named(&Object::Ref(form)).unwrap_or(form);
         let space = at.map(|at| at.space).filter(|space| *space != IDENTITY);
         let (Some(back), Some(mut dict)) = (space.and_then(undone), self.dict_of(form)) else {
             return form;
@@ -562,9 +563,10 @@ impl DocumentEditor {
         known.or_else(|| self.second(form, dict)).unwrap_or(form)
     }
 
-    /// The dictionary at `r`, which may be a stream's.
+    /// The dictionary that `r` names, which may be a stream's.
     pub(super) fn dict_of(&self, r: ObjRef) -> Option<Dict> {
-        Resolve::get(self, r).ok()?.as_dict().cloned()
+        let (_, object) = self.object_behind(r)?;
+        object.as_dict().cloned()
     }
 
     /// The rectangle `dict` has under `key`.
@@ -639,12 +641,13 @@ impl DocumentEditor {
         dict.insert(key, reals(&[a, b, c, d, written_real(e), written_real(f)]));
     }
 
-    /// A copy of the pattern or the form `at` whose `/Matrix` is followed by
-    /// `by`. `None` where that is what `at` is itself, or nothing is there.
-    fn placed_by(&mut self, at: ObjRef, by: [f64; 6], moving: &mut Moving) -> Option<ObjRef> {
+    /// A copy of the pattern or the form that `named` leads to whose `/Matrix` is
+    /// followed by `by`. `None` where that is what it is itself, or nothing is there.
+    fn placed_by(&mut self, named: ObjRef, by: [f64; 6], moving: &mut Moving) -> Option<ObjRef> {
         if by == IDENTITY {
             return None;
         }
+        let at = self.object_named(&Object::Ref(named))?;
         let key = (at.num, by.map(f64::to_bits));
         if let Some(copy) = moving.placed.get(&key) {
             return Some(*copy);
@@ -653,7 +656,7 @@ impl DocumentEditor {
         self.place(&mut dict, by);
         let copy = self.second(at, dict)?;
         moving.placed.insert(key, copy);
-        moving.gone.push(at);
+        moving.gone.push(named);
         Some(copy)
     }
 
@@ -915,9 +918,10 @@ impl DocumentEditor {
             [&b"SMask"[..], b"G", b"PatternType"].map(|name| self.intern(name));
         let [form, glyphs] = [&b"Form"[..], b"Type3"].map(|name| self.intern(name));
         let draws = |at: ObjRef, is: &dyn Fn(&Dict) -> bool| {
-            let dict = self.dict_of(at)?;
-            let own = self.resolve_key(&dict, Name::RESOURCES);
-            (own.as_dict().is_none() && is(&dict)).then_some(at)
+            let (at, drawn) = self.object_behind(at)?;
+            let dict = drawn.as_dict()?;
+            let own = self.resolve_key(dict, Name::RESOURCES);
+            (own.as_dict().is_none() && is(dict)).then_some(at)
         };
         let of = |subtype: Name| {
             move |dict: &Dict| self.resolve_key(dict, Name::SUBTYPE).as_name() == Some(subtype)
@@ -939,8 +943,8 @@ impl DocumentEditor {
                         continue;
                     };
                     let masks = self.resolve_key(state, mask);
-                    let masked = masks.as_dict().and_then(|mask| mask.get_ref(group));
-                    let masked = masked.filter(|group| self.is_stream(*group));
+                    let masked = masks.as_dict().and_then(|mask| mask.get(group));
+                    let masked = masked.and_then(|group| self.stream_named(group));
                     found(Some(mask), masked.and_then(|at| draws(at, &|_| true)));
                     let font = self.resolve_key(state, Name::FONT);
                     let font = font.as_array().and_then(|font| font.first()?.as_objref());
@@ -1013,7 +1017,7 @@ impl DocumentEditor {
         // What the page is written with is no other object's.
         let of_page = std::mem::take(&mut moving.stated);
         while let Some(at) = open.pop() {
-            let Some(mut annotation) = self.dict_of(at) else {
+            let Some((at, mut annotation)) = self.dictionary_at(at) else {
                 continue;
             };
             if goes(&annotation) && moving.met.insert(at.num) {
@@ -1246,7 +1250,7 @@ impl DocumentEditor {
         let mut looks = looks.clone();
         let mut changed = false;
         for look in looks.values_mut() {
-            if look.as_objref().is_some_and(|look| self.is_stream(look)) {
+            if self.stream_named(look).is_some() {
                 changed |= self.change_look(look, change, moving);
                 continue;
             }
@@ -1274,7 +1278,7 @@ impl DocumentEditor {
     /// Has `look`, where that is a form, one that is turned by `change`, and
     /// returns whether it is another than it was.
     fn change_look(&mut self, look: &mut Object, change: &Change, moving: &mut Moving) -> bool {
-        let form = look.as_objref().filter(|form| self.is_stream(*form));
+        let form = self.stream_named(look);
         let form = form.and_then(|form| Some((form, self.dict_of(form)?)));
         let Some((form, dict)) = form else {
             return false;

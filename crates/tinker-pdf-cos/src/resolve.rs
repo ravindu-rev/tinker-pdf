@@ -96,6 +96,18 @@ pub trait Resolve {
         None
     }
 
+    /// [`Resolve::object_named`] of the object `r`, with what it is.
+    fn object_behind(&self, mut r: ObjRef) -> Option<(ObjRef, Arc<Object>)> {
+        for _ in 0..limits::MAX_RESOLVE_DEPTH {
+            let object = self.get(r).ok()?;
+            match object.as_objref() {
+                Some(further) => r = further,
+                None => return Some((r, object)),
+            }
+        }
+        None
+    }
+
     /// The stream `object` refers to, followed as [`Resolve::resolve`] follows it,
     /// or `None` where that is anything else.
     fn stream_named(&self, object: &Object) -> Option<ObjRef> {

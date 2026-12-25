@@ -227,20 +227,7 @@ impl DocumentEditor {
         crate::sort::set(there).into_iter().collect()
     }
 
-    /// The object `r` names, with where it is: `r`, or what an `r` that is itself a
-    /// reference refers to.
-    pub(super) fn object_behind(&self, mut r: ObjRef) -> Option<(ObjRef, Arc<Object>)> {
-        for _ in 0..limits::MAX_RESOLVE_DEPTH {
-            let object = Resolve::get(self, r).ok()?;
-            match object.as_ref() {
-                Object::Ref(further) => r = *further,
-                _ => return Some((r, object)),
-            }
-        }
-        None
-    }
-
-    /// The dictionary `r` names, with where it is, as [`DocumentEditor::object_behind`]
+    /// The dictionary `r` names, with where it is, as [`Resolve::object_behind`]
     /// has it; `None` for a stream's.
     pub(super) fn dictionary_at(&self, r: ObjRef) -> Option<(ObjRef, Dict)> {
         let r = self.object_named(&Object::Ref(r))?;
@@ -248,6 +235,43 @@ impl DocumentEditor {
             return None;
         }
         Some((r, self.reading(r, Dict::clone)?))
+    }
+
+    /// The dictionary that `value` is or leads to, with the object it is where it is
+    /// one of its own.
+    pub(super) fn dictionary_of(&self, value: &Object) -> Option<(Option<ObjRef>, Dict)> {
+        match value {
+            Object::Dict(dict) => Some((None, dict.clone())),
+            other => {
+                let (at, dict) = self.dictionary_at(other.as_objref()?)?;
+                Some((Some(at), dict))
+            }
+        }
+    }
+
+    /// [`DocumentEditor::dictionary_of`] for whoever puts something into it: one with
+    /// nothing in it where there is none, for the place of what is there.
+    pub(super) fn dictionary_in(&self, value: Option<&Object>) -> (Dict, Option<ObjRef>) {
+        let there = value.and_then(|value| self.dictionary_of(value));
+        match there {
+            Some((at, dict)) => (dict, at),
+            None => (Dict::new(), value.and_then(Object::as_objref)),
+        }
+    }
+
+    /// The list that `value` is or leads to, as [`DocumentEditor::dictionary_in`] has a
+    /// dictionary.
+    pub(super) fn list_in(&self, value: Option<&Object>) -> (Vec<Object>, Option<ObjRef>) {
+        let own = value.and_then(Object::as_objref);
+        let there = own.and_then(|own| self.object_behind(own));
+        match (value.and_then(Object::as_array), there) {
+            (Some(items), _) => (items.to_vec(), None),
+            (None, Some((at, there))) if there.as_array().is_some() => {
+                let items = there.as_array().unwrap_or_default();
+                (items.to_vec(), Some(at))
+            }
+            _ => (Vec::new(), own),
+        }
     }
 
     /// The catalog's reference: the trailer's `/Root` (7.5.5).

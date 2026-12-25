@@ -470,7 +470,7 @@ impl DocumentEditor {
     /// array it holds, each array changed where it lives; `None` where that
     /// leaves none that names a group.
     fn list_without(&mut self, value: &Object, from: &mut Unlisting, depth: u32) -> Option<Object> {
-        let (reference, members) = match value {
+        let (own, members) = match value {
             Object::Ref(reference) if *reference == from.group => return None,
             Object::Ref(reference) => {
                 if let Some(stays) = from.met.get(reference) {
@@ -479,10 +479,8 @@ impl DocumentEditor {
                 // Until it is known to go: where arrays name one another in a
                 // circle, it is met again within itself.
                 from.met.insert(*reference, true);
-                match self.get(*reference) {
-                    Some(Object::Array(members)) => (Some(*reference), members),
-                    _ => return Some(value.clone()),
-                }
+                let (members, at) = self.list_in(Some(value));
+                (at.map(|at| (*reference, at)), members)
             }
             Object::Array(members) => (None, members.clone()),
             _ => return Some(value.clone()),
@@ -501,14 +499,14 @@ impl DocumentEditor {
         // it, which is no layer by itself.
         let is_text = |member: &Object| behind(self, member, |member| member.as_string().is_some());
         let names = !left.iter().all(is_text);
-        match (names, reference) {
+        match (names, own) {
             (true, None) => Some(Object::Array(left)),
-            (true, Some(reference)) => {
-                self.put(reference, Object::Array(left));
+            (true, Some((_, at))) => {
+                self.put(at, Object::Array(left));
                 Some(value.clone())
             }
             (false, None) => None,
-            (false, Some(reference)) => {
+            (false, Some((reference, _))) => {
                 from.met.insert(reference, false);
                 from.gone.push(reference);
                 None
@@ -831,14 +829,7 @@ impl DocumentEditor {
     /// A dictionary value as this editor has it, and its own number when it
     /// is indirect.
     fn dict_at(&self, value: Option<&Object>) -> Option<(Option<ObjRef>, Dict)> {
-        match value? {
-            Object::Ref(r) => {
-                let object = Resolve::get(self, *r).ok()?;
-                Some((Some(*r), object.as_dict()?.clone()))
-            }
-            Object::Dict(dict) => Some((None, dict.clone())),
-            _ => None,
-        }
+        self.dictionary_of(value?)
     }
 
     /// The references an array value holds, the array itself resolved if it

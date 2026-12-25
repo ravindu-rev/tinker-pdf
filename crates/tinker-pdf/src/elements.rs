@@ -186,17 +186,17 @@ impl Claims {
             editor.intern(b"ParentTree"),
             editor.intern(b"ParentTreeNextKey"),
         );
-        let parents = match dict.get(tree_key) {
-            Some(Object::Ref(tree)) => Some(*tree),
-            // A tree written into the root's dictionary is one of its own from
-            // here on, which is how a tree is read.
-            Some(Object::Dict(tree)) => {
-                let reference = editor.allocate();
-                editor.put(reference, Object::Dict(tree.clone()));
-                Some(reference)
-            }
-            _ => None,
-        };
+        let tree = editor.resolve_key(&dict, tree_key);
+        let parents = tree.as_dict().map(|tree| {
+            let own = dict.get(tree_key).and_then(|at| editor.object_named(at));
+            // A tree written into the root's dictionary is an object of its own
+            // from here on.
+            own.unwrap_or_else(|| {
+                let own = editor.allocate();
+                editor.put(own, Object::Dict(tree.clone()));
+                own
+            })
+        });
         let had = parents.map(|tree| trees::number_tree_in(editor, tree));
         let last = had.unwrap_or_default().iter().map(|(key, _)| *key).max();
         let stated = editor.resolve_key(&dict, next_key).as_int().unwrap_or(0);

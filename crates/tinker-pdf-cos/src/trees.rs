@@ -177,8 +177,8 @@ impl<'s, R: Resolve + ?Sized> Search<'s, R> {
         match tree {
             Object::Dict(root) => self.node(root, 0),
             Object::Ref(root) => {
-                self.met.insert(root.num);
-                let root = self.doc.get(*root).ok()?;
+                let (at, root) = self.doc.object_behind(*root)?;
+                self.met.insert(at.num);
                 self.node(root.as_dict()?, 0)
             }
             _ => None,
@@ -202,13 +202,13 @@ impl<'s, R: Resolve + ?Sized> Search<'s, R> {
         let mut held = None;
         let kids = listed(doc, node, Name::KIDS, &mut self.met, &mut held);
         for kid in kids.iter().filter_map(Object::as_objref) {
-            let Ok(object) = doc.get(kid) else {
+            let Some((at, object)) = doc.object_behind(kid) else {
                 continue;
             };
             let Some(dict) = object.as_dict() else {
                 continue;
             };
-            if self.is_outside(dict) || !self.met.insert(kid.num) {
+            if self.is_outside(dict) || !self.met.insert(at.num) {
                 continue;
             }
             if let Some(found) = self.node(dict, depth + 1) {
@@ -377,25 +377,36 @@ impl<'w, R: Resolve + ?Sized> Walk<'w, R> {
         }
     }
 
-    fn object(&mut self, node: ObjRef, depth: u32) {
-        match self.met.get(&node.num) {
-            // What holds a node that is under itself is no tree (7.9.6).
-            Some(true) => return self.doc.warn(WarningKind::TreeCycle),
-            Some(false) => return,
-            None => {}
+    fn object(&mut self, kid: ObjRef, depth: u32) {
+        if self.is_met(kid) {
+            return;
         }
         if depth > limits::MAX_NEST_DEPTH || self.out.len() >= limits::MAX_TREE_ENTRIES {
             self.cut();
             return;
         }
-        let Ok(object) = self.doc.get(node) else {
+        let Some((node, object)) = self.doc.object_behind(kid) else {
             return;
         };
+        if node != kid && self.is_met(node) {
+            return;
+        }
+        let ways = [kid.num, node.num];
         if let Some(dict) = object.as_dict() {
-            self.met.insert(node.num, true);
+            self.met.extend(ways.map(|num| (num, true)));
             self.node(dict, depth);
         }
-        self.met.insert(node.num, false);
+        self.met.extend(ways.map(|num| (num, false)));
+    }
+
+    /// Whether the walk has been in `node`.
+    fn is_met(&self, node: ObjRef) -> bool {
+        let below = self.met.get(&node.num);
+        if below == Some(&true) {
+            // What holds a node that is under itself is no tree (7.9.6).
+            self.doc.warn(WarningKind::TreeCycle);
+        }
+        below.is_some()
     }
 
     /// One node's entries and its `/Kids`: [`Walk::object`]'s, or a root that is no

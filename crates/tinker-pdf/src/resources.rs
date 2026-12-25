@@ -11645,7 +11645,7 @@ impl PageResources {
 
     /// The `/SMask` of the image `name` names, decoded (11.6.5.3).
     fn soft_mask(&self, dict: &Dict, name: &[u8]) -> Option<DecodedImage> {
-        let reference = dict.get_ref(self.name(b"SMask"))?;
+        let (reference, _) = self.doc.object_behind(dict.get_ref(self.name(b"SMask"))?)?;
         self.mask_samples(reference, "SMask", name)
     }
 
@@ -11658,8 +11658,7 @@ impl PageResources {
 
     /// The colour of that, and the soft mask, whose samples are not read.
     fn stated_matte(&self, dict: &Dict) -> Option<(Vec<f64>, Dict, ObjRef)> {
-        let reference = dict.get_ref(self.name(b"SMask"))?;
-        let object = self.doc.get(reference).ok()?;
+        let (reference, object) = self.doc.object_behind(dict.get_ref(self.name(b"SMask"))?)?;
         let mask = object.as_dict()?;
         let stated = self.doc.resolve_key(mask, self.name(b"Matte"));
         let numbers = stated.as_array()?.iter();
@@ -11689,9 +11688,8 @@ impl PageResources {
         if self.is_stencil(dict) {
             return None;
         }
-        let reference = dict.get_ref(self.name(b"Mask"))?;
-        self.doc.get(reference).ok()?.as_dict()?;
-        Some(reference)
+        let (reference, object) = self.doc.object_behind(dict.get_ref(self.name(b"Mask"))?)?;
+        object.as_dict().map(|_| reference)
     }
 
     /// The mask image `reference` that the entry `key` of the image `name`
@@ -12370,16 +12368,11 @@ impl PageResources {
             // decides is the object the reference reaches, not that it is one.
             // `color_key` resolves the entry, as the renderer's decode does,
             // so an indirect `[0 0]` is a colour key here as it is there.
-            let stencil = match dict.get(mask_key) {
-                Some(Object::Ref(r)) => self
-                    .doc
-                    .get(*r)
-                    .ok()
-                    .filter(|object| object.as_array().is_none())
-                    .map(|object| (object, *r)),
-                _ => None,
-            };
-            if let Some((object, r)) = stencil {
+            let stencil = dict
+                .get_ref(mask_key)
+                .and_then(|r| self.doc.object_behind(r))
+                .filter(|(_, object)| object.as_array().is_none());
+            if let Some((r, object)) = stencil {
                 if let Some(mask) = object.as_dict() {
                     image.mask = Some(crate::ImageMask::Stencil(Box::new(self.extract_at(
                         mask,
@@ -12397,9 +12390,9 @@ impl PageResources {
                 }
                 image.mask = ranges.map(crate::ImageMask::ColorKey);
             }
-            if let Some(r) = dict.get_ref(self.name(b"SMask")) {
-                let mask = self.doc.get(r).ok();
-                if let Some(mask) = mask.as_deref().and_then(Object::as_dict) {
+            let soft = dict.get_ref(self.name(b"SMask"));
+            if let Some((r, mask)) = soft.and_then(|r| self.doc.object_behind(r)) {
+                if let Some(mask) = mask.as_dict() {
                     image.soft_mask = Some(Box::new(self.extract_at(mask, r, b"", depth + 1)));
                 }
             }

@@ -1362,21 +1362,11 @@ impl DocumentEditor {
     /// signature dictionary no field pointed at.
     pub(super) fn acroform(&mut self) -> Option<(FormHome, Dict)> {
         let catalog = self.catalog()?;
-        let key = self.intern(b"AcroForm");
-        match catalog.get(key) {
-            Some(Object::Ref(form_ref)) => {
-                let form = match self.get(*form_ref) {
-                    Some(Object::Dict(dict)) => dict,
-                    _ => Dict::new(),
-                };
-                Some((FormHome::Indirect(*form_ref), form))
-            }
-            Some(Object::Dict(form)) => Some((FormHome::InCatalog, form.clone())),
-            // A document with no `/AcroForm` gets one, written into the
-            // catalog: an indirect form would need an object number for a
-            // dictionary with two entries in it.
-            _ => Some((FormHome::InCatalog, Dict::new())),
-        }
+        let (form, at) = self.dictionary_in(catalog.get(self.intern(b"AcroForm")));
+        // A document with no `/AcroForm` gets one, written into the
+        // catalog: an indirect form would need an object number for a
+        // dictionary with two entries in it.
+        Some((at.map_or(FormHome::InCatalog, FormHome::Indirect), form))
     }
 
     pub(super) fn put_acroform(&mut self, home: FormHome, form: Dict) {
@@ -2670,26 +2660,14 @@ impl DocumentEditor {
 
     /// [`DocumentEditor::push_to_list`] of several, in their order.
     pub(super) fn extend_list(&mut self, holder: &mut Dict, key: Name, more: Vec<Object>) -> bool {
-        match holder.get(key).cloned() {
-            Some(Object::Ref(array_ref)) => {
-                let mut list = match self.get(array_ref) {
-                    Some(Object::Array(items)) => items,
-                    _ => Vec::new(),
-                };
-                list.extend(more);
-                self.put(array_ref, Object::Array(list));
-                false
-            }
-            other => {
-                let mut list = match other {
-                    Some(Object::Array(items)) => items,
-                    _ => Vec::new(),
-                };
-                list.extend(more);
-                holder.insert(key, Object::Array(list));
-                true
-            }
+        let (mut list, at) = self.list_in(holder.get(key));
+        list.extend(more);
+        if let Some(at) = at {
+            self.put(at, Object::Array(list));
+            return false;
         }
+        holder.insert(key, Object::Array(list));
+        true
     }
 
     /// Gives the form's `/DR` a `/Helv` where it has none (12.7.3.3).
@@ -2703,27 +2681,16 @@ impl DocumentEditor {
             return;
         };
         let dr_key = self.intern(b"DR");
-        match form.get(dr_key).cloned() {
-            Some(Object::Ref(dr_ref)) => {
-                let mut dr = match self.get(dr_ref) {
-                    Some(Object::Dict(dict)) => dict,
-                    _ => Dict::new(),
-                };
-                if self.add_default_font(&mut dr) {
-                    self.put(dr_ref, Object::Dict(dr));
-                }
-            }
-            other => {
-                let mut dr = match other {
-                    Some(Object::Dict(dict)) => dict,
-                    _ => Dict::new(),
-                };
-                if self.add_default_font(&mut dr) {
-                    form.insert(dr_key, Object::Dict(dr));
-                    self.put_acroform(home, form);
-                }
-            }
+        let (mut dr, at) = self.dictionary_in(form.get(dr_key));
+        if !self.add_default_font(&mut dr) {
+            return;
         }
+        if let Some(at) = at {
+            self.put(at, Object::Dict(dr));
+            return;
+        }
+        form.insert(dr_key, Object::Dict(dr));
+        self.put_acroform(home, form);
     }
 
     /// Adds `/Font /Helv` to `dr` when it has none. True when `dr` itself
@@ -2731,33 +2698,18 @@ impl DocumentEditor {
     fn add_default_font(&mut self, dr: &mut Dict) -> bool {
         let font_key = self.intern(b"Font");
         let helv = self.intern(DEFAULT_FONT);
-        match dr.get(font_key).cloned() {
-            Some(Object::Ref(fonts_ref)) => {
-                let mut fonts = match self.get(fonts_ref) {
-                    Some(Object::Dict(dict)) => dict,
-                    _ => Dict::new(),
-                };
-                if fonts.get(helv).is_none() {
-                    let font = self.helvetica();
-                    fonts.insert(helv, font);
-                    self.put(fonts_ref, Object::Dict(fonts));
-                }
-                false
-            }
-            other => {
-                let mut fonts = match other {
-                    Some(Object::Dict(dict)) => dict,
-                    _ => Dict::new(),
-                };
-                if fonts.get(helv).is_some() {
-                    return false;
-                }
-                let font = self.helvetica();
-                fonts.insert(helv, font);
-                dr.insert(font_key, Object::Dict(fonts));
-                true
-            }
+        let (mut fonts, at) = self.dictionary_in(dr.get(font_key));
+        if fonts.contains_key(helv) {
+            return false;
         }
+        let font = self.helvetica();
+        fonts.insert(helv, font);
+        if let Some(at) = at {
+            self.put(at, Object::Dict(fonts));
+            return false;
+        }
+        dr.insert(font_key, Object::Dict(fonts));
+        true
     }
 
     /// A new Helvetica font object (9.6.2.2), in `WinAnsiEncoding` so a

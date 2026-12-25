@@ -157,14 +157,8 @@ impl DocumentEditor {
     /// the object it lives in when it is indirect.
     pub(super) fn names_dictionary(&self) -> (Dict, Option<ObjRef>) {
         let key = self.intern(b"Names");
-        match self.catalog().and_then(|c| c.get(key).cloned()) {
-            Some(Object::Ref(r)) => match self.get(r) {
-                Some(Object::Dict(dict)) => (dict, Some(r)),
-                _ => (Dict::new(), Some(r)),
-            },
-            Some(Object::Dict(dict)) => (dict, None),
-            _ => (Dict::new(), None),
-        }
+        let catalog = self.catalog();
+        self.dictionary_in(catalog.as_ref().and_then(|catalog| catalog.get(key)))
     }
 
     /// Sets (`Some`) or removes (`None`) one entry of the catalog's `/Names`
@@ -674,14 +668,7 @@ impl DocumentEditor {
         let Some(catalog) = self.catalog() else {
             return false;
         };
-        let (existing, holder) = match catalog.get(key) {
-            Some(Object::Ref(r)) => match self.get(*r) {
-                Some(Object::Dict(dict)) => (dict, Some(*r)),
-                _ => (Dict::new(), Some(*r)),
-            },
-            Some(Object::Dict(dict)) => (dict.clone(), None),
-            _ => (Dict::new(), None),
-        };
+        let (existing, holder) = self.dictionary_in(catalog.get(key));
         let modelled: Vec<Name> = modelled.iter().map(|k| self.intern(k)).collect();
         let mut dict: Dict = existing
             .iter()

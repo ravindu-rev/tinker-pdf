@@ -2,9 +2,12 @@
 //! draws and is edited the same whichever way its values are written.
 //!
 //! Each test makes the twin of a document, which has every value of every dictionary and
-//! array in an object of its own ([`apart`]), and holds what the engine makes of the twin to
-//! what it makes of the document ([`readings`]). A reader that sees a value only where the
-//! value stands in its dictionary fails here, under the name of the reading that misses it.
+//! array in an object of its own and names it through one that is the reference to it
+//! ([`apart`]), and holds what the engine makes of the twin to what it makes of the document
+//! ([`readings`]). A reader that sees a value only where the value stands in its dictionary,
+//! or only in the object that is named there, fails here, under the name of the reading that
+//! misses it; and an edit that puts something in the place of such a value, and not into it,
+//! under the edit's.
 //!
 //! The same readings hold what is read of a document that arrives in parts to what is read
 //! of the whole of it.
@@ -139,16 +142,19 @@ impl Twin {
         }
     }
 
-    /// A reference to `value`, in an object of its own.
+    /// A reference to `value`, in an object of its own, by way of another.
     fn own(&mut self, editor: &mut DocumentEditor, value: &Object) -> Object {
         if matches!(value, Object::Ref(_) | Object::Null) {
             return value.clone();
         }
-        let value = self.within(editor, value);
-        let own = editor.allocate();
-        editor.put_stated(own, value);
-        self.copies.push((own, self.at));
-        Object::Ref(own)
+        let mut value = self.within(editor, value);
+        for _ in 0..2 {
+            let own = editor.allocate();
+            editor.put_stated(own, value);
+            self.copies.push((own, self.at));
+            value = Object::Ref(own);
+        }
+        value
     }
 }
 
@@ -1208,7 +1214,7 @@ fn of_a_broken_tree() -> Vec<u8> {
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R /StructParents 0 \
          /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>",
         "",
-        "<< /Type /StructTreeRoot /K [6 0 R 7 0 R 99 0 R] /ParentTree << /Nums [0 [7 0 R]] >> \
+        "<< /Type /StructTreeRoot /K [6 0 R 7 0 R 9999 0 R] /ParentTree << /Nums [0 [7 0 R]] >> \
          /ClassMap << /Wide << /O /Table /ColSpan 2 >> /Odd << /O /Table /Scope /column >> >> >>",
         "<< /S /Sect /P 5 0 R /K [7 0 R 8 0 R 6 0 R] >>",
         "<< /S /P /P 6 0 R /Pg 3 0 R /K 0 >>",

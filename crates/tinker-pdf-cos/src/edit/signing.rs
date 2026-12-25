@@ -6,7 +6,7 @@ use crate::name::Name;
 use crate::object::PdfString;
 use crate::object::{Dict, ObjRef, Object};
 use crate::pages::Rect;
-use crate::resolve::integer_at;
+use crate::resolve::{integer_at, Resolve};
 use crate::sign::{
     SignError, SignatureAppearance, SignatureImage, Signer, SigningRequest, SigningTarget,
     TimestampRequest, ValidationData,
@@ -209,14 +209,7 @@ impl DocumentEditor {
             return false;
         };
         let dss_key = self.intern(b"DSS");
-        let (home, mut dss) = match catalog.get(dss_key) {
-            Some(Object::Ref(r)) => match self.get(*r) {
-                Some(Object::Dict(dict)) => (Some(*r), dict),
-                _ => (None, Dict::new()),
-            },
-            Some(Object::Dict(dict)) => (None, dict.clone()),
-            _ => (None, Dict::new()),
-        };
+        let (mut dss, home) = self.dictionary_in(catalog.get(dss_key));
         dss.insert(Name::TYPE, Object::Name(self.intern(b"DSS")));
         let certificates = self.store(&mut dss, b"Certs", &data.certificates);
         let crls = self.store(&mut dss, b"CRLs", &data.crls);
@@ -224,10 +217,10 @@ impl DocumentEditor {
 
         if !data.signatures.is_empty() {
             let vri_key = self.intern(b"VRI");
-            let mut vri = self.dict_value(dss.get(vri_key));
+            let (mut vri, _) = self.dictionary_in(dss.get(vri_key));
             for contents in &data.signatures {
                 let key = self.intern(crate::sign::validation_key(contents).as_bytes());
-                let mut entry = self.dict_value(vri.get(key));
+                let (mut entry, _) = self.dictionary_in(vri.get(key));
                 entry.insert(Name::TYPE, Object::Name(self.intern(b"VRI")));
                 for (field, refs) in [
                     (&b"Cert"[..], &certificates),
@@ -238,10 +231,7 @@ impl DocumentEditor {
                         continue;
                     }
                     let field = self.intern(field);
-                    let mut listed = match entry.get(field) {
-                        Some(Object::Array(items)) => items.clone(),
-                        _ => Vec::new(),
-                    };
+                    let (mut listed, _) = self.list_in(entry.get(field));
                     for r in refs {
                         if !listed.contains(&Object::Ref(*r)) {
                             listed.push(Object::Ref(*r));
@@ -274,19 +264,12 @@ impl DocumentEditor {
     /// item, in order.
     fn store(&mut self, dss: &mut Dict, key: &[u8], items: &[Vec<u8>]) -> Vec<ObjRef> {
         let key = self.intern(key);
-        let mut array = match dss.get(key) {
-            Some(Object::Array(items)) => items.clone(),
-            Some(Object::Ref(r)) => match self.get(*r) {
-                Some(Object::Array(items)) => items,
-                _ => Vec::new(),
-            },
-            _ => Vec::new(),
-        };
+        let (mut array, _) = self.list_in(dss.get(key));
         let mut known: Vec<(ObjRef, Vec<u8>)> = array
             .iter()
-            .filter_map(|item| match item {
-                Object::Ref(r) => self.stream_bytes(*r).map(|bytes| (*r, bytes)),
-                _ => None,
+            .filter_map(|item| {
+                let at = self.object_named(item)?;
+                Some((at, self.stream_bytes(at)?))
             })
             .collect();
         let mut out = Vec::with_capacity(items.len());
@@ -313,18 +296,6 @@ impl DocumentEditor {
         out
     }
 
-    /// A dictionary value, followed through one reference; empty otherwise.
-    fn dict_value(&self, value: Option<&Object>) -> Dict {
-        match value {
-            Some(Object::Dict(dict)) => dict.clone(),
-            Some(Object::Ref(r)) => match self.get(*r) {
-                Some(Object::Dict(dict)) => dict,
-                _ => Dict::new(),
-            },
-            _ => Dict::new(),
-        }
-    }
-
     /// The `/ESIC` developer extension a version 1.7 document declares a
     /// security store with (ISO 32000-1 7.12's `/Extensions`; ETSI EN 319
     /// 142-1 names the prefix), added through the one extension writer
@@ -342,21 +313,17 @@ impl DocumentEditor {
     fn certify(&mut self, signature: ObjRef) {
         let perms_key = self.intern(b"Perms");
         let docmdp = self.intern(b"DocMDP");
+        let Some(catalog) = self.catalog() else {
+            return;
+        };
+        let (mut perms, at) = self.dictionary_in(catalog.get(perms_key));
+        perms.insert(docmdp, Object::Ref(signature));
         // An indirect `/Perms` is its own object and is written there.
-        if let Some(Object::Ref(perms_ref)) = self.catalog().and_then(|c| c.get(perms_key).cloned())
-        {
-            if let Some(Object::Dict(mut perms)) = self.get(perms_ref) {
-                perms.insert(docmdp, Object::Ref(signature));
-                self.put(perms_ref, Object::Dict(perms));
-                return;
-            }
+        if let Some(at) = at {
+            self.put(at, Object::Dict(perms));
+            return;
         }
         self.update_catalog(|catalog| {
-            let mut perms = match catalog.get(perms_key) {
-                Some(Object::Dict(dict)) => dict.clone(),
-                _ => Dict::new(),
-            };
-            perms.insert(docmdp, Object::Ref(signature));
             catalog.insert(perms_key, Object::Dict(perms));
         });
     }
@@ -587,30 +554,13 @@ impl DocumentEditor {
     }
 
     pub(super) fn append_to_page_annots(&mut self, page: ObjRef, widget: ObjRef) {
-        let annots = self.intern(b"Annots");
         let Some(Object::Dict(mut dict)) = self.get(page) else {
             return;
         };
         // `/Annots` may be the array itself or a reference to one, and the two
         // are written back to different objects.
-        match dict.get(annots).cloned() {
-            Some(Object::Ref(array_ref)) => {
-                let mut existing = match self.get(array_ref) {
-                    Some(Object::Array(items)) => items,
-                    _ => Vec::new(),
-                };
-                existing.push(Object::Ref(widget));
-                self.put(array_ref, Object::Array(existing));
-            }
-            Some(Object::Array(mut existing)) => {
-                existing.push(Object::Ref(widget));
-                dict.insert(annots, Object::Array(existing));
-                self.put(page, Object::Dict(dict));
-            }
-            _ => {
-                dict.insert(annots, Object::Array(vec![Object::Ref(widget)]));
-                self.put(page, Object::Dict(dict));
-            }
+        if self.push_to_list(&mut dict, self.intern(b"Annots"), Object::Ref(widget)) {
+            self.put(page, Object::Dict(dict));
         }
     }
 
@@ -639,14 +589,7 @@ impl DocumentEditor {
         };
         if let Some(widget) = widget {
             let fields = self.intern(b"Fields");
-            let mut list = match form.get(fields).cloned() {
-                Some(Object::Array(items)) => items,
-                Some(Object::Ref(array_ref)) => match self.get(array_ref) {
-                    Some(Object::Array(items)) => items,
-                    _ => Vec::new(),
-                },
-                _ => Vec::new(),
-            };
+            let (mut list, _) = self.list_in(form.get(fields));
             list.push(Object::Ref(widget));
             form.insert(fields, Object::Array(list));
         }

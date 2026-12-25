@@ -285,17 +285,10 @@ struct Change {
     classes: Option<Object>,
 }
 
-/// What `r` names, or what that names where it is a reference itself, and which object it
-/// is.
-fn behind<R: Resolve + ?Sized>(doc: &R, r: ObjRef) -> Option<(ObjRef, Arc<Object>)> {
-    let at = doc.object_named(&Object::Ref(r))?;
-    Some((at, doc.get(at).ok()?))
-}
-
 /// `value`, with what it names where it is a reference.
 fn found<R: Resolve + ?Sized>(doc: &R, value: &Object) -> (Option<ObjRef>, Arc<Object>) {
     match value.as_objref() {
-        Some(r) => match behind(doc, r) {
+        Some(r) => match doc.object_behind(r) {
             Some((r, object)) => (Some(r), object),
             None => (Some(r), Arc::new(Object::Null)),
         },
@@ -315,7 +308,7 @@ impl Entries {
         let key = doc.intern(b"K");
         let named = element.as_dict().and_then(|dict| dict.get_ref(key));
         let array = named
-            .and_then(|r| behind(doc, r))
+            .and_then(|r| doc.object_behind(r))
             .map(|(_, object)| object)
             .filter(|object| object.as_array().is_some());
         Entries {
@@ -475,7 +468,7 @@ impl Tree {
     /// What the `/P` of `node` names.
     fn stated_parent<R: Resolve + ?Sized>(&self, doc: &R, node: usize) -> Option<ObjRef> {
         let stated = self.nodes.get(node)?.dict()?.get_ref(doc.intern(b"P"))?;
-        Some(behind(doc, stated).map_or(stated, |(r, _)| r))
+        Some(doc.object_behind(stated).map_or(stated, |(r, _)| r))
     }
 
     /// Whether `node` is `other` or in it, or in more than are gone through.

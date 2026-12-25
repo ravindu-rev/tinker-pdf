@@ -56,11 +56,8 @@ impl DocumentEditor {
 
     /// Whether the document's `/Info` holds any entry.
     fn has_info_entries(&self) -> bool {
-        match self.merged_trailer().get(Name::INFO) {
-            Some(Object::Ref(r)) => matches!(self.get(*r), Some(Object::Dict(d)) if !d.is_empty()),
-            Some(Object::Dict(d)) => !d.is_empty(),
-            _ => false,
-        }
+        let (info, _) = self.dictionary_in(self.merged_trailer().get(Name::INFO));
+        !info.is_empty()
     }
 
     fn info_text(&mut self, key: &[u8], value: &str) -> MetadataSync {

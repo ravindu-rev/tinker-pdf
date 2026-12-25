@@ -1,7 +1,7 @@
 use super::*;
 use crate::appearance::{ButtonFace, FieldBorder, FieldBorderStyle, FieldLook};
 use crate::build::{DocumentBuilder, FormXObject};
-use crate::dest::{ActionTarget, FieldSelection};
+use crate::dest::{ActionTarget, DestKind, FieldSelection};
 use crate::form;
 use crate::object::PdfString;
 use crate::pages::{self, Rect};
@@ -2143,6 +2143,115 @@ fn skipped_for_its_place(widget: u32) -> SkippedWidget {
     SkippedWidget {
         widget: ObjRef::new(widget, 0),
         reason: WidgetDefect::RectMissing,
+    }
+}
+
+/// What a document names by way of an object that is itself a reference (7.3.10) is added to where
+/// it is: nothing is begun anew in the place of it, and the reference between stays one.
+#[test]
+fn what_a_second_reference_leads_to_is_added_to() {
+    /// The objects that hold something, each under the number after that of the reference to
+    /// it, with something of what they hold.
+    const HELD: [(u32, &str, &str); 12] = [
+        (
+            20,
+            "<< /Fields 22 0 R /DR 24 0 R /DA (/F 9 Tf 0 g) /Kept (form) >>",
+            "/Kept (form)",
+        ),
+        (22, "[10 0 R]", "[10 0 R "),
+        (
+            24,
+            "<< /Font 26 0 R /Kept (resources) >>",
+            "/Kept (resources)",
+        ),
+        (26, "<< /F 5 0 R >>", "/F 5 0 R"),
+        (28, "<< /Dests 30 0 R /Kept (names) >>", "/Kept (names)"),
+        (30, "<< /Names [(there) [3 0 R /Fit]] >>", "(there)"),
+        (
+            32,
+            "<< /OCGs 34 0 R /D 36 0 R /Kept (layers) >>",
+            "/Kept (layers)",
+        ),
+        (34, "[6 0 R]", "[6 0 R"),
+        (36, "<< /Order 38 0 R /OFF [6 0 R] >>", "/OFF [6 0 R]"),
+        (38, "[6 0 R]", "[6 0 R"),
+        (40, "[10 0 R]", "[10 0 R "),
+        (42, "<< /Title (There) >>", "/Title (There)"),
+    ];
+    let mut bytes = String::from(
+        "%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /AcroForm 20 0 R /Names 28 0 R /OCProperties 32 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Count 1 /Kids [3 0 R] >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots 40 0 R >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+6 0 obj
+<< /Type /OCG /Name (Was) >>
+endobj
+10 0 obj
+<< /FT /Tx /T (name) /Rect [0 0 90 10] /Subtype /Widget /Type /Annot >>
+endobj
+",
+    );
+    for (at, held, _) in HELD {
+        let own = at + 1;
+        bytes += &format!("{at} 0 obj\n{own} 0 R\nendobj\n{own} 0 obj\n{held}\nendobj\n");
+    }
+    bytes += "trailer\n<< /Size 44 /Root 1 0 R /Info 42 0 R >>\n%%EOF\n";
+    let doc = Arc::new(CosDocument::open(bytes.into_bytes()).expect("it opens"));
+
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    let kind = NewFieldKind::Text {
+        page: 0,
+        rect: Rect {
+            x0: 0.0,
+            y0: 20.0,
+            x1: 90.0,
+            y1: 30.0,
+        },
+        value: None,
+        max_len: None,
+    };
+    editor
+        .add_field(&NewField::new("other", kind))
+        .expect("a field");
+    assert!(editor.add_named_destination(b"new", 0, DestKind::Fit));
+    editor.add_layer("Is", true, &LayerUsage::default());
+    editor.set_info(b"Author", "Ada");
+
+    let saved = reopen(&editor, WriteMode::Incremental);
+    for (at, _, held) in HELD {
+        let own = at + 1;
+        assert_eq!(as_written(&saved, at), format!("{own} 0 R"), "{held}");
+        let now = as_written(&saved, own);
+        assert!(now.contains(held), "{own} has {held}: {now}");
+    }
+    let added = [
+        (23, "[10 0 R 4"),
+        (27, "/Helv 4"),
+        (33, "/OCGs [6 0 R 4"),
+        (37, "/Order [6 0 R 4"),
+        (41, "[10 0 R 4"),
+        (43, "/Author (Ada)"),
+    ];
+    for (at, held) in added {
+        let now = as_written(&saved, at);
+        assert!(now.contains(held), "{at} has {held}: {now}");
+    }
+    let names: Vec<String> = form::fields(&saved)
+        .into_iter()
+        .map(|field| field.name)
+        .collect();
+    assert_eq!(names, ["name", "other"]);
+    for name in [&b"there"[..], b"new"] {
+        assert!(editor.has_named_destination(name));
     }
 }
 

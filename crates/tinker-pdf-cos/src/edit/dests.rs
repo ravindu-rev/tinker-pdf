@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use super::DocumentEditor;
 use crate::dest::DestKind;
-use crate::object::{Dict, Object};
+use crate::object::Object;
 use crate::resolve::Resolve;
 use crate::trees;
 
@@ -38,31 +38,12 @@ impl DocumentEditor {
         let Some(page_ref) = self.page_ref(page) else {
             return false;
         };
-        let Some(catalog) = self.catalog() else {
+        if self.catalog().is_none() {
             return false;
-        };
-
-        let names_key = self.intern(b"Names");
+        }
         let dests_key = self.intern(b"Dests");
-
-        // The `/Names` dictionary as it stands, and where it lives.
-        let (names_ref, mut names_dict) = match catalog.get(names_key) {
-            Some(Object::Ref(r)) => {
-                let resolved = Resolve::get(self, *r).ok();
-                (
-                    Some(*r),
-                    resolved
-                        .as_deref()
-                        .and_then(Object::as_dict)
-                        .cloned()
-                        .unwrap_or_default(),
-                )
-            }
-            Some(Object::Dict(dict)) => (None, dict.clone()),
-            _ => (None, Dict::new()),
-        };
-
-        let entries = names_dict.get(dests_key).map_or(Some(Vec::new()), |tree| {
+        let (names, _) = self.names_dictionary();
+        let entries = names.get(dests_key).map_or(Some(Vec::new()), |tree| {
             trees::whole_name_tree_of(self, tree)
         });
         let Some(mut entries) = entries else {
@@ -81,16 +62,7 @@ impl DocumentEditor {
         let Ok(root) = self.rewrite_name_tree(entries) else {
             return false;
         };
-        names_dict.insert(dests_key, Object::Ref(root));
-        match names_ref {
-            Some(reference) => {
-                self.put(reference, Object::Dict(names_dict));
-                true
-            }
-            None => self.update_catalog(|catalog| {
-                catalog.insert(names_key, Object::Dict(names_dict));
-            }),
-        }
+        self.set_names_entry(dests_key, Some(Object::Ref(root)))
     }
 
     /// Whether one of the document's named destinations, those of the catalog's
@@ -111,22 +83,8 @@ impl DocumentEditor {
     /// dangling when it is not, the rule [`crate::build::DocumentBuilder`]
     /// applies to its own tree.
     pub(super) fn live_destination_names(&self) -> BTreeSet<Vec<u8>> {
-        let Some(catalog) = self.catalog() else {
-            return BTreeSet::new();
-        };
-        let names_key = self.intern(b"Names");
-        let dests_key = self.intern(b"Dests");
-        let names = match catalog.get(names_key) {
-            Some(Object::Ref(r)) => Resolve::get(self, *r)
-                .ok()
-                .as_deref()
-                .and_then(Object::as_dict)
-                .cloned()
-                .unwrap_or_default(),
-            Some(Object::Dict(d)) => d.clone(),
-            _ => Dict::default(),
-        };
-        let entries = names.get(dests_key);
+        let (names, _) = self.names_dictionary();
+        let entries = names.get(self.intern(b"Dests"));
         let entries = entries.map_or(Vec::new(), |root| trees::name_tree_of(self, root));
         crate::sort::set(entries.into_iter().map(|(key, _)| key))
     }
