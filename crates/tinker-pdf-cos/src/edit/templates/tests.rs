@@ -671,6 +671,50 @@ fn what_is_named_by_several_numbers_is_one() {
     assert_eq!(names(&editor), ["a", "P2.K_0.a"]);
 }
 
+/// What a button of a template hides that is not on the template is what the page's hides too,
+/// and what its action lists is listed for the page, with the page's own for the template's.
+#[test]
+fn a_button_hides_what_is_on_another_page() {
+    let mut editor = editor(&[
+        (
+            1,
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R 7 0 R] >> \
+             /Names << /Templates << /Names [(K) 4 0 R] >> >> >>",
+        ),
+        (
+            2,
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 90 90] >>",
+        ),
+        (3, "<< /Type /Page /Parent 2 0 R /Annots [6 0 R] >>"),
+        (
+            4,
+            "<< /Type /Template /MediaBox [0 0 90 90] /Annots [7 0 R] >>",
+        ),
+        (
+            6,
+            "<< /Subtype /Widget /P 3 0 R /Rect [0 0 40 10] /T (note) /FT /Tx >>",
+        ),
+        (
+            7,
+            "<< /Subtype /Widget /P 4 0 R /Rect [0 0 40 10] /T (go) /FT /Btn /Ff 65536 \
+             /A << /S /Hide /T 6 0 R /Next [<< /S /Hide /T 7 0 R /H false >> \
+             << /S /Hide /T 8 0 R >> << /S /ResetForm /Fields 8 0 R >>] >> >>",
+        ),
+        (8, "[6 0 R 7 0 R]"),
+    ]);
+    let made = editor.spawn_page(b"K", 1).expect("a page");
+    assert_eq!((made.page, &*made.prefix), (at(102), "P2.K_0."));
+    assert_eq!(
+        written(&editor, 103),
+        "<</Subtype /Widget/P 102 0 R/Rect [0 0 40 10]/T (go)/FT /Btn/Ff 65536\
+         /A <</S /Hide/T 6 0 R/Next [<</S /Hide/T 103 0 R/H false>> \
+         <</S /Hide/T 104 0 R>> <</S /ResetForm/Fields 104 0 R>>]>>/Parent 101 0 R>>"
+    );
+    assert_eq!(written(&editor, 104), "[6 0 R 103 0 R]");
+    let numbers = editor.object_numbers();
+    assert_eq!(numbers.last(), Some(&104));
+}
+
 /// What each field takes from those above it on the template it says itself on a page, for any
 /// number of them what one above them says once: as far as there is room for all that.
 #[test]

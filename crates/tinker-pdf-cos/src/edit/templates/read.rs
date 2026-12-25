@@ -61,9 +61,12 @@ pub(super) enum Part {
     Action,
     /// Actions, each by what it is done on (12.6.3).
     Actions,
-    /// Where something goes to, or what it is done to: the page's own, where the entries
-    /// that are objects of their own are not.
+    /// Where something goes to, or what it opens: the page's own, where the entries that are
+    /// objects of their own are not.
     List,
+    /// The fields that something is done to, or the annotations: a list of them is the page's
+    /// own, and one of them is not for being named here.
+    Fields,
 }
 
 /// An object that each page has one of its own of.
@@ -257,7 +260,12 @@ impl Walk for Finds<'_> {
             let mut place = self.places.get(&at.num).copied();
             if place.is_none() && part != Part::Shared && !self.editor.is_stream(at) {
                 let object = Resolve::resolve(self.editor, value);
-                if matches!(*object, Object::Dict(_) | Object::Array(_)) {
+                let is_copied = match *object {
+                    Object::Array(_) => true,
+                    Object::Dict(_) => part != Part::Fields,
+                    _ => false,
+                };
+                if is_copied {
                     place = Some(self.own.len());
                     self.left.push(self.own.len());
                     let object = Arc::unwrap_or_clone(object);
@@ -743,7 +751,8 @@ impl DocumentEditor {
                 b"AA" => Part::Actions,
                 // A thread, which is an article's.
                 b"D" if kind == b"Thread" => Part::Shared,
-                b"D" | b"Dest" | b"Fields" | b"Lock" | b"Popup" | b"T" => Part::List,
+                b"D" | b"Dest" | b"Lock" | b"Popup" => Part::List,
+                b"Fields" | b"T" => Part::Fields,
                 _ => Part::Shared,
             };
             if key_bytes == b"JS" {
