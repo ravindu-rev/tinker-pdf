@@ -469,6 +469,18 @@ fn pad_password(password: &[u8]) -> [u8; 32] {
     out
 }
 
+/// The key that a forms data file is RC4 under which stands encrypted within another
+/// (ISO 32000-1, 12.7.7.3.1, Table 244), revision 1 of that encryption: the first five bytes of
+/// what steps (a) and (b) of Algorithm 2 (7.6.3.3) make of its `password`.
+///
+/// There is nothing beside the file that says whether a password is the right one: what comes out
+/// has to be looked at for it.
+#[must_use]
+pub fn form_data_key(password: &[u8]) -> [u8; 5] {
+    let [a, b, c, d, e, ..] = md5(&pad_password(password));
+    [a, b, c, d, e]
+}
+
 /// 7.6.4.3.2 Algorithm 2: the file key from a padded user password.
 fn compute_key_legacy(params: &HandlerParams, padded: &[u8; 32], revision: i64) -> Vec<u8> {
     let n = key_length_bytes(params, revision);
@@ -1207,6 +1219,20 @@ mod tests {
             false,
             "AESV3 under a key AES does not take",
         );
+    }
+
+    /// Against keys worked out by another implementation of MD5, for a password that is padded,
+    /// one that is the padding alone, and one of which 32 bytes count.
+    #[test]
+    fn a_forms_data_file_has_its_key_from_the_password_alone() {
+        for (password, key) in [
+            (&b"open-sesame"[..], [0x19, 0x5E, 0x58, 0xE2, 0x85]),
+            (b"", [0x51, 0x21, 0x47, 0xB9, 0x9E]),
+            (&[b'a'; 40], [0x5E, 0xCA, 0x9B, 0xD3, 0xEB]),
+            (&[b'a'; 32], [0x5E, 0xCA, 0x9B, 0xD3, 0xEB]),
+        ] {
+            assert_eq!(form_data_key(password), key, "{password:?}");
+        }
     }
 
     #[test]

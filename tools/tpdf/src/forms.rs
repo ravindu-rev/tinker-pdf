@@ -47,6 +47,8 @@ use crate::{open, run, sound, Options, Reads};
 pub(crate) struct Forms {
     /// `--data FILE`: what `fill` puts in, a copy or a table of them.
     data: Option<String>,
+    /// `--data-password`: what opens that file.
+    data_password: Option<String>,
     /// `--field`, once for each: `NAME=VALUE` with `fill`, `NAME` with `reset`.
     fields: Vec<String>,
 }
@@ -61,6 +63,7 @@ impl Forms {
     ) -> Result<bool, String> {
         match flag {
             "--data" => self.data = Some(value()?),
+            "--data-password" => self.data_password = Some(value()?),
             "--field" => self.fields.push(value()?),
             // Whether one was given is read from the flags there were.
             "--join" | "--calculate" | "--csv" => {}
@@ -351,8 +354,8 @@ enum Values {
     Rows(FormTable),
 }
 
-/// The values of `file`, by what its name ends in.
-fn values_in(file: &str) -> Result<Values, String> {
+/// The values of `file`, by what its name ends in, which `password` opens where it is encrypted.
+fn values_in(file: &str, password: Option<&str>) -> Result<Values, String> {
     let ending = Path::new(file).extension().unwrap_or_default();
     let ending = ending.to_string_lossy().to_lowercase();
     if !["csv", "json", "fdf", "xfdf"].contains(&ending.as_str()) {
@@ -360,6 +363,9 @@ fn values_in(file: &str) -> Result<Values, String> {
             "`--data {file}`: a table is a .csv or a .json file, and the data of one copy an \
              .fdf or an .xfdf file"
         ));
+    }
+    if password.is_some() && ending != "fdf" {
+        return Err(format!("{file}: --data-password is for an .fdf file"));
     }
     let bytes = std::fs::read(file).map_err(|e| format!("reading {file}: {e}"))?;
     let is_none = |why: &dyn Display| format!("{file}: {why}");
@@ -370,7 +376,13 @@ fn values_in(file: &str) -> Result<Values, String> {
     let data = match ending.as_str() {
         "csv" => return table(FormTable::from_csv),
         "json" => return table(FormTable::from_json),
-        "fdf" => FdfFile::read(&bytes).map(|file| Values::File(Box::new(file))),
+        "fdf" => {
+            let file = match password {
+                Some(password) => FdfFile::read_with_password(&bytes, password),
+                None => FdfFile::read(&bytes),
+            };
+            file.map(|file| Values::File(Box::new(file)))
+        }
         _ => read_xfdf(&bytes).map(Values::Copy),
     };
     data.map_err(|no: FormDataError| is_none(&no))
@@ -411,13 +423,20 @@ struct Job<'a> {
     write: WriteOptions,
 }
 
-/// `tpdf forms fill <form.pdf> --out FILE --field NAME=VALUE... | --data FILE [--calculate]`:
-/// the form with those values; and of a table, a form for each row in the directory `--out`,
-/// `<stem>-NNNN.pdf` by the number of the row, or with `--join` a document of all of them.
+/// `tpdf forms fill <form.pdf> --out FILE --field NAME=VALUE... | --data FILE [--data-password
+/// PASSWORD] [--calculate]`: the form with those values; and of a table, a form for each row in
+/// the directory `--out`, `<stem>-NNNN.pdf` by the number of the row, or with `--join` a document
+/// of all of them.
 pub(crate) fn fill(options: &Options) -> Result<Vec<String>, String> {
     const COMMAND: &str = "forms fill";
     const JOINING: [&str; 2] = ["--renaming", "--outline"];
-    let own = ["--data", "--field", "--join", "--calculate"];
+    let own = [
+        "--data",
+        "--data-password",
+        "--field",
+        "--join",
+        "--calculate",
+    ];
     takes(options, COMMAND, &[&own[..], &JOINING].concat())?;
     let is_joined = is_given(options, "--join");
     if let Some(flag) = JOINING.iter().find(|flag| is_given(options, flag)) {
@@ -427,8 +446,12 @@ pub(crate) fn fill(options: &Options) -> Result<Vec<String>, String> {
             ));
         }
     }
+    let password = options.forms.data_password.as_deref();
+    if password.is_some() && options.forms.data.is_none() {
+        return Err("--data-password opens what --data names".to_string());
+    }
     let values = match (&options.forms.data, &options.forms.fields[..]) {
-        (Some(file), []) => values_in(file)?,
+        (Some(file), []) => values_in(file, password)?,
         (None, fields @ [_, ..]) => Values::Copy(values_of(fields)?),
         (Some(_), _) => return Err("choose one of --field and --data".to_string()),
         (None, []) => {
@@ -1245,6 +1268,42 @@ mod tests {
         assert!(!Path::new(&out).exists());
     }
 
+    /// The path of an FDF file that is encrypted, whose password is `open-sesame`.
+    fn encrypted() -> String {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../");
+        format!("{root}fuzz/corpus/form_data/encrypted.fdf")
+    }
+
+    /// An FDF file that is encrypted fills the form in with its password, which is not the
+    /// form's.
+    #[test]
+    fn fill_opens_a_file_with_its_password() {
+        let dir = scratch("forms-fill-encrypted");
+        let source = fixture("form-fields.pdf");
+        let (data, out) = (encrypted(), format!("{dir}/out.pdf"));
+        let password = ["--data-password", "open-sesame"];
+        let args = [&source, "--data", &data, password[0], password[1]];
+        let lines = fill(&parse(&[&args[..], &["--out", &out]].concat()));
+        let lines = lines.expect("it is filled in");
+        let first = format!("  {source}: 1 field filled in");
+        assert_eq!(
+            lines[..3],
+            [
+                &first,
+                "    the file says \"Thank you\"",
+                "    go: there is no such field"
+            ]
+        );
+        held(
+            "the form, from an encrypted file",
+            (&source, None),
+            &out,
+            None,
+        );
+        let name = reopen(&out, None).form_fields().swap_remove(0);
+        assert_eq!((name.value, name.flags), (text("Ada"), 1));
+    }
+
     /// A list box is given each of several, and a field that is worked out is where that is
     /// asked for.
     #[test]
@@ -1394,6 +1453,7 @@ mod tests {
         let latin = write(&dir, "latin.csv", b"name\n\xe9\n");
         let other = write(&dir, "rows.txt", CSV.as_bytes());
         let absent = format!("{dir}/absent.json");
+        let locked = encrypted();
         type Command = fn(&Options) -> Result<Vec<String>, String>;
         for (command, args, says) in [
             (
@@ -1442,6 +1502,26 @@ mod tests {
                 fill,
                 &["--data", &other],
                 format!("`--data {other}`: a table is a .csv or a .json file"),
+            ),
+            (
+                fill,
+                &["--data", &locked],
+                format!("{locked}: the FDF is encrypted and needs its password"),
+            ),
+            (
+                fill,
+                &["--data", &locked, "--data-password", "sesame"],
+                format!("{locked}: the password does not open the FDF"),
+            ),
+            (
+                fill,
+                &["--data", &table, "--data-password", "sesame"],
+                format!("{table}: --data-password is for an .fdf file"),
+            ),
+            (
+                fill,
+                &["--field", "name=Ada", "--data-password", "sesame"],
+                "--data-password opens what --data names".to_owned(),
             ),
             (
                 fill,

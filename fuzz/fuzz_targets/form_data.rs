@@ -23,7 +23,8 @@
 //!   it says beside the values too; what it names of its own and has not got is gone the first
 //!   time, and nothing is the second.
 //! - A whole FDF file has the values that are read without the rest, and is refused for what those
-//!   are.
+//!   are. One that is encrypted, and one that is so within another, is read with the password that
+//!   the seeds called `encrypted…` have, and is what any other is then.
 //! - A file that the form does not take leaves nothing in it. One that it takes leaves the same
 //!   fields in a document that opens without repair and has the scripts of the file; and what the
 //!   form takes whole, it takes field by field.

@@ -9,7 +9,7 @@ use tinker_pdf::form_actions::{
 };
 use tinker_pdf::form_data::{
     apply, read_fdf, ButtonLooks, FdfData, FdfEntry, FdfField, FdfFile, FdfMatch, FdfNamedFile,
-    FdfObject, FdfOption, FdfRejection, FieldData, FormDataWarning, UnfitEntry,
+    FdfObject, FdfOption, FdfRejection, FieldData, FormDataError, FormDataWarning, UnfitEntry,
     MAX_FORM_DATA_BYTES,
 };
 use tinker_pdf::{
@@ -18,6 +18,9 @@ use tinker_pdf::{
     WriteOptions,
 };
 use tinker_pdf_cos::write::write_object;
+use tinker_pdf_crypto::handler::form_data_key;
+use tinker_pdf_crypto::md5::md5;
+use tinker_pdf_crypto::rc4::rc4;
 
 mod render_support;
 use render_support::{raw_pdf, raw_stream};
@@ -1045,4 +1048,174 @@ fn what_many_fields_share_is_not_multiplied() {
     // The two actions, whichever field they are of.
     let first = form.editor().allocate().num;
     assert_eq!(editor.allocate().num, first + 2);
+}
+
+/// A file that `/Encrypt` in its trailer encrypts, revision 2 (7.6.3.3, 7.6.3.4), as another
+/// program has written it: with the entries `/O` and `/U`, and the strings and the stream by the
+/// key of those.
+fn encrypted_as_a_document(
+    o: &str,
+    u: &str,
+    [name, value, status]: [&str; 3],
+    stream: &[u8],
+) -> Vec<u8> {
+    let entries = format!(
+        "/Fields [<< /T <{name}> /V <{value}> /SetFf 2 >>] /Status <{status}> /Differences 2 0 R"
+    );
+    let objects = [
+        &b"2 0 obj\n<< /Length 13 /Filter /ASCIIHexDecode >>\nstream\n"[..],
+        stream,
+        b"\nendstream\nendobj\n3 0 obj\n<< /Filter /Standard /V 1 /R 2 /P -4 /O <",
+        o.as_bytes(),
+        b"> /U <",
+        u.as_bytes(),
+        b"> >>\nendobj\n",
+    ];
+    let file = fdf_of(entries.as_bytes(), &objects.concat());
+    let end = b"trailer\n<< /Root 1 0 R ";
+    let at = file.windows(end.len()).position(|bytes| bytes == end);
+    let (file, rest) = file.split_at(at.expect("its trailer") + end.len());
+    let id = "<30313233343536373839414243444546>";
+    let entries = format!("/Encrypt 3 0 R /ID [{id} {id}] ");
+    [file, entries.as_bytes(), rest].concat()
+}
+
+/// An FDF file that has another within it, whose bytes are `data`, with these `entries` beside
+/// those that say so.
+fn with_encrypted(data: &[u8], entries: &str) -> FdfFile {
+    let stream = raw_stream(&format!("/Type /EmbeddedFile {entries}"), data);
+    let object = [b"2 0 obj\n", &stream[..], b"\nendobj\n"].concat();
+    let within = b"/EmbeddedFDFs [<< /Type /Filespec /F (within.fdf) /EF << /F 2 0 R >> >>]";
+    FdfFile::read(&fdf_of(within, &object)).expect("it reads")
+}
+
+/// A file that is encrypted opens with its password and with no other, whichever way it is: as a
+/// document is, for its user and its owner, or as a whole within another file, by revision 1 of
+/// that (12.7.7.3.1 Table 244). It says what any file says then. What is encrypted here was so by
+/// another program.
+#[test]
+fn an_encrypted_fdf_opens_with_its_password() {
+    let form = form_of(&["name"]);
+    let field = form.form_fields()[0].reference;
+    let ada = FieldData {
+        name: "name".to_owned(),
+        value: text("Ada"),
+    };
+    let bytes = encrypted_as_a_document(
+        "8EEB09581CAA015A6B5A146EF5738F0163A1708027C4864F3411C83C0E76A901",
+        "9C04E002D071D04CCE29FB948F1AA698F57A4DC8A8398243D1BC1D0AA8191D45",
+        ["C4C06755", "EBC56B", "FEC96B5E0DB07153CD"],
+        b"2\xC7\x86\x80<&\xF8Dw8_\xD5\x14",
+    );
+    assert_eq!(FdfFile::read(&bytes), Err(FormDataError::Encrypted));
+    assert_eq!(read_fdf(&bytes), Err(FormDataError::Encrypted));
+    for wrong in ["", "Open-sesame", "open-sesame "] {
+        let no = FdfFile::read_with_password(&bytes, wrong);
+        assert_eq!(no, Err(FormDataError::WrongPassword), "{wrong:?}");
+    }
+    for password in ["open-sesame", "owner"] {
+        let file = FdfFile::read_with_password(&bytes, password).expect(password);
+        assert_eq!(file.data.warnings, []);
+        assert_eq!(file.data.fields, std::slice::from_ref(&ada));
+        assert_eq!(file.status.as_deref(), Some("Thank you"));
+        let updates = file.differences.as_ref().expect("the updates").read();
+        assert_eq!(updates.expect("a stream"), b"beyond");
+        let mut editor = form.editor();
+        let done = file.apply(&mut editor).expect("it is applied");
+        assert_eq!((done.filled, done.changed), (vec![field], vec![field]));
+        let filled = &saved("filled from an encrypted file", &form, &editor).form_fields()[0];
+        assert_eq!((&filled.value, filled.flags), (&text("Ada"), 2));
+        // What is written again is in the clear, and says nothing of the password.
+        assert_eq!(FdfFile::read(&file.to_fdf()).as_ref(), Ok(&file));
+        assert!(!format!("{file:?}").contains(password));
+    }
+    // One that nobody needs a password for.
+    let open = encrypted_as_a_document(
+        "C92422687FACEE686E373F10B5C7D04738053152F7E2EE30E11C69EC442576AB",
+        "7E9BBA7DC6EB0FA4882B35893C5EC98A44A82456EF81211B375CCD291D246A87",
+        ["621EC063", "4D1BCC", "5817CC681DD1D71299"],
+        b"\xCA\x90\xA8\xDB\xC9\xFB\xCD\xA4T=U\xB0\xBB",
+    );
+    let file = FdfFile::read(&open).expect("it opens");
+    assert_eq!(file.data.fields, std::slice::from_ref(&ada));
+    let values = read_fdf(&open).map(|data| data.fields);
+    assert_eq!(values, Ok(vec![ada.clone()]));
+    assert_eq!(
+        FdfFile::read_with_password(&open, "any").as_ref(),
+        Ok(&file)
+    );
+
+    // Of these bytes a checksum is stated, which is right.
+    let within = "BBC2B667E09DF3A6AF886A5934F471871D27993FDB7C8C256DDEA6D5FAE729EE2F149DC72F7A\
+        2BF6AFC61F0B4023E70A0E63273DDF59C270D2E6930288653DC6A460DC1AE116FC3F58E55B1583E087FD078A\
+        4BC7052C2685AA08C4D7596664F4A9F1CD863E2738E86B3A1415>";
+    let stated = "/EncryptionRevision 1 /Filter /ASCIIHexDecode \
+        /Params << /Size 108 /CheckSum <4F252CAEF69E2E32C9B4667B0945694F> >>";
+    let file = with_encrypted(within.as_bytes(), stated);
+    let again = FdfFile::read(&file.to_fdf()).expect("our own reads back");
+    assert_eq!(again, file);
+    for file in [&file, &again] {
+        let data = file.embedded[0].data.as_ref().expect("a file within");
+        assert!(data.is_encrypted());
+        assert_eq!(data.checksum(), FileChecksum::Matches);
+        for wrong in ["", "Open-sesame"] {
+            let no = data.read_with_password(wrong);
+            assert_eq!(no, Err(FormDataError::WrongPassword), "{wrong:?}");
+        }
+        let bytes = data.read_with_password("open-sesame").expect("it is right");
+        let within = FdfFile::read(&bytes).expect("a file");
+        assert_eq!(within.data.fields, std::slice::from_ref(&ada));
+    }
+}
+
+/// What tells a wrong password from a file that was damaged, of one that is encrypted as a whole:
+/// it has nothing of its own that does.
+#[test]
+fn a_wrong_password_is_told_from_a_damaged_file() {
+    let plain = fdf_of(b"/Fields [<< /T (name) /V (Ada) >>]", b"");
+    let bare = plain[9..].to_vec();
+    let encrypted = |file: &[u8], password: &[u8]| rc4(&form_data_key(password), file);
+    let sum = |bytes: &[u8]| {
+        let sum: String = md5(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02X}"))
+            .collect();
+        format!("/EncryptionRevision 1 /Params << /CheckSum <{sum}> >>")
+    };
+    let read = |data: &[u8], entries: &str, password: &str| {
+        let file = with_encrypted(data, entries);
+        let data = file.embedded[0].data.as_ref().expect("a file within");
+        (data.checksum(), data.read_with_password(password))
+    };
+    const PLAIN: &str = "/EncryptionRevision 1";
+    let sealed = encrypted(&plain, b"key");
+    let (absent, matches) = (FileChecksum::Absent, FileChecksum::Matches);
+    let wrong = Err(FormDataError::WrongPassword);
+    let mut later = sealed.clone();
+    later[60] ^= 1;
+    let mut damaged = plain.clone();
+    damaged[60] ^= 1;
+    for (label, (data, entries, password), is) in [
+        ("the right one", (&sealed, PLAIN, "key"), (absent, Ok(plain.clone()))),
+        ("a wrong one", (&sealed, PLAIN, "lock"), (absent, wrong.clone())),
+        // Whatever the password is, the bytes are what was written.
+        ("a wrong one, the bytes as stated", (&sealed, &sum(&sealed), "lock"), (matches, wrong.clone())),
+        ("damaged further on", (&later, &sum(&sealed), "key"), (absent, Ok(damaged))),
+        // The checksum may be that of the file before it was encrypted.
+        ("the file as stated", (&sealed, &sum(&plain), "key"), (absent, Ok(plain.clone()))),
+        ("without a header, as stated", (&encrypted(&bare, b"key"), &sum(&bare), "key"), (absent, Ok(bare.clone()))),
+        ("without a header", (&encrypted(&bare, b"key"), PLAIN, "key"), (absent, wrong.clone())),
+        // PDFDocEncoding has one byte for the letter, and UTF-8 two.
+        ("a letter of one byte", (&encrypted(&plain, b"schl\xFCssel"), PLAIN, "schl\u{FC}ssel"), (absent, Ok(plain.clone()))),
+        ("a letter of two", (&encrypted(&plain, "schl\u{FC}ssel".as_bytes()), PLAIN, "schl\u{FC}ssel"), (absent, Ok(plain.clone()))),
+        ("not in PDFDocEncoding", (&encrypted(&plain, "\u{9375}".as_bytes()), PLAIN, "\u{9375}"), (absent, Ok(plain.clone()))),
+        ("more than 32 bytes", (&encrypted(&plain, &[b'a'; 32]), PLAIN, &"a".repeat(40)), (absent, Ok(plain.clone()))),
+        ("another revision", (&sealed, "/EncryptionRevision 2", "key"), (absent, Err(FormDataError::UnsupportedEncryption))),
+        ("no revision", (&sealed, "/EncryptionRevision /One", "key"), (absent, Err(FormDataError::UnsupportedEncryption))),
+        ("not encrypted", (&plain, "/EncryptionRevision null", "key"), (absent, Ok(plain.clone()))),
+        // Nothing comes out of its stream, whatever the password is.
+        ("damaged", (&sealed, "/EncryptionRevision 1 /Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 0 >>", "key"), (absent, Err(FormDataError::NotFdf))),
+    ] {
+        assert_eq!(read(data, entries, password), is, "{label}");
+    }
 }

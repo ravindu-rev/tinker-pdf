@@ -291,7 +291,8 @@ impl FdfData {
         }
     }
 
-    /// The bytes.
+    /// The bytes, as they are: of a file that [is encrypted](FdfData::is_encrypted), what
+    /// [`FdfData::read_with_password`] decrypts.
     ///
     /// # Errors
     ///
@@ -305,6 +306,10 @@ impl FdfData {
 
     /// How the bytes stand to the checksum that the file states of them (7.11.4 Table 46), if it
     /// states one: whether they were damaged.
+    ///
+    /// Of a file that [is encrypted](FdfData::is_encrypted) it may be the checksum from before
+    /// that, which only the password tells: one that is not that of the bytes as they are is as
+    /// none.
     #[must_use]
     pub fn checksum(&self) -> FileChecksum {
         let Contents::Stream(document, stream) = &self.0 else {
@@ -312,7 +317,10 @@ impl FdfData {
         };
         let info = embedded_file_info(&**document, *stream).unwrap_or_default();
         match (&info.checksum, self.read()) {
-            (Some(_), Ok(data)) => info.check(&data),
+            (Some(_), Ok(data)) => match info.check(&data) {
+                FileChecksum::Differs if self.is_encrypted() => FileChecksum::Absent,
+                sum => sum,
+            },
             (Some(_), Err(_)) => FileChecksum::Differs,
             (None, _) => FileChecksum::Absent,
         }

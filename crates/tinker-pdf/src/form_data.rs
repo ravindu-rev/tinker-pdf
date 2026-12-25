@@ -29,8 +29,9 @@
 //! well: what it says of the fields beside their values, and of the document they are in.
 //! Each key that is met and not read is named in [`FormData::warnings`] rather than
 //! skipped in silence (ruling 10), the annotations among them, which have a reader of
-//! their own ([`read_fdf_annotations`]). An encrypted FDF is refused
-//! ([`FormDataError::Encrypted`]).
+//! their own ([`read_fdf_annotations`]). An encrypted file opens with its password
+//! ([`FdfFile::read_with_password`]), and so does one that is within another
+//! ([`FdfData::read_with_password`]); no password is kept, and none is in an error.
 //!
 //! XFDF: **the commonly documented core**, because the specification that
 //! defines it — Adobe's *XML Forms Data Format Specification*, standardised
@@ -72,6 +73,7 @@
 mod annotations;
 mod applied;
 mod encoding;
+mod encrypted;
 mod fdf;
 mod file;
 mod whole;
@@ -105,6 +107,7 @@ pub(crate) use tinker_pdf_cos::write::write_name;
 use tinker_pdf_xml::{Event, Limits, Source};
 
 use encoding::Encoding;
+use encrypted::opened;
 use whole::Whole;
 
 /// The XFDF namespace, which an `<xfdf>` element normally declares.
@@ -269,9 +272,16 @@ pub enum FormDataError {
     NotFdf,
     /// The file parses, but its root has no `/FDF` dictionary (12.7.7.3.1).
     NoFdfDictionary,
-    /// The FDF is encrypted; reading one needs its key, and this reader does
-    /// not take one.
+    /// The FDF is encrypted and does not open without its password
+    /// ([`FdfFile::read_with_password`]).
     Encrypted,
+    /// The FDF is encrypted, and this is not its password.
+    /// [`FdfData::read_with_password`] says which damage to a file looks the same.
+    WrongPassword,
+    /// The FDF is encrypted, and not in a way that a password of it opens here: for the
+    /// holders of certificates, by a handler of its own, or by a revision of the encryption of
+    /// forms data that is not known (12.7.7.3.1 Table 244).
+    UnsupportedEncryption,
     /// The XML is not well formed, or refused under the reader's bounds.
     Xml(String),
     /// Well-formed XML whose root is not `<xfdf>`.
@@ -298,7 +308,11 @@ impl core::fmt::Display for FormDataError {
         match self {
             FormDataError::NotFdf => f.write_str("not an FDF file"),
             FormDataError::NoFdfDictionary => f.write_str("the file has no /FDF dictionary"),
-            FormDataError::Encrypted => f.write_str("the FDF is encrypted"),
+            FormDataError::Encrypted => f.write_str("the FDF is encrypted and needs its password"),
+            FormDataError::WrongPassword => f.write_str("the password does not open the FDF"),
+            FormDataError::UnsupportedEncryption => {
+                f.write_str("the FDF is encrypted in a way that a password does not open here")
+            }
             FormDataError::Xml(error) => write!(f, "not well-formed XML: {error}"),
             FormDataError::NotXfdf => f.write_str("the XML's root is not <xfdf>"),
             FormDataError::NotRepresentable(field) => {
@@ -450,20 +464,13 @@ impl FormData {
 /// # Errors
 ///
 /// [`FormDataError::NotFdf`] for bytes the object reader cannot open,
-/// [`FormDataError::Encrypted`], [`FormDataError::NoFdfDictionary`] for a
-/// root with no `/FDF`, and [`FormDataError::TooLarge`] for a file that asks
-/// for more than [`MAX_FORM_DATA_BYTES`].
+/// [`FormDataError::Encrypted`] for a file that needs a password, which
+/// [`FdfFile::read_with_password`] takes, or
+/// [`FormDataError::UnsupportedEncryption`], [`FormDataError::NoFdfDictionary`]
+/// for a root with no `/FDF`, and [`FormDataError::TooLarge`] for a file that
+/// asks for more than [`MAX_FORM_DATA_BYTES`].
 pub fn read_fdf(bytes: &[u8]) -> Result<FormData, FormDataError> {
-    Ok(read_opened(&opened(bytes)?, None)?.data)
-}
-
-/// The file that `bytes` are.
-fn opened(bytes: &[u8]) -> Result<CosDocument, FormDataError> {
-    let doc = CosDocument::open(bytes.to_vec()).map_err(|_| FormDataError::NotFdf)?;
-    match doc.is_encrypted() {
-        true => Err(FormDataError::Encrypted),
-        false => Ok(doc),
-    }
+    Ok(read_opened(&opened(bytes, None)?, None)?.data)
 }
 
 /// Reads the file `doc`: the names and the values of its fields, and the rest into `whole`.

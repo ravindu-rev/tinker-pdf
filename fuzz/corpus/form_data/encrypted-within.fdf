@@ -1,0 +1,19 @@
+%FDF-1.4
+1 0 obj
+<< /FDF << /Fields [<< /T (notes) /V (see within) >>]
+  /EmbeddedFDFs [<< /Type /Filespec /F (within.fdf) /EF << /F 2 0 R >> >>] >> >>
+endobj
+2 0 obj
+<< /Type /EmbeddedFile /Subtype /application#2Fvnd.fdf /EncryptionRevision 1
+   /Params << /Size 108 /CheckSum <4F252CAEF69E2E32C9B4667B0945694F> >>
+   /Filter /ASCIIHexDecode /Length 220 >>
+stream
+BBC2B667E09DF3A6AF886A5934F471871D27993FDB7C8C256DDEA6D5FAE729EE2F149DC7
+2F7A2BF6AFC61F0B4023E70A0E63273DDF59C270D2E6930288653DC6A460DC1AE116FC3F
+58E55B1583E087FD078A4BC7052C2685AA08C4D7596664F4A9F1CD863E2738E86B3A1415
+>
+endstream
+endobj
+trailer
+<< /Root 1 0 R >>
+%%EOF

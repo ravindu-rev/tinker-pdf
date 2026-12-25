@@ -438,6 +438,31 @@ A text or a list that any number of entries name takes room for each of them, an
 or a look that they name is one object in the document
 (`what_many_fields_share_is_not_multiplied`).
 
+**An encrypted FDF file** opens with its password, whichever of the two ways it is encrypted
+in (`an_encrypted_fdf_opens_with_its_password`). One that has an `/Encrypt` entry in its
+trailer is encrypted as a document is ([encryption](encryption.md)):
+`FdfFile::read_with_password` takes the password of its user or of its owner, and
+`FdfFile::read` opens it without where nobody has to have one. One that is within another
+(`/EmbeddedFDFs`) may be encrypted as a whole instead, from its first byte to its last, which
+the dictionary of its stream says (`/EncryptionRevision`, 12.7.7.3.1 Table 244): RC4 under
+the first five bytes of the MD5 of the password, padded to 32 bytes as Algorithm 2 pads one
+(7.6.3.3). `FdfData::is_encrypted` tells such a one, and `FdfData::read_with_password` takes
+its password and hands back the file, for `FdfFile::read` to read. The password is an
+argument each time: it is not kept, and it is in no error and in no debug text. `to_fdf`
+writes what was opened by an `/Encrypt` in the clear, and what is encrypted within a file as
+it is there.
+
+Where the password is wrong the answer is `FormDataError::WrongPassword`. The `/U` and `/O`
+of an `/Encrypt` tell, which the right one makes again (7.6.3.4), so that nothing but damage
+to those looks the same. The other way has nothing of the sort, and any password makes bytes
+of a file: it is right where they begin as an FDF file does, or have the checksum that is
+stated of the file (`/Params`, 7.11.4 Table 46). So a file that was damaged somewhere behind
+its header opens, and reading it says what is wrong, while one whose first bytes were
+damaged is taken for one with another password; there is no such doubt where
+`FdfData::checksum` finds the bytes to be those that were written. A stream that nothing
+comes out of is no FDF file, whatever the password
+(`a_wrong_password_is_told_from_a_damaged_file`).
+
 **Exchanging annotations** (`form_data::{export_annotations, read_fdf_annotations,
 import_annotations}`). An FDF file may have the annotations of a document, beside the values
 of its fields or without any (12.7.7.3.4), so what a reviewer has written goes to another copy
@@ -617,18 +642,19 @@ it what there is to choose; or, with `--csv`, `--json` or `--xml`, what `export`
 `tpdf forms export` prints the table of the copies it is given, in either text, and names
 one that cannot be read or has no fields rather than print a table short of it
 (`export_prints_the_facades_table`). `tpdf forms fill` fills a form with what each `--field
-NAME=VALUE` gives, or with what a file has that `--data` names: an `.fdf` or an `.xfdf`
-file is one copy's, and a `.csv` or a `.json` file is a table, whose rows are a file each,
-`<stem>-NNNN.pdf` by the number of the row, or with `--join` one document, its names and
-its outline as `merge` has them. Of an `.fdf` file all is put in, and a line says what the
-file says to whoever sent the form, whether it is for another document, what of it the form
-has no place for, how many fields and scripts of the document do something from then on
-that the file has them do, and what in it is not for the form
-(`fill_puts_in_all_that_an_fdf_file_says`). A row that is refused is named with the field
-and the reason, and the others are written, unless they are to be joined
-(`a_row_that_is_refused_is_named`). `tpdf forms reset` performs a reset-form action: of
-every field, of those that `--field` names, or with `--exclude` of all but those. With
-`--calculate` either runs the calculations of the form before it saves, and each widget
+NAME=VALUE` gives, or with what a file has that `--data` names: an `.fdf` or an `.xfdf` file
+is one copy's, and a `.csv` or a `.json` file is a table, whose rows are a file each,
+`<stem>-NNNN.pdf` by the number of the row, or with `--join` one document, its names and its
+outline as `merge` has them. Of an `.fdf` file all is put in, and a line says what the file
+says to whoever sent the form, whether it is for another document, what of it the form has
+no place for, how many fields and scripts of the document do something from then on that the
+file has them do, and what in it is not for the form
+(`fill_puts_in_all_that_an_fdf_file_says`). `--data-password` opens one that is encrypted,
+where `--password` is the form's (`fill_opens_a_file_with_its_password`). A row that is
+refused is named with the field and the reason, and the others are written, unless they are
+to be joined (`a_row_that_is_refused_is_named`). `tpdf forms reset` performs a reset-form
+action: of every field, of those that `--field` names, or with `--exclude` of all but those.
+With `--calculate` either runs the calculations of the form before it saves, and each widget
 that could not be drawn is named. Both save as every writing command does
 ([editing](editing.md)) and leave out what nothing names any more, so that what a field
 showed before is not in the file.
@@ -700,7 +726,8 @@ value that is there for them and so keep their own, what has no place in the for
 of the file is not read; and it has the file, with what that says to the host. What a server
 answers a submission with is imported the same (`reset_and_import`), and what one copy of a
 form sends goes into another (`what_is_submitted_goes_into_another_copy`). `import_file`
-does it with a file that is read already, such as one whose actions were taken out.
+does it with a file that is read already, such as one whose actions were taken out, or one
+that was opened with its password.
 
 **Spell checking** (`tinker_pdf::spelling`). `spelling::of(&document, &dictionary)` finds the
 words in the values of a form's fields that a dictionary of the host's does not know, and
@@ -1002,10 +1029,11 @@ Form data lives in the facade module `tinker_pdf::form_data`: `read_fdf(bytes)`,
 `read_xfdf(bytes)`, `FormData::{from_fields, to_fdf, to_xfdf}`, `apply(editor,
 &data)`, the types `FormData`, `FieldData`, `FormDataWarning` and
 `FormDataError`, and the readers' budget `MAX_FORM_DATA_BYTES`. A whole FDF file
-is `FdfFile::{read, to_fdf, apply, is_for, remove_actions}`, with an `FdfField`
-for each field that it says something of beside a value, its `FdfOption`s,
-`ButtonLooks`, `FlagChange`s, `IconFit` and `FieldEvent`s, `FdfScripts`, an
-`FdfNamedFile` with its `FdfData` for a file that it names or has within, and an
+is `FdfFile::{read, read_with_password, to_fdf, apply, is_for, remove_actions}`,
+with an `FdfField` for each field that it says something of beside a value, its
+`FdfOption`s, `ButtonLooks`, `FlagChange`s, `IconFit` and `FieldEvent`s,
+`FdfScripts`, an `FdfNamedFile` for a file that it names or has within, whose
+bytes are `FdfData::{read, is_encrypted, read_with_password, checksum}`, and an
 `FdfObject` for an action or a look, which `FdfObject::new` takes from any
 document. Applying one answers with `AppliedFdf`, or with an `FdfRejection`.
 Values and the creation of fields cross the C ABI and every binding
@@ -1182,7 +1210,7 @@ let bytes = editor.save(&WriteOptions::default());
 | A link, a movie, a widget, a printer's mark, a screen, a trap network, a projection or rich media in an FDF file, taken out of a document or read | `AnnotationRefusal::Subtype`, in `ExportedAnnotations::left` or `AnnotationData::refused` | Table 243 has an FDF file hold none of the first six, and does not list the other two | 12.7.7.3.1 |
 | An annotation of an FDF file that says no page, or one that the document does not have | `AnnotationRefusal::NoPage`, `NoSuchPage` | what it is about is on no page that is known | 12.7.7.3.4 |
 | A document's annotations taken out, or a file's put in, while the document is locked | `FormDataError::Locked`, nothing written | what they say is encrypted | — |
-| An encrypted FDF | `FormDataError::Encrypted` | reading one needs a key, and this reader takes none | — |
+| An FDF file that is encrypted for the holders of certificates or by a handler of its own, or within another by a revision other than 1 | `FormDataError::UnsupportedEncryption` | no password opens the first two, so that asking for a better one leads nowhere; and revision 1 is the only one there is | 7.6.5, 12.7.7.3.1 |
 | An FDF or XFDF that asks for more than 64 MiB of names, values and warnings | `FormDataError::TooLarge` (`MAX_FORM_DATA_BYTES`) | each copy repeats something the file says once, so a small file can ask for terabytes; part of a form's data imports as a different form | [ruling 1](../rulings.md) |
 | An entry with no name, read or imported — no `/T` or `name` anywhere up its tree | `FormDataWarning::Unnamed` when read; `FillError::NoSuchField` from `apply` | `""` addresses whichever of the document's nameless fields comes first, not the one the data meant | — |
 | A value XML 1.0 cannot carry, written as XFDF | `FormDataError::NotRepresentable`, naming the field | written any other way it would come back different; FDF carries it | — |
@@ -1304,11 +1332,14 @@ a tree compares each partial name with one sibling at most.
 
 `crates/tinker-pdf/tests/form_data_rest.rs` holds a whole FDF file, written by hand from
 Tables 243 to 247, to a form that is written by hand too and has a field of every kind,
-fields of one name, a group that its fields take their flags from and a field with
-actions: each entry changes what it is for, read by its keys in the document that is
-saved, and what it has no place in is told and changes nothing. What a file says of the
-document, what it says wrongly, what a program makes of its own and what one copy of the
-form submits are read, and each of those files is written again and read as the same.
+fields of one name, a group that its fields take their flags from and a field with actions:
+each entry changes what it is for, read by its keys in the document that is saved, and what
+it has no place in is told and changes nothing. What a file says of the document, what it
+says wrongly, what a program makes of its own and what one copy of the form submits are
+read, and each of those files is written again and read as the same. Files that another
+program encrypted, by an `/Encrypt` and by the revision of Table 244, open with their
+passwords and with no other; and each way in which a password and damage show or do not is a
+file made for it, the words of the password in either encoding among them.
 `hostile_input.rs`'s `a_whole_fdf_file_says_no_more_than_there_is_room_for` has a text and a
 list in thousands of fields, a script under thousands of names and a file in thousands of
 places, and sweeps each shape past the room there is.

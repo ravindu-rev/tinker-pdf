@@ -17,12 +17,11 @@ use tinker_pdf_cos::{
 };
 
 use super::encoding::Encoding;
+use super::encrypted::opened;
 use super::file::{
     ButtonLooks, FdfData, FdfField, FdfFile, FdfNamedFile, FdfObject, FdfOption, FdfScripts,
 };
-use super::{
-    file_name, held, opened, read_opened, FormDataError, TextStreams, MAX_FORM_DATA_BYTES,
-};
+use super::{file_name, held, read_opened, FormDataError, TextStreams, MAX_FORM_DATA_BYTES};
 use crate::copies::Copies;
 
 /// The entries of a field that are read here (Table 246).
@@ -71,7 +70,26 @@ impl FdfFile {
     ///
     /// As [`read_fdf`](super::read_fdf).
     pub fn read(bytes: &[u8]) -> Result<FdfFile, FormDataError> {
-        let document = Arc::new(opened(bytes)?);
+        FdfFile::read_by(bytes, None)
+    }
+
+    /// Reads an FDF file that is encrypted as a document is, by the `/Encrypt` entry of its
+    /// trailer (7.6), with the user's or the owner's `password`. One that opens without a
+    /// password is read whatever this is.
+    ///
+    /// The password is not kept. [`FdfFile::to_fdf`] writes what was read in the clear.
+    ///
+    /// # Errors
+    ///
+    /// As [`FdfFile::read`], and [`FormDataError::WrongPassword`] for
+    /// [`FormDataError::Encrypted`]: a file says which passwords are its own (7.6.3.4), so that
+    /// one that is refused is wrong, unless what the file says of them is damaged.
+    pub fn read_with_password(bytes: &[u8], password: &str) -> Result<FdfFile, FormDataError> {
+        FdfFile::read_by(bytes, Some(password))
+    }
+
+    fn read_by(bytes: &[u8], password: Option<&str>) -> Result<FdfFile, FormDataError> {
+        let document = Arc::new(opened(bytes, password)?);
         let answer = read_opened(&document, Some(Whole::new(&document)))?;
         let mut file = answer.whole.map(|whole| whole.file).unwrap_or_default();
         file.data = answer.data;

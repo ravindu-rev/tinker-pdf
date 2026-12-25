@@ -243,6 +243,7 @@ takes the image flags too):
   tpdf forms detect <flat.pdf> --out FILE [--page N | --pages LIST]
   tpdf forms fill <form.pdf> --out FILE --field NAME=VALUE... [--calculate]
   tpdf forms fill <form.pdf> --out FILE|DIR --data FILE [--calculate]
+                           [--data-password PASSWORD]
                            [--join [--renaming numbered|named]
                                    [--outline joined|per-document]]
   tpdf forms reset <file.pdf> --out FILE [--field NAME... [--exclude]]
@@ -597,6 +598,9 @@ writing options:
                .xfdf file, which has one copy's. An .fdf file may say what the
                fields are, look like and do too, and have scripts for the document:
                fill in none that you do not know the source of
+  --data-password PASSWORD
+               with that, what opens an .fdf file that is encrypted; --password is
+               the form's
   --join       with forms fill and a .csv or .json file, one document of all the
                copies rather than a file for each. A field of any but the first
                has another name there, as --renaming says

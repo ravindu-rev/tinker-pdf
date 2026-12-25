@@ -108,9 +108,9 @@ rows. Form JavaScript has its own tier, next.
 
 ## AN-23 — The rest of FDF and XFDF
 
-**The rest of FDF and XFDF**: the named pages of an FDF file; an encrypted FDF; and what XFDF says beside values
+**The rest of FDF and XFDF**: the named pages of an FDF file; and what XFDF says beside values
 
-**Exit criterion.** every key read and applied; an encrypted FDF opened with its password
+**Exit criterion.** every key read and applied
 
 **Doc:** — · **Depends on:** AN-08
 
@@ -118,7 +118,6 @@ rows. Form JavaScript has its own tier, next.
 | --- | --- | --- | --- | --- | --- |
 | AN-23.1c | build | The named pages of an FDF file (Table 250): `/Pages`, each a page made of its templates (12.7.7.3.3), and `/APRef`, a page for the look of a push button, of the document and of a file that the host gives. | `crates/tinker-pdf/src/form_data`, `crates/tinker-pdf-cos/src/edit/templates.rs`, `crates/tinker-pdf/tests/form_data_rest.rs`, `docs/features/forms.md` | `form_data_rest.rs` `every_key_reads_and_applies`: fixtures carrying each key apply it, and none warns `NotRead`. | — |
 | AN-23.1d | build | The rest of XFDF read and applied, retiring `FormDataWarning::NotRead` for each element. *Note:* ISO 19444-1 is what it is read by (H-102). | `crates/tinker-pdf/src/form_data.rs`, `crates/tinker-pdf/tests/form_data_rest.rs`, `docs/features/forms.md` | `form_data_rest.rs`: fixtures carrying each element apply it, and none warns `NotRead`. | AN-08, H-102 |
-| AN-23.2 | build | Encrypted FDF opened with its password, retiring `FormDataError::Encrypted`. | `crates/tinker-pdf/src/form_data.rs`, `crates/tinker-pdf/tests/form_data_rest.rs` | `an_encrypted_fdf_opens_with_its_password`: the fixture applies with the right password and refuses with a wrong one. | — |
 
 ## AN-24 — Barcode fields for paper forms
 

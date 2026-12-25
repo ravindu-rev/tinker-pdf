@@ -16,6 +16,9 @@ use tinker_pdf::{
     LadderLevel, NewField, NewFieldKind, RadioButton, Rect, WriteOptions,
 };
 
+/// The password of the files of the corpus that are encrypted.
+const PASSWORD: &str = "open-sesame";
+
 /// What a run has found its input to be.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Found {
@@ -36,7 +39,16 @@ pub fn exercise(data: &[u8]) -> Found {
         found.is_fdf = true;
         in_fdf(values);
     }
-    match (values, FdfFile::read(data)) {
+    let file = FdfFile::read(data);
+    if let Err(FormDataError::Encrypted) = file {
+        if let Ok(file) = FdfFile::read_with_password(data, PASSWORD) {
+            found.is_fdf = true;
+            in_fdf(&file.data);
+            whole(&file);
+            found.is_applied = put_in(file);
+        }
+    }
+    match (values, file) {
         (Ok(values), Ok(file)) => {
             assert_eq!(
                 values.fields, file.data.fields,
@@ -81,6 +93,16 @@ fn whole(file: &FdfFile) {
     assert_eq!((&file.id, &file.status), (&once.id, &once.status));
     assert_eq!((&file.target, &file.scripts), (&once.target, &once.scripts));
     assert_eq!(file.embedded.len(), once.embedded.len());
+    let within = file.embedded.iter().zip(&once.embedded).take(16);
+    for (file, once) in within.filter_map(|(file, once)| file.data.as_ref().zip(once.data.as_ref()))
+    {
+        assert_eq!(file.is_encrypted(), once.is_encrypted());
+        let opened = file.read_with_password(PASSWORD);
+        assert_eq!(opened, once.read_with_password(PASSWORD), "a file within");
+        if let Ok(bytes) = opened {
+            let _ = FdfFile::read(&bytes);
+        }
+    }
     assert_eq!(once, read(&once), "a whole file, written twice");
 }
 

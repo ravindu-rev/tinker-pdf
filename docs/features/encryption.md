@@ -28,7 +28,10 @@ authenticates at the higher level. R6 runs the hardened hash of 7.6.4.3.4
 Algorithm 2.B and unwraps the file key from `/UE` or `/OE` (7.6.4.3.3
 Algorithm 2.A); R5, the withdrawn draft, reads with a warning and a single
 SHA-256 in place of the rounds ([pdf20-deltas](../pdf20-deltas.md)). Every
-password and hash comparison is constant-time (`constant_time_eq`).
+password and hash comparison is constant-time (`constant_time_eq`). A file of
+form data that stands encrypted within another has a scheme of its own, RC4
+under a key made of the password alone ([forms](forms.md), *An encrypted FDF
+file*).
 
 **AES is constant-time, both ways** ([design](../design/crypto-throughput.md)).
 It runs on a sliced core: the state is eight planes of 64-bit words, each
