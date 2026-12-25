@@ -288,6 +288,15 @@ what text extraction returns, as in a browser's own PDF; so in a book that
 uses the property the conservation harness counts a transformed letter as one
 missing and one extra.
 
+**The first lines of a row's cells are on one baseline** (CSS 2.2 §17.5.3),
+which is what a cell's `vertical-align` says where nothing else is said, and the
+row is as high as that has its cells reach. `top`, `middle` and `bottom` put
+what is in a cell in the height that its row has come to, and a value that only
+an inline box has a use for is `baseline`. A cell with no line in it, an empty
+one or one that holds a picture that is a block, is at the top of its row: the
+section has the foot of its content on the baseline, which would set the words
+beside a picture down at the picture's foot.
+
 **A table's header and footer are on each page that it is on**, where their row
 groups have `break-inside: avoid` and are no higher than a quarter of the page,
 with the spacing round them and the table's own edge (`css-tables-3` §6.2): the

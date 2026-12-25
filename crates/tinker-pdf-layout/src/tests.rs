@@ -8400,6 +8400,64 @@ fn a_row_is_tall_enough_for_the_baseline_it_imposed() {
     );
 }
 
+/// A cell with no line in it has nothing to put on its row's baseline: it is at the top
+/// of the row, and the row is as high as its cells are.
+///
+/// Both cells have eight points of padding, and one has a line of twelve. Moved down to
+/// the row's baseline, seventeen points under its top, the empty one would end five
+/// points under the other and have the row thirty-three points high.
+#[test]
+fn a_cell_with_no_line_in_it_is_at_the_top_of_its_row() {
+    let padded = |children: Vec<BoxNode>| {
+        let mut cell = tinted(styled(Display::TableCell));
+        cell.padding = Sides::all(LengthPercentage::Px(8.0));
+        BoxNode::element(cell, children)
+    };
+    for empty_first in [false, true] {
+        let mut cells = vec![padded(vec![text("a")]), padded(Vec::new())];
+        if empty_first {
+            cells.reverse();
+        }
+        let tree = table_of(vec![row_of(cells), row_of(vec![cell_of("c")])]);
+        let laid = run(&tree, 200.0, 400.0);
+        let boxes = &laid.pages[0].boxes;
+        let extents: Vec<(f64, f64)> = boxes.iter().map(|cell| (cell.y, cell.height)).collect();
+        assert_eq!(extents, vec![(0.0, 28.0); 2]);
+        assert_eq!(placed(&laid, "a").1, 8.0);
+        assert_eq!(placed(&laid, "c").1, 28.0);
+    }
+}
+
+/// So is one that holds a picture that is a block, and the words beside it stay at the
+/// top as well, where the foot of the picture on the baseline would have them under it.
+#[test]
+fn a_picture_in_a_cell_leaves_the_words_beside_it_at_the_top() {
+    let shown = picture(Intrinsic::raster(40.0, 30.0));
+    let holds_it = BoxNode::element(styled(Display::TableCell), vec![shown]);
+    let tree = table_of(vec![
+        row_of(vec![cell_of("a"), holds_it]),
+        row_of(vec![cell_of("b")]),
+    ]);
+    let laid = run(&tree, 200.0, 400.0);
+    assert_eq!(placed(&laid, "a").1, 0.0);
+    assert_eq!(only_replaced(&laid, 0).y, 0.0);
+    assert_eq!(placed(&laid, "b").1, 30.0);
+}
+
+/// A cell's first line is its first however many tables that is in, so a cell with a
+/// table in its table is on its row's baseline too.
+#[test]
+fn a_cells_first_line_may_be_in_a_table_in_a_table() {
+    let holds = |inner| BoxNode::element(styled(Display::TableCell), vec![inner]);
+    let innermost = table_of(vec![row_of(vec![cell_of("b")])]);
+    let inner = table_of(vec![row_of(vec![holds(innermost)])]);
+    let tree = table_of(vec![row_of(vec![
+        cell_aligned("A", 20.0, VerticalAlign::Baseline),
+        holds(inner),
+    ])]);
+    assert_eq!(baselines(&run(&tree, 400.0, 400.0), 0), vec![18.0, 18.0]);
+}
+
 // ---- CSS 2.2 §10.4 and §10.7, the min/max clamps ---------------------------
 //
 // Every number below is the file's own arithmetic. A two-hundred-point

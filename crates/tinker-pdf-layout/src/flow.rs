@@ -4981,9 +4981,14 @@ impl<M: Metrics> Builder<'_, M> {
             let cell = &tree.groups[slot.group].rows[slot.row].cells[slot.cell];
             alignment[at] = consume(&cell.content.node().style).vertical_align;
         }
-        let cell_baseline: Vec<f64> = laid
+        //
+        // A cell with no line in it has nothing to put there. The section gives it the
+        // foot of its content for a baseline, which would set a picture on the line and
+        // move the words beside it down to the picture's foot. It is at the top of its
+        // row instead, and has no part in where the row's baseline is.
+        let cell_baseline: Vec<Option<f64>> = laid
             .iter()
-            .map(|sub| sub.as_ref().and_then(first_baseline).unwrap_or(0.0))
+            .map(|sub| sub.as_ref().and_then(first_baseline))
             .collect();
         // How far each cell's content is pushed down inside its own box.
         let mut lead = vec![0.0f64; grid.slots.len()];
@@ -4997,7 +5002,8 @@ impl<M: Metrics> Builder<'_, M> {
             if slot.rows == 1
                 && !matches!(alignment[at], VerticalAlign::Middle | VerticalAlign::Bottom)
             {
-                row_baseline[slot.top] = row_baseline[slot.top].max(cell_baseline[at]);
+                let own = cell_baseline[at].unwrap_or(0.0);
+                row_baseline[slot.top] = row_baseline[slot.top].max(own);
             }
         }
         for (at, slot) in slots() {
@@ -5007,7 +5013,8 @@ impl<M: Metrics> Builder<'_, M> {
                     VerticalAlign::Top | VerticalAlign::Middle | VerticalAlign::Bottom
                 )
             {
-                lead[at] = (row_baseline[slot.top] - cell_baseline[at]).max(0.0);
+                let down = cell_baseline[at].map_or(0.0, |own| row_baseline[slot.top] - own);
+                lead[at] = down.max(0.0);
             }
         }
 
@@ -9094,13 +9101,6 @@ fn one_thing(sub: Sublayout, is_flex: bool, width: f64) -> Atomic {
     }
 }
 
-/// The distance from a sub-flow's top to its **first** baseline, `css-align-3`
-/// §9.
-///
-/// `None` when there is no line box in it at all — an item holding one empty
-/// box — which §8.3 answers by synthesising a baseline from the box's cross-end
-/// edge. That is the caller's fallback and not this function's, because the
-/// box's size is the caller's to know.
 /// The distance from a sub-flow's top to its **last** baseline.
 ///
 /// CSS 2.2 §10.8.1's rule for an `inline-block`, and the last rather than the
@@ -9126,21 +9126,27 @@ fn last_baseline(sub: &Sublayout) -> Option<f64> {
     found
 }
 
+/// The distance from a sub-flow's top to its **first** baseline, `css-align-3`
+/// §9.
+///
+/// `None` when there is no line box in it at all — a cell with nothing in it, an
+/// item holding one empty box — and what that comes to is the caller's to say.
+/// `css-flexbox-1` §8.3 answers by synthesising a baseline from the box's cross-end
+/// edge, and the box's size is the caller's to know.
 fn first_baseline(sub: &Sublayout) -> Option<f64> {
-    for item in &sub.items {
-        match &item.kind {
-            ItemKind::Line(line) => return Some(item.y + line.baseline),
-            ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
-                for inner in &band.items {
-                    if let ItemKind::Line(line) = &inner.kind {
-                        return Some(item.y + inner.y + line.baseline);
-                    }
-                }
-            }
-            ItemKind::Margin(_) | ItemKind::Edge => {}
+    first_line(&sub.items)
+}
+
+/// Where the baseline of the first line in `items` is, however many tables, flex
+/// containers and columns that line is in.
+fn first_line(items: &[Item]) -> Option<f64> {
+    items.iter().find_map(|item| match &item.kind {
+        ItemKind::Line(line) => Some(item.y + line.baseline),
+        ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
+            first_line(&band.items).map(|baseline| item.y + baseline)
         }
-    }
-    None
+        ItemKind::Margin(_) | ItemKind::Edge => None,
+    })
 }
 
 /// One flex item's sub-flow, moved into a line at the position §8 gave it.
