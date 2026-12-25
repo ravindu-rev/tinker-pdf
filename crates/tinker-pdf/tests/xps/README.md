@@ -60,7 +60,7 @@ against what `DocumentBuilder` produces, so the drift fails a normal
 | `source/paths.pdf` | 842 | `8144f912af75a271` | whether filled paths keep their colours, and what becomes of an even-odd fill |
 | `source/gradients.pdf` | 1 328 | `5ba5f760b6185f18` | whether an axial or a radial shading survives as a gradient brush |
 | `source/images.pdf` | 4 177 | `9bcc2399d7c7347a` | whether a Flate image and a DCT image come out as PNG and JPEG |
-| `source/embedded-font.pdf` | 32 804 | `803d640a5a5ab56c` | whether an embedded TrueType face reaches the package as a font part |
+| `source/embedded-font.pdf` | 32 807 | `ab9d0c581d65f463` | whether an embedded TrueType face reaches the package as a font part |
 | `source/rasterised-text.pdf` | 802 | `ffc113dcdb17c5f4` | what a base-14 name, with no program behind it, costs in markup |
 
 The last two set **the same three lines of text, character for character**, and
