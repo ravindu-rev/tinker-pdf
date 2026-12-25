@@ -2951,6 +2951,250 @@ fn a_book_in_a_graphite_face_is_shaped_and_measured_as_drawn() {
     );
 }
 
+/// The Graphite Compiler's output for a face of the repository's own, whose
+/// source states how each glyph of it is justified
+/// (`crates/tinker-pdf-shape/tests/graphite_compiled`): a space of 250 units
+/// takes any width, `a` of 500 its 150 or none, by a tenth of a space's
+/// weight, and `a` and `e` of 550 are drawn as `æ` of 900 wherever `a` takes
+/// none. `n` is 410 wide.
+const COMPILED: &[u8] =
+    include_bytes!("../../tinker-pdf-shape/tests/graphite_compiled/justify.ttf");
+
+/// A unit of [`COMPILED`], and of every fixture face, in points at the size
+/// every book here is set at: the content box is 20,000 of them wide.
+const UNIT: f64 = GLYPH / 500.0;
+
+/// A word [`COMPILED`] sets 18,450 units wide: it fits on no line beside
+/// anything, so the line before it is justified, and it stands on the last.
+fn long_word() -> String {
+    "n".repeat(45)
+}
+
+/// Each character's glyph in [`COMPILED`], and its width.
+fn compiled(ch: char) -> (u16, f64) {
+    let face = Sfnt::parse(COMPILED).expect("the compiled face parses");
+    let glyph = face.glyph_for_char(ch).expect("a character it maps");
+    (glyph, f64::from(face.advance(glyph).expect("an advance")))
+}
+
+/// The lines of `doc`, a book whose first face is [`COMPILED`] and whose
+/// second, where it has one, is a fixture face with this `tatweel`, as
+/// [`drawn_by`] finds them.
+fn compiled_lines(doc: &Document, tatweel: Option<u16>) -> Vec<Vec<(u16, f64)>> {
+    let face = Sfnt::parse(COMPILED).expect("the compiled face parses");
+    drawn_by(doc, &|resource, glyph| match resource {
+        "Bf0" => f64::from(face.advance(glyph).expect("an advance")),
+        "Bf1" if Some(glyph) == tatweel => f64::from(TATWEEL_UNITS),
+        "Bf1" => 500.0,
+        _ => panic!("{resource} is no face of the book's"),
+    })
+}
+
+/// A book of one paragraph in [`COMPILED`] and `others`, justified under
+/// `method`, `body` and then a [`long_word`].
+fn compiled_book(others: &[(&str, &[u8])], method: &str, body: &str) -> Document {
+    let mut faces = vec![("Fixture Compiled", COMPILED)];
+    faces.extend(others);
+    let attributes = format!(r#" style="text-align: justify; text-justify: {method}""#);
+    let body = format!("{body} {}", long_word());
+    let book = faces_book_with(&faces, 24, &attributes, &body);
+    synthesised(
+        "a justified book in a compiled Graphite face",
+        Document::open(book).expect("a book"),
+    )
+}
+
+/// `glyphs`, each with its advance in units, as [`laid_from_the_left`] lays
+/// them, and that they fill the content box.
+fn filled(glyphs: &[(u16, f64)]) -> Vec<(u16, f64)> {
+    let units: f64 = glyphs.iter().map(|(_, units)| units).sum();
+    assert!(
+        (units - 20_000.0).abs() < 1e-6,
+        "the expected line is {units} units and does not fill the box"
+    );
+    let laid: Vec<(u16, f64)> = glyphs.iter().map(|(g, units)| (*g, units * UNIT)).collect();
+    laid_from_the_left(&laid)
+}
+
+/// The words of a page, as it reads.
+fn words_of(doc: &Document) -> Vec<String> {
+    let text = doc.page(0).expect("a page").text().plain_text();
+    text.split_whitespace().map(str::to_owned).collect()
+}
+
+/// **A justified line in a Graphite face takes its face's levels**
+/// (FT-07d.13), drawn as it was measured and read as it was typed.
+///
+/// `ae ae` is 2,050 units of the box's 20,000, its two ligatures made, and
+/// the word after it fits on no line beside it, so it has 17,950 units of
+/// slack. Its face's one level that states anything gives them out: a tenth
+/// of a space's part is more than the 150 each `a` can take, so both take
+/// that, which its passes draw as the ligature undone, and the space the
+/// other 17,650, which they add to its advance. The page draws `a`, `e`, the
+/// space, `a` and `e` from one edge of the box to the other, whether the line
+/// is one run or three; it reads `ae ae`; and the element is not counted as
+/// asking what it does not get.
+///
+/// The same paragraph under `auto` is justified over its space, by the line
+/// and not by the face: its ligatures are drawn, and the space takes all of
+/// the slack (H-143).
+#[test]
+fn a_justified_line_in_a_graphite_face_takes_its_levels() {
+    let ((a, wide_a), (e, wide_e)) = (compiled('a'), compiled('e'));
+    let (space, wide_space) = compiled(' ');
+    let (ae, wide_ae) = compiled('æ');
+    let levelled = filled(&[
+        (a, wide_a),
+        (e, wide_e),
+        (space, wide_space + 17_650.0),
+        (a, wide_a),
+        (e, wide_e),
+    ]);
+    let spread = filled(&[(ae, wide_ae), (space, wide_space + 17_950.0), (ae, wide_ae)]);
+    let long = long_word();
+    for body in [
+        "ae ae",
+        "ae <span style=\"color: #c00000\">ae</span>",
+        "ae<span style=\"color: #c00000\"> </span>ae",
+    ] {
+        for method in ["inter-character", "auto", "inter-word"] {
+            let doc = compiled_book(&[], method, body);
+            let lines = compiled_lines(&doc, None);
+            assert_eq!(lines.len(), 2, "not two lines: {lines:?}");
+            let takes = method == "inter-character"
+                || (method == "auto" && cfg!(feature = "auto-elongation"));
+            let expected = if takes { &levelled } else { &spread };
+            assert!(
+                same_glyphs(&lines[0], expected),
+                "{body} under {method} is drawn\n{:?}\nand not\n{expected:?}",
+                lines[0]
+            );
+            assert_eq!(lines[1].len(), long.len(), "the last line is not as typed");
+            assert_eq!(words_of(&doc), ["ae", "ae", &long]);
+            assert_eq!(counted(&doc, "text-justify"), None, "{body} under {method}");
+        }
+    }
+}
+
+/// **A Graphite run takes the place of its own spaces and no others'**
+/// (FT-07d.13): a line it shares with a run in a face that states nothing is
+/// as even as the one its spaces justify.
+///
+/// `ae ae ae ` is 3,450 units and `bb bb`, in a fixture face, 2,500: 14,050
+/// of slack over four spaces, three of them the first run's, which its
+/// glyphs are given as much as, 10,537.5 units, of. Each `a` takes its 150
+/// and the spaces share the other 10,087, to a unit; the half unit no unit is
+/// made of is the spaces'. The other run stands where it does on the line
+/// its spaces justify, its one space 3,512.5 units wider.
+#[test]
+fn a_graphite_run_takes_the_place_of_its_own_spaces_alone() {
+    let ((a, wide_a), (e, wide_e)) = (compiled('a'), compiled('e'));
+    let (space, wide_space) = compiled(' ');
+    let (ae, wide_ae) = compiled('æ');
+    let plain = Face::new("Fixture Plain", " b");
+    let (b, gap) = (
+        plain.glyph_of('b').expect("covered"),
+        plain.glyph_of(' ').expect("covered"),
+    );
+    let program = plain.build();
+    let body = "ae ae ae <span style=\"font-family: 'Fixture Plain'\">bb bb</span>";
+    let line = |method: &str| {
+        let doc = compiled_book(&[("Fixture Plain", &program)], method, body);
+        assert_eq!(words_of(&doc)[..5], ["ae", "ae", "ae", "bb", "bb"]);
+        assert_eq!(
+            counted(&doc, "text-justify").is_some(),
+            method != "inter-word"
+        );
+        compiled_lines(&doc, None).remove(0)
+    };
+    let mut levelled = Vec::new();
+    let mut spread = Vec::new();
+    for share in [3_363.0, 3_362.0, 3_362.0] {
+        levelled.extend([(a, wide_a), (e, wide_e)]);
+        levelled.push((space, wide_space + share + 0.5 / 3.0));
+        spread.extend([(ae, wide_ae), (space, wide_space + 3_512.5)]);
+    }
+    let other = [
+        (b, 500.0),
+        (b, 500.0),
+        (gap, 4_012.5),
+        (b, 500.0),
+        (b, 500.0),
+    ];
+    levelled.extend(other);
+    spread.extend(other);
+    let drawn = line("inter-character");
+    let expected = filled(&levelled);
+    assert!(
+        same_glyphs(&drawn, &expected),
+        "{drawn:?}\nnot\n{expected:?}"
+    );
+    let drawn = line("inter-word");
+    let expected = filled(&spread);
+    assert!(
+        same_glyphs(&drawn, &expected),
+        "{drawn:?}\nnot\n{expected:?}"
+    );
+}
+
+/// **A Graphite run cut at its line's levels is drawn as measured**
+/// (FT-07d.13), and shares what kashida leaves of the line.
+///
+/// `ae ae بحم ae` is one run of three pieces, the Arabic between in a fixture
+/// face that joins: 4,950 units, with 15,050 of slack. Kashida takes an em in
+/// the one word that joins, four tatweels, and the other 14,050 are the
+/// Graphite glyphs' either side of it: 150 for each `a`, and the rest in the
+/// three spaces, to a unit. Each piece is drawn by its own part of that, at
+/// the level the run was justified at.
+#[test]
+fn a_graphite_run_cut_at_its_levels_is_drawn_as_measured() {
+    let ((a, wide_a), (e, wide_e)) = (compiled('a'), compiled('e'));
+    let (space, wide_space) = compiled(' ');
+    let kashida = kashida_face();
+    let program = kashida.build();
+    let body = format!("ae ae {WORD} ae");
+    let doc = compiled_book(&[("Fixture Kashida", &program)], "inter-character", &body);
+    let mut line = vec![(a, wide_a), (e, wide_e), (space, wide_space + 4_533.0)];
+    line.extend([(a, wide_a), (e, wide_e), (space, wide_space + 4_533.0)]);
+    let word = elongated_word(&kashida, 4);
+    line.extend(word.iter().map(|(glyph, points)| (*glyph, points / UNIT)));
+    line.extend([(space, wide_space + 4_534.0), (a, wide_a), (e, wide_e)]);
+    let expected = filled(&line);
+    let lines = compiled_lines(&doc, kashida.glyph_of('\u{640}'));
+    assert!(
+        same_glyphs(&lines[0], &expected),
+        "{:?}\nnot\n{expected:?}",
+        lines[0]
+    );
+    let long = long_word();
+    assert_eq!(words_of(&doc), ["ae", "ae", WORD, "ae", &long]);
+    assert_eq!(counted(&doc, "text-justify"), None);
+}
+
+/// **A Graphite face that states no level is justified over the line's
+/// spaces**, as every other face is (FT-07d.13): Awami Nastaliq's Urdu, which
+/// joins, is drawn under `inter-character` as it is under `inter-word`.
+#[test]
+fn a_graphite_face_that_states_no_level_is_justified_over_its_spaces() {
+    let content = |method: &str| {
+        let attributes =
+            format!(r#" dir="rtl" style="text-align: justify; text-justify: {method}""#);
+        let body = [URDU; 12].join(" ");
+        let book = faces_book_with(&[("Awami Nastaliq", AWAMI)], 24, &attributes, &body);
+        let doc = synthesised(
+            "a justified book in a Graphite face of no level",
+            Document::open(book).expect("a book"),
+        );
+        page_content(&doc)
+    };
+    let spaces = content("inter-word");
+    assert!(
+        text_objects(&spaces).len() > 12,
+        "the lines are not justified over their spaces: {spaces}"
+    );
+    assert_eq!(content("inter-character"), spaces);
+}
+
 // ---- a variable face at its instance (FT-07a.5) --------------------------------
 
 /// **A variable face is measured and drawn at its instance** (FT-07a.5).
@@ -3127,23 +3371,28 @@ fn justified_book_with(face: &Face, attributes: &str, body: &str) -> Document {
 /// drawn too.
 fn drawn_glyphs(doc: &Document, face: &Face) -> Vec<Vec<(u16, f64)>> {
     let tatweel = face.glyph_of('\u{640}');
-    let width = |glyph: u16| {
+    drawn_by(doc, &|_, glyph| {
         if Some(glyph) == tatweel {
             f64::from(TATWEEL_UNITS)
         } else {
             500.0
         }
-    };
+    })
+}
+
+/// [`drawn_glyphs`] of any faces, `width` a glyph's in the font resource it
+/// is shown in, in thousandths of an em.
+fn drawn_by(doc: &Document, width: &dyn Fn(&str, u16) -> f64) -> Vec<Vec<(u16, f64)>> {
     let mut lines: Vec<(f64, Vec<(u16, f64)>)> = Vec::new();
     for (_, object) in text_objects(&page_content(doc)) {
         let (x, y) = origin_of(&object);
         let words: Vec<&str> = object.split_whitespace().collect();
-        let size: f64 = words
+        let at = words
             .iter()
             .position(|word| *word == "Tf")
-            .and_then(|at| words.get(at - 1))
-            .and_then(|size| size.parse().ok())
             .unwrap_or_else(|| panic!("no Tf in {object}"));
+        let size: f64 = words[at - 1].parse().expect("a font size");
+        let resource = words[at - 2].trim_start_matches('/');
         let mut rest = &object[object.find("Tm").expect("a shaped object has a Tm") + 2..];
         let mut pen = x;
         let mut drawn: Vec<(u16, f64)> = Vec::new();
@@ -3165,7 +3414,7 @@ fn drawn_glyphs(doc: &Document, face: &Face) -> Vec<Vec<(u16, f64)>> {
                             u16::from_str_radix(std::str::from_utf8(code).expect("hex digits"), 16)
                                 .expect("a glyph id");
                         drawn.push((glyph, pen));
-                        pen += width(glyph) / 1000.0 * size;
+                        pen += width(resource, glyph) / 1000.0 * size;
                     }
                     rest = &rest[end + 1..];
                 }

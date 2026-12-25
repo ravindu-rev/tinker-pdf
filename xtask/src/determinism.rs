@@ -709,6 +709,13 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf-shape/tests/fingerprints.rs",
         test: "justified_shaping_is_stable_across_targets",
     },
+    // FT-07d.13: runs justified by the levels a compiled Graphite face and
+    // one built in the test state, and by the white space of one that states
+    // none.
+    Fingerprint {
+        file: "crates/tinker-pdf-shape/tests/fingerprints.rs",
+        test: "graphite_justification_is_stable_across_targets",
+    },
     // FT-20.4: a pattern of each construct family searched under every
     // combination of the search options' switches, its hits' quads pinned.
     Fingerprint {

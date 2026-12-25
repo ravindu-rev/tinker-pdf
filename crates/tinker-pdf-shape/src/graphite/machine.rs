@@ -15,9 +15,9 @@
 //! whose skip lands inside an instruction or whose block is not one test, an
 //! instruction of the wrong kind for its block, a stack that would fall below
 //! empty or rise past [`Limits::max_stack_depth`], and an operand out of range
-//! — a class, a feature, a user attribute, or an attribute or metric number no
-//! vendored face's code reveals. Nothing that fails its check ever runs, so a
-//! rule whose constraint or action fails it never fires.
+//! — a class, a feature, a user attribute, or an attribute, metric or state
+//! number no compiled face's code reveals. Nothing that fails its check ever
+//! runs, so a rule whose constraint or action fails it never fires.
 //!
 //! # Run under a budget
 //!
@@ -73,7 +73,7 @@ pub enum Fault {
     /// A byte that is no opcode the GTF's table lists.
     IllegalOpcode(u8),
     /// An opcode the table marks not implemented: `NextN`, `PushIGlyphAttr`,
-    /// `PushProcState`, `PutSubs2` and `PutSubs3`.
+    /// `PutSubs2` and `PutSubs3`.
     Unimplemented(u8),
     /// An instruction whose operands run past the end of its block.
     Truncated,
@@ -91,10 +91,12 @@ pub enum Fault {
     StackUnderflow,
     /// A push past [`Limits::max_stack_depth`].
     StackOverflow,
-    /// A slot attribute whose number no vendored face's code reveals.
+    /// A slot attribute whose number no compiled face's code reveals.
     UnknownSlotAttribute(u8),
-    /// A glyph metric whose number no vendored face's code reveals.
+    /// A glyph metric whose number no compiled face's code reveals.
     UnknownMetric(u8),
+    /// A process state whose number no compiled face's code reveals.
+    UnknownProcessState(u8),
     /// An attribute an instruction cannot take: an indexed one where an
     /// instruction takes none, or the reverse; a read-only one set; a number
     /// set where a slot reference is, or the reverse.
@@ -125,16 +127,67 @@ pub enum Fault {
     NotOneToOne(u8),
 }
 
+/// One of the attributes a justification level gives a slot, in the order
+/// compiled code numbers them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum JustifyAttribute {
+    /// `stretch`: the most the slot can be widened by.
+    Stretch,
+    /// `shrink`: the most it can be narrowed by, a positive number.
+    Shrink,
+    /// `step`: what a change of its width is a multiple of, positive where
+    /// it is widened and negative where it is narrowed.
+    Step,
+    /// `weight`: its share of the width a line is given, against its
+    /// neighbours'; 1 where nothing states one.
+    Weight,
+    /// `width`: what the justification routine gave it, positive to widen it
+    /// and negative to narrow it. No glyph states one.
+    Width,
+}
+
+impl JustifyAttribute {
+    /// The five, in their order.
+    pub const ALL: [JustifyAttribute; 5] = [
+        JustifyAttribute::Stretch,
+        JustifyAttribute::Shrink,
+        JustifyAttribute::Step,
+        JustifyAttribute::Weight,
+        JustifyAttribute::Width,
+    ];
+
+    /// The attribute's place among its level's.
+    const fn place(self) -> u8 {
+        match self {
+            JustifyAttribute::Stretch => 0,
+            JustifyAttribute::Shrink => 1,
+            JustifyAttribute::Step => 2,
+            JustifyAttribute::Weight => 3,
+            JustifyAttribute::Width => 4,
+        }
+    }
+}
+
+/// How many justification levels the language has: the emergency level 0 and
+/// the standard 1, 2 and 3.
+pub const JUSTIFY_LEVELS: u8 = 4;
+
+/// The number of `justify.0.stretch`, the first of the justification
+/// attributes: five a level, the levels in order.
+const JUSTIFY_FIRST: u8 = 25;
+
 /// A slot attribute an instruction reads or sets, by the number compiled
 /// code gives it.
 ///
 /// The GTF and the GDL name the attributes and number none, so each number
-/// here was read off a vendored face's compiled code against the GDL source
-/// its authors publish beside it (`docs/design/shaping.md`, *The numbering an
-/// instruction names*), the rule each was read from on its variant, and
-/// `tests/graphite.rs` holds each to that face's bytes. A number no vendored
-/// code reveals is refused by name ([`Fault::UnknownSlotAttribute`]) rather
-/// than guessed.
+/// here was read off a compiled face's code against the GDL source it was
+/// compiled from (`docs/design/shaping.md`, *The numbering an instruction
+/// names*): a vendored face's, whose authors publish its source beside it,
+/// the rule each was read from on its variant; and, for the justification
+/// attributes, which no vendored face's code names, this repository's own
+/// face of boxes. `tests/graphite.rs` holds each to its face's bytes. A
+/// number neither reveals is refused by name
+/// ([`Fault::UnknownSlotAttribute`]) rather than guessed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum SlotAttribute {
     /// `advance.x`, 0: Awami Nastaliq's pass 7, rule 0, reads it for
@@ -173,6 +226,11 @@ pub enum SlotAttribute {
     ShiftX,
     /// `shift.y`, 21: the same rule.
     ShiftY,
+    /// `justify.X.stretch`, `shrink`, `step`, `weight` and `width`, 25 + 5X
+    /// to 29 + 5X, at the level X of the four ([`JUSTIFY_LEVELS`]): the
+    /// repository's own compiled face, whose justification pass reads all
+    /// five at each level (`tests/graphite_compiled/justify.gdl`).
+    Justify(u8, JustifyAttribute),
     /// `userX`, 55, indexed by X − 1: Awami Nastaliq's pass 7, rule 0, sets
     /// `seqWidth`, its `user5`, as index 4.
     User,
@@ -214,7 +272,7 @@ pub enum SlotAttribute {
 
 impl SlotAttribute {
     /// Every attribute, in number order.
-    pub const ALL: [SlotAttribute; 28] = [
+    pub const ALL: [SlotAttribute; 48] = [
         SlotAttribute::AdvanceX,
         SlotAttribute::AttachTo,
         SlotAttribute::AttachAtX,
@@ -228,6 +286,26 @@ impl SlotAttribute {
         SlotAttribute::PositionY,
         SlotAttribute::ShiftX,
         SlotAttribute::ShiftY,
+        SlotAttribute::Justify(0, JustifyAttribute::Stretch),
+        SlotAttribute::Justify(0, JustifyAttribute::Shrink),
+        SlotAttribute::Justify(0, JustifyAttribute::Step),
+        SlotAttribute::Justify(0, JustifyAttribute::Weight),
+        SlotAttribute::Justify(0, JustifyAttribute::Width),
+        SlotAttribute::Justify(1, JustifyAttribute::Stretch),
+        SlotAttribute::Justify(1, JustifyAttribute::Shrink),
+        SlotAttribute::Justify(1, JustifyAttribute::Step),
+        SlotAttribute::Justify(1, JustifyAttribute::Weight),
+        SlotAttribute::Justify(1, JustifyAttribute::Width),
+        SlotAttribute::Justify(2, JustifyAttribute::Stretch),
+        SlotAttribute::Justify(2, JustifyAttribute::Shrink),
+        SlotAttribute::Justify(2, JustifyAttribute::Step),
+        SlotAttribute::Justify(2, JustifyAttribute::Weight),
+        SlotAttribute::Justify(2, JustifyAttribute::Width),
+        SlotAttribute::Justify(3, JustifyAttribute::Stretch),
+        SlotAttribute::Justify(3, JustifyAttribute::Shrink),
+        SlotAttribute::Justify(3, JustifyAttribute::Step),
+        SlotAttribute::Justify(3, JustifyAttribute::Weight),
+        SlotAttribute::Justify(3, JustifyAttribute::Width),
         SlotAttribute::User,
         SlotAttribute::CollisionFlags,
         SlotAttribute::CollisionMinX,
@@ -262,6 +340,9 @@ impl SlotAttribute {
             SlotAttribute::PositionY => 19,
             SlotAttribute::ShiftX => 20,
             SlotAttribute::ShiftY => 21,
+            SlotAttribute::Justify(level, attribute) => JUSTIFY_FIRST
+                .saturating_add(level.saturating_mul(5))
+                .saturating_add(attribute.place()),
             SlotAttribute::User => 55,
             SlotAttribute::CollisionFlags => 57,
             SlotAttribute::CollisionMinX => 58,
@@ -280,7 +361,7 @@ impl SlotAttribute {
         }
     }
 
-    /// The attribute numbered `number`, where vendored code reveals it.
+    /// The attribute numbered `number`, where compiled code reveals it.
     #[must_use]
     pub fn from_number(number: u8) -> Option<SlotAttribute> {
         SlotAttribute::ALL
@@ -317,6 +398,65 @@ impl SlotAttribute {
             self,
             SlotAttribute::PositionY | SlotAttribute::CollisionFixX
         )
+    }
+}
+
+/// What a run's passes are being run for: the values of the process state
+/// `JustifyMode`, by which a rule says that it is for a line being justified
+/// or for one that is not.
+///
+/// The GDL's third mode, `JMODE_MEASURE`, by which an application measures
+/// text before it breaks its lines, is asked for by nothing here.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum JustifyMode {
+    /// `JMODE_NORMAL`, 0: "no justification is desired; the justification
+    /// routine is not run".
+    #[default]
+    Normal,
+    /// `JMODE_JUSTIFY`, 2: "the justification routine will be run in order
+    /// to produce justified text".
+    Justify,
+}
+
+impl JustifyMode {
+    /// The number compiled code tests the mode against.
+    #[must_use]
+    pub const fn number(self) -> i32 {
+        match self {
+            JustifyMode::Normal => 0,
+            JustifyMode::Justify => 2,
+        }
+    }
+}
+
+/// A process state an instruction reads, by the number compiled code gives
+/// it; numbered as the justification attributes are, a number no compiled
+/// face's code reveals refused by name ([`Fault::UnknownProcessState`]). The
+/// GDL's other state, `JustifyLevel`, is one its manual says "should not be
+/// used" and its compiler does not know.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ProcessState {
+    /// `JustifyMode`, 1: the repository's own compiled face, each of whose
+    /// passes tests it (`tests/graphite_compiled/justify.gdl`).
+    JustifyMode,
+}
+
+impl ProcessState {
+    /// The number compiled code gives the state.
+    #[must_use]
+    pub const fn number(self) -> u8 {
+        match self {
+            ProcessState::JustifyMode => 1,
+        }
+    }
+
+    /// The state numbered `number`, where compiled code reveals it.
+    #[must_use]
+    pub const fn from_number(number: u8) -> Option<ProcessState> {
+        match number {
+            1 => Some(ProcessState::JustifyMode),
+            _ => None,
+        }
     }
 }
 
@@ -415,6 +555,11 @@ pub enum Op {
     },
     /// `PushVersion`: [`ENGINE_VERSION`].
     PushVersion,
+    /// `PushProcState`: a state of the run rather than of a slot.
+    PushProcessState {
+        /// The state.
+        state: ProcessState,
+    },
     /// `PushSlotAttr`.
     PushSlotAttribute {
         /// The attribute.
@@ -601,6 +746,7 @@ impl Op {
             | Op::Associate { .. } => (0, 0),
             Op::Push(_)
             | Op::PushVersion
+            | Op::PushProcessState { .. }
             | Op::PushSlotAttribute { .. }
             | Op::PushIndexedSlotAttribute { .. }
             | Op::PushGlyphAttribute { .. }
@@ -878,6 +1024,9 @@ fn decode(
     let metric = |number: u8| -> Result<Metric, Fault> {
         Metric::from_number(number).ok_or(Fault::UnknownMetric(number))
     };
+    let state = |number: u8| -> Result<ProcessState, Fault> {
+        ProcessState::from_number(number).ok_or(Fault::UnknownProcessState(number))
+    };
     let level = |value: i8| -> Result<u8, Fault> {
         u8::try_from(value).map_err(|_| Fault::OperandOutOfRange)
     };
@@ -1089,6 +1238,12 @@ fn decode(
             };
             (op, 3)
         }
+        0x36 => (
+            Op::PushProcessState {
+                state: state(byte(1)?)?,
+            },
+            2,
+        ),
         0x37 => (Op::PushVersion, 1),
         0x38 => (
             Op::PutSubstitute {
@@ -1135,7 +1290,7 @@ fn decode(
             },
             3,
         ),
-        0x1A | 0x2F | 0x36 | 0x39 | 0x3A => return Err(Fault::Unimplemented(opcode)),
+        0x1A | 0x2F | 0x39 | 0x3A => return Err(Fault::Unimplemented(opcode)),
         other => return Err(Fault::IllegalOpcode(other)),
     };
     Ok((op.0, op.1, None))
@@ -1242,6 +1397,10 @@ pub trait Reads {
 
     /// The slot that slot `slot` is attached to, where it is attached.
     fn attached_to(&self, slot: usize) -> Option<usize>;
+
+    /// The run's `state`: [`JustifyMode::number`] for its justification
+    /// mode.
+    fn process_state(&self, state: ProcessState) -> i32;
 }
 
 /// The instructions a run may still execute: [`Limits::max_instructions`],
@@ -1409,6 +1568,7 @@ pub(crate) fn compute<E: Reads + ?Sized>(
         Op::Nop => return Ok(()),
         Op::Push(value) => value,
         Op::PushVersion => ENGINE_VERSION,
+        Op::PushProcessState { state } => stream.process_state(state),
         Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Min | Op::Max | Op::And | Op::Or => {
             let top = pop()?;
             let next = pop()?;

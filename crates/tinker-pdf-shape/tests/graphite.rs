@@ -585,11 +585,13 @@ fn the_vendored_faces_take_the_path_the_precedence_gives() {
     let limits = Limits::for_glyphs(mapped.len());
     let (passed, refused) = graphite::shape_run(
         &awami,
-        &[Tag::new(b"arab")],
-        &mapped,
-        &values,
-        true,
-        &limits,
+        &graphite::Request {
+            scripts: &[Tag::new(b"arab")],
+            mapped: &mapped,
+            values: &values,
+            right_to_left: true,
+            limits: &limits,
+        },
     );
     assert_eq!(runs[0].glyphs(), passed.as_slice(), "the passes' run");
     let said: Vec<Warning> = refused
@@ -2604,7 +2606,7 @@ fn the_vendored_faces_silf_reads() {
 use std::cell::Cell;
 
 use tinker_pdf_shape::graphite::machine::{self, Block, Bounds, Budget, Fault, Frame, Metric, Op};
-use tinker_pdf_shape::graphite::{Reads, Site, SlotAttribute};
+use tinker_pdf_shape::graphite::{JustifyMode, ProcessState, Reads, Site, SlotAttribute};
 
 /// A slot stream as a test states it.
 #[derive(Debug, Default)]
@@ -2624,6 +2626,8 @@ struct Stream {
     attached: BTreeMap<usize, usize>,
     /// Glyphs whose attributes the face cannot read.
     unreadable: Vec<u16>,
+    /// What the passes are being run for.
+    mode: JustifyMode,
     /// How many reads the code made.
     reads: Cell<usize>,
 }
@@ -2684,6 +2688,12 @@ impl Reads for Stream {
     fn attached_to(&self, slot: usize) -> Option<usize> {
         self.attached.get(&slot).copied()
     }
+
+    fn process_state(&self, state: ProcessState) -> i32 {
+        self.read();
+        let ProcessState::JustifyMode = state;
+        self.mode.number()
+    }
 }
 
 /// The bounds the machine's tests check against: four classes, two
@@ -2713,8 +2723,8 @@ fn checked(code: &[u8], site: Site) -> Result<machine::Program, Refusal> {
 }
 
 /// The stream the machine's tests read: glyphs 10, 11 and 12; slot 1, the
-/// one under test, attached to slot 0; and the attributes, tops and
-/// features the cases read.
+/// one under test, attached to slot 0; the attributes, tops and features
+/// the cases read; and its line being justified.
 fn reading_stream() -> Stream {
     Stream {
         glyphs: vec![10, 11, 12],
@@ -2727,6 +2737,7 @@ fn reading_stream() -> Stream {
         tops: BTreeMap::from([(10, 600), (11, 700)]),
         features: vec![0, 2],
         attached: BTreeMap::from([(1, 0)]),
+        mode: JustifyMode::Justify,
         ..Stream::default()
     }
 }
@@ -2847,6 +2858,7 @@ fn each_computing_instruction_does_what_the_specification_states() {
             -32_768,
         ),
         ("PushVersion", &[0x37, 0x30], 0x0005_0000),
+        ("PushProcState, JustifyMode", &[0x36, 1, 0x30], 2),
         ("RetZero", &[0x01, 5, 0x31], 0),
         ("RetTrue", &[0x01, 0, 0x32], 1),
         ("PopRet ends the code", &[0x01, 4, 0x30, 0x01, 8], 4),
@@ -2879,7 +2891,7 @@ fn each_computing_instruction_does_what_the_specification_states() {
     for (name, code, expected) in cases {
         assert_eq!(answered(code), Ok(*expected), "{name}: {code:02X?}");
     }
-    assert_eq!(cases.len(), 62, "a program per case");
+    assert_eq!(cases.len(), 63, "a program per case");
 
     let mut held = 0usize;
     let run = |program: &machine::Program, stream: &Stream, under_test: usize| {
@@ -2979,11 +2991,11 @@ fn code_that_fails_its_check_never_runs() {
             Fault::Unimplemented(0x2F),
             0,
         ),
-        (&[0x36, 0, 0x30], CONSTRAINT, Fault::Unimplemented(0x36), 0),
         (&[0x39], ACTION, Fault::Unimplemented(0x39), 0),
         (&[0x3A], ACTION, Fault::Unimplemented(0x3A), 0),
         (&[0x05, 1, 2], CONSTRAINT, Fault::Truncated, 0),
         (&[0x01, 1, 0x03, 1], CONSTRAINT, Fault::Truncated, 2),
+        (&[0x01, 1, 0x36], CONSTRAINT, Fault::Truncated, 2),
         (&[0x21, 3, 0, 0], ACTION, Fault::Truncated, 0),
         (&[0x01, 1, 0x41, 0, 1, 0], CONSTRAINT, Fault::Truncated, 2),
         (
@@ -3049,6 +3061,30 @@ fn code_that_fails_its_check_never_runs() {
             ACTION,
             Fault::UnknownSlotAttribute(255),
             2,
+        ),
+        (
+            &[0x28, 24, 0, 0x30],
+            CONSTRAINT,
+            Fault::UnknownSlotAttribute(24),
+            0,
+        ),
+        (
+            &[0x28, 45, 0, 0x30],
+            CONSTRAINT,
+            Fault::UnknownSlotAttribute(45),
+            0,
+        ),
+        (
+            &[0x36, 0, 0x30],
+            CONSTRAINT,
+            Fault::UnknownProcessState(0),
+            0,
+        ),
+        (
+            &[0x36, 2, 0x30],
+            CONSTRAINT,
+            Fault::UnknownProcessState(2),
+            0,
         ),
         (
             &[0x2A, 0, 0, 0, 0x30],
@@ -3988,6 +4024,26 @@ fn each_action_instruction_rewrites_the_stream_as_specified() {
     });
     assert_eq!(
         run(&THREE, &[0x2A, 2, 0, 0, 0x23, 20], 0).0,
+        Err(Refusal::GlyphBoundsUnavailable { glyph: 30 })
+    );
+    // A glyph attribute, and a glyph's box, are those of the glyph that was
+    // in the input, whatever the action put in its place: glyph 7's 150, not
+    // glyph 40's 0; and so where the glyph is read from the slot after it, or
+    // was deleted.
+    with_stream(&face, &THREE, |slots| {
+        let code = [0x1C, 0, 0x29, 25, 0, 0x23, 20, 0x31];
+        assert_eq!(act(slots, &code, 2), Ok(acted(2, 0)));
+        assert_eq!(slots.glyphs(), vec![30, 5, 40]);
+        assert_eq!(attribute(slots, 2, SlotAttribute::ShiftX, 0), 150);
+    });
+    let deleted = [0x20, 0x19, 0x29, 25, 0xFF, 0x23, 20, 0x31];
+    with_stream(&face, &[(7, 0, 0), (5, 1, 1)], |slots| {
+        assert_eq!(act(slots, &deleted, 0), Ok(acted(0, 0)));
+        assert_eq!(slots.glyphs(), vec![5]);
+        assert_eq!(attribute(slots, 0, SlotAttribute::ShiftX, 0), 150);
+    });
+    assert_eq!(
+        run(&THREE, &[0x1C, 0, 0x2A, 2, 0, 0, 0x23, 20], 0).0,
         Err(Refusal::GlyphBoundsUnavailable { glyph: 30 })
     );
 
@@ -6288,6 +6344,1417 @@ fn a_long_run_is_kerned_as_its_parts_are() {
     }
 }
 
+// --- justification (FT-07d.13) -------------------------------------------
+//
+// `justifying_face` is a face whose glyphs state what a line can take of
+// them — a stretch, a shrink, a step and a weight, at up to four levels —
+// and whose passes turn what the routine gave each into advances and glyphs.
+// The manual's examples are GDL rules compiled by hand beside the GDL, as
+// every stage's are. The numbers their code goes by, of the justification
+// attributes and of the mode, are read off `graphite_compiled/justify.ttf`, a
+// face of this repository's own that the language's compiler compiled once,
+// and the first test below holds the machine to it.
+//
+// A line is justified through `Shaper::justify`, whose answer is measured
+// here from its glyphs: what it says it took is what they gained.
+
+use tinker_pdf_shape::bidi::Paragraph;
+use tinker_pdf_shape::graphite::JustifyAttribute;
+use tinker_pdf_shape::shape::itemize;
+use tinker_pdf_shape::Justified;
+
+/// This repository's own face of boxes, compiled from the `justify.gdl`
+/// beside it.
+const COMPILED: &[u8] = include_bytes!("graphite_compiled/justify.ttf");
+
+/// `text` shaped through `shaper` as the one run it is, and what the justify
+/// call makes of it for `width`; the call's own account of it held to its
+/// glyphs.
+fn justify_through(shaper: &Shaper<'_>, text: &str, width: i32) -> (ShapedRun, Justified) {
+    let paragraph = Paragraph::new(text, BaseDirection::Auto);
+    let runs = itemize(text, &paragraph);
+    assert_eq!(runs.len(), 1, "{text:?} is one run");
+    let shaped = shaper.shape(text, &runs[0]);
+    let justified = shaper.justify(text, &runs[0], &shaped, width);
+    let (run, taken) = (justified.run(), justified.taken());
+    assert_eq!(run.advance() - shaped.advance(), taken, "what it says");
+    assert!(
+        taken == 0 || (taken.signum() == width.signum() && taken.abs() <= width.abs()),
+        "{taken} of {width}"
+    );
+    assert_eq!(
+        run.glyphs().iter().filter(|g| g.inserted).count(),
+        justified.inserted(),
+        "what it says was inserted"
+    );
+    assert_eq!(justified.priority(), None, "no priority of a JSTF took it");
+    (shaped, justified)
+}
+
+/// [`justify_through`] over the face `bytes`.
+fn justify_line(bytes: &[u8], text: &str, width: i32) -> (ShapedRun, Justified) {
+    let sfnt = Sfnt::parse(bytes).expect("the face parses");
+    justify_through(&Shaper::new(&sfnt), text, width)
+}
+
+/// Each glyph of a run and its advance.
+fn widths(run: &ShapedRun) -> Vec<(u16, i32)> {
+    run.glyphs()
+        .iter()
+        .map(|g| (g.glyph, g.x_advance))
+        .collect()
+}
+
+/// `text` justified by `width` through the face `bytes`, nothing refused:
+/// each glyph and its advance.
+fn line_of(bytes: &[u8], text: &str, width: i32) -> Vec<(u16, i32)> {
+    let (_, justified) = justify_line(bytes, text, width);
+    let warnings = justified.run().warnings();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    widths(justified.run())
+}
+
+/// The compiled face's code and glyphs, against the GDL it was compiled
+/// from: the numbers its instructions give the justification attributes at
+/// each level and `JustifyMode`, and the glyph attributes its level's record
+/// names, a stretch in two of them.
+#[test]
+fn the_compiled_faces_code_numbers_what_a_line_is_justified_by() {
+    let limits = Limits::DEFAULT;
+    let sfnt = Sfnt::parse(COMPILED).expect("the compiled face parses");
+    let tables = Tables::parse(&sfnt, &limits).expect("a description");
+    let silf = graphite::Silf::parse(tables.silf()).expect("its Silf reads");
+    let description = silf.description(0).expect("its description");
+    assert_eq!(silf.compiler_version(), Some(0x0004_0002));
+    assert_eq!(
+        (
+            description.passes,
+            description.justification,
+            description.positioning
+        ),
+        (3, 1, 2),
+        "a substitution, a justification and a positioning pass"
+    );
+    let bounds = Bounds::of(&description, 0);
+    let ops = |pass: u8, block: Block| -> Vec<Op> {
+        let read = description
+            .pass(usize::from(pass), &limits)
+            .expect("the pass reads");
+        let code = match block {
+            Block::Constraint(rule) => read.constraint(rule),
+            Block::Action(rule) => read.action(rule),
+            Block::PassConstraint => read.pass_constraint(),
+        };
+        let code = code.expect("a block of the pass");
+        machine::check(code, Site { pass, block }, &bounds, &limits)
+            .unwrap_or_else(|refusal| panic!("pass {pass}: {refusal:?}"))
+            .instructions()
+            .iter()
+            .map(|instruction| instruction.op)
+            .collect()
+    };
+
+    // `if (JustifyMode == JMODE_NORMAL)` and `== JMODE_JUSTIFY`.
+    let mode = Op::PushProcessState {
+        state: ProcessState::JustifyMode,
+    };
+    assert_eq!(
+        ops(0, Block::Constraint(0)),
+        vec![
+            mode,
+            Op::Push(JustifyMode::Normal.number()),
+            Op::Equal,
+            Op::PopReturn
+        ]
+    );
+    assert_eq!(
+        ops(2, Block::Constraint(0)),
+        vec![
+            mode,
+            Op::Push(JustifyMode::Justify.number()),
+            Op::Equal,
+            Op::PopReturn
+        ]
+    );
+
+    // `_ {justify.width < justify.stretch}`, the level left out.
+    let read = |level, attribute| Op::PushSlotAttribute {
+        attribute: SlotAttribute::Justify(level, attribute),
+        slot: 0,
+    };
+    assert_eq!(
+        ops(1, Block::Constraint(0))[4..7],
+        [
+            read(0, JustifyAttribute::Width),
+            read(0, JustifyAttribute::Stretch),
+            Op::Less
+        ]
+    );
+    // Rules 1 to 4: `_ {justify.X.stretch > 1m && justify.X.shrink > 1m &&
+    // justify.X.step > 1m && justify.X.weight > 1 && justify.X.width > 1m}`,
+    // for each level X.
+    for level in 0..graphite::JUSTIFY_LEVELS {
+        let code = ops(1, Block::Constraint(u16::from(level) + 1));
+        let named: Vec<Op> = code
+            .iter()
+            .copied()
+            .filter(|op| matches!(op, Op::PushSlotAttribute { .. }))
+            .collect();
+        let stated: Vec<Op> = JustifyAttribute::ALL
+            .iter()
+            .map(|attribute| read(level, *attribute))
+            .collect();
+        assert_eq!(named, stated, "level {level}");
+    }
+    // `(g_space g_a) { adv.x += justify.width; justify.width = 0 }`.
+    let width = SlotAttribute::Justify(0, JustifyAttribute::Width);
+    assert_eq!(
+        ops(2, Block::Action(1)),
+        vec![
+            Op::PutCopy { slot: 0 },
+            read(0, JustifyAttribute::Width),
+            Op::AddAttribute {
+                attribute: SlotAttribute::AdvanceX
+            },
+            Op::Push(0),
+            Op::SetAttribute { attribute: width },
+            Op::Next,
+            Op::ReturnZero
+        ]
+    );
+
+    // Each attribute's number names it alone, and none of the numbers names
+    // another.
+    let numbers: Vec<u8> = (0..graphite::JUSTIFY_LEVELS)
+        .flat_map(|level| JustifyAttribute::ALL.map(|of| SlotAttribute::Justify(level, of)))
+        .map(SlotAttribute::number)
+        .collect();
+    assert_eq!(numbers, (25..45).collect::<Vec<u8>>());
+
+    // The one level record, and what each glyph states through it: the
+    // space's stretch of `aw * 9000`, more than a `SHORT` holds, in two
+    // attributes.
+    assert_eq!(
+        description.levels,
+        vec![graphite::JustificationLevel {
+            stretch: 4,
+            shrink: 12,
+            step: 16,
+            weight: 20,
+            runto: 0
+        }]
+    );
+    assert_eq!(description.stretch_high(0), Some(8));
+    let attributes = tables.attributes(&limits).expect("both").expect("readable");
+    let glyph = |c: char| sfnt.glyph_for_char(c).expect("a character it maps");
+    let stated = |c: char, number: u16| attributes.lookup(glyph(c), number).expect("reads");
+    assert_eq!(250 * 9000, (0x0022 << 16) | 0x5510);
+    assert_eq!((stated(' ', 4), stated(' ', 8)), (0x5510, 0x0022));
+    assert_eq!((stated(' ', 12), stated(' ', 20)), (250 / 4, 10));
+    assert_eq!((stated('a', 4), stated('a', 16)), (150, 150));
+    // A weight a glyph does not state is written as the default 1.
+    assert_eq!(stated('a', 20), 1);
+    // Four levels' worth of each attribute, one kind after another, the high
+    // words of the stretches after the stretches.
+    for ((level, base), c) in [(0u16, 10i16), (1, 20), (2, 30), (3, 40)]
+        .into_iter()
+        .zip("nopq".chars())
+    {
+        let kinds = [4, 8, 12, 16, 20].map(|kind| stated(c, kind + level));
+        assert_eq!(
+            kinds,
+            [base + 1, 0, base + 2, base + 3, base + 4],
+            "level {level}"
+        );
+    }
+}
+
+/// The compiled face shaped and justified, against its GDL: `ae` a ligature
+/// where no line is justified, and where one is, undone for the 150 units it
+/// is narrower by and for no other width; a space widened by all the letters'
+/// steps leave, and narrowed to three quarters.
+#[test]
+fn a_line_in_the_compiled_face_is_justified_as_its_source_says() {
+    let sfnt = Sfnt::parse(COMPILED).expect("the compiled face parses");
+    let glyph = |c: char| sfnt.glyph_for_char(c).expect("a character it maps");
+    let (space, a, e, ae) = (glyph(' '), glyph('a'), glyph('e'), glyph('æ'));
+
+    let (shaped, justified) = justify_line(COMPILED, "ae", 150);
+    assert_eq!(widths(&shaped), vec![(ae, 900)]);
+    assert_eq!(widths(justified.run()), vec![(a, 500), (e, 550)]);
+    assert_eq!(justified.taken(), 150);
+    let clusters: Vec<u32> = justified.run().glyphs().iter().map(|g| g.cluster).collect();
+    assert_eq!(clusters, vec![0, 1], "each letter is its own again");
+    assert_eq!(line_of(COMPILED, "ae", 149), vec![(ae, 900)]);
+    assert_eq!(line_of(COMPILED, "ae", 1000), vec![(a, 500), (e, 550)]);
+
+    // The letters are due a twelfth of 1000 each, less than their step, so
+    // the space has it all; 1800 leaves each letter a step.
+    assert_eq!(
+        line_of(COMPILED, "a a", 1000),
+        vec![(a, 500), (space, 1250), (a, 500)]
+    );
+    assert_eq!(
+        line_of(COMPILED, "a a", 1800),
+        vec![(a, 650), (space, 1750), (a, 650)]
+    );
+    assert_eq!(
+        line_of(COMPILED, "a a", -100),
+        vec![(a, 500), (space, 188), (a, 500)]
+    );
+    // Its stretch, past what 16 bits hold.
+    assert_eq!(line_of(COMPILED, "e e", 2_000_000)[1], (space, 2_000_250));
+}
+
+/// The glyph attribute the manual's examples keep a width of their own in:
+/// `kStretch`, and what a wide glyph or a ligature differs by.
+const STRETCH_BY: u8 = 20;
+/// The second.
+const DIFFERS_BY: u8 = 21;
+
+/// The GDL manual's justification examples (6.5), each transcribed as the
+/// glyph attributes and rules it states and counted: the line each makes is
+/// the one the manual's text describes.
+#[test]
+fn a_line_is_justified_by_its_faces_levels() {
+    let mut held = 0usize;
+    // `justify.width` and `justify.stretch` at level 0.
+    let (stretch, width) = (25u8, 29u8);
+    let by_kerning = |glyphs: &[u16], count: u16| LinePasses {
+        positioning: vec![compile(&[kern_by_width(glyphs, 0)], count, 5, 0)],
+        ..LinePasses::default()
+    };
+
+    // 6.5.4: `gSpace {justify {stretch = aw * 9000; shrink = aw / 4}}`, "a
+    // space character can be stretched to 10 times its natural width … and
+    // shrunk to 75%". Space 1, 250 wide; letter 2. What it is given is turned
+    // into its advance by 6.5.5's `someGlyph {adv.x += justify.width;
+    // justify.width = 0}` under `JustifyMode == JMODE_JUSTIFY`.
+    let space = LineGlyph::of(' ', 250).states(
+        0,
+        Stated {
+            stretch: 250 * 9000,
+            shrink: 250 / 4,
+            ..Stated::default()
+        },
+    );
+    let face = justifying_face(
+        &[space, LineGlyph::of('n', 500)],
+        1,
+        by_kerning(&[1], 3),
+        &[vec![0]],
+    )
+    .build();
+    assert_eq!(line_of(&face, "n n", 0), vec![(2, 500), (1, 250), (2, 500)]);
+    assert_eq!(
+        line_of(&face, "n n", 9 * 250),
+        vec![(2, 500), (1, 10 * 250), (2, 500)]
+    );
+    assert_eq!(
+        line_of(&face, "n n", 1_000_000),
+        vec![(2, 500), (1, 1_000_250), (2, 500)]
+    );
+    assert_eq!(
+        line_of(&face, "n n", -200),
+        vec![(2, 500), (1, 250 - 62), (2, 500)]
+    );
+    held += 1;
+
+    // 6.5.4: `gKashida {incWidth = aw}; clsLetter {justify {stretch =
+    // gKashida.incWidth * 5; step = gKashida.incWidth}}`, which "permits the
+    // insertion of up to 5 kashidas", "in strict multiples of the width of
+    // the kashida". Letters 1 and 2, kashida 3, 100 wide; inserted by
+    // 6.5.6.1's rule, below.
+    let letter = |c: char| {
+        LineGlyph::of(c, 500).states(
+            0,
+            Stated {
+                stretch: 100 * 5,
+                step: 100,
+                ..Stated::default()
+            },
+        )
+    };
+    let face = justifying_face(
+        &[letter('a'), letter('b'), LineGlyph::unmapped(100)],
+        1,
+        LinePasses {
+            justification: vec![compile(&[insert_by_width(&[1, 2], 0, 100)], 4, 30, 5)],
+            ..LinePasses::default()
+        },
+        &[vec![3]],
+    )
+    .build();
+    for (asked, inserted) in [(99, 0), (100, 1), (370, 3), (500, 5), (1000, 5)] {
+        let (_, justified) = justify_line(&face, "a", asked);
+        assert_eq!(justified.inserted(), inserted, "for {asked}");
+        assert_eq!(justified.taken(), i32::try_from(inserted).unwrap() * 100);
+    }
+    // Two letters due 185 each have one apiece, and the first the third.
+    assert_eq!(
+        line_of(&face, "ab", 370),
+        vec![(1, 500), (3, 100), (3, 100), (2, 500), (3, 100)]
+    );
+    held += 1;
+
+    // 6.5.5: the wide glyph in the place of the standard one, and the rest
+    // kerned. `gStandard {wideGlyphDiff = gWide.aw – aw; justify.stretch =
+    // wideGlyphDiff + 100m}`; in the justification table `gStandard > gWide
+    // {justify.width -= wideGlyphDiff} / _ {justify.width >=
+    // wideGlyphDiff}`; in the positioning table `(gStandard gWide) {adv.x +=
+    // justify.width; justify.width = 0}`. Standard 1, 500 wide; wide 2, 700.
+    let standard = LineGlyph::of('a', 500)
+        .states(
+            0,
+            Stated {
+                stretch: 200 + 100,
+                ..Stated::default()
+            },
+        )
+        .with(u16::from(DIFFERS_BY), 200);
+    let widen = rule_of(
+        0,
+        &[&[1]],
+        vec![0x22, 0, 7, 0x28, width, 0, 0x29, DIFFERS_BY, 0, 0x18, 0x30],
+        vec![0x1C, 0, 0x29, DIFFERS_BY, 0, 0x25, width, 0x19, 0x31],
+    );
+    let kern = RuleSpec {
+        constraint: vec![],
+        ..kern_by_width(&[1, 2], 0)
+    };
+    let face = justifying_face(
+        &[standard, LineGlyph::unmapped(700)],
+        1,
+        LinePasses {
+            justification: vec![compile(&[widen], 3, 5, 0)],
+            positioning: vec![compile(&[kern], 3, 5, 0)],
+            ..LinePasses::default()
+        },
+        &[vec![2]],
+    )
+    .build();
+    assert_eq!(line_of(&face, "a", 0), vec![(1, 500)]);
+    assert_eq!(line_of(&face, "a", 250), vec![(2, 750)]);
+    // "The assigned width may be less than wideGlyphDiff, in which case all
+    // the stretch will be handled by rule 2."
+    assert_eq!(line_of(&face, "a", 150), vec![(1, 650)]);
+    assert_eq!(line_of(&face, "a", 900), vec![(2, 800)]);
+    held += 1;
+
+    // 6.5.6.1: kashidas "until all the assigned width has been accounted
+    // for", as many as a feature allows. `clsCanTakeKashida {kStretch =
+    // gKashida.xAdv; justify.step = kStretch}`; in the substitution table
+    // `if (stretch == maximum) clsCanTakeKashida {justify.stretch = kStretch
+    // * 5}`, `* 3` for `medium` and `* 1` for `minimum`; in the
+    // justification table, under `MaxRuleLoop = 30`, `clsCanTakeKashida _ >
+    // @1 {justify.width -= kStretch} gKashida:1 / ^ _ {justify.width >=
+    // kStretch} _`. Letter 1, letter 2 that takes none, kashida 3, 80 wide.
+    let letter = LineGlyph::of('a', 500)
+        .states(
+            0,
+            Stated {
+                step: 80,
+                ..Stated::default()
+            },
+        )
+        .with(u16::from(STRETCH_BY), 80);
+    let allow = |setting: u8, times: u8| {
+        rule_of(
+            0,
+            &[&[1]],
+            vec![0x2B, 0, 0, 0x01, setting, 0x13, 0x30],
+            vec![
+                0x1E, 0, 0x29, STRETCH_BY, 0, 0x01, times, 0x08, 0x23, stretch, 0x19, 0x31,
+            ],
+        )
+    };
+    let insert = rule_of(
+        0,
+        &[&[1]],
+        vec![0x22, 0, 7, 0x28, width, 0, 0x29, STRETCH_BY, 0, 0x18, 0x30],
+        vec![
+            0x1E, 0, 0x29, STRETCH_BY, 0, 0x25, width, 0x19, 0x1F, 0x1C, 0, 0x21, 1, 0, 0x19, 0x01,
+            0xFE, 0x30,
+        ],
+    );
+    // `stretch`: none, minimum, medium and maximum, 0 to 3, none its default.
+    let feat = feat_table(&[(id(b"strh"), 0x8000, &[0, 1, 2, 3])]);
+    let face = justifying_face(
+        &[letter, LineGlyph::of('b', 500), LineGlyph::unmapped(80)],
+        1,
+        LinePasses {
+            substitution: vec![compile(&[allow(3, 5), allow(2, 3), allow(1, 1)], 4, 5, 0)],
+            justification: vec![compile(&[insert], 4, 30, 5)],
+            ..LinePasses::default()
+        },
+        &[vec![3]],
+    )
+    .with(b"Feat", feat)
+    .build();
+    let sfnt = Sfnt::parse(&face).expect("the face parses");
+    for (setting, asked, inserted) in [
+        (3, 1000, 5),
+        (3, 250, 3),
+        (3, 239, 2),
+        (2, 1000, 3),
+        (1, 1000, 1),
+        (0, 1000, 0),
+    ] {
+        let settings = [(Tag::new(b"strh"), setting)];
+        let shaper = Shaper::new(&sfnt).with_settings(&settings);
+        let (_, justified) = justify_through(&shaper, "ab", asked);
+        let mut line = vec![(1, 500)];
+        line.extend(vec![(3, 80); inserted]);
+        line.push((2, 500));
+        assert_eq!(widths(justified.run()), line, "{setting} for {asked}");
+        assert!(justified.run().warnings().is_empty());
+    }
+    held += 1;
+
+    // 6.5.6.2: a ligature made where the line is not stretched and left
+    // undone where it is. `g_a {ligDiff = advancewidth + g_e.xAdv –
+    // g_ae.xAdv; kStretch = 150m}` and the same of `g_o` with 200m; in the
+    // substitution table, `clsMakesLigWithE g_e > clsELig:(1 2) _` where
+    // `JustifyMode` is `JMODE_NORMAL`, and where it is `JMODE_JUSTIFY`
+    // `clsMakesLigWithE {justify {stretch = ligDiff + kStretch; step =
+    // ligDiff}} g_e` and `clsMakesLigWithE {justify.stretch = kStretch}`; in
+    // the justification table `clsMakesLigWithE g_e > clsELig:(1 2) _ / _
+    // {justify.width < justify.stretch} _` and `clsMakesLigWithE
+    // {justify.width -= ligDiff} g_e / _ {justify.width >= justify.stretch}
+    // _`; in the positioning table `clsMakesLigWithE {kern.x =
+    // justify.width}`. a 1, 500 wide, o 2, 520, e 3, 550, æ 4, 900, œ 5, 870.
+    let of = |c: char, advance: u16, differs: i16, stretch: i16| {
+        LineGlyph::of(c, advance)
+            .with(u16::from(DIFFERS_BY), differs)
+            .with(u16::from(STRETCH_BY), stretch)
+    };
+    let glyphs = [
+        of('a', 500, 150, 150),
+        of('o', 520, 200, 200),
+        LineGlyph::of('e', 550),
+        of('æ', 900, 150, 190),
+        of('œ', 870, 200, 210),
+    ];
+    let ligate = vec![0x1D, 0, 0, 1, 0x21, 2, 0, 1, 0x19, 0x20, 0x19, 0x31];
+    let step = 27u8;
+    let could = vec![
+        0x1E, 0, 0x29, DIFFERS_BY, 0, 0x29, STRETCH_BY, 0, 0x06, 0x23, stretch, 0x29, DIFFERS_BY,
+        0, 0x23, step, 0x19, 0x1E, 0, 0x19, 0x31,
+    ];
+    let otherwise = vec![0x1E, 0, 0x29, STRETCH_BY, 0, 0x23, stretch, 0x19, 0x31];
+    // The tests of `justify.width` against `justify.stretch`, joined to the
+    // mode's as the compiler joins them.
+    let against = |compare: u8| {
+        vec![
+            0x36, 1, 0x01, 2, 0x13, 0x22, 0, 7, 0x28, width, 0, 0x28, stretch, 0, compare, 0x10,
+            0x30,
+        ]
+    };
+    let undone = vec![
+        0x1E, 0, 0x29, DIFFERS_BY, 0, 0x25, width, 0x19, 0x1E, 0, 0x19, 0x31,
+    ];
+    let kern = vec![
+        0x1E, 0, 0x28, width, 0, 0x23, 20, 0x28, width, 0, 0x24, 0, 0x19, 0x31,
+    ];
+    let first: &[u16] = &[1, 2];
+    let face = justifying_face(
+        &glyphs,
+        1,
+        LinePasses {
+            substitution: vec![compile(
+                &[
+                    rule_of(0, &[first, &[3]], mode_is(0), ligate.clone()),
+                    rule_of(0, &[first, &[3]], mode_is(2), could),
+                    rule_of(0, &[first], mode_is(2), otherwise),
+                ],
+                6,
+                5,
+                0,
+            )],
+            justification: vec![compile(
+                &[
+                    rule_of(0, &[first, &[3]], against(0x15), ligate),
+                    rule_of(0, &[first, &[3]], against(0x18), undone),
+                ],
+                6,
+                5,
+                0,
+            )],
+            positioning: vec![compile(&[rule_of(0, &[first], mode_is(2), kern)], 6, 5, 0)],
+        },
+        &[vec![1, 2], vec![4, 5]],
+    )
+    .build();
+    assert_eq!(line_of(&face, "ae", 0), vec![(4, 900)]);
+    assert_eq!(line_of(&face, "oe", 0), vec![(5, 870)]);
+    // Undone, which is 150 of it, and kerned by the rest.
+    let (_, justified) = justify_line(&face, "ae", 300);
+    assert_eq!(
+        justified.run().glyphs(),
+        &[drawn(1, 0, 650, 150, 0), drawn(3, 1, 550, 0, 0)]
+    );
+    assert_eq!(line_of(&face, "oe", 500), vec![(2, 720), (3, 550)]);
+    // "If in fact the ligature is created", what it was given is lost, and
+    // the line is no wider for it: the call takes nothing.
+    let (shaped, justified) = justify_line(&face, "ae", 299);
+    assert_eq!(justified.run().glyphs(), shaped.glyphs());
+    assert_eq!(justified.taken(), 0);
+    // "Otherwise assign the normal kerning stretch value."
+    let (_, justified) = justify_line(&face, "a", 90);
+    assert_eq!(justified.run().glyphs(), &[drawn(1, 0, 590, 90, 0)]);
+    assert_eq!(line_of(&face, "a", 400), vec![(1, 650)]);
+    held += 1;
+
+    // 6.5.2: "The Graphite system provides basic white-space justification,
+    // involving the capacity to stretch white space up to 100 times its
+    // natural width and shrink it to 75%", which a description that states
+    // no level has. "This happens automatically" for the white space at the
+    // line's end (6.5.4.1), which takes none. Space 1, 250 wide; letter 2.
+    let plain = [LineGlyph::of(' ', 250), LineGlyph::of('n', 500)];
+    let face = justifying_face(&plain, 0, LinePasses::default(), &[vec![0]]).build();
+    assert_eq!(
+        line_of(&face, "n n", 1000),
+        vec![(2, 500), (1, 1250), (2, 500)]
+    );
+    assert_eq!(
+        line_of(&face, "n n", 100_000),
+        vec![(2, 500), (1, 100 * 250), (2, 500)]
+    );
+    assert_eq!(
+        line_of(&face, "n n", -100),
+        vec![(2, 500), (1, 250 - 62), (2, 500)]
+    );
+    assert_eq!(
+        line_of(&face, "n n  ", 1000),
+        vec![(2, 500), (1, 1250), (2, 500), (1, 250), (1, 250)]
+    );
+    held += 1;
+
+    assert_eq!(held, 6, "the justification examples the design counts");
+}
+
+/// A line's width is shared by weight among what can take it: a glyph past
+/// its stretch takes that and the others the rest, and a glyph with a step
+/// the whole steps in its share, the glyphs with none taking up the
+/// rounding, or, where they have no room for it, a further step; so the line
+/// comes out as wide as was asked wherever its glyphs allow, and never wider.
+#[test]
+fn a_lines_width_is_shared_by_weight_and_in_steps() {
+    let states = |c: char, stretch: i32, step: i16, weight: i16| {
+        LineGlyph::of(c, 500).states(
+            0,
+            Stated {
+                stretch,
+                step,
+                weight,
+                ..Stated::default()
+            },
+        )
+    };
+    let glyphs = [
+        states('a', 1000, 0, 0),
+        states('b', 1000, 0, 3),
+        states('c', 100, 0, 255),
+        states('d', 950, 300, 0),
+        // The manual's own: `gSpace {justify {stretch = aw * 9000; weight =
+        // 10}} clsWordForming {justify.stretch = 100m}`.
+        states(' ', 500 * 9000, 0, 10),
+        states('w', 100, 0, 0),
+        states('m', 9000, 0, 255),
+        // Past the maximum, which is 255.
+        states('n', 9000, 0, 1000),
+        // Nothing to take, and less than nothing.
+        states('x', 0, 0, 200),
+        states('y', -400, 0, 200),
+        states('z', 400, 0, -5),
+    ];
+    let every: Vec<u16> = (1..=11).collect();
+    let face = justifying_face(
+        &glyphs,
+        1,
+        LinePasses {
+            positioning: vec![compile(&[kern_by_width(&every, 0)], 12, 5, 0)],
+            ..LinePasses::default()
+        },
+        &[vec![0]],
+    )
+    .build();
+    let gains = |text: &str, width: i32| -> Vec<i32> {
+        line_of(&face, text, width)
+            .iter()
+            .map(|(_, advance)| advance - 500)
+            .collect()
+    };
+    // By weight, a glyph that states none weighing 1.
+    assert_eq!(gains("ab", 400), vec![100, 300]);
+    assert_eq!(gains("aab", 1000), vec![200, 200, 600]);
+    // What no share comes to a unit of goes a unit each, the first first.
+    assert_eq!(gains("ab", 401), vec![101, 300]);
+    assert_eq!(gains("aaa", 11), vec![4, 4, 3]);
+    // One past its stretch takes that; the rest is shared by the others.
+    assert_eq!(gains("abc", 1000), vec![225, 675, 100]);
+    assert_eq!(gains("ab", 1900), vec![900, 1000]);
+    // More than they can all take: each takes all it can.
+    assert_eq!(gains("abc", 5000), vec![1000, 1000, 100]);
+    // Whole steps of a share, and what they leave to the glyph with none.
+    assert_eq!(gains("ad", 1000), vec![700, 300]);
+    // Where that has no room for them, a further step, and it takes less.
+    assert_eq!(gains("cd", 350), vec![50, 300]);
+    assert_eq!(gains("cdd", 990), vec![90, 600, 300]);
+    // With no such glyph, a step each while one fits, the furthest below its
+    // share first; then the line comes out short, and never wide.
+    assert_eq!(gains("dd", 1000), vec![600, 300]);
+    assert_eq!(gains("dd", 599), vec![300, 0]);
+    assert_eq!(gains("dd", 299), vec![0, 0]);
+    // Its stretch is not a whole number of its steps, and it takes three.
+    assert_eq!(gains("d", 5000), vec![900]);
+    // The manual's space, ten times a letter's share.
+    assert_eq!(gains("w w", 120), vec![10, 100, 10]);
+    assert_eq!(gains("w w", 5000), vec![100, 4800, 100]);
+    assert_eq!(gains("mn", 900), vec![450, 450], "the maximum weight");
+    // A glyph that states no stretch, or one below nothing, takes none, and
+    // so does one weighing less than nothing.
+    assert_eq!(gains("xayz", 900), vec![0, 900, 0, 0]);
+    assert_eq!(gains("xyz", 900), vec![0, 0, 0]);
+
+    // Every width up to one that fills the line: all of it wherever the
+    // glyphs with no step have room for what the steps leave, and where they
+    // have not, as many steps as fit and all the room there is.
+    let sfnt = Sfnt::parse(&face).expect("the face parses");
+    let shaper = Shaper::new(&sfnt);
+    for (text, steps, room) in [
+        ("abc", 0, 2100),
+        ("adbd", 6, 2000),
+        ("dcd", 6, 100),
+        ("dd", 6, 0),
+        ("w dw", 3, i32::MAX),
+    ] {
+        for asked in (0..4000).step_by(37) {
+            let (_, justified) = justify_through(&shaper, text, asked);
+            let widest = (0..=steps)
+                .map(|step| step * 300)
+                .filter(|stepped| *stepped <= asked)
+                .map(|stepped| stepped + (asked - stepped).min(room))
+                .max();
+            assert_eq!(Some(justified.taken()), widest, "{text:?} by {asked}");
+        }
+    }
+}
+
+/// The levels are tried from 1 to 3 and then 0, and the first at which the
+/// line's glyphs take the whole of its width is used; where none does, the
+/// one that takes the most, the earlier on a tie. Each level's rule here
+/// raises the glyphs it widens, so that the level shows.
+#[test]
+fn a_line_is_justified_at_the_first_level_that_takes_it() {
+    let raise = |level: u8| {
+        let width = justify_width(level);
+        let mut rule = kern_by_width(&[1, 2, 3], level);
+        // `_ {justify.X.width != 0}` beside the mode's test.
+        rule.constraint = vec![
+            0x36, 1, 0x01, 2, 0x13, 0x22, 0, 6, 0x28, width, 0, 0x01, 0, 0x14, 0x10, 0x30,
+        ];
+        rule.action = vec![
+            0x1E,
+            0,
+            0x28,
+            width,
+            0,
+            0x24,
+            0,
+            0x01,
+            10 * (level + 1),
+            0x23,
+            21,
+            0x19,
+            0x31,
+        ];
+        rule
+    };
+    let by = |stretch: i32| Stated {
+        stretch,
+        ..Stated::default()
+    };
+    // The levels' stretches of the three: a takes the most at 2, b nowhere
+    // but at 0, and c the same at 1 and 3.
+    let glyphs = [
+        LineGlyph::of('a', 500)
+            .states(1, by(100))
+            .states(2, by(300))
+            .states(3, by(200)),
+        LineGlyph::of('b', 500).states(0, by(1000)),
+        LineGlyph::of('c', 500)
+            .states(1, by(250))
+            .states(3, by(250)),
+    ];
+    let face = justifying_face(
+        &glyphs,
+        4,
+        LinePasses {
+            positioning: (0..4)
+                .map(|level| compile(&[raise(level)], 4, 5, 0))
+                .collect(),
+            ..LinePasses::default()
+        },
+        &[vec![0]],
+    )
+    .build();
+    let line = |text: &str, width: i32| -> Vec<(i32, i32)> {
+        let (_, justified) = justify_line(&face, text, width);
+        assert!(justified.run().warnings().is_empty());
+        justified
+            .run()
+            .glyphs()
+            .iter()
+            .map(|g| (g.x_advance - 500, g.y_offset))
+            .collect()
+    };
+    assert_eq!(line("a", 100), vec![(100, 20)], "level 1 takes it all");
+    assert_eq!(line("a", 101), vec![(101, 30)], "level 2 does");
+    assert_eq!(line("a", 900), vec![(300, 30)], "level 2 takes the most");
+    assert_eq!(
+        line("c", 900),
+        vec![(250, 20)],
+        "1 and 3 alike: the earlier"
+    );
+    assert_eq!(line("ab", 90), vec![(90, 20), (0, 0)]);
+    assert_eq!(line("ab", 900), vec![(0, 0), (900, 10)], "the last resort");
+    assert_eq!(
+        line("ab", 9000),
+        vec![(0, 0), (1000, 10)],
+        "which takes the most of them all"
+    );
+}
+
+/// A line is narrowed by its glyphs' shrinks, stated as positive numbers, in
+/// steps stated as negative ones: a positive step says nothing of a line
+/// that is narrowed, nor a negative one of a line that is widened. The
+/// manual's wide glyph, `gWide {justify {shrink = aw – gNarrow.xWid; step =
+/// -justify.shrink}}`, is exchanged for the narrow one or left.
+#[test]
+fn a_line_is_narrowed_by_its_glyphs_shrinks() {
+    let states = |c: char, stretch: i32, shrink: i16, step: i16| {
+        LineGlyph::of(c, 500).states(
+            0,
+            Stated {
+                stretch,
+                shrink,
+                step,
+                weight: 0,
+            },
+        )
+    };
+    let wide = LineGlyph::of('w', 700).states(
+        0,
+        Stated {
+            shrink: 200,
+            step: -200,
+            ..Stated::default()
+        },
+    );
+    let width = justify_width(0);
+    // `gWide > gNarrow {justify.width = 0} / _ {justify.width < 0}`.
+    let narrow = rule_of(
+        0,
+        &[&[4]],
+        vec![0x22, 0, 6, 0x28, width, 0, 0x01, 0, 0x15, 0x30],
+        vec![0x1C, 0, 0x01, 0, 0x23, width, 0x19, 0x31],
+    );
+    let face = justifying_face(
+        &[
+            states('a', 0, 100, 0),
+            states('b', 0, 300, -100),
+            states('c', 300, 90, 100),
+            wide,
+            LineGlyph::unmapped(500),
+            states('d', 300, 0, -100),
+        ],
+        1,
+        LinePasses {
+            justification: vec![compile(&[narrow], 7, 5, 0)],
+            positioning: vec![compile(&[kern_by_width(&[1, 2, 3, 6], 0)], 7, 5, 0)],
+            ..LinePasses::default()
+        },
+        &[vec![5]],
+    )
+    .build();
+    assert_eq!(line_of(&face, "a", -40), vec![(1, 460)]);
+    assert_eq!(line_of(&face, "a", -400), vec![(1, 400)]);
+    // Half each is more than a has, and leaves b a step and a half: b takes
+    // two, and a the rest.
+    assert_eq!(line_of(&face, "ab", -250), vec![(1, 450), (2, 300)]);
+    assert_eq!(line_of(&face, "ab", -300), vec![(1, 400), (2, 300)]);
+    // Its step is a step of widening: it is narrowed by any amount and
+    // widened by hundreds.
+    assert_eq!(line_of(&face, "c", -77), vec![(3, 423)]);
+    assert_eq!(line_of(&face, "c", 277), vec![(3, 700)]);
+    // And this one's a step of narrowing alone.
+    assert_eq!(line_of(&face, "d", 277), vec![(6, 777)]);
+    assert_eq!(line_of(&face, "d", -277), vec![(6, 500)]);
+    for (asked, line) in [
+        (-199, vec![(4, 700)]),
+        (-200, vec![(5, 500)]),
+        (-900, vec![(5, 500)]),
+    ] {
+        assert_eq!(line_of(&face, "w", asked), line, "for {asked}");
+    }
+}
+
+/// Part of a run is justified and the rest left as it was shaped: only the
+/// glyphs standing for the range are given any of the width, and only what
+/// they gained is what the call took. A width of 0 asks for nothing.
+#[test]
+fn part_of_a_graphite_run_is_justified_and_the_rest_left() {
+    let space = LineGlyph::of(' ', 250).states(
+        0,
+        Stated {
+            stretch: 2500,
+            ..Stated::default()
+        },
+    );
+    let stated = justifying_face(
+        &[space, LineGlyph::of('n', 500)],
+        1,
+        LinePasses {
+            positioning: vec![compile(&[kern_by_width(&[1], 0)], 3, 5, 0)],
+            ..LinePasses::default()
+        },
+        &[vec![0]],
+    )
+    .build();
+    let unstated = justifying_face(
+        &[LineGlyph::of(' ', 250), LineGlyph::of('n', 500)],
+        0,
+        LinePasses::default(),
+        &[vec![0]],
+    )
+    .build();
+    for face in [&stated, &unstated] {
+        let sfnt = Sfnt::parse(face).expect("the face parses");
+        let shaper = Shaper::new(&sfnt);
+        let text = "n n n n";
+        let paragraph = Paragraph::new(text, BaseDirection::Auto);
+        let runs = itemize(text, &paragraph);
+        let shaped = shaper.shape(text, &runs[0]);
+        let within = |range: std::ops::Range<usize>, width: i32| {
+            let justified = shaper.justify_within(text, &runs[0], &shaped, width, range);
+            let spaces: Vec<i32> = justified
+                .run()
+                .glyphs()
+                .iter()
+                .filter(|g| g.glyph == 1)
+                .map(|g| g.x_advance)
+                .collect();
+            (justified.taken(), spaces)
+        };
+        assert_eq!(within(0..7, 300), (300, vec![350, 350, 350]));
+        assert_eq!(within(2..5, 300), (300, vec![250, 550, 250]));
+        assert_eq!(within(0..5, 300), (300, vec![400, 400, 250]));
+        assert_eq!(within(2..3, 300), (0, vec![250, 250, 250]), "a letter");
+        assert_eq!(within(7..7, 300), (0, vec![250, 250, 250]), "nothing");
+        assert_eq!(within(0..7, 0), (0, vec![250, 250, 250]));
+    }
+}
+
+/// A glyph a justification pass inserts is there to fill the line and marked
+/// so, with the cluster its rule gives it; a glyph any other pass inserts is
+/// the face drawing its text, in a justified line as in any other; and a
+/// glyph a justification pass moves is no more inserted than it was.
+#[test]
+fn a_justification_passs_glyphs_are_marked_inserted() {
+    // Letter 1 followed by a joint, 4, that the substitution pass inserts:
+    // `a _ > @1 joint:1`. The justification pass then inserts kashidas, 3,
+    // after the letter, and exchanges 5 and 6: `x y > @2 @1`.
+    let letter = LineGlyph::of('a', 500).states(
+        0,
+        Stated {
+            stretch: 300,
+            step: 100,
+            ..Stated::default()
+        },
+    );
+    let joint = rule_of(
+        0,
+        &[&[1]],
+        vec![],
+        vec![0x1E, 0, 0x19, 0x1F, 0x1C, 1, 0x21, 1, 0, 0x19, 0x31],
+    );
+    let exchange = rule_of(
+        0,
+        &[&[5], &[6]],
+        vec![],
+        vec![
+            0x1E, 1, 0x21, 1, 1, 0x19, 0x1E, 0xFF, 0x21, 1, 0xFF, 0x19, 0x31,
+        ],
+    );
+    let face = justifying_face(
+        &[
+            letter,
+            LineGlyph::of('b', 500),
+            LineGlyph::unmapped(100),
+            LineGlyph::unmapped(10),
+            LineGlyph::of('x', 500),
+            LineGlyph::of('y', 510),
+        ],
+        1,
+        LinePasses {
+            substitution: vec![compile(&[joint], 7, 5, 0)],
+            justification: vec![compile(
+                &[insert_by_width(&[1], 0, 100), exchange],
+                7,
+                30,
+                5,
+            )],
+            ..LinePasses::default()
+        },
+        &[vec![3], vec![4]],
+    )
+    .build();
+    let marks = |run: &ShapedRun| -> Vec<(u16, u32, bool)> {
+        run.glyphs()
+            .iter()
+            .map(|g| (g.glyph, g.cluster, g.inserted))
+            .collect()
+    };
+    let (shaped, justified) = justify_line(&face, "baxy", 250);
+    assert_eq!(
+        marks(&shaped),
+        vec![
+            (2, 0, false),
+            (1, 1, false),
+            (4, 1, false),
+            (5, 2, false),
+            (6, 3, false)
+        ]
+    );
+    assert_eq!(
+        marks(justified.run()),
+        vec![
+            (2, 0, false),
+            (1, 1, false),
+            (3, 1, true),
+            (3, 1, true),
+            (4, 1, false),
+            (6, 2, false),
+            (5, 2, false)
+        ]
+    );
+    assert_eq!((justified.taken(), justified.inserted()), (200, 2));
+}
+
+/// The width a line is given is the passes' to account for, and a face whose
+/// passes do not is left as it was shaped: one whose passes read none of it,
+/// one whose passes add twice of it, and one whose passes take it away. A
+/// pass whose code is refused is named among the run's warnings, once, and
+/// what the others made of the line stands.
+#[test]
+fn a_run_whose_passes_miss_its_width_is_left_as_it_was() {
+    let glyphs = [LineGlyph::of('a', 500).states(
+        0,
+        Stated {
+            stretch: 400,
+            ..Stated::default()
+        },
+    )];
+    let face = |justification: Vec<RuleSpec>, positioning: Vec<RuleSpec>| {
+        let passes = |rules: Vec<RuleSpec>| -> Vec<PassSpec> {
+            rules
+                .iter()
+                .map(|rule| compile(std::slice::from_ref(rule), 2, 5, 0))
+                .collect()
+        };
+        justifying_face(
+            &glyphs,
+            1,
+            LinePasses {
+                justification: passes(justification),
+                positioning: passes(positioning),
+                ..LinePasses::default()
+            },
+            &[vec![1]],
+        )
+        .build()
+    };
+    let width = justify_width(0);
+    let adding = |times: u8| {
+        rule_of(
+            0,
+            &[&[1]],
+            mode_is(2),
+            vec![
+                0x1E, 0, 0x28, width, 0, 0x01, times, 0x08, 0x24, 0, 0x19, 0x31,
+            ],
+        )
+    };
+    let left = |bytes: &[u8]| {
+        let (shaped, justified) = justify_line(bytes, "aa", 100);
+        assert_eq!(justified.run().glyphs(), shaped.glyphs(), "as it was");
+        assert!(justified.run().warnings().is_empty(), "nothing refused");
+        assert_eq!(justified.taken(), 0);
+    };
+    left(&face(vec![], vec![]));
+    left(&face(vec![], vec![adding(2)]));
+    left(&face(vec![], vec![adding(0xFF)]));
+    // Half of it is no more than was asked, and is what the line gains.
+    let halved = rule_of(
+        0,
+        &[&[1]],
+        mode_is(2),
+        vec![0x1E, 0, 0x28, width, 0, 0x01, 2, 0x09, 0x24, 0, 0x19, 0x31],
+    );
+    let half = face(vec![], vec![halved]);
+    assert_eq!(line_of(&half, "aa", 100), vec![(1, 525), (1, 525)]);
+
+    // `NextN`, which the GTF marks unimplemented, in the justification pass.
+    let refused = rule_of(0, &[&[1]], vec![], vec![0x1A, 1]);
+    let named = Warning::Graphite {
+        refusal: Refusal::CodeRefused {
+            pass: 0,
+            block: Block::Action(0),
+            at: 0,
+            fault: Fault::Unimplemented(0x1A),
+        },
+    };
+    let (shaped, justified) =
+        justify_line(&face(vec![refused.clone()], vec![adding(1)]), "aa", 100);
+    assert!(shaped.warnings().is_empty(), "{:?}", shaped.warnings());
+    assert_eq!(widths(justified.run()), vec![(1, 550), (1, 550)]);
+    assert_eq!(justified.run().warnings(), std::slice::from_ref(&named));
+    // Named where the run is left as it was, too.
+    let (shaped, justified) = justify_line(&face(vec![refused], vec![]), "aa", 100);
+    assert_eq!(justified.run().glyphs(), shaped.glyphs());
+    assert_eq!(justified.run().warnings(), std::slice::from_ref(&named));
+}
+
+/// What a glyph states is read from its attributes, and a glyph whose
+/// attributes cannot be read takes nothing and is named: the rest of the line
+/// takes its width without it.
+#[test]
+fn a_glyph_whose_attributes_cannot_be_read_takes_no_width() {
+    let states = |c: char| {
+        LineGlyph::of(c, 500).states(
+            0,
+            Stated {
+                stretch: 400,
+                ..Stated::default()
+            },
+        )
+    };
+    let mut face = justifying_face(
+        &[states('a'), states('b')],
+        1,
+        LinePasses {
+            positioning: vec![compile(&[kern_by_width(&[1, 2], 0)], 3, 5, 0)],
+            ..LinePasses::default()
+        },
+        &[vec![0]],
+    );
+    // Glyph 2's block runs past the end of the `Glat`.
+    let glat = face
+        .tables
+        .iter_mut()
+        .find(|(tag, _)| tag == b"Glat")
+        .map(|(_, table)| table)
+        .expect("its Glat");
+    glat.truncate(glat.len() - 2);
+    let (shaped, justified) = justify_line(&face.build(), "ab", 300);
+    assert!(shaped.warnings().is_empty(), "{:?}", shaped.warnings());
+    assert_eq!(widths(justified.run()), vec![(1, 800), (2, 500)]);
+    let refusals = justified.run().warnings();
+    assert_eq!(refusals.len(), 1, "{refusals:?}");
+    assert!(
+        matches!(refusals[0], Warning::Graphite { .. }),
+        "{refusals:?}"
+    );
+}
+
+/// A run at an odd level is justified as it is passed, in logical order: its
+/// glyphs take their widths from its first character on, and the kashidas
+/// inserted after a letter stand on its left.
+#[test]
+fn a_right_to_left_run_is_justified_in_logical_order() {
+    let letter = LineGlyph::of('ا', 500).states(
+        0,
+        Stated {
+            stretch: 200,
+            step: 100,
+            ..Stated::default()
+        },
+    );
+    let space = LineGlyph::of(' ', 250).states(
+        0,
+        Stated {
+            stretch: 2000,
+            weight: 0,
+            ..Stated::default()
+        },
+    );
+    let face = justifying_face(
+        &[letter, space, LineGlyph::unmapped(100)],
+        1,
+        LinePasses {
+            justification: vec![compile(&[insert_by_width(&[1], 0, 100)], 4, 30, 5)],
+            positioning: vec![compile(&[kern_by_width(&[2], 0)], 4, 5, 0)],
+            ..LinePasses::default()
+        },
+        &[vec![3]],
+    )
+    .build();
+    let (shaped, justified) = justify_line(&face, "ا ا", 510);
+    assert_eq!(widths(&shaped), vec![(1, 500), (2, 250), (1, 500)]);
+    assert_eq!(
+        justified
+            .run()
+            .glyphs()
+            .iter()
+            .map(|g| (g.glyph, g.cluster, g.x_advance, g.x_offset))
+            .collect::<Vec<_>>(),
+        vec![
+            (1, 0, 500, 0),
+            (3, 0, 100, 0),
+            (2, 2, 560, 0),
+            (1, 3, 500, 0),
+            (3, 3, 100, 0)
+        ]
+    );
+    assert_eq!((justified.taken(), justified.inserted()), (510, 2));
+}
+
+/// What counts as white space where a description states no level: every
+/// character of white space, a no-break space among them, and a glyph that
+/// stands for white space alone, however many characters of it; not one that
+/// stands for a letter too; and at the line's end none, whichever way the
+/// line goes.
+#[test]
+fn a_face_of_no_level_is_justified_by_its_white_space() {
+    // `gSpace gSpace > gWideSpace:(1 2) _` and `gT gSpace > gTSpace:(1 2) _`.
+    let join = |first: u16, class: u8| {
+        rule_of(
+            0,
+            &[&[first], &[1]],
+            vec![],
+            vec![0x1C, class, 0x21, 2, 0, 1, 0x19, 0x20, 0x19, 0x31],
+        )
+    };
+    let face = justifying_face(
+        &[
+            LineGlyph::of(' ', 250),
+            LineGlyph::of('n', 500),
+            LineGlyph::of('t', 300),
+            LineGlyph::of('\u{A0}', 250),
+            LineGlyph::unmapped(480),
+            LineGlyph::unmapped(520),
+            LineGlyph::of('א', 500),
+        ],
+        0,
+        LinePasses {
+            substitution: vec![compile(&[join(1, 0), join(3, 1)], 8, 5, 0)],
+            ..LinePasses::default()
+        },
+        &[vec![5], vec![6]],
+    )
+    .build();
+    // Two spaces drawn by one glyph are white space; `t` and a space are
+    // not.
+    assert_eq!(
+        line_of(&face, "n\u{A0}n  nt n", 400),
+        vec![
+            (2, 500),
+            (4, 450),
+            (2, 500),
+            (5, 680),
+            (2, 500),
+            (6, 520),
+            (2, 500)
+        ]
+    );
+    assert_eq!(
+        line_of(&face, "nt n", 400),
+        vec![(2, 500), (6, 520), (2, 500)],
+        "nothing takes any"
+    );
+    assert_eq!(
+        line_of(&face, " n n ", 400),
+        vec![(1, 450), (2, 500), (1, 450), (2, 500), (1, 250)],
+        "white space before the text is the line's own"
+    );
+    assert_eq!(
+        line_of(&face, "א א ", 400),
+        vec![(7, 500), (1, 650), (7, 500), (1, 250)]
+    );
+    assert_eq!(line_of(&face, "   ", 400), vec![(5, 480), (1, 250)]);
+}
+
+/// What a line of several runs asks before it is shared: whether a run's
+/// face states how it is justified, and what each glyph of its part of the
+/// text can take, at every level that states anything, in the order the
+/// levels are tried.
+#[test]
+fn a_runs_stretches_are_what_its_faces_levels_state() {
+    let by = |stretch: i32, step: i16, weight: i16| Stated {
+        stretch,
+        step,
+        weight,
+        ..Stated::default()
+    };
+    let glyphs = [
+        LineGlyph::of('a', 500).states(2, by(100, 0, 3)),
+        // A stretch of three steps and a half, and a weight past the maximum.
+        LineGlyph::of('b', 500)
+            .states(2, by(105, 30, 5))
+            .states(3, by(70_000, 0, 999)),
+        LineGlyph::of('c', 500).states(0, by(40, 0, 0)),
+        LineGlyph::of('n', 500),
+        LineGlyph::of('d', 500).states(1, by(-8, 0, 1)),
+    ];
+    let stated = justifying_face(&glyphs, 4, LinePasses::default(), &[vec![0]]).build();
+    let take = |bytes: &[u8], text: &str, within: std::ops::Range<usize>| {
+        let sfnt = Sfnt::parse(bytes).expect("the face parses");
+        let shaper = Shaper::new(&sfnt);
+        let paragraph = Paragraph::new(text, BaseDirection::Auto);
+        let run = &itemize(text, &paragraph)[0];
+        let stretches: Vec<(u8, i64, i64)> = shaper
+            .stretches(text, run, &within)
+            .iter()
+            .map(|stretch| (stretch.rank, stretch.most, stretch.weight))
+            .collect();
+        (shaper.states_justification(run), stretches)
+    };
+    // Levels 1, 2, 3 and 0 are tried in that order: ranks 0 to 3.
+    assert_eq!(
+        take(&stated, "abncd", 0..5),
+        (
+            true,
+            vec![(1, 100, 3), (1, 90, 5), (2, 70_000, 255), (3, 40, 1)]
+        )
+    );
+    assert_eq!(
+        take(&stated, "abncd", 1..2),
+        (true, vec![(1, 90, 5), (2, 70_000, 255)])
+    );
+    assert_eq!(take(&stated, "nn", 0..2), (true, vec![]));
+    // A face that states no level, one that is not shaped through its
+    // passes, and one with no description to read.
+    let unstated = justifying_face(&glyphs[3..4], 0, LinePasses::default(), &[vec![0]]);
+    assert_eq!(take(&unstated.build(), "nn", 0..2), (false, vec![]));
+    let opentype = justifying_face(&glyphs, 4, LinePasses::default(), &[vec![0]])
+        .with(b"GSUB", fi_ligature())
+        .build();
+    assert_eq!(take(&opentype, "ab", 0..2), (false, vec![]));
+    assert_eq!(take(&graphite_face().build(), "fi", 0..2), (false, vec![]));
+    assert_eq!(
+        take(COMPILED, "a e", 0..3),
+        (true, vec![(0, 150, 1), (0, 250 * 9000, 10)])
+    );
+}
+
+/// A line cut into runs is justified as the line whole: its width shared over
+/// the runs' stretches, and each run justified by its share at the level the
+/// line is, every glyph is as wide as it is in the one run — also where a
+/// run's own first level could take its share, and the line's could not.
+#[test]
+fn a_line_of_several_runs_is_justified_as_one_run() {
+    let by = |stretch: i32, weight: i16| Stated {
+        stretch,
+        weight,
+        ..Stated::default()
+    };
+    let glyphs = [
+        LineGlyph::of(' ', 250).states(0, by(250 * 9000, 10)),
+        LineGlyph::of('a', 500)
+            .states(1, by(300, 0))
+            .states(0, by(60, 0)),
+        LineGlyph::of('b', 500)
+            .states(1, by(900, 2))
+            .states(0, by(600, 4)),
+        LineGlyph::of('n', 500),
+    ];
+    let face = justifying_face(
+        &glyphs,
+        2,
+        LinePasses {
+            positioning: vec![
+                compile(&[kern_by_width(&[2, 3], 1)], 5, 5, 0),
+                compile(&[kern_by_width(&[1, 2, 3], 0)], 5, 5, 0),
+            ],
+            ..LinePasses::default()
+        },
+        &[vec![0]],
+    )
+    .build();
+    let sfnt = Sfnt::parse(&face).expect("the face parses");
+    let shaper = Shaper::new(&sfnt);
+    let mut otherwise = 0;
+    for (runs, width, rank) in [
+        (&["ab", "ba n"][..], 900, 0),
+        (&["ab", "ba n"], 2_400, 0),
+        (&["ab ", "n", " ba", " a"], 700, 0),
+        // More than level 1 can take: level 0 takes it, of "ab" too, whose
+        // part of it level 1 could take.
+        (&["ab ", "n", " ba", " a"], 60_000, 1),
+        (&["ab", "n n n"], 1_300, 1),
+        (&["n a n", " n n n "], 9_000, 1),
+        (&["n", "nn"], 100, 0),
+    ] {
+        let whole = runs.concat();
+        let line: Vec<i32> = line_of(&face, &whole, width)
+            .iter()
+            .map(|(_, advance)| *advance)
+            .collect();
+        let one = |text: &str| {
+            let paragraph = Paragraph::new(text, BaseDirection::LeftToRight);
+            itemize(text, &paragraph).remove(0)
+        };
+        let stretches: Vec<Vec<graphite::Stretch>> = runs
+            .iter()
+            .map(|text| shaper.stretches(text, &one(text), &(0..text.len())))
+            .collect();
+        let (at, shares) = graphite::share_line(&stretches, i64::from(width));
+        assert_eq!(at, rank, "{runs:?} by {width}");
+        assert!(shares.iter().sum::<i64>() <= i64::from(width));
+        let mut parts = Vec::new();
+        for (text, share) in runs.iter().zip(shares) {
+            let run = one(text);
+            let shaped = shaper.shape(text, &run);
+            let share = i32::try_from(share).expect("no more than the line");
+            let within = 0..text.len();
+            let justified = shaper.justify_at(text, &run, &shaped, share, within, rank);
+            let alone = shaper.justify(text, &run, &shaped, share);
+            otherwise += usize::from(alone.run().glyphs() != justified.run().glyphs());
+            parts.extend(justified.run().glyphs().iter().map(|g| g.x_advance));
+        }
+        assert_eq!(parts.len(), line.len());
+        for (part, glyph) in parts.iter().zip(&line) {
+            // To the unit the shares are rounded down to.
+            assert!((part - glyph).abs() <= 1, "{runs:?}: {parts:?}, {line:?}");
+        }
+    }
+    assert!(otherwise > 0, "no run would have taken another level alone");
+
+    // At a level the face does not state, and in a run that is not shaped
+    // through its passes, nothing is taken.
+    let text = "ab n";
+    let paragraph = Paragraph::new(text, BaseDirection::LeftToRight);
+    let run = &itemize(text, &paragraph)[0];
+    let shaped = shaper.shape(text, run);
+    let taken = |shaper: &Shaper<'_>, rank| {
+        let shaped = shaper.shape(text, run);
+        let justified = shaper.justify_at(text, run, &shaped, 900, 0..text.len(), rank);
+        if justified.taken() == 0 {
+            assert_eq!(justified.run().glyphs(), shaped.glyphs());
+        }
+        justified.taken()
+    };
+    assert_eq!(shaped.glyphs().len(), 4);
+    assert_eq!(
+        [0, 1, 2, 255].map(|rank| taken(&shaper, rank)),
+        [900, 900, 0, 0]
+    );
+    let unstated = justifying_face(&glyphs, 0, LinePasses::default(), &[vec![0]]).build();
+    let unstated = Sfnt::parse(&unstated).expect("the face parses");
+    assert_eq!(taken(&Shaper::new(&unstated), 0), 0);
+}
+
 // --- the fuzz corpus (FT-07d.14) -------------------------------------------
 //
 // `fuzz/fuzz_targets/shape.rs` reads two control bytes, a glyph run and a
@@ -6318,8 +7785,11 @@ enum GraphiteReach {
     LineBreak,
     /// A substitution pass's ligature.
     Substitution,
-    /// A justification pass, read and not run: no justify call asks for it.
+    /// A justification pass, read and not run: no line is being justified.
     Justification,
+    /// A justification level and the passes that account for it: a glyph
+    /// inserted and an advance widened, or narrowed.
+    Justified,
     /// A positioning pass's shift.
     Positioning,
     /// A reversed pass, matching the stream turned end to end.
@@ -6498,6 +7968,39 @@ fn graphite_seeds() -> Vec<(&'static str, GraphiteReach, Vec<u8>)> {
             lz4_literals(&silf_table(5, &[passes_description()])),
         )
         .build();
+    // Glyph 1 takes up to three of glyph 3, each 100 wide, inserted after it
+    // by a justification pass; glyph 2 is widened by up to 40 000 and
+    // narrowed by up to 60 by a positioning pass.
+    let justified = justifying_face(
+        &[
+            LineGlyph::unmapped(500).states(
+                0,
+                Stated {
+                    stretch: 300,
+                    step: 100,
+                    ..Stated::default()
+                },
+            ),
+            LineGlyph::unmapped(400).states(
+                0,
+                Stated {
+                    stretch: 40_000,
+                    shrink: 60,
+                    weight: 3,
+                    ..Stated::default()
+                },
+            ),
+            LineGlyph::unmapped(100),
+        ],
+        1,
+        LinePasses {
+            justification: vec![compile(&[insert_by_width(&[1], 0, 100)], 4, 30, 5)],
+            positioning: vec![compile(&[kern_by_width(&[2], 0)], 4, 5, 0)],
+            ..LinePasses::default()
+        },
+        &[vec![3]],
+    )
+    .build();
     vec![
         (
             "graphite-line-break",
@@ -6513,6 +8016,11 @@ fn graphite_seeds() -> Vec<(&'static str, GraphiteReach, Vec<u8>)> {
             "graphite-justification",
             GraphiteReach::Justification,
             graphite_seed(&[1, 2], &justification),
+        ),
+        (
+            "graphite-justified",
+            GraphiteReach::Justified,
+            graphite_seed(&[1, 2], &justified),
         ),
         (
             "graphite-positioning",
@@ -6588,7 +8096,8 @@ fn graphite_values(tables: &Tables<'_>) -> Vec<FeatureValues> {
 }
 
 /// Runs a seed's tables as the target does, against `face`: every value set,
-/// both directions, twice each, holding each run to the target's invariants.
+/// both directions, and at the last of them justified wider and narrower,
+/// twice each, holding each run to the target's invariants.
 fn run_graphite_seed(
     name: &str,
     face: &Sfnt<'_>,
@@ -6605,47 +8114,88 @@ fn run_graphite_seed(
             }
         }
     }
+    let count = glyphs.len();
+    let check = |out: &[ShapedGlyph], refusals: &[Refusal]| {
+        for (at, refusal) in refusals.iter().enumerate() {
+            assert!(
+                !refusals[..at].contains(refusal),
+                "{name}: {refusal:?} twice"
+            );
+        }
+        assert!(
+            out.len() <= limits.max_glyphs.max(count),
+            "{name}: {} glyphs past the ceiling",
+            out.len()
+        );
+        let clusters: Vec<u32> = out.iter().map(|g| g.cluster).collect();
+        assert!(
+            clusters.windows(2).all(|pair| pair[0] <= pair[1]),
+            "{name}: clusters went backwards: {clusters:?}"
+        );
+        assert!(
+            clusters
+                .iter()
+                .all(|cluster| usize::try_from(*cluster).is_ok_and(|at| at < count)),
+            "{name}: a cluster never in the input: {clusters:?}"
+        );
+    };
     let mapped = graphite_mapped(glyphs);
-    for values in graphite_values(tables) {
+    let all = graphite_values(tables);
+    let last = all.len() - 1;
+    for (nth, values) in all.iter().enumerate() {
         for (script, right_to_left) in [(Tag::new(b"latn"), false), (Tag::new(b"arab"), true)] {
-            let run = || {
-                graphite::shape_tables(
-                    face,
-                    tables,
-                    &[script],
-                    &mapped,
-                    &values,
-                    right_to_left,
-                    limits,
-                )
+            let asked = graphite::Request {
+                scripts: &[script],
+                mapped: &mapped,
+                values,
+                right_to_left,
+                limits,
             };
-            let (out, refusals) = run();
-            for (at, refusal) in refusals.iter().enumerate() {
-                assert!(
-                    !refusals[..at].contains(refusal),
-                    "{name}: {refusal:?} twice"
-                );
-            }
-            assert!(
-                out.len() <= limits.max_glyphs.max(glyphs.len()),
-                "{name}: {} glyphs past the ceiling",
-                out.len()
-            );
-            let clusters: Vec<u32> = out.iter().map(|g| g.cluster).collect();
-            assert!(
-                clusters.windows(2).all(|pair| pair[0] <= pair[1]),
-                "{name}: clusters went backwards: {clusters:?}"
-            );
-            assert!(
-                clusters
-                    .iter()
-                    .all(|cluster| usize::try_from(*cluster).is_ok_and(|at| at < glyphs.len())),
-                "{name}: a cluster never in the input: {clusters:?}"
-            );
+            let once = graphite::shape_tables(face, tables, &asked);
+            check(&once.0, &once.1);
             assert_eq!(
-                (out, refusals),
-                run(),
+                once,
+                graphite::shape_tables(face, tables, &asked),
                 "{name}: Graphite shaping is not deterministic"
+            );
+            if nth != last {
+                continue;
+            }
+            for (width, within) in [
+                (700, 0..count),
+                (i32::MAX, 0..count),
+                (-90, count / 2..count),
+                (i32::MIN, 0..count),
+            ] {
+                let justify =
+                    |rank| graphite::justify_tables(face, tables, &asked, width, &within, rank);
+                let once = justify(None);
+                check(once.0.as_deref().unwrap_or(&[]), &once.1);
+                assert_eq!(
+                    once,
+                    justify(None),
+                    "{name}: Graphite justification is not deterministic"
+                );
+                let last = justify(Some(graphite::JUSTIFY_LEVELS - 1));
+                check(last.0.as_deref().unwrap_or(&[]), &last.1);
+            }
+            let halves = [0..count / 2, count / 2..count];
+            let stretches =
+                halves.map(|half| graphite::stretches_tables(face, tables, &asked, &half));
+            assert!(
+                stretches.iter().flatten().all(|stretch| {
+                    stretch.rank < graphite::JUSTIFY_LEVELS
+                        && stretch.most > 0
+                        && (1..=255).contains(&stretch.weight)
+                }),
+                "{name}: {stretches:?}"
+            );
+            let (rank, shares) = graphite::share_line(&stretches, 700);
+            assert!(
+                rank < graphite::JUSTIFY_LEVELS
+                    && shares.iter().all(|share| *share >= 0)
+                    && shares.iter().sum::<i64>() <= 700,
+                "{name}: {shares:?}"
             );
         }
     }
@@ -6678,37 +8228,50 @@ fn graphite_seed_run(
     let limits = Limits::DEFAULT;
     let mapped = graphite_mapped(glyphs);
     let latin = [Tag::new(b"latn")];
+    let asked = |values| graphite::Request {
+        scripts: &latin,
+        mapped: &mapped,
+        values,
+        right_to_left,
+        limits: &limits,
+    };
     let (out, refusals) = match Sfnt::parse(face) {
         Some(sfnt) => {
             let tables = Tables::parse(&sfnt, &limits).expect("a description");
             let values = graphite_values(&tables).pop().unwrap_or_default();
-            graphite::shape_tables(
-                &sfnt,
-                &tables,
-                &latin,
-                &mapped,
-                &values,
-                right_to_left,
-                &limits,
-            )
+            graphite::shape_tables(&sfnt, &tables, &asked(&values))
         }
         None => {
             let no_tables = Sfnt::parse(&NO_TABLES).expect("a face of no tables parses");
             let bare = Some(face);
             let tables =
                 Tables::from_tables(bare, bare, bare, bare, bare, &limits).expect("a description");
-            graphite::shape_tables(
-                &no_tables,
-                &tables,
-                &latin,
-                &mapped,
-                &FeatureValues::default(),
-                right_to_left,
-                &limits,
-            )
+            graphite::shape_tables(&no_tables, &tables, &asked(&FeatureValues::default()))
         }
     };
     (out.iter().map(|g| g.glyph).collect(), out, refusals)
+}
+
+/// [`graphite_seed_run`] of a seed that is a face, justified by `width`:
+/// each glyph with its advance and whether it was inserted.
+fn graphite_seed_justified(face: &[u8], glyphs: &[u16], width: i32) -> Vec<(u16, i32, bool)> {
+    let limits = Limits::DEFAULT;
+    let sfnt = Sfnt::parse(face).expect("the face parses");
+    let tables = Tables::parse(&sfnt, &limits).expect("a description");
+    let asked = graphite::Request {
+        scripts: &[Tag::new(b"latn")],
+        mapped: &graphite_mapped(glyphs),
+        values: &FeatureValues::default(),
+        right_to_left: false,
+        limits: &limits,
+    };
+    let (out, refusals) =
+        graphite::justify_tables(&sfnt, &tables, &asked, width, &(0..glyphs.len()), None);
+    assert!(refusals.is_empty(), "{refusals:?}");
+    out.expect("something takes the width")
+        .iter()
+        .map(|g| (g.glyph, g.x_advance, g.inserted))
+        .collect()
 }
 
 /// Holds a seed to reaching what it was written for.
@@ -6730,6 +8293,26 @@ fn assert_graphite_reaches(name: &str, reach: GraphiteReach, seed: &[u8]) {
             );
             assert!(description.pass(1, &Limits::DEFAULT).is_ok(), "{name}");
             assert_eq!(ids, vec![1, 3], "{name}: substituted, and not justified");
+        }
+        GraphiteReach::Justified => {
+            assert_eq!(ids, vec![1, 2], "{name}: as typed");
+            // 1000: a quarter is glyph 1's, two of glyph 3 and not a third,
+            // and what that leaves glyph 2's.
+            assert_eq!(
+                graphite_seed_justified(face, &glyphs, 1000),
+                vec![
+                    (1, 500, false),
+                    (3, 100, true),
+                    (3, 100, true),
+                    (2, 1200, false)
+                ],
+                "{name}: widened"
+            );
+            assert_eq!(
+                graphite_seed_justified(face, &glyphs, -100),
+                vec![(1, 500, false), (2, 340, false)],
+                "{name}: narrowed"
+            );
         }
         GraphiteReach::Positioning => assert_eq!(
             (out[0].x_offset, out[0].y_offset),

@@ -517,6 +517,9 @@ pub struct DescriptionSpec {
     pub user_attributes: u8,
     /// The first glyph attribute of its collision settings.
     pub attr_collisions: u8,
+    /// Its justification levels, from `Silf` 2: the glyph attributes of each
+    /// one's stretch, shrink, step and weight.
+    pub levels: Vec<[u8; 4]>,
 }
 
 /// A class map of `linear` classes and then `lookups`, its offsets `ULONG`s
@@ -583,8 +586,14 @@ pub fn description_bytes(spec: &DescriptionSpec, major: u32) -> Vec<u8> {
     // directionality attributes.
     head.extend([spec.flags, 0, 0, 0, 1, 2]);
     if major >= 2 {
-        // Mirroring and skip-pass attributes, and no justification levels.
-        head.extend([3, 4, 0]);
+        // Mirroring and skip-pass attributes, and the justification levels,
+        // each its four attributes, the level that starts the next stage and
+        // three reserved bytes.
+        head.extend([3, 4, u8::try_from(spec.levels.len()).expect("a few")]);
+        for level in &spec.levels {
+            head.extend(level);
+            head.extend([0u8; 4]);
+        }
     }
     head.extend(u16s(&[0]));
     // User attributes, components a ligature, direction, collisions, and
@@ -964,6 +973,185 @@ pub fn shift_rule(glyph: u16, x: i16, y: i16) -> RuleSpec {
         vec![],
         vec![
             0x1E, 0, 0x03, xh, xl, 0x23, 20, 0x03, yh, yl, 0x23, 21, 0x19, 0x31,
+        ],
+    )
+}
+
+/// The glyph attribute the justification attributes of [`justifying_face`]
+/// start at.
+pub const JUSTIFY: u8 = 100;
+
+/// What a glyph states of a line's justification at one level. A weight of 0
+/// is one not stated.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Stated {
+    pub stretch: i32,
+    pub shrink: i16,
+    pub step: i16,
+    pub weight: i16,
+}
+
+/// The records of `count` justification levels, their attributes in the
+/// order the compiler gives them (`tests/graphite_compiled/README.md`): from
+/// [`JUSTIFY`], each level's stretch, then the high words of the stretches,
+/// the shrinks, the steps and the weights.
+pub fn justify_levels(count: u8) -> Vec<[u8; 4]> {
+    (0..count)
+        .map(|level| [0, 2, 3, 4].map(|kind| JUSTIFY + kind * count + level))
+        .collect()
+}
+
+/// `stated` as the glyph attributes [`justify_levels`] names for `level` of
+/// `count`.
+pub fn justify_attributes(count: u8, level: u8, stated: Stated) -> Vec<(u16, i16)> {
+    let [low_high, low_low] = {
+        let [a, b, c, d] = stated.stretch.to_be_bytes();
+        [i16::from_be_bytes([a, b]), i16::from_be_bytes([c, d])]
+    };
+    [
+        (0, low_low),
+        (1, low_high),
+        (2, stated.shrink),
+        (3, stated.step),
+        (4, stated.weight),
+    ]
+    .into_iter()
+    .map(|(kind, value)| (u16::from(JUSTIFY + kind * count + level), value))
+    .collect()
+}
+
+/// A glyph of a face a line is justified in.
+#[derive(Clone, Debug, Default)]
+pub struct LineGlyph {
+    /// The character it is mapped from, where one is.
+    pub character: Option<char>,
+    pub advance: u16,
+    /// What it states at each level it states anything at.
+    pub stated: Vec<(u8, Stated)>,
+    /// Its further attributes, by number.
+    pub attributes: Vec<(u16, i16)>,
+}
+
+impl LineGlyph {
+    /// The glyph of `character`, `advance` wide, stating nothing.
+    pub fn of(character: char, advance: u16) -> LineGlyph {
+        LineGlyph {
+            character: Some(character),
+            advance,
+            ..LineGlyph::default()
+        }
+    }
+
+    /// A glyph only a rule gives, `advance` wide.
+    pub fn unmapped(advance: u16) -> LineGlyph {
+        LineGlyph {
+            advance,
+            ..LineGlyph::default()
+        }
+    }
+
+    /// The same glyph stating `stated` at `level`.
+    pub fn states(mut self, level: u8, stated: Stated) -> LineGlyph {
+        self.stated.push((level, stated));
+        self
+    }
+
+    /// The same glyph with attribute `number` `value`.
+    pub fn with(mut self, number: u16, value: i16) -> LineGlyph {
+        self.attributes.push((number, value));
+        self
+    }
+}
+
+/// The passes of a face a line is justified in, by the table each is of.
+#[derive(Clone, Debug, Default)]
+pub struct LinePasses {
+    pub substitution: Vec<PassSpec>,
+    pub justification: Vec<PassSpec>,
+    pub positioning: Vec<PassSpec>,
+}
+
+/// A face of `glyphs` from glyph 1 on, glyph 0 a `.notdef` 500 wide, whose
+/// `Silf` 4 states `levels` justification levels, runs `passes` and selects
+/// from the classes `linear`.
+pub fn justifying_face(
+    glyphs: &[LineGlyph],
+    levels: u8,
+    passes: LinePasses,
+    linear: &[Vec<u16>],
+) -> Face {
+    let count = u16::try_from(glyphs.len() + 1).expect("a small face");
+    let first = u8::try_from(passes.substitution.len()).expect("a few passes");
+    let second = first + u8::try_from(passes.justification.len()).expect("a few passes");
+    let all = [
+        passes.substitution,
+        passes.justification,
+        passes.positioning,
+    ]
+    .concat();
+    let mut description = passing_description(all, linear, &[], 4);
+    description.order = [0, second, first, 255];
+    description.levels = justify_levels(levels);
+    let maps: Vec<BTreeMap<u16, i16>> = std::iter::once(BTreeMap::new())
+        .chain(glyphs.iter().map(|glyph| {
+            let stated = glyph
+                .stated
+                .iter()
+                .flat_map(|(level, stated)| justify_attributes(levels, *level, *stated));
+            stated.chain(glyph.attributes.iter().copied()).collect()
+        }))
+        .collect();
+    let mut face = passing_face_of(count, 4, description, &maps, None);
+    face.advances[0] = 500;
+    for (at, glyph) in glyphs.iter().enumerate() {
+        let id = u16::try_from(at + 1).expect("a small face");
+        face.advances[at + 1] = glyph.advance;
+        if let Some(character) = glyph.character {
+            face.cmap.push((character, id));
+        }
+    }
+    face
+}
+
+/// The number of `justify.X.width` in compiled code.
+pub const fn justify_width(level: u8) -> u8 {
+    29 + 5 * level
+}
+
+/// `JustifyMode == mode` alone, as a constraint's code: 0 is
+/// `JMODE_NORMAL` and 2 `JMODE_JUSTIFY`.
+pub fn mode_is(mode: u8) -> Vec<u8> {
+    vec![0x36, 1, 0x01, mode, 0x13, 0x30]
+}
+
+/// The rule of the GDL's justification by kerning (6.5.5), `glyphs {adv.x +=
+/// justify.width; justify.width = 0}`, at `level` and for a justified line
+/// alone.
+pub fn kern_by_width(glyphs: &[u16], level: u8) -> RuleSpec {
+    let width = justify_width(level);
+    rule_of(
+        0,
+        &[glyphs],
+        mode_is(2),
+        vec![
+            0x1E, 0, 0x28, width, 0, 0x24, 0, 0x01, 0, 0x23, width, 0x19, 0x31,
+        ],
+    )
+}
+
+/// The rule of the GDL's kashidas (6.5.6.1), at level 0: after each of
+/// `letters` whose `justify.width` is `kashida` or more, the glyph of class
+/// `class` inserted, `kashida` taken from the width, and the scan position
+/// put back before the letter.
+pub fn insert_by_width(letters: &[u16], class: u8, kashida: u8) -> RuleSpec {
+    let width = justify_width(0);
+    rule_of(
+        0,
+        &[letters],
+        vec![0x22, 0, 6, 0x28, width, 0, 0x02, kashida, 0x18, 0x30],
+        vec![
+            0x1E, 0, 0x02, kashida, 0x25, width, 0x19, 0x1F, 0x1C, class, 0x21, 1, 0, 0x19, 0x01,
+            0xFE, 0x30,
         ],
     )
 }

@@ -63,9 +63,15 @@
 //! for the character its index spells, so a code the pseudo-glyph map names
 //! is reachable, and the run is shaped at the features' defaults, at the
 //! values a language and settings resolve to, and with none, along a line
-//! either way. Every accessor is asked first: each description's
-//! pseudo-glyphs, classes and passes, each rule's code, each glyph's
-//! attributes and octabox, and each feature and language.
+//! either way; and, at the last of them, justified
+//! (`graphite::justify_tables`) to be wider and narrower, by a little and by
+//! as much as can be asked, the whole of it and its second half, at the
+//! level that takes it and at the last there can be, and a line shared over
+//! what the glyphs of its two halves can take
+//! (`graphite::stretches_tables`, `graphite::share_line`). Every accessor is
+//! asked first: each description's pseudo-glyphs, justification levels,
+//! classes and passes, each rule's code, each glyph's attributes and octabox,
+//! and each feature and language.
 //!
 //! The control byte picks the **limits** rather than the input, for the reason
 //! `css` and `layout` already record: a target whose ceilings are all at
@@ -837,6 +843,9 @@ fn interrogate_graphite(tables: &Tables<'_>, glyphs: &[u16], limits: &Limits) {
         for at in 0..usize::from(description.pseudo_count()).min(64) {
             let _ = description.pseudo_mapping(at);
         }
+        for level in 0..description.levels.len() {
+            let _ = description.stretch_high(level);
+        }
         let classes = description.classes();
         for class in 0..classes.len().min(64) {
             let _ = (
@@ -871,7 +880,8 @@ fn interrogate_graphite(tables: &Tables<'_>, glyphs: &[u16], limits: &Limits) {
 
 /// Runs a description's tables over the glyph run, against `face`'s
 /// metrics: at no feature values, at the features' defaults and at what a
-/// language and settings resolve, along a line either way, twice each.
+/// language and settings resolve, along a line either way, twice each; and
+/// at the last of them justified, wider and narrower, twice each.
 fn drive_graphite(face: &Sfnt<'_>, tables: &Tables<'_>, glyphs: &[u16], limits: Limits) {
     interrogate_graphite(tables, glyphs, &limits);
     let mapped: Vec<(u16, char, u32)> = glyphs
@@ -896,24 +906,64 @@ fn drive_graphite(face: &Sfnt<'_>, tables: &Tables<'_>, glyphs: &[u16], limits: 
         check_refusals(&refused);
         values.push(resolved);
     }
-    for values in &values {
+    let count = glyphs.len();
+    let last = values.len().saturating_sub(1);
+    for (nth, values) in values.iter().enumerate() {
         for (script, right_to_left) in [(Tag::new(b"latn"), false), (Tag::new(b"arab"), true)] {
-            let run = || {
-                graphite::shape_tables(
-                    face,
-                    tables,
-                    &[script],
-                    &mapped,
-                    values,
-                    right_to_left,
-                    &limits,
-                )
+            let asked = graphite::Request {
+                scripts: &[script],
+                mapped: &mapped,
+                values,
+                right_to_left,
+                limits: &limits,
             };
-            let once = run();
+            let once = graphite::shape_tables(face, tables, &asked);
             check_refusals(&once.1);
-            check_slots(&once.0, glyphs.len(), limits);
-            let twice = run();
+            check_slots(&once.0, count, limits);
+            let twice = graphite::shape_tables(face, tables, &asked);
             assert!(once == twice, "Graphite shaping is not deterministic");
+            if nth != last {
+                continue;
+            }
+            for (width, within) in [
+                (700, 0..count),
+                (i32::MAX, 0..count),
+                (-90, count / 2..count),
+                (i32::MIN, 0..count),
+            ] {
+                let justify =
+                    |rank| graphite::justify_tables(face, tables, &asked, width, &within, rank);
+                let once = justify(None);
+                check_refusals(&once.1);
+                if let Some(justified) = &once.0 {
+                    check_slots(justified, count, limits);
+                }
+                let twice = justify(None);
+                assert!(once == twice, "Graphite justification is not deterministic");
+                let last = justify(Some(graphite::JUSTIFY_LEVELS - 1));
+                check_refusals(&last.1);
+                if let Some(justified) = &last.0 {
+                    check_slots(justified, count, limits);
+                }
+            }
+            let halves = [0..count / 2, count / 2..count];
+            let stretches =
+                halves.map(|half| graphite::stretches_tables(face, tables, &asked, &half));
+            assert!(
+                stretches.iter().flatten().all(|stretch| {
+                    stretch.rank < graphite::JUSTIFY_LEVELS
+                        && stretch.most > 0
+                        && (1..=255).contains(&stretch.weight)
+                }),
+                "a glyph takes nothing, or weighs what none does"
+            );
+            let (rank, shares) = graphite::share_line(&stretches, 700);
+            assert!(
+                rank < graphite::JUSTIFY_LEVELS
+                    && shares.iter().all(|share| *share >= 0)
+                    && shares.iter().sum::<i64>() <= 700,
+                "a line shares more than it has"
+            );
         }
     }
 }

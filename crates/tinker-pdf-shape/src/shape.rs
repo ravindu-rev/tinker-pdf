@@ -501,12 +501,58 @@ impl Justified {
         self.priority
     }
 
-    /// How many extender glyphs kashida inserted, each marked
-    /// [`ShapedGlyph::inserted`] in the run.
+    /// How many glyphs were inserted to take them, each marked
+    /// [`ShapedGlyph::inserted`] in the run: kashida's extender glyphs, or
+    /// those a Graphite face's justification passes put in.
     #[must_use]
     pub fn inserted(&self) -> usize {
         self.inserted
     }
+}
+
+/// A run as its face's Graphite passes are given it
+/// ([`Shaper::graphite_run`]).
+struct GraphiteRun {
+    scripts: Vec<Tag>,
+    mapped: Vec<(u16, char, u32)>,
+    values: FeatureValues,
+    right_to_left: bool,
+    limits: Limits,
+    /// What finding the feature values refused.
+    refusals: Vec<Refusal>,
+}
+
+impl GraphiteRun {
+    /// The run, as [`graphite::shape_run`] and [`graphite::justify_run`]
+    /// take it.
+    fn request(&self) -> graphite::Request<'_> {
+        graphite::Request {
+            scripts: &self.scripts,
+            mapped: &self.mapped,
+            values: &self.values,
+            right_to_left: self.right_to_left,
+            limits: &self.limits,
+        }
+    }
+
+    /// The warnings of the run: what its feature values refused, and then
+    /// `refused`, what its passes did.
+    fn warnings(&self, refused: Vec<Refusal>) -> Vec<Warning> {
+        self.refusals
+            .iter()
+            .copied()
+            .chain(refused)
+            .map(|refusal| Warning::Graphite { refusal })
+            .collect()
+    }
+}
+
+/// The OpenType script tags a Graphite description for `run`'s script is
+/// found by, most preferred first.
+fn graphite_scripts(run: &Run) -> Vec<Tag> {
+    let mut scripts = run.script.opentype_tags();
+    scripts.push(run.script.opentype_tag());
+    scripts
 }
 
 /// A run shaped up to the end of its positioning lookups, the attachments
@@ -1684,11 +1730,20 @@ impl<'a> Shaper<'a> {
     /// it; [`Limits::max_glyphs`] bounds them, the first refused named
     /// ([`Warning::KashidaBudgetExceeded`]).
     ///
+    /// **A run shaped through Graphite passes** is justified by its face's
+    /// justification levels instead of either (`docs/design/shaping.md`,
+    /// *Justification*, *Graphite's levels*): the passes run again with the
+    /// width given out over the glyphs its description says can take it, by
+    /// their weights and in their steps ([`graphite::justify_run`]), and the
+    /// call takes what the run gained by it. A glyph those passes insert is
+    /// marked as an extender is. A run whose passes make more of the width
+    /// than was asked, or change it the other way, is left as it was.
+    ///
     /// The run comes back as it was asked about, taking nothing, where
-    /// neither takes any — a face with no `JSTF`, or none for the run's
-    /// script, and no extender, a run that does not join — where `width` is
-    /// zero, and for a run shaped through Graphite passes or standing
-    /// upright in a column.
+    /// nothing takes any — a face with no `JSTF`, or none for the run's
+    /// script, and no extender, a run that does not join, a Graphite
+    /// description no glyph of the run can be justified by — where `width` is
+    /// zero, and for a run standing upright in a column.
     #[must_use]
     pub fn justify(&self, text: &str, run: &Run, shaped: &ShapedRun, width: i32) -> Justified {
         self.justify_within(text, run, shaped, width, run.text.clone())
@@ -1712,10 +1767,12 @@ impl<'a> Shaper<'a> {
         width: i32,
         within: Range<usize>,
     ) -> Justified {
+        if self.takes_graphite(run) {
+            return self.justify_graphite(text, run, shaped, width, &within, None);
+        }
         let mut warnings: Vec<Warning> = Vec::new();
         let mut best: Option<(i32, usize, ShapedRun)> = None;
-        let justifies =
-            width != 0 && !self.takes_graphite(run) && run.orientation != Orientation::Upright;
+        let justifies = width != 0 && run.orientation != Orientation::Upright;
         if let Some(lang) = self.jstf_lang_sys(run).filter(|_| justifies) {
             let mode = if width > 0 {
                 Mode::Extension
@@ -2212,14 +2269,15 @@ impl<'a> Shaper<'a> {
         }
     }
 
-    /// Whether `run` is shaped through the face's Graphite passes
+    /// Whether [`Shaper::shape`] takes `run` through the face's Graphite passes
     /// (`docs/design/shaping.md`, *Graphite design*, *Precedence*): the face
     /// is a Graphite description, the run is not upright — "Vertical scripts
     /// are currently not supported" — and neither its `GSUB` nor its `GPOS`
     /// declares the run's script or `DFLT`, so no feature of either could
     /// name a lookup for it. A run whose script either declares takes the
     /// OpenType path, as it always has.
-    fn takes_graphite(&self, run: &Run) -> bool {
+    #[must_use]
+    pub fn takes_graphite(&self, run: &Run) -> bool {
         self.graphite
             && run.orientation != Orientation::Upright
             && ![self.layout.gsub(), self.layout.gpos()]
@@ -2228,12 +2286,10 @@ impl<'a> Shaper<'a> {
                 .any(|table| declares(table, run.script))
     }
 
-    /// Shapes `run` through the face's Graphite passes: its text mapped as
-    /// typed through `cmap`, [`graphite::shape_run`] taking the run through
-    /// the description for its script with the feature values
-    /// [`Shaper::graphite_features`] gives, and every refusal on the way
-    /// named once, as [`Warning::Graphite`].
-    fn shape_graphite(&self, text: &str, run: &Run) -> ShapedRun {
+    /// `run` as the face's Graphite passes are given it: its text mapped as
+    /// typed through `cmap`, its script's tags, and the feature values
+    /// [`Shaper::graphite_features`] gives, with what those refused.
+    fn graphite_run(&self, text: &str, run: &Run) -> GraphiteRun {
         let slice = text.get(run.text.clone()).unwrap_or("");
         let characters = self.characters(slice, run.text.start, false);
         let mut buffer = Buffer::new();
@@ -2250,35 +2306,131 @@ impl<'a> Shaper<'a> {
         let limits = self
             .limits
             .unwrap_or_else(|| Limits::for_glyphs(mapped.len()));
-        let (values, mut refusals) = self.graphite_features().unwrap_or_default();
-        let mut scripts = run.script.opentype_tags();
-        scripts.push(run.script.opentype_tag());
-        let right_to_left = run.direction() == Direction::RightToLeft;
-        let (glyphs, refused) = graphite::shape_run(
-            self.face,
-            &scripts,
-            &mapped,
-            &values,
-            right_to_left,
-            &limits,
-        );
-        refusals.extend(refused);
-        let mut warnings: Vec<Warning> = Vec::new();
-        for refusal in refusals {
-            let warning = Warning::Graphite { refusal };
-            if !warnings.contains(&warning) {
-                warnings.push(warning);
-            }
+        let (values, refusals) = self.graphite_features().unwrap_or_default();
+        GraphiteRun {
+            scripts: graphite_scripts(run),
+            mapped,
+            values,
+            right_to_left: run.direction() == Direction::RightToLeft,
+            limits,
+            refusals,
         }
-        ShapedRun {
+    }
+
+    /// Shapes `run` through the face's Graphite passes: [`graphite::shape_run`]
+    /// takes the run through the description for its script, and every
+    /// refusal on the way is named once, as [`Warning::Graphite`].
+    fn shape_graphite(&self, text: &str, run: &Run) -> ShapedRun {
+        let asked = self.graphite_run(text, run);
+        let (glyphs, refused) = graphite::shape_run(self.face, &asked.request());
+        let mut shaped = ShapedRun {
             glyphs,
             direction: run.direction(),
             orientation: run.orientation,
             units_per_em: self.face.units_per_em,
             text: run.text.clone(),
-            warnings,
+            warnings: Vec::new(),
             joined: Vec::new(),
+        };
+        shaped.warn_all(asked.warnings(refused));
+        shaped
+    }
+
+    /// [`Shaper::justify_within`] for a run shaped through Graphite passes:
+    /// the run the passes make of it with `width` given out
+    /// ([`graphite::justify_run`]) at the level of `rank`, or the first that
+    /// takes it, where that is wider or narrower as asked and by no more than
+    /// `width`, and the run as it was where it is not. What the call refused
+    /// is among the run's warnings either way.
+    fn justify_graphite(
+        &self,
+        text: &str,
+        run: &Run,
+        shaped: &ShapedRun,
+        width: i32,
+        within: &Range<usize>,
+        rank: Option<u8>,
+    ) -> Justified {
+        let mut out = Justified {
+            run: shaped.clone(),
+            taken: 0,
+            priority: None,
+            inserted: 0,
+        };
+        if width == 0 {
+            return out;
         }
+        let asked = self.graphite_run(text, run);
+        let asked_for = asked.request();
+        let (glyphs, refused) = graphite::justify_run(self.face, &asked_for, width, within, rank);
+        if let Some(glyphs) = glyphs {
+            let mut justified = shaped.clone();
+            justified.glyphs = glyphs;
+            let taken = i64::from(justified.advance_within(within))
+                - i64::from(shaped.advance_within(within));
+            let as_asked = taken.signum() == i64::from(width.signum())
+                && taken.abs() <= i64::from(width).abs();
+            if as_asked {
+                out.taken = i32::try_from(taken).unwrap_or(0);
+                out.inserted = justified.glyphs.iter().filter(|g| g.inserted).count();
+                out.run = justified;
+            }
+        }
+        out.run.warn_all(asked.warnings(refused));
+        out
+    }
+
+    /// [`Shaper::justify_within`] at one of the levels the run's face states,
+    /// that of `rank` ([`graphite::Stretch::rank`]), and at no other: how a
+    /// run of a line that several runs share is justified, at the level the
+    /// line is ([`graphite::share_line`]). A run of any other kind, or of a
+    /// face that states no such level, comes back as it was asked about.
+    #[must_use]
+    pub fn justify_at(
+        &self,
+        text: &str,
+        run: &Run,
+        shaped: &ShapedRun,
+        width: i32,
+        within: Range<usize>,
+        rank: u8,
+    ) -> Justified {
+        // No width is asked of a run no level is stated for.
+        let states = self.states_justification(run);
+        let width = if states { width } else { 0 };
+        self.justify_graphite(text, run, shaped, width, &within, Some(rank))
+    }
+
+    /// Whether `run` is one whose face states how a line of it is justified:
+    /// it is shaped through Graphite passes ([`Shaper::takes_graphite`]), and
+    /// the description it takes has a justification level. Such a run is
+    /// asked for its part of a justified line's width whether or not it
+    /// joins, since a level may say of any glyph, a space included, that it
+    /// can be widened.
+    #[must_use]
+    pub fn states_justification(&self, run: &Run) -> bool {
+        let limits = self.limits.unwrap_or_default();
+        self.takes_graphite(run)
+            && graphite::states_levels(self.face, &graphite_scripts(run), &limits)
+    }
+
+    /// What the glyphs of the part of `run` that stands for `within` can take
+    /// of a line that is widened, as the levels of the run's face state it
+    /// ([`Shaper::states_justification`]): what a line of several such runs is
+    /// shared over ([`graphite::share_line`]) before each is justified by its
+    /// part ([`Shaper::justify_at`]). Nothing for a run of any other kind.
+    #[must_use]
+    pub fn stretches(
+        &self,
+        text: &str,
+        run: &Run,
+        within: &Range<usize>,
+    ) -> Vec<graphite::Stretch> {
+        if !self.states_justification(run) {
+            return Vec::new();
+        }
+        let asked = self.graphite_run(text, run);
+        graphite::stretches_run(self.face, &asked.request(), within)
     }
 
     /// Runs the face's `morx` chain over `buffer` (`docs/design/shaping.md`,

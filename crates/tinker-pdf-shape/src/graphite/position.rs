@@ -15,7 +15,7 @@
 use crate::buffer::ShapedGlyph;
 
 use super::machine::{Metric, Reads, SlotAttribute};
-use super::{Refusal, Slots};
+use super::{Refusal, Slot, Slots};
 
 /// What each slot is attached to once every cycle and every chain past the
 /// ceiling is cut, the order a parent comes before its children in, and
@@ -424,9 +424,10 @@ impl Line {
 
 /// The run's glyphs as the crate hands a run on: one a slot in logical
 /// order, each the real glyph a pseudo-glyph stands for, with its cluster,
-/// its advance and its offset from the pen, x to the right. A right-to-left
-/// run is drawn by walking its glyphs backwards, as every run of this crate
-/// is, so its pen before a glyph is the advances of the glyphs after it.
+/// its advance and its offset from the pen, x to the right, and whether a
+/// justification pass inserted it. A right-to-left run is drawn by walking
+/// its glyphs backwards, as every run of this crate is, so its pen before a
+/// glyph is the advances of the glyphs after it.
 ///
 /// Returns the glyphs and the attachments cut, each once.
 #[must_use]
@@ -450,7 +451,7 @@ pub fn place(slots: &Slots<'_>, right_to_left: bool) -> (Vec<ShapedGlyph>, Vec<R
             y_advance: 0,
             x_offset: clamp(geometry.x[at] - pen),
             y_offset: clamp(geometry.y[at]),
-            inserted: false,
+            inserted: slots.slot(at).is_some_and(Slot::is_inserted),
         });
         if !right_to_left {
             pen += advance;

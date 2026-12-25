@@ -11,9 +11,10 @@
 //! stands for; `breakweight` and `directionality` from the glyph attributes
 //! the description names; the collision and sequence attributes from the run
 //! of glyph attributes starting at `attCollisions`, where the description
-//! has a collision pass; `insert` true; and the rest 0. So a glyph a rule
-//! puts in a slot brings its own advance with it, and an attribute a rule set
-//! stays set.
+//! has a collision pass; the justification attributes from those its level
+//! record names, a weight nothing states 1 and `justify.width` 0; `insert`
+//! true; and the rest 0. So a glyph a rule puts in a slot brings its own
+//! advance with it, and an attribute a rule set stays set.
 //!
 //! # The characters a slot stands for
 //!
@@ -43,7 +44,10 @@ use core::cell::RefCell;
 use tinker_pdf_font::Sfnt;
 
 use super::glat::Attributes;
-use super::machine::{self, Budget, Fault, Metric, Op, Program, Reads, SlotAttribute};
+use super::machine::{
+    self, Budget, Fault, JustifyAttribute, JustifyMode, Metric, Op, ProcessState, Program, Reads,
+    SlotAttribute,
+};
 use super::{position, Description, Features, Refusal};
 use crate::limits::Limits;
 
@@ -85,6 +89,38 @@ impl Source<'_> {
     const fn has_collisions(&self) -> bool {
         self.description.flags & 0x20 != 0
     }
+
+    /// `glyph`'s own `justify.X` attribute at `level`: the glyph attribute
+    /// the level's record names, a stretch in two words put together
+    /// ([`Description::stretch_high`]). A level no record states gives a
+    /// glyph no stretch, shrink or step; a weight stored as 0, which is one
+    /// nothing stated, is the GDL's default 1; and a width is the routine's
+    /// to give, no glyph's.
+    fn justify(&self, glyph: u16, level: u8, attribute: JustifyAttribute) -> Result<i32, Refusal> {
+        let level = usize::from(level);
+        let stated = self.description.levels.get(level);
+        let read = |number: u8| self.glyph_attribute(glyph, u16::from(number));
+        match (attribute, stated) {
+            (JustifyAttribute::Width, _) => Ok(0),
+            (JustifyAttribute::Weight, None) => Ok(1),
+            (JustifyAttribute::Weight, Some(stated)) => {
+                read(stated.weight).map(|weight| if weight == 0 { 1 } else { weight })
+            }
+            (_, None) => Ok(0),
+            (JustifyAttribute::Shrink, Some(stated)) => read(stated.shrink),
+            (JustifyAttribute::Step, Some(stated)) => read(stated.step),
+            (JustifyAttribute::Stretch, Some(stated)) => {
+                let low = read(stated.stretch)?;
+                match self.description.stretch_high(level) {
+                    Some(high) => {
+                        let high = self.glyph_attribute(glyph, high)?;
+                        Ok((high << 16) | (low & 0xFFFF))
+                    }
+                    None => Ok(low),
+                }
+            }
+        }
+    }
 }
 
 /// One slot of the stream.
@@ -111,6 +147,8 @@ pub struct Slot {
     /// The shift collision avoidance gave it along y; along x it is the
     /// read-only `collision.fix.x`.
     fix_y: i32,
+    /// Whether a justification pass inserted it.
+    inserted: bool,
 }
 
 impl Slot {
@@ -145,6 +183,13 @@ impl Slot {
     pub const fn characters(&self) -> (u32, u32) {
         (self.first, self.last)
     }
+
+    /// Whether a justification pass inserted it: a glyph that is there to
+    /// fill the line, and that nobody typed.
+    #[must_use]
+    pub const fn is_inserted(&self) -> bool {
+        self.inserted
+    }
 }
 
 /// Where an action left the slot pointer, and the offset it returned: the
@@ -177,6 +222,10 @@ pub struct Slots<'f> {
     /// Each slot's height above the baseline, as positioning resolves it,
     /// kept until the stream next changes.
     heights: RefCell<Option<Vec<i32>>>,
+    /// What the passes are being run for: the `JustifyMode` rules test.
+    mode: JustifyMode,
+    /// Whether the slots an action inserts now are a justification pass's.
+    justifying: bool,
 }
 
 impl<'f> Slots<'f> {
@@ -198,6 +247,7 @@ impl<'f> Slots<'f> {
                 components: Vec::new(),
                 features: None,
                 fix_y: 0,
+                inserted: false,
             })
             .collect();
         let issued = u32::try_from(slots.len()).unwrap_or(u32::MAX);
@@ -210,6 +260,8 @@ impl<'f> Slots<'f> {
             attachment_depth: Limits::DEFAULT.max_attachment_depth,
             collision_work: u64::from(Limits::DEFAULT.max_collision_work),
             heights: RefCell::new(None),
+            mode: JustifyMode::Normal,
+            justifying: false,
         };
         stream.reindex();
         stream
@@ -222,6 +274,30 @@ impl<'f> Slots<'f> {
         self.attachment_depth = limits.max_attachment_depth;
         self.collision_work = u64::from(limits.max_collision_work);
         self
+    }
+
+    /// The same stream, its passes run for `mode`; a stream is made for
+    /// [`JustifyMode::Normal`].
+    #[must_use]
+    pub fn with_mode(mut self, mode: JustifyMode) -> Slots<'f> {
+        self.mode = mode;
+        self
+    }
+
+    /// Says whether the slots inserted from here on are a justification
+    /// pass's ([`Slot::is_inserted`]).
+    pub(crate) fn set_justifying(&mut self, justifying: bool) {
+        self.justifying = justifying;
+    }
+
+    /// Gives slot `at` the width `width` at `level`, as the justification
+    /// routine does.
+    pub(crate) fn set_width(&mut self, at: usize, level: u8, width: i32) {
+        self.changed();
+        if let Some(slot) = self.slots.get_mut(at) {
+            let attribute = SlotAttribute::Justify(level, JustifyAttribute::Width);
+            slot.store(attribute, 0, width);
+        }
     }
 
     /// The fix collision avoidance gave slot `at`, along x and y.
@@ -496,6 +572,7 @@ impl<'f> Slots<'f> {
                 face.glyph_attribute(glyph, u16::from(face.description.attr_directionality))
             }
             SlotAttribute::Insert => Ok(1),
+            SlotAttribute::Justify(level, attribute) => face.justify(glyph, level, attribute),
             SlotAttribute::CollisionFlags => from_collisions(0),
             SlotAttribute::CollisionMinX => from_collisions(1),
             SlotAttribute::CollisionMinY => from_collisions(2),
@@ -723,10 +800,12 @@ impl<'f> Slots<'f> {
                 journal.save(self, at);
                 let target = self.slot_mut(at)?;
                 let (id, first, last) = (target.id, target.first, target.last);
+                let inserted = target.inserted;
                 *target = Slot {
                     id,
                     first,
                     last,
+                    inserted,
                     ..source
                 };
             }
@@ -828,8 +907,9 @@ impl<'f> Slots<'f> {
     }
 
     /// Inserts a slot at `at`: a copy of the slot after it, or of the one
-    /// before it at the stream's end, attached to nothing and referencing
-    /// no component.
+    /// before it at the stream's end, attached to nothing, referencing no
+    /// component and given none of a justified line's width, which was the
+    /// slot's it is copied from.
     fn insert(&mut self, at: usize) {
         let model = self
             .slots
@@ -845,11 +925,19 @@ impl<'f> Slots<'f> {
             components: Vec::new(),
             features: None,
             fix_y: 0,
+            inserted: false,
         });
         self.changed();
         slot.id = self.next_id();
         slot.attach_to = None;
         slot.components.clear();
+        slot.values.retain(|(attribute, _, _)| {
+            !matches!(
+                attribute,
+                SlotAttribute::Justify(_, JustifyAttribute::Width)
+            )
+        });
+        slot.inserted = self.justifying;
         // `act` holds `at` at or before the stream's end.
         self.slots.insert(at.min(self.slots.len()), slot);
         self.reindex();
@@ -1039,11 +1127,22 @@ impl Journal {
         }
         stream.slots.get(self.live(k)?).cloned()
     }
+
+    /// The glyph that was in the input in slot `k`.
+    fn input_glyph(&self, stream: &Slots<'_>, k: usize) -> Option<u16> {
+        match self.saved.iter().find(|(saved, _)| *saved == k) {
+            Some((_, slot)) => Some(slot.glyph),
+            None => stream.glyph_at(self.live(k)?),
+        }
+    }
 }
 
 /// The stream as an action's computing instructions read it: slots counted
-/// as the action found them, each read as it stands now, and one the action
-/// deleted as it was found.
+/// as the action found them, each slot's attributes read as they stand now,
+/// one the action deleted as it was found, and the attributes and metrics of
+/// a glyph from the glyph that was in the input. The GDL's `gStandard >
+/// gWide {justify.width -= wideGlyphDiff}` takes off what the standard glyph
+/// states, which the wide one put in its place does not.
 struct Window<'s, 'f> {
     stream: &'s Slots<'f>,
     journal: &'s Journal,
@@ -1092,21 +1191,21 @@ impl Reads for Window<'_, '_> {
     }
 
     fn glyph_attribute(&self, slot: usize, attribute: u16) -> Result<i32, Refusal> {
-        let Some((found, _)) = self.resolve(slot) else {
+        let Some(glyph) = self.journal.input_glyph(self.stream, slot) else {
             return Ok(0);
         };
-        self.stream.face.glyph_attribute(found.glyph, attribute)
+        self.stream.face.glyph_attribute(glyph, attribute)
     }
 
     fn metric(&self, slot: usize, metric: Metric, level: u8) -> Result<i32, Refusal> {
-        let Some((found, at)) = self.resolve(slot) else {
+        let Some(glyph) = self.journal.input_glyph(self.stream, slot) else {
             return Ok(0);
         };
         let Metric::BoundingBoxTop = metric;
-        match at {
-            Some(at) => self.stream.top_at(at, level),
+        match self.journal.live(slot) {
+            Some(at) if level > 0 => self.stream.top_at(at, level),
             // A slot the action deleted is attached to nothing: its own box.
-            None => self.stream.top_of(found.glyph),
+            _ => self.stream.top_of(glyph),
         }
     }
 
@@ -1119,6 +1218,10 @@ impl Reads for Window<'_, '_> {
         let (found, _) = self.resolve(slot)?;
         let parent = self.stream.find(found.attach_to?)?;
         self.journal.origin(parent)
+    }
+
+    fn process_state(&self, state: ProcessState) -> i32 {
+        self.stream.process_state(state)
     }
 }
 
@@ -1162,6 +1265,11 @@ impl Reads for Slots<'_> {
 
     fn attached_to(&self, slot: usize) -> Option<usize> {
         self.find(self.slots.get(slot)?.attach_to?)
+    }
+
+    fn process_state(&self, state: ProcessState) -> i32 {
+        let ProcessState::JustifyMode = state;
+        self.mode.number()
     }
 }
 

@@ -1638,8 +1638,9 @@ fn hyphenated_without_a_table(style: &ComputedStyle) -> bool {
 /// text that does not join, the slack spread between every pair of
 /// typographic character units, is not built, so that text was justified
 /// over its spaces and is counted (`docs/design/shaping.md`,
-/// *Justification*). Text that is nothing but white space has no pair to
-/// spread between.
+/// *Justification*), unless its face states how it is justified
+/// ([`Fonts::is_elastic`]). Text that is nothing but white space has no pair
+/// to spread between.
 fn spread_without_joining(style: &ComputedStyle, text: &str) -> bool {
     style.text_justify == tinker_pdf_css::property::TextJustify::InterCharacter
         && style.text_align == tinker_pdf_css::property::TextAlign::Justify
@@ -2318,9 +2319,10 @@ struct Told {
     /// (`css-text-3` §5.3), on the same terms: no language, one with no
     /// dictionary, or a build without the `hyphenation` feature. Layout set that
     /// text as `manual`; and `text-justify: inter-character` of justified text
-    /// that does not join: its method there, the slack between every pair of
-    /// typographic character units, is not built, and the text was justified
-    /// over its spaces (`docs/design/shaping.md`, *Justification*).
+    /// that does not join, in a face that states no way to justify it: its
+    /// method there, the slack between every pair of typographic character
+    /// units, is not built, and the text was justified over its spaces
+    /// (`docs/design/shaping.md`, *Justification*).
     unset: [Tally; 4],
     /// The `<img>`s this build could not put on a page, by why.
     ///
@@ -2851,7 +2853,8 @@ fn note_characters(chapter: &Chapter, fonts: &mut Fonts<'_>, told: &mut Told) {
                 kerning,
                 features,
                 style.is_some_and(hyphenated_without_a_table),
-                style.is_some_and(|style| spread_without_joining(style, &run.text)),
+                style.is_some_and(|style| spread_without_joining(style, &run.text))
+                    && !fonts.is_elastic(run),
             ];
             for (tally, _) in told.unset.iter_mut().zip(asked).filter(|(_, asked)| *asked) {
                 tally.add(numbers.of_anchor(anchor));

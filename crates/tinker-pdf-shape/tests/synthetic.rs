@@ -1814,9 +1814,9 @@ fn every_fuzz_seed_shapes_without_panicking() {
     // Ten written by `write_the_fuzz_seeds` above, one the first `shape`
     // session found, `lookup-list-subtable-storm`, the `JSTF` seed
     // `tests/justify.rs` writes, `jstf-every-structure`, the fifteen AAT
-    // seeds `tests/aat.rs` writes, `aat-*`, and the ten Graphite seeds
+    // seeds `tests/aat.rs` writes, `aat-*`, and the eleven Graphite seeds
     // `tests/graphite.rs` writes, `graphite-*`.
-    assert_eq!(count, 37, "the seed corpus changed size");
+    assert_eq!(count, 38, "the seed corpus changed size");
 }
 
 // --- positioning, end to end on a hand-built GPOS -----------------------

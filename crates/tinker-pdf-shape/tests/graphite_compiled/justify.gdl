@@ -1,0 +1,65 @@
+// Justification as the Graphite Description Language's manual writes it, as
+// far as its compiler takes it, and each justification attribute and mode
+// named where the compiled code gives away the number it goes by. README.md
+// beside this file says how it was compiled and what reads it.
+
+#include "stddef.gdh"
+
+table(glyph) {MUnits = 1000};
+    // The stretched and shrunk space (6.5.4), weighted; its stretch is past
+    // sixteen bits.
+    g_space = unicode(0x0020) { justify { stretch = aw * 9000; shrink = aw / 4; weight = 10 } };
+
+    // The ligature undone to stretch (6.5.6.2): a letter's stretch and its
+    // step are what its ligature is narrower by.
+    g_e = unicode(0x0065);
+    g_ae = unicode(0x00E6);
+    g_a = unicode(0x0061) {
+        ligDiff = aw + g_e.aw - g_ae.aw;
+        justify { stretch = ligDiff; step = ligDiff } };
+
+    // One glyph a level, no two of whose values are the same.
+    g_n = unicode(0x006E) { justify { 0 { stretch = 11m; shrink = 12m; step = 13m; weight = 14 } } };
+    g_o = unicode(0x006F) { justify { 1 { stretch = 21m; shrink = 22m; step = 23m; weight = 24 } } };
+    g_p = unicode(0x0070) { justify { 2 { stretch = 31m; shrink = 32m; step = 33m; weight = 34 } } };
+    g_q = unicode(0x0071) { justify { 3 { stretch = 41m; shrink = 42m; step = 43m; weight = 44 } } };
+endtable;
+
+table(sub)
+pass(1)
+    // Where no line is being justified the ligature is always made.
+    if (JustifyMode == JMODE_NORMAL)
+        g_a g_e > g_ae:(1 2) _;
+    endif;
+endpass;
+endtable;
+
+table(just)
+pass(1)
+    if (JustifyMode == JMODE_JUSTIFY)
+        // Where one is, it is made only where the letter takes no stretch.
+        g_a g_e > g_ae:(1 2) _ / _ {justify.width < justify.stretch} _;
+
+        // A level a rule: its stretch, shrink, step, weight and width.
+        g_n > g_n / _ {justify.0.stretch > 1m && justify.0.shrink > 1m && justify.0.step > 1m
+                       && justify.0.weight > 1 && justify.0.width > 1m };
+        g_o > g_o / _ {justify.1.stretch > 1m && justify.1.shrink > 1m && justify.1.step > 1m
+                       && justify.1.weight > 1 && justify.1.width > 1m };
+        g_p > g_p / _ {justify.2.stretch > 1m && justify.2.shrink > 1m && justify.2.step > 1m
+                       && justify.2.weight > 1 && justify.2.width > 1m };
+        g_q > g_q / _ {justify.3.stretch > 1m && justify.3.shrink > 1m && justify.3.step > 1m
+                       && justify.3.weight > 1 && justify.3.width > 1m };
+    endif;
+endpass;
+endtable;
+
+table(pos)
+pass(1)
+    if (JustifyMode == JMODE_JUSTIFY)
+        // The letter whose ligature was not made has its stretch already.
+        g_a { justify.width = 0 } / _ g_e;
+        // Justification by kerning (6.5.5).
+        (g_space g_a) { adv.x += justify.width; justify.width = 0 };
+    endif;
+endpass;
+endtable;

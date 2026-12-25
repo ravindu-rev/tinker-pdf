@@ -1325,18 +1325,26 @@ fn trailing_punctuation(visual: &[&str]) -> bool {
 /// two to each other.
 const BLANK_SEPARATORS: [char; 2] = ['\u{A0}', '\u{202F}'];
 
+/// Whether `c` is white space: of the class `WS`, `S` or `B`, or one of the
+/// [`BLANK_SEPARATORS`]. The `White_Space` characters, and the four
+/// information separators U+001C to U+001F, which draw nothing either.
+pub(crate) fn is_white_space(c: char) -> bool {
+    BLANK_SEPARATORS.contains(&c)
+        || matches!(
+            unicode::bidi_class(c),
+            BidiClass::WS | BidiClass::S | BidiClass::B
+        )
+}
+
 /// A unit's first character that draws something, or `None` for a unit that
-/// draws nothing: whitespace (`WS`, `S`, `B`, or [`BLANK_SEPARATORS`]), a
-/// character X9 removes, or an isolate formatting character — what L1 resets
-/// with whitespace at a line's end.
+/// draws nothing: whitespace ([`is_white_space`]), a character X9 removes, or
+/// an isolate formatting character — what L1 resets with whitespace at a
+/// line's end.
 fn first_drawn(unit: &str) -> Option<char> {
     unit.chars().find(|c| {
         let class = unicode::bidi_class(*c);
-        let blank = BLANK_SEPARATORS.contains(c)
-            || matches!(
-                class,
-                BidiClass::WS | BidiClass::S | BidiClass::B | BidiClass::PDI
-            )
+        let blank = is_white_space(*c)
+            || class == BidiClass::PDI
             || class.is_removed_by_x9()
             || class.is_isolate_initiator();
         !blank

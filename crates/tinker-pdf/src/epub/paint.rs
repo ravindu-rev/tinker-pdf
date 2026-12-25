@@ -128,8 +128,8 @@ use tinker_pdf_font::encoding::{
 use tinker_pdf_font::Sfnt;
 use tinker_pdf_layout::math::{MathChild, MathNode};
 use tinker_pdf_layout::metrics::{
-    FirstStrong, FontRequest, MathMetrics, Metrics, Neighbour, PlacedGlyph, ShapedText, Shaper,
-    ShapingContext, Vertical, CONTEXT_BYTES,
+    FirstStrong, FontRequest, LineRun, MathMetrics, Metrics, Neighbour, Offer, PlacedGlyph,
+    ShapedText, Shaper, ShapingContext, Share, Vertical, CONTEXT_BYTES,
 };
 use tinker_pdf_layout::{
     BackgroundLayer, BoxFragment, BoxNode, ClipFragment, Content, Decoration, Embedding,
@@ -138,6 +138,7 @@ use tinker_pdf_layout::{
 use tinker_pdf_shape::bidi::{
     drawn_direction, order_units, reorder, BaseDirection, Level, Paragraph,
 };
+use tinker_pdf_shape::graphite::{share_line, Stretch};
 use tinker_pdf_shape::shape::itemize;
 use tinker_pdf_shape::unicode::{
     bidi_class, canonical_composite, joining_type, mark_category, BidiClass, JoiningType,
@@ -1379,37 +1380,82 @@ impl Shaper for BookMetrics<'_> {
         rtl: bool,
         context: &ShapingContext<'_>,
     ) -> ShapedText {
-        self.shape_justified(text, font, rtl, context, 0.0)
+        self.shape_justified(text, font, rtl, context, Offer::default())
     }
 
     /// The run justified as the painter draws it ([`elongations`]): each of
-    /// its segments in a face of the book's own, from its logical end, shaped
-    /// as [`BookMetrics::shape_in`] shapes it, in the same context, and each
-    /// of the segment's bidi runs that joins offered what the segments and
-    /// runs after it left of `width` — the width in the face's units, the
-    /// call's `JSTF` and kashida taking what they take of it
-    /// ([`tinker_pdf_shape::Shaper::justify_within`]), and what they took
-    /// back in the request's units. A standard-14 segment takes nothing.
+    /// its segments in a face of the book's own shaped as
+    /// [`BookMetrics::shape_in`] shapes it, in the same context, and each of
+    /// the segment's bidi runs offered its part in the face's units — one
+    /// that joins, from the run's logical end, what the ones after it left of
+    /// the slack, the call's `JSTF` and kashida taking what they take of it
+    /// ([`tinker_pdf_shape::Shaper::justify_within`]), and one whose glyphs
+    /// are elastic its part of the share
+    /// ([`tinker_pdf_shape::Shaper::justify_at`]) — and what they took back
+    /// in the request's units. A standard-14 segment takes nothing.
     fn justify(
         &self,
         text: &str,
         font: &FontRequest<'_>,
         rtl: bool,
         context: &ShapingContext<'_>,
-        width: f64,
+        offer: Offer,
     ) -> f64 {
         let (before, after) = self.near_of(text, font, context);
         elongations(
             self.faces(),
             text,
             font,
-            rtl,
+            rtl.then_some(BaseDirection::RightToLeft),
             (&before[..], &after[..]),
-            width,
+            offer,
         )
         .values()
         .map(|elongated| elongated.taken)
         .sum()
+    }
+
+    /// The parts of the run whose face states justification levels, each a
+    /// bidi run of a segment in a face shaped through its Graphite passes
+    /// ([`FaceSegment::is_elastic`]).
+    fn elastic(&self, run: &LineRun<'_>) -> Vec<core::ops::Range<usize>> {
+        let (before, after) = self.near_of(run.text, &run.font, &run.context);
+        elastic_in(self.faces(), run.text, &run.font, (&before, &after))
+    }
+
+    /// The runs' elastic glyphs sharing the line as one run's do
+    /// ([`share_line`]), what each can take scaled from its face's units and
+    /// its run's size to the line's.
+    fn share(&self, runs: &[LineRun<'_>], width: f64) -> Vec<Share> {
+        let stretches: Vec<Vec<Stretch>> = runs
+            .iter()
+            .map(|run| {
+                let (before, after) = self.near_of(run.text, &run.font, &run.context);
+                let mut found = Vec::new();
+                over_segments(
+                    self.faces(),
+                    (run.text, &run.font, None),
+                    (&before, &after),
+                    &|_, sfnt| sfnt.table(SILF).is_some(),
+                    &mut |segments| {
+                        for segment in segments {
+                            for at in 0..segment.items.len() {
+                                found.extend(segment.stretches(at));
+                            }
+                        }
+                    },
+                );
+                found
+            })
+            .collect();
+        let (level, parts) = share_line(&stretches, fine(width));
+        parts
+            .into_iter()
+            .map(|part| Share {
+                width: part as f64 / FINE,
+                level,
+            })
+            .collect()
     }
 }
 
@@ -1449,27 +1495,27 @@ impl BookMetrics<'_> {
         (before, after)
     }
 
-    /// [`BookMetrics::shape_in`], with the run justified by `width` of a
-    /// line's slack as [`Shaper::justify`] justifies it: the glyphs a
-    /// justified run is drawn with, the extenders kashida inserted among
-    /// them, each carrying the cluster of the glyph before it. A width of
-    /// nothing is the run as measured.
+    /// [`BookMetrics::shape_in`], with the run justified by what a line
+    /// offers it as [`Shaper::justify`] justifies it: the glyphs a justified
+    /// run is drawn with, those inserted to fill the line among them, each
+    /// carrying the cluster of a glyph beside it. An offer of nothing is the
+    /// run as measured.
     pub(crate) fn shape_justified(
         &self,
         text: &str,
         font: &FontRequest<'_>,
         rtl: bool,
         context: &ShapingContext<'_>,
-        width: f64,
+        offer: Offer,
     ) -> ShapedText {
         let (before, after) = self.near_of(text, font, context);
         let elongated = elongations(
             self.faces(),
             text,
             font,
-            rtl,
+            rtl.then_some(BaseDirection::RightToLeft),
             (&before[..], &after[..]),
-            width,
+            offer,
         );
         let mut glyphs = Vec::new();
         let mut advance = 0.0;
@@ -1694,8 +1740,8 @@ struct Elongated {
     whole: String,
     /// The segment's place in [`Elongated::whole`].
     own: core::ops::Range<usize>,
-    /// Its bidi runs, in logical order, each that joins as the justify call
-    /// gave it back.
+    /// Its bidi runs, in logical order, each that took anything as the
+    /// justify call gave it back.
     runs: Vec<ShapedRun>,
     /// The runs' levels, which order them for drawing.
     levels: Vec<Level>,
@@ -1754,11 +1800,240 @@ fn units_of(width: f64, units_per_em: f64, size: f64) -> i32 {
     }
 }
 
-/// A run's segments in faces of the book's own, justified by `width` of a
-/// line's slack, by where each starts in `text`: each segment from the run's
-/// logical end offered what the ones after it left ([`elongate`]), `near`
-/// the run's context, which belongs to its first segment if before and its
-/// last if after. Only a segment that took something is kept.
+/// How many parts a unit of a line's width is shared in between its runs'
+/// elastic glyphs ([`share_line`] shares whole numbers): 2³², so that a part
+/// is far below a unit of any face at any size, and any width a page has is a
+/// number of them both an `i64` and an `f64` hold.
+const FINE: f64 = 4_294_967_296.0;
+
+/// `width` in parts of [`FINE`], rounded down; one past what an `i64` holds is
+/// the most it does.
+fn fine(width: f64) -> i64 {
+    (width * FINE).floor() as i64
+}
+
+/// The table a face's Graphite passes stand in.
+const SILF: u32 = u32::from_be_bytes(*b"Silf");
+
+/// One segment of a run in a face of the book's own, as its line's
+/// justification asks about it: shaped as measuring shapes it, by
+/// [`shape_with`] or, where it has a context, [`shape_in_context`].
+struct FaceSegment<'a> {
+    /// Where the segment starts in the run's text.
+    start: usize,
+    /// The text shaped: the segment, with the near context either side.
+    whole: String,
+    /// The segment's place in [`FaceSegment::whole`].
+    own: core::ops::Range<usize>,
+    /// Its bidi runs, in logical order.
+    items: Vec<tinker_pdf_shape::shape::Run>,
+    /// The shaper measuring shapes it by.
+    shaper: tinker_pdf_shape::Shaper<'a>,
+    /// The size the run is set at, in the request's units.
+    size: f64,
+    units_per_em: f64,
+    /// The bidi runs as they are shaped, once one has been offered anything.
+    shaped: Vec<ShapedRun>,
+    /// Beside each, the run its offer made of it, and what that took, in the
+    /// face's units.
+    justified: Vec<Option<(ShapedRun, i32)>>,
+}
+
+impl FaceSegment<'_> {
+    /// `units` of the face's in the request's, scaled as every advance of the
+    /// segment is.
+    fn width_of(&self, units: i64) -> f64 {
+        units as f64 * self.size / self.units_per_em
+    }
+
+    /// The part of the bidi run at `at` that is the segment's own text, in
+    /// [`FaceSegment::whole`].
+    fn mine(&self, at: usize) -> core::ops::Range<usize> {
+        self.items.get(at).map_or(0..0, |item| {
+            let from = item.text.start.max(self.own.start);
+            from..item.text.end.min(self.own.end).max(from)
+        })
+    }
+
+    /// Whether the bidi run at `at` may be lengthened where it joins
+    /// ([`joins`]). One the face's Graphite passes shape is lengthened by
+    /// what they state and nothing else.
+    fn is_joined(&self, at: usize) -> bool {
+        joins(self.whole.get(self.mine(at)).unwrap_or(""))
+            && self
+                .items
+                .get(at)
+                .is_some_and(|item| !self.shaper.takes_graphite(item))
+    }
+
+    /// Whether the face states how much of a justified line the glyphs of
+    /// the bidi run at `at` can take: whether it is shaped through Graphite
+    /// passes that state justification levels
+    /// ([`tinker_pdf_shape::Shaper::states_justification`]).
+    fn is_elastic(&self, at: usize) -> bool {
+        !self.mine(at).is_empty()
+            && self
+                .items
+                .get(at)
+                .is_some_and(|item| self.shaper.states_justification(item))
+    }
+
+    /// What the glyphs of the bidi run at `at` can take of a line, at every
+    /// level its face states, in parts of [`FINE`]; nothing of one that is
+    /// not elastic.
+    fn stretches(&self, at: usize) -> Vec<Stretch> {
+        let Some(item) = self.items.get(at) else {
+            return Vec::new();
+        };
+        let mut found = self.shaper.stretches(&self.whole, item, &self.mine(at));
+        for stretch in &mut found {
+            stretch.most = fine(self.width_of(stretch.most));
+        }
+        found
+    }
+
+    /// Offers `units` of the face's to the bidi run at `at`, in place of any
+    /// it was offered before: at `level` of those its face states, or, where
+    /// none is given, at its joins. The most it has taken, in the face's
+    /// units.
+    fn offer(&mut self, at: usize, units: i32, level: Option<u8>) -> i32 {
+        if self.shaped.is_empty() {
+            let shaped = self.items.iter();
+            self.shaped = shaped
+                .map(|item| self.shaper.shape(&self.whole, item))
+                .collect();
+            self.justified = vec![None; self.shaped.len()];
+        }
+        let mine = self.mine(at);
+        let (Some(item), Some(shaped), Some(justified)) = (
+            self.items.get(at),
+            self.shaped.get(at),
+            self.justified.get_mut(at),
+        ) else {
+            return 0;
+        };
+        let before = justified.as_ref().map_or(0, |(_, taken)| *taken);
+        let whole = &self.whole;
+        let offered = match level {
+            Some(level) => self
+                .shaper
+                .justify_at(whole, item, shaped, units, mine, level),
+            None => self.shaper.justify_within(whole, item, shaped, units, mine),
+        };
+        let taken = offered.taken();
+        if taken > before {
+            *justified = Some((offered.into_run(), taken));
+        }
+        taken.max(before)
+    }
+
+    /// The segment as its offers left it, or `None` where nothing was taken.
+    fn elongated(&mut self) -> Option<Elongated> {
+        let mut taken = 0.0;
+        let mut runs = core::mem::take(&mut self.shaped);
+        let justified = core::mem::take(&mut self.justified);
+        for (run, justified) in runs.iter_mut().zip(justified).rev() {
+            if let Some((justified, units)) = justified {
+                taken += self.width_of(i64::from(units));
+                *run = justified;
+            }
+        }
+        (taken > 0.0).then(|| Elongated {
+            whole: core::mem::take(&mut self.whole),
+            own: self.own.clone(),
+            runs,
+            levels: self.items.iter().map(|item| item.level).collect(),
+            taken,
+        })
+    }
+}
+
+/// Hands `act` the segments of a run in faces of the book's own, in logical
+/// order, those only whose text and face are `wanted`. `near` is the run's
+/// context, which belongs to its first segment if before and its last if
+/// after; `direction` the paragraph direction the run is shaped in, or its
+/// own ([`own_direction`]).
+fn over_segments(
+    faces: &FaceSet,
+    (text, font, direction): (&str, &FontRequest<'_>, Option<BaseDirection>),
+    (before, after): (&str, &str),
+    wanted: &dyn Fn(&str, &Sfnt<'_>) -> bool,
+    act: &mut dyn FnMut(&mut [FaceSegment<'_>]),
+) {
+    let read: Vec<(core::ops::Range<usize>, &EmbeddedFace, Sfnt<'_>)> =
+        face_runs(faces, font, text)
+            .into_iter()
+            .filter_map(|(range, chosen)| {
+                let Chosen::Embedded(index) = chosen else {
+                    return None;
+                };
+                let face = faces.face(index)?;
+                let sfnt = Sfnt::parse(&face.program)?;
+                wanted(text.get(range.clone())?, &sfnt).then_some((range, face, sfnt))
+            })
+            .collect();
+    let settings = settings_of(font.kerning, font.features);
+    let mut segments: Vec<FaceSegment<'_>> = read
+        .iter()
+        .map(|(range, face, sfnt)| {
+            let slice = text.get(range.clone()).unwrap_or("");
+            let before = if range.start == 0 { before } else { "" };
+            let after = if range.end == text.len() { after } else { "" };
+            let direction = direction.unwrap_or_else(|| own_direction(slice));
+            let whole = format!("{before}{slice}{after}");
+            FaceSegment {
+                start: range.start,
+                own: before.len()..before.len() + slice.len(),
+                items: itemize(&whole, &Paragraph::new(&whole, direction)),
+                whole,
+                shaper: crate::shaping::at_size(
+                    face.shaper(sfnt).with_settings(&settings),
+                    font.size * PX_TO_PT,
+                ),
+                size: font.size,
+                units_per_em: f64::from(sfnt.units_per_em.max(1)),
+                shaped: Vec::new(),
+                justified: Vec::new(),
+            }
+        })
+        .collect();
+    act(&mut segments);
+}
+
+/// The parts of `text` whose glyphs are elastic ([`Shaper::elastic`]), with
+/// `near` the run's context.
+fn elastic_in(
+    faces: &FaceSet,
+    text: &str,
+    font: &FontRequest<'_>,
+    near: (&str, &str),
+) -> Vec<core::ops::Range<usize>> {
+    let mut parts = Vec::new();
+    over_segments(
+        faces,
+        (text, font, None),
+        near,
+        &|_, sfnt| sfnt.table(SILF).is_some(),
+        &mut |segments| {
+            for segment in segments {
+                for at in (0..segment.items.len()).filter(|at| segment.is_elastic(*at)) {
+                    let mine = segment.mine(at);
+                    let start = segment.start + (mine.start - segment.own.start);
+                    parts.push(start..start + mine.len());
+                }
+            }
+        },
+    );
+    parts
+}
+
+/// A run's segments in faces of the book's own, justified by what a line
+/// offers the run, by where each starts in `text` ([`FaceSegment`]). Only a
+/// segment that took something is kept.
+///
+/// The bidi runs that join are offered the slack, each from the run's logical
+/// end what the ones after it left; and the elastic glyphs share as much of
+/// what that leaves as they are due ([`stretch`]).
 ///
 /// The one answer to the justify call: [`BookMetrics::justify`] measures by
 /// it, [`BookMetrics::shape_justified`] gives its glyphs to [`cut_run`], and
@@ -1768,114 +2043,105 @@ fn elongations(
     faces: &FaceSet,
     text: &str,
     font: &FontRequest<'_>,
-    rtl: bool,
-    (before, after): (&str, &str),
-    width: f64,
+    direction: Option<BaseDirection>,
+    near: (&str, &str),
+    offer: Offer,
 ) -> BTreeMap<usize, Elongated> {
     let mut out = BTreeMap::new();
-    // No slack, or a width that is not a number: nothing is offered.
-    if width.is_nan() || width <= 0.0 {
+    // No slack, or one that is not a number: nothing is offered.
+    if offer.slack.is_nan() || offer.slack <= 0.0 {
         return out;
     }
-    let mut left = width;
-    for (range, chosen) in face_runs(faces, font, text).into_iter().rev() {
-        if left.is_nan() || left <= 0.0 {
-            break;
-        }
-        let Chosen::Embedded(index) = chosen else {
-            continue;
-        };
-        let Some(face) = faces.face(index) else {
-            continue;
-        };
-        let near = (
-            if range.start == 0 { before } else { "" },
-            if range.end == text.len() { after } else { "" },
-        );
-        let slice = text.get(range.clone()).unwrap_or("");
-        if let Some(elongated) = elongate(face, slice, font, rtl, near, left) {
-            left -= elongated.taken;
-            out.insert(range.start, elongated);
-        }
-    }
+    let shares = offer.share.width > 0.0;
+    over_segments(
+        faces,
+        (text, font, direction),
+        near,
+        &|slice, sfnt| joins(slice) || (shares && sfnt.table(SILF).is_some()),
+        &mut |segments| {
+            let mut left = offer.slack;
+            for segment in segments.iter_mut().rev() {
+                for at in (0..segment.items.len()).rev() {
+                    let units = units_of(left, segment.units_per_em, segment.size);
+                    if units > 0 && segment.is_joined(at) {
+                        let taken = segment.offer(at, units, None);
+                        left -= segment.width_of(i64::from(taken));
+                    }
+                }
+            }
+            if shares {
+                stretch(segments, offer.share.width.min(left), offer.share.level);
+            }
+            for segment in segments {
+                if let Some(elongated) = segment.elongated() {
+                    out.insert(segment.start, elongated);
+                }
+            }
+        },
+    );
     out
 }
 
-/// One segment justified by `width`: shaped as [`shape_with`] shapes it, or
-/// [`shape_in_context`] where it has a context, and each of its bidi runs
-/// that joins ([`joins`]), from its logical end, offered what is left —
-/// `width` in the face's units ([`units_of`]), the call justifying only the
-/// segment's own glyphs ([`tinker_pdf_shape::Shaper::justify_within`]), and
-/// what it took back in the request's units, `units × size ÷ units_per_em`,
-/// as every advance of the segment is scaled. `None` where nothing was
-/// taken.
-fn elongate(
-    face: &EmbeddedFace,
-    slice: &str,
-    font: &FontRequest<'_>,
-    rtl: bool,
-    (before, after): (&str, &str),
-    width: f64,
-) -> Option<Elongated> {
-    if !joins(slice) {
-        return None;
-    }
-    let sfnt = Sfnt::parse(&face.program)?;
-    let settings = settings_of(font.kerning, font.features);
-    let shaper = crate::shaping::at_size(
-        face.shaper(&sfnt).with_settings(&settings),
-        font.size * PX_TO_PT,
-    );
-    let whole = format!("{before}{slice}{after}");
-    let own = before.len()..before.len() + slice.len();
-    let direction = if !before.is_empty() || !after.is_empty() {
-        own_direction(slice)
-    } else if rtl {
-        BaseDirection::RightToLeft
-    } else {
-        BaseDirection::Auto
-    };
-    let paragraph = Paragraph::new(&whole, direction);
-    let items = itemize(&whole, &paragraph);
-    let mut runs: Vec<ShapedRun> = items
+/// Gives the elastic glyphs of `segments` `width` of a line, at `level` of
+/// those their faces state: each of the bidi runs its part ([`share_line`]),
+/// to a unit of its face, and then, from the last, what the others' rounding
+/// left, so that what one of the run's pieces is offered when the painter cuts
+/// it ([`cut_run`]) is taken again.
+fn stretch(segments: &mut [FaceSegment<'_>], width: f64, level: u8) {
+    let parts: Vec<(usize, usize)> = segments
         .iter()
-        .map(|item| shaper.shape(&whole, item))
+        .enumerate()
+        .flat_map(|(segment, held)| {
+            let items = (0..held.items.len()).filter(|at| held.is_elastic(*at));
+            items.map(move |at| (segment, at))
+        })
         .collect();
-    let levels: Vec<Level> = items.iter().map(|item| item.level).collect();
-    let units_per_em = f64::from(sfnt.units_per_em.max(1));
-    let mut left = width;
-    let mut taken = 0.0;
-    for (index, item) in items.iter().enumerate().rev() {
-        let from = item.text.start.max(own.start);
-        let mine = from..item.text.end.min(own.end).max(from);
-        if !joins(whole.get(mine.clone()).unwrap_or("")) {
-            continue;
-        }
-        let units = units_of(left, units_per_em, font.size);
-        if units == 0 {
-            break;
-        }
-        let Some(run) = runs.get(index) else {
+    // One alone is due all of it.
+    let (rooms, dues) = if parts.len() < 2 {
+        (vec![i64::MAX; parts.len()], vec![width; parts.len()])
+    } else {
+        let stretches: Vec<Vec<Stretch>> = parts
+            .iter()
+            .filter_map(|(segment, at)| Some(segments.get(*segment)?.stretches(*at)))
+            .map(|mut stretches| {
+                stretches.retain(|stretch| stretch.rank == level);
+                stretches
+            })
+            .collect();
+        let room = |run: &Vec<Stretch>| {
+            let rooms = run.iter().map(|stretch| stretch.most);
+            rooms.fold(0i64, i64::saturating_add)
+        };
+        let (_, dues) = share_line(&stretches, fine(width));
+        (
+            stretches.iter().map(room).collect(),
+            dues.into_iter().map(|due| due as f64 / FINE).collect(),
+        )
+    };
+    let mut rest = width;
+    let mut offered = vec![(0i32, 0i32); parts.len()];
+    for ((segment, at), (due, offered)) in parts.iter().zip(dues.iter().zip(&mut offered)) {
+        let Some(segment) = segments.get_mut(*segment) else {
             continue;
         };
-        let justified = shaper.justify_within(&whole, item, run, units, mine);
-        if justified.taken() <= 0 {
-            continue;
-        }
-        let took = f64::from(justified.taken()) * font.size / units_per_em;
-        left -= took;
-        taken += took;
-        if let Some(slot) = runs.get_mut(index) {
-            *slot = justified.into_run();
+        let units = units_of(*due, segment.units_per_em, segment.size);
+        if units > 0 {
+            *offered = (units, segment.offer(*at, units, Some(level)));
+            rest -= segment.width_of(i64::from(offered.1));
         }
     }
-    (taken > 0.0).then_some(Elongated {
-        whole,
-        own,
-        runs,
-        levels,
-        taken,
-    })
+    for ((segment, at), (room, (units, taken))) in parts.iter().zip(rooms.iter().zip(offered)).rev()
+    {
+        let Some(segment) = segments.get_mut(*segment) else {
+            continue;
+        };
+        let more = taken.saturating_add(units_of(rest, segment.units_per_em, segment.size));
+        // More than it was offered, and it is not full.
+        if more > units && fine(segment.width_of(i64::from(taken))) < *room {
+            let now = segment.offer(*at, more, Some(level));
+            rest -= segment.width_of(i64::from(now) - i64::from(taken));
+        }
+    }
 }
 
 /// How one character reaches the page: a code in a simple font, or a glyph
@@ -3468,6 +3734,14 @@ impl<'a> Fonts<'a> {
             .each_in(&run.text)
             .any(|(_, c, chosen)| !c.is_whitespace() && matches!(chosen, Chosen::Standard(_)));
         (kerning && unshaped, features && unshaped)
+    }
+
+    /// Whether any of `run`'s text is set in a face that states how it is
+    /// justified ([`Shaper::elastic`]): on a line whose `text-justify` offers
+    /// it, that text's glyphs take the slack.
+    #[must_use]
+    pub fn is_elastic(&self, run: &TextRun) -> bool {
+        !elastic_in(self.faces, &run.text, &request(run), ("", "")).is_empty()
     }
 
     /// How many characters had no code, and are therefore not on any page.
@@ -7632,9 +7906,10 @@ fn draw_symbol(page: &mut PageBuilder, run: &TextRun, frame: &Frame, fonts: &Fon
 /// worked out before the drawing order reverses them. A run its line
 /// justified by its glyphs is drawn with the glyphs that took the slack: its
 /// justification asked again with the offer layout recorded, in the context
-/// layout measured it in ([`elongations`]). An extender kashida inserted is
-/// written with no text, inside a span that states none
-/// ([`crate::shaping::draw`]).
+/// layout measured it in ([`elongations`]) and the direction it is drawn in
+/// ([`level_direction`]). A glyph inserted to fill the line — an extender of
+/// kashida's, or what a Graphite face's passes put in — is written with no
+/// text, inside a span that states none ([`crate::shaping::draw`]).
 #[allow(clippy::type_complexity)]
 fn drawn_segments<'c>(
     fonts: &Fonts<'_>,
@@ -7659,7 +7934,7 @@ fn drawn_segments<'c>(
                 fonts.faces(),
                 &run.text,
                 font,
-                false,
+                level_direction(run),
                 (before, after),
                 justified.offered,
             )
@@ -7729,6 +8004,18 @@ fn right_to_left(text: &str) -> bool {
 fn reads_right_to_left(run: &TextRun) -> bool {
     run.bidi_level
         .map_or_else(|| right_to_left(&run.text), |level| level % 2 == 1)
+}
+
+/// The paragraph direction a run is drawn in where its line resolved it one
+/// level ([`TextRun::bidi_level`]): that level's.
+fn level_direction(run: &TextRun) -> Option<BaseDirection> {
+    run.bidi_level.map(|level| {
+        if level % 2 == 1 {
+            BaseDirection::RightToLeft
+        } else {
+            BaseDirection::LeftToRight
+        }
+    })
 }
 
 /// The paragraph direction a slice is shaped in, context and all: the
@@ -9362,9 +9649,9 @@ fn level_pieces(text: &str, levels: &[Level]) -> Vec<(core::ops::Range<usize>, L
 ///
 /// A run its line justified by its glyphs is measured as it is drawn,
 /// justified ([`BookMetrics::shape_justified`]), so each piece's part holds
-/// the extenders inserted in it and what `JSTF` added to its glyphs; and a
-/// piece that gained is itself justified by its gain, which is what the
-/// painter offers it, in the context of the pieces beside it.
+/// the extenders inserted in it and what its glyphs gained; and a piece that
+/// gained is itself justified by its gain, which is what the painter offers
+/// it, at the level the run was, in the context of the pieces beside it.
 pub(crate) fn cut_run(
     run: &TextRun,
     pieces: &[(core::ops::Range<usize>, Level)],
@@ -9400,8 +9687,15 @@ pub(crate) fn cut_run(
             .get(at)
             .copied()
             .filter(|gain| *gain > 0.0)
-            .map(|gain| tinker_pdf_layout::Justified {
-                offered: gain,
+            .zip(run.justified)
+            .map(|(gain, justified)| tinker_pdf_layout::Justified {
+                offered: Offer {
+                    slack: gain,
+                    share: Share {
+                        width: gain,
+                        level: justified.offered.share.level,
+                    },
+                },
                 taken: gain,
             });
         piece.x = x;
@@ -9764,13 +10058,7 @@ fn shaped_pieces(
     // right-to-left run's words are laid right to left and not in the order
     // they were written (review of lane 6C). A left-to-right slice is every
     // piece at one even level, and its order does not move.
-    let direction = run.bidi_level.map(|level| {
-        if level % 2 == 1 {
-            BaseDirection::RightToLeft
-        } else {
-            BaseDirection::LeftToRight
-        }
-    });
+    let direction = level_direction(run);
     let order = match direction {
         Some(BaseDirection::RightToLeft) => (0..pieces.len()).rev().collect(),
         Some(_) => (0..pieces.len()).collect(),

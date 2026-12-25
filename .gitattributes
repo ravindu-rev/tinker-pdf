@@ -185,6 +185,12 @@ crates/tinker-pdf-font/tests/woff/*.ttf binary
 # the files by the test beside them, so the whole directory is left as written.
 crates/tinker-pdf-font/tests/variable/** binary
 
+# The compiled Graphite face (`crates/tinker-pdf-shape/tests/graphite_compiled/`).
+# An sfnt of 2 316 bytes a compiler wrote once from the program beside it: a
+# rewritten line ending moves the offsets its table directory and its `Silf`
+# state, and the numbers read off its code are then read off something else.
+crates/tinker-pdf-shape/tests/graphite_compiled/*.ttf binary
+
 # The container images the tier-4 archive row's decoders are held to
 # (`crates/tinker-pdf-filters/tests/images/`). Bytes a third-party encoder
 # wrote once from authored pixels; a normalised line ending inside one is a

@@ -23,10 +23,10 @@
 use std::cell::{Cell, RefCell};
 
 use tinker_pdf_css::cascade::ComputedStyle;
-use tinker_pdf_css::property::{Display, TextAlign, TextJustify, Visibility};
+use tinker_pdf_css::property::{Direction, Display, TextAlign, TextJustify, Visibility};
 use tinker_pdf_layout::metrics::{
-    FixedPitch, FontRequest, Metrics, PlacedGlyph, ShapedText, Shaper, ShapingContext, Vertical,
-    CONTEXT_BYTES,
+    FixedPitch, FontRequest, LineRun, Metrics, Offer, PlacedGlyph, ShapedText, Shaper,
+    ShapingContext, Share, Vertical, CONTEXT_BYTES,
 };
 use tinker_pdf_layout::{layout, BoxNode, CellSpan, Content, Justified, Limits, Options, TextRun};
 
@@ -508,8 +508,37 @@ fn a_shaper_is_handed_the_near_end_of_a_neighbour_and_never_all_of_it() {
 
 // ---- a justified line offers its slack to the shaper -----------------------
 
+/// `text` in glyphs half an em wide, one a character.
+fn half_ems(text: &str, font: &FontRequest<'_>, rtl: bool) -> ShapedText {
+    let glyphs: Vec<PlacedGlyph> = text
+        .char_indices()
+        .map(|(at, _)| PlacedGlyph {
+            glyph: 1,
+            cluster: u32::try_from(at).unwrap_or(0),
+            x_advance: font.size / 2.0,
+            y_advance: 0.0,
+            x_offset: 0.0,
+            y_offset: 0.0,
+        })
+        .collect();
+    let advance = glyphs.len() as f64 * font.size / 2.0;
+    ShapedText {
+        glyphs,
+        advance,
+        rtl,
+    }
+}
+
+/// An offer of `slack` points to a run with no elastic glyphs.
+fn slack_of(slack: f64) -> Offer {
+    Offer {
+        slack,
+        ..Offer::default()
+    }
+}
+
 /// A provider whose every glyph is half an em wide and which, asked to
-/// justify, takes `answer` of what a run holding `marker` is offered,
+/// justify, takes `answer` of the slack a run holding `marker` is offered,
 /// recording every offer. Its `Metrics::advance` and `measure` panic, so a
 /// line justified through it is a line no run of which was measured twice.
 struct Justifies {
@@ -530,23 +559,7 @@ impl Justifies {
 
 impl Shaper for Justifies {
     fn shape(&self, text: &str, font: &FontRequest<'_>, rtl: bool) -> ShapedText {
-        let glyphs: Vec<PlacedGlyph> = text
-            .char_indices()
-            .map(|(at, _)| PlacedGlyph {
-                glyph: 1,
-                cluster: u32::try_from(at).unwrap_or(0),
-                x_advance: font.size / 2.0,
-                y_advance: 0.0,
-                x_offset: 0.0,
-                y_offset: 0.0,
-            })
-            .collect();
-        let advance = glyphs.len() as f64 * font.size / 2.0;
-        ShapedText {
-            glyphs,
-            advance,
-            rtl,
-        }
+        half_ems(text, font, rtl)
     }
 
     fn justify(
@@ -555,11 +568,13 @@ impl Shaper for Justifies {
         _font: &FontRequest<'_>,
         _rtl: bool,
         _context: &ShapingContext<'_>,
-        width: f64,
+        offer: Offer,
     ) -> f64 {
-        self.offers.borrow_mut().push((text.to_string(), width));
+        assert_eq!(offer.share, Share::default(), "it has no elastic glyphs");
+        let slack = offer.slack;
+        self.offers.borrow_mut().push((text.to_string(), slack));
         if text.contains(self.marker) {
-            (self.answer)(width)
+            (self.answer)(slack)
         } else {
             0.0
         }
@@ -696,7 +711,7 @@ fn a_justified_line_offers_its_slack_to_the_shaper_first() {
     assert_eq!(
         b.justified,
         Some(Justified {
-            offered: 15.0,
+            offered: slack_of(15.0),
             taken: 7.5
         })
     );
@@ -735,7 +750,7 @@ fn a_shaper_that_declines_leaves_the_line_justified_by_its_spaces() {
         assert_eq!(
             first_line(&auto)[1].justified,
             Some(Justified {
-                offered: 15.0,
+                offered: slack_of(15.0),
                 taken: 15.0
             }),
             "the auto line's marked run takes its slack"
@@ -791,7 +806,7 @@ fn a_justified_run_is_measured_by_one_path() {
     assert_eq!(
         line[1].justified,
         Some(Justified {
-            offered: 15.0,
+            offered: slack_of(15.0),
             taken: 15.0
         })
     );
@@ -824,14 +839,14 @@ fn a_lines_runs_are_offered_from_its_end() {
     assert_eq!(
         line[0].justified,
         Some(Justified {
-            offered: 7.5,
+            offered: slack_of(7.5),
             taken: 3.75
         })
     );
     assert_eq!(
         line[1].justified,
         Some(Justified {
-            offered: 15.0,
+            offered: slack_of(15.0),
             taken: 7.5
         })
     );
@@ -864,7 +879,7 @@ fn auto_is_offered_to_its_shaper_only_under_auto_elongation() {
         assert_eq!(
             line[1].justified,
             Some(Justified {
-                offered: 15.0,
+                offered: slack_of(15.0),
                 taken: 7.5
             })
         );
@@ -891,7 +906,7 @@ fn an_answer_outside_the_offer_is_held_to_it() {
     assert_eq!(
         first_line(&laid)[1].justified,
         Some(Justified {
-            offered: 15.0,
+            offered: slack_of(15.0),
             taken: 15.0
         })
     );
@@ -906,7 +921,7 @@ fn an_answer_outside_the_offer_is_held_to_it() {
         assert_eq!(
             first_line(&auto)[1].justified,
             Some(Justified {
-                offered: 15.0,
+                offered: slack_of(15.0),
                 taken: 15.0
             }),
             "the auto line's marked run takes its slack"
@@ -965,4 +980,357 @@ fn text_justify_none_takes_none_of_the_slack() {
     assert!(line.iter().all(|run| run.word_spacing.abs() < 1e-12));
     assert!(line[0].x.abs() < 1e-9, "set at its start");
     assert!((line[0].width + line[1].width - 95.0).abs() < 1e-9);
+}
+
+// ---- a line shared over its elastic glyphs ---------------------------------
+
+/// A provider whose every glyph is half an em wide, and in whose faces a word
+/// that begins with a capital is elastic, with the space after it: each of
+/// its glyphs takes up to `room` points of a justified line. A run holding a
+/// `#` joins, and takes half of the slack it is offered. Every offer is
+/// recorded, and `answer`, where there is one, is given in place of each
+/// share worked out.
+struct Elastic {
+    room: f64,
+    answer: Option<f64>,
+    offers: RefCell<Vec<(String, Offer)>>,
+}
+
+impl Elastic {
+    fn new(room: f64) -> Self {
+        Elastic {
+            room,
+            answer: None,
+            offers: RefCell::new(Vec::new()),
+        }
+    }
+
+    /// The elastic words of `text`, and how many glyphs they are of.
+    fn words(text: &str) -> (Vec<core::ops::Range<usize>>, f64) {
+        let mut at = 0;
+        let mut words = Vec::new();
+        let mut glyphs = 0;
+        for word in text.split_inclusive(' ') {
+            if word.starts_with(|c: char| c.is_ascii_uppercase()) {
+                words.push(at..at + word.len());
+                glyphs += word.chars().count();
+            }
+            at += word.len();
+        }
+        (words, glyphs as f64)
+    }
+}
+
+impl Shaper for Elastic {
+    fn shape(&self, text: &str, font: &FontRequest<'_>, rtl: bool) -> ShapedText {
+        half_ems(text, font, rtl)
+    }
+
+    fn justify(
+        &self,
+        text: &str,
+        _font: &FontRequest<'_>,
+        _rtl: bool,
+        _context: &ShapingContext<'_>,
+        offer: Offer,
+    ) -> f64 {
+        self.offers.borrow_mut().push((text.to_string(), offer));
+        let joined = if text.contains('#') {
+            offer.slack / 2.0
+        } else {
+            0.0
+        };
+        let most = Elastic::words(text).1 * self.room;
+        joined + most.min(offer.share.width).min(offer.slack - joined)
+    }
+
+    fn elastic(&self, run: &LineRun<'_>) -> Vec<core::ops::Range<usize>> {
+        Elastic::words(run.text).0
+    }
+
+    fn share(&self, runs: &[LineRun<'_>], width: f64) -> Vec<Share> {
+        let glyphs = |run: &LineRun<'_>| Elastic::words(run.text).1;
+        assert!(width > 0.0 && runs.iter().all(|run| glyphs(run) > 0.0));
+        let each = (width / runs.iter().map(glyphs).sum::<f64>()).min(self.room);
+        runs.iter()
+            .map(|run| Share {
+                width: self.answer.unwrap_or(glyphs(run) * each),
+                level: 2,
+            })
+            .collect()
+    }
+}
+
+impl Metrics for Elastic {
+    fn advance(&self, ch: char, _font: &FontRequest<'_>) -> f64 {
+        panic!("{ch:?} was measured a character at a time as well as through the shaper")
+    }
+
+    fn measure(&self, text: &str, _font: &FontRequest<'_>) -> f64 {
+        panic!("{text:?} was measured through Metrics as well as through the shaper")
+    }
+
+    fn vertical(&self, font: &FontRequest<'_>) -> Vertical {
+        Vertical {
+            ascent: font.size * 0.8,
+            descent: font.size * 0.2,
+        }
+    }
+
+    fn shaper(&self) -> Option<&dyn Shaper> {
+        Some(self)
+    }
+}
+
+/// The last line of every paragraph below: ends it, and is not justified.
+const LAST: (&str, TextJustify) = ("cccc cccc cccc", TextJustify::InterWord);
+
+/// Each of the first line's runs as its text, its width, and the
+/// `word-spacing` its spaces are set with, each run starting where the one
+/// before it ends.
+fn first_line_of(parts: &[(&str, TextJustify)], provider: &Elastic) -> Vec<(String, f64, f64)> {
+    let line = first_line(&lay(&justified_tree(parts), provider));
+    let mut x = 0.0;
+    line.iter()
+        .map(|run| {
+            assert!((run.x - x).abs() < 1e-9, "{} is not {x}", run.x);
+            x += run.width;
+            (run.text.clone(), run.width, run.word_spacing)
+        })
+        .collect()
+}
+
+/// `line` is `expected`, to a billionth of a point.
+fn assert_line(line: &[(String, f64, f64)], expected: &[(&str, f64, f64)]) {
+    assert_eq!(line.len(), expected.len(), "{line:?}");
+    for ((text, width, spacing), wanted) in line.iter().zip(expected) {
+        assert_eq!(text, wanted.0, "{line:?}");
+        assert!((width - wanted.1).abs() < 1e-9, "{line:?}");
+        assert!((spacing - wanted.2).abs() < 1e-9, "{line:?}");
+    }
+}
+
+/// **A run's elastic glyphs take the place of its spaces**
+/// (`docs/design/shaping.md`, *The layout seam*): beside a run justified by
+/// its spaces they are given what the spaces among them would have been, and
+/// what they leave goes to those spaces, so that each run is as wide as on
+/// the line justified by its spaces alone, whatever the glyphs can take.
+#[test]
+fn elastic_glyphs_take_the_place_of_the_spaces_among_them() {
+    let parts = |first| {
+        [
+            ("AAAA AAAA ", first),
+            ("bbbb bbbb ", TextJustify::InterWord),
+            LAST,
+        ]
+    };
+    // Fifteen points over three spaces, two of them the first run's.
+    let spaces = Elastic::new(2.0);
+    let line = first_line_of(&parts(TextJustify::InterWord), &spaces);
+    assert_line(
+        &line,
+        &[("AAAA AAAA ", 60.0, 5.0), ("bbbb bbbb", 50.0, 5.0)],
+    );
+    assert!(spaces.offers.borrow().is_empty());
+
+    // Ten glyphs that can take ten points between them, and four.
+    for (room, taken, left) in [(2.0, 10.0, 0.0), (1.0, 10.0, 0.0), (0.4, 4.0, 3.0)] {
+        let provider = Elastic::new(room);
+        let laid = lay(
+            &justified_tree(&parts(TextJustify::InterCharacter)),
+            &provider,
+        );
+        let line = first_line(&laid);
+        // Asked for what joins, and then with its share beside it; the
+        // painter is told what it was asked last.
+        let offered = Offer {
+            slack: 15.0,
+            share: Share {
+                width: taken,
+                level: 2,
+            },
+        };
+        assert_eq!(
+            *provider.offers.borrow(),
+            vec![
+                ("AAAA AAAA ".to_string(), slack_of(15.0)),
+                ("AAAA AAAA ".to_string(), offered)
+            ]
+        );
+        assert_eq!(line[0].justified, Some(Justified { offered, taken }));
+        assert_eq!(line[1].justified, None);
+        assert_line(
+            &first_line_of(&parts(TextJustify::InterCharacter), &provider),
+            &[("AAAA AAAA ", 60.0, left), ("bbbb bbbb", 50.0, 5.0)],
+        );
+    }
+
+    // A word with no space of its own takes none of the line's, however much
+    // it could.
+    let provider = Elastic::new(9.0);
+    let word = [
+        ("aaaa aaaa ", TextJustify::InterWord),
+        ("BBBB", TextJustify::InterCharacter),
+        (" bbbb ", TextJustify::InterWord),
+        LAST,
+    ];
+    assert_line(
+        &first_line_of(&word, &provider),
+        &[
+            ("aaaa aaaa ", 60.0, 5.0),
+            ("BBBB", 20.0, 5.0),
+            (" bbbb", 30.0, 5.0),
+        ],
+    );
+}
+
+/// **The runs of a line that have elastic glyphs share it as one would**, and
+/// where they are all that has a space on it, all of it: what they cannot
+/// take goes to their spaces alike.
+#[test]
+fn a_lines_elastic_runs_share_it() {
+    let parts = [
+        ("AAAA AAAA ", TextJustify::InterCharacter),
+        ("BBBB BBBB ", TextJustify::InterCharacter),
+        LAST,
+    ];
+    // Fifteen points over nineteen glyphs, ten of them the first run's.
+    assert_line(
+        &first_line_of(&parts, &Elastic::new(3.0)),
+        &[
+            ("AAAA AAAA ", 50.0 + 150.0 / 19.0, 0.0),
+            ("BBBB BBBB", 45.0 + 135.0 / 19.0, 0.0),
+        ],
+    );
+    // Half a point a glyph, and the 5.5 left over the three spaces.
+    let left = 5.5 / 3.0;
+    assert_line(
+        &first_line_of(&parts, &Elastic::new(0.5)),
+        &[
+            ("AAAA AAAA ", 50.0 + 5.0 + 2.0 * left, left),
+            ("BBBB BBBB", 45.0 + 4.5 + left, left),
+        ],
+    );
+    // A run elastic in part: its three spaces are set alike, by what is left
+    // of the two its elastic words had and what the third is given.
+    let parted = [("AAAA bbbb AAAA bbbb ", TextJustify::InterCharacter), LAST];
+    let each = (10.0 - 4.0 + 5.0) / 3.0;
+    assert_line(
+        &first_line_of(&parted, &Elastic::new(0.4)),
+        &[("AAAA bbbb AAAA bbbb", 110.0, each)],
+    );
+}
+
+/// **What joins is lengthened first**, as on a line with no elastic glyph:
+/// they share what it leaves.
+#[test]
+fn elastic_glyphs_share_what_the_joins_leave() {
+    let parts = [
+        ("AAAA AAAA ", TextJustify::InterCharacter),
+        ("b#bb bbbb ", TextJustify::InterCharacter),
+        LAST,
+    ];
+    let provider = Elastic::new(9.0);
+    let line = first_line_of(&parts, &provider);
+    // Half of the fifteen points, and two thirds of the other half.
+    assert_line(
+        &line,
+        &[("AAAA AAAA ", 55.0, 0.0), ("b#bb bbbb", 55.0, 2.5)],
+    );
+    let share = Share {
+        width: 5.0,
+        level: 2,
+    };
+    assert_eq!(
+        *provider.offers.borrow(),
+        vec![
+            ("b#bb bbbb".to_string(), slack_of(15.0)),
+            ("AAAA AAAA ".to_string(), slack_of(7.5)),
+            ("AAAA AAAA ".to_string(), Offer { slack: 7.5, share }),
+        ]
+    );
+    // One run may do both, and is asked for both at once the second time:
+    // half of the fifteen points to its joins, two thirds of the rest to the
+    // elastic glyphs that two of its three spaces are among, and what is left
+    // to the third, set over the three of them.
+    let both = [
+        ("AAAA A#AA bbbb ", TextJustify::InterCharacter),
+        ("bbbb ", TextJustify::InterWord),
+        LAST,
+    ];
+    let provider = Elastic::new(9.0);
+    let line = first_line(&lay(&justified_tree(&both), &provider));
+    assert_eq!(
+        line[0].justified,
+        Some(Justified {
+            offered: Offer { slack: 15.0, share },
+            taken: 12.5
+        })
+    );
+    assert_line(
+        &first_line_of(&both, &provider),
+        &[
+            ("AAAA A#AA bbbb ", 75.0 + 12.5 + 2.5, 2.5 / 3.0),
+            ("bbbb", 20.0, 2.5),
+        ],
+    );
+}
+
+/// **A line with no space is filled by its elastic glyphs**, as far as they
+/// go: what is left of it is at its end, on the left where it runs right to
+/// left.
+#[test]
+fn a_line_with_no_space_is_filled_by_its_elastic_glyphs() {
+    let text = "AAAAAAAAAAAAAAAAAA\u{200B}BBBBBBBBBB";
+    let tree = justified_tree(&[(text, TextJustify::InterCharacter)]);
+    for (room, width) in [(1.0, 110.0), (0.5, 95.0 + 9.5)] {
+        for direction in [Direction::Ltr, Direction::Rtl] {
+            let mut tree = tree.clone();
+            tree.style.direction = direction;
+            let laid = lay(&tree, &Elastic::new(room));
+            let run = &first_line(&laid)[0];
+            assert_eq!(run.text.chars().count(), 19, "{:?}", run.text);
+            assert!((run.width - width).abs() < 1e-9, "{}", run.width);
+            assert!(run.word_spacing.abs() < 1e-12);
+            let at = if direction == Direction::Rtl {
+                110.0 - width
+            } else {
+                0.0
+            };
+            assert!((run.x - at).abs() < 1e-9, "{} is not {at}", run.x);
+        }
+    }
+}
+
+/// A share that is no width is none, and one of more than there is to share
+/// is all of it: the line is filled either way, and never past its end.
+#[test]
+fn a_share_is_held_to_what_there_is() {
+    let parts = [
+        ("AAAA AAAA ", TextJustify::InterCharacter),
+        ("BBBB BBBB ", TextJustify::InterCharacter),
+        LAST,
+    ];
+    for answer in [f64::NAN, -3.0, f64::NEG_INFINITY, 0.0] {
+        let provider = Elastic {
+            answer: Some(answer),
+            ..Elastic::new(3.0)
+        };
+        let line = first_line_of(&parts, &provider);
+        assert_line(
+            &line,
+            &[("AAAA AAAA ", 60.0, 5.0), ("BBBB BBBB", 50.0, 5.0)],
+        );
+    }
+    for answer in [f64::INFINITY, 1e9, 15.0] {
+        let provider = Elastic {
+            answer: Some(answer),
+            ..Elastic::new(3.0)
+        };
+        let line = first_line_of(&parts, &provider);
+        assert_line(
+            &line,
+            &[("AAAA AAAA ", 65.0, 0.0), ("BBBB BBBB", 45.0, 0.0)],
+        );
+    }
 }

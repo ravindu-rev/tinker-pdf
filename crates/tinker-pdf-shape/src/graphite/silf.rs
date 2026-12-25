@@ -176,7 +176,8 @@ impl<'a> Silf<'a> {
 /// each glyph's stretch, shrink, step and weight at that level.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct JustificationLevel {
-    /// The attribute of `justify.X.stretch`.
+    /// The attribute of `justify.X.stretch`: the whole of it, or its low
+    /// word ([`Description::stretch_high`]).
     pub stretch: u8,
     /// The attribute of `justify.X.shrink`.
     pub shrink: u8,
@@ -442,6 +443,26 @@ impl<'a> Description<'a> {
             .filter_map(|index| self.pseudo_mapping(index))
             .find(|(at, _)| *at == code)
             .map(|(_, glyph)| glyph)
+    }
+
+    /// The glyph attribute holding the high word of `justify.X.stretch` at
+    /// `level`, whose own attribute then holds the low one: "stretched to 10
+    /// times its natural width" is more units than a `SHORT` holds, and the
+    /// compiler writes every stretch in two.
+    ///
+    /// No published document says so. It is read off the repository's own
+    /// compiled face (`tests/graphite_compiled/README.md`): of the levels a
+    /// program names the stretches come first, one attribute a level, then
+    /// their high words in the same order, then the shrinks; so the high
+    /// word stands half-way from a level's stretch to its shrink. `None` for
+    /// a level not stated, and where those two stand next to each other or
+    /// one attribute a stated level apart, which leaves no room for one.
+    #[must_use]
+    pub fn stretch_high(&self, level: usize) -> Option<u16> {
+        let stated = self.levels.get(level)?;
+        let gap = usize::from(stated.shrink.checked_sub(stated.stretch)?);
+        let halves = gap != 0 && gap % 2 == 0 && gap != self.levels.len();
+        halves.then(|| u16::from(stated.stretch) + (gap / 2) as u16)
     }
 
     /// The description's class map.

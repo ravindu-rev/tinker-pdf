@@ -2225,7 +2225,12 @@ lets an implementer read and never the tool's code. Nothing of the compiler or
 of any engine was read but the documents below, and nothing is vendored: what
 was taken is the tables' layouts, the opcodes and their operands, and the
 meaning of the passes, rules and attributes, which the design records. Every
-source was read on 2026-11-13.
+source was read on 2026-11-13. The numbers an instruction gives a slot
+attribute, a glyph metric and a process state are in none of them, and are
+read off compiled faces: the ones vendored under
+`crates/tinker-pdf-shape/data/graphite`, and for justification, which none of
+those uses, one of this repository's own that the compiler was run over once
+(*Test fixtures*, `tests/graphite_compiled/`).
 
 | Document | What was read | Revision | SHA-256 |
 | --- | --- | --- | --- |
@@ -2495,6 +2500,24 @@ and adjudicates nothing (ruling 13).
 These sit under `tests/data/` rather than `crates/<crate>/data/` because they
 are neither vendored *into* the engine nor redistributed by it; `cargo xtask
 vendor`'s allowlist governs the latter, and this is the former.
+
+`crates/tinker-pdf-shape/tests/graphite_compiled/justify.ttf` is the output of
+the **Graphite Compiler, version 5.2.1**, run on 25 December 2026 over this
+repository's own program, `justify.gdl`, and this repository's own face, which
+`make-fixture.py` beside it writes; the script runs
+`GDLPP=gdlpp grcompiler -D -wall justify.gdl boxes.ttf justify.ttf`, and a
+second run wrote the same 2 316 bytes, SHA-256
+`b3f0af14aa582ec42d802336a7b705b6fb3ac50aebfeda8ac2ecc0ad2c6d5887`. The
+compiler is Ubuntu 24.04's `grcompiler` package, 5.2.1-1build1 for amd64,
+SHA-256 `8f3fcda14eabf6136271040971a21da57dc8ec356dc36c1b4c710a2e774ff60f`,
+unpacked for the run and not installed. The program includes the package's
+header of names, `stddef.gdh`, SHA-256
+`19bed8ebdf5e1d5d3ec909ad67f02d7979a8e766a1e36bc89820237ed8ab8309`, which is
+offered under the LGPL 2.1 or later or the CPL and is not copied here. The
+compiler supplied bytes and adjudicates nothing (ruling 13); its code was not
+read (ruling 21). It is a `cargo test` input only, and in no built artefact;
+[its README](crates/tinker-pdf-shape/tests/graphite_compiled/README.md) says
+what is read off it.
 
 `crates/tinker-pdf/tests/signature_support/` holds the output of **OpenSSL
 3.5.5 (27 Jan 2026)**, run once on this machine and committed — which is the

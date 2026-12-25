@@ -1181,7 +1181,7 @@ halftones, its render controls and its layout-only render; `lcd_text.rs`'s text 
 toolbox outputs; `separations.rs`'s plates of the separations fixture;
 `soft_proof.rs`'s proofed pages; `device_state.rs`'s device-dependent
 pages; the
-shaper's eight fingerprints — its shaping, its bidi
+shaper's nine fingerprints — its shaping, its bidi
 levels, its columns of mixed orientation, shaped through faces
 `crates/tinker-pdf-shape/tests/column_face` builds byte by byte, its columns
 of the variable faces built there, as they stand and at instances across
@@ -1196,10 +1196,14 @@ instances, a variable face `fingerprints.rs` builds through
 `crates/tinker-pdf-shape/tests/variation_face` with feature variations in
 `GSUB` and `GPOS`, `GDEF` deltas and an `HVAR`, shaped as it stands and at
 instances across its design space
-(`varied_shaping_is_stable_across_targets`), and its justification, runs
+(`varied_shaping_is_stable_across_targets`), its justification, runs
 justified by a `JSTF` and elongated by kashida through faces
 `crates/tinker-pdf-shape/tests/justify_face` builds, each to every width
-of its case (`justified_shaping_is_stable_across_targets`); and the
+of its case (`justified_shaping_is_stable_across_targets`), and its
+Graphite justification, runs justified by the levels of the face
+`crates/tinker-pdf-shape/tests/graphite_compiled` holds and of one
+`graphite_face` builds, and by the white space of one that states none
+(`graphite_justification_is_stable_across_targets`); and the
 guard suite's
 roster of guards and the work counts it pins (`guards.rs`), which CI's tests
 run in each build they test and the local `wasm32-wasip1` run under wasmtime,

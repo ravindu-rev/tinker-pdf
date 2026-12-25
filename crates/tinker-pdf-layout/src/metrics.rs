@@ -24,6 +24,8 @@
 //! request and answers; *which* face that is came from `css-fonts-4` §5's
 //! matching, which is milestone 9's and lives above this crate.
 
+use core::ops::Range;
+
 use tinker_pdf_css::property::{
     FeatureSetting, FontFamily, FontKerning, FontOpticalSizing, FontStyle, VariationSetting,
 };
@@ -211,6 +213,42 @@ impl ShapingContext<'_> {
     };
 }
 
+/// One run of a justified line, as its shaper is asked about it beside the
+/// line's others: what it was measured with.
+#[derive(Clone, Copy, Debug)]
+pub struct LineRun<'a> {
+    /// The run's text, its soft hyphens dropped and the hyphen it ends in, if
+    /// it does, set.
+    pub text: &'a str,
+    /// Its face request.
+    pub font: FontRequest<'a>,
+    /// What touches it on its line.
+    pub context: ShapingContext<'a>,
+}
+
+/// A run's part of a justified line's width, for its glyphs that state how
+/// much of it each can take ([`Shaper::elastic`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Share {
+    /// How much, in points.
+    pub width: f64,
+    /// Which of the levels its face states the line is justified at, by the
+    /// order they are tried in, 0 the first.
+    pub level: u8,
+}
+
+/// What a justified line offers one of its runs, for its shaper to take by
+/// changing the run's glyphs ([`Shaper::justify`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Offer {
+    /// The slack the line has left, in points: what the run's text is
+    /// lengthened by where it joins, or by its face's `JSTF`, may be all of
+    /// it.
+    pub slack: f64,
+    /// How much of what that leaves the run's elastic glyphs are due.
+    pub share: Share,
+}
+
 /// Text in, positioned glyphs out: the seam a shaping engine plugs into.
 ///
 /// # One path owns a run
@@ -278,19 +316,22 @@ pub trait Shaper {
         self.shape(text, font, rtl)
     }
 
-    /// Justifies one run of a justified line: how many of `width` points of
-    /// the line's slack the shaper takes by changing the run's glyphs — its
-    /// face's `JSTF` suggestions, then kashida (`docs/design/shaping.md`,
-    /// *Justification*) — rather than leaving them to the line's spaces.
+    /// Justifies one run of a justified line: how many points of the line's
+    /// slack the shaper takes by changing the run's glyphs
+    /// (`docs/design/shaping.md`, *Justification*) rather than leaving them to
+    /// the line's spaces — its face's `JSTF` suggestions, then kashida, of the
+    /// whole slack, and of what they leave what its elastic glyphs
+    /// ([`Shaper::elastic`]) take of their share.
     ///
     /// Asked only of a run whose `text-justify` is `inter-character` — and,
     /// with the `auto-elongation` feature, `auto` — with the text, face,
-    /// direction and context it was measured in, and the slack the line
-    /// still has; the line's runs are asked from its logical end, and what
-    /// none of them takes goes to the spaces. The answer is held to
-    /// `0.0..=width` by the caller. The painter asks again with the same
-    /// arguments, so a provider answers alike each time it is asked the same
-    /// question and draws the glyphs that answer gives.
+    /// direction and context it was measured in. The line's runs are asked
+    /// from its logical end, each offered the slack the ones after it left,
+    /// and those with elastic glyphs are then asked again with their share
+    /// beside it; what none of them takes goes to the spaces. The answer is
+    /// held to `0.0..=offer.slack` by the caller. The painter asks again with
+    /// the same arguments, so a provider answers alike each time it is asked
+    /// the same question and draws the glyphs that answer gives.
     ///
     /// The default declines: zero, so a provider that does not justify by
     /// glyphs leaves every line justified over its spaces, as before.
@@ -300,10 +341,35 @@ pub trait Shaper {
         font: &FontRequest<'_>,
         rtl: bool,
         context: &ShapingContext<'_>,
-        width: f64,
+        offer: Offer,
     ) -> f64 {
-        let _ = (text, font, rtl, context, width);
+        let _ = (text, font, rtl, context, offer);
         0.0
+    }
+
+    /// The parts of `run`'s text whose glyphs are elastic: they state how
+    /// much of a justified line each can take, a space and a letter alike, as
+    /// the justification levels of a Graphite face do
+    /// (`docs/design/shaping.md`, *Graphite's levels*). Such glyphs take the
+    /// place of the spaces among them: together they are given what the
+    /// spaces of these parts would have been.
+    ///
+    /// The default is a provider with no such face.
+    fn elastic(&self, run: &LineRun<'_>) -> Vec<Range<usize>> {
+        let _ = run;
+        Vec::new()
+    }
+
+    /// What each of `runs`, all of them runs with elastic glyphs, is due of
+    /// `width` points of a justified line: what its glyphs would be given
+    /// were the runs one, so that a line set in several styles is as even as
+    /// a line set in one. One answer a run, together no more than `width`,
+    /// which the run is then offered ([`Offer::share`]).
+    ///
+    /// The default is nothing for any.
+    fn share(&self, runs: &[LineRun<'_>], width: f64) -> Vec<Share> {
+        let _ = width;
+        vec![Share::default(); runs.len()]
     }
 }
 

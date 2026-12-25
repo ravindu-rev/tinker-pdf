@@ -747,11 +747,12 @@ pub struct AtomicFragment {
 /// points ([`TextRun::justified`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Justified {
-    /// The slack the line had left when it offered this run: the width the
-    /// painter offers again.
-    pub offered: f64,
-    /// What the shaper took of it — more than zero, and no more than
-    /// `offered` — which the run's width includes.
+    /// What the line offered this run, which the painter offers it again:
+    /// the slack it had left when it did, and the share its elastic glyphs
+    /// were due.
+    pub offered: metrics::Offer,
+    /// What the shaper took of it — more than zero, and no more than the
+    /// slack offered — which the run's width includes.
     pub taken: f64,
 }
 

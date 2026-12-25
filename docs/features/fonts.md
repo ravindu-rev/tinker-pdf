@@ -2105,8 +2105,9 @@ What it does:
   its advance and no offset, marked inserted and carrying the cluster of the
   glyph before it, under `Limits::max_glyphs`. A face with no `JSTF`, or none
   for the run's script, and no extender, a run that does not join, a width
-  of zero, a run shaped through Graphite passes and one upright in a column
-  come back unchanged. `Joining_Group` is compiled from the vendored
+  of zero and a run upright in a column come back unchanged, and a run shaped
+  through Graphite passes is justified by its face's own levels (*Graphite
+  justification*, below). `Joining_Group` is compiled from the vendored
   `ArabicShaping.txt` for the fifteen groups the ranking reads.
   `Shaper::justify_within` is the call for the part of a run that stands
   for a range of its text — a run shaped beside a context another run
@@ -2436,10 +2437,12 @@ What it does:
   and its block one test, a constraint holding no action, and the stack never
   below empty nor past `Limits::max_stack_depth` — and refuses one that fails
   by name (`graphite::Refusal::CodeRefused`), so that it never runs. A slot
-  attribute or metric is named by the number the vendored faces' compiled
-  code gives it, and a number none of their code reveals is refused. A
-  constraint's computing instructions run against a slot stream
-  (`graphite::Reads`), in wrapping `i32` arithmetic, each skipped
+  attribute, metric or process state is named by the number compiled code
+  gives it — the vendored faces', and for what a line is justified by the
+  repository's own compiled face
+  (`crates/tinker-pdf-shape/tests/graphite_compiled`) — and a number none of
+  it reveals is refused. A constraint's computing instructions run against a
+  slot stream (`graphite::Reads`), in wrapping `i32` arithmetic, each skipped
   `ContextItem` block a test that holds, every instruction charged against
   `Limits::max_instructions`; a division the machine cannot do, a slot
   outside the stream and a spent budget are each refused by name. A rule's
@@ -2488,22 +2491,55 @@ What it does:
   and a Graphite description's other AAT tables are not run. An upright run
   is shaped as one of a face with no layout tables, Graphite having no
   column, and a sideways one through the passes along a line. The
-  justification passes do not run, no justify call reaching a shaper. The
-  `shape` fuzz target drives `Silf`, `Glat`, `Gloc`, `Feat` and `Sill` two
-  ways — the description a face's directory names, against its metrics
-  (`graphite::shape_run`), and the same bytes read as each of the five
-  tables, against a face of no tables (`graphite::shape_tables`) — at no
-  feature values, the defaults and what a language and settings resolve to,
-  along a line either way, holding each run to the glyph ceiling, clusters
-  that never go backwards, determinism and each refusal once.
-  `tests/graphite.rs` writes its Graphite seeds, `graphite-*` under
-  `fuzz/corpus/shape`: a bare `Silf` for each pass kind — line-break,
-  substitution, justification, positioning, a reversed pass — for code that
-  fails its check and for an attachment cycle, and faces for a bidi pass's
-  mirroring, collision avoidance and a compressed `Silf`; and
+  justification passes run for a line that is justified and for no other
+  (*Graphite justification*, next). The `shape` fuzz target drives `Silf`,
+  `Glat`, `Gloc`, `Feat` and `Sill` two ways — the description a face's
+  directory names, against its metrics (`graphite::shape_run`), and the same
+  bytes read as each of the five tables, against a face of no tables
+  (`graphite::shape_tables`) — at no feature values, the defaults and what a
+  language and settings resolve to, along a line either way, holding each run
+  to the glyph ceiling, clusters that never go backwards, determinism and each
+  refusal once; justifies it, wider and narrower, whole and in part; and
+  shares a line over what its halves can take. `tests/graphite.rs` writes its
+  Graphite seeds, `graphite-*` under `fuzz/corpus/shape`: a bare `Silf` for
+  each pass kind — line-break, substitution, justification, positioning, a
+  reversed pass — for code that fails its check and for an attachment cycle,
+  and faces for a bidi pass's mirroring, collision avoidance, a compressed
+  `Silf` and a line justified by its levels; and
   `every_graphite_fuzz_seed_shapes_without_panicking` drives each committed
   seed through both paths under small ceilings and the default ones, and
   holds it to its writer's bytes and to reaching what it was written for.
+- **Graphite justification.** `Shaper::justify` and `justify_within` take a
+  run shaped through Graphite passes by what its face's justification levels
+  state of each glyph (*Graphite's levels* in the design): the most it can be
+  widened or narrowed by, the step a change of its width is a multiple of, and
+  its weight against its neighbours', 1 where none is stated.
+  `graphite::justify_run` runs the substitution passes again with
+  `JustifyMode` at `JMODE_JUSTIFY`; gives the width out at the first level
+  that can take all of it — 1, 2, 3, then the emergency level 0 — or else at
+  the one that takes the most, by weight and in whole font units, no slot more
+  than it can take, one with a step in whole steps, and together never more
+  than was asked; and runs the justification passes and then the positioning
+  passes, which turn each slot's `justify.width` into a wider glyph, kashidas,
+  a ligature left unmade or kerning. A description that states no level has
+  its white space widened up to 100 times over or narrowed to three quarters,
+  all but the space at the range's end. What the call took is what the run's
+  advance gained, and a run its passes make wider than was asked, or change
+  the other way, comes back as it was shaped. A glyph a justification pass
+  inserts is marked inserted, as an extender is. A line of several runs is
+  justified as one run would be: `Shaper::states_justification` says which
+  runs' faces state a level, `Shaper::stretches` what each of their glyphs can
+  take at each, `graphite::share_line` gives a line's width out over them all
+  at one level, and `Shaper::justify_at` justifies each run by its part at
+  that level, which is how the EPUB provider answers layout ([epub](epub.md),
+  *`text-justify`*). `tests/graphite.rs` holds the numbers to the compiled
+  face's code (`the_compiled_faces_code_numbers_what_a_line_is_justified_by`),
+  the GDL manual's six justification examples transcribed and counted
+  (`a_line_is_justified_by_its_faces_levels`), and the routine's weights,
+  steps and choice of level; `src/graphite/justify.rs` holds its sharing to
+  the same sums worked out the long way; and `fingerprints.rs`'s
+  `graphite_justification_is_stable_across_targets` holds justified runs to
+  the same bits on every target.
 - **AAT shaping.** `tinker_pdf_shape::aat` holds the structures Apple's
   *TrueType Reference Manual* builds its AAT tables of, and the tables
   themselves (*AAT shaping* in the design). `aat::Lookup` reads a lookup table in each
@@ -3272,7 +3308,7 @@ corpora already vendored here. So every name stays on the list.
 | What | Typed variant | Why (one line) | See |
 |---|---|---|---|
 | Shaping **while reading a PDF**: `TJ` arrays are honored as written | none — the producer positioned every glyph and re-shaping them would be wrong | Permanent; shaping to *produce* a document is `tinker-pdf-shape`, above | [shaping](../design/shaping.md) |
-| What a **Graphite** description asks that this crate refuses — a table it cannot read, a `Silf` of no description, a pass, code that fails its check, an attachment cycle, a ceiling reached — and its justification passes | `tinker_pdf_shape::Warning::Graphite { refusal }`, once a run, naming what `graphite::Refusal` names; the rest of the run is shaped, and a run whose description cannot be taken is shaped by the face's `cmap` and `hmtx` alone. The justification passes do not run, and a justified line takes its slack in its spaces | Rulings 1 and 10: every count a description states is bounded and every refusal named; justification through a face's levels waits on FT-07e's justify call (FT-07d.13) | [shaping](../design/shaping.md), *Graphite shaping*; [ROADMAP](../ROADMAP.md) FT-07d |
+| What a **Graphite** description asks that this crate refuses — a table it cannot read, a `Silf` of no description, a pass, code that fails its check, an attachment cycle, a ceiling reached | `tinker_pdf_shape::Warning::Graphite { refusal }`, once a run, naming what `graphite::Refusal` names; the rest of the run is shaped, and a run whose description cannot be taken is shaped by the face's `cmap` and `hmtx` alone | Rulings 1 and 10: every count a description states is bounded and every refusal named | [shaping](../design/shaping.md), *Graphite shaping*; [ROADMAP](../ROADMAP.md) FT-07d |
 | An AAT table this crate does not run, on a face with no readable `GSUB` or `GPOS`: a `mort` with no `morx` or `Silf`, a `morx` it cannot read — a version other than 2 or 3, or a header cut short — or a `kerx` it cannot read — a version other than 2, 3 or 4, or a header cut short; and, in a run shaped at a size, a `trak` it cannot read — a version other than 1.0, a format other than 0, or data past the table | `tinker_pdf_shape::Warning::TableNotRun { table: mort }`, `{ table: morx }`, `{ table: kerx }` or `{ table: trak }`, each once a run; the run is not substituted, not kerned or not tracked by that table — shaped by the face's `cmap` and `hmtx` alone where it was the face's only one | `mort`, the table `morx` extends, is a stated non-goal and stays refused, and a face carrying both is shaped through its `morx`, the manual having it ignore the `mort`; a `morx`, `kerx` or `trak` that cannot be read names nothing to run; a face carrying `GSUB` or `GPOS` as well shapes through them as before | [shaping](../design/shaping.md), *AAT shaping*; [ROADMAP](../ROADMAP.md) FT-07c |
 | A `FeatureVariations` this crate does not read — a major version other than 1, or past its table — and a record it cannot read at a position: a condition of a format other than 1, a condition on an axis past the face's, a set or a condition past the table, or a matching record's substitution table of another major version, out of ascending order of feature index or naming an alternate table past it; and a selection that reads `Limits::max_variation_reads` entries | `tinker_pdf_shape::Warning::FeatureVariationsNotRead`, `VariationRecordRefused { record }` — the first record of a run — and `VariationBudgetExceeded`, each once a run; the table's features resolve through the next record that holds, or its feature list as written | The chapter has a condition of an unrecognised format fail its set, a record with an invalid axis index ignored and one whose substitution table's version is unsupported rejected; a walk a hostile table makes long is bounded (ruling 1) | [shaping](../design/shaping.md), *Variation-aware shaping* |
 | `GDEF`'s item variation store refused by the variation reader, or of another axis count than the face's, a delta set a value names past it — an outer index past its subtables, an inner one past a subtable's rows — and a run that reads the store past `Limits::max_variation_reads` | `tinker_pdf_shape::Warning::VariationDataRefused { table: GDEF, error }` — the first of a run — and `VariationBudgetExceeded { table: GDEF }`, once a run; each such value keeps the table's own | The reader's refusal is the one FT-05 gives every client of the store, named with its reason; a store whose regions and rows a hostile face makes long is bounded (ruling 1) | [shaping](../design/shaping.md), *Deltas, in integers* |

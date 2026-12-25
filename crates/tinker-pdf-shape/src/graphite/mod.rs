@@ -28,7 +28,10 @@
 //! takes a run through all of it, and `Shaper::shape` runs it for every run
 //! of a face that carries a `Silf` and no `morx` whose script the face's
 //! OpenType Layout tables declare nothing for, each refusal reaching the
-//! run's warnings as `crate::Warning::Graphite`.
+//! run's warnings as `crate::Warning::Graphite`. [`justify_run`] takes a run
+//! of a justified line through it with the justification routine and the
+//! justification passes between the substitutions and the positions, and
+//! `Shaper::justify` answers a line's slack with it.
 //!
 //! # Every count is a bound, and every bound refuses by name
 //!
@@ -39,6 +42,7 @@
 //! table, glyph or number it touched (rulings 1 and 10).
 
 use std::borrow::Cow;
+use std::ops::Range;
 
 use tinker_pdf_font::Sfnt;
 
@@ -50,6 +54,7 @@ use crate::read::Bytes;
 mod collision;
 pub mod feat;
 pub mod glat;
+mod justify;
 mod lz4;
 pub mod machine;
 pub mod pass;
@@ -59,8 +64,10 @@ pub mod slot;
 
 pub use feat::{Feature, FeatureValues, Features, Languages, Setting};
 pub use glat::{Attributes, GlatVersion, Octabox, Subbox};
+pub use justify::{share_line, Stretch};
 pub use machine::{
-    Block, Bounds, Budget, Fault, Frame, Metric, Op, Program, Reads, Site, SlotAttribute,
+    Block, Bounds, Budget, Fault, Frame, JustifyAttribute, JustifyMode, Metric, Op, ProcessState,
+    Program, Reads, Site, SlotAttribute, JUSTIFY_LEVELS,
 };
 pub use silf::{
     Candidate, ClassKind, ClassMap, Description, JustificationLevel, Matched, Pass, Silf,
@@ -449,46 +456,46 @@ impl<'a> Tables<'a> {
     }
 }
 
+/// A run as a Graphite description is given it.
+#[derive(Clone, Copy, Debug)]
+pub struct Request<'r> {
+    /// The run's OpenType script tags, most preferred first: the run takes
+    /// the first description whose own hold one of them, and the first
+    /// description where none does.
+    pub scripts: &'r [Tag],
+    /// The run's text as the shaper's `cmap` maps it: each glyph, the
+    /// character it was mapped from and that character's byte offset in the
+    /// paragraph, in logical order.
+    pub mapped: &'r [(u16, char, u32)],
+    /// The value each of the face's features has for the run, in `Feat`'s
+    /// order.
+    pub values: &'r FeatureValues,
+    /// Whether the run goes right to left.
+    pub right_to_left: bool,
+    /// The ceilings it is held to.
+    pub limits: &'r Limits,
+}
+
 /// A run shaped through `face`'s Graphite description
 /// (`docs/design/shaping.md`, *Graphite design*), and what it refused, each
 /// once, in the order met.
 ///
-/// `mapped` is the run's text as the shaper's `cmap` maps it: each glyph,
-/// the character it was mapped from and that character's byte offset in the
-/// paragraph, in logical order. The run takes the first description whose
-/// script tags hold one of `scripts`, the run's OpenType script tags most
-/// preferred first, and the first description where none does. Each
-/// character the description's pseudo-glyph map names starts as the
-/// map's glyph, whatever `cmap` gave it, and every slot carries `values`,
-/// the run's feature values in `Feat`'s order. The substitution passes run,
-/// then the positioning passes, in the run's direction, and the stream comes
-/// out as [`position::place`] lays it out: one glyph a slot in logical order,
-/// a pseudo-glyph's real one, its cluster the first character it stands
-/// for, with its advance and its offset from the pen.
+/// Each character the description's pseudo-glyph map names starts as the
+/// map's glyph, whatever `cmap` gave it, and every slot carries the run's
+/// feature values. The substitution passes run, then the positioning passes,
+/// in the run's direction, and the stream comes out as [`position::place`]
+/// lays it out: one glyph a slot in logical order, a pseudo-glyph's real
+/// one, its cluster the first character it stands for, with its advance and
+/// its offset from the pen.
 ///
 /// A face whose `Silf` cannot be read, or holds no description, is shaped
 /// as one with no layout tables is — each glyph `cmap`'s, with its `hmtx`
 /// advance — and says why.
 #[must_use]
-pub fn shape_run(
-    face: &Sfnt<'_>,
-    scripts: &[Tag],
-    mapped: &[(u16, char, u32)],
-    values: &FeatureValues,
-    right_to_left: bool,
-    limits: &Limits,
-) -> (Vec<ShapedGlyph>, Vec<Refusal>) {
-    match Tables::parse(face, limits) {
-        Some(tables) => shape_tables(
-            face,
-            &tables,
-            scripts,
-            mapped,
-            values,
-            right_to_left,
-            limits,
-        ),
-        None => (unshaped(face, mapped), Vec::new()),
+pub fn shape_run(face: &Sfnt<'_>, run: &Request<'_>) -> (Vec<ShapedGlyph>, Vec<Refusal>) {
+    match Tables::parse(face, run.limits) {
+        Some(tables) => shape_tables(face, &tables, run),
+        None => (unshaped(face, run.mapped), Vec::new()),
     }
 }
 
@@ -514,38 +521,162 @@ fn unshaped(face: &Sfnt<'_>, mapped: &[(u16, char, u32)]) -> Vec<ShapedGlyph> {
 pub fn shape_tables(
     face: &Sfnt<'_>,
     tables: &Tables<'_>,
-    scripts: &[Tag],
-    mapped: &[(u16, char, u32)],
-    values: &FeatureValues,
-    right_to_left: bool,
-    limits: &Limits,
+    run: &Request<'_>,
 ) -> (Vec<ShapedGlyph>, Vec<Refusal>) {
-    let mut refusals: Vec<Refusal> = Vec::new();
+    let mut refusals = Vec::new();
+    let mut shaped = None;
+    let mode = JustifyMode::Normal;
+    over_stream(face, tables, run, mode, &mut refusals, &mut |slots, met| {
+        let mut budget = machine::Budget::new(run.limits);
+        let rtl = run.right_to_left;
+        met.extend(pass::substitute(slots, rtl, run.limits, &mut budget));
+        met.extend(pass::position(slots, rtl, run.limits, &mut budget));
+        let (glyphs, cut) = position::place(slots, rtl);
+        met.extend(cut);
+        shaped = Some(glyphs);
+    });
+    let glyphs = shaped.unwrap_or_else(|| unshaped(face, run.mapped));
+    (glyphs, refusals)
+}
+
+/// `run` shaped to be `width` font units wider than [`shape_run`] shapes it,
+/// or narrower where `width` is negative, by the glyphs that stand for text
+/// within `within`, and what was refused, each once, in the order met
+/// (`docs/design/shaping.md`, *Justification*).
+///
+/// The substitution passes run in the GDL's justifying mode
+/// ([`JustifyMode::Justify`]); the justification routine gives the slots
+/// their parts of the width, at the justification level of `rank`
+/// ([`Stretch::rank`]) or, where it is `None`, at the first that takes it;
+/// and the justification passes, then the positioning passes, turn the parts
+/// into glyphs and advances. A glyph a justification pass inserts is marked
+/// [`ShapedGlyph::inserted`]. A description that states no level has its
+/// white space widened up to a hundred times over, or narrowed to three
+/// quarters.
+///
+/// `None` where nothing within the range can take any of the width. What the
+/// passes made of the widths they were given is theirs to answer for, so how
+/// much wider the run came out is the caller's to measure.
+#[must_use]
+pub fn justify_run(
+    face: &Sfnt<'_>,
+    run: &Request<'_>,
+    width: i32,
+    within: &Range<usize>,
+    rank: Option<u8>,
+) -> (Option<Vec<ShapedGlyph>>, Vec<Refusal>) {
+    match Tables::parse(face, run.limits) {
+        Some(tables) => justify_tables(face, &tables, run, width, within, rank),
+        None => (None, Vec::new()),
+    }
+}
+
+/// [`justify_run`] through `tables`, as [`shape_tables`] is [`shape_run`]
+/// through them.
+#[must_use]
+pub fn justify_tables(
+    face: &Sfnt<'_>,
+    tables: &Tables<'_>,
+    run: &Request<'_>,
+    width: i32,
+    within: &Range<usize>,
+    rank: Option<u8>,
+) -> (Option<Vec<ShapedGlyph>>, Vec<Refusal>) {
+    let mut refusals = Vec::new();
+    let mut justified = None;
+    let mode = JustifyMode::Justify;
+    over_stream(face, tables, run, mode, &mut refusals, &mut |slots, met| {
+        let mut budget = machine::Budget::new(run.limits);
+        let rtl = run.right_to_left;
+        met.extend(pass::substitute(slots, rtl, run.limits, &mut budget));
+        let Some(given) = justify::give(slots, run.mapped, width, within, rank, met) else {
+            return;
+        };
+        met.extend(pass::justify(slots, rtl, run.limits, &mut budget));
+        met.extend(pass::position(slots, rtl, run.limits, &mut budget));
+        if given == justify::Given::WhiteSpace {
+            justify::widen(slots);
+        }
+        let (glyphs, cut) = position::place(slots, rtl);
+        met.extend(cut);
+        justified = Some(glyphs);
+    });
+    (justified, refusals)
+}
+
+/// What the glyphs of `run` that stand for text within `within` can take of
+/// a line that is widened, at each justification level of the description it
+/// takes: what a line of several runs is shared over ([`share_line`]).
+/// Nothing where the description states no level.
+#[must_use]
+pub fn stretches_run(face: &Sfnt<'_>, run: &Request<'_>, within: &Range<usize>) -> Vec<Stretch> {
+    Tables::parse(face, run.limits)
+        .map(|tables| stretches_tables(face, &tables, run, within))
+        .unwrap_or_default()
+}
+
+/// [`stretches_run`] through `tables`, as [`shape_tables`] is [`shape_run`]
+/// through them.
+#[must_use]
+pub fn stretches_tables(
+    face: &Sfnt<'_>,
+    tables: &Tables<'_>,
+    run: &Request<'_>,
+    within: &Range<usize>,
+) -> Vec<Stretch> {
+    let mut refusals = Vec::new();
+    let mut found = Vec::new();
+    let mode = JustifyMode::Justify;
+    over_stream(face, tables, run, mode, &mut refusals, &mut |slots, met| {
+        let mut budget = machine::Budget::new(run.limits);
+        let rtl = run.right_to_left;
+        met.extend(pass::substitute(slots, rtl, run.limits, &mut budget));
+        found = justify::stretches(slots, within, met);
+    });
+    found
+}
+
+/// Whether the description a run of `scripts` takes in `face` states how a
+/// line of it is justified: whether it has a justification level.
+#[must_use]
+pub fn states_levels(face: &Sfnt<'_>, scripts: &[Tag], limits: &Limits) -> bool {
+    Tables::parse(face, limits)
+        .and_then(|tables| {
+            let silf = Silf::parse(tables.silf()).ok()?;
+            let description = description_for(&silf, scripts)?.ok()?;
+            Some(!description.levels.is_empty())
+        })
+        .unwrap_or(false)
+}
+
+/// Hands `act` the slot stream `run` starts as, over `face` and `tables`,
+/// its passes to be run for `mode`, and gathers what it and the reading of
+/// the tables refuse in `refusals`, each once. `act` is not called where the
+/// face's `Silf` cannot be read or holds no description, which is refused.
+fn over_stream(
+    face: &Sfnt<'_>,
+    tables: &Tables<'_>,
+    run: &Request<'_>,
+    mode: JustifyMode,
+    refusals: &mut Vec<Refusal>,
+    act: &mut dyn FnMut(&mut Slots<'_>, &mut Vec<Refusal>),
+) {
     for refusal in tables.refusals() {
-        pass::refuse(&mut refusals, *refusal);
+        pass::refuse(refusals, *refusal);
     }
     let silf = match Silf::parse(tables.silf()) {
         Ok(silf) => silf,
-        Err(refusal) => {
-            pass::refuse(&mut refusals, refusal);
-            return (unshaped(face, mapped), refusals);
-        }
+        Err(refusal) => return pass::refuse(refusals, refusal),
     };
-    let description = match description_for(&silf, scripts) {
+    let description = match description_for(&silf, run.scripts) {
         Some(Ok(description)) => description,
-        Some(Err(refusal)) => {
-            pass::refuse(&mut refusals, refusal);
-            return (unshaped(face, mapped), refusals);
-        }
-        None => {
-            pass::refuse(&mut refusals, Refusal::TableMalformed { table: SILF });
-            return (unshaped(face, mapped), refusals);
-        }
+        Some(Err(refusal)) => return pass::refuse(refusals, refusal),
+        None => return pass::refuse(refusals, Refusal::TableMalformed { table: SILF }),
     };
-    let attributes = match tables.attributes(limits) {
+    let attributes = match tables.attributes(run.limits) {
         Some(Ok(attributes)) => Some(attributes),
         Some(Err(refusal)) => {
-            pass::refuse(&mut refusals, refusal);
+            pass::refuse(refusals, refusal);
             None
         }
         None => None,
@@ -553,7 +684,7 @@ pub fn shape_tables(
     let features = match tables.features() {
         Some(Ok(features)) => Some(features),
         Some(Err(refusal)) => {
-            pass::refuse(&mut refusals, refusal);
+            pass::refuse(refusals, refusal);
             None
         }
         None => None,
@@ -564,22 +695,22 @@ pub fn shape_tables(
         description: &description,
         features: features.as_ref(),
     };
-    let stream: Vec<(u16, u32, u32)> = mapped
+    let stream: Vec<(u16, u32, u32)> = run
+        .mapped
         .iter()
         .map(|(glyph, character, cluster)| {
             let glyph = description.pseudo(u32::from(*character)).unwrap_or(*glyph);
             (glyph, *cluster, *cluster)
         })
         .collect();
-    let mut slots = Slots::new(source, &stream, values.as_slice()).with_limits(limits);
-    let mut budget = machine::Budget::new(limits);
-    let substituted = pass::substitute(&mut slots, right_to_left, limits, &mut budget);
-    let positioned = pass::position(&mut slots, right_to_left, limits, &mut budget);
-    let (glyphs, cut) = position::place(&slots, right_to_left);
-    for refusal in substituted.into_iter().chain(positioned).chain(cut) {
-        pass::refuse(&mut refusals, refusal);
+    let mut slots = Slots::new(source, &stream, run.values.as_slice())
+        .with_limits(run.limits)
+        .with_mode(mode);
+    let mut met = Vec::new();
+    act(&mut slots, &mut met);
+    for refusal in met {
+        pass::refuse(refusals, refusal);
     }
-    (glyphs, refusals)
 }
 
 /// The description a run of OpenType script tags `scripts` takes, most

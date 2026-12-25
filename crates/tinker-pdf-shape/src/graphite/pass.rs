@@ -70,6 +70,31 @@ pub fn substitute(
     refusals
 }
 
+/// Runs the justification stage of the stream's description: its passes from
+/// the first justification pass to the first positioning pass, over a stream
+/// whose slots the justification routine has given their widths
+/// (`super::justify`). A slot they insert is there to fill the line, and is
+/// marked so ([`super::Slot::is_inserted`]).
+///
+/// Run for a line that is being justified and for no other: a run is shaped
+/// without them.
+///
+/// Returns what the passes refused, each once, in the order met.
+pub(crate) fn justify(
+    slots: &mut Slots<'_>,
+    right_to_left: bool,
+    limits: &Limits,
+    budget: &mut Budget,
+) -> Vec<Refusal> {
+    let description = slots.face().description;
+    let range = usize::from(description.justification)..usize::from(description.positioning);
+    let mut refusals = Vec::new();
+    slots.set_justifying(true);
+    run_stage(slots, range, right_to_left, limits, budget, &mut refusals);
+    slots.set_justifying(false);
+    refusals
+}
+
 /// Runs the positioning stage of the stream's description: its passes from
 /// the first positioning pass on, each making only one-to-one substitutions.
 /// What they set is resolved into positions by [`super::position::place`].

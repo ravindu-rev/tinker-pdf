@@ -65,10 +65,10 @@ covers the producing half of the engine only.
   features and languages, the rules its finite-state machines find, the stack
   machine, positioning, collision avoidance and justification — *Graphite
   shaping* below.
-- **Justification** (FT-07e): `JSTF`'s priorities and kashida applied to a
-  run by a justify call in integer font units, chosen by CSS Text 3's
-  `text-justify`, offered a line's slack by layout and drawn as measured —
-  *Justification* below.
+- **Justification** (FT-07e): `JSTF`'s priorities, kashida and a Graphite
+  face's justification levels applied to a run by a justify call in integer
+  font units, chosen by CSS Text 3's `text-justify`, offered a line's slack by
+  layout and drawn as measured — *Justification* below.
 - **Person-written expectations** (FT-09): the case format a reader of a
   script writes by hand, the provenance it carries, the bar it is wired into,
   how a script leaves the shaped-and-unverified list, and the rules of the
@@ -2633,37 +2633,40 @@ pseudo-glyph stands for; the first and last characters it is associated with;
 its attributes, initialised from its glyph — advance from the face's metrics,
 `breakweight` and `directionality` from the attributes the description names,
 collision and sequence attributes from the run starting at `attCollisions`,
-justification from each level's — and set by rules: shift, advance and
-attachment (to, at, with, level), insert, component references, the user
-attributes the description counts, justification width, the bidi level; and
-the feature values. A slot stores only what a rule set; every other
-attribute reads as its glyph's, so a glyph a rule puts in a slot brings its
-own advance and an attribute a rule set stays set. The collision and sequence
-defaults are the run of glyph attributes from `attCollisions`, where the
-description's flags mark a collision pass: in order `collision.flags`,
-`min.x`, `min.y`, `max.x`, `max.y`, `margin` and `marginweight`, then
-`sequence.class`, `proxClass` and `order`, then the sequence weights. The
-vendored Awami Nastaliq bears the order out — its glyph table's
-`collision { margin = STDMARGIN; marginweight = STDMARGINWT }` is 150 and 400
-at `attCollisions` + 5 and + 6, its nuqtas' `sequence { class =
-ORDER_UNUQTAS; order = ORDER_LEFTDOWN; … valign { height = 275m; weight =
-500 } }` 1, 0, 1, …, 275 and 500 from + 7 — and no vendored glyph table sets
-the four limits, whose order follows the slot attributes' numbers. A slot
-reference — `attach.to`, a component's — names a slot by an id no other slot
-of the run has had, so that it survives insertions and deletions, and reads
-as the offset from the reading slot to the slot it names, 0 where it names
-none or one no longer there. A slot's cluster is the byte offset of the first
-character it is associated with. An `Assoc` gives the slot the span of the
-input slots it names; an inserted slot takes the characters of the slot after
-it, or of the slot before it at the stream's end, the GDL's cursor rule for an
-unassociated insertion; a deleted slot's characters join the slot before it,
-or the one after it at the start — when its action ends, and only where no
-`Assoc` of the action named it, because the GDL's default is for a deletion
-"which has not been associated" and the compiled code of its own example
-`ZWJ clsCons > _ clsConsJoin:(2 3)` deletes the joiner before it associates
-it. At the end a span of slots whose characters overlap or go backwards is
-merged to its least, as `Buffer::reorder` merges a reordered span, so
-clusters stay monotonic. Every insertion is charged against
+justification from the ones each level's record names — and set by rules:
+shift, advance and attachment (to, at, with, level), insert, component
+references, the user attributes the description counts, justification width,
+the bidi level; and the feature values. A level no record states gives a slot
+no stretch, shrink or step and the GDL's default weight of 1, which a weight
+stored as 0 — one its glyph table does not state — reads as too; and
+`justify.width` is 0 until the justification routine gives a slot its part. A
+slot stores only what a rule set; every other attribute reads as its glyph's,
+so a glyph a rule puts in a slot brings its own advance and an attribute a
+rule set stays set. The collision and sequence defaults are the run of glyph
+attributes from `attCollisions`, where the description's flags mark a
+collision pass: in order `collision.flags`, `min.x`, `min.y`, `max.x`,
+`max.y`, `margin` and `marginweight`, then `sequence.class`, `proxClass` and
+`order`, then the sequence weights. The vendored Awami Nastaliq bears the
+order out — its glyph table's `collision { margin = STDMARGIN; marginweight =
+STDMARGINWT }` is 150 and 400 at `attCollisions` + 5 and + 6, its nuqtas'
+`sequence { class = ORDER_UNUQTAS; order = ORDER_LEFTDOWN; … valign { height =
+275m; weight = 500 } }` 1, 0, 1, …, 275 and 500 from + 7 — and no vendored
+glyph table sets the four limits, whose order follows the slot attributes'
+numbers. A slot reference — `attach.to`, a component's — names a slot by an id
+no other slot of the run has had, so that it survives insertions and
+deletions, and reads as the offset from the reading slot to the slot it names,
+0 where it names none or one no longer there. A slot's cluster is the byte
+offset of the first character it is associated with. An `Assoc` gives the slot
+the span of the input slots it names; an inserted slot takes the characters of
+the slot after it, or of the slot before it at the stream's end, the GDL's
+cursor rule for an unassociated insertion; a deleted slot's characters join
+the slot before it, or the one after it at the start — when its action ends,
+and only where no `Assoc` of the action named it, because the GDL's default is
+for a deletion "which has not been associated" and the compiled code of its
+own example `ZWJ clsCons > _ clsConsJoin:(2 3)` deletes the joiner before it
+associates it. At the end a span of slots whose characters overlap or go
+backwards is merged to its least, as `Buffer::reorder` merges a reordered
+span, so clusters stay monotonic. Every insertion is charged against
 `Limits::max_glyphs`, and one past it is refused by name.
 
 **Acting on the stream.** An action edits the stream in place, and its slot
@@ -2679,35 +2682,40 @@ the match's end and associates the inserted madda with the first slot,
 `Assoc −1`, one input slot back from the diacritic it follows. So each
 action keeps a journal of what it inserted and deleted and a copy of each
 input slot as it was before the action first changed it: `PutCopy`, `PutSubs`
-and `Assoc` read those copies, and the computing instructions read each slot
-as it stands, a deleted one as it was found. `PutCopy` copies the input
-slot's glyph and what rules set on it, keeping the current slot's characters
-for an `Assoc` to set; `Insert` puts in a copy of the slot it goes before,
-attached to nothing; `CopyNext` leaves the current slot as it stands, which
-in place is the input's, and moves on; `Delete` makes the slot before
-current, so the slot pointer may stand before the stream's first; `SetFeat`
-sets the feature of the slot at its offset, clipped to the largest value the
-feature declares. An action that names a slot outside the stream or its
-input, a class that gives no glyph, or an insertion past the glyph ceiling
+and `Assoc` read those copies. The computing instructions read a slot's
+attributes as they stand, a deleted one's as it was found, and a glyph
+attribute or metric from the glyph that was in the input: the GDL's
+`gStandard > gWide {justify.width -= wideGlyphDiff}` (6.5.5) takes off what
+the standard glyph states, which the wide one put in its place does not.
+`PutCopy` copies the input slot's glyph and what rules set on it, keeping the
+current slot's characters for an `Assoc` to set; `Insert` puts in a copy of
+the slot it goes before, attached to nothing and given none of a justified
+line's width, which was that slot's; `CopyNext` leaves the current slot as it
+stands, which in place is the input's, and moves on; `Delete` makes the slot
+before current, so the slot pointer may stand before the stream's first;
+`SetFeat` sets the feature of the slot at its offset, clipped to the largest
+value the feature declares. An action that names a slot outside the stream or
+its input, a class that gives no glyph, or an insertion past the glyph ceiling
 is refused by name at its instruction and ends there; what it did until then
 stands. A slot's position and a metric over an attachment cluster are
 positioning's to answer (*Positioning*).
 
 **The stack machine.** Code is checked before it ever runs:
 every opcode the GTF's table lists and none it marks unimplemented (`NextN`,
-`PushIGlyphAttr`, `PushProcState`, `PutSubs2`, `PutSubs3`), every operand
-inside the block, every `ContextItem` skip landing on an instruction boundary
-inside it and inside any `ContextItem` block around it, each `ContextItem`'s
-block one test — it leaves exactly one value — and the stack's depth,
-computed from each opcode's pops and pushes, never below empty and never
-above `Limits::max_stack_depth`. A constraint holds no instruction that acts
-on the stream and an action no `ContextItem`, which has no slot under test
-there. Operands are held to the description and the face: a class to the
-class map's count, a feature to `Feat`'s, a user attribute to the
-description's count, an attachment level and an index to zero and up, and a
-slot attribute or metric to the numbers vendored code reveals (*The numbering
-an instruction names*), each used only by the instructions that can take it
-— an indexed attribute by the indexed instructions, a slot reference by
+`PushIGlyphAttr`, `PutSubs2`, `PutSubs3`) but `PushProcState`, which it marks
+so too and by which compiled code reads `JustifyMode`, every operand inside
+the block, every `ContextItem` skip landing on an instruction boundary inside
+it and inside any `ContextItem` block around it, each `ContextItem`'s block
+one test — it leaves exactly one value — and the stack's depth, computed from
+each opcode's pops and pushes, never below empty and never above
+`Limits::max_stack_depth`. A constraint holds no instruction that acts on the
+stream and an action no `ContextItem`, which has no slot under test there.
+Operands are held to the description and the face: a class to the class map's
+count, a feature to `Feat`'s, a user attribute to the description's count, an
+attachment level and an index to zero and up, and a slot attribute, metric or
+process state to the numbers compiled code reveals (*The numbering an
+instruction names*), each used only by the instructions that can take it — an
+indexed attribute by the indexed instructions, a slot reference by
 `AttrSetSlot` and `IAttrSetSlot`, a read-only one never set. Code that fails
 is refused by name and never runs: a rule whose constraint or action fails
 its check never fires. Operands are the GTF appendix's, which gives
@@ -2754,58 +2762,67 @@ action starts with an empty stack and answers the scan offset (*Passes
 running*).
 
 **The numbering an instruction names.** The GTF and the GDL name the slot
-attributes and glyph metrics an instruction reads and sets but number
-neither. Their numbers are read off compiled code: the vendored faces'
-`Silf`, against the GDL sources the faces' authors publish beside them, each
-number recorded where the step that runs it lands, with the rule it was read
-from, and held by a test against the face's code. The slot attributes, each
-with the compiled rule it is read from: 0 `advance.x` (Awami Nastaliq's pass
-7, rule 0, `seqWidth = @P.advance.x + @P.seqWidth`); 2 `attach.to`, a slot
-reference (the same rule's `AttrSetSlot`, and pass 14, rule 0's
-`{att.to==0}`); 3 and 4 `attach.at.x` and `.y`, set from the point on the
-glyph attached to, and 8 and 9 `attach.with.x` and `.y`, from the point on
-the slot's own (pass 7, rule 0); 14 `breakweight` (Dai Banna SIL's
-line-break pass); 15 `component.X.reference`, indexed (Tagmukay's pass 0);
-16 `directionality` (Awami Nastaliq's pass 6, rule 24,
-`_ {directionality == 1}`); 17 `insert` (pass 7, rule 0: cleared on the slot
-it attaches, `{insert=1}` on the one after); 19 `position.y`, read only (pass
-12, rule 22, `{position.y + bb.top > SHORTFINAL2}`); 20 and 21 `shift.x` and
-`.y` (pass 17, rule 17, `shift { x = 300m; y = 350m; }`); 55 `userX`,
-indexed by X − 1 (pass 7, rule 0 sets `seqWidth`, its `user5`, as index 4);
-57 `collision.flags`, 58 `min.x`, 59 `min.y`, 60 `max.x` and 61 `max.y`, 69
-`sequence.class`, 70 `proxClass` and 71 `order` (pass 17, rule 17); 62
-`collision.fix.x`, read only (pass 19, rule 16, `advance.x += max(0,
-@N.collision.fix.x) + 300m`); 64 `collision.margin` and 65 `marginweight`
-(pass 17, rule 69, `margin = 300m; marginweight = 500`); and 66
-`collision.exclude.glyph`, 67 `exclude.offset.x` and 68 `exclude.offset.y`
+attributes, glyph metrics and process states an instruction reads and sets but
+number none. Their numbers are read off compiled code: the vendored faces'
+`Silf`, against the GDL sources the faces' authors publish beside them, and,
+for what a line is justified by, which none of those faces names, a face of
+this repository's own that the GDL's compiler was run over once, against the
+program beside it
+([README](../../crates/tinker-pdf-shape/tests/graphite_compiled/README.md)).
+Each number is recorded with the rule it was read from, and held by a test
+against the face's code. The slot attributes, each with the compiled rule it
+is read from: 0 `advance.x` (Awami Nastaliq's pass 7, rule 0, `seqWidth =
+@P.advance.x + @P.seqWidth`); 2 `attach.to`, a slot reference (the same rule's
+`AttrSetSlot`, and pass 14, rule 0's `{att.to==0}`); 3 and 4 `attach.at.x` and
+`.y`, set from the point on the glyph attached to, and 8 and 9 `attach.with.x`
+and `.y`, from the point on the slot's own (pass 7, rule 0); 14 `breakweight`
+(Dai Banna SIL's line-break pass); 15 `component.X.reference`, indexed
+(Tagmukay's pass 0); 16 `directionality` (Awami Nastaliq's pass 6, rule 24, `_
+{directionality == 1}`); 17 `insert` (pass 7, rule 0: cleared on the slot it
+attaches, `{insert=1}` on the one after); 19 `position.y`, read only (pass 12,
+rule 22, `{position.y + bb.top > SHORTFINAL2}`); 20 and 21 `shift.x` and `.y`
+(pass 17, rule 17, `shift { x = 300m; y = 350m; }`); 25 to 44,
+`justify.X.stretch`, `shrink`, `step`, `weight` and `width`, five a level, the
+levels 0 to 3 in order (the compiled face's justification pass, which reads
+each at each level); 55 `userX`, indexed by X − 1 (pass 7, rule 0 sets
+`seqWidth`, its `user5`, as index 4); 57 `collision.flags`, 58 `min.x`, 59
+`min.y`, 60 `max.x` and 61 `max.y`, 69 `sequence.class`, 70 `proxClass` and 71
+`order` (pass 17, rule 17); 62 `collision.fix.x`, read only (pass 19, rule 16,
+`advance.x += max(0, @N.collision.fix.x) + 300m`); 64 `collision.margin` and
+65 `marginweight` (pass 17, rule 69, `margin = 300m; marginweight = 500`); and
+66 `collision.exclude.glyph`, 67 `exclude.offset.x` and 68 `exclude.offset.y`
 (pass 9, rule 73). The one glyph metric any of their code reads is 2,
-`bb.top`, in that pass 12 rule. An attribute or metric no vendored code
-reveals is refused by name, which is how the GDL's own constraint example
-`_ {bb.height > 1000m}` (4.1.3) is held: no vendored face numbers
-`bb.height`, so a block naming any metric but `bb.top` fails its check, and
-the comparison the example makes is run through `bb.top`.
+`bb.top`, in that pass 12 rule. The one process state is 1, `JustifyMode`,
+which the compiled face's passes test against 0, `JMODE_NORMAL`, and 2,
+`JMODE_JUSTIFY`; `JustifyLevel` "should not be used", the GDL says. An
+attribute, metric or state no compiled code reveals is refused by name, which
+is how the GDL's own constraint example `_ {bb.height > 1000m}` (4.1.3) is
+held: no vendored face numbers `bb.height`, so a block naming any metric but
+`bb.top` fails its check, and the comparison the example makes is run through
+`bb.top`.
 
 **Passes running.** Passes run in the description's order over the whole
 run, each over the stream the last left; a reversed pass runs over the stream
 turned end to end, which is turned back after it. The substitution stage is
 the line-break and substitution passes, from the first to the first
-justification pass; the justification passes run when layout's justify call
-asks for them (*Justification*), and the positioning passes after. A pass
-constraint that is false skips the pass, and so does one refused, by its
-check or as it runs. A rule's blocks are checked the first time its pass asks
-for them in a run, and kept for the rest of the pass. At each scan position
-the first candidate whose constraint holds for every slot of its match fires;
-a candidate whose constraint or action fails its check never fires, and the
-next is tried. The fired action leaves a slot pointer where its `Next`s put
-it, and the scan position becomes that pointer plus the returned offset,
-held between the stream's start and end; an action refused as it runs is
-named, what it did stands, and the position advances by one. Where no rule
-fires the position advances by one. The GDL's safety net: once `maxRuleLoop`
-rules have fired without the position passing the furthest it has reached,
-it is advanced past it before another rule is tried; and a position may move
-back no further than `maxBackup` slots behind that furthest, past which it is
-left where it stood when the rule fired, the GDL's "the stream position will
-not be set before the consonant, but will be left before the vowel". A positioning pass may
+justification pass; the justification passes run for a line that is being
+justified and for no other (*Justification*), and the positioning passes
+after. A run is shaped with `JustifyMode` at `JMODE_NORMAL`. A pass constraint
+that is false skips the pass, and so does one refused, by its check or as it
+runs. A rule's blocks are checked the first time its pass asks for them in a
+run, and kept for the rest of the pass. At each scan position the first
+candidate whose constraint holds for every slot of its match fires; a
+candidate whose constraint or action fails its check never fires, and the next
+is tried. The fired action leaves a slot pointer where its `Next`s put it, and
+the scan position becomes that pointer plus the returned offset, held between
+the stream's start and end; an action refused as it runs is named, what it did
+stands, and the position advances by one. Where no rule fires the position
+advances by one. The GDL's safety net: once `maxRuleLoop` rules have fired
+without the position passing the furthest it has reached, it is advanced past
+it before another rule is tried; and a position may move back no further than
+`maxBackup` slots behind that furthest, past which it is left where it stood
+when the rule fired, the GDL's "the stream position will not be set before the
+consonant, but will be left before the vowel". A positioning pass may
 substitute one glyph for one (`PutGlyph`, `PutSubs`) and copy a slot onto
 itself (`CopyNext`, `PutCopy` of the current slot); an action of one that
 would insert, delete or reorder a slot is refused by name, the GDL's "only do
@@ -2903,14 +2920,18 @@ against `Limits::max_collision_work`, past which the slots not yet fixed or
 kerned keep their places, and that is named; the rest of the work is linear in
 the run.
 
-**Justification.** A description's levels name, for each, the glyph
-attributes of its stretch, shrink, step and weight; layout's justify call
-(FT-07e) hands a run the slack its line wants, which is spread over the
-slots of the first level that can take it, by weight, within each slot's
-stretch or shrink and in its steps, into each slot's `justify.width`; the
-justification passes then run, and the positioning passes after them. A
-description with no levels takes the GDL's level 0: white space stretched to
-100 times its width and shrunk to 75 %.
+**Justification.** A description's level records name, for each level, the
+glyph attributes of its stretch, shrink, step and weight. A stretch is 32
+bits, "stretched to 10 times its natural width" being more units than a
+`SHORT` holds: the attribute the record names is its low word, and its high
+word stands half-way from there to the level's shrink, the compiler writing
+the stretches of the levels a program names, then their high words in the same
+order, then the shrinks — read off the compiled face, as no document says it;
+where the two attributes leave no room for one the stretch is the one word.
+The justify call hands a run the slack its line wants, the justification
+routine gives it out over the slots as each one's `justify.width`, and the
+justification passes then run, and the positioning passes after them:
+*Graphite's levels*, under *Justification* below.
 
 **The output.** Each slot's glyph, a pseudo-glyph's real one, its cluster,
 advance and offset; the run's warnings, each once (ruling 10).
@@ -2943,9 +2964,11 @@ cannot be read, or holds no description, leaves the run as its `cmap` and
 
 **The examples each mechanism is held to.** Every example is transcribed as
 table bytes the test assembles — the GDL rules hand-compiled into the
-tables, machines and code the GTF lays out — because no Graphite compiler is
-on this machine and no outside tool makes an input. Where the source's
-example is a rule, the test states the rule beside the bytes.
+tables, machines and code the GTF lays out — so that each rests on the
+published tables and on nothing a tool decided; the one face a compiler wrote
+is read for the numbers its code goes by, and shaped for what its program says
+of it. Where the source's example is a rule, the test states the rule beside
+the bytes.
 
 | Mechanism | Examples | Count | Step |
 | --- | --- | ---: | --- |
@@ -2981,6 +3004,11 @@ make a modified one — each with its upstream licence:
 H-64's person writes the expected glyphs and positions in the case format
 FT-09.1 sets for every person-written expectation, the first of the formats
 the person-written rows land, and FT-07d.17 reads them through it.
+
+A fourth, `tests/graphite_compiled/justify.ttf`, is a test's and not vendored:
+nine boxes of this repository's own and a program that names every
+justification attribute and tests the mode, compiled once. Its README says
+what is read off it and `THIRDPARTY.md` what wrote it.
 
 ### Graphite milestones
 
@@ -3032,8 +3060,14 @@ the person-written rows land, and FT-07d.17 reads them through it.
     `a_book_in_a_graphite_face_is_shaped_and_measured_as_drawn`, in the
     default and `bundled-fonts` builds.
 12. **Justification** (FT-07d.13): `graphite/justify.rs`. Exit:
-    `a_line_is_justified_by_its_faces_levels`; `epub_shaped.rs`'s
-    `a_justified_line_in_a_graphite_face_takes_its_levels`.
+    `a_line_is_justified_by_its_faces_levels`,
+    `the_compiled_faces_code_numbers_what_a_line_is_justified_by`,
+    `a_line_of_several_runs_is_justified_as_one_run`; the layout crate's
+    `tests/shaper.rs`'s `a_lines_elastic_runs_share_it`; `epub_shaped.rs`'s
+    `a_justified_line_in_a_graphite_face_takes_its_levels` and
+    `a_graphite_run_takes_the_place_of_its_own_spaces_alone`, in the default
+    and `bundled-fonts` builds; `fingerprints.rs`'s
+    `graphite_justification_is_stable_across_targets`.
 13. **The fuzzer** (FT-07d.14). Exit:
     `every_graphite_fuzz_seed_shapes_without_panicking`; `cargo xtask check`.
 14. **The fingerprint** (FT-07d.15). Exit: `fingerprints.rs`'s
@@ -3052,8 +3086,10 @@ the person-written rows land, and FT-07d.17 reads them through it.
 
 | Risk | Mitigation |
 |---|---|
-| The specification numbers no slot attribute and no glyph metric, and a number read wrong moves the wrong thing silently | Each number is read off a vendored face's compiled code against its published source and held by a test against that code; an attribute no vendored code reveals is refused by name rather than guessed; H-64's fixtures run the faces whole |
+| The specification numbers no slot attribute, glyph metric or process state, and a number read wrong moves the wrong thing silently | Each number is read off compiled code against the source it was compiled from — a vendored face's, or this repository's own face's for justification — and held by a test against that code; an attribute no compiled code reveals is refused by name rather than guessed; H-64's fixtures run the faces whole |
 | The two GTF editions disagree (the octabox diagonals' order, a lookup class's search range, `PushFeat`'s operands, the stack machine's opcode range) and `pseudosOffset` names a field the text does not | Each disagreement is settled in *Graphite design* by the vendored faces' bytes, and a test holds the reading to them |
+| The GDL leaves the justification routine to the application, so a face tuned to another gives a line's width to other glyphs | The routine is stated whole in *Graphite's levels*, stays inside every limit the face states, and comes to the width asked for wherever the face's glyphs allow |
+| A face's passes make another width of a line than its slots were given | What a justified run gained is measured from its glyphs; one that gained more than was asked, or lost it, is left as it was shaped |
 | Collision avoidance's search is described by its costs, not by its steps, so a face tuned to another search can come out units apart | The search is integer and deterministic, inside every limit the GDL states; H-64's fixtures for Awami Nastaliq are what hold its positions |
 | A Graphite-first face carries a stub `GPOS` for another script, as Awami Nastaliq does | The precedence asks whether the run's script has a lookup to take, not whether a table is present, so its Urdu takes its passes; a run whose script the OpenType tables cover keeps today's path |
 | A hostile description: offsets anywhere, counts that lie, a machine that never jams, code that loops or divides by zero, attachment cycles | Every read through `read::Bytes`; every count bounded (*Ceilings*); code checked before it runs; the `shape` fuzz target drives each table directly and through the sfnt directory (FT-07d.14) |
@@ -3063,14 +3099,16 @@ the person-written rows land, and FT-07d.17 reads them through it.
 
 ## Justification
 
-A justified line today takes all of its slack in its spaces
-(`crates/tinker-pdf-layout/src/flow.rs`, the alignment pass of a line). Two
-more ways to fill a line are written down, and this section designs both: a
+A justified line takes its slack in its spaces
+(`crates/tinker-pdf-layout/src/flow.rs`, the alignment pass of a line). Three
+more ways to fill a line are written down, and this section designs them: a
 face's own justification suggestions, which ISO/IEC 14496-22 stores in its
 `JSTF` table — lookups to enable or disable, and lookups whose values are a
-maximum adjustment — and **kashida**, the elongation of the join between two
+maximum adjustment; **kashida**, the elongation of the join between two
 letters of a cursive script, written here as extender glyphs inserted at the
-join. CSS Text 3's `text-justify` says which of them a line may use.
+join; and the justification levels of a **Graphite** face, which say of each
+glyph how much of a line it can take. CSS Text 3's `text-justify` says which
+of them a line may use.
 
 The `JSTF` rules below are transcribed from the table's definition as
 OpenType 1.9.1 publishes it (Microsoft's `JSTF` chapter), the text
@@ -3080,7 +3118,9 @@ sources on Arabic justification — W3C's *Text Layout Requirements for the
 Arabic Script*, §7.2.5, and Elyaakoubi and Lazrek, "Justify Just or Just
 Justify", *Journal of Electronic Publishing* 13(1), 2010, which states the
 calligraphic rules of Benatia, Elyaakoubi and Lazrek, "Arabic text
-justification", *TUGboat* 27(2), 2006.
+justification", *TUGboat* 27(2), 2006. Graphite's levels are the Graphite
+Description Language's, §6.5 of its manual (the *GDL*, under *Graphite
+shaping*).
 
 ### Scope
 
@@ -3097,6 +3137,9 @@ justification", *TUGboat* 27(2), 2006.
 - **The shaper's justify call** (FT-07e.3, FT-07e.4): a shaped run and a
   width to gain, in integer font units, in; the run with the width taken by
   `JSTF`'s priorities and then by kashida, and how much was taken, out.
+- **Graphite's levels** (FT-07d.13): the same call for a run shaped through
+  Graphite passes, the width given out over its glyphs as its face's levels
+  say and turned into glyphs and advances by its passes.
 - **The layout seam** (FT-07e.6): a justified line offers its runs their
   share of its slack through `metrics::Shaper`, records what each run's
   shaper took on its `TextRun`, and spreads the rest over the spaces as
@@ -3112,16 +3155,20 @@ justification", *TUGboat* 27(2), 2006.
 - **Shrinkage in line breaking.** A line is broken at its natural widths,
   first fit, as today, and justification only ever *adds* to a line: layout
   never asks for less than the natural width, so `JSTF`'s shrinkage lists and
-  shrinkage `JstfMax` are read and applied by the justify call when it is
-  asked for a negative width, and no line asks for one. A breaker that let a
-  line hold more text by shrinking it would measure every candidate line
-  twice, and §6.4.1 makes negative space the user agent's option, not a
-  requirement.
+  shrinkage `JstfMax`, and what a Graphite face says its glyphs can shrink by,
+  are read and applied by the justify call when it is asked for a negative
+  width, and no line asks for one. A breaker that let a line hold more text by
+  shrinking it would measure every candidate line twice, and §6.4.1 makes
+  negative space the user agent's option, not a requirement.
 - **Spacing between the letters of scripts that do not join.**
   `inter-character`'s own method for Latin, CJK or Thai text — the slack
   spread between every pair of typographic character units — is not built
   here; such a run under `inter-character` is justified over its spaces and
-  counted (*What `text-justify` asks*, below).
+  counted (*What `text-justify` asks*, below), unless its face states Graphite
+  justification levels, which say of any glyph what it can take.
+- **Graphite's measuring mode.** The GDL's `JMODE_MEASURE` lets an application
+  measure text before it breaks its lines; a line here is broken at the widths
+  its runs are shaped to, and no pass is run in that mode.
 - **Calligraphic elongation.** Curvilinear kashida, stretched letter
   variants (`jalt`), swashes and compressed ligatures are not chosen; an
   elongation is extender glyphs on the baseline. A run whose joins `curs`
@@ -3151,7 +3198,7 @@ no kashida.
 | `auto` | the slack over the line's spaces, in every script, a joining one's too — H-143's ruling (ruling 23) |
 | `inter-word` | the same: word separators only, §6.4's own description |
 | `none` | no justification opportunity: the run's spaces take nothing, and a line none of whose runs offers one is set at its start, as §6.4.3 sets a line that cannot be stretched under `text-align-last: auto` |
-| `inter-character`, `distribute` | in a run that joins, the run's share of the slack is offered to its shaper's justify call — `JSTF`'s priorities, then kashida, §6.4.4's "cursive elongation" — and what the call does not take goes to the spaces; in any other run, the spaces |
+| `inter-character`, `distribute` | in a run that joins, the run's share of the slack is offered to its shaper's justify call — `JSTF`'s priorities, then kashida, §6.4.4's "cursive elongation" — and what the call does not take goes to the spaces; in a run whose face states Graphite justification levels, the run's part of the slack goes to its glyphs, its spaces among them, as those levels say; in any other run, the spaces |
 
 **The value that selects kashida and `JSTF` is `inter-character`.** §6.4.4
 forbids gaps between the joined letters of a cursive script and lets a user
@@ -3161,17 +3208,21 @@ run of such typographic letter units into some form of cursive elongation";
 and `inter-word` puts none there. H-143 keeps `auto` on the spaces, so a book
 asks for elongation by naming `inter-character`. A run "joins" as the
 Arabic shaper decides it does (`arabic::joins`): it holds a letter whose
-joining type joins.
+joining type joins. It selects a Graphite face's levels as well, whatever the
+script: they state how much each glyph can be widened, a letter as well as a
+space, which is a justification opportunity at every typographic character
+unit its face gives one.
 
 **What is counted.** The parser reads all five keywords into a
 `TextJustify` of four values, `distribute` as `inter-character`, and a word
 the grammar does not have is refused by value as every keyword property's
-is. A run under `inter-character` that joins is elongated (*The painter*,
-below); one that does not is justified over its spaces, and the facade
-counts `text-justify` against each element that draws such text in a
-justified block — text that holds something other than white space and
-nothing that joins — at paint time where a run's text is known, as it counts
-`font-kerning` against the standard 14: that is the half of
+is. A run under `inter-character` that joins is elongated, and one set in a
+face that states levels takes its slack by them (*The painter*, below); any
+other is justified over its spaces, and the facade counts `text-justify`
+against each element that draws such text in a justified block — text that
+holds something other than white space, and nothing that joins or stands in a
+face that states levels — at paint time where a run's text is known, as it
+counts `font-kerning` against the standard 14: that is the half of
 `inter-character` this build does not build.
 
 #### `JSTF`, read (FT-07e.2)
@@ -3220,8 +3271,10 @@ extend; it returns the justified run and the units it took, never more than
    skips to kashida. The script's tag is the one its `GSUB` resolves to, its
    `GPOS`'s where the face has no `GSUB`, and where it has neither, the first
    of the script's tags the `JSTF` holds; the language is the one
-   `Shaper::with_language` names. A run shaped through Graphite passes, and
-   one upright in a column, comes back as it was asked about.
+   `Shaper::with_language` names. A run shaped through Graphite passes is
+   justified by its face's levels instead of any of what follows (*Graphite's
+   levels*, below), and one upright in a column comes back as it was asked
+   about.
 2. **Each priority stands alone**, the chapter says, "its suggestions are
    not added to the previous levels", and a suggestion that modifies a lookup
    already applied is applied "to an unmodified version of the glyph string".
@@ -3337,24 +3390,108 @@ naming it and the cluster it would have carried
 (`Warning::KashidaBudgetExceeded`). A join `curs` made is read off the run
 as shaped, which keeps the pairs of glyphs a cursive attachment joined.
 
+#### Graphite's levels (FT-07d.13)
+
+A Graphite face says of each glyph how much of a justified line it can take
+(GDL 6.5.4): its `justify.stretch` and `justify.shrink`, the most it can be
+widened and narrowed by; its `justify.step`, what a change of its width is a
+multiple of, positive where it is widened and negative where it is narrowed;
+and its `justify.weight`, its part against its neighbours', 1 to 255. It says
+so at up to four levels, and a rule of its substitution passes may set any of
+the four on a slot, as the GDL's own takes the stretch from the white space at
+a line's end.
+
+**The run is passed again** (`graphite::justify_run`). Its stream is made anew
+and its substitution passes run with `JustifyMode` at `JMODE_JUSTIFY`, which
+is how a face makes a ligature only on a line that is not justified. The
+routine below gives slots their parts of the width as `justify.width`; the
+justification passes turn parts into other glyphs or more of them, and the
+positioning passes into advances. The run they leave is the answer where it is
+wider, or narrower, as was asked and by no more than the width, and what it
+took is measured from its glyphs. A rule that drops some of what its slot was
+given leaves the line that much short, which the GDL leaves to the face; a run
+that gained more than was asked, or the other way, comes back as it was
+shaped. A slot a justification pass inserts is marked inserted, as an extender
+is, and carries the characters its rule associates it with.
+
+**Which level.** Levels 1, 2 and 3 are tried in that order, "where in general
+the higher level represents the more extreme or invasive approach", and then
+0, the "emergency level", those the description has a record for. The first
+whose slots can take the whole width is the one used; with none, the one whose
+slots take the most, the earlier on a tie.
+
+**How a level gives the width out.** The GDL leaves the routine to the
+application, so that it "may differ somewhat in its exact effects from one
+application to another"; this is the one here, in whole font units. A slot
+that stands for text of the range asked about, with a stretch and a weight
+above 0, is due its part, by weight, of what is left once every slot that can
+take less than its part is full. A slot with a step takes the whole steps in
+its part, and the slots with none share what is left, to the unit. What those
+have no room for the slots with a step take in further steps, the one furthest
+below its part first, one step each and then as many as are wanted, and each
+only where it fits. So a level gives no more than the width, and all of it
+wherever a slot without a step can take up the rounding. Slots alike in all of
+this are taken in logical order. A negative width is given out in the same way
+over the shrinks and the negative steps.
+
+**A description with no level** has the white-space justification the GDL
+gives every face at level 0: each slot that stands for white space alone can
+be widened to 100 times its advance or narrowed to three quarters of it, all
+weighing alike, those at the range's end left out as "not part of the line's
+visible width"; and what the passes leave of a slot's part is added to its
+advance.
+
+**A line of several runs is justified as one would be**: each run left to
+itself would choose its own level and give its own part out over its own
+glyphs, and a line set in two styles would be uneven. `Shaper::stretches`
+answers what each glyph of a run can take at each of its face's levels;
+`graphite::share_line` shares a width over the glyphs of several runs by the
+routine above, at one level for them all, and answers that level's rank — its
+place in the order its face's own levels are tried, so that a face that states
+level 0 alone shares a line at it with the first level of a face that states
+three — and each run's part; and `Shaper::justify_at` justifies a run at the
+level of that rank and at no other. A run rounds to its own steps.
+`Shaper::states_justification` says which runs have levels.
+
+The routine orders a run's slots and goes over them, a fixed number of times
+at each level, and every run of the passes is held to the budgets shaping is
+(*Ceilings*).
+
 #### The layout seam (FT-07e.6)
 
-`metrics::Shaper` gains `justify(text, font, rtl, context, width)`, the
-width in points, answering the points the provider's shaper took — at most
-`width` and never negative — and, by default, zero: a provider that does not
-justify declines, and its lines are justified over their spaces exactly as
-before. A justified line (`text-align: justify`, not its last line, not a
-line ended by a preserved newline) with slack:
+`metrics::Shaper` asks three things of a provider for a justified line, each
+with a default that declines, so that the lines of a provider that does not
+justify are justified over their spaces:
+
+- `justify(text, font, rtl, context, offer)` answers the points the provider's
+  shaper took by changing a run's glyphs, at most `offer.slack` and never
+  negative. An `Offer` is the slack the line has left and the run's `Share` of
+  it: what the run's elastic glyphs are due, and the level the line is
+  justified at.
+- `elastic(run)` answers the parts of a run's text whose glyphs are
+  **elastic**: they state how much of a line each can take, a space and a
+  letter alike, as a Graphite face's levels do.
+- `share(runs, width)` answers what each of several runs with elastic glyphs
+  is due of a width, as a `Share`.
+
+A justified line (`text-align: justify`, not its last line, not a line ended
+by a preserved newline) with slack (`Builder::offer_slack`):
 
 1. offers its runs whose `text-justify` is `inter-character`, and which the
    shaper measured, the slack still left, **from the line's logical end
-   toward its start**, each in the context it was measured in;
-2. adds what a run took to its width and records the offer and the take on
-   the run (`TextRun::justify`), so that the painter asks the same question
-   and gets the same answer;
-3. spreads the rest over the spaces of the runs whose `text-justify` is not
-   `none`, as `extra_per_space` does today; with none, sets the line at its
-   start.
+   toward its start**, each in the context it was measured in: what lengthens
+   a run where it joins may take all of it;
+2. gives the elastic glyphs of those runs what the spaces among them would
+   have taken of what is left, and all of it where the line has no other
+   space, each run its share. A Graphite run's glyphs so take the place of its
+   own spaces and of no others', and a line it shares with runs in other faces
+   is as even as one justified by its spaces;
+3. adds what a run took to its width and records the offer and the take on the
+   run (`TextRun::justified`), so that the painter asks the same question and
+   gets the same answer;
+4. spreads the rest over the spaces of the runs whose `text-justify` is not
+   `none`, what the elastic glyphs left of their part over the spaces they
+   took the place of; with no space, sets the line at its start.
 
 `flow.rs` asks for the shaper in its one place and keeps to it, so a run is
 measured, justified and drawn by one path (`tests/shaper.rs`'s
@@ -3365,25 +3502,34 @@ panics still justifies). The layout crate gains no dependency edge.
 
 `BookMetrics` answers the call through `tinker-pdf-shape`
 (`paint::elongations`): each of the run's segments in a face of the book's
-own, from the run's logical end, is shaped as `BookMetrics::shape_in` shapes
-it — alone, or with the run's near context where it has one — and each of
-its bidi runs that joins is offered what the runs after it left. The width
-in points is the face's units `width × units_per_em ÷ size`, rounded toward
-zero, so that what the call takes never comes back as more than the line
-offered — a width a millionth of a unit short of a whole number is that
-number, so a width made of units comes back as them — the call justifies
-the segment's own glyphs (`Shaper::justify_within`), and what it took comes
-back as `units × size ÷ units_per_em`, each one multiply and one divide, as
-every advance of the segment is scaled. A segment in one of the standard 14
-takes nothing. The painter shapes a justified run and calls the same
-justify with the offer layout recorded, in the same context, so the glyphs
-it draws are the glyphs layout measured; a slice cut at its spaces for its
-`word-spacing` places each piece from that one shaping, the pieces beside it
-its context. A run cut at its line's levels (`paint::split_at_levels`) is
-measured justified, each piece taking the width of the glyphs its clusters
-hold — the extenders inserted in it and what `JSTF` added to them — and a
-piece that gained is justified by its gain where it is drawn, in the
-context of the pieces beside it.
+own is shaped as `BookMetrics::shape_in` shapes it — alone, or with the run's
+near context where it has one — and each of its bidi runs that joins, from the
+run's logical end, is offered what the runs after it left. The width in points
+is the face's units `width × units_per_em ÷ size`, rounded toward zero, so
+that what the call takes never comes back as more than the line offered — a
+width a millionth of a unit short of a whole number is that number, so a width
+made of units comes back as them — the call justifies the segment's own glyphs
+(`Shaper::justify_within`), and what it took comes back as `units × size ÷
+units_per_em`, each one multiply and one divide, as every advance of the
+segment is scaled. A segment in one of the standard 14 takes nothing.
+
+The bidi runs whose faces state levels are the run's elastic parts, and are
+offered its share, at the share's level (`Shaper::justify_at`): one alone all
+of it, and several each its part by `graphite::share_line`, then, from the
+last, the units their rounding to their own faces left. `BookMetrics::share`
+shares a line over its runs by the same call. Runs in several faces and sizes
+are shared in one unit, what each glyph can take scaled from its face's units
+to 2³² parts of a point.
+
+The painter shapes a justified run and calls the same justify with the offer
+layout recorded, in the same context, so the glyphs it draws are the glyphs
+layout measured; a slice cut at its spaces for its `word-spacing` places each
+piece from that one shaping, the pieces beside it its context. A run cut at
+its line's levels (`paint::split_at_levels`) is measured justified, each piece
+taking the width of the glyphs its clusters hold — the extenders inserted in
+it and what `JSTF` or its face's levels added to them — and a piece that
+gained is justified by its gain where it is drawn, at the level the run was,
+in the context of the pieces beside it.
 
 **An inserted glyph stays out of the text.** `PageBuilder::glyphs` and
 `PageBuilder::glyph_run` record a glyph's `/ToUnicode` text by the first
@@ -3395,20 +3541,21 @@ as. So each stretch of inserted glyphs is drawn inside a span whose
 `/ActualText` is empty — `/Span <</ActualText ()>> BDC … EMC` (14.9.4),
 through the writer that draws a dotted circle the shaper inserts
 (`shaping::draw`) — and a reader reads nothing where an extender is drawn,
-whatever its `/ToUnicode` says. The span is the extenders' and not the
-run's: a reader reads a span as one unit of its line, where its first glyph
-is drawn, so a run that stated its whole text would move that text within a
-line of several runs. The cluster an inserted glyph carries is its letter's,
-so the run's glyph-to-text correspondence is unchanged.
+whatever its `/ToUnicode` says. What a Graphite face's justification passes
+insert is written so too. The span is the inserted glyphs' and not the run's:
+a reader reads a span as one unit of its line, where its first glyph is drawn,
+so a run that stated its whole text would move that text within a line of
+several runs. The cluster an inserted glyph carries is its letter's, so the
+run's glyph-to-text correspondence is unchanged.
 
 #### The price of the default (FT-07e.8, H-143)
 
 H-143 rules that `auto` is justified over its spaces. FT-07e.8a measures what
 the other answer would cost with **the `auto-elongation` cargo feature** of
 `tinker-pdf-layout`, forwarded by the facade and off by default: with it on,
-`auto` on a run that joins is set as `inter-character` is — the line offers
-the run its slack (`flow.rs`'s `offers_its_glyphs`), and the provider
-elongates it where it joins (`tests/shaper.rs`'s
+`auto` is set as `inter-character` is on a run that joins or whose face states
+levels — the line offers the run its slack (`flow.rs`'s `offers_its_glyphs`),
+and the provider elongates it where it joins (`tests/shaper.rs`'s
 `auto_is_offered_to_its_shaper_only_under_auto_elongation`). The feature
 changes nothing else, and no build the repository ships turns it on.
 
@@ -3499,7 +3646,9 @@ lookups run under the run's `Limits` like any lookup; insertions under
 changes nothing. The `shape_text` fuzz target justifies every run it shapes,
 extending and shrinking it and extending it within the first half of its
 text, and holds what the call takes to the width's sign and size and the run
-it gives back to every property of a shaped run.
+it gives back to every property of a shaped run; the `shape` target justifies
+the runs it takes through a Graphite description, and shares a line over what
+their halves can take.
 
 ### Milestones
 

@@ -31,7 +31,7 @@
 //!
 //! # What the corpora are
 //!
-//! Eight, because there are eight things to pin. The shaping one drives the
+//! Nine, because there are nine things to pin. The shaping one drives the
 //! committed text-rendering-tests faces through [`Shaper::shape_text`], the
 //! entry point a consumer calls, and Hangul syllables through a face built
 //! here that covers their jamo and not them, and folds in every field of
@@ -60,9 +60,14 @@
 //! runs through a Latin face under a `JSTF` and an Arabic face kashida
 //! elongates (`Shaper::justify`) to a list of widths, and folds in each
 //! width, what the call took, by which priority and how many glyphs it
-//! inserted, and the same (FT-07e.4).
+//! inserted, and the same (FT-07e.4). The Graphite justification one does
+//! that to runs of faces justified by the levels their glyphs state — the
+//! face `graphite_compiled` holds and one built here, which inserts and kerns
+//! at three levels — and to runs of one that states none, and folds in what
+//! each run's glyphs can take beside them (FT-07d.13).
 //!
-//! The first two, the AAT sections and the vendored Graphite faces are
+//! The first two, the AAT sections, the vendored Graphite faces and the
+//! compiled one are
 //! `include_str!`/`include_bytes!` rather than read from disk, and the jamo
 //! face, the vertical faces, the AAT one, the synthetic Graphite ones, the
 //! variable ones and the justified ones are built here byte by byte (the jamo
@@ -2028,36 +2033,158 @@ fn justified_cases() -> Vec<JustifiedCase> {
 /// were inserted.
 fn justified() -> (String, usize, usize, usize) {
     let mut digest = Digest::new();
-    let (mut glyphs, mut inserted, mut prioritised) = (0usize, 0usize, 0usize);
-    for (bytes, texts, widths) in justified_cases() {
-        let face = Sfnt::parse(&bytes).expect("a face built here is a valid sfnt");
-        digest.bytes(&face.units_per_em.to_be_bytes());
+    let mut all = Took::default();
+    for case in justified_cases() {
+        fold_justified(&mut digest, &case, &mut all);
+    }
+    (digest.finish(), all.glyphs, all.inserted, all.prioritised)
+}
+
+/// What the justify calls of a corpus made of its runs.
+#[derive(Default)]
+struct Took {
+    /// The glyphs of the runs they answered with.
+    glyphs: usize,
+    /// The glyphs they inserted.
+    inserted: usize,
+    /// The runs a `JSTF` priority took width in.
+    prioritised: usize,
+    /// The runs any width was taken in.
+    widened: usize,
+}
+
+/// Folds into `digest` every run of every text of `case`, shaped through its
+/// face and justified to each of its widths, and counts them in `all`.
+fn fold_justified(digest: &mut Digest, (bytes, texts, widths): &JustifiedCase, all: &mut Took) {
+    let face = Sfnt::parse(bytes).expect("a face of the corpus is a valid sfnt");
+    digest.bytes(&face.units_per_em.to_be_bytes());
+    let shaper = Shaper::new(&face);
+    for text in *texts {
+        let paragraph = Paragraph::new(text, BaseDirection::Auto);
+        for run in itemize(text, &paragraph) {
+            let shaped = shaper.shape(text, &run);
+            for width in *widths {
+                let justified = shaper.justify(text, &run, &shaped, *width);
+                digest.bytes(text.as_bytes());
+                digest.i32(*width);
+                digest.i32(justified.taken());
+                match justified.priority() {
+                    Some(priority) => {
+                        digest.byte(1);
+                        digest.bytes(&len32(priority).to_be_bytes());
+                        all.prioritised += 1;
+                    }
+                    None => digest.byte(0),
+                }
+                digest.bytes(&len32(justified.inserted()).to_be_bytes());
+                all.inserted += justified.inserted();
+                all.widened += usize::from(justified.taken() != 0);
+                all.glyphs += fold_run(digest, &face, justified.run()).0;
+            }
+        }
+    }
+}
+
+// --- the Graphite justification corpus (FT-07d.13) ---------------------------
+
+/// The face the Graphite description language's compiler compiled from this
+/// repository's own `justify.gdl` (`graphite_compiled`).
+const COMPILED: &[u8] = include_bytes!("graphite_compiled/justify.ttf");
+
+/// The Graphite justification corpus: [`COMPILED`], whose ligature is undone
+/// for the width it is narrower by; a face of three levels, whose letters `b`
+/// and alef take kashidas at level 0, the others kerning at 1 and 2, by
+/// unlike weights and some in steps, and whose space takes the rest; and a
+/// face that states no level, justified by its white space; each text
+/// justified to every width listed, shrinking and extending.
+fn graphite_justified_cases() -> Vec<JustifiedCase> {
+    use graphite_face::{
+        compile, insert_by_width, justifying_face, kern_by_width, LineGlyph, LinePasses, Stated,
+    };
+    let by = |stretch: i32, shrink: i16, step: i16, weight: i16| Stated {
+        stretch,
+        shrink,
+        step,
+        weight,
+    };
+    let glyphs = [
+        LineGlyph::of(' ', 250).states(0, by(250 * 9_000, 62, 0, 10)),
+        LineGlyph::of('a', 500)
+            .states(0, by(40, 30, 0, 0))
+            .states(1, by(120, 0, 0, 0))
+            .states(2, by(400, 0, 0, 2)),
+        LineGlyph::of('b', 510)
+            .states(0, by(500, 90, 100, 3))
+            .states(2, by(170, 0, 17, 0)),
+        LineGlyph::of('c', 480)
+            .states(0, by(60, 48, -16, 0))
+            .states(1, by(90, 0, 0, 4))
+            .states(2, by(300, 0, 0, 4)),
+        LineGlyph::unmapped(100),
+        LineGlyph::of('\u{627}', 400).states(0, by(800, 0, 100, 0)),
+    ];
+    let levels = justifying_face(
+        &glyphs,
+        3,
+        LinePasses {
+            justification: vec![compile(&[insert_by_width(&[3, 6], 0, 100)], 7, 30, 5)],
+            positioning: vec![
+                compile(&[kern_by_width(&[1, 2, 3, 4], 0)], 7, 5, 0),
+                compile(&[kern_by_width(&[2, 4], 1)], 7, 5, 0),
+                compile(&[kern_by_width(&[2, 3, 4], 2)], 7, 5, 0),
+            ],
+            ..LinePasses::default()
+        },
+        &[vec![5]],
+    );
+    let plain = justifying_face(
+        &[LineGlyph::of(' ', 250), LineGlyph::of('a', 500)],
+        0,
+        LinePasses::default(),
+        &[vec![0]],
+    );
+    vec![
+        (
+            COMPILED.to_vec(),
+            &["ae ae", "a a", "e e", "nop q", "\u{E6}a"],
+            &[-100, -31, 100, 150, 299, 300, 1_000, 1_800, 2_000_000],
+        ),
+        (
+            levels.build(),
+            &["a b c", "abc cba", "acac", "b", "\u{627}\u{627} \u{627}"],
+            &[-300, -100, -45, 60, 200, 333, 700, 1_501, 40_000],
+        ),
+        (
+            plain.build(),
+            &["a a", " a  a a ", "a"],
+            &[-100, -7, 100, 1_001, 100_000],
+        ),
+    ]
+}
+
+/// The Graphite justification fingerprint and what its corpus made: every
+/// run of [`graphite_justified_cases`] as [`fold_justified`] folds it, and
+/// after a face's runs what the glyphs of each can take.
+fn graphite_justified() -> (String, usize, usize, usize) {
+    let mut digest = Digest::new();
+    let mut all = Took::default();
+    for case in graphite_justified_cases() {
+        fold_justified(&mut digest, &case, &mut all);
+        let (bytes, texts, _) = &case;
+        let face = Sfnt::parse(bytes).expect("a face of the corpus is a valid sfnt");
         let shaper = Shaper::new(&face);
-        for text in texts {
+        for text in *texts {
             let paragraph = Paragraph::new(text, BaseDirection::Auto);
             for run in itemize(text, &paragraph) {
-                let shaped = shaper.shape(text, &run);
-                for width in widths {
-                    let justified = shaper.justify(text, &run, &shaped, *width);
-                    digest.bytes(text.as_bytes());
-                    digest.i32(*width);
-                    digest.i32(justified.taken());
-                    match justified.priority() {
-                        Some(priority) => {
-                            digest.byte(1);
-                            digest.bytes(&len32(priority).to_be_bytes());
-                            prioritised += 1;
-                        }
-                        None => digest.byte(0),
-                    }
-                    digest.bytes(&len32(justified.inserted()).to_be_bytes());
-                    inserted += justified.inserted();
-                    glyphs += fold_run(&mut digest, &face, justified.run()).0;
+                for stretch in shaper.stretches(text, &run, &(0..text.len())) {
+                    digest.byte(stretch.rank);
+                    digest.bytes(&stretch.most.to_be_bytes());
+                    digest.bytes(&stretch.weight.to_be_bytes());
                 }
             }
         }
     }
-    (digest.finish(), glyphs, inserted, prioritised)
+    (digest.finish(), all.glyphs, all.inserted, all.widened)
 }
 
 /// Every `(font, text)` a fixture names.
@@ -2199,6 +2326,15 @@ const VARIED_COLUMNS: &str = "9223e3379a9d6f36";
 /// value it computed.
 const JUSTIFIED: &str = "0ea78472873cc454";
 
+/// The Graphite justification fingerprint (FT-07d.13):
+/// [`graphite_justified`]'s corpus, runs justified by the levels their faces
+/// state, by kashidas, kerning and a ligature undone, and by white space
+/// where a face states none, each to every width its case lists. A run's
+/// output, recorded where Linux and `wasm32-wasip1` agree on it; a move fails
+/// `graphite_justification_is_stable_across_targets` alone, which prints the
+/// value it computed.
+const GRAPHITE_JUSTIFIED: &str = "7f476dd53212337c";
+
 /// The least each corpus may produce before its fingerprint means anything.
 ///
 /// `determinism.rs`'s `least_ink`, transposed: a corpus that shaped nothing
@@ -2246,6 +2382,13 @@ const LEAST_JUSTIFIED_GLYPHS: usize = 2_716;
 const LEAST_JUSTIFIED_INSERTED: usize = 568;
 /// See [`LEAST_JUSTIFIED_GLYPHS`].
 const LEAST_JUSTIFIED_PRIORITIES: usize = 39;
+/// The Graphite justification corpus's floors: the glyphs its justified runs
+/// hold, the kashidas its passes inserted, and the runs that took any width.
+const LEAST_GRAPHITE_JUSTIFIED_GLYPHS: usize = 460;
+/// See [`LEAST_GRAPHITE_JUSTIFIED_GLYPHS`].
+const LEAST_GRAPHITE_JUSTIFIED_INSERTED: usize = 63;
+/// See [`LEAST_GRAPHITE_JUSTIFIED_GLYPHS`].
+const LEAST_GRAPHITE_JUSTIFIED_RUNS: usize = 97;
 
 #[test]
 fn shaping_is_stable_across_targets() {
@@ -2471,6 +2614,46 @@ fn justified_shaping_is_stable_across_targets() {
         "justified shaping moved. If that was deliberate, update this constant \
          in the same commit and say what changed; if two targets disagree, the \
          constant is not the thing to change"
+    );
+}
+
+/// **Graphite justification is stable across targets** (FT-07d.13): the
+/// Graphite justification corpus's runs justified through
+/// [`graphite_justified_cases`]' faces — by the levels their glyphs state,
+/// tried in their order, shared by weight and in steps, and by the white
+/// space of a face that states none — hash to [`GRAPHITE_JUSTIFIED`], after
+/// checking that they justified what they claim: the glyphs, the kashidas
+/// inserted and the runs that took any width, since a routine that stopped
+/// giving any hashes as stably as one that gives it. Justified twice in one
+/// process, it hashes the same. [`GRAPHITE`] and [`JUSTIFIED`] are not moved
+/// by it: a move in either is a finding.
+#[test]
+fn graphite_justification_is_stable_across_targets() {
+    let (fingerprint, glyphs, inserted, widened) = graphite_justified();
+    assert!(
+        glyphs >= LEAST_GRAPHITE_JUSTIFIED_GLYPHS,
+        "the Graphite justification corpus produced {glyphs} glyphs, fewer \
+         than the {LEAST_GRAPHITE_JUSTIFIED_GLYPHS} it is supposed to: it is \
+         measuring less than it claims, and its fingerprint is not evidence \
+         about anything until that is fixed"
+    );
+    assert!(
+        inserted >= LEAST_GRAPHITE_JUSTIFIED_INSERTED && widened >= LEAST_GRAPHITE_JUSTIFIED_RUNS,
+        "the Graphite justification corpus inserted {inserted} kashidas and \
+         took width in {widened} runs, fewer than the \
+         {LEAST_GRAPHITE_JUSTIFIED_INSERTED} and \
+         {LEAST_GRAPHITE_JUSTIFIED_RUNS} its faces' levels take"
+    );
+    assert_eq!(
+        graphite_justified(),
+        (fingerprint.clone(), glyphs, inserted, widened),
+        "justified again"
+    );
+    assert_eq!(
+        fingerprint, GRAPHITE_JUSTIFIED,
+        "Graphite justification moved. If that was deliberate, update this \
+         constant in the same commit and say what changed; if two targets \
+         disagree, the constant is not the thing to change"
     );
 }
 

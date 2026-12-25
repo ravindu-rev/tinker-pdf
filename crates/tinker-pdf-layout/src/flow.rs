@@ -86,7 +86,8 @@ use crate::hyphenate::{self, Dictionary};
 use crate::limits::MAX_EMBEDDING_DEPTH;
 use crate::math::{self, Formula, MathElement, MathNode};
 use crate::metrics::{
-    FirstStrong, FontRequest, Metrics, Neighbour, Shaper, ShapingContext, CONTEXT_BYTES,
+    FirstStrong, FontRequest, LineRun, Metrics, Neighbour, Offer, Shaper, ShapingContext, Share,
+    CONTEXT_BYTES,
 };
 use crate::part::{Band, NotInParts, Part};
 use crate::style::{clamp_size, consume, Consumed};
@@ -7605,34 +7606,127 @@ impl<M: Metrics> Builder<'_, M> {
         self.metrics.shaper()
     }
 
-    /// What a run's shaper takes of `width` points of a justified line's
-    /// slack ([`Shaper::justify`]), asked with the text, face and context the
-    /// run was measured in — soft hyphens dropped, as [`Self::advance_in`]
-    /// drops them — and held to `0..=width`; nothing where the provider does
-    /// not shape.
-    fn justify_in(
-        &self,
-        text: &str,
-        font: &FontRequest<'_>,
-        context: &ShapingContext<'_>,
-        width: f64,
-    ) -> f64 {
-        let visible;
-        let text = if text.contains(SOFT_HYPHEN) {
-            visible = text.replace(SOFT_HYPHEN, "");
-            visible.as_str()
-        } else {
-            text
-        };
+    /// What `run`'s shaper takes of what a justified line offers it
+    /// ([`Shaper::justify`]), held to `0..=offer.slack`; nothing where the
+    /// provider does not shape.
+    fn justify_in(&self, run: &LineRun<'_>, offer: Offer) -> f64 {
         let Some(shaper) = self.shaper() else {
             return 0.0;
         };
-        let taken = shaper.justify(text, font, false, context, width);
+        let taken = shaper.justify(run.text, &run.font, false, &run.context, offer);
         if taken.is_finite() {
-            taken.clamp(0.0, width.max(0.0))
+            taken.clamp(0.0, offer.slack.max(0.0))
         } else {
             0.0
         }
+    }
+
+    /// Offers a justified line's `slack` to `openings`, its runs whose
+    /// `text-justify` offers their glyphs ([`offers_its_glyphs`]) by their
+    /// places in `runs`, and gives what they leave of it to the line's
+    /// spaces, `spaces` how many of each run's are justification
+    /// opportunities (`docs/design/shaping.md`, *Justification*). A run's
+    /// width takes what its shaper took, and the run records the offer, so
+    /// that the painter draws what was measured. Returns what to add at each
+    /// of every run's spaces, and what found no place on the line.
+    ///
+    /// From the line's logical end, each run is offered all that is left, for
+    /// its shaper to lengthen its text where it joins. Of what that leaves,
+    /// the runs' elastic glyphs ([`Shaper::elastic`]) are given what the
+    /// spaces among them would have taken — all of it where the line has no
+    /// other space — so that a line set in unlike faces is as even as one
+    /// justified by its spaces. They share it as one run would
+    /// ([`Shaper::share`]), and what they leave goes to the spaces they took
+    /// the place of.
+    fn offer_slack(
+        &self,
+        runs: &mut [TextRun],
+        openings: &[(usize, LineRun<'_>)],
+        spaces: &[usize],
+        mut slack: f64,
+    ) -> (Vec<f64>, f64) {
+        let mut given = vec![
+            Justified {
+                offered: Offer::default(),
+                taken: 0.0,
+            };
+            openings.len()
+        ];
+        for ((_, run), given) in openings.iter().zip(&mut given).rev() {
+            if slack <= 0.0 {
+                break;
+            }
+            given.offered.slack = slack;
+            given.taken = self.justify_in(run, given.offered);
+            slack -= given.taken;
+        }
+        let all: usize = spaces.iter().sum();
+        let each = if all > 0 { slack / all as f64 } else { 0.0 };
+        let mut extra = vec![each; runs.len()];
+        // The runs with elastic glyphs, by their places in `openings`, and
+        // how many spaces those take the place of.
+        let elastic: Vec<(usize, usize)> = match self.shaper() {
+            Some(shaper) if slack > 0.0 => openings
+                .iter()
+                .enumerate()
+                .filter_map(|(at, (_, run))| {
+                    let parts = shaper.elastic(run);
+                    let held = |part: &core::ops::Range<usize>| {
+                        run.text.get(part.clone()).map_or(0, spaces_in)
+                    };
+                    (!parts.is_empty()).then(|| (at, parts.iter().map(held).sum()))
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let own: usize = elastic.iter().map(|(_, spaces)| spaces).sum();
+        let pool = if own == all { slack } else { each * own as f64 };
+        if let Some(shaper) = self.shaper().filter(|_| !elastic.is_empty() && pool > 0.0) {
+            let sharing: Vec<LineRun<'_>> = elastic
+                .iter()
+                .filter_map(|(at, _)| openings.get(*at))
+                .map(|(_, run)| *run)
+                .collect();
+            let mut left = pool;
+            for ((at, _), share) in elastic.iter().zip(shaper.share(&sharing, pool)) {
+                let (Some((_, run)), Some(given)) = (openings.get(*at), given.get_mut(*at)) else {
+                    continue;
+                };
+                // No more than there is, whatever the provider answers.
+                let width = if share.width > 0.0 {
+                    share.width.min(left)
+                } else {
+                    0.0
+                };
+                given.offered.share = Share { width, ..share };
+                let taken = self
+                    .justify_in(run, given.offered)
+                    .clamp(given.taken, given.taken + width);
+                left = (left - (taken - given.taken)).max(0.0);
+                given.taken = taken;
+            }
+            for (at, held) in &elastic {
+                let Some((run, _)) = openings.get(*at) else {
+                    continue;
+                };
+                if let (Some(extra), Some(count)) = (extra.get_mut(*run), spaces.get(*run)) {
+                    if *held > 0 && *count > 0 {
+                        // At a space elsewhere in the run, what any other of
+                        // the line's is given; a run has one figure for all.
+                        let (own, held, count) = (own as f64, *held as f64, *count as f64);
+                        *extra = (left / own * held + each * (count - held)) / count;
+                    }
+                }
+            }
+            slack = left;
+        }
+        for ((at, _), given) in openings.iter().zip(given) {
+            if let Some(run) = runs.get_mut(*at).filter(|_| given.taken > 0.0) {
+                run.width += given.taken;
+                run.justified = Some(given);
+            }
+        }
+        (extra, if all > 0 { 0.0 } else { slack })
     }
 
     /// The advance of the collapsible spaces at the end of a range, which
@@ -7714,7 +7808,7 @@ impl<M: Metrics> Builder<'_, M> {
         // opportunities (`css-text-3` §6.4, any `text-justify` but `none`);
         // and, for a painted run whose value offers its glyphs
         // ([`offers_its_glyphs`]), where its text is, so that its shaper can
-        // be offered the slack.
+        // be offered the slack ([`Builder::offer_slack`]).
         let mut spaced: Vec<bool> = Vec::new();
         let mut offers: Vec<(usize, usize, usize, usize, bool)> = Vec::new();
         // The spans the line holds, found as [`Builder::measure`] finds a
@@ -7883,46 +7977,47 @@ impl<M: Metrics> Builder<'_, M> {
         // rather than over the characters, which is what a text engine does and
         // what `Tw` in a content stream can express — once each run whose
         // `text-justify` offers its glyphs ([`offers_its_glyphs`]) has been
-        // offered what is left of it, from the line's logical end, for its
-        // shaper to take by changing the run's glyphs
-        // (`docs/design/shaping.md`, *Justification*). The run's width takes
-        // what its shaper took, and the run records the offer so that the
-        // painter draws what was measured.
+        // offered it, for its shaper to take by changing the run's glyphs
+        // ([`Builder::offer_slack`]).
         let mut slack = (available - width).max(0.0);
-        if container.text_align == TextAlign::Justify && justify {
-            for &(at, span_at, lo, hi, hyphenated_here) in offers.iter().rev() {
-                if slack <= 0.0 {
-                    break;
-                }
-                let style = &pieces[spans[span_at].2].style;
-                let context = context_of(content, spans, pieces, span_at, lo..hi, start..end);
-                let mut text = content[lo..hi].to_string();
-                if hyphenated_here {
-                    text.push(HYPHEN);
-                }
-                let taken = self.justify_in(&text, &style.font(), &context, slack);
-                if taken > 0.0 {
-                    if let Some(run) = runs.get_mut(at) {
-                        run.width += taken;
-                        run.justified = Some(Justified {
-                            offered: slack,
-                            taken,
-                        });
-                    }
-                    slack -= taken;
-                }
-            }
-        }
         // `css-text-3` §6.4: a run whose `text-justify` is `none` offers no
         // justification opportunity, so its spaces take none of the slack,
         // and a line none of whose runs offers one is set at its start.
-        let spaces: usize = runs
+        let spaces: Vec<usize> = runs
             .iter()
             .zip(&spaced)
-            .filter(|(_, open)| **open)
-            .map(|(run, _)| run.text.chars().filter(|c| *c == ' ').count())
-            .sum();
-        let mut extra_per_space = 0.0;
+            .map(|(run, open)| if *open { spaces_in(&run.text) } else { 0 })
+            .collect();
+        // What justification adds at each space of each run, beside `runs`.
+        let mut extra = vec![0.0; runs.len()];
+        if container.text_align == TextAlign::Justify && justify {
+            // The runs offered it, as they were measured: soft hyphens
+            // dropped, as [`Self::advance_in`] drops them, and the hyphen
+            // the line ends in set.
+            let texts: Vec<String> = offers
+                .iter()
+                .map(|&(_, _, lo, hi, hyphenated_here)| {
+                    let mut text = content[lo..hi].replace(SOFT_HYPHEN, "");
+                    if hyphenated_here {
+                        text.push(HYPHEN);
+                    }
+                    text
+                })
+                .collect();
+            let openings: Vec<(usize, LineRun<'_>)> = offers
+                .iter()
+                .zip(&texts)
+                .map(|(&(at, span_at, lo, hi, _), text)| {
+                    let run = LineRun {
+                        text,
+                        font: pieces[spans[span_at].2].style.font(),
+                        context: context_of(content, spans, pieces, span_at, lo..hi, start..end),
+                    };
+                    (at, run)
+                })
+                .collect();
+            (extra, slack) = self.offer_slack(&mut runs, &openings, &spaces, slack);
+        }
         // `css-text-3` §7.1: `start` and `end` are the block container's
         // inline-start and -end sides, and a justified paragraph's last line
         // is `text-align-last: auto`, which is `start` (§7.2).
@@ -7934,24 +8029,18 @@ impl<M: Metrics> Builder<'_, M> {
             TextAlign::Left => 0.0,
             TextAlign::Right => slack,
             TextAlign::Center => slack / 2.0,
-            TextAlign::Start => start_side,
+            // A justified line has no slack left where it has a space for it.
+            TextAlign::Start | TextAlign::Justify => start_side,
             TextAlign::End => slack - start_side,
-            TextAlign::Justify => {
-                if justify && spaces > 0 {
-                    extra_per_space = slack / spaces as f64;
-                    0.0
-                } else {
-                    start_side
-                }
-            }
         };
         offset += x;
-        for (run, open) in runs.iter_mut().zip(&spaced) {
+        for ((run, open), (extra, spaces)) in
+            runs.iter_mut().zip(&spaced).zip(extra.iter().zip(&spaces))
+        {
             run.x = offset;
             if *open {
-                let count = run.text.chars().filter(|c| *c == ' ').count() as f64;
-                run.width += extra_per_space * count;
-                run.word_spacing += extra_per_space;
+                run.width += extra * *spaces as f64;
+                run.word_spacing += extra;
             }
             offset += run.width;
         }
@@ -9283,6 +9372,12 @@ pub(crate) fn run_of(style: &Consumed, text: String, width: f64) -> TextRun {
         order: 0,
         math: None,
     }
+}
+
+/// How many spaces `text` holds, U+0020 alone: what a justified line's slack
+/// is spread over, and `word-spacing` added at.
+fn spaces_in(text: &str) -> usize {
+    text.chars().filter(|c| *c == ' ').count()
 }
 
 /// Whether a run under `justify` is offered a justified line's slack for its
