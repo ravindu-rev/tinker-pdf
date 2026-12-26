@@ -169,12 +169,14 @@ impl DocumentEditor {
     ///   was opened with (7.6.2) and with nothing else:
     ///   [`WriteOptions::encryption`] is not read for one, so it seals
     ///   nothing there; a document that is not encrypted, or was opened
-    ///   without its password, has no key; and a key whose `/StmF` or `/StrF`
-    ///   is `/Identity` passes those streams or strings through unchanged
-    ///   (7.6.5 Table 25), as the document's own are stored, and so does an
+    ///   without its password, has no key; and a key whose `/StmF`, `/StrF` or
+    ///   `/EFF` is `/Identity` passes those streams, strings or embedded files
+    ///   through unchanged (7.6.5), as the document's own are stored, and so does an
     ///   AES method under a key AES does not take — `/AESV2` with a 40-bit
     ///   key gets a ten-byte one from Algorithm 1 (7.6.2) — which
-    ///   [`tinker_pdf_crypto::FileKey::seals`] asks of the encryption itself;
+    ///   [`tinker_pdf_crypto::FileKey::seals`] asks of the encryption itself. So
+    ///   too an update with an embedded file, where the document encrypts those
+    ///   for recipients that whoever opened it is none of (7.6.5, Table 27);
     /// - [`SaveRefusal::OwnerAuthorityNeeded`] when the document is encrypted,
     ///   was opened with the user's authority, the owner withholds permissions
     ///   from that user (7.6.4.2, Table 22), and the save is a rewrite that
@@ -215,12 +217,23 @@ impl DocumentEditor {
             // key it does not take hands back what it was given.
             WriteMode::Incremental => {
                 self.encrypted_source && !self.doc.file_key().is_some_and(|key| key.seals())
+                    || self.doc.keeps_its_files_shut() && self.writes_a_file()
             }
         };
         if would_decrypt {
             return Err(SaveRefusal::WouldDecrypt);
         }
         Ok(())
+    }
+
+    /// Whether an embedded file stream is among what a save writes of this
+    /// editor's own.
+    fn writes_a_file(&self) -> bool {
+        let names = self.doc.names_table();
+        self.overlay.iter().any(|(_, written)| match written {
+            Written::Stream(stream) => crate::embedded::is_file_stream(&stream.dict, names),
+            Written::Object(_) => false,
+        })
     }
 
     /// Has [`DocumentEditor::check_save`] count what was brought into this

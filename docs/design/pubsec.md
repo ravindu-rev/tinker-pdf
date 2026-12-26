@@ -21,7 +21,8 @@ because the evidence is unlike anything else in the tree.
   finding a recipient: `KeyTransRecipientInfo`, both `RecipientIdentifier`
   shapes, and the content-encryption algorithm.
 - Derive the file key per 7.6.5 and install the same decryptor the standard
-  handler installs.
+  handler installs; and, where `/EFF` has embedded files under a crypt filter
+  with recipients of its own, a second key from those.
 - A `Recipient` seam so the host does the private-key operation.
 - Write `/Filter /Adobe.PubSec /SubFilter /adbe.pkcs7.s5` at `/V 5`, one
   `/AESV3` crypt filter carrying the envelope: `PublicKeyEncryption::seal`

@@ -81,13 +81,24 @@ dictionary itself, cross-reference streams with the strings of their
 dictionaries (7.5.8.2), and strings inside object streams — the container was
 decrypted whole, so its contents already are.
 
+**Embedded files** are under the filter `/EFF` names (Table 20), and under
+`/StmF`'s where there is none: a document may encrypt nothing but its
+attachments, or everything but them. A stream is one by its `/Type`, or without a
+`/Type`, which Table 45 lets a writer leave out, by the `/Params` that no other
+stream has. The standard handler has one key for every filter; the public-key
+handler has one for each filter's `/Recipients` (7.6.4.3), so whoever opens the
+document may be none of the files' recipients, and then they are read as they are
+stored and `HandlerNote::FilesNotOpened` is among the warnings.
+
 Two opt-outs the file can declare are honoured. `/EncryptMetadata false`
 leaves the metadata stream in the clear (and mixes `0xFFFFFFFF` into the
 legacy key derivation, 7.6.4.3.2 step f, and the public-key handler's); it is
 read from `/Encrypt`, and for a public-key document from the crypt filter that
 `/StmF` names, where Table 27 puts it, before that. And a stream whose `/Crypt`
 filter names `/Identity` (7.4.10) — an appearance stream a signature covers, most
-often — passes through undecrypted.
+often — passes through undecrypted. A `/Crypt` that names one of the document's
+other filters is not followed: its stream is read under the filter it would have
+without it.
 
 `/P` is kept exactly as the file stores it and read bit by bit (7.6.4.2
 Table 22). This is deliberate: the specification requires the reserved
@@ -102,9 +113,9 @@ from `/V`, a short `/U` or `/O` is noted, an over-long R6 password is
 truncated at 127 bytes (7.6.4.3.3) — each becomes a
 `WarningKind::SecurityHandler(HandlerNote)` on the document's warning
 list: `RevisionInferred`, `ShortPasswordEntry`, `PasswordTruncated`,
-`PermsMismatch`, `DeprecatedRevision5`. A `/Length` written in bytes rather
-than bits is the one tolerance without a note: the key-length rule reads
-either spelling into the legal 5–16 byte range and both land on the same
+`PermsMismatch`, `DeprecatedRevision5`, `FilesNotOpened`. A `/Length` written
+in bytes rather than bits is the one tolerance without a note: the key-length
+rule reads either spelling into the legal 5–16 byte range and both land on the same
 key, so there is nothing to report.
 
 **Writing.** `WriteOptions::encryption` encrypts a rewrite at R6:
@@ -129,8 +140,10 @@ in an update of a file that says `/EncryptMetadata false`, a metadata stream. A
 rewrite's own `/Encrypt` has metadata sealed. A `/Crypt` filter that names any
 other crypt filter means one of its own file's `/CF`: a rewrite has no such
 filter, and an update seals a stream with the one every stream has that names
-none, so the filter is taken off and the stream is sealed as the others are. Of
-the strings, a signature's `/Contents` alone is written in the clear.
+none, so the filter is taken off and the stream is sealed as the others are. An
+update seals an embedded file with the filter the document's `/EFF` names, which
+Table 20 has a writer respect and is the one it is read by. Of the strings, a
+signature's `/Contents` alone is written in the clear.
 
 Encryption composes with object streams and with linearized output
 (Annex F) — the linearized writer encrypts each object as it serialises it
@@ -207,11 +220,12 @@ is sealed with that key and nothing else (7.6.2): it does not read
 replaces nothing, and a document that is not encrypted, or was opened
 without its password, has no key — an update of it writes anything copied
 in from an encrypted source in the clear, and is refused. So is an update
-under a key whose `/StmF` or `/StrF` is `/Identity` (an absent one is, and so
-is a crypt filter whose `/CFM` is `/None`, 7.6.5): the update reproduces the
-file's own encryption, which passes that half through unchanged, so what was
-copied in is written as the file stores its own, in the clear. So too an
-update under an AES method whose key AES does not take: Algorithm 1 (7.6.2)
+under a key whose `/StmF`, `/StrF` or `/EFF` is `/Identity` (an absent one of the
+first two is, and so is a crypt filter whose `/CFM` is `/None`, 7.6.5): the update
+reproduces the file's own encryption, which passes that part through unchanged,
+so what was copied in is written as the file stores its own, in the clear. So too
+an update with an embedded file, in a document that encrypts those for recipients
+of their own and was opened by none of them. So too an update under an AES method whose key AES does not take: Algorithm 1 (7.6.2)
 keys `/AESV2` with n + 5 bytes of hash, so a `/V 4` document with a 40-bit
 key — a `/Length` of 40, or none, which reads as 40 — authenticates with a
 key that gets a ten-byte AES key, and encryption under it hands the bytes
@@ -469,7 +483,11 @@ filter left alone, and a cross-reference stream never decrypted.
 `crates/tinker-pdf/tests/crypt_filters.rs` builds public-key documents round an
 envelope OpenSSL sealed, at `/V 4` and `/V 5`, and reads the metadata of one in
 clear and the rest of it decrypted wherever its crypt filter or its `/Encrypt`
-says `/EncryptMetadata false`, and where neither does.
+says `/EncryptMetadata false`, and where neither does. The same suite has embedded
+files under a filter of their own, alone and beside others, by a password, by one
+envelope with two ciphers and by an envelope to each filter: they are read, an
+update attaches one the test then decrypts for itself, and a recipient of the
+document alone is told that they stay shut.
 `crates/tinker-pdf-cos/tests/encrypt_on_save.rs` round-trips
 encrypt-on-save through the engine's own reader: password required,
 content and `/Info` strings ciphertext on disk and intact after

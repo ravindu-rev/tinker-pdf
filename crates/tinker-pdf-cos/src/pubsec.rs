@@ -44,7 +44,7 @@
 
 use std::sync::Arc;
 
-use tinker_pdf_crypto::handler::{CryptMethod, FileKey};
+use tinker_pdf_crypto::handler::{CryptMethod, FileKey, HandlerNote};
 use tinker_pdf_crypto::{sha1, sha2, AuthOutcome};
 
 use crate::decrypt::{Decryptor, EncryptParams};
@@ -143,8 +143,9 @@ const DES_EDE3_CBC: &[u8] = &[0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x03, 0x07];
 /// because the filter is what the stream in front of you is encrypted under.
 ///
 /// Of several filters that have some, the one `/StmF` names comes first, then
-/// the one `/StrF` does: each filter's key is made of its own envelopes, and
-/// a filter named by neither is some single stream's (7.4.10).
+/// the one `/StrF` does, then `/EFF`'s: each filter's key is made of its own
+/// envelopes, and a filter named by none of them is some single stream's
+/// (7.4.10).
 fn envelopes(params: &EncryptParams) -> &[Vec<u8>] {
     let with_some = || {
         params
@@ -152,7 +153,7 @@ fn envelopes(params: &EncryptParams) -> &[Vec<u8>] {
             .iter()
             .filter(|filter| !filter.recipients.is_empty())
     };
-    [&params.stm_f, &params.str_f]
+    [&params.stm_f, &params.str_f, &params.eff]
         .into_iter()
         .flatten()
         .find_map(|name| with_some().find(|filter| filter.name == *name))
@@ -548,7 +549,7 @@ pub fn authenticate(
     )?;
 
     let (stream_method, string_method) = methods(params);
-    let key = FileKey::from_derived(
+    let mut key = FileKey::from_derived(
         key,
         params.r.unwrap_or(if version >= 5 { 6 } else { 4 }),
         stream_method,
@@ -558,12 +559,30 @@ pub fn authenticate(
         // claim an authority the document never granted.
         AuthOutcome::User,
     );
+    let mut notes = Vec::new();
+    if let Some((method, own)) = crate::security::files_filter(params) {
+        key = if own.is_empty() || own == envelopes {
+            key.with_files(method, None)
+        } else {
+            // 7.6.4.3: a key is made of the recipients of its own filter, and
+            // step (c)'s four bytes are for the document's alone.
+            let files = unseal(own, recipient)
+                .and_then(|content| derive(&content[..20], own, true, version, length_bits));
+            match files {
+                Ok(files) => key.with_files(method, Some(files)),
+                Err(_) => {
+                    notes.push(HandlerNote::FilesNotOpened);
+                    key.with_files(CryptMethod::Identity, None)
+                }
+            }
+        };
+    }
     let decryptor = StandardDecryptor::from_key(key.clone());
     Ok(Authenticated {
         decryptor: Arc::new(decryptor) as Arc<dyn Decryptor>,
         key,
         level: AuthLevel::User,
-        notes: Vec::new(),
+        notes,
     })
 }
 
@@ -662,6 +681,10 @@ mod tests {
         ] {
             assert_eq!(envelopes(&params(stm_f, str_f)), [vec![expected]]);
         }
+        // Where neither is encrypted, the embedded files may be.
+        let mut files = params(Some("Identity"), None);
+        files.eff = Some(b"Strings".to_vec());
+        assert_eq!(envelopes(&files), [vec![3]]);
         let mut none = params(Some("Streams"), None);
         none.crypt_filters.clear();
         assert_eq!(envelopes(&none), [vec![4]], "before /V 4");

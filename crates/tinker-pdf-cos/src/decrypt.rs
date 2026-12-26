@@ -27,6 +27,13 @@ pub trait Decryptor: Send + Sync {
 
     /// Decrypts one stream's raw bytes.
     fn decrypt_stream(&self, r: ObjRef, data: &[u8]) -> Vec<u8>;
+
+    /// Decrypts the raw bytes of an embedded file stream (7.11.4), which a
+    /// document may have under a crypt filter of its own (7.6.5, Table 20's
+    /// `/EFF`): as any other stream's, unless the decryptor says otherwise.
+    fn decrypt_file(&self, r: ObjRef, data: &[u8]) -> Vec<u8> {
+        self.decrypt_stream(r, data)
+    }
 }
 
 /// The decryptor of an unencrypted document: bytes through unchanged.

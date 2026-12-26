@@ -9,7 +9,7 @@ use std::sync::Arc;
 use tinker_pdf_crypto::handler::{self, CryptMethod, FileKey, HandlerParams};
 use tinker_pdf_crypto::{AuthOutcome, Permissions};
 
-use crate::decrypt::{Decryptor, EncryptParams};
+use crate::decrypt::{CryptFilterParams, Decryptor, EncryptParams};
 use crate::object::ObjRef;
 
 /// How far a password got.
@@ -95,6 +95,10 @@ impl Decryptor for StandardDecryptor {
     fn decrypt_stream(&self, r: ObjRef, data: &[u8]) -> Vec<u8> {
         self.key.decrypt_stream(r.num, r.gen, data)
     }
+
+    fn decrypt_file(&self, r: ObjRef, data: &[u8]) -> Vec<u8> {
+        self.key.files().decrypt_stream(r.num, r.gen, data)
+    }
 }
 
 /// Resolves `/StmF` or `/StrF` through `/CF` into a concrete method (7.6.5).
@@ -108,17 +112,36 @@ pub(crate) fn method_for(params: &EncryptParams, filter_name: Option<&[u8]>) -> 
         return CryptMethod::Identity;
     }
 
-    let Some(entry) = params.crypt_filters.iter().find(|f| f.name == name) else {
-        return CryptMethod::Identity;
-    };
+    let filter = params.crypt_filters.iter().find(|f| f.name == name);
+    filter.map_or(CryptMethod::Identity, method_of)
+}
 
-    match entry.cfm.as_deref() {
+/// The cipher a crypt filter names by its `/CFM` (Table 25).
+fn method_of(filter: &CryptFilterParams) -> CryptMethod {
+    match filter.cfm.as_deref() {
         Some(b"V2") => CryptMethod::Rc4,
         Some(b"AESV2") => CryptMethod::AesV2,
         Some(b"AESV3") => CryptMethod::AesV3,
         // /None, absent, or a name from a future revision.
         _ => CryptMethod::Identity,
     }
+}
+
+/// The crypt filter that embedded files are under, where `/EFF` names another
+/// than `/StmF` does (7.6.5, Table 20): its cipher, and the recipients it has
+/// of its own. `None` where they are under the one every stream is: before
+/// `/V 4`, without an `/EFF`, and where that names nothing `/CF` has.
+pub(crate) fn files_filter(params: &EncryptParams) -> Option<(CryptMethod, &[Vec<u8>])> {
+    let name = params.eff.as_deref()?;
+    let of_streams = params.stm_f.as_deref().unwrap_or(b"Identity");
+    if params.v.unwrap_or(0) < 4 || name == of_streams {
+        return None;
+    }
+    if name == b"Identity" {
+        return Some((CryptMethod::Identity, &[]));
+    }
+    let filter = params.crypt_filters.iter().find(|f| f.name == name)?;
+    Some((method_of(filter), &filter.recipients))
 }
 
 /// Whether the streams of a document that `params` encrypt are encrypted, its object
@@ -195,6 +218,10 @@ pub fn authenticate(params: &EncryptParams, password: &str) -> Result<Authentica
 
     let hp = to_handler_params(params);
     let key = handler::authenticate(&hp, password.as_bytes()).ok_or(AuthError::WrongPassword)?;
+    let key = match files_filter(params) {
+        Some((method, _)) => key.with_files(method, None),
+        None => key,
+    };
 
     let notes = key.notes().to_vec();
     let decryptor = StandardDecryptor { key: key.clone() };
@@ -275,6 +302,43 @@ mod tests {
         let hp = to_handler_params(&p);
         assert_eq!(hp.stream_method, CryptMethod::Rc4);
         assert_eq!(hp.string_method, CryptMethod::Rc4);
+    }
+
+    /// `/EFF` says something where there are crypt filters, it names one of
+    /// them or none at all, and that is not what `/StmF` names.
+    #[test]
+    fn embedded_files_have_the_filter_that_eff_names_where_it_is_another() {
+        let name = |name: &str| name.as_bytes().to_vec();
+        let filter = |of: &str, cfm: &str| CryptFilterParams {
+            name: name(of),
+            cfm: Some(name(cfm)),
+            ..CryptFilterParams::default()
+        };
+        for (v, stm_f, eff, expected) in [
+            (4, Some("StdCF"), Some("Files"), Some(CryptMethod::Rc4)),
+            (4, None, Some("StdCF"), Some(CryptMethod::AesV2)),
+            (
+                4,
+                Some("StdCF"),
+                Some("Identity"),
+                Some(CryptMethod::Identity),
+            ),
+            (4, Some("StdCF"), Some("StdCF"), None),
+            (4, None, Some("Identity"), None),
+            (4, Some("StdCF"), Some("Nowhere"), None),
+            (4, Some("StdCF"), None, None),
+            (2, Some("StdCF"), Some("Files"), None),
+        ] {
+            let params = EncryptParams {
+                v: Some(v),
+                stm_f: stm_f.map(name),
+                eff: eff.map(name),
+                crypt_filters: vec![filter("StdCF", "AESV2"), filter("Files", "V2")],
+                ..EncryptParams::default()
+            };
+            let found = files_filter(&params).map(|(method, _)| method);
+            assert_eq!(found, expected, "/V {v}, /StmF {stm_f:?}, /EFF {eff:?}");
+        }
     }
 
     #[test]

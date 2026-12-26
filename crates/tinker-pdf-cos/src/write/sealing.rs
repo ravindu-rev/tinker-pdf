@@ -87,6 +87,12 @@ pub trait ObjectCipher {
             .map(|&(data, at)| self.encrypt_stream(data, at))
             .collect()
     }
+    /// What embedded file streams are encrypted with, where the file has them
+    /// under a crypt filter of their own (7.6.5, Table 20's `/EFF`); `None`
+    /// where they are encrypted as every other stream is.
+    fn for_files(&self) -> Option<InheritedCipher<'_>> {
+        None
+    }
 }
 
 impl ObjectCipher for StreamCipher {
@@ -148,6 +154,13 @@ impl ObjectCipher for InheritedCipher<'_> {
             work.add(Counter::StreamSealPasses, sealed.passes);
         }
         sealed.chains
+    }
+
+    fn for_files(&self) -> Option<InheritedCipher<'_>> {
+        let is_apart = self.key.has_files_apart();
+        is_apart.then(|| InheritedCipher {
+            key: self.key.files(),
+        })
     }
 }
 

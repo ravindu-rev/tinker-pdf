@@ -114,6 +114,8 @@ pub(crate) struct ReadyStream {
     /// What of it stays as it is in a file whose streams are sealed
     /// ([`Treatment`]).
     pub(crate) clear: Clear,
+    /// Whether it is an embedded file's ([`ObjectCipher::for_files`]).
+    is_file: bool,
     /// [`Ready::is_extended`].
     is_extended: bool,
     /// Why it has filters that the write was to undo, where it does.
@@ -127,6 +129,7 @@ impl ReadyStream {
             dict,
             data,
             clear,
+            is_file: false,
             is_extended: false,
             kept: None,
         }
@@ -296,6 +299,7 @@ impl Making<'_> {
     fn made(&self, num: u32, stream: &StreamData, treatment: Treatment) -> ReadyStream {
         let Treatment {
             clear,
+            is_file,
             stages,
             is_restated,
             undoing,
@@ -331,6 +335,7 @@ impl Making<'_> {
             dict: form.dict,
             data: form.data.into_owned(),
             clear,
+            is_file,
             kept,
         };
         match form.stages.filter(|_| is_armoured) {
@@ -707,8 +712,10 @@ pub(crate) fn window_len<'a>(entries: impl Iterator<Item = &'a Written>, window:
 /// the window's streams sealed together by `crypt`
 /// ([`ObjectCipher::encrypt_streams`]), which counts what it ran into `work`:
 /// `at` are the references the window's objects are written under and `made`
-/// the objects made ready. `None` for an object that is no stream and for one
-/// that stays in the clear, and for every object where nothing seals.
+/// the objects made ready. Those of embedded files are sealed together too, and
+/// by the cipher the file has for them, where it has one
+/// ([`ObjectCipher::for_files`]). `None` for an object that is no stream and
+/// for one that stays in the clear, and for every object where nothing seals.
 pub(crate) fn seal_window(
     at: impl Iterator<Item = ObjRef>,
     made: &[Ready<'_>],
@@ -718,19 +725,32 @@ pub(crate) fn seal_window(
     let Some(cipher) = crypt else {
         return made.iter().map(|_| None).collect();
     };
-    let streams: Vec<(&[u8], ObjRef)> = at
-        .zip(made)
-        .filter_map(|(at, made)| match made {
+    let for_files = cipher.for_files();
+    let is_apart = |stream: &ReadyStream| for_files.is_some() && stream.is_file;
+    let (mut streams, mut files) = (Vec::new(), Vec::new());
+    for (at, made) in at.zip(made) {
+        match made {
             Ready::Stream(stream) if stream.clear == Clear::Nothing => {
-                Some((stream.data.as_slice(), at))
+                let sealed_alike = match is_apart(stream) {
+                    true => &mut files,
+                    false => &mut streams,
+                };
+                sealed_alike.push((stream.data.as_slice(), at));
             }
-            _ => None,
-        })
-        .collect();
-    let mut sealed = cipher.encrypt_streams(&streams, work).into_iter();
+            _ => {}
+        }
+    }
+    let mut streams = cipher.encrypt_streams(&streams, work).into_iter();
+    let files = for_files
+        .as_ref()
+        .map(|own| own.encrypt_streams(&files, work));
+    let mut files = files.into_iter().flatten();
     made.iter()
         .map(|made| match made {
-            Ready::Stream(stream) if stream.clear == Clear::Nothing => sealed.next(),
+            Ready::Stream(stream) if stream.clear == Clear::Nothing => match is_apart(stream) {
+                true => files.next(),
+                false => streams.next(),
+            },
             _ => None,
         })
         .collect()
@@ -782,6 +802,7 @@ pub(crate) fn write_ready(
             mut dict,
             data,
             clear,
+            is_file,
             ..
         }) => {
             // 7.3.8.2: /Length must agree with the bytes that follow, so the
@@ -790,7 +811,12 @@ pub(crate) fn write_ready(
             // so it wraps the compressed bytes rather than the other way round.
             let data = match (sealed, crypt) {
                 (Some(sealed), _) => sealed,
-                (None, Some(cipher)) if clear == Clear::Nothing => cipher.encrypt_stream(&data, at),
+                (None, Some(cipher)) if clear == Clear::Nothing => {
+                    match cipher.for_files().filter(|_| is_file) {
+                        Some(own) => own.encrypt_stream(&data, at),
+                        None => cipher.encrypt_stream(&data, at),
+                    }
+                }
                 (None, _) => data,
             };
             dict.insert(Name::LENGTH, Object::Int(data.len() as i64));

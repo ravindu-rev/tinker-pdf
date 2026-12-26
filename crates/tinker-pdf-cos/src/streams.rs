@@ -783,7 +783,12 @@ impl CosDocument {
         if !is_sealed {
             return raw.to_vec();
         }
-        self.decryptor().decrypt_stream(r, raw)
+        // 7.6.5: a stream that names no crypt filter is under the one `/StmF`
+        // names, but for an embedded file's, which may have its own.
+        match crate::embedded::is_file_stream(&stream.dict, &self.names.table) {
+            true => self.decryptor().decrypt_file(r, raw),
+            false => self.decryptor().decrypt_stream(r, raw),
+        }
     }
 
     /// Whether a stream's bytes are ciphertext, given what the document says.

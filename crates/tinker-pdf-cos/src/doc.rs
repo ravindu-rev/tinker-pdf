@@ -1784,16 +1784,21 @@ impl CosDocument {
         let params = self.encrypt.clone().ok_or(AuthError::NotEncrypted)?;
         let auth = crate::security::authenticate(&params, password)?;
 
+        Ok(self.install_authenticated(auth))
+    }
+
+    /// Installs what an authentication came to, and makes warnings of what the
+    /// handler tolerated reaching it.
+    fn install_authenticated(&self, auth: crate::security::Authenticated) -> AuthLevel {
         {
             let mut sink = self.warnings.lock_safe();
             for note in auth.notes {
                 sink.warn(0, WarningKind::SecurityHandler(note));
             }
         }
-
         self.set_decryptor_with_key(auth.decryptor, auth.key);
         self.security.write_lock().auth_level = auth.level;
-        Ok(auth.level)
+        auth.level
     }
 
     /// Opens a `/Adobe.PubSec` document with the caller's key (7.6.5).
@@ -1814,9 +1819,21 @@ impl CosDocument {
             .clone()
             .ok_or(crate::pubsec::PubSecError::NoRecipients)?;
         let auth = crate::pubsec::authenticate(&params, recipient)?;
-        self.set_decryptor_with_key(auth.decryptor, auth.key);
-        self.security.write_lock().auth_level = auth.level;
-        Ok(auth.level)
+        Ok(self.install_authenticated(auth))
+    }
+
+    /// Whether the embedded files are encrypted with a key that opening the
+    /// document did not come to (`HandlerNote::FilesNotOpened`), so that nothing
+    /// here can encrypt one as they are.
+    pub(crate) fn keeps_its_files_shut(&self) -> bool {
+        let filter = self
+            .encrypt
+            .as_ref()
+            .and_then(crate::security::files_filter);
+        let key = self.file_key();
+        filter
+            .zip(key)
+            .is_some_and(|((method, _), key)| method != key.files().stream_method())
     }
 
     /// How many object streams were actually decompressed.

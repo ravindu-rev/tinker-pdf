@@ -4,6 +4,7 @@
 //! Feature documentation: `docs/features/document-model.md`.
 
 use crate::doc::CosError;
+use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object};
 use crate::resolve::{behind, Resolve};
 use crate::text_string::{decode_text_string, parse_date, Date};
@@ -13,6 +14,19 @@ use crate::warn::WarningKind;
 /// stream (7.11.3, Table 43), the one to go by first: the name in Unicode, the one in
 /// bytes, and those of one system each, which a file may have without the others.
 pub const FILE_KEYS: [&[u8]; 5] = [b"UF", b"F", b"DOS", b"Mac", b"Unix"];
+
+/// Whether `dict` is the dictionary of an embedded file stream: by its `/Type`, or where
+/// that is left out, as Table 45 has it be, by the `/Params` that no other stream has.
+pub(crate) fn is_file_stream(dict: &Dict, names: &NameTable) -> bool {
+    match dict.get(Name::TYPE) {
+        Some(kind) => kind
+            .as_name()
+            .is_some_and(|kind| Some(kind) == names.lookup(b"EmbeddedFile")),
+        None => names
+            .lookup(b"Params")
+            .is_some_and(|key| dict.contains_key(key)),
+    }
+}
 
 /// The stream of the file that `specification`, a file specification dictionary, embeds:
 /// what the first of [`FILE_KEYS`] names in its `/EF` that is a stream.

@@ -309,6 +309,9 @@ pub(crate) enum Clear {
 pub(super) struct Treatment {
     /// What of it stays as it is where the write seals.
     pub(super) clear: Clear,
+    /// Whether it is an embedded file's, which the file may have a cipher of its own
+    /// for ([`super::ObjectCipher::for_files`]).
+    pub(super) is_file: bool,
     /// The filters it came with, but for a `/Crypt` that goes. `None` where there was
     /// nothing to read them for, and for more of them than a write reads.
     pub(super) stages: Option<Vec<Stage>>,
@@ -342,6 +345,8 @@ impl Treatment {
         } else if enclosing.clear_metadata && is_a(b"Metadata") {
             treatment.clear = Clear::Data;
         }
+        treatment.is_file =
+            enclosing.is_sealed && crate::embedded::is_file_stream(&stream.dict, names);
 
         // Most writes change no filter a stream has, and need none of them read but for
         // the one that says how it is sealed.

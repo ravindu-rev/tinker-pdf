@@ -71,6 +71,10 @@ pub enum HandlerNote {
     /// `/Perms` did not decrypt to the expected sentinel: the permissions in
     /// the document may have been tampered with (7.6.4.3.3 step f).
     PermsMismatch,
+    /// The document's embedded files are encrypted for recipients of their own
+    /// (7.6.5, Table 27), and what opened the rest does not open them: they are
+    /// read as they are stored.
+    FilesNotOpened,
 }
 
 /// `/Encrypt` and `/ID`, flattened.
@@ -118,6 +122,9 @@ pub struct FileKey {
     stream_method: CryptMethod,
     string_method: CryptMethod,
     notes: Vec<HandlerNote>,
+    /// What embedded files are encrypted with, where that is not what the
+    /// other streams are ([`FileKey::with_files`]).
+    files: Option<Box<FileKey>>,
 }
 
 /// The expansion `FileKey` keeps: the file key under AES where either method
@@ -169,7 +176,38 @@ impl FileKey {
             stream_method,
             string_method,
             notes: Vec::new(),
+            files: None,
         }
+    }
+
+    /// This key, for a document that has its embedded files under a crypt
+    /// filter of their own (7.6.5, Table 20's `/EFF`): `method` is that
+    /// filter's, and `key` the filter's own key where it has one. The standard
+    /// handler has one key for everything, and the public-key handler one for
+    /// each list of recipients.
+    #[must_use]
+    pub fn with_files(mut self, method: CryptMethod, key: Option<Vec<u8>>) -> FileKey {
+        self.files = Some(Box::new(FileKey::from_derived(
+            key.unwrap_or_else(|| self.key.clone()),
+            self.revision,
+            method,
+            self.string_method,
+            self.outcome,
+        )));
+        self
+    }
+
+    /// The key whose stream method embedded files are encrypted with: this one,
+    /// where they are under the crypt filter that every stream is.
+    #[must_use]
+    pub fn files(&self) -> &FileKey {
+        self.files.as_deref().unwrap_or(self)
+    }
+
+    /// Whether embedded files are under a crypt filter of their own.
+    #[must_use]
+    pub fn has_files_apart(&self) -> bool {
+        self.files.is_some()
     }
 
     #[must_use]
@@ -204,9 +242,10 @@ impl FileKey {
     }
 
     /// Whether everything this key encrypts comes out encrypted: both
-    /// methods run a cipher over what they are given. A writer reproducing a
-    /// file's own encryption with a key that does not seal writes that half
-    /// of what it is given in the clear.
+    /// methods run a cipher over what they are given, and so does the one of
+    /// [`FileKey::files`]. A writer reproducing a file's own encryption with a
+    /// key that does not seal writes that part of what it is given in the
+    /// clear.
     ///
     /// Two things pass bytes through unchanged: [`CryptMethod::Identity`],
     /// by definition, and an AES method under a key AES does not take —
@@ -220,7 +259,10 @@ impl FileKey {
     /// alone, so one object answers for every object.
     #[must_use]
     pub fn seals(&self) -> bool {
-        self.method_seals(self.stream_method) && self.method_seals(self.string_method)
+        let files = self.files();
+        self.method_seals(self.stream_method)
+            && self.method_seals(self.string_method)
+            && files.method_seals(files.stream_method)
     }
 
     /// Whether `method` under this key runs its cipher: [`FileKey::seal`]
@@ -425,6 +467,7 @@ pub fn authenticate(params: &HandlerParams, password: &[u8]) -> Option<FileKey> 
         stream_method: params.stream_method,
         string_method: params.string_method,
         notes,
+        files: None,
     })
 }
 
@@ -971,6 +1014,55 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    /// Embedded files under a crypt filter of their own: by its cipher and with
+    /// its key where it has one, both ways; and a key that hands them back as
+    /// they are given does not seal, whatever it does to the rest.
+    #[test]
+    fn embedded_files_may_have_a_filter_of_their_own() {
+        let rest = FileKey::from_derived(
+            vec![5; 16],
+            4,
+            CryptMethod::AesV2,
+            CryptMethod::AesV2,
+            AuthOutcome::User,
+        );
+        let plain = b"the bytes of an attached file";
+        assert!(!rest.has_files_apart() && rest.seals());
+        assert_eq!(
+            rest.files().encrypt_stream(9, 0, plain),
+            rest.encrypt_stream(9, 0, plain)
+        );
+
+        for (method, own, seals) in [
+            (CryptMethod::Rc4, None, true),
+            (CryptMethod::Rc4, Some(vec![6; 16]), true),
+            (CryptMethod::AesV2, Some(vec![6; 16]), true),
+            (CryptMethod::AesV2, Some(vec![6; 5]), false),
+            (CryptMethod::Identity, None, false),
+        ] {
+            let key = own.clone().unwrap_or_else(|| vec![5; 16]);
+            let alone = FileKey::from_derived(key, 4, method, method, AuthOutcome::User);
+            let both = rest.clone().with_files(method, own);
+            assert!(both.has_files_apart());
+            assert_eq!(both.seals(), seals, "{method:?}");
+            let sealed = both.files().encrypt_stream(9, 0, plain);
+            assert_eq!(sealed, alone.encrypt_stream(9, 0, plain), "{method:?}");
+            assert_eq!(sealed != plain, seals, "{method:?}");
+            if seals {
+                assert_eq!(both.files().decrypt_stream(9, 0, &sealed), plain);
+            }
+            // And nothing else is under it.
+            assert_eq!(
+                both.encrypt_stream(9, 0, plain),
+                rest.encrypt_stream(9, 0, plain)
+            );
+            assert_eq!(
+                both.encrypt_string(9, 0, 1, plain),
+                rest.encrypt_string(9, 0, 1, plain)
+            );
         }
     }
 
