@@ -878,6 +878,8 @@ instead of living in one feature's head.
     | FT-02.11 | The fallback builds' tests and the gates | the build carrying `bundled-fonts` and `fallback-fonts` has its outcomes recorded, and the `fallback-fonts` gate runs the facade's tests in that build and in the `fallback-fonts` build; CI runs as it does |
     | FT-02.8 | The default wasm profile past its figure's tolerance, by code the engine grew after the figure was measured | raised: its figure and tolerance measured again by `footprint.json`'s method at FT-02.8's revision and recorded, the growth the owner's price (ruling 19) |
     | FT-02.8 | The `bundled-fonts` and `cjk-fonts` profiles, past theirs by the same code | raised the same way |
+    | SU-12 | The default wasm profile past the release's gate and past its figure, by code the engine grew | the gate raised to 5 MiB (ruling 19); its figure and tolerance measured again by `footprint.json`'s method and recorded, the growth the owner's price |
+    | SU-12 | The nine opt-in profiles, past their figures by the same code | measured again and recorded the same way |
     | H-90 | The WHATWG grant over the vendored data trees | read as BSD-3-Clause for data compiled into source: the Encoding Standard's indexes, the multi-byte ones FT-19.7 and FI-23.1 vendor among them, and the named character references |
     | H-102, in part | The specifications AN-08, and AN-27 to AN-34, work from | Adobe's XML Forms Data Format 3.0 (August 2009) in place of ISO 19444-1, and Adobe's XML Forms Architecture 3.3; the owner provides both files, and neither is committed |
 
