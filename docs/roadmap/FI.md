@@ -504,18 +504,6 @@ it.
 | FI-21.5 | build | CHM help files: the container and its LZX compression, pages through the HTML path. | `crates/tinker-pdf-archive/src/chm.rs` (new), `crates/tinker-pdf-archive/src/lzx.rs` (new), `crates/tinker-pdf/tests/mail.rs` (new) | Generated help files open with every page; LZX holds to its published description. | FI-21.4 |
 | FI-21.6 | build | Each format sniffed and opened, and documented. | `crates/tinker-pdf/src/standalone.rs`, `docs/features/opening.md` | `Document::open` opens each format; the feature doc names what is read. | FI-21.3, FI-21.5 |
 
-## FI-22 — Customizable `<select>`'s `<selectedcontent>`
-
-**Customizable `<select>`'s `<selectedcontent>`**
-
-**Exit criterion.** the selectedness algorithm and the copy; those four tests pass
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| FI-22.1 | fix | Customizable `<select>`'s selectedness algorithm and the copy into `<selectedcontent>` in the HTML tree builder. | `crates/tinker-pdf-xml/src/html`, `crates/tinker-pdf-xml/tests/html5lib.rs` | The four html5lib tree-construction tests that need it pass, and no other changes. | — |
-
 ## FI-23 — Multi-byte legacy encodings
 
 **Multi-byte legacy encodings** — GBK, gb18030, Big5, EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR — in FB2, loose HTML and XHTML

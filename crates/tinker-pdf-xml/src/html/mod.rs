@@ -27,7 +27,9 @@
 //! # What it does not do
 //!
 //! - **No scripts, no `document.write`, no speculative parsing**: the parser
-//!   pause flag is never set.
+//!   pause flag is never set. What the standard has a parser do beside the tree by
+//!   itself is done: a `<selectedcontent>` holds the copy of its `<select>`'s
+//!   selected option that it has once the page is parsed (`tree::selected`).
 //! - **Declarative shadow roots are not attached**: a `<template
 //!   shadowrootmode>` is an ordinary template, which is what the standard
 //!   gives a parser whose *allow declarative shadow roots* is false.
@@ -55,7 +57,8 @@
 //! Two more are HTML's own, in [`crate::limits`]: the list of active
 //! formatting elements is held to [`MAX_HTML_ACTIVE_FORMATTING`] entries,
 //! because its cells' markers let it outgrow the stack; and the bytes of the
-//! attributes those clones copy, the one place a tree is bigger than its
+//! attributes those clones copy, and of the options that a `<selectedcontent>` does,
+//! the two places where a tree is bigger than its
 //! input, to [`MAX_HTML_CLONE_BYTES`]. Past any of the six the parse stops and
 //! [`Document::stopped`] says which; the tree built so far is kept.
 //!

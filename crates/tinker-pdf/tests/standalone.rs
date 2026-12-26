@@ -558,6 +558,36 @@ fn tag_soup_opens_as_the_tree_html_builds_pixel_for_pixel() {
     assert_eq!(titled.metadata().title.as_deref(), Some("Soup"));
 }
 
+/// **The button of a customizable `<select>` shows the option that is selected**: the
+/// page is, pixel for pixel, the page whose `<selectedcontent>` has that option's content
+/// written in it. A page that is XML is what is written.
+#[test]
+fn the_button_of_a_select_shows_the_option_it_selects() {
+    let page = |shown: &str, end: &str| {
+        format!(
+            "<html><body><p>Sort by <select><button><selectedcontent>{shown}</selectedcontent>\
+             </button> <option>name</option> <option selected=\"\"><b>date</b> first</option>\
+             </select>{end}"
+        )
+    };
+    let whole = "</p></body></html>";
+    let copied = "<b>date</b> first";
+    let opened = drawn(open(page("", "").as_bytes()));
+    let twin = drawn(open(page(copied, whole).as_bytes()));
+    let (a, b) = (render(&opened, 0), render(&twin, 0));
+    assert!(ink(&a) >= LEAST_INK, "nothing was drawn");
+    assert!(a.data == b.data, "the page is not that of its copy");
+    let words = |document: &Document| -> Vec<String> {
+        let text = page_text(document, 0);
+        text.split_whitespace().map(str::to_owned).collect()
+    };
+    let expected = ["Sort", "by", "date", "first", "name", "date", "first"];
+    assert_eq!(words(&opened), expected);
+    assert_eq!(words(&twin), expected);
+    let as_written = open(page("", whole).as_bytes());
+    assert_eq!(words(&as_written), ["Sort", "by", "name", "date", "first"]);
+}
+
 /// **A `<br>` breaks its line whichever reader built the tree** (HTML
 /// §15.3.4, `br { display-outside: newline }`). A loose page HTML's parser
 /// reads — a void `<br>`, a `<p>` never closed — and its XHTML twin each read

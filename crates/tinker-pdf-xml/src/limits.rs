@@ -52,7 +52,8 @@
 //! is copied more than once. **HTML's tree builder is the exception**, and it
 //! has a cap of its own: a clone of a formatting element carries a copy of
 //! every attribute its start tag had, made as often as the input reopens it,
-//! so [`MAX_HTML_CLONE_BYTES`] bounds the bytes those copies hold. Everything
+//! and a `<selectedcontent>` one of all that the option it shows holds, so
+//! [`MAX_HTML_CLONE_BYTES`] bounds the bytes those copies hold. Everything
 //! else in an HTML tree was read from the input once. A constant over any of
 //! the three could never fire before the input
 //! ran out — gap 18a milestone 8's failure reached from the other direction,
@@ -139,7 +140,9 @@ pub const MAX_XML_NAME_LEN: usize = 1024;
 /// in the adoption agency — so eight bytes of `<p>x</p>` after two hundred
 /// open `<b>`s make two hundred elements. Every node created spends one beside
 /// every token, and a clone spends one more for each attribute it copies, so
-/// the count of nodes and of copied attributes is inside this one number;
+/// the count of nodes and of copied attributes is inside this one number, and so
+/// are the nodes a `<selectedcontent>`'s copy has and those that are looked at to
+/// tell which of a `<select>`'s options it is of;
 /// `reopened_formatting_elements_are_spent_against_the_token_cap` crosses it
 /// at the shipped value with fifty kilobytes, and
 /// `attributes_copied_onto_clones_are_spent_against_the_token_cap` with
@@ -199,11 +202,14 @@ pub const MAX_XML_TOKENS: usize = 1 << 20;
 /// builds six cells of two hundred, eleven kilobytes.
 pub const MAX_HTML_ACTIVE_FORMATTING: usize = 1024;
 
-/// The most bytes of attribute names and values HTML's tree builder may copy
-/// onto clones of formatting elements, across one parse. **[`crate::html`]
-/// only.**
+/// The most bytes of what the input said once that HTML's tree builder may copy,
+/// across one parse: attribute names and values onto clones of formatting elements,
+/// and those and the text of an option into each `<selectedcontent>` that shows it.
+/// **[`crate::html`] only.**
 ///
-/// A clone is the one place an HTML tree is bigger than its input. §13.2.4.3
+/// These are the two places where an HTML tree is bigger than its input. §4.10.17
+/// has every `<selectedcontent>` of a `<select>` hold a copy of its selected option,
+/// and a `<select>` may have as many as the input writes; and §13.2.4.3
 /// reopens every formatting element a block closed before the next text after
 /// it, and the adoption agency clones them too, each with every attribute its
 /// start tag had — so eight bytes of `<p>x</p>` after a `<b>` whose `title`
@@ -223,5 +229,6 @@ pub const MAX_HTML_ACTIVE_FORMATTING: usize = 1024;
 /// Reachable: a value half a one-megabyte input long, reopened by the
 /// `<p>x</p>`s in its other half, asks for 2^35 bytes, 512 times
 /// this cap; `attribute_bytes_copied_onto_clones_stop_at_their_cap` crosses
-/// it with a hundred kilobytes.
+/// it with a hundred kilobytes, and `copies_stop_at_their_caps` with a hundred and
+/// twenty of a long option and seven hundred copies of it.
 pub const MAX_HTML_CLONE_BYTES: usize = 64 << 20;

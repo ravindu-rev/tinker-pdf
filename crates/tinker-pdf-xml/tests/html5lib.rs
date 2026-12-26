@@ -47,9 +47,9 @@ const RUN: usize = 1_784;
 /// suite gives, measured 3 October 2026. A change that passes more raises it
 /// in the same commit; one that passes fewer fails here.
 ///
-/// **1 779 of 1 784**, and every one of the five that do not is named in
-/// [`NOT_PASSING`] with its reason.
-const PASSING: usize = 1_779;
+/// **1 783 of 1 784**, and the one that does not is named in [`NOT_PASSING`] with
+/// its reason.
+const PASSING: usize = 1_783;
 
 /// The tests that do not pass, by file and number, each for a reason that is
 /// a decision rather than a defect. Held as a list, so a change that fixes one
@@ -59,20 +59,7 @@ const PASSING: usize = 1_779;
 ///   characters long: past `Limits::max_name_len`, 1 024 bytes, which stops
 ///   the parse — the XML reader's cap and the XML reader's answer, kept for
 ///   HTML because truncating a name changes which attribute it is.
-/// - `webkit02.dat#45` to `#48` are customizable `<select>`'s
-///   `<selectedcontent>`, which takes a copy of the selected option's
-///   content when an `<option>` is popped. That copy is a DOM behaviour the
-///   parser triggers — it needs the option *selectedness* algorithm, the
-///   `selected` attribute's dirtiness and the select's list of options — and
-///   not tree construction; the `<selectedcontent>` element itself is built,
-///   empty.
-const NOT_PASSING: [&str; 5] = [
-    "tests1.dat#77",
-    "webkit02.dat#45",
-    "webkit02.dat#46",
-    "webkit02.dat#47",
-    "webkit02.dat#48",
-];
+const NOT_PASSING: [&str; 1] = ["tests1.dat#77"];
 
 struct Test {
     file: String,
@@ -307,7 +294,7 @@ fn the_html_parser_builds_its_counted_share_of_html5libs_trees() {
     );
     assert_eq!(
         failed, NOT_PASSING,
-        "the tests that do not pass are not the five named"
+        "the tests that do not pass are not the one named"
     );
 }
 

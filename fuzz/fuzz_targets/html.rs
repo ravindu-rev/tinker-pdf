@@ -27,8 +27,9 @@
 //!   lane found one element holding a hundred thousand.
 //! - **The tree is no bigger than its input and the clone cap.** The bytes
 //!   of every attribute in the tree are at most the input's length plus
-//!   `MAX_HTML_CLONE_BYTES`, since a clone of a formatting element is the
-//!   only node that copies what the input said once.
+//!   `MAX_HTML_CLONE_BYTES`, since a clone of a formatting element and a
+//!   `<selectedcontent>`'s copy of an option are the only nodes that copy what
+//!   the input said once.
 //! - **Parsing is deterministic.**
 //! - **The facade's conversion keeps the XML reader's depth bound**: the
 //!   EPUB tree built from any HTML document is no deeper than `max_depth`,

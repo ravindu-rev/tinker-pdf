@@ -136,7 +136,14 @@ with `EncodingNotDecoded` whatever its bytes are, as a
 `<meta charset=shift_jis>` is
 (`a_loose_file_xml_cannot_read_is_read_in_the_encoding_it_names`).
 Scripting is disabled, always — nothing
-here runs a script — so a `<noscript>`'s content is markup and is drawn. It is
+here runs a script — so a `<noscript>`'s content is markup and is drawn. **What a
+parser does to a page by itself is done**: a `<selectedcontent>` in a customizable
+`<select>` holds the copy of the selected option that it has once the page is parsed
+(HTML §4.10.7, §4.10.10, §4.10.17) — the last that says it is selected, or, in a
+select of one row, the first that is not disabled, wherever the parser puts them, and
+all of the options where the select takes more than one — so what the select's button
+shows is drawn where the button is, and the options after it
+(`the_button_of_a_select_shows_the_option_it_selects`). It is
 held to html5lib's own suite, vendored: every tree-construction test that runs
 with scripting disabled builds exactly the suite's tree but those named with
 their reasons, and every tokenizer run a Rust string can express emits exactly
@@ -715,9 +722,9 @@ exceed it routinely — declared in one place,
 | Nothing PDF-shaped | `OpenError::NotAPdf` | Not one indirect object found, even after a full rescan | `CosDocument::open` → `OpenError::NoObjects` |
 | A PDF that has to be repaired to be read, where `OpenOptions::refuse_repair` is set | `OpenError::NeedsRepair`, with the first warning that says so | A caller that is about to edit a file may ask to have it repaired first, or by whoever has it whole; off by default | [editing](editing.md) |
 | A RAR 4 | `OpenError::UnsupportedArchive(ArchiveRefusal::NotAZip)` | Recognised by its own signature and refused as *that version*; no producer here can write one to hold a decoder to | [cbz](cbz.md), [design/comic-archives.md](../design/comic-archives.md) |
-| Customizable `<select>`'s `<selectedcontent>` copy of the selected `<option>` | the `<selectedcontent>` element is built, empty | the copy is a DOM behaviour the parser triggers when an `<option>` is popped, and it needs the option *selectedness* algorithm and the `selected` attribute's dirtiness, which a tree builder does not have. html5lib's `webkit02.dat` #45–#48 are the tests it fails, named in `NOT_PASSING` | `crates/tinker-pdf-xml/tests/html5lib.rs` |
-| An HTML tag, attribute or DOCTYPE name past 1 024 bytes, more than 256 attributes on one element (a tag's, or an `<html>` or `<body>` that later tags' attributes are merged into), nesting past 256, more than a million tokens, nodes and copied attributes, more than 1 024 entries in the list of active formatting elements, or more than 64 MiB of attributes copied onto reopened formatting elements | the parse stops there, `MarkupDefect::Truncated`, the tree so far kept | `tinker-pdf-xml`'s four caps, which the HTML parser shares with the XML reader, and two of HTML's own (`MAX_HTML_ACTIVE_FORMATTING`, `MAX_HTML_CLONE_BYTES`). The token cap counts every node the tree builder creates and every attribute a clone copies, because reopening formatting elements makes a few bytes ask for hundreds; the clone cap bounds how long those copies are, since one long attribute value can be reopened by every paragraph after it. html5lib's `tests1.dat` #77, an attribute name of 1 100 characters, is the one suite test a cap stops | `crates/tinker-pdf-xml/src/limits.rs` |
+| An HTML tag, attribute or DOCTYPE name past 1 024 bytes, more than 256 attributes on one element (a tag's, or an `<html>` or `<body>` that later tags' attributes are merged into), nesting past 256, more than a million tokens, nodes and copied attributes, more than 1 024 entries in the list of active formatting elements, or more than 64 MiB of attributes copied onto reopened formatting elements and of options copied into `<selectedcontent>`s | the parse stops there, `MarkupDefect::Truncated`, the tree so far kept | `tinker-pdf-xml`'s four caps, which the HTML parser shares with the XML reader, and two of HTML's own (`MAX_HTML_ACTIVE_FORMATTING`, `MAX_HTML_CLONE_BYTES`). The token cap counts every node the tree builder creates and every attribute a clone copies, because reopening formatting elements makes a few bytes ask for hundreds; the clone cap bounds how long those copies are, since one long attribute value can be reopened by every paragraph after it. html5lib's `tests1.dat` #77, an attribute name of 1 100 characters, is the one suite test a cap stops | `crates/tinker-pdf-xml/src/limits.rs` |
 | A `<meta charset>` naming a multi-byte legacy encoding — Shift_JIS, GBK, Big5, EUC-KR — in loose HTML | `MarkupDefect::EncodingNotDecoded`; read as UTF-8 if the bytes are UTF-8 and windows-1252 if not | a document is read in the single-byte family and in no multi-byte one, for which `tinker_pdf_xml::encoding` has the decoders of these four and no reader asks it; what is left of the FB2 row is the same work | [ROADMAP](../ROADMAP.md) |
+| The copy of the selected option in a customizable `<select>`'s `<selectedcontent>`, in a page that is well-formed XML | what the file has in the element is drawn, most often nothing | the page is read by the XML reader, as a book's chapter is, which builds what is written; the copy is HTML's parser's to make | `crates/tinker-pdf-xml/src/html/tree/selected.rs` |
 | Scripts in HTML, and html5lib's `#script-on` tests | never run; `<noscript>` is drawn | nothing runs an HTML document's scripts, so the tree a parser with scripting enabled builds is not this build's | [ROADMAP](../ROADMAP.md) CD-12 |
 | Raw HTML in Markdown, but for a `<math>` element | `ArchiveWarning::Translation { defect: TranslationDefect::RawHtmlAsText, .. }` | set as the text it is: CommonMark passes it through, and a tag that is not well-formed XML would stop the XML reader and lose the rest of the document. Every character still reaches the page. A `<math>` with no end tag before the next blank line, or one HTML ends early, is among it | `crates/tinker-pdf/src/markdown.rs` |
 | A named character reference outside XHTML 1.0's 253, in Markdown | the reference stays literal | CommonMark resolves HTML's 2 231 names; this repository vendors XHTML 1.0's sets (W3C) and not HTML's list, so `&HilbertSpace;` is text. CommonMark's example 25 is the example this costs | [THIRDPARTY.md](../../THIRDPARTY.md) |
@@ -937,6 +944,11 @@ The tests that cover opening ([verification](../verification.md)):
   base size of the test's own and draws its text from the test's own face
   through `OpenOptions::fonts`, which every build asks first, so one golden
   serves both builds.
+- **`crates/tinker-pdf-xml/tests/selectedcontent.rs`** — a customizable `<select>`
+  beside html5lib's four trees of one: which option is selected, by its own
+  attributes, its group's and its select's, where a table or a misnested tag moved it
+  as well; which `<selectedcontent>` is a copy of which select, what of an option is
+  not copied, and the copies held to the caps of a clone.
 - **`crates/tinker-pdf-xml/tests/html5lib.rs`** and
   **`crates/tinker-pdf-xml/src/html/suite.rs`** — the HTML parser held to
   html5lib's tree-construction and tokenizer tests, vendored at the last

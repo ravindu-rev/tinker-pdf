@@ -1547,7 +1547,7 @@ fn mutated_tag_soup_never_panics_the_html_parser() {
         }
     }
 
-    let seeds: [&[u8]; 8] = [
+    let seeds: [&[u8]; 9] = [
         b"<!DOCTYPE html><html><body><p>one<p>two<br><li>three &amp four &nbsp five</body>",
         b"<table><b><tr><td>cell</td>text<td>x</table>after",
         b"<p><b>1<i>2</b>3</i>4<a href=x>5<div>6</a>7</div>",
@@ -1557,6 +1557,9 @@ fn mutated_tag_soup_never_panics_the_html_parser() {
         b"<title>t &lt; <b></title><textarea>\nkept</textarea><script><!--<script>x</script>--></script>",
         b"<meta charset=windows-1251><p>\xcf\xf0\xe8 &#x80; &#0; &notit; &CounterClockwiseContourIntegral;",
         b"<!DOCTYPE html PUBLIC \"-//W3C//DTD HTML 4.01 Transitional//EN\"><p><table><caption>c<col>",
+        b"<select><button><selectedcontent>w</selectedcontent></button><b><div><option>one<option selected>\
+          two</b></div><table><td><option selected>in</td><option>out</table></select><select multiple>\
+          <selectedcontent></selectedcontent><option>a<template>t</template><option>b",
     ];
     let contexts = [
         (Namespace::Html, "body"),

@@ -25,6 +25,10 @@ use crate::encoding::{self, Label};
 use crate::limits::{MAX_HTML_ACTIVE_FORMATTING, MAX_HTML_CLONE_BYTES};
 use crate::{Error, Limits};
 
+use selected::Selects;
+
+mod selected;
+
 /// §13.2.4.1's insertion modes, by the names the standard gives them. "In
 /// select" and "in select in table" are gone from the standard since its
 /// customizable-`<select>` change, and from here.
@@ -479,6 +483,8 @@ pub(crate) struct TreeBuilder<'a> {
     /// has merged into — the root and the `<body>` — kept from its first
     /// merge on, so that a merge costs its own tag's attributes.
     merged: Vec<(usize, BTreeSet<String>)>,
+    /// The selects whose selected option a `<selectedcontent>` shows.
+    selects: Selects<'a>,
     /// The steps [`super::parse_counted`] hands out.
     steps: Steps,
 }
@@ -581,6 +587,7 @@ impl<'a> TreeBuilder<'a> {
             halt: false,
             meta_encoding: None,
             merged: Vec::new(),
+            selects: Selects::of(text),
             steps: Steps::default(),
         }
     }
@@ -613,6 +620,11 @@ impl<'a> TreeBuilder<'a> {
                 return;
             }
             self.process(token);
+            if eof && !self.halt {
+                // §13.2.7: stopping parsing takes every element off the stack.
+                self.pop_to(0);
+            }
+            self.perform_queued_updates();
             if eof || self.halt {
                 return;
             }
@@ -642,8 +654,9 @@ impl<'a> TreeBuilder<'a> {
     /// What a clone of a formatting element costs, charged before it is made:
     /// one unit of [`Limits::max_tokens`] for every attribute it copies — the
     /// node itself is spent as every node is — and the attributes' bytes from
-    /// [`MAX_HTML_CLONE_BYTES`]. A clone is the one place the tree builder
-    /// copies what the input said once, as often as the input reopens it, so
+    /// [`MAX_HTML_CLONE_BYTES`]. A clone is one of the two places where the tree
+    /// builder copies what the input said once, as often as the input reopens it —
+    /// a `<selectedcontent>` takes the other copy ([`selected`]) — so
     /// these two are what keep the tree's size a function of the input's.
     /// `false` when the clone would cross either, which stops the parse
     /// without making it.
@@ -651,13 +664,19 @@ impl<'a> TreeBuilder<'a> {
         let bytes = tag.attributes.iter().fold(0usize, |sum, (name, value)| {
             sum.saturating_add(name.len()).saturating_add(value.len())
         });
+        self.charge_copy(bytes, tag.attributes.len())
+    }
+
+    /// [`TreeBuilder::charge_clone`] of a copy that has `bytes` of the input's and
+    /// `attributes` attributes.
+    fn charge_copy(&mut self, bytes: usize, attributes: usize) -> bool {
         let cloned = self.cloned.saturating_add(bytes);
         if cloned > MAX_HTML_CLONE_BYTES {
             self.stop(Error::CloneCap);
             return false;
         }
         self.cloned = cloned;
-        self.spend_many(tag.attributes.len());
+        self.spend_many(attributes);
         !self.halt
     }
 
@@ -876,6 +895,7 @@ impl<'a> TreeBuilder<'a> {
         {
             self.insert_before(parent, element, before);
         }
+        self.element_is_inserted(element);
         self.push_open(element);
         element
     }
@@ -947,8 +967,19 @@ impl<'a> TreeBuilder<'a> {
         self.insert_before(parent, node, before);
     }
 
+    /// Takes the current node off the stack of open elements, whose children are all
+    /// parsed then (§13.2.4.2).
     fn pop(&mut self) -> Option<usize> {
-        self.open.pop()
+        let node = self.open.pop()?;
+        self.children_are_parsed(node);
+        Some(node)
+    }
+
+    /// Takes nodes off the stack until it has `len` of them.
+    fn pop_to(&mut self, len: usize) {
+        while self.open.len() > len {
+            self.pop();
+        }
     }
 
     fn pop_until(&mut self, name: &str) {
@@ -970,6 +1001,7 @@ impl<'a> TreeBuilder<'a> {
     fn remove_from_open(&mut self, node: usize) {
         if let Some(at) = self.open.iter().rposition(|&n| n == node) {
             self.open.remove(at);
+            self.children_are_parsed(node);
         }
     }
 
@@ -1764,7 +1796,7 @@ impl<'a> TreeBuilder<'a> {
                 if let Some(body) = body {
                     self.detach(body);
                 }
-                self.open.truncate(1);
+                self.pop_to(1);
                 self.insert_html(&tag);
                 self.mode = Mode::InFrameset;
             }
@@ -1968,6 +2000,7 @@ impl<'a> TreeBuilder<'a> {
                 } else {
                     self.reconstruct_active_formatting();
                     self.insert_html(&tag);
+                    self.selects.has_begun();
                     self.frameset_ok = false;
                 }
             }
@@ -2250,7 +2283,7 @@ impl<'a> TreeBuilder<'a> {
                 if self.current() != Some(node) {
                     self.error();
                 }
-                self.open.truncate(index);
+                self.pop_to(index);
                 return;
             }
             if self.is_special(node) {
@@ -2313,7 +2346,7 @@ impl<'a> TreeBuilder<'a> {
                 })
                 .map(|(at, &n)| (at, n));
             let Some((_, furthest_block)) = furthest else {
-                self.open.truncate(formatting_open);
+                self.pop_to(formatting_open);
                 if let Some(at) = self.active_position(formatting) {
                     self.active.remove(at);
                 }
@@ -2326,6 +2359,8 @@ impl<'a> TreeBuilder<'a> {
             else {
                 return;
             };
+            // Where options may be among what is moved, each move is one of theirs.
+            let is_in_a_select = self.is_in_a_select(furthest_block);
             let mut bookmark = formatting_at;
             let mut node = furthest_block;
             let mut last_node = furthest_block;
@@ -2358,6 +2393,7 @@ impl<'a> TreeBuilder<'a> {
                 }
                 let Some(list_at) = in_list else {
                     self.open.remove(node_index);
+                    self.children_are_parsed(node);
                     continue;
                 };
                 let Some(Entry::Element(_, formatting)) = self.active.get(list_at).cloned() else {
@@ -2377,13 +2413,23 @@ impl<'a> TreeBuilder<'a> {
                 if last_node == furthest_block {
                     bookmark = list_at + 1;
                 }
+                self.detach(last_node);
+                if is_in_a_select {
+                    self.subtree_is_removed(last_node);
+                }
                 self.append(node, last_node);
                 last_node = node;
             }
             let (target, before) = self.appropriate_place(Some(common_ancestor));
             self.detach(last_node);
+            if is_in_a_select {
+                self.subtree_is_removed(last_node);
+            }
             if !self.is_inclusive_ancestor(last_node, target) {
                 self.insert_before(target, last_node, before);
+                if is_in_a_select {
+                    self.subtree_is_inserted(last_node);
+                }
             }
             let Some(Entry::Element(_, formatting_entry)) = self
                 .active_position(formatting)
@@ -2396,22 +2442,32 @@ impl<'a> TreeBuilder<'a> {
                 return;
             }
             let replacement = self.create_element(&formatting_entry.tag, Namespace::Html);
-            // Every child moves at once: one at a time was a removal from the
-            // front of the furthest block's list per child.
-            let children = self
-                .nodes
-                .get_mut(furthest_block)
-                .map(|n| std::mem::take(&mut n.children))
-                .unwrap_or_default();
-            for &child in &children {
-                if let Some(n) = self.nodes.get_mut(child) {
-                    n.parent = Some(replacement);
+            if is_in_a_select {
+                // Each option that goes changes what is selected among the rest.
+                self.move_children_one_by_one(furthest_block, replacement);
+                self.append(furthest_block, replacement);
+                self.subtree_is_inserted(replacement);
+                if self.halt {
+                    return;
                 }
+            } else {
+                // Every child moves at once: one at a time was a removal from the
+                // front of the furthest block's list per child.
+                let children = self
+                    .nodes
+                    .get_mut(furthest_block)
+                    .map(|n| std::mem::take(&mut n.children))
+                    .unwrap_or_default();
+                for &child in &children {
+                    if let Some(n) = self.nodes.get_mut(child) {
+                        n.parent = Some(replacement);
+                    }
+                }
+                if let Some(n) = self.nodes.get_mut(replacement) {
+                    n.children = children;
+                }
+                self.append(furthest_block, replacement);
             }
-            if let Some(n) = self.nodes.get_mut(replacement) {
-                n.children = children;
-            }
-            self.append(furthest_block, replacement);
             if let Some(at) = self.active_position(formatting) {
                 self.active.remove(at);
                 if at < bookmark {
@@ -3203,7 +3259,7 @@ impl<'a> TreeBuilder<'a> {
                         return Step::Done;
                     };
                     if lower(self, node) {
-                        self.open.truncate(index);
+                        self.pop_to(index);
                         return Step::Done;
                     }
                     index -= 1;

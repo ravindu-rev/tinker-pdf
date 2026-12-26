@@ -525,3 +525,49 @@ fn the_xml_steps_only_add_and_stop_with_a_refusal() {
         last = now;
     }
 }
+
+/// A select of `n` options, each with `state`, in a button of which the selected one is
+/// shown; which has to be `shown`.
+fn select_of(n: usize, attributes: &str, state: &str, shown: &str) -> u64 {
+    let options: String = (0..n)
+        .map(|nth| format!("<option{state}>o{nth}</option>"))
+        .collect();
+    let markup = format!(
+        "<!DOCTYPE html><select{attributes}><button><selectedcontent></selectedcontent>\
+         </button>{options}</select>"
+    );
+    let (document, steps) = build(&markup);
+    let contents = named(&document, "selectedcontent");
+    if attributes.is_empty() {
+        assert_eq!(text_of(&document, contents[0]), shown);
+        assert_eq!(named(&document, "option").len(), n);
+    } else {
+        assert_eq!(contents[0].children.len(), n, "a copy of each");
+        assert_eq!(named(&document, "option").len(), 2 * n);
+    }
+    steps
+}
+
+/// Which of its options a select shows is told as each comes, whether none of them
+/// says that it is selected or every one does, and those of one that shows them all
+/// are copied once.
+#[test]
+fn a_select_of_more_options_costs_work_linear_in_its_options() {
+    let (n, kn) = (1_000, 4_000);
+    let last = |n: usize| format!("o{}", n - 1);
+    holds_the_law(
+        "HTML n options",
+        select_of(n, "", "", "o0"),
+        select_of(kn, "", "", "o0"),
+    );
+    holds_the_law(
+        "HTML n options, each selected",
+        select_of(n, "", " selected", &last(n)),
+        select_of(kn, "", " selected", &last(kn)),
+    );
+    holds_the_law(
+        "HTML n options, all shown",
+        select_of(n, " multiple", "", ""),
+        select_of(kn, " multiple", "", ""),
+    );
+}
