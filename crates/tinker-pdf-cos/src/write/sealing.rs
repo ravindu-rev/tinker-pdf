@@ -263,9 +263,9 @@ fn build_public_key(
         ),
     );
     // No `/EncryptMetadata`: Table 27 puts the public-key handler's in the
-    // crypt filter and this tree's reader looks for it on `/Encrypt` itself,
-    // so the one value every reader agrees on is the default both places
-    // share — true, which is what this writer does.
+    // crypt filter and Table 21 the standard one's on `/Encrypt`, and a reader
+    // may look in either for both. The one value they all agree on is the
+    // default both places share — true, which is what this writer does.
     let mut cf = Dict::new();
     cf.insert(filter_name, Object::Dict(filter));
 

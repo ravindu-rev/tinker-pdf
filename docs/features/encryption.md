@@ -83,8 +83,10 @@ decrypted whole, so its contents already are.
 
 Two opt-outs the file can declare are honoured. `/EncryptMetadata false`
 leaves the metadata stream in the clear (and mixes `0xFFFFFFFF` into the
-legacy key derivation, 7.6.4.3.2 step f); a stream whose `/Crypt` filter
-names `/Identity` (7.4.10) — an appearance stream a signature covers, most
+legacy key derivation, 7.6.4.3.2 step f, and the public-key handler's); it is
+read from `/Encrypt`, and for a public-key document from the crypt filter that
+`/StmF` names, where Table 27 puts it, before that. And a stream whose `/Crypt`
+filter names `/Identity` (7.4.10) — an appearance stream a signature covers, most
 often — passes through undecrypted.
 
 `/P` is kept exactly as the file stores it and read bit by bit (7.6.4.2
@@ -322,12 +324,6 @@ OpenSSL made (`tinker-pdf-crypto/tests/rsa_wide.rs`). The key the writer derives
 reading of 7.6.5 the reader uses, so the derivation is still one author
 agreeing with themselves.
 
-One reader gap, which the writer works around: ISO 32000-1 Table 27 puts the
-public-key handler's `/EncryptMetadata` in the crypt filter, and the reader
-looks for it on `/Encrypt` only. A third-party `/V 4` or `/V 5` file that
-says `false` in its crypt filter derives the wrong key here. The writer writes
-the flag nowhere, and both places default to true.
-
 ## Verified
 
 Published vectors are merge gates, in-module in `tinker-pdf-crypto`:
@@ -470,6 +466,10 @@ fixtures: user and owner passwords told apart, a wrong password refused,
 `/P` surviving its reserved bits, the owner password lifting restrictions,
 metadata left clear under `/EncryptMetadata false`, an `/Identity` `/Crypt`
 filter left alone, and a cross-reference stream never decrypted.
+`crates/tinker-pdf/tests/crypt_filters.rs` builds public-key documents round an
+envelope OpenSSL sealed, at `/V 4` and `/V 5`, and reads the metadata of one in
+clear and the rest of it decrypted wherever its crypt filter or its `/Encrypt`
+says `/EncryptMetadata false`, and where neither does.
 `crates/tinker-pdf-cos/tests/encrypt_on_save.rs` round-trips
 encrypt-on-save through the engine's own reader: password required,
 content and `/Info` strings ciphertext on disk and intact after

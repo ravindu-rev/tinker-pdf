@@ -141,13 +141,23 @@ const DES_EDE3_CBC: &[u8] = &[0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x03, 0x07];
 /// Before `/V 4` they are on `/Encrypt`; from `/V 4` a crypt filter carries
 /// its own. A file with both is malformed and this prefers the filter's,
 /// because the filter is what the stream in front of you is encrypted under.
+///
+/// Of several filters that have some, the one `/StmF` names comes first, then
+/// the one `/StrF` does: each filter's key is made of its own envelopes, and
+/// a filter named by neither is some single stream's (7.4.10).
 fn envelopes(params: &EncryptParams) -> &[Vec<u8>] {
-    for filter in &params.crypt_filters {
-        if !filter.recipients.is_empty() {
-            return &filter.recipients;
-        }
-    }
-    &params.recipients
+    let with_some = || {
+        params
+            .crypt_filters
+            .iter()
+            .filter(|filter| !filter.recipients.is_empty())
+    };
+    [&params.stm_f, &params.str_f]
+        .into_iter()
+        .flatten()
+        .find_map(|name| with_some().find(|filter| filter.name == *name))
+        .or_else(|| with_some().next())
+        .map_or(&params.recipients, |filter| &filter.recipients)
 }
 
 /// Unseals whichever envelope the caller has a key for, and returns its
@@ -622,6 +632,39 @@ mod tests {
             derive(&seed, &[vec![0]], true, 2, 0),
             Err(PubSecError::UnsupportedKeyLength { bits: 0 })
         );
+    }
+
+    /// Which filter's envelopes the key is made of, where several have some.
+    #[test]
+    fn the_envelopes_are_the_ones_the_streams_are_encrypted_under() {
+        use crate::decrypt::CryptFilterParams;
+        let filter = |name: &str, envelope: u8| CryptFilterParams {
+            name: name.as_bytes().to_vec(),
+            recipients: vec![vec![envelope]],
+            ..CryptFilterParams::default()
+        };
+        let params = |stm_f: Option<&str>, str_f: Option<&str>| EncryptParams {
+            v: Some(4),
+            stm_f: stm_f.map(|name| name.as_bytes().to_vec()),
+            str_f: str_f.map(|name| name.as_bytes().to_vec()),
+            crypt_filters: vec![
+                filter("Files", 1),
+                filter("Streams", 2),
+                filter("Strings", 3),
+            ],
+            recipients: vec![vec![4]],
+            ..EncryptParams::default()
+        };
+        for (stm_f, str_f, expected) in [
+            (Some("Streams"), Some("Strings"), 2),
+            (Some("Identity"), Some("Strings"), 3),
+            (None, None, 1),
+        ] {
+            assert_eq!(envelopes(&params(stm_f, str_f)), [vec![expected]]);
+        }
+        let mut none = params(Some("Streams"), None);
+        none.crypt_filters.clear();
+        assert_eq!(envelopes(&none), [vec![4]], "before /V 4");
     }
 
     /// A recipient that never claims anything must produce the "somebody

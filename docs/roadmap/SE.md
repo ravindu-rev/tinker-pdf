@@ -57,7 +57,6 @@ reconstruction — each a typed report before it is a removal.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| SE-04.1 | fix | The reader takes `/EncryptMetadata` from a crypt filter as well as from `/Encrypt`, as Table 27 puts the public-key handler's. | `crates/tinker-pdf-cos/src/decrypt.rs`, `crates/tinker-pdf/tests/crypt_filters.rs` (new) | `crypt_filters.rs` (new): a public-key document whose crypt filter says `/EncryptMetadata false` reads its metadata in clear. | — |
 | SE-04.2 | build | Crypt filters on write: embedded files only (`/EFF`), named filters, `/Identity`, and `/EncryptMetadata false`. | `crates/tinker-pdf-cos/src/security.rs`, `crates/tinker-pdf/tests/crypt_filters.rs` (new), `docs/features/encryption.md` | Fixtures per configuration reopen with exactly the expected streams in clear. | SE-04.1 |
 
 ## SE-05 — Unencrypted wrapper documents

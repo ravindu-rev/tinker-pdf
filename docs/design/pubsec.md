@@ -133,10 +133,10 @@ The reader takes the key length from `/V` and ignores the filter's
 (`decrypt.rs` calls the entry ambiguous).
 
 **`/EncryptMetadata` is not written.** ISO 32000-1 Table 27 puts the public-key handler's
-flag in the crypt filter, and this tree's reader looks for it on `/Encrypt`
-itself (see Risks). Both default to true, and the writer always encrypts the
-metadata, so writing it in neither place is the one choice every reader
-agrees on.
+flag in the crypt filter and Table 21 the standard handler's on `/Encrypt`; this
+tree's reader looks in both, the filter first, and another may look in one. Both
+default to true, and the writer always encrypts the metadata, so writing it in
+neither place is the one choice every reader agrees on.
 
 ### What the writing is held to
 
@@ -241,5 +241,5 @@ agreeing with itself about an abbreviation.
 | A wrong key reads as a decrypted document | 7.6.5 has no verifier the way `/U` is one, so this cannot be caught at authentication; a test pins that the failure stays visible as garbage rather than becoming plausible text | Partly |
 | An attacker-chosen envelope drives the parser | The parser is `tinker-pdf-pki`'s, under ruling 1 with its own fuzz targets; `every_single_byte_mutation_is_an_error_or_a_parse_and_never_a_panic` sweeps every single-byte mutation of a real envelope | Yes |
 | A password offered to a public-key document reads as a wrong password | `AuthError::UnsupportedHandler`, asserted — `WrongPassword` would send a caller looking for a better password when none exists | Yes |
-| A `/V 4` or `/V 5` document whose crypt filter says `/EncryptMetadata false` opens with the wrong key | Table 27 puts the public-key handler's flag in the crypt filter, and `decrypt.rs` reads it from `/Encrypt` only, so the key is derived as if the metadata were encrypted. The writer avoids it by writing the flag nowhere; a third-party file that writes it there fails to open here | **No** |
+| A `/V 4` or `/V 5` document whose crypt filter says `/EncryptMetadata false` opens with the wrong key | Table 27 puts the public-key handler's flag in the crypt filter, and the key is derived with four more bytes where it is false. `decrypt.rs` reads it from the filter `/StmF` names and from `/Encrypt` after that; `a_crypt_filter_that_leaves_the_metadata_in_clear_is_read` (`tests/crypt_filters.rs`) opens documents that say it in either place, in both and in neither | Yes |
 | A sealed document is only as unpredictable as the host's entropy | The source is the caller's by design, because the engine links no random number generator; a source that cannot fill, or returns zeros, is refused; a predictable one is not detectable and is documented as the caller's | Partly |

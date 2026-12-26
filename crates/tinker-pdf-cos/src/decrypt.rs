@@ -100,7 +100,9 @@ pub struct EncryptParams {
     pub ue: Option<Vec<u8>>,
     /// `/Perms` (revision 6).
     pub perms: Option<Vec<u8>>,
-    /// `/EncryptMetadata`, whose default is true.
+    /// `/EncryptMetadata`, whose default is true: the `/Encrypt` dictionary's,
+    /// or, for a public-key handler, that of the crypt filter `/StmF` names
+    /// (7.6.5 Table 27) where the filter has one.
     pub encrypt_metadata: bool,
     /// `/StmF`, the crypt filter for streams.
     pub stm_f: Option<Vec<u8>>,
@@ -160,18 +162,33 @@ pub(crate) fn extract(
         }
     };
 
+    let v = encrypt.get_int(names.v);
+    let stm_f = name_bytes(encrypt, names.stm_f);
+    // Table 21 has /EncryptMetadata among the standard handler's entries of
+    // /Encrypt, and Table 27 among the public-key handlers' entries of the
+    // crypt filter that /StmF names. A filter is one of theirs by its
+    // /Recipients, which that table requires, so nothing a standard document
+    // says in a crypt filter is read here.
+    let mut filters_word = None;
     let mut crypt_filters = Vec::new();
     if let Some(cf) = encrypt.get_dict(names.cf) {
         for (key, value) in cf.iter() {
             let Some(entry) = value.as_dict() else {
                 continue;
             };
+            let name = names
+                .table
+                .bytes(*key)
+                .map(|b| b.to_vec())
+                .unwrap_or_default();
+            if v.unwrap_or(0) >= 4
+                && stm_f.as_deref() == Some(&name[..])
+                && entry.get(names.recipients).is_some()
+            {
+                filters_word = entry.get_bool(names.encrypt_metadata);
+            }
             crypt_filters.push(CryptFilterParams {
-                name: names
-                    .table
-                    .bytes(*key)
-                    .map(|b| b.to_vec())
-                    .unwrap_or_default(),
+                name,
                 cfm: name_bytes(entry, names.cfm),
                 auth_event: name_bytes(entry, names.auth_event),
                 length: entry.get_int(Name::LENGTH),
@@ -189,7 +206,7 @@ pub(crate) fn extract(
         encrypt_ref,
         filter: name_bytes(encrypt, Name::FILTER),
         sub_filter: name_bytes(encrypt, names.sub_filter),
-        v: encrypt.get_int(names.v),
+        v,
         r: encrypt.get_int(names.r),
         length: encrypt.get_int(Name::LENGTH),
         p: encrypt.get_int(names.p),
@@ -198,9 +215,11 @@ pub(crate) fn extract(
         oe: bytes(encrypt, names.oe),
         ue: bytes(encrypt, names.ue),
         perms: bytes(encrypt, names.perms),
-        // 7.6.4.4 Table 21: the default is true.
-        encrypt_metadata: encrypt.get_bool(names.encrypt_metadata).unwrap_or(true),
-        stm_f: name_bytes(encrypt, names.stm_f),
+        // Both tables: the default is true.
+        encrypt_metadata: filters_word
+            .or_else(|| encrypt.get_bool(names.encrypt_metadata))
+            .unwrap_or(true),
+        stm_f,
         str_f: name_bytes(encrypt, names.str_f),
         eff: name_bytes(encrypt, names.eff),
         recipients: strings(encrypt, names.recipients),
