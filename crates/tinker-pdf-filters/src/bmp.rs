@@ -532,7 +532,7 @@ fn shape(bytes: &[u8], layout: Layout) -> Option<(i64, i64, u16)> {
 /// well: a `biSize` of one of the layouts this module knows, which no text has
 /// there since three of its four bytes are zeros, a width and a height that are
 /// some, and a `biBitCount` that `BITMAPINFOHEADER` defines — 0, for a JPEG or a
-/// PNG inside the bitmap, and scRGB's 64 among them, which are bitmaps
+/// PNG inside the bitmap, among them, and scRGB's 64, a bitmap that
 /// [`bmp_decode`] refuses by name. What it says of any other field is
 /// [`bmp_decode`]'s to judge. No byte past the thirtieth is read, so the head of
 /// a file answers for all of it.
