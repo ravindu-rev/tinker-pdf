@@ -549,6 +549,59 @@ fn a_jpeg_2000_strip_goes_in_as_the_file_it_needs() {
     }
 }
 
+/// **An RGB strip tells `/DCTDecode` that it is one.** 7.4.8 has the filter take
+/// three components for YCbCr, and a TIFF says in its directory that they are
+/// not; the strip goes in behind Adobe's marker, which says it to the filter. A
+/// strip with a marker of its own, or whose components are YCbCr, is placed; and
+/// one whose frame is of another size is decoded.
+#[test]
+fn a_jpeg_strip_of_rgb_goes_in_behind_the_marker_that_says_so() {
+    let (width, height) = (24u32, 9u32);
+    let pixels: Vec<u8> = (0..width * height * 3).map(|at| (at * 5) as u8).collect();
+    let source = tinker_pdf_filters::JpegSource {
+        width,
+        height,
+        colour: tinker_pdf_filters::JpegSourceColour::Rgb,
+        stride: 24 * 3,
+        data: &pixels,
+    };
+    let options = tinker_pdf_filters::JpegOptions {
+        sampling: tinker_pdf_filters::JpegSampling::FourFourFour,
+        ..tinker_pdf_filters::JpegOptions::default()
+    };
+    let coded = tinker_pdf_filters::jpeg_encode(&source, &options).expect("it encodes");
+    // The bare stream, and with JFIF's marker and Adobe's in front of its frame.
+    assert_eq!(coded.get(2..4), Some(&[0xFF, 0xE0][..]), "a JFIF file");
+    let bare = [&coded[..2], &coded[4 + usize::from(coded[5])..]].concat();
+    let adobe = [&bare[..2], &COMPONENTS_AS_THEY_ARE, &bare[2..]].concat();
+    for (what, photometric, strip, size, route) in [
+        ("RGB", 2u16, &bare, (24u32, 9u32), TiffRoute::Spliced),
+        ("RGB that says so", 2, &adobe, (24, 9), TiffRoute::Placed),
+        ("RGB that says YCbCr", 2, &coded, (24, 9), TiffRoute::Placed),
+        ("YCbCr", 6, &bare, (24, 9), TiffRoute::Placed),
+        ("a frame past it", 2, &bare, (20, 9), TiffRoute::Decoded),
+    ] {
+        let tiff = build(
+            base(size.0, size.1, 8, 3, photometric, 7),
+            vec![strip.clone()],
+        );
+        let prepared = tiff_image(&tiff, &CAP).expect("it reads");
+        assert_eq!(prepared.route(), route, "{what}");
+        let (_, data) = image_stream(&write_one(&prepared));
+        let samples = tinker_pdf_filters::tiff_decode(&tiff, &CAP).expect("it decodes");
+        assert!(samples.complete, "{what}");
+        if route == TiffRoute::Spliced {
+            assert_eq!(data, adobe, "{what}");
+        }
+        if route != TiffRoute::Decoded {
+            // What the filter makes of the stream by itself is what the
+            // directory has the strip be.
+            let drawn = tinker_pdf_filters::jpeg_decode(&data, 1 << 20).expect("it decodes");
+            assert_eq!(drawn.data, samples.data, "{what}");
+        }
+    }
+}
+
 /// **A strip that `/DCTDecode` does not read is decoded**: an arithmetic-coded
 /// JPEG (T.81 Annex D).
 #[test]

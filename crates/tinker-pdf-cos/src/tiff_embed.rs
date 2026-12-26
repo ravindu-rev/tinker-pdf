@@ -13,7 +13,7 @@
 //! | --- | --- | --- |
 //! | 2, 3, 4 | `/CCITTFaxDecode` (7.4.6) | Table 11 from the directory's own `T4Options` and geometry |
 //! | 5 | `/LZWDecode` (7.4.4) | nothing: §13's LZW **is** 7.4.4's, `/EarlyChange 1` included |
-//! | 7 | `/DCTDecode` (7.4.8) | nothing; `JPEGTables` is spliced in front, which is still not a raster |
+//! | 7 | `/DCTDecode` (7.4.8) | nothing; `JPEGTables` is spliced in front, which is still not a raster, and so is Adobe's marker where the components are RGB and nothing in the strip says so: the filter takes three for YCbCr |
 //! | 8, 32946 | `/FlateDecode` (7.4.4) | `/Predictor 2` where the file used one, which Table 10 calls TIFF horizontal differencing |
 //! | 34712 | `/JPXDecode` (7.4.9) | nothing in the dictionary: 7.4.9 has the filter read a whole JPX file and the strip is a codestream, so it is put into the smallest JP2 file there is, once its header is found to agree with the directory. A strip that is such a file already is placed |
 //!
@@ -46,6 +46,7 @@
 //! | `T4Options` bit 2 | it has each end-of-line end on a byte boundary, and `/EncodedByteAlign` has a reader go on to the boundary after a row, which there is inside the end-of-line | recode |
 //! | `T4Options` bit 1, `T6Options` bit 1 | the uncompressed mode they allow is no code of 7.4.6's | recode where no row has it, else decode |
 //! | A strip of `Compression` 7 that is arithmetic-coded, or of `Compression` 34712 that is a JPX file with more in it than one picture | neither filter has to read it | decode |
+//! | A strip of `Compression` 7 whose frame is not of the directory's size | the page would have the frame's picture in the directory's shape | decode |
 //! | 16-bit samples in an `II` file | 8.9.5.2's samples are big-endian; a little-endian file's are not | decode (swapped) |
 //! | `SampleFormat` 2 or 3, or 32 bits | a signed or floating-point sample is a number, not an intensity, and Table 89 stops at 16 bits; `tiff.rs`'s `TiffSampleRange` maps it | decode |
 //! | `ExtraSamples` | PDF wants a separate `/SMask` image, so the samples have to be split | decode, split, `/SMask` |
@@ -96,14 +97,14 @@
 
 use tinker_pdf_filters::{
     ccitt_decode, ccitt_g4_encode, jp2_file, jpx_header, tiff_scan, tiff_scan_directory,
-    zlib_compress, CcittParams, CcittSource, ImageOrientation, Limits, PictureShown, TiffCcitt,
-    TiffColour, TiffCompression, TiffError, TiffImage, TiffLayout, TiffPhotometric, TiffPlanar,
-    TiffResolution, TiffSampleFormat, TiffScan, Warning as FilterWarning,
+    zlib_compress, CcittParams, CcittSource, ImageOrientation, JpegTransform, Limits, PictureShown,
+    TiffCcitt, TiffColour, TiffCompression, TiffError, TiffImage, TiffLayout, TiffPhotometric,
+    TiffPlanar, TiffResolution, TiffSampleFormat, TiffScan, Warning as FilterWarning,
 };
 
 use crate::build::{
-    dct_decode_reads, CompressedImage, DeviceSpace, ImageColorSpace, ImageData, ImageFilter,
-    SoftMask,
+    dct_decode_reads, jpeg_shape, jpeg_transform_flag, CompressedImage, DeviceSpace,
+    ImageColorSpace, ImageData, ImageFilter, SoftMask, COMPONENTS_AS_THEY_ARE,
 };
 
 /// Which of the routes a TIFF took.
@@ -118,8 +119,10 @@ pub enum TiffRoute {
     /// `/Filter` its `Compression` names.
     Placed,
     /// The strip's bytes and the file's `JPEGTables`, joined — TIFF Technical
-    /// Note 2's two halves of one JPEG datastream. Still no raster: the only
-    /// work is a concatenation of two subslices.
+    /// Note 2's two halves of one JPEG datastream — or Adobe's marker, which
+    /// says to the filter what `PhotometricInterpretation` says to a TIFF's
+    /// reader: that the components are RGB. Still no raster: the only work is a
+    /// concatenation of subslices.
     Spliced,
     /// The strip's bytes, byte for byte, as the codestream of a JP2 file, which
     /// is what `/JPXDecode` reads.
@@ -489,9 +492,8 @@ fn choose(scan: &TiffScan<'_>) -> Option<Placed> {
             }
             let space = match (scan.photometric, scan.samples_per_pixel) {
                 (TiffPhotometric::BlackIsZero, 1) => PlacedSpace::Gray,
-                // 7.4.8 and JFIF agree with T.81: a three-component JPEG is
-                // YCbCr and `/DCTDecode` converts it, which is the same thing
-                // TIFF §21 asked the reader to do.
+                // 7.4.8 has `/DCTDecode` read three components as YCbCr and
+                // convert them, which is what TIFF §21 asks the reader to do.
                 (TiffPhotometric::Rgb | TiffPhotometric::YCbCr, 3) => PlacedSpace::Rgb,
                 _ => return None,
             };
@@ -512,9 +514,24 @@ fn choose(scan: &TiffScan<'_>) -> Option<Placed> {
                 _ => None,
             };
             let stream = around.as_ref().map_or(strip, |(whole, _)| whole);
-            if dct_decode_reads(stream) == Some(false) {
+            let shape = (scan.width, scan.height, scan.samples_per_pixel as u8);
+            if dct_decode_reads(stream) == Some(false)
+                || jpeg_shape(stream).is_some_and(|read| read != shape)
+            {
                 return None;
             }
+            // What is no luminance coding, with nothing in it that tells the
+            // filter.
+            let says_so = scan.jpeg_transform(stream) == JpegTransform::None
+                && jpeg_transform_flag(stream).is_none();
+            let around = match says_so {
+                true => {
+                    let (head, rest) = stream.split_at_checked(2)?;
+                    let whole = [head, &COMPONENTS_AS_THEY_ARE, rest].concat();
+                    Some((whole, TiffRoute::Spliced))
+                }
+                false => around,
+            };
             Some(Placed {
                 filter: ImageFilter::Dct,
                 bits_per_component: 8,

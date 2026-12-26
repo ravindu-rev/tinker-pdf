@@ -214,7 +214,8 @@ already have a `/Filter` name, so a single-strip file of any of them is placed
 rather than decoded: compressions 2, 3 and 4 become `/CCITTFaxDecode` with
 Table 11 filled in from the directory's own `T4Options` and geometry, 5 becomes
 `/LZWDecode` (§13's LZW is 7.4.4's, `/EarlyChange 1` included), 7 becomes
-`/DCTDecode` with `JPEGTables` spliced in front, and 8 and 32946 become
+`/DCTDecode` with `JPEGTables` spliced in front, behind Adobe's marker where the
+strip is RGB and has none that says so, and 8 and 32946 become
 `/FlateDecode`, with `/Predictor 2` where the file used one — which is the same
 Table 10 predictor PDF calls "TIFF horizontal differencing" because that is
 where it came from. A scanned comic is a G4 fax, and a G4 fax reaches the page
@@ -239,7 +240,8 @@ edge tile is stored padded out to the tile size), 16-bit samples in an `II`
 file (8.9.5.2's are big-endian), PackBits (7.4.5 reads the byte 128 as
 end-of-data where TIFF 6.0 §9 reads it as a no-op, so a PackBits strip is not a
 `/RunLengthDecode` stream), LZW in the pre-1993 bit order, a JPEG strip that is
-arithmetic-coded, and **more than one strip** that is no fax. That last one is
+arithmetic-coded or whose frame is not of the directory's size, and **more than
+one strip** that is no fax. That last one is
 decided per filter rather than waved at, and the three say no for three different
 reasons: a second LZW strip is past an EndOfInformation
 code, a second zlib header would be read as compressed data, and two JPEG

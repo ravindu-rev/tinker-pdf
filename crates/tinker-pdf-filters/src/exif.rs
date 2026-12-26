@@ -296,36 +296,12 @@ fn named_exif(bytes: &[u8]) -> Option<&[u8]> {
 /// The segments before the first scan (T.81 B.1.1).
 fn jpeg(bytes: &[u8]) -> PictureShown {
     let (mut exif, mut jfif) = (None, None);
-    let mut at = 2usize;
-    while let Some(&[first, marker]) = bytes.get(at..at + 2) {
-        match (first, marker) {
-            // Fill before a marker, and what is no marker.
-            (0xFF, 0xFF) | (0..=0xFE, _) => {
-                at += 1;
-                continue;
-            }
-            // Markers with no segment.
-            (_, 0x01 | 0xD0..=0xD8) => {
-                at += 2;
-                continue;
-            }
-            // The scan, and the end.
-            (_, 0xD9 | 0xDA) => break,
-            _ => {}
-        }
-        let Some(&[high, low]) = bytes.get(at + 2..at + 4) else {
-            break;
-        };
-        let end = at + 2 + usize::from(u16::from_be_bytes([high, low])).max(2);
-        let Some(segment) = bytes.get(at + 4..end) else {
-            break;
-        };
+    for (marker, segment) in crate::jpeg::segments(bytes) {
         match marker {
             0xE1 if exif.is_none() => exif = named_exif(segment).map(profile),
             0xE0 if jfif.is_none() => jfif = density(segment),
             _ => {}
         }
-        at = end;
     }
     let jfif = PictureShown {
         orientation: None,

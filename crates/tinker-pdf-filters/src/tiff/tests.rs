@@ -822,26 +822,40 @@ fn flat_jpeg(
     blocks_down: usize,
     value: impl Fn(usize, usize) -> u8,
 ) -> Vec<u8> {
-    let width = (blocks_across * 8) as u16;
-    let height = (blocks_down * 8) as u16;
+    let size = ((blocks_across * 8) as u16, (blocks_down * 8) as u16);
+    flat_frame(size, 1, |bx, by, _| value(bx, by))
+}
+
+/// [`flat_jpeg`] of so many columns and rows, and components of one scan, the
+/// `c`th of block (`bx`, `by`) being `value(bx, by, c)`.
+fn flat_frame(
+    (width, height): (u16, u16),
+    components: u8,
+    value: impl Fn(usize, usize, usize) -> u8,
+) -> Vec<u8> {
     let mut out = vec![0xFF, 0xD8];
 
     let mut sof = vec![8u8];
     sof.extend_from_slice(&height.to_be_bytes());
     sof.extend_from_slice(&width.to_be_bytes());
-    sof.push(1); // one component
-    sof.extend_from_slice(&[1, 0x11, 0]);
+    sof.push(components);
+    sof.extend((1..=components).flat_map(|id| [id, 0x11, 0]));
     out.extend_from_slice(&marker(0xC0, &sof));
 
-    out.extend_from_slice(&marker(0xDA, &[1, 1, 0x00, 0, 63, 0]));
+    let mut sos = vec![components];
+    sos.extend((1..=components).flat_map(|id| [id, 0x00]));
+    sos.extend_from_slice(&[0, 63, 0]);
+    out.extend_from_slice(&marker(0xDA, &sos));
 
     let mut bits = JpegBits::new();
-    let mut previous = 0i32;
-    for by in 0..blocks_down {
-        for bx in 0..blocks_across {
-            let dc = 8 * (i32::from(value(bx, by)) - 128);
-            let diff = dc - previous;
-            previous = dc;
+    let mut previous = vec![0i32; usize::from(components)];
+    let (across, down) = (width.div_ceil(8), height.div_ceil(8));
+    for (by, bx) in (0..down).flat_map(|by| (0..across).map(move |bx| (by, bx))) {
+        for (c, previous) in previous.iter_mut().enumerate() {
+            let sample = value(usize::from(bx), usize::from(by), c);
+            let dc = 8 * (i32::from(sample) - 128);
+            let diff = dc - *previous;
+            *previous = dc;
             let category = if diff == 0 {
                 0u32
             } else {
@@ -866,6 +880,13 @@ fn flat_jpeg(
     out.extend_from_slice(&bits.finish());
     out.extend_from_slice(&[0xFF, 0xD9]);
     out
+}
+
+/// An abbreviated image datastream with [`jpeg_tables`] and `markers` in front
+/// of its frame: one that needs nothing else.
+fn whole_jpeg(markers: &[u8], image: &[u8]) -> Vec<u8> {
+    let tables = jpeg_tables();
+    [&tables[..tables.len() - 2], markers, &image[2..]].concat()
 }
 
 // ---- the header and the directory --------------------------------------
@@ -2458,6 +2479,150 @@ fn a_lossless_jpeg_strip_keeps_the_depth_its_frame_has() {
         let file = image(Simple { depth, ..shape }, rgb.to_vec());
         let refused = TiffError::UnsupportedBitDepth(depth);
         assert_eq!(tiff_decode(&file, &CAP).unwrap_err(), refused);
+    }
+}
+
+/// **What the components of a JPEG strip are is what `PhotometricInterpretation`
+/// says of them** (TIFF Technical Note 2, "What data is being compressed?"):
+/// RGB is not converted, which three components by themselves would be — unless
+/// the stream has a marker that says so, Adobe's by its flag or JFIF's.
+#[test]
+fn a_jpeg_strip_is_of_the_colour_that_the_directory_says() {
+    let coded = [90u8, 200, 30];
+    let frame = flat_frame((8, 8), 3, |_, _, c| coded[c]);
+    let adobe = |flag| {
+        marker(
+            0xEE,
+            &[&b"Adobe\x00\x64\x00\x00\x00\x00"[..], &[flag]].concat(),
+        )
+    };
+    let jfif = marker(0xE0, b"JFIF\x00\x01\x02\x00\x00\x01\x00\x01\x00\x00");
+    for (name, markers, photometric, luminance) in [
+        ("no marker", Vec::new(), 2u16, false),
+        ("no marker", Vec::new(), 6, true),
+        ("Adobe's 0", adobe(0), 2, false),
+        ("Adobe's 0", adobe(0), 6, false),
+        ("Adobe's 1", adobe(1), 2, true),
+        ("Adobe's 1", adobe(1), 6, true),
+        ("JFIF's", jfif.clone(), 2, true),
+        ("JFIF's", jfif, 6, true),
+    ] {
+        let shape = Simple {
+            little: true,
+            width: 8,
+            height: 8,
+            depth: 8,
+            samples: 3,
+            photometric,
+            compression: 7,
+        };
+        let file = image(shape, whole_jpeg(&markers, &frame));
+        let img = tiff_decode(&file, &CAP).expect("decodes");
+        let what = format!("{name} under {photometric}");
+        assert!(img.complete, "{what}");
+        assert_eq!(img.colour, TiffColour::Rgb, "{what}");
+        let transform = match luminance {
+            true => crate::JpegTransform::Luminance,
+            false => crate::JpegTransform::None,
+        };
+        let direct = crate::jpeg_decode_as(&whole_jpeg(&[], &frame), 1 << 20, transform);
+        assert_eq!(
+            img.data,
+            direct.expect("the strip is a JPEG").data,
+            "{what}"
+        );
+        let near = |(got, own): (&u8, &u8)| got.abs_diff(*own) <= 1;
+        assert_eq!(img.data.iter().zip(&coded).all(near), !luminance, "{what}");
+    }
+}
+
+/// **A JPEG strip's rows are its frame's.** Technical Note 2 has a frame be of
+/// its strip's size and no larger; one of whole blocks, or a last strip coded to
+/// `RowsPerStrip`, still puts each sample where it is, and one that lacks some
+/// says so.
+#[test]
+fn a_jpeg_strip_is_read_by_the_rows_and_columns_of_its_frame() {
+    let value = |strip: usize, bx: usize| (40 + 60 * bx + 20 * strip) as u8;
+    let file = |across: u16, last: u16| {
+        let strips = (0..3).map(|strip| {
+            let rows = if strip == 2 { last } else { 8 };
+            let frame = flat_frame((across, rows), 1, |bx, _, _| value(strip, bx));
+            whole_jpeg(&[], &frame)
+        });
+        TiffFile::new(false)
+            .tag(long(TAG_IMAGE_WIDTH, 10))
+            .tag(long(TAG_IMAGE_LENGTH, 17))
+            .tag(short(TAG_BITS_PER_SAMPLE, 8))
+            .tag(short(TAG_COMPRESSION, 7))
+            .tag(short(TAG_PHOTOMETRIC, 1))
+            .tag(short(TAG_SAMPLES_PER_PIXEL, 1))
+            .tag(long(TAG_ROWS_PER_STRIP, 8))
+            .segments(strips.collect(), false)
+            .build()
+    };
+    for (across, last) in [(10u16, 1u16), (16, 8), (8, 8)] {
+        let img = tiff_decode(&file(across, last), &CAP).expect("decodes");
+        for (at, got) in img.data.iter().enumerate() {
+            let (x, y) = (at % 10, at / 10);
+            let own = match x < usize::from(across) {
+                true => value(y / 8, x / 8),
+                false => 0,
+            };
+            assert!(got.abs_diff(own) <= 1, "{across}: {got} for {own}");
+        }
+        assert_eq!(img.complete, across >= 10, "{across} columns");
+    }
+}
+
+/// A strip whose JPEG, or whose JPEG 2000 codestream, stops before its end is
+/// not a complete one, whatever its decoder made of the rest.
+#[test]
+fn a_coded_picture_cut_short_is_not_complete() {
+    let frame = flat_frame((64, 64), 1, |bx, by, _| (bx * 31 + by * 7) as u8);
+    let jpeg = whole_jpeg(&[], &frame);
+    let pixels: Vec<u8> = (0..64 * 64u32).map(|at| (at * 7) as u8).collect();
+    let source = crate::JpxSource {
+        width: 64,
+        height: 64,
+        components: 1,
+        precision: 8,
+        signed: false,
+        colour: crate::JpxColour::Greyscale,
+        stride: 64,
+        data: &pixels,
+    };
+    let options = crate::JpxOptions {
+        grid: crate::JpxGrid {
+            tile_size: Some((32, 32)),
+            ..crate::JpxGrid::default()
+        },
+        ..crate::JpxOptions::default()
+    };
+    let codestream = crate::jpx_encode(&source, &options).expect("it encodes");
+    // The first two of four tile-parts, each as long as its header says (T.800
+    // A.4.2), and the end of the codestream.
+    let first = codestream.windows(2).position(|two| two == [0xFF, 0x90]);
+    let tiles = (0..2).fold(first.expect("a tile-part"), |at, _| {
+        let length = codestream[at + 6..at + 10].try_into().expect("four bytes");
+        at + u32::from_be_bytes(length) as usize
+    });
+    let halved = [&codestream[..tiles], &[0xFF, 0xD9]].concat();
+    let cut = jpeg[..jpeg.len() - 40].to_vec();
+    for (compression, strip, cut) in [(7u16, jpeg, cut), (34712, codestream, halved)] {
+        let shape = Simple {
+            little: true,
+            width: 64,
+            height: 64,
+            depth: 8,
+            samples: 1,
+            photometric: 1,
+            compression,
+        };
+        let whole = tiff_decode(&image(shape, strip), &CAP).expect("decodes");
+        assert!(whole.complete, "compression {compression}");
+        let img = tiff_decode(&image(shape, cut), &CAP).expect("decodes");
+        assert!(!img.complete, "compression {compression}");
+        assert_eq!(img.data[..64], whole.data[..64], "the rows it has");
     }
 }
 

@@ -1093,7 +1093,13 @@ directory with a cycle guard on the `NextIFD` chain, strips and tiles
 `ColorMap` transposed out of p.23's three consecutive arrays into the RGB
 triples every other palette in this engine is. A JPEG strip is read at its
 frame's own precision, which Technical Note 2 has `BitsPerSample` say, 2 to 16
-bits: of more than eight its samples leave at sixteen, scaled to nearest.
+bits: of more than eight its samples leave at sixteen, scaled to nearest. Its
+rows and columns are the frame's, so a last strip coded to `RowsPerStrip` or a
+frame of whole blocks has what is past the picture passed over. And its colour
+is the directory's to say, as the Note has it: three components are converted
+from YCbCr under `PhotometricInterpretation` 6 and are RGB as they stand under 2,
+unless the stream carries a marker that speaks for itself, Adobe's by its
+transform flag or JFIF's for YCbCr.
 
 **Beyond that baseline**, each addition is its own decision in `tiff.rs`'s
 module note. `PhotometricInterpretation` 5 with
@@ -1144,8 +1150,9 @@ That door is `tinker_pdf_cos::tiff_image`, `png_image`'s sibling, and it is
 where four of TIFF's codings stop being TIFF at all: compressions 2, 3 and 4
 become `/CCITTFaxDecode` with Table 11 filled in from the directory's own
 `T4Options`, 5 becomes `/LZWDecode`, 7 becomes `/DCTDecode` with `JPEGTables`
-spliced in front, and 8 and 32946 become `/FlateDecode` — with `/Predictor 2`
-where the file used one. A single-strip file of any of those reaches the page
+spliced in front — and Adobe's marker, where the components are RGB and nothing
+in the strip says so to a filter that takes three for YCbCr — and 8 and 32946
+become `/FlateDecode`, with `/Predictor 2` where the file used one. A single-strip file of any of those reaches the page
 as its own bytes and no raster is built. A fax of several strips is their bytes
 end to end where every row is coded by itself, and otherwise its rows coded
 again as one T.6 stream, no bit of them lost. `TiffRoute` says which of the
@@ -1191,7 +1198,8 @@ file's.
 A strip that holds fewer rows than the directory says leaves the rows it lacks
 blank and `TiffImage::complete` false, a fax's too, which the decoder fills with
 white runs: the picture is as high as the directory says it is, and says that it
-is not whole.
+is not whole. So does one whose JPEG or whose JPEG 2000 codestream stops before
+its end.
 
 **BMP** is the third container decoder, and the first with no coding a
 `/Filter` shares: Microsoft's `BITMAPFILEHEADER` and its five info-header

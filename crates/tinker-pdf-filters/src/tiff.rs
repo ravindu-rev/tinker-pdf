@@ -113,6 +113,7 @@
 //!   differenced byte by byte with a stride of one pixel.
 
 use crate::exif::{ImageOrientation, ImageResolution, LengthUnit, PictureShown};
+use crate::jpeg::JpegTransform;
 use crate::jpx;
 use crate::raster::scale_to_16;
 use crate::{
@@ -998,12 +999,31 @@ impl TiffScan<'_> {
     }
 
     /// Bits a sample of a decompressed segment has: `BitsPerSample`, but for a
-    /// JPEG, whose decoder hands out eight or, of a frame of more, sixteen.
+    /// JPEG or a JPEG 2000 codestream, whose decoders hand out eight or, of a
+    /// picture of more, sixteen.
     fn segment_depth(&self) -> u16 {
         match (self.compression, self.bits_per_sample) {
-            (TiffCompression::Jpeg, 0..=8) => 8,
-            (TiffCompression::Jpeg, _) => 16,
+            (TiffCompression::Jpeg | TiffCompression::Jpeg2000, 0..=8) => 8,
+            (TiffCompression::Jpeg | TiffCompression::Jpeg2000, _) => 16,
             (_, bits) => bits,
+        }
+    }
+
+    /// How the components of `stream`, a JPEG that a segment holds, are coded.
+    ///
+    /// `PhotometricInterpretation` says it: TIFF Technical Note 2 has it
+    /// "describe the color space actually stored in the file", so the
+    /// components of an RGB image are RGB, where a JPEG by itself has three be
+    /// YCbCr. A marker in the stream that says so is believed over it, Adobe's
+    /// by its flag ([`JpegTransform`]) and JFIF's for YCbCr: the Note has a
+    /// reader pass over them, and where one speaks against the directory it is
+    /// the codec's, which converted without telling whoever wrote the tag.
+    #[must_use]
+    pub fn jpeg_transform(&self, stream: &[u8]) -> JpegTransform {
+        match self.photometric {
+            TiffPhotometric::YCbCr => JpegTransform::Luminance,
+            TiffPhotometric::Rgb if !jpeg::is_jfif(stream) => JpegTransform::None,
+            _ => JpegTransform::Unstated,
         }
     }
 
@@ -1058,28 +1078,39 @@ impl TiffScan<'_> {
             return false;
         }
 
-        let (mut packed, mut ok, samples_here) = match self.compression {
-            TiffCompression::Jpeg => match self.jpeg_segment(coded, expected, w) {
-                Some((data, samples)) => (data, true, samples),
-                None => return false,
-            },
-            TiffCompression::Jpeg2000 => match self.jpx_segment(coded, expected, w) {
-                Some((data, samples)) => (data, true, samples),
-                None => return false,
-            },
-            _ => {
-                let (data, whole) = self.byte_segment(coded, place, expected, &segment_limits, w);
-                (data, whole, self.segment_samples())
-            }
-        };
+        if matches!(
+            self.compression,
+            TiffCompression::Jpeg | TiffCompression::Jpeg2000
+        ) {
+            // Room for the rows of a whole strip, which a writer may have coded
+            // the last as, and for components and columns the directory does
+            // not know of.
+            let rows = match self.layout {
+                TiffLayout::Strips { rows_per_strip } => rows_per_strip.min(self.height),
+                TiffLayout::Tiles { height, .. } => height,
+            };
+            let most = row_bytes.saturating_mul(rows as usize).saturating_mul(4);
+            let picture = match self.compression {
+                TiffCompression::Jpeg => self.jpeg_segment(coded, most, w),
+                _ => self.jpx_segment(coded, most, w),
+            };
+            let Some(picture) = picture else {
+                return false;
+            };
+            let row = picture.width * picture.components * usize::from(self.segment_depth() / 8);
+            self.place_samples(raster, &picture.data, place, row, picture.components);
+            return picture.whole
+                && picture.width >= place.width
+                && picture.components >= self.segment_samples()
+                && picture.data.len() >= row * place.height;
+        }
+
+        let (mut packed, mut ok) = self.byte_segment(coded, place, expected, &segment_limits, w);
+        let samples_here = self.segment_samples();
         if packed.len() < expected {
             ok = false;
         }
 
-        let coder_made = matches!(
-            self.compression,
-            TiffCompression::Jpeg | TiffCompression::Jpeg2000
-        );
         let width = usize::from(self.bits_per_sample / 8);
         if self.predictor == 3 {
             // Technical Note 3's floating-point predictor works on byte planes
@@ -1095,21 +1126,20 @@ impl TiffScan<'_> {
             // than a byte are swapped to big-endian first, which makes the
             // shared `/Predictor 2` implementation — big-endian, because PDF
             // is — the right arithmetic for both byte orders rather than only
-            // for `MM`. A JPEG or JPEG 2000 coder already produced big-endian
-            // samples of its own.
-            if width > 1 && self.little_endian && !coder_made {
+            // for `MM`.
+            if width > 1 && self.little_endian {
                 for sample in packed.chunks_exact_mut(width) {
                     sample.reverse();
                 }
             }
         }
-        if self.predictor == 2 && !coder_made && self.bits_per_sample > 16 {
+        if self.predictor == 2 && self.bits_per_sample > 16 {
             // 7.4.4.4's predictor stops at sixteen bits; TIFF's does not, and a
             // 32-bit difference is the same wrapping addition one word wide.
             for row in packed.chunks_mut(row_bytes.max(1)) {
                 wide_unpredict(row, samples_here, width);
             }
-        } else if self.predictor == 2 && !coder_made {
+        } else if self.predictor == 2 {
             let params = PredictorParams {
                 predictor: 2,
                 colors: samples_here as u32,
@@ -1132,8 +1162,9 @@ impl TiffScan<'_> {
         ok
     }
 
-    /// Everything but `Compression` 7, which does not produce packed samples:
-    /// the segment's, and whether each of them is one that it holds. A fax that
+    /// Everything but `Compression` 7 and 34712, which make a picture and not
+    /// packed rows: the segment's samples, and whether each of them is one that
+    /// it holds. A fax that
     /// stops before its last row comes back with the rows it lacks in white, so
     /// its length does not say that it is short.
     fn byte_segment(
@@ -1208,19 +1239,14 @@ impl TiffScan<'_> {
     /// `Compression` 7: the strip is an abbreviated JPEG datastream and
     /// `JPEGTables` holds the tables it names.
     ///
-    /// Returns the interleaved samples and how many components they carry, which
-    /// is the JPEG's own count rather than `SamplesPerPixel` — they agree in
-    /// every file worth decoding and a disagreement is the JPEG's to win, since
-    /// it is the thing that produced the bytes. A sample is eight bits, or
-    /// sixteen, scaled to nearest, where `BitsPerSample` is more than eight: the
-    /// Note has that be the frame's own precision, twelve in an extended frame
-    /// and up to sixteen in a lossless one.
-    fn jpeg_segment(
-        &self,
-        coded: &[u8],
-        expected: usize,
-        w: &mut Warnings,
-    ) -> Option<(Vec<u8>, usize)> {
+    /// The columns and the components of what comes back are the JPEG's own
+    /// rather than `ImageWidth` and `SamplesPerPixel` — they agree in every file
+    /// worth decoding and a disagreement is the JPEG's to win, since it is the
+    /// thing that produced the bytes. A sample is eight bits, or sixteen, scaled
+    /// to nearest, where `BitsPerSample` is more than eight: the Note has that be
+    /// the frame's own precision, twelve in an extended frame and up to sixteen
+    /// in a lossless one. Its colour is [`TiffScan::jpeg_transform`]'s.
+    fn jpeg_segment(&self, coded: &[u8], most: usize, w: &mut Warnings) -> Option<Picture> {
         let spliced;
         let stream = match self.jpeg_tables {
             // TIFF Technical Note 2: the tables are `SOI tables EOI` and the
@@ -1238,27 +1264,33 @@ impl TiffScan<'_> {
             }
             _ => coded,
         };
-        let ceiling = expected.max(1).saturating_mul(4);
+        let transform = self.jpeg_transform(stream);
         let decoded = if self.segment_depth() == 16 {
-            let unstated = jpeg::JpegTransform::Unstated;
-            jpeg::decode_wide(stream, ceiling, unstated).map(|image| {
+            jpeg::decode_wide(stream, most, transform).map(|image| {
                 let top = (1u32 << image.precision.min(16)) - 1;
                 let samples = image.samples.iter();
                 let samples = samples.flat_map(|&s| scale_to_16(u32::from(s), top).to_be_bytes());
-                (samples.collect(), image.color, image.warnings)
+                (samples.collect(), image.width, image.color, image.warnings)
             })
         } else {
-            jpeg::decode(stream, ceiling).map(|image| (image.data, image.color, image.warnings))
+            jpeg::decode_as(stream, most, transform)
+                .map(|image| (image.data, image.width, image.color, image.warnings))
         };
         match decoded {
-            Ok((data, colour, warnings)) => {
+            Ok((data, width, colour, warnings)) => {
+                let whole = !warnings.contains(&Warning::TruncatedInput);
                 for warning in warnings {
                     w.push(warning);
                 }
                 // A separated TIFF's samples are the ink itself (§16), and a
                 // four-component frame's are handed out as they are coded,
                 // Adobe's marker or none.
-                Some((data, colour.components()))
+                Some(Picture {
+                    data,
+                    width: width as usize,
+                    components: colour.components(),
+                    whole,
+                })
             }
             Err(_) => {
                 w.push(Warning::TiffSegmentUndecodable);
@@ -1272,16 +1304,11 @@ impl TiffScan<'_> {
     ///
     /// Returns samples at the directory's own depth — a codestream at a
     /// precision the directory did not declare is narrowed or widened to it,
-    /// since `BitsPerSample` is what the rest of the path reads — and how many
-    /// components each pixel carries, which is the codestream's to say.
-    fn jpx_segment(
-        &self,
-        coded: &[u8],
-        expected: usize,
-        w: &mut Warnings,
-    ) -> Option<(Vec<u8>, usize)> {
+    /// since `BitsPerSample` is what the rest of the path reads — with the
+    /// columns and the components of its own header.
+    fn jpx_segment(&self, coded: &[u8], most: usize, w: &mut Warnings) -> Option<Picture> {
         let mut warnings = Vec::new();
-        let limits = Limits::new(expected.max(1).saturating_mul(4));
+        let limits = Limits::new(most.max(1));
         let image = match jpx::jpx_decode(coded, &limits, &mut warnings) {
             Ok(image) => image,
             Err(_) => {
@@ -1295,13 +1322,17 @@ impl TiffScan<'_> {
         for warning in warnings {
             w.push(warning);
         }
-        let components = usize::from(image.components);
-        let data = match (image.precision, self.bits_per_sample) {
+        let data = match (image.precision, self.segment_depth()) {
             (16, 8) => image.samples.chunks_exact(2).map(|p| p[0]).collect(),
             (8, 16) => image.samples.iter().flat_map(|&b| [b, b]).collect(),
             _ => image.samples,
         };
-        Some((data, components))
+        Some(Picture {
+            data,
+            width: image.width as usize,
+            components: usize::from(image.components),
+            whole: !image.truncated,
+        })
     }
 
     /// Reads one segment's samples out of its packed rows and into the raster.
@@ -1480,6 +1511,18 @@ struct Placement {
     stored_width: usize,
     /// Which sample this segment carries, under `PlanarConfiguration` 2.
     plane: usize,
+}
+
+/// What a coder that makes pictures hands back of a segment.
+struct Picture {
+    /// Interleaved samples from the top row, of a byte each or of two, the most
+    /// significant first.
+    data: Vec<u8>,
+    /// Samples a row has of each component, by the coded header.
+    width: usize,
+    components: usize,
+    /// Whether the coded data was all there.
+    whole: bool,
 }
 
 struct Raster {

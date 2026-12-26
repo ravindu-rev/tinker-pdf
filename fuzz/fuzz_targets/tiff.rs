@@ -61,8 +61,8 @@
 use libfuzzer_sys::fuzz_target;
 
 use tinker_pdf_filters::{
-    picture_shown, tiff_decode, tiff_scan, tiff_scan_directory, Limits, TiffError, TiffLayout,
-    TiffPhotometric, TiffPlanar, TiffSampleFormat,
+    picture_shown, tiff_decode, tiff_scan, tiff_scan_directory, Limits, TiffCompression, TiffError,
+    TiffLayout, TiffPhotometric, TiffPlanar, TiffSampleFormat,
 };
 
 fuzz_target!(|data: &[u8]| {
@@ -89,7 +89,11 @@ fuzz_target!(|data: &[u8]| {
             scan.width > 0 && scan.height > 0,
             "a zero dimension is refused, not scanned"
         );
-        assert!(matches!(scan.bits_per_sample, 1 | 2 | 4 | 8 | 16 | 32 | 64));
+        // A JPEG frame has a precision of its own, two bits to sixteen.
+        assert!(match scan.compression {
+            TiffCompression::Jpeg => matches!(scan.bits_per_sample, 2..=16),
+            _ => matches!(scan.bits_per_sample, 1 | 2 | 4 | 8 | 16 | 32 | 64),
+        });
         assert!(matches!(scan.predictor, 1..=3));
         // Technical Note 3's predictor travels with floats and nothing else.
         assert!(scan.predictor != 3 || scan.sample_format == TiffSampleFormat::Float);

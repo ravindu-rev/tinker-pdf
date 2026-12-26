@@ -966,6 +966,39 @@ fn streamable(
         .all(|c| h_max % c.h.max(1) == 0 && v_max % c.v.max(1) == 0)
 }
 
+/// The marker segments of a stream up to its first scan's header (T.81 B.1.1):
+/// each its marker and what it holds past its length, with the fill bytes
+/// before a marker (B.1.1.2) and the markers that stand alone passed over. The
+/// end of the image ends them too, and a segment that is cut off.
+pub(crate) fn segments(bytes: &[u8]) -> impl Iterator<Item = (u8, &[u8])> {
+    let mut at = 2usize;
+    core::iter::from_fn(move || loop {
+        let &[first, marker] = bytes.get(at..at.checked_add(2)?)? else {
+            return None;
+        };
+        match (first, marker) {
+            (0xFF, 0xFF) | (0..=0xFE, _) => at += 1,
+            (_, 0x01 | 0xD0..=0xD8) => at += 2,
+            (_, 0xD9 | 0xDA) => return None,
+            _ => {
+                let &[high, low] = bytes.get(at + 2..at + 4)? else {
+                    return None;
+                };
+                let end = at + 2 + usize::from(u16::from_be_bytes([high, low])).max(2);
+                let segment = bytes.get(at + 4..end)?;
+                at = end;
+                return Some((marker, segment));
+            }
+        }
+    })
+}
+
+/// Whether a stream says it is a JFIF file, whose three components are YCbCr
+/// (T.871 clause 6).
+pub(crate) fn is_jfif(bytes: &[u8]) -> bool {
+    segments(bytes).any(|(marker, segment)| marker == 0xE0 && segment.starts_with(b"JFIF\0"))
+}
+
 /// Whether nothing from `at` on changes what the end of the decode reads:
 /// the marker walk [`scan_frame`] makes, run ahead of it from where it will
 /// resume, meets no frame header, no further scan, no quantisation table and

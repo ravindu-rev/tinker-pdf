@@ -5635,23 +5635,32 @@ fn jpeg_segment(data: &[u8], mut at: usize) -> Option<(u8, usize, usize)> {
 /// the file itself says of them.
 #[must_use]
 pub fn jpeg_complemented(data: &[u8]) -> bool {
-    if !matches!(jpeg_shape(data), Some((_, _, 4))) {
-        return false;
-    }
+    matches!(jpeg_shape(data), Some((_, _, 4))) && jpeg_transform_flag(data).is_some()
+}
+
+/// The transform flag of a JPEG's Adobe `APP14` marker (ISO/IEC 10918-6,
+/// 6.5.3), 0 for components that are coded as they are; `None` for a stream
+/// that has none before its first scan.
+pub(crate) fn jpeg_transform_flag(data: &[u8]) -> Option<u8> {
     let mut at = 2usize;
     while let Some((marker, segment, next)) = jpeg_segment(data, at) {
         // The scans begin: nothing past the first is a header.
         if marker == 0xDA {
-            return false;
+            return None;
         }
         let bytes = data.get(segment..next).unwrap_or_default();
-        if marker == 0xEE && bytes.starts_with(b"Adobe") && bytes.len() >= 12 {
-            return true;
+        if let (0xEE, true, Some(&flag)) = (marker, bytes.starts_with(b"Adobe"), bytes.get(11)) {
+            return Some(flag);
         }
         at = next;
     }
-    false
+    None
 }
+
+/// Adobe's `APP14` marker (ISO/IEC 10918-6, 6.5.3), whole, that says a JPEG's
+/// components are coded as they are.
+pub(crate) const COMPONENTS_AS_THEY_ARE: [u8; 16] =
+    *b"\xFF\xEE\x00\x0EAdobe\x00\x64\x00\x00\x00\x00\x00";
 
 /// The `/Decode` that reads four components as their complements (8.9.5.2),
 /// which a file [`jpeg_complemented`] holds takes.
