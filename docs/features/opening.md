@@ -278,6 +278,34 @@ end is one, a text in no named encoding is read as a plain text is, and one in a
 multi-byte encoding by the decoder that there is for it. Only bytes that begin with no
 field are refused, as no mail.
 
+**What an OFD package holds.** An OFD document, GB/T 33190's, is XML files in a ZIP, and
+`tinker_pdf::ofd` reads what is in one; none opens as a `Document`. `OfdPackage::read`
+reads the entry file, `OFD.xml`: the version and the subset that the package says it is
+of, and of each document in it what it is, its title, its author, its keywords, and where
+its root is. `document` reads such a root, with the areas of its pages, its templates, its
+pages and the files of its resources; `page` a page or a template, which are of one
+structure, with its layers and on each the objects, by what each is, where it is and which
+font, picture or unit it asks for; `resources` a file of those, of colour spaces, drawing
+parameters, fonts, pictures, sounds, films and composite units; and `file` any other as
+its bytes. A file is read where it is asked for, so that one that is damaged is refused by
+itself (`what_cannot_be_read_says_why`). `area` is how large a page is, by what it states
+itself, or its template, or its document. **A location is followed from the file that it
+is written in**, and every path that is handed over is one of the package's own, none of
+which leads out of it (`a_location_leads_from_where_its_file_is`). What is inside an
+object, its text, its path and its colours, is in the element that comes with it.
+
+**It is read by a draft, and what that does not define is said.** The reader is written
+from the draft for approval of GB/T 33190, of January 2012, whose annex B is its schemas
+(`crates/tinker-pdf/src/ofd/shapes.rs`), and not from the text that was issued in 2016.
+Elements are known by their local names, in the draft's namespace,
+`http://www.ofdspec.org`, or in one below it. An element that the schemas have none of
+where it stands is kept whole in `unknown`, with its place, by the names of the elements
+from the root on, and nothing is made of it. It is an `OfdWarning` with that place, and so
+is an attribute that they have none of, a value that they do not list or that is not of
+its type, what they require and is missing, a second element where they have one, and an
+identifier that another resource of the file has
+(`what_the_draft_does_not_define_is_kept_and_said`, `what_is_missing_or_malformed_is_said`).
+
 **A format of the host's opens too.** `OpenOptions::handlers` (`with_handler`) is a
 list of `DocumentHandler`s, each the reader of a format that this engine has none for:
 it is asked whether a file may be its own by the first 4 096 bytes, and then, with all
@@ -711,6 +739,14 @@ answer. `Document::open_text(bytes, &OpenOptions)` is plain text's door, and
 `Document::open_mail(bytes, &OpenOptions)` is a mail's, and `MAX_MAIL_PARTS` and
 `MAX_MAIL_NESTING` how many of its parts are read and how deep.
 
+`tinker_pdf::ofd` has `OfdPackage`, with `read`, `document`, `page`, `resources`, `area`,
+`file` and `paths`, and what they hand back: `OfdDocumentEntry` with its `OfdInfo`;
+`OfdDocument` with its `OfdTemplate`s and `OfdPageEntry`s; `OfdPage` with its `OfdLayer`s
+and their `OfdObject`s; `OfdResources` with its `OfdColorSpace`s, `OfdDrawParam`s,
+`OfdFont`s, `OfdMedium`s and `OfdUnit`s; `OfdPageArea` and `OfdBox`, in millimetres;
+`OfdElement`, what is handed over as the file has it; `OfdUnknown`, `OfdWarning` and
+`OfdError`.
+
 `tinker_pdf::DocumentHandler` is the trait a host implements for a format of its own,
 `document(&[u8]) -> Option<Vec<u8>>`, a PDF, and, where it can tell its files by how
 they begin, `recognises(&[u8]) -> bool`, which is true of every file unless it says
@@ -802,6 +838,8 @@ exceed it routinely — declared in one place,
 | A mail's part in a transfer encoding that RFC 2045 does not have, or in base64 or quoted-printable that is neither | `TranslationDefect::{TransferCodingUnknown, TransferCodingDamaged}` | the bytes it came in, or as much of it as decodes | `crates/tinker-pdf/src/mail/coding.rs` |
 | A mail that is encrypted, or is one signed whole | its CMS or OpenPGP message is attached, and nothing of it shown | the keys are the reader's own program's | `crates/tinker-pdf/src/mail/message.rs` |
 | A mail to `Document::open` | `OpenError::NotAPdf` | nothing sniffs one: a text whose first word has a colon behind it begins as one does | `crates/tinker-pdf/src/mail.rs` |
+| An OFD package, to `Document::open` | `OpenError::UnsupportedArchive(ArchiveRefusal::NoImages)`, or a comic of its pictures where it has any | it is opened as the ZIP that it is; what is in it is read (`tinker_pdf::ofd`), and none of its pages is drawn | [ROADMAP](../ROADMAP.md) FI-20a |
+| An element, an attribute or a value of an OFD package that the draft of its standard has none of | `OfdWarning::{UnknownElement, UnknownAttribute, UnknownValue}`, the element kept in `unknown` | what it means the text that was issued may say, and a guess would be drawn as if it did | `crates/tinker-pdf/src/ofd/shapes.rs` |
 | An FB2 in a multi-byte legacy encoding — GBK, gb18030, Big5, EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR | one empty page and `ArchiveWarning::Markup(Truncated)` | `tinker-pdf-xml` decodes UTF-8, UTF-16 and the Encoding Standard's single-byte encodings and refuses the rest by name, and a book set in the wrong letters would be worse than one not set. What is left of the FB2 row is to read one by the decoder that `tinker_pdf_xml::encoding` has for its encoding, and to write the two that are not there, EUC-JP's and ISO-2022-JP's | [ROADMAP](../ROADMAP.md) |
 | A byte an FB2's declared single-byte encoding leaves unmapped | `ArchiveWarning::Translation { defect: TranslationDefect::UnmappedByte, count }` | U+FFFD, the Encoding Standard's own *replacement* error mode; windows-1253's 0xAA is one | `crates/tinker-pdf/src/fb2.rs` |
 | An FB2 element the schema does not define; a `<binary>` that is not base64 | `TranslationDefect::{UnknownElement, BinaryUnreadable}`, and `ImageNotDrawn` for the picture | the unknown element's text is kept and its structure is not; the picture has nothing to draw | `crates/tinker-pdf/src/fb2.rs` |
@@ -1010,6 +1048,14 @@ The tests that cover opening ([verification](../verification.md)):
   reader to the examples of RFC 2045, 2046, 2047, 2049, 2231, 3676 and 5322.
   `hostile_input.rs` opens damaged ones, and `fuzz/fuzz_targets/mail.rs` is the deep
   version.
+- **`crates/tinker-pdf/tests/ofd.rs`** — OFD packages the test writes from the schemas of
+  the draft of GB/T 33190, with every element that they have for the entry file, a
+  document, a page, a template and a file of resources: each read to its values, in the
+  draft's namespace, in one below it, and by a prefix or by none; where a location leads,
+  and which lead nowhere; what the schemas do not define, kept and said; what is missing,
+  is there twice or is not of its type; a template read once for the areas of all its
+  pages; what cannot be read refused by its own name; and a package with any one byte of
+  its files changed. `fuzz/fuzz_targets/ofd.rs` is the deep version.
 - **`crates/tinker-pdf/tests/fb2.rs`** — an FB2 written from FictionBook
   2.1's schema: its words on its pages and its description off them, its
   title and author as document information, set by the format's sheet (a

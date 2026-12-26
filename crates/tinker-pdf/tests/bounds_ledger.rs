@@ -5981,6 +5981,41 @@ fn fuzz_paths() -> Vec<FuzzPath> {
                 ),
             ],
         ),
+        path(
+            "ofd",
+            vec![
+                buffer(
+                    Input,
+                    1,
+                    3,
+                    "the package, as it is handed over, shared and owned",
+                ),
+                buffer(Input, PARSED, 1, "the entries of the archive"),
+                buffer(
+                    Row("MAX_ZIP_ENTRY_BYTES"),
+                    1,
+                    6,
+                    "a file of the package, its text in UTF-8, a run of that with its \
+                     references replaced, and the text in its tree and in the values of the \
+                     two reads",
+                ),
+                buffer(
+                    Row("MAX_XML_TOKENS"),
+                    PARSED,
+                    5,
+                    "the elements of the tree, and twice as much for the values of each of \
+                     the two reads, in which an object has its element besides",
+                ),
+                buffer(
+                    Value(tinker_pdf_zip::limits::MAX_ZIP_NAME_LEN as u128),
+                    1,
+                    tinker_pdf_xml::limits::MAX_XML_TOKENS as u128,
+                    "the paths of the pages of a document in the two reads, of which there \
+                     are as many as half the events are, each no longer than the name of an \
+                     entry",
+                ),
+            ],
+        ),
         written(
             "page_objects",
             vec![

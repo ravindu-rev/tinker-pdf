@@ -468,9 +468,8 @@ it.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FI-20a.1 | build | The OFD package read: its entry document, documents, pages, resources and templates. | `crates/tinker-pdf/src/ofd/mod.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/ofd.rs` (new) | `ofd.rs` (new): documents built in the test from GB/T 33190's schema parse to their pages and resources. | — |
 | FI-20a.2 | build | Pages drawn: text objects with their glyph positions, path objects, images, colour spaces and clips, synthesised through the builder. | `crates/tinker-pdf/src/ofd/render.rs` (new), `crates/tinker-pdf/tests/ofd.rs` (new) | Documents built from the schema render to twins the builder makes from the same content. | FI-20a.1 |
-| FI-20a.3 | build | Producer documents, and OFD sniffed and opened. | `crates/tinker-pdf/src/standalone.rs`, `crates/tinker-pdf/tests/ofd.rs` (new), `docs/features/opening.md` | Documents a producer generated once (dated, bytes only) from committed content render to their builder twins; `Document::open` opens OFD. | FI-20a.2, H-106 |
+| FI-20a.3 | build | Producer documents, and OFD sniffed and opened. The text of GB/T 33190-2016 has to be compared first with what was built from its draft (H-168). | `crates/tinker-pdf/src/standalone.rs`, `crates/tinker-pdf/tests/ofd.rs` (new), `docs/features/opening.md` | Documents a producer generated once (dated, bytes only) from committed content render to their builder twins; `Document::open` opens OFD. | FI-20a.2, H-106, H-168 |
 
 ## FI-20b — SM2 and SM3
 

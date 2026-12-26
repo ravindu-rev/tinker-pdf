@@ -113,6 +113,7 @@ mod nested;
 mod netpbm;
 mod observe;
 pub mod ocr;
+pub mod ofd;
 mod optional;
 mod outline_matches;
 pub mod outline_text;

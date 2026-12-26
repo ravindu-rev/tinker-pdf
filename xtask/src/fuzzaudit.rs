@@ -291,6 +291,11 @@ const UNSIGNED: &[(&str, &str)] = &[
         "hOCR, ALTO and PAGE XML are markup text, which has no header to look for",
     ),
     (
+        "ofd",
+        "a package begins as any ZIP does, and the control byte says which file of one the \
+         rest is",
+    ),
+    (
         "page_objects",
         "a page's operator text, and past a zero byte the edits to make to it",
     ),
