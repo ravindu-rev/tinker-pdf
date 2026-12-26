@@ -364,6 +364,14 @@ pub fn of(is: &Is, plan: &Plan) -> String {
             let pointer = if ty.is_object() { "*" } else { "" };
             format!("{pointer}{}", type_name(ty))
         }
+        Is::Function(args, answer) => {
+            let args: Vec<String> = args.iter().map(|one| of(one, plan)).collect();
+            let answer = match &**answer {
+                Is::Nothing => String::new(),
+                answer => format!(" {}", of(answer, plan)),
+            };
+            format!("func({}){answer}", args.join(", "))
+        }
     }
 }
 
@@ -398,6 +406,8 @@ fn read(is: &Is, plan: &Plan) -> String {
                 _ => format!("read{}(r)", type_name(ty)),
             }
         }
+        // It stands in no value.
+        Is::Function(..) => String::new(),
     }
 }
 
@@ -482,6 +492,8 @@ fn write(is: &Is, one: &str, plan: &Plan) -> Vec<String> {
                 _ => format!("{one}.write(w)"),
             })
         }
+        // It stands in no value.
+        Is::Function(..) => Vec::new(),
     }
 }
 
@@ -726,6 +738,27 @@ fn write_arm(ty: &Type, arm: &Arm, plan: &Plan, out: &mut Out) {
 /// What an argument is handed over as: the lines before the call, and what
 /// stands in it.
 fn hand(name: &str, is: &Is, plan: &Plan) -> (Vec<String>, Vec<String>) {
+    if let Is::Function(args, answer) = is {
+        let each: Vec<String> = args.iter().map(|one| read(one, plan)).collect();
+        let made = format!("{name}({})", each.join(", "));
+        let mut lines = vec![
+            format!("c_{name} := c.host(func(r *blockReader) func(*blockWriter) {{"),
+            format!("\tr.parts({})", args.len()),
+        ];
+        if **answer == Is::Nothing {
+            lines.push(format!("\t{made}"));
+            lines.push("\treturn nil".to_string());
+        } else {
+            lines.push(format!("\tanswer := {made}"));
+            let write = write(answer, "answer", plan).join("; ");
+            lines.push(format!("\treturn func(w *blockWriter) {{ {write} }}"));
+        }
+        lines.push("})".to_string());
+        return (
+            lines,
+            vec!["hostCallPointer()".to_string(), format!("c_{name}")],
+        );
+    }
     let (inner, optional) = match is {
         Is::Option(inner) => (&**inner, true),
         is => (is, false),

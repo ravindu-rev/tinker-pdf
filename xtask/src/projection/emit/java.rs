@@ -292,7 +292,35 @@ pub fn of(is: &Is, plan: &Plan, boxed: bool) -> String {
             format!("{}<{right}, {wrong}>", own("Result"))
         }
         Is::Type(path) => own(&name(plan.of(path))),
+        Is::Function(args, answer) => {
+            let mut all: Vec<String> = args.iter().map(|one| of(one, plan, true)).collect();
+            let answers = **answer != Is::Nothing;
+            if answers {
+                all.push(of(answer, plan, true));
+            }
+            let all = match &all[..] {
+                [] => String::new(),
+                all => format!("<{}>", all.join(", ")),
+            };
+            format!("{}{all}", functional(args.len(), answers).0)
+        }
     }
+}
+
+/// Java's interface of a function of so many arguments, which answers or not,
+/// and what calls it. Above two the package has its own.
+pub fn functional(count: usize, answers: bool) -> (String, &'static str) {
+    let own = match (count, answers) {
+        (0, false) => return ("Runnable".to_string(), "run"),
+        (0, true) => return ("java.util.function.Supplier".to_string(), "get"),
+        (1, false) => "java.util.function.Consumer".to_string(),
+        (1, true) => "java.util.function.Function".to_string(),
+        (2, false) => "java.util.function.BiConsumer".to_string(),
+        (2, true) => "java.util.function.BiFunction".to_string(),
+        (count, false) => format!("{PACKAGE}.Consumer{count}"),
+        (count, true) => format!("{PACKAGE}.Function{count}"),
+    };
+    (own, if answers { "apply" } else { "accept" })
 }
 
 /// What reads a value of the kind out of the block reader `r`.
@@ -343,6 +371,8 @@ fn read_in(is: &Is, plan: &Plan, depth: usize) -> String {
                 _ => format!("{own}.read(r)"),
             }
         }
+        // It stands in no value.
+        Is::Function(..) => String::new(),
     }
 }
 
@@ -403,6 +433,8 @@ fn write(is: &Is, one: &str, plan: &Plan, depth: usize) -> Vec<String> {
                 _ => format!("w.value({one})"),
             })
         }
+        // It stands in no value.
+        Is::Function(..) => Vec::new(),
     }
 }
 
@@ -690,6 +722,24 @@ fn default(ty: &Type, native: &str, fields: &[Field], plan: &Plan, out: &mut Out
 
 /// How an argument is handed over.
 fn hand(name: &str, is: &Is, plan: &Plan) -> Vec<String> {
+    if let Is::Function(args, answer) = is {
+        let each: Vec<String> = args.iter().map(|one| read_in(one, plan, 1)).collect();
+        let answers = **answer != Is::Nothing;
+        let (_, run) = functional(args.len(), answers);
+        let made = format!("{name}.{run}({})", each.join(", "));
+        let body = if answers {
+            let kind = of(answer, plan, false);
+            let write = write(answer, "answer", plan, 1).join("; ");
+            format!("{kind} answer = {made}; return w -> {{ {write}; }};")
+        } else {
+            format!("{made}; return null;")
+        };
+        let count = args.len();
+        return vec![
+            "HostCall.FUNCTION".to_string(),
+            format!("call.host(r -> r.parts({count}, x0 -> {{ {body} }}))"),
+        ];
+    }
     let (inner, optional) = match is {
         Is::Option(inner) => (&**inner, true),
         is => (is, false),
@@ -816,7 +866,8 @@ fn method(call: &Call, owner: Option<&Type>, native: &str, plan: &Plan, out: &mu
     handed.extend(given);
     let function = c::function(call, plan);
     let all: Vec<String> = [vec![format!("{native}.{function}")], handed].concat();
-    out.line(&format!("            Native.check({});", all.join(", ")));
+    let check = if call.calls_back() { "call" } else { "Native" };
+    out.line(&format!("            {check}.check({});", all.join(", ")));
     if let Some(result) = result {
         out.line(&format!("            return {result};"));
     }

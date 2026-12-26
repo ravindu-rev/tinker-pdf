@@ -4,14 +4,14 @@
 
 use std::sync::Arc;
 
-use tinker_pdf::{Document, DocumentBuilder, DocumentEditor, EditCheckpoint, PageBuilder};
+use tinker_pdf::{Bitmap, Document, DocumentBuilder, DocumentEditor, EditCheckpoint, PageBuilder};
 use tinker_pdf_values::{Holds, Spent};
 use wasm_bindgen::prelude::*;
 
 use crate::projected::sources::PdfByteSource;
 use crate::PdfSource;
 
-pub use crate::{PdfBuilder, PdfCheckpoint, PdfDocument, PdfEditor, PdfPageBuilder};
+pub use crate::{PdfBitmap, PdfBuilder, PdfCheckpoint, PdfDocument, PdfEditor, PdfPageBuilder};
 
 /// A class whose object no call uses up: `struct $class { inner: $of }`.
 macro_rules! kept {
@@ -74,6 +74,7 @@ fn spent(name: &str) -> Spent {
 kept!(PdfDocument, Document);
 kept!(PdfEditor, DocumentEditor);
 kept!(PdfCheckpoint, EditCheckpoint);
+kept!(PdfBitmap, Bitmap);
 consumed!(PdfBuilder, DocumentBuilder);
 consumed!(PdfPageBuilder, PageBuilder);
 

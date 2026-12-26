@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::super::plan::{pascal, Call, Constant, Field, Is, Plan, Shape, Side, Type};
+use super::super::plan::{pascal, Arm, Call, Constant, Field, Is, Plan, Shape, Side, Type};
 use super::super::read::Receiver;
 use super::{c, named, said, Out, GENERATED};
 
@@ -184,10 +184,12 @@ fn word(name: &str) -> String {
     }
 }
 
-/// A member's name in the type `within`, whose own no member may have.
-pub fn member(name: &str, within: &str) -> String {
+/// A member's name where it may be none of the types `within`: the one it is
+/// of, and for an arm's field the enum's other arms, whose records it has
+/// within reach.
+pub fn member(name: &str, within: &[String]) -> String {
     let name = pascal(name);
-    if name == within {
+    if within.contains(&name) {
         format!("{name}Value")
     } else {
         name
@@ -222,6 +224,19 @@ pub fn of(is: &Is, plan: &Plan) -> String {
             format!("{own}<{}, {}>", of(right, plan), of(wrong, plan))
         }
         Is::Type(path) => named(ROOT, &name(plan.of(path))),
+        Is::Function(args, answer) => {
+            let mut all: Vec<String> = args.iter().map(|one| of(one, plan)).collect();
+            let kind = if **answer == Is::Nothing {
+                "Action"
+            } else {
+                all.push(of(answer, plan));
+                "Func"
+            };
+            match &all[..] {
+                [] => kind.to_string(),
+                all => format!("{kind}<{}>", all.join(", ")),
+            }
+        }
     }
 }
 
@@ -267,6 +282,8 @@ fn read(is: &Is, plan: &Plan) -> String {
                 _ => format!("Codec.Read{}(r)", ty.name),
             }
         }
+        // It stands in no value.
+        Is::Function(..) => String::new(),
     }
 }
 
@@ -317,6 +334,8 @@ fn write(is: &Is, one: &str, plan: &Plan) -> String {
                 _ => format!("Codec.Write(w, {one})"),
             }
         }
+        // It stands in no value.
+        Is::Function(..) => String::new(),
     }
 }
 
@@ -352,7 +371,13 @@ fn summary(before: &str, doc: &[String], otherwise: &str, out: &mut Out) {
 }
 
 /// The parameters of a record, with a line of documentation each.
-fn parameters(before: &str, fields: &[Field], within: &str, plan: &Plan, out: &mut Out) -> String {
+fn parameters(
+    before: &str,
+    fields: &[Field],
+    within: &[String],
+    plan: &Plan,
+    out: &mut Out,
+) -> String {
     let mut all = Vec::new();
     for field in fields {
         let own = member(&field.name, within);
@@ -409,21 +434,22 @@ fn declare(ty: &Type, calls: &[&Call], plan: &Plan, out: &mut Out) {
             }
         }
         Shape::Struct(_, fields) => {
-            let head = parameters("", fields, &own, plan, out);
+            let head = parameters("", fields, std::slice::from_ref(&own), plan, out);
             out.line(&format!(
                 "public sealed partial record {own}{head} : IValue"
             ));
             body(ty, calls, plan, out);
         }
         Shape::Wraps(whole) => {
-            let head = parameters("", &[whole.field()], &own, plan, out);
+            let head = parameters("", &[whole.field()], std::slice::from_ref(&own), plan, out);
             out.line(&format!(
                 "public sealed partial record {own}{head} : IValue"
             ));
             body(ty, calls, plan, out);
         }
         Shape::Arms(arms) => {
-            out.hide(arms.iter().map(|arm| arm_name(&arm.name, &own)));
+            let within = arm_names(arms, &own);
+            out.hide(within.iter().cloned());
             out.line(&format!("public abstract partial record {own} : IValue"));
             out.line("{");
             out.line(&format!("    private {own}() {{ }}"));
@@ -431,7 +457,7 @@ fn declare(ty: &Type, calls: &[&Call], plan: &Plan, out: &mut Out) {
                 out.line("");
                 summary("    ", &arm.doc, &arm.name, out);
                 let arm_name = arm_name(&arm.name, &own);
-                let head = parameters("    ", &arm.fields, &arm_name, plan, out);
+                let head = parameters("    ", &arm.fields, &within, plan, out);
                 out.line(&format!(
                     "    public sealed record {arm_name}{head} : {own};"
                 ));
@@ -454,6 +480,12 @@ pub fn arm_name(arm: &str, within: &str) -> String {
     } else {
         arm.to_string()
     }
+}
+
+/// Every arm's.
+fn arm_names(arms: &[Arm], within: &str) -> Vec<String> {
+    let each = arms.iter().map(|arm| arm_name(&arm.name, within));
+    each.collect()
 }
 
 fn body(ty: &Type, calls: &[&Call], plan: &Plan, out: &mut Out) {
@@ -590,6 +622,20 @@ fn method(call: &Call, owner: Option<&Type>, plan: &Plan, out: &mut Out) {
 /// How a value of a kind is handed to the C ABI: what is written for it, as
 /// one argument or several.
 fn hand(name: &str, is: &Is, plan: &Plan) -> String {
+    if let Is::Function(args, answer) = is {
+        let each: Vec<String> = args.iter().map(|one| read(one, plan)).collect();
+        let made = format!("{name}({})", each.join(", "));
+        let run = if **answer == Is::Nothing {
+            format!("{{ {made}; return null; }}")
+        } else {
+            let write = braced(&write(answer, "answer", plan));
+            format!("{{ var answer = {made}; return w => {write}; }}")
+        };
+        return format!(
+            "HostCall.Pointer, call.Host(r => r.Parts<Action<BlockWriter>?>({}, r => {run}))",
+            args.len()
+        );
+    }
     let (inner, optional) = match is {
         Is::Option(inner) => (&**inner, true),
         is => (is, false),
@@ -678,7 +724,7 @@ fn method_after(call: &Call, owner: Option<&Type>, blank: bool, plan: &Plan, out
     out.line(&format!(
         "    public {}{answer} {}({})",
         if is_static { "static " } else { "" },
-        member(&call.on(Side::DotNet), &within),
+        member(&call.on(Side::DotNet), &[within]),
         parameters.join(", ")
     ));
     out.line("    {");
@@ -688,8 +734,9 @@ fn method_after(call: &Call, owner: Option<&Type>, blank: bool, plan: &Plan, out
     let (outs, result) = answered(&call.answer, plan);
     handed.extend(outs);
     let function = c::function(call, plan);
+    let check = if call.calls_back() { "call" } else { "Native" };
     out.line(&format!(
-        "        Native.Check(Native.{function}({}));",
+        "        {check}.Check(Native.{function}({}));",
         handed.join(", ")
     ));
     if let Some(result) = result {
@@ -798,7 +845,7 @@ fn codec(area: &super::super::plan::Area, plan: &Plan, out: &mut Out) {
             "    internal static {own} Read{}(BlockReader r)",
             ty.name
         ));
-        let fields_of = |fields: &[Field], within: &str, one: &str| -> Vec<String> {
+        let fields_of = |fields: &[Field], within: &[String], one: &str| -> Vec<String> {
             let of = fields.iter();
             of.map(|field| {
                 let member = member(&field.name, within);
@@ -819,7 +866,7 @@ fn codec(area: &super::super::plan::Area, plan: &Plan, out: &mut Out) {
                 ));
                 out.line("    {");
                 out.line(&format!("        w.Record({known}, 0, {count});"));
-                for line in fields_of(fields, &own, "v") {
+                for line in fields_of(fields, std::slice::from_ref(&own), "v") {
                     out.line(&format!("        {line};"));
                 }
                 out.line("    }");
@@ -865,6 +912,7 @@ fn codec(area: &super::super::plan::Area, plan: &Plan, out: &mut Out) {
                 out.line("    {");
                 out.line("        switch (v)");
                 out.line("        {");
+                let within = arm_names(arms, &own);
                 for arm in arms {
                     let arm_name = arm_name(&arm.name, &own);
                     out.line(&format!("            case {own}.{arm_name} arm:"));
@@ -873,7 +921,7 @@ fn codec(area: &super::super::plan::Area, plan: &Plan, out: &mut Out) {
                         arm.number,
                         arm.fields.len()
                     ));
-                    for line in fields_of(&arm.fields, &arm_name, "arm") {
+                    for line in fields_of(&arm.fields, &within, "arm") {
                         out.line(&format!("                {line};"));
                     }
                     out.line("                break;");
@@ -920,7 +968,9 @@ fn parameter(kind: &c::Kind) -> String {
         c::Kind::Number(number) => number_of(number).to_string(),
         c::Kind::Size => "nuint".to_string(),
         c::Kind::Text | c::Kind::Bytes => "byte[]?".to_string(),
-        c::Kind::Handle(_) | c::Kind::Changed(_) => "IntPtr".to_string(),
+        c::Kind::Handle(_) | c::Kind::Changed(_) | c::Kind::Function | c::Kind::Context => {
+            "IntPtr".to_string()
+        }
         c::Kind::OutNumber(number) => format!("out {}", number_of(number)),
         c::Kind::OutSize => "out nuint".to_string(),
         c::Kind::OutPointer(_) => "out IntPtr".to_string(),

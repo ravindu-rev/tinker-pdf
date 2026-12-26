@@ -147,6 +147,42 @@ public final class TinkerPdf {
         TREE_WRITE_ERROR_TOO_MANY_ENTRIES,
         /** <code>TreeWriteError::ReadShort</code>: The document's own tree, whose entries the new one was to hold as well, is longer or deeper than this repository's reader walks. What it does not read would be gone from the new tree. */
         TREE_WRITE_ERROR_READ_SHORT,
+        /** <code>ContentTextError</code>: Why a content text makes no pages, and where in it (<code>crate::DocumentBuilder::add_content_text</code>). */
+        CONTENT_TEXT_ERROR,
+        /** <code>DestinationError::Profile</code>: <code>Profile::parse</code> refuses the bytes, for its reason. */
+        DESTINATION_ERROR_PROFILE,
+        /** <code>DestinationError::NoOutputDirection</code>: Nothing takes the connection space to the device: no <code>B2A*</code> table or <code>B2D*</code> tag, and no matrix or curve that inverts. */
+        DESTINATION_ERROR_NO_OUTPUT_DIRECTION,
+        /** <code>DestinationError::DataSpace</code>: A data space other than <code>GRAY</code>, <code>RGB </code> and <code>CMYK</code>, by its signature: no layout holds its components. */
+        DESTINATION_ERROR_DATA_SPACE,
+        /** <code>DestinationError::Class</code>: A device link, an abstract or a named-colour profile, by its class, which has no device side to render to. */
+        DESTINATION_ERROR_CLASS,
+        /** <code>ImagePagesError</code>: Why <code>DocumentBuilder::add_image_pages</code> added no page. */
+        IMAGE_PAGES_ERROR,
+        /** <code>PictureError::UnknownFormat</code>: Its first bytes are those of no format there is a reader for. */
+        PICTURE_ERROR_UNKNOWN_FORMAT,
+        /** <code>PictureError::NoPicture</code>: The file has no picture of that number. */
+        PICTURE_ERROR_NO_PICTURE,
+        /** <code>PictureError::Damaged</code>: The file ends before the picture does, or some of the picture does not read. */
+        PICTURE_ERROR_DAMAGED,
+        /** <code>PictureError::Refused</code>: The picture does not read, or is of a kind that no document holds. */
+        PICTURE_ERROR_REFUSED,
+        /** <code>PngReadError::Refused</code>: The decoder refused the file, and this is its own reason: a signature that is not PNG's, a header Table 11.1 does not permit, a critical chunk with a bad CRC or one this build does not know, no image data, or a raster past the sample budget. */
+        PNG_READ_ERROR_REFUSED,
+        /** <code>PngReadError::Incomplete</code>: The raster ended before the height its header declares, so the rows that never arrived would be zeroes rather than pixels. */
+        PNG_READ_ERROR_INCOMPLETE,
+        /** <code>ProofError::Profile</code>: <code>Profile::parse</code> refuses the bytes, for its reason. */
+        PROOF_ERROR_PROFILE,
+        /** <code>ProofError::NoOutputDirection</code>: Nothing takes the connection space to the device: no <code>B2A*</code> table or <code>B2D*</code> tag, and no matrix or curve that inverts — an input profile carrying <code>A2B*</code> tables alone, or a matrix with no inverse. */
+        PROOF_ERROR_NO_OUTPUT_DIRECTION,
+        /** <code>ProofError::NoInputDirection</code>: Nothing takes the device to the display: no <code>A2B*</code> table of the data space's channels, and no matrix/TRC or grey model. */
+        PROOF_ERROR_NO_INPUT_DIRECTION,
+        /** <code>ProofError::DataSpace</code>: A data space other than <code>GRAY</code>, <code>RGB </code> and <code>CMYK</code>, by its signature: no canvas holds its components. */
+        PROOF_ERROR_DATA_SPACE,
+        /** <code>ProofError::Class</code>: A device link, an abstract or a named-colour profile, by its class, which has no device side to proof. */
+        PROOF_ERROR_CLASS,
+        /** <code>TooManySpots</code>: A plates canvas asked for with more spot channels than <code>MAX_SPOT_PLATES</code>: refused by name rather than clamped, because which spots to keep is the caller's plan and not this crate's to choose. */
+        TOO_MANY_SPOTS,
         // </projected statuses>
     }
 

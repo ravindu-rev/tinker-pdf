@@ -4,13 +4,14 @@
 use std::collections::BTreeMap;
 
 use super::super::plan::{
-    camel, pascal, snake, Area, Call, Constant, Field, Is, Plan, Shape, Side, Taken, Type,
+    camel, pascal, snake, Area, Call, Constant, Field, Hold, Is, Plan, Shape, Side, Taken, Type,
 };
 use super::super::read::Receiver;
 use super::c::receiver;
 use super::values::letters;
 use super::{
-    answered, arranged, beside_kind, lend_receiver, made_as, said, shared, Door, Out, GENERATED,
+    answered, arranged, beside_kind, closure, lend_receiver, lent_option, made_as, said, settled,
+    shared, Door, Out, GENERATED,
 };
 
 /// Where the files are.
@@ -102,7 +103,11 @@ fn own_object(ty: &Type) -> bool {
 pub fn class(ty: &Type) -> String {
     match ty.carried.get(&Side::JavaScript) {
         Some(name) => name.clone(),
-        None => format!("Pdf{}", ty.on(Side::JavaScript)),
+        None => match ty.on(Side::JavaScript) {
+            // One the spec has named so is not named so twice.
+            name if name.starts_with("Pdf") => name,
+            name => format!("Pdf{name}"),
+        },
     }
 }
 
@@ -169,7 +174,7 @@ fn write_area(area: &Area, plan: &Plan) -> String {
     out.line("");
     out.line("use wasm_bindgen::prelude::*;");
     out.line("#[allow(unused_imports)]");
-    out.line("use tinker_pdf_values::{Cx, Held, Share};");
+    out.line("use tinker_pdf_values::{Cx, Held, Share, Take};");
     out.line("");
     out.line("#[allow(unused_imports)]");
     out.line("use crate::values as crossing;");
@@ -262,6 +267,17 @@ fn of(is: &Is, plan: &Plan) -> String {
             } else {
                 ty.name.clone()
             }
+        }
+        Is::Function(args, answer) => {
+            let args = args.iter().enumerate();
+            let args: Vec<String> = args
+                .map(|(at, one)| format!("arg{at}: {}", of(one, plan)))
+                .collect();
+            let answer = match &**answer {
+                Is::Nothing => "void".to_string(),
+                answer => of(answer, plan),
+            };
+            format!("({}) => {answer}", args.join(", "))
         }
     }
 }
@@ -413,6 +429,20 @@ fn write_call(call: &Call, plan: &Plan, out: &mut Out) {
     let mut take = |name: &str, (is, how): (&Is, Taken), (make, lend): (&str, &str)| {
         let own = word(name);
         let js = super::safe(&camel(name), JS_RESERVED);
+        if let Is::Function(args, answer) = is {
+            parameters.push(format!(
+                "#[wasm_bindgen(js_name = {js}, unchecked_param_type = \"{}\")] {own}: &JsValue",
+                of(is, plan)
+            ));
+            let line = format!(
+                "let {own} = crossing::host({own}, \"{js}\", \"{}\", \"{}\")?;",
+                letters(&Is::Tuple(args.clone()), plan),
+                letters(answer, plan)
+            );
+            lines.push((own.clone(), vec![line]));
+            lent.push(lend.replace("{}", &closure(&own, is)));
+            return;
+        }
         if let Is::Type(path) = is {
             let ty = plan.of(path);
             if ty.is_object() {
@@ -439,11 +469,22 @@ fn write_call(call: &Call, plan: &Plan, out: &mut Out) {
         // One that may be left out is a clone of what the class holds.
         let of_object = how != Taken::Made && how != Taken::Changed;
         let (make, lend) = match (of_object, how) {
-            (true, Taken::Spent) => (format!("Option<{make}>"), "{}"),
-            (true, _) => (format!("Option<{make}>"), "{}.as_ref()"),
-            _ => (make.to_string(), lend),
+            (true, Taken::Spent) => (format!("Option<{make}>"), "{}".to_string()),
+            (true, _) => {
+                let lend = lent_option("{}.as_ref()", lend);
+                (format!("Option<{make}>"), lend)
+            }
+            _ => (make.to_string(), lend.to_string()),
         };
-        let line = format!("let {changes}{own}: {make} = crossing::made(&{own}, \"{js}\", &cx)?;");
+        let is_share = match is {
+            Is::Option(of) => matches!(&**of, Is::Type(path) if plan.of(path).hold != Hold::Own),
+            _ => false,
+        };
+        let line = if is_share {
+            format!("let {own}: {make} = crossing::share(&{own}, \"{js}\")?;")
+        } else {
+            format!("let {changes}{own}: {make} = crossing::made(&{own}, \"{js}\", &cx)?;")
+        };
         lines.push((own.clone(), vec![node, line]));
         lent.push(lend.replace("{}", &own));
         if how == Taken::Changed {
@@ -495,7 +536,10 @@ fn write_call(call: &Call, plan: &Plan, out: &mut Out) {
     let error = call.error.as_ref();
     let error = error.map_or_else(String::new, |error| letters(error, plan));
     let refused = format!("crossing::refused(error, \"{error}\", &cx)");
-    let (before, answer) = answered(call, &lent, &changed, &refused, "{}");
+    let functions = call.args.iter().filter(|arg| arg.taken == Taken::Called);
+    let functions: Vec<String> = functions.map(|arg| word(&arg.name)).collect();
+    let own = answered(call, &lent, &changed, &refused, "{}");
+    let (before, answer) = settled(&functions, own);
     let answer = shared(call, answer);
     for line in arranged(call, lines).into_iter().chain(before) {
         out.line(&line);

@@ -5,4 +5,130 @@ package io.github.ravindu_rev.tinkerpdf;
 /** The projected calls of {@link PageBuilder}. */
 abstract class PageBuilderCalls extends Held {
     PageBuilderCalls() {}
+
+    /**
+     * Paints <code>path</code> as <code>style</code> says, under the transform and the graphics
+     * state in force, which it leaves as they were: a transparency set with
+     * <code>PageBuilder::set_ext_gstate</code> applies to it, and a colour <code>style</code>
+     * leaves out is the one set before.
+     */
+    public boolean draw(PdfPath path, PathStyle style) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeGraphicsState.tpdf_page_builder_draw, call.lend(this), call.lend(path), call.value(style::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Sets <code>/MediaBox</code> (7.7.3.3) to the box between two opposite corners, in
+     * either order (7.9.5), in place of the <code>[0 0 width height]</code> the page was
+     * begun with: a page whose lower-left corner is not the origin.
+     */
+    public boolean setMediaBox(double x0, double y0, double x1, double y1) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeGraphicsState.tpdf_page_builder_set_media_box, call.lend(this), x0, y0, x1, y1, out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Turns the page clockwise by <code>degrees</code> where it is shown or printed
+     * (<code>/Rotate</code>, 7.7.3.3): a multiple of 90, of which the page keeps the
+     * quarter turns past whole ones. What is drawn on it is drawn in the same
+     * coordinates whatever it is turned by.
+     */
+    public boolean setRotation(long degrees) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeGraphicsState.tpdf_page_builder_set_rotation, call.lend(this), degrees, out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Sets <code>/TrimBox</code> (14.11.2), what is left of the page once it is cut, in the
+     * same coordinates as <code>PageBuilder::set_crop_box</code>.
+     */
+    public void setTrimBox(double x0, double y0, double x1, double y1) {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeGraphicsState.tpdf_page_builder_set_trim_box, call.lend(this), x0, y0, x1, y1);
+        }
+    }
+
+    /**
+     * Sets the non-stroking colour in a registered CIE-based space:
+     * <code>/Name cs c1 … cn sc</code> (8.6.8, Table 74).
+     */
+    public boolean setFillCie(byte[] resource, java.util.List<Double> components) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeColourSpaces.tpdf_page_builder_set_fill_cie, call.lend(this), call.bytes(resource), Crossing.length(resource), call.value(w -> { w.list(components, (x0, v0) -> w.real(v0)); }), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Sets the non-stroking colour in a registered <code>/ICCBased</code> space:
+     * <code>/Name cs c1 … cn scn</code> (8.6.5.5, Table 74).
+     */
+    public boolean setFillIcc(byte[] resource, java.util.List<Double> components) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeColourSpaces.tpdf_page_builder_set_fill_icc, call.lend(this), call.bytes(resource), Crossing.length(resource), call.value(w -> { w.list(components, (x0, v0) -> w.real(v0)); }), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /** The same for the **stroking** colour: <code>CS</code> and <code>SC</code>. */
+    public boolean setStrokeCie(byte[] resource, java.util.List<Double> components) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeColourSpaces.tpdf_page_builder_set_stroke_cie, call.lend(this), call.bytes(resource), Crossing.length(resource), call.value(w -> { w.list(components, (x0, v0) -> w.real(v0)); }), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /** The same for the **stroking** colour, which Table 74 spells in capitals. */
+    public boolean setStrokeIcc(byte[] resource, java.util.List<Double> components) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeColourSpaces.tpdf_page_builder_set_stroke_icc, call.lend(this), call.bytes(resource), Crossing.length(resource), call.value(w -> { w.list(components, (x0, v0) -> w.real(v0)); }), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Paints a shading registered with <code>DocumentBuilder::add_shading</code> over
+     * the current clip — the <code>sh</code> operator (8.7.4.1).
+     */
+    public boolean shading(byte[] resource) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeColourSpaces.tpdf_page_builder_shading, call.lend(this), call.bytes(resource), Crossing.length(resource), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Sets the non-stroking colour in a registered <code>/Separation</code> or
+     * <code>/DeviceN</code> space: <code>/Name cs t1 … tn scn</code> (8.6.8, Table 74).
+     */
+    public boolean setFillTint(byte[] resource, java.util.List<Double> tints) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeTints.tpdf_page_builder_set_fill_tint, call.lend(this), call.bytes(resource), Crossing.length(resource), call.value(w -> { w.list(tints, (x0, v0) -> w.real(v0)); }), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /** The same for the **stroking** colour: <code>CS</code> and <code>SCN</code>. */
+    public boolean setStrokeTint(byte[] resource, java.util.List<Double> tints) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeTints.tpdf_page_builder_set_stroke_tint, call.lend(this), call.bytes(resource), Crossing.length(resource), call.value(w -> { w.list(tints, (x0, v0) -> w.real(v0)); }), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
 }

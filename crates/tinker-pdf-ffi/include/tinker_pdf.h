@@ -301,6 +301,58 @@ typedef enum TpdfStatus {
   // is longer or deeper than this repository's reader walks. What it does
   // not read would be gone from the new tree.
   TPDF_STATUS_TREE_WRITE_ERROR_READ_SHORT = 72,
+  // `ContentTextError`: Why a content text makes no pages, and where in it
+  // (`crate::DocumentBuilder::add_content_text`).
+  TPDF_STATUS_CONTENT_TEXT_ERROR = 73,
+  // `DestinationError::Profile`: `Profile::parse` refuses the bytes, for its reason.
+  TPDF_STATUS_DESTINATION_ERROR_PROFILE = 74,
+  // `DestinationError::NoOutputDirection`: Nothing takes the connection space to the device: no `B2A*` table or
+  // `B2D*` tag, and no matrix or curve that inverts.
+  TPDF_STATUS_DESTINATION_ERROR_NO_OUTPUT_DIRECTION = 75,
+  // `DestinationError::DataSpace`: A data space other than `GRAY`, `RGB ` and `CMYK`, by its signature:
+  // no layout holds its components.
+  TPDF_STATUS_DESTINATION_ERROR_DATA_SPACE = 76,
+  // `DestinationError::Class`: A device link, an abstract or a named-colour profile, by its class,
+  // which has no device side to render to.
+  TPDF_STATUS_DESTINATION_ERROR_CLASS = 77,
+  // `ImagePagesError`: Why `DocumentBuilder::add_image_pages` added no page.
+  TPDF_STATUS_IMAGE_PAGES_ERROR = 78,
+  // `PictureError::UnknownFormat`: Its first bytes are those of no format there is a reader for.
+  TPDF_STATUS_PICTURE_ERROR_UNKNOWN_FORMAT = 79,
+  // `PictureError::NoPicture`: The file has no picture of that number.
+  TPDF_STATUS_PICTURE_ERROR_NO_PICTURE = 80,
+  // `PictureError::Damaged`: The file ends before the picture does, or some of the picture does not
+  // read.
+  TPDF_STATUS_PICTURE_ERROR_DAMAGED = 81,
+  // `PictureError::Refused`: The picture does not read, or is of a kind that no document holds.
+  TPDF_STATUS_PICTURE_ERROR_REFUSED = 82,
+  // `PngReadError::Refused`: The decoder refused the file, and this is its own reason: a signature
+  // that is not PNG's, a header Table 11.1 does not permit, a critical
+  // chunk with a bad CRC or one this build does not know, no image data,
+  // or a raster past the sample budget.
+  TPDF_STATUS_PNG_READ_ERROR_REFUSED = 83,
+  // `PngReadError::Incomplete`: The raster ended before the height its header declares, so the rows
+  // that never arrived would be zeroes rather than pixels.
+  TPDF_STATUS_PNG_READ_ERROR_INCOMPLETE = 84,
+  // `ProofError::Profile`: `Profile::parse` refuses the bytes, for its reason.
+  TPDF_STATUS_PROOF_ERROR_PROFILE = 85,
+  // `ProofError::NoOutputDirection`: Nothing takes the connection space to the device: no `B2A*` table or
+  // `B2D*` tag, and no matrix or curve that inverts — an input profile
+  // carrying `A2B*` tables alone, or a matrix with no inverse.
+  TPDF_STATUS_PROOF_ERROR_NO_OUTPUT_DIRECTION = 86,
+  // `ProofError::NoInputDirection`: Nothing takes the device to the display: no `A2B*` table of the data
+  // space's channels, and no matrix/TRC or grey model.
+  TPDF_STATUS_PROOF_ERROR_NO_INPUT_DIRECTION = 87,
+  // `ProofError::DataSpace`: A data space other than `GRAY`, `RGB ` and `CMYK`, by its signature:
+  // no canvas holds its components.
+  TPDF_STATUS_PROOF_ERROR_DATA_SPACE = 88,
+  // `ProofError::Class`: A device link, an abstract or a named-colour profile, by its class,
+  // which has no device side to proof.
+  TPDF_STATUS_PROOF_ERROR_CLASS = 89,
+  // `TooManySpots`: A plates canvas asked for with more spot channels than
+  // `MAX_SPOT_PLATES`: refused by name rather than clamped, because which
+  // spots to keep is the caller's plan and not this crate's to choose.
+  TPDF_STATUS_TOO_MANY_SPOTS = 90,
 } TpdfStatus;
 
 // How far a password got.
@@ -991,6 +1043,14 @@ typedef struct TpdfBuilder TpdfBuilder;
 // [`tpdf_byte_source_free`].
 typedef struct TpdfByteSource TpdfByteSource;
 
+// `CancelToken`.
+//
+// Lets a caller stop a render that is taking too long.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_cancel_token_free`].
+typedef struct TpdfCancelToken TpdfCancelToken;
+
 // An editor's state, taken as a value. Opaque to callers.
 //
 // The closure-free half of `DocumentEditor::transaction`. There is no "open"
@@ -1071,6 +1131,16 @@ typedef struct TpdfFormData TpdfFormData;
 // [`tpdf_graft_map_free`].
 typedef struct TpdfGraftMap TpdfGraftMap;
 
+// `IccDestination`.
+//
+// An ICC destination compiled from a device's profile: a grey, an RGB or a
+// CMYK device, sRGB light taken to its values through the profile's output
+// direction at relative colorimetric, the default intent.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_icc_destination_free`].
+typedef struct TpdfIccDestination TpdfIccDestination;
+
 // A page's link annotations, in `/Annots` order. Opaque to callers.
 typedef struct TpdfLinks TpdfLinks;
 
@@ -1114,6 +1184,33 @@ typedef struct TpdfPageBuilder TpdfPageBuilder;
 // count squared. Here the one walk is made when the handle is built, and
 // every indexed read after it is a lookup in the engine's own copy.
 typedef struct TpdfPageLabels TpdfPageLabels;
+
+// `Path`.
+//
+// A path (8.5.2): straight lines and curves, by themselves or as the shapes
+// they are pieces of, for `PageBuilder::draw` to paint.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_pdf_path_free`].
+typedef struct TpdfPdfPath TpdfPdfPath;
+
+// `Picture`.
+//
+// One picture of a `PictureFile`, whole, as `crate::DocumentBuilder::add_image`
+// takes one.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_picture_free`].
+typedef struct TpdfPicture TpdfPicture;
+
+// `PictureFile`.
+//
+// A picture file opened: how many pictures it has, and each of them when it is
+// asked for.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_picture_file_free`].
+typedef struct TpdfPictureFile TpdfPictureFile;
 
 // What one recalculation pass did.
 //
@@ -1173,6 +1270,26 @@ typedef struct TpdfSimpleFontProvider TpdfSimpleFontProvider;
 // [`tpdf_slice_source_free`].
 typedef struct TpdfSliceSource TpdfSliceSource;
 
+// `SoftProof`.
+//
+// A soft proof compiled from an output device's ICC profile: a grey, an RGB
+// or a CMYK device, its device leg at each rendering intent and its display
+// leg at the display intent (`ProofDisplay`).
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_soft_proof_free`].
+typedef struct TpdfSoftProof TpdfSoftProof;
+
+// `Spots`.
+//
+// How many spot channels a `PixelFormat::Plates` canvas carries: at most
+// `MAX_SPOT_PLATES`, which `Spots::new` holds, so a canvas past the cap
+// cannot be asked for.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_spots_free`].
+typedef struct TpdfSpots TpdfSpots;
+
 // A structure element to open: its type and properties. Opaque.
 typedef struct TpdfTag TpdfTag;
 
@@ -1186,6 +1303,15 @@ typedef struct TpdfVerdicts TpdfVerdicts;
 // Everything the engine tolerated, in the order it happened. Opaque to
 // callers.
 typedef struct TpdfWarnings TpdfWarnings;
+
+// `Work`.
+//
+// The tally one operation carries, from the door that creates it to the door
+// that reads it out as `Stats`.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_work_free`].
+typedef struct TpdfWork TpdfWork;
 
 // `XrefTable`.
 //
@@ -1644,6 +1770,116 @@ typedef TpdfValue TpdfRect;
 // What this build is and what it can do.
 typedef TpdfValue TpdfBuildInfo;
 
+// `GreyThresholds`.
+//
+// The thresholds of the grey test (`docs/design/page-analysis.md`, "Colour
+// or grey"): `Bitmap::greyness`.
+typedef TpdfValue TpdfGreyThresholds;
+
+// `Overprint`.
+//
+// Which of a page's paints are made with overprint on (8.6.7), and under
+// which mode: what the graphics state says at each paint, never what a
+// device would do with it.
+typedef TpdfValue TpdfOverprint;
+
+// `PixelFormat`.
+//
+// How pixels are stored.
+typedef TpdfValue TpdfPixelFormatValue;
+
+// `Stats`.
+//
+// What one operation counted: the value a door hands back when asked.
+typedef TpdfValue TpdfStats;
+
+// `BitmapSpace`.
+//
+// What a bitmap's colour components are (`Bitmap::space`;
+// `docs/design/output-pixel-models.md`, "The layout and the label"): a
+// layout says how many there are, and nothing about what they mean.
+typedef TpdfValue TpdfBitmapSpace;
+
+// `Greyness`.
+//
+// What the grey test read of a render: `Bitmap::greyness`.
+typedef TpdfValue TpdfGreyness;
+
+// `Color`.
+//
+// A colour in 8-bit sRGB with alpha.
+typedef TpdfValue TpdfColor;
+
+// `NetpbmKind`.
+//
+// A member of the Netpbm family (`Bitmap::to_netpbm`): the raw form of
+// each, a byte a sample.
+typedef TpdfValue TpdfNetpbmKind;
+
+// `ChunkType`.
+//
+// A chunk's four-byte type, kept verbatim so a refusal can name it.
+typedef TpdfValue TpdfChunkType;
+
+// `RenderOptions`.
+//
+// How a page should be rendered.
+typedef TpdfValue TpdfRenderOptions;
+
+// `PageAnalysis`.
+//
+// What a page draws, read from its drawing: `Page::analysis`.
+typedef TpdfValue TpdfPageAnalysis;
+
+// `CieSpace`.
+//
+// A CIE-based colour space, as `DocumentBuilder::add_cie_color_space`
+// writes it (ISO 32000-1 8.6.5.2–8.6.5.4).
+typedef TpdfValue TpdfCieSpace;
+
+// `Shading`.
+//
+// A shading (8.7.4.5), in the two gradient types and the function-based one.
+typedef TpdfValue TpdfShading;
+
+// `ShadingPattern`.
+//
+// A shading pattern, `/PatternType 2` (8.7.4.5.5).
+typedef TpdfValue TpdfShadingPattern;
+
+// `StreamCoding`.
+//
+// The coding a save gives the streams it compresses
+// (`WriteOptions::compress`).
+typedef TpdfValue TpdfStreamCoding;
+
+// `StreamRoles`.
+//
+// Which streams a save compresses and undoes the filters of, by what they are
+// for (`WriteOptions::roles`).
+typedef TpdfValue TpdfStreamRoles;
+
+// `WriteOptions`.
+//
+// Options for writing.
+typedef TpdfValue TpdfWriteOptionsValue;
+
+// `ObjRef`.
+//
+// An indirect reference (7.3.10).
+typedef TpdfValue TpdfObjRef;
+
+// `Object`.
+//
+// A COS object (7.3).
+typedef TpdfValue TpdfPdfObject;
+
+// `Reopened`.
+//
+// A document `CosDocument::reopen` opened over a base and an update
+// appended to it.
+typedef TpdfValue TpdfReopened;
+
 // `Date`.
 //
 // A date from a `D:` string (7.9.4), with everything after the year optional
@@ -1704,6 +1940,53 @@ typedef TpdfValue TpdfFontRequest;
 // A dictionary (7.3.7): insertion-ordered key/value pairs with linear lookup.
 typedef TpdfValue TpdfDict;
 
+// `Fill`.
+//
+// The inside of a path (8.5.3.3).
+typedef TpdfValue TpdfFill;
+
+// `PathStyle`.
+//
+// How `PageBuilder::draw` paints a path: its inside filled, its line
+// stroked, or the first and then the second.
+typedef TpdfValue TpdfPathStyle;
+
+// `Stroke`.
+//
+// The line along a path (8.4.3).
+typedef TpdfValue TpdfStroke;
+
+// `CcittParams`.
+//
+// How the data is coded (7.4.6, Table 11).
+typedef TpdfValue TpdfCcittParams;
+
+// `ImagePages`.
+//
+// How `DocumentBuilder::add_image_pages` makes pages of pictures.
+typedef TpdfValue TpdfImagePages;
+
+// `PictureShown`.
+//
+// What a picture file says of how it is shown.
+typedef TpdfValue TpdfPictureShown;
+
+// `ImageColorSpace`.
+//
+// The `/ColorSpace` of a `CompressedImage` — the set this writer can emit.
+typedef TpdfValue TpdfImageColorSpace;
+
+// `ImageResolution`.
+//
+// How many samples a picture says it has to a length, across its rows and down
+// its columns: as it states them, each a numerator and a denominator.
+typedef TpdfValue TpdfImageResolution;
+
+// `ImageData`.
+//
+// Image data to embed.
+typedef TpdfValue TpdfImageData;
+
 // `CryptFilterParams`.
 //
 // One entry of the `/CF` crypt-filter dictionary (7.6.5), as plain values.
@@ -1720,26 +2003,10 @@ typedef TpdfValue TpdfEncryptParams;
 // A string object (7.3.4), decoded to its bytes.
 typedef TpdfValue TpdfPdfString;
 
-// `Object`.
-//
-// A COS object (7.3).
-typedef TpdfValue TpdfPdfObject;
-
 // `Difference`.
 //
 // Where two values part, as `CosDocument::difference` finds it.
 typedef TpdfValue TpdfDifference;
-
-// `ObjRef`.
-//
-// An indirect reference (7.3.10).
-typedef TpdfValue TpdfObjRef;
-
-// `Reopened`.
-//
-// A document `CosDocument::reopen` opened over a base and an update
-// appended to it.
-typedef TpdfValue TpdfReopened;
 
 // `RevisionChanges`.
 //
@@ -1768,6 +2035,68 @@ typedef TpdfValue TpdfStreamData;
 // positions from there down.
 typedef TpdfValue TpdfObjectPath;
 
+// `Parallelism`.
+//
+// How an operation spends threads on its independent parts.
+typedef TpdfValue TpdfParallelism;
+
+// `Black`.
+//
+// Which classes a `Culled` device forces black: each `true` forces its
+// class. `Black::NONE`, the default, forces nothing.
+typedef TpdfValue TpdfBlack;
+
+// `Cull`.
+//
+// Which classes a `Culled` device drops: each `true` drops its class.
+typedef TpdfValue TpdfCull;
+
+// `ForcedColours`.
+//
+// A page drawn in two colours by the coverage of what it paints, for high
+// contrast (`RenderOptions::forced_colours`,
+// `docs/design/bitmap-toolbox.md`).
+typedef TpdfValue TpdfForcedColours;
+
+// `IntentProof`.
+//
+// Proofing a page through its own output intent
+// (`crate::RenderOptions::proof_intent`; `docs/design/icc.md`, "Which
+// output intent proofs a page"): the workflow whose intent proofs it, and
+// what the proof shows the device's paper as.
+typedef TpdfValue TpdfIntentProof;
+
+// `LayerOptions`.
+//
+// What a render says about a document's layers (8.11.4.3,
+// `docs/design/optional-content-config.md`). See
+// `RenderOptions::layers`; the default changes nothing.
+typedef TpdfValue TpdfLayerOptions;
+
+// `LayerUser`.
+//
+// The identification of the user a render is for, of each kind a group's
+// `/Usage /User /Type` names (8.11.4.4 Table 100). See
+// `LayerOptions::user`; the default states none.
+typedef TpdfValue TpdfLayerUser;
+
+// `Bilevel`.
+//
+// A page rendered to one bit a pixel (`Page::render_bilevel`).
+typedef TpdfValue TpdfBilevel;
+
+// `CacheLimits`.
+//
+// A document's cache budget: the most bytes what it keeps across its renders
+// holds at once (`docs/design/performance.md`, P-16).
+typedef TpdfValue TpdfCacheLimits;
+
+// `PixelRegion`.
+//
+// A rectangle of a page's **rendered pixels**: the unit the bitmap is in, not
+// the unit the page is in.
+typedef TpdfValue TpdfPixelRegion;
+
 // `ScriptSummary`.
 //
 // How much script a document carries, for a caller that has to say so.
@@ -1778,10 +2107,28 @@ typedef TpdfValue TpdfScriptSummary;
 // One `/AA` script, as the file carries it (12.6.4.16).
 typedef TpdfValue TpdfScript;
 
+// `SeparationOptions`.
+//
+// How `Page::separations` draws a page's
+// plates.
+typedef TpdfValue TpdfSeparationOptions;
+
+// `Separations`.
+//
+// A page's separations, behind `Page::separations`.
+typedef TpdfValue TpdfSeparations;
+
 // `SourceMiss`.
 //
 // A range a source could not supply.
 typedef TpdfValue TpdfSourceMiss;
+
+// `Function`.
+//
+// A PDF function (7.10): the two types a gradient is built from, the
+// calculator a hand-written `/DeviceN` tint transform needs, and the sampled
+// table one taken from a profile is.
+typedef TpdfValue TpdfFunction;
 
 // `Sanitise`.
 //
@@ -4413,6 +4760,787 @@ enum TpdfStatus tpdf_rect_width(const TpdfRect *rect, double *out);
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_build_info(TpdfBuildInfo **out);
 
+// The `Bitmap` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_take(const TpdfValue *value, uint32_t place, struct TpdfBitmap **out);
+
+// A value that is a `Bitmap`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_value(const struct TpdfBitmap *bitmap, TpdfValue **out);
+
+// The facade's default of `GreyThresholds`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_grey_thresholds_default(TpdfGreyThresholds **out);
+
+// The facade's default of `Overprint`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_overprint_default(TpdfOverprint **out);
+
+// `Bitmap::width`.
+//
+// Width in pixels.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_width_value(const struct TpdfBitmap *bitmap, uint32_t *out);
+
+// `Bitmap::height`.
+//
+// Height in pixels.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_height_value(const struct TpdfBitmap *bitmap, uint32_t *out);
+
+// `Bitmap::format`.
+//
+// How pixels are stored.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_format(const struct TpdfBitmap *bitmap, TpdfPixelFormatValue **out);
+
+// `Bitmap::stride`.
+//
+// Bytes per row.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_stride_value(const struct TpdfBitmap *bitmap, uint64_t *out);
+
+// `Bitmap::data`.
+//
+// The pixels.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_data_value(const struct TpdfBitmap *bitmap, struct TpdfBuffer **out);
+
+// `Bitmap::warnings`.
+//
+// What the renderer could not do exactly (ruling 2).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_warnings(const struct TpdfBitmap *bitmap, TpdfValue **out);
+
+// `Bitmap::premultiplied`.
+//
+// Whether each colour component has been multiplied by its pixel's
+// alpha (`RenderOptions::premultiplied`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_premultiplied(const struct TpdfBitmap *bitmap, int *out);
+
+// `Bitmap::stats`.
+//
+// What the render counted, when `RenderOptions::stats` asked it to:
+// the steps of every kind `Stats` names that this render took.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_stats(const struct TpdfBitmap *bitmap, TpdfStats **out);
+
+// `Bitmap::space`.
+//
+// What the colour components are (`BitmapSpace`): sRGB light for
+// every render without a destination and every bitmap
+// `Bitmap::from_png` reads, 8.6.4.4's ink for a page asked for in
+// `CmykA8` with `RenderOptions::allow_cmyk`, and a destination's
+// device values for a render through one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_space(const struct TpdfBitmap *bitmap, TpdfBitmapSpace **out);
+
+// `Bitmap::colour_count`.
+//
+// How many distinct pixels this bitmap holds, every byte compared as
+// stored — alpha included, premultiplied or not — or `limit` once that
+// many are found: counting stops there, so it holds at most `limit`
+// pixels however large the bitmap is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_colour_count(const struct TpdfBitmap *bitmap,
+                                         uint64_t limit,
+                                         int *has_out,
+                                         uint64_t *out);
+
+// `Bitmap::components`.
+//
+// How many bytes each pixel occupies: a byte a component, and two at
+// sixteen bits.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_components(const struct TpdfBitmap *bitmap, uint64_t *out);
+
+// `Bitmap::converted`.
+//
+// This bitmap re-expressed in `format`, premultiplied when
+// `premultiplied` asks and `format` has an alpha: each pixel decoded to
+// straight sRGB and alpha as a canvas of this bitmap's format reads it —
+// a premultiplied pixel straightened first, ink through 8.6.4.4's
+// relation, Lab back out of `L*a*b*` — and written as a canvas of
+// `format` is filled: grey by `Color::luma`, ink by the
+// maximum-undercolour-removal inverse, Lab through `L*a*b*`, `Bgr8` and
+// `Bgra8` blue first. The alpha is carried where both formats have one,
+// is 255 where this bitmap has none, and is dropped, the straight colour
+// kept, where `format` has none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_converted(const struct TpdfBitmap *bitmap,
+                                      const TpdfPixelFormatValue *format,
+                                      int premultiplied,
+                                      struct TpdfBitmap **out);
+
+// `Bitmap::from_png`.
+//
+// A PNG file (ISO/IEC 15948) as a bitmap — the inverse of
+// `Bitmap::to_png` for every format that writes byte for byte.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_from_png(const uint8_t *bytes,
+                                     size_t bytes_len,
+                                     struct TpdfBitmap **out);
+
+// `Bitmap::gamma`.
+//
+// Every tone component through gamma's table, `floor(255 * pow(v / 255,
+// gamma) + 0.5)`: a grey or an RGB component `v` becomes `T[v]`, an ink
+// `255 - T[255 - v]` (an ink is the light it takes away), a Lab bitmap's
+// `L*` byte `T[v]` with `a*` and `b*` kept. One is the identity, below one
+// lightens and above darkens; a `gamma` that is not finite and greater
+// than zero changes nothing.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_gamma(struct TpdfBitmap *bitmap, double gamma);
+
+// `Bitmap::grayscale`.
+//
+// Every pixel its own lightness, in its own format: RGB `(Y, Y, Y)`, ink
+// black ink alone, Lab its `L*` with `a*` and `b*` neutral; a grey bitmap
+// is unchanged.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_grayscale(struct TpdfBitmap *bitmap);
+
+// `Bitmap::greyness`.
+//
+// Whether this render needs colour (`docs/design/page-analysis.md`):
+// each pixel read as the colour `Bitmap::to_png` writes for it —
+// straightened when premultiplied, ink through 8.6.4.4's relation, Lab
+// back to sRGB, grey replicated — and coloured when its components
+// spread more than `thresholds.tolerance`; the page is grey when its
+// coloured pixels number at most `thresholds.allowed`. A pixel whose
+// alpha is zero holds nothing and is not coloured.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_greyness(const struct TpdfBitmap *bitmap,
+                                     const TpdfGreyThresholds *thresholds,
+                                     TpdfGreyness **out);
+
+// `Bitmap::invert`.
+//
+// Every colour byte `v` becomes `255 - v`, in every format: light
+// complemented, ink the ink of the complementary light, Lab's `L*` turned
+// over and `a*` and `b*` reflected.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_invert(struct TpdfBitmap *bitmap);
+
+// `Bitmap::invert_luminance`.
+//
+// Lightness inverted and chroma kept, for a dark reading mode: each sRGB
+// component `c` becomes `clamp(c + 255 - 2Y, 0, 255)` for the pixel's
+// lightness `Y` (`Color::luma`) — T.871's YCbCr with `Y` turned over —
+// a grey `255 - v`, and a Lab bitmap's `L*` byte `255 - L` with `a*` and
+// `b*` kept. An ink bitmap goes through light and back, so its split is
+// re-derived: a rich black comes back as black ink alone.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_invert_luminance(struct TpdfBitmap *bitmap);
+
+// `Bitmap::is_monochrome`.
+//
+// Whether every pixel is opaque black or opaque white: its sRGB `(0, 0,
+// 0)` or `(255, 255, 255)`, read as a canvas reads its format, and its
+// alpha, where the format has one, 255. An ink pixel of all four inks is
+// black, as one of black ink alone is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_is_monochrome(const struct TpdfBitmap *bitmap, int *has_out, int *out);
+
+// `Bitmap::is_unicolour`.
+//
+// Whether every pixel is the same, every byte compared as stored.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_is_unicolour(const struct TpdfBitmap *bitmap, int *has_out, int *out);
+
+// `Bitmap::scaled`.
+//
+// This bitmap resized to `width` by `height` through the image sampler's
+// area filter: every pixel the average of the rectangle of this bitmap it
+// covers — `[x · W / width, (x + 1) · W / width)` across, and likewise
+// down — each pixel under it weighted by how much of it the rectangle
+// covers and each byte rounded half up. That is one rule down and up, at
+// any ratio: shrunk, a pixel is an exact average; grown, a pixel inside
+// one of this bitmap's is that pixel, and one across a boundary the two
+// weighted by their share.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_scaled(const struct TpdfBitmap *bitmap,
+                                   uint32_t width,
+                                   uint32_t height,
+                                   struct TpdfBitmap **out);
+
+// `Bitmap::subsampled`.
+//
+// One pixel of each `x` by `y` block of this bitmap, the first: the
+// result is `ceil(width / x)` by `ceil(height / y)`, and its pixel
+// `(X, Y)` is this bitmap's `(X · x, Y · y)`, every byte as it is stored.
+// The result's rows are packed, and it keeps this bitmap's format,
+// premultiplied flag and warnings; its `stats` is `None`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_subsampled(const struct TpdfBitmap *bitmap,
+                                       uint32_t x,
+                                       uint32_t y,
+                                       struct TpdfBitmap **out);
+
+// `Bitmap::tint`.
+//
+// Every pixel's lightness `Y` placed on the ramp from `dark` to `light`,
+// each sRGB channel `(dark * (255 - Y) + light * Y + 127) / 255`, and the
+// ramp's colour written in this bitmap's format as a canvas of it is
+// filled. Black goes to `dark` and white to `light`; the two colours'
+// alphas are not read.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_tint(struct TpdfBitmap *bitmap,
+                                 const TpdfColor *dark,
+                                 const TpdfColor *light);
+
+// `Bitmap::to_netpbm`.
+//
+// **This bitmap as a Netpbm file** of `kind`, a byte a sample, its header
+// the format description's minimal subset — `P4`, `P5` and `P6` with the
+// width, the height and a maxval of 255 on lines of their own — or a
+// PAM's lines, `WIDTH`, `HEIGHT`, `DEPTH`, `MAXVAL` and `TUPLTYPE`
+// (`docs/features/rendering.md`, "Netpbm output").
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_to_netpbm(const struct TpdfBitmap *bitmap,
+                                      const TpdfNetpbmKind *kind,
+                                      struct TpdfBuffer **out);
+
+// `Bitmap::to_png`.
+//
+// This bitmap as a complete PNG file (ISO/IEC 15948), 8 bits a component.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_to_png(const struct TpdfBitmap *bitmap, struct TpdfBuffer **out);
+
+// `ChunkType::is_critical`.
+//
+// 5.4: the ancillary bit is bit 5 of the first byte, so a lowercase first
+// letter means an image can still be shown without the chunk.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_chunk_type_is_critical(const TpdfChunkType *chunk_type, int *out);
+
+// `Overprint::used`.
+//
+// Whether any paint was made with overprint on.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_overprint_used(const TpdfOverprint *overprint, int *out);
+
+// `Page::analysis`.
+//
+// What this page draws, read from its drawing without rendering it
+// (`docs/design/page-analysis.md`): the bounding box of its marks,
+// whether it uses transparency and which of its paints overprint.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_analysis(const struct TpdfPage *page,
+                                   const TpdfRenderOptions *options,
+                                   TpdfPageAnalysis **out);
+
+// `Page::greyness`.
+//
+// Whether this page needs colour: `Page::render` at `options` — the
+// caller's scale, since pixels decide — read by `Bitmap::greyness`.
+// What a render decides, the test inherits: a hidden layer's colour is
+// not drawn and a colour an opaque grey paints over is not seen.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_greyness(const struct TpdfPage *page,
+                                   const TpdfRenderOptions *options,
+                                   const TpdfGreyThresholds *thresholds,
+                                   TpdfGreyness **out);
+
+// `CieSpace::components`.
+//
+// Components a colour in this space has: one for `/CalGray`, three for
+// the others.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cie_space_components(const TpdfCieSpace *cie_space, uint64_t *out);
+
+// `CieSpace::is_valid`.
+//
+// Whether every parameter is one Tables 63–65 allow: a white point with
+// `X` and `Z` positive and `Y` equal to 1, a black point of non-negative
+// numbers, positive gammas, a finite matrix, and a range whose minimums
+// are below its maximums.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cie_space_is_valid(const TpdfCieSpace *cie_space, int *out);
+
+// `DocumentBuilder::add_cie_color_space`.
+//
+// Registers a CIE-based colour space — `/CalGray`, `/CalRGB` or `/Lab`
+// (8.6.5.2–8.6.5.4) — under a resource name.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_add_cie_color_space(struct TpdfBuilder *builder,
+                                                 const uint8_t *resource,
+                                                 size_t resource_len,
+                                                 const TpdfCieSpace *space,
+                                                 int *out);
+
+// `DocumentBuilder::add_icc_color_space`.
+//
+// Registers an `/ICCBased` colour space under a resource name (8.6.5.5).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_add_icc_color_space(struct TpdfBuilder *builder,
+                                                 const uint8_t *resource,
+                                                 size_t resource_len,
+                                                 const uint8_t *profile,
+                                                 size_t profile_len,
+                                                 uint8_t components,
+                                                 int *out);
+
+// `DocumentBuilder::add_shading`.
+//
+// Registers a shading under a resource name (8.7.4.5).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_add_shading(struct TpdfBuilder *builder,
+                                         const uint8_t *resource,
+                                         size_t resource_len,
+                                         const TpdfShading *shading,
+                                         int *out);
+
+// `DocumentBuilder::add_shading_pattern`.
+//
+// Registers a **shading pattern** under a resource name (8.7.4.5.5).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_add_shading_pattern(struct TpdfBuilder *builder,
+                                                 const uint8_t *resource,
+                                                 size_t resource_len,
+                                                 const TpdfShadingPattern *pattern,
+                                                 int *out);
+
+// `PageBuilder::set_fill_cie`.
+//
+// Sets the non-stroking colour in a registered CIE-based space:
+// `/Name cs c1 … cn sc` (8.6.8, Table 74).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_builder_set_fill_cie(struct TpdfPageBuilder *page_builder,
+                                               const uint8_t *resource,
+                                               size_t resource_len,
+                                               const TpdfValue *components,
+                                               int *out);
+
+// `PageBuilder::set_fill_icc`.
+//
+// Sets the non-stroking colour in a registered `/ICCBased` space:
+// `/Name cs c1 … cn scn` (8.6.5.5, Table 74).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_builder_set_fill_icc(struct TpdfPageBuilder *page_builder,
+                                               const uint8_t *resource,
+                                               size_t resource_len,
+                                               const TpdfValue *components,
+                                               int *out);
+
+// `PageBuilder::set_stroke_cie`.
+//
+// The same for the **stroking** colour: `CS` and `SC`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_builder_set_stroke_cie(struct TpdfPageBuilder *page_builder,
+                                                 const uint8_t *resource,
+                                                 size_t resource_len,
+                                                 const TpdfValue *components,
+                                                 int *out);
+
+// `PageBuilder::set_stroke_icc`.
+//
+// The same for the **stroking** colour, which Table 74 spells in capitals.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_builder_set_stroke_icc(struct TpdfPageBuilder *page_builder,
+                                                 const uint8_t *resource,
+                                                 size_t resource_len,
+                                                 const TpdfValue *components,
+                                                 int *out);
+
+// `PageBuilder::shading`.
+//
+// Paints a shading registered with `DocumentBuilder::add_shading` over
+// the current clip — the `sh` operator (8.7.4.1).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_builder_shading(struct TpdfPageBuilder *page_builder,
+                                          const uint8_t *resource,
+                                          size_t resource_len,
+                                          int *out);
+
+// Releases a `Work`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_work_free(struct TpdfWork *work);
+
+// The facade's default of `Stats`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_stats_default(TpdfStats **out);
+
+// The facade's default of `StreamCoding`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_stream_coding_default(TpdfStreamCoding **out);
+
+// The facade's default of `StreamRoles`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_stream_roles_default(TpdfStreamRoles **out);
+
+// The facade's default of `WriteOptions`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_write_options_value_default(TpdfWriteOptionsValue **out);
+
+// `Bitmap::to_png_counted`.
+//
+// `Bitmap::to_png`, counting: the file, and what writing it held
+// (`Stats`) — `png_image_scratch`, the most bytes held at once in
+// buffers sized from the image, and `png_peak`, the most held at once
+// with the file. A bitmap in one of the four layouts PNG has is written
+// with none of the first, its rows streamed into the file; a
+// premultiplied one holds its straightened copy, a `Bgr8` or `Bgra8` one
+// its copy reordered red first, and a `CmykA8` or `LabA8` one its RGBA
+// copy. Beside `None`, nothing was written and the counts are zero.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bitmap_to_png_counted(const struct TpdfBitmap *bitmap, TpdfValue **out);
+
+// `CosDocument::get_counted`.
+//
+// `CosDocument::get`, counting what the read parsed into `work`: the
+// tokens lexed and the objects parsed, an object stream's prologue and
+// the member read out of it, and a repair scan the read had to build. A
+// read the store answers parses nothing and counts nothing
+// (`docs/design/resource-exhaustion.md`, "The counters").
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_get_counted(const struct TpdfCosDocument *cos_document,
+                                              const TpdfObjRef *r,
+                                              const struct TpdfWork *work,
+                                              TpdfPdfObject **out);
+
+// `CosDocument::open_counted`.
+//
+// `CosDocument::open`, counting what the open read into `work`: the
+// tokens lexed, the cross-reference entries read, the objects parsed and
+// the bytes the repair scan looked through, the `/Encrypt` dictionary's
+// load and the object streams a rescan expands included
+// (`docs/design/resource-exhaustion.md`, "The counters").
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_open_counted(const uint8_t *bytes,
+                                               size_t bytes_len,
+                                               const struct TpdfWork *work,
+                                               struct TpdfCosDocument **out);
+
+// `CosDocument::reopen_counted`.
+//
+// `CosDocument::reopen`, counting what it read into `work` as
+// `CosDocument::open_counted` counts an open: the update's tokens and
+// rows, and all a full open reads when the reopen opens whole.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_reopen_counted(const struct TpdfCosDocument *base,
+                                                 const uint8_t *update,
+                                                 size_t update_len,
+                                                 const struct TpdfWork *work,
+                                                 TpdfReopened **out);
+
+// `CosDocument::stream_decoded_counted`.
+//
+// `CosDocument::stream_decoded`, counting the run of the stream's
+// filter chain into `work` when the operation is counting: the run, the
+// stream it ran on, and the bytes it returned. A reference that names no
+// stream runs no chain and counts nothing.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_stream_decoded_counted(const struct TpdfCosDocument *cos_document,
+                                                         const TpdfObjRef *r,
+                                                         const struct TpdfWork *work,
+                                                         struct TpdfBuffer **out);
+
+// `CosDocument::stream_image_input_counted`.
+//
+// `CosDocument::stream_image_input`, counting the run of the chain
+// into `work` as `CosDocument::stream_decoded_counted` does.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_stream_image_input_counted(const struct TpdfCosDocument *cos_document,
+                                                             const TpdfObjRef *r,
+                                                             const struct TpdfWork *work,
+                                                             struct TpdfBuffer **out);
+
+// `Document::page_count_counted`.
+//
+// `Document::page_count`, counting: the count, and what it did
+// (`Stats`) — the walk that builds the page index and each node it
+// reads, or, once the index is built, nothing. Counted for this count
+// alone.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_page_count_counted(const struct TpdfDocument *document,
+                                                 TpdfValue **out);
+
+// `Document::page_counted`.
+//
+// `Document::page`, counting: the page, and what finding it did
+// (`Stats`) — the objects a linearized file's first-page entry or its
+// hint tables read; or, once a count has built the page index, one entry
+// copied out of it; or the `/Count` descent's walk of the nodes on the
+// page's path and the kids before them, falling back to the walk that
+// gathers `index + 1` pages where a count does not hold up. A lookup past
+// the last page finds nothing.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_page_counted(const struct TpdfDocument *document,
+                                           uint32_t index,
+                                           TpdfValue **out);
+
+// `DocumentEditor::count_work`.
+//
+// Counts the work done over this editor from now until it is dropped,
+// into one tally: its own page operations' walks of a page tree — its
+// page order, read until an edit first changes it, and an import's walk
+// of its source — the streams it decodes (`DocumentEditor::stream_bytes`
+// and the serializer's deduplication), and what the passes the facade
+// runs over it count, a save's image and font passes and its pages read
+// into objects and edited; a save asked for its stats hands it back
+// whole.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_count_work(struct TpdfEditor *editor);
+
+// `DocumentEditor::save_counted`.
+//
+// `DocumentEditor::save`, counting the streams the serializer decodes
+// — the contents it compares to deduplicate them — into `work` when the
+// save is counting: a save asked for its stats over an editor that was
+// not asked to count carries a tally of its own.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_save_counted(const struct TpdfEditor *editor,
+                                         const TpdfWriteOptionsValue *options,
+                                         const struct TpdfWork *work,
+                                         struct TpdfBuffer **out);
+
+// `DocumentEditor::stream_bytes_counted`.
+//
+// `DocumentEditor::stream_bytes`, counting each run of a filter chain
+// into `work` instead of the editor's own tally: for a pass whose
+// operation carries the tally, which is the editor's when it is
+// counting and the operation's own when it is not — a save asked for its
+// stats over an editor nobody asked to count.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_stream_bytes_counted(const struct TpdfEditor *editor,
+                                                 const TpdfObjRef *r,
+                                                 const struct TpdfWork *work,
+                                                 struct TpdfBuffer **out);
+
+// `DocumentEditor::view_counted`.
+//
+// `DocumentEditor::view`, counting what reading the section parsed into
+// `work`, as `CosDocument::reopen_counted` does. An untouched editor's
+// view reads nothing and counts nothing.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_view_counted(const struct TpdfEditor *editor,
+                                         const struct TpdfWork *work,
+                                         struct TpdfCosDocument **out);
+
+// `DocumentEditor::work`.
+//
+// The tally this editor counts into, from `DocumentEditor::count_work`
+// on; `None` when nobody asked it to count.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_work(const struct TpdfEditor *editor, struct TpdfWork **out);
+
+// `Stats::work`.
+//
+// The total of every counter that counts a step taken — the figure a
+// guard compares at two sizes of one input.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_stats_work(const TpdfStats *stats, uint64_t *out);
+
+// `Work::new`.
+//
+// A tally that has counted nothing.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_work_new(struct TpdfWork **out);
+
+// `Work::stats`.
+//
+// What has been counted so far.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_work_stats(const struct TpdfWork *work, TpdfStats **out);
+
 // Releases a `Page`. Null is fine.
 //
 // # Safety
@@ -5105,6 +6233,690 @@ enum TpdfStatus tpdf_fonts_bundled(struct TpdfFontProvider **out);
 //
 // As [`crate::projected`] says of every call in it.
 uint32_t tpdf_max_described_faces(void);
+
+// Releases a `Path`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_pdf_path_free(struct TpdfPdfPath *pdf_path);
+
+// The facade's default of `Fill`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fill_default(TpdfFill **out);
+
+// The facade's default of `PathStyle`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_path_style_default(TpdfPathStyle **out);
+
+// The facade's default of `Stroke`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_stroke_default(TpdfStroke **out);
+
+// `DeviceSpace::components`.
+//
+// Colour components per sample: 8.6.4's own counts.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_device_space_components(int device_space, uint32_t *out);
+
+// `DocumentBuilder::add_content_text_with`.
+//
+// `DocumentBuilder::add_content_text` of a text with the files it names
+// beside it, each by the name the text has for it: for a caller that has
+// them at hand, and for one that cannot hand a function over
+// (`docs/design/bindings-write.md`, *Closures*).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_add_content_text_with(struct TpdfBuilder *builder,
+                                                   const uint8_t *text,
+                                                   size_t text_len,
+                                                   const TpdfValue *files,
+                                                   uint64_t *out);
+
+// `Fill::of_color`.
+//
+// Red, green and blue from zero to one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fill_of_color(const TpdfValue *color, TpdfFill **out);
+
+// `PageBuilder::draw`.
+//
+// Paints `path` as `style` says, under the transform and the graphics
+// state in force, which it leaves as they were: a transparency set with
+// `PageBuilder::set_ext_gstate` applies to it, and a colour `style`
+// leaves out is the one set before.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_builder_draw(struct TpdfPageBuilder *page_builder,
+                                       const struct TpdfPdfPath *path,
+                                       const TpdfPathStyle *style,
+                                       int *out);
+
+// `PageBuilder::set_media_box`.
+//
+// Sets `/MediaBox` (7.7.3.3) to the box between two opposite corners, in
+// either order (7.9.5), in place of the `[0 0 width height]` the page was
+// begun with: a page whose lower-left corner is not the origin.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_builder_set_media_box(struct TpdfPageBuilder *page_builder,
+                                                double x0,
+                                                double y0,
+                                                double x1,
+                                                double y1,
+                                                int *out);
+
+// `PageBuilder::set_rotation`.
+//
+// Turns the page clockwise by `degrees` where it is shown or printed
+// (`/Rotate`, 7.7.3.3): a multiple of 90, of which the page keeps the
+// quarter turns past whole ones. What is drawn on it is drawn in the same
+// coordinates whatever it is turned by.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_builder_set_rotation(struct TpdfPageBuilder *page_builder,
+                                               int64_t degrees,
+                                               int *out);
+
+// `PageBuilder::set_trim_box`.
+//
+// Sets `/TrimBox` (14.11.2), what is left of the page once it is cut, in the
+// same coordinates as `PageBuilder::set_crop_box`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_builder_set_trim_box(struct TpdfPageBuilder *page_builder,
+                                               double x0,
+                                               double y0,
+                                               double x1,
+                                               double y1);
+
+// `Path::arc`.
+//
+// Part of an ellipse, from the angle `start` round by `sweep` degrees,
+// clockwise where that is negative, and at most once round.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_path_arc(const struct TpdfPdfPath *pdf_path,
+                                  const TpdfValue *center,
+                                  const TpdfValue *radii,
+                                  double start,
+                                  double sweep,
+                                  struct TpdfPdfPath **out);
+
+// `Path::circle`.
+//
+// A circle.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_path_circle(const struct TpdfPdfPath *pdf_path,
+                                     const TpdfValue *center,
+                                     double radius,
+                                     struct TpdfPdfPath **out);
+
+// `Path::close`.
+//
+// A straight line back to where the subpath started, its two ends
+// joined: the `h` operator. Nothing on a path that is nowhere.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_path_close(const struct TpdfPdfPath *pdf_path, struct TpdfPdfPath **out);
+
+// `Path::curve`.
+//
+// A cubic Bézier curve from `from` to `to`, with its two control points.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_path_curve(const struct TpdfPdfPath *pdf_path,
+                                    const TpdfValue *from,
+                                    const TpdfValue *one,
+                                    const TpdfValue *two,
+                                    const TpdfValue *to,
+                                    struct TpdfPdfPath **out);
+
+// `Path::curve_to`.
+//
+// A cubic Bézier curve from where the path is to `to`, drawn towards
+// `one` where it starts and from `two` where it ends: the `c` operator. A
+// path that is nowhere yet starts at `one`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_path_curve_to(const struct TpdfPdfPath *pdf_path,
+                                       const TpdfValue *one,
+                                       const TpdfValue *two,
+                                       const TpdfValue *to,
+                                       struct TpdfPdfPath **out);
+
+// `Path::ellipse`.
+//
+// An ellipse whose axes are the page's, `radii` along each: four curves
+// from its right, anticlockwise, and closed.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_path_ellipse(const struct TpdfPdfPath *pdf_path,
+                                      const TpdfValue *center,
+                                      const TpdfValue *radii,
+                                      struct TpdfPdfPath **out);
+
+// `Path::is_empty`.
+//
+// Whether nothing has been added.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_path_is_empty(const struct TpdfPdfPath *pdf_path, int *out);
+
+// `Path::line`.
+//
+// A straight line.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_path_line(const struct TpdfPdfPath *pdf_path,
+                                   const TpdfValue *from,
+                                   const TpdfValue *to,
+                                   struct TpdfPdfPath **out);
+
+// `Path::line_to`.
+//
+// A straight line from where the path is to `to`: the `l` operator. A
+// path that is nowhere yet starts at `to`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_path_line_to(const struct TpdfPdfPath *pdf_path,
+                                      const TpdfValue *to,
+                                      struct TpdfPdfPath **out);
+
+// `Path::move_to`.
+//
+// Starts a subpath at `to`: the `m` operator.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_path_move_to(const struct TpdfPdfPath *pdf_path,
+                                      const TpdfValue *to,
+                                      struct TpdfPdfPath **out);
+
+// `Path::new`.
+//
+// A path with nothing in it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_path_new(struct TpdfPdfPath **out);
+
+// `Path::polygon`.
+//
+// Straight lines from each of `points` to the next, and from the last
+// back to the first.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_path_polygon(const struct TpdfPdfPath *pdf_path,
+                                      const TpdfValue *points,
+                                      struct TpdfPdfPath **out);
+
+// `Path::polyline`.
+//
+// Straight lines from each of `points` to the next.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_path_polyline(const struct TpdfPdfPath *pdf_path,
+                                       const TpdfValue *points,
+                                       struct TpdfPdfPath **out);
+
+// `Path::quadratic`.
+//
+// A quadratic Bézier curve from `from` to `to` with its one control
+// point, as the cubic curve that is the same curve.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_path_quadratic(const struct TpdfPdfPath *pdf_path,
+                                        const TpdfValue *from,
+                                        const TpdfValue *control,
+                                        const TpdfValue *to,
+                                        struct TpdfPdfPath **out);
+
+// `Path::rectangle`.
+//
+// A rectangle with its lower left corner at `(x, y)`: the `re` operator.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_path_rectangle(const struct TpdfPdfPath *pdf_path,
+                                        double x,
+                                        double y,
+                                        double width,
+                                        double height,
+                                        struct TpdfPdfPath **out);
+
+// `Path::sector`.
+//
+// A sector: from the centre out to the ellipse at the angle `start`,
+// round it by `sweep` degrees as `Path::arc` goes, and back. Once round
+// or more is the ellipse, with no line to its centre.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_path_sector(const struct TpdfPdfPath *pdf_path,
+                                     const TpdfValue *center,
+                                     const TpdfValue *radii,
+                                     double start,
+                                     double sweep,
+                                     struct TpdfPdfPath **out);
+
+// `Path::zigzag`.
+//
+// A zigzag from `from` to `to` that reaches `height` to its left and as
+// far to its right: a whole number of waves, each as near four heights
+// long as makes one, so that its lines are at about 45° to the way it
+// goes, and 65 536 of them at the most. No height, or no way to go, is a
+// straight line.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_path_zigzag(const struct TpdfPdfPath *pdf_path,
+                                     const TpdfValue *from,
+                                     const TpdfValue *to,
+                                     double height,
+                                     struct TpdfPdfPath **out);
+
+// `PathStyle::filled`.
+//
+// Its inside filled, with no line round it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_path_style_filled(const TpdfFill *fill, TpdfPathStyle **out);
+
+// `PathStyle::stroked`.
+//
+// A line along the path, its inside left as it is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_path_style_stroked(const TpdfStroke *stroke, TpdfPathStyle **out);
+
+// `Stroke::of_width`.
+//
+// The default line, `width` wide.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_stroke_of_width(double width, TpdfStroke **out);
+
+// `QUARTER_ARC`.
+//
+// How far along its tangent the control points of a quarter of a circle
+// stand, for a radius of one: `4 / 3 × (√2 − 1)`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+double tpdf_quarter_arc(void);
+
+// Releases a `Picture`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_picture_free(struct TpdfPicture *picture);
+
+// Releases a `PictureFile`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_picture_file_free(struct TpdfPictureFile *picture_file);
+
+// The facade's default of `CcittParams`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_ccitt_params_default(TpdfCcittParams **out);
+
+// The facade's default of `ImagePages`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_image_pages_default(TpdfImagePages **out);
+
+// The facade's default of `PictureShown`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_picture_shown_default(TpdfPictureShown **out);
+
+// `DocumentBuilder::add_image_pages`.
+//
+// Adds a page for each picture of `file`, in the file's order, and answers how
+// many they are: a page as large as the picture is at its resolution, and the
+// picture over all of it, the way up it is shown.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_add_image_pages(struct TpdfBuilder *builder,
+                                             const struct TpdfPictureFile *file,
+                                             const TpdfImagePages *pages,
+                                             uint64_t *out);
+
+// `DocumentBuilder::image_matrix`.
+//
+// The transform with which `resource` is drawn in the rectangle `w` wide and
+// `h` high whose lower-left corner is `(x, y)`, as the operands of `cm`: what
+// `PageBuilder::image` writes, for content a caller writes itself, such as a
+// form's or a tiling pattern's cell.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_image_matrix(const struct TpdfBuilder *builder,
+                                          const uint8_t *resource,
+                                          size_t resource_len,
+                                          double x,
+                                          double y,
+                                          double w,
+                                          double h,
+                                          TpdfValue **out);
+
+// `DocumentBuilder::orient_image`.
+//
+// Says where the first row and column go of the image last registered as
+// `resource`, whose samples are stored otherwise than they are shown: what a
+// photograph's Exif or a TIFF's tags say of it
+// (`tinker_pdf_filters::picture_shown`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_orient_image(struct TpdfBuilder *builder,
+                                          const uint8_t *resource,
+                                          size_t resource_len,
+                                          int orientation,
+                                          int *out);
+
+// `ImageColorSpace::components`.
+//
+// Components in one *sample* of this space.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_image_color_space_components(const TpdfImageColorSpace *image_color_space,
+                                                  uint32_t *out);
+
+// `ImageOrientation::from_tag`.
+//
+// The orientation the tag's `value` is, 1 to 8.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_image_orientation_from_tag(uint32_t value, int *has_out, int *out);
+
+// `ImageOrientation::matrix`.
+//
+// Where the unit square a PDF image fills as it is stored (8.9.5.2: its first
+// row along the top, its first column up the left) goes in the unit square it
+// fills as it is shown, as `[a b c d e f]`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_image_orientation_matrix(int image_orientation, TpdfValue **out);
+
+// `ImageOrientation::sample_at`.
+//
+// The column and row of the samples that are shown at column `x` and row `y`
+// of the picture, which is `size` as it is shown.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_image_orientation_sample_at(int image_orientation,
+                                                 const TpdfValue *x_y,
+                                                 const TpdfValue *size,
+                                                 TpdfValue **out);
+
+// `ImageOrientation::shown`.
+//
+// What `(across, down)` of the samples is of the picture shown.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_image_orientation_shown(int image_orientation,
+                                             const TpdfValue *across_down,
+                                             TpdfValue **out);
+
+// `ImageOrientation::shown_size`.
+//
+// What `(across, down)` of the samples is of the picture shown.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_image_orientation_shown_size(int image_orientation,
+                                                  const TpdfValue *across_down,
+                                                  TpdfValue **out);
+
+// `ImageOrientation::swaps_sides`.
+//
+// Whether the rows of the samples are columns of the picture shown, so that
+// it is as wide as they are high.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_image_orientation_swaps_sides(int image_orientation, int *out);
+
+// `ImageOrientation::tag`.
+//
+// The tag's value, 1 to 8.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_image_orientation_tag(int image_orientation, uint16_t *out);
+
+// `ImageResolution::dpi`.
+//
+// Samples to an inch, across and down; `None` where either is none, or is
+// divided by nothing.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_image_resolution_dpi(const TpdfImageResolution *image_resolution,
+                                          TpdfValue **out);
+
+// `ImageResolution::per_inch`.
+//
+// `x` and `y` samples to an inch, each the quotient of two whole numbers that
+// a number of 32 bits is; `None` where one is nothing, or less, or so large or
+// so small that the two are not of 32 bits themselves.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_image_resolution_per_inch(double x, double y, TpdfImageResolution **out);
+
+// `Picture::image`.
+//
+// What to hand `crate::DocumentBuilder::add_image`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_picture_image(const struct TpdfPicture *picture, TpdfImageData **out);
+
+// `Picture::passed_through`.
+//
+// Whether the image is the file's own coded bytes, rather than its samples
+// coded again.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_picture_passed_through(const struct TpdfPicture *picture, int *out);
+
+// `Picture::shown`.
+//
+// What the file says of how the samples of `Picture::image` are shown: the
+// way up, for `crate::DocumentBuilder::orient_image`, and the resolution.
+// Those of a JPEG XR are the way up they are shown, whatever its file says.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_picture_shown(const struct TpdfPicture *picture, TpdfPictureShown **out);
+
+// `Picture::size`.
+//
+// The width and the height of the samples of `Picture::image`, in pixels.
+// One whose orientation exchanges them is shown the other way about.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_picture_size(const struct TpdfPicture *picture, TpdfValue **out);
+
+// `PictureFile::format`.
+//
+// The file's format.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_picture_file_format(const struct TpdfPictureFile *picture_file, int *out);
+
+// `PictureFile::picture`.
+//
+// Picture `index`, the first being 0, for a document to hold.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_picture_file_picture(const struct TpdfPictureFile *picture_file,
+                                          uint64_t index,
+                                          struct TpdfPicture **out);
+
+// `PictureFile::pictures`.
+//
+// How many pictures it has, which is one or more.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_picture_file_pictures(const struct TpdfPictureFile *picture_file,
+                                           uint64_t *out);
+
+// `PictureFile::read_owned`.
+//
+// The same of a file it holds itself, for one that is to outlive whoever
+// read it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_picture_file_read_owned(const uint8_t *bytes,
+                                             size_t bytes_len,
+                                             struct TpdfPictureFile **out);
+
+// `PictureFile::within`.
+//
+// Has a picture be decoded to `most` bytes at the most, where nothing said
+// is `crate::limits::MAX_DECODED_STREAM`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_picture_file_within(const struct TpdfPictureFile *picture_file,
+                                         uint64_t most,
+                                         struct TpdfPictureFile **out);
+
+// `PictureFormat::of`.
+//
+// The format of the file that `bytes` begin, or `None` where they begin
+// none there is a reader for.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_picture_format_of(const uint8_t *bytes,
+                                       size_t bytes_len,
+                                       int *has_out,
+                                       int *out);
+
+// `picture_shown`.
+//
+// What the file `bytes` says of how it is shown, by the format its first bytes
+// are: a JPEG, a PNG, a WebP, a BMP, a JPEG 2000 or a JPEG XR file, or a TIFF,
+// whose first picture it is of. Nothing, for any other.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_picture_shown_value(const uint8_t *bytes,
+                                         size_t bytes_len,
+                                         TpdfPictureShown **out);
 
 // Releases a `CosDocument`. Null is fine.
 //
@@ -6438,6 +8250,648 @@ enum TpdfStatus tpdf_object_path_text(const TpdfObjectPath *object_path, char **
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_object_path_trailer(TpdfObjectPath **out);
 
+// `Document::render_pages`.
+//
+// Each of `pages` rendered as `options` asks, on the threads
+// `RenderOptions::parallelism` names, handed to `each` in the order
+// `pages` names them, on this thread; a page the tree will not hand back
+// is `None`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_render_pages(const struct TpdfDocument *document,
+                                           const TpdfValue *pages,
+                                           const TpdfRenderOptions *options,
+                                           TpdfValue *(*each)(void *ctx, const TpdfValue *args),
+                                           void *each_ctx);
+
+// `Document::walk_pages`.
+//
+// Each of `pages` handed to `work` on the threads `parallelism` names,
+// and what `work` returned handed to `each` in the order `pages` names
+// them, on this thread. A page the tree will not hand back reaches
+// `work` as `None`; an index may be named twice.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_walk_pages(const struct TpdfDocument *document,
+                                         const TpdfValue *pages,
+                                         const TpdfParallelism *parallelism,
+                                         TpdfValue *(*work)(void *ctx, const TpdfValue *args),
+                                         void *work_ctx,
+                                         TpdfValue *(*each)(void *ctx, const TpdfValue *args),
+                                         void *each_ctx);
+
+// Releases a `CancelToken`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_cancel_token_free(struct TpdfCancelToken *cancel_token);
+
+// The `CancelToken` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cancel_token_take(const TpdfValue *value,
+                                       uint32_t place,
+                                       struct TpdfCancelToken **out);
+
+// A value that is a `CancelToken`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cancel_token_value(const struct TpdfCancelToken *cancel_token,
+                                        TpdfValue **out);
+
+// Releases a `IccDestination`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_icc_destination_free(struct TpdfIccDestination *icc_destination);
+
+// The `IccDestination` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_icc_destination_take(const TpdfValue *value,
+                                          uint32_t place,
+                                          struct TpdfIccDestination **out);
+
+// A value that is a `IccDestination`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_icc_destination_value(const struct TpdfIccDestination *icc_destination,
+                                           TpdfValue **out);
+
+// Releases a `SoftProof`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_soft_proof_free(struct TpdfSoftProof *soft_proof);
+
+// The `SoftProof` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_soft_proof_take(const TpdfValue *value,
+                                     uint32_t place,
+                                     struct TpdfSoftProof **out);
+
+// A value that is a `SoftProof`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_soft_proof_value(const struct TpdfSoftProof *soft_proof, TpdfValue **out);
+
+// Releases a `Spots`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_spots_free(struct TpdfSpots *spots);
+
+// The `Spots` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_spots_take(const TpdfValue *value, uint32_t place, struct TpdfSpots **out);
+
+// A value that is a `Spots`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_spots_value(const struct TpdfSpots *spots, TpdfValue **out);
+
+// The facade's default of `Black`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_black_default(TpdfBlack **out);
+
+// The facade's default of `Cull`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cull_default(TpdfCull **out);
+
+// The facade's default of `ForcedColours`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_forced_colours_default(TpdfForcedColours **out);
+
+// The facade's default of `IntentProof`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_intent_proof_default(TpdfIntentProof **out);
+
+// The facade's default of `LayerOptions`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layer_options_default(TpdfLayerOptions **out);
+
+// The facade's default of `LayerUser`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_layer_user_default(TpdfLayerUser **out);
+
+// The facade's default of `Parallelism`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_parallelism_default(TpdfParallelism **out);
+
+// The facade's default of `RenderOptions`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_render_options_default(TpdfRenderOptions **out);
+
+// `Bilevel::to_pbm`.
+//
+// **The 1-bit page as a PBM file** (`P4`): its header the description's
+// minimal subset, `P4`, then the width and the height, and its rows the
+// bits as the page holds them — a set bit black, which is PBM's `1` —
+// the bits past the width in each row's last byte clear. `None` for a
+// bilevel that is no picture: no pixels, a stride shorter than a row, or
+// rows its data is short of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bilevel_to_pbm(const TpdfBilevel *bilevel, struct TpdfBuffer **out);
+
+// `Bilevel::to_png`.
+//
+// The bilevel page as a PNG file: greyscale of bit depth 1, a sample of
+// 0 black (ISO/IEC 15948 Table 11.1), so each bit is written inverted.
+// `None` for a bilevel that is no picture: no pixels, or rows shorter
+// than its width.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_bilevel_to_png(const TpdfBilevel *bilevel, struct TpdfBuffer **out);
+
+// `Black::forces`.
+//
+// Whether `class` is forced black. Only text and paths can be: a clip
+// paints nothing, an image paints its own samples and a shading its own
+// colours.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_black_forces(const TpdfBlack *black, int class_, int *out);
+
+// `Black::is_none`.
+//
+// Whether nothing is forced.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_black_is_none(const TpdfBlack *black, int *out);
+
+// `CacheLimits::new`.
+//
+// A budget of `bytes`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cache_limits_new(uint64_t bytes, TpdfCacheLimits **out);
+
+// `CancelToken::cancel`.
+//
+// Asks the render to stop.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cancel_token_cancel(const struct TpdfCancelToken *cancel_token);
+
+// `CancelToken::is_cancelled`.
+//
+// Whether cancellation has been requested.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cancel_token_is_cancelled(const struct TpdfCancelToken *cancel_token,
+                                               int *out);
+
+// `CancelToken::new`.
+//
+// A token that has not been cancelled.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cancel_token_new(struct TpdfCancelToken **out);
+
+// `Color::luma`.
+//
+// The grey this colour reads as, by the usual luma weights.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_color_luma(const TpdfColor *color, uint8_t *out);
+
+// `Color::luminosity`.
+//
+// 11.6.5.2's luminosity, which is 11.3.5.3's `Lum`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_color_luminosity(const TpdfColor *color, uint8_t *out);
+
+// `Color::rgb`.
+//
+// An opaque colour.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_color_rgb(uint8_t r, uint8_t g, uint8_t b, TpdfColor **out);
+
+// `Cull::drops`.
+//
+// Whether `class` is dropped.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cull_drops(const TpdfCull *cull, int class_, int *out);
+
+// `Cull::is_none`.
+//
+// Whether nothing is dropped.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cull_is_none(const TpdfCull *cull, int *out);
+
+// `Document::cache_limits`.
+//
+// The budget this document's cache holds to, or `None` where none was
+// stated and nothing is kept past a render.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_cache_limits(const struct TpdfDocument *document,
+                                           TpdfCacheLimits **out);
+
+// `Document::with_cache_limits`.
+//
+// This document, sharing its bytes, keeping what its renders compute
+// across renders, pages and clones under `limits` (`CacheLimits`), in a
+// cache of its own: the decoded images of every render through it, its
+// pages and their display lists, while the bytes fit.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_with_cache_limits(const struct TpdfDocument *document,
+                                                const TpdfCacheLimits *limits,
+                                                struct TpdfDocument **out);
+
+// `IccDestination::channels`.
+//
+// How many components the device takes: one for a grey device, three
+// for an RGB one and four for a CMYK one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_icc_destination_channels(const struct TpdfIccDestination *icc_destination,
+                                              uint64_t *out);
+
+// `IccDestination::data_space`.
+//
+// The device's data colour space, as its signature: `GRAY`, `RGB ` or
+// `CMYK`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_icc_destination_data_space(const struct TpdfIccDestination *icc_destination,
+                                                struct TpdfBuffer **out);
+
+// `IccDestination::new`.
+//
+// The destination of the device the profile `profile` characterises,
+// converting at relative colorimetric.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_icc_destination_new(const uint8_t *profile,
+                                         size_t profile_len,
+                                         struct TpdfIccDestination **out);
+
+// `IccDestination::profile`.
+//
+// The profile's bytes.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_icc_destination_profile(const struct TpdfIccDestination *icc_destination,
+                                             struct TpdfBuffer **out);
+
+// `Page::pixel_size`.
+//
+// The size in pixels of the bitmap `Page::render` produces for these
+// options, **ignoring `options.region`**: the whole page, at this scale.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_pixel_size(const struct TpdfPage *page,
+                                     const TpdfRenderOptions *options,
+                                     TpdfValue **out);
+
+// `Page::render`.
+//
+// Renders the page to a bitmap.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_render_value(const struct TpdfPage *page,
+                                       const TpdfRenderOptions *options,
+                                       struct TpdfBitmap **out);
+
+// `Page::render_bilevel`.
+//
+// **The page rendered to one bit a pixel**, screened as `screening`
+// says (`docs/design/output-pixel-models.md`, "1-bit monochrome").
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_render_bilevel(const struct TpdfPage *page,
+                                         const TpdfRenderOptions *options,
+                                         int screening,
+                                         TpdfBilevel **out);
+
+// `Parallelism::workers`.
+//
+// How many workers a call over `parts` independent parts starts.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_parallelism_workers(const TpdfParallelism *parallelism,
+                                         uint64_t parts,
+                                         uint64_t *out);
+
+// `PixelFormat::components`.
+//
+// Components per pixel, the alpha among them: as many bytes at eight
+// bits a component, twice as many at sixteen (`PixelFormat::pixel_bytes`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pixel_format_value_components(const TpdfPixelFormatValue *pixel_format_value,
+                                                   uint64_t *out);
+
+// `PixelFormat::has_alpha`.
+//
+// Whether the format carries alpha.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pixel_format_value_has_alpha(const TpdfPixelFormatValue *pixel_format_value,
+                                                  int *out);
+
+// `PixelFormat::is_blue_first`.
+//
+// Whether the three colour channels are stored blue first: where a
+// reader of red, green and blue finds each.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pixel_format_value_is_blue_first(const TpdfPixelFormatValue *pixel_format_value,
+                                                      int *out);
+
+// `PixelFormat::is_wide`.
+//
+// Whether the format stores sixteen bits a component.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pixel_format_value_is_wide(const TpdfPixelFormatValue *pixel_format_value,
+                                                int *out);
+
+// `PixelFormat::narrow`.
+//
+// The 8-bit format of the same components: a 16-bit format's
+// counterpart, and an 8-bit format itself.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pixel_format_value_narrow(const TpdfPixelFormatValue *pixel_format_value,
+                                               TpdfPixelFormatValue **out);
+
+// `PixelFormat::pixel_bytes`.
+//
+// Bytes a pixel: `PixelFormat::components` times
+// `PixelFormat::sample_bytes`. Every stride and every index into a
+// canvas is in it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pixel_format_value_pixel_bytes(const TpdfPixelFormatValue *pixel_format_value,
+                                                    uint64_t *out);
+
+// `PixelFormat::sample_bytes`.
+//
+// Bytes a component: one, or two for the 16-bit formats.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pixel_format_value_sample_bytes(const TpdfPixelFormatValue *pixel_format_value,
+                                                     uint64_t *out);
+
+// `PixelFormat::wide`.
+//
+// The 16-bit format of the same components: an 8-bit format's
+// counterpart, and a 16-bit format itself.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pixel_format_value_wide(const TpdfPixelFormatValue *pixel_format_value,
+                                             TpdfPixelFormatValue **out);
+
+// `PixelRegion::clamped_to`.
+//
+// This region **intersected** with a bitmap of `width` by `height`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pixel_region_clamped_to(const TpdfPixelRegion *pixel_region,
+                                             uint32_t width,
+                                             uint32_t height,
+                                             TpdfPixelRegion **out);
+
+// `PixelRegion::is_empty`.
+//
+// Whether this region asks for no pixels at all.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pixel_region_is_empty(const TpdfPixelRegion *pixel_region, int *out);
+
+// `PixelRegion::new`.
+//
+// A region at `(x, y)` of the given size.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pixel_region_new(uint32_t x,
+                                      uint32_t y,
+                                      uint32_t width,
+                                      uint32_t height,
+                                      TpdfPixelRegion **out);
+
+// `RenderOptions::at_dpi`.
+//
+// Options rendering at a resolution in dots per inch.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_render_options_at_dpi(double dpi, TpdfRenderOptions **out);
+
+// `SoftProof::channels`.
+//
+// How many components the proof device takes: one for a grey device,
+// three for an RGB one and four for a CMYK one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_soft_proof_channels(const struct TpdfSoftProof *soft_proof, uint64_t *out);
+
+// `SoftProof::display`.
+//
+// What the proof shows the device's paper as.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_soft_proof_display(const struct TpdfSoftProof *soft_proof, int *out);
+
+// `SoftProof::new`.
+//
+// The soft proof of the device the profile `profile` characterises, its
+// paper shown as `display` says: the display's white under
+// `ProofDisplay::Relative`, its own colour under
+// `ProofDisplay::Paper`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_soft_proof_new(const uint8_t *profile,
+                                    size_t profile_len,
+                                    int display,
+                                    struct TpdfSoftProof **out);
+
+// `Spots::default`.
+//
+// One as the facade's default has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_spots_default(struct TpdfSpots **out);
+
+// `Spots::count`.
+//
+// How many spot channels.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_spots_count(const struct TpdfSpots *spots, uint64_t *out);
+
+// `Spots::new`.
+//
+// `count` spot channels, or `TooManySpots` past `MAX_SPOT_PLATES`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_spots_new(uint64_t count, struct TpdfSpots **out);
+
+// `MAX_SPOT_PLATES`.
+//
+// The most spot channels a `PixelFormat::Plates` canvas carries beside its
+// four process channels: sixty-eight colour channels and an alpha, sixty-nine
+// bytes a pixel.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_max_spot_plates(void);
+
+// `SRGB_PROFILE`.
+//
+// The engine's own sRGB ICC profile (`docs/design/icc.md`, "A first-party
+// sRGB profile (RC-19)"): `tinker_pdf_color::icc::SRGB_PROFILE`, on the
+// facade (ruling 11).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+const uint8_t *tpdf_srgb_profile(size_t *len);
+
 // Releases a `ScriptBudget`. Null is fine.
 //
 // # Safety
@@ -6704,6 +9158,53 @@ enum TpdfStatus tpdf_script_summary_describe(const TpdfScriptSummary *script_sum
 //
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_script_summary_is_empty(const TpdfScriptSummary *script_summary, int *out);
+
+// The facade's default of `SeparationOptions`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_separation_options_default(TpdfSeparationOptions **out);
+
+// `Page::separations`.
+//
+// The page's separations: an image of ink for each colorant
+// (`docs/design/overprint-separations.md`, "Plates handed out") — the
+// four process plates of a CMYK device, cyan, magenta, yellow and
+// black, then a plate for each spot colorant the page's inventory names
+// (`crate::Page::spot_colorants`), in its order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_separations(const struct TpdfPage *page,
+                                      const TpdfSeparationOptions *options,
+                                      TpdfSeparations **out);
+
+// `Page::spot_colorants`.
+//
+// The spot colorants this page's resources name (8.6.6.4, 8.6.6.5),
+// each once, in the order its scopes first name them: the plan a
+// separations render lays its spot plates out in.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_spot_colorants(const struct TpdfPage *page, TpdfValue **out);
+
+// `MAX_PLATE_BYTES`.
+//
+// The most bytes of plates one render holds at once
+// (`docs/design/overprint-separations.md`, "The cap, and what it costs"):
+// every `PixelFormat::Plates` buffer live together — the page's, each open
+// transparency group's and a tiling cell's — each counted at the size it has
+// on a render of the whole page, so a tile takes every decision the page
+// under it takes (ruling 5).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_max_plate_bytes(void);
 
 // Releases a `ByteSource`. Null is fine.
 //
@@ -7066,6 +9567,71 @@ enum TpdfStatus tpdf_source_miss_at(const TpdfValue *range, TpdfSourceMiss **out
 //
 // As [`crate::projected`] says of every call in it.
 uint64_t tpdf_chunk_size(void);
+
+// `DocumentBuilder::add_device_n_color_space_with`.
+//
+// `DocumentBuilder::add_device_n_color_space` with the names its
+// `DeviceNAttributes::colorants` would hold beside it, none of them for
+// a space without attributes: for a caller that has them as a list of its
+// own, as every language over the C ABI does
+// (`docs/design/bindings-write.md`, *Values a host builds*).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_add_device_n_color_space_with(struct TpdfBuilder *builder,
+                                                           const uint8_t *resource,
+                                                           size_t resource_len,
+                                                           const TpdfValue *colorants,
+                                                           int alternate,
+                                                           const TpdfFunction *tint,
+                                                           const TpdfValue *separations,
+                                                           int *out);
+
+// `DocumentBuilder::add_separation_color_space`.
+//
+// Registers a `/Separation` colour space under a resource name
+// (8.6.6.4): one colorant, `colorant`, whose tint is turned into a colour
+// in `alternate` by `tint`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_builder_add_separation_color_space(struct TpdfBuilder *builder,
+                                                        const uint8_t *resource,
+                                                        size_t resource_len,
+                                                        const uint8_t *colorant,
+                                                        size_t colorant_len,
+                                                        int alternate,
+                                                        const TpdfFunction *tint,
+                                                        int *out);
+
+// `PageBuilder::set_fill_tint`.
+//
+// Sets the non-stroking colour in a registered `/Separation` or
+// `/DeviceN` space: `/Name cs t1 … tn scn` (8.6.8, Table 74).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_builder_set_fill_tint(struct TpdfPageBuilder *page_builder,
+                                                const uint8_t *resource,
+                                                size_t resource_len,
+                                                const TpdfValue *tints,
+                                                int *out);
+
+// `PageBuilder::set_stroke_tint`.
+//
+// The same for the **stroking** colour: `CS` and `SCN`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_builder_set_stroke_tint(struct TpdfPageBuilder *page_builder,
+                                                  const uint8_t *resource,
+                                                  size_t resource_len,
+                                                  const TpdfValue *tints,
+                                                  int *out);
 
 // The facade's default of `Sanitise`, to set the fields of.
 //

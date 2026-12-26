@@ -197,4 +197,85 @@ abstract class DocumentCalls extends Held {
             return call.take(out, ScriptSummary::read);
         }
     }
+
+    /**
+     * The budget this document's cache holds to, or <code>None</code> where none was
+     * stated and nothing is kept past a render.
+     */
+    public CacheLimits cacheLimits() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRendering.tpdf_document_cache_limits, call.lend(this), out);
+            return call.takeOptional(out, CacheLimits::read);
+        }
+    }
+
+    /**
+     * This document, sharing its bytes, keeping what its renders compute
+     * across renders, pages and clones under <code>limits</code> (<code>CacheLimits</code>), in a
+     * cache of its own: the decoded images of every render through it, its
+     * pages and their display lists, while the bytes fit.
+     */
+    public Document withCacheLimits(CacheLimits limits) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRendering.tpdf_document_with_cache_limits, call.lend(this), call.value(limits::write), out);
+            return Document.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * Each of <code>pages</code> rendered as <code>options</code> asks, on the threads
+     * <code>RenderOptions::parallelism</code> names, handed to <code>each</code> in the order
+     * <code>pages</code> names them, on this thread; a page the tree will not hand back
+     * is <code>None</code>.
+     */
+    public void renderPages(java.util.List<Long> pages, RenderOptions options, java.util.function.BiConsumer<Long, Bitmap> each) {
+        try (Crossing call = new Crossing()) {
+            call.check(NativePageWalks.tpdf_document_render_pages, call.lend(this), call.value(w -> { w.list(pages, (x0, v0) -> w.small(v0)); }), call.value(options::write), HostCall.FUNCTION, call.host(r -> r.parts(2, x0 -> { each.accept(r.unsigned(), r.option(x1 -> Bitmap.own(r.object(NativeBitmaps.tpdf_bitmap_take)))); return null; })));
+        }
+    }
+
+    /**
+     * Each of <code>pages</code> handed to <code>work</code> on the threads <code>parallelism</code> names,
+     * and what <code>work</code> returned handed to <code>each</code> in the order <code>pages</code> names
+     * them, on this thread. A page the tree will not hand back reaches
+     * <code>work</code> as <code>None</code>; an index may be named twice.
+     */
+    public void walkPages(java.util.List<Long> pages, Parallelism parallelism, java.util.function.BiFunction<Long, Page, Long> work, java.util.function.BiConsumer<Long, Long> each) {
+        try (Crossing call = new Crossing()) {
+            call.check(NativePageWalks.tpdf_document_walk_pages, call.lend(this), call.value(w -> { w.list(pages, (x0, v0) -> w.small(v0)); }), call.value(parallelism::write), HostCall.FUNCTION, call.host(r -> r.parts(2, x0 -> { long answer = work.apply(r.unsigned(), r.option(x1 -> Page.own(r.object(NativeDocuments.tpdf_page_take)))); return w -> { w.unsigned(answer); }; })), HostCall.FUNCTION, call.host(r -> r.parts(2, x0 -> { each.accept(r.unsigned(), r.unsigned()); return null; })));
+        }
+    }
+
+    /**
+     * <code>Document::page_count</code>, counting: the count, and what it did
+     * (<code>Stats</code>) — the walk that builds the page index and each node it
+     * reads, or, once the index is built, nothing. Counted for this count
+     * alone.
+     */
+    public Tuple2<Long, Stats> pageCountCounted() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeCounted.tpdf_document_page_count_counted, call.lend(this), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(r.unsigned(), Stats.read(r))));
+        }
+    }
+
+    /**
+     * <code>Document::page</code>, counting: the page, and what finding it did
+     * (<code>Stats</code>) — the objects a linearized file's first-page entry or its
+     * hint tables read; or, once a count has built the page index, one entry
+     * copied out of it; or the <code>/Count</code> descent's walk of the nodes on the
+     * page's path and the kids before them, falling back to the walk that
+     * gathers <code>index + 1</code> pages where a count does not hold up. A lookup past
+     * the last page finds nothing.
+     */
+    public Tuple2<Page, Stats> pageCounted(long index) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeCounted.tpdf_document_page_counted, call.lend(this), (int) Crossing.unsigned("index", index, 0xFFFFFFFFL), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(r.option(x1 -> Page.own(r.object(NativeDocuments.tpdf_page_take))), Stats.read(r))));
+        }
+    }
 }

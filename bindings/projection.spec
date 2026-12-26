@@ -28,6 +28,7 @@ generic ShreddedSource S=ByteSource
 
 # Names every language has a type of its own for.
 name Object PdfObject
+name Path PdfPath
 
 area basics
 step SU-12.77
@@ -126,3 +127,85 @@ step SU-12.33
 cross Script::* ScriptBudget::* ScriptScope::* ScriptSummary::* DocumentScript::* ScriptPolicy::*
 cross Document::catalog_scripts Document::document_scripts Document::script_summary
 script document-scripts
+
+area graphics_state
+step SU-12.34
+cross StateMask::* MaskKind::* TransparencyGroup::* TilingPattern::* DeviceSpace::* PageBuilder::draw Path::*
+cross PathStyle::* Stroke::* Fill::* QUARTER_ARC PageBuilder::set_media_box PageBuilder::set_trim_box
+cross PageBuilder::set_rotation DocumentBuilder::add_content_text_with ContentTextError ContentTextProblem::*
+# What those say with.
+cross TilingType LineCap LineJoin ArchivalRefusal
+script graphics-state
+
+area colour_spaces
+step SU-12.4
+cross PageBuilder::shading DocumentBuilder::add_shading DocumentBuilder::add_shading_pattern
+cross DocumentBuilder::add_icc_color_space PageBuilder::set_fill_icc PageBuilder::set_stroke_icc CieSpace::*
+cross DocumentBuilder::add_cie_color_space PageBuilder::set_fill_cie PageBuilder::set_stroke_cie Function Shading
+cross ShadingPattern
+script colour-spaces
+
+area tints
+step SU-12.11
+cross DocumentBuilder::add_separation_color_space DocumentBuilder::add_device_n_color_space_with
+cross PageBuilder::set_fill_tint PageBuilder::set_stroke_tint CalculatorOp
+script tints
+
+area images
+step SU-12.35
+cross ImageData::* CompressedImage::* ImageFilter::* CcittParams::* SoftMask::* ImageColorSpace::*
+cross ImageOrientation::* picture_shown PictureShown::* ImageResolution::* LengthUnit DocumentBuilder::orient_image
+cross DocumentBuilder::image_matrix Jbig2Image::* PictureFile::* Picture::* PictureFormat::* PictureError
+cross ImagePages::* ImagePagesError::* ImagePagesProblem::* DocumentBuilder::add_image_pages
+# It holds what `read_owned` hands it, and what `read` does is another's.
+leave PictureFile::read refused
+script compressed-images
+
+# What a render is drawn by crosses as itself: a copy costs what its pixels do.
+object Bitmap
+carried Bitmap all
+generic Document::walk_pages T=u64
+generic ImageOrientation::shown T=u32
+generic ImageOrientation::shown T=f64 shown_size
+
+area rendering
+step SU-12.36
+cross RenderOptions::* Page::render Usage::* LayerOptions::* LayerUser::* PixelFormat::* Spots::* TooManySpots::*
+cross MAX_SPOT_PLATES PixelRegion::* RenderWarning::* Color::* HardEdge::* SubpixelOrder::* Cull::* Black::*
+cross ContentClass ForcedColours::* Parallelism::* CancelToken::* SoftProof::* IntentProof::* ProofDisplay::*
+cross ProofError::* IccError::* CalculatorLimit SpectralRefusal ProofUnavailable::* Page::render_bilevel Bilevel::*
+cross Screening::* IccDestination::* DestinationError::* BitmapSpace::* CacheLimits::* Document::cache_limits
+cross Document::with_cache_limits Page::pixel_size SRGB_PROFILE Hinting::* three_d::ArtworkRendering
+script render-options
+
+area bitmaps
+step SU-12.37
+cross Bitmap Bitmap::colour_count Bitmap::components Bitmap::converted Bitmap::from_png Bitmap::gamma
+cross Bitmap::grayscale Bitmap::greyness Bitmap::invert Bitmap::invert_luminance Bitmap::is_monochrome
+cross Bitmap::is_unicolour Bitmap::scaled Bitmap::subsampled Bitmap::tint Bitmap::to_png Bitmap::to_netpbm
+cross PngError::* ChunkType::* PngReadError::* PageAnalysis::* Page::analysis Page::greyness Greyness::*
+cross GreyThresholds::* Marks::* Overprint::* NetpbmKind::*
+script bitmaps
+
+area separations
+step SU-12.38
+cross Plate::* PlateKind::* PlateUse::* SeparationOptions::* Separations::* SpotColorant::* Page::separations
+cross Page::spot_colorants MAX_PLATE_BYTES
+script separations
+
+area page_walks
+step SU-12.39
+cross Document::walk_pages Document::render_pages
+script page-walks
+
+shared Work
+
+area counted
+step SU-12.40
+cross Stats::* Work::* Bitmap::to_png_counted Document::page_counted Document::page_count_counted
+cross DocumentEditor::count_work DocumentEditor::work DocumentEditor::save_counted
+cross DocumentEditor::stream_bytes_counted DocumentEditor::view_counted CosDocument::open_counted
+cross CosDocument::reopen_counted CosDocument::get_counted CosDocument::stream_decoded_counted
+cross CosDocument::stream_image_input_counted
+cross WriteOptions WriteMode Encryption BrotliLevel DeflateLevel FileIdentifier ObjectSyntax StreamCoding StreamRoles
+script counted

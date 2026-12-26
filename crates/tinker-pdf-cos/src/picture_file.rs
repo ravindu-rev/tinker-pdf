@@ -13,6 +13,7 @@
 //! [`crate::webp_image`] and [`crate::bmp_image`], whose codings no filter reads.
 
 use core::fmt;
+use std::borrow::Cow;
 
 use tinker_pdf_filters::{picture_shown, JpegError, Limits, PictureShown};
 
@@ -125,7 +126,7 @@ impl core::error::Error for PictureError {}
 /// time.
 #[derive(Clone, Debug)]
 pub struct PictureFile<'a> {
-    bytes: &'a [u8],
+    bytes: Cow<'a, [u8]>,
     format: PictureFormat,
     pictures: Pictures,
     limits: Limits,
@@ -150,10 +151,23 @@ impl<'a> PictureFile<'a> {
     /// file that does not come apart into its pages. Whatever else is wrong with
     /// a picture is said where it is asked for.
     pub fn read(bytes: &'a [u8]) -> Result<PictureFile<'a>, PictureError> {
-        let format = PictureFormat::of(bytes).ok_or(PictureError::UnknownFormat)?;
+        PictureFile::open(Cow::Borrowed(bytes))
+    }
+
+    /// The same of a file it holds itself, for one that is to outlive whoever
+    /// read it.
+    ///
+    /// # Errors
+    /// As [`PictureFile::read`].
+    pub fn read_owned(bytes: Vec<u8>) -> Result<PictureFile<'static>, PictureError> {
+        PictureFile::open(Cow::Owned(bytes))
+    }
+
+    fn open(bytes: Cow<'a, [u8]>) -> Result<PictureFile<'a>, PictureError> {
+        let format = PictureFormat::of(&bytes).ok_or(PictureError::UnknownFormat)?;
         let pictures = match format {
-            PictureFormat::Tiff => Pictures::Directories(tiff_pages(bytes)),
-            PictureFormat::Jbig2 => Pictures::Pages(jbig2_image(bytes).map_err(of(format))?),
+            PictureFormat::Tiff => Pictures::Directories(tiff_pages(&bytes)),
+            PictureFormat::Jbig2 => Pictures::Pages(jbig2_image(&bytes).map_err(of(format))?),
             _ => Pictures::One,
         };
         Ok(PictureFile {
@@ -201,7 +215,7 @@ impl<'a> PictureFile<'a> {
         if index >= self.pictures() {
             return Err(PictureError::NoPicture);
         }
-        let (bytes, format, limits) = (self.bytes, self.format, &self.limits);
+        let (bytes, format, limits) = (&*self.bytes, self.format, &self.limits);
         let mut shown = picture_shown(bytes);
         let (held, complete) = match (&self.pictures, format) {
             (Pictures::Pages(file), _) => {
@@ -484,6 +498,27 @@ mod tests {
             let picture = pages.picture(page).expect("it reads");
             assert_eq!(picture.size(), (13, 7), "page {page}");
         }
+    }
+
+    /// **A file it holds reads as one it borrows**, and does so once whoever
+    /// read it is gone.
+    #[test]
+    fn a_file_it_holds_reads_as_one_it_borrows() {
+        for file in [JPEG, PNG, TIFF, GIF, PAGES] {
+            let held = PictureFile::read_owned(file.to_vec()).expect("it opens");
+            let lent = PictureFile::read(file).expect("it opens");
+            assert_eq!(
+                (held.format(), held.pictures()),
+                (lent.format(), lent.pictures())
+            );
+            for at in 0..held.pictures() {
+                let (held, lent) = (held.picture(at), lent.picture(at));
+                let (held, lent) = (held.expect("it reads"), lent.expect("it reads"));
+                assert_eq!((held.size(), held.shown()), (lent.size(), lent.shown()));
+            }
+        }
+        let refused = PictureFile::read_owned(b"plainly none".to_vec()).err();
+        assert_eq!(refused, Some(PictureError::UnknownFormat));
     }
 
     /// **A bound is on what is decoded**: past it, what would be a picture's

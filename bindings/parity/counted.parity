@@ -1,0 +1,28 @@
+# What a call did, counted.
+let doc = open(@testdata/form-fields.pdf)
+show doc.page_count_counted()
+let paged = doc.page_counted(0)
+show paged[1]
+show paged[0]!.render(RenderOptions { scale: 0.25, stats: true, .. }).stats()
+# How much it held at once is counted by what a pointer takes, so the counts of
+# the two widths differ.
+let png = doc.page(0)!.render(RenderOptions { scale: 0.25, .. }).to_png_counted()
+show png[0]
+show png[1].work()
+let work = Work::new()
+let cos = CosDocument::open_counted(@testdata/form-fields.pdf, work)
+show cos.get_counted(ObjRef { num: 1, gen: 0 }, work)
+show work.stats()
+let again = CosDocument::reopen_counted(cos, b"", work)
+show again.full_open
+let editor = edit(doc)
+do editor.count_work()
+show editor.save_counted(WriteOptions::default(), work)
+with own = editor.work() {
+    show own.stats()
+}
+show editor.view_counted(work).revisions()
+show editor.stream_bytes_counted(ObjRef { num: 4, gen: 0 }, none)
+show work.stats()
+show work.stats().work()
+rest

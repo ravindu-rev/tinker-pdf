@@ -151,6 +151,26 @@ impl Go<'_> {
             },
             What::Held(one) if nilable(&expr.is, self.plan) => self.expr(one),
             What::Held(one) => format!("(*{})", self.expr(one)),
+            What::Function(args, answer) => {
+                let each = args.iter().enumerate();
+                let taken: Vec<String> = each
+                    .clone()
+                    .map(|(at, is)| format!("p{at} {}", of(is, self.plan)))
+                    .collect();
+                let mut lines: Vec<String> = each
+                    .map(|(at, is)| format!("out.line({})", self.text(is, &format!("p{at}"))))
+                    .collect();
+                let mut kind = String::new();
+                if let Some(answer) = answer {
+                    kind = format!(" {}", of(&answer.is, self.plan));
+                    lines.push(format!("return {}", self.expr(answer)));
+                }
+                format!(
+                    "func({}){kind} {{ {} }}",
+                    taken.join(", "),
+                    lines.join("; ")
+                )
+            }
         }
     }
 
@@ -219,6 +239,7 @@ impl Go<'_> {
                     _ => format!("got(ShowValue({one}))"),
                 }
             }
+            Is::Function(..) => String::new(),
         }
     }
 

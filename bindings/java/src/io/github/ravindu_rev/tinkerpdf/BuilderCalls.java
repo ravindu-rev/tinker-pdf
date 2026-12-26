@@ -5,4 +5,126 @@ package io.github.ravindu_rev.tinkerpdf;
 /** The projected calls of {@link Builder}. */
 abstract class BuilderCalls extends Held {
     BuilderCalls() {}
+
+    /**
+     * <code>DocumentBuilder::add_content_text</code> of a text with the files it names
+     * beside it, each by the name the text has for it: for a caller that has
+     * them at hand, and for one that cannot hand a function over
+     * (<code>docs/design/bindings-write.md</code>, *Closures*).
+     */
+    public long addContentTextWith(byte[] text, java.util.List<Tuple2<String, byte[]>> files) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.LONG);
+            Native.check(NativeGraphicsState.tpdf_builder_add_content_text_with, call.lend(this), call.bytes(text), Crossing.length(text), call.value(w -> { w.list(files, (x0, v0) -> { w.parts(2); w.text(v0.v0()); w.data(v0.v1()); }); }), out);
+            return out.get(Native.LONG, 0);
+        }
+    }
+
+    /**
+     * Registers a CIE-based colour space — <code>/CalGray</code>, <code>/CalRGB</code> or <code>/Lab</code>
+     * (8.6.5.2–8.6.5.4) — under a resource name.
+     */
+    public boolean addCieColorSpace(byte[] resource, CieSpace space) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeColourSpaces.tpdf_builder_add_cie_color_space, call.lend(this), call.bytes(resource), Crossing.length(resource), call.value(space::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /** Registers an <code>/ICCBased</code> colour space under a resource name (8.6.5.5). */
+    public boolean addIccColorSpace(byte[] resource, byte[] profile, int components) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeColourSpaces.tpdf_builder_add_icc_color_space, call.lend(this), call.bytes(resource), Crossing.length(resource), call.bytes(profile), Crossing.length(profile), (byte) Crossing.unsigned("components", components, 0xFF), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /** Registers a shading under a resource name (8.7.4.5). */
+    public boolean addShading(byte[] resource, Shading shading) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeColourSpaces.tpdf_builder_add_shading, call.lend(this), call.bytes(resource), Crossing.length(resource), call.value(shading::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /** Registers a **shading pattern** under a resource name (8.7.4.5.5). */
+    public boolean addShadingPattern(byte[] resource, ShadingPattern pattern) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeColourSpaces.tpdf_builder_add_shading_pattern, call.lend(this), call.bytes(resource), Crossing.length(resource), call.value(pattern::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * <code>DocumentBuilder::add_device_n_color_space</code> with the names its
+     * <code>DeviceNAttributes::colorants</code> would hold beside it, none of them for
+     * a space without attributes: for a caller that has them as a list of its
+     * own, as every language over the C ABI does
+     * (<code>docs/design/bindings-write.md</code>, *Values a host builds*).
+     */
+    public boolean addDeviceNColorSpaceWith(byte[] resource, java.util.List<byte[]> colorants, TinkerPdf.DeviceSpace alternate, Function tint, java.util.List<byte[]> separations) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeTints.tpdf_builder_add_device_n_color_space_with, call.lend(this), call.bytes(resource), Crossing.length(resource), call.value(w -> { w.list(colorants, (x0, v0) -> w.data(v0)); }), alternate.ordinal(), call.value(tint::write), call.value(w -> { w.list(separations, (x0, v0) -> w.data(v0)); }), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Registers a <code>/Separation</code> colour space under a resource name
+     * (8.6.6.4): one colorant, <code>colorant</code>, whose tint is turned into a colour
+     * in <code>alternate</code> by <code>tint</code>.
+     */
+    public boolean addSeparationColorSpace(byte[] resource, byte[] colorant, TinkerPdf.DeviceSpace alternate, Function tint) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeTints.tpdf_builder_add_separation_color_space, call.lend(this), call.bytes(resource), Crossing.length(resource), call.bytes(colorant), Crossing.length(colorant), alternate.ordinal(), call.value(tint::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Adds a page for each picture of <code>file</code>, in the file's order, and answers how
+     * many they are: a page as large as the picture is at its resolution, and the
+     * picture over all of it, the way up it is shown.
+     */
+    public long addImagePages(PictureFile file, ImagePages pages) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.LONG);
+            Native.check(NativeImages.tpdf_builder_add_image_pages, call.lend(this), call.lend(file), call.value(pages::write), out);
+            return out.get(Native.LONG, 0);
+        }
+    }
+
+    /**
+     * The transform with which <code>resource</code> is drawn in the rectangle <code>w</code> wide and
+     * <code>h</code> high whose lower-left corner is <code>(x, y)</code>, as the operands of <code>cm</code>: what
+     * <code>PageBuilder::image</code> writes, for content a caller writes itself, such as a
+     * form's or a tiling pattern's cell.
+     */
+    public java.util.List<Double> imageMatrix(byte[] resource, double x, double y, double w_, double h) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeImages.tpdf_builder_image_matrix, call.lend(this), call.bytes(resource), Crossing.length(resource), x, y, w_, h, out);
+            return call.take(out, r -> r.list(BlockReader::real));
+        }
+    }
+
+    /**
+     * Says where the first row and column go of the image last registered as
+     * <code>resource</code>, whose samples are stored otherwise than they are shown: what a
+     * photograph's Exif or a TIFF's tags say of it
+     * (<code>tinker_pdf_filters::picture_shown</code>).
+     */
+    public boolean orientImage(byte[] resource, ImageOrientation orientation) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeImages.tpdf_builder_orient_image, call.lend(this), call.bytes(resource), Crossing.length(resource), orientation.ordinal(), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
 }

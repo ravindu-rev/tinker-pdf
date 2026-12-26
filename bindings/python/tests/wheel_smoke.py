@@ -224,6 +224,44 @@ def own_source():
     print(f"own source: {memory.reads} reads, 8 threads")
 
 
+def host_functions(pdf):
+    """A function handed to a call runs where the facade runs it, on its worker
+    threads too, and what it raises comes out of the call, which calls it no
+    more. An answer that is of another kind is refused."""
+    document = tinker_pdf.Document(pdf)
+    threads = tinker_pdf.Parallelism("threads", value=2)
+    kept = []
+
+    def work(index, page):
+        return index * 10 + (5 if page is None else page.index())
+
+    document.walk_pages([2, 0, 9, 1], threads, work, lambda *own: kept.append(own))
+    assert kept == [(2, 22), (0, 0), (9, 95), (1, 11)], kept
+
+    calls = []
+
+    def refuses(index, bitmap):
+        calls.append(index)
+        raise LookupError(f"not page {index}")
+
+    options = tinker_pdf.RenderOptions(scale=0.1)
+    try:
+        document.render_pages([0, 1, 2], options, refuses)
+    except LookupError as raised:
+        assert str(raised) == "not page 0", raised
+    else:
+        raise AssertionError("what a function raises comes out of the call")
+    assert calls == [0], calls
+
+    try:
+        document.walk_pages([0], threads, lambda *_: "text", lambda *_: None)
+    except ValueError as refused:
+        assert "work" in str(refused), refused
+    else:
+        raise AssertionError("an answer of another kind is refused")
+    print("host functions: called in order, and what they raise comes out")
+
+
 def main(pdf_path, face_path):
     pdf = pathlib.Path(pdf_path).read_bytes()
     face_file = resolve_face(face_path)
@@ -280,6 +318,7 @@ def main(pdf_path, face_path):
 
     on_demand()
     own_source()
+    host_functions(pdf)
 
     print("WHEEL-SMOKE: RAN, rendered, inked and opened on demand")
 

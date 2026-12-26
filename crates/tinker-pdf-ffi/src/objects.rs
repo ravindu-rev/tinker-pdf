@@ -2,10 +2,12 @@
 //! out as well: each holds the facade's own type as every projected handle does
 //! (`tinker_pdf_values::Holds`).
 
-use tinker_pdf::{Document, DocumentBuilder, DocumentEditor, EditCheckpoint, PageBuilder};
+use tinker_pdf::{Bitmap, Document, DocumentBuilder, DocumentEditor, EditCheckpoint, PageBuilder};
 use tinker_pdf_values::{Holds, Spent};
 
-use crate::{Consumable, TpdfBuilder, TpdfCheckpoint, TpdfDocument, TpdfEditor, TpdfPageBuilder};
+use crate::{
+    Consumable, TpdfBitmap, TpdfBuilder, TpdfCheckpoint, TpdfDocument, TpdfEditor, TpdfPageBuilder,
+};
 
 /// A handle no call uses up: `struct $handle { inner: $of }`. A call that would
 /// has a clone, or is one no surface projects.
@@ -79,5 +81,6 @@ impl<T> Consumable<T> {
 kept!(TpdfDocument, Document);
 kept!(TpdfEditor, DocumentEditor);
 kept!(TpdfCheckpoint, EditCheckpoint);
+kept!(TpdfBitmap, Bitmap);
 consumed!(TpdfBuilder, DocumentBuilder);
 consumed!(TpdfPageBuilder, PageBuilder);

@@ -3,6 +3,7 @@
 #![allow(
     clippy::clone_on_copy,
     clippy::too_many_arguments,
+    clippy::useless_asref,
     clippy::useless_conversion
 )]
 

@@ -318,7 +318,27 @@ impl C<'_> {
                 format!("given_{name}({})", args.join(", "))
             }
             What::Call(..) => self.call(expr, "check"),
+            What::Function(_, answer) => self.function(answer.as_deref()),
         }
+    }
+
+    /// A function that shows what it is called with and answers with `answer`,
+    /// by its name.
+    fn function(&mut self, answer: Option<&Expr<'_>>) -> String {
+        let whole = std::mem::replace(&mut self.out, Out::new(""));
+        let (depth, made) = (self.depth, self.made);
+        (self.depth, self.made) = (1, 0);
+        let own = answer.map_or("NULL".to_string(), |one| self.own(one));
+        self.line(&format!("return {own};"));
+        let body = std::mem::replace(&mut self.out, whole).end();
+        (self.depth, self.made) = (depth, made);
+        let name = format!("shown_{}", self.helpers.len());
+        let text = format!(
+            "static TpdfValue *{name}(void *ctx, const TpdfValue *args) {{\n  (void)ctx;\n  show_all(args);\n{}}}",
+            body.trim_start_matches('\n')
+        );
+        self.helpers.insert(name.clone(), text);
+        name
     }
 
     /// A call, whose status goes to the harness's `judge`, and what stands for
@@ -402,6 +422,9 @@ impl C<'_> {
     /// How an argument is handed over: a value, or what a number that may be
     /// left out is.
     fn hand(&mut self, expr: &Expr<'_>) -> Vec<String> {
+        if let What::Function(..) = &expr.what {
+            return vec![self.expr(expr), "NULL".to_string()];
+        }
         let (inner, optional) = match &expr.is {
             Is::Option(of) => (&**of, true),
             is => (is, false),

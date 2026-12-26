@@ -79,6 +79,7 @@
 //! reconstructed from the format's structure with some confidence, where a
 //! JBIG2 context template could not.
 
+use std::fmt;
 use std::mem::size_of;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -283,6 +284,75 @@ pub enum IccError {
     /// ([`SpectralRefusal`], `docs/design/icc.md`, "Version 5").
     Spectral(SpectralRefusal),
 }
+
+/// A signature as a person reads one: its letters, and a byte that is none as
+/// `\xNN`.
+pub(crate) struct Letters<'a>(pub(crate) &'a [u8]);
+
+impl fmt::Display for Letters<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for &byte in self.0 {
+            if byte == b' ' || byte.is_ascii_graphic() {
+                write!(f, "{}", char::from(byte))?;
+            } else {
+                write!(f, "\\x{byte:02x}")?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Display for IccError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            IccError::TooShort => write!(f, "too short to be an ICC profile"),
+            IccError::NotAProfile => write!(f, "not an ICC profile"),
+            IccError::SizeMismatch => {
+                write!(f, "the profile's own size is not how long it is")
+            }
+            IccError::TagOutOfBounds => write!(f, "a tag lies outside the profile"),
+            IccError::TooLarge => write!(f, "a profile past the cap on its bytes or its tags"),
+            IccError::NeedsLut => {
+                write!(
+                    f,
+                    "the profile converts by a table this engine does not read"
+                )
+            }
+            IccError::UnsupportedPcs => {
+                write!(
+                    f,
+                    "the profile's connection space is not one its model may have"
+                )
+            }
+            IccError::UnsupportedSpace => {
+                write!(f, "no transform reads the profile's data space")
+            }
+            IccError::MissingTags => {
+                write!(f, "the profile lacks a tag its transform needs")
+            }
+            IccError::MalformedTag => write!(f, "a tag of the profile does not parse"),
+            IccError::UnsupportedElement(kind) => write!(
+                f,
+                "a multi-process element of type \"{}\", which this engine does not read",
+                Letters(kind)
+            ),
+            IccError::NoInverse => write!(f, "the profile's model has no inverse"),
+            IccError::CalculatorLimit(limit) => {
+                let of = match limit {
+                    CalculatorLimit::Operations => "operations",
+                    CalculatorLimit::Stack => "stack",
+                    CalculatorLimit::Depth => "nesting",
+                    CalculatorLimit::Temporaries => "temporary channels",
+                    CalculatorLimit::Work => "steps",
+                };
+                write!(f, "a calculator element is past the cap on its {of}")
+            }
+            IccError::Spectral(refusal) => write!(f, "{refusal}"),
+        }
+    }
+}
+
+impl std::error::Error for IccError {}
 
 /// The most tags a profile may declare.
 ///

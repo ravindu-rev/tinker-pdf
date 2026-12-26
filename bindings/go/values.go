@@ -3,6 +3,9 @@ package tinkerpdf
 /*
 #include <stdlib.h>
 #include "tinker_pdf.h"
+
+// The Go function in values_export.go.
+TpdfValue *tinkerGoFunction(void *ctx, TpdfValue *args);
 */
 import "C"
 
@@ -10,7 +13,9 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"runtime/cgo"
 	"strings"
+	"sync"
 	"unsafe"
 )
 
@@ -94,6 +99,7 @@ type crossing struct {
 	err    error
 	values []*C.TpdfValue
 	texts  []*C.char
+	hosts  []*hostCall
 }
 
 func (c *crossing) free() {
@@ -103,6 +109,10 @@ func (c *crossing) free() {
 	for _, text := range c.texts {
 		C.free(unsafe.Pointer(text))
 	}
+	for _, own := range c.hosts {
+		own.handle.Delete()
+		C.free(own.ctx)
+	}
 }
 
 // run makes the call, if everything it hands in could be made.
@@ -110,7 +120,81 @@ func (c *crossing) run(f func() C.enum_TpdfStatus) error {
 	if c.err != nil {
 		return c.err
 	}
-	return call(f)
+	err := call(f)
+	for _, own := range c.hosts {
+		if own.panicked() {
+			panic(own.why)
+		}
+	}
+	return err
+}
+
+// hostCall is a function of the caller's as the engine calls one, on its worker
+// threads too, for as long as the call it is handed to runs. No panic crosses
+// into the engine: the first is kept, the function is not called again, and the
+// call goes on with it when it is over.
+type hostCall struct {
+	handle cgo.Handle
+	// Where C has the handle.
+	ctx unsafe.Pointer
+	// Reads what it is called with, and writes what it answers.
+	run  func(*blockReader) func(*blockWriter)
+	lock sync.Mutex
+	// What it panicked with, which is nil for no panic: recover has none.
+	why any
+}
+
+func (own *hostCall) panicked() bool {
+	own.lock.Lock()
+	defer own.lock.Unlock()
+	return own.why != nil
+}
+
+func (own *hostCall) keep(why any) {
+	own.lock.Lock()
+	defer own.lock.Unlock()
+	if own.why == nil {
+		own.why = why
+	}
+}
+
+// host is the context of a function of the caller's, which run is.
+func (c *crossing) host(run func(*blockReader) func(*blockWriter)) unsafe.Pointer {
+	own := &hostCall{run: run, ctx: C.malloc(C.size_t(unsafe.Sizeof(cgo.Handle(0))))}
+	own.handle = cgo.NewHandle(own)
+	*(*cgo.Handle)(own.ctx) = own.handle
+	c.hosts = append(c.hosts, own)
+	return own.ctx
+}
+
+func hostCallPointer() *[0]byte { return (*[0]byte)(C.tinkerGoFunction) }
+
+func (own *hostCall) ran(args *C.TpdfValue) (answer *C.TpdfValue) {
+	if own.panicked() {
+		return nil
+	}
+	defer func() {
+		if found := recover(); found != nil {
+			own.keep(found)
+			answer = nil
+		}
+	}()
+	var buffer *C.TpdfBuffer
+	err := call(func() C.enum_TpdfStatus { return C.tpdf_value_encode(args, &buffer) })
+	if err != nil {
+		panic(err)
+	}
+	write := own.run(&blockReader{block: takeBuffer(buffer), value: args})
+	if write == nil {
+		return nil
+	}
+	c := new(crossing)
+	answer = c.value(write)
+	if c.err != nil {
+		c.free()
+		panic(c.err)
+	}
+	return answer
 }
 
 // value is what write writes, as the engine's own value.

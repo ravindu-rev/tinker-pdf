@@ -529,6 +529,94 @@ public enum Status
     /// not read would be gone from the new tree.
     /// </summary>
     TreeWriteErrorReadShort = 72,
+    /// <summary>
+    /// <c>ContentTextError</c>: Why a content text makes no pages, and where in it
+    /// (<c>crate::DocumentBuilder::add_content_text</c>).
+    /// </summary>
+    ContentTextError = 73,
+    /// <summary>
+    /// <c>DestinationError::Profile</c>: <c>Profile::parse</c> refuses the bytes, for its reason.
+    /// </summary>
+    DestinationErrorProfile = 74,
+    /// <summary>
+    /// <c>DestinationError::NoOutputDirection</c>: Nothing takes the connection space to the device: no <c>B2A*</c> table or
+    /// <c>B2D*</c> tag, and no matrix or curve that inverts.
+    /// </summary>
+    DestinationErrorNoOutputDirection = 75,
+    /// <summary>
+    /// <c>DestinationError::DataSpace</c>: A data space other than <c>GRAY</c>, <c>RGB </c> and <c>CMYK</c>, by its signature:
+    /// no layout holds its components.
+    /// </summary>
+    DestinationErrorDataSpace = 76,
+    /// <summary>
+    /// <c>DestinationError::Class</c>: A device link, an abstract or a named-colour profile, by its class,
+    /// which has no device side to render to.
+    /// </summary>
+    DestinationErrorClass = 77,
+    /// <summary>
+    /// <c>ImagePagesError</c>: Why <c>DocumentBuilder::add_image_pages</c> added no page.
+    /// </summary>
+    ImagePagesError = 78,
+    /// <summary>
+    /// <c>PictureError::UnknownFormat</c>: Its first bytes are those of no format there is a reader for.
+    /// </summary>
+    PictureErrorUnknownFormat = 79,
+    /// <summary>
+    /// <c>PictureError::NoPicture</c>: The file has no picture of that number.
+    /// </summary>
+    PictureErrorNoPicture = 80,
+    /// <summary>
+    /// <c>PictureError::Damaged</c>: The file ends before the picture does, or some of the picture does not
+    /// read.
+    /// </summary>
+    PictureErrorDamaged = 81,
+    /// <summary>
+    /// <c>PictureError::Refused</c>: The picture does not read, or is of a kind that no document holds.
+    /// </summary>
+    PictureErrorRefused = 82,
+    /// <summary>
+    /// <c>PngReadError::Refused</c>: The decoder refused the file, and this is its own reason: a signature
+    /// that is not PNG's, a header Table 11.1 does not permit, a critical
+    /// chunk with a bad CRC or one this build does not know, no image data,
+    /// or a raster past the sample budget.
+    /// </summary>
+    PngReadErrorRefused = 83,
+    /// <summary>
+    /// <c>PngReadError::Incomplete</c>: The raster ended before the height its header declares, so the rows
+    /// that never arrived would be zeroes rather than pixels.
+    /// </summary>
+    PngReadErrorIncomplete = 84,
+    /// <summary>
+    /// <c>ProofError::Profile</c>: <c>Profile::parse</c> refuses the bytes, for its reason.
+    /// </summary>
+    ProofErrorProfile = 85,
+    /// <summary>
+    /// <c>ProofError::NoOutputDirection</c>: Nothing takes the connection space to the device: no <c>B2A*</c> table or
+    /// <c>B2D*</c> tag, and no matrix or curve that inverts — an input profile
+    /// carrying <c>A2B*</c> tables alone, or a matrix with no inverse.
+    /// </summary>
+    ProofErrorNoOutputDirection = 86,
+    /// <summary>
+    /// <c>ProofError::NoInputDirection</c>: Nothing takes the device to the display: no <c>A2B*</c> table of the data
+    /// space's channels, and no matrix/TRC or grey model.
+    /// </summary>
+    ProofErrorNoInputDirection = 87,
+    /// <summary>
+    /// <c>ProofError::DataSpace</c>: A data space other than <c>GRAY</c>, <c>RGB </c> and <c>CMYK</c>, by its signature:
+    /// no canvas holds its components.
+    /// </summary>
+    ProofErrorDataSpace = 88,
+    /// <summary>
+    /// <c>ProofError::Class</c>: A device link, an abstract or a named-colour profile, by its class,
+    /// which has no device side to proof.
+    /// </summary>
+    ProofErrorClass = 89,
+    /// <summary>
+    /// <c>TooManySpots</c>: A plates canvas asked for with more spot channels than
+    /// <c>MAX_SPOT_PLATES</c>: refused by name rather than clamped, because which
+    /// spots to keep is the caller's plan and not this crate's to choose.
+    /// </summary>
+    TooManySpots = 90,
     // </projected statuses>
 }
 
@@ -1601,7 +1689,7 @@ internal sealed class BitmapHandle : SafeHandle
 }
 
 /// <summary>A rendered page.</summary>
-public sealed class Bitmap : IDisposable
+public sealed partial class Bitmap : IDisposable
 {
     private readonly BitmapHandle _handle;
 

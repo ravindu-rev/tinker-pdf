@@ -349,4 +349,74 @@ abstract class EditorCalls extends Held {
             return CosDocument.own(out.get(Native.ADDRESS, 0));
         }
     }
+
+    /**
+     * Counts the work done over this editor from now until it is dropped,
+     * into one tally: its own page operations' walks of a page tree — its
+     * page order, read until an edit first changes it, and an import's walk
+     * of its source — the streams it decodes (<code>DocumentEditor::stream_bytes</code>
+     * and the serializer's deduplication), and what the passes the facade
+     * runs over it count, a save's image and font passes and its pages read
+     * into objects and edited; a save asked for its stats hands it back
+     * whole.
+     */
+    public void countWork() {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeCounted.tpdf_editor_count_work, call.lend(this));
+        }
+    }
+
+    /**
+     * <code>DocumentEditor::save</code>, counting the streams the serializer decodes
+     * — the contents it compares to deduplicate them — into <code>work</code> when the
+     * save is counting: a save asked for its stats over an editor that was
+     * not asked to count carries a tally of its own.
+     */
+    public byte[] saveCounted(WriteOptions options, Work work) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeCounted.tpdf_editor_save_counted, call.lend(this), call.value(options::write), call.lend(work), out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * <code>DocumentEditor::stream_bytes</code>, counting each run of a filter chain
+     * into <code>work</code> instead of the editor's own tally: for a pass whose
+     * operation carries the tally, which is the editor's when it is
+     * counting and the operation's own when it is not — a save asked for its
+     * stats over an editor nobody asked to count.
+     */
+    public byte[] streamBytesCounted(ObjRef r_, Work work) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeCounted.tpdf_editor_stream_bytes_counted, call.lend(this), call.value(r_::write), call.lend(work), out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * <code>DocumentEditor::view</code>, counting what reading the section parsed into
+     * <code>work</code>, as <code>CosDocument::reopen_counted</code> does. An untouched editor's
+     * view reads nothing and counts nothing.
+     */
+    public CosDocument viewCounted(Work work) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeCounted.tpdf_editor_view_counted, call.lend(this), call.lend(work), out);
+            return CosDocument.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * The tally this editor counts into, from <code>DocumentEditor::count_work</code>
+     * on; <code>None</code> when nobody asked it to count.
+     */
+    public Work work() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeCounted.tpdf_editor_work, call.lend(this), out);
+            return Native.isNull(out.get(Native.ADDRESS, 0)) ? null : Work.own(out.get(Native.ADDRESS, 0));
+        }
+    }
 }

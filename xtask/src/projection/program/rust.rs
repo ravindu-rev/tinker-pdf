@@ -7,7 +7,7 @@
 use super::{function, quoted, real, speak, Speaks};
 use crate::projection::emit::c::receiver;
 use crate::projection::emit::{
-    answered, arranged, lend_receiver, made_as, shared, Door, Out, GENERATED,
+    answered, arranged, closure, lend_receiver, lent_option, made_as, shared, Door, Out, GENERATED,
 };
 use crate::projection::plan::{Is, Plan, Shape, Taken, Type};
 use crate::projection::script::{Expr, Script, What};
@@ -24,6 +24,10 @@ pub fn write(plan: &Plan, scripts: &[Script<'_>]) -> String {
         plan,
         out: Out::new(&format!("//! {GENERATED}")),
     };
+    own.out.line("");
+    // A call or a field is written the same whatever it answers.
+    own.out
+        .line("#![allow(clippy::clone_on_copy, clippy::unit_arg)]");
     own.out.line("");
     own.out
         .line("#[allow(clippy::wildcard_imports, unused_imports)]");
@@ -103,6 +107,8 @@ impl Rust<'_> {
                 )
             }
             What::Call(..) => format!("answer({})", self.call(expr)),
+            // It stands among a call's arguments alone.
+            What::Function(..) => String::new(),
         }
     }
 
@@ -116,11 +122,25 @@ impl Rust<'_> {
         let mut changed = Vec::new();
         let mut take = |own: &str, how: Taken, made: (&str, &str), one: &Expr<'_>| {
             let (make, lend) = made;
+            if let What::Function(_, answer) = &one.what {
+                let answer = answer.as_ref();
+                let answer = answer.map_or("Node::Nothing".to_string(), |one| self.own(one));
+                lines.push((
+                    own.to_string(),
+                    vec![format!("let {own} = told({answer});")],
+                ));
+                lent.push(lend.replace("{}", &closure(own, &one.is)));
+                return;
+            }
             if let Some((ty, optional)) = object(&one.is, self.plan) {
                 let one = self.lent(one);
                 let (line, given) = held(own, ty, Door::of(how, ty.clone), optional, &one);
                 lines.push((own.to_string(), vec![line]));
-                lent.push(given);
+                lent.push(if optional {
+                    lent_option(&given, lend)
+                } else {
+                    given
+                });
                 return;
             }
             let changes = if how == Taken::Changed { "mut " } else { "" };
@@ -197,7 +217,7 @@ fn held(own: &str, ty: &Type, door: Door, optional: bool, one: &str) -> (String,
         Door::Spent => ("", "taken", "{}", "{}"),
     };
     if optional {
-        let line = format!("let {changes}{own} = there({one}).map(|one| {get}::<{rust}>(one));");
+        let line = format!("let {changes}{own} = there({one}).map({get}::<{rust}>);");
         (line, there.replace("{}", own))
     } else {
         let line = format!("let {changes}{own} = {get}::<{rust}>({one});");
@@ -249,7 +269,7 @@ impl Speaks for Rust<'_> {
 
     fn run(&mut self, expr: &Expr<'_>) {
         let own = self.own(expr);
-        self.out.line(&format!("let _ = {own};"));
+        self.out.line(&format!("out.ran({own});"));
     }
 
     fn fails(&mut self, expr: &Expr<'_>, _: &Is) {

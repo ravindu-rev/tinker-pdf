@@ -15,6 +15,7 @@ mod instances;
 pub mod ledger;
 pub mod plan;
 mod program;
+mod reach;
 pub mod read;
 pub mod script;
 pub mod spec;
@@ -164,12 +165,15 @@ fn formatted(text: &str) -> Result<String, String> {
     String::from_utf8(output.stdout).map_err(|_| "rustfmt wrote no UTF-8".to_string())
 }
 
-/// The files in the generator's own directories that it does not write.
+/// The files the generator wrote once and does not any more: what stands in
+/// its own directories, and what says in its first line that it is generated.
 fn left_over(tree: &Tree, files: &BTreeMap<String, String>) -> BTreeSet<String> {
-    let own = |path: &&String| OWN.iter().any(|dir| path.starts_with(dir));
-    let others = tree.keys().filter(own);
-    others
-        .filter(|path| !files.contains_key(*path))
+    let is_own = |(path, text): &(&String, &String)| {
+        let head = text.lines().next().unwrap_or_default();
+        OWN.iter().any(|dir| path.starts_with(dir)) || head.contains(emit::GENERATED)
+    };
+    let own = tree.iter().filter(is_own).map(|(path, _)| path);
+    own.filter(|path| !files.contains_key(*path))
         .cloned()
         .collect()
 }

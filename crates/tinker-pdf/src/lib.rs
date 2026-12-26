@@ -566,10 +566,13 @@ pub use tinker_pdf_color::icc::DestinationError;
 /// What a soft proof shows its device's paper as, and why profile bytes make
 /// no soft proof: [`SoftProof::new`]'s, the colour crate's own
 /// (`docs/design/icc.md`, "Refused by name").
-pub use tinker_pdf_color::icc::{IccError, ProofDisplay, ProofError};
+pub use tinker_pdf_color::icc::{
+    CalculatorLimit, IccError, ProofDisplay, ProofError, SpectralRefusal,
+};
 /// The render controls' classes (`docs/design/render-controls.md`):
-/// [`RenderOptions::cull`] and [`RenderOptions::black`].
-pub use tinker_pdf_content::{Black, Cull};
+/// [`RenderOptions::cull`] and [`RenderOptions::black`], each asked of one
+/// [`ContentClass`].
+pub use tinker_pdf_content::{Black, Class as ContentClass, Cull};
 /// When an annotation is shown by one of its appearances (12.5.5): what
 /// [`AnnotationAppearance::kind`] says, [`annotate::set_appearance`] sets and
 /// [`Page::render_annotation_appearance`] draws.
@@ -600,6 +603,9 @@ pub use tinker_pdf_cos::FullOpen;
 /// names by.
 #[doc(hidden)]
 pub use tinker_pdf_cos::NameTable;
+/// The tally a counted door adds to, which several may share:
+/// [`CosDocument::open_counted`] and its like. [`Work::stats`] reads it.
+pub use tinker_pdf_cos::Work;
 /// Writing: creation, editing and saving.
 ///
 /// Without these on the facade a caller depending only on this crate could
@@ -972,7 +978,6 @@ pub use tinker_pdf_crypto::{HandlerNote, Permissions};
 /// writer is how a `/Rows` that is a strip's rather than an image's gets to
 /// disagree with itself.
 pub use tinker_pdf_filters::CcittParams;
-pub use tinker_pdf_filters::PngError;
 /// What a picture file says of how it is shown: [`picture_shown`] reads it from a
 /// JPEG's Exif and JFIF segments, a PNG's `pHYs` and `eXIf` chunks, a WebP's
 /// `EXIF` chunk and a TIFF's first directory.
@@ -986,6 +991,7 @@ pub use tinker_pdf_filters::{
     picture_shown, ImageOrientation, ImageResolution, LengthUnit, PictureShown,
 };
 pub use tinker_pdf_filters::{Capability, FilterError};
+pub use tinker_pdf_filters::{ChunkType, PngError};
 /// One instance of a variable face, by its index among the face's named
 /// instances or by user coordinates, behind
 /// [`DocumentBuilder::add_embedded_font_at`] and

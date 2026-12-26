@@ -464,4 +464,73 @@ public final class CosDocument extends Live {
             return out.get(Native.INT, 0) != 0;
         }
     }
+
+    /**
+     * <code>CosDocument::get</code>, counting what the read parsed into <code>work</code>: the
+     * tokens lexed and the objects parsed, an object stream's prologue and
+     * the member read out of it, and a repair scan the read had to build. A
+     * read the store answers parses nothing and counts nothing
+     * (<code>docs/design/resource-exhaustion.md</code>, "The counters").
+     */
+    public PdfObject getCounted(ObjRef r_, Work work) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeCounted.tpdf_cos_document_get_counted, call.lend(this), call.value(r_::write), call.lend(work), out);
+            return call.take(out, PdfObject::read);
+        }
+    }
+
+    /**
+     * <code>CosDocument::open</code>, counting what the open read into <code>work</code>: the
+     * tokens lexed, the cross-reference entries read, the objects parsed and
+     * the bytes the repair scan looked through, the <code>/Encrypt</code> dictionary's
+     * load and the object streams a rescan expands included
+     * (<code>docs/design/resource-exhaustion.md</code>, "The counters").
+     */
+    public static CosDocument openCounted(byte[] bytes, Work work) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeCounted.tpdf_cos_document_open_counted, call.bytes(bytes), Crossing.length(bytes), call.lend(work), out);
+            return CosDocument.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * <code>CosDocument::reopen</code>, counting what it read into <code>work</code> as
+     * <code>CosDocument::open_counted</code> counts an open: the update's tokens and
+     * rows, and all a full open reads when the reopen opens whole.
+     */
+    public static Reopened reopenCounted(CosDocument base, byte[] update, Work work) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeCounted.tpdf_cos_document_reopen_counted, call.lend(base), call.bytes(update), Crossing.length(update), call.lend(work), out);
+            return call.take(out, Reopened::read);
+        }
+    }
+
+    /**
+     * <code>CosDocument::stream_decoded</code>, counting the run of the stream's
+     * filter chain into <code>work</code> when the operation is counting: the run, the
+     * stream it ran on, and the bytes it returned. A reference that names no
+     * stream runs no chain and counts nothing.
+     */
+    public byte[] streamDecodedCounted(ObjRef r_, Work work) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeCounted.tpdf_cos_document_stream_decoded_counted, call.lend(this), call.value(r_::write), call.lend(work), out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * <code>CosDocument::stream_image_input</code>, counting the run of the chain
+     * into <code>work</code> as <code>CosDocument::stream_decoded_counted</code> does.
+     */
+    public byte[] streamImageInputCounted(ObjRef r_, Work work) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeCounted.tpdf_cos_document_stream_image_input_counted, call.lend(this), call.value(r_::write), call.lend(work), out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
 }

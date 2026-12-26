@@ -1,0 +1,21 @@
+# Shadings, and the colours an ICC profile and the CIE's own spaces state.
+let builder = build()
+let fade = Function::Exponential { domain: [0, 1], c0: [1, 0, 0], c1: [0, 0, 1], n: 1 }
+let axial = Shading::Axial { color_space: DeviceSpace::Rgb, coords: [0, 0, 100, 0], function: fade, extend: (true, false) }
+show builder.add_shading(b"Fade", axial)
+show builder.add_shading_pattern(b"Fades", ShadingPattern { shading: axial, matrix: [1, 0, 0, 1, 5, 5] })
+show builder.add_icc_color_space(b"Srgb", SRGB_PROFILE, 3)
+show builder.add_icc_color_space(b"None", b"plainly no profile", 3)
+let lab = CieSpace::Lab { white: [0.9642, 1, 0.8249], black: [0, 0, 0], range: [-100, 100, -100, 100] }
+show lab.is_valid()
+show builder.add_cie_color_space(b"Lab", lab)
+let page = begin(builder, 200, 200)
+show page.shading(b"Fade")
+show page.shading(b"Nowhere")
+show page.set_fill_icc(b"Srgb", [0.1, 0.2, 0.3])
+show page.set_stroke_icc(b"Srgb", [0.1, 0.2])
+show page.set_fill_cie(b"Lab", [50, 10, -10])
+show page.set_stroke_cie(b"Lab", [50, 10, -10])
+rest
+do push(builder, page)
+show finish(builder)

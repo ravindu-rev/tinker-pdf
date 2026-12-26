@@ -9,17 +9,26 @@ internal static class Projected
     /// <summary>Every script by its name.</summary>
     internal static readonly (string Name, Action<Shown> Run)[] Scripts =
     {
-        ("first-values", FirstValues),
-        ("warning-kinds", WarningKinds),
-        ("documents", Documents),
-        ("object-model", ObjectModel),
-        ("object-edits", ObjectEdits),
-        ("sources", Sources),
-        ("font-seam", FontSeam),
-        ("document-scripts", DocumentScripts),
+        ("first-values", RunFirstValues),
+        ("warning-kinds", RunWarningKinds),
+        ("documents", RunDocuments),
+        ("object-model", RunObjectModel),
+        ("object-edits", RunObjectEdits),
+        ("sources", RunSources),
+        ("font-seam", RunFontSeam),
+        ("document-scripts", RunDocumentScripts),
+        ("graphics-state", RunGraphicsState),
+        ("colour-spaces", RunColourSpaces),
+        ("tints", RunTints),
+        ("compressed-images", RunCompressedImages),
+        ("render-options", RunRenderOptions),
+        ("bitmaps", RunBitmaps),
+        ("separations", RunSeparations),
+        ("page-walks", RunPageWalks),
+        ("counted", RunCounted),
     };
 
-    private static void FirstValues(Shown shown)
+    private static void RunFirstValues(Shown shown)
     {
         shown.Line(Shown.Text(Facade.BuildInfo().Spec));
         var @page = new Rect(0.0, 0.0, 595.25, 842.0);
@@ -44,12 +53,15 @@ internal static class Projected
         shown.Line(Shown.Bool(@odd.IsEmpty()));
         var @quad = new Quad((1.0, 9.5), (20.0, 10.0), (2.0, 0.1), (21.0, 0.001));
         shown.Line(Value.Show(@quad));
-        shown.Line(Shown.Parts(Shown.Real(@quad.Bounds().Item1), Shown.Real(@quad.Bounds().Item2), Shown.Real(@quad.Bounds().Item3), Shown.Real(@quad.Bounds().Item4)));
+        {
+            var once = @quad.Bounds();
+            shown.Line(Shown.Parts(Shown.Real(once.Item1), Shown.Real(once.Item2), Shown.Real(once.Item3), Shown.Real(once.Item4)));
+        }
         shown.Line(Shown.Real(@quad.Ll.Item2));
         shown.Line(Shown.Bool(@quad.IsFinite()));
     }
 
-    private static void WarningKinds(Shown shown)
+    private static void RunWarningKinds(Shown shown)
     {
         foreach (var @one in new WarningKind[] { new WarningKind.SecurityHandler(HandlerNote.DeprecatedRevision5), new WarningKind.PageTreeCycle(), new WarningKind.PageTreeTruncated(), new WarningKind.MediaBoxMissing(), new WarningKind.PageCountMismatch(), new WarningKind.ContentTruncated(), new WarningKind.TreeCycle(), new WarningKind.TreeTruncated(), new WarningKind.TreeOddEntries(), new WarningKind.OutlineCycle(), new WarningKind.OutlineTruncated(), new WarningKind.PageLabelsTruncated(), new WarningKind.ArticleBroken(), new WarningKind.BeadUnplaced(), new WarningKind.PortfolioBroken(), new WarningKind.FieldTreeTruncated(), new WarningKind.ActionCycle(), new WarningKind.ActionsTruncated(), new WarningKind.UnterminatedString(), new WarningKind.UnterminatedHexString(), new WarningKind.NonHexInHexString(), new WarningKind.BadNameEscape(), new WarningKind.NameTruncated(), new WarningKind.IntOverflowClamped(), new WarningKind.RealOverflowClamped(), new WarningKind.DoubledSign(), new WarningKind.ExponentNumber(), new WarningKind.MalformedNumberPrefix(), new WarningKind.StreamKeywordBadEol(), new WarningKind.StreamWithoutDict(), new WarningKind.StreamLengthMissing(), new WarningKind.DepthCapHit(), new WarningKind.ArrayCapHit(), new WarningKind.DictCapHit(), new WarningKind.UnterminatedArray(), new WarningKind.UnterminatedDict(), new WarningKind.MismatchedClose(), new WarningKind.DictKeyNotName(), new WarningKind.MissingDictValue(), new WarningKind.DuplicateDictKey(), new WarningKind.UnexpectedKeyword(), new WarningKind.UnexpectedToken(), new WarningKind.MissingEndobj(), new WarningKind.WarningCapReached(), new WarningKind.HeaderNotAtStart(), new WarningKind.HeaderMissing(), new WarningKind.StartxrefMissing(), new WarningKind.StartxrefUnusable(), new WarningKind.XrefUnreadable(), new WarningKind.XrefSubsectionMalformed(), new WarningKind.XrefEntryMalformed(), new WarningKind.XrefTrailerMissing(), new WarningKind.XrefStreamWidthsBad(), new WarningKind.XrefStreamIndexBad(), new WarningKind.XrefStreamTruncated(), new WarningKind.XrefStreamUnknownType(), new WarningKind.XrefPrevCycle(), new WarningKind.XrefPrevBad(), new WarningKind.XrefChainCapHit(), new WarningKind.HybridXrefStmUnreadable(), new WarningKind.ObjectHeaderMismatch(), new WarningKind.ObjectRepaired(), new WarningKind.ObjectMissing(), new WarningKind.ObjectCycle(), new WarningKind.LoadDepthCapHit(), new WarningKind.ResolveDepthCapHit(), new WarningKind.ObjStmNotAStream(), new WarningKind.ObjStmHeaderBad(), new WarningKind.ObjStmPairsTruncated(), new WarningKind.ObjStmEntryOutOfRange(), new WarningKind.ObjStmIndexMismatch(), new WarningKind.ObjStmEntryIsStream(), new WarningKind.StreamLengthRecovered(3UL, 4UL), new WarningKind.StreamEndstreamMissing(), new WarningKind.StreamLengthNotAnInteger(), new WarningKind.FilterUnknown(), new WarningKind.FilterParamsBad(), new WarningKind.ImageCodecNotDecoded(), new WarningKind.Filter(InflateWarning.PredictorRowShort), new WarningKind.CMap(new CMapWarning.ParentCycle()), new WarningKind.PredefinedCMapUnknown(new byte[] { 7, 0, 255 }), new WarningKind.PredefinedCMapApproximate(new byte[] { 8, 0, 255 }), new WarningKind.MultipleMasterInstance(MultipleMasterInstance.DefaultAxisCount), new WarningKind.Type42Program(ProgramKey.FontFile3), new WarningKind.CalculatorTokenRefused(CalculatorToken.Operator, new byte[] { 12, 0, 255 }), new WarningKind.TrailerSynthesized(), new WarningKind.RootSynthesized(), new WarningKind.RootMissing(), new WarningKind.DocumentRescanned(), new WarningKind.LinearizedLengthMismatch(), new WarningKind.LinearizedParametersUnusable(), new WarningKind.LinearizedHintsUnusable(), new WarningKind.LinearizedPageHintRejected(), new WarningKind.WholeFileFetched(), new WarningKind.FieldCharacterUnrepresentable(new System.Text.Rune(110)), new WarningKind.RichText(new RichTextFault.Unread()), new WarningKind.EmbeddedFileChecksum(), new WarningKind.EmbeddedFileSize() })
         {
@@ -129,7 +141,7 @@ internal static class Projected
         }
     }
 
-    private static void Documents(Shown shown)
+    private static void RunDocuments(Shown shown)
     {
         using var @doc = Shown.GivenOpen(Shown.File("testdata/form-fields.pdf"));
         shown.Line(Shown.Arm(6, (int)@doc.AuthLevel()));
@@ -141,13 +153,28 @@ internal static class Projected
         {
             _ = @page;
             shown.Line(Shown.Object(34));
-            shown.Line(Shown.Parts(Shown.Real(@page.ArtBox().Item1), Shown.Real(@page.ArtBox().Item2), Shown.Real(@page.ArtBox().Item3), Shown.Real(@page.ArtBox().Item4)));
-            shown.Line(Shown.Parts(Shown.Real(@page.BleedBox().Item1), Shown.Real(@page.BleedBox().Item2), Shown.Real(@page.BleedBox().Item3), Shown.Real(@page.BleedBox().Item4)));
-            shown.Line(Shown.Parts(Shown.Real(@page.CropBox().Item1), Shown.Real(@page.CropBox().Item2), Shown.Real(@page.CropBox().Item3), Shown.Real(@page.CropBox().Item4)));
+            {
+                var once = @page.ArtBox();
+                shown.Line(Shown.Parts(Shown.Real(once.Item1), Shown.Real(once.Item2), Shown.Real(once.Item3), Shown.Real(once.Item4)));
+            }
+            {
+                var once = @page.BleedBox();
+                shown.Line(Shown.Parts(Shown.Real(once.Item1), Shown.Real(once.Item2), Shown.Real(once.Item3), Shown.Real(once.Item4)));
+            }
+            {
+                var once = @page.CropBox();
+                shown.Line(Shown.Parts(Shown.Real(once.Item1), Shown.Real(once.Item2), Shown.Real(once.Item3), Shown.Real(once.Item4)));
+            }
             shown.Line(Shown.Uint(@page.Index()));
-            shown.Line(Shown.Parts(Shown.Real(@page.MediaBox().Item1), Shown.Real(@page.MediaBox().Item2), Shown.Real(@page.MediaBox().Item3), Shown.Real(@page.MediaBox().Item4)));
+            {
+                var once = @page.MediaBox();
+                shown.Line(Shown.Parts(Shown.Real(once.Item1), Shown.Real(once.Item2), Shown.Real(once.Item3), Shown.Real(once.Item4)));
+            }
             shown.Line(Shown.Uint(@page.Rotation()));
-            shown.Line(Shown.Parts(Shown.Real(@page.TrimBox().Item1), Shown.Real(@page.TrimBox().Item2), Shown.Real(@page.TrimBox().Item3), Shown.Real(@page.TrimBox().Item4)));
+            {
+                var once = @page.TrimBox();
+                shown.Line(Shown.Parts(Shown.Real(once.Item1), Shown.Real(once.Item2), Shown.Real(once.Item3), Shown.Real(once.Item4)));
+            }
             shown.Line(Shown.Real(@page.UserUnit()));
         }
         if (@doc.Page(0u) is { } @first)
@@ -334,7 +361,7 @@ internal static class Projected
         }
     }
 
-    private static void ObjectModel(Shown shown)
+    private static void RunObjectModel(Shown shown)
     {
         using var @doc = Shown.GivenOpen(Shown.File("testdata/form-fields.pdf"));
         using var @cos = @doc.SharedCos();
@@ -393,7 +420,10 @@ internal static class Projected
             shown.Line(Value.Show(@cos.Resolve(new PdfObject.Dict(@catalog))));
         }
         var @made = Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 65 }, new PdfObject.Int(1L)), (new byte[] { 66 }, new PdfObject.Name(new byte[] { 67 })) });
-        shown.Line(Shown.Parts(Shown.Bool(@made.Insert(new byte[] { 65 }, new PdfObject.Array(new PdfObject[] { new PdfObject.Null(), new PdfObject.Real(0.5) })).Item1), Value.Show(@made.Insert(new byte[] { 65 }, new PdfObject.Array(new PdfObject[] { new PdfObject.Null(), new PdfObject.Real(0.5) })).Item2)));
+        {
+            var once = @made.Insert(new byte[] { 65 }, new PdfObject.Array(new PdfObject[] { new PdfObject.Null(), new PdfObject.Real(0.5) }));
+            shown.Line(Shown.Parts(Shown.Bool(once.Item1), Value.Show(once.Item2)));
+        }
         shown.Line(Shown.Option(@made.GetName(new byte[] { 66 }), v => Shown.Bytes(v)));
         shown.Line(Shown.Option(@cos.Difference(new PdfObject.Dict(@made), @cos, new PdfObject.Dict(@trailer)), v => Value.Show(v)));
         shown.Line(Shown.Option(Rect.Read(@cos, Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 82 }, new PdfObject.Array(new PdfObject[] { new PdfObject.Int(1L), new PdfObject.Int(2L), new PdfObject.Int(30L), new PdfObject.Int(4L) })) }), new byte[] { 82 }), v => Value.Show(v)));
@@ -471,7 +501,10 @@ internal static class Projected
             shown.Line(Shown.Option(@one.GetRef(new byte[] { 36, 0, 255 }), v => Value.Show(v)));
             shown.Line(Shown.Option(@one.GetStream(new byte[] { 37, 0, 255 }), v => Value.Show(v)));
             shown.Line(Shown.Option(@one.GetString(new byte[] { 38, 0, 255 }), v => Value.Show(v)));
-            shown.Line(Shown.Parts(Shown.Bool(@one.Insert(new byte[] { 39, 0, 255 }, new PdfObject.Bool(true)).Item1), Value.Show(@one.Insert(new byte[] { 39, 0, 255 }, new PdfObject.Bool(true)).Item2)));
+            {
+                var once = @one.Insert(new byte[] { 39, 0, 255 }, new PdfObject.Bool(true));
+                shown.Line(Shown.Parts(Shown.Bool(once.Item1), Value.Show(once.Item2)));
+            }
             shown.Line(Shown.Bool(@one.IsEmpty()));
             shown.Line(Shown.List(@one.Iter(), v => Shown.Parts(Shown.Bytes(v.Item1), Value.Show(v.Item2))));
             shown.Line(Shown.Uint(@one.Len()));
@@ -487,7 +520,10 @@ internal static class Projected
         foreach (var @one in new StreamObj[] { new StreamObj(Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 4, 0, 255 }, new PdfObject.Null()), (new byte[] { 7, 0, 255 }, new PdfObject.Null()) }), 9UL, 11UL), new StreamObj(Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 15, 0, 255 }, new PdfObject.Null()), (new byte[] { 18, 0, 255 }, new PdfObject.Null()) }), 20UL, (ulong?)null) })
         {
             shown.Line(Value.Show(@one));
-            shown.Line(Shown.Parts(Shown.Uint(@one.DataRange().Item1), Shown.Uint(@one.DataRange().Item2)));
+            {
+                var once = @one.DataRange();
+                shown.Line(Shown.Parts(Shown.Uint(once.Item1), Shown.Uint(once.Item2)));
+            }
         }
         foreach (var @one in new XrefEntry[] { new XrefEntry.Free(1u, (ushort)2), new XrefEntry.Offset(3UL, (ushort)4), new XrefEntry.InStream(5u, 6u) })
         {
@@ -556,7 +592,7 @@ internal static class Projected
         }
     }
 
-    private static void ObjectEdits(Shown shown)
+    private static void RunObjectEdits(Shown shown)
     {
         using var @doc = Shown.GivenOpen(Shown.File("testdata/form-fields.pdf"));
         using var @editor = Editor.New(@doc.SharedCos());
@@ -646,7 +682,7 @@ internal static class Projected
         }
     }
 
-    private static void Sources(Shown shown)
+    private static void RunSources(Shown shown)
     {
         using var @slice = SliceSource.New(Shown.File("testdata/form-fields.pdf"));
         shown.Line(Shown.Bytes(@slice.Bytes()));
@@ -659,7 +695,10 @@ internal static class Projected
         shown.Line(Shown.Bool(@doc.WholeFileFetched()));
         foreach (var @page in @doc.Pages())
         {
-            shown.Line(Shown.Parts(Shown.Real(@page.MediaBox().Item1), Shown.Real(@page.MediaBox().Item2), Shown.Real(@page.MediaBox().Item3), Shown.Real(@page.MediaBox().Item4)));
+            {
+                var once = @page.MediaBox();
+                shown.Line(Shown.Parts(Shown.Real(once.Item1), Shown.Real(once.Item2), Shown.Real(once.Item3), Shown.Real(once.Item4)));
+            }
         }
         shown.Line(Shown.Uint(@counting.Reads()));
         shown.Line(Shown.List(@counting.Ranges(), v => Shown.Parts(Shown.Uint(v.Item1), Shown.Uint(v.Item2))));
@@ -706,7 +745,7 @@ internal static class Projected
         }
     }
 
-    private static void FontSeam(Shown shown)
+    private static void RunFontSeam(Shown shown)
     {
         using var @doc = Shown.GivenOpen(Shown.File("testdata/simple-text.pdf"));
         shown.Line(Shown.Bool(@doc.MetricMatching()));
@@ -752,7 +791,7 @@ internal static class Projected
         }
     }
 
-    private static void DocumentScripts(Shown shown)
+    private static void RunDocumentScripts(Shown shown)
     {
         using var @doc = Shown.GivenOpen(Shown.File("testdata/form-fields.pdf"));
         shown.Line(Shown.List(@doc.CatalogScripts(), v => Value.Show(v)));
@@ -802,5 +841,367 @@ internal static class Projected
         {
             shown.Line(Value.Show(@one));
         }
+    }
+
+    private static void RunGraphicsState(Shown shown)
+    {
+        using var @builder = Shown.GivenBuild();
+        using var @page = Shown.GivenBegin(@builder, 200.0, 300.0);
+        shown.Line(Shown.Bool(@page.SetMediaBox(0.0, 0.0, 210.0, 310.0)));
+        shown.Line(Shown.Bool(@page.SetRotation(90L)));
+        @page.SetTrimBox(5.0, 5.0, 190.0, 290.0);
+        using var @path = PdfPath.New().MoveTo(new double[] { 10.0, 10.0 }).LineTo(new double[] { 90.0, 10.0 }).CurveTo(new double[] { 90.0, 50.0 }, new double[] { 50.0, 90.0 }, new double[] { 10.0, 90.0 }).Close();
+        shown.Line(Shown.Bool(@path.IsEmpty()));
+        shown.Line(Shown.Bool(@page.Draw(@path, PathStyle.Filled(Fill.OfColor(new double[] { 1.0, 0.0, 0.5 })))));
+        using var @shapes = @path.Rectangle(20.0, 20.0, 40.0, 40.0).Circle(new double[] { 100.0, 100.0 }, 30.0).Sector(new double[] { 60.0, 200.0 }, new double[] { 40.0, 20.0 }, 0.0, Facade.QuarterArc);
+        shown.Line(Shown.Bool(@page.Draw(@shapes.Zigzag(new double[] { 10.0, 250.0 }, new double[] { 180.0, 250.0 }, 6.0), PathStyle.Stroked(Stroke.OfWidth(2.0)))));
+        shown.Line(Shown.Bool(@page.Draw(PdfPath.New(), PathStyle.Default)));
+        shown.Tries(() => { var v = @builder.AddContentTextWith(new byte[] { 1, 0, 255 }, new (string, byte[])[] { ("t4\u00e9", new byte[] { 5, 0, 255 }), ("t7\u00e9", new byte[] { 8, 0, 255 }) }); return Shown.Uint(v); }, e => Value.Show(((ContentTextError)e)));
+        _ = @path.Arc(new double[] { 1.75, 2.75 }, new double[] { 4.75, 5.75 }, 6.75, 7.75);
+        shown.Line(Shown.Object(155));
+        _ = @path.Curve(new double[] { 9.75, 10.75 }, new double[] { 12.75, 13.75 }, new double[] { 15.75, 16.75 }, new double[] { 18.75, 19.75 });
+        shown.Line(Shown.Object(155));
+        _ = @path.Ellipse(new double[] { 21.75, 22.75 }, new double[] { 24.75, 25.75 });
+        shown.Line(Shown.Object(155));
+        _ = @path.Line(new double[] { 27.75, 28.75 }, new double[] { 30.75, 31.75 });
+        shown.Line(Shown.Object(155));
+        _ = @path.Polygon(new IReadOnlyList<double>[] { new double[] { 34.75, 35.75 }, new double[] { 37.75, 38.75 } });
+        shown.Line(Shown.Object(155));
+        _ = @path.Polyline(new IReadOnlyList<double>[] { new double[] { 41.75, 42.75 }, new double[] { 44.75, 45.75 } });
+        shown.Line(Shown.Object(155));
+        _ = @path.Quadratic(new double[] { 47.75, 48.75 }, new double[] { 50.75, 51.75 }, new double[] { 53.75, 54.75 });
+        shown.Line(Shown.Object(155));
+        foreach (var @one in new DeviceSpace[] { DeviceSpace.Gray, DeviceSpace.Rgb, DeviceSpace.Cmyk })
+        {
+            shown.Line(Shown.Arm(121, (int)@one));
+            shown.Line(Shown.Uint(@one.Components()));
+        }
+        foreach (var @one in new MaskKind[] { MaskKind.Alpha, MaskKind.Luminosity })
+        {
+            shown.Line(Shown.Arm(149, (int)@one));
+        }
+        foreach (var @one in new StateMask[] { new StateMask.None(), new StateMask.Group(MaskKind.Luminosity, new byte[] { 2, 0, 255 }, (IReadOnlyList<double>?)null, (Function?)null) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new TilingPattern[] { new TilingPattern(new double[] { 1.75, 2.75, 3.75, 4.75 }, 5.75, 6.75, new double[] { 9.75, 10.75, 11.75, 12.75, 13.75, 14.75 }, TilingType.ConstantSpacing, new byte[] { 17, 0, 255 }), new TilingPattern(new double[] { 18.75, 19.75, 20.75, 21.75 }, 22.75, 23.75, (IReadOnlyList<double>?)null, TilingType.NoDistortion, new byte[] { 27, 0, 255 }) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new TilingType[] { TilingType.ConstantSpacing, TilingType.NoDistortion, TilingType.FasterTiling })
+        {
+            shown.Line(Shown.Arm(191, (int)@one));
+        }
+        foreach (var @one in new TransparencyGroupValue[] { new TransparencyGroupValue(DeviceSpace.Gray, false, true), new TransparencyGroupValue(DeviceSpace.Rgb, true, false) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        Shown.GivenPush(@builder, @page);
+        shown.Line(Shown.Uint(@builder.AddContentTextWith(new byte[] { 37, 64, 109, 101, 100, 105, 97, 32, 48, 32, 48, 32, 57, 48, 32, 57, 48, 10, 37, 64, 112, 97, 103, 101, 10, 37, 64, 105, 109, 97, 103, 101, 32, 47, 80, 104, 111, 116, 111, 32, 40, 112, 104, 111, 116, 111, 46, 106, 112, 103, 41, 10, 113, 32, 54, 48, 32, 48, 32, 48, 32, 54, 48, 32, 49, 48, 32, 49, 48, 32, 99, 109, 32, 47, 80, 104, 111, 116, 111, 32, 68, 111, 32, 81, 10 }, new (string, byte[])[] { ("photo.jpg", Shown.File("crates/tinker-pdf/tests/cbz/source/page3.jpg")) })));
+        shown.Fails(() => { _ = @builder.AddContentTextWith(new byte[] { 37, 64, 112, 97, 103, 101, 10, 37, 64, 105, 109, 97, 103, 101, 32, 47, 80, 104, 111, 116, 111, 32, 40, 112, 104, 111, 116, 111, 46, 106, 112, 103, 41, 10 }, new (string, byte[])[] {  }); }, e => Value.Show(((ContentTextError)e)));
+        shown.Fails(() => { _ = @builder.AddContentTextWith(new byte[] { 37, 64, 112, 97, 103, 101, 10, 37, 64, 110, 111, 116, 104, 105, 110, 103, 10 }, new (string, byte[])[] {  }); }, e => Value.Show(((ContentTextError)e)));
+        shown.Line(Shown.Bytes(Shown.GivenFinish(@builder)));
+    }
+
+    private static void RunColourSpaces(Shown shown)
+    {
+        using var @builder = Shown.GivenBuild();
+        var @fade = new Function.Exponential(new double[] { 0.0, 1.0 }, new double[] { 1.0, 0.0, 0.0 }, new double[] { 0.0, 0.0, 1.0 }, 1.0);
+        var @axial = new Shading.Axial(DeviceSpace.Rgb, new double[] { 0.0, 0.0, 100.0, 0.0 }, @fade, (true, false));
+        shown.Line(Shown.Bool(@builder.AddShading(new byte[] { 70, 97, 100, 101 }, @axial)));
+        shown.Line(Shown.Bool(@builder.AddShadingPattern(new byte[] { 70, 97, 100, 101, 115 }, new ShadingPattern(@axial, new double[] { 1.0, 0.0, 0.0, 1.0, 5.0, 5.0 }))));
+        shown.Line(Shown.Bool(@builder.AddIccColorSpace(new byte[] { 83, 114, 103, 98 }, Facade.SrgbProfile, (byte)3)));
+        shown.Line(Shown.Bool(@builder.AddIccColorSpace(new byte[] { 78, 111, 110, 101 }, new byte[] { 112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 32, 112, 114, 111, 102, 105, 108, 101 }, (byte)3)));
+        var @lab = new CieSpace.Lab(new double[] { 0.9642, 1.0, 0.8249 }, new double[] { 0.0, 0.0, 0.0 }, new double[] { -100.0, 100.0, -100.0, 100.0 });
+        shown.Line(Shown.Bool(@lab.IsValid()));
+        shown.Line(Shown.Bool(@builder.AddCieColorSpace(new byte[] { 76, 97, 98 }, @lab)));
+        using var @page = Shown.GivenBegin(@builder, 200.0, 200.0);
+        shown.Line(Shown.Bool(@page.Shading(new byte[] { 70, 97, 100, 101 })));
+        shown.Line(Shown.Bool(@page.Shading(new byte[] { 78, 111, 119, 104, 101, 114, 101 })));
+        shown.Line(Shown.Bool(@page.SetFillIcc(new byte[] { 83, 114, 103, 98 }, new double[] { 0.1, 0.2, 0.3 })));
+        shown.Line(Shown.Bool(@page.SetStrokeIcc(new byte[] { 83, 114, 103, 98 }, new double[] { 0.1, 0.2 })));
+        shown.Line(Shown.Bool(@page.SetFillCie(new byte[] { 76, 97, 98 }, new double[] { 50.0, 10.0, -10.0 })));
+        shown.Line(Shown.Bool(@page.SetStrokeCie(new byte[] { 76, 97, 98 }, new double[] { 50.0, 10.0, -10.0 })));
+        foreach (var @one in new CieSpace[] { new CieSpace.CalGray(new double[] { 1.75, 2.75, 3.75 }, new double[] { 5.75, 6.75, 7.75 }, 8.75), new CieSpace.CalRgb(new double[] { 10.75, 11.75, 12.75 }, new double[] { 14.75, 15.75, 16.75 }, new double[] { 18.75, 19.75, 20.75 }, new double[] { 22.75, 23.75, 24.75, 25.75, 26.75, 27.75, 28.75, 29.75, 30.75 }), new CieSpace.Lab(new double[] { 32.75, 33.75, 34.75 }, new double[] { 36.75, 37.75, 38.75 }, new double[] { 40.75, 41.75, 42.75, 43.75 }) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Uint(@one.Components()));
+        }
+        Shown.GivenPush(@builder, @page);
+        shown.Line(Shown.Bytes(Shown.GivenFinish(@builder)));
+    }
+
+    private static void RunTints(Shown shown)
+    {
+        using var @builder = Shown.GivenBuild();
+        var @ramp = new Function.Exponential(new double[] { 0.0, 1.0 }, new double[] { 0.0, 0.0, 0.0, 0.0 }, new double[] { 0.0, 1.0, 1.0, 0.0 }, 1.0);
+        shown.Line(Shown.Bool(@builder.AddSeparationColorSpace(new byte[] { 82, 101, 100 }, new byte[] { 87, 97, 114, 109, 32, 82, 101, 100 }, DeviceSpace.Cmyk, @ramp)));
+        var @both = new Function.Calculator(new IReadOnlyList<double>[] { new double[] { 0.0, 1.0 }, new double[] { 0.0, 1.0 } }, new IReadOnlyList<double>[] { new double[] { 0.0, 1.0 }, new double[] { 0.0, 1.0 }, new double[] { 0.0, 1.0 }, new double[] { 0.0, 1.0 } }, new CalculatorOp[] { new CalculatorOp.Number(0.0), new CalculatorOp.Number(0.0) });
+        shown.Line(Shown.Bool(@builder.AddDeviceNColorSpaceWith(new byte[] { 84, 119, 111 }, new byte[][] { new byte[] { 87, 97, 114, 109, 32, 82, 101, 100 }, new byte[] { 71, 111, 108, 100 } }, DeviceSpace.Cmyk, @both, new byte[][] { new byte[] { 82, 101, 100 } })));
+        shown.Line(Shown.Bool(@builder.AddDeviceNColorSpaceWith(new byte[] { 66, 97, 100 }, new byte[][] { new byte[] { 87, 97, 114, 109, 32, 82, 101, 100 }, new byte[] { 71, 111, 108, 100 } }, DeviceSpace.Rgb, @ramp, new byte[][] {  })));
+        using var @page = Shown.GivenBegin(@builder, 200.0, 200.0);
+        shown.Line(Shown.Bool(@page.SetFillTint(new byte[] { 82, 101, 100 }, new double[] { 0.5 })));
+        shown.Line(Shown.Bool(@page.SetStrokeTint(new byte[] { 84, 119, 111 }, new double[] { 0.5, 0.25 })));
+        shown.Line(Shown.Bool(@page.SetFillTint(new byte[] { 84, 119, 111 }, new double[] { 0.5 })));
+        Shown.GivenPush(@builder, @page);
+        shown.Line(Shown.Bytes(Shown.GivenFinish(@builder)));
+    }
+
+    private static void RunCompressedImages(Shown shown)
+    {
+        using var @photo = PictureFile.ReadOwned(Shown.File("crates/tinker-pdf/tests/cbz/source/page3.jpg"));
+        shown.Line(Shown.Arm(160, (int)@photo.Format()));
+        using var @picture = @photo.Picture(0UL);
+        shown.Line(Value.Show(@picture.Image()));
+        shown.Fails(() => { _ = @photo.Picture(1UL); }, e => Value.Show(((PictureError)e)));
+        shown.Fails(() => { _ = PictureFile.ReadOwned(new byte[] { 112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 32, 112, 105, 99, 116, 117, 114, 101 }); }, e => Value.Show(((PictureError)e)));
+        using var @strips = PictureFile.ReadOwned(Shown.File("testdata/formats/picture.png"));
+        shown.Line(Shown.Uint(@strips.Within(10UL).Pictures()));
+        shown.Line(Shown.Arm(160, (int)@strips.Format()));
+        shown.Tries(() => { var v = @strips.Picture(1UL); return Shown.Object(157); }, e => Value.Show(((PictureError)e)));
+        shown.Line(Shown.Uint(@strips.Pictures()));
+        _ = @strips.Within(2UL);
+        shown.Line(Shown.Object(159));
+        shown.Line(Value.Show(Facade.PictureShown(Shown.File("crates/tinker-pdf/tests/cbz/source/page3.jpg"))));
+        using var @builder = Shown.GivenBuild();
+        shown.Line(Shown.Uint(@builder.AddImagePages(@photo, ImagePages.Default)));
+        shown.Fails(() => { _ = @builder.AddImagePages(@photo, (ImagePages.Default with { Dpi = 0.0 })); }, e => Value.Show(((ImagePagesError)e)));
+        shown.Line(Shown.List(@builder.ImageMatrix(new byte[] { 1, 0, 255 }, 1.75, 2.75, 3.75, 4.75), v => Shown.Real(v)));
+        shown.Line(Shown.Bool(@builder.OrientImage(new byte[] { 6, 0, 255 }, ImageOrientation.TopRight)));
+        shown.Line(Shown.Bool(@picture.PassedThrough()));
+        shown.Line(Value.Show(@picture.Shown()));
+        {
+            var once = @picture.Size();
+            shown.Line(Shown.Parts(Shown.Uint(once.Item1), Shown.Uint(once.Item2)));
+        }
+        foreach (var @one in new ImageColorSpace[] { new ImageColorSpace.DeviceGray(), new ImageColorSpace.DeviceRgb(), new ImageColorSpace.DeviceCmyk(), new ImageColorSpace.Icc(new byte[] { 1, 0, 255 }, (byte)2), new ImageColorSpace.Tint(new byte[] { 3, 0, 255 }, (byte)4), new ImageColorSpace.Cie(new byte[] { 5, 0, 255 }, (byte)6), new ImageColorSpace.Lab(), new ImageColorSpace.Indexed(DeviceSpace.Rgb, new byte[] { 8, 0, 255 }) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Uint(@one.ComponentsValue()));
+        }
+        foreach (var @one in new ImageOrientation[] { ImageOrientation.TopLeft, ImageOrientation.TopRight, ImageOrientation.BottomRight, ImageOrientation.BottomLeft, ImageOrientation.LeftTop, ImageOrientation.RightTop, ImageOrientation.RightBottom, ImageOrientation.LeftBottom })
+        {
+            shown.Line(Shown.Arm(136, (int)@one));
+            shown.Line(Shown.List(@one.Matrix(), v => Shown.Real(v)));
+            {
+                var once = @one.SampleAt((3u, 4u), (6u, 7u));
+                shown.Line(Shown.Parts(Shown.Uint(once.Item1), Shown.Uint(once.Item2)));
+            }
+            {
+                var once = @one.Shown((9u, 10u));
+                shown.Line(Shown.Parts(Shown.Uint(once.Item1), Shown.Uint(once.Item2)));
+            }
+            {
+                var once = @one.ShownSize((11.75, 12.75));
+                shown.Line(Shown.Parts(Shown.Real(once.Item1), Shown.Real(once.Item2)));
+            }
+            shown.Line(Shown.Bool(@one.SwapsSides()));
+            shown.Line(Shown.Uint(@one.Tag()));
+        }
+        shown.Line(Shown.OptionValue(ImageOrientationCalls.FromTag(1u), v => Shown.Arm(136, (int)v)));
+        foreach (var @one in new ImageResolution[] { new ImageResolution((2u, 3u), (5u, 6u), LengthUnit.Inch), new ImageResolution((9u, 10u), (12u, 13u), LengthUnit.Centimetre) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.OptionValue(@one.Dpi(), v => Shown.Parts(Shown.Real(v.Item1), Shown.Real(v.Item2))));
+        }
+        shown.Line(Shown.Option(ImageResolution.PerInch(14.75, 15.75), v => Value.Show(v)));
+        foreach (var @one in new PictureFormat[] { PictureFormat.Jpeg, PictureFormat.Jpeg2000, PictureFormat.Jbig2, PictureFormat.Png, PictureFormat.Tiff, PictureFormat.JpegXr, PictureFormat.Gif, PictureFormat.WebP, PictureFormat.Bmp })
+        {
+            shown.Line(Shown.Arm(160, (int)@one));
+        }
+        shown.Line(Shown.OptionValue(PictureFormatCalls.Of(new byte[] { 1, 0, 255 }), v => Shown.Arm(160, (int)v)));
+        shown.Line(Shown.Bytes(Shown.GivenFinish(@builder)));
+    }
+
+    private static void RunRenderOptions(Shown shown)
+    {
+        using var @doc = Shown.GivenOpen(Shown.File("testdata/annotations.pdf"));
+        using var @page = @doc.Page(0u)!;
+        var @options = (RenderOptions.Default with { Scale = 0.5, Annotations = false });
+        shown.Line(Shown.Option(@page.Render(@options).ToPng(), v => Shown.Bytes(v)));
+        {
+            var once = @page.PixelSize(@options);
+            shown.Line(Shown.Parts(Shown.Uint(once.Item1), Shown.Uint(once.Item2)));
+        }
+        shown.Line(Value.Show(@page.RenderBilevel(@options, Screening.OrderedDither)));
+        using var @stop = CancelToken.New();
+        @stop.Cancel();
+        shown.Line(Shown.Bool(@stop.IsCancelled()));
+        shown.Line(Shown.List(@page.Render((RenderOptions.Default with { Cancel = @stop })).Warnings(), v => Value.Show(v)));
+        using var @proof = SoftProof.New(Facade.SrgbProfile, ProofDisplay.Paper);
+        shown.Line(Shown.Option(@page.Render((RenderOptions.Default with { Scale = 0.25, Proof = @proof })).ToPng(), v => Shown.Bytes(v)));
+        using var @destination = IccDestination.New(Facade.SrgbProfile);
+        shown.Line(Value.Show(@page.Render((RenderOptions.Default with { Scale = 0.25, Destination = @destination })).Space()));
+        shown.Fails(() => { _ = SoftProof.New(new byte[] { 112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 32, 112, 114, 111, 102, 105, 108, 101 }, ProofDisplay.Relative); }, e => Value.Show(((ProofError)e)));
+        shown.Fails(() => { _ = IccDestination.New(new byte[] { 112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 32, 112, 114, 111, 102, 105, 108, 101 }); }, e => Value.Show(((DestinationError)e)));
+        using var @small = @doc.WithCacheLimits(CacheLimits.New(1000UL));
+        shown.Line(Shown.Option(@small.CacheLimits(), v => Value.Show(v)));
+        shown.Line(Shown.Real(RenderOptions.AtDpi(144.0).Scale));
+        using var @spots = Spots.New(2UL);
+        shown.Line(Shown.Uint(@spots.Count()));
+        shown.Fails(() => { _ = Spots.New(1000UL); }, e => Value.Show(((TooManySpots)e)));
+        shown.Line(Shown.Uint(@destination.Channels()));
+        shown.Line(Shown.Bytes(@destination.DataSpace()));
+        shown.Line(Shown.Bytes(@destination.Profile()));
+        shown.Line(Shown.Uint(@proof.Channels()));
+        shown.Line(Shown.Arm(169, (int)@proof.Display()));
+        foreach (var @one in new Bilevel[] { new Bilevel(1u, 2u, 3UL, new byte[] { 4, 0, 255 }, new RenderWarning[] { new RenderWarning.ApproximatedGroupBlend(), new RenderWarning.UnsupportedImage("t8\u00e9") }, new Stats(11UL, 12UL, 13UL, 14UL, 15UL, 16UL, 17UL, 18UL, 19UL, 20UL, 21UL, 22UL, 23UL, 24UL, 25UL, 26UL, 27UL, 28UL, 29UL, 30UL, 31UL, 32UL, 33UL, 34UL, 35UL, 36UL, 37UL, 38UL, 39UL, 40UL, 41UL, 42UL, (ObjRef?)null, 44UL, 45UL, 46UL, 47UL, 48UL, 49UL, 50UL, 51UL, 52UL, 53UL, 54UL, 55UL, 56UL, 57UL, 58UL, 59UL, 60UL, 61UL, 62UL, 63UL, 64UL, 65UL, 66UL, 67UL, 68UL, 69UL, 70UL, 71UL, 72UL, 73UL, 74UL, 75UL, 76UL, 77UL, 78UL, 79UL, 80UL, 81UL, 82UL, 83UL, 84UL, 85UL, 86UL, 87UL, 88UL, 89UL)), new Bilevel(90u, 91u, 92UL, new byte[] { 93, 0, 255 }, new RenderWarning[] { new RenderWarning.UnsupportedImage("t96\u00e9"), new RenderWarning.DamagedImage("t98\u00e9", "t99\u00e9") }, (Stats?)null) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Option(@one.ToPbm(), v => Shown.Bytes(v)));
+            shown.Line(Shown.Option(@one.ToPng(), v => Shown.Bytes(v)));
+        }
+        foreach (var @one in new Black[] { new Black(true, false), new Black(true, false) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Bool(@one.Forces(ContentClass.Paths)));
+            shown.Line(Shown.Bool(@one.IsNone()));
+        }
+        foreach (var @one in new Color[] { new Color((byte)1, (byte)2, (byte)3, (byte)4), new Color((byte)5, (byte)6, (byte)7, (byte)8) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Uint(@one.Luma()));
+            shown.Line(Shown.Uint(@one.Luminosity()));
+        }
+        shown.Line(Value.Show(Color.Rgb((byte)9, (byte)10, (byte)11)));
+        foreach (var @one in new ContentClass[] { ContentClass.Text, ContentClass.Paths, ContentClass.Clips, ContentClass.Images, ContentClass.Shadings })
+        {
+            shown.Line(Shown.Arm(114, (int)@one));
+        }
+        foreach (var @one in new Cull[] { new Cull(true, false, true, false, true), new Cull(false, true, false, true, false) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Bool(@one.Drops(ContentClass.Paths)));
+            shown.Line(Shown.Bool(@one.IsNone()));
+        }
+        foreach (var @one in new Parallelism[] { new Parallelism.Serial(), new Parallelism.Threads(1UL) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Uint(@one.Workers(2UL)));
+        }
+        foreach (var @one in new PixelFormatValue[] { new PixelFormatValue.Gray8(), new PixelFormatValue.GrayA8(), new PixelFormatValue.Rgb8(), new PixelFormatValue.Rgba8(), new PixelFormatValue.CmykA8(), new PixelFormatValue.LabA8(), new PixelFormatValue.Bgr8(), new PixelFormatValue.Bgra8(), new PixelFormatValue.Plates(@spots), new PixelFormatValue.Gray16(), new PixelFormatValue.GrayA16(), new PixelFormatValue.Rgb16(), new PixelFormatValue.Rgba16(), new PixelFormatValue.CmykA16(), new PixelFormatValue.LabA16(), new PixelFormatValue.Bgr16(), new PixelFormatValue.Bgra16(), new PixelFormatValue.Plates16(@spots) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Uint(@one.Components()));
+            shown.Line(Shown.Bool(@one.HasAlpha()));
+            shown.Line(Shown.Bool(@one.IsBlueFirst()));
+            shown.Line(Shown.Bool(@one.IsWide()));
+            shown.Line(Value.Show(@one.Narrow()));
+            shown.Line(Shown.Uint(@one.PixelBytes()));
+            shown.Line(Shown.Uint(@one.SampleBytes()));
+            shown.Line(Value.Show(@one.Wide()));
+        }
+        foreach (var @one in new PixelRegion[] { new PixelRegion(1u, 2u, 3u, 4u), new PixelRegion(5u, 6u, 7u, 8u) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Value.Show(@one.ClampedTo(9u, 10u)));
+            shown.Line(Shown.Bool(@one.IsEmpty()));
+        }
+        shown.Line(Value.Show(PixelRegion.New(11u, 12u, 13u, 14u)));
+        _ = Spots.Default();
+        shown.Line(Shown.Object(183));
+        shown.Line(Shown.Uint(Facade.MaxSpotPlates));
+    }
+
+    private static void RunBitmaps(Shown shown)
+    {
+        using var @doc = Shown.GivenOpen(Shown.File("testdata/annotations.pdf"));
+        using var @page = @doc.Page(0u)!;
+        using var @bitmap = @page.Render((RenderOptions.Default with { Scale = 0.25, Format = new PixelFormatValue.Rgb8() }));
+        shown.Line(Shown.OptionValue(@bitmap.ColourCount(100UL), v => Shown.Uint(v)));
+        shown.Line(Shown.Option(@bitmap.Greyness(GreyThresholds.Default), v => Value.Show(v)));
+        if (@bitmap.ToPng() is { } @png)
+        {
+            shown.Line(Shown.Bytes(@png));
+            shown.Line(Shown.Bytes(Bitmap.FromPng(@png).Data()));
+        }
+        shown.Line(Shown.Bytes(@bitmap.Scaled(20u, 30u)!.Data()));
+        shown.Line(Shown.Bytes(@bitmap.Subsampled(2u, 3u)!.Data()));
+        shown.Line(Shown.Bytes(@bitmap.Converted(new PixelFormatValue.Gray8(), false)!.Data()));
+        @bitmap.Invert();
+        shown.Line(Shown.Bytes(@bitmap.Data()));
+        @bitmap.Tint(Color.Rgb((byte)20, (byte)0, (byte)0), Color.Rgb((byte)250, (byte)240, (byte)200));
+        shown.Line(Shown.Bytes(@bitmap.Data()));
+        shown.Fails(() => { _ = Bitmap.FromPng(new byte[] { 112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 110, 101 }); }, e => Value.Show(((PngReadError)e)));
+        shown.Line(Value.Show(@page.Analysis((RenderOptions.Default with { Scale = 0.25 }))));
+        shown.Line(Shown.Option(@page.Greyness((RenderOptions.Default with { Scale = 0.25 }), GreyThresholds.Default), v => Value.Show(v)));
+        shown.Line(Shown.Uint(@bitmap.WidthValue()));
+        shown.Line(Shown.Uint(@bitmap.HeightValue()));
+        shown.Line(Value.Show(@bitmap.Format()));
+        shown.Line(Shown.Uint(@bitmap.StrideValue()));
+        shown.Line(Shown.List(@bitmap.Warnings(), v => Value.Show(v)));
+        shown.Line(Shown.Bool(@bitmap.Premultiplied()));
+        shown.Line(Shown.Option(@bitmap.Stats(), v => Value.Show(v)));
+        shown.Line(Value.Show(@bitmap.Space()));
+        shown.Line(Shown.Uint(@bitmap.Components()));
+        @bitmap.Gamma(0.75);
+        shown.Line("none");
+        @bitmap.Grayscale();
+        shown.Line("none");
+        @bitmap.InvertLuminance();
+        shown.Line("none");
+        shown.Line(Shown.OptionValue(@bitmap.IsMonochrome(), v => Shown.Bool(v)));
+        shown.Line(Shown.OptionValue(@bitmap.IsUnicolour(), v => Shown.Bool(v)));
+        shown.Line(Shown.Option(@bitmap.ToNetpbm(new NetpbmKind.Pgm()), v => Shown.Bytes(v)));
+        foreach (var @one in new ChunkType[] { new ChunkType(new byte[] { 1, 0, 255, 7 }), new ChunkType(new byte[] { 2, 0, 255, 7 }) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Bool(@one.IsCritical()));
+        }
+        foreach (var @one in new Overprint[] { new Overprint(true, false, true), new Overprint(false, true, false) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Bool(@one.Used()));
+        }
+    }
+
+    private static void RunSeparations(Shown shown)
+    {
+        using var @doc = Shown.GivenOpen(Shown.File("testdata/annotations.pdf"));
+        using var @page = @doc.Page(0u)!;
+        shown.Line(Shown.List(@page.SpotColorants(), v => Value.Show(v)));
+        shown.Line(Value.Show(@page.Separations(new SeparationOptions((RenderOptions.Default with { Scale = 0.25 }), new (byte[], PlateUse)[] { (new byte[] { 77, 97, 103, 101, 110, 116, 97 }, PlateUse.Composite) }))));
+        shown.Line(Shown.Uint(Facade.MaxPlateBytes));
+    }
+
+    private static void RunPageWalks(Shown shown)
+    {
+        using var @doc = Shown.GivenOpen(Shown.File("testdata/simple-text.pdf"));
+        @doc.RenderPages(new uint[] { 0u, 2u, 9u }, (RenderOptions.Default with { Scale = 0.1 }), (p0, p1) => { shown.Line(Shown.Uint(p0)); shown.Line(Shown.Option(p1, v => Shown.Object(101))); });
+        @doc.WalkPages(new uint[] { 1u, 0u, 7u }, new Parallelism.Serial(), (p0, p1) => { shown.Line(Shown.Uint(p0)); shown.Line(Shown.Option(p1, v => Shown.Object(34))); return 7UL; }, (p0, p1) => { shown.Line(Shown.Uint(p0)); shown.Line(Shown.Uint(p1)); });
+    }
+
+    private static void RunCounted(Shown shown)
+    {
+        using var @doc = Shown.GivenOpen(Shown.File("testdata/form-fields.pdf"));
+        {
+            var once = @doc.PageCountCounted();
+            shown.Line(Shown.Parts(Shown.Uint(once.Item1), Value.Show(once.Item2)));
+        }
+        var @paged = @doc.PageCounted(0u);
+        shown.Line(Value.Show(@paged.Item2));
+        shown.Line(Shown.Option(@paged.Item1!.Render((RenderOptions.Default with { Scale = 0.25, Stats = true })).Stats(), v => Value.Show(v)));
+        var @png = @doc.Page(0u)!.Render((RenderOptions.Default with { Scale = 0.25 })).ToPngCounted();
+        shown.Line(Shown.Option(@png.Item1, v => Shown.Bytes(v)));
+        shown.Line(Shown.Uint(@png.Item2.Work()));
+        using var @work = Work.New();
+        using var @cos = CosDocument.OpenCounted(Shown.File("testdata/form-fields.pdf"), @work);
+        shown.Line(Value.Show(@cos.GetCounted(new ObjRef(1u, (ushort)0), @work)));
+        shown.Line(Value.Show(@work.Stats()));
+        var @again = CosDocument.ReopenCounted(@cos, new byte[] {  }, @work);
+        shown.Line(Shown.OptionValue(@again.FullOpen, v => Shown.Arm(73, (int)v)));
+        using var @editor = Shown.GivenEdit(@doc);
+        @editor.CountWork();
+        shown.Line(Shown.Bytes(@editor.SaveCounted(WriteOptionsValue.Default, @work)));
+        if (@editor.Work() is { } @own)
+        {
+            shown.Line(Value.Show(@own.Stats()));
+        }
+        shown.Line(Shown.List(@editor.ViewCounted(@work).Revisions(), v => Value.Show(v)));
+        shown.Line(Shown.Option(@editor.StreamBytesCounted(new ObjRef(4u, (ushort)0), (Work?)null), v => Shown.Bytes(v)));
+        shown.Line(Value.Show(@work.Stats()));
+        shown.Line(Shown.Uint(@work.Stats().Work()));
+        shown.Tries(() => { var v = @cos.StreamDecodedCounted(new ObjRef(2u, (ushort)3), @work); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
+        shown.Tries(() => { var v = @cos.StreamImageInputCounted(new ObjRef(5u, (ushort)6), @work); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
     }
 }

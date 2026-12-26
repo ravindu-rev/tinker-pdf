@@ -123,6 +123,17 @@ impl Python<'_> {
             },
             What::Part(one, at) => format!("{}[{at}]", self.expr(one)),
             What::Held(one) => self.expr(one),
+            What::Function(args, answer) => {
+                let names: Vec<String> = (0..args.len()).map(|at| format!("p{at}")).collect();
+                let each = names.iter().zip(args).map(|(name, is)| {
+                    let letters = letters(is, self.plan);
+                    format!("shown.line(tinker_pdf.show_value({name}, \"{letters}\"))")
+                });
+                let mut parts: Vec<String> = each.collect();
+                let answer = answer.as_ref();
+                parts.push(answer.map_or("None".to_string(), |one| self.expr(one)));
+                format!("lambda {}: ({})[-1]", names.join(", "), parts.join(", "))
+            }
         }
     }
 }

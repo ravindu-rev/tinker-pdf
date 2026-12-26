@@ -161,4 +161,56 @@ const (
 	// is longer or deeper than this repository's reader walks. What it does
 	// not read would be gone from the new tree.
 	StatusTreeWriteErrorReadShort Status = C.TPDF_STATUS_TREE_WRITE_ERROR_READ_SHORT
+	// StatusContentTextError: `ContentTextError`: Why a content text makes no pages, and where in it
+	// (`crate::DocumentBuilder::add_content_text`).
+	StatusContentTextError Status = C.TPDF_STATUS_CONTENT_TEXT_ERROR
+	// StatusDestinationErrorProfile: `DestinationError::Profile`: `Profile::parse` refuses the bytes, for its reason.
+	StatusDestinationErrorProfile Status = C.TPDF_STATUS_DESTINATION_ERROR_PROFILE
+	// StatusDestinationErrorNoOutputDirection: `DestinationError::NoOutputDirection`: Nothing takes the connection space to the device: no `B2A*` table or
+	// `B2D*` tag, and no matrix or curve that inverts.
+	StatusDestinationErrorNoOutputDirection Status = C.TPDF_STATUS_DESTINATION_ERROR_NO_OUTPUT_DIRECTION
+	// StatusDestinationErrorDataSpace: `DestinationError::DataSpace`: A data space other than `GRAY`, `RGB ` and `CMYK`, by its signature:
+	// no layout holds its components.
+	StatusDestinationErrorDataSpace Status = C.TPDF_STATUS_DESTINATION_ERROR_DATA_SPACE
+	// StatusDestinationErrorClass: `DestinationError::Class`: A device link, an abstract or a named-colour profile, by its class,
+	// which has no device side to render to.
+	StatusDestinationErrorClass Status = C.TPDF_STATUS_DESTINATION_ERROR_CLASS
+	// StatusImagePagesError: `ImagePagesError`: Why `DocumentBuilder::add_image_pages` added no page.
+	StatusImagePagesError Status = C.TPDF_STATUS_IMAGE_PAGES_ERROR
+	// StatusPictureErrorUnknownFormat: `PictureError::UnknownFormat`: Its first bytes are those of no format there is a reader for.
+	StatusPictureErrorUnknownFormat Status = C.TPDF_STATUS_PICTURE_ERROR_UNKNOWN_FORMAT
+	// StatusPictureErrorNoPicture: `PictureError::NoPicture`: The file has no picture of that number.
+	StatusPictureErrorNoPicture Status = C.TPDF_STATUS_PICTURE_ERROR_NO_PICTURE
+	// StatusPictureErrorDamaged: `PictureError::Damaged`: The file ends before the picture does, or some of the picture does not
+	// read.
+	StatusPictureErrorDamaged Status = C.TPDF_STATUS_PICTURE_ERROR_DAMAGED
+	// StatusPictureErrorRefused: `PictureError::Refused`: The picture does not read, or is of a kind that no document holds.
+	StatusPictureErrorRefused Status = C.TPDF_STATUS_PICTURE_ERROR_REFUSED
+	// StatusPngReadErrorRefused: `PngReadError::Refused`: The decoder refused the file, and this is its own reason: a signature
+	// that is not PNG's, a header Table 11.1 does not permit, a critical
+	// chunk with a bad CRC or one this build does not know, no image data,
+	// or a raster past the sample budget.
+	StatusPngReadErrorRefused Status = C.TPDF_STATUS_PNG_READ_ERROR_REFUSED
+	// StatusPngReadErrorIncomplete: `PngReadError::Incomplete`: The raster ended before the height its header declares, so the rows
+	// that never arrived would be zeroes rather than pixels.
+	StatusPngReadErrorIncomplete Status = C.TPDF_STATUS_PNG_READ_ERROR_INCOMPLETE
+	// StatusProofErrorProfile: `ProofError::Profile`: `Profile::parse` refuses the bytes, for its reason.
+	StatusProofErrorProfile Status = C.TPDF_STATUS_PROOF_ERROR_PROFILE
+	// StatusProofErrorNoOutputDirection: `ProofError::NoOutputDirection`: Nothing takes the connection space to the device: no `B2A*` table or
+	// `B2D*` tag, and no matrix or curve that inverts — an input profile
+	// carrying `A2B*` tables alone, or a matrix with no inverse.
+	StatusProofErrorNoOutputDirection Status = C.TPDF_STATUS_PROOF_ERROR_NO_OUTPUT_DIRECTION
+	// StatusProofErrorNoInputDirection: `ProofError::NoInputDirection`: Nothing takes the device to the display: no `A2B*` table of the data
+	// space's channels, and no matrix/TRC or grey model.
+	StatusProofErrorNoInputDirection Status = C.TPDF_STATUS_PROOF_ERROR_NO_INPUT_DIRECTION
+	// StatusProofErrorDataSpace: `ProofError::DataSpace`: A data space other than `GRAY`, `RGB ` and `CMYK`, by its signature:
+	// no canvas holds its components.
+	StatusProofErrorDataSpace Status = C.TPDF_STATUS_PROOF_ERROR_DATA_SPACE
+	// StatusProofErrorClass: `ProofError::Class`: A device link, an abstract or a named-colour profile, by its class,
+	// which has no device side to proof.
+	StatusProofErrorClass Status = C.TPDF_STATUS_PROOF_ERROR_CLASS
+	// StatusTooManySpots: `TooManySpots`: A plates canvas asked for with more spot channels than
+	// `MAX_SPOT_PLATES`: refused by name rather than clamped, because which
+	// spots to keep is the caller's plan and not this crate's to choose.
+	StatusTooManySpots Status = C.TPDF_STATUS_TOO_MANY_SPOTS
 )

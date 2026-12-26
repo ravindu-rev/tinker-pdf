@@ -8881,6 +8881,26 @@ impl DocumentBuilder {
         true
     }
 
+    /// [`DocumentBuilder::add_device_n_color_space`] with the names its
+    /// [`DeviceNAttributes::colorants`] would hold beside it, none of them for
+    /// a space without attributes: for a caller that has them as a list of its
+    /// own, as every language over the C ABI does
+    /// (`docs/design/bindings-write.md`, *Values a host builds*).
+    pub fn add_device_n_color_space_with(
+        &mut self,
+        resource: &[u8],
+        colorants: &[&[u8]],
+        alternate: DeviceSpace,
+        tint: &Function,
+        separations: &[&[u8]],
+    ) -> bool {
+        let attributes = DeviceNAttributes {
+            colorants: separations,
+        };
+        let attributes = (!separations.is_empty()).then_some(&attributes);
+        self.add_device_n_color_space(resource, colorants, alternate, tint, attributes)
+    }
+
     /// Puts a `/Separation` or `/DeviceN` space into `/ColorSpace` under
     /// `resource`, with how many tints it takes.
     fn register_tint_space(&mut self, resource: &[u8], space: ObjRef, components: usize) {
@@ -15928,6 +15948,39 @@ mod tint_tests {
         let separation = separation.as_array().expect("a separation array");
         assert_eq!(name(&doc, &separation[0]), b"Separation");
         assert_eq!(name(&doc, &separation[1]), b"Spot A");
+    }
+
+    /// The separations named beside a space are its attributes, and none of
+    /// them is a space without any.
+    #[test]
+    fn separations_beside_a_device_n_space_are_its_attributes() {
+        let colorants: [&[u8]; 2] = [b"Spot A", b"Spot B"];
+        let file = |separations: &[&[u8]], beside: bool| {
+            let mut builder = DocumentBuilder::new();
+            let ramp = ramp([1.0, 0.0, 0.0]);
+            assert!(builder.add_separation_color_space(b"SA", b"Spot A", DeviceSpace::Rgb, &ramp));
+            let (rgb, tint) = (DeviceSpace::Rgb, two_inks());
+            let own = DeviceNAttributes {
+                colorants: separations,
+            };
+            let own = (!separations.is_empty()).then_some(&own);
+            let added = if beside {
+                builder.add_device_n_color_space_with(b"CS1", &colorants, rgb, &tint, separations)
+            } else {
+                builder.add_device_n_color_space(b"CS1", &colorants, rgb, &tint, own)
+            };
+            builder.add_page(20.0, 20.0, |_| {});
+            (added, builder.finish())
+        };
+        for (separations, is_one) in [
+            (&[b"SA".as_slice()][..], true),
+            (&[], true),
+            (&[b"nothing registered"], false),
+        ] {
+            let beside = file(separations, true);
+            assert!(beside == file(separations, false), "{separations:?}");
+            assert_eq!(beside.0, is_one, "{separations:?}");
+        }
     }
 
     /// Everything a tint space can be wrong about is refused, and a refusal

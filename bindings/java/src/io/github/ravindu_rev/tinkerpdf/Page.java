@@ -102,4 +102,92 @@ public final class Page extends Live {
             return out.get(Native.DOUBLE, 0);
         }
     }
+
+    /**
+     * The size in pixels of the bitmap <code>Page::render</code> produces for these
+     * options, **ignoring <code>options.region</code>**: the whole page, at this scale.
+     */
+    public Tuple2<Long, Long> pixelSize(RenderOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRendering.tpdf_page_pixel_size, call.lend(this), call.value(options::write), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(r.unsigned(), r.unsigned())));
+        }
+    }
+
+    /** Renders the page to a bitmap. */
+    public Bitmap render(RenderOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRendering.tpdf_page_render_value, call.lend(this), call.value(options::write), out);
+            return Bitmap.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * **The page rendered to one bit a pixel**, screened as <code>screening</code>
+     * says (<code>docs/design/output-pixel-models.md</code>, "1-bit monochrome").
+     */
+    public Bilevel renderBilevel(RenderOptions options, Screening screening) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRendering.tpdf_page_render_bilevel, call.lend(this), call.value(options::write), screening.ordinal(), out);
+            return call.take(out, Bilevel::read);
+        }
+    }
+
+    /**
+     * What this page draws, read from its drawing without rendering it
+     * (<code>docs/design/page-analysis.md</code>): the bounding box of its marks,
+     * whether it uses transparency and which of its paints overprint.
+     */
+    public PageAnalysis analysis(RenderOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeBitmaps.tpdf_page_analysis, call.lend(this), call.value(options::write), out);
+            return call.take(out, PageAnalysis::read);
+        }
+    }
+
+    /**
+     * Whether this page needs colour: <code>Page::render</code> at <code>options</code> — the
+     * caller's scale, since pixels decide — read by <code>Bitmap::greyness</code>.
+     * What a render decides, the test inherits: a hidden layer's colour is
+     * not drawn and a colour an opaque grey paints over is not seen.
+     */
+    public Greyness greyness(RenderOptions options, GreyThresholds thresholds) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeBitmaps.tpdf_page_greyness, call.lend(this), call.value(options::write), call.value(thresholds::write), out);
+            return call.takeOptional(out, Greyness::read);
+        }
+    }
+
+    /**
+     * The page's separations: an image of ink for each colorant
+     * (<code>docs/design/overprint-separations.md</code>, "Plates handed out") — the
+     * four process plates of a CMYK device, cyan, magenta, yellow and
+     * black, then a plate for each spot colorant the page's inventory names
+     * (<code>crate::Page::spot_colorants</code>), in its order.
+     */
+    public Separations separations(SeparationOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSeparations.tpdf_page_separations, call.lend(this), call.value(options::write), out);
+            return call.take(out, Separations::read);
+        }
+    }
+
+    /**
+     * The spot colorants this page's resources name (8.6.6.4, 8.6.6.5),
+     * each once, in the order its scopes first name them: the plan a
+     * separations render lays its spot plates out in.
+     */
+    public java.util.List<SpotColorant> spotColorants() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSeparations.tpdf_page_spot_colorants, call.lend(this), out);
+            return call.take(out, r -> r.list(SpotColorant::read));
+        }
+    }
 }

@@ -7,10 +7,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::emit::c::declared;
+use super::emit::c::{declared, function as c_function};
 use super::hand::Hand;
 use super::instances::instantiated;
 use super::ledger::Ledger;
+use super::reach;
 use super::read::{self, Form, Kind, Receiver, Surface};
 use super::spec::Spec;
 use super::types::{Name, Ty};
@@ -40,6 +41,8 @@ pub enum Is {
     Result(Box<Is>, Box<Is>),
     /// A type of the facade, by its path.
     Type(String),
+    /// A function of the host's: what it is called with, and what it answers.
+    Function(Vec<Is>, Box<Is>),
 }
 
 /// A type that crosses.
@@ -256,12 +259,20 @@ pub struct Call {
     /// The arguments written with another's, and that object, by their
     /// places.
     pub tables: Vec<(usize, usize)>,
+    /// Whether it calls a function of the host's on its workers, and not only
+    /// on the thread it is called on.
+    pub on_workers: bool,
     /// The surfaces that have another call by its name, by hand.
     pub taken: BTreeSet<Side>,
     pub doc: Vec<String>,
 }
 
 impl Call {
+    /// Whether it takes a function of the host's.
+    pub fn calls_back(&self) -> bool {
+        self.args.iter().any(|arg| arg.taken == Taken::Called)
+    }
+
     /// What a surface calls it, in snake case.
     pub fn on(&self, surface: Side) -> String {
         if self.taken.contains(&surface) {
@@ -296,6 +307,9 @@ pub enum Taken {
     Held,
     /// One it uses up, or a clone of it where there is one.
     Spent,
+    /// A function of the host's, which it calls before it answers. The type
+    /// made is its answer's.
+    Called,
 }
 
 #[derive(Clone, Debug)]
@@ -610,6 +624,18 @@ pub fn plan(
     for (call, taken) in calls.zip(taken) {
         call.taken = taken;
     }
+    // Two calls of the facade may be one name to C, `Picture::shown` and
+    // `picture_shown`: what stands in no type is `_value` after its own.
+    let calls = || plan.areas.iter().flat_map(|area| &area.calls);
+    let methods = calls().filter(|call| call.owner.is_some());
+    let methods: BTreeSet<String> = methods.map(|call| c_function(call, &plan)).collect();
+    let twice =
+        calls().filter(|call| call.owner.is_none() && methods.contains(&c_function(call, &plan)));
+    let twice: BTreeSet<String> = twice.map(|call| call.path.clone()).collect();
+    let calls = plan.areas.iter_mut().flat_map(|area| &mut area.calls);
+    for call in calls.filter(|call| twice.contains(&call.path)) {
+        call.taken.insert(Side::C);
+    }
     let own = plan.areas.iter().flat_map(|area| declared(area, &plan));
     let own: BTreeSet<String> = own.map(|function| function.name).collect();
     plan.exports = hand.exports().chain(own).collect();
@@ -625,6 +651,10 @@ fn objects_in<'a>(
     match is {
         Is::Option(of) | Is::List(of) => objects_in(of, types),
         Is::Tuple(all) => Box::new(all.iter().flat_map(|of| objects_in(of, types))),
+        Is::Function(all, answer) => {
+            let each = all.iter().flat_map(|of| objects_in(of, types));
+            Box::new(each.chain(objects_in(answer, types)))
+        }
         Is::Result(right, wrong) => {
             Box::new(objects_in(right, types).chain(objects_in(wrong, types)))
         }
@@ -687,7 +717,12 @@ impl Type {
 
     /// The type as Rust code outside the facade names it.
     pub fn rust(&self) -> String {
-        let borrows = if self.borrows { "<'_>" } else { "" };
+        // A handle outlives whatever it was made of.
+        let borrows = match (self.borrows, self.is_object()) {
+            (true, true) => "<'static>",
+            (true, false) => "<'_>",
+            (false, _) => "",
+        };
         let is = if self.hold == Hold::Dyn { "dyn " } else { "" };
         format!("{is}tinker_pdf::{}{}{borrows}", self.base, self.generics)
     }
@@ -766,6 +801,7 @@ fn made_call(ty: &Type, name: &str, receiver: Receiver, answer: Is) -> Call {
         spells: false,
         names: None,
         tables: Vec::new(),
+        on_workers: false,
         taken: BTreeSet::new(),
         doc: Vec::new(),
     }
@@ -778,6 +814,38 @@ fn fields_of(kind: &Kind) -> Vec<&read::Field> {
         Kind::Enum(arms) => arms.iter().flat_map(|arm| &arm.fields).collect(),
         Kind::Alias(_) | Kind::Trait => Vec::new(),
     }
+}
+
+/// The function a type is that a call takes: what it is called with, what it
+/// answers, and what is written for one, `{}` where it stands.
+fn function(ty: &Ty) -> Option<(&[Ty], &Ty, &'static str)> {
+    let (bounds, lend) = match ty {
+        Ty::Ref { mutable: true, to } => (&**to, "&mut {}"),
+        Ty::Ref { mutable: false, to } => (&**to, "&{}"),
+        own => (own, "{}"),
+    };
+    let Ty::Bounds { all, .. } = bounds else {
+        return None;
+    };
+    all.iter().find_map(|bound| match bound {
+        Ty::Call { args, answer } => Some((&args[..], &**answer, lend)),
+        _ => None,
+    })
+}
+
+/// Whether a type is a function several threads may call at once.
+fn is_shared(ty: &Ty) -> bool {
+    let bounds = match ty {
+        Ty::Ref { to, .. } => &**to,
+        own => own,
+    };
+    let Ty::Bounds { all, .. } = bounds else {
+        return false;
+    };
+    function(ty).is_some()
+        && all
+            .iter()
+            .any(|bound| matches!(bound.std(), Some(("Sync", _))))
 }
 
 /// Whether a type is text the facade has for ever, or text that may be left
@@ -896,6 +964,12 @@ impl Planner<'_> {
         let has = |name: &str| ty.traits.contains(name);
         if !ty.parameters.is_empty() {
             return Err(format!("it is generic over {}", ty.parameters.join(", ")));
+        }
+        let name = self.name(&ty.path);
+        if let Some(language) = reach::of(&name) {
+            return Err(format!(
+                "every file of {language} has a `{name}` of its own: the spec's `name` gives it another"
+            ));
         }
         let numbers = ledger.of(&ty.path);
         let number = numbers.number;
@@ -1173,12 +1247,11 @@ impl Planner<'_> {
             .as_ref()
             .and_then(|owner| self.surface.types.get(owner));
         Ok(match owner {
-            Some(ty) => format!(
-                "tinker_pdf::{}{}::{}{own}",
-                ty.base,
-                of(&ty.args)?,
-                call.name
-            ),
+            // One of several of a generic call has a name of its own.
+            Some(ty) => {
+                let name = call.base.rsplit("::").next().unwrap_or(&call.name);
+                format!("tinker_pdf::{}{}::{name}{own}", ty.base, of(&ty.args)?)
+            }
             None => format!("tinker_pdf::{}{own}", call.base),
         })
     }
@@ -1335,6 +1408,19 @@ impl Planner<'_> {
             make,
             lend: lend.to_string(),
         };
+        if let Some((args, answer, lend)) = function(ty) {
+            let each: Result<Vec<Is>, String> = args.iter().map(|ty| self.is(ty)).collect();
+            let answers = self.is(answer)?;
+            let make = match answers {
+                Is::Nothing => "()".to_string(),
+                _ => self.own(answer)?.0,
+            };
+            if args.iter().any(|ty| names(ty, &self.naming)) {
+                return Err(format!("no table says the names `{ty}` is called with"));
+            }
+            let is = Is::Function(each?, Box::new(answers));
+            return Ok(arg(is, Taken::Called, make, lend));
+        }
         let object = |ty: &Type| (Is::Type(ty.path.clone()), ty.held());
         // What may be left out, and what is there of it.
         let (inner, optional) = match ty.std() {
@@ -1359,7 +1445,11 @@ impl Planner<'_> {
                     // What is shared is lent out of the share, which Rust does
                     // by itself but inside an option.
                     let is_inside = own.hold != Hold::Own && !is_share && optional;
-                    let lend = if is_inside { "{}.map(|own| &**own)" } else { "{}" };
+                    let lend = if is_inside {
+                        "{}.map(|own| &**own)"
+                    } else {
+                        "{}"
+                    };
                     return Ok(arg(whole(is), taken, make, lend));
                 }
                 if *mutable {
@@ -1511,6 +1601,7 @@ impl Planner<'_> {
             spells: matches!(inner, Ty::Path { name: Name::Facade(path), .. } if path == "Name"),
             names: holder.filter(|_| has_names),
             tables,
+            on_workers: call.args.iter().any(|(_, ty)| is_shared(ty)),
             taken: BTreeSet::new(),
             doc: call.doc.clone(),
         })
@@ -1556,7 +1647,14 @@ impl Planner<'_> {
                     if lend == "{}" {
                         return Ok((format!("Vec<{make}>"), "&{}".to_string()));
                     }
-                    let each = lend.replace("{}", "one");
+                    // Each is lent already, a list as the slice it is.
+                    let is_list =
+                        matches!(&**of, Ty::Ref { to, .. } if matches!(&**to, Ty::Slice(_)));
+                    let each = match lend.as_str() {
+                        "&{}" if is_list => "one.as_slice()".to_string(),
+                        "&{}" => "one".to_string(),
+                        lend => lend.replace("{}", "one"),
+                    };
                     let all = format!("&{{}}.iter().map(|one| {each}).collect::<Vec<_>>()");
                     Ok((format!("Vec<{make}>"), all))
                 }

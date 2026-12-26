@@ -2,7 +2,12 @@
 
 package io.github.ravindu_rev.tinkerpdf;
 
-/** The C functions of the area {@code carried}. */
-final class NativeCarried {
-    private NativeCarried() {}
+/** A length a resolution is counted over. */
+public enum LengthUnit {
+    /** An inch. */
+    INCH,
+    /** A centimetre. */
+    CENTIMETRE,
+    /** A metre. */
+    METRE;
 }

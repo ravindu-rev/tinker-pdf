@@ -3385,8 +3385,7 @@ Nothing reads the tally but the door that hands it back, so a counted render's
 pixels and warnings are the uncounted one's; and an uncounted render carries
 no tally at all, so it pays one untaken branch a counting site, and the
 renderer's two additions a glyph, which it makes either way. The design is in
-[performance](../design/performance.md); the C ABI and the bindings do not
-carry the stats ([bindings](bindings.md)).
+[performance](../design/performance.md).
 
 **Page walks.** `Document::render_pages(pages, &options, each)` renders each
 of `pages` as `options` asks and hands `each` the page's index and its bitmap,

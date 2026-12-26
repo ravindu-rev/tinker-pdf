@@ -433,6 +433,85 @@ pub fn node(value: &Bound<'_, PyAny>, letters: &str, name: &str) -> PyResult<Nod
     })
 }
 
+/// A function of the host's, held while the call it is handed to runs.
+///
+/// It is called under the interpreter's lock, on whatever thread the engine
+/// asks from. The first it raises is kept, it is not called again, and the
+/// call raises that when it is over.
+pub struct Host {
+    own: Py<PyAny>,
+    name: &'static str,
+    /// What it is called with and what it answers, in letters.
+    args: &'static str,
+    answer: &'static str,
+    raised: Mutex<Option<PyErr>>,
+}
+
+/// The function of the argument `name`.
+#[allow(dead_code)] // For the calls that take one.
+pub fn host(
+    own: &Bound<'_, PyAny>,
+    name: &'static str,
+    args: &'static str,
+    answer: &'static str,
+) -> PyResult<Host> {
+    if !own.is_callable() {
+        let found = own.get_type().name()?;
+        let why = format!("{name}: a function belongs here, not a {found}");
+        return Err(PyTypeError::new_err(why));
+    }
+    Ok(Host {
+        own: own.clone().unbind(),
+        name,
+        args,
+        answer,
+        raised: Mutex::new(None),
+    })
+}
+
+#[allow(dead_code)]
+impl Host {
+    fn raised(&self) -> std::sync::MutexGuard<'_, Option<PyErr>> {
+        let raised = self.raised.lock();
+        raised.unwrap_or_else(|raised| raised.into_inner())
+    }
+
+    /// What it answers when it is called with `args`, and a `T`'s default where
+    /// it raises.
+    pub fn ask<T>(&self, args: impl FnOnce(&Cx) -> Vec<Node>) -> T
+    where
+        T: Default + for<'a> Make<'a>,
+    {
+        if self.raised().is_some() {
+            return T::default();
+        }
+        Python::attach(|py| {
+            let cx = Cx::new();
+            let run = || -> PyResult<T> {
+                let args = object(py, Node::List(args(&cx)), self.args)?;
+                let answer = self.own.bind(py).call1(args.bind(py).cast::<PyTuple>()?)?;
+                // What a function answers that nothing is asked of is left.
+                let answer = if self.answer == "n" {
+                    Node::Nothing
+                } else {
+                    node(&answer, self.answer, self.name)?
+                };
+                made(&answer, self.name, &cx)
+            };
+            run().unwrap_or_else(|error| {
+                self.raised().get_or_insert(error);
+                T::default()
+            })
+        })
+    }
+
+    /// Raises what it raised, once the call is over.
+    pub fn done(self) -> PyResult<()> {
+        let raised = self.raised().take();
+        raised.map_or(Ok(()), Err)
+    }
+}
+
 /// The live object a class holds, for a call that reads it.
 pub fn lent<'a, H: Holds>(held: &'a H, name: &str) -> PyResult<&'a H::Of> {
     held.lend(name).map_err(spent_already)

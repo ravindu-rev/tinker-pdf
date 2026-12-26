@@ -7,11 +7,12 @@
 #![allow(dead_code)]
 
 use std::cell::RefCell;
-use std::ffi::{c_char, c_int, CStr};
+use std::ffi::{c_char, c_int, c_void, CStr};
 use std::ptr;
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use tinker_pdf_values::{Cx, Holds, Make, Node, Spent, Take};
+use tinker_pdf_values::{Cx, Holds, Make, Mistake, Node, Spent, Take};
 
 use crate::projected::status_of;
 use crate::{hand_over_string, set_error, TpdfBuffer, TpdfStatus, TpdfValue};
@@ -120,6 +121,77 @@ pub(crate) fn arm_of(one: impl Take, cx: &Cx) -> c_int {
     match one.take(cx) {
         Node::Arm { arm, .. } => c_int::from(arm),
         _ => -1,
+    }
+}
+
+/// A function of the host's, for the call it is handed to
+/// (`docs/design/bindings-write.md`, *Closures*).
+///
+/// It is called with `ctx` and with a list of what it is called with, which is
+/// the engine's and lasts for that call; a live object is taken out of the list
+/// by its place, `tpdf_<type>_take`. It hands back a value the engine takes, or
+/// null for nothing. No unwind may leave it.
+type HostFunction = extern "C" fn(*mut c_void, *const TpdfValue) -> *mut TpdfValue;
+
+/// One, held while the call it is handed to runs.
+pub(crate) struct Host {
+    call: HostFunction,
+    ctx: *mut c_void,
+    name: &'static str,
+    /// What was wrong with an answer of its, the first time one was.
+    wrong: Mutex<Option<Mistake>>,
+}
+
+// SAFETY: a call that asks a function from its workers says so, and the host
+// that hands one over promises it may be.
+unsafe impl Send for Host {}
+unsafe impl Sync for Host {}
+
+/// The function of the argument `name`.
+pub(crate) fn host(
+    call: Option<HostFunction>,
+    ctx: *mut c_void,
+    name: &'static str,
+) -> Result<Host, TpdfStatus> {
+    let call = there(call, name)?;
+    Ok(Host {
+        call,
+        ctx,
+        name,
+        wrong: Mutex::new(None),
+    })
+}
+
+impl Host {
+    /// What it answers when it is called with `args`, and a `T`'s default where
+    /// that is none.
+    pub(crate) fn ask<T>(&self, args: impl FnOnce(&Cx) -> Vec<Node>) -> T
+    where
+        T: Default + for<'a> Make<'a>,
+    {
+        let cx = Cx::new();
+        let args = TpdfValue(Node::List(args(&cx)));
+        let answer = (self.call)(self.ctx, &args);
+        let answer = if answer.is_null() {
+            Node::Nothing
+        } else {
+            // SAFETY: a function hands back a value of the engine's, once.
+            unsafe { Box::from_raw(answer) }.0
+        };
+        T::make(&answer, &cx).unwrap_or_else(|mistake| {
+            let mut wrong = self.wrong.lock().unwrap_or_else(PoisonError::into_inner);
+            wrong.get_or_insert(mistake);
+            T::default()
+        })
+    }
+
+    /// Whether every answer was what is asked for, once the call is over.
+    pub(crate) fn done(self) -> Result<(), TpdfStatus> {
+        let wrong = self.wrong.into_inner();
+        match wrong.unwrap_or_else(PoisonError::into_inner) {
+            Some(mistake) => Err(bad(&mistake.inside(self.name).to_string())),
+            None => Ok(()),
+        }
     }
 }
 

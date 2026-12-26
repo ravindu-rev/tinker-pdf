@@ -38,7 +38,7 @@ pub fn write(plan: &Plan, scripts: &[Script<'_>]) -> String {
         own.out.line(line);
     }
     for script in scripts {
-        let name = pascal(&function(&script.name));
+        let name = method(&script.name);
         own.out
             .line(&format!("        (\"{}\", {name}),", script.name));
     }
@@ -101,7 +101,11 @@ impl CSharp<'_> {
                     return format!("{}.Default", type_of(ty));
                 }
                 let all = set.iter().map(|(field, one)| {
-                    format!("{} = {}", member(&field.name, &type_of(ty)), self.expr(one))
+                    format!(
+                        "{} = {}",
+                        member(&field.name, &[type_of(ty)]),
+                        self.expr(one)
+                    )
                 });
                 let all: Vec<String> = all.collect();
                 format!("({}.Default with {{ {} }})", type_of(ty), all.join(", "))
@@ -139,7 +143,7 @@ impl CSharp<'_> {
                 debug_assert!(on.is_some() || call.receiver == Receiver::None);
                 format!(
                     "{before}.{}({})",
-                    member(&call.on(Side::DotNet), &within),
+                    member(&call.on(Side::DotNet), &[within]),
                     args.join(", ")
                 )
             }
@@ -148,7 +152,7 @@ impl CSharp<'_> {
                     Is::Type(path) => type_of(self.plan.of(path)),
                     _ => String::new(),
                 };
-                format!("{}.{}", self.expr(one), member(&field.name, &within))
+                format!("{}.{}", self.expr(one), member(&field.name, &[within]))
             }
             What::Part(one, at) => match &one.is {
                 Is::Tuple(_) => format!("{}.Item{}", self.expr(one), at + 1),
@@ -160,6 +164,19 @@ impl CSharp<'_> {
                 }
                 _ => format!("{}!", self.expr(one)),
             },
+            What::Function(args, answer) => {
+                let each = args.iter().enumerate();
+                let names: Vec<String> = (0..args.len()).map(|at| format!("p{at}")).collect();
+                let mut lines: Vec<String> = each
+                    .map(|(at, is)| format!("shown.Line({});", self.text(is, &names[at])))
+                    .collect();
+                lines.extend(
+                    answer
+                        .iter()
+                        .map(|one| format!("return {};", self.expr(one))),
+                );
+                format!("({}) => {{ {} }}", names.join(", "), lines.join(" "))
+            }
         }
     }
 
@@ -200,6 +217,7 @@ impl CSharp<'_> {
                     _ => format!("Value.Show({one})"),
                 }
             }
+            Is::Function(..) => String::new(),
         }
     }
 
@@ -230,11 +248,17 @@ fn word(name: &str) -> String {
     format!("@{name}")
 }
 
+/// What a script's method is called, which no type is: C# has the two in one
+/// place.
+fn method(script: &str) -> String {
+    format!("Run{}", pascal(&function(script)))
+}
+
 impl Speaks for CSharp<'_> {
     fn begin(&mut self, script: &Script<'_>) {
         self.depth = 1;
         self.out.line("");
-        let name = pascal(&function(&script.name));
+        let name = method(&script.name);
         self.line(&format!("private static void {name}(Shown shown)"));
         self.line("{");
         self.depth = 2;
@@ -260,6 +284,16 @@ impl Speaks for CSharp<'_> {
         if let Some(number) = object(expr, self.plan) {
             self.run(expr);
             self.line(&format!("shown.Line(Shown.Object({number}));"));
+            return;
+        }
+        // What a call answers is asked for once, however often its text names
+        // it.
+        if matches!((&expr.is, &expr.what), (Is::Tuple(_), What::Call(..))) {
+            self.line("{");
+            self.line(&format!("    var once = {};", self.expr(expr)));
+            let text = self.text(&expr.is, "once");
+            self.line(&format!("    shown.Line({text});"));
+            self.line("}");
             return;
         }
         let text = self.text(&expr.is, &self.expr(expr));

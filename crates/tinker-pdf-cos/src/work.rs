@@ -1089,6 +1089,7 @@ impl Work {
     }
 
     /// Adds `n` steps of one kind, saturating.
+    #[doc(hidden)]
     pub fn add(&self, counter: Counter, n: u64) {
         if let Ok(mut tally) = self.counts.lock() {
             let slot = tally.stats.slot(counter);
@@ -1099,6 +1100,7 @@ impl Work {
     /// Counts one run of `stream`'s filter chain that returned `bytes`
     /// bytes: the run, the bytes, and the stream's own runs, the largest of
     /// which is [`Stats::most_decodes_of_one_stream`].
+    #[doc(hidden)]
     pub fn decoded(&self, stream: ObjRef, bytes: usize) {
         if let Ok(mut tally) = self.counts.lock() {
             let runs = tally.runs.entry(stream).or_insert(0);
@@ -1124,6 +1126,7 @@ impl Work {
     /// Records what a PNG write held: `image_scratch` bytes of buffers sized
     /// from the image and `peak` bytes in all, each kept where it is the
     /// larger ([`Stats::png_image_scratch`], [`Stats::png_peak`]).
+    #[doc(hidden)]
     pub fn png_held(&self, image_scratch: u64, peak: u64) {
         if let Ok(mut tally) = self.counts.lock() {
             let stats = &mut tally.stats;
@@ -1134,6 +1137,7 @@ impl Work {
 
     /// Records what a JPEG decode held beside its image, kept where it is the
     /// larger ([`Stats::jpeg_held`]).
+    #[doc(hidden)]
     pub fn jpeg_held(&self, bytes: u64) {
         if let Ok(mut tally) = self.counts.lock() {
             let stats = &mut tally.stats;
@@ -1143,6 +1147,7 @@ impl Work {
 
     /// Adds the samples a JPEG decode's inverse transforms output
     /// ([`Stats::jpeg_samples_transformed`]), saturating.
+    #[doc(hidden)]
     pub fn jpeg_transformed(&self, samples: u64) {
         if let Ok(mut tally) = self.counts.lock() {
             let stats = &mut tally.stats;
@@ -1152,6 +1157,7 @@ impl Work {
 
     /// Records the bytes the document's cache held at a lookup, kept where it
     /// is the larger ([`Stats::cache_bytes_held`]).
+    #[doc(hidden)]
     pub fn cache_held(&self, bytes: u64) {
         if let Ok(mut tally) = self.counts.lock() {
             let stats = &mut tally.stats;
@@ -1164,6 +1170,7 @@ impl Work {
     /// levels it dropped ([`Stats::jpx_levels_synthesised`],
     /// [`Stats::jpx_code_blocks_decoded`], [`Stats::jpx_levels_discarded`]),
     /// each saturating.
+    #[doc(hidden)]
     pub fn jpx_decoded(&self, levels_synthesised: u64, code_blocks: u64, levels_discarded: u64) {
         if let Ok(mut tally) = self.counts.lock() {
             let stats = &mut tally.stats;

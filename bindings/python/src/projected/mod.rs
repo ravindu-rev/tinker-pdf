@@ -3,13 +3,22 @@
 use pyo3::prelude::*;
 
 pub mod basics;
+pub mod bitmaps;
+pub mod colour_spaces;
+pub mod counted;
 pub mod documents;
 pub mod font_seam;
+pub mod graphics_state;
+pub mod images;
 pub mod model;
 pub mod object_edits;
 pub mod objects;
+pub mod page_walks;
+pub mod rendering;
 pub mod scripts;
+pub mod separations;
 pub mod sources;
+pub mod tints;
 pub mod warnings;
 
 /// Puts what each area has in the module.
@@ -22,5 +31,14 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     sources::register(module)?;
     font_seam::register(module)?;
     scripts::register(module)?;
+    graphics_state::register(module)?;
+    colour_spaces::register(module)?;
+    tints::register(module)?;
+    images::register(module)?;
+    rendering::register(module)?;
+    bitmaps::register(module)?;
+    separations::register(module)?;
+    page_walks::register(module)?;
+    counted::register(module)?;
     Ok(())
 }

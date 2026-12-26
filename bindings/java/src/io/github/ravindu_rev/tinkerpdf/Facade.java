@@ -18,6 +18,36 @@ public final class Facade {
      */
     public static final long MAX_DESCRIBED_FACES = Integer.toUnsignedLong(Native.callInt(NativeFontSeam.tpdf_max_described_faces));
 
+    /**
+     * How far along its tangent the control points of a quarter of a circle
+     * stand, for a radius of one: <code>4 / 3 × (√2 − 1)</code>.
+     */
+    public static final double QUARTER_ARC = (double) Native.call(NativeGraphicsState.tpdf_quarter_arc);
+
+    /**
+     * The most spot channels a <code>PixelFormat::Plates</code> canvas carries beside its
+     * four process channels: sixty-eight colour channels and an alpha, sixty-nine
+     * bytes a pixel.
+     */
+    public static final long MAX_SPOT_PLATES = Native.callLong(NativeRendering.tpdf_max_spot_plates);
+
+    /**
+     * The engine's own sRGB ICC profile (<code>docs/design/icc.md</code>, "A first-party
+     * sRGB profile (RC-19)"): <code>tinker_pdf_color::icc::SRGB_PROFILE</code>, on the
+     * facade (ruling 11).
+     */
+    public static final byte[] SRGB_PROFILE = Crossing.lent(NativeRendering.tpdf_srgb_profile);
+
+    /**
+     * The most bytes of plates one render holds at once
+     * (<code>docs/design/overprint-separations.md</code>, "The cap, and what it costs"):
+     * every <code>PixelFormat::Plates</code> buffer live together — the page's, each open
+     * transparency group's and a tiling cell's — each counted at the size it has
+     * on a render of the whole page, so a tile takes every decision the page
+     * under it takes (ruling 5).
+     */
+    public static final long MAX_PLATE_BYTES = Native.callLong(NativeSeparations.tpdf_max_plate_bytes);
+
     /** Describes this build. */
     public static BuildInfo buildInfo() {
         try (Crossing call = new Crossing()) {
@@ -73,6 +103,19 @@ public final class Facade {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
             Native.check(NativeFontSeam.tpdf_face_of_member, call.bytes(bytes), Crossing.length(bytes), (int) Crossing.unsigned("member", member, 0xFFFFFFFFL), out);
             return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * What the file <code>bytes</code> says of how it is shown, by the format its first bytes
+     * are: a JPEG, a PNG, a WebP, a BMP, a JPEG 2000 or a JPEG XR file, or a TIFF,
+     * whose first picture it is of. Nothing, for any other.
+     */
+    public static PictureShown pictureShown(byte[] bytes) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeImages.tpdf_picture_shown_value, call.bytes(bytes), Crossing.length(bytes), out);
+            return call.take(out, PictureShown::read);
         }
     }
 }

@@ -24,10 +24,16 @@
 //! struct, each field of them told from every other by what stands in it, and
 //! the statement `every T U` shows those with what each call on them answers.
 //! `tour x` makes each call on a live object `x` but those that use it up, and
-//! `tour x but a b` leaves out two more. Both make the calls of the script's
-//! own area alone, by arguments as `every` makes them, a live object one of
-//! the script's own; a call no argument can be made for is the script's to
-//! write.
+//! `tour x but a b` leaves out two more. `rest` does what is left of the
+//! script's area: a tour of each live object the script has, `every` of each
+//! type and a call of each function, of those nothing above it calls or shows,
+//! and `rest but a T::b` leaves some out. All three make the calls of the
+//! script's own area alone, by arguments as `every` makes them, a live object
+//! one of the script's own; a call no argument can be made for is the script's
+//! to write.
+//!
+//! A function of the host's is written `shown`: one that writes down what it is
+//! called with, a value a line, and `shown(one)` answers with that.
 //!
 //! What every surface has by hand is asked of each program's harness
 //! ([`GIVEN`]): a document opened, edited, built and saved.
@@ -120,6 +126,9 @@ pub enum What<'a> {
     Part(Box<Expr<'a>>, usize),
     /// What an optional holds.
     Held(Box<Expr<'a>>),
+    /// A function that shows what it is called with, which is of these kinds,
+    /// and answers with one value where anything is asked of it.
+    Function(Vec<Is>, Option<Box<Expr<'a>>>),
 }
 
 /// Reads the script `name` of an area, whose text is `text`.
@@ -183,6 +192,7 @@ fn used(expr: &Expr<'_>, plan: &Plan, found: &mut BTreeSet<String>) {
             used(of, plan, found);
         }
         What::List(all) | What::Tuple(all) => all.iter().for_each(|one| used(one, plan, found)),
+        What::Function(_, answer) => answer.iter().for_each(|one| used(one, plan, found)),
         What::Struct(_, fields, _) | What::Arm(_, _, fields) => {
             fields.iter().for_each(|(_, one)| used(one, plan, found));
         }
@@ -210,6 +220,10 @@ fn types(is: &Is, plan: &Plan, found: &mut BTreeSet<String>) {
         Is::Result(right, wrong) => {
             types(right, plan, found);
             types(wrong, plan, found);
+        }
+        Is::Function(args, answer) => {
+            args.iter().for_each(|of| types(of, plan, found));
+            types(answer, plan, found);
         }
         Is::Type(path) if found.insert(path.clone()) => {
             for field in plan.of(path).fields() {
@@ -418,15 +432,15 @@ impl<'a> Reader<'a> {
             }
             if word == "tour" {
                 let on = self.word()?;
-                let mut but = BTreeSet::new();
-                if *self.peek() == Token::Word("but".to_string()) {
-                    self.at += 1;
-                    while let Token::Word(name) = self.peek().clone() {
-                        self.at += 1;
-                        but.insert(name);
-                    }
-                }
-                all.extend(self.tour(&on, &but)?);
+                let but = self.but()?;
+                all.extend(self.tour(&on, &|call| !is_named(&but, call))?);
+                self.ends()?;
+                continue;
+            }
+            if word == "rest" && !is_inside {
+                let but = self.but()?;
+                let rest = self.rest(&all, &but)?;
+                all.extend(rest);
                 self.ends()?;
                 continue;
             }
@@ -481,6 +495,20 @@ impl<'a> Reader<'a> {
         }
     }
 
+    /// What stands after `but`: calls, by their names or their paths.
+    fn but(&mut self) -> Result<BTreeSet<String>, String> {
+        let mut but = BTreeSet::new();
+        if *self.peek() != Token::Word("but".to_string()) {
+            return Ok(but);
+        }
+        self.at += 1;
+        while let Token::Word(first) = self.peek().clone() {
+            self.at += 1;
+            but.insert(self.rest_of(first)?);
+        }
+        Ok(but)
+    }
+
     fn ends(&self) -> Result<(), String> {
         match self.peek() {
             Token::End => Ok(()),
@@ -491,6 +519,23 @@ impl<'a> Reader<'a> {
     /// The expression that is next, which is to be `wanted` where that is
     /// said.
     fn expr(&mut self, wanted: Option<&Is>) -> Result<Expr<'a>, String> {
+        if let Some(is @ Is::Function(args, answer)) = wanted {
+            if self.word()? != "shown" {
+                return Err("a function is written `shown`".to_string());
+            }
+            let answer = if **answer == Is::Nothing {
+                None
+            } else {
+                self.want("(")?;
+                let one = self.expr(Some(answer))?;
+                self.want(")")?;
+                Some(Box::new(one))
+            };
+            return Ok(Expr {
+                is: is.clone(),
+                what: What::Function(args.clone(), answer),
+            });
+        }
         // Where nothing may be, something may be written as itself.
         if let Some(Is::Option(inner)) = wanted {
             if *self.peek() == Token::Word("none".to_string()) {
@@ -839,6 +884,15 @@ impl<'a> Reader<'a> {
     /// What `every T` shows: the values, and what each call on them and each
     /// that makes one answers.
     fn shows(&self, path: &str) -> Result<Vec<Statement<'a>>, String> {
+        self.shows_but(path, &|_| true)
+    }
+
+    /// The same of the calls `wanted` alone.
+    fn shows_but(
+        &self,
+        path: &str,
+        wanted: &dyn Fn(&Call) -> bool,
+    ) -> Result<Vec<Statement<'a>>, String> {
         let mut samples = Samples::new(self);
         let all = self.every(path, &mut samples)?;
         let one = || Expr {
@@ -847,7 +901,7 @@ impl<'a> Reader<'a> {
         };
         let mut inside = vec![Statement::Show(one())];
         let mut after = Vec::new();
-        for call in self.calls_on(path) {
+        for call in self.calls_on(path).into_iter().filter(|call| wanted(call)) {
             let Some(args) = self.arguments(call, "one", &mut samples) else {
                 continue;
             };
@@ -883,6 +937,16 @@ impl<'a> Reader<'a> {
         samples: &mut Samples<'_, 'a>,
     ) -> Option<Vec<Expr<'a>>> {
         let each = call.args.iter().map(|arg| {
+            if let Is::Function(args, answer) = &arg.is {
+                let answer = match &**answer {
+                    Is::Nothing => None,
+                    answer => Some(Box::new(samples.one(answer, &[], 1, 1).ok()?)),
+                };
+                return Some(Expr {
+                    is: arg.is.clone(),
+                    what: What::Function(args.clone(), answer),
+                });
+            }
             if matches!(arg.taken, Taken::Made | Taken::Changed) {
                 return samples.one(&arg.is, &[], 1, 1).ok();
             }
@@ -918,8 +982,84 @@ impl<'a> Reader<'a> {
         each.collect()
     }
 
-    /// What `tour x` makes: each call on it that leaves it there.
-    fn tour(&self, name: &str, but: &BTreeSet<String>) -> Result<Vec<Statement<'a>>, String> {
+    /// What `rest` does after the statements `before` it, but for what is
+    /// named.
+    fn rest(
+        &self,
+        before: &[Statement<'a>],
+        but: &BTreeSet<String>,
+    ) -> Result<Vec<Statement<'a>>, String> {
+        let script = Script {
+            name: String::new(),
+            statements: before.to_vec(),
+        };
+        let mut done = script.used(self.plan);
+        let mut all = Vec::new();
+        let objects: Vec<(&String, &String)> = self
+            .known
+            .iter()
+            .filter_map(|(name, is)| match is {
+                Is::Type(path) if self.plan.of(path).is_object() => Some((name, path)),
+                _ => None,
+            })
+            .collect();
+        for (name, _) in objects {
+            let left = |call: &Call| !done.contains(&call.path) && !is_named(but, call);
+            let tour = self.tour(name, &left)?;
+            for statement in &tour {
+                if let Statement::Tries(expr) = statement {
+                    used(expr, self.plan, &mut done);
+                }
+            }
+            all.extend(tour);
+        }
+        let area = self.plan.areas.iter().find(|area| area.name == self.area);
+        let area = area.ok_or_else(|| format!("no area `{}`", self.area))?;
+        for path in &area.types {
+            let ty = self.plan.of(path);
+            let left = |call: &Call| !done.contains(&call.path) && !is_named(but, call);
+            let is_left = !done.contains(path) || self.calls_on(path).into_iter().any(left);
+            if ty.is_object() || !ty.made || !is_left || but.contains(path) {
+                continue;
+            }
+            all.extend(self.shows_but(path, &left)?);
+        }
+        let mut samples = Samples::new(self);
+        for call in &area.calls {
+            let is_left = !done.contains(&call.path) && !is_named(but, call);
+            let of_value = call.owner.as_ref().is_some_and(|owner| {
+                let ty = self.plan.of(owner);
+                !ty.is_object() && ty.made
+            });
+            if !is_left || of_value || call.receiver != Receiver::None {
+                continue;
+            }
+            let Some(args) = self.arguments(call, "", &mut samples) else {
+                continue;
+            };
+            all.push(Statement::Tries(Expr {
+                is: call.answer.clone(),
+                what: What::Call(call, None, args),
+            }));
+        }
+        for constant in &area.constants {
+            if !done.contains(&constant.path) && !but.contains(&constant.path) {
+                all.push(Statement::Show(Expr {
+                    is: constant.is.clone(),
+                    what: What::Constant(constant),
+                }));
+            }
+        }
+        Ok(all)
+    }
+
+    /// What `tour x` makes: each call on it that leaves it there, of those
+    /// `wanted`.
+    fn tour(
+        &self,
+        name: &str,
+        wanted: &dyn Fn(&Call) -> bool,
+    ) -> Result<Vec<Statement<'a>>, String> {
         let is = self.known.get(name).cloned();
         let is = is.ok_or_else(|| format!("no `{name}` is known"))?;
         let Is::Type(path) = &is else {
@@ -933,7 +1073,7 @@ impl<'a> Reader<'a> {
         let mut samples = Samples::new(self);
         let mut all = Vec::new();
         for call in self.calls_on(path).into_iter().filter(keeps) {
-            if but.contains(&call.name) {
+            if !wanted(call) {
                 continue;
             }
             let Some(args) = self.arguments(call, name, &mut samples) else {
@@ -960,11 +1100,56 @@ impl<'a> Reader<'a> {
             Shape::Struct(..) | Shape::Wraps(_) => 2,
             Shape::Object => return Err(format!("`{path}` is no value")),
         };
-        let all: Result<Vec<_>, String> = (0..count).map(|at| samples.of(ty, at, 0)).collect();
+        // An arm that holds a live object the script has none of is left out.
+        let is_missing = |ty: &Type, at: usize| match &ty.shape {
+            Shape::Arms(arms) => arms.get(at).is_some_and(|arm| {
+                let mut fields = arm.fields.iter();
+                fields.any(|field| self.lacks(&field.is, &mut BTreeSet::new()))
+            }),
+            _ => false,
+        };
+        let all = (0..count).filter(|at| !is_missing(ty, *at));
+        let all: Result<Vec<_>, String> = all.map(|at| samples.of(ty, at, 0)).collect();
         Ok(Expr {
             is: Is::List(Box::new(Is::Type(path.to_string()))),
             what: What::List(all?),
         })
+    }
+
+    /// A live object of the type that the script has and a value may hold a
+    /// clone of, by its name.
+    fn object(&self, ty: &Type) -> Option<&String> {
+        let mut known = self.known.iter();
+        let found = known.find(|(_, is)| matches!(is, Is::Type(path) if *path == ty.path));
+        found.map(|(name, _)| name).filter(|_| ty.clone)
+    }
+
+    /// Whether a value of the kind holds a live object the script has none of,
+    /// however it is made; `seen` are the types looked into.
+    fn lacks(&self, is: &Is, seen: &mut BTreeSet<String>) -> bool {
+        match is {
+            Is::Tuple(all) => all.iter().any(|one| self.lacks(one, seen)),
+            Is::Result(right, wrong) => self.lacks(right, seen) || self.lacks(wrong, seen),
+            Is::Type(path) => {
+                let ty = self.plan.of(path);
+                match &ty.shape {
+                    Shape::Object => self.object(ty).is_none(),
+                    _ if !seen.insert(path.clone()) => false,
+                    Shape::Struct(_, fields) => {
+                        let mut fields = fields.iter();
+                        fields.any(|field| self.lacks(&field.is, seen))
+                    }
+                    // One arm that can be made is enough.
+                    Shape::Arms(arms) => arms.iter().all(|arm| {
+                        let mut fields = arm.fields.iter();
+                        fields.any(|field| self.lacks(&field.is, seen))
+                    }),
+                    Shape::Plain(_) | Shape::Wraps(_) => false,
+                }
+            }
+            // What may be left out is.
+            _ => false,
+        }
     }
 
     /// `{ a: 1, b: 2, .. }`: the fields set, and whether the rest is the
@@ -1001,6 +1186,11 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// Whether a call is among those named, by its name or its path.
+fn is_named(but: &BTreeSet<String>, call: &Call) -> bool {
+    but.contains(&call.name) || but.contains(&call.path)
+}
+
 /// How deep a value of `every` goes before what may be left out is.
 const DEEPEST: usize = 4;
 
@@ -1030,9 +1220,14 @@ impl<'r, 'a> Samples<'r, 'a> {
                     fields.for_each(|field| types(&field.is, self.reader.plan, &mut found));
                     !found.contains(&ty.path)
                 };
+                let is_whole = |arm: &Arm| {
+                    let mut fields = arm.fields.iter();
+                    !fields.any(|field| self.reader.lacks(&field.is, &mut BTreeSet::new()))
+                };
                 let at = match arms.iter().position(ends) {
                     Some(last) if depth > DEEPEST => last,
-                    _ => at,
+                    _ if arms.get(at).is_some_and(is_whole) => at,
+                    _ => arms.iter().position(is_whole).unwrap_or(at),
                 };
                 let arm = arms.get(at);
                 let arm = arm.ok_or_else(|| format!("`{}` has no arm", ty.path))?;
@@ -1052,7 +1247,10 @@ impl<'r, 'a> Samples<'r, 'a> {
                     _ => made,
                 }
             }
-            Shape::Object => return Err(format!("`{}` is no value", ty.path)),
+            Shape::Object => match self.reader.object(ty) {
+                Some(name) => What::Var(name.clone()),
+                None => return Err(format!("the script has no `{}`", ty.path)),
+            },
         };
         Ok(Expr {
             is: Is::Type(ty.path.clone()),
@@ -1094,6 +1292,10 @@ impl<'r, 'a> Samples<'r, 'a> {
                 What::Bytes(bytes)
             }
             Is::Option(_) if (at + depth) % 2 == 0 || depth > DEEPEST => What::None,
+            Is::Option(of) if self.reader.lacks(of, &mut BTreeSet::new()) => What::None,
+            Is::List(of) if self.reader.lacks(of, &mut BTreeSet::new()) && count.is_none() => {
+                What::List(Vec::new())
+            }
             Is::Option(of) => What::Some(Box::new(self.one(of, counts, at, depth + 1)?)),
             Is::List(_) if depth > DEEPEST && count.is_none() => What::List(Vec::new()),
             Is::List(of) => {
@@ -1115,7 +1317,9 @@ impl<'r, 'a> Samples<'r, 'a> {
                 let ty = self.reader.plan.of(path);
                 return self.of(ty, at, depth + 1);
             }
-            Is::Nothing | Is::Result(..) => return Err(format!("no script writes a {is:?}")),
+            Is::Nothing | Is::Result(..) | Is::Function(..) => {
+                return Err(format!("no script writes a {is:?}"));
+            }
         };
         Ok(Expr {
             is: is.clone(),

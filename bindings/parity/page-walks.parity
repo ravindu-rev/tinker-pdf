@@ -1,0 +1,5 @@
+# Pages drawn and read one after another, each handed to a function of the
+# host's: what it is called with, in its order.
+let doc = open(@testdata/simple-text.pdf)
+do doc.render_pages([0, 2, 9], RenderOptions { scale: 0.1, .. }, shown)
+do doc.walk_pages([1, 0, 7], Parallelism::Serial, shown(7), shown)

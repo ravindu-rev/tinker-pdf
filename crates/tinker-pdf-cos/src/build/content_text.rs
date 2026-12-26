@@ -83,6 +83,28 @@ impl DocumentBuilder {
             .map_err(|fault| error_in(text, fault))
     }
 
+    /// [`DocumentBuilder::add_content_text`] of a text with the files it names
+    /// beside it, each by the name the text has for it: for a caller that has
+    /// them at hand, and for one that cannot hand a function over
+    /// (`docs/design/bindings-write.md`, *Closures*).
+    ///
+    /// # Errors
+    ///
+    /// As [`DocumentBuilder::add_content_text`]; a name none of `files` has is
+    /// a file the caller cannot give.
+    pub fn add_content_text_with(
+        &mut self,
+        text: &[u8],
+        files: &[(String, Vec<u8>)],
+    ) -> Result<usize, ContentTextError> {
+        self.add_content_text(text, |name| {
+            let found = files.iter().find(|(own, _)| own == name);
+            found
+                .map(|(_, bytes)| bytes.clone())
+                .ok_or("no file of that name was given")
+        })
+    }
+
     fn build_text(&mut self, text: &[u8], files: &mut Files<'_>) -> Result<usize, Fault> {
         let sections = read(text)?;
         self.hold_to_names(&sections)?;

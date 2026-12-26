@@ -335,6 +335,49 @@ static void HostSources(byte[] data)
 
 HostSources(pdf);
 
+// ---- a host's functions --------------------------------------------------------
+//
+// A function handed to a call runs where the facade runs it, on its worker
+// threads too, and what it throws comes out of the call, which calls it no
+// more.
+
+static void HostFunctions(byte[] pdf)
+{
+    using var document = Document.Open(pdf);
+    var kept = new List<(uint, ulong)>();
+    document.WalkPages(new uint[] { 2, 0, 9, 1 }, new Parallelism.Threads(2),
+        (index, page) =>
+        {
+            using (page)
+            {
+                return index * 10 + (page?.Index() ?? 5);
+            }
+        },
+        (index, answer) => kept.Add((index, answer)));
+    var found = string.Join(", ", kept);
+    if (found != "(2, 22), (0, 0), (9, 95), (1, 11)")
+    {
+        throw new Exception($"what the pages answer comes in their order: {found}");
+    }
+    var calls = 0;
+    try
+    {
+        document.RenderPages(new uint[] { 0, 1, 2 }, RenderOptions.Default with { Scale = 0.1 }, (index, bitmap) =>
+        {
+            bitmap?.Dispose();
+            calls += 1;
+            throw new KeyNotFoundException($"not page {index}");
+        });
+        throw new Exception("what a function throws comes out of the call");
+    }
+    catch (KeyNotFoundException thrown) when (thrown.Message == "not page 0" && calls == 1)
+    {
+    }
+    Console.WriteLine("a host's functions: called in order, and what they throw comes out");
+}
+
+HostFunctions(pdf);
+
 // ---- the command stream -------------------------------------------------------
 //
 // The stream of a page holding every kind of record -- the C ABI's test page

@@ -4,7 +4,7 @@
 #![allow(clippy::new_ret_no_self, clippy::should_implement_trait)]
 
 #[allow(unused_imports)]
-use tinker_pdf_values::{Cx, Held, Share};
+use tinker_pdf_values::{Cx, Held, Share, Take};
 use wasm_bindgen::prelude::*;
 
 #[allow(unused_imports)]

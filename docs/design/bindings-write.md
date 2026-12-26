@@ -456,17 +456,22 @@ what it says to a line:
 | `cross <item>…` | the items it has: a path, or `T::*` for `T` and all under it |
 | `leave <item> <step>` | an item of those that another step projects |
 | `script <name>…` | the scripts that call them |
-| `name <type> <name>` | the name every surface has a type under, where two of the facade share one |
+| `name <type> <name>` | the name every surface has a type under, where two of the facade share one or a language has its own of that name |
 | `number <type> <read> <make>` | a type that is one number behind calls: the call that reads it and the one that makes one |
 | `wraps <type> <read> <make>` | the same of a type that is any other value behind calls: a `Dict`, which is its entries |
 | `made <type> <call> <field>…` | the call that makes a struct no other crate can write out, and the field each of its arguments is, where its names are not the fields' own |
 | `object <type>` | a type that crosses as a live object though all its fields are public, since a copy of one costs what a page's pixels do |
 | `shared <type>…` | the live objects a handle has a share of, since another part of the facade has one too |
 | `trait <trait> <type>…` | a trait an object of which crosses as a live object, whatever its type, and the types one is made of |
-| `generic <item> <parameter>=<type>… [<name>]` | a generic type or call with a type for each parameter, and the name of an instance that is not the first |
+| `generic <item> <parameter>=<type>… [<name>]` | a generic type or call with a type for each parameter, and the name of an instance that is not the first: `ImageOrientation::shown` of whole numbers and, as `shown_size`, of others |
 | `interns <type>…` | the live objects that have a table of names of their own |
 | `table <call> <argument>=<argument>` | an argument whose names are those of another of the call's objects than the one its answer is written with |
 | `carried <type> <surface>=<name>…` | a live object a surface has by hand, by what it calls it there; `all` stands for every surface, and a name left out is the type's own |
+
+A `name` is asked for where a type is called what C# or Java has within reach
+of every file — the namespaces a new .NET project has a `using` of, and
+`java.lang` — since a host that names its own would no longer compile:
+`Object` is `PdfObject` on every surface, and `Path` is `PdfPath`.
 
 It states nothing the sources say. An item the spec leaves to a rule that
 cannot carry it stops the generator with the item's name and the part of its
@@ -638,6 +643,10 @@ frees or drops its own whenever it likes.
 - **A mistake is refused before the facade is called**: a value of another
   shape than the type is `BadArgument`, naming the argument, the field and
   what stands there.
+- **A list of lists the facade borrows** (`DeviceNAttributes`) is no value a
+  host's copy can be lent as, so the call that takes one has a sibling that
+  takes the list itself (`add_device_n_color_space_with`), which the facade
+  grows first.
 
 ### Live objects
 
@@ -662,6 +671,11 @@ editor and the builder do.
 - **Its public fields**, where it has any, are calls that hand back values.
 - **What it hands back is a copy or an object of its own**, never a pointer
   into it, so no order of freeing is wrong.
+- **A reader that borrows the bytes it reads** crosses by the call that hands
+  them to it for good (`PictureFile::read_owned`), so a host lets go of its own
+  at once.
+- **What is data and costs a page's pixels to copy** (`Bitmap`) crosses as one
+  all the same, and its fields as calls.
 
 - **One the facade has a default of** and no call without arguments that makes
   it is made by `tpdf_<type>_default`, and by `Default`, `defaults()` or
@@ -729,28 +743,43 @@ object the host makes, hands to each, and reads as `Stats` at the end.
 
 ### Closures
 
-No closure crosses as such. Each item that takes one has an answer here:
+A closure a call takes is a **function of the host's**, which the call calls
+before it returns and never after.
+
+- **On the C ABI** it is two parameters, a function and a context the engine
+  hands back to it: `TpdfValue *(*each)(void *ctx, const TpdfValue *args)`.
+  `args` is a list of what the facade calls it with, lent for that call; what
+  it hands back is a value it made, which the engine frees, or null for
+  nothing. **In a wrapper** it is the language's own function — a delegate, a
+  func, an interface of one method, a callable, in Ruby a proc or, for the last
+  a call takes, its block — and what it is called with is as any answer is.
+- **It is called where the facade calls it**: in the facade's order on the
+  calling thread, and one the facade shares between its workers (`walk_pages`'
+  `work`) on the threads `Parallelism` names, several at once, under
+  `TpdfSourceVtable`'s thread rule. In Python it holds the interpreter's lock,
+  so it gains nothing from a second worker; JavaScript has one thread; and the
+  engine may call Ruby on the calling thread alone, so there such a call is
+  made with `Parallelism::Serial`.
+- **Nothing it throws crosses the engine.** The first is kept, the function is
+  not called again, and the call throws it when it is over. An answer of
+  another kind than the facade takes is `BadArgument`, naming the function.
+- **Where the facade takes an answer of any type** it is the one the spec's
+  `generic` gives: 64 bits of `walk_pages`' work, a host's own key of what it
+  made.
+- **It may make any call that reads**, on what it is handed and on the object
+  the call is on, and none that changes them.
+
+A closure that is not called for what it answers has a pair or a sibling
+instead, which the facade grows first where it has none:
 
 - **`DocumentBuilder::add_page`** is `begin_page` and `push_page`.
 - **`DocumentEditor::transaction`** is `checkpoint` and `restore`, with each
   language's sugar over them.
 - **`DocumentEditor::update_catalog`** is `catalog` and `set_catalog`, the
-  catalog read and written back, which the facade grows first.
-- **`DocumentBuilder::add_content_text`** takes the files a text names beside
-  it, a list of names and bytes, in place of a closure that fetches them.
-- **`Document::render_pages` and `Document::walk_pages`** take a **sink**: a
-  function and a context, called for each page in the facade's order on the
-  calling thread. `walk_pages`' work is a second function, called on the
-  workers under `TpdfSourceVtable`'s thread rule, which hands back a pointer
-  the sink is given. In a wrapper both are the language's own functions; in
-  Python the work holds the GIL, so it gains nothing from a second worker, and
-  in JavaScript and Ruby, which have one thread for the engine to call on, the
-  work runs on the calling thread.
-
-Every callback keeps the rules *The recipient callback* has: it is called
-before the call returns and never after, no unwind crosses it — an exception
-is kept, the walk is ended, and it is raised again when the call returns — and
-it does not call into the document it is walking.
+  catalog read and written back.
+- **`DocumentBuilder::add_content_text`** is `add_content_text_with`, which
+  takes the files a text names beside it, a list of names and bytes, in place
+  of a closure that fetches them.
 
 ### Byte sources
 
@@ -781,6 +810,7 @@ What the C ABI carries by hand under a name of its own keeps it, and the
 **Projections** table of [bindings](../features/bindings.md) names it: an enum
 that is an `int` field of a struct (`StateMask`, `MaskKind`, `DeviceSpace`),
 the `TPDF_SCRIPT_*` bits (`ScriptPolicy`), whose number is `ScriptPolicy::bits`.
+The projected half has each as the value it is, under a name of its own.
 
 ### Types the facade does not export
 
@@ -884,8 +914,13 @@ or two where it is a struct, no two of whose fields hold the same, and shows
 each with what every call on it answers; `every(T)` is that list. `tour x`
 makes every call on a live object that leaves it there, but those named after
 `but`. Both make the calls of the script's own area, with arguments made the
-same way and the script's own live objects. `x!` is what an optional `x` holds, `x[1]` a part of a
-tuple or an entry of a list, `@` a file of the repository as its bytes, `none`
+same way and the script's own live objects. `rest` is a tour of each live object
+the script has, an `every` of each type of the area and a call of each function
+of it that nothing above it calls, so that a script says by itself only what
+its area is for. `shown`, where a call takes a function, is one that writes
+down what it is called with, a line a value, and `shown(x)` one that answers
+with `x`. `x!` is what an optional `x` holds, `x[1]` a part of a tuple or an
+entry of a list, `@` a file of the repository as its bytes, `none`
 what is absent, and `..` in a struct the facade's default of the fields left
 out. A number takes the kind of the place it stands in.
 
@@ -949,13 +984,6 @@ prints its recorded hash on every surface in `cargo xtask bindings-parity`.
 | SU-12.21 | redaction and search | values; live objects (`TextIndex`, `DocumentSearch`) | by its row |
 | SU-12.22 | the structured-text writers, reading order, tables, font listing | trees; values; live objects (`TextWriter`, `TableWriter`) | by its row |
 | SU-12.23 | `render_form`, `render_annotation`, the layer listing, the subset report | errors; values | by its row |
-| SU-12.34 | the builder's graphics state and page drawing | carried under another name; values a host builds; live objects (`Path`); closures (`add_page`, `add_content_text`) | `graphics-state` |
-| SU-12.35 | image inputs | values a host builds; live objects (`PictureFile`, `Picture`); errors | `compressed-images` |
-| SU-12.36 | rendering by options | values a host builds; live objects (`CancelToken`, `SoftProof`, `IccDestination`, `Spots`); warnings; errors; constants | `render-options` |
-| SU-12.37 | bitmaps, PNG and a page's analysis | live objects (the bitmap); values; errors | `bitmaps` |
-| SU-12.38 | separations | values; constants | `separations` |
-| SU-12.39 | page walks | closures (a sink and a worker) | `page-walks` |
-| SU-12.40 | counted work | counted work; types exported (`Work`) | `counted` |
 | SU-12.41 | text layers from an OCR engine's output | values; errors; constants | `ocr-layer` |
 | SU-12.42 | what a conversion reports | the converters' parts: values with arms; live objects; errors | `archive-report` |
 | SU-12.43 | an EPUB's container and package | the converters' parts: live objects that hold their file; values; errors; constants | `epub-package` |

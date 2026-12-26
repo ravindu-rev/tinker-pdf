@@ -664,5 +664,38 @@ def command_streams(root)
   puts "command stream: #{records.size} records, every kind, written back to the facade's bytes"
 end
 
+# A function handed to a call runs where the facade runs it, and what it raises
+# comes out of the call, which calls it no more. An answer that is of another
+# kind is refused.
+def host_functions(pdf)
+  document = TinkerPdf::Document.open(pdf)
+  threads = TinkerPdf::Parallelism::Threads.new(value: 2)
+  kept = []
+  work = ->(index, page) { (index * 10) + (page.nil? ? 5 : page.index) }
+  document.walk_pages([2, 0, 9, 1], threads, work) { |index, answer| kept << [index, answer] }
+  check!(kept == [[2, 22], [0, 0], [9, 95], [1, 11]], "the pages' answers in their order: #{kept}")
+
+  calls = 0
+  begin
+    options = TinkerPdf::RenderOptions.default.tap { |own| own.scale = 0.1 }
+    document.render_pages([0, 1, 2], options) do |index, _|
+      calls += 1
+      raise KeyError, "not page #{index}"
+    end
+    fail!('host functions: what a function raises comes out of the call')
+  rescue KeyError => e
+    check!(e.message == 'not page 0' && calls == 1, "what it raises, once: #{e.message}, #{calls}")
+  end
+  begin
+    document.walk_pages([0], threads, ->(*) { 'text' }) { |*| nil }
+    fail!('host functions: an answer of another kind is refused')
+  rescue TypeError, ArgumentError, TinkerPdf::Error => e
+    check!(e.message.include?('work'), "what it says: #{e.message}")
+  end
+  document.close
+  puts 'host functions: called in order, and what they raise comes out'
+end
+
+host_functions(File.binread(ARGV[0]))
 command_streams(File.dirname(fixtures))
 puts 'RUBY-SMOKE: RAN, rendered and inked, every declaration called, the command stream written back'

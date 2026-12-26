@@ -216,6 +216,58 @@ module TinkerPdf
     # is longer or deeper than this repository's reader walks. What it does
     # not read would be gone from the new tree.
     TREE_WRITE_ERROR_READ_SHORT = 72
+    # `ContentTextError`: Why a content text makes no pages, and where in it
+    # (`crate::DocumentBuilder::add_content_text`).
+    CONTENT_TEXT_ERROR = 73
+    # `DestinationError::Profile`: `Profile::parse` refuses the bytes, for its reason.
+    DESTINATION_ERROR_PROFILE = 74
+    # `DestinationError::NoOutputDirection`: Nothing takes the connection space to the device: no `B2A*` table or
+    # `B2D*` tag, and no matrix or curve that inverts.
+    DESTINATION_ERROR_NO_OUTPUT_DIRECTION = 75
+    # `DestinationError::DataSpace`: A data space other than `GRAY`, `RGB ` and `CMYK`, by its signature:
+    # no layout holds its components.
+    DESTINATION_ERROR_DATA_SPACE = 76
+    # `DestinationError::Class`: A device link, an abstract or a named-colour profile, by its class,
+    # which has no device side to render to.
+    DESTINATION_ERROR_CLASS = 77
+    # `ImagePagesError`: Why `DocumentBuilder::add_image_pages` added no page.
+    IMAGE_PAGES_ERROR = 78
+    # `PictureError::UnknownFormat`: Its first bytes are those of no format there is a reader for.
+    PICTURE_ERROR_UNKNOWN_FORMAT = 79
+    # `PictureError::NoPicture`: The file has no picture of that number.
+    PICTURE_ERROR_NO_PICTURE = 80
+    # `PictureError::Damaged`: The file ends before the picture does, or some of the picture does not
+    # read.
+    PICTURE_ERROR_DAMAGED = 81
+    # `PictureError::Refused`: The picture does not read, or is of a kind that no document holds.
+    PICTURE_ERROR_REFUSED = 82
+    # `PngReadError::Refused`: The decoder refused the file, and this is its own reason: a signature
+    # that is not PNG's, a header Table 11.1 does not permit, a critical
+    # chunk with a bad CRC or one this build does not know, no image data,
+    # or a raster past the sample budget.
+    PNG_READ_ERROR_REFUSED = 83
+    # `PngReadError::Incomplete`: The raster ended before the height its header declares, so the rows
+    # that never arrived would be zeroes rather than pixels.
+    PNG_READ_ERROR_INCOMPLETE = 84
+    # `ProofError::Profile`: `Profile::parse` refuses the bytes, for its reason.
+    PROOF_ERROR_PROFILE = 85
+    # `ProofError::NoOutputDirection`: Nothing takes the connection space to the device: no `B2A*` table or
+    # `B2D*` tag, and no matrix or curve that inverts — an input profile
+    # carrying `A2B*` tables alone, or a matrix with no inverse.
+    PROOF_ERROR_NO_OUTPUT_DIRECTION = 86
+    # `ProofError::NoInputDirection`: Nothing takes the device to the display: no `A2B*` table of the data
+    # space's channels, and no matrix/TRC or grey model.
+    PROOF_ERROR_NO_INPUT_DIRECTION = 87
+    # `ProofError::DataSpace`: A data space other than `GRAY`, `RGB ` and `CMYK`, by its signature:
+    # no canvas holds its components.
+    PROOF_ERROR_DATA_SPACE = 88
+    # `ProofError::Class`: A device link, an abstract or a named-colour profile, by its class,
+    # which has no device side to proof.
+    PROOF_ERROR_CLASS = 89
+    # `TooManySpots`: A plates canvas asked for with more spot channels than
+    # `MAX_SPOT_PLATES`: refused by name rather than clamped, because which
+    # spots to keep is the caller's plan and not this crate's to choose.
+    TOO_MANY_SPOTS = 90
     # </projected statuses>
   end
 
@@ -850,6 +902,8 @@ module TinkerPdf
 
   # A rendered page.
   class Bitmap
+    attr_reader :pointer
+
     def initialize(pointer)
       @pointer = pointer
     end

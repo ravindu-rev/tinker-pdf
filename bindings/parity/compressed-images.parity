@@ -1,0 +1,16 @@
+# Pictures by their files, each as the document would hold it.
+let photo = PictureFile::read_owned(@crates/tinker-pdf/tests/cbz/source/page3.jpg)
+show photo.format()
+let picture = photo.picture(0)
+show picture.image()
+fails photo.picture(1)
+fails PictureFile::read_owned(b"plainly no picture")
+let strips = PictureFile::read_owned(@testdata/formats/picture.png)
+show strips.within(10).pictures()
+tour strips
+show picture_shown(@crates/tinker-pdf/tests/cbz/source/page3.jpg)
+let builder = build()
+show builder.add_image_pages(photo, ImagePages::default())
+fails builder.add_image_pages(photo, ImagePages { dpi: 0, .. })
+rest
+show finish(builder)

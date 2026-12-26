@@ -115,6 +115,12 @@ void show(const TpdfValue *value) {
   tpdf_string_free(text);
 }
 
+void show_all(const TpdfValue *args) {
+  for (size_t at = 0; at < tpdf_value_count(args); at++) {
+    show(tpdf_value_at(args, at));
+  }
+}
+
 Bytes file(const char *path) {
   const char *whole = joined(directory("TINKER_PDF_ROOT"), path, "");
   FILE *from = fopen(whole, "rb");

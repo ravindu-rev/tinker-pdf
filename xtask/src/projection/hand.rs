@@ -191,7 +191,8 @@ fn exports(binding: &Binding) -> impl Iterator<Item = (String, String)> + '_ {
 fn declared<'a>(line: &'a str, words: &[&str]) -> Option<&'a str> {
     let mut all = line.split(|letter: char| !(letter.is_alphanumeric() || letter == '_'));
     all.find(|word| words.contains(word))?;
-    let name = all.find(|word| !word.is_empty())?;
+    // C# has a `record struct`.
+    let name = all.find(|word| !(word.is_empty() || words.contains(word)))?;
     name.starts_with(|first: char| first.is_ascii_uppercase())
         .then_some(name)
 }
@@ -356,6 +357,13 @@ impl Hand {
             Some(Shape::Wraps(_)) => (vec!["value".to_string()], Vec::new()),
             Some(Shape::Object) | None => (Vec::new(), Vec::new()),
         };
+        // An arm's fields are members of the value it is.
+        let each = match owner.map(|ty| &ty.shape) {
+            Some(Shape::Arms(arms)) => arms.as_slice(),
+            _ => &[],
+        };
+        let each = each.iter().flat_map(|arm| &arm.fields);
+        let within: Vec<String> = each.map(|field| field.name.clone()).collect();
         let is_taken = |side: &Side| {
             let (class, name) = match (side, owner) {
                 (Side::C, _) => (String::new(), c::function(call, plan)),
@@ -381,11 +389,11 @@ impl Hand {
             let has = |names: &[String]| names.contains(&call.name);
             let is_on = call.receiver != Receiver::None;
             let is_beside = match side {
-                Side::DotNet => has(&fields) || has(&arms),
+                Side::DotNet => has(&fields) || has(&arms) || has(&within),
                 Side::Go => (is_on && has(&fields)) || has(&arms),
-                Side::Java => call.args.is_empty() && has(&fields),
-                Side::Ruby => is_on && has(&fields),
-                Side::Python => has(&fields),
+                Side::Java => call.args.is_empty() && (has(&fields) || has(&within)),
+                Side::Ruby => is_on && (has(&fields) || has(&within)),
+                Side::Python => has(&fields) || has(&within),
                 Side::C | Side::JavaScript => false,
             };
             // `new` makes one of every Ruby class but those the generator has

@@ -349,6 +349,30 @@ BT /A 9 Tf (c) Tj ET q 9 0 0 9 0 0 cm /J Do Q
     }
 }
 
+/// The files beside a text are what a function that fetches them hands over,
+/// and one that is not among them is a file the caller cannot give.
+#[test]
+fn files_beside_a_text_are_as_those_a_function_fetches() {
+    let text = b"%@media 0 0 90 90\n%@font /A (Serif.ttf)\n%@image /I (photo.jpg)\n%@page\n\
+        BT /A 9 Tf (a) Tj ET q 9 0 0 9 0 0 cm /I Do Q\n";
+    let beside = ["photo.jpg", "Serif.ttf"].map(|name| {
+        let bytes = files(name).expect("it is there");
+        (name.to_owned(), bytes)
+    });
+    let mut fetched = DocumentBuilder::new();
+    assert_eq!(fetched.add_content_text(text, files), Ok(1));
+    let mut given = DocumentBuilder::new();
+    assert_eq!(given.add_content_text_with(text, &beside), Ok(1));
+    assert!(given.finish() == fetched.finish(), "the two differ");
+
+    let mut lacking = DocumentBuilder::new();
+    let refused = lacking.add_content_text_with(text, &beside[..1]);
+    assert_eq!(
+        refused.expect_err("a file is missing").to_string(),
+        "line 2: the file Serif.ttf cannot be read: no file of that name was given"
+    );
+}
+
 /// A name a text gives is its own: it stands over the document's on the text's
 /// pages, and for nothing on others. A name it does not give is the
 /// document's.

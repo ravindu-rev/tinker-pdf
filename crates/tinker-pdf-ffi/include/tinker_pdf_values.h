@@ -123,6 +123,105 @@ typedef enum TpdfTypeNumber {
   TPDF_TYPE_WARNING = 96,
   TPDF_TYPE_XREF_ENTRY = 97,
   TPDF_TYPE_XREF_TABLE = 98,
+  TPDF_TYPE_ARCHIVAL_REFUSAL = 99,
+  TPDF_TYPE_BILEVEL = 100,
+  TPDF_TYPE_BITMAP = 101,
+  TPDF_TYPE_BITMAP_SPACE = 102,
+  TPDF_TYPE_BLACK = 103,
+  TPDF_TYPE_BROTLI_LEVEL = 104,
+  TPDF_TYPE_CACHE_LIMITS = 105,
+  TPDF_TYPE_CALCULATOR_LIMIT = 106,
+  TPDF_TYPE_CALCULATOR_OP = 107,
+  TPDF_TYPE_CANCEL_TOKEN = 108,
+  TPDF_TYPE_CCITT_PARAMS = 109,
+  TPDF_TYPE_CHUNK_TYPE = 110,
+  TPDF_TYPE_CIE_SPACE = 111,
+  TPDF_TYPE_COLOR = 112,
+  TPDF_TYPE_COMPRESSED_IMAGE = 113,
+  TPDF_TYPE_CONTENT_CLASS = 114,
+  TPDF_TYPE_CONTENT_TEXT_ERROR = 115,
+  TPDF_TYPE_CONTENT_TEXT_PROBLEM = 116,
+  TPDF_TYPE_CULL = 117,
+  TPDF_TYPE_DEFLATE_LEVEL = 118,
+  TPDF_TYPE_DESTINATION_ERROR = 119,
+  TPDF_TYPE_DEVICE_SPACE = 121,
+  TPDF_TYPE_ENCRYPTION_VALUE = 122,
+  TPDF_TYPE_FILE_IDENTIFIER = 123,
+  TPDF_TYPE_FILL = 124,
+  TPDF_TYPE_FORCED_COLOURS = 125,
+  TPDF_TYPE_FUNCTION = 126,
+  TPDF_TYPE_GREY_THRESHOLDS = 127,
+  TPDF_TYPE_GREYNESS = 128,
+  TPDF_TYPE_HARD_EDGE = 129,
+  TPDF_TYPE_HINTING = 130,
+  TPDF_TYPE_ICC_DESTINATION = 131,
+  TPDF_TYPE_ICC_ERROR = 132,
+  TPDF_TYPE_IMAGE_COLOR_SPACE = 133,
+  TPDF_TYPE_IMAGE_DATA = 134,
+  TPDF_TYPE_IMAGE_FILTER = 135,
+  TPDF_TYPE_IMAGE_ORIENTATION = 136,
+  TPDF_TYPE_IMAGE_PAGES = 137,
+  TPDF_TYPE_IMAGE_PAGES_ERROR = 138,
+  TPDF_TYPE_IMAGE_PAGES_PROBLEM = 139,
+  TPDF_TYPE_IMAGE_RESOLUTION = 140,
+  TPDF_TYPE_INTENT_PROOF = 141,
+  TPDF_TYPE_JBIG2_IMAGE = 142,
+  TPDF_TYPE_LAYER_OPTIONS = 143,
+  TPDF_TYPE_LAYER_USER = 144,
+  TPDF_TYPE_LENGTH_UNIT = 145,
+  TPDF_TYPE_LINE_CAP = 146,
+  TPDF_TYPE_LINE_JOIN = 147,
+  TPDF_TYPE_MARKS = 148,
+  TPDF_TYPE_MASK_KIND = 149,
+  TPDF_TYPE_NETPBM_KIND = 150,
+  TPDF_TYPE_OBJECT_SYNTAX = 151,
+  TPDF_TYPE_OVERPRINT = 152,
+  TPDF_TYPE_PAGE_ANALYSIS = 153,
+  TPDF_TYPE_PARALLELISM = 154,
+  TPDF_TYPE_PDF_PATH = 155,
+  TPDF_TYPE_PATH_STYLE = 156,
+  TPDF_TYPE_PICTURE = 157,
+  TPDF_TYPE_PICTURE_ERROR = 158,
+  TPDF_TYPE_PICTURE_FILE = 159,
+  TPDF_TYPE_PICTURE_FORMAT = 160,
+  TPDF_TYPE_PICTURE_SHOWN = 161,
+  TPDF_TYPE_PIXEL_FORMAT_VALUE = 162,
+  TPDF_TYPE_PIXEL_REGION = 163,
+  TPDF_TYPE_PLATE = 164,
+  TPDF_TYPE_PLATE_KIND = 165,
+  TPDF_TYPE_PLATE_USE = 166,
+  TPDF_TYPE_PNG_ERROR = 167,
+  TPDF_TYPE_PNG_READ_ERROR = 168,
+  TPDF_TYPE_PROOF_DISPLAY = 169,
+  TPDF_TYPE_PROOF_ERROR = 170,
+  TPDF_TYPE_PROOF_UNAVAILABLE = 171,
+  TPDF_TYPE_RENDER_OPTIONS = 172,
+  TPDF_TYPE_RENDER_WARNING = 173,
+  TPDF_TYPE_SCREENING = 174,
+  TPDF_TYPE_SEPARATION_OPTIONS = 175,
+  TPDF_TYPE_SEPARATIONS = 176,
+  TPDF_TYPE_SHADING = 177,
+  TPDF_TYPE_SHADING_PATTERN = 178,
+  TPDF_TYPE_SOFT_MASK_VALUE = 179,
+  TPDF_TYPE_SOFT_PROOF = 180,
+  TPDF_TYPE_SPECTRAL_REFUSAL = 181,
+  TPDF_TYPE_SPOT_COLORANT = 182,
+  TPDF_TYPE_SPOTS = 183,
+  TPDF_TYPE_STATE_MASK = 184,
+  TPDF_TYPE_STATS = 185,
+  TPDF_TYPE_STREAM_CODING = 186,
+  TPDF_TYPE_STREAM_ROLES = 187,
+  TPDF_TYPE_STROKE = 188,
+  TPDF_TYPE_SUBPIXEL_ORDER = 189,
+  TPDF_TYPE_TILING_PATTERN = 190,
+  TPDF_TYPE_TILING_TYPE = 191,
+  TPDF_TYPE_TOO_MANY_SPOTS = 192,
+  TPDF_TYPE_TRANSPARENCY_GROUP_VALUE = 193,
+  TPDF_TYPE_USAGE = 194,
+  TPDF_TYPE_WORK = 195,
+  TPDF_TYPE_WRITE_MODE = 196,
+  TPDF_TYPE_WRITE_OPTIONS_VALUE = 197,
+  TPDF_TYPE_ARTWORK_RENDERING = 198,
 } TpdfTypeNumber;
 
 /* The types that cross inside others alone. */
@@ -153,6 +252,33 @@ typedef TpdfValue TpdfOpenError;
 typedef TpdfValue TpdfRevision;
 typedef TpdfValue TpdfRevisionError;
 typedef TpdfValue TpdfWarning;
+typedef TpdfValue TpdfArchivalRefusal;
+typedef TpdfValue TpdfCalculatorOp;
+typedef TpdfValue TpdfCompressedImage;
+typedef TpdfValue TpdfContentTextError;
+typedef TpdfValue TpdfContentTextProblem;
+typedef TpdfValue TpdfDestinationError;
+typedef TpdfValue TpdfEncryptionValue;
+typedef TpdfValue TpdfIccError;
+typedef TpdfValue TpdfImageFilter;
+typedef TpdfValue TpdfImagePagesError;
+typedef TpdfValue TpdfImagePagesProblem;
+typedef TpdfValue TpdfJbig2Image;
+typedef TpdfValue TpdfMarks;
+typedef TpdfValue TpdfPictureError;
+typedef TpdfValue TpdfPlate;
+typedef TpdfValue TpdfPngError;
+typedef TpdfValue TpdfPngReadError;
+typedef TpdfValue TpdfProofError;
+typedef TpdfValue TpdfProofUnavailable;
+typedef TpdfValue TpdfRenderWarning;
+typedef TpdfValue TpdfSoftMaskValue;
+typedef TpdfValue TpdfSpectralRefusal;
+typedef TpdfValue TpdfSpotColorant;
+typedef TpdfValue TpdfStateMask;
+typedef TpdfValue TpdfTilingPattern;
+typedef TpdfValue TpdfTooManySpots;
+typedef TpdfValue TpdfTransparencyGroupValue;
 
 /* ---- BuildInfo.
  * What this build is and what it can do. */
@@ -4243,6 +4369,4019 @@ static inline TpdfXrefEntry *tpdf_xref_entry_new_in_stream(uint32_t stream_num, 
   tpdf_value_push(of, tpdf_value_new_uint(idx));
   return of;
 }
+
+/* ---- ArchivalRefusal.
+ * What the writer refused, and the clause it refused under. */
+
+typedef enum TpdfArchivalRefusalKind {
+  /* A font with no embedded program: the standard 14, or a named-encoding font over one. */
+  TPDF_ARCHIVAL_REFUSAL_UNEMBEDDED_FONT = 0,
+  /* Transparency in a part 1 document, which forbids it outright. */
+  TPDF_ARCHIVAL_REFUSAL_TRANSPARENCY = 1,
+  /* A device colour space the destination profile does not admit. */
+  TPDF_ARCHIVAL_REFUSAL_DEVICE_COLOUR = 2,
+  /* An `/Info` entry part 4 does not admit. */
+  TPDF_ARCHIVAL_REFUSAL_INFO_ENTRY = 3,
+  /* A conformance level the part does not define. */
+  TPDF_ARCHIVAL_REFUSAL_LEVEL_NOT_IN_PART = 4,
+  /* A part 1-to-3 profile with no conformance level. */
+  TPDF_ARCHIVAL_REFUSAL_LEVEL_MISSING = 5,
+  /* Level A with a page that tagged nothing. */
+  TPDF_ARCHIVAL_REFUSAL_UNTAGGED_PAGE = 6,
+  /* Level A with no natural language. */
+  TPDF_ARCHIVAL_REFUSAL_LANGUAGE_MISSING = 7,
+  /* A profile with no destination profile bytes. */
+  TPDF_ARCHIVAL_REFUSAL_DESTINATION_PROFILE_MISSING = 8,
+  /* Optional content in a part 1 document, which forbids it outright: the catalog of such a file may not carry `/OCProperties`. */
+  TPDF_ARCHIVAL_REFUSAL_OPTIONAL_CONTENT = 9,
+  /* A way of showing the document's layers that is to have the name of another (`DocumentBuilder::add_layer_configuration`), under parts 2 to 4: ISO 19005-2 6.9 requires each to have one that no other has. */
+  TPDF_ARCHIVAL_REFUSAL_LAYER_CONFIGURATION_NAME = 10,
+  /* An order of the document's layers that leaves one of them out (`DocumentBuilder::set_layer_order`), under parts 2 to 4: ISO 19005-2 6.9 requires one that is there to name every layer. */
+  TPDF_ARCHIVAL_REFUSAL_LAYER_ORDER = 11,
+  /* A `/DeviceN` naming a spot colour its `/Colorants` does not describe, under parts 2 to 4: ISO 19005-2 6.2.4.4 requires an entry for every spot colour a `/DeviceN` uses. */
+  TPDF_ARCHIVAL_REFUSAL_UNDESCRIBED_COLORANT = 12,
+  /* A `/Separation` for a colorant an earlier one already names, with a different alternate or tint transform, under parts 2 to 4: ISO 19005-2 6.2.4.4 requires every `/Separation` array of one name in a file to agree on both. */
+  TPDF_ARCHIVAL_REFUSAL_INCONSISTENT_SEPARATION = 13,
+  /* An associated file (ISO 32000-2 14.13) under a part that admits no embedded file this writer can vouch for. Part 1 forbids embedded files outright; part 2, and part 4 without level F, require the embedded file itself to conform (veraPDF's published rules 6.8-5 and 6.9-3), which nothing here can check of a caller's bytes; and part 4 level F requires an `/EmbeddedFiles` name tree (6.9-5) this writer does not keep. Part 3 admits them, and they are written. */
+  TPDF_ARCHIVAL_REFUSAL_ASSOCIATED_FILE = 14,
+  /* An image of more than eight bits a sample in a part 1 document: its `/BitsPerComponent` may be 1, 2, 4 or 8 (ISO 19005-1 6.2.4), PDF 1.4 having no other. */
+  TPDF_ARCHIVAL_REFUSAL_SAMPLE_DEPTH = 15,
+  /* A JPEG 2000 image whose colours its own file alone can state, where the part does not take the file: one that has to go in by its samples, which the file says are luminance and colour differences (sYCC), say, and one of another number of colours than one, three or four (ISO 19005-2 6.2.8.3). */
+  TPDF_ARCHIVAL_REFUSAL_IMAGE_COLOUR = 16,
+} TpdfArchivalRefusalKind;
+
+static inline TpdfArchivalRefusalKind tpdf_archival_refusal_kind(const TpdfArchivalRefusal *of) { return (TpdfArchivalRefusalKind)tpdf_value_arm(of); }
+
+/* The resource name the caller asked for. */
+static inline const uint8_t *tpdf_archival_refusal_unembedded_font_resource(const TpdfArchivalRefusal *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_ARCHIVAL_REFUSAL_UNEMBEDDED_FONT ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfArchivalRefusal *tpdf_archival_refusal_new_unembedded_font(const uint8_t *resource, size_t resource_len) {
+  TpdfArchivalRefusal *of = tpdf_value_new_record(99, 0);
+  tpdf_value_push(of, tpdf_value_new_bytes(resource, resource_len));
+  return of;
+}
+
+/* Which construct: `Group`, `SMask`, `BM`, `CA` or `ca`. */
+static inline const char *tpdf_archival_refusal_transparency_feature(const TpdfArchivalRefusal *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ARCHIVAL_REFUSAL_TRANSPARENCY ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfArchivalRefusal *tpdf_archival_refusal_new_transparency(const char *feature) {
+  TpdfArchivalRefusal *of = tpdf_value_new_record(99, 1);
+  tpdf_value_push(of, tpdf_value_new_text(feature, strlen(feature)));
+  return of;
+}
+
+/* The space the caller asked to paint in. */
+static inline int tpdf_archival_refusal_device_colour_space(const TpdfArchivalRefusal *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_ARCHIVAL_REFUSAL_DEVICE_COLOUR ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfArchivalRefusal *tpdf_archival_refusal_new_device_colour(int space) {
+  TpdfArchivalRefusal *of = tpdf_value_new_record(99, 2);
+  tpdf_value_push(of, tpdf_value_new_arm(121, (uint16_t)space));
+  return of;
+}
+
+/* The key. */
+static inline const uint8_t *tpdf_archival_refusal_info_entry_key(const TpdfArchivalRefusal *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_ARCHIVAL_REFUSAL_INFO_ENTRY ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfArchivalRefusal *tpdf_archival_refusal_new_info_entry(const uint8_t *key, size_t key_len) {
+  TpdfArchivalRefusal *of = tpdf_value_new_record(99, 3);
+  tpdf_value_push(of, tpdf_value_new_bytes(key, key_len));
+  return of;
+}
+
+static inline TpdfArchivalRefusal *tpdf_archival_refusal_new_level_not_in_part(void) {
+  TpdfArchivalRefusal *of = tpdf_value_new_record(99, 4);
+  return of;
+}
+
+static inline TpdfArchivalRefusal *tpdf_archival_refusal_new_level_missing(void) {
+  TpdfArchivalRefusal *of = tpdf_value_new_record(99, 5);
+  return of;
+}
+
+/* Which page, counting from zero. */
+static inline uint64_t tpdf_archival_refusal_untagged_page_page(const TpdfArchivalRefusal *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVAL_REFUSAL_UNTAGGED_PAGE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfArchivalRefusal *tpdf_archival_refusal_new_untagged_page(uint64_t page) {
+  TpdfArchivalRefusal *of = tpdf_value_new_record(99, 6);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  return of;
+}
+
+static inline TpdfArchivalRefusal *tpdf_archival_refusal_new_language_missing(void) {
+  TpdfArchivalRefusal *of = tpdf_value_new_record(99, 7);
+  return of;
+}
+
+static inline TpdfArchivalRefusal *tpdf_archival_refusal_new_destination_profile_missing(void) {
+  TpdfArchivalRefusal *of = tpdf_value_new_record(99, 8);
+  return of;
+}
+
+static inline TpdfArchivalRefusal *tpdf_archival_refusal_new_optional_content(void) {
+  TpdfArchivalRefusal *of = tpdf_value_new_record(99, 9);
+  return of;
+}
+
+/* The name both would have. */
+static inline const char *tpdf_archival_refusal_layer_configuration_name_name(const TpdfArchivalRefusal *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ARCHIVAL_REFUSAL_LAYER_CONFIGURATION_NAME ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfArchivalRefusal *tpdf_archival_refusal_new_layer_configuration_name(const char *name) {
+  TpdfArchivalRefusal *of = tpdf_value_new_record(99, 10);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  return of;
+}
+
+/* Whose order it is: that of the way the document opens in, or that of the configuration at this index. */
+static inline int tpdf_archival_refusal_layer_order_configuration(const TpdfArchivalRefusal *of, uint64_t *out) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_ARCHIVAL_REFUSAL_LAYER_ORDER ? tpdf_value_at(of, 0) : NULL); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint64_t)tpdf_value_uint(found); return 1; }
+
+static inline TpdfArchivalRefusal *tpdf_archival_refusal_new_layer_order(int has_configuration, uint64_t configuration) {
+  TpdfArchivalRefusal *of = tpdf_value_new_record(99, 11);
+  tpdf_value_push(of, (has_configuration ? tpdf_value_new_uint(configuration) : NULL));
+  return of;
+}
+
+/* The first colorant without an entry. */
+static inline const uint8_t *tpdf_archival_refusal_undescribed_colorant_colorant(const TpdfArchivalRefusal *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_ARCHIVAL_REFUSAL_UNDESCRIBED_COLORANT ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfArchivalRefusal *tpdf_archival_refusal_new_undescribed_colorant(const uint8_t *colorant, size_t colorant_len) {
+  TpdfArchivalRefusal *of = tpdf_value_new_record(99, 12);
+  tpdf_value_push(of, tpdf_value_new_bytes(colorant, colorant_len));
+  return of;
+}
+
+/* The colorant both name. */
+static inline const uint8_t *tpdf_archival_refusal_inconsistent_separation_colorant(const TpdfArchivalRefusal *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_ARCHIVAL_REFUSAL_INCONSISTENT_SEPARATION ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfArchivalRefusal *tpdf_archival_refusal_new_inconsistent_separation(const uint8_t *colorant, size_t colorant_len) {
+  TpdfArchivalRefusal *of = tpdf_value_new_record(99, 13);
+  tpdf_value_push(of, tpdf_value_new_bytes(colorant, colorant_len));
+  return of;
+}
+
+static inline TpdfArchivalRefusal *tpdf_archival_refusal_new_associated_file(void) {
+  TpdfArchivalRefusal *of = tpdf_value_new_record(99, 14);
+  return of;
+}
+
+/* How many bits its samples are of. */
+static inline uint8_t tpdf_archival_refusal_sample_depth_bits(const TpdfArchivalRefusal *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_ARCHIVAL_REFUSAL_SAMPLE_DEPTH ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfArchivalRefusal *tpdf_archival_refusal_new_sample_depth(uint8_t bits) {
+  TpdfArchivalRefusal *of = tpdf_value_new_record(99, 15);
+  tpdf_value_push(of, tpdf_value_new_uint(bits));
+  return of;
+}
+
+static inline TpdfArchivalRefusal *tpdf_archival_refusal_new_image_colour(void) {
+  TpdfArchivalRefusal *of = tpdf_value_new_record(99, 16);
+  return of;
+}
+
+/* ---- Bilevel.
+ * A page rendered to one bit a pixel (`Page::render_bilevel`). */
+
+/* Width in pixels. */
+static inline uint32_t tpdf_bilevel_width(const TpdfBilevel *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Height in pixels. */
+static inline uint32_t tpdf_bilevel_height(const TpdfBilevel *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Bytes per row: `width` bits rounded up to whole bytes. */
+static inline uint64_t tpdf_bilevel_stride(const TpdfBilevel *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* Rows from the top; in each, pixels from the left, the most significant bit first. A set bit is black, a clear one white, as a PBM file stores them; the bits past `width` in a row's last byte are clear. */
+static inline const uint8_t *tpdf_bilevel_data(const TpdfBilevel *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 3), len); }
+
+/* What the renderer could not do exactly (ruling 2). */
+static inline const TpdfValue *tpdf_bilevel_warnings(const TpdfBilevel *of) { return tpdf_value_at(of, 4); }
+
+/* What the render counted, when `RenderOptions::stats` asked. */
+static inline const TpdfStats *tpdf_bilevel_stats(const TpdfBilevel *of) { const TpdfValue *found = tpdf_value_at(of, 5); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfBilevel *tpdf_bilevel_new(uint32_t width, uint32_t height, uint64_t stride, const uint8_t *data, size_t data_len, TpdfValue *warnings, TpdfStats *stats) {
+  TpdfBilevel *of = tpdf_value_new_record(100, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(width));
+  tpdf_value_push(of, tpdf_value_new_uint(height));
+  tpdf_value_push(of, tpdf_value_new_uint(stride));
+  tpdf_value_push(of, tpdf_value_new_bytes(data, data_len));
+  tpdf_value_push(of, warnings);
+  tpdf_value_push(of, stats);
+  return of;
+}
+static inline void tpdf_bilevel_set_width(TpdfBilevel *of, uint32_t width) { tpdf_value_set(of, 0, tpdf_value_new_uint(width)); }
+static inline void tpdf_bilevel_set_height(TpdfBilevel *of, uint32_t height) { tpdf_value_set(of, 1, tpdf_value_new_uint(height)); }
+static inline void tpdf_bilevel_set_stride(TpdfBilevel *of, uint64_t stride) { tpdf_value_set(of, 2, tpdf_value_new_uint(stride)); }
+static inline void tpdf_bilevel_set_data(TpdfBilevel *of, const uint8_t *data, size_t data_len) { tpdf_value_set(of, 3, tpdf_value_new_bytes(data, data_len)); }
+static inline void tpdf_bilevel_set_warnings(TpdfBilevel *of, TpdfValue *warnings) { tpdf_value_set(of, 4, warnings); }
+static inline void tpdf_bilevel_set_stats(TpdfBilevel *of, TpdfStats *stats) { tpdf_value_set(of, 5, stats); }
+
+/* ---- BitmapSpace.
+ * What a bitmap's colour components are (`Bitmap::space`;
+ * `docs/design/output-pixel-models.md`, "The layout and the label"): a
+ * layout says how many there are, and nothing about what they mean. */
+
+typedef enum TpdfBitmapSpaceKind {
+  /* sRGB light, or its grey: every render without a destination. */
+  TPDF_BITMAP_SPACE_SRGB = 0,
+  /* 8.6.4.4's ink: a page asked for in `CmykA8` with `allow_cmyk`. */
+  TPDF_BITMAP_SPACE_INK = 1,
+  /* A destination's device values: its data space (`GRAY`, `RGB `, `CMYK`) and the profile they are values of. */
+  TPDF_BITMAP_SPACE_DEVICE = 2,
+} TpdfBitmapSpaceKind;
+
+static inline TpdfBitmapSpaceKind tpdf_bitmap_space_kind(const TpdfBitmapSpace *of) { return (TpdfBitmapSpaceKind)tpdf_value_arm(of); }
+
+static inline TpdfBitmapSpace *tpdf_bitmap_space_new_srgb(void) {
+  TpdfBitmapSpace *of = tpdf_value_new_record(102, 0);
+  return of;
+}
+
+static inline TpdfBitmapSpace *tpdf_bitmap_space_new_ink(void) {
+  TpdfBitmapSpace *of = tpdf_value_new_record(102, 1);
+  return of;
+}
+
+/* The profile's data colour space, as its signature. */
+static inline const uint8_t *tpdf_bitmap_space_device_data_space(const TpdfBitmapSpace *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_BITMAP_SPACE_DEVICE ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* The profile's bytes. */
+static inline const uint8_t *tpdf_bitmap_space_device_profile(const TpdfBitmapSpace *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_BITMAP_SPACE_DEVICE ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfBitmapSpace *tpdf_bitmap_space_new_device(const uint8_t *data_space, size_t data_space_len, const uint8_t *profile, size_t profile_len) {
+  TpdfBitmapSpace *of = tpdf_value_new_record(102, 2);
+  tpdf_value_push(of, tpdf_value_new_bytes(data_space, data_space_len));
+  tpdf_value_push(of, tpdf_value_new_bytes(profile, profile_len));
+  return of;
+}
+
+/* ---- Black.
+ * Which classes a `Culled` device forces black: each `true` forces its
+ * class. `Black::NONE`, the default, forces nothing. */
+
+/* Every glyph, and everything a text object draws. */
+static inline int tpdf_black_text(const TpdfBlack *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 0)); }
+
+/* Every fill and stroke outside a text object. */
+static inline int tpdf_black_paths(const TpdfBlack *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfBlack *tpdf_black_new(int text, int paths) {
+  TpdfBlack *of = tpdf_value_new_record(103, 0);
+  tpdf_value_push(of, tpdf_value_new_bool(text));
+  tpdf_value_push(of, tpdf_value_new_bool(paths));
+  return of;
+}
+static inline void tpdf_black_set_text(TpdfBlack *of, int text) { tpdf_value_set(of, 0, tpdf_value_new_bool(text)); }
+static inline void tpdf_black_set_paths(TpdfBlack *of, int paths) { tpdf_value_set(of, 1, tpdf_value_new_bool(paths)); }
+
+/* ---- BrotliLevel.
+ * How hard `brotli_compress` works for a smaller stream. The format has no
+ * levels of its own; every one of them writes streams any decoder reads. */
+
+typedef enum TpdfBrotliLevelKind {
+  /* Greedy over a short chain of candidates, with one prefix code of each kind a meta-block. For output written once and read once. */
+  TPDF_BROTLI_LEVEL_FAST = 0,
+  /* A longer chain, the static dictionary, and a copy given up for a better one up to four bytes on; block types and contexts where they save. For documents, written once and read many times. */
+  TPDF_BROTLI_LEVEL_RATIO = 1,
+  /* `Ratio`'s commands, and then the ones that cost least at the prices those left, over every position and twice over: many times slower than `Ratio`, for the smallest streams this encoder writes. */
+  TPDF_BROTLI_LEVEL_DENSE = 2,
+} TpdfBrotliLevelKind;
+
+/* ---- CacheLimits.
+ * A document's cache budget: the most bytes what it keeps across its renders
+ * holds at once (`docs/design/performance.md`, P-16). */
+
+/* The most bytes the document keeps at once, each entry and each parsed object charged its payload and 64 bytes beside it. */
+static inline uint64_t tpdf_cache_limits_bytes(const TpdfCacheLimits *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+static inline TpdfCacheLimits *tpdf_cache_limits_new_value(uint64_t bytes) {
+  TpdfCacheLimits *of = tpdf_value_new_record(105, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(bytes));
+  return of;
+}
+static inline void tpdf_cache_limits_set_bytes(TpdfCacheLimits *of, uint64_t bytes) { tpdf_value_set(of, 0, tpdf_value_new_uint(bytes)); }
+
+/* ---- CalculatorLimit.
+ * Which of a calculator's caps a program passes (`IccError::CalculatorLimit`). */
+
+typedef enum TpdfCalculatorLimitKind {
+  /* `MAX_CALC_OPERATIONS`, or a stricter `clmt`'s count. */
+  TPDF_CALCULATOR_LIMIT_OPERATIONS = 0,
+  /* `MAX_CALC_STACK`, or a stricter `clmt`'s stack. */
+  TPDF_CALCULATOR_LIMIT_STACK = 1,
+  /* `MAX_CALC_DEPTH`. */
+  TPDF_CALCULATOR_LIMIT_DEPTH = 2,
+  /* `MAX_CALC_TEMPORARIES`, or a stricter `clmt`'s count. */
+  TPDF_CALCULATOR_LIMIT_TEMPORARIES = 3,
+  /* `MAX_CALC_WORK`. */
+  TPDF_CALCULATOR_LIMIT_WORK = 4,
+} TpdfCalculatorLimitKind;
+
+/* ---- CalculatorOp.
+ * One instruction of a `Function::Calculator` program (7.10.5). */
+
+typedef enum TpdfCalculatorOpKind {
+  /* A number, pushed onto the stack. */
+  TPDF_CALCULATOR_OP_NUMBER = 0,
+  /* One of Table 42's operators by name — `add`, `mul`, `exch`, `index`, `roll`, `true`, … — other than `if` and `ifelse`, which are the two variants below. */
+  TPDF_CALCULATOR_OP_OPERATOR = 1,
+  /* `{ … } if`: the block runs when the value on top of the stack is true. It must leave the stack as deep as it found it. */
+  TPDF_CALCULATOR_OP_IF = 2,
+  /* `{ … } { … } ifelse`: the first block runs when the value on top of the stack is true, the second otherwise. Both must leave the stack equally deep. */
+  TPDF_CALCULATOR_OP_IF_ELSE = 3,
+} TpdfCalculatorOpKind;
+
+static inline TpdfCalculatorOpKind tpdf_calculator_op_kind(const TpdfCalculatorOp *of) { return (TpdfCalculatorOpKind)tpdf_value_arm(of); }
+
+/* A number, pushed onto the stack. */
+static inline double tpdf_calculator_op_number_value(const TpdfCalculatorOp *of) { return (double)tpdf_value_real((tpdf_value_arm(of) == TPDF_CALCULATOR_OP_NUMBER ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfCalculatorOp *tpdf_calculator_op_new_number(double value) {
+  TpdfCalculatorOp *of = tpdf_value_new_record(107, 0);
+  tpdf_value_push(of, tpdf_value_new_real(value));
+  return of;
+}
+
+/* One of Table 42's operators by name — `add`, `mul`, `exch`, `index`, `roll`, `true`, … — other than `if` and `ifelse`, which are the two variants below. */
+static inline const char *tpdf_calculator_op_operator_value(const TpdfCalculatorOp *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CALCULATOR_OP_OPERATOR ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfCalculatorOp *tpdf_calculator_op_new_operator(const char *value) {
+  TpdfCalculatorOp *of = tpdf_value_new_record(107, 1);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* `{ … } if`: the block runs when the value on top of the stack is true. It must leave the stack as deep as it found it. */
+static inline const TpdfValue *tpdf_calculator_op_if_value(const TpdfCalculatorOp *of) { return (tpdf_value_arm(of) == TPDF_CALCULATOR_OP_IF ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfCalculatorOp *tpdf_calculator_op_new_if(TpdfValue *value) {
+  TpdfCalculatorOp *of = tpdf_value_new_record(107, 2);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* `{ … } { … } ifelse`: the first block runs when the value on top of the stack is true, the second otherwise. Both must leave the stack equally deep. */
+static inline const TpdfValue *tpdf_calculator_op_if_else_value_0(const TpdfCalculatorOp *of) { return (tpdf_value_arm(of) == TPDF_CALCULATOR_OP_IF_ELSE ? tpdf_value_at(of, 0) : NULL); }
+
+/* `{ … } { … } ifelse`: the first block runs when the value on top of the stack is true, the second otherwise. Both must leave the stack equally deep. */
+static inline const TpdfValue *tpdf_calculator_op_if_else_value_1(const TpdfCalculatorOp *of) { return (tpdf_value_arm(of) == TPDF_CALCULATOR_OP_IF_ELSE ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfCalculatorOp *tpdf_calculator_op_new_if_else(TpdfValue *value_0, TpdfValue *value_1) {
+  TpdfCalculatorOp *of = tpdf_value_new_record(107, 3);
+  tpdf_value_push(of, value_0);
+  tpdf_value_push(of, value_1);
+  return of;
+}
+
+/* ---- CcittParams.
+ * How the data is coded (7.4.6, Table 11). */
+
+/* `/K`: negative is pure two-dimensional (G4), zero pure one-dimensional (G3), positive mixed — each line announcing its own mode with the tag bit T.4 §4.2.1.3.1 hangs off the EOL. */
+static inline int32_t tpdf_ccitt_params_k(const TpdfCcittParams *of) { return (int32_t)tpdf_value_int(tpdf_value_at(of, 0)); }
+
+/* `/Columns`, the pixels per row. */
+static inline uint32_t tpdf_ccitt_params_columns(const TpdfCcittParams *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* `/Rows`; zero means "until the data runs out". */
+static inline uint32_t tpdf_ccitt_params_rows(const TpdfCcittParams *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* `/BlackIs1`: whether a 1 bit means black. */
+static inline int tpdf_ccitt_params_black_is_1(const TpdfCcittParams *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 3)); }
+
+/* `/EncodedByteAlign`: whether each row starts on a byte boundary. Where the rows have end-of-lines it may be the end-of-line that starts on one, or the row after it. */
+static inline int tpdf_ccitt_params_byte_align(const TpdfCcittParams *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 4)); }
+
+/* `/EndOfLine`: whether the encoding is *required* to carry an EOL before every line. An EOL is honoured wherever it appears whatever this says; true additionally makes a missing one worth reporting. */
+static inline int tpdf_ccitt_params_end_of_line(const TpdfCcittParams *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 5)); }
+
+/* `/EndOfBlock`: whether the data ends with an EOFB pattern. True, the default, means the pattern terminates the image and `/Rows` does not; false means `/Rows` is the authority and nothing past it is read. */
+static inline int tpdf_ccitt_params_end_of_block(const TpdfCcittParams *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 6)); }
+
+static inline TpdfCcittParams *tpdf_ccitt_params_new(int32_t k, uint32_t columns, uint32_t rows, int black_is_1, int byte_align, int end_of_line, int end_of_block) {
+  TpdfCcittParams *of = tpdf_value_new_record(109, 0);
+  tpdf_value_push(of, tpdf_value_new_int(k));
+  tpdf_value_push(of, tpdf_value_new_uint(columns));
+  tpdf_value_push(of, tpdf_value_new_uint(rows));
+  tpdf_value_push(of, tpdf_value_new_bool(black_is_1));
+  tpdf_value_push(of, tpdf_value_new_bool(byte_align));
+  tpdf_value_push(of, tpdf_value_new_bool(end_of_line));
+  tpdf_value_push(of, tpdf_value_new_bool(end_of_block));
+  return of;
+}
+static inline void tpdf_ccitt_params_set_k(TpdfCcittParams *of, int32_t k) { tpdf_value_set(of, 0, tpdf_value_new_int(k)); }
+static inline void tpdf_ccitt_params_set_columns(TpdfCcittParams *of, uint32_t columns) { tpdf_value_set(of, 1, tpdf_value_new_uint(columns)); }
+static inline void tpdf_ccitt_params_set_rows(TpdfCcittParams *of, uint32_t rows) { tpdf_value_set(of, 2, tpdf_value_new_uint(rows)); }
+static inline void tpdf_ccitt_params_set_black_is_1(TpdfCcittParams *of, int black_is_1) { tpdf_value_set(of, 3, tpdf_value_new_bool(black_is_1)); }
+static inline void tpdf_ccitt_params_set_byte_align(TpdfCcittParams *of, int byte_align) { tpdf_value_set(of, 4, tpdf_value_new_bool(byte_align)); }
+static inline void tpdf_ccitt_params_set_end_of_line(TpdfCcittParams *of, int end_of_line) { tpdf_value_set(of, 5, tpdf_value_new_bool(end_of_line)); }
+static inline void tpdf_ccitt_params_set_end_of_block(TpdfCcittParams *of, int end_of_block) { tpdf_value_set(of, 6, tpdf_value_new_bool(end_of_block)); }
+
+/* ---- ChunkType.
+ * A chunk's four-byte type, kept verbatim so a refusal can name it. */
+
+static inline const uint8_t *tpdf_chunk_type_value(const TpdfChunkType *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 0), len); }
+
+static inline TpdfChunkType *tpdf_chunk_type_new(const uint8_t *value, size_t value_len) {
+  TpdfChunkType *of = tpdf_value_new_record(110, 0);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+static inline void tpdf_chunk_type_set_value(TpdfChunkType *of, const uint8_t *value, size_t value_len) { tpdf_value_set(of, 0, tpdf_value_new_bytes(value, value_len)); }
+
+/* ---- CieSpace.
+ * A CIE-based colour space, as `DocumentBuilder::add_cie_color_space`
+ * writes it (ISO 32000-1 8.6.5.2–8.6.5.4). */
+
+typedef enum TpdfCieSpaceKind {
+  /* `[/CalGray << ... >>]` (8.6.5.2, Table 63): one component `A`, and `X = XW·A^G`, `Y = YW·A^G`, `Z = ZW·A^G`. */
+  TPDF_CIE_SPACE_CAL_GRAY = 0,
+  /* `[/CalRGB << ... >>]` (8.6.5.3, Table 64): three components, each through its own gamma and then into XYZ by `matrix`. */
+  TPDF_CIE_SPACE_CAL_RGB = 1,
+  /* `[/Lab << ... >>]` (8.6.5.4, Table 65): `L*` from 0 to 100, and `a*` and `b*` within `range`. */
+  TPDF_CIE_SPACE_LAB = 2,
+} TpdfCieSpaceKind;
+
+static inline TpdfCieSpaceKind tpdf_cie_space_kind(const TpdfCieSpace *of) { return (TpdfCieSpaceKind)tpdf_value_arm(of); }
+
+/* `/WhitePoint`. */
+static inline const TpdfValue *tpdf_cie_space_cal_gray_white(const TpdfCieSpace *of) { return (tpdf_value_arm(of) == TPDF_CIE_SPACE_CAL_GRAY ? tpdf_value_at(of, 0) : NULL); }
+
+/* `/BlackPoint`. */
+static inline const TpdfValue *tpdf_cie_space_cal_gray_black(const TpdfCieSpace *of) { return (tpdf_value_arm(of) == TPDF_CIE_SPACE_CAL_GRAY ? tpdf_value_at(of, 1) : NULL); }
+
+/* `/Gamma`, positive; 1 by default. */
+static inline double tpdf_cie_space_cal_gray_gamma(const TpdfCieSpace *of) { return (double)tpdf_value_real((tpdf_value_arm(of) == TPDF_CIE_SPACE_CAL_GRAY ? tpdf_value_at(of, 2) : NULL)); }
+
+static inline TpdfCieSpace *tpdf_cie_space_new_cal_gray(TpdfValue *white, TpdfValue *black, double gamma) {
+  TpdfCieSpace *of = tpdf_value_new_record(111, 0);
+  tpdf_value_push(of, white);
+  tpdf_value_push(of, black);
+  tpdf_value_push(of, tpdf_value_new_real(gamma));
+  return of;
+}
+
+/* `/WhitePoint`. */
+static inline const TpdfValue *tpdf_cie_space_cal_rgb_white(const TpdfCieSpace *of) { return (tpdf_value_arm(of) == TPDF_CIE_SPACE_CAL_RGB ? tpdf_value_at(of, 0) : NULL); }
+
+/* `/BlackPoint`. */
+static inline const TpdfValue *tpdf_cie_space_cal_rgb_black(const TpdfCieSpace *of) { return (tpdf_value_arm(of) == TPDF_CIE_SPACE_CAL_RGB ? tpdf_value_at(of, 1) : NULL); }
+
+/* `/Gamma`, one positive number per component; `[1 1 1]` by default. */
+static inline const TpdfValue *tpdf_cie_space_cal_rgb_gamma(const TpdfCieSpace *of) { return (tpdf_value_arm(of) == TPDF_CIE_SPACE_CAL_RGB ? tpdf_value_at(of, 2) : NULL); }
+
+/* `/Matrix`, `[XA YA ZA XB YB ZB XC YC ZC]` — **column by column**, as Table 64 writes it; the identity by default. */
+static inline const TpdfValue *tpdf_cie_space_cal_rgb_matrix(const TpdfCieSpace *of) { return (tpdf_value_arm(of) == TPDF_CIE_SPACE_CAL_RGB ? tpdf_value_at(of, 3) : NULL); }
+
+static inline TpdfCieSpace *tpdf_cie_space_new_cal_rgb(TpdfValue *white, TpdfValue *black, TpdfValue *gamma, TpdfValue *matrix) {
+  TpdfCieSpace *of = tpdf_value_new_record(111, 1);
+  tpdf_value_push(of, white);
+  tpdf_value_push(of, black);
+  tpdf_value_push(of, gamma);
+  tpdf_value_push(of, matrix);
+  return of;
+}
+
+/* `/WhitePoint`. */
+static inline const TpdfValue *tpdf_cie_space_lab_white(const TpdfCieSpace *of) { return (tpdf_value_arm(of) == TPDF_CIE_SPACE_LAB ? tpdf_value_at(of, 0) : NULL); }
+
+/* `/BlackPoint`. */
+static inline const TpdfValue *tpdf_cie_space_lab_black(const TpdfCieSpace *of) { return (tpdf_value_arm(of) == TPDF_CIE_SPACE_LAB ? tpdf_value_at(of, 1) : NULL); }
+
+/* `/Range`, `[amin amax bmin bmax]`; `[-100 100 -100 100]` by default. */
+static inline const TpdfValue *tpdf_cie_space_lab_range(const TpdfCieSpace *of) { return (tpdf_value_arm(of) == TPDF_CIE_SPACE_LAB ? tpdf_value_at(of, 2) : NULL); }
+
+static inline TpdfCieSpace *tpdf_cie_space_new_lab(TpdfValue *white, TpdfValue *black, TpdfValue *range) {
+  TpdfCieSpace *of = tpdf_value_new_record(111, 2);
+  tpdf_value_push(of, white);
+  tpdf_value_push(of, black);
+  tpdf_value_push(of, range);
+  return of;
+}
+
+/* ---- Color.
+ * A colour in 8-bit sRGB with alpha. */
+
+/* Red. */
+static inline uint8_t tpdf_color_r(const TpdfColor *of) { return (uint8_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Green. */
+static inline uint8_t tpdf_color_g(const TpdfColor *of) { return (uint8_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Blue. */
+static inline uint8_t tpdf_color_b(const TpdfColor *of) { return (uint8_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* Alpha, where 255 is opaque. */
+static inline uint8_t tpdf_color_a(const TpdfColor *of) { return (uint8_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+static inline TpdfColor *tpdf_color_new(uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+  TpdfColor *of = tpdf_value_new_record(112, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(r));
+  tpdf_value_push(of, tpdf_value_new_uint(g));
+  tpdf_value_push(of, tpdf_value_new_uint(b));
+  tpdf_value_push(of, tpdf_value_new_uint(a));
+  return of;
+}
+static inline void tpdf_color_set_r(TpdfColor *of, uint8_t r) { tpdf_value_set(of, 0, tpdf_value_new_uint(r)); }
+static inline void tpdf_color_set_g(TpdfColor *of, uint8_t g) { tpdf_value_set(of, 1, tpdf_value_new_uint(g)); }
+static inline void tpdf_color_set_b(TpdfColor *of, uint8_t b) { tpdf_value_set(of, 2, tpdf_value_new_uint(b)); }
+static inline void tpdf_color_set_a(TpdfColor *of, uint8_t a) { tpdf_value_set(of, 3, tpdf_value_new_uint(a)); }
+
+/* ---- CompressedImage.
+ * An image whose bytes are already encoded — see `ImageData::Compressed`. */
+
+/* Width in samples. */
+static inline uint32_t tpdf_compressed_image_width(const TpdfCompressedImage *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Height in samples. */
+static inline uint32_t tpdf_compressed_image_height(const TpdfCompressedImage *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* 1, 2, 4, 8 or 16 (Table 89). An `/Indexed` image may not use 16, because 8.6.6.3 caps `/hival` at 255. */
+static inline uint8_t tpdf_compressed_image_bits_per_component(const TpdfCompressedImage *of) { return (uint8_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* The `/ColorSpace`. */
+static inline const TpdfImageColorSpace *tpdf_compressed_image_color_space(const TpdfCompressedImage *of) { return tpdf_value_at(of, 3); }
+
+/* The filter already applied to `data`, or `None` for raw samples — in which case the writer's ordinary compression applies. */
+static inline const TpdfImageFilter *tpdf_compressed_image_filter(const TpdfCompressedImage *of) { const TpdfValue *found = tpdf_value_at(of, 4); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The bytes, encoded as `filter` says. */
+static inline const uint8_t *tpdf_compressed_image_data(const TpdfCompressedImage *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 5), len); }
+
+/* 8.9.6.4 colour-key masking: one inclusive `(min, max)` range per colour component, compared against **raw sample values**, before `/Decode`. */
+static inline const TpdfValue *tpdf_compressed_image_color_key_mask(const TpdfCompressedImage *of) { const TpdfValue *found = tpdf_value_at(of, 6); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* 11.6.5.3 `/SMask`, written as its own image XObject. */
+static inline const TpdfSoftMaskValue *tpdf_compressed_image_soft_mask(const TpdfCompressedImage *of) { const TpdfValue *found = tpdf_value_at(of, 7); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfCompressedImage *tpdf_compressed_image_new(uint32_t width, uint32_t height, uint8_t bits_per_component, TpdfImageColorSpace *color_space, TpdfImageFilter *filter, const uint8_t *data, size_t data_len, TpdfValue *color_key_mask, TpdfSoftMaskValue *soft_mask) {
+  TpdfCompressedImage *of = tpdf_value_new_record(113, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(width));
+  tpdf_value_push(of, tpdf_value_new_uint(height));
+  tpdf_value_push(of, tpdf_value_new_uint(bits_per_component));
+  tpdf_value_push(of, color_space);
+  tpdf_value_push(of, filter);
+  tpdf_value_push(of, tpdf_value_new_bytes(data, data_len));
+  tpdf_value_push(of, color_key_mask);
+  tpdf_value_push(of, soft_mask);
+  return of;
+}
+static inline void tpdf_compressed_image_set_width(TpdfCompressedImage *of, uint32_t width) { tpdf_value_set(of, 0, tpdf_value_new_uint(width)); }
+static inline void tpdf_compressed_image_set_height(TpdfCompressedImage *of, uint32_t height) { tpdf_value_set(of, 1, tpdf_value_new_uint(height)); }
+static inline void tpdf_compressed_image_set_bits_per_component(TpdfCompressedImage *of, uint8_t bits_per_component) { tpdf_value_set(of, 2, tpdf_value_new_uint(bits_per_component)); }
+static inline void tpdf_compressed_image_set_color_space(TpdfCompressedImage *of, TpdfImageColorSpace *color_space) { tpdf_value_set(of, 3, color_space); }
+static inline void tpdf_compressed_image_set_filter(TpdfCompressedImage *of, TpdfImageFilter *filter) { tpdf_value_set(of, 4, filter); }
+static inline void tpdf_compressed_image_set_data(TpdfCompressedImage *of, const uint8_t *data, size_t data_len) { tpdf_value_set(of, 5, tpdf_value_new_bytes(data, data_len)); }
+static inline void tpdf_compressed_image_set_color_key_mask(TpdfCompressedImage *of, TpdfValue *color_key_mask) { tpdf_value_set(of, 6, color_key_mask); }
+static inline void tpdf_compressed_image_set_soft_mask(TpdfCompressedImage *of, TpdfSoftMaskValue *soft_mask) { tpdf_value_set(of, 7, soft_mask); }
+
+/* ---- ContentClass.
+ * One class of content (`docs/design/render-controls.md`, "The classes"). */
+
+typedef enum TpdfContentClassKind {
+  /* Every glyph shown, in every text rendering mode, and every call that draws or clips inside a text object: a Type 3 glyph's paints. */
+  TPDF_CONTENT_CLASS_TEXT = 0,
+  /* Fills and strokes outside a text object, a pattern fill among them. */
+  TPDF_CONTENT_CLASS_PATHS = 1,
+  /* Clips outside a text object: `W`, `W*` and a form's or a mask group's `/BBox`. */
+  TPDF_CONTENT_CLASS_CLIPS = 2,
+  /* Images outside a text object: an image XObject, an image mask and an inline image alike. */
+  TPDF_CONTENT_CLASS_IMAGES = 3,
+  /* `sh` outside a text object. */
+  TPDF_CONTENT_CLASS_SHADINGS = 4,
+} TpdfContentClassKind;
+
+/* ---- ContentTextError.
+ * Why a content text makes no pages, and where in it
+ * (`crate::DocumentBuilder::add_content_text`). */
+
+/* The line, of which the first is 1. A carriage return, a line feed, and the one followed by the other each end one (7.2.3). */
+static inline uint64_t tpdf_content_text_error_line(const TpdfContentTextError *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* What is wrong there. */
+static inline const TpdfContentTextProblem *tpdf_content_text_error_problem(const TpdfContentTextError *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfContentTextError *tpdf_content_text_error_new(uint64_t line, TpdfContentTextProblem *problem) {
+  TpdfContentTextError *of = tpdf_value_new_record(115, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(line));
+  tpdf_value_push(of, problem);
+  return of;
+}
+static inline void tpdf_content_text_error_set_line(TpdfContentTextError *of, uint64_t line) { tpdf_value_set(of, 0, tpdf_value_new_uint(line)); }
+static inline void tpdf_content_text_error_set_problem(TpdfContentTextError *of, TpdfContentTextProblem *problem) { tpdf_value_set(of, 1, problem); }
+
+/* ---- ContentTextProblem.
+ * What is wrong with a content text. Bytes that are no UTF-8 are named with
+ * U+FFFD in their place. */
+
+typedef enum TpdfContentTextProblemKind {
+  /* The text has no page: no `%@page`, and no operator. */
+  TPDF_CONTENT_TEXT_PROBLEM_NO_PAGE = 0,
+  /* A comment begins with `%@` and then names no directive. */
+  TPDF_CONTENT_TEXT_PROBLEM_UNKNOWN_DIRECTIVE = 1,
+  /* A directive has other arguments than it takes. */
+  TPDF_CONTENT_TEXT_PROBLEM_ARGUMENTS = 2,
+  /* A directive says over again what one before it said for the same page. */
+  TPDF_CONTENT_TEXT_PROBLEM_SAID_TWICE = 3,
+  /* The page has no media box: no `%@media` stands on it or before it. */
+  TPDF_CONTENT_TEXT_PROBLEM_NO_MEDIA_BOX = 4,
+  /* What stands there reads only when it is mended, in the way named. */
+  TPDF_CONTENT_TEXT_PROBLEM_MENDED = 5,
+  /* No operator of a page's content has the name (Annex A), and no compatibility section it could stand in is open (7.8.2). */
+  TPDF_CONTENT_TEXT_PROBLEM_UNKNOWN_OPERATOR = 6,
+  /* An operator has other operands than it takes. */
+  TPDF_CONTENT_TEXT_PROBLEM_OPERANDS = 7,
+  /* The page ends after operands that no operator takes. */
+  TPDF_CONTENT_TEXT_PROBLEM_NO_OPERATOR = 8,
+  /* An operator ends what nothing began: a `Q` without a `q`, an `ET` without a `BT`, an `EMC` without a `BMC` or `BDC`, an `EX` without a `BX`. */
+  TPDF_CONTENT_TEXT_PROBLEM_NOT_BEGUN = 9,
+  /* The page ends, or for a `BT` another begins, before what an operator began has ended. */
+  TPDF_CONTENT_TEXT_PROBLEM_NOT_ENDED = 10,
+  /* An inline image (8.9.7) is not `BI`, pairs of a key and a value, `ID`, data and `EI`. */
+  TPDF_CONTENT_TEXT_PROBLEM_INLINE_IMAGE = 11,
+  /* An operator names a resource that no directive gives and the document does not have. */
+  TPDF_CONTENT_TEXT_PROBLEM_UNKNOWN_RESOURCE = 12,
+  /* The page has more resources of one kind than a reader takes from one dictionary. */
+  TPDF_CONTENT_TEXT_PROBLEM_TOO_MANY_RESOURCES = 13,
+  /* The caller has no such file. */
+  TPDF_CONTENT_TEXT_PROBLEM_FILE = 14,
+  /* A font no document can be given. */
+  TPDF_CONTENT_TEXT_PROBLEM_FONT = 15,
+  /* An image no document can be given. */
+  TPDF_CONTENT_TEXT_PROBLEM_IMAGE = 16,
+  /* The archival profile the document is written under does not admit it. */
+  TPDF_CONTENT_TEXT_PROBLEM_REFUSED = 17,
+} TpdfContentTextProblemKind;
+
+static inline TpdfContentTextProblemKind tpdf_content_text_problem_kind(const TpdfContentTextProblem *of) { return (TpdfContentTextProblemKind)tpdf_value_arm(of); }
+
+static inline TpdfContentTextProblem *tpdf_content_text_problem_new_no_page(void) {
+  TpdfContentTextProblem *of = tpdf_value_new_record(116, 0);
+  return of;
+}
+
+/* What it names, which may be nothing. */
+static inline const char *tpdf_content_text_problem_unknown_directive_name(const TpdfContentTextProblem *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CONTENT_TEXT_PROBLEM_UNKNOWN_DIRECTIVE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfContentTextProblem *tpdf_content_text_problem_new_unknown_directive(const char *name) {
+  TpdfContentTextProblem *of = tpdf_value_new_record(116, 1);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  return of;
+}
+
+/* The directive, without its `%@`. */
+static inline const char *tpdf_content_text_problem_arguments_directive(const TpdfContentTextProblem *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CONTENT_TEXT_PROBLEM_ARGUMENTS ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* What it takes, in words. */
+static inline const char *tpdf_content_text_problem_arguments_takes(const TpdfContentTextProblem *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CONTENT_TEXT_PROBLEM_ARGUMENTS ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfContentTextProblem *tpdf_content_text_problem_new_arguments(const char *directive, const char *takes) {
+  TpdfContentTextProblem *of = tpdf_value_new_record(116, 2);
+  tpdf_value_push(of, tpdf_value_new_text(directive, strlen(directive)));
+  tpdf_value_push(of, tpdf_value_new_text(takes, strlen(takes)));
+  return of;
+}
+
+/* The directive, and the resource it is for where it is for one. */
+static inline const char *tpdf_content_text_problem_said_twice_directive(const TpdfContentTextProblem *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CONTENT_TEXT_PROBLEM_SAID_TWICE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfContentTextProblem *tpdf_content_text_problem_new_said_twice(const char *directive) {
+  TpdfContentTextProblem *of = tpdf_value_new_record(116, 3);
+  tpdf_value_push(of, tpdf_value_new_text(directive, strlen(directive)));
+  return of;
+}
+
+static inline TpdfContentTextProblem *tpdf_content_text_problem_new_no_media_box(void) {
+  TpdfContentTextProblem *of = tpdf_value_new_record(116, 4);
+  return of;
+}
+
+/* What stands there reads only when it is mended, in the way named. */
+static inline const TpdfWarningKind *tpdf_content_text_problem_mended_value(const TpdfContentTextProblem *of) { return (tpdf_value_arm(of) == TPDF_CONTENT_TEXT_PROBLEM_MENDED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfContentTextProblem *tpdf_content_text_problem_new_mended(TpdfWarningKind *value) {
+  TpdfContentTextProblem *of = tpdf_value_new_record(116, 5);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The name. */
+static inline const char *tpdf_content_text_problem_unknown_operator_operator(const TpdfContentTextProblem *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CONTENT_TEXT_PROBLEM_UNKNOWN_OPERATOR ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfContentTextProblem *tpdf_content_text_problem_new_unknown_operator(const char *operator_) {
+  TpdfContentTextProblem *of = tpdf_value_new_record(116, 6);
+  tpdf_value_push(of, tpdf_value_new_text(operator_, strlen(operator_)));
+  return of;
+}
+
+/* The operator. */
+static inline const char *tpdf_content_text_problem_operands_operator(const TpdfContentTextProblem *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CONTENT_TEXT_PROBLEM_OPERANDS ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* What it takes, in words. */
+static inline const char *tpdf_content_text_problem_operands_takes(const TpdfContentTextProblem *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CONTENT_TEXT_PROBLEM_OPERANDS ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfContentTextProblem *tpdf_content_text_problem_new_operands(const char *operator_, const char *takes) {
+  TpdfContentTextProblem *of = tpdf_value_new_record(116, 7);
+  tpdf_value_push(of, tpdf_value_new_text(operator_, strlen(operator_)));
+  tpdf_value_push(of, tpdf_value_new_text(takes, strlen(takes)));
+  return of;
+}
+
+static inline TpdfContentTextProblem *tpdf_content_text_problem_new_no_operator(void) {
+  TpdfContentTextProblem *of = tpdf_value_new_record(116, 8);
+  return of;
+}
+
+/* The operator. */
+static inline const char *tpdf_content_text_problem_not_begun_operator(const TpdfContentTextProblem *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CONTENT_TEXT_PROBLEM_NOT_BEGUN ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfContentTextProblem *tpdf_content_text_problem_new_not_begun(const char *operator_) {
+  TpdfContentTextProblem *of = tpdf_value_new_record(116, 9);
+  tpdf_value_push(of, tpdf_value_new_text(operator_, strlen(operator_)));
+  return of;
+}
+
+/* The operator. */
+static inline const char *tpdf_content_text_problem_not_ended_operator(const TpdfContentTextProblem *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CONTENT_TEXT_PROBLEM_NOT_ENDED ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfContentTextProblem *tpdf_content_text_problem_new_not_ended(const char *operator_) {
+  TpdfContentTextProblem *of = tpdf_value_new_record(116, 10);
+  tpdf_value_push(of, tpdf_value_new_text(operator_, strlen(operator_)));
+  return of;
+}
+
+static inline TpdfContentTextProblem *tpdf_content_text_problem_new_inline_image(void) {
+  TpdfContentTextProblem *of = tpdf_value_new_record(116, 11);
+  return of;
+}
+
+/* The resources it would be among (7.8.3, Table 33): `Font`, say. */
+static inline const char *tpdf_content_text_problem_unknown_resource_category(const TpdfContentTextProblem *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CONTENT_TEXT_PROBLEM_UNKNOWN_RESOURCE ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* Its name. */
+static inline const char *tpdf_content_text_problem_unknown_resource_name(const TpdfContentTextProblem *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CONTENT_TEXT_PROBLEM_UNKNOWN_RESOURCE ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfContentTextProblem *tpdf_content_text_problem_new_unknown_resource(const char *category, const char *name) {
+  TpdfContentTextProblem *of = tpdf_value_new_record(116, 12);
+  tpdf_value_push(of, tpdf_value_new_text(category, strlen(category)));
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  return of;
+}
+
+/* The dictionary it would be (7.8.3, Table 33): `Font`, say. */
+static inline const char *tpdf_content_text_problem_too_many_resources_category(const TpdfContentTextProblem *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CONTENT_TEXT_PROBLEM_TOO_MANY_RESOURCES ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfContentTextProblem *tpdf_content_text_problem_new_too_many_resources(const char *category) {
+  TpdfContentTextProblem *of = tpdf_value_new_record(116, 13);
+  tpdf_value_push(of, tpdf_value_new_text(category, strlen(category)));
+  return of;
+}
+
+/* The file, as the text names it. */
+static inline const char *tpdf_content_text_problem_file_file(const TpdfContentTextProblem *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CONTENT_TEXT_PROBLEM_FILE ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* What the caller said of it. */
+static inline const char *tpdf_content_text_problem_file_reason(const TpdfContentTextProblem *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CONTENT_TEXT_PROBLEM_FILE ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfContentTextProblem *tpdf_content_text_problem_new_file(const char *file, const char *reason) {
+  TpdfContentTextProblem *of = tpdf_value_new_record(116, 14);
+  tpdf_value_push(of, tpdf_value_new_text(file, strlen(file)));
+  tpdf_value_push(of, tpdf_value_new_text(reason, strlen(reason)));
+  return of;
+}
+
+/* The font, or the file it would be from, as the text names it. */
+static inline const char *tpdf_content_text_problem_font_font(const TpdfContentTextProblem *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CONTENT_TEXT_PROBLEM_FONT ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* Why. */
+static inline const char *tpdf_content_text_problem_font_reason(const TpdfContentTextProblem *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CONTENT_TEXT_PROBLEM_FONT ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfContentTextProblem *tpdf_content_text_problem_new_font(const char *font, const char *reason) {
+  TpdfContentTextProblem *of = tpdf_value_new_record(116, 15);
+  tpdf_value_push(of, tpdf_value_new_text(font, strlen(font)));
+  tpdf_value_push(of, tpdf_value_new_text(reason, strlen(reason)));
+  return of;
+}
+
+/* The file, as the text names it. */
+static inline const char *tpdf_content_text_problem_image_file(const TpdfContentTextProblem *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CONTENT_TEXT_PROBLEM_IMAGE ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* Why. */
+static inline const char *tpdf_content_text_problem_image_reason(const TpdfContentTextProblem *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CONTENT_TEXT_PROBLEM_IMAGE ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfContentTextProblem *tpdf_content_text_problem_new_image(const char *file, const char *reason) {
+  TpdfContentTextProblem *of = tpdf_value_new_record(116, 16);
+  tpdf_value_push(of, tpdf_value_new_text(file, strlen(file)));
+  tpdf_value_push(of, tpdf_value_new_text(reason, strlen(reason)));
+  return of;
+}
+
+/* The archival profile the document is written under does not admit it. */
+static inline const TpdfArchivalRefusal *tpdf_content_text_problem_refused_value(const TpdfContentTextProblem *of) { return (tpdf_value_arm(of) == TPDF_CONTENT_TEXT_PROBLEM_REFUSED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfContentTextProblem *tpdf_content_text_problem_new_refused(TpdfArchivalRefusal *value) {
+  TpdfContentTextProblem *of = tpdf_value_new_record(116, 17);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- Cull.
+ * Which classes a `Culled` device drops: each `true` drops its class. */
+
+/* Drop every glyph, and everything a text object draws or clips. */
+static inline int tpdf_cull_text(const TpdfCull *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 0)); }
+
+/* Drop fills and strokes. */
+static inline int tpdf_cull_paths(const TpdfCull *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+/* Drop clips. */
+static inline int tpdf_cull_clips(const TpdfCull *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 2)); }
+
+/* Drop images. */
+static inline int tpdf_cull_images(const TpdfCull *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 3)); }
+
+/* Drop `sh`. */
+static inline int tpdf_cull_shadings(const TpdfCull *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 4)); }
+
+static inline TpdfCull *tpdf_cull_new(int text, int paths, int clips, int images, int shadings) {
+  TpdfCull *of = tpdf_value_new_record(117, 0);
+  tpdf_value_push(of, tpdf_value_new_bool(text));
+  tpdf_value_push(of, tpdf_value_new_bool(paths));
+  tpdf_value_push(of, tpdf_value_new_bool(clips));
+  tpdf_value_push(of, tpdf_value_new_bool(images));
+  tpdf_value_push(of, tpdf_value_new_bool(shadings));
+  return of;
+}
+static inline void tpdf_cull_set_text(TpdfCull *of, int text) { tpdf_value_set(of, 0, tpdf_value_new_bool(text)); }
+static inline void tpdf_cull_set_paths(TpdfCull *of, int paths) { tpdf_value_set(of, 1, tpdf_value_new_bool(paths)); }
+static inline void tpdf_cull_set_clips(TpdfCull *of, int clips) { tpdf_value_set(of, 2, tpdf_value_new_bool(clips)); }
+static inline void tpdf_cull_set_images(TpdfCull *of, int images) { tpdf_value_set(of, 3, tpdf_value_new_bool(images)); }
+static inline void tpdf_cull_set_shadings(TpdfCull *of, int shadings) { tpdf_value_set(of, 4, tpdf_value_new_bool(shadings)); }
+
+/* ---- DeflateLevel.
+ * How hard a `Deflater` looks for matches (`docs/design/performance.md`,
+ * P-04, "The levels"). Every level is the same hash-chain LZ77 over the same
+ * window, inserting every position a match covers; they differ in how far a
+ * position searches and whether it looks one byte on. The numbers are level
+ * 1's, level 6's and level 9's published parameters, taken as numbers. */
+
+typedef enum TpdfDeflateLevelKind {
+  /* Greedy: four candidates a position, and a search ends at a match of 8. For output written once and read once, a rendered page among them. */
+  TPDF_DEFLATE_LEVEL_FAST = 0,
+  /* 128 candidates a position, a quarter of them once the match in hand reaches 8, and a search ends at a match of 128; a match shorter than 16 is held while the next position searches, and a longer match one byte on wins, the byte before it a literal. A three-byte match further back than 4 096 bytes is dropped. For documents, written once and read many times. */
+  TPDF_DEFLATE_LEVEL_RATIO = 1,
+  /* 4 096 candidates a position, a quarter of them once the match in hand reaches 32, and a search ends only at the longest match there is; any shorter one is held as the ratio level holds one. A little smaller than that level for several times the work, for a document kept or sent more often than it is written. */
+  TPDF_DEFLATE_LEVEL_DENSE = 2,
+} TpdfDeflateLevelKind;
+
+/* ---- DestinationError.
+ * Why profile bytes make no destination (`Destination::new`;
+ * `docs/design/output-pixel-models.md`, "A destination"): refused when the
+ * destination is built, so a caller hears it once (ruling 2). */
+
+typedef enum TpdfDestinationErrorKind {
+  /* `Profile::parse` refuses the bytes, for its reason. */
+  TPDF_DESTINATION_ERROR_PROFILE = 0,
+  /* Nothing takes the connection space to the device: no `B2A*` table or `B2D*` tag, and no matrix or curve that inverts. */
+  TPDF_DESTINATION_ERROR_NO_OUTPUT_DIRECTION = 1,
+  /* A data space other than `GRAY`, `RGB ` and `CMYK`, by its signature: no layout holds its components. */
+  TPDF_DESTINATION_ERROR_DATA_SPACE = 2,
+  /* A device link, an abstract or a named-colour profile, by its class, which has no device side to render to. */
+  TPDF_DESTINATION_ERROR_CLASS = 3,
+} TpdfDestinationErrorKind;
+
+static inline TpdfDestinationErrorKind tpdf_destination_error_kind(const TpdfDestinationError *of) { return (TpdfDestinationErrorKind)tpdf_value_arm(of); }
+
+/* `Profile::parse` refuses the bytes, for its reason. */
+static inline const TpdfIccError *tpdf_destination_error_profile_value(const TpdfDestinationError *of) { return (tpdf_value_arm(of) == TPDF_DESTINATION_ERROR_PROFILE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfDestinationError *tpdf_destination_error_new_profile(TpdfIccError *value) {
+  TpdfDestinationError *of = tpdf_value_new_record(119, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfDestinationError *tpdf_destination_error_new_no_output_direction(void) {
+  TpdfDestinationError *of = tpdf_value_new_record(119, 1);
+  return of;
+}
+
+/* A data space other than `GRAY`, `RGB ` and `CMYK`, by its signature: no layout holds its components. */
+static inline const uint8_t *tpdf_destination_error_data_space_value(const TpdfDestinationError *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_DESTINATION_ERROR_DATA_SPACE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfDestinationError *tpdf_destination_error_new_data_space(const uint8_t *value, size_t value_len) {
+  TpdfDestinationError *of = tpdf_value_new_record(119, 2);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+/* A device link, an abstract or a named-colour profile, by its class, which has no device side to render to. */
+static inline const uint8_t *tpdf_destination_error_class_value(const TpdfDestinationError *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_DESTINATION_ERROR_CLASS ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfDestinationError *tpdf_destination_error_new_class(const uint8_t *value, size_t value_len) {
+  TpdfDestinationError *of = tpdf_value_new_record(119, 3);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+/* ---- Encryption.
+ * How a document should be encrypted on save. */
+
+/* The password a reader needs to open the document. Empty means none. */
+static inline const char *tpdf_encryption_value_user_password(const TpdfEncryptionValue *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The password that lifts the document's restrictions. */
+static inline const char *tpdf_encryption_value_owner_password(const TpdfEncryptionValue *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* The permission bits, as `/P` stores them. */
+static inline int32_t tpdf_encryption_value_permissions(const TpdfEncryptionValue *of) { return (int32_t)tpdf_value_int(tpdf_value_at(of, 2)); }
+
+/* Forty-eight bytes of randomness: the 32-byte file key and two 8-byte salts. */
+static inline const uint8_t *tpdf_encryption_value_entropy(const TpdfEncryptionValue *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 3), len); }
+
+static inline TpdfEncryptionValue *tpdf_encryption_value_new(const char *user_password, const char *owner_password, int32_t permissions, const uint8_t *entropy, size_t entropy_len) {
+  TpdfEncryptionValue *of = tpdf_value_new_record(122, 0);
+  tpdf_value_push(of, tpdf_value_new_text(user_password, strlen(user_password)));
+  tpdf_value_push(of, tpdf_value_new_text(owner_password, strlen(owner_password)));
+  tpdf_value_push(of, tpdf_value_new_int(permissions));
+  tpdf_value_push(of, tpdf_value_new_bytes(entropy, entropy_len));
+  return of;
+}
+static inline void tpdf_encryption_value_set_user_password(TpdfEncryptionValue *of, const char *user_password) { tpdf_value_set(of, 0, tpdf_value_new_text(user_password, strlen(user_password))); }
+static inline void tpdf_encryption_value_set_owner_password(TpdfEncryptionValue *of, const char *owner_password) { tpdf_value_set(of, 1, tpdf_value_new_text(owner_password, strlen(owner_password))); }
+static inline void tpdf_encryption_value_set_permissions(TpdfEncryptionValue *of, int32_t permissions) { tpdf_value_set(of, 2, tpdf_value_new_int(permissions)); }
+static inline void tpdf_encryption_value_set_entropy(TpdfEncryptionValue *of, const uint8_t *entropy, size_t entropy_len) { tpdf_value_set(of, 3, tpdf_value_new_bytes(entropy, entropy_len)); }
+
+/* ---- FileIdentifier.
+ * What a save does with the file's identifier, the two strings of the
+ * trailer's `/ID` (14.4). A string there is none of to keep is made in every
+ * case, so that every file has both. */
+
+typedef enum TpdfFileIdentifierKind {
+  /* The first string, which is the document's through every revision of it, stays, and the second is made anew. */
+  TPDF_FILE_IDENTIFIER_REVISED = 0,
+  /* Both stay as they were, in a file that is encrypted too. */
+  TPDF_FILE_IDENTIFIER_KEPT = 1,
+  /* Both are made, and are the same, as those of a file first written are. */
+  TPDF_FILE_IDENTIFIER_REGENERATED = 2,
+} TpdfFileIdentifierKind;
+
+/* ---- Fill.
+ * The inside of a path (8.5.3.3). */
+
+/* Its colour, as red, green and blue from zero to one, or `None` for the non-stroking colour in force. */
+static inline const TpdfValue *tpdf_fill_color(const TpdfFill *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* Whether a point is inside where a line from it crosses the path an odd number of times (8.5.3.3.3), so that a shape inside another is a hole in it; otherwise by which way the path winds round it (8.5.3.3.2). */
+static inline int tpdf_fill_even_odd(const TpdfFill *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfFill *tpdf_fill_new(TpdfValue *color, int even_odd) {
+  TpdfFill *of = tpdf_value_new_record(124, 0);
+  tpdf_value_push(of, color);
+  tpdf_value_push(of, tpdf_value_new_bool(even_odd));
+  return of;
+}
+static inline void tpdf_fill_set_color(TpdfFill *of, TpdfValue *color) { tpdf_value_set(of, 0, color); }
+static inline void tpdf_fill_set_even_odd(TpdfFill *of, int even_odd) { tpdf_value_set(of, 1, tpdf_value_new_bool(even_odd)); }
+
+/* ---- ForcedColours.
+ * A page drawn in two colours by the coverage of what it paints, for high
+ * contrast (`RenderOptions::forced_colours`,
+ * `docs/design/bitmap-toolbox.md`). */
+
+/* What the page starts at, and what a pixel nothing covers is. */
+static inline const TpdfColor *tpdf_forced_colours_background(const TpdfForcedColours *of) { return tpdf_value_at(of, 0); }
+
+/* What a pixel wholly covered is. */
+static inline const TpdfColor *tpdf_forced_colours_foreground(const TpdfForcedColours *of) { return tpdf_value_at(of, 1); }
+
+/* Whether each path fill paints the stroke of its own path in place of its interior: 8.4.3.2's thinnest line, solid, under the same clip and with the caps and joins in force — exactly what stroking the path with `0 w [] 0 d` paints. Glyphs, a Type 3 glyph's own fills among them, images and shadings are drawn as forced colours draw them. */
+static inline int tpdf_forced_colours_fill_to_stroke(const TpdfForcedColours *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 2)); }
+
+static inline TpdfForcedColours *tpdf_forced_colours_new(TpdfColor *background, TpdfColor *foreground, int fill_to_stroke) {
+  TpdfForcedColours *of = tpdf_value_new_record(125, 0);
+  tpdf_value_push(of, background);
+  tpdf_value_push(of, foreground);
+  tpdf_value_push(of, tpdf_value_new_bool(fill_to_stroke));
+  return of;
+}
+static inline void tpdf_forced_colours_set_background(TpdfForcedColours *of, TpdfColor *background) { tpdf_value_set(of, 0, background); }
+static inline void tpdf_forced_colours_set_foreground(TpdfForcedColours *of, TpdfColor *foreground) { tpdf_value_set(of, 1, foreground); }
+static inline void tpdf_forced_colours_set_fill_to_stroke(TpdfForcedColours *of, int fill_to_stroke) { tpdf_value_set(of, 2, tpdf_value_new_bool(fill_to_stroke)); }
+
+/* ---- Function.
+ * A PDF function (7.10): the two types a gradient is built from, the
+ * calculator a hand-written `/DeviceN` tint transform needs, and the sampled
+ * table one taken from a profile is. */
+
+typedef enum TpdfFunctionKind {
+  /* Type 2, exponential interpolation (7.10.3). */
+  TPDF_FUNCTION_EXPONENTIAL = 0,
+  /* Type 3, stitching (7.10.4). */
+  TPDF_FUNCTION_STITCHING = 1,
+  /* Type 4, a PostScript calculator (7.10.5): any number of inputs, any number of outputs, and a program over Table 42's operators. */
+  TPDF_FUNCTION_CALCULATOR = 2,
+  /* Type 0, a sampled table (7.10.2), sixteen bits a sample and 7.10.2's default multilinear interpolation (`/Order 1`) between them. */
+  TPDF_FUNCTION_SAMPLED = 3,
+} TpdfFunctionKind;
+
+static inline TpdfFunctionKind tpdf_function_kind(const TpdfFunction *of) { return (TpdfFunctionKind)tpdf_value_arm(of); }
+
+/* `/Domain`, as `[t0 t1]`. */
+static inline const TpdfValue *tpdf_function_exponential_domain(const TpdfFunction *of) { return (tpdf_value_arm(of) == TPDF_FUNCTION_EXPONENTIAL ? tpdf_value_at(of, 0) : NULL); }
+
+/* `/C0`, the value at the domain's start. One number per output. */
+static inline const TpdfValue *tpdf_function_exponential_c0(const TpdfFunction *of) { return (tpdf_value_arm(of) == TPDF_FUNCTION_EXPONENTIAL ? tpdf_value_at(of, 1) : NULL); }
+
+/* `/C1`, the value at the domain's end. */
+static inline const TpdfValue *tpdf_function_exponential_c1(const TpdfFunction *of) { return (tpdf_value_arm(of) == TPDF_FUNCTION_EXPONENTIAL ? tpdf_value_at(of, 2) : NULL); }
+
+/* `/N`, the interpolation exponent. One is a straight ramp. */
+static inline double tpdf_function_exponential_n(const TpdfFunction *of) { return (double)tpdf_value_real((tpdf_value_arm(of) == TPDF_FUNCTION_EXPONENTIAL ? tpdf_value_at(of, 3) : NULL)); }
+
+static inline TpdfFunction *tpdf_function_new_exponential(TpdfValue *domain, TpdfValue *c0, TpdfValue *c1, double n) {
+  TpdfFunction *of = tpdf_value_new_record(126, 0);
+  tpdf_value_push(of, domain);
+  tpdf_value_push(of, c0);
+  tpdf_value_push(of, c1);
+  tpdf_value_push(of, tpdf_value_new_real(n));
+  return of;
+}
+
+/* `/Domain`, as `[t0 t1]`. */
+static inline const TpdfValue *tpdf_function_stitching_domain(const TpdfFunction *of) { return (tpdf_value_arm(of) == TPDF_FUNCTION_STITCHING ? tpdf_value_at(of, 0) : NULL); }
+
+/* `/Functions`, in order. One more than `bounds` has entries. */
+static inline const TpdfValue *tpdf_function_stitching_functions(const TpdfFunction *of) { return (tpdf_value_arm(of) == TPDF_FUNCTION_STITCHING ? tpdf_value_at(of, 1) : NULL); }
+
+/* `/Bounds`: the interior division points, strictly increasing and strictly inside `domain`. */
+static inline const TpdfValue *tpdf_function_stitching_bounds(const TpdfFunction *of) { return (tpdf_value_arm(of) == TPDF_FUNCTION_STITCHING ? tpdf_value_at(of, 2) : NULL); }
+
+/* `/Encode`: one `[lo hi]` per sub-function, mapping its subdomain onto the domain that sub-function itself wants. */
+static inline const TpdfValue *tpdf_function_stitching_encode(const TpdfFunction *of) { return (tpdf_value_arm(of) == TPDF_FUNCTION_STITCHING ? tpdf_value_at(of, 3) : NULL); }
+
+static inline TpdfFunction *tpdf_function_new_stitching(TpdfValue *domain, TpdfValue *functions, TpdfValue *bounds, TpdfValue *encode) {
+  TpdfFunction *of = tpdf_value_new_record(126, 1);
+  tpdf_value_push(of, domain);
+  tpdf_value_push(of, functions);
+  tpdf_value_push(of, bounds);
+  tpdf_value_push(of, encode);
+  return of;
+}
+
+/* `/Domain`: one `[lo hi]` per input. */
+static inline const TpdfValue *tpdf_function_calculator_domain(const TpdfFunction *of) { return (tpdf_value_arm(of) == TPDF_FUNCTION_CALCULATOR ? tpdf_value_at(of, 0) : NULL); }
+
+/* `/Range`: one `[lo hi]` per output. Required for this type (7.10.5), and what a reader clips each output to. */
+static inline const TpdfValue *tpdf_function_calculator_range(const TpdfFunction *of) { return (tpdf_value_arm(of) == TPDF_FUNCTION_CALCULATOR ? tpdf_value_at(of, 1) : NULL); }
+
+/* The program, which runs with the inputs on the stack, first input deepest. */
+static inline const TpdfValue *tpdf_function_calculator_program(const TpdfFunction *of) { return (tpdf_value_arm(of) == TPDF_FUNCTION_CALCULATOR ? tpdf_value_at(of, 2) : NULL); }
+
+static inline TpdfFunction *tpdf_function_new_calculator(TpdfValue *domain, TpdfValue *range, TpdfValue *program) {
+  TpdfFunction *of = tpdf_value_new_record(126, 2);
+  tpdf_value_push(of, domain);
+  tpdf_value_push(of, range);
+  tpdf_value_push(of, program);
+  return of;
+}
+
+/* `/Domain`: one `[lo hi]` per input. */
+static inline const TpdfValue *tpdf_function_sampled_domain(const TpdfFunction *of) { return (tpdf_value_arm(of) == TPDF_FUNCTION_SAMPLED ? tpdf_value_at(of, 0) : NULL); }
+
+/* `/Range`: one `[lo hi]` per output. */
+static inline const TpdfValue *tpdf_function_sampled_range(const TpdfFunction *of) { return (tpdf_value_arm(of) == TPDF_FUNCTION_SAMPLED ? tpdf_value_at(of, 1) : NULL); }
+
+/* `/Size`: how many samples along each input, each at least two. */
+static inline const TpdfValue *tpdf_function_sampled_size(const TpdfFunction *of) { return (tpdf_value_arm(of) == TPDF_FUNCTION_SAMPLED ? tpdf_value_at(of, 2) : NULL); }
+
+/* The samples, the first input varying fastest (7.10.2), each output's value for one grid point together, written big-endian. */
+static inline const TpdfValue *tpdf_function_sampled_samples(const TpdfFunction *of) { return (tpdf_value_arm(of) == TPDF_FUNCTION_SAMPLED ? tpdf_value_at(of, 3) : NULL); }
+
+static inline TpdfFunction *tpdf_function_new_sampled(TpdfValue *domain, TpdfValue *range, TpdfValue *size, TpdfValue *samples) {
+  TpdfFunction *of = tpdf_value_new_record(126, 3);
+  tpdf_value_push(of, domain);
+  tpdf_value_push(of, range);
+  tpdf_value_push(of, size);
+  tpdf_value_push(of, samples);
+  return of;
+}
+
+/* ---- GreyThresholds.
+ * The thresholds of the grey test (`docs/design/page-analysis.md`, "Colour
+ * or grey"): `Bitmap::greyness`. */
+
+/* The widest a pixel's components may spread — the largest of its red, green and blue less the smallest, in levels of 255 — and the pixel be grey. 8 by default: past the few levels a grey picture coded as colour wanders by, and short of the palest tint a page draws on purpose. */
+static inline uint8_t tpdf_grey_thresholds_tolerance(const TpdfGreyThresholds *of) { return (uint8_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* How many coloured pixels a page may hold and be grey. None by default. */
+static inline uint64_t tpdf_grey_thresholds_allowed(const TpdfGreyThresholds *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+static inline TpdfGreyThresholds *tpdf_grey_thresholds_new(uint8_t tolerance, uint64_t allowed) {
+  TpdfGreyThresholds *of = tpdf_value_new_record(127, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(tolerance));
+  tpdf_value_push(of, tpdf_value_new_uint(allowed));
+  return of;
+}
+static inline void tpdf_grey_thresholds_set_tolerance(TpdfGreyThresholds *of, uint8_t tolerance) { tpdf_value_set(of, 0, tpdf_value_new_uint(tolerance)); }
+static inline void tpdf_grey_thresholds_set_allowed(TpdfGreyThresholds *of, uint64_t allowed) { tpdf_value_set(of, 1, tpdf_value_new_uint(allowed)); }
+
+/* ---- Greyness.
+ * What the grey test read of a render: `Bitmap::greyness`. */
+
+/* Whether the page is grey: its coloured pixels number at most `GreyThresholds::allowed`. */
+static inline int tpdf_greyness_grey(const TpdfGreyness *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 0)); }
+
+/* The pixels whose components spread more than `GreyThresholds::tolerance`. */
+static inline uint64_t tpdf_greyness_coloured(const TpdfGreyness *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* The pixels read: the bitmap's width times its height. */
+static inline uint64_t tpdf_greyness_pixels(const TpdfGreyness *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* The widest spread of any pixel that holds something, so a caller sees how near the line a page fell. */
+static inline uint8_t tpdf_greyness_widest(const TpdfGreyness *of) { return (uint8_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* ---- HardEdge.
+ * The rule a fill with no anti-aliasing paints each pixel whole or leaves it
+ * empty by (`docs/design/anti-aliasing.md`). */
+
+typedef enum TpdfHardEdgeKind {
+  /* Whole where the shape covers at least half the pixel: the coverage through `Mask::harden`. The default, and what no anti-aliasing has always meant here. */
+  TPDF_HARD_EDGE_HALF = 0,
+  /* Whole where the shape holds the pixel's centre, read on the filler's own grid: the centre of pixel `(col, row)` is unit `256·col + 128` of sub-scanline `16·row + 8`, and the pixel is whole when the winding the fill rule reads there calls it inside. An edge exactly through a centre takes it on its left and top and gives it up on its right and bottom, as a span does, so two shapes sharing an edge split its pixels. */
+  TPDF_HARD_EDGE_CENTRE = 1,
+  /* Whole where the shape — the region the fill rule calls inside and its outline, every crossing across taken to the nearest 1/256 — meets the pixel's open square, `(col, col + 1) × (row, row + 1)`. On the filler's grid that is a unit of the pixel inside on one of its sixteen sub-scanlines, or an edge of the outline whose part inside the open row, its ends across to the nearest 1/256, reaches into the pixel's open interval of units, `(256·col, 256·col + 256)` — which is what a sliver lying wholly between two sub-scanlines is made of. A shape that only touches a pixel's edge or corner leaves it empty. A subpath whose points are all one place paints the pixel under it, and one of a move alone nothing (8.5.3.3.1). */
+  TPDF_HARD_EDGE_ANY_PART = 2,
+} TpdfHardEdgeKind;
+
+/* ---- Hinting.
+ * Which hints a render fits a glyph's outline to the pixel grid by before it
+ * is filled (`docs/design/hinting.md`, "The option"). `Hinting::Off` by
+ * default. */
+
+typedef enum TpdfHintingKind {
+  /* Every glyph from the outline its font states. */
+  TPDF_HINTING_OFF = 0,
+  /* The face's own hints: a TrueType glyph's bytecode, run by `tinker_pdf_font::hint`, and the stems and zones a CFF or Type 1 glyph declares, fitted by `tinker_pdf_font::stem_hints`. A glyph of a face that carries none — no `fpgm`, no `prep` and no program of its own — and a CFF or Type 1 glyph that declares no stem draw unhinted. */
+  TPDF_HINTING_FONT = 1,
+  /* `Hinting::Font`, and the autohinter, `tinker_pdf_font::autohint`, for a glyph of a face that carries no hints: a TrueType glyph that carries no program of a face with neither `fpgm` nor `prep`, and a CFF or Type 1 glyph that declares no stem and no edge hint, fitted by the zones and standard stems measured from its face's own outlines. A glyph of a face that carries hints is fitted as `Hinting::Font` fits it, or drawn unhinted where those fail, and never autohinted. */
+  TPDF_HINTING_FONT_OR_AUTO = 2,
+} TpdfHintingKind;
+
+/* ---- IccError.
+ * Why a profile could not be read. */
+
+typedef enum TpdfIccErrorKind {
+  /* Shorter than the 128-byte header plus a tag count. */
+  TPDF_ICC_ERROR_TOO_SHORT = 0,
+  /* The `acsp` signature at offset 36 is absent, so these bytes are not a profile however long they are. */
+  TPDF_ICC_ERROR_NOT_A_PROFILE = 1,
+  /* The header's own size field disagrees with how many bytes arrived. */
+  TPDF_ICC_ERROR_SIZE_MISMATCH = 2,
+  /* A tag's offset and size do not lie inside the profile. */
+  TPDF_ICC_ERROR_TAG_OUT_OF_BOUNDS = 3,
+  /* More tags than `MAX_ICC_TAGS`, or a profile past `MAX_ICC_BYTES`. */
+  TPDF_ICC_ERROR_TOO_LARGE = 4,
+  /* A tag this build does not read, where reading it is the only way to build a transform — the `A2B*` lookup tables. */
+  TPDF_ICC_ERROR_NEEDS_LUT = 5,
+  /* A connection space other than `XYZ`, which is the only one a matrix profile can have. */
+  TPDF_ICC_ERROR_UNSUPPORTED_PCS = 6,
+  /* A data space this build has no transform for. */
+  TPDF_ICC_ERROR_UNSUPPORTED_SPACE = 7,
+  /* The tags a transform needs are not all there. */
+  TPDF_ICC_ERROR_MISSING_TAGS = 8,
+  /* A curve or matrix tag whose own contents do not parse. */
+  TPDF_ICC_ERROR_MALFORMED_TAG = 9,
+  /* A multi-process element of a type this build does not read, by its signature: ICC.1 10.14.1 makes a `multiProcessElementsType` tag holding one unusable, and 8.10.2 a) passes such a `D2B*` tag over. */
+  TPDF_ICC_ERROR_UNSUPPORTED_ELEMENT = 10,
+  /* A model with no inverse, so no transform out of the connection space can be built from it (`Output::compile`): colorant columns whose determinant is below one s15.16 step, or a tone curve that decreases anywhere or never rises. */
+  TPDF_ICC_ERROR_NO_INVERSE = 11,
+  /* A calculator element's program (ICC.2 11.2.1) past one of the caps every count it can spend is held to, named: its operations and the steps a run takes (`MAX_CALC_OPERATIONS`), its stack (`MAX_CALC_STACK`), its nesting (`MAX_CALC_DEPTH`) or its temporary channels (`MAX_CALC_TEMPORARIES`), or a stricter `calculatorLimits` the element states; or a tag whose calculators' runs would take more steps than `MAX_CALC_WORK`. Found before the program runs. */
+  TPDF_ICC_ERROR_CALCULATOR_LIMIT = 12,
+  /* A version 5 profile's spectral connection space this engine does not reduce, or viewing conditions it does not connect, named (`SpectralRefusal`, `docs/design/icc.md`, "Version 5"). */
+  TPDF_ICC_ERROR_SPECTRAL = 13,
+} TpdfIccErrorKind;
+
+static inline TpdfIccErrorKind tpdf_icc_error_kind(const TpdfIccError *of) { return (TpdfIccErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfIccError *tpdf_icc_error_new_too_short(void) {
+  TpdfIccError *of = tpdf_value_new_record(132, 0);
+  return of;
+}
+
+static inline TpdfIccError *tpdf_icc_error_new_not_a_profile(void) {
+  TpdfIccError *of = tpdf_value_new_record(132, 1);
+  return of;
+}
+
+static inline TpdfIccError *tpdf_icc_error_new_size_mismatch(void) {
+  TpdfIccError *of = tpdf_value_new_record(132, 2);
+  return of;
+}
+
+static inline TpdfIccError *tpdf_icc_error_new_tag_out_of_bounds(void) {
+  TpdfIccError *of = tpdf_value_new_record(132, 3);
+  return of;
+}
+
+static inline TpdfIccError *tpdf_icc_error_new_too_large(void) {
+  TpdfIccError *of = tpdf_value_new_record(132, 4);
+  return of;
+}
+
+static inline TpdfIccError *tpdf_icc_error_new_needs_lut(void) {
+  TpdfIccError *of = tpdf_value_new_record(132, 5);
+  return of;
+}
+
+static inline TpdfIccError *tpdf_icc_error_new_unsupported_pcs(void) {
+  TpdfIccError *of = tpdf_value_new_record(132, 6);
+  return of;
+}
+
+static inline TpdfIccError *tpdf_icc_error_new_unsupported_space(void) {
+  TpdfIccError *of = tpdf_value_new_record(132, 7);
+  return of;
+}
+
+static inline TpdfIccError *tpdf_icc_error_new_missing_tags(void) {
+  TpdfIccError *of = tpdf_value_new_record(132, 8);
+  return of;
+}
+
+static inline TpdfIccError *tpdf_icc_error_new_malformed_tag(void) {
+  TpdfIccError *of = tpdf_value_new_record(132, 9);
+  return of;
+}
+
+/* A multi-process element of a type this build does not read, by its signature: ICC.1 10.14.1 makes a `multiProcessElementsType` tag holding one unusable, and 8.10.2 a) passes such a `D2B*` tag over. */
+static inline const uint8_t *tpdf_icc_error_unsupported_element_value(const TpdfIccError *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_ICC_ERROR_UNSUPPORTED_ELEMENT ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfIccError *tpdf_icc_error_new_unsupported_element(const uint8_t *value, size_t value_len) {
+  TpdfIccError *of = tpdf_value_new_record(132, 10);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+static inline TpdfIccError *tpdf_icc_error_new_no_inverse(void) {
+  TpdfIccError *of = tpdf_value_new_record(132, 11);
+  return of;
+}
+
+/* A calculator element's program (ICC.2 11.2.1) past one of the caps every count it can spend is held to, named: its operations and the steps a run takes (`MAX_CALC_OPERATIONS`), its stack (`MAX_CALC_STACK`), its nesting (`MAX_CALC_DEPTH`) or its temporary channels (`MAX_CALC_TEMPORARIES`), or a stricter `calculatorLimits` the element states; or a tag whose calculators' runs would take more steps than `MAX_CALC_WORK`. Found before the program runs. */
+static inline int tpdf_icc_error_calculator_limit_value(const TpdfIccError *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_ICC_ERROR_CALCULATOR_LIMIT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfIccError *tpdf_icc_error_new_calculator_limit(int value) {
+  TpdfIccError *of = tpdf_value_new_record(132, 12);
+  tpdf_value_push(of, tpdf_value_new_arm(106, (uint16_t)value));
+  return of;
+}
+
+/* A version 5 profile's spectral connection space this engine does not reduce, or viewing conditions it does not connect, named (`SpectralRefusal`, `docs/design/icc.md`, "Version 5"). */
+static inline const TpdfSpectralRefusal *tpdf_icc_error_spectral_value(const TpdfIccError *of) { return (tpdf_value_arm(of) == TPDF_ICC_ERROR_SPECTRAL ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfIccError *tpdf_icc_error_new_spectral(TpdfSpectralRefusal *value) {
+  TpdfIccError *of = tpdf_value_new_record(132, 13);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- ImageColorSpace.
+ * The `/ColorSpace` of a `CompressedImage` — the set this writer can emit. */
+
+typedef enum TpdfImageColorSpaceKind {
+  /* `/DeviceGray`. */
+  TPDF_IMAGE_COLOR_SPACE_DEVICE_GRAY = 0,
+  /* `/DeviceRGB`. */
+  TPDF_IMAGE_COLOR_SPACE_DEVICE_RGB = 1,
+  /* `/DeviceCMYK`. */
+  TPDF_IMAGE_COLOR_SPACE_DEVICE_CMYK = 2,
+  /* A registered `/ICCBased` space, by the resource name `DocumentBuilder::add_icc_color_space` gave it (8.6.5.5). */
+  TPDF_IMAGE_COLOR_SPACE_ICC = 3,
+  /* A registered `/Separation` or `/DeviceN` space, by the resource name `DocumentBuilder::add_separation_color_space` or `DocumentBuilder::add_device_n_color_space` gave it (8.6.6.4, 8.6.6.5): each sample is one tint per colorant. */
+  TPDF_IMAGE_COLOR_SPACE_TINT = 4,
+  /* A registered CIE-based space — `/CalGray`, `/CalRGB` or `/Lab` — by the resource name `DocumentBuilder::add_cie_color_space` gave it (8.6.5.2–8.6.5.4), written as a reference to the space's own array as `Self::Icc` is, and refused on the same terms: a name no CIE space was registered under, or a `components` that is not the space's own count, one for `/CalGray` and three for the others. */
+  TPDF_IMAGE_COLOR_SPACE_CIE = 5,
+  /* CIE `L*a*b*` samples in **offset binary**, written inline as `[/Lab << /WhitePoint [0.9642 1 0.8249] /Range [-128 m -128 m] >>]` with `m = 128 - 256 / 2^bits` (8.6.5.4), and no `/Decode`. */
+  TPDF_IMAGE_COLOR_SPACE_LAB = 6,
+  /* `[/Indexed base hival lookup]` (8.6.6.3). */
+  TPDF_IMAGE_COLOR_SPACE_INDEXED = 7,
+} TpdfImageColorSpaceKind;
+
+static inline TpdfImageColorSpaceKind tpdf_image_color_space_kind(const TpdfImageColorSpace *of) { return (TpdfImageColorSpaceKind)tpdf_value_arm(of); }
+
+static inline TpdfImageColorSpace *tpdf_image_color_space_new_device_gray(void) {
+  TpdfImageColorSpace *of = tpdf_value_new_record(133, 0);
+  return of;
+}
+
+static inline TpdfImageColorSpace *tpdf_image_color_space_new_device_rgb(void) {
+  TpdfImageColorSpace *of = tpdf_value_new_record(133, 1);
+  return of;
+}
+
+static inline TpdfImageColorSpace *tpdf_image_color_space_new_device_cmyk(void) {
+  TpdfImageColorSpace *of = tpdf_value_new_record(133, 2);
+  return of;
+}
+
+/* The resource name the space was registered under. */
+static inline const uint8_t *tpdf_image_color_space_icc_resource(const TpdfImageColorSpace *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_IMAGE_COLOR_SPACE_ICC ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* How many channels a sample has, which must be the space's `/N`. */
+static inline uint8_t tpdf_image_color_space_icc_components(const TpdfImageColorSpace *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_IMAGE_COLOR_SPACE_ICC ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfImageColorSpace *tpdf_image_color_space_new_icc(const uint8_t *resource, size_t resource_len, uint8_t components) {
+  TpdfImageColorSpace *of = tpdf_value_new_record(133, 3);
+  tpdf_value_push(of, tpdf_value_new_bytes(resource, resource_len));
+  tpdf_value_push(of, tpdf_value_new_uint(components));
+  return of;
+}
+
+/* The resource name the space was registered under. */
+static inline const uint8_t *tpdf_image_color_space_tint_resource(const TpdfImageColorSpace *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_IMAGE_COLOR_SPACE_TINT ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* Tints per sample: one for a `/Separation`, the colorant count for a `/DeviceN`. */
+static inline uint8_t tpdf_image_color_space_tint_components(const TpdfImageColorSpace *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_IMAGE_COLOR_SPACE_TINT ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfImageColorSpace *tpdf_image_color_space_new_tint(const uint8_t *resource, size_t resource_len, uint8_t components) {
+  TpdfImageColorSpace *of = tpdf_value_new_record(133, 4);
+  tpdf_value_push(of, tpdf_value_new_bytes(resource, resource_len));
+  tpdf_value_push(of, tpdf_value_new_uint(components));
+  return of;
+}
+
+/* The resource name the space was registered under. */
+static inline const uint8_t *tpdf_image_color_space_cie_resource(const TpdfImageColorSpace *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_IMAGE_COLOR_SPACE_CIE ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* Channels per sample, which must be the space's component count. */
+static inline uint8_t tpdf_image_color_space_cie_components(const TpdfImageColorSpace *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_IMAGE_COLOR_SPACE_CIE ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfImageColorSpace *tpdf_image_color_space_new_cie(const uint8_t *resource, size_t resource_len, uint8_t components) {
+  TpdfImageColorSpace *of = tpdf_value_new_record(133, 5);
+  tpdf_value_push(of, tpdf_value_new_bytes(resource, resource_len));
+  tpdf_value_push(of, tpdf_value_new_uint(components));
+  return of;
+}
+
+static inline TpdfImageColorSpace *tpdf_image_color_space_new_lab(void) {
+  TpdfImageColorSpace *of = tpdf_value_new_record(133, 6);
+  return of;
+}
+
+/* The space each table entry is expressed in. */
+static inline int tpdf_image_color_space_indexed_base(const TpdfImageColorSpace *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_IMAGE_COLOR_SPACE_INDEXED ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The table, `base.components()` bytes an entry, from index zero. */
+static inline const uint8_t *tpdf_image_color_space_indexed_lookup(const TpdfImageColorSpace *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_IMAGE_COLOR_SPACE_INDEXED ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfImageColorSpace *tpdf_image_color_space_new_indexed(int base, const uint8_t *lookup, size_t lookup_len) {
+  TpdfImageColorSpace *of = tpdf_value_new_record(133, 7);
+  tpdf_value_push(of, tpdf_value_new_arm(121, (uint16_t)base));
+  tpdf_value_push(of, tpdf_value_new_bytes(lookup, lookup_len));
+  return of;
+}
+
+/* ---- ImageData.
+ * Image data to embed. */
+
+typedef enum TpdfImageDataKind {
+  /* JPEG bytes, placed **as they are**. */
+  TPDF_IMAGE_DATA_JPEG = 0,
+  /* Eight-bit RGB, three bytes per pixel, row-major from the top. */
+  TPDF_IMAGE_DATA_RGB8 = 1,
+  /* Eight-bit greyscale, one byte per pixel. */
+  TPDF_IMAGE_DATA_GRAY8 = 2,
+  /* Bytes that are **already** in the encoding their dictionary declares. */
+  TPDF_IMAGE_DATA_COMPRESSED = 3,
+  /* A page of a JBIG2 file, placed **as it is** too, with the segments it shares with others beside it: an image of one bit a sample in `/DeviceGray`, which the filter decodes to 0 for black (7.4.7). */
+  TPDF_IMAGE_DATA_JBIG2 = 4,
+} TpdfImageDataKind;
+
+static inline TpdfImageDataKind tpdf_image_data_kind(const TpdfImageData *of) { return (TpdfImageDataKind)tpdf_value_arm(of); }
+
+/* JPEG bytes, placed **as they are**. */
+static inline const uint8_t *tpdf_image_data_jpeg_value(const TpdfImageData *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_IMAGE_DATA_JPEG ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfImageData *tpdf_image_data_new_jpeg(const uint8_t *value, size_t value_len) {
+  TpdfImageData *of = tpdf_value_new_record(134, 0);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+/* Width in pixels. */
+static inline uint32_t tpdf_image_data_rgb8_width(const TpdfImageData *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_IMAGE_DATA_RGB8 ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Height in pixels. */
+static inline uint32_t tpdf_image_data_rgb8_height(const TpdfImageData *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_IMAGE_DATA_RGB8 ? tpdf_value_at(of, 1) : NULL)); }
+
+/* The samples. */
+static inline const uint8_t *tpdf_image_data_rgb8_data(const TpdfImageData *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_IMAGE_DATA_RGB8 ? tpdf_value_at(of, 2) : NULL), len); }
+
+static inline TpdfImageData *tpdf_image_data_new_rgb8(uint32_t width, uint32_t height, const uint8_t *data, size_t data_len) {
+  TpdfImageData *of = tpdf_value_new_record(134, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(width));
+  tpdf_value_push(of, tpdf_value_new_uint(height));
+  tpdf_value_push(of, tpdf_value_new_bytes(data, data_len));
+  return of;
+}
+
+/* Width in pixels. */
+static inline uint32_t tpdf_image_data_gray8_width(const TpdfImageData *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_IMAGE_DATA_GRAY8 ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Height in pixels. */
+static inline uint32_t tpdf_image_data_gray8_height(const TpdfImageData *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_IMAGE_DATA_GRAY8 ? tpdf_value_at(of, 1) : NULL)); }
+
+/* The samples. */
+static inline const uint8_t *tpdf_image_data_gray8_data(const TpdfImageData *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_IMAGE_DATA_GRAY8 ? tpdf_value_at(of, 2) : NULL), len); }
+
+static inline TpdfImageData *tpdf_image_data_new_gray8(uint32_t width, uint32_t height, const uint8_t *data, size_t data_len) {
+  TpdfImageData *of = tpdf_value_new_record(134, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(width));
+  tpdf_value_push(of, tpdf_value_new_uint(height));
+  tpdf_value_push(of, tpdf_value_new_bytes(data, data_len));
+  return of;
+}
+
+/* Bytes that are **already** in the encoding their dictionary declares. */
+static inline const TpdfCompressedImage *tpdf_image_data_compressed_value(const TpdfImageData *of) { return (tpdf_value_arm(of) == TPDF_IMAGE_DATA_COMPRESSED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfImageData *tpdf_image_data_new_compressed(TpdfCompressedImage *value) {
+  TpdfImageData *of = tpdf_value_new_record(134, 3);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* A page of a JBIG2 file, placed **as it is** too, with the segments it shares with others beside it: an image of one bit a sample in `/DeviceGray`, which the filter decodes to 0 for black (7.4.7). */
+static inline const TpdfJbig2Image *tpdf_image_data_jbig2_value(const TpdfImageData *of) { return (tpdf_value_arm(of) == TPDF_IMAGE_DATA_JBIG2 ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfImageData *tpdf_image_data_new_jbig2(TpdfJbig2Image *value) {
+  TpdfImageData *of = tpdf_value_new_record(134, 4);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- ImageFilter.
+ * A filter **already applied** to the bytes handed over with it. */
+
+typedef enum TpdfImageFilterKind {
+  /* `/DCTDecode`, which carries no `/DecodeParms`: a JPEG file as it stands. One of four components under Adobe's marker holds the complement of its ink (ISO/IEC 10918-6, 6.5.3), and its image takes the `/Decode` that turns it. */
+  TPDF_IMAGE_FILTER_DCT = 0,
+  /* `/FlateDecode` over the samples directly, with no `/DecodeParms`. */
+  TPDF_IMAGE_FILTER_FLATE = 1,
+  /* `/FlateDecode` with `/DecodeParms << /Predictor 15 /Colors c /BitsPerComponent b /Columns w >>`. */
+  TPDF_IMAGE_FILTER_FLATE_PNG_PREDICTOR = 2,
+  /* `/FlateDecode` with `/DecodeParms << /Predictor 2 /Colors c /BitsPerComponent b /Columns w >>`. */
+  TPDF_IMAGE_FILTER_FLATE_TIFF_PREDICTOR = 3,
+  /* `/LZWDecode` over the samples directly, with no `/DecodeParms`. */
+  TPDF_IMAGE_FILTER_LZW = 4,
+  /* `/LZWDecode` with `/DecodeParms << /Predictor 2 ... >>`. */
+  TPDF_IMAGE_FILTER_LZW_TIFF_PREDICTOR = 5,
+  /* `/CCITTFaxDecode` with Table 11's parameters, which are carried as the filters crate's own struct rather than re-spelled here. */
+  TPDF_IMAGE_FILTER_CCITT_FAX = 6,
+  /* `/JPXDecode` (7.4.9): a JPEG 2000 file, as a bare codestream or in its JP2 wrapper, placed as it is. */
+  TPDF_IMAGE_FILTER_JPX = 7,
+} TpdfImageFilterKind;
+
+static inline TpdfImageFilterKind tpdf_image_filter_kind(const TpdfImageFilter *of) { return (TpdfImageFilterKind)tpdf_value_arm(of); }
+
+static inline TpdfImageFilter *tpdf_image_filter_new_dct(void) {
+  TpdfImageFilter *of = tpdf_value_new_record(135, 0);
+  return of;
+}
+
+static inline TpdfImageFilter *tpdf_image_filter_new_flate(void) {
+  TpdfImageFilter *of = tpdf_value_new_record(135, 1);
+  return of;
+}
+
+/* `/Colors`: components per sample in the *encoded* data. */
+static inline uint32_t tpdf_image_filter_flate_png_predictor_colors(const TpdfImageFilter *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_IMAGE_FILTER_FLATE_PNG_PREDICTOR ? tpdf_value_at(of, 0) : NULL)); }
+
+/* `/BitsPerComponent`, as the predictor saw them. */
+static inline uint32_t tpdf_image_filter_flate_png_predictor_bits_per_component(const TpdfImageFilter *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_IMAGE_FILTER_FLATE_PNG_PREDICTOR ? tpdf_value_at(of, 1) : NULL)); }
+
+/* `/Columns`: samples per row. */
+static inline uint32_t tpdf_image_filter_flate_png_predictor_columns(const TpdfImageFilter *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_IMAGE_FILTER_FLATE_PNG_PREDICTOR ? tpdf_value_at(of, 2) : NULL)); }
+
+static inline TpdfImageFilter *tpdf_image_filter_new_flate_png_predictor(uint32_t colors, uint32_t bits_per_component, uint32_t columns) {
+  TpdfImageFilter *of = tpdf_value_new_record(135, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(colors));
+  tpdf_value_push(of, tpdf_value_new_uint(bits_per_component));
+  tpdf_value_push(of, tpdf_value_new_uint(columns));
+  return of;
+}
+
+/* `/Colors`: components per sample in the *encoded* data. */
+static inline uint32_t tpdf_image_filter_flate_tiff_predictor_colors(const TpdfImageFilter *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_IMAGE_FILTER_FLATE_TIFF_PREDICTOR ? tpdf_value_at(of, 0) : NULL)); }
+
+/* `/BitsPerComponent`, as the predictor saw them. */
+static inline uint32_t tpdf_image_filter_flate_tiff_predictor_bits_per_component(const TpdfImageFilter *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_IMAGE_FILTER_FLATE_TIFF_PREDICTOR ? tpdf_value_at(of, 1) : NULL)); }
+
+/* `/Columns`: samples per row. */
+static inline uint32_t tpdf_image_filter_flate_tiff_predictor_columns(const TpdfImageFilter *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_IMAGE_FILTER_FLATE_TIFF_PREDICTOR ? tpdf_value_at(of, 2) : NULL)); }
+
+static inline TpdfImageFilter *tpdf_image_filter_new_flate_tiff_predictor(uint32_t colors, uint32_t bits_per_component, uint32_t columns) {
+  TpdfImageFilter *of = tpdf_value_new_record(135, 3);
+  tpdf_value_push(of, tpdf_value_new_uint(colors));
+  tpdf_value_push(of, tpdf_value_new_uint(bits_per_component));
+  tpdf_value_push(of, tpdf_value_new_uint(columns));
+  return of;
+}
+
+static inline TpdfImageFilter *tpdf_image_filter_new_lzw(void) {
+  TpdfImageFilter *of = tpdf_value_new_record(135, 4);
+  return of;
+}
+
+/* `/Colors`: components per sample in the *encoded* data. */
+static inline uint32_t tpdf_image_filter_lzw_tiff_predictor_colors(const TpdfImageFilter *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_IMAGE_FILTER_LZW_TIFF_PREDICTOR ? tpdf_value_at(of, 0) : NULL)); }
+
+/* `/BitsPerComponent`, as the predictor saw them. */
+static inline uint32_t tpdf_image_filter_lzw_tiff_predictor_bits_per_component(const TpdfImageFilter *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_IMAGE_FILTER_LZW_TIFF_PREDICTOR ? tpdf_value_at(of, 1) : NULL)); }
+
+/* `/Columns`: samples per row. */
+static inline uint32_t tpdf_image_filter_lzw_tiff_predictor_columns(const TpdfImageFilter *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_IMAGE_FILTER_LZW_TIFF_PREDICTOR ? tpdf_value_at(of, 2) : NULL)); }
+
+static inline TpdfImageFilter *tpdf_image_filter_new_lzw_tiff_predictor(uint32_t colors, uint32_t bits_per_component, uint32_t columns) {
+  TpdfImageFilter *of = tpdf_value_new_record(135, 5);
+  tpdf_value_push(of, tpdf_value_new_uint(colors));
+  tpdf_value_push(of, tpdf_value_new_uint(bits_per_component));
+  tpdf_value_push(of, tpdf_value_new_uint(columns));
+  return of;
+}
+
+/* `/CCITTFaxDecode` with Table 11's parameters, which are carried as the filters crate's own struct rather than re-spelled here. */
+static inline const TpdfCcittParams *tpdf_image_filter_ccitt_fax_value(const TpdfImageFilter *of) { return (tpdf_value_arm(of) == TPDF_IMAGE_FILTER_CCITT_FAX ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfImageFilter *tpdf_image_filter_new_ccitt_fax(TpdfCcittParams *value) {
+  TpdfImageFilter *of = tpdf_value_new_record(135, 6);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfImageFilter *tpdf_image_filter_new_jpx(void) {
+  TpdfImageFilter *of = tpdf_value_new_record(135, 7);
+  return of;
+}
+
+/* ---- ImageOrientation.
+ * Where the first row and the first column of a picture's samples go when it is
+ * shown (TIFF 6.0 p.36, tag 274; Exif 4.6.4), each variant naming the sides that
+ * row 0 and column 0 are. */
+
+typedef enum TpdfImageOrientationKind {
+  /* 1: the samples run as they are shown. */
+  TPDF_IMAGE_ORIENTATION_TOP_LEFT = 0,
+  /* 2: mirrored left to right. */
+  TPDF_IMAGE_ORIENTATION_TOP_RIGHT = 1,
+  /* 3: turned upside down. */
+  TPDF_IMAGE_ORIENTATION_BOTTOM_RIGHT = 2,
+  /* 4: mirrored top to bottom. */
+  TPDF_IMAGE_ORIENTATION_BOTTOM_LEFT = 3,
+  /* 5: rows for columns. */
+  TPDF_IMAGE_ORIENTATION_LEFT_TOP = 4,
+  /* 6: to be turned a quarter clockwise. */
+  TPDF_IMAGE_ORIENTATION_RIGHT_TOP = 5,
+  /* 7: rows for columns, and then turned upside down. */
+  TPDF_IMAGE_ORIENTATION_RIGHT_BOTTOM = 6,
+  /* 8: to be turned a quarter anticlockwise. */
+  TPDF_IMAGE_ORIENTATION_LEFT_BOTTOM = 7,
+} TpdfImageOrientationKind;
+
+/* ---- ImagePages.
+ * How `DocumentBuilder::add_image_pages` makes pages of pictures. */
+
+/* The resolution of a picture whose file states none, in samples to an inch: 72 unless it is said, at which a sample is a unit of the page. */
+static inline double tpdf_image_pages_dpi(const TpdfImagePages *of) { return (double)tpdf_value_real(tpdf_value_at(of, 0)); }
+
+/* Whether the resolution a file states is taken, as it is unless it is said. Where it is not, every picture is of `ImagePages::dpi`. */
+static inline int tpdf_image_pages_stated(const TpdfImagePages *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+/* The most bytes that the images of one file may come to together, as the document holds them: 512 MiB unless it is said. */
+static inline uint64_t tpdf_image_pages_most(const TpdfImagePages *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+static inline TpdfImagePages *tpdf_image_pages_new(double dpi, int stated, uint64_t most) {
+  TpdfImagePages *of = tpdf_value_new_record(137, 0);
+  tpdf_value_push(of, tpdf_value_new_real(dpi));
+  tpdf_value_push(of, tpdf_value_new_bool(stated));
+  tpdf_value_push(of, tpdf_value_new_uint(most));
+  return of;
+}
+static inline void tpdf_image_pages_set_dpi(TpdfImagePages *of, double dpi) { tpdf_value_set(of, 0, tpdf_value_new_real(dpi)); }
+static inline void tpdf_image_pages_set_stated(TpdfImagePages *of, int stated) { tpdf_value_set(of, 1, tpdf_value_new_bool(stated)); }
+static inline void tpdf_image_pages_set_most(TpdfImagePages *of, uint64_t most) { tpdf_value_set(of, 2, tpdf_value_new_uint(most)); }
+
+/* ---- ImagePagesError.
+ * Why `DocumentBuilder::add_image_pages` added no page. */
+
+/* The picture it is of, the first of the file being 0. */
+static inline uint64_t tpdf_image_pages_error_picture(const TpdfImagePagesError *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* What is wrong. */
+static inline const TpdfImagePagesProblem *tpdf_image_pages_error_problem(const TpdfImagePagesError *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfImagePagesError *tpdf_image_pages_error_new(uint64_t picture, TpdfImagePagesProblem *problem) {
+  TpdfImagePagesError *of = tpdf_value_new_record(138, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(picture));
+  tpdf_value_push(of, problem);
+  return of;
+}
+static inline void tpdf_image_pages_error_set_picture(TpdfImagePagesError *of, uint64_t picture) { tpdf_value_set(of, 0, tpdf_value_new_uint(picture)); }
+static inline void tpdf_image_pages_error_set_problem(TpdfImagePagesError *of, TpdfImagePagesProblem *problem) { tpdf_value_set(of, 1, problem); }
+
+/* ---- ImagePagesProblem.
+ * What of a picture is no page of a document. */
+
+typedef enum TpdfImagePagesProblemKind {
+  /* It does not read, or no document holds it. */
+  TPDF_IMAGE_PAGES_PROBLEM_PICTURE = 0,
+  /* Its page would have a side of less than 3 units or of more than 14 400, which no reader has to show (ISO 32000-1 C.2). `ImagePages::dpi` is what has it larger or smaller, for a picture whose file states a resolution once `ImagePages::stated` is not. */
+  TPDF_IMAGE_PAGES_PROBLEM_PAGE_SIZE = 1,
+  /* The profile the document is written under does not admit it. */
+  TPDF_IMAGE_PAGES_PROBLEM_REFUSED = 2,
+  /* With it the images are of more than `ImagePages::most` bytes. */
+  TPDF_IMAGE_PAGES_PROBLEM_TOO_LARGE = 3,
+} TpdfImagePagesProblemKind;
+
+static inline TpdfImagePagesProblemKind tpdf_image_pages_problem_kind(const TpdfImagePagesProblem *of) { return (TpdfImagePagesProblemKind)tpdf_value_arm(of); }
+
+/* It does not read, or no document holds it. */
+static inline const TpdfPictureError *tpdf_image_pages_problem_picture_value(const TpdfImagePagesProblem *of) { return (tpdf_value_arm(of) == TPDF_IMAGE_PAGES_PROBLEM_PICTURE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfImagePagesProblem *tpdf_image_pages_problem_new_picture(TpdfPictureError *value) {
+  TpdfImagePagesProblem *of = tpdf_value_new_record(139, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The page's width. */
+static inline double tpdf_image_pages_problem_page_size_width(const TpdfImagePagesProblem *of) { return (double)tpdf_value_real((tpdf_value_arm(of) == TPDF_IMAGE_PAGES_PROBLEM_PAGE_SIZE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Its height. */
+static inline double tpdf_image_pages_problem_page_size_height(const TpdfImagePagesProblem *of) { return (double)tpdf_value_real((tpdf_value_arm(of) == TPDF_IMAGE_PAGES_PROBLEM_PAGE_SIZE ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfImagePagesProblem *tpdf_image_pages_problem_new_page_size(double width, double height) {
+  TpdfImagePagesProblem *of = tpdf_value_new_record(139, 1);
+  tpdf_value_push(of, tpdf_value_new_real(width));
+  tpdf_value_push(of, tpdf_value_new_real(height));
+  return of;
+}
+
+/* The profile the document is written under does not admit it. */
+static inline const TpdfArchivalRefusal *tpdf_image_pages_problem_refused_value(const TpdfImagePagesProblem *of) { return (tpdf_value_arm(of) == TPDF_IMAGE_PAGES_PROBLEM_REFUSED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfImagePagesProblem *tpdf_image_pages_problem_new_refused(TpdfArchivalRefusal *value) {
+  TpdfImagePagesProblem *of = tpdf_value_new_record(139, 2);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* That bound. */
+static inline uint64_t tpdf_image_pages_problem_too_large_most(const TpdfImagePagesProblem *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_IMAGE_PAGES_PROBLEM_TOO_LARGE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfImagePagesProblem *tpdf_image_pages_problem_new_too_large(uint64_t most) {
+  TpdfImagePagesProblem *of = tpdf_value_new_record(139, 3);
+  tpdf_value_push(of, tpdf_value_new_uint(most));
+  return of;
+}
+
+/* ---- ImageResolution.
+ * How many samples a picture says it has to a length, across its rows and down
+ * its columns: as it states them, each a numerator and a denominator. */
+
+/* Across, along a row of the samples. */
+static inline const TpdfValue *tpdf_image_resolution_x(const TpdfImageResolution *of) { return tpdf_value_at(of, 0); }
+
+/* Down, along a column of them. */
+static inline const TpdfValue *tpdf_image_resolution_y(const TpdfImageResolution *of) { return tpdf_value_at(of, 1); }
+
+/* The length. */
+static inline int tpdf_image_resolution_per(const TpdfImageResolution *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 2)); }
+
+static inline TpdfImageResolution *tpdf_image_resolution_new(TpdfValue *x, TpdfValue *y, int per) {
+  TpdfImageResolution *of = tpdf_value_new_record(140, 0);
+  tpdf_value_push(of, x);
+  tpdf_value_push(of, y);
+  tpdf_value_push(of, tpdf_value_new_arm(145, (uint16_t)per));
+  return of;
+}
+static inline void tpdf_image_resolution_set_x(TpdfImageResolution *of, TpdfValue *x) { tpdf_value_set(of, 0, x); }
+static inline void tpdf_image_resolution_set_y(TpdfImageResolution *of, TpdfValue *y) { tpdf_value_set(of, 1, y); }
+static inline void tpdf_image_resolution_set_per(TpdfImageResolution *of, int per) { tpdf_value_set(of, 2, tpdf_value_new_arm(145, (uint16_t)per)); }
+
+/* ---- IntentProof.
+ * Proofing a page through its own output intent
+ * (`crate::RenderOptions::proof_intent`; `docs/design/icc.md`, "Which
+ * output intent proofs a page"): the workflow whose intent proofs it, and
+ * what the proof shows the device's paper as. */
+
+/* The workflow's output intent subtype, as an intent's `/S` names it — `GTS_PDFX`, `GTS_PDFA1`, `ISO_PDFE1` or another — or `None`, the default, which takes every intent for a candidate (14.11.5 leaves the choice to the workflow). */
+static inline const char *tpdf_intent_proof_subtype(const TpdfIntentProof *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* What the proof shows the device's paper as. */
+static inline int tpdf_intent_proof_display(const TpdfIntentProof *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 1)); }
+
+static inline TpdfIntentProof *tpdf_intent_proof_new(const char *subtype, int display) {
+  TpdfIntentProof *of = tpdf_value_new_record(141, 0);
+  tpdf_value_push(of, (subtype ? tpdf_value_new_text(subtype, strlen(subtype)) : NULL));
+  tpdf_value_push(of, tpdf_value_new_arm(169, (uint16_t)display));
+  return of;
+}
+static inline void tpdf_intent_proof_set_subtype(TpdfIntentProof *of, const char *subtype) { tpdf_value_set(of, 0, (subtype ? tpdf_value_new_text(subtype, strlen(subtype)) : NULL)); }
+static inline void tpdf_intent_proof_set_display(TpdfIntentProof *of, int display) { tpdf_value_set(of, 1, tpdf_value_new_arm(169, (uint16_t)display)); }
+
+/* ---- Jbig2Image.
+ * One page of a JBIG2 file as a document holds one (7.4.7): a bilevel image
+ * under `/JBIG2Decode`, its bytes the segments a JBIG2 file associates with
+ * the page, without the file's header and the segments that end pages and the
+ * file. */
+
+/* Width in pixels, as its page information segment has it. */
+static inline uint32_t tpdf_jbig2_image_width(const TpdfJbig2Image *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Height in pixels. */
+static inline uint32_t tpdf_jbig2_image_height(const TpdfJbig2Image *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* The page's own segments, each associated with page 1. */
+static inline const uint8_t *tpdf_jbig2_image_data(const TpdfJbig2Image *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 2), len); }
+
+/* The segments associated with no page, which the page's may refer to, for the `/JBIG2Globals` of its `/DecodeParms`; empty where there are none. Images added to one document with the same bytes here share one object of them. */
+static inline const uint8_t *tpdf_jbig2_image_globals(const TpdfJbig2Image *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 3), len); }
+
+static inline TpdfJbig2Image *tpdf_jbig2_image_new(uint32_t width, uint32_t height, const uint8_t *data, size_t data_len, const uint8_t *globals, size_t globals_len) {
+  TpdfJbig2Image *of = tpdf_value_new_record(142, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(width));
+  tpdf_value_push(of, tpdf_value_new_uint(height));
+  tpdf_value_push(of, tpdf_value_new_bytes(data, data_len));
+  tpdf_value_push(of, tpdf_value_new_bytes(globals, globals_len));
+  return of;
+}
+static inline void tpdf_jbig2_image_set_width(TpdfJbig2Image *of, uint32_t width) { tpdf_value_set(of, 0, tpdf_value_new_uint(width)); }
+static inline void tpdf_jbig2_image_set_height(TpdfJbig2Image *of, uint32_t height) { tpdf_value_set(of, 1, tpdf_value_new_uint(height)); }
+static inline void tpdf_jbig2_image_set_data(TpdfJbig2Image *of, const uint8_t *data, size_t data_len) { tpdf_value_set(of, 2, tpdf_value_new_bytes(data, data_len)); }
+static inline void tpdf_jbig2_image_set_globals(TpdfJbig2Image *of, const uint8_t *globals, size_t globals_len) { tpdf_value_set(of, 3, tpdf_value_new_bytes(globals, globals_len)); }
+
+/* ---- LayerOptions.
+ * What a render says about a document's layers (8.11.4.3,
+ * `docs/design/optional-content-config.md`). See
+ * `RenderOptions::layers`; the default changes nothing. */
+
+/* The optional-content configuration whose states the render draws: `None`, the default, for the default configuration `/D`, and `Some(i)` for the `i`th entry of `/OCProperties /Configs`, the index `Document::layer_configurations` lists it at. */
+static inline int tpdf_layer_options_configuration(const TpdfLayerOptions *of, uint64_t *out) { const TpdfValue *found = tpdf_value_at(of, 0); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint64_t)tpdf_value_uint(found); return 1; }
+
+/* Groups the render turns on (`true`) or off (`false`), each by the reference `Document::layers` hands out, applied in order after the configuration and its auto-state, so a later override of a group wins over an earlier one. Empty by default, which changes nothing. */
+static inline const TpdfValue *tpdf_layer_options_overrides(const TpdfLayerOptions *of) { return tpdf_value_at(of, 1); }
+
+/* The application's language, a language tag such as `es-MX` (14.9.2), which the auto-state's `/Language` category reads (8.11.4.4); `None`, the default, or an empty tag, states none, and the category then recommends nothing. Nothing reads the host's locale. */
+static inline const char *tpdf_layer_options_language(const TpdfLayerOptions *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* Who the render is for, which the auto-state's `/User` category reads (8.11.4.4): a group's `/Usage /User` is recommended on where one of its `/Name` strings equals, exactly, the identification of the kind its `/Type` names — `/Ind` an individual, `/Ttl` a title, `/Org` an organisation — and off where none does. One the render does not state recommends nothing; the default states none. Nothing reads the host's user. */
+static inline const TpdfLayerUser *tpdf_layer_options_user(const TpdfLayerOptions *of) { return tpdf_value_at(of, 3); }
+
+static inline TpdfLayerOptions *tpdf_layer_options_new(int has_configuration, uint64_t configuration, TpdfValue *overrides, const char *language, TpdfLayerUser *user) {
+  TpdfLayerOptions *of = tpdf_value_new_record(143, 0);
+  tpdf_value_push(of, (has_configuration ? tpdf_value_new_uint(configuration) : NULL));
+  tpdf_value_push(of, overrides);
+  tpdf_value_push(of, (language ? tpdf_value_new_text(language, strlen(language)) : NULL));
+  tpdf_value_push(of, user);
+  return of;
+}
+static inline void tpdf_layer_options_set_configuration(TpdfLayerOptions *of, int has_configuration, uint64_t configuration) { tpdf_value_set(of, 0, (has_configuration ? tpdf_value_new_uint(configuration) : NULL)); }
+static inline void tpdf_layer_options_set_overrides(TpdfLayerOptions *of, TpdfValue *overrides) { tpdf_value_set(of, 1, overrides); }
+static inline void tpdf_layer_options_set_language(TpdfLayerOptions *of, const char *language) { tpdf_value_set(of, 2, (language ? tpdf_value_new_text(language, strlen(language)) : NULL)); }
+static inline void tpdf_layer_options_set_user(TpdfLayerOptions *of, TpdfLayerUser *user) { tpdf_value_set(of, 3, user); }
+
+/* ---- LayerUser.
+ * The identification of the user a render is for, of each kind a group's
+ * `/Usage /User /Type` names (8.11.4.4 Table 100). See
+ * `LayerOptions::user`; the default states none. */
+
+/* An individual's name, compared with a group's `/Name` where its `/Type` is `/Ind`. */
+static inline const char *tpdf_layer_user_name(const TpdfLayerUser *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* A title or position, compared where the `/Type` is `/Ttl`. */
+static inline const char *tpdf_layer_user_title(const TpdfLayerUser *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* An organisation, compared where the `/Type` is `/Org`. */
+static inline const char *tpdf_layer_user_organisation(const TpdfLayerUser *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+static inline TpdfLayerUser *tpdf_layer_user_new(const char *name, const char *title, const char *organisation) {
+  TpdfLayerUser *of = tpdf_value_new_record(144, 0);
+  tpdf_value_push(of, (name ? tpdf_value_new_text(name, strlen(name)) : NULL));
+  tpdf_value_push(of, (title ? tpdf_value_new_text(title, strlen(title)) : NULL));
+  tpdf_value_push(of, (organisation ? tpdf_value_new_text(organisation, strlen(organisation)) : NULL));
+  return of;
+}
+static inline void tpdf_layer_user_set_name(TpdfLayerUser *of, const char *name) { tpdf_value_set(of, 0, (name ? tpdf_value_new_text(name, strlen(name)) : NULL)); }
+static inline void tpdf_layer_user_set_title(TpdfLayerUser *of, const char *title) { tpdf_value_set(of, 1, (title ? tpdf_value_new_text(title, strlen(title)) : NULL)); }
+static inline void tpdf_layer_user_set_organisation(TpdfLayerUser *of, const char *organisation) { tpdf_value_set(of, 2, (organisation ? tpdf_value_new_text(organisation, strlen(organisation)) : NULL)); }
+
+/* ---- LengthUnit.
+ * A length a resolution is counted over. */
+
+typedef enum TpdfLengthUnitKind {
+  /* An inch. */
+  TPDF_LENGTH_UNIT_INCH = 0,
+  /* A centimetre. */
+  TPDF_LENGTH_UNIT_CENTIMETRE = 1,
+  /* A metre. */
+  TPDF_LENGTH_UNIT_METRE = 2,
+} TpdfLengthUnitKind;
+
+/* ---- LineCap.
+ * How a stroke's ends are finished (8.4.3.3, Table 54). */
+
+typedef enum TpdfLineCapKind {
+  /* 0: cut off square at the endpoint. */
+  TPDF_LINE_CAP_BUTT = 0,
+  /* 1: a semicircle beyond the endpoint. */
+  TPDF_LINE_CAP_ROUND = 1,
+  /* 2: a square extending half the width beyond. */
+  TPDF_LINE_CAP_SQUARE = 2,
+} TpdfLineCapKind;
+
+/* ---- LineJoin.
+ * How a stroke's corners are finished (8.4.3.4, Table 55). */
+
+typedef enum TpdfLineJoinKind {
+  /* 0: extended to a point, unless the miter limit is exceeded. */
+  TPDF_LINE_JOIN_MITER = 0,
+  /* 1: rounded. */
+  TPDF_LINE_JOIN_ROUND = 1,
+  /* 2: cut off square. */
+  TPDF_LINE_JOIN_BEVEL = 2,
+} TpdfLineJoinKind;
+
+/* ---- Marks.
+ * The box a page's marks fill, on the page and in pixels. */
+
+/* `(x0, y0, x1, y1)` in default user space, `x0 <= x1` and `y0 <= y1`, inside the crop box: the numbers a `/CropBox` is written in, a point each but on a page with a `/UserUnit` (`Page::user_unit`). */
+static inline const TpdfValue *tpdf_marks_points(const TpdfMarks *of) { return tpdf_value_at(of, 0); }
+
+/* The same box in the bitmap `Page::render` returns for the options the analysis was asked with: carried by the page's view transform at the scale the render applies, rounded outward to whole pixels, at least one pixel a side, and inside `Page::pixel_size`. Counted from the bitmap's top-left corner, as `PixelRegion` always is. */
+static inline const TpdfPixelRegion *tpdf_marks_pixels(const TpdfMarks *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfMarks *tpdf_marks_new(TpdfValue *points, TpdfPixelRegion *pixels) {
+  TpdfMarks *of = tpdf_value_new_record(148, 0);
+  tpdf_value_push(of, points);
+  tpdf_value_push(of, pixels);
+  return of;
+}
+static inline void tpdf_marks_set_points(TpdfMarks *of, TpdfValue *points) { tpdf_value_set(of, 0, points); }
+static inline void tpdf_marks_set_pixels(TpdfMarks *of, TpdfPixelRegion *pixels) { tpdf_value_set(of, 1, pixels); }
+
+/* ---- NetpbmKind.
+ * A member of the Netpbm family (`Bitmap::to_netpbm`): the raw form of
+ * each, a byte a sample. */
+
+typedef enum TpdfNetpbmKindKind {
+  /* PBM (`P4`), one bit a pixel, `1` black: the bitmap's grey, as `Pgm` writes it, halftoned by the screening. `Bilevel::to_pbm` writes a page `crate::Page::render_bilevel` has halftoned already. */
+  TPDF_NETPBM_KIND_PBM = 0,
+  /* PGM (`P5`): the bitmap's grey, `Color::luma` of its light. */
+  TPDF_NETPBM_KIND_PGM = 1,
+  /* PPM (`P6`): the bitmap's light, red, green and blue. */
+  TPDF_NETPBM_KIND_PPM = 2,
+  /* PAM (`P7`): the bitmap's own components — grey, RGB or ink, with the alpha where it has one — under the tuple type that names them. */
+  TPDF_NETPBM_KIND_PAM = 3,
+  /* The portable inkmap: a PAM of one bit a component of CMYK, tuple type `CMYK` at a maxval of 1 — the bitmap's ink, each of its four planes halftoned by the screening. */
+  TPDF_NETPBM_KIND_PKM = 4,
+} TpdfNetpbmKindKind;
+
+static inline TpdfNetpbmKindKind tpdf_netpbm_kind_kind(const TpdfNetpbmKind *of) { return (TpdfNetpbmKindKind)tpdf_value_arm(of); }
+
+/* PBM (`P4`), one bit a pixel, `1` black: the bitmap's grey, as `Pgm` writes it, halftoned by the screening. `Bilevel::to_pbm` writes a page `crate::Page::render_bilevel` has halftoned already. */
+static inline int tpdf_netpbm_kind_pbm_value(const TpdfNetpbmKind *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_NETPBM_KIND_PBM ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfNetpbmKind *tpdf_netpbm_kind_new_pbm(int value) {
+  TpdfNetpbmKind *of = tpdf_value_new_record(150, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(174, (uint16_t)value));
+  return of;
+}
+
+static inline TpdfNetpbmKind *tpdf_netpbm_kind_new_pgm(void) {
+  TpdfNetpbmKind *of = tpdf_value_new_record(150, 1);
+  return of;
+}
+
+static inline TpdfNetpbmKind *tpdf_netpbm_kind_new_ppm(void) {
+  TpdfNetpbmKind *of = tpdf_value_new_record(150, 2);
+  return of;
+}
+
+static inline TpdfNetpbmKind *tpdf_netpbm_kind_new_pam(void) {
+  TpdfNetpbmKind *of = tpdf_value_new_record(150, 3);
+  return of;
+}
+
+/* The portable inkmap: a PAM of one bit a component of CMYK, tuple type `CMYK` at a maxval of 1 — the bitmap's ink, each of its four planes halftoned by the screening. */
+static inline int tpdf_netpbm_kind_pkm_value(const TpdfNetpbmKind *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_NETPBM_KIND_PKM ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfNetpbmKind *tpdf_netpbm_kind_new_pkm(int value) {
+  TpdfNetpbmKind *of = tpdf_value_new_record(150, 4);
+  tpdf_value_push(of, tpdf_value_new_arm(174, (uint16_t)value));
+  return of;
+}
+
+/* ---- ObjectSyntax.
+ * How a save lays out the text of its objects
+ * (`WriteOptions::syntax`). Each way reads back
+ * as the same objects, and a string is spelled as it came in all of them. */
+
+typedef enum TpdfObjectSyntaxKind {
+  /* An object on one line, a space before the value of each key and between the items of an array. */
+  TPDF_OBJECT_SYNTAX_PLAIN = 0,
+  /* For people to read: each entry of a dictionary on a line of its own, indented by how deep it is, and an array over as many lines as it fills. */
+  TPDF_OBJECT_SYNTAX_PRETTY = 1,
+  /* In as few bytes as tell each token from the next (7.2.3), a real below one without the zero before its point (7.3.3). */
+  TPDF_OBJECT_SYNTAX_COMPACT = 2,
+} TpdfObjectSyntaxKind;
+
+/* ---- Overprint.
+ * Which of a page's paints are made with overprint on (8.6.7), and under
+ * which mode: what the graphics state says at each paint, never what a
+ * device would do with it. */
+
+/* A non-stroking paint — a fill, a filled glyph, an image or `sh` — was made with `/op` in force, which is `/OP`'s value where a state writes no `/op` (Table 58). */
+static inline int tpdf_overprint_fills(const TpdfOverprint *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 0)); }
+
+/* A stroke or a stroked glyph was made with `/OP` in force. */
+static inline int tpdf_overprint_strokes(const TpdfOverprint *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+/* One of those paints was made under the non-zero overprint mode, `/OPM 1` (8.6.7.4), under which a DeviceCMYK component of zero leaves the ink beneath it: the mode as the paints settled it, not as a dictionary wrote it. */
+static inline int tpdf_overprint_nonzero_mode(const TpdfOverprint *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 2)); }
+static inline void tpdf_overprint_set_fills(TpdfOverprint *of, int fills) { tpdf_value_set(of, 0, tpdf_value_new_bool(fills)); }
+static inline void tpdf_overprint_set_strokes(TpdfOverprint *of, int strokes) { tpdf_value_set(of, 1, tpdf_value_new_bool(strokes)); }
+static inline void tpdf_overprint_set_nonzero_mode(TpdfOverprint *of, int nonzero_mode) { tpdf_value_set(of, 2, tpdf_value_new_bool(nonzero_mode)); }
+
+/* ---- PageAnalysis.
+ * What a page draws, read from its drawing: `Page::analysis`. */
+
+/* The bounding box of every mark a render of the page paints, or `None` for a page that paints nothing on itself. */
+static inline const TpdfMarks *tpdf_page_analysis_marks(const TpdfPageAnalysis *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* Whether the page uses transparency, in the five ways ISO 19005-1 6.4's reading in this engine names, read at what the page paints: a transparency group, a soft mask in force at a paint, an `/SMask` on an XObject the page draws, a blend mode other than Normal at a paint, or a constant alpha below one at a paint. */
+static inline int tpdf_page_analysis_transparency(const TpdfPageAnalysis *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+/* Which paints are made with overprint on, read from the overprint keys in force at each (8.6.7). */
+static inline const TpdfOverprint *tpdf_page_analysis_overprint(const TpdfPageAnalysis *of) { return tpdf_value_at(of, 2); }
+
+/* ---- Parallelism.
+ * How an operation spends threads on its independent parts. */
+
+typedef enum TpdfParallelismKind {
+  /* Everything on the caller's thread, in order. */
+  TPDF_PARALLELISM_SERIAL = 0,
+  /* The operation's independent parts on this many worker threads the call starts and joins, the caller waiting; `Threads(0)` is `Serial`. */
+  TPDF_PARALLELISM_THREADS = 1,
+} TpdfParallelismKind;
+
+static inline TpdfParallelismKind tpdf_parallelism_kind(const TpdfParallelism *of) { return (TpdfParallelismKind)tpdf_value_arm(of); }
+
+static inline TpdfParallelism *tpdf_parallelism_new_serial(void) {
+  TpdfParallelism *of = tpdf_value_new_record(154, 0);
+  return of;
+}
+
+/* The operation's independent parts on this many worker threads the call starts and joins, the caller waiting; `Threads(0)` is `Serial`. */
+static inline uint64_t tpdf_parallelism_threads_value(const TpdfParallelism *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_PARALLELISM_THREADS ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfParallelism *tpdf_parallelism_new_threads(uint64_t value) {
+  TpdfParallelism *of = tpdf_value_new_record(154, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* ---- PathStyle.
+ * How `PageBuilder::draw` paints a path: its inside filled, its line
+ * stroked, or the first and then the second. */
+
+/* The line along it, or `None` for none. */
+static inline const TpdfStroke *tpdf_path_style_stroke(const TpdfPathStyle *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* Its inside, or `None` to leave it as it is. */
+static inline const TpdfFill *tpdf_path_style_fill(const TpdfPathStyle *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfPathStyle *tpdf_path_style_new(TpdfStroke *stroke, TpdfFill *fill) {
+  TpdfPathStyle *of = tpdf_value_new_record(156, 0);
+  tpdf_value_push(of, stroke);
+  tpdf_value_push(of, fill);
+  return of;
+}
+static inline void tpdf_path_style_set_stroke(TpdfPathStyle *of, TpdfStroke *stroke) { tpdf_value_set(of, 0, stroke); }
+static inline void tpdf_path_style_set_fill(TpdfPathStyle *of, TpdfFill *fill) { tpdf_value_set(of, 1, fill); }
+
+/* ---- PictureError.
+ * Why a file, or a picture of one, is none a document holds whole. */
+
+typedef enum TpdfPictureErrorKind {
+  /* Its first bytes are those of no format there is a reader for. */
+  TPDF_PICTURE_ERROR_UNKNOWN_FORMAT = 0,
+  /* The file has no picture of that number. */
+  TPDF_PICTURE_ERROR_NO_PICTURE = 1,
+  /* The file ends before the picture does, or some of the picture does not read. */
+  TPDF_PICTURE_ERROR_DAMAGED = 2,
+  /* The picture does not read, or is of a kind that no document holds. */
+  TPDF_PICTURE_ERROR_REFUSED = 3,
+} TpdfPictureErrorKind;
+
+static inline TpdfPictureErrorKind tpdf_picture_error_kind(const TpdfPictureError *of) { return (TpdfPictureErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfPictureError *tpdf_picture_error_new_unknown_format(void) {
+  TpdfPictureError *of = tpdf_value_new_record(158, 0);
+  return of;
+}
+
+static inline TpdfPictureError *tpdf_picture_error_new_no_picture(void) {
+  TpdfPictureError *of = tpdf_value_new_record(158, 1);
+  return of;
+}
+
+static inline TpdfPictureError *tpdf_picture_error_new_damaged(void) {
+  TpdfPictureError *of = tpdf_value_new_record(158, 2);
+  return of;
+}
+
+/* The file's format. */
+static inline int tpdf_picture_error_refused_format(const TpdfPictureError *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_PICTURE_ERROR_REFUSED ? tpdf_value_at(of, 0) : NULL)); }
+
+/* What its reader says of it. */
+static inline const char *tpdf_picture_error_refused_reason(const TpdfPictureError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_PICTURE_ERROR_REFUSED ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfPictureError *tpdf_picture_error_new_refused(int format, const char *reason) {
+  TpdfPictureError *of = tpdf_value_new_record(158, 3);
+  tpdf_value_push(of, tpdf_value_new_arm(160, (uint16_t)format));
+  tpdf_value_push(of, tpdf_value_new_text(reason, strlen(reason)));
+  return of;
+}
+
+/* ---- PictureFormat.
+ * The format of a picture file. */
+
+typedef enum TpdfPictureFormatKind {
+  /* JPEG (ITU-T T.81). */
+  TPDF_PICTURE_FORMAT_JPEG = 0,
+  /* A JPEG 2000 file, or a bare codestream (ITU-T T.800). */
+  TPDF_PICTURE_FORMAT_JPEG2000 = 1,
+  /* A JBIG2 file (ITU-T T.88 Annex D). */
+  TPDF_PICTURE_FORMAT_JBIG2 = 2,
+  /* PNG. */
+  TPDF_PICTURE_FORMAT_PNG = 3,
+  /* TIFF 6.0, or a BigTIFF. */
+  TPDF_PICTURE_FORMAT_TIFF = 4,
+  /* JPEG XR (ITU-T T.832 Annex A). */
+  TPDF_PICTURE_FORMAT_JPEG_XR = 5,
+  /* GIF. */
+  TPDF_PICTURE_FORMAT_GIF = 6,
+  /* WebP. */
+  TPDF_PICTURE_FORMAT_WEB_P = 7,
+  /* A Windows bitmap. */
+  TPDF_PICTURE_FORMAT_BMP = 8,
+} TpdfPictureFormatKind;
+
+/* ---- PictureShown.
+ * What a picture file says of how it is shown. */
+
+/* Where its first row and column go, or `None` where it does not say, which is as they are. */
+static inline int tpdf_picture_shown_orientation(const TpdfPictureShown *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 0); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
+
+/* Its resolution, along the rows and columns of its samples as they are stored; `None` where it states none. */
+static inline const TpdfImageResolution *tpdf_picture_shown_resolution(const TpdfPictureShown *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfPictureShown *tpdf_picture_shown_new(int has_orientation, int orientation, TpdfImageResolution *resolution) {
+  TpdfPictureShown *of = tpdf_value_new_record(161, 0);
+  tpdf_value_push(of, (has_orientation ? tpdf_value_new_arm(136, (uint16_t)orientation) : NULL));
+  tpdf_value_push(of, resolution);
+  return of;
+}
+static inline void tpdf_picture_shown_set_orientation(TpdfPictureShown *of, int has_orientation, int orientation) { tpdf_value_set(of, 0, (has_orientation ? tpdf_value_new_arm(136, (uint16_t)orientation) : NULL)); }
+static inline void tpdf_picture_shown_set_resolution(TpdfPictureShown *of, TpdfImageResolution *resolution) { tpdf_value_set(of, 1, resolution); }
+
+/* ---- PixelFormat.
+ * How pixels are stored. */
+
+typedef enum TpdfPixelFormatValueKind {
+  /* One byte of grey per pixel. */
+  TPDF_PIXEL_FORMAT_VALUE_GRAY8 = 0,
+  /* Grey and alpha. */
+  TPDF_PIXEL_FORMAT_VALUE_GRAY_A8 = 1,
+  /* Red, green and blue. */
+  TPDF_PIXEL_FORMAT_VALUE_RGB8 = 2,
+  /* Red, green, blue and alpha. */
+  TPDF_PIXEL_FORMAT_VALUE_RGBA8 = 3,
+  /* Cyan, magenta, yellow, black and alpha. */
+  TPDF_PIXEL_FORMAT_VALUE_CMYK_A8 = 4,
+  /* Lightness, `a`, `b` and alpha. */
+  TPDF_PIXEL_FORMAT_VALUE_LAB_A8 = 5,
+  /* Blue, green and red: `Rgb8`'s light in the order a host's surfaces store it. */
+  TPDF_PIXEL_FORMAT_VALUE_BGR8 = 6,
+  /* Blue, green, red and alpha: `Rgba8` in a host's order, alpha last as there. An output order, as `PixelFormat::Bgr8` is. */
+  TPDF_PIXEL_FORMAT_VALUE_BGRA8 = 7,
+  /* Cyan, magenta, yellow, black, then `spots` spot channels, then alpha: `5 + spots` bytes a pixel. */
+  TPDF_PIXEL_FORMAT_VALUE_PLATES = 8,
+  /* `PixelFormat::Gray8` at sixteen bits a component (`docs/design/sixteen-bit.md`): two bytes a sample, big-endian, its top byte the 8-bit format's byte. */
+  TPDF_PIXEL_FORMAT_VALUE_GRAY16 = 9,
+  /* `PixelFormat::GrayA8` at sixteen bits a component. */
+  TPDF_PIXEL_FORMAT_VALUE_GRAY_A16 = 10,
+  /* `PixelFormat::Rgb8` at sixteen bits a component. */
+  TPDF_PIXEL_FORMAT_VALUE_RGB16 = 11,
+  /* `PixelFormat::Rgba8` at sixteen bits a component. */
+  TPDF_PIXEL_FORMAT_VALUE_RGBA16 = 12,
+  /* `PixelFormat::CmykA8` at sixteen bits a component. */
+  TPDF_PIXEL_FORMAT_VALUE_CMYK_A16 = 13,
+  /* `PixelFormat::LabA8` at sixteen bits a component: its encoding, `L/100`, `(a + 128)/255`, `(b + 128)/255`, taken at sixteen bits. */
+  TPDF_PIXEL_FORMAT_VALUE_LAB_A16 = 14,
+  /* `PixelFormat::Bgr8` at sixteen bits a component: an output order, each sample's two bytes moving together. */
+  TPDF_PIXEL_FORMAT_VALUE_BGR16 = 15,
+  /* `PixelFormat::Bgra8` at sixteen bits a component. */
+  TPDF_PIXEL_FORMAT_VALUE_BGRA16 = 16,
+  /* `PixelFormat::Plates` at sixteen bits a component: two bytes a tint, `2·(5 + spots)` a pixel. */
+  TPDF_PIXEL_FORMAT_VALUE_PLATES16 = 17,
+} TpdfPixelFormatValueKind;
+
+static inline TpdfPixelFormatValueKind tpdf_pixel_format_value_kind(const TpdfPixelFormatValue *of) { return (TpdfPixelFormatValueKind)tpdf_value_arm(of); }
+
+static inline TpdfPixelFormatValue *tpdf_pixel_format_value_new_gray8(void) {
+  TpdfPixelFormatValue *of = tpdf_value_new_record(162, 0);
+  return of;
+}
+
+static inline TpdfPixelFormatValue *tpdf_pixel_format_value_new_gray_a8(void) {
+  TpdfPixelFormatValue *of = tpdf_value_new_record(162, 1);
+  return of;
+}
+
+static inline TpdfPixelFormatValue *tpdf_pixel_format_value_new_rgb8(void) {
+  TpdfPixelFormatValue *of = tpdf_value_new_record(162, 2);
+  return of;
+}
+
+static inline TpdfPixelFormatValue *tpdf_pixel_format_value_new_rgba8(void) {
+  TpdfPixelFormatValue *of = tpdf_value_new_record(162, 3);
+  return of;
+}
+
+static inline TpdfPixelFormatValue *tpdf_pixel_format_value_new_cmyk_a8(void) {
+  TpdfPixelFormatValue *of = tpdf_value_new_record(162, 4);
+  return of;
+}
+
+static inline TpdfPixelFormatValue *tpdf_pixel_format_value_new_lab_a8(void) {
+  TpdfPixelFormatValue *of = tpdf_value_new_record(162, 5);
+  return of;
+}
+
+static inline TpdfPixelFormatValue *tpdf_pixel_format_value_new_bgr8(void) {
+  TpdfPixelFormatValue *of = tpdf_value_new_record(162, 6);
+  return of;
+}
+
+static inline TpdfPixelFormatValue *tpdf_pixel_format_value_new_bgra8(void) {
+  TpdfPixelFormatValue *of = tpdf_value_new_record(162, 7);
+  return of;
+}
+
+/* How many spot channels. */
+static inline const TpdfValue *tpdf_pixel_format_value_plates_spots(const TpdfPixelFormatValue *of) { return (tpdf_value_arm(of) == TPDF_PIXEL_FORMAT_VALUE_PLATES ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPixelFormatValue *tpdf_pixel_format_value_new_plates(TpdfValue *spots) {
+  TpdfPixelFormatValue *of = tpdf_value_new_record(162, 8);
+  tpdf_value_push(of, spots);
+  return of;
+}
+
+static inline TpdfPixelFormatValue *tpdf_pixel_format_value_new_gray16(void) {
+  TpdfPixelFormatValue *of = tpdf_value_new_record(162, 9);
+  return of;
+}
+
+static inline TpdfPixelFormatValue *tpdf_pixel_format_value_new_gray_a16(void) {
+  TpdfPixelFormatValue *of = tpdf_value_new_record(162, 10);
+  return of;
+}
+
+static inline TpdfPixelFormatValue *tpdf_pixel_format_value_new_rgb16(void) {
+  TpdfPixelFormatValue *of = tpdf_value_new_record(162, 11);
+  return of;
+}
+
+static inline TpdfPixelFormatValue *tpdf_pixel_format_value_new_rgba16(void) {
+  TpdfPixelFormatValue *of = tpdf_value_new_record(162, 12);
+  return of;
+}
+
+static inline TpdfPixelFormatValue *tpdf_pixel_format_value_new_cmyk_a16(void) {
+  TpdfPixelFormatValue *of = tpdf_value_new_record(162, 13);
+  return of;
+}
+
+static inline TpdfPixelFormatValue *tpdf_pixel_format_value_new_lab_a16(void) {
+  TpdfPixelFormatValue *of = tpdf_value_new_record(162, 14);
+  return of;
+}
+
+static inline TpdfPixelFormatValue *tpdf_pixel_format_value_new_bgr16(void) {
+  TpdfPixelFormatValue *of = tpdf_value_new_record(162, 15);
+  return of;
+}
+
+static inline TpdfPixelFormatValue *tpdf_pixel_format_value_new_bgra16(void) {
+  TpdfPixelFormatValue *of = tpdf_value_new_record(162, 16);
+  return of;
+}
+
+/* How many spot channels. */
+static inline const TpdfValue *tpdf_pixel_format_value_plates16_spots(const TpdfPixelFormatValue *of) { return (tpdf_value_arm(of) == TPDF_PIXEL_FORMAT_VALUE_PLATES16 ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPixelFormatValue *tpdf_pixel_format_value_new_plates16(TpdfValue *spots) {
+  TpdfPixelFormatValue *of = tpdf_value_new_record(162, 17);
+  tpdf_value_push(of, spots);
+  return of;
+}
+
+/* ---- PixelRegion.
+ * A rectangle of a page's **rendered pixels**: the unit the bitmap is in, not
+ * the unit the page is in. */
+
+/* Distance from the bitmap's left edge, in pixels. */
+static inline uint32_t tpdf_pixel_region_x(const TpdfPixelRegion *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Distance from the bitmap's top edge, in pixels, counting downward. */
+static inline uint32_t tpdf_pixel_region_y(const TpdfPixelRegion *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Width in pixels. */
+static inline uint32_t tpdf_pixel_region_width(const TpdfPixelRegion *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* Height in pixels. */
+static inline uint32_t tpdf_pixel_region_height(const TpdfPixelRegion *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+static inline TpdfPixelRegion *tpdf_pixel_region_new_value(uint32_t x, uint32_t y, uint32_t width, uint32_t height) {
+  TpdfPixelRegion *of = tpdf_value_new_record(163, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(x));
+  tpdf_value_push(of, tpdf_value_new_uint(y));
+  tpdf_value_push(of, tpdf_value_new_uint(width));
+  tpdf_value_push(of, tpdf_value_new_uint(height));
+  return of;
+}
+static inline void tpdf_pixel_region_set_x(TpdfPixelRegion *of, uint32_t x) { tpdf_value_set(of, 0, tpdf_value_new_uint(x)); }
+static inline void tpdf_pixel_region_set_y(TpdfPixelRegion *of, uint32_t y) { tpdf_value_set(of, 1, tpdf_value_new_uint(y)); }
+static inline void tpdf_pixel_region_set_width(TpdfPixelRegion *of, uint32_t width) { tpdf_value_set(of, 2, tpdf_value_new_uint(width)); }
+static inline void tpdf_pixel_region_set_height(TpdfPixelRegion *of, uint32_t height) { tpdf_value_set(of, 3, tpdf_value_new_uint(height)); }
+
+/* ---- Plate.
+ * One plate of a page's separations: an image of one colorant's ink, a
+ * byte a pixel. */
+
+/* The colorant's name, as the page's spaces write it, `#` escapes decoded (7.3.5). */
+static inline const uint8_t *tpdf_plate_name(const TpdfPlate *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 0), len); }
+
+/* Whether the colorant is a process one or a spot. */
+static inline int tpdf_plate_kind(const TpdfPlate *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 1)); }
+
+/* The colorant's tint at each pixel, row by row from the top, the separations' width by their height: 0 no ink, 255 solid. */
+static inline const uint8_t *tpdf_plate_tints(const TpdfPlate *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 2), len); }
+
+/* ---- PlateKind.
+ * What kind of colorant a `Plate` carries. */
+
+typedef enum TpdfPlateKindKind {
+  /* One of the four process colorants of a CMYK device, which 8.6.6.4 reserves the names `Cyan`, `Magenta`, `Yellow` and `Black` for. */
+  TPDF_PLATE_KIND_PROCESS = 0,
+  /* A spot colorant a `/Separation` or `/DeviceN` space names. */
+  TPDF_PLATE_KIND_SPOT = 1,
+} TpdfPlateKindKind;
+
+/* ---- PlateUse.
+ * What a render on plates does with one colorant: the behaviour the plate
+ * plan gives it. */
+
+typedef enum TpdfPlateUseKind {
+  /* Its own plate, every paint naming it putting its tint there. Every colorant's default. */
+  TPDF_PLATE_USE_SPOT = 0,
+  /* No plate of its own: a paint naming it reaches the process plates through its alternate, as a page without the colorant draws it. Asked of a process colorant it is read as `PlateUse::Spot`: the process plates are what a composite lands on. */
+  TPDF_PLATE_USE_COMPOSITE = 1,
+  /* Its own plate while the page is drawn — so it knocks out, and is knocked out by, every other paint exactly as a spot plate is — and left out of what is handed back. */
+  TPDF_PLATE_USE_DISABLED = 2,
+} TpdfPlateUseKind;
+
+/* ---- PngError.
+ * Why an image was refused outright. */
+
+typedef enum TpdfPngErrorKind {
+  /* The first eight bytes are not `PNG_SIGNATURE`. */
+  TPDF_PNG_ERROR_NOT_PNG = 0,
+  /* The first chunk was not a readable thirteen-byte IHDR. 5.6 requires IHDR first, and there is nothing to interpret a later chunk against. */
+  TPDF_PNG_ERROR_MISSING_HEADER = 1,
+  /* A **critical** chunk's CRC did not match its contents. 5.4 makes the case of a type's first letter say whether an image can be shown without the chunk, and for these it cannot. */
+  TPDF_PNG_ERROR_CHUNK_CRC = 2,
+  /* A chunk whose type is critical (5.4: an uppercase first letter) and which this build does not know. The specification's own rule: a decoder that cannot interpret a critical chunk must not present the image as though it had. */
+  TPDF_PNG_ERROR_UNKNOWN_CRITICAL_CHUNK = 3,
+  /* Table 11.1 does not pair this colour type with this bit depth — which includes every colour type outside {0, 2, 3, 4, 6}. Both numbers are carried, because a caller reporting to a human wants to say which half was wrong. */
+  TPDF_PNG_ERROR_BAD_COLOUR_TYPE_DEPTH = 4,
+  /* A width or height of zero, or past 2^31 - 1 (11.2.2). */
+  TPDF_PNG_ERROR_BAD_DIMENSIONS = 5,
+  /* IHDR's compression method byte was not 0. Only method 0 — the zlib deflate of 10.3 — has ever been defined. */
+  TPDF_PNG_ERROR_UNSUPPORTED_COMPRESSION = 6,
+  /* IHDR's filter method byte was not 0. Only method 0 — the five adaptive filters of 9.2 — has ever been defined. */
+  TPDF_PNG_ERROR_UNSUPPORTED_FILTER_METHOD = 7,
+  /* IHDR's interlace byte was neither 0 (none) nor 1 (Adam7). */
+  TPDF_PNG_ERROR_UNSUPPORTED_INTERLACE = 8,
+  /* Colour type 3 with no usable PLTE. 11.2.3 makes the palette mandatory there and there is nothing to fall back on: the samples are indices into a table that does not exist. */
+  TPDF_PNG_ERROR_MISSING_PALETTE = 9,
+  /* A PLTE whose length was not a multiple of three. */
+  TPDF_PNG_ERROR_PALETTE_LENGTH = 10,
+  /* A PLTE with more entries than the bit depth can index (11.2.3: the entry count "shall not exceed the range that can be represented in the image bit depth"). A 1-bit indexed image may name two colours. */
+  TPDF_PNG_ERROR_PALETTE_TOO_LARGE = 11,
+  /* Not one IDAT chunk. There is no image, as distinct from a damaged one. */
+  TPDF_PNG_ERROR_MISSING_IMAGE_DATA = 12,
+  /* `MAX_PNG_SAMPLES` would be spent. Refused before any buffer exists. */
+  TPDF_PNG_ERROR_TOO_MANY_SAMPLES = 13,
+  /* The raster would be larger than the caller's own `Limits::max_output`. Separate from `PngError::TooManySamples` because one number is this crate's and the other is the caller's, and a caller that lowered its own wants to see its own back. */
+  TPDF_PNG_ERROR_EXCEEDS_OUTPUT_LIMIT = 14,
+} TpdfPngErrorKind;
+
+static inline TpdfPngErrorKind tpdf_png_error_kind(const TpdfPngError *of) { return (TpdfPngErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfPngError *tpdf_png_error_new_not_png(void) {
+  TpdfPngError *of = tpdf_value_new_record(167, 0);
+  return of;
+}
+
+static inline TpdfPngError *tpdf_png_error_new_missing_header(void) {
+  TpdfPngError *of = tpdf_value_new_record(167, 1);
+  return of;
+}
+
+/* A **critical** chunk's CRC did not match its contents. 5.4 makes the case of a type's first letter say whether an image can be shown without the chunk, and for these it cannot. */
+static inline const TpdfChunkType *tpdf_png_error_chunk_crc_value(const TpdfPngError *of) { return (tpdf_value_arm(of) == TPDF_PNG_ERROR_CHUNK_CRC ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPngError *tpdf_png_error_new_chunk_crc(TpdfChunkType *value) {
+  TpdfPngError *of = tpdf_value_new_record(167, 2);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* A chunk whose type is critical (5.4: an uppercase first letter) and which this build does not know. The specification's own rule: a decoder that cannot interpret a critical chunk must not present the image as though it had. */
+static inline const TpdfChunkType *tpdf_png_error_unknown_critical_chunk_value(const TpdfPngError *of) { return (tpdf_value_arm(of) == TPDF_PNG_ERROR_UNKNOWN_CRITICAL_CHUNK ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPngError *tpdf_png_error_new_unknown_critical_chunk(TpdfChunkType *value) {
+  TpdfPngError *of = tpdf_value_new_record(167, 3);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* Table 11.1 does not pair this colour type with this bit depth — which includes every colour type outside {0, 2, 3, 4, 6}. Both numbers are carried, because a caller reporting to a human wants to say which half was wrong. */
+static inline uint8_t tpdf_png_error_bad_colour_type_depth_colour_type(const TpdfPngError *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_PNG_ERROR_BAD_COLOUR_TYPE_DEPTH ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Table 11.1 does not pair this colour type with this bit depth — which includes every colour type outside {0, 2, 3, 4, 6}. Both numbers are carried, because a caller reporting to a human wants to say which half was wrong. */
+static inline uint8_t tpdf_png_error_bad_colour_type_depth_bit_depth(const TpdfPngError *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_PNG_ERROR_BAD_COLOUR_TYPE_DEPTH ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfPngError *tpdf_png_error_new_bad_colour_type_depth(uint8_t colour_type, uint8_t bit_depth) {
+  TpdfPngError *of = tpdf_value_new_record(167, 4);
+  tpdf_value_push(of, tpdf_value_new_uint(colour_type));
+  tpdf_value_push(of, tpdf_value_new_uint(bit_depth));
+  return of;
+}
+
+/* A width or height of zero, or past 2^31 - 1 (11.2.2). */
+static inline uint32_t tpdf_png_error_bad_dimensions_width(const TpdfPngError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_PNG_ERROR_BAD_DIMENSIONS ? tpdf_value_at(of, 0) : NULL)); }
+
+/* A width or height of zero, or past 2^31 - 1 (11.2.2). */
+static inline uint32_t tpdf_png_error_bad_dimensions_height(const TpdfPngError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_PNG_ERROR_BAD_DIMENSIONS ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfPngError *tpdf_png_error_new_bad_dimensions(uint32_t width, uint32_t height) {
+  TpdfPngError *of = tpdf_value_new_record(167, 5);
+  tpdf_value_push(of, tpdf_value_new_uint(width));
+  tpdf_value_push(of, tpdf_value_new_uint(height));
+  return of;
+}
+
+/* IHDR's compression method byte was not 0. Only method 0 — the zlib deflate of 10.3 — has ever been defined. */
+static inline uint8_t tpdf_png_error_unsupported_compression_value(const TpdfPngError *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_PNG_ERROR_UNSUPPORTED_COMPRESSION ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfPngError *tpdf_png_error_new_unsupported_compression(uint8_t value) {
+  TpdfPngError *of = tpdf_value_new_record(167, 6);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* IHDR's filter method byte was not 0. Only method 0 — the five adaptive filters of 9.2 — has ever been defined. */
+static inline uint8_t tpdf_png_error_unsupported_filter_method_value(const TpdfPngError *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_PNG_ERROR_UNSUPPORTED_FILTER_METHOD ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfPngError *tpdf_png_error_new_unsupported_filter_method(uint8_t value) {
+  TpdfPngError *of = tpdf_value_new_record(167, 7);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* IHDR's interlace byte was neither 0 (none) nor 1 (Adam7). */
+static inline uint8_t tpdf_png_error_unsupported_interlace_value(const TpdfPngError *of) { return (uint8_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_PNG_ERROR_UNSUPPORTED_INTERLACE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfPngError *tpdf_png_error_new_unsupported_interlace(uint8_t value) {
+  TpdfPngError *of = tpdf_value_new_record(167, 8);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+static inline TpdfPngError *tpdf_png_error_new_missing_palette(void) {
+  TpdfPngError *of = tpdf_value_new_record(167, 9);
+  return of;
+}
+
+/* A PLTE whose length was not a multiple of three. */
+static inline uint64_t tpdf_png_error_palette_length_value(const TpdfPngError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_PNG_ERROR_PALETTE_LENGTH ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfPngError *tpdf_png_error_new_palette_length(uint64_t value) {
+  TpdfPngError *of = tpdf_value_new_record(167, 10);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* A PLTE with more entries than the bit depth can index (11.2.3: the entry count "shall not exceed the range that can be represented in the image bit depth"). A 1-bit indexed image may name two colours. */
+static inline uint64_t tpdf_png_error_palette_too_large_entries(const TpdfPngError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_PNG_ERROR_PALETTE_TOO_LARGE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* A PLTE with more entries than the bit depth can index (11.2.3: the entry count "shall not exceed the range that can be represented in the image bit depth"). A 1-bit indexed image may name two colours. */
+static inline uint64_t tpdf_png_error_palette_too_large_max(const TpdfPngError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_PNG_ERROR_PALETTE_TOO_LARGE ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfPngError *tpdf_png_error_new_palette_too_large(uint64_t entries, uint64_t max) {
+  TpdfPngError *of = tpdf_value_new_record(167, 11);
+  tpdf_value_push(of, tpdf_value_new_uint(entries));
+  tpdf_value_push(of, tpdf_value_new_uint(max));
+  return of;
+}
+
+static inline TpdfPngError *tpdf_png_error_new_missing_image_data(void) {
+  TpdfPngError *of = tpdf_value_new_record(167, 12);
+  return of;
+}
+
+/* `MAX_PNG_SAMPLES` would be spent. Refused before any buffer exists. */
+static inline uint64_t tpdf_png_error_too_many_samples_samples(const TpdfPngError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_PNG_ERROR_TOO_MANY_SAMPLES ? tpdf_value_at(of, 0) : NULL)); }
+
+/* `MAX_PNG_SAMPLES` would be spent. Refused before any buffer exists. */
+static inline uint64_t tpdf_png_error_too_many_samples_max(const TpdfPngError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_PNG_ERROR_TOO_MANY_SAMPLES ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfPngError *tpdf_png_error_new_too_many_samples(uint64_t samples, uint64_t max) {
+  TpdfPngError *of = tpdf_value_new_record(167, 13);
+  tpdf_value_push(of, tpdf_value_new_uint(samples));
+  tpdf_value_push(of, tpdf_value_new_uint(max));
+  return of;
+}
+
+/* The raster would be larger than the caller's own `Limits::max_output`. Separate from `PngError::TooManySamples` because one number is this crate's and the other is the caller's, and a caller that lowered its own wants to see its own back. */
+static inline uint64_t tpdf_png_error_exceeds_output_limit_bytes(const TpdfPngError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_PNG_ERROR_EXCEEDS_OUTPUT_LIMIT ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The raster would be larger than the caller's own `Limits::max_output`. Separate from `PngError::TooManySamples` because one number is this crate's and the other is the caller's, and a caller that lowered its own wants to see its own back. */
+static inline uint64_t tpdf_png_error_exceeds_output_limit_limit(const TpdfPngError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_PNG_ERROR_EXCEEDS_OUTPUT_LIMIT ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfPngError *tpdf_png_error_new_exceeds_output_limit(uint64_t bytes, uint64_t limit) {
+  TpdfPngError *of = tpdf_value_new_record(167, 14);
+  tpdf_value_push(of, tpdf_value_new_uint(bytes));
+  tpdf_value_push(of, tpdf_value_new_uint(limit));
+  return of;
+}
+
+/* ---- PngReadError.
+ * Why `Bitmap::from_png` would not read a file. */
+
+typedef enum TpdfPngReadErrorKind {
+  /* The decoder refused the file, and this is its own reason: a signature that is not PNG's, a header Table 11.1 does not permit, a critical chunk with a bad CRC or one this build does not know, no image data, or a raster past the sample budget. */
+  TPDF_PNG_READ_ERROR_REFUSED = 0,
+  /* The raster ended before the height its header declares, so the rows that never arrived would be zeroes rather than pixels. */
+  TPDF_PNG_READ_ERROR_INCOMPLETE = 1,
+} TpdfPngReadErrorKind;
+
+static inline TpdfPngReadErrorKind tpdf_png_read_error_kind(const TpdfPngReadError *of) { return (TpdfPngReadErrorKind)tpdf_value_arm(of); }
+
+/* The decoder refused the file, and this is its own reason: a signature that is not PNG's, a header Table 11.1 does not permit, a critical chunk with a bad CRC or one this build does not know, no image data, or a raster past the sample budget. */
+static inline const TpdfPngError *tpdf_png_read_error_refused_value(const TpdfPngReadError *of) { return (tpdf_value_arm(of) == TPDF_PNG_READ_ERROR_REFUSED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPngReadError *tpdf_png_read_error_new_refused(TpdfPngError *value) {
+  TpdfPngReadError *of = tpdf_value_new_record(168, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* What the decoder tolerated on the way, as its own identifiers. */
+static inline const TpdfValue *tpdf_png_read_error_incomplete_reasons(const TpdfPngReadError *of) { return (tpdf_value_arm(of) == TPDF_PNG_READ_ERROR_INCOMPLETE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPngReadError *tpdf_png_read_error_new_incomplete(TpdfValue *reasons) {
+  TpdfPngReadError *of = tpdf_value_new_record(168, 1);
+  tpdf_value_push(of, reasons);
+  return of;
+}
+
+/* ---- ProofDisplay.
+ * What a proof's display leg shows the proof device's paper as
+ * (`docs/design/icc.md`, "Intents and the paper"). */
+
+typedef enum TpdfProofDisplayKind {
+  /* Media-relative colorimetric: the paper shows as the display's white. */
+  TPDF_PROOF_DISPLAY_RELATIVE = 0,
+  /* ICC-absolute colorimetric: the profile's media white against the PCS white, so the paper shows as its own colour (ICC.1 6.2.3). */
+  TPDF_PROOF_DISPLAY_PAPER = 1,
+} TpdfProofDisplayKind;
+
+/* ---- ProofError.
+ * Why profile bytes make no proof (`docs/design/icc.md`, "Refused by
+ * name"): refused when the proof is built, so a caller hears it once rather
+ * than every page rendering unproofed (ruling 2). */
+
+typedef enum TpdfProofErrorKind {
+  /* `Profile::parse` refuses the bytes, for its reason. */
+  TPDF_PROOF_ERROR_PROFILE = 0,
+  /* Nothing takes the connection space to the device: no `B2A*` table or `B2D*` tag, and no matrix or curve that inverts — an input profile carrying `A2B*` tables alone, or a matrix with no inverse. */
+  TPDF_PROOF_ERROR_NO_OUTPUT_DIRECTION = 1,
+  /* Nothing takes the device to the display: no `A2B*` table of the data space's channels, and no matrix/TRC or grey model. */
+  TPDF_PROOF_ERROR_NO_INPUT_DIRECTION = 2,
+  /* A data space other than `GRAY`, `RGB ` and `CMYK`, by its signature: no canvas holds its components. */
+  TPDF_PROOF_ERROR_DATA_SPACE = 3,
+  /* A device link, an abstract or a named-colour profile, by its class, which has no device side to proof. */
+  TPDF_PROOF_ERROR_CLASS = 4,
+} TpdfProofErrorKind;
+
+static inline TpdfProofErrorKind tpdf_proof_error_kind(const TpdfProofError *of) { return (TpdfProofErrorKind)tpdf_value_arm(of); }
+
+/* `Profile::parse` refuses the bytes, for its reason. */
+static inline const TpdfIccError *tpdf_proof_error_profile_value(const TpdfProofError *of) { return (tpdf_value_arm(of) == TPDF_PROOF_ERROR_PROFILE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfProofError *tpdf_proof_error_new_profile(TpdfIccError *value) {
+  TpdfProofError *of = tpdf_value_new_record(170, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfProofError *tpdf_proof_error_new_no_output_direction(void) {
+  TpdfProofError *of = tpdf_value_new_record(170, 1);
+  return of;
+}
+
+static inline TpdfProofError *tpdf_proof_error_new_no_input_direction(void) {
+  TpdfProofError *of = tpdf_value_new_record(170, 2);
+  return of;
+}
+
+/* A data space other than `GRAY`, `RGB ` and `CMYK`, by its signature: no canvas holds its components. */
+static inline const uint8_t *tpdf_proof_error_data_space_value(const TpdfProofError *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_PROOF_ERROR_DATA_SPACE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfProofError *tpdf_proof_error_new_data_space(const uint8_t *value, size_t value_len) {
+  TpdfProofError *of = tpdf_value_new_record(170, 3);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+/* A device link, an abstract or a named-colour profile, by its class, which has no device side to proof. */
+static inline const uint8_t *tpdf_proof_error_class_value(const TpdfProofError *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_PROOF_ERROR_CLASS ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfProofError *tpdf_proof_error_new_class(const uint8_t *value, size_t value_len) {
+  TpdfProofError *of = tpdf_value_new_record(170, 4);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+/* ---- ProofUnavailable.
+ * Why a page to be proofed through its own output intent was drawn
+ * unproofed (`RenderWarning::ProofUnavailable`). */
+
+typedef enum TpdfProofUnavailableKind {
+  /* Neither the page nor the catalog lists an output intent of the subtype asked for. */
+  TPDF_PROOF_UNAVAILABLE_NO_OUTPUT_INTENT = 0,
+  /* The intents of that subtype in the list used carry no `/DestOutputProfile`. */
+  TPDF_PROOF_UNAVAILABLE_NO_DESTINATION_PROFILE = 1,
+  /* The first that carried one carries a profile that makes no proof, for its reason: the next is another output condition, and not tried. */
+  TPDF_PROOF_UNAVAILABLE_REFUSED = 2,
+} TpdfProofUnavailableKind;
+
+static inline TpdfProofUnavailableKind tpdf_proof_unavailable_kind(const TpdfProofUnavailable *of) { return (TpdfProofUnavailableKind)tpdf_value_arm(of); }
+
+static inline TpdfProofUnavailable *tpdf_proof_unavailable_new_no_output_intent(void) {
+  TpdfProofUnavailable *of = tpdf_value_new_record(171, 0);
+  return of;
+}
+
+static inline TpdfProofUnavailable *tpdf_proof_unavailable_new_no_destination_profile(void) {
+  TpdfProofUnavailable *of = tpdf_value_new_record(171, 1);
+  return of;
+}
+
+/* The first that carried one carries a profile that makes no proof, for its reason: the next is another output condition, and not tried. */
+static inline const TpdfProofError *tpdf_proof_unavailable_refused_value(const TpdfProofUnavailable *of) { return (tpdf_value_arm(of) == TPDF_PROOF_UNAVAILABLE_REFUSED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfProofUnavailable *tpdf_proof_unavailable_new_refused(TpdfProofError *value) {
+  TpdfProofUnavailable *of = tpdf_value_new_record(171, 2);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- RenderOptions.
+ * How a page should be rendered. */
+
+/* Pixels per point, 1/72 inch, of the page's size (`Page::size`, which has a `/UserUnit` in it). 1.0 renders at 72 dpi. */
+static inline double tpdf_render_options_scale(const TpdfRenderOptions *of) { return (double)tpdf_value_real(tpdf_value_at(of, 0)); }
+
+/* The viewer's zoom, beside the resolution `RenderOptions::scale` is: 1, the default, unless the caller states one — a render at 300 dpi of a page at 100 % and one at 72 dpi of a page at 417 % have one scale and two magnifications. A value that is not a finite number above zero is read as 1. */
+static inline double tpdf_render_options_magnification(const TpdfRenderOptions *of) { return (double)tpdf_value_real(tpdf_value_at(of, 1)); }
+
+/* How the bitmap stores its pixels. */
+static inline const TpdfPixelFormatValue *tpdf_render_options_format(const TpdfRenderOptions *of) { return tpdf_value_at(of, 2); }
+
+/* Lets a caller stop a long render. */
+static inline const TpdfValue *tpdf_render_options_cancel(const TpdfRenderOptions *of) { return tpdf_value_at(of, 3); }
+
+/* Whether to draw annotation appearance streams over the page. */
+static inline int tpdf_render_options_annotations(const TpdfRenderOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 4)); }
+
+/* Whether the page's own content stream is drawn. On by default. */
+static inline int tpdf_render_options_content(const TpdfRenderOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 5)); }
+
+/* Whether widget annotations — form fields' appearances on the page (12.5.6.19) — are drawn, where `RenderOptions::annotations` is on. On by default. */
+static inline int tpdf_render_options_widgets(const TpdfRenderOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 6)); }
+
+/* Whether every annotation that is not a widget is drawn — markup annotations, links, stamps and watermarks alike — where `RenderOptions::annotations` is on. On by default. */
+static inline int tpdf_render_options_other_annotations(const TpdfRenderOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 7)); }
+
+/* What is drawn of a 3D annotation, where it is drawn: the artwork it shows, from the view it opens with, or the normal appearance that is a picture of that (13.6.2, `docs/design/3d.md`). By default the artwork of those that are to be active as soon as their page is open, and the normal appearance of the others. */
+static inline int tpdf_render_options_artwork(const TpdfRenderOptions *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 8)); }
+
+/* Which part of the page to render, or `None` for all of it. */
+static inline const TpdfPixelRegion *tpdf_render_options_region(const TpdfRenderOptions *of) { const TpdfValue *found = tpdf_value_at(of, 9); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* Whether a page asked for in `PixelFormat::CmykA8` comes back in it. */
+static inline int tpdf_render_options_allow_cmyk(const TpdfRenderOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 10)); }
+
+/* Whether the page is drawn as the inks a press would put down and that composite turned into the format asked for: overprint simulation (`docs/design/overprint-separations.md`). Off by default, and with it off nothing here runs: no render pays its time or its memory. */
+static inline int tpdf_render_options_simulate_overprint(const TpdfRenderOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 11)); }
+
+/* A soft proof to draw the page through (`docs/design/icc.md`, "Soft proofing (RC-05)"), or `None`, the default, to draw it as the screen shows it. */
+static inline const TpdfValue *tpdf_render_options_proof(const TpdfRenderOptions *of) { return tpdf_value_at(of, 12); }
+
+/* Proof the page through its own output intent, where `RenderOptions::proof` names no proof (`docs/design/icc.md`, "Which output intent proofs a page"): the intent of the workflow's subtype `IntentProof` names — the page's own `/OutputIntents` (PDF 2.0) where they hold one, the catalog's otherwise, the first carrying a `/DestOutputProfile` — its profile compiled once a document through its cache where it keeps one, and the page drawn through it as through a caller's proof. Where no intent of the subtype is listed, none carries a profile, or the profile makes no proof, the page is drawn unproofed and the render says why (`RenderWarning::ProofUnavailable`). `None`, the default, proofs nothing. */
+static inline const TpdfIntentProof *tpdf_render_options_proof_intent(const TpdfRenderOptions *of) { const TpdfValue *found = tpdf_value_at(of, 13); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* An ICC destination to hand the page back in (`docs/design/output-pixel-models.md`, "A destination"), or `None`, the default, for sRGB light. */
+static inline const TpdfValue *tpdf_render_options_destination(const TpdfRenderOptions *of) { return tpdf_value_at(of, 14); }
+
+/* Whether edges are anti-aliased. On by default. */
+static inline int tpdf_render_options_antialias(const TpdfRenderOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 15)); }
+
+/* The bits of coverage graphics keep, 0 to 8 (`docs/design/anti-aliasing.md`). 8, the default, is the anti-aliased coverage; 1 to 7 take each pixel's coverage to the nearest of `2^bits` values spaced evenly from 0 to 255 — at 2 bits 0, 85, 170 and 255; 0 makes each pixel whole or empty by `RenderOptions::hard_edge`. A number above 8 reads as 8. */
+static inline uint8_t tpdf_render_options_graphics_bits(const TpdfRenderOptions *of) { return (uint8_t)tpdf_value_uint(tpdf_value_at(of, 16)); }
+
+/* The bits of coverage text keeps, as `RenderOptions::graphics_bits` for graphics: every glyph shown, however it is painted — from its mask, as a path, stroked or through a pattern — and everything a text object paints or clips, a Type 3 glyph's procedure and the clipping modes among them. 8 by default. */
+static inline uint8_t tpdf_render_options_text_bits(const TpdfRenderOptions *of) { return (uint8_t)tpdf_value_uint(tpdf_value_at(of, 17)); }
+
+/* The rule a pixel is whole or empty by at level 0: `HardEdge::Half`, the default, where a shape covers at least half the pixel; `HardEdge::Centre` where it holds the pixel's centre; `HardEdge::AnyPart` where it meets the pixel's square at all, a sliver thinner than the rasterizer's sub-scanlines included. With anti-aliasing off it applies to everything; with it on, to the class whose level is 0. */
+static inline int tpdf_render_options_hard_edge(const TpdfRenderOptions *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 18)); }
+
+/* The thinnest stroke the render draws, in device pixels, for every stroke: `None`, the default, takes the floor of each stroke's own level and rule (`docs/design/anti-aliasing.md`) — 0.8, or 0.6 for a stroked glyph, at 8 bits; 1 at 1 to 7 bits and at 0 under `HardEdge::Half`; 65/64 under `HardEdge::Centre`; 1/256 under `HardEdge::AnyPart` — each the narrowest at which a zero-width line (8.4.3.2) leaves no column it crosses empty, so the defaults draw the strokes they did. A width that is not a finite number above zero reads as `None`. A tile draws the page's strokes. */
+static inline int tpdf_render_options_thinnest_line(const TpdfRenderOptions *of, double *out) { const TpdfValue *found = tpdf_value_at(of, 19); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+/* The order of a liquid-crystal panel's red, green and blue stripes, to draw text a stripe at a time for it (`docs/design/lcd-text.md`), or `None`, the default, for grey text. */
+static inline int tpdf_render_options_subpixel(const TpdfRenderOptions *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 20); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
+
+/* How much heavier text is drawn, 0 to 8, a number above 8 reading as 8 (`docs/design/lcd-text.md`, "The contrast control"). 0, the default, draws text as it has always been drawn. */
+static inline uint8_t tpdf_render_options_text_contrast(const TpdfRenderOptions *of) { return (uint8_t)tpdf_value_uint(tpdf_value_at(of, 21)); }
+
+/* Whether small text is thickened before it is filled (`docs/design/hinting.md`, "Stem darkening"). Off by default, which draws every glyph as its outline is. */
+static inline int tpdf_render_options_stem_darkening(const TpdfRenderOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 22)); }
+
+/* Which hints small text is fitted to the pixel grid by before it is filled (`docs/design/hinting.md`). `Hinting::Off`, the default, draws every glyph as its outline is. */
+static inline int tpdf_render_options_hinting(const TpdfRenderOptions *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 23)); }
+
+/* Whether the page starts with nothing painted on it rather than white. Off by default. */
+static inline int tpdf_render_options_transparent(const TpdfRenderOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 24)); }
+
+/* Whether colour comes back **premultiplied** by alpha. Off by default. */
+static inline int tpdf_render_options_premultiplied(const TpdfRenderOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 25)); }
+
+/* Whether the render counts the work it does and hands the count back as `Bitmap::stats`. Off by default. */
+static inline int tpdf_render_options_stats(const TpdfRenderOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 26)); }
+
+/* What the render is for — `Usage::View`, `Usage::Print` or `Usage::Export` — or `None`, the default. */
+static inline int tpdf_render_options_usage(const TpdfRenderOptions *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 27); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
+
+/* What the render says about the document's layers: which optional-content configuration's states it draws, and the groups it turns on or off over them (`LayerOptions`). The default draws `/D`'s as they are, the render every page has always drawn. */
+static inline const TpdfLayerOptions *tpdf_render_options_layers(const TpdfRenderOptions *of) { return tpdf_value_at(of, 28); }
+
+/* The threads a render may spend. `Parallelism::Serial` by default. */
+static inline const TpdfParallelism *tpdf_render_options_parallelism(const TpdfRenderOptions *of) { return tpdf_value_at(of, 29); }
+
+/* Draws the page in two colours for high contrast, or `None`, the default, for its own colours. See `ForcedColours`. */
+static inline const TpdfForcedColours *tpdf_render_options_forced_colours(const TpdfRenderOptions *of) { const TpdfValue *found = tpdf_value_at(of, 30); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The classes of content the render leaves out (`docs/design/render-controls.md`): text, paths, clips, images and shadings, each `true` to drop it, and the presets `Cull::TEXT_ONLY` and `Cull::NO_TEXT`. `Cull::NONE`, the default, draws everything. */
+static inline const TpdfCull *tpdf_render_options_cull(const TpdfRenderOptions *of) { return tpdf_value_at(of, 31); }
+
+/* The classes of content the render draws in black (`docs/design/render-controls.md`): text and paths, each `true` to force it. `Black::NONE`, the default, keeps every colour. */
+static inline const TpdfBlack *tpdf_render_options_black(const TpdfRenderOptions *of) { return tpdf_value_at(of, 32); }
+
+/* A layout-only render (`docs/design/render-controls.md`, "Images a layout-only pass does not decode"): every image, named or inline, is drawn as ruling 2's placeholder — the neutral grey `0xBF` over the image's unit square, clipped as the image would have been, which covers every pixel its decode would — and none is decoded, so the render reports no `RenderWarning::UnsupportedImage` and no `RenderWarning::DamagedImage`. For where things are rather than what they show, without the cost of a page's images. Off by default; `RenderOptions::cull`'s images class drops the placeholder too. */
+static inline int tpdf_render_options_layout_only(const TpdfRenderOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 33)); }
+
+/* The no-interpolation hint: every image is sampled as if its `/Interpolate` were false (8.9.5.3), so an image that asked to be smoothed when magnified is drawn as one that did not. Off by default. */
+static inline int tpdf_render_options_no_interpolation(const TpdfRenderOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 34)); }
+
+/* Culls the render to rectangles of the page's pixels (`docs/design/render-controls.md`, "Culling to rectangles"), in the coordinates `RenderOptions::region` takes: a fill, a stroke, a glyph, an image or an `sh` whose bounds miss every rectangle is not painted, so a viewer drawing what changed pays for what is inside it. Inside the rectangles the render is the render without them byte for byte, and nothing wholly outside them is painted; between, a mark that reaches into one is drawn whole. Clips, groups, soft masks and a tiling cell's content always run, and a 1-bit page screened by error diffusion, whose bits carry their neighbours' error, is drawn whole. `None`, the default, paints everything. */
+static inline const TpdfValue *tpdf_render_options_cull_to(const TpdfRenderOptions *of) { const TpdfValue *found = tpdf_value_at(of, 35); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The no-cache hint (`docs/design/render-controls.md`, "The no-cache hint"): the render neither reads nor fills the caches whose hits `Stats` counts — the font programs, the decoded images, the compiled ICC transforms and the glyph outlines a resource scope keeps, the glyph masks a render keeps, and the document's cache under `Document::with_cache_limits`, whose budget it still reads — so it counts no hit of any of them and leaves each as it was, a display list's among them. The form scopes, what a scope reads once a name and a render's decoded streams stay in force, since each bounds work rather than keeping a result. The pixels and the warnings are the render's without the hint. Off by default. */
+static inline int tpdf_render_options_no_cache(const TpdfRenderOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 36)); }
+
+static inline TpdfRenderOptions *tpdf_render_options_new(double scale, double magnification, TpdfPixelFormatValue *format, TpdfValue *cancel, int annotations, int content, int widgets, int other_annotations, int artwork, TpdfPixelRegion *region, int allow_cmyk, int simulate_overprint, TpdfValue *proof, TpdfIntentProof *proof_intent, TpdfValue *destination, int antialias, uint8_t graphics_bits, uint8_t text_bits, int hard_edge, int has_thinnest_line, double thinnest_line, int has_subpixel, int subpixel, uint8_t text_contrast, int stem_darkening, int hinting, int transparent, int premultiplied, int stats, int has_usage, int usage, TpdfLayerOptions *layers, TpdfParallelism *parallelism, TpdfForcedColours *forced_colours, TpdfCull *cull, TpdfBlack *black, int layout_only, int no_interpolation, TpdfValue *cull_to, int no_cache) {
+  TpdfRenderOptions *of = tpdf_value_new_record(172, 0);
+  tpdf_value_push(of, tpdf_value_new_real(scale));
+  tpdf_value_push(of, tpdf_value_new_real(magnification));
+  tpdf_value_push(of, format);
+  tpdf_value_push(of, cancel);
+  tpdf_value_push(of, tpdf_value_new_bool(annotations));
+  tpdf_value_push(of, tpdf_value_new_bool(content));
+  tpdf_value_push(of, tpdf_value_new_bool(widgets));
+  tpdf_value_push(of, tpdf_value_new_bool(other_annotations));
+  tpdf_value_push(of, tpdf_value_new_arm(198, (uint16_t)artwork));
+  tpdf_value_push(of, region);
+  tpdf_value_push(of, tpdf_value_new_bool(allow_cmyk));
+  tpdf_value_push(of, tpdf_value_new_bool(simulate_overprint));
+  tpdf_value_push(of, proof);
+  tpdf_value_push(of, proof_intent);
+  tpdf_value_push(of, destination);
+  tpdf_value_push(of, tpdf_value_new_bool(antialias));
+  tpdf_value_push(of, tpdf_value_new_uint(graphics_bits));
+  tpdf_value_push(of, tpdf_value_new_uint(text_bits));
+  tpdf_value_push(of, tpdf_value_new_arm(129, (uint16_t)hard_edge));
+  tpdf_value_push(of, (has_thinnest_line ? tpdf_value_new_real(thinnest_line) : NULL));
+  tpdf_value_push(of, (has_subpixel ? tpdf_value_new_arm(189, (uint16_t)subpixel) : NULL));
+  tpdf_value_push(of, tpdf_value_new_uint(text_contrast));
+  tpdf_value_push(of, tpdf_value_new_bool(stem_darkening));
+  tpdf_value_push(of, tpdf_value_new_arm(130, (uint16_t)hinting));
+  tpdf_value_push(of, tpdf_value_new_bool(transparent));
+  tpdf_value_push(of, tpdf_value_new_bool(premultiplied));
+  tpdf_value_push(of, tpdf_value_new_bool(stats));
+  tpdf_value_push(of, (has_usage ? tpdf_value_new_arm(194, (uint16_t)usage) : NULL));
+  tpdf_value_push(of, layers);
+  tpdf_value_push(of, parallelism);
+  tpdf_value_push(of, forced_colours);
+  tpdf_value_push(of, cull);
+  tpdf_value_push(of, black);
+  tpdf_value_push(of, tpdf_value_new_bool(layout_only));
+  tpdf_value_push(of, tpdf_value_new_bool(no_interpolation));
+  tpdf_value_push(of, cull_to);
+  tpdf_value_push(of, tpdf_value_new_bool(no_cache));
+  return of;
+}
+static inline void tpdf_render_options_set_scale(TpdfRenderOptions *of, double scale) { tpdf_value_set(of, 0, tpdf_value_new_real(scale)); }
+static inline void tpdf_render_options_set_magnification(TpdfRenderOptions *of, double magnification) { tpdf_value_set(of, 1, tpdf_value_new_real(magnification)); }
+static inline void tpdf_render_options_set_format(TpdfRenderOptions *of, TpdfPixelFormatValue *format) { tpdf_value_set(of, 2, format); }
+static inline void tpdf_render_options_set_cancel(TpdfRenderOptions *of, TpdfValue *cancel) { tpdf_value_set(of, 3, cancel); }
+static inline void tpdf_render_options_set_annotations(TpdfRenderOptions *of, int annotations) { tpdf_value_set(of, 4, tpdf_value_new_bool(annotations)); }
+static inline void tpdf_render_options_set_content(TpdfRenderOptions *of, int content) { tpdf_value_set(of, 5, tpdf_value_new_bool(content)); }
+static inline void tpdf_render_options_set_widgets(TpdfRenderOptions *of, int widgets) { tpdf_value_set(of, 6, tpdf_value_new_bool(widgets)); }
+static inline void tpdf_render_options_set_other_annotations(TpdfRenderOptions *of, int other_annotations) { tpdf_value_set(of, 7, tpdf_value_new_bool(other_annotations)); }
+static inline void tpdf_render_options_set_artwork(TpdfRenderOptions *of, int artwork) { tpdf_value_set(of, 8, tpdf_value_new_arm(198, (uint16_t)artwork)); }
+static inline void tpdf_render_options_set_region(TpdfRenderOptions *of, TpdfPixelRegion *region) { tpdf_value_set(of, 9, region); }
+static inline void tpdf_render_options_set_allow_cmyk(TpdfRenderOptions *of, int allow_cmyk) { tpdf_value_set(of, 10, tpdf_value_new_bool(allow_cmyk)); }
+static inline void tpdf_render_options_set_simulate_overprint(TpdfRenderOptions *of, int simulate_overprint) { tpdf_value_set(of, 11, tpdf_value_new_bool(simulate_overprint)); }
+static inline void tpdf_render_options_set_proof(TpdfRenderOptions *of, TpdfValue *proof) { tpdf_value_set(of, 12, proof); }
+static inline void tpdf_render_options_set_proof_intent(TpdfRenderOptions *of, TpdfIntentProof *proof_intent) { tpdf_value_set(of, 13, proof_intent); }
+static inline void tpdf_render_options_set_destination(TpdfRenderOptions *of, TpdfValue *destination) { tpdf_value_set(of, 14, destination); }
+static inline void tpdf_render_options_set_antialias(TpdfRenderOptions *of, int antialias) { tpdf_value_set(of, 15, tpdf_value_new_bool(antialias)); }
+static inline void tpdf_render_options_set_graphics_bits(TpdfRenderOptions *of, uint8_t graphics_bits) { tpdf_value_set(of, 16, tpdf_value_new_uint(graphics_bits)); }
+static inline void tpdf_render_options_set_text_bits(TpdfRenderOptions *of, uint8_t text_bits) { tpdf_value_set(of, 17, tpdf_value_new_uint(text_bits)); }
+static inline void tpdf_render_options_set_hard_edge(TpdfRenderOptions *of, int hard_edge) { tpdf_value_set(of, 18, tpdf_value_new_arm(129, (uint16_t)hard_edge)); }
+static inline void tpdf_render_options_set_thinnest_line(TpdfRenderOptions *of, int has_thinnest_line, double thinnest_line) { tpdf_value_set(of, 19, (has_thinnest_line ? tpdf_value_new_real(thinnest_line) : NULL)); }
+static inline void tpdf_render_options_set_subpixel(TpdfRenderOptions *of, int has_subpixel, int subpixel) { tpdf_value_set(of, 20, (has_subpixel ? tpdf_value_new_arm(189, (uint16_t)subpixel) : NULL)); }
+static inline void tpdf_render_options_set_text_contrast(TpdfRenderOptions *of, uint8_t text_contrast) { tpdf_value_set(of, 21, tpdf_value_new_uint(text_contrast)); }
+static inline void tpdf_render_options_set_stem_darkening(TpdfRenderOptions *of, int stem_darkening) { tpdf_value_set(of, 22, tpdf_value_new_bool(stem_darkening)); }
+static inline void tpdf_render_options_set_hinting(TpdfRenderOptions *of, int hinting) { tpdf_value_set(of, 23, tpdf_value_new_arm(130, (uint16_t)hinting)); }
+static inline void tpdf_render_options_set_transparent(TpdfRenderOptions *of, int transparent) { tpdf_value_set(of, 24, tpdf_value_new_bool(transparent)); }
+static inline void tpdf_render_options_set_premultiplied(TpdfRenderOptions *of, int premultiplied) { tpdf_value_set(of, 25, tpdf_value_new_bool(premultiplied)); }
+static inline void tpdf_render_options_set_stats(TpdfRenderOptions *of, int stats) { tpdf_value_set(of, 26, tpdf_value_new_bool(stats)); }
+static inline void tpdf_render_options_set_usage(TpdfRenderOptions *of, int has_usage, int usage) { tpdf_value_set(of, 27, (has_usage ? tpdf_value_new_arm(194, (uint16_t)usage) : NULL)); }
+static inline void tpdf_render_options_set_layers(TpdfRenderOptions *of, TpdfLayerOptions *layers) { tpdf_value_set(of, 28, layers); }
+static inline void tpdf_render_options_set_parallelism(TpdfRenderOptions *of, TpdfParallelism *parallelism) { tpdf_value_set(of, 29, parallelism); }
+static inline void tpdf_render_options_set_forced_colours(TpdfRenderOptions *of, TpdfForcedColours *forced_colours) { tpdf_value_set(of, 30, forced_colours); }
+static inline void tpdf_render_options_set_cull(TpdfRenderOptions *of, TpdfCull *cull) { tpdf_value_set(of, 31, cull); }
+static inline void tpdf_render_options_set_black(TpdfRenderOptions *of, TpdfBlack *black) { tpdf_value_set(of, 32, black); }
+static inline void tpdf_render_options_set_layout_only(TpdfRenderOptions *of, int layout_only) { tpdf_value_set(of, 33, tpdf_value_new_bool(layout_only)); }
+static inline void tpdf_render_options_set_no_interpolation(TpdfRenderOptions *of, int no_interpolation) { tpdf_value_set(of, 34, tpdf_value_new_bool(no_interpolation)); }
+static inline void tpdf_render_options_set_cull_to(TpdfRenderOptions *of, TpdfValue *cull_to) { tpdf_value_set(of, 35, cull_to); }
+static inline void tpdf_render_options_set_no_cache(TpdfRenderOptions *of, int no_cache) { tpdf_value_set(of, 36, tpdf_value_new_bool(no_cache)); }
+
+/* ---- RenderWarning. */
+
+typedef enum TpdfRenderWarningKind {
+  /* One of 11.3.5.3's four non-separable blend modes was applied inside a `/DeviceCMYK` transparency group. */
+  TPDF_RENDER_WARNING_APPROXIMATED_GROUP_BLEND = 0,
+  /* An image used a codec that is not built in; a placeholder was drawn. */
+  TPDF_RENDER_WARNING_UNSUPPORTED_IMAGE = 1,
+  /* An image decoded, but something had to be tolerated to get it: a damaged row replicated, a stream that ended short padded, a decode ceiling reached. */
+  TPDF_RENDER_WARNING_DAMAGED_IMAGE = 2,
+  /* An image whose decode at the size it is drawn would not fit the document's cache budget was drawn from a decode at a lower resolution that fits (`docs/design/performance.md`, P-16, "Reduced-resolution decode"). */
+  TPDF_RENDER_WARNING_REDUCED_IMAGE = 3,
+  /* A colour space's parameters said something no space can mean, and were read the nearest way that means something. */
+  TPDF_RENDER_WARNING_REPAIRED_COLOR_SPACE = 4,
+  /* The page was too large to render at the requested resolution, so it was rendered smaller. */
+  TPDF_RENDER_WARNING_PAGE_SCALED_DOWN = 5,
+  /* A text object selected a clipping mode and produced no glyphs, so it clipped everything away. */
+  TPDF_RENDER_WARNING_EMPTY_TEXT_CLIP = 6,
+  /* A font program could not be read, so its glyphs were not drawn. */
+  TPDF_RENDER_WARNING_UNREADABLE_FONT = 7,
+  /* A shading type that is not implemented was skipped. */
+  TPDF_RENDER_WARNING_UNSUPPORTED_SHADING = 8,
+  /* A pattern this build cannot paint was left unpainted. */
+  TPDF_RENDER_WARNING_UNSUPPORTED_PATTERN = 9,
+  /* An optional-content layer the document's default configuration turns off was not painted (8.11). */
+  TPDF_RENDER_WARNING_HIDDEN_OPTIONAL_CONTENT = 10,
+  /* A page asked for more transparency groups than one render will open, and the excess were declined (11.4.7, and `MAX_GROUP_BUFFERS`). */
+  TPDF_RENDER_WARNING_GROUP_BUDGET_SPENT = 11,
+  /* A form, a soft mask's group or a Type 3 glyph procedure named itself while it was running, directly or through others, and was drawn once (8.10). */
+  TPDF_RENDER_WARNING_RECURSIVE_CONTENT = 12,
+  /* A page ran its forms, soft masks' groups and Type 3 glyph procedures more times over than one interpretation runs, and the runs past the budget were not drawn (`NESTED_WORK_FLOOR`, `NESTED_WORK_RATE`). */
+  TPDF_RENDER_WARNING_NESTED_BUDGET_SPENT = 13,
+  /* A form, a soft mask's group or a Type 3 glyph procedure was asked for by content already sixteen streams below the page, and was not drawn (8.10, `MAX_FORM_DEPTH`). */
+  TPDF_RENDER_WARNING_NESTED_TOO_DEEP = 14,
+  /* The render stopped because it was cancelled. */
+  TPDF_RENDER_WARNING_CANCELLED = 15,
+  /* More distinct sets of transfer functions and halftones than one page keeps per point (11.7.5.2): past 255, a further set's paints are kept, and drawn, as the device's own (ruling 2). */
+  TPDF_RENDER_WARNING_DEVICE_PARAMETERS_SPENT = 16,
+  /* A document's halftone that a 1-bit render could not screen with, so the points it would have screened took the default screen (`docs/design/device-dependent-state.md`, "Halftones and their origin"; rulings 2 and 10). */
+  TPDF_RENDER_WARNING_UNSUPPORTED_HALFTONE = 17,
+  /* A `PixelRegion` reached past the edge of the page, so the part that is on the page was rendered and the rest was trimmed away. */
+  TPDF_RENDER_WARNING_REGION_CLAMPED = 18,
+  /* The render named an optional-content configuration the document does not have — an index past `/OCProperties /Configs`, or of an entry that is no dictionary (8.11.4.3) — and drew the default configuration's states instead. */
+  TPDF_RENDER_WARNING_UNREADABLE_LAYER_CONFIGURATION = 19,
+  /* The render asked to turn an optional-content group the configuration locks on or off, or turned on a group whose radio-button collection holds a locked group that was on (8.11.4.3, `/Locked`), and the locked group kept its state. */
+  TPDF_RENDER_WARNING_LOCKED_LAYER = 20,
+  /* A render on plates drew spot colorants on the process plates, through their alternates, rather than on plates of their own, because their plates would have passed a cap (`docs/design/overprint-separations.md`, "The cap, and what it costs"): more spot plates than `MAX_SPOT_PLATES`, or more bytes of plates live at once than `MAX_PLATE_BYTES`. */
+  TPDF_RENDER_WARNING_PLATES_CAPPED = 21,
+  /* The page was to be proofed through its own output intent and was drawn unproofed (`docs/design/icc.md`, "Which output intent proofs a page"; rulings 2 and 10): no intent of the subtype asked for, none carrying a profile, or the first that carried one refusing it. */
+  TPDF_RENDER_WARNING_PROOF_UNAVAILABLE = 22,
+  /* A font's TrueType instructions broke a rule or a bound of the instruction set, so glyphs `Renderer::with_hinting` asked to fit were drawn from the outline their font states (`docs/design/hinting.md`, "Failure"; ruling 10). */
+  TPDF_RENDER_WARNING_UNHINTED_FONT = 23,
+  /* A glyph of an unembedded font whose substitute, where it has one, lacks it, of a script the reading path does not draw unshaped (`docs/design/fallback-faces.md`, "The reading path, drawn and reported"): a script one of whose characters joins its neighbours, forms a conjunct or is drawn before the character it follows, which a glyph drawn a character at a time at the producer's position would draw unjoined or out of order. The glyph is the font's own `.notdef`. */
+  TPDF_RENDER_WARNING_SCRIPT_NOT_DRAWN = 24,
+  /* A 3D annotation's artwork was to be drawn and cannot be, so the annotation has its normal appearance, or nothing where it has none (`docs/design/3d.md`, "On a page"; rulings 2 and 10). */
+  TPDF_RENDER_WARNING_UNDRAWN_ARTWORK = 25,
+  /* A 3D annotation's artwork is drawn without something it has (`docs/design/3d.md`, "On a page"; ruling 10). */
+  TPDF_RENDER_WARNING_INCOMPLETE_ARTWORK = 26,
+  /* A markup annotation made for a view of a 3D annotation is drawn with that view, and the artwork there is not the one it was made for: the checksum it has of that (13.6.6, `/MD5`) is of other data. What it points at may no longer be there. Reported once a render for each annotation. */
+  TPDF_RENDER_WARNING_CHANGED_ARTWORK = 27,
+} TpdfRenderWarningKind;
+
+static inline TpdfRenderWarningKind tpdf_render_warning_kind(const TpdfRenderWarning *of) { return (TpdfRenderWarningKind)tpdf_value_arm(of); }
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_approximated_group_blend(void) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 0);
+  return of;
+}
+
+/* Which codec. */
+static inline const char *tpdf_render_warning_unsupported_image_codec(const TpdfRenderWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_RENDER_WARNING_UNSUPPORTED_IMAGE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_unsupported_image(const char *codec) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 1);
+  tpdf_value_push(of, tpdf_value_new_text(codec, strlen(codec)));
+  return of;
+}
+
+/* The resource name the image was drawn under. */
+static inline const char *tpdf_render_warning_damaged_image_name(const TpdfRenderWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_RENDER_WARNING_DAMAGED_IMAGE ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* The decoder's own stable identifier for what it tolerated; `mask-not-applied` where the image is drawn without the mask its dictionary names: one that will not decode, or a `/Mask` that is no image mask (8.9.6.3); `colour-not-read` where a JPEG 2000 image whose dictionary names no space is drawn in the device space of as many components, though its file states another (7.4.9); or `samples-missing` where a very large image, whose stream holds hardly any of it, is drawn by fewer samples than it has. */
+static inline const char *tpdf_render_warning_damaged_image_reason(const TpdfRenderWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_RENDER_WARNING_DAMAGED_IMAGE ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_damaged_image(const char *name, const char *reason) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 2);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  tpdf_value_push(of, tpdf_value_new_text(reason, strlen(reason)));
+  return of;
+}
+
+/* The resource name the image was drawn under. */
+static inline const char *tpdf_render_warning_reduced_image_name(const TpdfRenderWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_RENDER_WARNING_REDUCED_IMAGE ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* How many of the image's own samples, each way, one sample of the decode it was drawn from stands for: 2, 4 or 8 for a JPEG, `2^d` for a codestream with `d` levels dropped — always more than the size it is drawn at asks for. */
+static inline uint32_t tpdf_render_warning_reduced_image_factor(const TpdfRenderWarning *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_RENDER_WARNING_REDUCED_IMAGE ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_reduced_image(const char *name, uint32_t factor) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 3);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  tpdf_value_push(of, tpdf_value_new_uint(factor));
+  return of;
+}
+
+/* The resource name the space was reached under: a `/ColorSpace` entry's for `cs`, or the image's, shading's, pattern's, form's or graphics state's whose dictionary names the space — `Group` for a page's own `/Group`, and the default's own for a refused default. */
+static inline const char *tpdf_render_warning_repaired_color_space_name(const TpdfRenderWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_RENDER_WARNING_REPAIRED_COLOR_SPACE ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* What was repaired. */
+static inline const char *tpdf_render_warning_repaired_color_space_reason(const TpdfRenderWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_RENDER_WARNING_REPAIRED_COLOR_SPACE ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_repaired_color_space(const char *name, const char *reason) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 4);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  tpdf_value_push(of, tpdf_value_new_text(reason, strlen(reason)));
+  return of;
+}
+
+/* The scale that was asked for. */
+static inline double tpdf_render_warning_page_scaled_down_requested(const TpdfRenderWarning *of) { return (double)tpdf_value_real((tpdf_value_arm(of) == TPDF_RENDER_WARNING_PAGE_SCALED_DOWN ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The scale that was used. */
+static inline double tpdf_render_warning_page_scaled_down_applied(const TpdfRenderWarning *of) { return (double)tpdf_value_real((tpdf_value_arm(of) == TPDF_RENDER_WARNING_PAGE_SCALED_DOWN ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_page_scaled_down(double requested, double applied) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 5);
+  tpdf_value_push(of, tpdf_value_new_real(requested));
+  tpdf_value_push(of, tpdf_value_new_real(applied));
+  return of;
+}
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_empty_text_clip(void) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 6);
+  return of;
+}
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_unreadable_font(void) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 7);
+  return of;
+}
+
+/* The shading type number. */
+static inline int64_t tpdf_render_warning_unsupported_shading_kind(const TpdfRenderWarning *of) { return (int64_t)tpdf_value_int((tpdf_value_arm(of) == TPDF_RENDER_WARNING_UNSUPPORTED_SHADING ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_unsupported_shading(int64_t kind) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 8);
+  tpdf_value_push(of, tpdf_value_new_int(kind));
+  return of;
+}
+
+/* The resource name. */
+static inline const char *tpdf_render_warning_unsupported_pattern_name(const TpdfRenderWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_RENDER_WARNING_UNSUPPORTED_PATTERN ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_unsupported_pattern(const char *name) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 9);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  return of;
+}
+
+/* The layer's `/Name` (8.11.2.1), which is the string a viewer's layer panel shows, falling back to the resource name. */
+static inline const char *tpdf_render_warning_hidden_optional_content_layer(const TpdfRenderWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_RENDER_WARNING_HIDDEN_OPTIONAL_CONTENT ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_hidden_optional_content(const char *layer) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 10);
+  tpdf_value_push(of, tpdf_value_new_text(layer, strlen(layer)));
+  return of;
+}
+
+/* How many buffers were opened before the budget ran out. */
+static inline uint32_t tpdf_render_warning_group_budget_spent_opened(const TpdfRenderWarning *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_RENDER_WARNING_GROUP_BUDGET_SPENT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_group_budget_spent(uint32_t opened) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 11);
+  tpdf_value_push(of, tpdf_value_new_uint(opened));
+  return of;
+}
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_recursive_content(void) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 12);
+  return of;
+}
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_nested_budget_spent(void) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 13);
+  return of;
+}
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_nested_too_deep(void) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 14);
+  return of;
+}
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_cancelled(void) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 15);
+  return of;
+}
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_device_parameters_spent(void) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 16);
+  return of;
+}
+
+/* The halftone's type. */
+static inline int64_t tpdf_render_warning_unsupported_halftone_kind(const TpdfRenderWarning *of) { return (int64_t)tpdf_value_int((tpdf_value_arm(of) == TPDF_RENDER_WARNING_UNSUPPORTED_HALFTONE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Why it was not screened with. */
+static inline const char *tpdf_render_warning_unsupported_halftone_reason(const TpdfRenderWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_RENDER_WARNING_UNSUPPORTED_HALFTONE ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_unsupported_halftone(int64_t kind, const char *reason) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 17);
+  tpdf_value_push(of, tpdf_value_new_int(kind));
+  tpdf_value_push(of, tpdf_value_new_text(reason, strlen(reason)));
+  return of;
+}
+
+/* The region the caller asked for. */
+static inline const TpdfPixelRegion *tpdf_render_warning_region_clamped_requested(const TpdfRenderWarning *of) { return (tpdf_value_arm(of) == TPDF_RENDER_WARNING_REGION_CLAMPED ? tpdf_value_at(of, 0) : NULL); }
+
+/* The part of it that is on the page, which is what was rendered. */
+static inline const TpdfPixelRegion *tpdf_render_warning_region_clamped_applied(const TpdfRenderWarning *of) { return (tpdf_value_arm(of) == TPDF_RENDER_WARNING_REGION_CLAMPED ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_region_clamped(TpdfPixelRegion *requested, TpdfPixelRegion *applied) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 18);
+  tpdf_value_push(of, requested);
+  tpdf_value_push(of, applied);
+  return of;
+}
+
+/* The index the render named. */
+static inline uint64_t tpdf_render_warning_unreadable_layer_configuration_index(const TpdfRenderWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_RENDER_WARNING_UNREADABLE_LAYER_CONFIGURATION ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_unreadable_layer_configuration(uint64_t index) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 19);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  return of;
+}
+
+/* The group's `/Name` (8.11.2.1), or its reference, `12 0 R`, where it has none. */
+static inline const char *tpdf_render_warning_locked_layer_layer(const TpdfRenderWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_RENDER_WARNING_LOCKED_LAYER ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_locked_layer(const char *layer) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 20);
+  tpdf_value_push(of, tpdf_value_new_text(layer, strlen(layer)));
+  return of;
+}
+
+/* How many spot colorants asked for a plate of their own. */
+static inline uint64_t tpdf_render_warning_plates_capped_named(const TpdfRenderWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_RENDER_WARNING_PLATES_CAPPED ? tpdf_value_at(of, 0) : NULL)); }
+
+/* How many of them kept one. */
+static inline uint64_t tpdf_render_warning_plates_capped_kept(const TpdfRenderWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_RENDER_WARNING_PLATES_CAPPED ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_plates_capped(uint64_t named, uint64_t kept) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 21);
+  tpdf_value_push(of, tpdf_value_new_uint(named));
+  tpdf_value_push(of, tpdf_value_new_uint(kept));
+  return of;
+}
+
+/* The intent's `/OutputConditionIdentifier`, where there is one. */
+static inline const char *tpdf_render_warning_proof_unavailable_condition(const TpdfRenderWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_RENDER_WARNING_PROOF_UNAVAILABLE ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* Why the page was drawn unproofed. */
+static inline const TpdfProofUnavailable *tpdf_render_warning_proof_unavailable_reason(const TpdfRenderWarning *of) { return (tpdf_value_arm(of) == TPDF_RENDER_WARNING_PROOF_UNAVAILABLE ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_proof_unavailable(const char *condition, TpdfProofUnavailable *reason) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 22);
+  tpdf_value_push(of, (condition ? tpdf_value_new_text(condition, strlen(condition)) : NULL));
+  tpdf_value_push(of, reason);
+  return of;
+}
+
+/* The resource name the font is selected by. */
+static inline const char *tpdf_render_warning_unhinted_font_font(const TpdfRenderWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_RENDER_WARNING_UNHINTED_FONT ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* What broke. */
+static inline const char *tpdf_render_warning_unhinted_font_reason(const TpdfRenderWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_RENDER_WARNING_UNHINTED_FONT ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_unhinted_font(const char *font, const char *reason) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 23);
+  tpdf_value_push(of, tpdf_value_new_text(font, strlen(font)));
+  tpdf_value_push(of, tpdf_value_new_text(reason, strlen(reason)));
+  return of;
+}
+
+/* The resource name the font is selected by. */
+static inline const char *tpdf_render_warning_script_not_drawn_font(const TpdfRenderWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_RENDER_WARNING_SCRIPT_NOT_DRAWN ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* The script, by its ISO 15924 code. */
+static inline const char *tpdf_render_warning_script_not_drawn_script(const TpdfRenderWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_RENDER_WARNING_SCRIPT_NOT_DRAWN ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_script_not_drawn(const char *font, const char *script) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 24);
+  tpdf_value_push(of, tpdf_value_new_text(font, strlen(font)));
+  tpdf_value_push(of, tpdf_value_new_text(script, strlen(script)));
+  return of;
+}
+
+/* The annotation, by its place in the page's `/Annots`. */
+static inline uint64_t tpdf_render_warning_undrawn_artwork_annotation(const TpdfRenderWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_RENDER_WARNING_UNDRAWN_ARTWORK ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Why it is not drawn. */
+static inline const char *tpdf_render_warning_undrawn_artwork_reason(const TpdfRenderWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_RENDER_WARNING_UNDRAWN_ARTWORK ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_undrawn_artwork(uint64_t annotation, const char *reason) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 25);
+  tpdf_value_push(of, tpdf_value_new_uint(annotation));
+  tpdf_value_push(of, tpdf_value_new_text(reason, strlen(reason)));
+  return of;
+}
+
+/* The annotation, by its place in the page's `/Annots`. */
+static inline uint64_t tpdf_render_warning_incomplete_artwork_annotation(const TpdfRenderWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_RENDER_WARNING_INCOMPLETE_ARTWORK ? tpdf_value_at(of, 0) : NULL)); }
+
+/* What it is without. */
+static inline const char *tpdf_render_warning_incomplete_artwork_reason(const TpdfRenderWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_RENDER_WARNING_INCOMPLETE_ARTWORK ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_incomplete_artwork(uint64_t annotation, const char *reason) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 26);
+  tpdf_value_push(of, tpdf_value_new_uint(annotation));
+  tpdf_value_push(of, tpdf_value_new_text(reason, strlen(reason)));
+  return of;
+}
+
+/* The markup annotation, by its place in the page's `/Annots`. */
+static inline uint64_t tpdf_render_warning_changed_artwork_annotation(const TpdfRenderWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_RENDER_WARNING_CHANGED_ARTWORK ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfRenderWarning *tpdf_render_warning_new_changed_artwork(uint64_t annotation) {
+  TpdfRenderWarning *of = tpdf_value_new_record(173, 27);
+  tpdf_value_push(of, tpdf_value_new_uint(annotation));
+  return of;
+}
+
+/* ---- Screening.
+ * How a 1-bit render decides each pixel. */
+
+typedef enum TpdfScreeningKind {
+  /* Ordered dither through the default screen: the 16 × 16 dispersed-dot matrix, a pixel black where its grey is below the threshold at its device pixel, anchored at the page frame's origin. */
+  TPDF_SCREENING_ORDERED_DITHER = 0,
+  /* Floyd–Steinberg error diffusion in raster order from the page's first row, in integers. */
+  TPDF_SCREENING_ERROR_DIFFUSION = 1,
+  /* By the document's halftones (10.6): each pixel compared with the threshold, at its device pixel, of the halftone in force when the topmost fully opaque object there was painted (11.7.5.2) — a type 6, 10 or 16 threshold array, or a type 5's `/Gray` entry or its `/Default` — its first threshold at `/HTO`'s point or the page frame's origin, under that halftone's `/TransferFunction` in place of the grey transfer function where it has one. Where no object set a halftone, the topmost is not fully opaque, nothing is painted, or a halftone cannot be screened with (`RenderWarning::UnsupportedHalftone`), the default screen, as `Screening::OrderedDither` screens. */
+  TPDF_SCREENING_HALFTONES = 2,
+} TpdfScreeningKind;
+
+/* ---- SeparationOptions.
+ * How `Page::separations` draws a page's
+ * plates. */
+
+/* The render, as `crate::Page::render` takes it: the region, the scale, the antialiasing, the levels and the thinnest line, the transparency, the cancel token, what is drawn, the optional-content states and the counting. Its `format`, `allow_cmyk`, `premultiplied` and `forced_colours` say how light comes back and are not read, since plates are tints; the page is drawn on the caller's thread whatever its `parallelism` asks. */
+static inline const TpdfRenderOptions *tpdf_separation_options_render(const TpdfSeparationOptions *of) { return tpdf_value_at(of, 0); }
+
+/* What each colorant's plate does, by name — a process colorant (`Cyan`, `Magenta`, `Yellow`, `Black`) or a spot of the page's inventory — a name's first entry deciding. A colorant it does not name is `PlateUse::Spot`, and a name the page has no colorant of is passed over. */
+static inline const TpdfValue *tpdf_separation_options_plates(const TpdfSeparationOptions *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfSeparationOptions *tpdf_separation_options_new(TpdfRenderOptions *render, TpdfValue *plates) {
+  TpdfSeparationOptions *of = tpdf_value_new_record(175, 0);
+  tpdf_value_push(of, render);
+  tpdf_value_push(of, plates);
+  return of;
+}
+static inline void tpdf_separation_options_set_render(TpdfSeparationOptions *of, TpdfRenderOptions *render) { tpdf_value_set(of, 0, render); }
+static inline void tpdf_separation_options_set_plates(TpdfSeparationOptions *of, TpdfValue *plates) { tpdf_value_set(of, 1, plates); }
+
+/* ---- Separations.
+ * A page's separations, behind `Page::separations`. */
+
+/* Width in pixels: the page's at the render's scale, or the region's. */
+static inline uint32_t tpdf_separations_width(const TpdfSeparations *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Height in pixels. */
+static inline uint32_t tpdf_separations_height(const TpdfSeparations *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Each plate the plan keeps: the process plates, then the spots in inventory order, a disabled one left out. */
+static inline const TpdfValue *tpdf_separations_plates(const TpdfSeparations *of) { return tpdf_value_at(of, 2); }
+
+/* With `RenderOptions::transparent`, how much of each pixel the page covered, row by row, 255 wholly; `None` otherwise, where the plates stand on paper and every pixel is whole. */
+static inline const uint8_t *tpdf_separations_alpha(const TpdfSeparations *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 3), len); }
+
+/* What the render met, as `crate::Bitmap::warnings` says it, and `RenderWarning::PlatesCapped` where spots past a cap were drawn as composites. */
+static inline const TpdfValue *tpdf_separations_warnings(const TpdfSeparations *of) { return tpdf_value_at(of, 4); }
+
+/* What the render did, where `RenderOptions::stats` asked (`crate::Bitmap::stats`). */
+static inline const TpdfStats *tpdf_separations_stats(const TpdfSeparations *of) { const TpdfValue *found = tpdf_value_at(of, 5); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* ---- Shading.
+ * A shading (8.7.4.5), in the two gradient types and the function-based one. */
+
+typedef enum TpdfShadingKind {
+  /* Type 1, function-based (8.7.4.5.2): a colour at every point of a rectangle, the function's two inputs the point's own coordinates. */
+  TPDF_SHADING_FUNCTION_BASED = 0,
+  /* Type 2, axial (8.7.4.5.3). */
+  TPDF_SHADING_AXIAL = 1,
+  /* Type 3, radial (8.7.4.5.4). */
+  TPDF_SHADING_RADIAL = 2,
+} TpdfShadingKind;
+
+static inline TpdfShadingKind tpdf_shading_kind(const TpdfShading *of) { return (TpdfShadingKind)tpdf_value_arm(of); }
+
+/* `/ColorSpace`. */
+static inline int tpdf_shading_function_based_color_space(const TpdfShading *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_SHADING_FUNCTION_BASED ? tpdf_value_at(of, 0) : NULL)); }
+
+/* `/Domain`, as Table 79 orders it: `[x0 x1 y0 y1]`. */
+static inline const TpdfValue *tpdf_shading_function_based_domain(const TpdfShading *of) { return (tpdf_value_arm(of) == TPDF_SHADING_FUNCTION_BASED ? tpdf_value_at(of, 1) : NULL); }
+
+/* `/Function`: two inputs, `x` then `y`, and one output per colour component — so a calculator or a sampled table, the two types that take more than one input. */
+static inline const TpdfFunction *tpdf_shading_function_based_function(const TpdfShading *of) { return (tpdf_value_arm(of) == TPDF_SHADING_FUNCTION_BASED ? tpdf_value_at(of, 2) : NULL); }
+
+static inline TpdfShading *tpdf_shading_new_function_based(int color_space, TpdfValue *domain, TpdfFunction *function) {
+  TpdfShading *of = tpdf_value_new_record(177, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(121, (uint16_t)color_space));
+  tpdf_value_push(of, domain);
+  tpdf_value_push(of, function);
+  return of;
+}
+
+/* `/ColorSpace`. */
+static inline int tpdf_shading_axial_color_space(const TpdfShading *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_SHADING_AXIAL ? tpdf_value_at(of, 0) : NULL)); }
+
+/* `/Coords`, as `[x0 y0 x1 y1]`: the axis, in shading space. */
+static inline const TpdfValue *tpdf_shading_axial_coords(const TpdfShading *of) { return (tpdf_value_arm(of) == TPDF_SHADING_AXIAL ? tpdf_value_at(of, 1) : NULL); }
+
+/* `/Function`, whose output count is the colour space's. */
+static inline const TpdfFunction *tpdf_shading_axial_function(const TpdfShading *of) { return (tpdf_value_arm(of) == TPDF_SHADING_AXIAL ? tpdf_value_at(of, 2) : NULL); }
+
+/* `/Extend`, beyond the axis's start and end. */
+static inline const TpdfValue *tpdf_shading_axial_extend(const TpdfShading *of) { return (tpdf_value_arm(of) == TPDF_SHADING_AXIAL ? tpdf_value_at(of, 3) : NULL); }
+
+static inline TpdfShading *tpdf_shading_new_axial(int color_space, TpdfValue *coords, TpdfFunction *function, TpdfValue *extend) {
+  TpdfShading *of = tpdf_value_new_record(177, 1);
+  tpdf_value_push(of, tpdf_value_new_arm(121, (uint16_t)color_space));
+  tpdf_value_push(of, coords);
+  tpdf_value_push(of, function);
+  tpdf_value_push(of, extend);
+  return of;
+}
+
+/* `/ColorSpace`. */
+static inline int tpdf_shading_radial_color_space(const TpdfShading *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_SHADING_RADIAL ? tpdf_value_at(of, 0) : NULL)); }
+
+/* `/Coords`, as `[x0 y0 r0 x1 y1 r1]`: the two circles. */
+static inline const TpdfValue *tpdf_shading_radial_coords(const TpdfShading *of) { return (tpdf_value_arm(of) == TPDF_SHADING_RADIAL ? tpdf_value_at(of, 1) : NULL); }
+
+/* `/Function`. */
+static inline const TpdfFunction *tpdf_shading_radial_function(const TpdfShading *of) { return (tpdf_value_arm(of) == TPDF_SHADING_RADIAL ? tpdf_value_at(of, 2) : NULL); }
+
+/* `/Extend`, beyond the first and second circle. */
+static inline const TpdfValue *tpdf_shading_radial_extend(const TpdfShading *of) { return (tpdf_value_arm(of) == TPDF_SHADING_RADIAL ? tpdf_value_at(of, 3) : NULL); }
+
+static inline TpdfShading *tpdf_shading_new_radial(int color_space, TpdfValue *coords, TpdfFunction *function, TpdfValue *extend) {
+  TpdfShading *of = tpdf_value_new_record(177, 2);
+  tpdf_value_push(of, tpdf_value_new_arm(121, (uint16_t)color_space));
+  tpdf_value_push(of, coords);
+  tpdf_value_push(of, function);
+  tpdf_value_push(of, extend);
+  return of;
+}
+
+/* ---- ShadingPattern.
+ * A shading pattern, `/PatternType 2` (8.7.4.5.5). */
+
+/* `/Shading`, written as its own indirect object. */
+static inline const TpdfShading *tpdf_shading_pattern_shading(const TpdfShadingPattern *of) { return tpdf_value_at(of, 0); }
+
+/* `/Matrix`, mapping pattern space into the **default** coordinate system of the page the pattern is used on — 8.7.3.1's rule, which 8.7.4.5.5 inherits whole, so this ignores whatever transform is in force when the pattern is set. `None` for the identity. */
+static inline const TpdfValue *tpdf_shading_pattern_matrix(const TpdfShadingPattern *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfShadingPattern *tpdf_shading_pattern_new(TpdfShading *shading, TpdfValue *matrix) {
+  TpdfShadingPattern *of = tpdf_value_new_record(178, 0);
+  tpdf_value_push(of, shading);
+  tpdf_value_push(of, matrix);
+  return of;
+}
+static inline void tpdf_shading_pattern_set_shading(TpdfShadingPattern *of, TpdfShading *shading) { tpdf_value_set(of, 0, shading); }
+static inline void tpdf_shading_pattern_set_matrix(TpdfShadingPattern *of, TpdfValue *matrix) { tpdf_value_set(of, 1, matrix); }
+
+/* ---- SoftMask.
+ * Per-sample opacity, as the `/DeviceGray` sub-image 11.6.5.3 asks for. */
+
+/* Width in samples. Need not match the image's; a reader scales it. */
+static inline uint32_t tpdf_soft_mask_value_width(const TpdfSoftMaskValue *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Height in samples. */
+static inline uint32_t tpdf_soft_mask_value_height(const TpdfSoftMaskValue *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* 1, 2, 4, 8 or 16. */
+static inline uint8_t tpdf_soft_mask_value_bits_per_component(const TpdfSoftMaskValue *of) { return (uint8_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* The filter already applied to `data`, or `None` for raw samples. */
+static inline const TpdfImageFilter *tpdf_soft_mask_value_filter(const TpdfSoftMaskValue *of) { const TpdfValue *found = tpdf_value_at(of, 3); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The bytes, encoded as `filter` says. */
+static inline const uint8_t *tpdf_soft_mask_value_data(const TpdfSoftMaskValue *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 4), len); }
+
+static inline TpdfSoftMaskValue *tpdf_soft_mask_value_new(uint32_t width, uint32_t height, uint8_t bits_per_component, TpdfImageFilter *filter, const uint8_t *data, size_t data_len) {
+  TpdfSoftMaskValue *of = tpdf_value_new_record(179, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(width));
+  tpdf_value_push(of, tpdf_value_new_uint(height));
+  tpdf_value_push(of, tpdf_value_new_uint(bits_per_component));
+  tpdf_value_push(of, filter);
+  tpdf_value_push(of, tpdf_value_new_bytes(data, data_len));
+  return of;
+}
+static inline void tpdf_soft_mask_value_set_width(TpdfSoftMaskValue *of, uint32_t width) { tpdf_value_set(of, 0, tpdf_value_new_uint(width)); }
+static inline void tpdf_soft_mask_value_set_height(TpdfSoftMaskValue *of, uint32_t height) { tpdf_value_set(of, 1, tpdf_value_new_uint(height)); }
+static inline void tpdf_soft_mask_value_set_bits_per_component(TpdfSoftMaskValue *of, uint8_t bits_per_component) { tpdf_value_set(of, 2, tpdf_value_new_uint(bits_per_component)); }
+static inline void tpdf_soft_mask_value_set_filter(TpdfSoftMaskValue *of, TpdfImageFilter *filter) { tpdf_value_set(of, 3, filter); }
+static inline void tpdf_soft_mask_value_set_data(TpdfSoftMaskValue *of, const uint8_t *data, size_t data_len) { tpdf_value_set(of, 4, tpdf_value_new_bytes(data, data_len)); }
+
+/* ---- SpectralRefusal.
+ * Why a profile's spectral connection space is not reduced, or its viewing
+ * conditions not connected to the standard ones, by name
+ * (`IccError::Spectral`). */
+
+typedef enum TpdfSpectralRefusalKind {
+  /* Emission (`es`), bi-spectral (`bs`) or sparse-matrix (`sm`) spectra, by the header's two letters (7.2.21, Table 21): outside what this engine reduces (`docs/design/icc.md`, "Non-goals"). */
+  TPDF_SPECTRAL_REFUSAL_SPECTRA = 0,
+  /* A spectral connection space with no `svcn` to integrate it against. */
+  TPDF_SPECTRAL_REFUSAL_NO_VIEWING_CONDITIONS = 1,
+  /* A standard observer named with no steps of its own, whose table (10.2.22, Table X) this engine does not carry. */
+  TPDF_SPECTRAL_REFUSAL_OBSERVER_WITHOUT_TABLE = 2,
+  /* A standard illuminant named with no steps of its own (Table Y), or one its colour temperature alone defines. */
+  TPDF_SPECTRAL_REFUSAL_ILLUMINANT_WITHOUT_TABLE = 3,
+  /* Viewing conditions other than the CIE 1931 observer under D50 with no `customToStandardPccTag` (`c2sp`, 9.2.57) to connect a colour into the standard ones through, as 10.2.22 has a CMM refuse it. */
+  TPDF_SPECTRAL_REFUSAL_NO_CUSTOM_TO_STANDARD = 4,
+  /* The same out of the connection space, with no `standardToCustomPccTag` (`s2cp`, 9.2.113). */
+  TPDF_SPECTRAL_REFUSAL_NO_STANDARD_TO_CUSTOM = 5,
+  /* A matrix/TRC or grey model in viewing conditions other than the standard ones: its transform takes no `c2sp` after it, so it is passed over, and a profile it alone serves is refused. */
+  TPDF_SPECTRAL_REFUSAL_CUSTOM_MODEL = 6,
+} TpdfSpectralRefusalKind;
+
+static inline TpdfSpectralRefusalKind tpdf_spectral_refusal_kind(const TpdfSpectralRefusal *of) { return (TpdfSpectralRefusalKind)tpdf_value_arm(of); }
+
+/* Emission (`es`), bi-spectral (`bs`) or sparse-matrix (`sm`) spectra, by the header's two letters (7.2.21, Table 21): outside what this engine reduces (`docs/design/icc.md`, "Non-goals"). */
+static inline const uint8_t *tpdf_spectral_refusal_spectra_value(const TpdfSpectralRefusal *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_SPECTRAL_REFUSAL_SPECTRA ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfSpectralRefusal *tpdf_spectral_refusal_new_spectra(const uint8_t *value, size_t value_len) {
+  TpdfSpectralRefusal *of = tpdf_value_new_record(181, 0);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+static inline TpdfSpectralRefusal *tpdf_spectral_refusal_new_no_viewing_conditions(void) {
+  TpdfSpectralRefusal *of = tpdf_value_new_record(181, 1);
+  return of;
+}
+
+static inline TpdfSpectralRefusal *tpdf_spectral_refusal_new_observer_without_table(void) {
+  TpdfSpectralRefusal *of = tpdf_value_new_record(181, 2);
+  return of;
+}
+
+static inline TpdfSpectralRefusal *tpdf_spectral_refusal_new_illuminant_without_table(void) {
+  TpdfSpectralRefusal *of = tpdf_value_new_record(181, 3);
+  return of;
+}
+
+static inline TpdfSpectralRefusal *tpdf_spectral_refusal_new_no_custom_to_standard(void) {
+  TpdfSpectralRefusal *of = tpdf_value_new_record(181, 4);
+  return of;
+}
+
+static inline TpdfSpectralRefusal *tpdf_spectral_refusal_new_no_standard_to_custom(void) {
+  TpdfSpectralRefusal *of = tpdf_value_new_record(181, 5);
+  return of;
+}
+
+static inline TpdfSpectralRefusal *tpdf_spectral_refusal_new_custom_model(void) {
+  TpdfSpectralRefusal *of = tpdf_value_new_record(181, 6);
+  return of;
+}
+
+/* ---- SpotColorant.
+ * One spot colorant a page's resources name (8.6.6.4, 8.6.6.5). */
+
+/* The colorant's name as the space writes it, `#` escapes decoded (7.3.5): `/PANTONE#20131` is `PANTONE 131`. */
+static inline const uint8_t *tpdf_spot_colorant_name(const TpdfSpotColorant *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 0), len); }
+
+/* ---- StateMask.
+ * An `/SMask` entry in a graphics state (11.6.5.2). */
+
+typedef enum TpdfStateMaskKind {
+  /* `/SMask /None`. */
+  TPDF_STATE_MASK_NONE = 0,
+  /* A mask built from a transparency group. */
+  TPDF_STATE_MASK_GROUP = 1,
+} TpdfStateMaskKind;
+
+static inline TpdfStateMaskKind tpdf_state_mask_kind(const TpdfStateMask *of) { return (TpdfStateMaskKind)tpdf_value_arm(of); }
+
+static inline TpdfStateMask *tpdf_state_mask_new_none(void) {
+  TpdfStateMask *of = tpdf_value_new_record(184, 0);
+  return of;
+}
+
+/* `/S`. */
+static inline int tpdf_state_mask_group_kind(const TpdfStateMask *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_STATE_MASK_GROUP ? tpdf_value_at(of, 0) : NULL)); }
+
+/* `/G`: the resource name of a form XObject registered with `DocumentBuilder::add_form`. */
+static inline const uint8_t *tpdf_state_mask_group_form(const TpdfStateMask *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_STATE_MASK_GROUP ? tpdf_value_at(of, 1) : NULL), len); }
+
+/* `/BC`, the backdrop colour, in the **mask group's own** colour space — so its length is that group's component count and not the page's. */
+static inline const TpdfValue *tpdf_state_mask_group_backdrop(const TpdfStateMask *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_STATE_MASK_GROUP ? tpdf_value_at(of, 2) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/TR`, the transfer function 11.6.5.2 maps each value the group gives through before it is the mask's — one input and one output — or `None` for `/Identity`, its default, which is then not written. `1 − x` is what turns a shape's alpha into the mask of everything outside it. */
+static inline const TpdfFunction *tpdf_state_mask_group_transfer(const TpdfStateMask *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_STATE_MASK_GROUP ? tpdf_value_at(of, 3) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfStateMask *tpdf_state_mask_new_group(int kind, const uint8_t *form, size_t form_len, TpdfValue *backdrop, TpdfFunction *transfer) {
+  TpdfStateMask *of = tpdf_value_new_record(184, 1);
+  tpdf_value_push(of, tpdf_value_new_arm(149, (uint16_t)kind));
+  tpdf_value_push(of, tpdf_value_new_bytes(form, form_len));
+  tpdf_value_push(of, backdrop);
+  tpdf_value_push(of, transfer);
+  return of;
+}
+
+/* ---- Stats.
+ * What one operation counted: the value a door hands back when asked. */
+
+/* Glyphs the interpreter showed the renderer, one for each `Device::show_glyph` call — a glyph in a hidden layer or an invisible mode included, since it was shown. A Type 3 glyph runs its procedure instead and is not one. */
+static inline uint64_t tpdf_stats_glyphs_shown(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Glyph outlines the renderer built into a path and painted — filled, stroked or both, once a glyph. A glyph with no outline, an empty one (a space) and one only clipped with are not. */
+static inline uint64_t tpdf_stats_outlines_filled(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Glyph masks the renderer rasterised: each filled glyph drawn from a mask its render's cache did not hold — or the document's, under a stated budget — or whose font the scope gave no identity for (`docs/design/performance.md`, P-06, P-16). */
+static inline uint64_t tpdf_stats_glyph_masks_rasterised(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* Filled glyphs the renderer drew from a mask its render's cache held, or the document's under a stated budget. */
+static inline uint64_t tpdf_stats_glyph_mask_hits(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* Font dictionaries read: one for each name a resource scope's content selects a font by — its `/Font` entry, or the object a graphics state's `/Font` names — read the first time the scope is asked about the name, or about the id another scope over the same dictionary handed out, and kept for every render over the scope. A font a scope names and never selects is not read, and no glyph reads one. */
+static inline uint64_t tpdf_stats_font_dictionaries_resolved(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+/* Image decoders run. In a render, an image XObject's on a cache miss, and every inline image's, which is never cached; in an image extraction, one for each entry it lists — an image's masks part of its decode — and every inline image's; in a save's image pass, one for each image it decodes to code again. */
+static inline uint64_t tpdf_stats_images_decoded(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 5)); }
+
+/* Lookups of a font's program that found it decoded already, or found it recorded as absent. */
+static inline uint64_t tpdf_stats_font_program_hits(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 6)); }
+
+/* Lookups of a font's program that had to read it. */
+static inline uint64_t tpdf_stats_font_program_misses(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 7)); }
+
+/* Lookups of an image XObject that found it decoded already, or found its decoder's refusal. */
+static inline uint64_t tpdf_stats_image_hits(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 8)); }
+
+/* Lookups of an image XObject that had to decode it. */
+static inline uint64_t tpdf_stats_image_misses(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 9)); }
+
+/* Lookups of an ICC profile that found its transform compiled already, or found it refused. */
+static inline uint64_t tpdf_stats_icc_transform_hits(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 10)); }
+
+/* Lookups of an ICC profile that had to read and compile it. */
+static inline uint64_t tpdf_stats_icc_transform_misses(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 11)); }
+
+/* Lookups of a glyph's outline that found it extracted already, or found it recorded as absent. */
+static inline uint64_t tpdf_stats_glyph_outline_hits(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 12)); }
+
+/* Lookups of a glyph's outline that had to extract it. */
+static inline uint64_t tpdf_stats_glyph_outline_misses(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 13)); }
+
+/* Lookups of a form XObject's resource scope that found it built already, or found that the form brings none. */
+static inline uint64_t tpdf_stats_form_scope_hits(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 14)); }
+
+/* Lookups of a form XObject's resource scope that had to build it. */
+static inline uint64_t tpdf_stats_form_scope_misses(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 15)); }
+
+/* Form XObjects drawn by interpreting their content where the document's cache could keep a recording of the drawing — under a budget, and not one of zero — whether or not one was kept. */
+static inline uint64_t tpdf_stats_forms_interpreted(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 16)); }
+
+/* Form XObjects drawn from a recording the document's cache kept, with none of their content interpreted. */
+static inline uint64_t tpdf_stats_forms_replayed(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 17)); }
+
+/* Lookups of the document's cache (`docs/design/performance.md`, P-16) that found the entry kept, of any kind it keeps — or found its refusal kept, which is kept as firmly. */
+static inline uint64_t tpdf_stats_cache_hits(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 18)); }
+
+/* Lookups of the document's cache that found nothing kept and computed the entry, kept or not. */
+static inline uint64_t tpdf_stats_cache_misses(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 19)); }
+
+/* Entries the document's cache evicted, least recently requested first, to make room for one a lookup of this operation kept. */
+static inline uint64_t tpdf_stats_cache_evictions(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 20)); }
+
+/* The most bytes the document's cache held at once, at any lookup of this operation, as its entries are charged. A quantity rather than a count of steps: `Stats::work` leaves it out, and `+` keeps the larger of two. */
+static inline uint64_t tpdf_stats_cache_bytes_held(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 21)); }
+
+/* Walks of the page tree from its root: each listing of a document's pages, whatever it found. */
+static inline uint64_t tpdf_stats_page_walks(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 22)); }
+
+/* Nodes of the page tree read: each `/Pages` node and each leaf a walk reads, and each object a lookup of one page reads through a linearized file's first-page entry or its hint tables — the page, and each ancestor read with it. */
+static inline uint64_t tpdf_stats_page_nodes_visited(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 23)); }
+
+/* Pages handed out of a document's page index (`crate::pages`): one for each lookup the index answers, and each page a whole-tree read the index answers returns. Counted beside `page_nodes_visited`, since a page read out of the index stands in for the nodes a walk would read to it. */
+static inline uint64_t tpdf_stats_page_entries_copied(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 24)); }
+
+/* Lookups of a pre-interned name by its bytes: a key the document's name table holds at a fixed id (`crate::NAMES`), looked up where its `crate::Name` constant answers without the table — or a resource name that happens to spell one, such as a font named `/Font`. None while every reader on a counted path takes the constants, which is what makes a key spelled out at every glyph or operator show. */
+static inline uint64_t tpdf_stats_keys_looked_up(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 25)); }
+
+/* Colour spaces read by resource name: one for each name a scope's content selects a space by whose `/ColorSpace` entry the scope reads and parses — both its readings at once, as painted and as selected — the first time the scope is asked about the name, and kept for every render over the scope. A device space named directly, and a name `/ColorSpace` does not hold, are read nowhere and not counted. */
+static inline uint64_t tpdf_stats_color_spaces_parsed(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 26)); }
+
+/* Functions read from an object of their own — a shading's `/Function`, a colour space's tint transform, a stitching function's pieces, a graphics state's transfer, generation, removal and spot functions — once for each object a scope reads one from, and kept for every render over the scope; a stitching function once for each depth it is read at, since its pieces are read only so deep. A function written inline is a few numbers, read where it lies and not counted. */
+static inline uint64_t tpdf_stats_functions_read(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 27)); }
+
+/* Graphics states read: one for each name a scope's `gs` operators select a state by whose `/ExtGState` entry is a dictionary, read the first time the name is set and kept for every render over the scope. */
+static inline uint64_t tpdf_stats_graphics_states_read(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 28)); }
+
+/* Pages interpreted for a reading-order inference: each page whose content an inference ran, for its own order or for a neighbour's margin bands. A batch of pages runs each once. */
+static inline uint64_t tpdf_stats_pages_interpreted(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 29)); }
+
+/* Runs of a stream's filter chain: each time an operation ran one to read a stream's bytes decoded, whatever the chain returned — a refusal, and output stopped at the decode ceiling, included. A stream decoded twice is two runs; a read the operation's decoded streams answer (`crate::DecodedStreams`) runs none, and a reference that names no stream is none. */
+static inline uint64_t tpdf_stats_streams_decoded(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 30)); }
+
+/* The most runs of its filter chain any one stream had, the stream named by its reference. A maximum rather than a count of steps: `Stats::work` leaves it out, and `+` keeps the larger of two. One means no stream was decoded twice. */
+static inline uint64_t tpdf_stats_most_decodes_of_one_stream(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 31)); }
+
+/* The stream `most_decodes_of_one_stream` was reached on, or `None` where nothing was decoded: of the streams decoded that many times, the one with the lowest reference, so that it depends on no order the runs came in. It names the object a count that grows with a page keeps decoding, which the count alone cannot. */
+static inline const TpdfObjRef *tpdf_stats_most_decoded_stream(const TpdfStats *of) { const TpdfValue *found = tpdf_value_at(of, 32); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* Bytes the filter chains returned, every run's summed. A quantity rather than a count of steps, so `Stats::work` leaves it out. */
+static inline uint64_t tpdf_stats_bytes_decoded(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 33)); }
+
+/* The most bytes a PNG write held at once in buffers sized from the image rather than from a row or a constant: a whole filtered image, a whole compressed stream, a stored copy of either, or the copy of a bitmap converted to a layout PNG has. A maximum: `Stats::work` leaves it out, and `+` keeps the larger of two. */
+static inline uint64_t tpdf_stats_png_image_scratch(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 34)); }
+
+/* The most bytes a PNG write held at once, its file included: its rows, its deflater's state, its file as that grew, and any converted copy. A maximum, as `png_image_scratch` is. */
+static inline uint64_t tpdf_stats_png_peak(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 35)); }
+
+/* Tokens this crate's lexer produced: each call that read one, the end of the input included, for the objects, sections and trailers a parse reads, the object stream prologues and the repair scan's parses. A token lexed twice — a window grown and read again, a run given back and re-read — is two. */
+static inline uint64_t tpdf_stats_tokens_lexed(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 36)); }
+
+/* Cross-reference entries read: each row of a table's subsections and each row of a cross-reference stream, on every section of the `/Prev` chain, whether or not a newer section had already defined its object. */
+static inline uint64_t tpdf_stats_xref_entries_read(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 37)); }
+
+/* Indirect objects parsed: each `N G obj` header a parse read through to its object, from the file, from a window of it or in the repair scan, and each object read out of an object stream. */
+static inline uint64_t tpdf_stats_objects_parsed(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 38)); }
+
+/* Bytes the repair scan's keyword searches examined, one step a byte: a search that remembered its answer examines nothing again. */
+static inline uint64_t tpdf_stats_bytes_scanned(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 39)); }
+
+/* Tokens the content interpreter took from its tokenizer: each operand and each operator of the stream it was handed, and of every form, soft mask's group and Type 3 glyph procedure that stream runs. */
+static inline uint64_t tpdf_stats_content_tokens_read(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 40)); }
+
+/* Operators the content interpreter ran, nested content included, an inline image's `BI` among them. */
+static inline uint64_t tpdf_stats_operators_run(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 41)); }
+
+/* A shading's function evaluated for a colour: once a table entry where a sweep reads the function through a table (P-14.5), and once a colour asked of it otherwise — each pixel of a sweep no table stands in for, and each input a table does not vouch for. */
+static inline uint64_t tpdf_stats_shading_functions_evaluated(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 42)); }
+
+/* A colour an image's converter asked of its colour space's conversion (`ColorSpace::to_rgb`): once for each entry of a table it filled and each pixel no copy, table, row path or remembered colour answered (`docs/design/icc.md`, P-22, "The per-image converter"). A converter chosen once an image asks at most its table's entries, whatever the image's pixels — none for an 8-bit DeviceRGB or ICC image, at most `2^bpc` for one component of up to eight bits. */
+static inline uint64_t tpdf_stats_image_colours_converted(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 43)); }
+
+/* A tiling pattern's cell rasterised: once for each fill no cell the document keeps answered (P-23.2), a cell's content run through its interpreter into a buffer of its own — so under a stated budget at most the distinct (pattern, matrix, phase) keys a document's fills ask for, and with none, once a fill. */
+static inline uint64_t tpdf_stats_tiling_cells_rasterised(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 44)); }
+
+/* A page's text folded and joined in one of the four folds a search reads it in, its table of offsets back to the glyphs with it: once a page and fold, at the first search that asks for the fold, which every later search of the page in it reads (`docs/design/performance.md`, P-24). */
+static inline uint64_t tpdf_stats_text_forms_built(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 45)); }
+
+/* A form's lines' UAX #29 word boundaries computed: once a page and fold, at the first whole-word search in the fold, which every later one reads. */
+static inline uint64_t tpdf_stats_word_boundaries_computed(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 46)); }
+
+/* A step of a search's matcher or of its mapping back to glyphs: a byte of a line's kept text the matcher read, a fall back its automaton made, an entry of its needle's failure table built, a word boundary its cursors moved past, or a glyph the mapping's cursor moved past — so a search is at most a constant times its text and its hits. */
+static inline uint64_t tpdf_stats_search_steps(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 47)); }
+
+/* A state of a search pattern's program entered by its lockstep simulation at a position of a line, whatever thread entered it: each state is entered at most once a position, so a line of `n` characters costs at most the program's states times `n + 1` (`docs/design/regex-search.md`, "The work, counted"). */
+static inline uint64_t tpdf_stats_pattern_states_entered(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 48)); }
+
+/* Passes of the AES core that sealed a save's streams side by side, under the key the save holds for the whole file: a rewrite's R6 key, or the `/AESV3` key of the file an update appends to. Each pass counts one, whatever its width and however many of its lanes it filled, so a run of streams sealed together takes as many as their blocks need eight lanes, a lone stream a pass a block. RC4 and `/AESV2` key each object apart (7.6.2) and seal an object at a time, and strings are sealed alone: neither counts. */
+static inline uint64_t tpdf_stats_stream_seal_passes(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 49)); }
+
+/* Words the text index read from a document's text, each with its term and its place, whether or not the document was then added (`docs/design/text-index.md`). */
+static inline uint64_t tpdf_stats_index_words(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 50)); }
+
+/* Postings the text index wrote: one for each word of a document it added. */
+static inline uint64_t tpdf_stats_index_postings(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 51)); }
+
+/* Nodes of the text index's dictionary a document's terms entered: one for each scalar value of each distinct term it added, a node made or found, so a term costs its length however many the dictionary holds. */
+static inline uint64_t tpdf_stats_index_term_steps(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 52)); }
+
+/* Prefixes of the text index's dictionary an error-tolerant term's walk entered: one for each trie node whose prefix lies within the term's distance of a prefix of the term — a live state of the term's Levenshtein automaton — the empty prefix included (`docs/design/text-index.md`, "Error-tolerant terms"). */
+static inline uint64_t tpdf_stats_fuzzy_prefixes(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 53)); }
+
+/* Instructions the TrueType hinter's programs executed for a render's glyphs (`docs/design/hinting.md`, "Bounds that keep hostile bytecode finite"): each run of a face's `fpgm`, a size's `prep` and a glyph's and its components' programs, where it ran, whether it finished or broke a rule — so a face hinted once a scope counts once, and a hint a render found kept counts nothing. */
+static inline uint64_t tpdf_stats_hinting_steps(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 54)); }
+
+/* Faces the autohinter measured for a render's glyphs (`docs/design/hinting.md`, "Face analysis"): each face of a resource scope a glyph of which was autohinted under `Hinting::FontOrAuto`, its zones and standard stems read from its own outlines once a scope — so a scope's face counts once however many of its glyphs are fitted, and a face a render found measured counts nothing. */
+static inline uint64_t tpdf_stats_faces_analysed(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 55)); }
+
+/* The most bytes a JPEG decode held at once beside the image it decoded into: its coefficients, its component planes and the strip it handed on, every buffer sized from the image. A maximum, as `png_image_scratch` is. */
+static inline uint64_t tpdf_stats_jpeg_held(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 56)); }
+
+/* Samples the JPEG decodes' inverse transforms output, every component's and every decode's summed: `N × N` for each block a decode at `N/8` transformed, before any is replicated — what a decode at a fraction of its size saves (`docs/design/jpeg-speed.md`, "Guard A7's JPEG half"). A quantity rather than a count of steps, so `Stats::work` leaves it out. */
+static inline uint64_t tpdf_stats_jpeg_samples_transformed(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 57)); }
+
+/* Inverse-wavelet levels the JPEG 2000 decodes synthesised, every tile-component of every decode summed: a tile-component of `N` levels decoded with `d` dropped synthesises `N − d` (`docs/design/jpx-speed.md`, "Guard A7's JPX half"). A quantity of the decode that grows with its tiles and components rather than a step over the document, so `Stats::work` leaves it out. */
+static inline uint64_t tpdf_stats_jpx_levels_synthesised(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 58)); }
+
+/* Code-blocks the JPEG 2000 decodes' tier-1 decoded, every decode summed: a dropped resolution's are none of them. Left out of `Stats::work` as `jpx_levels_synthesised` is. */
+static inline uint64_t tpdf_stats_jpx_code_blocks_decoded(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 59)); }
+
+/* Resolution levels the JPEG 2000 decodes dropped from the top, each decode's applied discard summed (`JpxImage::discard`): which reduction a decode chose, read back with T.800 B.5's size rule. Left out of `Stats::work` as `jpx_levels_synthesised` is. */
+static inline uint64_t tpdf_stats_jpx_levels_discarded(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 60)); }
+
+/* Parts of a pooled operation that ran on one of the pool's worker threads (`tinker_pdf_pool::on_worker`): a page of a page walk, counted into that page's own operation, whose bitmap or text it is; and a page of a save's subset walk asked for threads, counted into the save's. Where a part ran rather than a step it took, so `Stats::work` leaves it out; with every worker started, every part is a worker's, whichever worker took it. */
+static inline uint64_t tpdf_stats_pool_items_on_workers(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 61)); }
+
+/* Parts of a pooled operation that ran on the caller's own thread: every page of a page walk run `Serial`, and the share of a worker that would not start — every part on wasm32, and a lone page, for which no thread starts. A save asked for no threads walks its pages on the caller and counts no part. Left out of `Stats::work` as `pool_items_on_workers` is. */
+static inline uint64_t tpdf_stats_pool_items_on_caller(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 62)); }
+
+/* Pixels of the buffers transparency groups and soft masks' groups allocated for their own pixels while they were open — each one's canvas, counted at its allocation as its width times its height (`docs/design/performance.md`, P-25); the parent canvas a group reads its backdrop from is not one. A quantity rather than a count of steps, so `Stats::work` leaves it out. */
+static inline uint64_t tpdf_stats_group_buffer_pixels(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 63)); }
+
+/* Pixels of the regions those groups opened over, once a group: the rectangle each one's canvas is allocated over, the clip's overlap with the canvas for a transparency group and the box's for a soft mask's. What `group_buffer_pixels` is held to; a quantity, as it is. */
+static inline uint64_t tpdf_stats_group_bound_pixels(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 64)); }
+
+/* Pixels of the soft masks the renderer installed, each one's width times its height: the buffer its group drew, read back. A quantity. */
+static inline uint64_t tpdf_stats_soft_mask_pixels(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 65)); }
+
+/* Pixels of the regions of the soft masks' groups those masks were read from, once a mask installed. What `soft_mask_pixels` is held to; a quantity. */
+static inline uint64_t tpdf_stats_soft_mask_bound_pixels(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 66)); }
+
+/* Pixels of the canvas a render drew the page onto: the whole page, or the region of it the render asked for — a form's or an annotation's rectangle, for the doors that draw one — summed over every render an operation makes. A tiling pattern's cell is drawn once, for the page to repeat, and counts none. A quantity, as `bytes_decoded` is, rather than a count of steps, so `Stats::work` leaves it out: what a render of part of a page saves is the pixels it does not draw. */
+static inline uint64_t tpdf_stats_pixels_rendered(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 67)); }
+
+/* Glyphs a render painted — a fill or stroke mode and an outline to paint, outside hidden content — the first of the per-render statistics (`docs/design/page-analysis.md`): the calls a render drew by class, the calls optional content hid, and the images it drew from their samples. Each is counted once a call, never once a pixel, so a replay and a render in bands count what a direct render counts; none is a step, so `Stats::work` leaves them out, as it leaves the pool's. */
+static inline uint64_t tpdf_stats_drawn_glyphs(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 68)); }
+
+/* Fills a render painted, with a path to fill, a pattern's among them. */
+static inline uint64_t tpdf_stats_drawn_fills(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 69)); }
+
+/* Strokes a render painted, with a path to stroke. */
+static inline uint64_t tpdf_stats_drawn_strokes(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 70)); }
+
+/* Clips a render installed: a `W` or `W*` path, a form's or a mask group's `/BBox`, and a text object's clip at `ET`. A paint the clip leaves nothing of is drawn all the same: a clip decides pixels, not calls. */
+static inline uint64_t tpdf_stats_drawn_clips(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 71)); }
+
+/* Images a render drew, from decoded samples or as the placeholder of one that would not decode. */
+static inline uint64_t tpdf_stats_drawn_images(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 72)); }
+
+/* `sh` calls whose shading a render painted. */
+static inline uint64_t tpdf_stats_drawn_shadings(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 73)); }
+
+/* Transparency groups a render accepted. */
+static inline uint64_t tpdf_stats_drawn_groups(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 74)); }
+
+/* Soft-mask groups a render accepted. */
+static inline uint64_t tpdf_stats_drawn_soft_masks(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 75)); }
+
+/* Glyphs, fills, strokes, images, `sh` calls and groups that hidden optional content kept from painting (8.11.3.2). */
+static inline uint64_t tpdf_stats_hidden_calls(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 76)); }
+
+/* Images a render drew from decoded samples, at every draw: one decoded once and drawn twice is two. */
+static inline uint64_t tpdf_stats_decoded_images_drawn(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 77)); }
+
+/* Samples of those images as decoded, the decoded image's width by its height, at every draw: `/Width` by `/Height`, or fewer for a JPEG decoded at the size the page draws it. */
+static inline uint64_t tpdf_stats_decoded_image_samples(const TpdfStats *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 78)); }
+static inline void tpdf_stats_set_glyphs_shown(TpdfStats *of, uint64_t glyphs_shown) { tpdf_value_set(of, 0, tpdf_value_new_uint(glyphs_shown)); }
+static inline void tpdf_stats_set_outlines_filled(TpdfStats *of, uint64_t outlines_filled) { tpdf_value_set(of, 1, tpdf_value_new_uint(outlines_filled)); }
+static inline void tpdf_stats_set_glyph_masks_rasterised(TpdfStats *of, uint64_t glyph_masks_rasterised) { tpdf_value_set(of, 2, tpdf_value_new_uint(glyph_masks_rasterised)); }
+static inline void tpdf_stats_set_glyph_mask_hits(TpdfStats *of, uint64_t glyph_mask_hits) { tpdf_value_set(of, 3, tpdf_value_new_uint(glyph_mask_hits)); }
+static inline void tpdf_stats_set_font_dictionaries_resolved(TpdfStats *of, uint64_t font_dictionaries_resolved) { tpdf_value_set(of, 4, tpdf_value_new_uint(font_dictionaries_resolved)); }
+static inline void tpdf_stats_set_images_decoded(TpdfStats *of, uint64_t images_decoded) { tpdf_value_set(of, 5, tpdf_value_new_uint(images_decoded)); }
+static inline void tpdf_stats_set_font_program_hits(TpdfStats *of, uint64_t font_program_hits) { tpdf_value_set(of, 6, tpdf_value_new_uint(font_program_hits)); }
+static inline void tpdf_stats_set_font_program_misses(TpdfStats *of, uint64_t font_program_misses) { tpdf_value_set(of, 7, tpdf_value_new_uint(font_program_misses)); }
+static inline void tpdf_stats_set_image_hits(TpdfStats *of, uint64_t image_hits) { tpdf_value_set(of, 8, tpdf_value_new_uint(image_hits)); }
+static inline void tpdf_stats_set_image_misses(TpdfStats *of, uint64_t image_misses) { tpdf_value_set(of, 9, tpdf_value_new_uint(image_misses)); }
+static inline void tpdf_stats_set_icc_transform_hits(TpdfStats *of, uint64_t icc_transform_hits) { tpdf_value_set(of, 10, tpdf_value_new_uint(icc_transform_hits)); }
+static inline void tpdf_stats_set_icc_transform_misses(TpdfStats *of, uint64_t icc_transform_misses) { tpdf_value_set(of, 11, tpdf_value_new_uint(icc_transform_misses)); }
+static inline void tpdf_stats_set_glyph_outline_hits(TpdfStats *of, uint64_t glyph_outline_hits) { tpdf_value_set(of, 12, tpdf_value_new_uint(glyph_outline_hits)); }
+static inline void tpdf_stats_set_glyph_outline_misses(TpdfStats *of, uint64_t glyph_outline_misses) { tpdf_value_set(of, 13, tpdf_value_new_uint(glyph_outline_misses)); }
+static inline void tpdf_stats_set_form_scope_hits(TpdfStats *of, uint64_t form_scope_hits) { tpdf_value_set(of, 14, tpdf_value_new_uint(form_scope_hits)); }
+static inline void tpdf_stats_set_form_scope_misses(TpdfStats *of, uint64_t form_scope_misses) { tpdf_value_set(of, 15, tpdf_value_new_uint(form_scope_misses)); }
+static inline void tpdf_stats_set_forms_interpreted(TpdfStats *of, uint64_t forms_interpreted) { tpdf_value_set(of, 16, tpdf_value_new_uint(forms_interpreted)); }
+static inline void tpdf_stats_set_forms_replayed(TpdfStats *of, uint64_t forms_replayed) { tpdf_value_set(of, 17, tpdf_value_new_uint(forms_replayed)); }
+static inline void tpdf_stats_set_cache_hits(TpdfStats *of, uint64_t cache_hits) { tpdf_value_set(of, 18, tpdf_value_new_uint(cache_hits)); }
+static inline void tpdf_stats_set_cache_misses(TpdfStats *of, uint64_t cache_misses) { tpdf_value_set(of, 19, tpdf_value_new_uint(cache_misses)); }
+static inline void tpdf_stats_set_cache_evictions(TpdfStats *of, uint64_t cache_evictions) { tpdf_value_set(of, 20, tpdf_value_new_uint(cache_evictions)); }
+static inline void tpdf_stats_set_cache_bytes_held(TpdfStats *of, uint64_t cache_bytes_held) { tpdf_value_set(of, 21, tpdf_value_new_uint(cache_bytes_held)); }
+static inline void tpdf_stats_set_page_walks(TpdfStats *of, uint64_t page_walks) { tpdf_value_set(of, 22, tpdf_value_new_uint(page_walks)); }
+static inline void tpdf_stats_set_page_nodes_visited(TpdfStats *of, uint64_t page_nodes_visited) { tpdf_value_set(of, 23, tpdf_value_new_uint(page_nodes_visited)); }
+static inline void tpdf_stats_set_page_entries_copied(TpdfStats *of, uint64_t page_entries_copied) { tpdf_value_set(of, 24, tpdf_value_new_uint(page_entries_copied)); }
+static inline void tpdf_stats_set_keys_looked_up(TpdfStats *of, uint64_t keys_looked_up) { tpdf_value_set(of, 25, tpdf_value_new_uint(keys_looked_up)); }
+static inline void tpdf_stats_set_color_spaces_parsed(TpdfStats *of, uint64_t color_spaces_parsed) { tpdf_value_set(of, 26, tpdf_value_new_uint(color_spaces_parsed)); }
+static inline void tpdf_stats_set_functions_read(TpdfStats *of, uint64_t functions_read) { tpdf_value_set(of, 27, tpdf_value_new_uint(functions_read)); }
+static inline void tpdf_stats_set_graphics_states_read(TpdfStats *of, uint64_t graphics_states_read) { tpdf_value_set(of, 28, tpdf_value_new_uint(graphics_states_read)); }
+static inline void tpdf_stats_set_pages_interpreted(TpdfStats *of, uint64_t pages_interpreted) { tpdf_value_set(of, 29, tpdf_value_new_uint(pages_interpreted)); }
+static inline void tpdf_stats_set_streams_decoded(TpdfStats *of, uint64_t streams_decoded) { tpdf_value_set(of, 30, tpdf_value_new_uint(streams_decoded)); }
+static inline void tpdf_stats_set_most_decodes_of_one_stream(TpdfStats *of, uint64_t most_decodes_of_one_stream) { tpdf_value_set(of, 31, tpdf_value_new_uint(most_decodes_of_one_stream)); }
+static inline void tpdf_stats_set_most_decoded_stream(TpdfStats *of, TpdfObjRef *most_decoded_stream) { tpdf_value_set(of, 32, most_decoded_stream); }
+static inline void tpdf_stats_set_bytes_decoded(TpdfStats *of, uint64_t bytes_decoded) { tpdf_value_set(of, 33, tpdf_value_new_uint(bytes_decoded)); }
+static inline void tpdf_stats_set_png_image_scratch(TpdfStats *of, uint64_t png_image_scratch) { tpdf_value_set(of, 34, tpdf_value_new_uint(png_image_scratch)); }
+static inline void tpdf_stats_set_png_peak(TpdfStats *of, uint64_t png_peak) { tpdf_value_set(of, 35, tpdf_value_new_uint(png_peak)); }
+static inline void tpdf_stats_set_tokens_lexed(TpdfStats *of, uint64_t tokens_lexed) { tpdf_value_set(of, 36, tpdf_value_new_uint(tokens_lexed)); }
+static inline void tpdf_stats_set_xref_entries_read(TpdfStats *of, uint64_t xref_entries_read) { tpdf_value_set(of, 37, tpdf_value_new_uint(xref_entries_read)); }
+static inline void tpdf_stats_set_objects_parsed(TpdfStats *of, uint64_t objects_parsed) { tpdf_value_set(of, 38, tpdf_value_new_uint(objects_parsed)); }
+static inline void tpdf_stats_set_bytes_scanned(TpdfStats *of, uint64_t bytes_scanned) { tpdf_value_set(of, 39, tpdf_value_new_uint(bytes_scanned)); }
+static inline void tpdf_stats_set_content_tokens_read(TpdfStats *of, uint64_t content_tokens_read) { tpdf_value_set(of, 40, tpdf_value_new_uint(content_tokens_read)); }
+static inline void tpdf_stats_set_operators_run(TpdfStats *of, uint64_t operators_run) { tpdf_value_set(of, 41, tpdf_value_new_uint(operators_run)); }
+static inline void tpdf_stats_set_shading_functions_evaluated(TpdfStats *of, uint64_t shading_functions_evaluated) { tpdf_value_set(of, 42, tpdf_value_new_uint(shading_functions_evaluated)); }
+static inline void tpdf_stats_set_image_colours_converted(TpdfStats *of, uint64_t image_colours_converted) { tpdf_value_set(of, 43, tpdf_value_new_uint(image_colours_converted)); }
+static inline void tpdf_stats_set_tiling_cells_rasterised(TpdfStats *of, uint64_t tiling_cells_rasterised) { tpdf_value_set(of, 44, tpdf_value_new_uint(tiling_cells_rasterised)); }
+static inline void tpdf_stats_set_text_forms_built(TpdfStats *of, uint64_t text_forms_built) { tpdf_value_set(of, 45, tpdf_value_new_uint(text_forms_built)); }
+static inline void tpdf_stats_set_word_boundaries_computed(TpdfStats *of, uint64_t word_boundaries_computed) { tpdf_value_set(of, 46, tpdf_value_new_uint(word_boundaries_computed)); }
+static inline void tpdf_stats_set_search_steps(TpdfStats *of, uint64_t search_steps) { tpdf_value_set(of, 47, tpdf_value_new_uint(search_steps)); }
+static inline void tpdf_stats_set_pattern_states_entered(TpdfStats *of, uint64_t pattern_states_entered) { tpdf_value_set(of, 48, tpdf_value_new_uint(pattern_states_entered)); }
+static inline void tpdf_stats_set_stream_seal_passes(TpdfStats *of, uint64_t stream_seal_passes) { tpdf_value_set(of, 49, tpdf_value_new_uint(stream_seal_passes)); }
+static inline void tpdf_stats_set_index_words(TpdfStats *of, uint64_t index_words) { tpdf_value_set(of, 50, tpdf_value_new_uint(index_words)); }
+static inline void tpdf_stats_set_index_postings(TpdfStats *of, uint64_t index_postings) { tpdf_value_set(of, 51, tpdf_value_new_uint(index_postings)); }
+static inline void tpdf_stats_set_index_term_steps(TpdfStats *of, uint64_t index_term_steps) { tpdf_value_set(of, 52, tpdf_value_new_uint(index_term_steps)); }
+static inline void tpdf_stats_set_fuzzy_prefixes(TpdfStats *of, uint64_t fuzzy_prefixes) { tpdf_value_set(of, 53, tpdf_value_new_uint(fuzzy_prefixes)); }
+static inline void tpdf_stats_set_hinting_steps(TpdfStats *of, uint64_t hinting_steps) { tpdf_value_set(of, 54, tpdf_value_new_uint(hinting_steps)); }
+static inline void tpdf_stats_set_faces_analysed(TpdfStats *of, uint64_t faces_analysed) { tpdf_value_set(of, 55, tpdf_value_new_uint(faces_analysed)); }
+static inline void tpdf_stats_set_jpeg_held(TpdfStats *of, uint64_t jpeg_held) { tpdf_value_set(of, 56, tpdf_value_new_uint(jpeg_held)); }
+static inline void tpdf_stats_set_jpeg_samples_transformed(TpdfStats *of, uint64_t jpeg_samples_transformed) { tpdf_value_set(of, 57, tpdf_value_new_uint(jpeg_samples_transformed)); }
+static inline void tpdf_stats_set_jpx_levels_synthesised(TpdfStats *of, uint64_t jpx_levels_synthesised) { tpdf_value_set(of, 58, tpdf_value_new_uint(jpx_levels_synthesised)); }
+static inline void tpdf_stats_set_jpx_code_blocks_decoded(TpdfStats *of, uint64_t jpx_code_blocks_decoded) { tpdf_value_set(of, 59, tpdf_value_new_uint(jpx_code_blocks_decoded)); }
+static inline void tpdf_stats_set_jpx_levels_discarded(TpdfStats *of, uint64_t jpx_levels_discarded) { tpdf_value_set(of, 60, tpdf_value_new_uint(jpx_levels_discarded)); }
+static inline void tpdf_stats_set_pool_items_on_workers(TpdfStats *of, uint64_t pool_items_on_workers) { tpdf_value_set(of, 61, tpdf_value_new_uint(pool_items_on_workers)); }
+static inline void tpdf_stats_set_pool_items_on_caller(TpdfStats *of, uint64_t pool_items_on_caller) { tpdf_value_set(of, 62, tpdf_value_new_uint(pool_items_on_caller)); }
+static inline void tpdf_stats_set_group_buffer_pixels(TpdfStats *of, uint64_t group_buffer_pixels) { tpdf_value_set(of, 63, tpdf_value_new_uint(group_buffer_pixels)); }
+static inline void tpdf_stats_set_group_bound_pixels(TpdfStats *of, uint64_t group_bound_pixels) { tpdf_value_set(of, 64, tpdf_value_new_uint(group_bound_pixels)); }
+static inline void tpdf_stats_set_soft_mask_pixels(TpdfStats *of, uint64_t soft_mask_pixels) { tpdf_value_set(of, 65, tpdf_value_new_uint(soft_mask_pixels)); }
+static inline void tpdf_stats_set_soft_mask_bound_pixels(TpdfStats *of, uint64_t soft_mask_bound_pixels) { tpdf_value_set(of, 66, tpdf_value_new_uint(soft_mask_bound_pixels)); }
+static inline void tpdf_stats_set_pixels_rendered(TpdfStats *of, uint64_t pixels_rendered) { tpdf_value_set(of, 67, tpdf_value_new_uint(pixels_rendered)); }
+static inline void tpdf_stats_set_drawn_glyphs(TpdfStats *of, uint64_t drawn_glyphs) { tpdf_value_set(of, 68, tpdf_value_new_uint(drawn_glyphs)); }
+static inline void tpdf_stats_set_drawn_fills(TpdfStats *of, uint64_t drawn_fills) { tpdf_value_set(of, 69, tpdf_value_new_uint(drawn_fills)); }
+static inline void tpdf_stats_set_drawn_strokes(TpdfStats *of, uint64_t drawn_strokes) { tpdf_value_set(of, 70, tpdf_value_new_uint(drawn_strokes)); }
+static inline void tpdf_stats_set_drawn_clips(TpdfStats *of, uint64_t drawn_clips) { tpdf_value_set(of, 71, tpdf_value_new_uint(drawn_clips)); }
+static inline void tpdf_stats_set_drawn_images(TpdfStats *of, uint64_t drawn_images) { tpdf_value_set(of, 72, tpdf_value_new_uint(drawn_images)); }
+static inline void tpdf_stats_set_drawn_shadings(TpdfStats *of, uint64_t drawn_shadings) { tpdf_value_set(of, 73, tpdf_value_new_uint(drawn_shadings)); }
+static inline void tpdf_stats_set_drawn_groups(TpdfStats *of, uint64_t drawn_groups) { tpdf_value_set(of, 74, tpdf_value_new_uint(drawn_groups)); }
+static inline void tpdf_stats_set_drawn_soft_masks(TpdfStats *of, uint64_t drawn_soft_masks) { tpdf_value_set(of, 75, tpdf_value_new_uint(drawn_soft_masks)); }
+static inline void tpdf_stats_set_hidden_calls(TpdfStats *of, uint64_t hidden_calls) { tpdf_value_set(of, 76, tpdf_value_new_uint(hidden_calls)); }
+static inline void tpdf_stats_set_decoded_images_drawn(TpdfStats *of, uint64_t decoded_images_drawn) { tpdf_value_set(of, 77, tpdf_value_new_uint(decoded_images_drawn)); }
+static inline void tpdf_stats_set_decoded_image_samples(TpdfStats *of, uint64_t decoded_image_samples) { tpdf_value_set(of, 78, tpdf_value_new_uint(decoded_image_samples)); }
+
+/* ---- StreamCoding.
+ * The coding a save gives the streams it compresses
+ * (`WriteOptions::compress`). */
+
+typedef enum TpdfStreamCodingKind {
+  /* `/FlateDecode` (7.4.4), which every reader of PDF decodes, written with the effort `WriteOptions::effort` says. */
+  TPDF_STREAM_CODING_FLATE = 0,
+  /* `/BrotliDecode`: one RFC 7932 stream, written with the effort named. */
+  TPDF_STREAM_CODING_BROTLI = 1,
+} TpdfStreamCodingKind;
+
+static inline TpdfStreamCodingKind tpdf_stream_coding_kind(const TpdfStreamCoding *of) { return (TpdfStreamCodingKind)tpdf_value_arm(of); }
+
+static inline TpdfStreamCoding *tpdf_stream_coding_new_flate(void) {
+  TpdfStreamCoding *of = tpdf_value_new_record(186, 0);
+  return of;
+}
+
+/* `/BrotliDecode`: one RFC 7932 stream, written with the effort named. */
+static inline int tpdf_stream_coding_brotli_value(const TpdfStreamCoding *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_STREAM_CODING_BROTLI ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfStreamCoding *tpdf_stream_coding_new_brotli(int value) {
+  TpdfStreamCoding *of = tpdf_value_new_record(186, 1);
+  tpdf_value_push(of, tpdf_value_new_arm(104, (uint16_t)value));
+  return of;
+}
+
+/* ---- StreamRoles.
+ * Which streams a save compresses and undoes the filters of, by what they are
+ * for (`WriteOptions::roles`). */
+
+/* The programs of fonts: what font descriptors name (9.9, Table 126). */
+static inline int tpdf_stream_roles_fonts(const TpdfStreamRoles *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 0)); }
+
+/* Images: image XObjects, the masks of others among them (8.9.5), the thumbnails of pages (12.3.4), and the segments that JBIG2 images share (7.4.7). */
+static inline int tpdf_stream_roles_images(const TpdfStreamRoles *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+/* Every other stream: content, embedded files, functions, character maps, colour profiles, metadata, and the containers a save makes of its own. */
+static inline int tpdf_stream_roles_others(const TpdfStreamRoles *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 2)); }
+
+static inline TpdfStreamRoles *tpdf_stream_roles_new(int fonts, int images, int others) {
+  TpdfStreamRoles *of = tpdf_value_new_record(187, 0);
+  tpdf_value_push(of, tpdf_value_new_bool(fonts));
+  tpdf_value_push(of, tpdf_value_new_bool(images));
+  tpdf_value_push(of, tpdf_value_new_bool(others));
+  return of;
+}
+static inline void tpdf_stream_roles_set_fonts(TpdfStreamRoles *of, int fonts) { tpdf_value_set(of, 0, tpdf_value_new_bool(fonts)); }
+static inline void tpdf_stream_roles_set_images(TpdfStreamRoles *of, int images) { tpdf_value_set(of, 1, tpdf_value_new_bool(images)); }
+static inline void tpdf_stream_roles_set_others(TpdfStreamRoles *of, int others) { tpdf_value_set(of, 2, tpdf_value_new_bool(others)); }
+
+/* ---- Stroke.
+ * The line along a path (8.4.3). */
+
+/* How wide it is, in the units of the space the path is drawn in. Zero is the thinnest line a device draws (8.4.3.2). */
+static inline double tpdf_stroke_width(const TpdfStroke *of) { return (double)tpdf_value_real(tpdf_value_at(of, 0)); }
+
+/* Its colour, as red, green and blue from zero to one, or `None` for the stroking colour in force. */
+static inline const TpdfValue *tpdf_stroke_color(const TpdfStroke *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* How an open end is finished. */
+static inline int tpdf_stroke_cap(const TpdfStroke *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 2)); }
+
+/* How a corner is. */
+static inline int tpdf_stroke_join(const TpdfStroke *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 3)); }
+
+/* How far a mitred corner may reach, over the line's width: one that would reach further is cut off (8.4.3.5). At least 1. */
+static inline double tpdf_stroke_miter_limit(const TpdfStroke *of) { return (double)tpdf_value_real(tpdf_value_at(of, 4)); }
+
+/* The lengths of the dashes and the gaps by turns (8.4.3.6), or nothing for a line without gaps. */
+static inline const TpdfValue *tpdf_stroke_dashes(const TpdfStroke *of) { return tpdf_value_at(of, 5); }
+
+/* How far into the dashes the line starts. */
+static inline double tpdf_stroke_dash_phase(const TpdfStroke *of) { return (double)tpdf_value_real(tpdf_value_at(of, 6)); }
+
+static inline TpdfStroke *tpdf_stroke_new(double width, TpdfValue *color, int cap, int join, double miter_limit, TpdfValue *dashes, double dash_phase) {
+  TpdfStroke *of = tpdf_value_new_record(188, 0);
+  tpdf_value_push(of, tpdf_value_new_real(width));
+  tpdf_value_push(of, color);
+  tpdf_value_push(of, tpdf_value_new_arm(146, (uint16_t)cap));
+  tpdf_value_push(of, tpdf_value_new_arm(147, (uint16_t)join));
+  tpdf_value_push(of, tpdf_value_new_real(miter_limit));
+  tpdf_value_push(of, dashes);
+  tpdf_value_push(of, tpdf_value_new_real(dash_phase));
+  return of;
+}
+static inline void tpdf_stroke_set_width(TpdfStroke *of, double width) { tpdf_value_set(of, 0, tpdf_value_new_real(width)); }
+static inline void tpdf_stroke_set_color(TpdfStroke *of, TpdfValue *color) { tpdf_value_set(of, 1, color); }
+static inline void tpdf_stroke_set_cap(TpdfStroke *of, int cap) { tpdf_value_set(of, 2, tpdf_value_new_arm(146, (uint16_t)cap)); }
+static inline void tpdf_stroke_set_join(TpdfStroke *of, int join) { tpdf_value_set(of, 3, tpdf_value_new_arm(147, (uint16_t)join)); }
+static inline void tpdf_stroke_set_miter_limit(TpdfStroke *of, double miter_limit) { tpdf_value_set(of, 4, tpdf_value_new_real(miter_limit)); }
+static inline void tpdf_stroke_set_dashes(TpdfStroke *of, TpdfValue *dashes) { tpdf_value_set(of, 5, dashes); }
+static inline void tpdf_stroke_set_dash_phase(TpdfStroke *of, double dash_phase) { tpdf_value_set(of, 6, tpdf_value_new_real(dash_phase)); }
+
+/* ---- SubpixelOrder.
+ * The order a panel's three stripes stand in, left to right. */
+
+typedef enum TpdfSubpixelOrderKind {
+  /* Red, green, blue. */
+  TPDF_SUBPIXEL_ORDER_RGB = 0,
+  /* Blue, green, red. */
+  TPDF_SUBPIXEL_ORDER_BGR = 1,
+} TpdfSubpixelOrderKind;
+
+/* ---- TilingPattern.
+ * A tiling pattern, `/PatternType 1` (8.7.3). */
+
+/* `/BBox`, the cell, as `[x0 y0 x1 y1]`. Degenerate boxes are refused for `FormXObject::bbox`'s reason. */
+static inline const TpdfValue *tpdf_tiling_pattern_bbox(const TpdfTilingPattern *of) { return tpdf_value_at(of, 0); }
+
+/* `/XStep`: the horizontal spacing between cells, which 8.7.3.1 allows to differ from the cell's own width. Zero is invalid. */
+static inline double tpdf_tiling_pattern_x_step(const TpdfTilingPattern *of) { return (double)tpdf_value_real(tpdf_value_at(of, 1)); }
+
+/* `/YStep`, likewise. */
+static inline double tpdf_tiling_pattern_y_step(const TpdfTilingPattern *of) { return (double)tpdf_value_real(tpdf_value_at(of, 2)); }
+
+/* `/Matrix`, mapping pattern space into the **default** coordinate system of the page the pattern is used on — not into whatever transform is in force when it is set (8.7.3.1). `None` for the identity. */
+static inline const TpdfValue *tpdf_tiling_pattern_matrix(const TpdfTilingPattern *of) { const TpdfValue *found = tpdf_value_at(of, 3); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/TilingType`. */
+static inline int tpdf_tiling_pattern_tiling_type(const TpdfTilingPattern *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 4)); }
+
+/* The cell's content stream, in operator bytes. */
+static inline const uint8_t *tpdf_tiling_pattern_content(const TpdfTilingPattern *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 5), len); }
+
+static inline TpdfTilingPattern *tpdf_tiling_pattern_new(TpdfValue *bbox, double x_step, double y_step, TpdfValue *matrix, int tiling_type, const uint8_t *content, size_t content_len) {
+  TpdfTilingPattern *of = tpdf_value_new_record(190, 0);
+  tpdf_value_push(of, bbox);
+  tpdf_value_push(of, tpdf_value_new_real(x_step));
+  tpdf_value_push(of, tpdf_value_new_real(y_step));
+  tpdf_value_push(of, matrix);
+  tpdf_value_push(of, tpdf_value_new_arm(191, (uint16_t)tiling_type));
+  tpdf_value_push(of, tpdf_value_new_bytes(content, content_len));
+  return of;
+}
+static inline void tpdf_tiling_pattern_set_bbox(TpdfTilingPattern *of, TpdfValue *bbox) { tpdf_value_set(of, 0, bbox); }
+static inline void tpdf_tiling_pattern_set_x_step(TpdfTilingPattern *of, double x_step) { tpdf_value_set(of, 1, tpdf_value_new_real(x_step)); }
+static inline void tpdf_tiling_pattern_set_y_step(TpdfTilingPattern *of, double y_step) { tpdf_value_set(of, 2, tpdf_value_new_real(y_step)); }
+static inline void tpdf_tiling_pattern_set_matrix(TpdfTilingPattern *of, TpdfValue *matrix) { tpdf_value_set(of, 3, matrix); }
+static inline void tpdf_tiling_pattern_set_tiling_type(TpdfTilingPattern *of, int tiling_type) { tpdf_value_set(of, 4, tpdf_value_new_arm(191, (uint16_t)tiling_type)); }
+static inline void tpdf_tiling_pattern_set_content(TpdfTilingPattern *of, const uint8_t *content, size_t content_len) { tpdf_value_set(of, 5, tpdf_value_new_bytes(content, content_len)); }
+
+/* ---- TooManySpots.
+ * A plates canvas asked for with more spot channels than
+ * `MAX_SPOT_PLATES`: refused by name rather than clamped, because which
+ * spots to keep is the caller's plan and not this crate's to choose. */
+
+/* How many spot channels were asked for. */
+static inline uint64_t tpdf_too_many_spots_asked(const TpdfTooManySpots *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+static inline TpdfTooManySpots *tpdf_too_many_spots_new(uint64_t asked) {
+  TpdfTooManySpots *of = tpdf_value_new_record(192, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(asked));
+  return of;
+}
+static inline void tpdf_too_many_spots_set_asked(TpdfTooManySpots *of, uint64_t asked) { tpdf_value_set(of, 0, tpdf_value_new_uint(asked)); }
+
+/* ---- TransparencyGroup.
+ * A form XObject's `/Group` entry (11.6.6): a transparency group. */
+
+/* `/CS`, the group's blending colour space. */
+static inline int tpdf_transparency_group_value_color_space(const TpdfTransparencyGroupValue *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 0)); }
+
+/* `/I`: isolated. */
+static inline int tpdf_transparency_group_value_isolated(const TpdfTransparencyGroupValue *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+/* `/K`: knockout. */
+static inline int tpdf_transparency_group_value_knockout(const TpdfTransparencyGroupValue *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 2)); }
+
+static inline TpdfTransparencyGroupValue *tpdf_transparency_group_value_new(int color_space, int isolated, int knockout) {
+  TpdfTransparencyGroupValue *of = tpdf_value_new_record(193, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(121, (uint16_t)color_space));
+  tpdf_value_push(of, tpdf_value_new_bool(isolated));
+  tpdf_value_push(of, tpdf_value_new_bool(knockout));
+  return of;
+}
+static inline void tpdf_transparency_group_value_set_color_space(TpdfTransparencyGroupValue *of, int color_space) { tpdf_value_set(of, 0, tpdf_value_new_arm(121, (uint16_t)color_space)); }
+static inline void tpdf_transparency_group_value_set_isolated(TpdfTransparencyGroupValue *of, int isolated) { tpdf_value_set(of, 1, tpdf_value_new_bool(isolated)); }
+static inline void tpdf_transparency_group_value_set_knockout(TpdfTransparencyGroupValue *of, int knockout) { tpdf_value_set(of, 2, tpdf_value_new_bool(knockout)); }
+
+/* ---- WriteOptions.
+ * Options for writing. */
+
+/* Which shape of output. */
+static inline int tpdf_write_options_value_mode(const TpdfWriteOptionsValue *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 0)); }
+
+/* Lay the file out for the first page to arrive first (Annex F). */
+static inline int tpdf_write_options_value_linearize(const TpdfWriteOptionsValue *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+/* The PDF version to declare in the header, on a rewrite. */
+static inline const TpdfValue *tpdf_write_options_value_version(const TpdfWriteOptionsValue *of) { return tpdf_value_at(of, 2); }
+
+/* Pack eligible objects into object streams (7.5.7). */
+static inline int tpdf_write_options_value_object_streams(const TpdfWriteOptionsValue *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 3)); }
+
+/* Compress content streams the caller has not already encoded, and those `WriteOptions::undo_filters` has undone. */
+static inline int tpdf_write_options_value_compress(const TpdfWriteOptionsValue *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 4)); }
+
+/* What a rewrite codes the streams it compresses with (`WriteOptions::compress`). `StreamCoding::Flate` by default, the one coding here that every reader decodes. */
+static inline const TpdfStreamCoding *tpdf_write_options_value_coding(const TpdfWriteOptionsValue *of) { return tpdf_value_at(of, 5); }
+
+/* How far Flate looks for what it has written before, in every stream the save compresses with it (`WriteOptions::compress`), its containers among them. `DeflateLevel::Ratio` by default; the bytes a stream decodes to are the same at each. */
+static inline int tpdf_write_options_value_effort(const TpdfWriteOptionsValue *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 6)); }
+
+/* Undo the filters the streams come with (7.4), of every stream the save writes: all of a rewrite's, and those an update or a signature appends. */
+static inline int tpdf_write_options_value_undo_filters(const TpdfWriteOptionsValue *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 7)); }
+
+/* Which streams `WriteOptions::compress` and `WriteOptions::undo_filters` are of, by what they are for. By default all of them, `StreamRoles::ALL`. One of another role is written with the filters it came with, or with none: a container of the save's own too, unless `StreamRoles::others` are among them. */
+static inline const TpdfStreamRoles *tpdf_write_options_value_roles(const TpdfWriteOptionsValue *of) { return tpdf_value_at(of, 8); }
+
+/* How the text of each object the save writes is laid out, a stream's dictionary and a trailer among them. `ObjectSyntax::Plain` by default. */
+static inline int tpdf_write_options_value_syntax(const TpdfWriteOptionsValue *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 9)); }
+
+/* Write the file as ASCII text: a stream that is not text as the hexadecimal digits of its bytes, behind `/ASCIIHexDecode` (7.4.2) ahead of the filters it has, and a string that is not text in digits too. */
+static inline int tpdf_write_options_value_armour(const TpdfWriteOptionsValue *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 10)); }
+
+/* Write the document's metadata as it came: every metadata stream, the catalog's and those of its other objects (14.3.2), with the filters and the bytes it has, and the information dictionary (14.3.3) in the text the document spells it with, as the dictionaries of those streams are. */
+static inline int tpdf_write_options_value_verbatim_metadata(const TpdfWriteOptionsValue *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 11)); }
+
+/* What becomes of the file's identifier (14.4). By default `FileIdentifier::Revised`. */
+static inline int tpdf_write_options_value_identifier(const TpdfWriteOptionsValue *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 12)); }
+
+/* Encrypt on save. Requires an entropy source at the call site. */
+static inline const TpdfEncryptionValue *tpdf_write_options_value_encryption(const TpdfWriteOptionsValue *of) { const TpdfValue *found = tpdf_value_at(of, 13); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* Drop objects nothing reaches from the trailer, on a rewrite. */
+static inline int tpdf_write_options_value_garbage_collect(const TpdfWriteOptionsValue *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 14)); }
+
+/* Merge identical streams into one object, on a rewrite. */
+static inline int tpdf_write_options_value_deduplicate_streams(const TpdfWriteOptionsValue *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 15)); }
+
+/* The threads the writer may spend compressing. `Parallelism::Serial` by default. */
+static inline const TpdfParallelism *tpdf_write_options_value_parallelism(const TpdfWriteOptionsValue *of) { return tpdf_value_at(of, 16); }
+
+static inline TpdfWriteOptionsValue *tpdf_write_options_value_new(int mode, int linearize, TpdfValue *version, int object_streams, int compress, TpdfStreamCoding *coding, int effort, int undo_filters, TpdfStreamRoles *roles, int syntax, int armour, int verbatim_metadata, int identifier, TpdfEncryptionValue *encryption, int garbage_collect, int deduplicate_streams, TpdfParallelism *parallelism) {
+  TpdfWriteOptionsValue *of = tpdf_value_new_record(197, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(196, (uint16_t)mode));
+  tpdf_value_push(of, tpdf_value_new_bool(linearize));
+  tpdf_value_push(of, version);
+  tpdf_value_push(of, tpdf_value_new_bool(object_streams));
+  tpdf_value_push(of, tpdf_value_new_bool(compress));
+  tpdf_value_push(of, coding);
+  tpdf_value_push(of, tpdf_value_new_arm(118, (uint16_t)effort));
+  tpdf_value_push(of, tpdf_value_new_bool(undo_filters));
+  tpdf_value_push(of, roles);
+  tpdf_value_push(of, tpdf_value_new_arm(151, (uint16_t)syntax));
+  tpdf_value_push(of, tpdf_value_new_bool(armour));
+  tpdf_value_push(of, tpdf_value_new_bool(verbatim_metadata));
+  tpdf_value_push(of, tpdf_value_new_arm(123, (uint16_t)identifier));
+  tpdf_value_push(of, encryption);
+  tpdf_value_push(of, tpdf_value_new_bool(garbage_collect));
+  tpdf_value_push(of, tpdf_value_new_bool(deduplicate_streams));
+  tpdf_value_push(of, parallelism);
+  return of;
+}
+static inline void tpdf_write_options_value_set_mode(TpdfWriteOptionsValue *of, int mode) { tpdf_value_set(of, 0, tpdf_value_new_arm(196, (uint16_t)mode)); }
+static inline void tpdf_write_options_value_set_linearize(TpdfWriteOptionsValue *of, int linearize) { tpdf_value_set(of, 1, tpdf_value_new_bool(linearize)); }
+static inline void tpdf_write_options_value_set_version(TpdfWriteOptionsValue *of, TpdfValue *version) { tpdf_value_set(of, 2, version); }
+static inline void tpdf_write_options_value_set_object_streams(TpdfWriteOptionsValue *of, int object_streams) { tpdf_value_set(of, 3, tpdf_value_new_bool(object_streams)); }
+static inline void tpdf_write_options_value_set_compress(TpdfWriteOptionsValue *of, int compress) { tpdf_value_set(of, 4, tpdf_value_new_bool(compress)); }
+static inline void tpdf_write_options_value_set_coding(TpdfWriteOptionsValue *of, TpdfStreamCoding *coding) { tpdf_value_set(of, 5, coding); }
+static inline void tpdf_write_options_value_set_effort(TpdfWriteOptionsValue *of, int effort) { tpdf_value_set(of, 6, tpdf_value_new_arm(118, (uint16_t)effort)); }
+static inline void tpdf_write_options_value_set_undo_filters(TpdfWriteOptionsValue *of, int undo_filters) { tpdf_value_set(of, 7, tpdf_value_new_bool(undo_filters)); }
+static inline void tpdf_write_options_value_set_roles(TpdfWriteOptionsValue *of, TpdfStreamRoles *roles) { tpdf_value_set(of, 8, roles); }
+static inline void tpdf_write_options_value_set_syntax(TpdfWriteOptionsValue *of, int syntax) { tpdf_value_set(of, 9, tpdf_value_new_arm(151, (uint16_t)syntax)); }
+static inline void tpdf_write_options_value_set_armour(TpdfWriteOptionsValue *of, int armour) { tpdf_value_set(of, 10, tpdf_value_new_bool(armour)); }
+static inline void tpdf_write_options_value_set_verbatim_metadata(TpdfWriteOptionsValue *of, int verbatim_metadata) { tpdf_value_set(of, 11, tpdf_value_new_bool(verbatim_metadata)); }
+static inline void tpdf_write_options_value_set_identifier(TpdfWriteOptionsValue *of, int identifier) { tpdf_value_set(of, 12, tpdf_value_new_arm(123, (uint16_t)identifier)); }
+static inline void tpdf_write_options_value_set_encryption(TpdfWriteOptionsValue *of, TpdfEncryptionValue *encryption) { tpdf_value_set(of, 13, encryption); }
+static inline void tpdf_write_options_value_set_garbage_collect(TpdfWriteOptionsValue *of, int garbage_collect) { tpdf_value_set(of, 14, tpdf_value_new_bool(garbage_collect)); }
+static inline void tpdf_write_options_value_set_deduplicate_streams(TpdfWriteOptionsValue *of, int deduplicate_streams) { tpdf_value_set(of, 15, tpdf_value_new_bool(deduplicate_streams)); }
+static inline void tpdf_write_options_value_set_parallelism(TpdfWriteOptionsValue *of, TpdfParallelism *parallelism) { tpdf_value_set(of, 16, parallelism); }
+
+/* ---- three_d::ArtworkRendering.
+ * Whether a render draws the artwork of a 3D annotation or the annotation's
+ * normal appearance (13.6.2). */
+
+typedef enum TpdfArtworkRenderingKind {
+  /* The artwork of an annotation that is to be active, in its place on the page, as soon as the page is open or can be seen, and the normal appearance of any other: what a reader shows that nobody works with (Table 299, NOTE 2). */
+  TPDF_ARTWORK_RENDERING_ACTIVATED = 0,
+  /* The artwork, whenever the annotation is to be active. */
+  TPDF_ARTWORK_RENDERING_ALWAYS = 1,
+  /* The normal appearance, and nothing where there is none. */
+  TPDF_ARTWORK_RENDERING_NEVER = 2,
+} TpdfArtworkRenderingKind;
 
 #ifdef __cplusplus
 }  /* extern "C" */

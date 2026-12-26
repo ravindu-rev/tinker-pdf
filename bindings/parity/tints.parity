@@ -1,0 +1,14 @@
+# Inks of their own: one, and several at once by a program.
+let builder = build()
+let ramp = Function::Exponential { domain: [0, 1], c0: [0, 0, 0, 0], c1: [0, 1, 1, 0], n: 1 }
+show builder.add_separation_color_space(b"Red", b"Warm Red", DeviceSpace::Cmyk, ramp)
+let both = Function::Calculator { domain: [[0, 1], [0, 1]], range: [[0, 1], [0, 1], [0, 1], [0, 1]], program: [CalculatorOp::Number(0), CalculatorOp::Number(0)] }
+show builder.add_device_n_color_space_with(b"Two", [b"Warm Red", b"Gold"], DeviceSpace::Cmyk, both, [b"Red"])
+show builder.add_device_n_color_space_with(b"Bad", [b"Warm Red", b"Gold"], DeviceSpace::Rgb, ramp, [])
+let page = begin(builder, 200, 200)
+show page.set_fill_tint(b"Red", [0.5])
+show page.set_stroke_tint(b"Two", [0.5, 0.25])
+show page.set_fill_tint(b"Two", [0.5])
+rest
+do push(builder, page)
+show finish(builder)

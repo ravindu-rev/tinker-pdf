@@ -19,6 +19,7 @@ final class Crossing implements AutoCloseable {
     private final Arena arena = Arena.ofConfined();
     private final List<MemorySegment> values = new ArrayList<>();
     private final List<Held> lent = new ArrayList<>();
+    private final List<HostCall> hosts = new ArrayList<>();
 
     /** A zeroed place for an answer. */
     MemorySegment out(MemoryLayout layout) {
@@ -42,6 +43,41 @@ final class Crossing implements AutoCloseable {
         MemorySegment value = out.get(ADDRESS, 0);
         values.add(value);
         return value;
+    }
+
+    /** The same, which the engine takes in place of this call. */
+    static MemorySegment made(Consumer<BlockWriter> write) {
+        try (Crossing call = new Crossing()) {
+            MemorySegment value = call.value(write);
+            call.values.clear();
+            return value;
+        }
+    }
+
+    /**
+     * The context of a function of the caller's, as the call it is handed to calls it: {@code run} reads what it is
+     * called with and writes what it answers.
+     */
+    MemorySegment host(Function<BlockReader, Consumer<BlockWriter>> run) {
+        HostCall own = new HostCall(run);
+        hosts.add(own);
+        return own.context();
+    }
+
+    /** Makes a call, and throws what a function of the caller's threw in it before what it was refused with. */
+    void check(Native.Function function, Object... arguments) {
+        RuntimeException refused = null;
+        try {
+            Native.check(function, arguments);
+        } catch (RuntimeException e) {
+            refused = e;
+        }
+        for (HostCall own : hosts) {
+            own.rethrow();
+        }
+        if (refused != null) {
+            throw refused;
+        }
     }
 
     /** A value that may be left out: a null pointer for null. */
@@ -153,6 +189,9 @@ final class Crossing implements AutoCloseable {
         }
         for (Held held : lent) {
             Reference.reachabilityFence(held);
+        }
+        for (HostCall own : hosts) {
+            own.close();
         }
         arena.close();
     }

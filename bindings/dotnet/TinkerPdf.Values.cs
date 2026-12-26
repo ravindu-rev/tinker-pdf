@@ -10,8 +10,10 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 namespace TinkerPdf;
 
@@ -112,6 +114,7 @@ internal sealed class Crossing : IDisposable
 {
     private readonly List<IntPtr> _values = new();
     private readonly List<SafeHandle> _lent = new();
+    private readonly List<(GCHandle Handle, HostCall Call)> _hosts = new();
 
     /// <summary>What <paramref name="write"/> writes, as the engine's own value.</summary>
     internal IntPtr Value(Action<BlockWriter> write)
@@ -125,6 +128,37 @@ internal sealed class Crossing : IDisposable
             block, (nuint)block.Length, objects, (nuint)objects.Length, out var value));
         _values.Add(value);
         return value;
+    }
+
+    /// <summary>The same, which the engine takes in place of this call.</summary>
+    internal static IntPtr Made(Action<BlockWriter> write)
+    {
+        using var call = new Crossing();
+        var value = call.Value(write);
+        call._values.Clear();
+        return value;
+    }
+
+    /// <summary>The context of a function of the caller's, as the call it is
+    /// handed to calls it: <paramref name="run"/> reads what it is called with
+    /// and writes what it answers.</summary>
+    internal IntPtr Host(Func<BlockReader, Action<BlockWriter>?> run)
+    {
+        var own = new HostCall(run);
+        var handle = GCHandle.Alloc(own);
+        _hosts.Add((handle, own));
+        return GCHandle.ToIntPtr(handle);
+    }
+
+    /// <summary>Throws what a function of the caller's threw, or as
+    /// <paramref name="status"/> says the call was refused.</summary>
+    internal void Check(int status)
+    {
+        foreach (var (_, own) in _hosts)
+        {
+            own.Rethrow();
+        }
+        Native.Check(status);
     }
 
     /// <summary>A live object's handle, or none for one left out.</summary>
@@ -166,6 +200,57 @@ internal sealed class Crossing : IDisposable
             handle.DangerousRelease();
         }
         _lent.Clear();
+        foreach (var (handle, _) in _hosts)
+        {
+            handle.Free();
+        }
+        _hosts.Clear();
+    }
+}
+
+/// <summary>
+/// A function of the caller's as the engine calls one, whose context is a
+/// <see cref="GCHandle"/> to it for as long as the call it is handed to runs.
+/// </summary>
+/// <remarks>
+/// No exception crosses into the engine: the first is kept, the function is not
+/// called again, and the call throws it when it is over.
+/// </remarks>
+internal sealed class HostCall
+{
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    private delegate IntPtr Callback(IntPtr ctx, IntPtr args);
+
+    // Held for the life of the process, as the engine calls through it.
+    private static readonly Callback RanOf = Ran;
+
+    internal static readonly IntPtr Pointer = Marshal.GetFunctionPointerForDelegate(RanOf);
+
+    private readonly Func<BlockReader, Action<BlockWriter>?> _run;
+    private ExceptionDispatchInfo? _thrown;
+
+    internal HostCall(Func<BlockReader, Action<BlockWriter>?> run) => _run = run;
+
+    internal void Rethrow() => Volatile.Read(ref _thrown)?.Throw();
+
+    private static IntPtr Ran(IntPtr ctx, IntPtr args)
+    {
+        var own = (HostCall)GCHandle.FromIntPtr(ctx).Target!;
+        if (Volatile.Read(ref own._thrown) is not null)
+        {
+            return IntPtr.Zero;
+        }
+        try
+        {
+            Native.Check(Native.tpdf_value_encode(args, out var buffer));
+            var write = own._run(new BlockReader(Buffers.Take(buffer), args));
+            return write is null ? IntPtr.Zero : Crossing.Made(write);
+        }
+        catch (Exception thrown)
+        {
+            Interlocked.CompareExchange(ref own._thrown, ExceptionDispatchInfo.Capture(thrown), null);
+            return IntPtr.Zero;
+        }
     }
 }
 
@@ -197,6 +282,13 @@ public sealed partial class Checkpoint
     internal SafeHandle Handle => _handle;
 
     internal static Checkpoint Own(IntPtr raw) => new(raw);
+}
+
+public sealed partial class Bitmap
+{
+    internal SafeHandle Handle => _handle;
+
+    internal static Bitmap Own(IntPtr raw) => new(raw);
 }
 
 public sealed partial class PageBuilder

@@ -26,6 +26,8 @@
 //! field, held to [`MAX_SPECTRAL_STEPS`] before the values it counts are
 //! read.
 
+use std::fmt;
+
 use super::{IccError, Reader, SpectralRange, Version5};
 
 /// The most steps a spectral range may sample: the spectral connection
@@ -79,6 +81,42 @@ pub enum SpectralRefusal {
     /// standard ones: its transform takes no `c2sp` after it, so it is
     /// passed over, and a profile it alone serves is refused.
     CustomModel,
+}
+
+impl fmt::Display for SpectralRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SpectralRefusal::Spectra(kind) => write!(
+                f,
+                "the profile connects by \"{}\" spectra, which this engine does not reduce",
+                super::Letters(kind)
+            ),
+            SpectralRefusal::NoViewingConditions => {
+                write!(f, "a spectral profile without viewing conditions")
+            }
+            SpectralRefusal::ObserverWithoutTable => {
+                write!(f, "the profile names an observer and states no table of it")
+            }
+            SpectralRefusal::IlluminantWithoutTable => {
+                write!(
+                    f,
+                    "the profile names an illuminant and states no table of it"
+                )
+            }
+            SpectralRefusal::NoCustomToStandard => write!(
+                f,
+                "the profile states no way from its viewing conditions to the standard ones"
+            ),
+            SpectralRefusal::NoStandardToCustom => write!(
+                f,
+                "the profile states no way from the standard viewing conditions to its own"
+            ),
+            SpectralRefusal::CustomModel => write!(
+                f,
+                "the profile's model holds for the standard viewing conditions alone"
+            ),
+        }
+    }
 }
 
 /// A profile's viewing conditions (`svcn`, ICC.2 10.2.22, Table 69): its

@@ -141,6 +141,19 @@ impl Java<'_> {
                 _ => format!("{}.get({at})", self.expr(one)),
             },
             What::Held(one) => self.expr(one),
+            What::Function(args, answer) => {
+                let each = args.iter().enumerate();
+                let names: Vec<String> = (0..args.len()).map(|at| format!("p{at}")).collect();
+                let mut lines: Vec<String> = each
+                    .map(|(at, is)| format!("shown.line({});", self.text(is, &names[at], 0)))
+                    .collect();
+                lines.extend(
+                    answer
+                        .iter()
+                        .map(|one| format!("return {};", self.expr(one))),
+                );
+                format!("({}) -> {{ {} }}", names.join(", "), lines.join(" "))
+            }
         }
     }
 
@@ -179,6 +192,7 @@ impl Java<'_> {
                     _ => format!("{one}.show()"),
                 }
             }
+            Is::Function(..) => String::new(),
         }
     }
 
@@ -242,6 +256,16 @@ impl Speaks for Java<'_> {
                 self.line(&format!("{own};"));
             }
             self.line(&format!("shown.line(Shown.object({number}));"));
+            return;
+        }
+        // What a call answers is asked for once, however often its text names
+        // it.
+        if matches!((&expr.is, &expr.what), (Is::Tuple(_), What::Call(..))) {
+            self.line("{");
+            self.line(&format!("    var once = {own};"));
+            let text = self.text(&expr.is, "once", 0);
+            self.line(&format!("    shown.line({text});"));
+            self.line("}");
             return;
         }
         let text = self.text(&expr.is, &own, 0);

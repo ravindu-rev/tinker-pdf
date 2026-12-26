@@ -62,7 +62,16 @@ pub fn instantiated(surface: &Surface, spec: &Spec) -> (Surface, Vec<String>) {
             }
             known.push((ty.path.clone(), own, path));
         } else if let Some(call) = surface.calls.get(&generic.item) {
-            let call = of_call(call, None, &args);
+            let mut call = of_call(call, None, &args);
+            // One that is not the first has a name of its own.
+            if let Some(name) = &generic.name {
+                let (before, _) = call.path.rsplit_once("::").unwrap_or_default();
+                call.path = match before {
+                    "" => name.clone(),
+                    before => format!("{before}::{name}"),
+                };
+                call.name.clone_from(name);
+            }
             out.calls.insert(call.path.clone(), call);
         } else {
             problems.push(format!(

@@ -159,6 +159,94 @@ impl PdfXrefTable {
     }
 }
 
+use crate::objects::PdfBitmap;
+
+#[wasm_bindgen]
+impl PdfBitmap {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 101, "bitmap")
+    }
+}
+
+use crate::projected::rendering::PdfCancelToken;
+
+#[wasm_bindgen]
+impl PdfCancelToken {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 108, "cancelToken")
+    }
+}
+
+use crate::projected::rendering::PdfIccDestination;
+
+#[wasm_bindgen]
+impl PdfIccDestination {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 131, "iccDestination")
+    }
+}
+
+use crate::projected::graphics_state::PdfPath;
+
+#[wasm_bindgen]
+impl PdfPath {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 155, "pdfPath")
+    }
+}
+
+use crate::projected::images::PdfPictureFile;
+
+#[wasm_bindgen]
+impl PdfPictureFile {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 159, "pictureFile")
+    }
+}
+
+use crate::projected::rendering::PdfSoftProof;
+
+#[wasm_bindgen]
+impl PdfSoftProof {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 180, "softProof")
+    }
+}
+
+use crate::projected::rendering::PdfSpots;
+
+#[wasm_bindgen]
+impl PdfSpots {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 183, "spots")
+    }
+}
+
+use crate::projected::counted::PdfWork;
+
+#[wasm_bindgen]
+impl PdfWork {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 195, "work")
+    }
+}
+
 /// An object of the class that holds a live object of the facade.
 pub fn holding(object: &Object) -> Result<JsValue, JsValue> {
     match object.of {
@@ -191,6 +279,23 @@ pub fn holding(object: &Object) -> Result<JsValue, JsValue> {
         92 => crossing::holding::<crate::projected::sources::PdfSliceSource>(object)
             .map(JsValue::from),
         98 => crossing::holding::<crate::projected::model::PdfXrefTable>(object).map(JsValue::from),
+        101 => crossing::holding::<crate::objects::PdfBitmap>(object).map(JsValue::from),
+        108 => crossing::holding::<crate::projected::rendering::PdfCancelToken>(object)
+            .map(JsValue::from),
+        131 => crossing::holding::<crate::projected::rendering::PdfIccDestination>(object)
+            .map(JsValue::from),
+        155 => crossing::holding::<crate::projected::graphics_state::PdfPath>(object)
+            .map(JsValue::from),
+        157 => crossing::holding::<crate::projected::images::PdfPicture>(object).map(JsValue::from),
+        159 => {
+            crossing::holding::<crate::projected::images::PdfPictureFile>(object).map(JsValue::from)
+        }
+        180 => crossing::holding::<crate::projected::rendering::PdfSoftProof>(object)
+            .map(JsValue::from),
+        183 => {
+            crossing::holding::<crate::projected::rendering::PdfSpots>(object).map(JsValue::from)
+        }
+        195 => crossing::holding::<crate::projected::counted::PdfWork>(object).map(JsValue::from),
         _ => Err(crossing::no_class()),
     }
 }

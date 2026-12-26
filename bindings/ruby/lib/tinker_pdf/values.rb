@@ -216,14 +216,45 @@ module TinkerPdf
       call.close
     end
 
+    # +value+ as the engine's own, which the engine takes in place of a call.
+    def self.made(value, letters, name)
+      call = new
+      out = call.value(value, letters, name)
+      call.leave
+      out
+    end
+
     def initialize
       @values = []
       @kept = []
+      @hosts = []
     end
 
     def close
       @values.each { |value| Native.tpdf_value_free(value) }
       @values.clear
+      @hosts.each(&:close)
+      @hosts.clear
+    end
+
+    # Leaves its values to whoever has them now.
+    def leave = @values.clear
+
+    # The context of a function of the caller's, as the call it is handed to
+    # calls it: +args+ and +answer+ say in letters what it is called with and
+    # what it answers.
+    def host(own, args, answer, name)
+      raise ArgumentError, "#{name}: a function belongs here, not a #{own.class}" unless own.respond_to?(:call)
+
+      @hosts << HostCall.new(own, args, answer, name)
+      @hosts.last.number
+    end
+
+    # Raises what a function of the caller's raised, or as +status+ says the
+    # call was refused.
+    def check(status)
+      @hosts.each(&:raise_own)
+      Raw.check(status)
     end
 
     # +value+ as the engine's own, which +letters+ say it is.
@@ -282,7 +313,7 @@ module TinkerPdf
     # reads that as +letters+ say it is.
     def answer(letters)
       if letters == 'n'
-        Raw.check(yield)
+        check(yield)
         return nil
       end
       letter, inner, = Values.kind(letters, 0)
@@ -292,7 +323,7 @@ module TinkerPdf
       out = Raw.slot
       whole = letter == '#' && (Values::TYPES.key?(bits) || Values::OBJECTS.key?(bits))
       has = Raw.slot if optional && 'biuzrc#'.include?(letter) && !whole
-      Raw.check(has ? yield(has, out) : yield(out))
+      check(has ? yield(has, out) : yield(out))
       return nil if has && Raw.i32(has).zero?
 
       case letter
@@ -317,6 +348,63 @@ module TinkerPdf
       else
         optional && out.ptr.null? ? nil : Values.take(out.ptr, letters[own..])
       end
+    end
+  end
+
+  # A function of the caller's as the engine calls one, whose context is the
+  # number it is kept under for as long as the call it is handed to runs.
+  #
+  # Nothing raised crosses into the engine: it is kept, the function is not
+  # called again, and the call raises it when it is over.
+  class HostCall
+    @kept = {}
+    @next = 0
+
+    class << self
+      def keep(own)
+        @next += 1
+        @kept[@next] = own
+        @next
+      end
+
+      def leave(number) = @kept.delete(number)
+
+      def ran(number, args) = @kept[number]&.ran(args) || 0
+    end
+
+    # One for every function, as long as the process lives.
+    FUNCTION = Fiddle::Closure::BlockCaller.new(
+      Fiddle::TYPE_VOIDP, [Fiddle::TYPE_VOIDP, Fiddle::TYPE_VOIDP]
+    ) { |context, args| HostCall.ran(context.to_i, args) }
+
+    attr_reader :number
+
+    def initialize(own, args, answer, name)
+      @own = own
+      @args = args
+      @answer = answer
+      @name = name
+      @raised = nil
+      @number = HostCall.keep(self)
+    end
+
+    def close = HostCall.leave(@number)
+
+    def raise_own
+      raise @raised unless @raised.nil?
+    end
+
+    def ran(args)
+      return 0 unless @raised.nil?
+
+      out = Raw.slot
+      Raw.check(Native.tpdf_value_encode(args, out))
+      answer = @own.call(*Reader.new(Raw.take_buffer(out.ptr), args).read(@args, 0))
+      # What a function answers that nothing is asked of is left.
+      @answer == 'n' ? 0 : Crossing.made(answer, @answer, @name).to_i
+    rescue Exception => e # rubocop:disable Lint/RescueException
+      @raised = e
+      0
     end
   end
 

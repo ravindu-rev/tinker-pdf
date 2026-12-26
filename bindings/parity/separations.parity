@@ -1,0 +1,6 @@
+# A page's inks, a plate each.
+let doc = open(@testdata/annotations.pdf)
+let page = doc.page(0)!
+show page.spot_colorants()
+show page.separations(SeparationOptions { render: RenderOptions { scale: 0.25, .. }, plates: [(b"Magenta", PlateUse::Composite)] })
+rest

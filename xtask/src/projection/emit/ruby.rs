@@ -3,7 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use super::super::plan::{pascal, snake, Area, Call, Constant, Field, Is, Plan, Shape, Side, Type};
+use super::super::plan::{
+    pascal, snake, Area, Call, Constant, Field, Is, Plan, Shape, Side, Taken, Type,
+};
 use super::super::read::Receiver;
 use super::values::letters;
 use super::{c, said, Out, GENERATED};
@@ -304,6 +306,14 @@ fn write_constant(before: &str, constant: &Constant, plan: &Plan, out: &mut Out)
 
 /// How an argument is handed over.
 fn hand(own: &str, name: &str, is: &Is, plan: &Plan) -> Vec<String> {
+    if let Is::Function(args, answer) = is {
+        let args = letters(&Is::Tuple(args.clone()), plan);
+        let answer = letters(answer, plan);
+        return vec![
+            "HostCall::FUNCTION".to_string(),
+            format!("call.host({own}, '{args}', '{answer}', '{name}')"),
+        ];
+    }
     let (inner, optional) = match is {
         Is::Option(inner) => (&**inner, true),
         is => (is, false),
@@ -362,6 +372,11 @@ fn hand(own: &str, name: &str, is: &Is, plan: &Plan) -> Vec<String> {
 fn method(before: &str, call: &Call, owner: Option<&Type>, plan: &Plan, out: &mut Out) {
     let mut parameters = Vec::new();
     let mut handed = Vec::new();
+    let mut before_it: Vec<String> = Vec::new();
+    let last = call
+        .args
+        .last()
+        .map_or(std::ptr::null(), std::ptr::from_ref);
     // An enum's arm is a number, which has no methods: its module has them.
     let is_enum = owner.is_some_and(|ty| matches!(ty.shape, Shape::Plain(_)));
     let on_self = call.receiver != Receiver::None;
@@ -376,12 +391,23 @@ fn method(before: &str, call: &Call, owner: Option<&Type>, plan: &Plan, out: &mu
     }
     for arg in &call.args {
         let own = word(&arg.name);
-        let left_out = if matches!(arg.is, Is::Option(_)) {
+        // The last function a call takes may be its block.
+        let is_block = arg.taken == Taken::Called && std::ptr::eq(arg, last);
+        let left_out = if matches!(arg.is, Is::Option(_)) || is_block {
             " = nil"
         } else {
             ""
         };
         parameters.push(format!("{own}{left_out}"));
+        if is_block {
+            before_it.push(format!("{own} ||= block"));
+        }
+        // One Ruby did not start may call nothing of it.
+        if call.on_workers && matches!(&arg.is, Is::Type(path) if path == "Parallelism") {
+            before_it.push(format!(
+                "{own} = Parallelism::Serial.new if {own}.is_a?(Parallelism)"
+            ));
+        }
         handed.extend(hand(&own, &arg.name, &arg.is, plan));
     }
     let (outs, block) = match &call.answer {
@@ -394,10 +420,14 @@ fn method(before: &str, call: &Call, owner: Option<&Type>, plan: &Plan, out: &mu
     };
     handed.extend(outs);
     let is_static = !on_self || is_enum;
+    let mut parameters = optional_last(&parameters);
+    if before_it.iter().any(|line| line.ends_with(" ||= block")) {
+        parameters.push("&block".to_string());
+    }
     let parameters = if parameters.is_empty() {
         String::new()
     } else {
-        format!("({})", optional_last(&parameters).join(", "))
+        format!("({})", parameters.join(", "))
     };
     comment(
         before,
@@ -411,6 +441,7 @@ fn method(before: &str, call: &Call, owner: Option<&Type>, plan: &Plan, out: &mu
         call.on(Side::Ruby)
     ));
     let function = c::function(call, plan);
+    out.lines(&format!("{before}  "), &before_it);
     out.line(&format!("{before}  Crossing.open do |call|"));
     out.line(&format!(
         "{before}    call.answer('{}') {{ {block}Native.{function}({}) }}",
@@ -458,7 +489,9 @@ fn native(area: &Area, plan: &Plan, out: &mut Out) {
                 c::Kind::Size => format!("size_t {name}"),
                 c::Kind::Text => format!("const char *{name}"),
                 c::Kind::Bytes => format!("const uint8_t *{name}"),
-                c::Kind::Handle(_) | c::Kind::Changed(_) => format!("void *{name}"),
+                c::Kind::Handle(_) | c::Kind::Changed(_) | c::Kind::Function | c::Kind::Context => {
+                    format!("void *{name}")
+                }
                 c::Kind::OutNumber(number) => format!("{} *{name}", number_of(number)),
                 c::Kind::OutSize => format!("size_t *{name}"),
                 c::Kind::OutPointer(_) => format!("void **{name}"),

@@ -1,0 +1,24 @@
+# A page drawn as its options ask.
+let doc = open(@testdata/annotations.pdf)
+let page = doc.page(0)!
+let options = RenderOptions { scale: 0.5, annotations: false, .. }
+show page.render(options).to_png()
+show page.pixel_size(options)
+show page.render_bilevel(options, Screening::OrderedDither)
+let stop = CancelToken::new()
+do stop.cancel()
+show stop.is_cancelled()
+show page.render(RenderOptions { cancel: stop, .. }).warnings()
+let proof = SoftProof::new(SRGB_PROFILE, ProofDisplay::Paper)
+show page.render(RenderOptions { scale: 0.25, proof: proof, .. }).to_png()
+let destination = IccDestination::new(SRGB_PROFILE)
+show page.render(RenderOptions { scale: 0.25, destination: destination, .. }).space()
+fails SoftProof::new(b"plainly no profile", ProofDisplay::Relative)
+fails IccDestination::new(b"plainly no profile")
+let small = doc.with_cache_limits(CacheLimits::new(1000))
+show small.cache_limits()
+show RenderOptions::at_dpi(144).scale
+let spots = Spots::new(2)
+show spots.count()
+fails Spots::new(1000)
+rest

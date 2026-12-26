@@ -13,6 +13,7 @@
 //! This is behind the feature `whole-surface`: what the module exports is
 //! compiled in, so each item here brings the code behind it along.
 
+use std::any::Any;
 use std::cell::RefCell;
 
 use js_sys::{Array, BigInt, Function, JsString, Number, Object, Reflect, Uint8Array};
@@ -54,6 +55,111 @@ pub fn refused(facades: impl Take + std::fmt::Display, letters: &str, cx: &Cx) -
         let _ = Reflect::set(&thrown, &JsValue::from_str("error"), &own);
     }
     thrown
+}
+
+/// A function a call holds, and what it threw.
+type Held = (Function, Option<JsValue>);
+
+thread_local! {
+    /// The functions of the host's that calls hold while they run, each at a
+    /// place of its own.
+    static HOSTS: RefCell<Vec<Option<Held>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A function of the host's, held while the call it is handed to runs.
+///
+/// The module has one thread, so it is called on the host's own. What it throws
+/// is kept, it is not called again, and the call throws it when it is over.
+pub struct Host {
+    at: usize,
+    name: &'static str,
+    /// What it is called with and what it answers, in letters.
+    args: &'static str,
+    answer: &'static str,
+}
+
+/// The function of the argument `name`.
+#[allow(dead_code)] // For the calls that take one.
+pub fn host(
+    own: &JsValue,
+    name: &'static str,
+    args: &'static str,
+    answer: &'static str,
+) -> Result<Host, JsValue> {
+    let Some(own) = own.dyn_ref::<Function>().cloned() else {
+        let why = format!("{name}: a function belongs here, not {}", what(own));
+        return Err(error(&why));
+    };
+    let at = HOSTS.with(|hosts| {
+        let mut hosts = hosts.borrow_mut();
+        hosts.push(Some((own, None)));
+        hosts.len() - 1
+    });
+    Ok(Host {
+        at,
+        name,
+        args,
+        answer,
+    })
+}
+
+#[allow(dead_code)]
+impl Host {
+    /// What it answers when it is called with `args`, and a `T`'s default where
+    /// it throws.
+    pub fn ask<T>(&self, args: impl FnOnce(&Cx) -> Vec<Node>) -> T
+    where
+        T: Default + for<'a> Make<'a>,
+    {
+        let own = HOSTS.with(|hosts| match hosts.borrow().get(self.at) {
+            Some(Some((own, None))) => Some(own.clone()),
+            _ => None,
+        });
+        let Some(own) = own else {
+            return T::default();
+        };
+        let cx = Cx::new();
+        let run = || -> Result<T, JsValue> {
+            let args = object(Node::List(args(&cx)), self.args)?;
+            let answer = own.apply(&JsValue::UNDEFINED, &Array::from(&args))?;
+            // What a function answers that nothing is asked of is left.
+            let answer = if self.answer == "n" {
+                Node::Nothing
+            } else {
+                node(&answer, self.answer, self.name)?
+            };
+            made(&answer, self.name, &cx)
+        };
+        run().unwrap_or_else(|thrown| {
+            HOSTS.with(|hosts| {
+                if let Some(Some((_, slot))) = hosts.borrow_mut().get_mut(self.at) {
+                    *slot = Some(thrown);
+                }
+            });
+            T::default()
+        })
+    }
+
+    /// Throws what it threw, once the call is over.
+    pub fn done(self) -> Result<(), JsValue> {
+        let own = HOSTS.with(|hosts| hosts.borrow_mut().get_mut(self.at)?.take());
+        own.and_then(|(_, thrown)| thrown).map_or(Ok(()), Err)
+    }
+}
+
+impl Drop for Host {
+    /// Leaves its place, and with it every one at the end nobody has.
+    fn drop(&mut self) {
+        HOSTS.with(|hosts| {
+            let mut hosts = hosts.borrow_mut();
+            if let Some(own) = hosts.get_mut(self.at) {
+                *own = None;
+            }
+            while matches!(hosts.last(), Some(None)) {
+                hosts.pop();
+            }
+        });
+    }
 }
 
 /// The live object a class holds, for a call that reads it.
@@ -126,6 +232,17 @@ pub fn node(value: &JsValue, letters: &str, name: &str) -> Result<Node, JsValue>
 /// The nodes of the argument `name` as the type the facade takes.
 pub fn made<'a, T: Make<'a>>(node: &'a Node, name: &str, cx: &'a Cx) -> Result<T, JsValue> {
     T::make(node, cx).map_err(|mistake| wrong(&mistake.inside(name)))
+}
+
+/// The share of a live object that the argument `name` is, where the facade
+/// takes one that may be left out.
+#[allow(dead_code)] // Where there is one.
+pub fn share<T: Any + Clone>(node: &Node, name: &str) -> Result<Option<T>, JsValue> {
+    match node {
+        Node::Nothing => Ok(None),
+        Node::Object(own) => own.cloned().map(Some).ok_or_else(no_class),
+        other => Err(wrong(&Mistake::of(other, "an object").inside(name))),
+    }
 }
 
 /// `value`, which `letters` say what it is, as JavaScript's own.

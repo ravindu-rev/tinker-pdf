@@ -101,3 +101,33 @@ if (streamed.pageText(0) !== new pdf.PdfDocument(data).pageText(0)) {
   throw new Error('a document over a fed source reads as its bytes do');
 }
 if (!(counting.bytesRead() > 0)) throw new Error('a source that counts says what was read');
+
+// A function handed to a call is called where the engine calls it, and what it
+// throws comes out of the call, which calls it no more.
+const paged = new pdf.PdfDocument(data);
+const kept = [];
+paged.walkPages(
+  [2, 0, 9, 1],
+  { kind: 'threads', value: 2 },
+  (index, page) => BigInt(index * 10 + (page?.index() ?? 5)),
+  (index, answer) => kept.push(`${index}:${answer}`),
+);
+if (kept.join(' ') !== '2:22 0:0 9:95 1:11') {
+  throw new Error(`what the pages answer comes in their order: ${kept.join(' ')}`);
+}
+let calls = 0;
+try {
+  paged.renderPages([0, 1, 2], { scale: 0.1 }, (index) => {
+    calls += 1;
+    throw new RangeError(`not page ${index}`);
+  });
+  throw new Error('what a function throws comes out of the call');
+} catch (thrown) {
+  if (thrown.message !== 'not page 0' || calls !== 1) throw thrown;
+}
+try {
+  paged.walkPages([0], { kind: 'serial' }, () => 'text', () => {});
+  throw new Error('an answer of another kind is refused');
+} catch (refused) {
+  if (!refused.message.startsWith('work')) throw refused;
+}

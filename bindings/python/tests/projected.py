@@ -694,6 +694,317 @@ def document_scripts(shown):
         shown.line(tinker_pdf.show_value(the_one, "#67;"))
 
 
+def graphics_state(shown):
+    the_builder = shown.given_build()
+    the_page = shown.given_begin(the_builder, 200.0, 300.0)
+    shown.line(tinker_pdf.show_value(the_page.set_media_box(0.0, 0.0, 210.0, 310.0), "b"))
+    shown.line(tinker_pdf.show_value(the_page.set_rotation(90), "b"))
+    the_page.set_trim_box(5.0, 5.0, 190.0, 290.0)
+    the_path = tinker_pdf.PdfPath.new().move_to([10.0, 10.0]).line_to([90.0, 10.0]).curve_to([90.0, 50.0], [50.0, 90.0], [10.0, 90.0]).close()
+    shown.line(tinker_pdf.show_value(the_path.is_empty(), "b"))
+    shown.line(tinker_pdf.show_value(the_page.draw(the_path, tinker_pdf.PathStyle.filled(tinker_pdf.Fill.of_color([1.0, 0.0, 0.5]))), "b"))
+    the_shapes = the_path.rectangle(20.0, 20.0, 40.0, 40.0).circle([100.0, 100.0], 30.0).sector([60.0, 200.0], [40.0, 20.0], 0.0, tinker_pdf.QUARTER_ARC)
+    shown.line(tinker_pdf.show_value(the_page.draw(the_shapes.zigzag([10.0, 250.0], [180.0, 250.0], 6.0), tinker_pdf.PathStyle.stroked(tinker_pdf.Stroke.of_width(2.0))), "b"))
+    shown.line(tinker_pdf.show_value(the_page.draw(tinker_pdf.PdfPath.new(), tinker_pdf.PathStyle()), "b"))
+    shown.tries(lambda: the_builder.add_content_text_with(b"\x01\x00\xff", [("t4\u00e9", b"\x05\x00\xff"), ("t7\u00e9", b"\x08\x00\xff")]), "z", "#115;")
+    the_path.arc([1.75, 2.75], [4.75, 5.75], 6.75, 7.75)
+    shown.line("object 155")
+    the_path.curve([9.75, 10.75], [12.75, 13.75], [15.75, 16.75], [18.75, 19.75])
+    shown.line("object 155")
+    the_path.ellipse([21.75, 22.75], [24.75, 25.75])
+    shown.line("object 155")
+    the_path.line([27.75, 28.75], [30.75, 31.75])
+    shown.line("object 155")
+    the_path.polygon([[34.75, 35.75], [37.75, 38.75]])
+    shown.line("object 155")
+    the_path.polyline([[41.75, 42.75], [44.75, 45.75]])
+    shown.line("object 155")
+    the_path.quadratic([47.75, 48.75], [50.75, 51.75], [53.75, 54.75])
+    shown.line("object 155")
+    for the_one in ["gray", "rgb", "cmyk"]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#121;"))
+        shown.line(tinker_pdf.show_value(tinker_pdf.DeviceSpace.components(the_one), "u32"))
+    for the_one in ["alpha", "luminosity"]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#149;"))
+    for the_one in [tinker_pdf.StateMask("none"), tinker_pdf.StateMask("group", kind_value="luminosity", form=b"\x02\x00\xff", backdrop=None, transfer=None)]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#184;"))
+    for the_one in [tinker_pdf.TilingPattern(bbox=[1.75, 2.75, 3.75, 4.75], x_step=5.75, y_step=6.75, matrix=[9.75, 10.75, 11.75, 12.75, 13.75, 14.75], tiling_type="constant_spacing", content=b"\x11\x00\xff"), tinker_pdf.TilingPattern(bbox=[18.75, 19.75, 20.75, 21.75], x_step=22.75, y_step=23.75, matrix=None, tiling_type="no_distortion", content=b"\x1b\x00\xff")]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#190;"))
+    for the_one in ["constant_spacing", "no_distortion", "faster_tiling"]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#191;"))
+    for the_one in [tinker_pdf.TransparencyGroup(color_space="gray", isolated=False, knockout=True), tinker_pdf.TransparencyGroup(color_space="rgb", isolated=True, knockout=False)]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#193;"))
+    shown.given_push(the_builder, the_page)
+    shown.line(tinker_pdf.show_value(the_builder.add_content_text_with(b"\x25\x40\x6d\x65\x64\x69\x61\x20\x30\x20\x30\x20\x39\x30\x20\x39\x30\x0a\x25\x40\x70\x61\x67\x65\x0a\x25\x40\x69\x6d\x61\x67\x65\x20\x2f\x50\x68\x6f\x74\x6f\x20\x28\x70\x68\x6f\x74\x6f\x2e\x6a\x70\x67\x29\x0a\x71\x20\x36\x30\x20\x30\x20\x30\x20\x36\x30\x20\x31\x30\x20\x31\x30\x20\x63\x6d\x20\x2f\x50\x68\x6f\x74\x6f\x20\x44\x6f\x20\x51\x0a", [("photo.jpg", shown.file("crates/tinker-pdf/tests/cbz/source/page3.jpg"))]), "z"))
+    shown.fails(lambda: the_builder.add_content_text_with(b"\x25\x40\x70\x61\x67\x65\x0a\x25\x40\x69\x6d\x61\x67\x65\x20\x2f\x50\x68\x6f\x74\x6f\x20\x28\x70\x68\x6f\x74\x6f\x2e\x6a\x70\x67\x29\x0a", []), "#115;")
+    shown.fails(lambda: the_builder.add_content_text_with(b"\x25\x40\x70\x61\x67\x65\x0a\x25\x40\x6e\x6f\x74\x68\x69\x6e\x67\x0a", []), "#115;")
+    shown.line(tinker_pdf.show_value(shown.given_finish(the_builder), "y"))
+
+
+def colour_spaces(shown):
+    the_builder = shown.given_build()
+    the_fade = tinker_pdf.Function("exponential", domain=[0.0, 1.0], c0=[1.0, 0.0, 0.0], c1=[0.0, 0.0, 1.0], n=1.0)
+    the_axial = tinker_pdf.Shading("axial", color_space="rgb", coords=[0.0, 0.0, 100.0, 0.0], function=the_fade, extend=(True, False))
+    shown.line(tinker_pdf.show_value(the_builder.add_shading(b"\x46\x61\x64\x65", the_axial), "b"))
+    shown.line(tinker_pdf.show_value(the_builder.add_shading_pattern(b"\x46\x61\x64\x65\x73", tinker_pdf.ShadingPattern(shading=the_axial, matrix=[1.0, 0.0, 0.0, 1.0, 5.0, 5.0])), "b"))
+    shown.line(tinker_pdf.show_value(the_builder.add_icc_color_space(b"\x53\x72\x67\x62", tinker_pdf.SRGB_PROFILE, 3), "b"))
+    shown.line(tinker_pdf.show_value(the_builder.add_icc_color_space(b"\x4e\x6f\x6e\x65", b"\x70\x6c\x61\x69\x6e\x6c\x79\x20\x6e\x6f\x20\x70\x72\x6f\x66\x69\x6c\x65", 3), "b"))
+    the_lab = tinker_pdf.CieSpace("lab", white=[0.9642, 1.0, 0.8249], black=[0.0, 0.0, 0.0], range=[-100.0, 100.0, -100.0, 100.0])
+    shown.line(tinker_pdf.show_value(the_lab.is_valid(), "b"))
+    shown.line(tinker_pdf.show_value(the_builder.add_cie_color_space(b"\x4c\x61\x62", the_lab), "b"))
+    the_page = shown.given_begin(the_builder, 200.0, 200.0)
+    shown.line(tinker_pdf.show_value(the_page.shading(b"\x46\x61\x64\x65"), "b"))
+    shown.line(tinker_pdf.show_value(the_page.shading(b"\x4e\x6f\x77\x68\x65\x72\x65"), "b"))
+    shown.line(tinker_pdf.show_value(the_page.set_fill_icc(b"\x53\x72\x67\x62", [0.1, 0.2, 0.3]), "b"))
+    shown.line(tinker_pdf.show_value(the_page.set_stroke_icc(b"\x53\x72\x67\x62", [0.1, 0.2]), "b"))
+    shown.line(tinker_pdf.show_value(the_page.set_fill_cie(b"\x4c\x61\x62", [50.0, 10.0, -10.0]), "b"))
+    shown.line(tinker_pdf.show_value(the_page.set_stroke_cie(b"\x4c\x61\x62", [50.0, 10.0, -10.0]), "b"))
+    for the_one in [tinker_pdf.CieSpace("cal_gray", white=[1.75, 2.75, 3.75], black=[5.75, 6.75, 7.75], gamma=8.75), tinker_pdf.CieSpace("cal_rgb", white=[10.75, 11.75, 12.75], black=[14.75, 15.75, 16.75], gamma=[18.75, 19.75, 20.75], matrix=[22.75, 23.75, 24.75, 25.75, 26.75, 27.75, 28.75, 29.75, 30.75]), tinker_pdf.CieSpace("lab", white=[32.75, 33.75, 34.75], black=[36.75, 37.75, 38.75], range=[40.75, 41.75, 42.75, 43.75])]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#111;"))
+        shown.line(tinker_pdf.show_value(the_one.components(), "z"))
+    shown.given_push(the_builder, the_page)
+    shown.line(tinker_pdf.show_value(shown.given_finish(the_builder), "y"))
+
+
+def tints(shown):
+    the_builder = shown.given_build()
+    the_ramp = tinker_pdf.Function("exponential", domain=[0.0, 1.0], c0=[0.0, 0.0, 0.0, 0.0], c1=[0.0, 1.0, 1.0, 0.0], n=1.0)
+    shown.line(tinker_pdf.show_value(the_builder.add_separation_color_space(b"\x52\x65\x64", b"\x57\x61\x72\x6d\x20\x52\x65\x64", "cmyk", the_ramp), "b"))
+    the_both = tinker_pdf.Function("calculator", domain=[[0.0, 1.0], [0.0, 1.0]], range=[[0.0, 1.0], [0.0, 1.0], [0.0, 1.0], [0.0, 1.0]], program=[tinker_pdf.CalculatorOp("number", value=0.0), tinker_pdf.CalculatorOp("number", value=0.0)])
+    shown.line(tinker_pdf.show_value(the_builder.add_device_n_color_space_with(b"\x54\x77\x6f", [b"\x57\x61\x72\x6d\x20\x52\x65\x64", b"\x47\x6f\x6c\x64"], "cmyk", the_both, [b"\x52\x65\x64"]), "b"))
+    shown.line(tinker_pdf.show_value(the_builder.add_device_n_color_space_with(b"\x42\x61\x64", [b"\x57\x61\x72\x6d\x20\x52\x65\x64", b"\x47\x6f\x6c\x64"], "rgb", the_ramp, []), "b"))
+    the_page = shown.given_begin(the_builder, 200.0, 200.0)
+    shown.line(tinker_pdf.show_value(the_page.set_fill_tint(b"\x52\x65\x64", [0.5]), "b"))
+    shown.line(tinker_pdf.show_value(the_page.set_stroke_tint(b"\x54\x77\x6f", [0.5, 0.25]), "b"))
+    shown.line(tinker_pdf.show_value(the_page.set_fill_tint(b"\x54\x77\x6f", [0.5]), "b"))
+    shown.given_push(the_builder, the_page)
+    shown.line(tinker_pdf.show_value(shown.given_finish(the_builder), "y"))
+
+
+def compressed_images(shown):
+    the_photo = tinker_pdf.PictureFile.read_owned(shown.file("crates/tinker-pdf/tests/cbz/source/page3.jpg"))
+    shown.line(tinker_pdf.show_value(the_photo.format(), "#160;"))
+    the_picture = the_photo.picture(0)
+    shown.line(tinker_pdf.show_value(the_picture.image(), "#134;"))
+    shown.fails(lambda: the_photo.picture(1), "#158;")
+    shown.fails(lambda: tinker_pdf.PictureFile.read_owned(b"\x70\x6c\x61\x69\x6e\x6c\x79\x20\x6e\x6f\x20\x70\x69\x63\x74\x75\x72\x65"), "#158;")
+    the_strips = tinker_pdf.PictureFile.read_owned(shown.file("testdata/formats/picture.png"))
+    shown.line(tinker_pdf.show_value(the_strips.within(10).pictures(), "z"))
+    shown.line(tinker_pdf.show_value(the_strips.format(), "#160;"))
+    shown.tries(lambda: the_strips.picture(1), "#157;", "#158;")
+    shown.line(tinker_pdf.show_value(the_strips.pictures(), "z"))
+    the_strips.within(2)
+    shown.line("object 159")
+    shown.line(tinker_pdf.show_value(tinker_pdf.picture_shown(shown.file("crates/tinker-pdf/tests/cbz/source/page3.jpg")), "#161;"))
+    the_builder = shown.given_build()
+    shown.line(tinker_pdf.show_value(the_builder.add_image_pages(the_photo, tinker_pdf.ImagePages()), "z"))
+    shown.fails(lambda: the_builder.add_image_pages(the_photo, tinker_pdf.ImagePages(dpi=0.0)), "#138;")
+    shown.line(tinker_pdf.show_value(the_builder.image_matrix(b"\x01\x00\xff", 1.75, 2.75, 3.75, 4.75), "[r"))
+    shown.line(tinker_pdf.show_value(the_builder.orient_image(b"\x06\x00\xff", "top_right"), "b"))
+    shown.line(tinker_pdf.show_value(the_picture.passed_through(), "b"))
+    shown.line(tinker_pdf.show_value(the_picture.shown(), "#161;"))
+    shown.line(tinker_pdf.show_value(the_picture.size(), "(u32u32)"))
+    for the_one in [tinker_pdf.ImageColorSpace("device_gray"), tinker_pdf.ImageColorSpace("device_rgb"), tinker_pdf.ImageColorSpace("device_cmyk"), tinker_pdf.ImageColorSpace("icc", resource=b"\x01\x00\xff", components=2), tinker_pdf.ImageColorSpace("tint", resource=b"\x03\x00\xff", components=4), tinker_pdf.ImageColorSpace("cie", resource=b"\x05\x00\xff", components=6), tinker_pdf.ImageColorSpace("lab"), tinker_pdf.ImageColorSpace("indexed", base="rgb", lookup=b"\x08\x00\xff")]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#133;"))
+        shown.line(tinker_pdf.show_value(the_one.components_value(), "u32"))
+    for the_one in ["top_left", "top_right", "bottom_right", "bottom_left", "left_top", "right_top", "right_bottom", "left_bottom"]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#136;"))
+        shown.line(tinker_pdf.show_value(tinker_pdf.ImageOrientation.matrix(the_one), "[r"))
+        shown.line(tinker_pdf.show_value(tinker_pdf.ImageOrientation.sample_at(the_one, (3, 4), (6, 7)), "(u32u32)"))
+        shown.line(tinker_pdf.show_value(tinker_pdf.ImageOrientation.shown(the_one, (9, 10)), "(u32u32)"))
+        shown.line(tinker_pdf.show_value(tinker_pdf.ImageOrientation.shown_size(the_one, (11.75, 12.75)), "(rr)"))
+        shown.line(tinker_pdf.show_value(tinker_pdf.ImageOrientation.swaps_sides(the_one), "b"))
+        shown.line(tinker_pdf.show_value(tinker_pdf.ImageOrientation.tag(the_one), "u16"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.ImageOrientation.from_tag(1), "?#136;"))
+    for the_one in [tinker_pdf.ImageResolution(x=(2, 3), y=(5, 6), per="inch"), tinker_pdf.ImageResolution(x=(9, 10), y=(12, 13), per="centimetre")]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#140;"))
+        shown.line(tinker_pdf.show_value(the_one.dpi(), "?(rr)"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.ImageResolution.per_inch(14.75, 15.75), "?#140;"))
+    for the_one in ["jpeg", "jpeg2000", "jbig2", "png", "tiff", "jpeg_xr", "gif", "web_p", "bmp"]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#160;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.PictureFormat.of(b"\x01\x00\xff"), "?#160;"))
+    shown.line(tinker_pdf.show_value(shown.given_finish(the_builder), "y"))
+
+
+def render_options(shown):
+    the_doc = shown.given_open(shown.file("testdata/annotations.pdf"))
+    the_page = the_doc.page(0)
+    the_options = tinker_pdf.RenderOptions(scale=0.5, annotations=False)
+    shown.line(tinker_pdf.show_value(the_page.render(the_options).to_png(), "?y"))
+    shown.line(tinker_pdf.show_value(the_page.pixel_size(the_options), "(u32u32)"))
+    shown.line(tinker_pdf.show_value(the_page.render_bilevel(the_options, "ordered_dither"), "#100;"))
+    the_stop = tinker_pdf.CancelToken.new()
+    the_stop.cancel()
+    shown.line(tinker_pdf.show_value(the_stop.is_cancelled(), "b"))
+    shown.line(tinker_pdf.show_value(the_page.render(tinker_pdf.RenderOptions(cancel=the_stop)).warnings(), "[#173;"))
+    the_proof = tinker_pdf.SoftProof.new(tinker_pdf.SRGB_PROFILE, "paper")
+    shown.line(tinker_pdf.show_value(the_page.render(tinker_pdf.RenderOptions(scale=0.25, proof=the_proof)).to_png(), "?y"))
+    the_destination = tinker_pdf.IccDestination.new(tinker_pdf.SRGB_PROFILE)
+    shown.line(tinker_pdf.show_value(the_page.render(tinker_pdf.RenderOptions(scale=0.25, destination=the_destination)).space(), "#102;"))
+    shown.fails(lambda: tinker_pdf.SoftProof.new(b"\x70\x6c\x61\x69\x6e\x6c\x79\x20\x6e\x6f\x20\x70\x72\x6f\x66\x69\x6c\x65", "relative"), "#170;")
+    shown.fails(lambda: tinker_pdf.IccDestination.new(b"\x70\x6c\x61\x69\x6e\x6c\x79\x20\x6e\x6f\x20\x70\x72\x6f\x66\x69\x6c\x65"), "#119;")
+    the_small = the_doc.with_cache_limits(tinker_pdf.CacheLimits.new(1000))
+    shown.line(tinker_pdf.show_value(the_small.cache_limits(), "?#105;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.RenderOptions.at_dpi(144.0).scale, "r"))
+    the_spots = tinker_pdf.Spots.new(2)
+    shown.line(tinker_pdf.show_value(the_spots.count(), "z"))
+    shown.fails(lambda: tinker_pdf.Spots.new(1000), "#192;")
+    shown.line(tinker_pdf.show_value(the_destination.channels(), "z"))
+    shown.line(tinker_pdf.show_value(the_destination.data_space(), "y"))
+    shown.line(tinker_pdf.show_value(the_destination.profile(), "y"))
+    shown.line(tinker_pdf.show_value(the_proof.channels(), "z"))
+    shown.line(tinker_pdf.show_value(the_proof.display(), "#169;"))
+    for the_one in [tinker_pdf.Bilevel(width=1, height=2, stride=3, data=b"\x04\x00\xff", warnings=[tinker_pdf.RenderWarning("approximated_group_blend"), tinker_pdf.RenderWarning("unsupported_image", codec="t8\u00e9")], stats=tinker_pdf.Stats(glyphs_shown=11, outlines_filled=12, glyph_masks_rasterised=13, glyph_mask_hits=14, font_dictionaries_resolved=15, images_decoded=16, font_program_hits=17, font_program_misses=18, image_hits=19, image_misses=20, icc_transform_hits=21, icc_transform_misses=22, glyph_outline_hits=23, glyph_outline_misses=24, form_scope_hits=25, form_scope_misses=26, forms_interpreted=27, forms_replayed=28, cache_hits=29, cache_misses=30, cache_evictions=31, cache_bytes_held=32, page_walks=33, page_nodes_visited=34, page_entries_copied=35, keys_looked_up=36, color_spaces_parsed=37, functions_read=38, graphics_states_read=39, pages_interpreted=40, streams_decoded=41, most_decodes_of_one_stream=42, most_decoded_stream=None, bytes_decoded=44, png_image_scratch=45, png_peak=46, tokens_lexed=47, xref_entries_read=48, objects_parsed=49, bytes_scanned=50, content_tokens_read=51, operators_run=52, shading_functions_evaluated=53, image_colours_converted=54, tiling_cells_rasterised=55, text_forms_built=56, word_boundaries_computed=57, search_steps=58, pattern_states_entered=59, stream_seal_passes=60, index_words=61, index_postings=62, index_term_steps=63, fuzzy_prefixes=64, hinting_steps=65, faces_analysed=66, jpeg_held=67, jpeg_samples_transformed=68, jpx_levels_synthesised=69, jpx_code_blocks_decoded=70, jpx_levels_discarded=71, pool_items_on_workers=72, pool_items_on_caller=73, group_buffer_pixels=74, group_bound_pixels=75, soft_mask_pixels=76, soft_mask_bound_pixels=77, pixels_rendered=78, drawn_glyphs=79, drawn_fills=80, drawn_strokes=81, drawn_clips=82, drawn_images=83, drawn_shadings=84, drawn_groups=85, drawn_soft_masks=86, hidden_calls=87, decoded_images_drawn=88, decoded_image_samples=89)), tinker_pdf.Bilevel(width=90, height=91, stride=92, data=b"\x5d\x00\xff", warnings=[tinker_pdf.RenderWarning("unsupported_image", codec="t96\u00e9"), tinker_pdf.RenderWarning("damaged_image", name="t98\u00e9", reason="t99\u00e9")], stats=None)]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#100;"))
+        shown.line(tinker_pdf.show_value(the_one.to_pbm(), "?y"))
+        shown.line(tinker_pdf.show_value(the_one.to_png(), "?y"))
+    for the_one in [tinker_pdf.Black(text=True, paths=False), tinker_pdf.Black(text=True, paths=False)]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#103;"))
+        shown.line(tinker_pdf.show_value(the_one.forces("paths"), "b"))
+        shown.line(tinker_pdf.show_value(the_one.is_none(), "b"))
+    for the_one in [tinker_pdf.Color(r=1, g=2, b=3, a=4), tinker_pdf.Color(r=5, g=6, b=7, a=8)]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#112;"))
+        shown.line(tinker_pdf.show_value(the_one.luma(), "u8"))
+        shown.line(tinker_pdf.show_value(the_one.luminosity(), "u8"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.Color.rgb(9, 10, 11), "#112;"))
+    for the_one in ["text", "paths", "clips", "images", "shadings"]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#114;"))
+    for the_one in [tinker_pdf.Cull(text=True, paths=False, clips=True, images=False, shadings=True), tinker_pdf.Cull(text=False, paths=True, clips=False, images=True, shadings=False)]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#117;"))
+        shown.line(tinker_pdf.show_value(the_one.drops("paths"), "b"))
+        shown.line(tinker_pdf.show_value(the_one.is_none(), "b"))
+    for the_one in [tinker_pdf.Parallelism("serial"), tinker_pdf.Parallelism("threads", value=1)]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#154;"))
+        shown.line(tinker_pdf.show_value(the_one.workers(2), "z"))
+    for the_one in [tinker_pdf.PixelFormat("gray8"), tinker_pdf.PixelFormat("gray_a8"), tinker_pdf.PixelFormat("rgb8"), tinker_pdf.PixelFormat("rgba8"), tinker_pdf.PixelFormat("cmyk_a8"), tinker_pdf.PixelFormat("lab_a8"), tinker_pdf.PixelFormat("bgr8"), tinker_pdf.PixelFormat("bgra8"), tinker_pdf.PixelFormat("plates", spots=the_spots), tinker_pdf.PixelFormat("gray16"), tinker_pdf.PixelFormat("gray_a16"), tinker_pdf.PixelFormat("rgb16"), tinker_pdf.PixelFormat("rgba16"), tinker_pdf.PixelFormat("cmyk_a16"), tinker_pdf.PixelFormat("lab_a16"), tinker_pdf.PixelFormat("bgr16"), tinker_pdf.PixelFormat("bgra16"), tinker_pdf.PixelFormat("plates16", spots=the_spots)]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#162;"))
+        shown.line(tinker_pdf.show_value(the_one.components(), "z"))
+        shown.line(tinker_pdf.show_value(the_one.has_alpha(), "b"))
+        shown.line(tinker_pdf.show_value(the_one.is_blue_first(), "b"))
+        shown.line(tinker_pdf.show_value(the_one.is_wide(), "b"))
+        shown.line(tinker_pdf.show_value(the_one.narrow(), "#162;"))
+        shown.line(tinker_pdf.show_value(the_one.pixel_bytes(), "z"))
+        shown.line(tinker_pdf.show_value(the_one.sample_bytes(), "z"))
+        shown.line(tinker_pdf.show_value(the_one.wide(), "#162;"))
+    for the_one in [tinker_pdf.PixelRegion(x=1, y=2, width=3, height=4), tinker_pdf.PixelRegion(x=5, y=6, width=7, height=8)]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#163;"))
+        shown.line(tinker_pdf.show_value(the_one.clamped_to(9, 10), "#163;"))
+        shown.line(tinker_pdf.show_value(the_one.is_empty(), "b"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.PixelRegion.new(11, 12, 13, 14), "#163;"))
+    tinker_pdf.Spots.default()
+    shown.line("object 183")
+    shown.line(tinker_pdf.show_value(tinker_pdf.MAX_SPOT_PLATES, "z"))
+
+
+def bitmaps(shown):
+    the_doc = shown.given_open(shown.file("testdata/annotations.pdf"))
+    the_page = the_doc.page(0)
+    the_bitmap = the_page.render(tinker_pdf.RenderOptions(scale=0.25, format=tinker_pdf.PixelFormat("rgb8")))
+    shown.line(tinker_pdf.show_value(the_bitmap.colour_count(100), "?z"))
+    shown.line(tinker_pdf.show_value(the_bitmap.greyness(tinker_pdf.GreyThresholds()), "?#128;"))
+    the_png = the_bitmap.to_png()
+    if the_png is not None:
+        pass
+        shown.line(tinker_pdf.show_value(the_png, "y"))
+        shown.line(tinker_pdf.show_value(tinker_pdf.Bitmap.from_png(the_png).data_value(), "y"))
+    shown.line(tinker_pdf.show_value(the_bitmap.scaled(20, 30).data_value(), "y"))
+    shown.line(tinker_pdf.show_value(the_bitmap.subsampled(2, 3).data_value(), "y"))
+    shown.line(tinker_pdf.show_value(the_bitmap.converted(tinker_pdf.PixelFormat("gray8"), False).data_value(), "y"))
+    the_bitmap.invert()
+    shown.line(tinker_pdf.show_value(the_bitmap.data_value(), "y"))
+    the_bitmap.tint(tinker_pdf.Color.rgb(20, 0, 0), tinker_pdf.Color.rgb(250, 240, 200))
+    shown.line(tinker_pdf.show_value(the_bitmap.data_value(), "y"))
+    shown.fails(lambda: tinker_pdf.Bitmap.from_png(b"\x70\x6c\x61\x69\x6e\x6c\x79\x20\x6e\x6f\x6e\x65"), "#168;")
+    shown.line(tinker_pdf.show_value(the_page.analysis(tinker_pdf.RenderOptions(scale=0.25)), "#153;"))
+    shown.line(tinker_pdf.show_value(the_page.greyness(tinker_pdf.RenderOptions(scale=0.25), tinker_pdf.GreyThresholds()), "?#128;"))
+    shown.line(tinker_pdf.show_value(the_bitmap.width_value(), "u32"))
+    shown.line(tinker_pdf.show_value(the_bitmap.height_value(), "u32"))
+    shown.line(tinker_pdf.show_value(the_bitmap.format(), "#162;"))
+    shown.line(tinker_pdf.show_value(the_bitmap.stride_value(), "z"))
+    shown.line(tinker_pdf.show_value(the_bitmap.warnings(), "[#173;"))
+    shown.line(tinker_pdf.show_value(the_bitmap.premultiplied(), "b"))
+    shown.line(tinker_pdf.show_value(the_bitmap.stats(), "?#185;"))
+    shown.line(tinker_pdf.show_value(the_bitmap.space(), "#102;"))
+    shown.line(tinker_pdf.show_value(the_bitmap.components_value(), "z"))
+    shown.line(tinker_pdf.show_value(the_bitmap.gamma(0.75), "n"))
+    shown.line(tinker_pdf.show_value(the_bitmap.grayscale(), "n"))
+    shown.line(tinker_pdf.show_value(the_bitmap.invert_luminance(), "n"))
+    shown.line(tinker_pdf.show_value(the_bitmap.is_monochrome(), "?b"))
+    shown.line(tinker_pdf.show_value(the_bitmap.is_unicolour(), "?b"))
+    shown.line(tinker_pdf.show_value(the_bitmap.to_netpbm(tinker_pdf.NetpbmKind("pgm")), "?y"))
+    for the_one in [tinker_pdf.ChunkType(value=b"\x01\x00\xff\x07"), tinker_pdf.ChunkType(value=b"\x02\x00\xff\x07")]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#110;"))
+        shown.line(tinker_pdf.show_value(the_one.is_critical(), "b"))
+    for the_one in [tinker_pdf.Overprint(fills=True, strokes=False, nonzero_mode=True), tinker_pdf.Overprint(fills=False, strokes=True, nonzero_mode=False)]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#152;"))
+        shown.line(tinker_pdf.show_value(the_one.used(), "b"))
+
+
+def separations(shown):
+    the_doc = shown.given_open(shown.file("testdata/annotations.pdf"))
+    the_page = the_doc.page(0)
+    shown.line(tinker_pdf.show_value(the_page.spot_colorants(), "[#182;"))
+    shown.line(tinker_pdf.show_value(the_page.separations(tinker_pdf.SeparationOptions(render=tinker_pdf.RenderOptions(scale=0.25), plates=[(b"\x4d\x61\x67\x65\x6e\x74\x61", "composite")])), "#176;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.MAX_PLATE_BYTES, "u64"))
+
+
+def page_walks(shown):
+    the_doc = shown.given_open(shown.file("testdata/simple-text.pdf"))
+    the_doc.render_pages([0, 2, 9], tinker_pdf.RenderOptions(scale=0.1), lambda p0, p1: (shown.line(tinker_pdf.show_value(p0, "u32")), shown.line(tinker_pdf.show_value(p1, "?#101;")), None)[-1])
+    the_doc.walk_pages([1, 0, 7], tinker_pdf.Parallelism("serial"), lambda p0, p1: (shown.line(tinker_pdf.show_value(p0, "u32")), shown.line(tinker_pdf.show_value(p1, "?#34;")), 7)[-1], lambda p0, p1: (shown.line(tinker_pdf.show_value(p0, "u32")), shown.line(tinker_pdf.show_value(p1, "u64")), None)[-1])
+
+
+def counted(shown):
+    the_doc = shown.given_open(shown.file("testdata/form-fields.pdf"))
+    shown.line(tinker_pdf.show_value(the_doc.page_count_counted(), "(u32#185;)"))
+    the_paged = the_doc.page_counted(0)
+    shown.line(tinker_pdf.show_value(the_paged[1], "#185;"))
+    shown.line(tinker_pdf.show_value(the_paged[0].render(tinker_pdf.RenderOptions(scale=0.25, stats=True)).stats(), "?#185;"))
+    the_png = the_doc.page(0).render(tinker_pdf.RenderOptions(scale=0.25)).to_png_counted()
+    shown.line(tinker_pdf.show_value(the_png[0], "?y"))
+    shown.line(tinker_pdf.show_value(the_png[1].work(), "u64"))
+    the_work = tinker_pdf.Work.new()
+    the_cos = tinker_pdf.CosDocument.open_counted(shown.file("testdata/form-fields.pdf"), the_work)
+    shown.line(tinker_pdf.show_value(the_cos.get_counted(tinker_pdf.ObjRef(num=1, gen=0), the_work), "#75;"))
+    shown.line(tinker_pdf.show_value(the_work.stats(), "#185;"))
+    the_again = tinker_pdf.CosDocument.reopen_counted(the_cos, b"", the_work)
+    shown.line(tinker_pdf.show_value(the_again.full_open, "?#73;"))
+    the_editor = shown.given_edit(the_doc)
+    the_editor.count_work()
+    shown.line(tinker_pdf.show_value(the_editor.save_counted(tinker_pdf.WriteOptions(), the_work), "y"))
+    the_own = the_editor.work()
+    if the_own is not None:
+        pass
+        shown.line(tinker_pdf.show_value(the_own.stats(), "#185;"))
+    shown.line(tinker_pdf.show_value(the_editor.view_counted(the_work).revisions(), "[#83;"))
+    shown.line(tinker_pdf.show_value(the_editor.stream_bytes_counted(tinker_pdf.ObjRef(num=4, gen=0), None), "?y"))
+    shown.line(tinker_pdf.show_value(the_work.stats(), "#185;"))
+    shown.line(tinker_pdf.show_value(the_work.stats().work(), "u64"))
+    shown.tries(lambda: the_cos.stream_decoded_counted(tinker_pdf.ObjRef(num=2, gen=3), the_work), "y", "#60;")
+    shown.tries(lambda: the_cos.stream_image_input_counted(tinker_pdf.ObjRef(num=5, gen=6), the_work), "y", "#60;")
+
+
 SCRIPTS = {
     "first-values": first_values,
     "warning-kinds": warning_kinds,
@@ -703,4 +1014,13 @@ SCRIPTS = {
     "sources": sources,
     "font-seam": font_seam,
     "document-scripts": document_scripts,
+    "graphics-state": graphics_state,
+    "colour-spaces": colour_spaces,
+    "tints": tints,
+    "compressed-images": compressed_images,
+    "render-options": render_options,
+    "bitmaps": bitmaps,
+    "separations": separations,
+    "page-walks": page_walks,
+    "counted": counted,
 }

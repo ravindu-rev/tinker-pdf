@@ -7,11 +7,20 @@ import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 
 /** A rendered page. */
-public final class Bitmap implements AutoCloseable {
+public final class Bitmap extends BitmapCalls implements AutoCloseable {
     private MemorySegment pointer;
 
     Bitmap(MemorySegment pointer) {
         this.pointer = pointer;
+    }
+
+    static Bitmap own(MemorySegment pointer) {
+        return new Bitmap(pointer);
+    }
+
+    @Override
+    MemorySegment pointer() {
+        return pointer;
     }
 
     public int width() {

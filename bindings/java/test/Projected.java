@@ -15,6 +15,15 @@ final class Projected {
         each.accept("sources", Projected::sources);
         each.accept("font-seam", Projected::fontSeam);
         each.accept("document-scripts", Projected::documentScripts);
+        each.accept("graphics-state", Projected::graphicsState);
+        each.accept("colour-spaces", Projected::colourSpaces);
+        each.accept("tints", Projected::tints);
+        each.accept("compressed-images", Projected::compressedImages);
+        each.accept("render-options", Projected::renderOptions);
+        each.accept("bitmaps", Projected::bitmaps);
+        each.accept("separations", Projected::separations);
+        each.accept("page-walks", Projected::pageWalks);
+        each.accept("counted", Projected::counted);
     }
 
     private static void firstValues(Shown shown) {
@@ -40,7 +49,10 @@ final class Projected {
         shown.line(Shown.bool(odd_.isEmpty()));
         Quad quad_ = new Quad(new Tuple2<>(1.0, 9.5), new Tuple2<>(20.0, 10.0), new Tuple2<>(2.0, 0.1), new Tuple2<>(21.0, 0.001));
         shown.line(quad_.show());
-        shown.line(Shown.parts(Shown.real(quad_.bounds().v0()), Shown.real(quad_.bounds().v1()), Shown.real(quad_.bounds().v2()), Shown.real(quad_.bounds().v3())));
+        {
+            var once = quad_.bounds();
+            shown.line(Shown.parts(Shown.real(once.v0()), Shown.real(once.v1()), Shown.real(once.v2()), Shown.real(once.v3())));
+        }
         shown.line(Shown.real(quad_.ll().v1()));
         shown.line(Shown.bool(quad_.isFinite()));
     }
@@ -116,13 +128,28 @@ final class Projected {
         shown.tries(() -> { doc_.readable(); return "none"; }, e -> Shown.arm(20, ((DocumentError) e)));
         for (Page page_ : doc_.pages()) {
             shown.line(Shown.object(34));
-            shown.line(Shown.parts(Shown.real(page_.artBox().v0()), Shown.real(page_.artBox().v1()), Shown.real(page_.artBox().v2()), Shown.real(page_.artBox().v3())));
-            shown.line(Shown.parts(Shown.real(page_.bleedBox().v0()), Shown.real(page_.bleedBox().v1()), Shown.real(page_.bleedBox().v2()), Shown.real(page_.bleedBox().v3())));
-            shown.line(Shown.parts(Shown.real(page_.cropBox().v0()), Shown.real(page_.cropBox().v1()), Shown.real(page_.cropBox().v2()), Shown.real(page_.cropBox().v3())));
+            {
+                var once = page_.artBox();
+                shown.line(Shown.parts(Shown.real(once.v0()), Shown.real(once.v1()), Shown.real(once.v2()), Shown.real(once.v3())));
+            }
+            {
+                var once = page_.bleedBox();
+                shown.line(Shown.parts(Shown.real(once.v0()), Shown.real(once.v1()), Shown.real(once.v2()), Shown.real(once.v3())));
+            }
+            {
+                var once = page_.cropBox();
+                shown.line(Shown.parts(Shown.real(once.v0()), Shown.real(once.v1()), Shown.real(once.v2()), Shown.real(once.v3())));
+            }
             shown.line(Shown.signed(page_.index()));
-            shown.line(Shown.parts(Shown.real(page_.mediaBox().v0()), Shown.real(page_.mediaBox().v1()), Shown.real(page_.mediaBox().v2()), Shown.real(page_.mediaBox().v3())));
+            {
+                var once = page_.mediaBox();
+                shown.line(Shown.parts(Shown.real(once.v0()), Shown.real(once.v1()), Shown.real(once.v2()), Shown.real(once.v3())));
+            }
             shown.line(Shown.signed(page_.rotation()));
-            shown.line(Shown.parts(Shown.real(page_.trimBox().v0()), Shown.real(page_.trimBox().v1()), Shown.real(page_.trimBox().v2()), Shown.real(page_.trimBox().v3())));
+            {
+                var once = page_.trimBox();
+                shown.line(Shown.parts(Shown.real(once.v0()), Shown.real(once.v1()), Shown.real(once.v2()), Shown.real(once.v3())));
+            }
             shown.line(Shown.real(page_.userUnit()));
         }
         for (Page first_ : Shown.there(doc_.page(0L))) {
@@ -335,7 +362,10 @@ final class Projected {
             shown.line(cos_.resolve(new PdfObject.Dict(catalog_)).show());
         }
         Dict made_ = Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {65}, new PdfObject.Int(1L)), new Tuple2<>(new byte[] {66}, new PdfObject.Name(new byte[] {67}))));
-        shown.line(Shown.parts(Shown.bool(made_.insert(new byte[] {65}, new PdfObject.Array(java.util.List.of(new PdfObject.Null(), new PdfObject.Real(0.5)))).v0()), made_.insert(new byte[] {65}, new PdfObject.Array(java.util.List.of(new PdfObject.Null(), new PdfObject.Real(0.5)))).v1().show()));
+        {
+            var once = made_.insert(new byte[] {65}, new PdfObject.Array(java.util.List.of(new PdfObject.Null(), new PdfObject.Real(0.5))));
+            shown.line(Shown.parts(Shown.bool(once.v0()), once.v1().show()));
+        }
         shown.line(Shown.option(made_.getName(new byte[] {66}), v0 -> Shown.bytes(v0)));
         shown.line(Shown.option(cos_.difference(new PdfObject.Dict(made_), cos_, new PdfObject.Dict(trailer_)), v0 -> v0.show()));
         shown.line(Shown.option(Rect.read_(cos_, Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {82}, new PdfObject.Array(java.util.List.of(new PdfObject.Int(1L), new PdfObject.Int(2L), new PdfObject.Int(30L), new PdfObject.Int(4L)))))), new byte[] {82}), v0 -> v0.show()));
@@ -411,7 +441,10 @@ final class Projected {
             shown.line(Shown.option(one_.getRef(new byte[] {36, 0, -1}), v0 -> v0.show()));
             shown.line(Shown.option(one_.getStream(new byte[] {37, 0, -1}), v0 -> v0.show()));
             shown.line(Shown.option(one_.getString(new byte[] {38, 0, -1}), v0 -> v0.show()));
-            shown.line(Shown.parts(Shown.bool(one_.insert(new byte[] {39, 0, -1}, new PdfObject.Bool(true)).v0()), one_.insert(new byte[] {39, 0, -1}, new PdfObject.Bool(true)).v1().show()));
+            {
+                var once = one_.insert(new byte[] {39, 0, -1}, new PdfObject.Bool(true));
+                shown.line(Shown.parts(Shown.bool(once.v0()), once.v1().show()));
+            }
             shown.line(Shown.bool(one_.isEmpty()));
             shown.line(Shown.list(one_.iter(), v0 -> Shown.parts(Shown.bytes(v0.v0()), v0.v1().show())));
             shown.line(Shown.unsigned(one_.len()));
@@ -425,7 +458,10 @@ final class Projected {
         shown.line(PdfString.literal(new byte[] {6, 0, -1}).show());
         for (StreamObj one_ : java.util.List.of(new StreamObj(Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {4, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {7, 0, -1}, new PdfObject.Null()))), 9L, 11L), new StreamObj(Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {15, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {18, 0, -1}, new PdfObject.Null()))), 20L, null))) {
             shown.line(one_.show());
-            shown.line(Shown.parts(Shown.unsigned(one_.dataRange().v0()), Shown.unsigned(one_.dataRange().v1())));
+            {
+                var once = one_.dataRange();
+                shown.line(Shown.parts(Shown.unsigned(once.v0()), Shown.unsigned(once.v1())));
+            }
         }
         for (XrefEntry one_ : java.util.List.of(new XrefEntry.Free(1L, 2), new XrefEntry.Offset(3L, 4), new XrefEntry.InStream(5L, 6L))) {
             shown.line(one_.show());
@@ -574,7 +610,10 @@ final class Projected {
         shown.line(Shown.bool(doc_.mainTableFetched()));
         shown.line(Shown.bool(doc_.wholeFileFetched()));
         for (Page page_ : doc_.pages()) {
-            shown.line(Shown.parts(Shown.real(page_.mediaBox().v0()), Shown.real(page_.mediaBox().v1()), Shown.real(page_.mediaBox().v2()), Shown.real(page_.mediaBox().v3())));
+            {
+                var once = page_.mediaBox();
+                shown.line(Shown.parts(Shown.real(once.v0()), Shown.real(once.v1()), Shown.real(once.v2()), Shown.real(once.v3())));
+            }
         }
         shown.line(Shown.unsigned(counting_.reads()));
         shown.line(Shown.list(counting_.ranges(), v0 -> Shown.parts(Shown.unsigned(v0.v0()), Shown.unsigned(v0.v1()))));
@@ -705,5 +744,335 @@ final class Projected {
         for (DocumentScript one_ : java.util.List.of(new DocumentScript("t1\u00e9", new Script.Source("t3\u00e9")), new DocumentScript("t4\u00e9", new Script.Oversize(6L)))) {
             shown.line(one_.show());
         }
+    }
+
+    private static void graphicsState(Shown shown) {
+        Builder builder_ = Shown.givenBuild();
+        PageBuilder page_ = Shown.givenBegin(builder_, 200.0, 300.0);
+        shown.line(Shown.bool(page_.setMediaBox(0.0, 0.0, 210.0, 310.0)));
+        shown.line(Shown.bool(page_.setRotation(90L)));
+        page_.setTrimBox(5.0, 5.0, 190.0, 290.0);
+        PdfPath path_ = PdfPath.new_().moveTo(java.util.List.of(10.0, 10.0)).lineTo(java.util.List.of(90.0, 10.0)).curveTo(java.util.List.of(90.0, 50.0), java.util.List.of(50.0, 90.0), java.util.List.of(10.0, 90.0)).closeValue();
+        shown.line(Shown.bool(path_.isEmpty()));
+        shown.line(Shown.bool(page_.draw(path_, PathStyle.filled(Fill.ofColor(java.util.List.of(1.0, 0.0, 0.5))))));
+        PdfPath shapes_ = path_.rectangle(20.0, 20.0, 40.0, 40.0).circle(java.util.List.of(100.0, 100.0), 30.0).sector(java.util.List.of(60.0, 200.0), java.util.List.of(40.0, 20.0), 0.0, Facade.QUARTER_ARC);
+        shown.line(Shown.bool(page_.draw(shapes_.zigzag(java.util.List.of(10.0, 250.0), java.util.List.of(180.0, 250.0), 6.0), PathStyle.stroked(Stroke.ofWidth(2.0)))));
+        shown.line(Shown.bool(page_.draw(PdfPath.new_(), PathStyle.defaults())));
+        shown.tries(() -> { var v = builder_.addContentTextWith(new byte[] {1, 0, -1}, java.util.List.of(new Tuple2<>("t4\u00e9", new byte[] {5, 0, -1}), new Tuple2<>("t7\u00e9", new byte[] {8, 0, -1}))); return Shown.unsigned(v); }, e -> ((ContentTextError) e).show());
+        path_.arc(java.util.List.of(1.75, 2.75), java.util.List.of(4.75, 5.75), 6.75, 7.75);
+        shown.line(Shown.object(155));
+        path_.curve(java.util.List.of(9.75, 10.75), java.util.List.of(12.75, 13.75), java.util.List.of(15.75, 16.75), java.util.List.of(18.75, 19.75));
+        shown.line(Shown.object(155));
+        path_.ellipse(java.util.List.of(21.75, 22.75), java.util.List.of(24.75, 25.75));
+        shown.line(Shown.object(155));
+        path_.line(java.util.List.of(27.75, 28.75), java.util.List.of(30.75, 31.75));
+        shown.line(Shown.object(155));
+        path_.polygon(java.util.List.of(java.util.List.of(34.75, 35.75), java.util.List.of(37.75, 38.75)));
+        shown.line(Shown.object(155));
+        path_.polyline(java.util.List.of(java.util.List.of(41.75, 42.75), java.util.List.of(44.75, 45.75)));
+        shown.line(Shown.object(155));
+        path_.quadratic(java.util.List.of(47.75, 48.75), java.util.List.of(50.75, 51.75), java.util.List.of(53.75, 54.75));
+        shown.line(Shown.object(155));
+        for (TinkerPdf.DeviceSpace one_ : java.util.List.of(TinkerPdf.DeviceSpace.GRAY, TinkerPdf.DeviceSpace.RGB, TinkerPdf.DeviceSpace.CMYK)) {
+            shown.line(Shown.arm(121, one_));
+            shown.line(Shown.signed(DeviceSpaceCalls.components(one_)));
+        }
+        for (TinkerPdf.MaskKind one_ : java.util.List.of(TinkerPdf.MaskKind.ALPHA, TinkerPdf.MaskKind.LUMINOSITY)) {
+            shown.line(Shown.arm(149, one_));
+        }
+        for (StateMask one_ : java.util.List.of(new StateMask.None(), new StateMask.Group(TinkerPdf.MaskKind.LUMINOSITY, new byte[] {2, 0, -1}, null, null))) {
+            shown.line(one_.show());
+        }
+        for (TilingPattern one_ : java.util.List.of(new TilingPattern(java.util.List.of(1.75, 2.75, 3.75, 4.75), 5.75, 6.75, java.util.List.of(9.75, 10.75, 11.75, 12.75, 13.75, 14.75), TinkerPdf.TilingType.CONSTANT_SPACING, new byte[] {17, 0, -1}), new TilingPattern(java.util.List.of(18.75, 19.75, 20.75, 21.75), 22.75, 23.75, null, TinkerPdf.TilingType.NO_DISTORTION, new byte[] {27, 0, -1}))) {
+            shown.line(one_.show());
+        }
+        for (TinkerPdf.TilingType one_ : java.util.List.of(TinkerPdf.TilingType.CONSTANT_SPACING, TinkerPdf.TilingType.NO_DISTORTION, TinkerPdf.TilingType.FASTER_TILING)) {
+            shown.line(Shown.arm(191, one_));
+        }
+        for (TransparencyGroup one_ : java.util.List.of(new TransparencyGroup(TinkerPdf.DeviceSpace.GRAY, false, true), new TransparencyGroup(TinkerPdf.DeviceSpace.RGB, true, false))) {
+            shown.line(one_.show());
+        }
+        Shown.givenPush(builder_, page_);
+        shown.line(Shown.unsigned(builder_.addContentTextWith(new byte[] {37, 64, 109, 101, 100, 105, 97, 32, 48, 32, 48, 32, 57, 48, 32, 57, 48, 10, 37, 64, 112, 97, 103, 101, 10, 37, 64, 105, 109, 97, 103, 101, 32, 47, 80, 104, 111, 116, 111, 32, 40, 112, 104, 111, 116, 111, 46, 106, 112, 103, 41, 10, 113, 32, 54, 48, 32, 48, 32, 48, 32, 54, 48, 32, 49, 48, 32, 49, 48, 32, 99, 109, 32, 47, 80, 104, 111, 116, 111, 32, 68, 111, 32, 81, 10}, java.util.List.of(new Tuple2<>("photo.jpg", Shown.file("crates/tinker-pdf/tests/cbz/source/page3.jpg"))))));
+        shown.fails(() -> builder_.addContentTextWith(new byte[] {37, 64, 112, 97, 103, 101, 10, 37, 64, 105, 109, 97, 103, 101, 32, 47, 80, 104, 111, 116, 111, 32, 40, 112, 104, 111, 116, 111, 46, 106, 112, 103, 41, 10}, java.util.List.of()), e -> ((ContentTextError) e).show());
+        shown.fails(() -> builder_.addContentTextWith(new byte[] {37, 64, 112, 97, 103, 101, 10, 37, 64, 110, 111, 116, 104, 105, 110, 103, 10}, java.util.List.of()), e -> ((ContentTextError) e).show());
+        shown.line(Shown.bytes(Shown.givenFinish(builder_)));
+    }
+
+    private static void colourSpaces(Shown shown) {
+        Builder builder_ = Shown.givenBuild();
+        Function fade_ = new Function.Exponential(java.util.List.of(0.0, 1.0), java.util.List.of(1.0, 0.0, 0.0), java.util.List.of(0.0, 0.0, 1.0), 1.0);
+        Shading axial_ = new Shading.Axial(TinkerPdf.DeviceSpace.RGB, java.util.List.of(0.0, 0.0, 100.0, 0.0), fade_, new Tuple2<>(true, false));
+        shown.line(Shown.bool(builder_.addShading(new byte[] {70, 97, 100, 101}, axial_)));
+        shown.line(Shown.bool(builder_.addShadingPattern(new byte[] {70, 97, 100, 101, 115}, new ShadingPattern(axial_, java.util.List.of(1.0, 0.0, 0.0, 1.0, 5.0, 5.0)))));
+        shown.line(Shown.bool(builder_.addIccColorSpace(new byte[] {83, 114, 103, 98}, Facade.SRGB_PROFILE, 3)));
+        shown.line(Shown.bool(builder_.addIccColorSpace(new byte[] {78, 111, 110, 101}, new byte[] {112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 32, 112, 114, 111, 102, 105, 108, 101}, 3)));
+        CieSpace lab_ = new CieSpace.Lab(java.util.List.of(0.9642, 1.0, 0.8249), java.util.List.of(0.0, 0.0, 0.0), java.util.List.of(-100.0, 100.0, -100.0, 100.0));
+        shown.line(Shown.bool(lab_.isValid()));
+        shown.line(Shown.bool(builder_.addCieColorSpace(new byte[] {76, 97, 98}, lab_)));
+        PageBuilder page_ = Shown.givenBegin(builder_, 200.0, 200.0);
+        shown.line(Shown.bool(page_.shading(new byte[] {70, 97, 100, 101})));
+        shown.line(Shown.bool(page_.shading(new byte[] {78, 111, 119, 104, 101, 114, 101})));
+        shown.line(Shown.bool(page_.setFillIcc(new byte[] {83, 114, 103, 98}, java.util.List.of(0.1, 0.2, 0.3))));
+        shown.line(Shown.bool(page_.setStrokeIcc(new byte[] {83, 114, 103, 98}, java.util.List.of(0.1, 0.2))));
+        shown.line(Shown.bool(page_.setFillCie(new byte[] {76, 97, 98}, java.util.List.of(50.0, 10.0, -10.0))));
+        shown.line(Shown.bool(page_.setStrokeCie(new byte[] {76, 97, 98}, java.util.List.of(50.0, 10.0, -10.0))));
+        for (CieSpace one_ : java.util.List.of(new CieSpace.CalGray(java.util.List.of(1.75, 2.75, 3.75), java.util.List.of(5.75, 6.75, 7.75), 8.75), new CieSpace.CalRgb(java.util.List.of(10.75, 11.75, 12.75), java.util.List.of(14.75, 15.75, 16.75), java.util.List.of(18.75, 19.75, 20.75), java.util.List.of(22.75, 23.75, 24.75, 25.75, 26.75, 27.75, 28.75, 29.75, 30.75)), new CieSpace.Lab(java.util.List.of(32.75, 33.75, 34.75), java.util.List.of(36.75, 37.75, 38.75), java.util.List.of(40.75, 41.75, 42.75, 43.75)))) {
+            shown.line(one_.show());
+            shown.line(Shown.unsigned(one_.components()));
+        }
+        Shown.givenPush(builder_, page_);
+        shown.line(Shown.bytes(Shown.givenFinish(builder_)));
+    }
+
+    private static void tints(Shown shown) {
+        Builder builder_ = Shown.givenBuild();
+        Function ramp_ = new Function.Exponential(java.util.List.of(0.0, 1.0), java.util.List.of(0.0, 0.0, 0.0, 0.0), java.util.List.of(0.0, 1.0, 1.0, 0.0), 1.0);
+        shown.line(Shown.bool(builder_.addSeparationColorSpace(new byte[] {82, 101, 100}, new byte[] {87, 97, 114, 109, 32, 82, 101, 100}, TinkerPdf.DeviceSpace.CMYK, ramp_)));
+        Function both_ = new Function.Calculator(java.util.List.of(java.util.List.of(0.0, 1.0), java.util.List.of(0.0, 1.0)), java.util.List.of(java.util.List.of(0.0, 1.0), java.util.List.of(0.0, 1.0), java.util.List.of(0.0, 1.0), java.util.List.of(0.0, 1.0)), java.util.List.of(new CalculatorOp.Number(0.0), new CalculatorOp.Number(0.0)));
+        shown.line(Shown.bool(builder_.addDeviceNColorSpaceWith(new byte[] {84, 119, 111}, java.util.List.of(new byte[] {87, 97, 114, 109, 32, 82, 101, 100}, new byte[] {71, 111, 108, 100}), TinkerPdf.DeviceSpace.CMYK, both_, java.util.List.of(new byte[] {82, 101, 100}))));
+        shown.line(Shown.bool(builder_.addDeviceNColorSpaceWith(new byte[] {66, 97, 100}, java.util.List.of(new byte[] {87, 97, 114, 109, 32, 82, 101, 100}, new byte[] {71, 111, 108, 100}), TinkerPdf.DeviceSpace.RGB, ramp_, java.util.List.of())));
+        PageBuilder page_ = Shown.givenBegin(builder_, 200.0, 200.0);
+        shown.line(Shown.bool(page_.setFillTint(new byte[] {82, 101, 100}, java.util.List.of(0.5))));
+        shown.line(Shown.bool(page_.setStrokeTint(new byte[] {84, 119, 111}, java.util.List.of(0.5, 0.25))));
+        shown.line(Shown.bool(page_.setFillTint(new byte[] {84, 119, 111}, java.util.List.of(0.5))));
+        Shown.givenPush(builder_, page_);
+        shown.line(Shown.bytes(Shown.givenFinish(builder_)));
+    }
+
+    private static void compressedImages(Shown shown) {
+        PictureFile photo_ = PictureFile.readOwned(Shown.file("crates/tinker-pdf/tests/cbz/source/page3.jpg"));
+        shown.line(Shown.arm(160, photo_.format()));
+        Picture picture_ = photo_.picture(0L);
+        shown.line(picture_.image().show());
+        shown.fails(() -> photo_.picture(1L), e -> ((PictureError) e).show());
+        shown.fails(() -> PictureFile.readOwned(new byte[] {112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 32, 112, 105, 99, 116, 117, 114, 101}), e -> ((PictureError) e).show());
+        PictureFile strips_ = PictureFile.readOwned(Shown.file("testdata/formats/picture.png"));
+        shown.line(Shown.unsigned(strips_.within(10L).pictures()));
+        shown.line(Shown.arm(160, strips_.format()));
+        shown.tries(() -> { var v = strips_.picture(1L); return Shown.object(157); }, e -> ((PictureError) e).show());
+        shown.line(Shown.unsigned(strips_.pictures()));
+        strips_.within(2L);
+        shown.line(Shown.object(159));
+        shown.line(Facade.pictureShown(Shown.file("crates/tinker-pdf/tests/cbz/source/page3.jpg")).show());
+        Builder builder_ = Shown.givenBuild();
+        shown.line(Shown.unsigned(builder_.addImagePages(photo_, ImagePages.defaults())));
+        shown.fails(() -> builder_.addImagePages(photo_, ImagePages.defaults().withDpi(0.0)), e -> ((ImagePagesError) e).show());
+        shown.line(Shown.list(builder_.imageMatrix(new byte[] {1, 0, -1}, 1.75, 2.75, 3.75, 4.75), v0 -> Shown.real(v0)));
+        shown.line(Shown.bool(builder_.orientImage(new byte[] {6, 0, -1}, ImageOrientation.TOP_RIGHT)));
+        shown.line(Shown.bool(picture_.passedThrough()));
+        shown.line(picture_.shown().show());
+        {
+            var once = picture_.size();
+            shown.line(Shown.parts(Shown.signed(once.v0()), Shown.signed(once.v1())));
+        }
+        for (ImageColorSpace one_ : java.util.List.of(new ImageColorSpace.DeviceGray(), new ImageColorSpace.DeviceRgb(), new ImageColorSpace.DeviceCmyk(), new ImageColorSpace.Icc(new byte[] {1, 0, -1}, 2), new ImageColorSpace.Tint(new byte[] {3, 0, -1}, 4), new ImageColorSpace.Cie(new byte[] {5, 0, -1}, 6), new ImageColorSpace.Lab(), new ImageColorSpace.Indexed(TinkerPdf.DeviceSpace.RGB, new byte[] {8, 0, -1}))) {
+            shown.line(one_.show());
+            shown.line(Shown.signed(one_.componentsValue()));
+        }
+        for (ImageOrientation one_ : java.util.List.of(ImageOrientation.TOP_LEFT, ImageOrientation.TOP_RIGHT, ImageOrientation.BOTTOM_RIGHT, ImageOrientation.BOTTOM_LEFT, ImageOrientation.LEFT_TOP, ImageOrientation.RIGHT_TOP, ImageOrientation.RIGHT_BOTTOM, ImageOrientation.LEFT_BOTTOM)) {
+            shown.line(Shown.arm(136, one_));
+            shown.line(Shown.list(one_.matrix(), v0 -> Shown.real(v0)));
+            {
+                var once = one_.sampleAt(new Tuple2<>(3L, 4L), new Tuple2<>(6L, 7L));
+                shown.line(Shown.parts(Shown.signed(once.v0()), Shown.signed(once.v1())));
+            }
+            {
+                var once = one_.shown(new Tuple2<>(9L, 10L));
+                shown.line(Shown.parts(Shown.signed(once.v0()), Shown.signed(once.v1())));
+            }
+            {
+                var once = one_.shownSize(new Tuple2<>(11.75, 12.75));
+                shown.line(Shown.parts(Shown.real(once.v0()), Shown.real(once.v1())));
+            }
+            shown.line(Shown.bool(one_.swapsSides()));
+            shown.line(Shown.signed(one_.tag()));
+        }
+        shown.line(Shown.option(ImageOrientation.fromTag(1L), v0 -> Shown.arm(136, v0)));
+        for (ImageResolution one_ : java.util.List.of(new ImageResolution(new Tuple2<>(2L, 3L), new Tuple2<>(5L, 6L), LengthUnit.INCH), new ImageResolution(new Tuple2<>(9L, 10L), new Tuple2<>(12L, 13L), LengthUnit.CENTIMETRE))) {
+            shown.line(one_.show());
+            shown.line(Shown.option(one_.dpi(), v0 -> Shown.parts(Shown.real(v0.v0()), Shown.real(v0.v1()))));
+        }
+        shown.line(Shown.option(ImageResolution.perInch(14.75, 15.75), v0 -> v0.show()));
+        for (PictureFormat one_ : java.util.List.of(PictureFormat.JPEG, PictureFormat.JPEG2000, PictureFormat.JBIG2, PictureFormat.PNG, PictureFormat.TIFF, PictureFormat.JPEG_XR, PictureFormat.GIF, PictureFormat.WEB_P, PictureFormat.BMP)) {
+            shown.line(Shown.arm(160, one_));
+        }
+        shown.line(Shown.option(PictureFormat.of(new byte[] {1, 0, -1}), v0 -> Shown.arm(160, v0)));
+        shown.line(Shown.bytes(Shown.givenFinish(builder_)));
+    }
+
+    private static void renderOptions(Shown shown) {
+        Document doc_ = Shown.givenOpen(Shown.file("testdata/annotations.pdf"));
+        Page page_ = doc_.page(0L);
+        RenderOptions options_ = RenderOptions.defaults().withScale(0.5).withAnnotations(false);
+        shown.line(Shown.option(page_.render(options_).toPng(), v0 -> Shown.bytes(v0)));
+        {
+            var once = page_.pixelSize(options_);
+            shown.line(Shown.parts(Shown.signed(once.v0()), Shown.signed(once.v1())));
+        }
+        shown.line(page_.renderBilevel(options_, Screening.ORDERED_DITHER).show());
+        CancelToken stop_ = CancelToken.new_();
+        stop_.cancel();
+        shown.line(Shown.bool(stop_.isCancelled()));
+        shown.line(Shown.list(page_.render(RenderOptions.defaults().withCancel(stop_)).warnings(), v0 -> v0.show()));
+        SoftProof proof_ = SoftProof.new_(Facade.SRGB_PROFILE, ProofDisplay.PAPER);
+        shown.line(Shown.option(page_.render(RenderOptions.defaults().withScale(0.25).withProof(proof_)).toPng(), v0 -> Shown.bytes(v0)));
+        IccDestination destination_ = IccDestination.new_(Facade.SRGB_PROFILE);
+        shown.line(page_.render(RenderOptions.defaults().withScale(0.25).withDestination(destination_)).space().show());
+        shown.fails(() -> SoftProof.new_(new byte[] {112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 32, 112, 114, 111, 102, 105, 108, 101}, ProofDisplay.RELATIVE), e -> ((ProofError) e).show());
+        shown.fails(() -> IccDestination.new_(new byte[] {112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 32, 112, 114, 111, 102, 105, 108, 101}), e -> ((DestinationError) e).show());
+        Document small_ = doc_.withCacheLimits(CacheLimits.new_(1000L));
+        shown.line(Shown.option(small_.cacheLimits(), v0 -> v0.show()));
+        shown.line(Shown.real(RenderOptions.atDpi(144.0).scale()));
+        Spots spots_ = Spots.new_(2L);
+        shown.line(Shown.unsigned(spots_.count()));
+        shown.fails(() -> Spots.new_(1000L), e -> ((TooManySpots) e).show());
+        shown.line(Shown.unsigned(destination_.channels()));
+        shown.line(Shown.bytes(destination_.dataSpace()));
+        shown.line(Shown.bytes(destination_.profile()));
+        shown.line(Shown.unsigned(proof_.channels()));
+        shown.line(Shown.arm(169, proof_.display()));
+        for (Bilevel one_ : java.util.List.of(new Bilevel(1L, 2L, 3L, new byte[] {4, 0, -1}, java.util.List.of(new RenderWarning.ApproximatedGroupBlend(), new RenderWarning.UnsupportedImage("t8\u00e9")), new Stats(11L, 12L, 13L, 14L, 15L, 16L, 17L, 18L, 19L, 20L, 21L, 22L, 23L, 24L, 25L, 26L, 27L, 28L, 29L, 30L, 31L, 32L, 33L, 34L, 35L, 36L, 37L, 38L, 39L, 40L, 41L, 42L, null, 44L, 45L, 46L, 47L, 48L, 49L, 50L, 51L, 52L, 53L, 54L, 55L, 56L, 57L, 58L, 59L, 60L, 61L, 62L, 63L, 64L, 65L, 66L, 67L, 68L, 69L, 70L, 71L, 72L, 73L, 74L, 75L, 76L, 77L, 78L, 79L, 80L, 81L, 82L, 83L, 84L, 85L, 86L, 87L, 88L, 89L)), new Bilevel(90L, 91L, 92L, new byte[] {93, 0, -1}, java.util.List.of(new RenderWarning.UnsupportedImage("t96\u00e9"), new RenderWarning.DamagedImage("t98\u00e9", "t99\u00e9")), null))) {
+            shown.line(one_.show());
+            shown.line(Shown.option(one_.toPbm(), v0 -> Shown.bytes(v0)));
+            shown.line(Shown.option(one_.toPng(), v0 -> Shown.bytes(v0)));
+        }
+        for (Black one_ : java.util.List.of(new Black(true, false), new Black(true, false))) {
+            shown.line(one_.show());
+            shown.line(Shown.bool(one_.forces(ContentClass.PATHS)));
+            shown.line(Shown.bool(one_.isNone()));
+        }
+        for (Color one_ : java.util.List.of(new Color(1, 2, 3, 4), new Color(5, 6, 7, 8))) {
+            shown.line(one_.show());
+            shown.line(Shown.signed(one_.luma()));
+            shown.line(Shown.signed(one_.luminosity()));
+        }
+        shown.line(Color.rgb(9, 10, 11).show());
+        for (ContentClass one_ : java.util.List.of(ContentClass.TEXT, ContentClass.PATHS, ContentClass.CLIPS, ContentClass.IMAGES, ContentClass.SHADINGS)) {
+            shown.line(Shown.arm(114, one_));
+        }
+        for (Cull one_ : java.util.List.of(new Cull(true, false, true, false, true), new Cull(false, true, false, true, false))) {
+            shown.line(one_.show());
+            shown.line(Shown.bool(one_.drops(ContentClass.PATHS)));
+            shown.line(Shown.bool(one_.isNone()));
+        }
+        for (Parallelism one_ : java.util.List.of(new Parallelism.Serial(), new Parallelism.Threads(1L))) {
+            shown.line(one_.show());
+            shown.line(Shown.unsigned(one_.workers(2L)));
+        }
+        for (PixelFormat one_ : java.util.List.of(new PixelFormat.Gray8(), new PixelFormat.GrayA8(), new PixelFormat.Rgb8(), new PixelFormat.Rgba8(), new PixelFormat.CmykA8(), new PixelFormat.LabA8(), new PixelFormat.Bgr8(), new PixelFormat.Bgra8(), new PixelFormat.Plates(spots_), new PixelFormat.Gray16(), new PixelFormat.GrayA16(), new PixelFormat.Rgb16(), new PixelFormat.Rgba16(), new PixelFormat.CmykA16(), new PixelFormat.LabA16(), new PixelFormat.Bgr16(), new PixelFormat.Bgra16(), new PixelFormat.Plates16(spots_))) {
+            shown.line(one_.show());
+            shown.line(Shown.unsigned(one_.components()));
+            shown.line(Shown.bool(one_.hasAlpha()));
+            shown.line(Shown.bool(one_.isBlueFirst()));
+            shown.line(Shown.bool(one_.isWide()));
+            shown.line(one_.narrow().show());
+            shown.line(Shown.unsigned(one_.pixelBytes()));
+            shown.line(Shown.unsigned(one_.sampleBytes()));
+            shown.line(one_.wide().show());
+        }
+        for (PixelRegion one_ : java.util.List.of(new PixelRegion(1L, 2L, 3L, 4L), new PixelRegion(5L, 6L, 7L, 8L))) {
+            shown.line(one_.show());
+            shown.line(one_.clampedTo(9L, 10L).show());
+            shown.line(Shown.bool(one_.isEmpty()));
+        }
+        shown.line(PixelRegion.new_(11L, 12L, 13L, 14L).show());
+        Spots.default_();
+        shown.line(Shown.object(183));
+        shown.line(Shown.unsigned(Facade.MAX_SPOT_PLATES));
+    }
+
+    private static void bitmaps(Shown shown) {
+        Document doc_ = Shown.givenOpen(Shown.file("testdata/annotations.pdf"));
+        Page page_ = doc_.page(0L);
+        Bitmap bitmap_ = page_.render(RenderOptions.defaults().withScale(0.25).withFormat(new PixelFormat.Rgb8()));
+        shown.line(Shown.option(bitmap_.colourCount(100L), v0 -> Shown.unsigned(v0)));
+        shown.line(Shown.option(bitmap_.greyness(GreyThresholds.defaults()), v0 -> v0.show()));
+        for (byte[] png_ : Shown.there(bitmap_.toPng())) {
+            shown.line(Shown.bytes(png_));
+            shown.line(Shown.bytes(Bitmap.fromPng(png_).data()));
+        }
+        shown.line(Shown.bytes(bitmap_.scaled(20L, 30L).data()));
+        shown.line(Shown.bytes(bitmap_.subsampled(2L, 3L).data()));
+        shown.line(Shown.bytes(bitmap_.converted(new PixelFormat.Gray8(), false).data()));
+        bitmap_.invert();
+        shown.line(Shown.bytes(bitmap_.data()));
+        bitmap_.tint(Color.rgb(20, 0, 0), Color.rgb(250, 240, 200));
+        shown.line(Shown.bytes(bitmap_.data()));
+        shown.fails(() -> Bitmap.fromPng(new byte[] {112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 110, 101}), e -> ((PngReadError) e).show());
+        shown.line(page_.analysis(RenderOptions.defaults().withScale(0.25)).show());
+        shown.line(Shown.option(page_.greyness(RenderOptions.defaults().withScale(0.25), GreyThresholds.defaults()), v0 -> v0.show()));
+        shown.line(Shown.signed(bitmap_.widthValue()));
+        shown.line(Shown.signed(bitmap_.heightValue()));
+        shown.line(bitmap_.format().show());
+        shown.line(Shown.unsigned(bitmap_.strideValue()));
+        shown.line(Shown.list(bitmap_.warnings(), v0 -> v0.show()));
+        shown.line(Shown.bool(bitmap_.premultiplied()));
+        shown.line(Shown.option(bitmap_.stats(), v0 -> v0.show()));
+        shown.line(bitmap_.space().show());
+        shown.line(Shown.unsigned(bitmap_.components()));
+        bitmap_.gamma(0.75);
+        shown.line("none");
+        bitmap_.grayscale();
+        shown.line("none");
+        bitmap_.invertLuminance();
+        shown.line("none");
+        shown.line(Shown.option(bitmap_.isMonochrome(), v0 -> Shown.bool(v0)));
+        shown.line(Shown.option(bitmap_.isUnicolour(), v0 -> Shown.bool(v0)));
+        shown.line(Shown.option(bitmap_.toNetpbm(new NetpbmKind.Pgm()), v0 -> Shown.bytes(v0)));
+        for (ChunkType one_ : java.util.List.of(new ChunkType(new byte[] {1, 0, -1, 7}), new ChunkType(new byte[] {2, 0, -1, 7}))) {
+            shown.line(one_.show());
+            shown.line(Shown.bool(one_.isCritical()));
+        }
+        for (Overprint one_ : java.util.List.of(new Overprint(true, false, true), new Overprint(false, true, false))) {
+            shown.line(one_.show());
+            shown.line(Shown.bool(one_.used()));
+        }
+    }
+
+    private static void separations(Shown shown) {
+        Document doc_ = Shown.givenOpen(Shown.file("testdata/annotations.pdf"));
+        Page page_ = doc_.page(0L);
+        shown.line(Shown.list(page_.spotColorants(), v0 -> v0.show()));
+        shown.line(page_.separations(new SeparationOptions(RenderOptions.defaults().withScale(0.25), java.util.List.of(new Tuple2<>(new byte[] {77, 97, 103, 101, 110, 116, 97}, PlateUse.COMPOSITE)))).show());
+        shown.line(Shown.unsigned(Facade.MAX_PLATE_BYTES));
+    }
+
+    private static void pageWalks(Shown shown) {
+        Document doc_ = Shown.givenOpen(Shown.file("testdata/simple-text.pdf"));
+        doc_.renderPages(java.util.List.of(0L, 2L, 9L), RenderOptions.defaults().withScale(0.1), (p0, p1) -> { shown.line(Shown.signed(p0)); shown.line(Shown.option(p1, v0 -> Shown.object(101))); });
+        doc_.walkPages(java.util.List.of(1L, 0L, 7L), new Parallelism.Serial(), (p0, p1) -> { shown.line(Shown.signed(p0)); shown.line(Shown.option(p1, v0 -> Shown.object(34))); return 7L; }, (p0, p1) -> { shown.line(Shown.signed(p0)); shown.line(Shown.unsigned(p1)); });
+    }
+
+    private static void counted(Shown shown) {
+        Document doc_ = Shown.givenOpen(Shown.file("testdata/form-fields.pdf"));
+        {
+            var once = doc_.pageCountCounted();
+            shown.line(Shown.parts(Shown.signed(once.v0()), once.v1().show()));
+        }
+        Tuple2<Page, Stats> paged_ = doc_.pageCounted(0L);
+        shown.line(paged_.v1().show());
+        shown.line(Shown.option(paged_.v0().render(RenderOptions.defaults().withScale(0.25).withStats(true)).stats(), v0 -> v0.show()));
+        Tuple2<byte[], Stats> png_ = doc_.page(0L).render(RenderOptions.defaults().withScale(0.25)).toPngCounted();
+        shown.line(Shown.option(png_.v0(), v0 -> Shown.bytes(v0)));
+        shown.line(Shown.unsigned(png_.v1().work()));
+        Work work_ = Work.new_();
+        CosDocument cos_ = CosDocument.openCounted(Shown.file("testdata/form-fields.pdf"), work_);
+        shown.line(cos_.getCounted(new ObjRef(1L, 0), work_).show());
+        shown.line(work_.stats().show());
+        Reopened again_ = CosDocument.reopenCounted(cos_, new byte[] {}, work_);
+        shown.line(Shown.option(again_.fullOpen(), v0 -> Shown.arm(73, v0)));
+        Editor editor_ = Shown.givenEdit(doc_);
+        editor_.countWork();
+        shown.line(Shown.bytes(editor_.saveCounted(WriteOptions.defaults(), work_)));
+        for (Work own_ : Shown.there(editor_.work())) {
+            shown.line(own_.stats().show());
+        }
+        shown.line(Shown.list(editor_.viewCounted(work_).revisions(), v0 -> v0.show()));
+        shown.line(Shown.option(editor_.streamBytesCounted(new ObjRef(4L, 0), null), v0 -> Shown.bytes(v0)));
+        shown.line(work_.stats().show());
+        shown.line(Shown.unsigned(work_.stats().work()));
+        shown.tries(() -> { var v = cos_.streamDecodedCounted(new ObjRef(2L, 3), work_); return Shown.bytes(v); }, e -> ((CosError) e).show());
+        shown.tries(() -> { var v = cos_.streamImageInputCounted(new ObjRef(5L, 6), work_); return Shown.bytes(v); }, e -> ((CosError) e).show());
     }
 }

@@ -214,6 +214,51 @@ pub fn answered(
     }
 }
 
+/// What is written for a live object that may be left out: `there` lends it out
+/// of the option, and `lend` is what the call then takes, out of the share
+/// where its type is one more than one part has.
+pub fn lent_option(there: &str, lend: &str) -> String {
+    match there.strip_suffix(".as_ref()") {
+        Some(own) if lend != "{}" => format!("{own}.as_deref()"),
+        _ => lend.replace("{}", there),
+    }
+}
+
+/// The closure a host's function is to the facade: `own`, which each surface
+/// has as a `Host`, asked with what it is called with.
+pub fn closure(own: &str, is: &Is) -> String {
+    let Is::Function(args, _) = is else {
+        return String::new();
+    };
+    let names: Vec<String> = (0..args.len()).map(|at| format!("p{at}")).collect();
+    let each = names.iter().map(|name| format!("Take::take({name}, all)"));
+    let each: Vec<String> = each.collect();
+    format!(
+        "|{}| {own}.ask(|all| vec![{}])",
+        names.join(", "),
+        each.join(", ")
+    )
+}
+
+/// What [`answered`] writes, with each function the call takes, which is
+/// called one of `functions`, asked after it whether all went right.
+pub fn settled(
+    functions: &[String],
+    (mut before, answer): (Vec<String>, String),
+) -> (Vec<String>, String) {
+    if functions.is_empty() {
+        return (before, answer);
+    }
+    let done = functions.iter().map(|own| format!("{own}.done()?;"));
+    if answer == "()" {
+        before.extend(done);
+        return (before, answer);
+    }
+    before.push(format!("let answer = {answer};"));
+    before.extend(done);
+    (before, "answer".to_string())
+}
+
 /// The lines that make what a call takes, `each` a name of the code's own with
 /// the lines that make it: the object the values' names are written with
 /// first, whose table the others are then made by, and after all of them an

@@ -26,6 +26,20 @@ func readError(r *blockReader) any {
 		return readOpenError(r)
 	case 85:
 		return readRevisionError(r)
+	case 115:
+		return readContentTextError(r)
+	case 119:
+		return readDestinationError(r)
+	case 138:
+		return readImagePagesError(r)
+	case 158:
+		return readPictureError(r)
+	case 168:
+		return readPngReadError(r)
+	case 170:
+		return readProofError(r)
+	case 192:
+		return readTooManySpots(r)
 	}
 	return nil
 }

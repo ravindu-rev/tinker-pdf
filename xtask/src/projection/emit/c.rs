@@ -8,7 +8,9 @@ use super::super::plan::{
     snake, Area, Call, Constant, Field, Hold, Is, Plan, Shape, Side, Taken, Type,
 };
 use super::super::read::Receiver;
-use super::{answered, arranged, lend_receiver, made_as, safe, said, Out, GENERATED};
+use super::{
+    answered, arranged, closure, lend_receiver, made_as, safe, said, settled, Out, GENERATED,
+};
 
 /// Where the Rust files are.
 const DIR: &str = "crates/tinker-pdf-ffi/src/projected";
@@ -194,6 +196,9 @@ pub enum Kind {
     Handle(String),
     /// An object the call changes or uses up, by its C type.
     Changed(String),
+    /// A function of the host's, and what it is called with as its own.
+    Function,
+    Context,
     /// Where a number is written.
     OutNumber(&'static str),
     OutSize,
@@ -214,6 +219,11 @@ impl Kind {
             Kind::Bytes => "*const u8".to_string(),
             Kind::Handle(of) => format!("*const {of}"),
             Kind::Changed(of) => format!("*mut {of}"),
+            Kind::Function => {
+                "Option<extern \"C\" fn(ctx: *mut c_void, args: *const TpdfValue) -> *mut TpdfValue>"
+                    .to_string()
+            }
+            Kind::Context => "*mut c_void".to_string(),
             Kind::OutNumber(number) => format!("*mut {number}"),
             Kind::OutSize => "*mut usize".to_string(),
             Kind::OutPointer(of) => format!("*mut *mut {of}"),
@@ -238,6 +248,10 @@ fn taken(name: &str, is: &Is, how: Taken, plan: &Plan) -> Vec<(String, Kind)> {
         is => (is, false),
     };
     let own = safe(name, RESERVED);
+    if how == Taken::Called {
+        let ctx = (format!("{name}_ctx"), Kind::Context);
+        return vec![(own, Kind::Function), ctx];
+    }
     match carried(of, plan) {
         Carried::Plain(number) => {
             let has = (format!("has_{name}"), Kind::Number("c_int"));
@@ -445,7 +459,7 @@ pub fn files(plan: &Plan) -> BTreeMap<String, String> {
         let mut out = Out::new(&format!("//! {GENERATED}"));
         out.line("");
         // One rule writes every number, whatever it is made of.
-        out.line("#![allow(clippy::clone_on_copy, clippy::too_many_arguments, clippy::useless_conversion)]");
+        out.line("#![allow(clippy::clone_on_copy, clippy::too_many_arguments, clippy::useless_asref, clippy::useless_conversion)]");
         out.line("");
         out.line("#[allow(unused_imports)]");
         out.line("use super::prelude::*;");
@@ -492,7 +506,7 @@ pub fn files(plan: &Plan) -> BTreeMap<String, String> {
     root.line("");
     root.line("#[allow(unused_imports)]");
     root.line("mod prelude {");
-    root.line("pub(super) use std::ffi::{c_char, c_int};");
+    root.line("pub(super) use std::ffi::{c_char, c_int, c_void};");
     root.line("pub(super) use tinker_pdf_values::{Cx, Held, Node, Share, Take};");
     root.line("pub(super) use crate::crossing;");
     root.line("pub(super) use crate::{TpdfBuffer, TpdfStatus, TpdfValue};");
@@ -659,6 +673,10 @@ fn argument(
         Is::Option(of) => (&**of, true),
         is => (is, false),
     };
+    if how == Taken::Called {
+        let line = format!("let {own} = crossing::host({own}, {name}_ctx, \"{name}\")?;");
+        return (line, lend.replace("{}", &closure(&own, is)));
+    }
     let lent = lend.replace("{}", &own);
     let changes = if how == Taken::Changed { "mut " } else { "" };
     let line = match carried(of, plan) {
@@ -819,7 +837,10 @@ fn write_call(call: &Call, plan: &Plan, out: &mut Out) {
         }
     }
     let changed: Vec<String> = changed(call, plan);
-    let (before, answer) = answered(call, &lent, &changed, "crossing::refused(error, cx)", "{}");
+    let own = answered(call, &lent, &changed, "crossing::refused(error, cx)", "{}");
+    let functions = call.args.iter().filter(|arg| arg.taken == Taken::Called);
+    let functions: Vec<String> = functions.map(|arg| safe(&arg.name, RESERVED)).collect();
+    let (before, answer) = settled(&functions, own);
     let hand = handed(&call.answer, call.spells, plan).replace("{}", &answer);
     let hand = if call.answer == Is::Nothing {
         Vec::new()

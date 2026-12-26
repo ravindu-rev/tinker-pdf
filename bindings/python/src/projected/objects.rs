@@ -25,6 +25,15 @@ pub fn holding(py: Python<'_>, object: &Object) -> PyResult<Py<PyAny>> {
         91 => crossing::holding::<crate::projected::font_seam::PySimpleFontProvider>(py, object),
         92 => crossing::holding::<crate::projected::sources::PySliceSource>(py, object),
         98 => crossing::holding::<crate::projected::model::PyXrefTable>(py, object),
+        101 => crossing::holding::<crate::objects::PyBitmap>(py, object),
+        108 => crossing::holding::<crate::projected::rendering::PyCancelToken>(py, object),
+        131 => crossing::holding::<crate::projected::rendering::PyIccDestination>(py, object),
+        155 => crossing::holding::<crate::projected::graphics_state::PyPdfPath>(py, object),
+        157 => crossing::holding::<crate::projected::images::PyPicture>(py, object),
+        159 => crossing::holding::<crate::projected::images::PyPictureFile>(py, object),
+        180 => crossing::holding::<crate::projected::rendering::PySoftProof>(py, object),
+        183 => crossing::holding::<crate::projected::rendering::PySpots>(py, object),
+        195 => crossing::holding::<crate::projected::counted::PyWork>(py, object),
         _ => {
             let _ = py;
             Err(crossing::no_class())
@@ -38,6 +47,17 @@ pub fn lent(value: &Bound<'_, PyAny>, of: u16) -> Result<Object, Refused> {
     match of {
         34 => crossing::cloned::<crate::projected::documents::PyPage>(value, of, "Page"),
         59 => crossing::cloned::<crate::projected::model::PyCosDocument>(value, of, "CosDocument"),
+        101 => crossing::cloned::<crate::objects::PyBitmap>(value, of, "Bitmap"),
+        108 => {
+            crossing::cloned::<crate::projected::rendering::PyCancelToken>(value, of, "CancelToken")
+        }
+        131 => crossing::cloned::<crate::projected::rendering::PyIccDestination>(
+            value,
+            of,
+            "IccDestination",
+        ),
+        180 => crossing::cloned::<crate::projected::rendering::PySoftProof>(value, of, "SoftProof"),
+        183 => crossing::cloned::<crate::projected::rendering::PySpots>(value, of, "Spots"),
         _ => {
             let _ = value;
             Err(crossing::no_class().into())

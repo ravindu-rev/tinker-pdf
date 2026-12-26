@@ -63,6 +63,9 @@ const TpdfValue *keep(TpdfValue *value);
 /* Writes a value down, a line of its own. */
 void show(const TpdfValue *value);
 
+/* Writes down what a function of a script's is called with, a line a value. */
+void show_all(const TpdfValue *args);
+
 /* A file of the checkout TINKER_PDF_ROOT names. */
 Bytes file(const char *path);
 

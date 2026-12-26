@@ -7,6 +7,8 @@ import io.github.ravindu_rev.tinkerpdf.CountingSource;
 import io.github.ravindu_rev.tinkerpdf.Document;
 import io.github.ravindu_rev.tinkerpdf.Editor;
 import io.github.ravindu_rev.tinkerpdf.PageBuilder;
+import io.github.ravindu_rev.tinkerpdf.Parallelism;
+import io.github.ravindu_rev.tinkerpdf.RenderOptions;
 import io.github.ravindu_rev.tinkerpdf.Source;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdf;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdf.Command;
@@ -156,6 +158,7 @@ public final class Smoke {
         Path fixtures = Path.of(args[0]).toAbsolutePath().getParent();
         systemFonts(data, args[1]);
         streamed(data);
+        hostFunctions(data);
         locks(fixtures);
         edits(fixtures);
         builds(face);
@@ -180,6 +183,35 @@ public final class Smoke {
                 check(painted >= 100, "only " + painted + " pixels of ink through the system-font provider");
             }
         }
+    }
+
+    /**
+     * A function handed to a call runs where the engine runs it, on its worker threads too, and what it throws comes
+     * out of the call, which calls it no more.
+     */
+    static void hostFunctions(byte[] data) {
+        try (Document document = Document.open(data)) {
+            List<String> kept = new ArrayList<>();
+            document.walkPages(List.of(2L, 0L, 9L, 1L), new Parallelism.Threads(2), (index, page) -> {
+                try (page) {
+                    return index * 10 + (page == null ? 5 : page.index());
+                }
+            }, (index, answer) -> kept.add(index + ":" + answer));
+            check(kept.equals(List.of("2:22", "0:0", "9:95", "1:11")), "the pages' answers in their order: " + kept);
+
+            int[] calls = {0};
+            try {
+                document.renderPages(List.of(0L, 1L, 2L), RenderOptions.defaults().withScale(0.1), (index, bitmap) -> {
+                    bitmap.close();
+                    calls[0]++;
+                    throw new IllegalStateException("not page " + index);
+                });
+                check(false, "what a function throws comes out of the call");
+            } catch (IllegalStateException thrown) {
+                check(thrown.getMessage().equals("not page 0") && calls[0] == 1, "what it throws, once: " + thrown);
+            }
+        }
+        System.out.println("a caller's functions: called in order, and what they throw comes out");
     }
 
     static void streamed(byte[] data) {

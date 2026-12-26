@@ -1,0 +1,18 @@
+0
+object 101
+2
+object 101
+9
+none
+1
+object 34
+1
+7
+0
+object 34
+0
+7
+7
+none
+7
+7

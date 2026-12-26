@@ -1,0 +1,21 @@
+# A page's pixels, changed and written.
+let doc = open(@testdata/annotations.pdf)
+let page = doc.page(0)!
+let bitmap = page.render(RenderOptions { scale: 0.25, format: PixelFormat::Rgb8, .. })
+show bitmap.colour_count(100)
+show bitmap.greyness(GreyThresholds::default())
+with png = bitmap.to_png() {
+    show png
+    show Bitmap::from_png(png).data()
+}
+show bitmap.scaled(20, 30)!.data()
+show bitmap.subsampled(2, 3)!.data()
+show bitmap.converted(PixelFormat::Gray8, false)!.data()
+do bitmap.invert()
+show bitmap.data()
+do bitmap.tint(Color::rgb(20, 0, 0), Color::rgb(250, 240, 200))
+show bitmap.data()
+fails Bitmap::from_png(b"plainly none")
+show page.analysis(RenderOptions { scale: 0.25, .. })
+show page.greyness(RenderOptions { scale: 0.25, .. }, GreyThresholds::default())
+rest

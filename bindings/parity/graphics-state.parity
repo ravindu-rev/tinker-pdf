@@ -1,0 +1,20 @@
+# A page drawn by paths, with its boxes and its turn set.
+let builder = build()
+let page = begin(builder, 200, 300)
+show page.set_media_box(0, 0, 210, 310)
+show page.set_rotation(90)
+do page.set_trim_box(5, 5, 190, 290)
+let path = Path::new().move_to([10, 10]).line_to([90, 10]).curve_to([90, 50], [50, 90], [10, 90]).close()
+show path.is_empty()
+show page.draw(path, PathStyle::filled(Fill::of_color([1, 0, 0.5])))
+let shapes = path.rectangle(20, 20, 40, 40).circle([100, 100], 30).sector([60, 200], [40, 20], 0, QUARTER_ARC)
+show page.draw(shapes.zigzag([10, 250], [180, 250], 6), PathStyle::stroked(Stroke::of_width(2)))
+show page.draw(Path::new(), PathStyle::default())
+rest
+do push(builder, page)
+
+# Pages of content as it is typed, with the files it names beside it.
+show builder.add_content_text_with(b"%@media 0 0 90 90\n%@page\n%@image /Photo (photo.jpg)\nq 60 0 0 60 10 10 cm /Photo Do Q\n", [("photo.jpg", @crates/tinker-pdf/tests/cbz/source/page3.jpg)])
+fails builder.add_content_text_with(b"%@page\n%@image /Photo (photo.jpg)\n", [])
+fails builder.add_content_text_with(b"%@page\n%@nothing\n", [])
+show finish(builder)

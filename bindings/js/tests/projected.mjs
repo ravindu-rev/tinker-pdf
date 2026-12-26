@@ -11,6 +11,15 @@ export const SCRIPTS = {
   "sources": sources,
   "font-seam": font_seam,
   "document-scripts": document_scripts,
+  "graphics-state": graphics_state,
+  "colour-spaces": colour_spaces,
+  "tints": tints,
+  "compressed-images": compressed_images,
+  "render-options": render_options,
+  "bitmaps": bitmaps,
+  "separations": separations,
+  "page-walks": page_walks,
+  "counted": counted,
 };
 
 function first_values(pdf, shown) {
@@ -696,4 +705,313 @@ function document_scripts(pdf, shown) {
   for (const one_ of [{ name: "t1\u00e9", script: { kind: "source", value: "t3\u00e9" } }, { name: "t4\u00e9", script: { kind: "oversize", value: 6 } }]) {
     shown.line(pdf.showValue(one_, "#67;"));
   }
+}
+
+function graphics_state(pdf, shown) {
+  const builder_ = shown.givenBuild();
+  const page_ = shown.givenBegin(builder_, 200.0, 300.0);
+  shown.line(pdf.showValue(page_.setMediaBox(0.0, 0.0, 210.0, 310.0), "b"));
+  shown.line(pdf.showValue(page_.setRotation(90n), "b"));
+  page_.setTrimBox(5.0, 5.0, 190.0, 290.0);
+  const path_ = pdf.PdfPath.new().moveTo([10.0, 10.0]).lineTo([90.0, 10.0]).curveTo([90.0, 50.0], [50.0, 90.0], [10.0, 90.0]).close();
+  shown.line(pdf.showValue(path_.isEmpty(), "b"));
+  shown.line(pdf.showValue(page_.draw(path_, pdf.pathStyleFilled(pdf.fillOfColor([1.0, 0.0, 0.5]))), "b"));
+  const shapes_ = path_.rectangle(20.0, 20.0, 40.0, 40.0).circle([100.0, 100.0], 30.0).sector([60.0, 200.0], [40.0, 20.0], 0.0, pdf.quarterArc());
+  shown.line(pdf.showValue(page_.draw(shapes_.zigzag([10.0, 250.0], [180.0, 250.0], 6.0), pdf.pathStyleStroked(pdf.strokeOfWidth(2.0))), "b"));
+  shown.line(pdf.showValue(page_.draw(pdf.PdfPath.new(), {}), "b"));
+  shown.tries(() => builder_.addContentTextWith(new Uint8Array([1, 0, 255]), [["t4\u00e9", new Uint8Array([5, 0, 255])], ["t7\u00e9", new Uint8Array([8, 0, 255])]]), "z", "#115;");
+  path_.arc([1.75, 2.75], [4.75, 5.75], 6.75, 7.75);
+  shown.line("object 155");
+  path_.curve([9.75, 10.75], [12.75, 13.75], [15.75, 16.75], [18.75, 19.75]);
+  shown.line("object 155");
+  path_.ellipse([21.75, 22.75], [24.75, 25.75]);
+  shown.line("object 155");
+  path_.line([27.75, 28.75], [30.75, 31.75]);
+  shown.line("object 155");
+  path_.polygon([[34.75, 35.75], [37.75, 38.75]]);
+  shown.line("object 155");
+  path_.polyline([[41.75, 42.75], [44.75, 45.75]]);
+  shown.line("object 155");
+  path_.quadratic([47.75, 48.75], [50.75, 51.75], [53.75, 54.75]);
+  shown.line("object 155");
+  for (const one_ of ["gray", "rgb", "cmyk"]) {
+    shown.line(pdf.showValue(one_, "#121;"));
+    shown.line(pdf.showValue(pdf.deviceSpaceComponents(one_), "u32"));
+  }
+  for (const one_ of ["alpha", "luminosity"]) {
+    shown.line(pdf.showValue(one_, "#149;"));
+  }
+  for (const one_ of [{ kind: "none" }, { kind: "group", kindValue: "luminosity", form: new Uint8Array([2, 0, 255]), backdrop: undefined, transfer: undefined }]) {
+    shown.line(pdf.showValue(one_, "#184;"));
+  }
+  for (const one_ of [{ bbox: [1.75, 2.75, 3.75, 4.75], xStep: 5.75, yStep: 6.75, matrix: [9.75, 10.75, 11.75, 12.75, 13.75, 14.75], tilingType: "constant_spacing", content: new Uint8Array([17, 0, 255]) }, { bbox: [18.75, 19.75, 20.75, 21.75], xStep: 22.75, yStep: 23.75, matrix: undefined, tilingType: "no_distortion", content: new Uint8Array([27, 0, 255]) }]) {
+    shown.line(pdf.showValue(one_, "#190;"));
+  }
+  for (const one_ of ["constant_spacing", "no_distortion", "faster_tiling"]) {
+    shown.line(pdf.showValue(one_, "#191;"));
+  }
+  for (const one_ of [{ colorSpace: "gray", isolated: false, knockout: true }, { colorSpace: "rgb", isolated: true, knockout: false }]) {
+    shown.line(pdf.showValue(one_, "#193;"));
+  }
+  shown.givenPush(builder_, page_);
+  shown.line(pdf.showValue(builder_.addContentTextWith(new Uint8Array([37, 64, 109, 101, 100, 105, 97, 32, 48, 32, 48, 32, 57, 48, 32, 57, 48, 10, 37, 64, 112, 97, 103, 101, 10, 37, 64, 105, 109, 97, 103, 101, 32, 47, 80, 104, 111, 116, 111, 32, 40, 112, 104, 111, 116, 111, 46, 106, 112, 103, 41, 10, 113, 32, 54, 48, 32, 48, 32, 48, 32, 54, 48, 32, 49, 48, 32, 49, 48, 32, 99, 109, 32, 47, 80, 104, 111, 116, 111, 32, 68, 111, 32, 81, 10]), [["photo.jpg", shown.file("crates/tinker-pdf/tests/cbz/source/page3.jpg")]]), "z"));
+  shown.fails(() => builder_.addContentTextWith(new Uint8Array([37, 64, 112, 97, 103, 101, 10, 37, 64, 105, 109, 97, 103, 101, 32, 47, 80, 104, 111, 116, 111, 32, 40, 112, 104, 111, 116, 111, 46, 106, 112, 103, 41, 10]), []), "#115;");
+  shown.fails(() => builder_.addContentTextWith(new Uint8Array([37, 64, 112, 97, 103, 101, 10, 37, 64, 110, 111, 116, 104, 105, 110, 103, 10]), []), "#115;");
+  shown.line(pdf.showValue(shown.givenFinish(builder_), "y"));
+}
+
+function colour_spaces(pdf, shown) {
+  const builder_ = shown.givenBuild();
+  const fade_ = { kind: "exponential", domain: [0.0, 1.0], c0: [1.0, 0.0, 0.0], c1: [0.0, 0.0, 1.0], n: 1.0 };
+  const axial_ = { kind: "axial", colorSpace: "rgb", coords: [0.0, 0.0, 100.0, 0.0], function: fade_, extend: [true, false] };
+  shown.line(pdf.showValue(builder_.addShading(new Uint8Array([70, 97, 100, 101]), axial_), "b"));
+  shown.line(pdf.showValue(builder_.addShadingPattern(new Uint8Array([70, 97, 100, 101, 115]), { shading: axial_, matrix: [1.0, 0.0, 0.0, 1.0, 5.0, 5.0] }), "b"));
+  shown.line(pdf.showValue(builder_.addIccColorSpace(new Uint8Array([83, 114, 103, 98]), pdf.srgbProfile(), 3), "b"));
+  shown.line(pdf.showValue(builder_.addIccColorSpace(new Uint8Array([78, 111, 110, 101]), new Uint8Array([112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 32, 112, 114, 111, 102, 105, 108, 101]), 3), "b"));
+  const lab_ = { kind: "lab", white: [0.9642, 1.0, 0.8249], black: [0.0, 0.0, 0.0], range: [-100.0, 100.0, -100.0, 100.0] };
+  shown.line(pdf.showValue(pdf.cieSpaceIsValid(lab_), "b"));
+  shown.line(pdf.showValue(builder_.addCieColorSpace(new Uint8Array([76, 97, 98]), lab_), "b"));
+  const page_ = shown.givenBegin(builder_, 200.0, 200.0);
+  shown.line(pdf.showValue(page_.shading(new Uint8Array([70, 97, 100, 101])), "b"));
+  shown.line(pdf.showValue(page_.shading(new Uint8Array([78, 111, 119, 104, 101, 114, 101])), "b"));
+  shown.line(pdf.showValue(page_.setFillIcc(new Uint8Array([83, 114, 103, 98]), [0.1, 0.2, 0.3]), "b"));
+  shown.line(pdf.showValue(page_.setStrokeIcc(new Uint8Array([83, 114, 103, 98]), [0.1, 0.2]), "b"));
+  shown.line(pdf.showValue(page_.setFillCie(new Uint8Array([76, 97, 98]), [50.0, 10.0, -10.0]), "b"));
+  shown.line(pdf.showValue(page_.setStrokeCie(new Uint8Array([76, 97, 98]), [50.0, 10.0, -10.0]), "b"));
+  for (const one_ of [{ kind: "cal_gray", white: [1.75, 2.75, 3.75], black: [5.75, 6.75, 7.75], gamma: 8.75 }, { kind: "cal_rgb", white: [10.75, 11.75, 12.75], black: [14.75, 15.75, 16.75], gamma: [18.75, 19.75, 20.75], matrix: [22.75, 23.75, 24.75, 25.75, 26.75, 27.75, 28.75, 29.75, 30.75] }, { kind: "lab", white: [32.75, 33.75, 34.75], black: [36.75, 37.75, 38.75], range: [40.75, 41.75, 42.75, 43.75] }]) {
+    shown.line(pdf.showValue(one_, "#111;"));
+    shown.line(pdf.showValue(pdf.cieSpaceComponents(one_), "z"));
+  }
+  shown.givenPush(builder_, page_);
+  shown.line(pdf.showValue(shown.givenFinish(builder_), "y"));
+}
+
+function tints(pdf, shown) {
+  const builder_ = shown.givenBuild();
+  const ramp_ = { kind: "exponential", domain: [0.0, 1.0], c0: [0.0, 0.0, 0.0, 0.0], c1: [0.0, 1.0, 1.0, 0.0], n: 1.0 };
+  shown.line(pdf.showValue(builder_.addSeparationColorSpace(new Uint8Array([82, 101, 100]), new Uint8Array([87, 97, 114, 109, 32, 82, 101, 100]), "cmyk", ramp_), "b"));
+  const both_ = { kind: "calculator", domain: [[0.0, 1.0], [0.0, 1.0]], range: [[0.0, 1.0], [0.0, 1.0], [0.0, 1.0], [0.0, 1.0]], program: [{ kind: "number", value: 0.0 }, { kind: "number", value: 0.0 }] };
+  shown.line(pdf.showValue(builder_.addDeviceNColorSpaceWith(new Uint8Array([84, 119, 111]), [new Uint8Array([87, 97, 114, 109, 32, 82, 101, 100]), new Uint8Array([71, 111, 108, 100])], "cmyk", both_, [new Uint8Array([82, 101, 100])]), "b"));
+  shown.line(pdf.showValue(builder_.addDeviceNColorSpaceWith(new Uint8Array([66, 97, 100]), [new Uint8Array([87, 97, 114, 109, 32, 82, 101, 100]), new Uint8Array([71, 111, 108, 100])], "rgb", ramp_, []), "b"));
+  const page_ = shown.givenBegin(builder_, 200.0, 200.0);
+  shown.line(pdf.showValue(page_.setFillTint(new Uint8Array([82, 101, 100]), [0.5]), "b"));
+  shown.line(pdf.showValue(page_.setStrokeTint(new Uint8Array([84, 119, 111]), [0.5, 0.25]), "b"));
+  shown.line(pdf.showValue(page_.setFillTint(new Uint8Array([84, 119, 111]), [0.5]), "b"));
+  shown.givenPush(builder_, page_);
+  shown.line(pdf.showValue(shown.givenFinish(builder_), "y"));
+}
+
+function compressed_images(pdf, shown) {
+  const photo_ = pdf.PdfPictureFile.readOwned(shown.file("crates/tinker-pdf/tests/cbz/source/page3.jpg"));
+  shown.line(pdf.showValue(photo_.format(), "#160;"));
+  const picture_ = photo_.picture(0);
+  shown.line(pdf.showValue(picture_.image(), "#134;"));
+  shown.fails(() => photo_.picture(1), "#158;");
+  shown.fails(() => pdf.PdfPictureFile.readOwned(new Uint8Array([112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 32, 112, 105, 99, 116, 117, 114, 101])), "#158;");
+  const strips_ = pdf.PdfPictureFile.readOwned(shown.file("testdata/formats/picture.png"));
+  shown.line(pdf.showValue(strips_.within(10).pictures(), "z"));
+  shown.line(pdf.showValue(strips_.format(), "#160;"));
+  shown.tries(() => strips_.picture(1), "#157;", "#158;");
+  shown.line(pdf.showValue(strips_.pictures(), "z"));
+  strips_.within(2);
+  shown.line("object 159");
+  shown.line(pdf.showValue(pdf.pictureShown(shown.file("crates/tinker-pdf/tests/cbz/source/page3.jpg")), "#161;"));
+  const builder_ = shown.givenBuild();
+  shown.line(pdf.showValue(builder_.addImagePages(photo_, {}), "z"));
+  shown.fails(() => builder_.addImagePages(photo_, { dpi: 0.0 }), "#138;");
+  shown.line(pdf.showValue(builder_.imageMatrix(new Uint8Array([1, 0, 255]), 1.75, 2.75, 3.75, 4.75), "[r"));
+  shown.line(pdf.showValue(builder_.orientImage(new Uint8Array([6, 0, 255]), "top_right"), "b"));
+  shown.line(pdf.showValue(picture_.passedThrough(), "b"));
+  shown.line(pdf.showValue(picture_.shown(), "#161;"));
+  shown.line(pdf.showValue(picture_.size(), "(u32u32)"));
+  for (const one_ of [{ kind: "device_gray" }, { kind: "device_rgb" }, { kind: "device_cmyk" }, { kind: "icc", resource: new Uint8Array([1, 0, 255]), components: 2 }, { kind: "tint", resource: new Uint8Array([3, 0, 255]), components: 4 }, { kind: "cie", resource: new Uint8Array([5, 0, 255]), components: 6 }, { kind: "lab" }, { kind: "indexed", base: "rgb", lookup: new Uint8Array([8, 0, 255]) }]) {
+    shown.line(pdf.showValue(one_, "#133;"));
+    shown.line(pdf.showValue(pdf.imageColorSpaceComponents(one_), "u32"));
+  }
+  for (const one_ of ["top_left", "top_right", "bottom_right", "bottom_left", "left_top", "right_top", "right_bottom", "left_bottom"]) {
+    shown.line(pdf.showValue(one_, "#136;"));
+    shown.line(pdf.showValue(pdf.imageOrientationMatrix(one_), "[r"));
+    shown.line(pdf.showValue(pdf.imageOrientationSampleAt(one_, [3, 4], [6, 7]), "(u32u32)"));
+    shown.line(pdf.showValue(pdf.imageOrientationShown(one_, [9, 10]), "(u32u32)"));
+    shown.line(pdf.showValue(pdf.imageOrientationShownSize(one_, [11.75, 12.75]), "(rr)"));
+    shown.line(pdf.showValue(pdf.imageOrientationSwapsSides(one_), "b"));
+    shown.line(pdf.showValue(pdf.imageOrientationTag(one_), "u16"));
+  }
+  shown.line(pdf.showValue(pdf.imageOrientationFromTag(1), "?#136;"));
+  for (const one_ of [{ x: [2, 3], y: [5, 6], per: "inch" }, { x: [9, 10], y: [12, 13], per: "centimetre" }]) {
+    shown.line(pdf.showValue(one_, "#140;"));
+    shown.line(pdf.showValue(pdf.imageResolutionDpi(one_), "?(rr)"));
+  }
+  shown.line(pdf.showValue(pdf.imageResolutionPerInch(14.75, 15.75), "?#140;"));
+  for (const one_ of ["jpeg", "jpeg2000", "jbig2", "png", "tiff", "jpeg_xr", "gif", "web_p", "bmp"]) {
+    shown.line(pdf.showValue(one_, "#160;"));
+  }
+  shown.line(pdf.showValue(pdf.pictureFormatOf(new Uint8Array([1, 0, 255])), "?#160;"));
+  shown.line(pdf.showValue(shown.givenFinish(builder_), "y"));
+}
+
+function render_options(pdf, shown) {
+  const doc_ = shown.givenOpen(shown.file("testdata/annotations.pdf"));
+  const page_ = doc_.page(0);
+  const options_ = { scale: 0.5, annotations: false };
+  shown.line(pdf.showValue(page_.render(options_).toPng(), "?y"));
+  shown.line(pdf.showValue(page_.pixelSize(options_), "(u32u32)"));
+  shown.line(pdf.showValue(page_.renderBilevel(options_, "ordered_dither"), "#100;"));
+  const stop_ = pdf.PdfCancelToken.new();
+  stop_.cancel();
+  shown.line(pdf.showValue(stop_.isCancelled(), "b"));
+  shown.line(pdf.showValue(page_.render({ cancel: stop_ }).warnings(), "[#173;"));
+  const proof_ = pdf.PdfSoftProof.new(pdf.srgbProfile(), "paper");
+  shown.line(pdf.showValue(page_.render({ scale: 0.25, proof: proof_ }).toPng(), "?y"));
+  const destination_ = pdf.PdfIccDestination.new(pdf.srgbProfile());
+  shown.line(pdf.showValue(page_.render({ scale: 0.25, destination: destination_ }).space(), "#102;"));
+  shown.fails(() => pdf.PdfSoftProof.new(new Uint8Array([112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 32, 112, 114, 111, 102, 105, 108, 101]), "relative"), "#170;");
+  shown.fails(() => pdf.PdfIccDestination.new(new Uint8Array([112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 32, 112, 114, 111, 102, 105, 108, 101])), "#119;");
+  const small_ = doc_.withCacheLimits(pdf.cacheLimitsNew(1000n));
+  shown.line(pdf.showValue(small_.cacheLimits(), "?#105;"));
+  shown.line(pdf.showValue(pdf.renderOptionsAtDpi(144.0).scale, "r"));
+  const spots_ = pdf.PdfSpots.new(2);
+  shown.line(pdf.showValue(spots_.count(), "z"));
+  shown.fails(() => pdf.PdfSpots.new(1000), "#192;");
+  shown.line(pdf.showValue(destination_.channels(), "z"));
+  shown.line(pdf.showValue(destination_.dataSpace(), "y"));
+  shown.line(pdf.showValue(destination_.profile(), "y"));
+  shown.line(pdf.showValue(proof_.channels(), "z"));
+  shown.line(pdf.showValue(proof_.display(), "#169;"));
+  for (const one_ of [{ width: 1, height: 2, stride: 3, data: new Uint8Array([4, 0, 255]), warnings: [{ kind: "approximated_group_blend" }, { kind: "unsupported_image", codec: "t8\u00e9" }], stats: { glyphsShown: 11n, outlinesFilled: 12n, glyphMasksRasterised: 13n, glyphMaskHits: 14n, fontDictionariesResolved: 15n, imagesDecoded: 16n, fontProgramHits: 17n, fontProgramMisses: 18n, imageHits: 19n, imageMisses: 20n, iccTransformHits: 21n, iccTransformMisses: 22n, glyphOutlineHits: 23n, glyphOutlineMisses: 24n, formScopeHits: 25n, formScopeMisses: 26n, formsInterpreted: 27n, formsReplayed: 28n, cacheHits: 29n, cacheMisses: 30n, cacheEvictions: 31n, cacheBytesHeld: 32n, pageWalks: 33n, pageNodesVisited: 34n, pageEntriesCopied: 35n, keysLookedUp: 36n, colorSpacesParsed: 37n, functionsRead: 38n, graphicsStatesRead: 39n, pagesInterpreted: 40n, streamsDecoded: 41n, mostDecodesOfOneStream: 42n, mostDecodedStream: undefined, bytesDecoded: 44n, pngImageScratch: 45n, pngPeak: 46n, tokensLexed: 47n, xrefEntriesRead: 48n, objectsParsed: 49n, bytesScanned: 50n, contentTokensRead: 51n, operatorsRun: 52n, shadingFunctionsEvaluated: 53n, imageColoursConverted: 54n, tilingCellsRasterised: 55n, textFormsBuilt: 56n, wordBoundariesComputed: 57n, searchSteps: 58n, patternStatesEntered: 59n, streamSealPasses: 60n, indexWords: 61n, indexPostings: 62n, indexTermSteps: 63n, fuzzyPrefixes: 64n, hintingSteps: 65n, facesAnalysed: 66n, jpegHeld: 67n, jpegSamplesTransformed: 68n, jpxLevelsSynthesised: 69n, jpxCodeBlocksDecoded: 70n, jpxLevelsDiscarded: 71n, poolItemsOnWorkers: 72n, poolItemsOnCaller: 73n, groupBufferPixels: 74n, groupBoundPixels: 75n, softMaskPixels: 76n, softMaskBoundPixels: 77n, pixelsRendered: 78n, drawnGlyphs: 79n, drawnFills: 80n, drawnStrokes: 81n, drawnClips: 82n, drawnImages: 83n, drawnShadings: 84n, drawnGroups: 85n, drawnSoftMasks: 86n, hiddenCalls: 87n, decodedImagesDrawn: 88n, decodedImageSamples: 89n } }, { width: 90, height: 91, stride: 92, data: new Uint8Array([93, 0, 255]), warnings: [{ kind: "unsupported_image", codec: "t96\u00e9" }, { kind: "damaged_image", name: "t98\u00e9", reason: "t99\u00e9" }], stats: undefined }]) {
+    shown.line(pdf.showValue(one_, "#100;"));
+    shown.line(pdf.showValue(pdf.bilevelToPbm(one_), "?y"));
+    shown.line(pdf.showValue(pdf.bilevelToPng(one_), "?y"));
+  }
+  for (const one_ of [{ text: true, paths: false }, { text: true, paths: false }]) {
+    shown.line(pdf.showValue(one_, "#103;"));
+    shown.line(pdf.showValue(pdf.blackForces(one_, "paths"), "b"));
+    shown.line(pdf.showValue(pdf.blackIsNone(one_), "b"));
+  }
+  for (const one_ of [{ r: 1, g: 2, b: 3, a: 4 }, { r: 5, g: 6, b: 7, a: 8 }]) {
+    shown.line(pdf.showValue(one_, "#112;"));
+    shown.line(pdf.showValue(pdf.colorLuma(one_), "u8"));
+    shown.line(pdf.showValue(pdf.colorLuminosity(one_), "u8"));
+  }
+  shown.line(pdf.showValue(pdf.colorRgb(9, 10, 11), "#112;"));
+  for (const one_ of ["text", "paths", "clips", "images", "shadings"]) {
+    shown.line(pdf.showValue(one_, "#114;"));
+  }
+  for (const one_ of [{ text: true, paths: false, clips: true, images: false, shadings: true }, { text: false, paths: true, clips: false, images: true, shadings: false }]) {
+    shown.line(pdf.showValue(one_, "#117;"));
+    shown.line(pdf.showValue(pdf.cullDrops(one_, "paths"), "b"));
+    shown.line(pdf.showValue(pdf.cullIsNone(one_), "b"));
+  }
+  for (const one_ of [{ kind: "serial" }, { kind: "threads", value: 1 }]) {
+    shown.line(pdf.showValue(one_, "#154;"));
+    shown.line(pdf.showValue(pdf.parallelismWorkers(one_, 2), "z"));
+  }
+  for (const one_ of [{ kind: "gray8" }, { kind: "gray_a8" }, { kind: "rgb8" }, { kind: "rgba8" }, { kind: "cmyk_a8" }, { kind: "lab_a8" }, { kind: "bgr8" }, { kind: "bgra8" }, { kind: "plates", spots: spots_ }, { kind: "gray16" }, { kind: "gray_a16" }, { kind: "rgb16" }, { kind: "rgba16" }, { kind: "cmyk_a16" }, { kind: "lab_a16" }, { kind: "bgr16" }, { kind: "bgra16" }, { kind: "plates16", spots: spots_ }]) {
+    shown.line(pdf.showValue(one_, "#162;"));
+    shown.line(pdf.showValue(pdf.pixelFormatComponents(one_), "z"));
+    shown.line(pdf.showValue(pdf.pixelFormatHasAlpha(one_), "b"));
+    shown.line(pdf.showValue(pdf.pixelFormatIsBlueFirst(one_), "b"));
+    shown.line(pdf.showValue(pdf.pixelFormatIsWide(one_), "b"));
+    shown.line(pdf.showValue(pdf.pixelFormatNarrow(one_), "#162;"));
+    shown.line(pdf.showValue(pdf.pixelFormatPixelBytes(one_), "z"));
+    shown.line(pdf.showValue(pdf.pixelFormatSampleBytes(one_), "z"));
+    shown.line(pdf.showValue(pdf.pixelFormatWide(one_), "#162;"));
+  }
+  for (const one_ of [{ x: 1, y: 2, width: 3, height: 4 }, { x: 5, y: 6, width: 7, height: 8 }]) {
+    shown.line(pdf.showValue(one_, "#163;"));
+    shown.line(pdf.showValue(pdf.pixelRegionClampedTo(one_, 9, 10), "#163;"));
+    shown.line(pdf.showValue(pdf.pixelRegionIsEmpty(one_), "b"));
+  }
+  shown.line(pdf.showValue(pdf.pixelRegionNew(11, 12, 13, 14), "#163;"));
+  pdf.PdfSpots.default();
+  shown.line("object 183");
+  shown.line(pdf.showValue(pdf.maxSpotPlates(), "z"));
+}
+
+function bitmaps(pdf, shown) {
+  const doc_ = shown.givenOpen(shown.file("testdata/annotations.pdf"));
+  const page_ = doc_.page(0);
+  const bitmap_ = page_.render({ scale: 0.25, format: { kind: "rgb8" } });
+  shown.line(pdf.showValue(bitmap_.colourCount(100), "?z"));
+  shown.line(pdf.showValue(bitmap_.greyness({}), "?#128;"));
+  for (const png_ of shown.there(bitmap_.toPng())) {
+    shown.line(pdf.showValue(png_, "y"));
+    shown.line(pdf.showValue(pdf.PdfBitmap.fromPng(png_).dataValue(), "y"));
+  }
+  shown.line(pdf.showValue(bitmap_.scaled(20, 30).dataValue(), "y"));
+  shown.line(pdf.showValue(bitmap_.subsampled(2, 3).dataValue(), "y"));
+  shown.line(pdf.showValue(bitmap_.converted({ kind: "gray8" }, false).dataValue(), "y"));
+  bitmap_.invert();
+  shown.line(pdf.showValue(bitmap_.dataValue(), "y"));
+  bitmap_.tint(pdf.colorRgb(20, 0, 0), pdf.colorRgb(250, 240, 200));
+  shown.line(pdf.showValue(bitmap_.dataValue(), "y"));
+  shown.fails(() => pdf.PdfBitmap.fromPng(new Uint8Array([112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 110, 101])), "#168;");
+  shown.line(pdf.showValue(page_.analysis({ scale: 0.25 }), "#153;"));
+  shown.line(pdf.showValue(page_.greyness({ scale: 0.25 }, {}), "?#128;"));
+  shown.line(pdf.showValue(bitmap_.widthValue(), "u32"));
+  shown.line(pdf.showValue(bitmap_.heightValue(), "u32"));
+  shown.line(pdf.showValue(bitmap_.format(), "#162;"));
+  shown.line(pdf.showValue(bitmap_.stride(), "z"));
+  shown.line(pdf.showValue(bitmap_.warnings(), "[#173;"));
+  shown.line(pdf.showValue(bitmap_.premultiplied(), "b"));
+  shown.line(pdf.showValue(bitmap_.stats(), "?#185;"));
+  shown.line(pdf.showValue(bitmap_.space(), "#102;"));
+  shown.line(pdf.showValue(bitmap_.components(), "z"));
+  shown.line(pdf.showValue(bitmap_.gamma(0.75), "n"));
+  shown.line(pdf.showValue(bitmap_.grayscale(), "n"));
+  shown.line(pdf.showValue(bitmap_.invertLuminance(), "n"));
+  shown.line(pdf.showValue(bitmap_.isMonochrome(), "?b"));
+  shown.line(pdf.showValue(bitmap_.isUnicolour(), "?b"));
+  shown.line(pdf.showValue(bitmap_.toNetpbm({ kind: "pgm" }), "?y"));
+  for (const one_ of [{ value: new Uint8Array([1, 0, 255, 7]) }, { value: new Uint8Array([2, 0, 255, 7]) }]) {
+    shown.line(pdf.showValue(one_, "#110;"));
+    shown.line(pdf.showValue(pdf.chunkTypeIsCritical(one_), "b"));
+  }
+  for (const one_ of [{ fills: true, strokes: false, nonzeroMode: true }, { fills: false, strokes: true, nonzeroMode: false }]) {
+    shown.line(pdf.showValue(one_, "#152;"));
+    shown.line(pdf.showValue(pdf.overprintUsed(one_), "b"));
+  }
+}
+
+function separations(pdf, shown) {
+  const doc_ = shown.givenOpen(shown.file("testdata/annotations.pdf"));
+  const page_ = doc_.page(0);
+  shown.line(pdf.showValue(page_.spotColorants(), "[#182;"));
+  shown.line(pdf.showValue(page_.separations({ render: { scale: 0.25 }, plates: [[new Uint8Array([77, 97, 103, 101, 110, 116, 97]), "composite"]] }), "#176;"));
+  shown.line(pdf.showValue(pdf.maxPlateBytes(), "u64"));
+}
+
+function page_walks(pdf, shown) {
+  const doc_ = shown.givenOpen(shown.file("testdata/simple-text.pdf"));
+  doc_.renderPages([0, 2, 9], { scale: 0.1 }, (p0, p1) => { shown.line(pdf.showValue(p0, "u32")); shown.line(pdf.showValue(p1, "?#101;")); });
+  doc_.walkPages([1, 0, 7], { kind: "serial" }, (p0, p1) => { shown.line(pdf.showValue(p0, "u32")); shown.line(pdf.showValue(p1, "?#34;")); return 7n; }, (p0, p1) => { shown.line(pdf.showValue(p0, "u32")); shown.line(pdf.showValue(p1, "u64")); });
+}
+
+function counted(pdf, shown) {
+  const doc_ = shown.givenOpen(shown.file("testdata/form-fields.pdf"));
+  shown.line(pdf.showValue(doc_.pageCountCounted(), "(u32#185;)"));
+  const paged_ = doc_.pageCounted(0);
+  shown.line(pdf.showValue(paged_[1], "#185;"));
+  shown.line(pdf.showValue(paged_[0].render({ scale: 0.25, stats: true }).stats(), "?#185;"));
+  const png_ = doc_.page(0).render({ scale: 0.25 }).toPngCounted();
+  shown.line(pdf.showValue(png_[0], "?y"));
+  shown.line(pdf.showValue(pdf.statsWork(png_[1]), "u64"));
+  const work_ = pdf.PdfWork.new();
+  const cos_ = pdf.PdfCosDocument.openCounted(shown.file("testdata/form-fields.pdf"), work_);
+  shown.line(pdf.showValue(cos_.getCounted({ num: 1, gen: 0 }, work_), "#75;"));
+  shown.line(pdf.showValue(work_.stats(), "#185;"));
+  const again_ = pdf.PdfCosDocument.reopenCounted(cos_, new Uint8Array([]), work_);
+  shown.line(pdf.showValue(again_.fullOpen, "?#73;"));
+  const editor_ = shown.givenEdit(doc_);
+  editor_.countWork();
+  shown.line(pdf.showValue(editor_.saveCounted({}, work_), "y"));
+  for (const own_ of shown.there(editor_.work())) {
+    shown.line(pdf.showValue(own_.stats(), "#185;"));
+  }
+  shown.line(pdf.showValue(editor_.viewCounted(work_).revisions(), "[#83;"));
+  shown.line(pdf.showValue(editor_.streamBytesCounted({ num: 4, gen: 0 }, undefined), "?y"));
+  shown.line(pdf.showValue(work_.stats(), "#185;"));
+  shown.line(pdf.showValue(pdf.statsWork(work_.stats()), "u64"));
+  shown.tries(() => cos_.streamDecodedCounted({ num: 2, gen: 3 }, work_), "y", "#60;");
+  shown.tries(() => cos_.streamImageInputCounted({ num: 5, gen: 6 }, work_), "y", "#60;");
 }

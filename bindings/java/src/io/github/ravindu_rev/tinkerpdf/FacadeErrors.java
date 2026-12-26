@@ -19,6 +19,13 @@ final class FacadeErrors {
             case 79 -> ObjectPathError.read(r);
             case 80 -> OpenError.read(r);
             case 85 -> RevisionError.read(r);
+            case 115 -> ContentTextError.read(r);
+            case 119 -> DestinationError.read(r);
+            case 138 -> ImagePagesError.read(r);
+            case 158 -> PictureError.read(r);
+            case 168 -> PngReadError.read(r);
+            case 170 -> ProofError.read(r);
+            case 192 -> TooManySpots.read(r);
             default -> null;
         };
     }

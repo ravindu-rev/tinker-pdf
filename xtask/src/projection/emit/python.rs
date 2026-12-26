@@ -7,7 +7,10 @@ use super::super::plan::{snake, Area, Call, Is, Plan, Side, Taken, Type};
 use super::super::read::Receiver;
 use super::c::{has_clone, receiver};
 use super::values::letters;
-use super::{answered, arranged, lend_receiver, made_as, said, shared, Door, Out, GENERATED};
+use super::{
+    answered, arranged, closure, lend_receiver, made_as, said, settled, shared, Door, Out,
+    GENERATED,
+};
 
 /// Where the files are.
 const DIR: &str = "bindings/python/src/projected";
@@ -142,7 +145,7 @@ fn write_area(area: &Area, plan: &Plan) -> String {
     out.line("");
     out.line("use pyo3::prelude::*;");
     out.line("#[allow(unused_imports)]");
-    out.line("use tinker_pdf_values::{Cx, Held, Node, Share};");
+    out.line("use tinker_pdf_values::{Cx, Held, Node, Share, Take};");
     out.line("");
     out.line("#[allow(unused_imports)]");
     out.line("use crate::values::{self as crossing, add, method, static_method};");
@@ -223,6 +226,15 @@ fn argument(
     by: &str,
     plan: &Plan,
 ) -> (String, Vec<String>, String) {
+    if let Is::Function(args, answer) = is {
+        let line = format!(
+            "let {own} = crossing::host({own}, \"{name}\", \"{}\", \"{}\")?;",
+            letters(&Is::Tuple(args.clone()), plan),
+            letters(answer, plan)
+        );
+        let given = lend.replace("{}", &closure(own, is));
+        return ("&Bound<'_, PyAny>".to_string(), vec![line], given);
+    }
     let (inner, optional) = match is {
         Is::Option(inner) => (&**inner, true),
         is => (is, false),
@@ -274,7 +286,9 @@ fn argument(
             format!("let {own} = crossing::{get}({reference}*{own}, \"{name}\"{by})?{clone};"),
         ]
     };
-    (kind, lines, own.to_string())
+    // What a type is shared by is lent out of the share.
+    let given = if optional { lend } else { "{}" };
+    (kind, lines, given.replace("{}", own))
 }
 
 /// Whether a call runs without the interpreter's lock: any but one on a value
@@ -380,7 +394,10 @@ fn write_call(call: &Call, plan: &Plan, out: &mut Out) {
     } else {
         "{}"
     };
-    let (before, answer) = answered(call, &lent, &changed, &refused, within);
+    let functions = call.args.iter().filter(|arg| arg.taken == Taken::Called);
+    let functions: Vec<String> = functions.map(|arg| word(&arg.name)).collect();
+    let own = answered(call, &lent, &changed, &refused, within);
+    let (before, answer) = settled(&functions, own);
     let answer = shared(call, answer);
     for line in arranged(call, lines).into_iter().chain(before) {
         out.line(&line);

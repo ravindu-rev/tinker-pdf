@@ -4,6 +4,7 @@
 #![allow(dead_code, clippy::expect_used)]
 
 use std::any::Any;
+use std::cell::RefCell;
 use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -23,8 +24,20 @@ pub struct Shown {
 
 impl Shown {
     pub fn show(&mut self, node: &Node) {
+        self.told();
         self.text.push_str(&show::show(node));
         self.text.push('\n');
+    }
+
+    /// A call that is made for what it does.
+    pub fn ran(&mut self, _: Node) {
+        self.told();
+    }
+
+    /// What functions of the script's were called with by the call that is just
+    /// over, before what it answers.
+    fn told(&mut self) {
+        TOLD.with(|told| self.text.push_str(&told.take()));
     }
 
     /// A call that is refused: its sentence and its error.
@@ -47,6 +60,33 @@ impl Shown {
 
     pub fn text(&self) -> &str {
         &self.text
+    }
+}
+
+thread_local! {
+    /// What functions of the script's were called with, a line a value.
+    static TOLD: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// A function of a script's, which writes down what it is called with and
+/// answers with one value.
+pub struct Told(Node);
+
+pub fn told(answer: Node) -> Told {
+    Told(answer)
+}
+
+impl Told {
+    pub fn ask<T: for<'a> Make<'a>>(&self, args: impl FnOnce(&Cx) -> Vec<Node>) -> T {
+        let cx = Cx::new();
+        for node in args(&cx) {
+            TOLD.with(|told| {
+                let mut told = told.borrow_mut();
+                told.push_str(&show::show(&node));
+                told.push('\n');
+            });
+        }
+        T::make(&copy(&self.0), &cx).expect("a script answers with what belongs there")
     }
 }
 

@@ -415,5 +415,7 @@ pub fn letters(is: &Is, plan: &Plan) -> String {
             format!("={}{}", letters(right, plan), letters(wrong, plan))
         }
         Is::Type(path) => format!("#{};", plan.of(path).number),
+        // It stands in no value.
+        Is::Function(..) => String::new(),
     }
 }

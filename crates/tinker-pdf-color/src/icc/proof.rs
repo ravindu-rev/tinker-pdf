@@ -48,6 +48,7 @@
 //! with nothing taking the connection space to its device, or nothing taking
 //! its device to the display.
 
+use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
@@ -99,6 +100,48 @@ pub enum ProofError {
     /// A device link, an abstract or a named-colour profile, by its class,
     /// which has no device side to proof.
     Class([u8; 4]),
+}
+
+impl fmt::Display for ProofError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ProofError::Profile(error) => write!(f, "{error}"),
+            ProofError::NoOutputDirection => write!(f, "{NO_OUTPUT}"),
+            ProofError::NoInputDirection => {
+                write!(f, "nothing in the profile takes the device to a display")
+            }
+            ProofError::DataSpace(space) => write!(f, "{}", OfSpace(*space)),
+            ProofError::Class(class) => write!(f, "{}", OfClass(*class)),
+        }
+    }
+}
+
+impl std::error::Error for ProofError {}
+
+/// What a proof and a destination say of the same refusals.
+const NO_OUTPUT: &str = "nothing in the profile takes a colour to the device";
+
+/// A data space no canvas holds.
+struct OfSpace([u8; 4]);
+
+impl fmt::Display for OfSpace {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let space = super::Letters(&self.0);
+        write!(
+            f,
+            "a profile of data space \"{space}\", where GRAY, RGB and CMYK are drawn"
+        )
+    }
+}
+
+/// A class with no device side.
+struct OfClass([u8; 4]);
+
+impl fmt::Display for OfClass {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let class = super::Letters(&self.0);
+        write!(f, "a profile of class \"{class}\", which is no device's")
+    }
 }
 
 /// A colour on the proof device: its components as the device's canvas holds
@@ -702,6 +745,19 @@ pub enum DestinationError {
     /// which has no device side to render to.
     Class([u8; 4]),
 }
+
+impl fmt::Display for DestinationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            DestinationError::Profile(error) => write!(f, "{error}"),
+            DestinationError::NoOutputDirection => write!(f, "{NO_OUTPUT}"),
+            DestinationError::DataSpace(space) => write!(f, "{}", OfSpace(*space)),
+            DestinationError::Class(class) => write!(f, "{}", OfClass(*class)),
+        }
+    }
+}
+
+impl std::error::Error for DestinationError {}
 
 /// **An ICC destination**: sRGB compiled into a profile's device space —
 /// IEC 61966-2-1's decode a 256-entry table a channel in s15.16,

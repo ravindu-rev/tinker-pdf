@@ -17,6 +17,15 @@ var projected = []struct {
 	{"sources", sources},
 	{"font-seam", fontSeam},
 	{"document-scripts", documentScripts},
+	{"graphics-state", graphicsState},
+	{"colour-spaces", colourSpaces},
+	{"tints", tints},
+	{"compressed-images", compressedImages},
+	{"render-options", renderOptions},
+	{"bitmaps", bitmaps},
+	{"separations", separations},
+	{"page-walks", pageWalks},
+	{"counted", counted},
 }
 
 func firstValues(out *shown) {
@@ -2236,4 +2245,926 @@ func documentScripts(out *shown) {
 			out.line(got(ShowValue(v)))
 		}
 	}
+}
+
+func graphicsState(out *shown) {
+	builder_ := givenBuild()
+	_ = builder_
+	defer builder_.Close()
+	page_ := givenBegin(builder_, float64(200.0), float64(300.0))
+	_ = page_
+	defer page_.Close()
+	{
+		v := got(page_.SetMediaBox(float64(0.0), float64(0.0), float64(210.0), float64(310.0)))
+		out.line(showBool(v))
+	}
+	{
+		v := got(page_.SetRotation(int64(90)))
+		out.line(showBool(v))
+	}
+	done(page_.SetTrimBox(float64(5.0), float64(5.0), float64(190.0), float64(290.0)))
+	path_ := got(got(got(got(got(PdfPathNew()).MoveTo([]float64{float64(10.0), float64(10.0)})).LineTo([]float64{float64(90.0), float64(10.0)})).CurveTo([]float64{float64(90.0), float64(50.0)}, []float64{float64(50.0), float64(90.0)}, []float64{float64(10.0), float64(90.0)})).CloseValue())
+	_ = path_
+	defer path_.Close()
+	{
+		v := got(path_.IsEmpty())
+		out.line(showBool(v))
+	}
+	{
+		v := got(page_.Draw(path_, got(PathStyleFilled(got(FillOfColor([]float64{float64(1.0), float64(0.0), float64(0.5)}))))))
+		out.line(showBool(v))
+	}
+	shapes_ := got(got(got(path_.Rectangle(float64(20.0), float64(20.0), float64(40.0), float64(40.0))).Circle([]float64{float64(100.0), float64(100.0)}, float64(30.0))).Sector([]float64{float64(60.0), float64(200.0)}, []float64{float64(40.0), float64(20.0)}, float64(0.0), QuarterArc()))
+	_ = shapes_
+	defer shapes_.Close()
+	{
+		v := got(page_.Draw(got(shapes_.Zigzag([]float64{float64(10.0), float64(250.0)}, []float64{float64(180.0), float64(250.0)}, float64(6.0))), got(PathStyleStroked(got(StrokeOfWidth(float64(2.0)))))))
+		out.line(showBool(v))
+	}
+	{
+		v := got(page_.Draw(got(PdfPathNew()), got(DefaultPathStyle())))
+		out.line(showBool(v))
+	}
+	out.tries(func() (string, error) {
+		v, err := builder_.AddContentTextWith([]byte("\x01\x00\xff"), []Tuple2[string, []byte]{Tuple2[string, []byte]{V0: "t4\u00e9", V1: []byte("\x05\x00\xff")}, Tuple2[string, []byte]{V0: "t7\u00e9", V1: []byte("\x08\x00\xff")}})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showUint(v), nil
+	}, func(v any) string { return got(ShowValue(v.(ContentTextError))) })
+	_ = got(path_.Arc([]float64{float64(1.75), float64(2.75)}, []float64{float64(4.75), float64(5.75)}, float64(6.75), float64(7.75)))
+	out.line(showObject(155))
+	_ = got(path_.Curve([]float64{float64(9.75), float64(10.75)}, []float64{float64(12.75), float64(13.75)}, []float64{float64(15.75), float64(16.75)}, []float64{float64(18.75), float64(19.75)}))
+	out.line(showObject(155))
+	_ = got(path_.Ellipse([]float64{float64(21.75), float64(22.75)}, []float64{float64(24.75), float64(25.75)}))
+	out.line(showObject(155))
+	_ = got(path_.Line([]float64{float64(27.75), float64(28.75)}, []float64{float64(30.75), float64(31.75)}))
+	out.line(showObject(155))
+	_ = got(path_.Polygon([][]float64{[]float64{float64(34.75), float64(35.75)}, []float64{float64(37.75), float64(38.75)}}))
+	out.line(showObject(155))
+	_ = got(path_.Polyline([][]float64{[]float64{float64(41.75), float64(42.75)}, []float64{float64(44.75), float64(45.75)}}))
+	out.line(showObject(155))
+	_ = got(path_.Quadratic([]float64{float64(47.75), float64(48.75)}, []float64{float64(50.75), float64(51.75)}, []float64{float64(53.75), float64(54.75)}))
+	out.line(showObject(155))
+	for _, one_ := range []DeviceSpace{DeviceSpace(0), DeviceSpace(1), DeviceSpace(2)} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(121, int(v)))
+		}
+		{
+			v := got(one_.Components())
+			out.line(showUint(v))
+		}
+	}
+	for _, one_ := range []MaskKind{MaskKind(0), MaskKind(1)} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(149, int(v)))
+		}
+	}
+	for _, one_ := range []StateMask{StateMaskNone{}, StateMaskGroup{Kind: MaskKind(1), Form: []byte("\x02\x00\xff"), Backdrop: nil, Transfer: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []TilingPattern{TilingPattern{Bbox: []float64{float64(1.75), float64(2.75), float64(3.75), float64(4.75)}, XStep: float64(5.75), YStep: float64(6.75), Matrix: []float64{float64(9.75), float64(10.75), float64(11.75), float64(12.75), float64(13.75), float64(14.75)}, TilingType: TilingType(0), Content: []byte("\x11\x00\xff")}, TilingPattern{Bbox: []float64{float64(18.75), float64(19.75), float64(20.75), float64(21.75)}, XStep: float64(22.75), YStep: float64(23.75), Matrix: nil, TilingType: TilingType(1), Content: []byte("\x1b\x00\xff")}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []TilingType{TilingType(0), TilingType(1), TilingType(2)} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(191, int(v)))
+		}
+	}
+	for _, one_ := range []TransparencyGroupValue{TransparencyGroupValue{ColorSpace: DeviceSpace(0), Isolated: false, Knockout: true}, TransparencyGroupValue{ColorSpace: DeviceSpace(1), Isolated: true, Knockout: false}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	givenPush(builder_, page_)
+	{
+		v := got(builder_.AddContentTextWith([]byte("\x25\x40\x6d\x65\x64\x69\x61\x20\x30\x20\x30\x20\x39\x30\x20\x39\x30\x0a\x25\x40\x70\x61\x67\x65\x0a\x25\x40\x69\x6d\x61\x67\x65\x20\x2f\x50\x68\x6f\x74\x6f\x20\x28\x70\x68\x6f\x74\x6f\x2e\x6a\x70\x67\x29\x0a\x71\x20\x36\x30\x20\x30\x20\x30\x20\x36\x30\x20\x31\x30\x20\x31\x30\x20\x63\x6d\x20\x2f\x50\x68\x6f\x74\x6f\x20\x44\x6f\x20\x51\x0a"), []Tuple2[string, []byte]{Tuple2[string, []byte]{V0: "photo.jpg", V1: file("crates/tinker-pdf/tests/cbz/source/page3.jpg")}}))
+		out.line(showUint(v))
+	}
+	out.fails(func() error {
+		_, err := builder_.AddContentTextWith([]byte("\x25\x40\x70\x61\x67\x65\x0a\x25\x40\x69\x6d\x61\x67\x65\x20\x2f\x50\x68\x6f\x74\x6f\x20\x28\x70\x68\x6f\x74\x6f\x2e\x6a\x70\x67\x29\x0a"), []Tuple2[string, []byte]{})
+		return err
+	}, func(v any) string { return got(ShowValue(v.(ContentTextError))) })
+	out.fails(func() error {
+		_, err := builder_.AddContentTextWith([]byte("\x25\x40\x70\x61\x67\x65\x0a\x25\x40\x6e\x6f\x74\x68\x69\x6e\x67\x0a"), []Tuple2[string, []byte]{})
+		return err
+	}, func(v any) string { return got(ShowValue(v.(ContentTextError))) })
+	{
+		v := givenFinish(builder_)
+		out.line(showBytes(v))
+	}
+}
+
+func colourSpaces(out *shown) {
+	builder_ := givenBuild()
+	_ = builder_
+	defer builder_.Close()
+	fade_ := FunctionExponential{Domain: []float64{float64(0.0), float64(1.0)}, C0: []float64{float64(1.0), float64(0.0), float64(0.0)}, C1: []float64{float64(0.0), float64(0.0), float64(1.0)}, N: float64(1.0)}
+	_ = fade_
+	axial_ := ShadingAxial{ColorSpace: DeviceSpace(1), Coords: []float64{float64(0.0), float64(0.0), float64(100.0), float64(0.0)}, Function: fade_, Extend: [2]bool{true, false}}
+	_ = axial_
+	{
+		v := got(builder_.AddShading([]byte("\x46\x61\x64\x65"), axial_))
+		out.line(showBool(v))
+	}
+	{
+		v := got(builder_.AddShadingPattern([]byte("\x46\x61\x64\x65\x73"), ShadingPattern{Shading: axial_, Matrix: []float64{float64(1.0), float64(0.0), float64(0.0), float64(1.0), float64(5.0), float64(5.0)}}))
+		out.line(showBool(v))
+	}
+	{
+		v := got(builder_.AddIccColorSpace([]byte("\x53\x72\x67\x62"), SrgbProfile(), uint8(3)))
+		out.line(showBool(v))
+	}
+	{
+		v := got(builder_.AddIccColorSpace([]byte("\x4e\x6f\x6e\x65"), []byte("\x70\x6c\x61\x69\x6e\x6c\x79\x20\x6e\x6f\x20\x70\x72\x6f\x66\x69\x6c\x65"), uint8(3)))
+		out.line(showBool(v))
+	}
+	lab_ := CieSpaceLab{White: []float64{float64(0.9642), float64(1.0), float64(0.8249)}, Black: []float64{float64(0.0), float64(0.0), float64(0.0)}, Range: []float64{float64(-100.0), float64(100.0), float64(-100.0), float64(100.0)}}
+	_ = lab_
+	{
+		v := got(CieSpaceIsValid(lab_))
+		out.line(showBool(v))
+	}
+	{
+		v := got(builder_.AddCieColorSpace([]byte("\x4c\x61\x62"), lab_))
+		out.line(showBool(v))
+	}
+	page_ := givenBegin(builder_, float64(200.0), float64(200.0))
+	_ = page_
+	defer page_.Close()
+	{
+		v := got(page_.Shading([]byte("\x46\x61\x64\x65")))
+		out.line(showBool(v))
+	}
+	{
+		v := got(page_.Shading([]byte("\x4e\x6f\x77\x68\x65\x72\x65")))
+		out.line(showBool(v))
+	}
+	{
+		v := got(page_.SetFillIcc([]byte("\x53\x72\x67\x62"), []float64{float64(0.1), float64(0.2), float64(0.3)}))
+		out.line(showBool(v))
+	}
+	{
+		v := got(page_.SetStrokeIcc([]byte("\x53\x72\x67\x62"), []float64{float64(0.1), float64(0.2)}))
+		out.line(showBool(v))
+	}
+	{
+		v := got(page_.SetFillCie([]byte("\x4c\x61\x62"), []float64{float64(50.0), float64(10.0), float64(-10.0)}))
+		out.line(showBool(v))
+	}
+	{
+		v := got(page_.SetStrokeCie([]byte("\x4c\x61\x62"), []float64{float64(50.0), float64(10.0), float64(-10.0)}))
+		out.line(showBool(v))
+	}
+	for _, one_ := range []CieSpace{CieSpaceCalGray{White: []float64{float64(1.75), float64(2.75), float64(3.75)}, Black: []float64{float64(5.75), float64(6.75), float64(7.75)}, Gamma: float64(8.75)}, CieSpaceCalRgb{White: []float64{float64(10.75), float64(11.75), float64(12.75)}, Black: []float64{float64(14.75), float64(15.75), float64(16.75)}, Gamma: []float64{float64(18.75), float64(19.75), float64(20.75)}, Matrix: []float64{float64(22.75), float64(23.75), float64(24.75), float64(25.75), float64(26.75), float64(27.75), float64(28.75), float64(29.75), float64(30.75)}}, CieSpaceLab{White: []float64{float64(32.75), float64(33.75), float64(34.75)}, Black: []float64{float64(36.75), float64(37.75), float64(38.75)}, Range: []float64{float64(40.75), float64(41.75), float64(42.75), float64(43.75)}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(CieSpaceComponents(one_))
+			out.line(showUint(v))
+		}
+	}
+	givenPush(builder_, page_)
+	{
+		v := givenFinish(builder_)
+		out.line(showBytes(v))
+	}
+}
+
+func tints(out *shown) {
+	builder_ := givenBuild()
+	_ = builder_
+	defer builder_.Close()
+	ramp_ := FunctionExponential{Domain: []float64{float64(0.0), float64(1.0)}, C0: []float64{float64(0.0), float64(0.0), float64(0.0), float64(0.0)}, C1: []float64{float64(0.0), float64(1.0), float64(1.0), float64(0.0)}, N: float64(1.0)}
+	_ = ramp_
+	{
+		v := got(builder_.AddSeparationColorSpace([]byte("\x52\x65\x64"), []byte("\x57\x61\x72\x6d\x20\x52\x65\x64"), DeviceSpace(2), ramp_))
+		out.line(showBool(v))
+	}
+	both_ := FunctionCalculator{Domain: [][]float64{[]float64{float64(0.0), float64(1.0)}, []float64{float64(0.0), float64(1.0)}}, Range: [][]float64{[]float64{float64(0.0), float64(1.0)}, []float64{float64(0.0), float64(1.0)}, []float64{float64(0.0), float64(1.0)}, []float64{float64(0.0), float64(1.0)}}, Program: []CalculatorOp{CalculatorOpNumber{Value: float64(0.0)}, CalculatorOpNumber{Value: float64(0.0)}}}
+	_ = both_
+	{
+		v := got(builder_.AddDeviceNColorSpaceWith([]byte("\x54\x77\x6f"), [][]byte{[]byte("\x57\x61\x72\x6d\x20\x52\x65\x64"), []byte("\x47\x6f\x6c\x64")}, DeviceSpace(2), both_, [][]byte{[]byte("\x52\x65\x64")}))
+		out.line(showBool(v))
+	}
+	{
+		v := got(builder_.AddDeviceNColorSpaceWith([]byte("\x42\x61\x64"), [][]byte{[]byte("\x57\x61\x72\x6d\x20\x52\x65\x64"), []byte("\x47\x6f\x6c\x64")}, DeviceSpace(1), ramp_, [][]byte{}))
+		out.line(showBool(v))
+	}
+	page_ := givenBegin(builder_, float64(200.0), float64(200.0))
+	_ = page_
+	defer page_.Close()
+	{
+		v := got(page_.SetFillTint([]byte("\x52\x65\x64"), []float64{float64(0.5)}))
+		out.line(showBool(v))
+	}
+	{
+		v := got(page_.SetStrokeTint([]byte("\x54\x77\x6f"), []float64{float64(0.5), float64(0.25)}))
+		out.line(showBool(v))
+	}
+	{
+		v := got(page_.SetFillTint([]byte("\x54\x77\x6f"), []float64{float64(0.5)}))
+		out.line(showBool(v))
+	}
+	givenPush(builder_, page_)
+	{
+		v := givenFinish(builder_)
+		out.line(showBytes(v))
+	}
+}
+
+func compressedImages(out *shown) {
+	photo_ := got(PictureFileReadOwned(file("crates/tinker-pdf/tests/cbz/source/page3.jpg")))
+	_ = photo_
+	defer photo_.Close()
+	{
+		v := got(photo_.Format())
+		out.line(showArm(160, int(v)))
+	}
+	picture_ := got(photo_.Picture(uint64(0)))
+	_ = picture_
+	defer picture_.Close()
+	{
+		v := got(picture_.Image())
+		out.line(got(ShowValue(v)))
+	}
+	out.fails(func() error { _, err := photo_.Picture(uint64(1)); return err }, func(v any) string { return got(ShowValue(v.(PictureError))) })
+	out.fails(func() error {
+		_, err := PictureFileReadOwned([]byte("\x70\x6c\x61\x69\x6e\x6c\x79\x20\x6e\x6f\x20\x70\x69\x63\x74\x75\x72\x65"))
+		return err
+	}, func(v any) string { return got(ShowValue(v.(PictureError))) })
+	strips_ := got(PictureFileReadOwned(file("testdata/formats/picture.png")))
+	_ = strips_
+	defer strips_.Close()
+	{
+		v := got(got(strips_.Within(uint64(10))).Pictures())
+		out.line(showUint(v))
+	}
+	{
+		v := got(strips_.Format())
+		out.line(showArm(160, int(v)))
+	}
+	out.tries(func() (string, error) {
+		v, err := strips_.Picture(uint64(1))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showObject(157), nil
+	}, func(v any) string { return got(ShowValue(v.(PictureError))) })
+	{
+		v := got(strips_.Pictures())
+		out.line(showUint(v))
+	}
+	_ = got(strips_.Within(uint64(2)))
+	out.line(showObject(159))
+	{
+		v := got(GetPictureShown(file("crates/tinker-pdf/tests/cbz/source/page3.jpg")))
+		out.line(got(ShowValue(v)))
+	}
+	builder_ := givenBuild()
+	_ = builder_
+	defer builder_.Close()
+	{
+		v := got(builder_.AddImagePages(photo_, got(DefaultImagePages())))
+		out.line(showUint(v))
+	}
+	out.fails(func() error {
+		_, err := builder_.AddImagePages(photo_, with(got(DefaultImagePages()), func(v *ImagePages) { v.Dpi = float64(0.0) }))
+		return err
+	}, func(v any) string { return got(ShowValue(v.(ImagePagesError))) })
+	{
+		v := got(builder_.ImageMatrix([]byte("\x01\x00\xff"), float64(1.75), float64(2.75), float64(3.75), float64(4.75)))
+		out.line(showList(v, func(v float64) string { return showReal(v) }))
+	}
+	{
+		v := got(builder_.OrientImage([]byte("\x06\x00\xff"), ImageOrientationTopRight))
+		out.line(showBool(v))
+	}
+	{
+		v := got(picture_.PassedThrough())
+		out.line(showBool(v))
+	}
+	{
+		v := got(picture_.Shown())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(picture_.Size())
+		out.line(showParts(showUint(v[0]), showUint(v[1])))
+	}
+	for _, one_ := range []ImageColorSpace{ImageColorSpaceDeviceGray{}, ImageColorSpaceDeviceRgb{}, ImageColorSpaceDeviceCmyk{}, ImageColorSpaceIcc{Resource: []byte("\x01\x00\xff"), Components: uint8(2)}, ImageColorSpaceTint{Resource: []byte("\x03\x00\xff"), Components: uint8(4)}, ImageColorSpaceCie{Resource: []byte("\x05\x00\xff"), Components: uint8(6)}, ImageColorSpaceLab{}, ImageColorSpaceIndexed{Base: DeviceSpace(1), Lookup: []byte("\x08\x00\xff")}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(ImageColorSpaceComponents(one_))
+			out.line(showUint(v))
+		}
+	}
+	for _, one_ := range []ImageOrientation{ImageOrientationTopLeft, ImageOrientationTopRight, ImageOrientationBottomRight, ImageOrientationBottomLeft, ImageOrientationLeftTop, ImageOrientationRightTop, ImageOrientationRightBottom, ImageOrientationLeftBottom} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(136, int(v)))
+		}
+		{
+			v := got(one_.Matrix())
+			out.line(showList(v, func(v float64) string { return showReal(v) }))
+		}
+		{
+			v := got(one_.SampleAt([2]uint32{uint32(3), uint32(4)}, [2]uint32{uint32(6), uint32(7)}))
+			out.line(showParts(showUint(v[0]), showUint(v[1])))
+		}
+		{
+			v := got(one_.Shown([2]uint32{uint32(9), uint32(10)}))
+			out.line(showParts(showUint(v[0]), showUint(v[1])))
+		}
+		{
+			v := got(one_.ShownSize([2]float64{float64(11.75), float64(12.75)}))
+			out.line(showParts(showReal(v[0]), showReal(v[1])))
+		}
+		{
+			v := got(one_.SwapsSides())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Tag())
+			out.line(showUint(v))
+		}
+	}
+	{
+		v := got(ImageOrientationFromTag(uint32(1)))
+		out.line(showOption(v, func(v ImageOrientation) string { return showArm(136, int(v)) }))
+	}
+	for _, one_ := range []ImageResolution{ImageResolution{X: [2]uint32{uint32(2), uint32(3)}, Y: [2]uint32{uint32(5), uint32(6)}, Per: LengthUnitInch}, ImageResolution{X: [2]uint32{uint32(9), uint32(10)}, Y: [2]uint32{uint32(12), uint32(13)}, Per: LengthUnitCentimetre}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Dpi())
+			out.line(showOption(v, func(v [2]float64) string { return showParts(showReal(v[0]), showReal(v[1])) }))
+		}
+	}
+	{
+		v := got(ImageResolutionPerInch(float64(14.75), float64(15.75)))
+		out.line(showOption(v, func(v ImageResolution) string { return got(ShowValue(v)) }))
+	}
+	for _, one_ := range []PictureFormat{PictureFormatJpeg, PictureFormatJpeg2000, PictureFormatJbig2, PictureFormatPng, PictureFormatTiff, PictureFormatJpegXr, PictureFormatGif, PictureFormatWebP, PictureFormatBmp} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(160, int(v)))
+		}
+	}
+	{
+		v := got(PictureFormatOf([]byte("\x01\x00\xff")))
+		out.line(showOption(v, func(v PictureFormat) string { return showArm(160, int(v)) }))
+	}
+	{
+		v := givenFinish(builder_)
+		out.line(showBytes(v))
+	}
+}
+
+func renderOptions(out *shown) {
+	doc_ := givenOpen(file("testdata/annotations.pdf"))
+	_ = doc_
+	defer doc_.Close()
+	page_ := got(doc_.Page(uint32(0)))
+	_ = page_
+	defer page_.Close()
+	options_ := with(got(DefaultRenderOptions()), func(v *RenderOptions) { v.Scale = float64(0.5); v.Annotations = false })
+	_ = options_
+	{
+		v := got(got(page_.Render(options_)).ToPng())
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	{
+		v := got(page_.PixelSize(options_))
+		out.line(showParts(showUint(v[0]), showUint(v[1])))
+	}
+	{
+		v := got(page_.RenderBilevel(options_, ScreeningOrderedDither))
+		out.line(got(ShowValue(v)))
+	}
+	stop_ := got(CancelTokenNew())
+	_ = stop_
+	defer stop_.Close()
+	done(stop_.Cancel())
+	{
+		v := got(stop_.IsCancelled())
+		out.line(showBool(v))
+	}
+	{
+		v := got(got(page_.Render(with(got(DefaultRenderOptions()), func(v *RenderOptions) { v.Cancel = stop_ }))).Warnings())
+		out.line(showList(v, func(v RenderWarning) string { return got(ShowValue(v)) }))
+	}
+	proof_ := got(SoftProofNew(SrgbProfile(), ProofDisplayPaper))
+	_ = proof_
+	defer proof_.Close()
+	{
+		v := got(got(page_.Render(with(got(DefaultRenderOptions()), func(v *RenderOptions) { v.Scale = float64(0.25); v.Proof = proof_ }))).ToPng())
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	destination_ := got(IccDestinationNew(SrgbProfile()))
+	_ = destination_
+	defer destination_.Close()
+	{
+		v := got(got(page_.Render(with(got(DefaultRenderOptions()), func(v *RenderOptions) { v.Scale = float64(0.25); v.Destination = destination_ }))).Space())
+		out.line(got(ShowValue(v)))
+	}
+	out.fails(func() error {
+		_, err := SoftProofNew([]byte("\x70\x6c\x61\x69\x6e\x6c\x79\x20\x6e\x6f\x20\x70\x72\x6f\x66\x69\x6c\x65"), ProofDisplayRelative)
+		return err
+	}, func(v any) string { return got(ShowValue(v.(ProofError))) })
+	out.fails(func() error {
+		_, err := IccDestinationNew([]byte("\x70\x6c\x61\x69\x6e\x6c\x79\x20\x6e\x6f\x20\x70\x72\x6f\x66\x69\x6c\x65"))
+		return err
+	}, func(v any) string { return got(ShowValue(v.(DestinationError))) })
+	small_ := got(doc_.WithCacheLimits(got(CacheLimitsNew(uint64(1000)))))
+	_ = small_
+	defer small_.Close()
+	{
+		v := got(small_.CacheLimits())
+		out.line(showOption(v, func(v CacheLimits) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(RenderOptionsAtDpi(float64(144.0))).Scale
+		out.line(showReal(v))
+	}
+	spots_ := got(SpotsNew(uint64(2)))
+	_ = spots_
+	defer spots_.Close()
+	{
+		v := got(spots_.Count())
+		out.line(showUint(v))
+	}
+	out.fails(func() error { _, err := SpotsNew(uint64(1000)); return err }, func(v any) string { return got(ShowValue(v.(TooManySpots))) })
+	{
+		v := got(destination_.Channels())
+		out.line(showUint(v))
+	}
+	{
+		v := got(destination_.DataSpace())
+		out.line(showBytes(v))
+	}
+	{
+		v := got(destination_.Profile())
+		out.line(showBytes(v))
+	}
+	{
+		v := got(proof_.Channels())
+		out.line(showUint(v))
+	}
+	{
+		v := got(proof_.Display())
+		out.line(showArm(169, int(v)))
+	}
+	for _, one_ := range []Bilevel{Bilevel{Width: uint32(1), Height: uint32(2), Stride: uint64(3), Data: []byte("\x04\x00\xff"), Warnings: []RenderWarning{RenderWarningApproximatedGroupBlend{}, RenderWarningUnsupportedImage{Codec: "t8\u00e9"}}, Stats: ptr(Stats{GlyphsShown: uint64(11), OutlinesFilled: uint64(12), GlyphMasksRasterised: uint64(13), GlyphMaskHits: uint64(14), FontDictionariesResolved: uint64(15), ImagesDecoded: uint64(16), FontProgramHits: uint64(17), FontProgramMisses: uint64(18), ImageHits: uint64(19), ImageMisses: uint64(20), IccTransformHits: uint64(21), IccTransformMisses: uint64(22), GlyphOutlineHits: uint64(23), GlyphOutlineMisses: uint64(24), FormScopeHits: uint64(25), FormScopeMisses: uint64(26), FormsInterpreted: uint64(27), FormsReplayed: uint64(28), CacheHits: uint64(29), CacheMisses: uint64(30), CacheEvictions: uint64(31), CacheBytesHeld: uint64(32), PageWalks: uint64(33), PageNodesVisited: uint64(34), PageEntriesCopied: uint64(35), KeysLookedUp: uint64(36), ColorSpacesParsed: uint64(37), FunctionsRead: uint64(38), GraphicsStatesRead: uint64(39), PagesInterpreted: uint64(40), StreamsDecoded: uint64(41), MostDecodesOfOneStream: uint64(42), MostDecodedStream: nil, BytesDecoded: uint64(44), PngImageScratch: uint64(45), PngPeak: uint64(46), TokensLexed: uint64(47), XrefEntriesRead: uint64(48), ObjectsParsed: uint64(49), BytesScanned: uint64(50), ContentTokensRead: uint64(51), OperatorsRun: uint64(52), ShadingFunctionsEvaluated: uint64(53), ImageColoursConverted: uint64(54), TilingCellsRasterised: uint64(55), TextFormsBuilt: uint64(56), WordBoundariesComputed: uint64(57), SearchSteps: uint64(58), PatternStatesEntered: uint64(59), StreamSealPasses: uint64(60), IndexWords: uint64(61), IndexPostings: uint64(62), IndexTermSteps: uint64(63), FuzzyPrefixes: uint64(64), HintingSteps: uint64(65), FacesAnalysed: uint64(66), JpegHeld: uint64(67), JpegSamplesTransformed: uint64(68), JpxLevelsSynthesised: uint64(69), JpxCodeBlocksDecoded: uint64(70), JpxLevelsDiscarded: uint64(71), PoolItemsOnWorkers: uint64(72), PoolItemsOnCaller: uint64(73), GroupBufferPixels: uint64(74), GroupBoundPixels: uint64(75), SoftMaskPixels: uint64(76), SoftMaskBoundPixels: uint64(77), PixelsRendered: uint64(78), DrawnGlyphs: uint64(79), DrawnFills: uint64(80), DrawnStrokes: uint64(81), DrawnClips: uint64(82), DrawnImages: uint64(83), DrawnShadings: uint64(84), DrawnGroups: uint64(85), DrawnSoftMasks: uint64(86), HiddenCalls: uint64(87), DecodedImagesDrawn: uint64(88), DecodedImageSamples: uint64(89)})}, Bilevel{Width: uint32(90), Height: uint32(91), Stride: uint64(92), Data: []byte("\x5d\x00\xff"), Warnings: []RenderWarning{RenderWarningUnsupportedImage{Codec: "t96\u00e9"}, RenderWarningDamagedImage{Name: "t98\u00e9", Reason: "t99\u00e9"}}, Stats: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.ToPbm())
+			out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+		}
+		{
+			v := got(one_.ToPng())
+			out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+		}
+	}
+	for _, one_ := range []Black{Black{Text: true, Paths: false}, Black{Text: true, Paths: false}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Forces(ContentClassPaths))
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.IsNone())
+			out.line(showBool(v))
+		}
+	}
+	for _, one_ := range []Color{Color{R: uint8(1), G: uint8(2), B: uint8(3), A: uint8(4)}, Color{R: uint8(5), G: uint8(6), B: uint8(7), A: uint8(8)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Luma())
+			out.line(showUint(v))
+		}
+		{
+			v := got(one_.Luminosity())
+			out.line(showUint(v))
+		}
+	}
+	{
+		v := got(ColorRgb(uint8(9), uint8(10), uint8(11)))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []ContentClass{ContentClassText, ContentClassPaths, ContentClassClips, ContentClassImages, ContentClassShadings} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(114, int(v)))
+		}
+	}
+	for _, one_ := range []Cull{Cull{Text: true, Paths: false, Clips: true, Images: false, Shadings: true}, Cull{Text: false, Paths: true, Clips: false, Images: true, Shadings: false}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Drops(ContentClassPaths))
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.IsNone())
+			out.line(showBool(v))
+		}
+	}
+	for _, one_ := range []Parallelism{ParallelismSerial{}, ParallelismThreads{Value: uint64(1)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(ParallelismWorkers(one_, uint64(2)))
+			out.line(showUint(v))
+		}
+	}
+	for _, one_ := range []PixelFormatValue{PixelFormatValueGray8{}, PixelFormatValueGrayA8{}, PixelFormatValueRgb8{}, PixelFormatValueRgba8{}, PixelFormatValueCmykA8{}, PixelFormatValueLabA8{}, PixelFormatValueBgr8{}, PixelFormatValueBgra8{}, PixelFormatValuePlates{Spots: spots_}, PixelFormatValueGray16{}, PixelFormatValueGrayA16{}, PixelFormatValueRgb16{}, PixelFormatValueRgba16{}, PixelFormatValueCmykA16{}, PixelFormatValueLabA16{}, PixelFormatValueBgr16{}, PixelFormatValueBgra16{}, PixelFormatValuePlates16{Spots: spots_}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(PixelFormatValueComponents(one_))
+			out.line(showUint(v))
+		}
+		{
+			v := got(PixelFormatValueHasAlpha(one_))
+			out.line(showBool(v))
+		}
+		{
+			v := got(PixelFormatValueIsBlueFirst(one_))
+			out.line(showBool(v))
+		}
+		{
+			v := got(PixelFormatValueIsWide(one_))
+			out.line(showBool(v))
+		}
+		{
+			v := got(PixelFormatValueNarrow(one_))
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(PixelFormatValuePixelBytes(one_))
+			out.line(showUint(v))
+		}
+		{
+			v := got(PixelFormatValueSampleBytes(one_))
+			out.line(showUint(v))
+		}
+		{
+			v := got(PixelFormatValueWide(one_))
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []PixelRegion{PixelRegion{X: uint32(1), Y: uint32(2), Width: uint32(3), Height: uint32(4)}, PixelRegion{X: uint32(5), Y: uint32(6), Width: uint32(7), Height: uint32(8)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.ClampedTo(uint32(9), uint32(10)))
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.IsEmpty())
+			out.line(showBool(v))
+		}
+	}
+	{
+		v := got(PixelRegionNew(uint32(11), uint32(12), uint32(13), uint32(14)))
+		out.line(got(ShowValue(v)))
+	}
+	_ = got(SpotsDefault())
+	out.line(showObject(183))
+	{
+		v := MaxSpotPlates()
+		out.line(showUint(v))
+	}
+}
+
+func bitmaps(out *shown) {
+	doc_ := givenOpen(file("testdata/annotations.pdf"))
+	_ = doc_
+	defer doc_.Close()
+	page_ := got(doc_.Page(uint32(0)))
+	_ = page_
+	defer page_.Close()
+	bitmap_ := got(page_.Render(with(got(DefaultRenderOptions()), func(v *RenderOptions) { v.Scale = float64(0.25); v.Format = PixelFormatValueRgb8{} })))
+	_ = bitmap_
+	defer bitmap_.Close()
+	{
+		v := got(bitmap_.ColourCount(uint64(100)))
+		out.line(showOption(v, func(v uint64) string { return showUint(v) }))
+	}
+	{
+		v := got(bitmap_.Greyness(got(DefaultGreyThresholds())))
+		out.line(showOption(v, func(v Greyness) string { return got(ShowValue(v)) }))
+	}
+	if v := got(bitmap_.ToPng()); v != nil {
+		png_ := v
+		_ = png_
+		{
+			v := png_
+			out.line(showBytes(v))
+		}
+		{
+			v := got(got(BitmapFromPng(png_)).Data())
+			out.line(showBytes(v))
+		}
+	}
+	{
+		v := got(got(bitmap_.Scaled(uint32(20), uint32(30))).Data())
+		out.line(showBytes(v))
+	}
+	{
+		v := got(got(bitmap_.Subsampled(uint32(2), uint32(3))).Data())
+		out.line(showBytes(v))
+	}
+	{
+		v := got(got(bitmap_.Converted(PixelFormatValueGray8{}, false)).Data())
+		out.line(showBytes(v))
+	}
+	done(bitmap_.Invert())
+	{
+		v := got(bitmap_.Data())
+		out.line(showBytes(v))
+	}
+	done(bitmap_.Tint(got(ColorRgb(uint8(20), uint8(0), uint8(0))), got(ColorRgb(uint8(250), uint8(240), uint8(200)))))
+	{
+		v := got(bitmap_.Data())
+		out.line(showBytes(v))
+	}
+	out.fails(func() error {
+		_, err := BitmapFromPng([]byte("\x70\x6c\x61\x69\x6e\x6c\x79\x20\x6e\x6f\x6e\x65"))
+		return err
+	}, func(v any) string { return got(ShowValue(v.(PngReadError))) })
+	{
+		v := got(page_.Analysis(with(got(DefaultRenderOptions()), func(v *RenderOptions) { v.Scale = float64(0.25) })))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(page_.Greyness(with(got(DefaultRenderOptions()), func(v *RenderOptions) { v.Scale = float64(0.25) }), got(DefaultGreyThresholds())))
+		out.line(showOption(v, func(v Greyness) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(bitmap_.WidthValue())
+		out.line(showUint(v))
+	}
+	{
+		v := got(bitmap_.HeightValue())
+		out.line(showUint(v))
+	}
+	{
+		v := got(bitmap_.Format())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(bitmap_.StrideValue())
+		out.line(showUint(v))
+	}
+	{
+		v := got(bitmap_.Warnings())
+		out.line(showList(v, func(v RenderWarning) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(bitmap_.Premultiplied())
+		out.line(showBool(v))
+	}
+	{
+		v := got(bitmap_.Stats())
+		out.line(showOption(v, func(v Stats) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(bitmap_.Space())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(bitmap_.Components())
+		out.line(showUint(v))
+	}
+	done(bitmap_.Gamma(float64(0.75)))
+	out.line("none")
+	done(bitmap_.Grayscale())
+	out.line("none")
+	done(bitmap_.InvertLuminance())
+	out.line("none")
+	{
+		v := got(bitmap_.IsMonochrome())
+		out.line(showOption(v, func(v bool) string { return showBool(v) }))
+	}
+	{
+		v := got(bitmap_.IsUnicolour())
+		out.line(showOption(v, func(v bool) string { return showBool(v) }))
+	}
+	{
+		v := got(bitmap_.ToNetpbm(NetpbmKindPgm{}))
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	for _, one_ := range []ChunkType{ChunkType{Value: []byte("\x01\x00\xff\x07")}, ChunkType{Value: []byte("\x02\x00\xff\x07")}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.IsCritical())
+			out.line(showBool(v))
+		}
+	}
+	for _, one_ := range []Overprint{Overprint{Fills: true, Strokes: false, NonzeroMode: true}, Overprint{Fills: false, Strokes: true, NonzeroMode: false}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Used())
+			out.line(showBool(v))
+		}
+	}
+}
+
+func separations(out *shown) {
+	doc_ := givenOpen(file("testdata/annotations.pdf"))
+	_ = doc_
+	defer doc_.Close()
+	page_ := got(doc_.Page(uint32(0)))
+	_ = page_
+	defer page_.Close()
+	{
+		v := got(page_.SpotColorants())
+		out.line(showList(v, func(v SpotColorant) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(page_.Separations(SeparationOptions{Render: with(got(DefaultRenderOptions()), func(v *RenderOptions) { v.Scale = float64(0.25) }), Plates: []Tuple2[[]byte, PlateUse]{Tuple2[[]byte, PlateUse]{V0: []byte("\x4d\x61\x67\x65\x6e\x74\x61"), V1: PlateUseComposite}}}))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := MaxPlateBytes()
+		out.line(showUint(v))
+	}
+}
+
+func pageWalks(out *shown) {
+	doc_ := givenOpen(file("testdata/simple-text.pdf"))
+	_ = doc_
+	defer doc_.Close()
+	done(doc_.RenderPages([]uint32{uint32(0), uint32(2), uint32(9)}, with(got(DefaultRenderOptions()), func(v *RenderOptions) { v.Scale = float64(0.1) }), func(p0 uint32, p1 *Bitmap) {
+		out.line(showUint(p0))
+		out.line(showNilable(p1, p1 == nil, func(v *Bitmap) string { return showObject(101) }))
+	}))
+	done(doc_.WalkPages([]uint32{uint32(1), uint32(0), uint32(7)}, ParallelismSerial{}, func(p0 uint32, p1 *Page) uint64 {
+		out.line(showUint(p0))
+		out.line(showNilable(p1, p1 == nil, func(v *Page) string { return showObject(34) }))
+		return uint64(7)
+	}, func(p0 uint32, p1 uint64) { out.line(showUint(p0)); out.line(showUint(p1)) }))
+}
+
+func counted(out *shown) {
+	doc_ := givenOpen(file("testdata/form-fields.pdf"))
+	_ = doc_
+	defer doc_.Close()
+	{
+		v := got(doc_.PageCountCounted())
+		out.line(showParts(showUint(v.V0), got(ShowValue(v.V1))))
+	}
+	paged_ := got(doc_.PageCounted(uint32(0)))
+	_ = paged_
+	{
+		v := paged_.V1
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(got(paged_.V0.Render(with(got(DefaultRenderOptions()), func(v *RenderOptions) { v.Scale = float64(0.25); v.Stats = true }))).Stats())
+		out.line(showOption(v, func(v Stats) string { return got(ShowValue(v)) }))
+	}
+	png_ := got(got(got(doc_.Page(uint32(0))).Render(with(got(DefaultRenderOptions()), func(v *RenderOptions) { v.Scale = float64(0.25) }))).ToPngCounted())
+	_ = png_
+	{
+		v := png_.V0
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	{
+		v := got(png_.V1.Work())
+		out.line(showUint(v))
+	}
+	work_ := got(WorkNew())
+	_ = work_
+	defer work_.Close()
+	cos_ := got(CosDocumentOpenCounted(file("testdata/form-fields.pdf"), work_))
+	_ = cos_
+	defer cos_.Close()
+	{
+		v := got(cos_.GetCounted(ObjRef{Num: uint32(1), Gen: uint16(0)}, work_))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(work_.Stats())
+		out.line(got(ShowValue(v)))
+	}
+	again_ := got(CosDocumentReopenCounted(cos_, []byte(""), work_))
+	_ = again_
+	{
+		v := again_.FullOpen
+		out.line(showOption(v, func(v FullOpen) string { return showArm(73, int(v)) }))
+	}
+	editor_ := givenEdit(doc_)
+	_ = editor_
+	defer editor_.Close()
+	done(editor_.CountWork())
+	{
+		v := got(editor_.SaveCounted(got(DefaultWriteOptionsValue()), work_))
+		out.line(showBytes(v))
+	}
+	if v := got(editor_.Work()); v != nil {
+		own_ := v
+		_ = own_
+		{
+			v := got(own_.Stats())
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(got(editor_.ViewCounted(work_)).Revisions())
+		out.line(showList(v, func(v Revision) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(editor_.StreamBytesCounted(ObjRef{Num: uint32(4), Gen: uint16(0)}, nil))
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	{
+		v := got(work_.Stats())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(got(work_.Stats()).Work())
+		out.line(showUint(v))
+	}
+	out.tries(func() (string, error) {
+		v, err := cos_.StreamDecodedCounted(ObjRef{Num: uint32(2), Gen: uint16(3)}, work_)
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showBytes(v), nil
+	}, func(v any) string { return got(ShowValue(v.(CosError))) })
+	out.tries(func() (string, error) {
+		v, err := cos_.StreamImageInputCounted(ObjRef{Num: uint32(5), Gen: uint16(6)}, work_)
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showBytes(v), nil
+	}, func(v any) string { return got(ShowValue(v.(CosError))) })
 }

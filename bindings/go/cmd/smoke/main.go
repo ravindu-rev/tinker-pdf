@@ -122,6 +122,7 @@ func main() {
 	fixtures := filepath.Dir(os.Args[1])
 	systemFonts(data, os.Args[2])
 	streamed(data)
+	hostFunctions(data)
 	locks(fixtures)
 	edits(fixtures)
 	builds(face)
@@ -181,6 +182,49 @@ func (m *memory) ReadAt(offset uint64, out []byte) int64 {
 		return -1
 	}
 	return int64(copy(out, m.data[offset:]))
+}
+
+// A function handed to a call runs where the engine runs it, on its worker
+// threads too, and what it panics with comes out of the call, which calls it
+// no more.
+func hostFunctions(data []byte) {
+	document, err := tp.Open(data)
+	must(err)
+	defer document.Close()
+	var kept []string
+	work := func(index uint32, page *tp.Page) uint64 {
+		if page == nil {
+			return uint64(index)*10 + 5
+		}
+		defer page.Close()
+		own, err := page.Index()
+		must(err)
+		return uint64(index)*10 + uint64(own)
+	}
+	must(document.WalkPages([]uint32{2, 0, 9, 1}, tp.ParallelismThreads{Value: 2}, work, func(index uint32, answer uint64) {
+		kept = append(kept, fmt.Sprint(index, ":", answer))
+	}))
+	if found := strings.Join(kept, " "); found != "2:22 0:0 9:95 1:11" {
+		fail("what the pages answer comes in their order: %s", found)
+	}
+
+	options, err := tp.DefaultRenderOptions()
+	must(err)
+	options.Scale = 0.1
+	calls := 0
+	why := func() (why any) {
+		defer func() { why = recover() }()
+		must(document.RenderPages([]uint32{0, 1, 2}, options, func(index uint32, bitmap *tp.Bitmap) {
+			bitmap.Close()
+			calls++
+			panic(fmt.Sprintf("not page %d", index))
+		}))
+		return nil
+	}()
+	if why != "not page 0" || calls != 1 {
+		fail("what a function panics with comes out of the call: %v after %d", why, calls)
+	}
+	fmt.Println("a caller's functions: called in order, and what they panic with comes out")
 }
 
 // The rest of the header, each call once, against the fixtures that answer

@@ -17,6 +17,13 @@ internal static partial class Codec
         79 => Codec.ReadObjectPathError(r),
         80 => Codec.ReadOpenError(r),
         85 => Codec.ReadRevisionError(r),
+        115 => Codec.ReadContentTextError(r),
+        119 => Codec.ReadDestinationError(r),
+        138 => Codec.ReadImagePagesError(r),
+        158 => Codec.ReadPictureError(r),
+        168 => Codec.ReadPngReadError(r),
+        170 => Codec.ReadProofError(r),
+        192 => Codec.ReadTooManySpots(r),
         _ => null,
     };
 }

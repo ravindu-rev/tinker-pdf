@@ -1,0 +1,35 @@
+49
+128.0{false, 612, 3750, 204}
+<562:e89f7241880473ec>
+<11250:11b8d600acb705ac>
+<1800:79796559a063dc34>
+<1938:002595060ff32244>
+<3750:ee8762c76ed77423>
+<11250:0ede6ada7949201a>
+<11250:f79d3fcfa0221c2b>
+["not a readable PNG: not a PNG: signature mismatch", 168.0{167.0{}}]
+153.0{148.0{[r4034000000000000, r4034000000000000, r4071800000000000, r4066700000000000], 163.0{5, 5, 65, 40}}, true, 152.0{false, false, false}}
+128.0{false, 612, 3750, 204}
+75
+50
+162.2{}
+225
+[173.7{}]
+false
+none
+102.0{}
+3
+none
+none
+none
+false
+false
+<3763:7e2a89913e26316a>
+110.0{<4:ab593977460ccef2>}
+true
+110.0{<4:8ed13b904bae10a5>}
+true
+152.0{true, false, true}
+true
+152.0{false, true, false}
+true

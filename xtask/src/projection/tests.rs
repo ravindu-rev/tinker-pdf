@@ -440,8 +440,9 @@ fn live_objects_and_errors_cross_and_what_is_by_hand_stays() {
 
 /// A facade of what the spec has a word for: an object several parts of it
 /// have, one of any type with a trait, a value behind calls that is no number,
-/// generic types and calls, structs no host can write out, and an argument
-/// whose names are another object's.
+/// generic types and calls, structs no host can write out, an argument whose
+/// names are another object's, functions a call calls, and an enum whose arms
+/// hold what its own calls and other arms are called.
 const WORDS: &str = r#"//! A facade.
 use std::sync::Arc;
 
@@ -458,14 +459,31 @@ impl Entries {
     pub fn of(pairs: impl IntoIterator<Item = (Name, u32)>) -> Entries { todo!() }
 }
 
-/// A file, which more than one part of the facade has.
-pub struct File(u32);
+/// A folder, which more than one part of the facade has.
+pub struct Folder(u32);
 
-impl File {
-    pub fn open(source: Arc<dyn Source>) -> File { File(0) }
-    pub fn older(&self) -> Arc<File> { todo!() }
+impl Folder {
+    pub fn open(source: Arc<dyn Source>) -> Folder { Folder(0) }
+    pub fn older(&self) -> Arc<Folder> { todo!() }
     pub fn entries(&self) -> Entries { todo!() }
-    pub fn is_as(&self, ours: &Entries, other: &File, theirs: &Entries) -> bool { true }
+    pub fn is_as(&self, ours: &Entries, other: &Folder, theirs: &Entries) -> bool { true }
+    /// Each part to `work` on the threads there are, and what it answers to
+    /// `each`.
+    pub fn walk<T: Send>(&self, work: impl Fn(u32, Option<Slice>) -> T + Sync, mut each: impl FnMut(u32, T)) {}
+    pub fn each_title(&self, run: impl FnMut(&str)) -> usize { 0 }
+    pub fn since(&self, base: Option<&Folder>) -> u32 { 0 }
+}
+
+/// What it is made of.
+#[derive(Clone)]
+pub enum Piece {
+    Folder { parts: u8 },
+    Part { folder: String },
+}
+
+impl Piece {
+    /// Every part of it.
+    pub fn parts(&self) -> u64 { 0 }
 }
 
 /// What has bytes.
@@ -528,34 +546,39 @@ impl Note {
 pub fn keep(stamp: &Stamp, note: Note) {}
 "#;
 
-const WORDS_SPEC: &str = "interns File\n\
-     shared File\n\
+const WORDS_SPEC: &str = "interns Folder\n\
+     shared Folder\n\
      trait Source Slice Counting\n\
      shared Counting\n\
      generic Counting S=Source\n\
      generic Switch T=u32\n\
      generic Switch T=Stamp StampSwitch\n\
      generic longest S=Source\n\
-     table File::is_as theirs=other\n\
+     generic Folder::walk T=u64\n\
+     table Folder::is_as theirs=other\n\
      made Note at number words\n\
      area words\n\
      step SU-1\n\
-     cross Entries Entries::of File::* Source Slice::* Counting::* Switch switches longest Stamp Note keep\n\
+     cross Entries Entries::of Folder::* Source Slice::* Counting::* Switch switches longest Stamp Note keep Piece::*\n\
      wraps Entries pairs of\n\
      script words\n";
 
 const WORDS_SCRIPT: &str = r#"
 let slice = Slice::new(b"some")
 let counting = Counting::new(slice.as_source())
-let file = File::open(counting.as_source())
+let folder = Folder::open(counting.as_source())
 show counting.reads()
 show longest(slice.as_source())
-let older = file.older()
-show file.is_as(older.entries(), older, Entries::of([(b"Ours", 1)]))
+let older = folder.older()
+show folder.is_as(older.entries(), older, Entries::of([(b"Ours", 1)]))
 show switches()[1]
 every Switch
 every StampSwitch
 do keep(Stamp { at: 1, title: "a" }, Note { number: 2, words: "b" })
+do folder.walk(shown(7), shown)
+show Piece::Part { folder: "a" }.parts()
+rest but Folder::since
+show folder.since(older)
 "#;
 
 /// What is written for each of the spec's words.
@@ -580,21 +603,27 @@ const WORDS_WRITTEN: &[(&str, &[&str])] = &[
     (
         "crates/tinker-pdf-ffi/src/projected/words.rs",
         &[
-            "pub struct TpdfFile { held: Held<std::sync::Arc<tinker_pdf::File>> }",
+            "pub struct TpdfFolder { held: Held<std::sync::Arc<tinker_pdf::Folder>> }",
             "pub struct TpdfSource { held: Held<std::sync::Arc<dyn tinker_pdf::Source>> }",
             "pub struct TpdfCounting { held: Held<std::sync::Arc<tinker_pdf::Counting<std::sync::Arc<dyn tinker_pdf::Source>>>> }",
             // One of the facade's own answers is made a share, and one that is
             // a share stays that one.
-            "std::sync::Arc::new(tinker_pdf::File::open(source))",
-            "crossing::hand_object(out, Some(tinker_pdf::File::older(file)));",
+            "std::sync::Arc::new(tinker_pdf::Folder::open(source))",
+            "crossing::hand_object(out, Some(tinker_pdf::Folder::older(folder)));",
             // An object of a trait, by a share or by a clone.
             "std::sync::Arc::clone(counting) as std::sync::Arc<dyn tinker_pdf::Source>",
             "std::sync::Arc::new(Clone::clone(slice)) as std::sync::Arc<dyn tinker_pdf::Source>",
             "tinker_pdf::longest::<std::sync::Arc<dyn tinker_pdf::Source>>(source)",
             // The names of one argument are another object's.
-            "cx.names_of(&file);",
+            "cx.names_of(&folder);",
             "let cx_theirs = Cx::new();\ncx_theirs.names_of(&other);",
             "let theirs: tinker_pdf::Entries = crossing::made(crossing::given(theirs, \"theirs\")?, \"theirs\", &cx_theirs)?;",
+            // A function of the host's is asked where the facade calls it, and
+            // what went wrong in it is said once the call is over.
+            "work_ctx: *mut c_void,",
+            "let work = crossing::host(work, work_ctx, \"work\")?;",
+            "tinker_pdf::Folder::walk::<u64>(folder, |p0, p1| work.ask(|all| vec![Take::take(p0, all), Take::take(p1, all)]), ",
+            "work.done()?;\neach.done()?;\nOk(())",
         ],
     ),
     (
@@ -603,6 +632,45 @@ const WORDS_WRITTEN: &[(&str, &[&str])] = &[
             "public sealed partial record Entries(IReadOnlyList<(byte[], uint)> Value) : IValue\n",
             "public sealed partial record StampSwitch(",
             "    public Source AsSource()\n",
+            "    public void Walk(Func<uint, Slice?, ulong> work, Action<uint, ulong> each)\n",
+            // An arm has the other arms' records within reach, and its fields
+            // are members beside the enum's calls.
+            "    public sealed record Part(string FolderValue) : Piece;\n",
+            "    public ulong PartsValue()\n",
+        ],
+    ),
+    (
+        "bindings/go/projected_words.go",
+        &[
+            "func (v *Folder) Walk(work func(uint32, *Slice) uint64, each func(uint32, uint64)) (err error) {",
+            "\t\tanswer := work(readUint[uint32](r), readNilable(r, readSlice))\n",
+            "func (v *Folder) EachTitle(run func(string)) (answer uint64, err error) {",
+        ],
+    ),
+    (
+        "bindings/java/src/io/github/ravindu_rev/tinkerpdf/Folder.java",
+        &["    public void walk(java.util.function.BiFunction<Long, Slice, Long> work, java.util.function.BiConsumer<Long, Long> each) {"],
+    ),
+    (
+        "bindings/java/src/io/github/ravindu_rev/tinkerpdf/Piece.java",
+        &["    record Folder(int parts) implements Piece {", "    default long partsValue() {"],
+    ),
+    (
+        "bindings/ruby/lib/tinker_pdf/projected/words.rb",
+        &[
+            // The last function is the block as well.
+            "    def walk(work, each = nil, &block)\n      each ||= block\n",
+            "call.host(work, '(u32?#",
+            "    def parts_value\n",
+        ],
+    ),
+    (
+        "bindings/js/src/projected/words.rs",
+        &[
+            "unchecked_param_type = \"(arg0: number, arg1: PdfSlice | undefined) => bigint\")",
+            // One of a type more than one part has is a share of it.
+            "let base: Option<std::sync::Arc<tinker_pdf::Folder>> = crossing::share(&base, \"base\")?;",
+            "tinker_pdf::Folder::since(own, base.as_deref())",
         ],
     ),
     (
@@ -610,9 +678,26 @@ const WORDS_WRITTEN: &[(&str, &[&str])] = &[
         &[
             // What is asked of an object is asked without the interpreter's
             // lock, and what is asked of a value alone is not.
-            "py.detach(|| tinker_pdf::File::entries(this))",
+            "py.detach(|| tinker_pdf::Folder::entries(this))",
             "py.detach(tinker_pdf::switches)",
+            "let answer = py.detach(|| tinker_pdf::Folder::each_title(this, |p0| run.ask(|all| vec![Take::take(p0, all)])));\nrun.done()?;",
+            "let base = base.map(|own| own.try_borrow()).transpose()?;",
+            "tinker_pdf::Folder::since(this, base.map(|own| &**own))",
         ],
+    ),
+    (
+        "crates/tinker-pdf-values/examples/projected/scripts.rs",
+        &[
+            // A script's function writes down what it is called with, and
+            // `rest` calls what nothing above it does with one.
+            "let a0 = told(Node::Uint(7));",
+            "let a0 = told(Node::Nothing);",
+            "tinker_pdf::Folder::each_title(&on, |p0| a0.ask(|all| vec![Take::take(p0, all)]))",
+        ],
+    ),
+    (
+        "crates/tinker-pdf-ffi/parity/projected.c",
+        &["show_all(args);"],
     ),
 ];
 
@@ -651,10 +736,18 @@ fn a_word_of_the_spec_that_names_nothing_is_refused() {
             "`Stamp`: it has no field `nowhere`",
         ),
         (
-            "table File::open source=nowhere\n",
-            "`File::open`: it has no argument `nowhere`",
+            "table Folder::open source=nowhere\n",
+            "`Folder::open`: it has no argument `nowhere`",
         ),
         ("wraps Slice bytes new\n", "`Slice`: it has no `bytes`"),
+        (
+            "name Stamp Action\n",
+            "`Stamp`: every file of C# has a `Action` of its own",
+        ),
+        (
+            "name Stamp Integer\n",
+            "`Stamp`: every file of Java has a `Integer` of its own",
+        ),
     ] {
         let found = written(&words_tree(line)).expect_err(line);
         assert!(
@@ -698,6 +791,8 @@ each one in colour::shown([Door::Open, Door::Shut]) {
 show LIMIT
 show TITLE
 show colour::BLACK
+# Asked for once, though it is of two parts.
+show area.halves()
 "#;
 
 /// A tree of the facade, its spec and its ledger.
@@ -876,7 +971,10 @@ const WRITTEN: &[(&str, &[&str])] = &[
     ),
     (
         "bindings/dotnet/tests/Smoke/Projected.cs",
-        &["        if (@area.Both(@moved.Item2) is { } @both)\n"],
+        &[
+            "        if (@area.Both(@moved.Item2) is { } @both)\n",
+            "            var once = @area.Halves();\n",
+        ],
     ),
     (
         "bindings/go/cmd/parity/projected.go",
@@ -887,7 +985,10 @@ const WRITTEN: &[(&str, &[&str])] = &[
     ),
     (
         "bindings/java/test/Projected.java",
-        &["        Options options_ = Facade.rename(Options.defaults().withTitle(\"t\").withFlags(null), "],
+        &[
+            "        Options options_ = Facade.rename(Options.defaults().withTitle(\"t\").withFlags(null), ",
+            "            var once = area_.halves();\n",
+        ],
     ),
     (
         "bindings/ruby/test/projected.rb",
@@ -925,7 +1026,7 @@ fn refused(facade: &str, spec: &str) -> Vec<String> {
 fn an_item_no_rule_carries_is_refused_by_name() {
     for (item, cross, why) in [
         (
-            "pub fn each(run: impl Fn(u32)) {}",
+            "pub fn each(run: Box<dyn Fn(u32)>) {}",
             "each",
             "`each`: its argument `run`: ",
         ),
@@ -1035,9 +1136,12 @@ fn a_generated_file_somebody_changed_is_named() {
             "{changed} is not what `cargo xtask bindings-project` writes"
         )]
     );
+    // One beside files by hand is known by what it says of itself.
     let mut more = tree.clone();
     let old = "bindings/dotnet/Projected/Gone.cs";
     more.insert(old.to_string(), String::new());
+    let beside = "bindings/java/src/io/github/ravindu_rev/tinkerpdf/Gone.java";
+    more.insert(beside.to_string(), format!("// {}\n", emit::GENERATED));
     let found = differences(&more, &files, |path| {
         stands(path).filter(|_| path != changed)
     });
@@ -1046,6 +1150,7 @@ fn a_generated_file_somebody_changed_is_named() {
         [
             format!("{changed} is not there: `cargo xtask bindings-project`"),
             format!("{old} is none of the generator's files any more"),
+            format!("{beside} is none of the generator's files any more"),
         ]
     );
 }
