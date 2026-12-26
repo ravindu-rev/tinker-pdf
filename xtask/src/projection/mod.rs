@@ -10,6 +10,7 @@
 //! compares.
 
 pub mod emit;
+pub mod hand;
 pub mod ledger;
 pub mod plan;
 mod program;
@@ -81,7 +82,8 @@ fn written(tree: &Tree) -> Result<BTreeMap<String, String>, Vec<String>> {
     let spec = spec::read(text(spec::SPEC))?;
     let mut ledger = ledger::Ledger::read(text(ledger::LEDGER)).map_err(|why| vec![why])?;
     let surface = read::read(tree);
-    let (plan, problems) = plan::plan(&surface, &spec, &mut ledger);
+    let hand = hand::read(tree);
+    let (plan, problems) = plan::plan(&surface, &spec, &hand, &mut ledger);
     if !problems.is_empty() {
         return Err(problems);
     }
@@ -94,6 +96,7 @@ fn written(tree: &Tree) -> Result<BTreeMap<String, String>, Vec<String>> {
     files.extend(emit::ruby::files(&plan));
     files.extend(emit::python::files(&plan));
     files.extend(emit::js::files(&plan));
+    files.extend(emit::statuses::files(&plan, tree).map_err(|why| vec![why])?);
     files.extend(program::files(&plan, &scripts));
     files.insert(ledger::LEDGER.to_string(), ledger.write());
     Ok(files)
@@ -103,7 +106,7 @@ fn written(tree: &Tree) -> Result<BTreeMap<String, String>, Vec<String>> {
 /// area between them.
 fn scripts<'a>(
     tree: &Tree,
-    spec: &spec::Spec,
+    spec: &'a spec::Spec,
     plan: &'a plan::Plan,
 ) -> Result<Vec<script::Script<'a>>, Vec<String>> {
     let mut all = Vec::new();
@@ -112,7 +115,7 @@ fn scripts<'a>(
         let mut used = BTreeSet::new();
         for name in &area.scripts {
             let text = tree.get(&script_file(name)).map_or("", String::as_str);
-            match script::read(name, text, plan) {
+            match script::read((&area.name, name), text, plan) {
                 Ok(script) => {
                     used.extend(script.used(plan));
                     all.push(script);

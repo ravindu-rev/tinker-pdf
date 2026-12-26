@@ -6,7 +6,9 @@
 //! ([`Take`]), puts one together ([`Make`]), writes a tree as one block of
 //! bytes and reads it back ([`block`]), and holds the table of what each type
 //! is made of ([`table`]), by which Python and JavaScript make their own
-//! objects of a tree without a line of code a type.
+//! objects of a tree without a line of code a type. What is not data crosses
+//! as a live object, which a surface holds ([`Holds`]) and a value may hold
+//! ([`Object`]).
 //!
 //! It holds no logic of the engine's and no default of its own (ruling 11):
 //! what a type is, `projected/` says, which `cargo xtask bindings-project`
@@ -17,6 +19,7 @@
 
 pub mod block;
 mod context;
+mod holds;
 mod make;
 mod node;
 mod parts;
@@ -26,6 +29,7 @@ pub mod table;
 mod take;
 
 pub use context::{Cx, Names};
+pub use holds::{Held, Holds, Spent};
 pub use make::{field, Make, Mistake};
 pub use node::{Node, Object};
 pub use projected::{default_of, TYPES};

@@ -1,9 +1,9 @@
 //! Java's leg, beside `WriteParity`.
 
-use super::{function, quoted, real, speak, utf16, Speaks};
-use crate::projection::emit::java::{arm_name, constant, of, word as member};
+use super::{function, object, quoted, real, speak, utf16, Speaks};
+use crate::projection::emit::java::{arm_name, constant, name as type_of, of, word as member};
 use crate::projection::emit::{Out, GENERATED};
-use crate::projection::plan::{camel, pascal, Is, Plan, Shape};
+use crate::projection::plan::{camel, pascal, Is, Plan, Shape, Side};
 use crate::projection::read::Receiver;
 use crate::projection::script::{Expr, Script, What};
 
@@ -86,22 +86,24 @@ impl Java<'_> {
             What::Tuple(parts) => format!("new Tuple{}<>({})", parts.len(), all(parts)),
             What::Struct(ty, set, false) => {
                 let set: Vec<String> = set.iter().map(|(_, one)| self.expr(one)).collect();
-                format!("new {}({})", ty.name, set.join(", "))
+                format!("new {}({})", type_of(ty), set.join(", "))
             }
             What::Struct(ty, set, true) => {
                 let set: String = set
                     .iter()
                     .map(|(field, one)| format!(".with{}({})", pascal(&field.name), self.expr(one)))
                     .collect();
-                format!("{}.defaults(){set}", ty.name)
+                format!("{}.defaults(){set}", type_of(ty))
             }
             What::Arm(ty, at, set) => match &ty.shape {
                 Shape::Arms(arms) => {
                     let set: Vec<String> = set.iter().map(|(_, one)| self.expr(one)).collect();
-                    let arm = arm_name(&arms[*at].name, &ty.name);
-                    format!("new {}.{arm}({})", ty.name, set.join(", "))
+                    let arm = arm_name(&arms[*at].name, &type_of(ty));
+                    format!("new {}.{arm}({})", type_of(ty), set.join(", "))
                 }
-                Shape::Plain(arms) => format!("{}.{}", ty.name, constant(&arms[*at].name)),
+                Shape::Plain(arms) => {
+                    format!("{}.{}", type_of(ty), constant(&arms[*at].name))
+                }
                 _ => String::new(),
             },
             What::Constant(constant) => format!(
@@ -109,14 +111,29 @@ impl Java<'_> {
                 holder(&constant.module()),
                 constant.last().to_uppercase()
             ),
+            What::Given(name, args) => {
+                format!("Shown.given{}({})", pascal(name), all(args))
+            }
             What::Call(call, on, args) => {
-                let before = match (on, &call.owner) {
+                let owner = call.owner.as_ref().map(|owner| self.plan.of(owner));
+                // An enum written by hand has its calls in a class beside it.
+                let beside = owner.filter(|ty| ty.is_carried(Side::Java) && !ty.is_object());
+                debug_assert!(on.is_some() || call.receiver == Receiver::None);
+                if let Some(ty) = beside {
+                    let own = type_of(ty);
+                    let class = own.rsplit('.').next().unwrap_or(&own);
+                    let on = on.iter().map(|on| self.expr(on));
+                    let args = on.chain(args.iter().map(|one| self.expr(one)));
+                    let args: Vec<String> = args.collect();
+                    let name = member(&call.on(Side::Java));
+                    return format!("{class}Calls.{name}({})", args.join(", "));
+                }
+                let before = match (on, owner) {
                     (Some(on), _) => self.expr(on),
-                    (None, Some(owner)) => self.plan.of(owner).name.clone(),
+                    (None, Some(ty)) => type_of(ty),
                     (None, None) => holder(&call.module),
                 };
-                debug_assert!(on.is_some() || call.receiver == Receiver::None);
-                format!("{before}.{}({})", member(&call.name), all(args))
+                format!("{before}.{}({})", member(&call.on(Side::Java)), all(args))
             }
             What::Field(one, field) => format!("{}.{}()", self.expr(one), member(&field.name)),
             What::Part(one, at) => match &one.is {
@@ -135,7 +152,7 @@ impl Java<'_> {
             Is::Bool => format!("Shown.bool({one})"),
             Is::Int(_) => format!("Shown.signed({one})"),
             Is::Uint(64) | Is::Size => format!("Shown.unsigned({one})"),
-            Is::Uint(_) | Is::Char | Is::Page => format!("Shown.signed({one})"),
+            Is::Uint(_) | Is::Char => format!("Shown.signed({one})"),
             Is::Real => format!("Shown.real({one})"),
             Is::Text => format!("Shown.text({one})"),
             Is::Bytes => format!("Shown.bytes({one})"),
@@ -220,6 +237,13 @@ impl Speaks for Java<'_> {
             self.line("shown.line(\"none\");");
             return;
         }
+        if let Some(number) = object(expr, self.plan) {
+            if !matches!(expr.what, What::Var(_)) {
+                self.line(&format!("{own};"));
+            }
+            self.line(&format!("shown.line(Shown.object({number}));"));
+            return;
+        }
         let text = self.text(&expr.is, &own, 0);
         self.line(&format!("shown.line({text});"));
     }
@@ -227,6 +251,25 @@ impl Speaks for Java<'_> {
     fn run(&mut self, expr: &Expr<'_>) {
         let own = self.expr(expr);
         self.line(&format!("{own};"));
+    }
+
+    fn fails(&mut self, expr: &Expr<'_>, error: &Is) {
+        let own = self.expr(expr);
+        let kind = of(error, self.plan, true);
+        let text = self.text(error, &format!("(({kind}) e)"), 0);
+        self.line(&format!("shown.fails(() -> {own}, e -> {text});"));
+    }
+
+    fn tries(&mut self, expr: &Expr<'_>, error: &Is) {
+        let own = self.expr(expr);
+        let kind = of(error, self.plan, true);
+        let text = self.text(error, &format!("(({kind}) e)"), 0);
+        let run = if expr.is == Is::Nothing {
+            format!("{own}; return \"none\";")
+        } else {
+            format!("var v = {own}; return {};", self.text(&expr.is, "v", 0))
+        };
+        self.line(&format!("shown.tries(() -> {{ {run} }}, e -> {text});"));
     }
 
     fn each(&mut self, name: &str, expr: &Expr<'_>) {

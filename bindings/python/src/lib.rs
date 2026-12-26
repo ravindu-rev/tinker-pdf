@@ -14,6 +14,7 @@ use pyo3::types::PyBytes;
 mod docops;
 mod forms;
 mod graphics;
+mod objects;
 mod projected;
 mod read;
 mod signatures;

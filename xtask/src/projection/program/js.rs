@@ -1,10 +1,10 @@
 //! JavaScript's leg, beside `write_parity.mjs`.
 
-use super::{function, quoted, real, speak, utf16, Speaks};
-use crate::projection::emit::js::{constant_name, names};
+use super::{function, object, quoted, real, speak, utf16, Speaks};
+use crate::projection::emit::js::{class, constant_name, names};
 use crate::projection::emit::values::letters;
-use crate::projection::emit::{Out, GENERATED};
-use crate::projection::plan::{camel, snake, Is, Plan, Shape};
+use crate::projection::emit::{beside_kind, Out, GENERATED};
+use crate::projection::plan::{camel, pascal, snake, Is, Plan, Shape, Type};
 use crate::projection::script::{Expr, Script, What};
 
 pub const FILE: &str = "bindings/js/tests/projected.mjs";
@@ -81,25 +81,36 @@ impl JavaScript<'_> {
                 }
                 format!("{{ {} }}", set.join(", "))
             }
-            What::Arm(ty, at, set) => {
-                match &ty.shape {
-                    Shape::Arms(arms) => {
-                        let mut all = vec![format!("kind: \"{}\"", snake(&arms[*at].name))];
-                        let set = set.iter();
-                        all.extend(set.map(|(field, one)| {
-                            format!("{}: {}", camel(&field.name), self.expr(one))
-                        }));
-                        format!("{{ {} }}", all.join(", "))
-                    }
-                    Shape::Plain(arms) => format!("\"{}\"", snake(&arms[*at].name)),
-                    _ => String::new(),
+            What::Arm(ty, at, set) => match &ty.shape {
+                Shape::Arms(arms) => {
+                    let mut all = vec![format!("kind: \"{}\"", snake(&arms[*at].name))];
+                    let set = set.iter();
+                    all.extend(set.map(|(field, one)| {
+                        let name = camel(beside_kind(&field.name));
+                        format!("{name}: {}", self.expr(one))
+                    }));
+                    format!("{{ {} }}", all.join(", "))
                 }
-            }
+                Shape::Plain(arms) => format!("\"{}\"", snake(&arms[*at].name)),
+                _ => String::new(),
+            },
             What::Constant(constant) => format!("pdf.{}()", constant_name(constant)),
+            What::Given(name, args) => {
+                format!("shown.given{}({})", pascal(name), all(args))
+            }
             What::Call(call, on, args) => {
+                let (_, name) = names(call, self.plan);
+                let owner = call.owner.as_ref().map(|owner| self.plan.of(owner));
+                // The calls of a live object are its class's.
+                if let Some(ty) = owner.filter(|ty: &&Type| ty.is_object()) {
+                    let before = match on {
+                        Some(on) => self.expr(on),
+                        None => format!("pdf.{}", class(ty)),
+                    };
+                    return format!("{before}.{name}({})", all(args));
+                }
                 let mut given: Vec<String> = on.iter().map(|on| self.expr(on)).collect();
                 given.extend(args.iter().map(|one| self.expr(one)));
-                let (_, name) = names(call, self.plan);
                 format!("pdf.{name}({})", given.join(", "))
             }
             What::Field(one, field) => format!("{}.{}", self.expr(one), camel(&field.name)),
@@ -145,6 +156,11 @@ impl Speaks for JavaScript<'_> {
 
     fn show(&mut self, expr: &Expr<'_>) {
         let own = self.expr(expr);
+        if let Some(number) = object(expr, self.plan) {
+            self.line(&format!("{own};"));
+            self.line(&format!("shown.line(\"object {number}\");"));
+            return;
+        }
         let letters = letters(&expr.is, self.plan);
         self.line(&format!("shown.line(pdf.showValue({own}, \"{letters}\"));"));
     }
@@ -152,6 +168,21 @@ impl Speaks for JavaScript<'_> {
     fn run(&mut self, expr: &Expr<'_>) {
         let own = self.expr(expr);
         self.line(&format!("{own};"));
+    }
+
+    fn fails(&mut self, expr: &Expr<'_>, error: &Is) {
+        let own = self.expr(expr);
+        let letters = letters(error, self.plan);
+        self.line(&format!("shown.fails(() => {own}, \"{letters}\");"));
+    }
+
+    fn tries(&mut self, expr: &Expr<'_>, error: &Is) {
+        let own = self.expr(expr);
+        let answer = letters(&expr.is, self.plan);
+        let error = letters(error, self.plan);
+        self.line(&format!(
+            "shown.tries(() => {own}, \"{answer}\", \"{error}\");"
+        ));
     }
 
     fn each(&mut self, name: &str, expr: &Expr<'_>) {

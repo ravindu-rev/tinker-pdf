@@ -1,0 +1,5 @@
+# What a reader warns of, by every kind there is, and what a sanitise takes
+# away and keeps.
+every WarningKind MultipleMasterInstance CalculatorToken
+every HandlerNote CMapSection CMapWarning ProgramKey RichTextFault cbz::InflateWarning ObjRef
+every Sanitise SanitiseReport Removal RemovedEntry PathStep EntryHolder DeletedObject

@@ -7,45 +7,129 @@
 //! whose other members are that arm's fields; and an enum that carries
 //! nothing is the arm's name. What is absent is `undefined`, and `null` is
 //! taken for it. An integer of 64 bits is a `BigInt` and any other number a
-//! `number`. `projected/` has a TypeScript interface for each.
+//! `number`. `projected/` has a TypeScript interface for each. What is no data
+//! is a live object, of a class of its own that holds it.
 //!
 //! This is behind the feature `whole-surface`: what the module exports is
 //! compiled in, so each item here brings the code behind it along.
 
-use js_sys::{Array, BigInt, JsString, Number, Object, Reflect, Uint8Array};
+use std::cell::RefCell;
+
+use js_sys::{Array, BigInt, Function, JsString, Number, Object, Reflect, Uint8Array};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 
 use tinker_pdf_values::table::{self, snake, Is, Shape, Type};
-use tinker_pdf_values::{default_of, show, Cx, Make, Mistake, Node, Take, RESULT};
+use tinker_pdf_values::{
+    default_of, show, Cx, Holds, Make, Mistake, Node, Object as Live, Spent, Take, RESULT,
+};
+
+use crate::projected::objects;
 
 /// The value as text, every byte of it specified and the same in every
 /// language (`docs/design/bindings-write.md`, *Parity scripts*); `letters`
 /// says what it is, as that document's table does.
 #[wasm_bindgen(js_name = showValue)]
-pub fn show_value(value: &JsValue, letters: &str) -> Result<String, JsError> {
+pub fn show_value(value: &JsValue, letters: &str) -> Result<String, JsValue> {
     if !table::read(letters).is_some_and(|(_, rest)| rest.is_empty()) {
-        return Err(JsError::new(&format!("{letters:?} says no kind")));
+        return Err(error(&format!("{letters:?} says no kind")));
     }
     Ok(show::show(&node(value, letters, "the value")?))
 }
 
-fn wrong(mistake: &Mistake) -> JsError {
-    JsError::new(&mistake.to_string())
+fn error(message: &str) -> JsValue {
+    js_sys::Error::new(message).into()
+}
+
+fn wrong(mistake: &Mistake) -> JsValue {
+    error(&mistake.to_string())
+}
+
+/// What a call throws where the facade answers with an error: its sentence,
+/// and the error itself, which `letters` say what it is, as `error`.
+pub fn refused(facades: impl Take + std::fmt::Display, letters: &str, cx: &Cx) -> JsValue {
+    let thrown = error(&facades.to_string());
+    if let Ok(own) = give(facades, letters, cx) {
+        // An error takes any member.
+        let _ = Reflect::set(&thrown, &JsValue::from_str("error"), &own);
+    }
+    thrown
+}
+
+/// The live object a class holds, for a call that reads it.
+pub fn lent<'a, H: Holds>(held: &'a H, name: &str) -> Result<&'a H::Of, JsValue> {
+    held.lend(name).map_err(spent_already)
+}
+
+/// The same, for a call that changes it.
+#[allow(dead_code)] // Where there is one.
+pub fn changed<'a, H: Holds>(held: &'a mut H, name: &str) -> Result<&'a mut H::Of, JsValue> {
+    held.change(name).map_err(spent_already)
+}
+
+/// The same, for the call `by`, which uses it up.
+#[allow(dead_code)] // Where there is one.
+pub fn spent<H: Holds>(held: &mut H, name: &str, by: &'static str) -> Result<H::Of, JsValue> {
+    held.spend(name, by).map_err(spent_already)
+}
+
+fn spent_already(spent: Spent) -> JsValue {
+    error(&spent.to_string())
+}
+
+pub fn no_class() -> JsValue {
+    error("a live object of no class of this module")
+}
+
+/// What holds the live object, taken out of its value.
+pub fn holding<H: Holds>(object: &Live) -> Result<H, JsValue>
+where
+    H::Of: 'static,
+{
+    object.take::<H::Of>().map(H::holding).ok_or_else(no_class)
+}
+
+thread_local! {
+    /// The live objects on their way from their classes into a value.
+    static KEPT: RefCell<Vec<Live>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Keeps a clone of what `held` holds, of the type `of`, for the value that is
+/// being made of it: wasm-bindgen lends a class's own object to a method of it
+/// alone, so a value asks each it holds.
+pub fn keep<H: Holds>(held: &H, of: u16, name: &str) -> Result<u32, JsValue>
+where
+    H::Of: Clone + Send + 'static,
+{
+    let own = Live::new(of, lent(held, name)?.clone());
+    Ok(KEPT.with(|kept| {
+        let mut kept = kept.borrow_mut();
+        kept.push(own);
+        kept.len() as u32
+    }))
+}
+
+/// The live object of the type `of` that `value` holds, if it holds one.
+fn live(value: &JsValue, of: u16) -> Option<Live> {
+    let ask = Reflect::get(value, &JsValue::from_str("__held")).ok()?;
+    let ask = ask.dyn_into::<Function>().ok()?;
+    ask.call0(value).ok()?;
+    let own = KEPT.with(|kept| kept.borrow_mut().pop())?;
+    (own.of == of).then_some(own)
 }
 
 /// What a host handed in as the argument `name`, which `letters` say it is.
-pub fn node(value: &JsValue, letters: &str, name: &str) -> Result<Node, JsError> {
+pub fn node(value: &JsValue, letters: &str, name: &str) -> Result<Node, JsValue> {
     nodes(value, letters).map_err(|mistake| wrong(&mistake.inside(name)))
 }
 
 /// The nodes of the argument `name` as the type the facade takes.
-pub fn made<'a, T: Make<'a>>(node: &'a Node, name: &str, cx: &'a Cx<'a>) -> Result<T, JsError> {
+pub fn made<'a, T: Make<'a>>(node: &'a Node, name: &str, cx: &'a Cx) -> Result<T, JsValue> {
     T::make(node, cx).map_err(|mistake| wrong(&mistake.inside(name)))
 }
 
 /// `value`, which `letters` say what it is, as JavaScript's own.
-pub fn give(value: impl Take, letters: &str, cx: &Cx<'_>) -> Result<JsValue, JsError> {
+pub fn give(value: impl Take, letters: &str, cx: &Cx) -> Result<JsValue, JsValue> {
     object(value.take(cx), letters)
 }
 
@@ -212,7 +296,10 @@ fn nodes(value: &JsValue, letters: &str) -> Result<Node, Mistake> {
                     let arm = arm(value)?;
                     return Ok(Node::Arm { of: number, arm });
                 }
-                Shape::Object => return Err(mistake("an object of the module")),
+                Shape::Object => {
+                    let own = live(value, number).map(Node::Object);
+                    return own.ok_or_else(|| mistake(&format!("a Pdf{}", ty.name)));
+                }
                 _ if !value.is_object() || Array::is_array(value) => {
                     return Err(mistake(&format!("a {}", ty.name)));
                 }
@@ -252,7 +339,7 @@ fn default_fields(number: u16) -> Vec<Node> {
     }
 }
 
-fn object(node: Node, letters: &str) -> Result<JsValue, JsError> {
+fn object(node: Node, letters: &str) -> Result<JsValue, JsValue> {
     let is = table::read(letters).map(|(is, _)| is);
     let put = |object: &Object, name: &str, value: &JsValue| {
         // A plain object takes any member.
@@ -308,7 +395,7 @@ fn object(node: Node, letters: &str) -> Result<JsValue, JsError> {
             }
             own.into()
         }
-        (_, Node::Object(_)) => return Err(JsError::new("an object no call hands over")),
+        (_, Node::Object(own)) => objects::holding(&own)?,
     })
 }
 

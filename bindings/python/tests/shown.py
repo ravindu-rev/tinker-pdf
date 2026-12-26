@@ -6,6 +6,7 @@ import os
 import pathlib
 
 import projected
+import tinker_pdf
 
 
 class Shown:
@@ -19,6 +20,66 @@ class Shown:
     def file(path):
         """A file of the checkout."""
         return pathlib.Path(os.environ["TINKER_PDF_ROOT"], path).read_bytes()
+
+    def fails(self, run, letters):
+        """A call that is refused: its sentence and its error."""
+        try:
+            run()
+        except ValueError as refused:
+            sentence = tinker_pdf.show_value(str(refused), "t")
+            error = tinker_pdf.show_value(refused.error, letters)
+            self.line(f"[{sentence}, {error}]")
+            return
+        raise AssertionError("a call the script says fails does not")
+
+    def tries(self, run, answer, letters):
+        """A call that may be refused: what it answers, or that."""
+        try:
+            own = run()
+        except ValueError as refused:
+            sentence = tinker_pdf.show_value(str(refused), "t")
+            error = tinker_pdf.show_value(refused.error, letters)
+            self.line(f"[{sentence}, {error}]")
+            return
+        self.line(tinker_pdf.show_value(own, answer))
+
+    # What a script asks of every harness.
+
+    @staticmethod
+    def given_open(data):
+        return tinker_pdf.Document(data)
+
+    @staticmethod
+    def given_unlock(doc, password):
+        try:
+            doc.authenticate(password)
+        except ValueError:
+            return False
+        return True
+
+    @staticmethod
+    def given_edit(doc):
+        return doc.editor()
+
+    @staticmethod
+    def given_saved(editor):
+        return editor.save()
+
+    @staticmethod
+    def given_build():
+        return tinker_pdf.DocumentBuilder()
+
+    @staticmethod
+    def given_begin(builder, width, height):
+        return builder.begin_page(width, height)
+
+    @staticmethod
+    def given_push(builder, page):
+        builder.push_page(page)
+
+    @staticmethod
+    def given_finish(builder):
+        return builder.finish()
 
 
 def run_all(to):

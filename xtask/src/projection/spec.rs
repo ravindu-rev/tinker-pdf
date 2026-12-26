@@ -11,13 +11,15 @@
 //! cross Rect::* Quad::* build_info
 //! name epub::ocf::Encryption OcfEncryption
 //! number Permissions raw from_raw
+//! object Bitmap
+//! interns Document DocumentEditor
 //! carried DocumentEditor all=Editor
 //! carried Rect java=TinkerPdf.Rect
 //! leave Rect::from_array SU-12.29
 //! script first-values
 //! ```
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::coverage::matches;
 
@@ -48,6 +50,11 @@ pub struct Spec {
     /// The types that are one number behind calls: the call that reads it and
     /// the one that makes one.
     pub numbers: BTreeMap<String, (String, String)>,
+    /// The types that cross as live objects though all their fields are
+    /// public: those a copy of which costs what a page's pixels do.
+    pub objects: BTreeSet<String>,
+    /// The live objects with a table of names of their own (7.3.5).
+    pub interns: BTreeSet<String>,
     /// The types a surface has by hand, with what each calls them: by the
     /// surface's word, or by `all`, whose name every surface spells its own
     /// way. An empty name is the type's own.
@@ -99,6 +106,11 @@ pub fn read(text: &str) -> Result<Spec, Vec<String>> {
             ("number", [item, read, make], _) => {
                 let calls = ((*read).to_string(), (*make).to_string());
                 spec.numbers.insert((*item).to_string(), calls).is_none()
+            }
+            ("object", [item], _) => spec.objects.insert((*item).to_string()),
+            ("interns", [_, ..], _) => {
+                spec.interns.extend(said.iter().map(ToString::to_string));
+                true
             }
             ("carried", [item, words @ ..], _) if !words.is_empty() => {
                 let each = words.iter().map(|word| {

@@ -99,7 +99,8 @@ final class Native {
     }
 
     static final MethodHandle tpdf_value_encode = function("tpdf_value_encode", INT, ADDRESS, ADDRESS);
-    static final MethodHandle tpdf_value_decode = function("tpdf_value_decode", INT, ADDRESS, LONG, ADDRESS);
+    static final MethodHandle tpdf_value_decode = function("tpdf_value_decode", INT, ADDRESS, LONG, ADDRESS, LONG, ADDRESS);
+    static final MethodHandle tpdf_last_error_value = function("tpdf_last_error_value", INT, ADDRESS);
     static final MethodHandle tpdf_value_show = function("tpdf_value_show", INT, ADDRESS, ADDRESS);
     static final MethodHandle tpdf_value_free = procedure("tpdf_value_free", ADDRESS);
     static final MethodHandle tpdf_last_error_message = function("tpdf_last_error_message", ADDRESS);
@@ -387,8 +388,8 @@ final class Native {
         int status = callInt(handle, arguments);
         if (status != 0) {
             MemorySegment message = callAddress(tpdf_last_error_message);
-            throw new TinkerPdfException(status,
-                    isNull(message) ? "tinker-pdf error " + status : readCString(message));
+            String said = isNull(message) ? "tinker-pdf error " + status : readCString(message);
+            throw new TinkerPdfException(status, said, Crossing.lastError());
         }
     }
 

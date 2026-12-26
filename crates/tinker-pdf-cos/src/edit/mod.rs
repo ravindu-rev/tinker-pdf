@@ -1022,4 +1022,11 @@ impl DocumentEditor {
     pub fn intern(&self, bytes: &[u8]) -> Name {
         self.doc.intern(bytes)
     }
+
+    /// The table a [`Name`] of this editor is a number of, which a projection
+    /// of the facade spells names by.
+    #[doc(hidden)]
+    pub fn name_table(&self) -> Arc<crate::NameTable> {
+        self.doc.name_table()
+    }
 }

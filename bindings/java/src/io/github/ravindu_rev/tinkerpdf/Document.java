@@ -36,7 +36,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** An open PDF. */
-public final class Document implements AutoCloseable {
+public final class Document extends DocumentCalls implements AutoCloseable {
     private MemorySegment pointer;
     /** The upcall stubs of a streamed document, released after the document. */
     private final Arena streams;
@@ -44,6 +44,10 @@ public final class Document implements AutoCloseable {
     private Document(MemorySegment pointer, Arena streams) {
         this.pointer = pointer;
         this.streams = streams;
+    }
+
+    static Document own(MemorySegment pointer) {
+        return new Document(pointer, null);
     }
 
     /** Opens a document from bytes, which are copied. */
@@ -72,6 +76,7 @@ public final class Document implements AutoCloseable {
         }
     }
 
+    @Override
     MemorySegment pointer() {
         return pointer;
     }

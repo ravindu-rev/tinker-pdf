@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use super::super::plan::{Field, Is, Plan, Shape, Type};
 use super::super::read::Form;
-use super::{Out, GENERATED};
+use super::{beside_kind, Out, GENERATED};
 
 /// Where the files are.
 const DIR: &str = "crates/tinker-pdf-values/src/projected";
@@ -33,7 +33,7 @@ pub fn files(plan: &Plan) -> BTreeMap<String, String> {
     root.line("/// The facade's default of the type numbered `of`, where it has one a host");
     root.line("/// may take.");
     root.line("#[must_use]");
-    root.line("pub fn default_of(of: u16, cx: &crate::Cx<'_>) -> Option<crate::Node> {");
+    root.line("pub fn default_of(of: u16, cx: &crate::Cx) -> Option<crate::Node> {");
     root.line("#[allow(unused_imports)]");
     root.line("use crate::Take;");
     let mut defaults: Vec<&Type> = plan.types.values().collect();
@@ -59,7 +59,7 @@ pub fn files(plan: &Plan) -> BTreeMap<String, String> {
     root.line("");
     root.line("#[allow(unused_imports)]");
     root.line("mod prelude {");
-    root.line("pub(super) use crate::parts::{no_arm, over, plain, record, set};");
+    root.line("pub(super) use crate::parts::{lasting, no_arm, object, object_out, over, plain, record, set, set_lasting};");
     root.line("pub(super) use crate::{field, Cx, Make, Mistake, Node, Object, Take};");
     root.line("}");
     files.insert(format!("{DIR}/mod.rs"), root.end());
@@ -73,11 +73,12 @@ fn write_type(ty: &Type, out: &mut Out) {
     out.line(&format!("impl Take for {rust} {{"));
     match &ty.shape {
         Shape::Object => {
-            out.line("fn take(self, _: &Cx<'_>) -> Node {");
-            out.line(&format!("Node::Object(Object::new({number}, self))"));
+            out.line("fn take(self, _: &Cx) -> Node {");
+            let make = if ty.clone { "cloneable" } else { "new" };
+            out.line(&format!("Node::Object(Object::{make}({number}, self))"));
         }
         Shape::Number(read, ..) => {
-            out.line("fn take(self, cx: &Cx<'_>) -> Node {");
+            out.line("fn take(self, cx: &Cx) -> Node {");
             out.line(&format!(
                 "let value = tinker_pdf::{}::{read}(self);",
                 ty.path
@@ -87,7 +88,7 @@ fn write_type(ty: &Type, out: &mut Out) {
             ));
         }
         Shape::Struct(_, fields) => {
-            out.line("fn take(self, cx: &Cx<'_>) -> Node {");
+            out.line("fn take(self, cx: &Cx) -> Node {");
             let each: Vec<String> = fields
                 .iter()
                 .map(|field| format!("self.{}.take(cx)", field.rust))
@@ -101,7 +102,7 @@ fn write_type(ty: &Type, out: &mut Out) {
             ));
         }
         Shape::Plain(arms) => {
-            out.line("fn take(self, _: &Cx<'_>) -> Node {");
+            out.line("fn take(self, _: &Cx) -> Node {");
             out.line("let arm = match self {");
             for arm in arms {
                 out.line(&format!(
@@ -116,7 +117,7 @@ fn write_type(ty: &Type, out: &mut Out) {
             out.line(&format!("Node::Arm {{ of: {number}, arm }}"));
         }
         Shape::Arms(arms) => {
-            out.line("fn take(self, cx: &Cx<'_>) -> Node {");
+            out.line("fn take(self, cx: &Cx) -> Node {");
             out.line("let (arm, fields) = match self {");
             for arm in arms {
                 let names: Vec<String> = arm
@@ -180,9 +181,16 @@ fn write_make(ty: &Type, out: &mut Out) {
     };
     let number = ty.number;
     out.line(&format!("impl<'a> Make<'a> for {rust} {{"));
-    out.line("fn make(node: &'a Node, cx: &'a Cx<'a>) -> Result<Self, Mistake> {");
+    let asks = matches!(ty.shape, Shape::Number(..)) || ty.fields().iter().any(|one| !one.lasts);
+    let cx = if asks { "cx" } else { "_" };
+    out.line(&format!(
+        "fn make(node: &'a Node, {cx}: &'a Cx) -> Result<Self, Mistake> {{"
+    ));
     match &ty.shape {
-        Shape::Object => {}
+        Shape::Object => {
+            let get = if ty.clone { "object" } else { "object_out" };
+            out.line(&format!("{get}(node, {number}, \"a {}\")", ty.name));
+        }
         Shape::Number(_, make, _) => {
             out.line(&format!(
                 "let (_, fields) = record(node, {number}, \"a {}\")?;",
@@ -202,23 +210,21 @@ fn write_make(ty: &Type, out: &mut Out) {
             if ty.default {
                 out.line(&format!("let mut own = <{rust}>::default();"));
                 for field in fields {
-                    out.line(&format!(
-                        "set(fields, {}, \"{}\", cx, &mut own.{})?;",
-                        field.place, field.name, field.rust
-                    ));
+                    let (place, name, own) = (field.place, &field.name, &field.rust);
+                    out.line(&if field.lasts {
+                        format!("set_lasting(fields, {place}, \"{name}\", &mut own.{own})?;")
+                    } else {
+                        format!("set(fields, {place}, \"{name}\", cx, &mut own.{own})?;")
+                    });
                 }
                 out.line("Ok(own)");
             } else {
                 let made: Vec<String> = fields.iter().map(make_field).collect();
                 let pattern = pattern(*form, fields, &made);
-                if fields.is_empty() {
-                    out.line("let _ = cx;");
-                }
                 out.line(&format!("Ok(tinker_pdf::{}{pattern})", ty.path));
             }
         }
         Shape::Plain(arms) => {
-            out.line("let _ = cx;");
             out.line(&format!(
                 "Ok(match plain(node, {number}, \"a {}\")? {{",
                 ty.name
@@ -261,6 +267,9 @@ fn write_make(ty: &Type, out: &mut Out) {
 }
 
 fn make_field(field: &Field) -> String {
+    if field.lasts {
+        return format!("lasting(fields, {}, \"{}\")?", field.place, field.name);
+    }
     format!(
         "field(fields, {}, \"{}\", cx, None)?",
         field.place, field.name
@@ -279,12 +288,18 @@ fn table(plan: &Plan) -> String {
     let mut types: Vec<&Type> = plan.types.values().collect();
     types.sort_by_key(|ty| ty.number);
     for ty in types {
+        let is_arm = matches!(ty.shape, Shape::Arms(_));
         let fields = |fields: &[Field]| -> String {
             let each: Vec<String> = fields
                 .iter()
                 .map(|field| {
                     let is = letters(&field.is, plan);
-                    format!("f(\"{}\", \"{is}\")", field.name)
+                    let name = if is_arm {
+                        beside_kind(&field.name)
+                    } else {
+                        &field.name
+                    };
+                    format!("f(\"{name}\", \"{is}\")")
                 })
                 .collect();
             format!("&[{}]", each.join(", "))
@@ -330,7 +345,6 @@ pub fn letters(is: &Is, plan: &Plan) -> String {
         Is::Int(bits) => format!("i{bits}"),
         Is::Uint(bits) => format!("u{bits}"),
         Is::Size => "z".to_string(),
-        Is::Page => "u32".to_string(),
         Is::Real => "r".to_string(),
         Is::Char => "c".to_string(),
         Is::Text => "t".to_string(),

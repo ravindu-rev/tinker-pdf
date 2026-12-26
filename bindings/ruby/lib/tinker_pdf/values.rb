@@ -19,6 +19,12 @@ module TinkerPdf
 
     TYPES = {} # rubocop:disable Style/MutableConstant
 
+    # A type that is a live object: the class that holds one, and the calls
+    # that take one out of a value and make a value of one.
+    Kind = Struct.new(:klass, :take, :value)
+
+    OBJECTS = {} # rubocop:disable Style/MutableConstant
+
     # What every value has in common.
     module Value
       # The value as text, every byte of it specified and the same in every
@@ -47,6 +53,38 @@ module TinkerPdf
         made.const_set(arm, type.classes[arm_number] = record(number, arm_number, fields).include(made))
       end
       made
+    end
+
+    # A class that holds a live object of the type numbered +number+, which the
+    # call +free+ releases.
+    def object(number, free:, take: nil, value: nil)
+      made = Class.new(Live)
+      made.const_set(:FREE, free)
+      OBJECTS[number] = Kind.new(made, take, value)
+      made
+    end
+
+    # The same of a class written by hand, which has its pointer as every one
+    # of them does.
+    def carried(number, klass, take: nil, value: nil)
+      OBJECTS[number] = Kind.new(klass, take, value)
+    end
+
+    # An object that holds the engine's own at +pointer+.
+    def own(number, pointer)
+      klass = OBJECTS.fetch(number).klass
+      made = klass.allocate
+      made.instance_variable_set(:@pointer, pointer)
+      made.send(:hold) if made.is_a?(Live)
+      made
+    end
+
+    # The engine's own of a live object of the type numbered +number+.
+    def pointer(object, number, name)
+      klass = OBJECTS.fetch(number).klass
+      raise ArgumentError, "#{name} is a #{object.class}, where a #{klass} belongs" unless object.is_a?(klass)
+
+      object.instance_variable_get(:@pointer) or raise ArgumentError, "#{name} is closed"
     end
 
     # A module of constants, an arm each.
@@ -120,13 +158,52 @@ module TinkerPdf
 
     # A value the engine hands over, freed, as +letters+ say it is.
     def take(value, letters)
+      with(value) { |reader| reader.read(letters, 0) }
+    end
+
+    # The facade's error the last refused call on this thread answered with,
+    # nil where what was refused is the host's own mistake.
+    def last_error
+      out = Raw.slot
+      return nil unless Native.tpdf_last_error_value(out).zero? && !out.ptr.null?
+
+      with(out.ptr) { |reader| reader.read("##{reader.type_number};", 0) }
+    end
+
+    def with(value)
       buffer = Raw.slot
-      begin
-        Raw.check(Native.tpdf_value_encode(value, buffer))
-      ensure
-        Native.tpdf_value_free(value)
+      Raw.check(Native.tpdf_value_encode(value, buffer))
+      yield(Reader.new(Raw.take_buffer(buffer.ptr), value))
+    ensure
+      Native.tpdf_value_free(value)
+    end
+  end
+
+  # A live object of the facade: the engine's own, which #close releases, or
+  # the garbage collector where nobody did.
+  class Live
+    class << self
+      private :new
+
+      # What releases the engine's own, which must not hold the object it is of.
+      def release(address, free)
+        proc { Native.public_send(free, Fiddle::Pointer.new(address)) }
       end
-      Reader.new(Raw.take_buffer(buffer.ptr)).read(letters, 0)
+    end
+
+    # Releases it. A second call does nothing.
+    def close
+      return if @pointer.nil?
+
+      ObjectSpace.undefine_finalizer(self)
+      Native.public_send(self.class::FREE, @pointer)
+      @pointer = nil
+    end
+
+    private
+
+    def hold
+      ObjectSpace.define_finalizer(self, Live.release(@pointer.to_i, self.class::FREE))
     end
   end
 
@@ -151,15 +228,27 @@ module TinkerPdf
 
     # +value+ as the engine's own, which +letters+ say it is.
     def value(value, letters, name = 'the value')
-      block = Writer.new.write(value, letters, 0, name).block
+      writer = Writer.new.write(value, letters, 0, name)
+      block = writer.block
+      objects = writer.objects.pack('J*')
       out = Raw.slot
-      Raw.check(Native.tpdf_value_decode(block, block.bytesize, out))
+      # The engine takes every object, whatever comes of the call.
+      Raw.check(Native.tpdf_value_decode(block, block.bytesize, objects, writer.objects.length, out))
       @values << out.ptr
       out.ptr
     end
 
     # One that may be left out: a null pointer for nil.
     def optional(value, letters, name) = value.nil? ? nil : value(value, letters, name)
+
+    # The engine's own of a live object, which is kept until the call is over;
+    # a null pointer for nil, which a call that needs one refuses.
+    def lend(object, number, name)
+      return nil if object.nil?
+
+      @kept << object
+      Values.pointer(object, number, name)
+    end
 
     # Text for C, where a null byte ends one, so a text that holds one is
     # refused.
@@ -201,7 +290,8 @@ module TinkerPdf
       own = optional ? inner : 0
       letter, bits, = Values.kind(letters, own)
       out = Raw.slot
-      has = Raw.slot if optional && 'biuzrc#'.include?(letter) && !(letter == '#' && Values::TYPES.key?(bits))
+      whole = letter == '#' && (Values::TYPES.key?(bits) || Values::OBJECTS.key?(bits))
+      has = Raw.slot if optional && 'biuzrc#'.include?(letter) && !whole
       Raw.check(has ? yield(has, out) : yield(out))
       return nil if has && Raw.i32(has).zero?
 
@@ -215,8 +305,12 @@ module TinkerPdf
       when 't' then Raw.take_string(out)
       when 'y' then Raw.take_buffer(out.ptr)
       when '#'
-        if Values::TYPES.key?(bits)
-          optional && out.ptr.null? ? nil : Values.take(out.ptr, letters[own..])
+        if whole && optional && out.ptr.null?
+          nil
+        elsif Values::OBJECTS.key?(bits)
+          Values.own(bits, out.ptr)
+        elsif whole
+          Values.take(out.ptr, letters[own..])
         else
           Raw.i32(out)
         end
@@ -228,10 +322,14 @@ module TinkerPdf
 
   # Reads the nodes of a block, each as what its place holds.
   class Reader
-    def initialize(block)
+    def initialize(block, value = nil)
       @block = block
+      @value = value
       @at = 0
     end
+
+    # The number of the type of the next node, an arm or a record.
+    def type_number = @block.byteslice(@at + 1, 2).unpack1('S<')
 
     def read(letters, at)
       letter, inner, = Values.kind(letters, at)
@@ -302,7 +400,16 @@ module TinkerPdf
       arm.zero? ? Result.new(ok: read(letters, right)) : Result.new(error: read(letters, wrong))
     end
 
+    def object(tag, own)
+      wrong(tag, 'an object') unless tag == 11
+      out = Raw.slot
+      Raw.check(Native.public_send(Values::OBJECTS[own].take, @value, take(4).unpack1('L<'), out))
+      Values.own(own, out.ptr)
+    end
+
     def type(tag, own)
+      return object(tag, own) if Values::OBJECTS.key?(own)
+
       type = Values::TYPES[own]
       unless type
         wrong(tag, 'an arm of an enum') unless tag == 9
@@ -342,10 +449,12 @@ module TinkerPdf
   # Writes the nodes of a block. A value of another shape than the letters say
   # is refused with its place.
   class Writer
-    attr_reader :block
+    # The block, and the addresses of the objects it names by their places.
+    attr_reader :block, :objects
 
     def initialize
       @block = String.new(encoding: Encoding::BINARY)
+      @objects = []
     end
 
     def write(value, letters, at, name)
@@ -416,7 +525,16 @@ module TinkerPdf
       end
     end
 
+    def object(value, own, name)
+      out = Raw.slot
+      Raw.check(Native.public_send(Values::OBJECTS[own].value, Values.pointer(value, own, name), out))
+      node(11, [@objects.length].pack('L<'))
+      @objects << out.ptr.to_i
+    end
+
     def type(value, own, name)
+      return object(value, own, name) if Values::OBJECTS.key?(own)
+
       type = Values::TYPES[own]
       unless type
         refuse(value, name, 'an arm of an enum') unless value.is_a?(Integer)
@@ -437,7 +555,8 @@ module TinkerPdf
 
   module Native
     extern 'int tpdf_value_encode(const void *value, void **out)'
-    extern 'int tpdf_value_decode(const uint8_t *data, size_t len, void **out)'
+    extern 'int tpdf_value_decode(const uint8_t *data, size_t len, void *objects, size_t count, void **out)'
+    extern 'int tpdf_last_error_value(void **out)'
     extern 'int tpdf_value_show(const void *value, char **out)'
     extern 'void tpdf_value_free(void *value)'
   end

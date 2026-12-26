@@ -1,5 +1,6 @@
 package io.github.ravindu_rev.tinkerpdf;
 
+import java.lang.foreign.MemorySegment;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -11,9 +12,31 @@ import java.util.function.Function;
 /** Reads the nodes of a value's block, each as what its place holds. */
 public final class BlockReader {
     private final ByteBuffer block;
+    private final MemorySegment value;
 
-    BlockReader(byte[] block) {
+    BlockReader(byte[] block, MemorySegment value) {
         this.block = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);
+        this.value = value;
+    }
+
+    /** The type of the next node, an arm or a record, which is not passed. */
+    int type() {
+        byte tag = block.get(block.position());
+        if (tag != 9 && tag != 10) {
+            throw wrong("a type", tag);
+        }
+        return Short.toUnsignedInt(block.getShort(block.position() + 1));
+    }
+
+    /** The live object the next node is, taken out of the value. */
+    MemorySegment object(Native.Function take) {
+        tagged(11, "an object");
+        int place = block.getInt();
+        try (Crossing call = new Crossing()) {
+            MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(take, value, place, out);
+            return out.get(Native.ADDRESS, 0);
+        }
     }
 
     private IllegalStateException wrong(String wanted, byte tag) {

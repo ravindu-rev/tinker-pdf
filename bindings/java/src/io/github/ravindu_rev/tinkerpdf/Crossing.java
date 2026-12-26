@@ -7,6 +7,7 @@ import static io.github.ravindu_rev.tinkerpdf.Native.LONG;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemoryLayout;
 import java.lang.foreign.MemorySegment;
+import java.lang.ref.Reference;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,6 +18,7 @@ import java.util.function.Function;
 final class Crossing implements AutoCloseable {
     private final Arena arena = Arena.ofConfined();
     private final List<MemorySegment> values = new ArrayList<>();
+    private final List<Held> lent = new ArrayList<>();
 
     /** A zeroed place for an answer. */
     MemorySegment out(MemoryLayout layout) {
@@ -25,11 +27,18 @@ final class Crossing implements AutoCloseable {
 
     /** What {@code write} writes, as the engine's own value. */
     MemorySegment value(Consumer<BlockWriter> write) {
-        BlockWriter writer = new BlockWriter();
+        BlockWriter writer = new BlockWriter(this);
         write.accept(writer);
         byte[] block = writer.end();
         MemorySegment out = out(ADDRESS);
-        Native.check(Native.tpdf_value_decode, Native.bytes(arena, block), (long) block.length, out);
+        // The engine takes every object, whatever comes of the call.
+        List<MemorySegment> objects = writer.objects();
+        MemorySegment handed = arena.allocateArray(ADDRESS, objects.size() + 1);
+        for (int i = 0; i < objects.size(); i++) {
+            handed.setAtIndex(ADDRESS, i, objects.get(i));
+        }
+        Native.check(Native.tpdf_value_decode, Native.bytes(arena, block), (long) block.length, handed,
+                (long) objects.size(), out);
         MemorySegment value = out.get(ADDRESS, 0);
         values.add(value);
         return value;
@@ -38,6 +47,15 @@ final class Crossing implements AutoCloseable {
     /** A value that may be left out: a null pointer for null. */
     <T> MemorySegment optional(T value, Function<T, Consumer<BlockWriter>> write) {
         return value == null ? MemorySegment.NULL : value(write.apply(value));
+    }
+
+    /** The engine's own of a live object, a null pointer for none: nobody releases it before the call is over. */
+    MemorySegment lend(Held held) {
+        if (held == null || held.pointer() == null) {
+            return MemorySegment.NULL;
+        }
+        lent.add(held);
+        return held.pointer();
     }
 
     /** Text for C, where a null byte ends one, so a text that holds one is refused. */
@@ -83,10 +101,22 @@ final class Crossing implements AutoCloseable {
         MemorySegment buffer = out(ADDRESS);
         try {
             Native.check(Native.tpdf_value_encode, value, buffer);
+            return read.apply(new BlockReader(Native.takeBuffer(buffer.get(ADDRESS, 0)), value));
         } finally {
             Native.call(Native.tpdf_value_free, value);
         }
-        return read.apply(new BlockReader(Native.takeBuffer(buffer.get(ADDRESS, 0))));
+    }
+
+    /**
+     * The facade's error the last refused call on this thread answered with, or null where what was refused is
+     * the host's own mistake.
+     */
+    static Object lastError() {
+        try (Crossing call = new Crossing()) {
+            MemorySegment out = call.out(ADDRESS);
+            int status = Native.callInt(Native.tpdf_last_error_value, out);
+            return status == 0 ? call.takeOptional(out, FacadeErrors::read) : null;
+        }
     }
 
     /** The same, null where the call wrote a null pointer. */
@@ -120,6 +150,9 @@ final class Crossing implements AutoCloseable {
     public void close() {
         for (MemorySegment value : values) {
             Native.call(Native.tpdf_value_free, value);
+        }
+        for (Held held : lent) {
+            Reference.reachabilityFence(held);
         }
         arena.close();
     }

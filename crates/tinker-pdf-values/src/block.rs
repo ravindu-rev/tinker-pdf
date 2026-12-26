@@ -309,7 +309,7 @@ mod tests {
 
     #[test]
     fn an_object_crosses_by_its_place() {
-        let mut node = Node::List(vec![
+        let node = Node::List(vec![
             Node::Object(Object::new(3, "first")),
             Node::Record {
                 of: 1,
@@ -318,12 +318,13 @@ mod tests {
             },
         ]);
         let block = write(&node);
-        let mut objects = node.objects();
+        let objects = node.objects();
         assert_eq!(objects.len(), 2);
         assert_eq!(objects[0].take::<u8>(), None);
         assert_eq!(objects[0].take::<&str>(), Some("first"));
         assert!(objects[0].is_taken());
-        assert_eq!(objects[1].get::<u8>(), Some(&2));
+        assert_eq!(objects[1].cloned::<u8>(), Some(2));
+        assert!(!objects[1].is_taken());
         let mut handed = |place| (place < 2).then(|| Object::new(5, place));
         let read = read(&block, &mut handed).expect("it reads");
         assert_eq!(write(&read), block);

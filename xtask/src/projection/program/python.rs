@@ -1,10 +1,10 @@
 //! Python's leg, beside `write_parity.py`.
 
-use super::{function, quoted, real, speak, Speaks};
+use super::{function, object, quoted, real, speak, Speaks};
 use crate::projection::emit::python::word as argument;
 use crate::projection::emit::values::letters;
-use crate::projection::emit::{Out, GENERATED};
-use crate::projection::plan::{snake, Plan, Shape};
+use crate::projection::emit::{beside_kind, Out, GENERATED};
+use crate::projection::plan::{snake, Is, Plan, Shape, Side};
 use crate::projection::script::{Expr, Script, What};
 
 pub const FILE: &str = "bindings/python/tests/projected.py";
@@ -80,14 +80,16 @@ impl Python<'_> {
                     .iter()
                     .map(|(field, one)| keyword(&field.name, &self.expr(one)))
                     .collect();
-                format!("tinker_pdf.{}({})", ty.name, set.join(", "))
+                format!("tinker_pdf.{}({})", ty.on(Side::Python), set.join(", "))
             }
             What::Arm(ty, at, set) => match &ty.shape {
                 Shape::Arms(arms) => {
                     let mut all = vec![format!("\"{}\"", snake(&arms[*at].name))];
                     let set = set.iter();
-                    all.extend(set.map(|(field, one)| keyword(&field.name, &self.expr(one))));
-                    format!("tinker_pdf.{}({})", ty.name, all.join(", "))
+                    all.extend(
+                        set.map(|(field, one)| keyword(beside_kind(&field.name), &self.expr(one))),
+                    );
+                    format!("tinker_pdf.{}({})", ty.on(Side::Python), all.join(", "))
                 }
                 Shape::Plain(arms) => format!("\"{}\"", snake(&arms[*at].name)),
                 _ => String::new(),
@@ -95,6 +97,7 @@ impl Python<'_> {
             What::Constant(constant) => {
                 format!("{}.{}", holder(&constant.module()), constant.last())
             }
+            What::Given(name, args) => format!("shown.given_{name}({})", all(args)),
             What::Call(call, on, args) => {
                 let owner = call.owner.as_ref().map(|owner| self.plan.of(owner));
                 let is_enum = owner.is_some_and(|ty| matches!(ty.shape, Shape::Plain(_)));
@@ -102,13 +105,17 @@ impl Python<'_> {
                 let before = match (on, owner) {
                     (Some(on), Some(ty)) if is_enum => {
                         args.insert(0, self.expr(on));
-                        format!("tinker_pdf.{}", ty.name)
+                        format!("tinker_pdf.{}", ty.on(Side::Python))
                     }
                     (Some(on), _) => self.expr(on),
-                    (None, Some(ty)) => format!("tinker_pdf.{}", ty.name),
+                    (None, Some(ty)) => format!("tinker_pdf.{}", ty.on(Side::Python)),
                     (None, None) => holder(&call.module),
                 };
-                format!("{before}.{}({})", argument(&call.name), args.join(", "))
+                format!(
+                    "{before}.{}({})",
+                    argument(&call.on(Side::Python)),
+                    args.join(", ")
+                )
             }
             What::Field(one, field) => match field.name.as_str() {
                 name if argument(name) == name => format!("{}.{name}", self.expr(one)),
@@ -179,6 +186,11 @@ impl Speaks for Python<'_> {
 
     fn show(&mut self, expr: &Expr<'_>) {
         let own = self.expr(expr);
+        if let Some(number) = object(expr, self.plan) {
+            self.line(&own);
+            self.line(&format!("shown.line(\"object {number}\")"));
+            return;
+        }
         let letters = letters(&expr.is, self.plan);
         self.line(&format!(
             "shown.line(tinker_pdf.show_value({own}, \"{letters}\"))"
@@ -188,6 +200,21 @@ impl Speaks for Python<'_> {
     fn run(&mut self, expr: &Expr<'_>) {
         let own = self.expr(expr);
         self.line(&own);
+    }
+
+    fn fails(&mut self, expr: &Expr<'_>, error: &Is) {
+        let own = self.expr(expr);
+        let letters = letters(error, self.plan);
+        self.line(&format!("shown.fails(lambda: {own}, \"{letters}\")"));
+    }
+
+    fn tries(&mut self, expr: &Expr<'_>, error: &Is) {
+        let own = self.expr(expr);
+        let answer = letters(&expr.is, self.plan);
+        let error = letters(error, self.plan);
+        self.line(&format!(
+            "shown.tries(lambda: {own}, \"{answer}\", \"{error}\")"
+        ));
     }
 
     fn each(&mut self, name: &str, expr: &Expr<'_>) {

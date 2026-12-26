@@ -1082,6 +1082,13 @@ impl CosDocument {
         self.names.table.bytes(name)
     }
 
+    /// The table a [`Name`] of this document is a number of, which a
+    /// projection of the facade spells names by.
+    #[doc(hidden)]
+    pub fn name_table(&self) -> Arc<NameTable> {
+        Arc::clone(&self.names.table)
+    }
+
     /// Whether `/EncryptMetadata` permits the metadata stream to be encrypted.
     ///
     /// True when the document is not encrypted at all, which keeps the

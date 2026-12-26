@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use super::super::plan::{pascal, snake, Area, Call, Constant, Field, Is, Plan, Shape, Type};
+use super::super::plan::{pascal, snake, Area, Call, Constant, Field, Is, Plan, Shape, Side, Type};
 use super::super::read::Receiver;
 use super::values::letters;
 use super::{c, said, Out, GENERATED};
@@ -86,9 +86,40 @@ fn made_of(fields: &[Field], plan: &Plan) -> String {
     each.collect::<Vec<_>>().join(", ")
 }
 
+/// What a type is called here.
+pub fn name(ty: &Type) -> String {
+    ty.on(Side::Ruby)
+}
+
 fn declare(ty: &Type, plan: &Plan, out: &mut Out) {
-    let own = &ty.name;
+    let own = &name(ty);
     let otherwise = format!("The facade's {}.", ty.path);
+    if ty.is_object() {
+        let native = c::prefix(ty);
+        let mut with = Vec::new();
+        if plan.held.contains(&ty.path) {
+            with.push(format!("take: :tpdf_{native}_take"));
+            with.push(format!("value: :tpdf_{native}_value"));
+        }
+        let number = ty.number;
+        if ty.is_carried(Side::Ruby) {
+            let with: String = with.iter().map(|one| format!(", {one}")).collect();
+            out.line("");
+            out.line(&format!("  Values.carried({number}, {own}{with})"));
+            return;
+        }
+        with.insert(0, format!("free: :tpdf_{native}_free"));
+        out.line("");
+        comment("  ", &ty.doc, &otherwise, out);
+        out.line(&format!(
+            "  {own} = Values.object({number}, {})",
+            with.join(", ")
+        ));
+        return;
+    }
+    if ty.is_carried(Side::Ruby) {
+        return;
+    }
     match &ty.shape {
         Shape::Object => {}
         Shape::Plain(arms) => {
@@ -176,7 +207,7 @@ fn calls(area: &Area, plan: &Plan, out: &mut Out) {
     for ty in area.types.iter().map(|path| plan.of(path)) {
         if ty.default && ty.made && !matches!(ty.shape, Shape::Plain(_) | Shape::Object) {
             holders
-                .entry(ty.name.clone())
+                .entry(name(ty))
                 .or_insert((Some(ty), Vec::new(), Vec::new()));
         }
     }
@@ -186,7 +217,7 @@ fn calls(area: &Area, plan: &Plan, out: &mut Out) {
     }
     for call in &area.calls {
         let (name, ty) = match &call.owner {
-            Some(owner) => (plan.of(owner).name.clone(), Some(plan.of(owner))),
+            Some(owner) => (name(plan.of(owner)), Some(plan.of(owner))),
             None => (module(&call.module), None),
         };
         let own = holders.entry(name).or_insert((ty, Vec::new(), Vec::new()));
@@ -221,7 +252,7 @@ fn calls(area: &Area, plan: &Plan, out: &mut Out) {
             out.line(&format!(
                 "{before}  Crossing.open {{ |call| call.answer('#{};') {{ |out| Native.tpdf_{}_default(out) }} }}",
                 ty.number,
-                snake(&ty.name)
+                c::prefix(ty)
             ));
             out.line(&format!("{before}end"));
         }
@@ -307,6 +338,10 @@ fn hand(own: &str, name: &str, is: &Is, plan: &Plan) -> Vec<String> {
         };
     }
     match inner {
+        Is::Type(path) if plan.of(path).is_object() => {
+            let number = plan.of(path).number;
+            vec![format!("call.lend({own}, {number}, '{name}')")]
+        }
         Is::Text => vec![format!("call.text({own}, '{name}')")],
         Is::Bytes if optional => {
             vec![
@@ -330,7 +365,7 @@ fn method(before: &str, call: &Call, owner: Option<&Type>, plan: &Plan, out: &mu
     let is_enum = owner.is_some_and(|ty| matches!(ty.shape, Shape::Plain(_)));
     let on_self = call.receiver != Receiver::None;
     if let (Some(owner), true) = (owner, on_self) {
-        let name = snake(&owner.name);
+        let name = c::prefix(owner);
         let is = Is::Type(owner.path.clone());
         let own = if is_enum { "arm" } else { "self" };
         if is_enum {
@@ -372,7 +407,7 @@ fn method(before: &str, call: &Call, owner: Option<&Type>, plan: &Plan, out: &mu
     out.line(&format!(
         "{before}def {}{}{parameters}",
         if is_static { "self." } else { "" },
-        call.name
+        call.on(Side::Ruby)
     ));
     let function = c::function(call, plan);
     out.line(&format!("{before}  Crossing.open do |call|"));

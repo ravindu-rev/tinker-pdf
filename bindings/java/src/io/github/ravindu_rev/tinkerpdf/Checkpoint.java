@@ -3,13 +3,18 @@ package io.github.ravindu_rev.tinkerpdf;
 import java.lang.foreign.MemorySegment;
 
 /** An editor's state, borrowed by {@link Editor#restore} as often as it is needed. */
-public final class Checkpoint implements AutoCloseable {
+public final class Checkpoint extends CheckpointCalls implements AutoCloseable {
     private MemorySegment pointer;
 
     Checkpoint(MemorySegment pointer) {
         this.pointer = pointer;
     }
 
+    static Checkpoint own(MemorySegment pointer) {
+        return new Checkpoint(pointer);
+    }
+
+    @Override
     MemorySegment pointer() {
         return pointer;
     }

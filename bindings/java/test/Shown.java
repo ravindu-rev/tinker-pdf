@@ -1,4 +1,10 @@
+import io.github.ravindu_rev.tinkerpdf.Builder;
+import io.github.ravindu_rev.tinkerpdf.Document;
+import io.github.ravindu_rev.tinkerpdf.Editor;
+import io.github.ravindu_rev.tinkerpdf.PageBuilder;
 import io.github.ravindu_rev.tinkerpdf.Result;
+import io.github.ravindu_rev.tinkerpdf.TinkerPdf;
+import io.github.ravindu_rev.tinkerpdf.TinkerPdfException;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -6,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * What a parity script of {@code bindings/parity} has written down, a line a
@@ -36,6 +43,71 @@ final class Shown {
 
     void line(String text) {
         this.text.append(text).append('\n');
+    }
+
+    /** A call that is refused: its sentence and its error. */
+    void fails(Runnable run, Function<Object, String> text) {
+        try {
+            run.run();
+        } catch (TinkerPdfException refused) {
+            if (refused.error() == null) {
+                throw refused;
+            }
+            line(parts(text(refused.sentence()), text.apply(refused.error())));
+            return;
+        }
+        throw new IllegalStateException("a call the script says fails does not");
+    }
+
+    /** A call that may be refused: what it answers, or that. */
+    void tries(Supplier<String> run, Function<Object, String> text) {
+        try {
+            line(run.get());
+        } catch (TinkerPdfException refused) {
+            if (refused.error() == null) {
+                throw refused;
+            }
+            line(parts(text(refused.sentence()), text.apply(refused.error())));
+        }
+    }
+
+    // What a script asks of every harness.
+
+    static Document givenOpen(byte[] bytes) {
+        return Document.open(bytes);
+    }
+
+    static boolean givenUnlock(Document doc, String password) {
+        try {
+            doc.authenticate(password);
+            return true;
+        } catch (TinkerPdfException refused) {
+            return false;
+        }
+    }
+
+    static Editor givenEdit(Document doc) {
+        return doc.editor();
+    }
+
+    static byte[] givenSaved(Editor editor) {
+        return editor.save(TinkerPdf.writeOptions());
+    }
+
+    static Builder givenBuild() {
+        return new Builder();
+    }
+
+    static PageBuilder givenBegin(Builder builder, double width, double height) {
+        return builder.beginPage(width, height);
+    }
+
+    static void givenPush(Builder builder, PageBuilder page) {
+        builder.pushPage(page);
+    }
+
+    static byte[] givenFinish(Builder builder) {
+        return builder.finish();
     }
 
     /** A file of the checkout. */

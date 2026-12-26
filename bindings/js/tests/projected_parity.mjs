@@ -33,6 +33,45 @@ for (const [name, script] of Object.entries(SCRIPTS)) {
     file: (own) => new Uint8Array(readFileSync(path.join(process.env.TINKER_PDF_ROOT, own))),
     // What is there, once, and nothing where it is not.
     there: (one) => (one === undefined ? [] : [one]),
+    // A call that is refused: its sentence and its error.
+    fails: (run, letters) => {
+      try {
+        run();
+      } catch (refused) {
+        const sentence = pdf.showValue(refused.message, 't');
+        lines.push(`[${sentence}, ${pdf.showValue(refused.error, letters)}]\n`);
+        return;
+      }
+      throw new Error('a call the script says fails does not');
+    },
+    // A call that may be refused: what it answers, or that.
+    tries: (run, answer, letters) => {
+      let own;
+      try {
+        own = run();
+      } catch (refused) {
+        const sentence = pdf.showValue(refused.message, 't');
+        lines.push(`[${sentence}, ${pdf.showValue(refused.error, letters)}]\n`);
+        return;
+      }
+      lines.push(`${pdf.showValue(own, answer)}\n`);
+    },
+    // What a script asks of every harness.
+    givenOpen: (bytes) => new pdf.PdfDocument(bytes),
+    givenUnlock: (doc, password) => {
+      try {
+        doc.authenticate(password);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    givenEdit: (doc) => doc.editor(),
+    givenSaved: (editor) => editor.save(new pdf.PdfWriteOptions()),
+    givenBuild: () => new pdf.PdfBuilder(),
+    givenBegin: (builder, width, height) => builder.beginPage(width, height),
+    givenPush: (builder, page) => builder.pushPage(page),
+    givenFinish: (builder) => builder.finish(),
   });
   writeFileSync(path.join(process.env.TINKER_PDF_PARITY_OUT, `${name}.txt`), lines.join(''));
   console.log(`SHOWN ${name}`);

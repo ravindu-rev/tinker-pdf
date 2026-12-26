@@ -32,6 +32,64 @@ internal sealed class Shown
 
     internal void Line(string text) => _text.Append(text).Append('\n');
 
+    /// <summary>A call that is refused: its sentence and its error.</summary>
+    internal void Fails(Action run, Func<object, string> text)
+    {
+        try
+        {
+            run();
+        }
+        catch (PdfException refused) when (refused.Error is not null)
+        {
+            Line(Parts(Text(refused.Message), text(refused.Error)));
+            return;
+        }
+        throw new InvalidOperationException("a call the script says fails does not");
+    }
+
+    /// <summary>A call that may be refused: what it answers, or that.</summary>
+    internal void Tries(Func<string> run, Func<object, string> text)
+    {
+        try
+        {
+            Line(run());
+        }
+        catch (PdfException refused) when (refused.Error is not null)
+        {
+            Line(Parts(Text(refused.Message), text(refused.Error)));
+        }
+    }
+
+    // What a script asks of every harness.
+
+    internal static Document GivenOpen(byte[] bytes) => Document.Open(bytes);
+
+    internal static bool GivenUnlock(Document doc, string password)
+    {
+        try
+        {
+            doc.Authenticate(password);
+            return true;
+        }
+        catch (PdfException)
+        {
+            return false;
+        }
+    }
+
+    internal static Editor GivenEdit(Document doc) => doc.CreateEditor();
+
+    internal static byte[] GivenSaved(Editor editor) => editor.Save(new WriteOptions());
+
+    internal static DocumentBuilder GivenBuild() => new();
+
+    internal static PageBuilder GivenBegin(DocumentBuilder builder, double width, double height) =>
+        builder.BeginPage(width, height);
+
+    internal static void GivenPush(DocumentBuilder builder, PageBuilder page) => builder.PushPage(page);
+
+    internal static byte[] GivenFinish(DocumentBuilder builder) => builder.Finish();
+
     /// <summary>A file of the checkout.</summary>
     internal static byte[] File(string path)
     {

@@ -10,6 +10,8 @@ var projected = []struct {
 	run  func(*shown)
 }{
 	{"first-values", firstValues},
+	{"warning-kinds", warningKinds},
+	{"documents", documents},
 }
 
 func firstValues(out *shown) {
@@ -98,5 +100,672 @@ func firstValues(out *shown) {
 	{
 		v := got(quad_.IsFinite())
 		out.line(showBool(v))
+	}
+}
+
+func warningKinds(out *shown) {
+	for _, one_ := range []WarningKind{WarningKindSecurityHandler{Value: HandlerNoteDeprecatedRevision5}, WarningKindPageTreeCycle{}, WarningKindPageTreeTruncated{}, WarningKindMediaBoxMissing{}, WarningKindPageCountMismatch{}, WarningKindContentTruncated{}, WarningKindTreeCycle{}, WarningKindTreeTruncated{}, WarningKindTreeOddEntries{}, WarningKindOutlineCycle{}, WarningKindOutlineTruncated{}, WarningKindPageLabelsTruncated{}, WarningKindArticleBroken{}, WarningKindBeadUnplaced{}, WarningKindPortfolioBroken{}, WarningKindFieldTreeTruncated{}, WarningKindActionCycle{}, WarningKindActionsTruncated{}, WarningKindUnterminatedString{}, WarningKindUnterminatedHexString{}, WarningKindNonHexInHexString{}, WarningKindBadNameEscape{}, WarningKindNameTruncated{}, WarningKindIntOverflowClamped{}, WarningKindRealOverflowClamped{}, WarningKindDoubledSign{}, WarningKindExponentNumber{}, WarningKindMalformedNumberPrefix{}, WarningKindStreamKeywordBadEol{}, WarningKindStreamWithoutDict{}, WarningKindStreamLengthMissing{}, WarningKindDepthCapHit{}, WarningKindArrayCapHit{}, WarningKindDictCapHit{}, WarningKindUnterminatedArray{}, WarningKindUnterminatedDict{}, WarningKindMismatchedClose{}, WarningKindDictKeyNotName{}, WarningKindMissingDictValue{}, WarningKindDuplicateDictKey{}, WarningKindUnexpectedKeyword{}, WarningKindUnexpectedToken{}, WarningKindMissingEndobj{}, WarningKindWarningCapReached{}, WarningKindHeaderNotAtStart{}, WarningKindHeaderMissing{}, WarningKindStartxrefMissing{}, WarningKindStartxrefUnusable{}, WarningKindXrefUnreadable{}, WarningKindXrefSubsectionMalformed{}, WarningKindXrefEntryMalformed{}, WarningKindXrefTrailerMissing{}, WarningKindXrefStreamWidthsBad{}, WarningKindXrefStreamIndexBad{}, WarningKindXrefStreamTruncated{}, WarningKindXrefStreamUnknownType{}, WarningKindXrefPrevCycle{}, WarningKindXrefPrevBad{}, WarningKindXrefChainCapHit{}, WarningKindHybridXrefStmUnreadable{}, WarningKindObjectHeaderMismatch{}, WarningKindObjectRepaired{}, WarningKindObjectMissing{}, WarningKindObjectCycle{}, WarningKindLoadDepthCapHit{}, WarningKindResolveDepthCapHit{}, WarningKindObjStmNotAStream{}, WarningKindObjStmHeaderBad{}, WarningKindObjStmPairsTruncated{}, WarningKindObjStmEntryOutOfRange{}, WarningKindObjStmIndexMismatch{}, WarningKindObjStmEntryIsStream{}, WarningKindStreamLengthRecovered{Declared: ptr(uint64(3)), Actual: uint64(4)}, WarningKindStreamEndstreamMissing{}, WarningKindStreamLengthNotAnInteger{}, WarningKindFilterUnknown{}, WarningKindFilterParamsBad{}, WarningKindImageCodecNotDecoded{}, WarningKindFilter{Value: InflateWarningPredictorRowShort}, WarningKindCMap{Value: CMapWarningParentCycle{}}, WarningKindPredefinedCMapUnknown{Value: []byte("\x07\x00\xff")}, WarningKindPredefinedCMapApproximate{Value: []byte("\x08\x00\xff")}, WarningKindMultipleMasterInstance{Value: MultipleMasterInstanceDefaultAxisCount}, WarningKindType42Program{Value: ProgramKeyFontFile3}, WarningKindCalculatorTokenRefused{Value0: CalculatorTokenOperator, Value1: []byte("\x0c\x00\xff")}, WarningKindTrailerSynthesized{}, WarningKindRootSynthesized{}, WarningKindRootMissing{}, WarningKindDocumentRescanned{}, WarningKindLinearizedLengthMismatch{}, WarningKindLinearizedParametersUnusable{}, WarningKindLinearizedHintsUnusable{}, WarningKindLinearizedPageHintRejected{}, WarningKindWholeFileFetched{}, WarningKindFieldCharacterUnrepresentable{Character: rune(110)}, WarningKindRichText{Value: RichTextFaultUnread{}}, WarningKindEmbeddedFileChecksum{}, WarningKindEmbeddedFileSize{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(WarningKindAsStr(one_))
+			out.line(showText(v))
+		}
+		{
+			v := got(WarningKindIsARepair(one_))
+			out.line(showBool(v))
+		}
+	}
+	for _, one_ := range []MultipleMasterInstance{MultipleMasterInstanceDesign, MultipleMasterInstanceClamped, MultipleMasterInstanceDefaultType1Font, MultipleMasterInstanceDefaultNoCoordinates, MultipleMasterInstanceDefaultAxisCount, MultipleMasterInstanceDefaultBlendDesign} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(30, int(v)))
+		}
+		{
+			v := got(one_.AsStr())
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []CalculatorToken{CalculatorTokenOperator, CalculatorTokenName, CalculatorTokenString, CalculatorTokenComposite, CalculatorTokenProcedure, CalculatorTokenBound} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(10, int(v)))
+		}
+		{
+			v := got(one_.AsStr())
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []HandlerNote{HandlerNoteDeprecatedRevision5, HandlerNoteRevisionInferred, HandlerNoteShortPasswordEntry, HandlerNotePasswordTruncated, HandlerNotePermsMismatch} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(26, int(v)))
+		}
+	}
+	for _, one_ := range []CMapSection{CMapSectionCodespaceRange, CMapSectionBfChar, CMapSectionBfRange, CMapSectionCidChar, CMapSectionCidRange} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(7, int(v)))
+		}
+		{
+			v := got(one_.AsStr())
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []CMapWarning{CMapWarningSectionUnterminated{Value: CMapSectionCodespaceRange}, CMapWarningParentUnresolved{}, CMapWarningParentChainCapped{}, CMapWarningParentCycle{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(CMapWarningAsStr(one_))
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []ProgramKey{ProgramKeyFontFile, ProgramKeyFontFile2, ProgramKeyFontFile3} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(40, int(v)))
+		}
+	}
+	for _, one_ := range []RichTextFault{RichTextFaultNotXml{}, RichTextFaultStyles{Value: uint32(1)}, RichTextFaultPictures{Value: uint32(2)}, RichTextFaultEmpty{}, RichTextFaultUnread{}, RichTextFaultUnset{}, RichTextFaultUndrawn{Value: rune(100)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []InflateWarning{InflateWarningRawDeflateFallback, InflateWarningFdictIgnored, InflateWarningAdlerMismatch, InflateWarningTruncatedInput, InflateWarningEarlyEod, InflateWarningTrailingGarbage, InflateWarningOutputCapHit, InflateWarningCorruptDeflateStream, InflateWarningCorruptBrotliStream, InflateWarningOddHexDigit, InflateWarningNonHexByte, InflateWarningBadAscii85Byte, InflateWarningAscii85ZInGroup, InflateWarningAscii85Overflow, InflateWarningBadLzwCode, InflateWarningLzwTableFull, InflateWarningPredictorRowShort, InflateWarningBadPredictorTag, InflateWarningChainTailIgnored, InflateWarningMissingEndOfLine, InflateWarningJbig2SegmentSkipped, InflateWarningJbig2RegionTooLarge, InflateWarningJbig2BudgetSpent, InflateWarningJbig2VariantSkipped, InflateWarningJbig2SymbolLimitHit, InflateWarningPackBitsNoOp, InflateWarningPackBitsRunOverruns, InflateWarningJpxMarkerUnsupported, InflateWarningJpxMarkerUnknown, InflateWarningJpxStructureInvalid, InflateWarningJpxFeatureUnsupported, InflateWarningJpxPrecisionUnsupported, InflateWarningJpxTruncated, InflateWarningJpxPacketLength, InflateWarningJpxSegmentationSymbol, InflateWarningJpxBudgetSpent, InflateWarningJpxCoefficientClamped, InflateWarningJpegPrecisionNarrowed, InflateWarningTiffOldStyleLzw, InflateWarningTiffSegmentUndecodable, InflateWarningTiffDirectoryCycle, InflateWarningTiffSamplesPerPixelWrong, InflateWarningTiffFillOrderIgnored, InflateWarningTiffColorMapIsEightBit, InflateWarningTiffExtraPagesIgnored, InflateWarningPngChunkCrcMismatch, InflateWarningPngChunkDropped, InflateWarningPngPaletteIndexOutOfRange, InflateWarningBmpPaletteIndexOutOfRange, InflateWarningBmpRleUndefinedPixels, InflateWarningBmpRleOverrun, InflateWarningGifPaletteIndexOutOfRange, InflateWarningGifFramesIgnored, InflateWarningGifFrameOutsideScreen, InflateWarningWebpCorruptData, InflateWarningWebpFramesIgnored, InflateWarningWebpAlphaDropped, InflateWarningNetpbmSampleAboveMaxval, InflateWarningNetpbmImagesIgnored, InflateWarningNetpbmPlanesIgnored, InflateWarningNetpbmRasterJunk, InflateWarningNetpbmHeaderLineIgnored} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(54, int(v)))
+		}
+		{
+			v := got(one_.AsStr())
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []ObjRef{ObjRef{Num: uint32(1), Gen: uint16(2)}, ObjRef{Num: uint32(3), Gen: uint16(4)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []SanitiseValue{SanitiseValue{Javascript: true, Actions: false, EmbeddedFiles: true, Metadata: false}, SanitiseValue{Javascript: true, Actions: false, EmbeddedFiles: true, Metadata: false}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []SanitiseReportValue{SanitiseReportValue{Removed: []RemovedEntryValue{RemovedEntryValue{Holder: EntryHolderTrailer{}, Path: []PathStepValue{PathStepValueKey{Value: []byte("\x06\x00\xff")}, PathStepValueKey{Value: []byte("\x08\x00\xff")}}, What: RemovalValueJavaScript{}}, RemovedEntryValue{Holder: EntryHolderTrailer{}, Path: []PathStepValue{PathStepValueKey{Value: []byte("\x0e\x00\xff")}, PathStepValueKey{Value: []byte("\x10\x00\xff")}}, What: RemovalValueJavaScript{}}}, Deleted: []DeletedObjectValue{DeletedObjectValue{Object: ObjRef{Num: uint32(21), Gen: uint16(22)}, What: RemovalValueJavaScript{}}, DeletedObjectValue{Object: ObjRef{Num: uint32(26), Gen: uint16(27)}, What: RemovalValueJavaScript{}}}}, SanitiseReportValue{Removed: []RemovedEntryValue{RemovedEntryValue{Holder: EntryHolderTrailer{}, Path: []PathStepValue{PathStepValueKey{Value: []byte("\x22\x00\xff")}, PathStepValueKey{Value: []byte("\x24\x00\xff")}}, What: RemovalValueJavaScript{}}, RemovedEntryValue{Holder: EntryHolderTrailer{}, Path: []PathStepValue{PathStepValueKey{Value: []byte("\x2a\x00\xff")}, PathStepValueKey{Value: []byte("\x2c\x00\xff")}}, What: RemovalValueJavaScript{}}}, Deleted: []DeletedObjectValue{DeletedObjectValue{Object: ObjRef{Num: uint32(49), Gen: uint16(50)}, What: RemovalValueJavaScript{}}, DeletedObjectValue{Object: ObjRef{Num: uint32(54), Gen: uint16(55)}, What: RemovalValueJavaScript{}}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.IsEmpty())
+			out.line(showBool(v))
+		}
+	}
+	for _, one_ := range []RemovalValue{RemovalValueJavaScript{}, RemovalValueDocumentJavaScript{}, RemovalValueCalculationOrder{}, RemovalValueXfaForm{}, RemovalValueAction{Value: []byte("\x01\x00\xff")}, RemovalValueEmbeddedFileTree{}, RemovalValueEmbeddedFile{}, RemovalValueInfo{}, RemovalValueMetadata{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []RemovedEntryValue{RemovedEntryValue{Holder: EntryHolderTrailer{}, Path: []PathStepValue{PathStepValueKey{Value: []byte("\x04\x00\xff")}, PathStepValueIndex{Value: uint64(6)}}, What: RemovalValueJavaScript{}}, RemovedEntryValue{Holder: EntryHolderObject{Value: ObjRef{Num: uint32(10), Gen: uint16(11)}}, Path: []PathStepValue{PathStepValueIndex{Value: uint64(14)}, PathStepValueKey{Value: []byte("\x10\x00\xff")}}, What: RemovalValueDocumentJavaScript{}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []PathStepValue{PathStepValueKey{Value: []byte("\x01\x00\xff")}, PathStepValueIndex{Value: uint64(2)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []EntryHolder{EntryHolderTrailer{}, EntryHolderObject{Value: ObjRef{Num: uint32(2), Gen: uint16(3)}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []DeletedObjectValue{DeletedObjectValue{Object: ObjRef{Num: uint32(2), Gen: uint16(3)}, What: RemovalValueJavaScript{}}, DeletedObjectValue{Object: ObjRef{Num: uint32(6), Gen: uint16(7)}, What: RemovalValueDocumentJavaScript{}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+}
+
+func documents(out *shown) {
+	doc_ := givenOpen(file("testdata/form-fields.pdf"))
+	_ = doc_
+	defer doc_.Close()
+	{
+		v := got(doc_.AuthLevel())
+		out.line(showArm(6, int(v)))
+	}
+	{
+		v := got(doc_.Page(uint32(1)))
+		out.line(showNilable(v, v == nil, func(v *Page) string { return showObject(34) }))
+	}
+	{
+		v := got(doc_.Pages())
+		out.line(showList(v, func(v *Page) string { return showObject(34) }))
+	}
+	{
+		v := got(doc_.Permissions())
+		out.line(got(ShowValue(v)))
+	}
+	out.tries(func() (string, error) { return "none", doc_.Readable() }, func(v any) string { return showArm(20, int(v.(DocumentError))) })
+	for _, page_ := range got(doc_.Pages()) {
+		_ = page_
+		_ = page_
+		out.line(showObject(34))
+		{
+			v := got(page_.ArtBox())
+			out.line(showParts(showReal(v[0]), showReal(v[1]), showReal(v[2]), showReal(v[3])))
+		}
+		{
+			v := got(page_.BleedBox())
+			out.line(showParts(showReal(v[0]), showReal(v[1]), showReal(v[2]), showReal(v[3])))
+		}
+		{
+			v := got(page_.CropBox())
+			out.line(showParts(showReal(v[0]), showReal(v[1]), showReal(v[2]), showReal(v[3])))
+		}
+		{
+			v := got(page_.Index())
+			out.line(showUint(v))
+		}
+		{
+			v := got(page_.MediaBox())
+			out.line(showParts(showReal(v[0]), showReal(v[1]), showReal(v[2]), showReal(v[3])))
+		}
+		{
+			v := got(page_.Rotation())
+			out.line(showUint(v))
+		}
+		{
+			v := got(page_.TrimBox())
+			out.line(showParts(showReal(v[0]), showReal(v[1]), showReal(v[2]), showReal(v[3])))
+		}
+		{
+			v := got(page_.UserUnit())
+			out.line(showReal(v))
+		}
+	}
+	if v := got(doc_.Page(uint32(0))); v != nil {
+		first_ := v
+		_ = first_
+		{
+			v := got(first_.Index())
+			out.line(showUint(v))
+		}
+	}
+	{
+		v := got(doc_.Page(uint32(99)))
+		out.line(showNilable(v, v == nil, func(v *Page) string { return showObject(34) }))
+	}
+	locked_ := givenOpen(file("testdata/encrypted-aes256.pdf"))
+	_ = locked_
+	defer locked_.Close()
+	{
+		v := got(locked_.AuthLevel())
+		out.line(showArm(6, int(v)))
+	}
+	out.fails(func() error { return locked_.Readable() }, func(v any) string { return showArm(20, int(v.(DocumentError))) })
+	{
+		v := givenUnlock(locked_, "not this one")
+		out.line(showBool(v))
+	}
+	{
+		v := got(locked_.AuthLevel())
+		out.line(showArm(6, int(v)))
+	}
+	{
+		v := got(locked_.Page(uint32(1)))
+		out.line(showNilable(v, v == nil, func(v *Page) string { return showObject(34) }))
+	}
+	{
+		v := got(locked_.Pages())
+		out.line(showList(v, func(v *Page) string { return showObject(34) }))
+	}
+	{
+		v := got(locked_.Permissions())
+		out.line(got(ShowValue(v)))
+	}
+	out.tries(func() (string, error) { return "none", locked_.Readable() }, func(v any) string { return showArm(20, int(v.(DocumentError))) })
+	held_ := givenOpen(file("testdata/permissions-noprint.pdf"))
+	_ = held_
+	defer held_.Close()
+	may_ := got(held_.Permissions())
+	_ = may_
+	{
+		v := may_
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(may_.Print())
+		out.line(showBool(v))
+	}
+	{
+		v := got(may_.PrintHighRes())
+		out.line(showBool(v))
+	}
+	{
+		v := got(may_.Copy())
+		out.line(showBool(v))
+	}
+	{
+		v := got(got(PermissionsFromRaw(int32(-4))).Print())
+		out.line(showBool(v))
+	}
+	for _, one_ := range []Permissions{got(PermissionsFromRaw(int32(-1))), got(PermissionsFromRaw(int32(-2)))} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Accessibility())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Annotate())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Assemble())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Copy())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.FillForms())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Modify())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Print())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.PrintHighRes())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Raw())
+			out.line(showInt(v))
+		}
+	}
+	{
+		v := got(PermissionsAll())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(PermissionsFromRaw(int32(-3)))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []Metadata{Metadata{Title: ptr("t2\u00e9"), Author: ptr("t4\u00e9"), Subject: ptr("t6\u00e9"), Keywords: ptr("t8\u00e9"), Creator: ptr("t10\u00e9"), Producer: ptr("t12\u00e9"), CreationDate: ptr("t14\u00e9"), ModificationDate: ptr("t16\u00e9"), Trapped: ptr(TrappedValueTrue)}, Metadata{Title: nil, Author: nil, Subject: nil, Keywords: nil, Creator: nil, Producer: nil, CreationDate: nil, ModificationDate: nil, Trapped: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Created())
+			out.line(showOption(v, func(v DateValue) string { return got(ShowValue(v)) }))
+		}
+		{
+			v := got(one_.Modified())
+			out.line(showOption(v, func(v DateValue) string { return got(ShowValue(v)) }))
+		}
+	}
+	for _, one_ := range []DateValue{DateValue{Year: int32(-1), Month: uint8(2), Day: uint8(3), Hour: uint8(4), Minute: uint8(5), Second: uint8(6), UtcOffsetMinutes: ptr(int32(-8))}, DateValue{Year: int32(-9), Month: uint8(10), Day: uint8(11), Hour: uint8(12), Minute: uint8(13), Second: uint8(14), UtcOffsetMinutes: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.UnixSeconds())
+			out.line(showInt(v))
+		}
+	}
+	for _, one_ := range []TrappedValue{TrappedValueTrue, TrappedValueFalse, TrappedValueUnknown} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(50, int(v)))
+		}
+	}
+	for _, one_ := range []MetadataSync{MetadataSync(0), MetadataSync(1)} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(29, int(v)))
+		}
+	}
+	for _, one_ := range []PageBoundary{PageBoundary(0), PageBoundary(1), PageBoundary(2), PageBoundary(3), PageBoundary(4)} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(35, int(v)))
+		}
+		{
+			v := got(one_.Key())
+			out.line(showBytes(v))
+		}
+	}
+	{
+		v := got(PageBoundaryFromKey([]byte("\x01\x00\xff")))
+		out.line(showOption(v, func(v PageBoundary) string { return showArm(35, int(v)) }))
+	}
+	dated_ := with(got(DefaultMetadata()), func(v *Metadata) {
+		v.CreationDate = ptr("D:20240229134500+05'30'")
+		v.ModificationDate = ptr("D:2024")
+		v.Trapped = ptr(TrappedValueTrue)
+	})
+	_ = dated_
+	{
+		v := got(dated_.Created())
+		out.line(showOption(v, func(v DateValue) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(dated_.Modified())
+		out.line(showOption(v, func(v DateValue) string { return got(ShowValue(v)) }))
+	}
+	if v := got(dated_.Created()); v != nil {
+		created_ := *v
+		_ = created_
+		{
+			v := got(created_.UnixSeconds())
+			out.line(showInt(v))
+		}
+	}
+	{
+		v := got(PageBoundaryFromKey([]byte("\x54\x72\x69\x6d\x42\x6f\x78")))
+		out.line(showOption(v, func(v PageBoundary) string { return showArm(35, int(v)) }))
+	}
+	for _, one_ := range []OutlineItemValue{OutlineItemValue{Title: "t1\u00e9", Destination: DestinationValueExplicit{PageIndex: nil, PageRef: nil, Kind: DestKindValueXyz{Left: nil, Top: nil, Zoom: nil}}, Style: OutlineStyle{Color: []float64{float64(12.75), float64(13.75), float64(14.75)}, Italic: false, Bold: true}, Open: false, Children: []OutlineItemValue{OutlineItemValue{Title: "t21\u00e9", Destination: nil, Style: OutlineStyle{Color: nil, Italic: true, Bold: false}, Open: true, Children: []OutlineItemValue{OutlineItemValue{Title: "t30\u00e9", Destination: nil, Style: OutlineStyle{Color: nil, Italic: false, Bold: true}, Open: false, Children: []OutlineItemValue{}}, OutlineItemValue{Title: "t39\u00e9", Destination: nil, Style: OutlineStyle{Color: nil, Italic: true, Bold: false}, Open: true, Children: []OutlineItemValue{}}}}, OutlineItemValue{Title: "t48\u00e9", Destination: DestinationValueExplicit{PageIndex: nil, PageRef: nil, Kind: DestKindValueXyz{Left: nil, Top: nil, Zoom: nil}}, Style: OutlineStyle{Color: nil, Italic: true, Bold: false}, Open: true, Children: []OutlineItemValue{OutlineItemValue{Title: "t64\u00e9", Destination: nil, Style: OutlineStyle{Color: nil, Italic: false, Bold: true}, Open: false, Children: []OutlineItemValue{}}, OutlineItemValue{Title: "t73\u00e9", Destination: nil, Style: OutlineStyle{Color: nil, Italic: true, Bold: false}, Open: true, Children: []OutlineItemValue{}}}}}}, OutlineItemValue{Title: "t81\u00e9", Destination: nil, Style: OutlineStyle{Color: nil, Italic: true, Bold: false}, Open: true, Children: []OutlineItemValue{OutlineItemValue{Title: "t90\u00e9", Destination: DestinationValueExplicit{PageIndex: nil, PageRef: nil, Kind: DestKindValueXyz{Left: nil, Top: nil, Zoom: nil}}, Style: OutlineStyle{Color: nil, Italic: true, Bold: false}, Open: true, Children: []OutlineItemValue{OutlineItemValue{Title: "t106\u00e9", Destination: nil, Style: OutlineStyle{Color: nil, Italic: false, Bold: true}, Open: false, Children: []OutlineItemValue{}}, OutlineItemValue{Title: "t115\u00e9", Destination: nil, Style: OutlineStyle{Color: nil, Italic: true, Bold: false}, Open: true, Children: []OutlineItemValue{}}}}, OutlineItemValue{Title: "t124\u00e9", Destination: nil, Style: OutlineStyle{Color: nil, Italic: false, Bold: true}, Open: false, Children: []OutlineItemValue{OutlineItemValue{Title: "t133\u00e9", Destination: nil, Style: OutlineStyle{Color: nil, Italic: true, Bold: false}, Open: true, Children: []OutlineItemValue{}}, OutlineItemValue{Title: "t142\u00e9", Destination: nil, Style: OutlineStyle{Color: nil, Italic: false, Bold: true}, Open: false, Children: []OutlineItemValue{}}}}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(OutlineItemValueFlatten([]OutlineItemValue{OutlineItemValue{Title: "t152\u00e9", Destination: DestinationValueExplicit{PageIndex: nil, PageRef: nil, Kind: DestKindValueXyz{Left: nil, Top: nil, Zoom: nil}}, Style: OutlineStyle{Color: nil, Italic: true, Bold: false}, Open: true, Children: []OutlineItemValue{OutlineItemValue{Title: "t168\u00e9", Destination: nil, Style: OutlineStyle{Color: nil, Italic: false, Bold: true}, Open: false, Children: []OutlineItemValue{}}, OutlineItemValue{Title: "t177\u00e9", Destination: nil, Style: OutlineStyle{Color: nil, Italic: true, Bold: false}, Open: true, Children: []OutlineItemValue{}}}}, OutlineItemValue{Title: "t186\u00e9", Destination: nil, Style: OutlineStyle{Color: nil, Italic: false, Bold: true}, Open: false, Children: []OutlineItemValue{OutlineItemValue{Title: "t195\u00e9", Destination: nil, Style: OutlineStyle{Color: nil, Italic: true, Bold: false}, Open: true, Children: []OutlineItemValue{}}, OutlineItemValue{Title: "t204\u00e9", Destination: nil, Style: OutlineStyle{Color: nil, Italic: false, Bold: true}, Open: false, Children: []OutlineItemValue{}}}}}))
+		out.line(showList(v, func(v Tuple2[uint32, OutlineItemValue]) string {
+			return showParts(showUint(v.V0), got(ShowValue(v.V1)))
+		}))
+	}
+	for _, one_ := range []OutlineStyle{OutlineStyle{Color: []float64{float64(2.75), float64(3.75), float64(4.75)}, Italic: false, Bold: true}, OutlineStyle{Color: nil, Italic: true, Bold: false}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.IsWritable())
+			out.line(showBool(v))
+		}
+	}
+	for _, one_ := range []DestinationValue{DestinationValueExplicit{PageIndex: ptr(uint32(2)), PageRef: ptr(ObjRef{Num: uint32(5), Gen: uint16(6)}), Kind: DestKindValueXyz{Left: ptr(float64(8.75)), Top: ptr(float64(10.75)), Zoom: ptr(float64(12.75))}}, DestinationValueNamed{Value: []byte("\x0e\x00\xff")}, DestinationValueUri{Value: []byte("\x0f\x00\xff")}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []TargetValue{TargetValuePage{Index: uint32(1), View: DestKindValueXyz{Left: ptr(float64(3.75)), Top: ptr(float64(5.75)), Zoom: ptr(float64(7.75))}}, TargetValueUri{Value: "t9\u00e9"}, TargetValueNamed{Value: []byte("\x0a\x00\xff")}, TargetValuePlace{Value: Tuple2[uint32, uint64]{V0: uint32(12), V1: uint64(13)}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []DestKindValue{DestKindValueXyz{Left: ptr(float64(1.75)), Top: ptr(float64(3.75)), Zoom: ptr(float64(5.75))}, DestKindValueFit{}, DestKindValueFitH{Top: ptr(float64(7.75))}, DestKindValueFitV{Left: nil}, DestKindValueFitR{Left: float64(9.75), Bottom: float64(10.75), Right: float64(11.75), Top: float64(12.75)}, DestKindValueFitB{}, DestKindValueFitBH{Top: ptr(float64(14.75))}, DestKindValueFitBV{Left: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []DefectValue{DefectValue{Object: ptr(ObjRef{Num: uint32(3), Gen: uint16(4)}), Offset: ptr(uint64(6)), Kind: DefectKindOpenedLenient{Value: LadderLevelTrust}}, DefectValue{Object: nil, Offset: nil, Kind: DefectKindRepaired{Value: WarningKindPageTreeCycle{}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []DefectKind{DefectKindOpenedLenient{Value: LadderLevelTrust}, DefectKindRepaired{Value: WarningKindPageTreeCycle{}}, DefectKindRepairedWhileReading{Value: WarningKindPageTreeTruncated{}}, DefectKindHeaderMissing{}, DefectKindHeaderVersionUnreadable{}, DefectKindBinaryCommentMissing{}, DefectKindEofMissing{}, DefectKindBytesAfterEof{Count: uint64(4)}, DefectKindStartxrefMissing{}, DefectKindStartxrefNotASection{}, DefectKindSectionUnreadable{}, DefectKindPrevCycle{}, DefectKindSubsectionMalformed{}, DefectKindEntryNotTwentyBytes{}, DefectKindTableTrailerMissing{}, DefectKindXrefStreamWidthsBad{}, DefectKindXrefStreamIndexBad{}, DefectKindXrefStreamRowsWrong{Declared: uint64(5), Actual: uint64(6)}, DefectKindXrefStreamTypeUnknown{Kind: uint64(7)}, DefectKindTrailerRootMissing{}, DefectKindTrailerSizeMissing{}, DefectKindRootNotACatalog{}, DefectKindEncryptWithoutId{}, DefectKindIdMalformed{}, DefectKindSizeTooSmall{Declared: int64(-8), Highest: uint32(9)}, DefectKindFreeHeadMissing{}, DefectKindFreeHeadGeneration{Gen: uint16(10)}, DefectKindFreeNextNotFree{Next: uint32(11)}, DefectKindEntryPastSize{Declared: int64(-12)}, DefectKindObjectHeaderAbsent{}, DefectKindObjectHeaderMismatch{Found: ObjRef{Num: uint32(14), Gen: uint16(15)}}, DefectKindReferenceGenerationWrong{To: ObjRef{Num: uint32(17), Gen: uint16(18)}, Held: uint16(19)}, DefectKindObjectRepaired{Value: WarningKindArrayCapHit{}}, DefectKindObjStmNotAStream{Container: uint32(21)}, DefectKindObjStmHeaderMissing{Container: uint32(22)}, DefectKindObjStmIndexOutOfRange{Container: uint32(23), Index: uint32(24)}, DefectKindObjStmNumberMismatch{Container: uint32(25), Found: uint32(26)}, DefectKindObjStmOffsetOutOfRange{Container: uint32(27)}, DefectKindPageNodeUntyped{}, DefectKindPageParentWrong{Found: nil}, DefectKindPageCountWrong{Declared: int64(-29), Actual: uint64(30)}, DefectKindKidsMalformed{}, DefectKindPageTreeCycle{}, DefectKindMediaBoxAbsent{}, DefectKindMediaBoxDegenerate{}, DefectKindOutlineParentWrong{}, DefectKindOutlinePrevWrong{}, DefectKindOutlineNextWrong{}, DefectKindOutlineEndsWrong{}, DefectKindOutlineCountWrong{Declared: int64(-31), Actual: int64(-32)}, DefectKindOutlineTitleMissing{}, DefectKindResourceUnresolved{}, DefectKindExtGStateMalformed{Entry: "t33\u00e9"}, DefectKindGroupMalformed{Entry: "t34\u00e9"}, DefectKindShadingMalformed{Entry: "t35\u00e9"}, DefectKindFunctionMalformed{Entry: "t36\u00e9"}, DefectKindPatternMalformed{Entry: "t37\u00e9"}, DefectKindFontMalformed{Entry: "t38\u00e9"}, DefectKindXObjectMalformed{Entry: "t39\u00e9"}, DefectKindAnnotSubtypeMissing{}, DefectKindAnnotRectMalformed{}, DefectKindAnnotRectUnordered{}, DefectKindLinkWithoutTarget{}, DefectKindLinearizedParameterWrong{Entry: "t40\u00e9"}, DefectKindHintStreamUnreadable{}, DefectKindHintValueWrong{Entry: "t41\u00e9"}, DefectKindStreamLengthUnresolved{}, DefectKindStreamLengthNotExact{Declared: uint64(42), Actual: nil}, DefectKindStreamDoesNotDecode{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(DefectKindAsStr(one_))
+			out.line(showText(v))
+		}
+		{
+			v := got(DefectKindTier(one_))
+			out.line(showArm(49, int(v)))
+		}
+	}
+	for _, one_ := range []Tier{TierStructure, TierSemantics} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(49, int(v)))
+		}
+		{
+			v := got(one_.AsStr())
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []LadderLevel{LadderLevelTrust, LadderLevelPatch, LadderLevelRescan} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(27, int(v)))
+		}
+	}
+	defects_ := []DefectValue{DefectValue{Object: ptr(ObjRef{Num: uint32(3), Gen: uint16(4)}), Offset: ptr(uint64(6)), Kind: DefectKindOpenedLenient{Value: LadderLevelTrust}}, DefectValue{Object: nil, Offset: nil, Kind: DefectKindRepaired{Value: WarningKindPageTreeCycle{}}}}
+	_ = defects_
+	{
+		v := got(KindCounts(defects_))
+		out.line(showList(v, func(v Tuple2[string, uint64]) string { return showParts(showText(v.V0), showUint(v.V1)) }))
+	}
+	{
+		v := got(TierCounts(defects_))
+		out.line(showList(v, func(v Tuple2[Tier, uint64]) string { return showParts(showArm(49, int(v.V0)), showUint(v.V1)) }))
+	}
+	editor_ := givenEdit(doc_)
+	_ = editor_
+	defer editor_.Close()
+	{
+		v := got(editor_.PageBox(uint32(0)))
+		out.line(showOption(v, func(v Rect) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(editor_.PageBox(uint32(99)))
+		out.line(showOption(v, func(v Rect) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(editor_.PageRotation(uint32(0)))
+		out.line(showOption(v, func(v uint16) string { return showUint(v) }))
+	}
+	done(editor_.SetInfoValue([]byte("\x54\x69\x74\x6c\x65"), "A title of ours"))
+	again_ := givenOpen(givenSaved(editor_))
+	_ = again_
+	defer again_.Close()
+	{
+		v := got(again_.AuthLevel())
+		out.line(showArm(6, int(v)))
+	}
+	{
+		v := got(editor_.ValidateValue("name", "Ada", got(ScriptPolicyValueFromBits(uint32(0)))))
+		out.line(got(ShowValue(v)))
+	}
+	out.fails(func() error {
+		_, err := editor_.ValidateValue("no such field", "", got(ScriptPolicyValueFromBits(uint32(63))))
+		return err
+	}, func(v any) string { return got(ShowValue(v.(CalcError))) })
+	{
+		v := got(editor_.PageBox(uint32(1)))
+		out.line(showOption(v, func(v Rect) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(editor_.PageRotation(uint32(2)))
+		out.line(showOption(v, func(v uint16) string { return showUint(v) }))
+	}
+	done(editor_.SetInfoValue([]byte("\x03\x00\xff"), "t4\u00e9"))
+	out.line("none")
+	out.tries(func() (string, error) {
+		v, err := editor_.ValidateValue("t5\u00e9", "t6\u00e9", got(ScriptPolicyValueFromBits(uint32(8))))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return got(ShowValue(v)), nil
+	}, func(v any) string { return got(ShowValue(v.(CalcError))) })
+	for _, one_ := range []ScriptPolicyValue{got(ScriptPolicyValueFromBits(uint32(1))), got(ScriptPolicyValueFromBits(uint32(2)))} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Bits())
+			out.line(showUint(v))
+		}
+	}
+	{
+		v := got(ScriptPolicyValueFromBits(uint32(3)))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []EventVerdict{EventVerdictAccepted{Value: "t1\u00e9"}, EventVerdictRefused{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(EventVerdictIsAccepted(one_))
+			out.line(showBool(v))
+		}
+		{
+			v := got(EventVerdictText(one_))
+			out.line(showOption(v, func(v string) string { return showText(v) }))
+		}
+	}
+	for _, one_ := range []Trigger{TriggerCalculate, TriggerFormat, TriggerKeystroke, TriggerValidate, TriggerDocument, TriggerCatalog} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(52, int(v)))
+		}
+		{
+			v := got(one_.Name())
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []AttachError{AttachErrorNoCatalog{}, AttachErrorNameTaken{Value: "t1\u00e9"}, AttachErrorNotAttached{Value: "t2\u00e9"}, AttachErrorNameShared{Value: "t3\u00e9"}, AttachErrorUnreadable{Value: "t4\u00e9"}, AttachErrorMimeType{Value: "t5\u00e9"}, AttachErrorDate{Value: DateValue{Year: int32(-7), Month: uint8(8), Day: uint8(9), Hour: uint8(10), Minute: uint8(11), Second: uint8(12), UtcOffsetMinutes: ptr(int32(-14))}}, AttachErrorTree{Value: TreeWriteErrorReadShort{}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []AuthError{AuthErrorNotEncrypted, AuthErrorUnsupportedHandler, AuthErrorWrongPassword} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(5, int(v)))
+		}
+	}
+	for _, one_ := range []AuthLevel{AuthLevel(0), AuthLevel(1), AuthLevel(2)} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(6, int(v)))
+		}
+	}
+	for _, one_ := range []CalcError{CalcErrorScript{Field: "t1\u00e9", Reason: ScriptErrorTooLong}, CalcErrorRejected{Value: FillRejection{Field: "t4\u00e9", Reason: FillErrorValueRefused}}, CalcErrorTooManyFields{Value: uint64(6)}, CalcErrorNoSuchField{}, CalcErrorInvalid{Field: "t7\u00e9", Value: "t8\u00e9"}, CalcErrorDocumentScript{Name: "t9\u00e9", Reason: ScriptErrorOutOfSteps}, CalcErrorRefused{Trigger: TriggerCalculate, Subject: "t12\u00e9"}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []DocumentError{DocumentErrorPasswordRequired, DocumentErrorUnsupportedEncryption} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(20, int(v)))
+		}
+	}
+	for _, one_ := range []FillError{FillErrorNoSuchField, FillErrorValueRefused, FillErrorFieldUnreadable} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(24, int(v)))
+		}
+	}
+	for _, one_ := range []FillRejection{FillRejection{Field: "t1\u00e9", Reason: FillErrorNoSuchField}, FillRejection{Field: "t3\u00e9", Reason: FillErrorValueRefused}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []PageLabelError{PageLabelErrorNoCatalog{}, PageLabelErrorNoFirstPage{}, PageLabelErrorPastLastPage{FirstPage: uint32(1), Pages: uint32(2)}, PageLabelErrorStartBelowOne{FirstPage: uint32(3)}, PageLabelErrorTree{Value: TreeWriteErrorDuplicateName{Value: []byte("\x05\x00\xff")}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []ScriptError{ScriptErrorTooLong, ScriptErrorBadToken, ScriptErrorTooManyTokens, ScriptErrorSyntax, ScriptErrorTooDeep, ScriptErrorOutOfSteps, ScriptErrorUnknownName, ScriptErrorUnknownMember, ScriptErrorNotCallable, ScriptErrorBadArgument, ScriptErrorNoSuchField, ScriptErrorFieldRefused, ScriptErrorNotAssignable, ScriptErrorNotStorable, ScriptErrorStringTooLong, ScriptErrorArrayTooLong, ScriptErrorTooManyVars, ScriptErrorNotADefinition, ScriptErrorRecursion, ScriptErrorTooManyFunctions} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(46, int(v)))
+		}
+	}
+	for _, one_ := range []TreeWriteError{TreeWriteErrorDuplicateName{Value: []byte("\x01\x00\xff")}, TreeWriteErrorDuplicateNumber{Value: int64(-2)}, TreeWriteErrorTooManyEntries{Value: uint64(3)}, TreeWriteErrorReadShort{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
 	}
 }

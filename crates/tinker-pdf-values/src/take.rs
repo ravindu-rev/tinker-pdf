@@ -14,20 +14,20 @@ use crate::{Cx, Node, RESULT};
 /// facade's own types have theirs in `projected/`.
 pub trait Take: Sized {
     /// The value as nodes.
-    fn take(self, cx: &Cx<'_>) -> Node;
+    fn take(self, cx: &Cx) -> Node;
 
     /// A list of them: bytes for a `u8`, a list for anything else.
-    fn take_all(all: Vec<Self>, cx: &Cx<'_>) -> Node {
+    fn take_all(all: Vec<Self>, cx: &Cx) -> Node {
         Node::List(all.into_iter().map(|one| one.take(cx)).collect())
     }
 }
 
 impl Take for u8 {
-    fn take(self, _: &Cx<'_>) -> Node {
+    fn take(self, _: &Cx) -> Node {
         Node::Uint(u64::from(self))
     }
 
-    fn take_all(all: Vec<u8>, _: &Cx<'_>) -> Node {
+    fn take_all(all: Vec<u8>, _: &Cx) -> Node {
         Node::Bytes(all)
     }
 }
@@ -35,7 +35,7 @@ impl Take for u8 {
 macro_rules! take {
     ($($type:ty: |$one:ident| $node:expr;)+) => {$(
         impl Take for $type {
-            fn take(self, _: &Cx<'_>) -> Node {
+            fn take(self, _: &Cx) -> Node {
                 let $one = self;
                 $node
             }
@@ -66,14 +66,21 @@ take! {
     Duration: |one| Node::Uint(u64::try_from(one.as_nanos()).unwrap_or(u64::MAX));
 }
 
+/// A name crosses as its bytes: its number is its own document's.
+impl Take for tinker_pdf::Name {
+    fn take(self, cx: &Cx) -> Node {
+        Node::Bytes(cx.spelled(self))
+    }
+}
+
 impl<T: Take> Take for Option<T> {
-    fn take(self, cx: &Cx<'_>) -> Node {
+    fn take(self, cx: &Cx) -> Node {
         self.map_or(Node::Nothing, |one| one.take(cx))
     }
 }
 
 impl<T: Take, E: Take> Take for Result<T, E> {
-    fn take(self, cx: &Cx<'_>) -> Node {
+    fn take(self, cx: &Cx) -> Node {
         let (arm, one) = match self {
             Ok(right) => (0, right.take(cx)),
             Err(wrong) => (1, wrong.take(cx)),
@@ -87,86 +94,86 @@ impl<T: Take, E: Take> Take for Result<T, E> {
 }
 
 impl<T: Take + Clone> Take for &T {
-    fn take(self, cx: &Cx<'_>) -> Node {
+    fn take(self, cx: &Cx) -> Node {
         self.clone().take(cx)
     }
 }
 
 impl<T: Take + Clone> Take for &mut T {
-    fn take(self, cx: &Cx<'_>) -> Node {
+    fn take(self, cx: &Cx) -> Node {
         self.clone().take(cx)
     }
 }
 
 impl<T: Take> Take for Vec<T> {
-    fn take(self, cx: &Cx<'_>) -> Node {
+    fn take(self, cx: &Cx) -> Node {
         T::take_all(self, cx)
     }
 }
 
 impl<T: Take + Clone> Take for &[T] {
-    fn take(self, cx: &Cx<'_>) -> Node {
+    fn take(self, cx: &Cx) -> Node {
         T::take_all(self.to_vec(), cx)
     }
 }
 
 impl<T: Take + Clone> Take for Arc<[T]> {
-    fn take(self, cx: &Cx<'_>) -> Node {
+    fn take(self, cx: &Cx) -> Node {
         T::take_all(self.to_vec(), cx)
     }
 }
 
 impl<T: Take> Take for Box<[T]> {
-    fn take(self, cx: &Cx<'_>) -> Node {
+    fn take(self, cx: &Cx) -> Node {
         T::take_all(self.into_vec(), cx)
     }
 }
 
 impl<T: Take + Clone> Take for Cow<'_, [T]> {
-    fn take(self, cx: &Cx<'_>) -> Node {
+    fn take(self, cx: &Cx) -> Node {
         T::take_all(self.into_owned(), cx)
     }
 }
 
 impl<T: Take, const N: usize> Take for [T; N] {
-    fn take(self, cx: &Cx<'_>) -> Node {
+    fn take(self, cx: &Cx) -> Node {
         T::take_all(self.into_iter().collect(), cx)
     }
 }
 
 impl<T: Take> Take for BTreeSet<T> {
-    fn take(self, cx: &Cx<'_>) -> Node {
+    fn take(self, cx: &Cx) -> Node {
         T::take_all(self.into_iter().collect(), cx)
     }
 }
 
 impl<K: Take, V: Take> Take for BTreeMap<K, V> {
-    fn take(self, cx: &Cx<'_>) -> Node {
+    fn take(self, cx: &Cx) -> Node {
         Node::List(self.into_iter().map(|pair| pair.take(cx)).collect())
     }
 }
 
 impl<T: Take> Take for Range<T> {
-    fn take(self, cx: &Cx<'_>) -> Node {
+    fn take(self, cx: &Cx) -> Node {
         Node::List(vec![self.start.take(cx), self.end.take(cx)])
     }
 }
 
 impl<T: Take + Clone> Take for RangeInclusive<T> {
-    fn take(self, cx: &Cx<'_>) -> Node {
+    fn take(self, cx: &Cx) -> Node {
         let (first, last) = self.into_inner();
         Node::List(vec![first.take(cx), last.take(cx)])
     }
 }
 
 impl<T: Take> Take for Box<T> {
-    fn take(self, cx: &Cx<'_>) -> Node {
+    fn take(self, cx: &Cx) -> Node {
         (*self).take(cx)
     }
 }
 
 impl<T: Take + Clone> Take for Arc<T> {
-    fn take(self, cx: &Cx<'_>) -> Node {
+    fn take(self, cx: &Cx) -> Node {
         Arc::unwrap_or_clone(self).take(cx)
     }
 }
@@ -175,7 +182,7 @@ macro_rules! tuple {
     ($($one:ident)+) => {
         impl<$($one: Take),+> Take for ($($one,)+) {
             #[allow(non_snake_case)]
-            fn take(self, cx: &Cx<'_>) -> Node {
+            fn take(self, cx: &Cx) -> Node {
                 let ($($one,)+) = self;
                 Node::List(vec![$($one.take(cx)),+])
             }

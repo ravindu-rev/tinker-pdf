@@ -6440,6 +6440,13 @@ impl Default for DocumentBuilder {
 }
 
 impl DocumentBuilder {
+    /// The table a [`Name`] of this builder is a number of, which a projection
+    /// of the facade spells names by.
+    #[doc(hidden)]
+    pub fn name_table(&self) -> Arc<NameTable> {
+        Arc::clone(&self.names)
+    }
+
     /// An empty document.
     #[must_use]
     pub fn new() -> DocumentBuilder {

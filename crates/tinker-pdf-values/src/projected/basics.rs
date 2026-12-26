@@ -3,7 +3,7 @@
 use super::prelude::*;
 
 impl Take for tinker_pdf::BuildInfo {
-    fn take(self, cx: &Cx<'_>) -> Node {
+    fn take(self, cx: &Cx) -> Node {
         Node::Record {
             of: 1,
             arm: 0,
@@ -12,8 +12,19 @@ impl Take for tinker_pdf::BuildInfo {
     }
 }
 
+impl<'a> Make<'a> for tinker_pdf::BuildInfo {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 1, "a BuildInfo")?;
+        over(fields, 2)?;
+        Ok(tinker_pdf::BuildInfo {
+            version: lasting(fields, 0, "version")?,
+            spec: lasting(fields, 1, "spec")?,
+        })
+    }
+}
+
 impl Take for tinker_pdf::Quad {
-    fn take(self, cx: &Cx<'_>) -> Node {
+    fn take(self, cx: &Cx) -> Node {
         Node::Record {
             of: 2,
             arm: 0,
@@ -28,7 +39,7 @@ impl Take for tinker_pdf::Quad {
 }
 
 impl<'a> Make<'a> for tinker_pdf::Quad {
-    fn make(node: &'a Node, cx: &'a Cx<'a>) -> Result<Self, Mistake> {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 2, "a Quad")?;
         over(fields, 4)?;
         Ok(tinker_pdf::Quad {
@@ -41,7 +52,7 @@ impl<'a> Make<'a> for tinker_pdf::Quad {
 }
 
 impl Take for tinker_pdf::Rect {
-    fn take(self, cx: &Cx<'_>) -> Node {
+    fn take(self, cx: &Cx) -> Node {
         Node::Record {
             of: 3,
             arm: 0,
@@ -56,7 +67,7 @@ impl Take for tinker_pdf::Rect {
 }
 
 impl<'a> Make<'a> for tinker_pdf::Rect {
-    fn make(node: &'a Node, cx: &'a Cx<'a>) -> Result<Self, Mistake> {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 3, "a Rect")?;
         over(fields, 4)?;
         Ok(tinker_pdf::Rect {

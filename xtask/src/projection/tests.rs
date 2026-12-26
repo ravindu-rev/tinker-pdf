@@ -83,6 +83,361 @@ pub const LIMIT: usize = 3;
 pub const TITLE: &str = "a title";
 "#;
 
+/// A facade of live objects: one with a clone, one without, one a surface has
+/// by hand and one that is lent, a value that holds one and one that holds a
+/// name, an error, an enum of the header's and a public field.
+const LIVE: &str = r#"//! A facade.
+/// A name.
+pub struct Name(u32);
+
+/// A file, open.
+#[derive(Clone)]
+pub struct Document(u32);
+
+impl Document {
+    /// Whether it can be read.
+    pub fn readable(&self) -> Result<(), ReadError> { Ok(()) }
+    pub fn leaf(&self, at: u32) -> Option<Leaf> { None }
+    pub fn leaves(&self) -> Vec<Leaf> { Vec::new() }
+    pub fn labelled(&self, label: &Label) -> Vec<Label> { Vec::new() }
+    pub fn first(&self) -> &Leaf { &self.1 }
+    /// Another surface's by hand.
+    pub fn outline(&self) -> u32 { 0 }
+    pub fn side(&self) -> Side { Side::Left }
+}
+
+/// One leaf of it.
+#[derive(Clone)]
+pub struct Leaf {
+    /// Where it stands.
+    pub at: u32,
+    of: u32,
+}
+
+impl Leaf {
+    /// The same on the other side.
+    pub fn turned(self) -> Leaf { self }
+}
+
+/// What puts leaves together.
+#[derive(Default)]
+pub struct Binder(u32);
+
+impl Binder {
+    pub fn add(&mut self, leaf: &Leaf, after: Option<&Leaf>) -> usize { 0 }
+    /// All of it, bound.
+    pub fn finish(self) -> Bound { todo!() }
+}
+
+/// What is bound, and what was left of it.
+pub struct Bound {
+    pub book: Document,
+    pub left: Vec<Leaf>,
+}
+
+/// What a leaf is known by.
+#[derive(Clone)]
+pub struct Label {
+    pub name: Name,
+    pub rule: &'static str,
+    pub kind: Kind,
+}
+
+/// What kind of label it is.
+#[derive(Clone)]
+pub enum Kind {
+    Plain,
+    Kind(Box<Kind>),
+}
+
+impl Kind {
+    /// What it is called, which a Java enum has by itself.
+    pub fn name(&self) -> &str { "" }
+}
+
+/// A side, as the header has it.
+#[derive(Clone, Copy)]
+pub enum Side {
+    Right,
+    Left,
+}
+
+/// Why a file cannot be read.
+#[derive(Clone, Debug)]
+pub enum ReadError {
+    /// It is locked.
+    Locked,
+    Torn { at: u64 },
+}
+
+impl std::fmt::Display for ReadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { Ok(()) }
+}
+"#;
+
+const LIVE_SPEC: &str = "carried Document all\n\
+     interns Document\n\
+     area live\n\
+     step SU-1\n\
+     cross Document::* Leaf::* Binder::* Bound Label Kind::* Side ReadError\n\
+     script live\n";
+
+const LIVE_SCRIPT: &str = r#"
+let doc = open(@a.pdf)
+show doc.outline()
+show doc.side()
+do doc.readable()
+fails doc.readable()
+try doc.readable()
+tour doc but leaves
+show doc.leaf(9)
+let binder = Binder::default()
+each leaf in doc.leaves() {
+    show leaf.at()
+    show binder.add(leaf, none)
+}
+show doc.first().turned()
+let bound = binder.finish()
+show bound.book.outline()
+show bound.left
+show doc.labelled(Label { name: b"Ours", rule: "r", kind: Kind::Plain })
+every Kind
+show every(Label)
+"#;
+
+/// What the surfaces of that facade have by hand.
+const BY_HAND: &[(&str, &str)] = &[
+    (
+        "crates/tinker-pdf-ffi/src/lib.rs",
+        "pub struct TpdfDocument {}\npub enum TpdfSide {}\npub struct TpdfLabel {}\n\
+         pub unsafe extern \"C\" fn tpdf_document_outline(doc: *const TpdfDocument) {}\n\
+         // <projected statuses>\n// </projected statuses>\n",
+    ),
+    (
+        "crates/tinker-pdf-ffi/include/tinker_pdf.h",
+        "enum TpdfSide {\n  TPDF_SIDE_LEFT = 0,\n  TPDF_SIDE_RIGHT = 1,\n};\n",
+    ),
+    (
+        "bindings/dotnet/TinkerPdf.cs",
+        "public enum Side\n{\n    Left,\n}\npublic sealed partial class Document\n{\n    \
+         public uint Outline(int depth) => 0;\n}\n\
+         // <projected statuses>\n// </projected statuses>\n",
+    ),
+    (
+        "bindings/go/tinkerpdf.go",
+        "type Side int\nfunc (d *Document) Outline() {}\n",
+    ),
+    (
+        "bindings/java/src/io/github/ravindu_rev/tinkerpdf/TinkerPdf.java",
+        "public final class TinkerPdf {\n    public enum Side { LEFT, RIGHT }\n    \
+         // <projected statuses>\n    // </projected statuses>\n}\n",
+    ),
+    (
+        "bindings/java/src/io/github/ravindu_rev/tinkerpdf/Document.java",
+        "public final class Document {\n    public int outline() {\n    }\n}\n",
+    ),
+    (
+        "bindings/ruby/lib/tinker_pdf.rb",
+        "module TinkerPdf\n  class Document\n    def outline\n    end\n  end\n  \
+         # <projected statuses>\n  # </projected statuses>\nend\n",
+    ),
+    (
+        "bindings/python/src/lib.rs",
+        "#[pyclass(name = \"Document\")]\nstruct PyDocument {}\n#[pymethods]\nimpl PyDocument {\n\
+         fn outline(&self) {}\n}\n",
+    ),
+    (
+        "bindings/js/src/lib.rs",
+        "#[wasm_bindgen]\npub struct PdfDocument {}\n#[wasm_bindgen]\nimpl PdfDocument {\n\
+         pub fn outline(&self) {}\n}\n",
+    ),
+];
+
+/// What each surface has of that facade: a live object's handle or class, the
+/// doors its calls take it by, the errors, and what it steps around.
+const LIVE_WRITTEN: &[(&str, &[&str])] = &[
+    (
+        "crates/tinker-pdf-values/src/projected/live.rs",
+        &[
+            "Node::Object(Object::cloneable(",
+            // One without a clone is taken out of the value.
+            "object_out(node, ",
+            "rule: lasting(fields, 1, \"rule\")?",
+        ],
+    ),
+    (
+        "crates/tinker-pdf-ffi/src/projected/live.rs",
+        &[
+            "pub struct TpdfLeaf { held: Held<tinker_pdf::Leaf> }",
+            "tinker_pdf_values::holds!(TpdfLeaf, tinker_pdf::Leaf);",
+            "crossing::shared!(TpdfBinder);",
+            "pub unsafe extern \"C\" fn tpdf_binder_free(binder: *mut TpdfBinder) {",
+            // Read, changed, used up, and used up by a clone.
+            "let document = crossing::held(document, \"document\")?;",
+            "let binder = crossing::changed(binder, \"binder\")?;",
+            "let after = crossing::held_or_none(after, \"after\")?;",
+            "let binder = crossing::spent(binder, \"binder\", \"tpdf_binder_finish\")?;",
+            "let leaf = crossing::held(leaf, \"leaf\")?.clone();",
+            "crossing::hand_object(out, tinker_pdf::Document::leaf(document, at));",
+            // What is lent is cloned, and a public field is a call.
+            "crossing::hand_object(out, Some(tinker_pdf::Document::first(document).clone()));",
+            "*out = leaf.at.clone();",
+            "tinker_pdf::Document::readable(document).map_err(|error| crossing::refused(error, cx))?;",
+            // The names a value is written with are the document's.
+            "let document = crossing::held(document, \"document\")?;\ncx.names_of(&document);\nlet label",
+            // One by hand is stepped around.
+            "pub unsafe extern \"C\" fn tpdf_document_outline_value(",
+            "pub type TpdfLabelValue = TpdfValue;",
+            "pub unsafe extern \"C\" fn tpdf_leaf_take(value: *const TpdfValue, place: u32, out: *mut *mut TpdfLeaf) -> TpdfStatus {",
+            "pub unsafe extern \"C\" fn tpdf_binder_default(out: *mut *mut TpdfBinder) -> TpdfStatus {",
+        ],
+    ),
+    (
+        "bindings/dotnet/Projected/Live.cs",
+        &[
+            "public sealed partial class Leaf : IDisposable\n",
+            "public sealed partial class Document\n{\n",
+            "    public uint OutlineValue()\n",
+            "    public Side Side()\n",
+            "global::TinkerPdf.Leaf.Own(answer)",
+            // An arm that has its own type's name, and one that hides another's.
+            "    public sealed record KindArm(",
+        ],
+    ),
+    (
+        "bindings/dotnet/Projected/Errors.cs",
+        &["=> Codec.ReadReadError(r),"],
+    ),
+    (
+        "bindings/go/projected_live.go",
+        &[
+            "type Leaf struct {\n\tptr *C.TpdfLeaf\n}\n",
+            "\truntime.SetFinalizer(v, (*Leaf).Close)\n",
+            "func (v *Document) OutlineValue() (answer uint32, err error) {",
+            "func (v *Binder) Add(leaf *Leaf, after *Leaf) (answer uint64, err error) {",
+            "\tdefer runtime.KeepAlive(leaf)\n",
+        ],
+    ),
+    (
+        "bindings/go/projected_statuses.go",
+        &["StatusReadErrorLocked", "StatusReadErrorTorn"],
+    ),
+    (
+        "bindings/java/src/io/github/ravindu_rev/tinkerpdf/DocumentCalls.java",
+        &[
+            "abstract class DocumentCalls extends Held {",
+            "    public long outlineValue() {",
+            "    public TinkerPdf.Side side() {",
+        ],
+    ),
+    (
+        "bindings/java/src/io/github/ravindu_rev/tinkerpdf/Leaf.java",
+        &["public final class Leaf extends Live {", "NativeLive.tpdf_leaf_free"],
+    ),
+    (
+        "bindings/java/src/io/github/ravindu_rev/tinkerpdf/Kind.java",
+        &[
+            "    record KindArm(Kind value) implements Kind {",
+            "    default String nameValue() {",
+        ],
+    ),
+    (
+        "bindings/ruby/lib/tinker_pdf/projected/live.rb",
+        &[
+            "    def outline_value\n",
+            "  Leaf = Values.object(6, free: :tpdf_leaf_free, take: :tpdf_leaf_take, value: :tpdf_leaf_value)\n",
+            "  Values.carried(3, Document, ",
+            "call.lend(self, 1, 'binder'), call.lend(leaf, 6, 'leaf')",
+        ],
+    ),
+    (
+        "bindings/python/src/projected/live.rs",
+        &[
+            "method(module, \"Document\", \"outline_value\",",
+            "crossing::spent(&mut *this, \"binder\", \"Binder.finish\")?;",
+            "cx.names_of(&this);",
+        ],
+    ),
+    (
+        "bindings/js/src/projected/live.rs",
+        &["js_name = outlineValue", "crossing::changed(", "cx.names_of(&own);"],
+    ),
+    (
+        "crates/tinker-pdf-ffi/parity/projected.c",
+        &[
+            "later(",
+            "refused(tpdf_document_readable(the_doc));",
+            "= went(tpdf_document_readable(the_doc));",
+            "show_object(",
+        ],
+    ),
+    (
+        "bindings/dotnet/tests/Smoke/Projected.cs",
+        &[
+            "Shown.GivenOpen(Shown.File(\"a.pdf\"))",
+            "shown.Fails(() => { @doc.Readable(); }, ",
+            "shown.Tries(() => { @doc.Readable(); return \"none\"; }, ",
+        ],
+    ),
+    (
+        "bindings/go/cmd/parity/projected.go",
+        &[
+            "givenOpen(file(\"a.pdf\"))",
+            "out.fails(func() error { return doc_.Readable() }, ",
+            "out.tries(func() (string, error) { return \"none\", doc_.Readable() }, ",
+        ],
+    ),
+    (
+        "bindings/java/test/Projected.java",
+        &[
+            "shown.fails(() -> doc_.readable(), ",
+            "shown.tries(() -> { doc_.readable(); return \"none\"; }, ",
+        ],
+    ),
+    (
+        "bindings/ruby/test/projected.rb",
+        &["{ the_doc.readable }", "shown.tries('n', '#7;') { the_doc.readable }"],
+    ),
+    (
+        "bindings/python/tests/projected.py",
+        &[
+            "shown.fails(lambda: the_doc.readable(), ",
+            "shown.tries(lambda: the_doc.readable(), \"n\", \"#7;\")",
+        ],
+    ),
+    (
+        "bindings/js/tests/projected.mjs",
+        &[
+            "shown.fails(() => doc_.readable(), ",
+            "shown.tries(() => doc_.readable(), \"n\", \"#7;\");",
+        ],
+    ),
+];
+
+/// That facade with what the surfaces have of it by hand.
+fn live_tree() -> Tree {
+    let mut tree = tree(LIVE, LIVE_SPEC, "");
+    let by_hand = BY_HAND.iter();
+    tree.extend(by_hand.map(|(path, text)| ((*path).to_string(), (*text).to_string())));
+    let script = LIVE_SCRIPT.to_string();
+    tree.insert("bindings/parity/live.parity".to_string(), script);
+    tree
+}
+
+#[test]
+fn live_objects_and_errors_cross_and_what_is_by_hand_stays() {
+    let files = written(&live_tree()).expect("the facade is projected");
+    for (path, wanted) in LIVE_WRITTEN {
+        let text = files.get(*path).unwrap_or_else(|| panic!("no {path}"));
+        for wanted in *wanted {
+            assert!(text.contains(wanted), "{path} has no {wanted:?}:\n{text}");
+        }
+    }
+    // An enum of the header's keeps the numbers it has there.
+    let numbers = numbers(&files);
+    assert!(numbers.contains("\n  arm Left\n  arm Right\n"), "{numbers}");
+}
+
 const COLOUR: &str = "pub const BLACK: [u8; 3] = [0, 0, 0];\n\
      /// Whether each door shows it.\n\
      pub fn shown(doors: &[crate::Door]) -> Vec<Result<bool, crate::Door>> { Vec::new() }\n";
@@ -467,4 +822,78 @@ fn a_generated_file_somebody_changed_is_named() {
             format!("{old} is none of the generator's files any more"),
         ]
     );
+}
+
+/// What the facade's own leg makes of a script over that facade.
+fn spoken(script: &str) -> Result<String, Vec<String>> {
+    let mut tree = live_tree();
+    let spec = format!("{LIVE_SPEC}script more\n");
+    tree.insert(spec::SPEC.to_string(), spec);
+    tree.insert(
+        "bindings/parity/more.parity".to_string(),
+        script.to_string(),
+    );
+    let mut files = written(&tree)?;
+    let own = files.remove("crates/tinker-pdf-values/examples/projected/scripts.rs");
+    let own = own.unwrap_or_default();
+    Ok(own
+        .split_once("fn more(")
+        .map_or(String::new(), |(_, own)| own.to_string()))
+}
+
+#[test]
+fn a_tour_makes_each_call_that_leaves_its_object_there() {
+    let own = "let doc = open(@a.pdf)\nlet binder = Binder::default()\n";
+    // `labelled` is made its argument, `leaves` is left out, and `finish`
+    // would use the binder up.
+    let tour = spoken(&format!("{own}tour doc but leaves\ntour binder\n")).expect("it reads");
+    for (call, count) in [
+        ("Document::first(", 1),
+        ("Document::labelled(", 1),
+        ("Document::leaf(", 1),
+        ("Document::leaves(", 0),
+        ("Document::outline(", 1),
+        ("Document::readable(", 1),
+        // It takes a leaf, and the script has none.
+        ("Binder::add(", 0),
+        ("Binder::finish(", 0),
+    ] {
+        assert_eq!(tour.matches(call).count(), count, "{call}: {tour}");
+    }
+    let leaf = format!("{own}let leaf = doc.first()\ntour binder\ntour leaf\n");
+    let tour = spoken(&leaf).expect("it reads");
+    for call in [
+        "Binder::add(&mut on, &a0, a1.as_ref())",
+        "Leaf::turned(on)",
+        "on.at.clone()",
+    ] {
+        assert_eq!(tour.matches(call).count(), 1, "{call}: {tour}");
+    }
+}
+
+#[test]
+fn a_script_that_is_wrong_says_where() {
+    for (script, why) in [
+        (
+            "show nowhere",
+            "bindings/parity/more.parity:1: no `nowhere` is known",
+        ),
+        (
+            "\nfails open(@a.pdf)",
+            ":2: only a call with an error of its own fails",
+        ),
+        ("tour doc", ":1: no `doc` is known"),
+        (
+            "let doc = open(@a.pdf)\nshow every(Document)",
+            ":2: `Document` is no value",
+        ),
+        ("show every(Label", "`)` belongs where End stands"),
+        ("each one in Side::Left {\n}", "`each` takes no"),
+    ] {
+        let found = spoken(script).expect_err(script);
+        assert!(
+            found.iter().any(|line| line.contains(why)),
+            "{script}: {found:?}"
+        );
+    }
 }

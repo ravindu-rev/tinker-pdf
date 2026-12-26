@@ -91,6 +91,9 @@ use crate::written::lex;
 /// The header the C ABI is read from.
 pub const HEADER: &str = "crates/tinker-pdf-ffi/include/tinker_pdf.h";
 
+/// The C header of the projected values.
+pub const VALUES: &str = "crates/tinker-pdf-ffi/include/tinker_pdf_values.h";
+
 /// The feature document that holds the ledger.
 pub const LEDGER: &str = "docs/features/bindings.md";
 
@@ -183,7 +186,7 @@ pub fn read_tree(root: &Path) -> Result<Tree, String> {
     ] {
         collect(root, dir, extensions, &mut tree);
     }
-    for file in [HEADER, LEDGER, STEPS] {
+    for file in [HEADER, VALUES, LEDGER, STEPS] {
         let text =
             std::fs::read_to_string(root.join(file)).map_err(|error| format!("{file}: {error}"))?;
         tree.insert(file.to_string(), text);
@@ -1194,6 +1197,9 @@ pub fn surfaces(tree: &Tree) -> Surfaces {
         out.functions = functions;
         out.types = types;
     }
+    if let Some(header) = tree.get(VALUES) {
+        out.types.extend(value_types(header));
+    }
     for surface in WRAPPERS {
         let mut calls = BTreeSet::new();
         let mut declared = BTreeSet::new();
@@ -1256,6 +1262,33 @@ fn header_exports(header: &str) -> (BTreeMap<String, BTreeSet<String>>, BTreeSet
         }
     }
     (functions, types)
+}
+
+/// The types the header of the values names: each `typedef TpdfValue TpdfX;`
+/// of one that crosses inside others alone, and each `typedef enum TpdfXKind`
+/// of one whose arms carry nothing.
+fn value_types(header: &str) -> BTreeSet<String> {
+    let each = header.lines().filter_map(|line| {
+        let rest = line.strip_prefix("typedef ")?;
+        let own = rest
+            .strip_prefix("TpdfValue ")
+            .map(|own| own.trim_end_matches(';'));
+        let arms = || {
+            rest.strip_prefix("enum ")?
+                .split(' ')
+                .next()?
+                .strip_suffix("Kind")
+        };
+        Some(own.or_else(arms)?.to_string())
+    });
+    each.collect()
+}
+
+/// The names an item may have where another of a surface's own has its first:
+/// `Value` after a type's and `_value` after a call's.
+fn beside(name: &str) -> String {
+    let is_type = name.starts_with(|first: char| first.is_ascii_uppercase());
+    format!("{name}{}", if is_type { "Value" } else { "_value" })
 }
 
 /// The C functions a wrapper's file calls, or `None` for a file that is no
@@ -1392,7 +1425,7 @@ fn ruby_code(text: &str) -> String {
 
 /// A PyO3 module's classes, methods and functions, over all its files: a
 /// class's methods may be in another file than the class.
-fn python_exports(texts: &[&str], binding: &mut Binding) {
+pub fn python_exports(texts: &[&str], binding: &mut Binding) {
     let sources: Vec<Source> = texts.iter().map(|text| Source::new(text)).collect();
     // Each struct's class name: `#[pyclass(name = "X")]`, else its own.
     let mut classes: BTreeMap<String, String> = BTreeMap::new();
@@ -1507,7 +1540,7 @@ fn python_items(src: &Source, classes: &BTreeMap<String, String>, binding: &mut 
 
 /// A wasm-bindgen module's classes, methods and functions, and the types its
 /// TypeScript sections export.
-fn javascript_exports(text: &str, binding: &mut Binding) {
+pub fn javascript_exports(text: &str, binding: &mut Binding) {
     let src = Source::new(text);
     if is_projected(text) {
         for line in text.lines() {
@@ -1952,15 +1985,12 @@ pub fn join(
                 wrapper => c.as_ref().and_then(|names| {
                     let calls = surfaces.wrappers.get(&wrapper)?;
                     let any = item.kind == Kind::Type;
-                    let declares = |name: &String| {
-                        let own = name.strip_prefix("Tpdf");
-                        let declared = surfaces.declared.get(&wrapper);
-                        any && own
-                            .zip(declared)
-                            .is_some_and(|(own, all)| all.contains(own))
-                    };
+                    let declared = surfaces.declared.get(&wrapper);
+                    let own = [whole_name(&item.path), item.name.clone()];
+                    let mut own = own.iter().flat_map(|name| [name.clone(), beside(name)]);
+                    let declares = declared.is_some_and(|all| own.any(|name| all.contains(&name)));
                     let has = wrapper_has(names, calls, surfaces, any);
-                    (has || names.iter().any(declares)).then(|| names.clone())
+                    (has || (any && declares)).then(|| names.clone())
                 }),
             };
             let standing = match projected {
@@ -2116,16 +2146,22 @@ fn c_projection(
     match item.kind {
         Kind::Method => {
             let owner = item.owner.as_deref()?;
-            let mut prefixes = vec![snake(owner), snake(&whole_name(owner_path(item)))];
+            let own = [owner.to_string(), whole_name(owner_path(item))];
+            let own = own.iter().flat_map(|name| [beside(name), name.clone()]);
+            let mut prefixes: Vec<String> = own.map(|name| snake(&name)).collect();
             for alias in aliases(Surface::CAbi, owner_path(item)) {
                 if let Some(rest) = alias.strip_prefix("Tpdf") {
                     prefixes.push(snake(rest));
                 }
             }
-            prefixes.into_iter().find_map(|prefix| {
-                let name = format!("tpdf_{prefix}_{}", item.name);
-                surfaces.functions.contains_key(&name).then(|| vec![name])
-            })
+            // The generated one first, where another has its name.
+            let names = [beside(&item.name), item.name.clone()];
+            let mut all = names.iter().flat_map(|name| {
+                let each = prefixes.iter();
+                each.map(move |prefix| format!("tpdf_{prefix}_{name}"))
+            });
+            let found = all.find(|name| surfaces.functions.contains_key(name));
+            found.map(|name| vec![name])
         }
         Kind::Function | Kind::Constant => {
             let mut names = vec![format!(
@@ -2149,10 +2185,9 @@ fn c_projection(
             if !methods.is_empty() {
                 return Some(methods);
             }
-            let mut names = vec![
-                format!("Tpdf{}", whole_name(&item.path)),
-                format!("Tpdf{}", item.name),
-            ];
+            let own = [whole_name(&item.path), item.name.clone()];
+            let own = own.iter().flat_map(|name| [beside(name), name.clone()]);
+            let mut names: Vec<String> = own.map(|name| format!("Tpdf{name}")).collect();
             names.extend(aliases(Surface::CAbi, &item.path));
             names
                 .into_iter()
@@ -2210,7 +2245,9 @@ fn binding_projection(
         Some(Cell::Join) | None => {}
     }
     let classes = |type_name: &str, type_path: &str| -> Vec<String> {
-        let mut names = vec![whole_name(type_path), type_name.to_string()];
+        let own = [whole_name(type_path), type_name.to_string()];
+        let own = own.iter().flat_map(|name| [beside(name), name.clone()]);
+        let mut names: Vec<String> = own.collect();
         if surface == Surface::JavaScript {
             names.push(format!("Pdf{type_name}"));
         }
@@ -2223,9 +2260,9 @@ fn binding_projection(
             let classes = classes(owner, owner_path(item));
             let on_class = classes.iter().find_map(|class| {
                 let methods = binding.classes.get(class)?;
-                methods
-                    .contains(&item.name)
-                    .then(|| vec![format!("{class}.{}", item.name)])
+                let names = [beside(&item.name), item.name.clone()];
+                let found = names.into_iter().find(|name| methods.contains(name));
+                found.map(|name| vec![format!("{class}.{name}")])
             });
             // A plain object has no methods: a function takes one.
             let mut functions = classes

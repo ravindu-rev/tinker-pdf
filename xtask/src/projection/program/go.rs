@@ -1,10 +1,12 @@
 //! Go's leg, beside `cmd/parity`'s other scripts, which has the package's
 //! names as its own.
 
-use super::{function, quoted, real, speak, Speaks};
-use crate::projection::emit::go::{function as go_function, nilable, of, uniform};
+use super::{function, object, quoted, real, speak, Speaks};
+use crate::projection::emit::go::{
+    function as go_function, laid_out, nilable, of, type_name as type_of, uniform,
+};
 use crate::projection::emit::{Out, GENERATED};
-use crate::projection::plan::{camel, pascal, Is, Plan, Shape};
+use crate::projection::plan::{camel, pascal, Is, Plan, Shape, Side};
 use crate::projection::script::{Expr, Script, What};
 
 pub const FILE: &str = "bindings/go/cmd/parity/projected.go";
@@ -43,7 +45,7 @@ pub fn write(plan: &Plan, scripts: &[Script<'_>]) -> String {
     for script in scripts {
         speak(&mut own, script);
     }
-    own.out.end()
+    laid_out(&own.out.end())
 }
 
 impl Go<'_> {
@@ -75,7 +77,16 @@ impl Go<'_> {
                 format!("{}{{{}}}", kind(), all.join(", "))
             }
             What::Tuple(all) => {
-                let all: Vec<String> = all.iter().map(|one| self.expr(one)).collect();
+                let is_array = matches!(&expr.is, Is::Tuple(all) if uniform(all).is_some());
+                let each = all.iter().enumerate().map(|(at, one)| {
+                    let place = if is_array {
+                        String::new()
+                    } else {
+                        format!("V{at}: ")
+                    };
+                    format!("{place}{}", self.expr(one))
+                });
+                let all: Vec<String> = each.collect();
                 format!("{}{{{}}}", kind(), all.join(", "))
             }
             What::Struct(ty, set, rest) => {
@@ -86,7 +97,7 @@ impl Go<'_> {
                             format!("v.{} = {}", pascal(&field.name), self.expr(one))
                         })
                         .collect();
-                    let own = &ty.name;
+                    let own = &type_of(ty);
                     if set.is_empty() {
                         return format!("got(Default{own}())");
                     }
@@ -99,7 +110,7 @@ impl Go<'_> {
                     .iter()
                     .map(|(field, one)| format!("{}: {}", pascal(&field.name), self.expr(one)))
                     .collect();
-                format!("{}{{{}}}", ty.name, set.join(", "))
+                format!("{}{{{}}}", type_of(ty), set.join(", "))
             }
             What::Arm(ty, at, set) => match &ty.shape {
                 Shape::Arms(arms) => {
@@ -107,9 +118,13 @@ impl Go<'_> {
                         .iter()
                         .map(|(field, one)| format!("{}: {}", pascal(&field.name), self.expr(one)))
                         .collect();
-                    format!("{}{}{{{}}}", ty.name, arms[*at].name, set.join(", "))
+                    format!("{}{}{{{}}}", type_of(ty), arms[*at].name, set.join(", "))
                 }
-                Shape::Plain(arms) => format!("{}{}", ty.name, arms[*at].name),
+                // By its number, whatever its constant is called by hand.
+                Shape::Plain(arms) if ty.is_carried(Side::Go) => {
+                    format!("{}({})", type_of(ty), arms[*at].number)
+                }
+                Shape::Plain(arms) => format!("{}{}", type_of(ty), arms[*at].name),
                 _ => String::new(),
             },
             What::Constant(constant) => {
@@ -117,18 +132,12 @@ impl Go<'_> {
                 let name: String = module.iter().map(|segment| pascal(segment)).collect();
                 format!("{name}{}()", pascal(&constant.last().to_lowercase()))
             }
-            What::Call(call, on, args) => {
-                let mut args: Vec<String> = args.iter().map(|one| self.expr(one)).collect();
-                let (name, is_method) = go_function(call, self.plan);
-                let before = match on {
-                    Some(on) if is_method => format!("{}.", self.expr(on)),
-                    Some(on) => {
-                        args.insert(0, self.expr(on));
-                        String::new()
-                    }
-                    None => String::new(),
-                };
-                let made = format!("{before}{name}({})", args.join(", "));
+            What::Given(name, args) => {
+                let args: Vec<String> = args.iter().map(|one| self.expr(one)).collect();
+                format!("given{}({})", pascal(name), args.join(", "))
+            }
+            What::Call(call, ..) => {
+                let made = self.call(expr);
                 if call.answer == Is::Nothing {
                     format!("done({made})")
                 } else {
@@ -145,13 +154,33 @@ impl Go<'_> {
         }
     }
 
+    /// The call an expression is, with the error it answers beside.
+    fn call(&self, expr: &Expr<'_>) -> String {
+        match &expr.what {
+            What::Call(call, on, args) => {
+                let mut args: Vec<String> = args.iter().map(|one| self.expr(one)).collect();
+                let (name, is_method) = go_function(call, self.plan);
+                let before = match on {
+                    Some(on) if is_method => format!("{}.", self.expr(on)),
+                    Some(on) => {
+                        args.insert(0, self.expr(on));
+                        String::new()
+                    }
+                    None => String::new(),
+                };
+                format!("{before}{name}({})", args.join(", "))
+            }
+            _ => String::new(),
+        }
+    }
+
     /// The text of the value `one`.
     fn text(&self, is: &Is, one: &str) -> String {
         match is {
             Is::Nothing => "\"none\"".to_string(),
             Is::Bool => format!("showBool({one})"),
             Is::Int(_) => format!("showInt({one})"),
-            Is::Uint(_) | Is::Size | Is::Page => format!("showUint({one})"),
+            Is::Uint(_) | Is::Size => format!("showUint({one})"),
             Is::Char => format!("showUint(uint32({one}))"),
             Is::Real => format!("showReal({one})"),
             Is::Text => format!("showText({one})"),
@@ -256,6 +285,11 @@ impl Speaks for Go<'_> {
             self.line("out.line(\"none\")");
             return;
         }
+        if let Some(number) = object(expr, self.plan) {
+            self.line(&format!("_ = {own}"));
+            self.line(&format!("out.line(showObject({number}))"));
+            return;
+        }
         // Named once, however often its text asks for it.
         self.line("{");
         self.depth += 1;
@@ -273,6 +307,36 @@ impl Speaks for Go<'_> {
             format!("_ = {own}")
         };
         self.line(&line);
+    }
+
+    fn fails(&mut self, expr: &Expr<'_>, error: &Is) {
+        let own = self.call(expr);
+        let run = if expr.is == Is::Nothing {
+            format!("return {own}")
+        } else {
+            format!("_, err := {own}; return err")
+        };
+        let text = self.text(error, &format!("v.({})", of(error, self.plan)));
+        self.line(&format!(
+            "out.fails(func() error {{ {run} }}, func(v any) string {{ return {text} }})"
+        ));
+    }
+
+    fn tries(&mut self, expr: &Expr<'_>, error: &Is) {
+        let own = self.call(expr);
+        let run = if expr.is == Is::Nothing {
+            format!("return \"none\", {own}")
+        } else {
+            let text = self.text(&expr.is, "v");
+            // What is no more than an object is shown by its type alone.
+            format!(
+                "v, err := {own}; _ = v; if err != nil {{ return \"\", err }}; return {text}, nil"
+            )
+        };
+        let text = self.text(error, &format!("v.({})", of(error, self.plan)));
+        self.line(&format!(
+            "out.tries(func() (string, error) {{ {run} }}, func(v any) string {{ return {text} }})"
+        ));
     }
 
     fn each(&mut self, name: &str, expr: &Expr<'_>) {

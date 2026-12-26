@@ -272,6 +272,17 @@ pub enum Trigger {
     Catalog,
 }
 
+/// Every trigger class, in the order of [`ScriptPolicy::bits`], which a host
+/// was compiled against: one more goes at its end.
+const TRIGGERS: [Trigger; 6] = [
+    Trigger::Calculate,
+    Trigger::Format,
+    Trigger::Keystroke,
+    Trigger::Validate,
+    Trigger::Document,
+    Trigger::Catalog,
+];
+
 impl Trigger {
     /// The trigger's name, as this project writes it.
     #[must_use]
@@ -391,6 +402,25 @@ impl ScriptPolicy {
             Trigger::Document => self.document,
             Trigger::Catalog => self.catalog,
         }
+    }
+
+    /// The policy as a number: a bit a trigger class, set where it may run, in
+    /// the order [`Trigger`] has them, [`Trigger::Calculate`] the lowest.
+    #[must_use]
+    pub fn bits(self) -> u32 {
+        let each = TRIGGERS.iter().enumerate();
+        each.filter(|(_, trigger)| self.allows(**trigger))
+            .fold(0, |bits, (at, _)| bits | 1 << at)
+    }
+
+    /// The policy that number is. A bit of no trigger class says nothing.
+    #[must_use]
+    pub fn from_bits(bits: u32) -> ScriptPolicy {
+        let each = TRIGGERS.iter().enumerate();
+        each.filter(|(at, _)| bits & 1 << at != 0)
+            .fold(ScriptPolicy::nothing(), |policy, (_, trigger)| {
+                policy.allow(*trigger)
+            })
     }
 
     fn set(mut self, trigger: Trigger, to: bool) -> ScriptPolicy {
@@ -2654,6 +2684,20 @@ mod tests {
     }
 
     // -- arithmetic and expressions -------------------------------------
+
+    #[test]
+    fn a_policy_is_a_bit_a_trigger_class() {
+        assert_eq!(ScriptPolicy::default().bits(), 0b11);
+        assert_eq!(ScriptPolicy::nothing().bits(), 0);
+        assert_eq!(ScriptPolicy::everything().bits(), 0b11_1111);
+        for bits in 0..64 {
+            assert_eq!(ScriptPolicy::from_bits(bits).bits(), bits);
+        }
+        // A bit of no class is no policy's.
+        assert_eq!(ScriptPolicy::from_bits(0b100_0000), ScriptPolicy::nothing());
+        let one = ScriptPolicy::nothing().allow(Trigger::Catalog);
+        assert_eq!(one.bits(), 1 << 5);
+    }
 
     #[test]
     fn arithmetic_follows_precedence() {

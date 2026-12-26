@@ -262,6 +262,53 @@ public enum Status
     /// the message is the reader's own sentence.
     /// </summary>
     FormDataRefused = 17,
+
+    // The facade's errors, a status an arm.
+    // <projected statuses>
+    /// <summary>
+    /// <c>CalcError::Script</c>: A script would not run. Names the field whose action it was
+    /// (12.7.3.2's fully qualified name) and what went wrong.
+    /// </summary>
+    CalcErrorScript = 18,
+    /// <summary>
+    /// <c>CalcError::Rejected</c>: The computed values were refused by the fill layer, which named the
+    /// first field to refuse and why.
+    /// </summary>
+    CalcErrorRejected = 19,
+    /// <summary>
+    /// <c>CalcError::TooManyFields</c>: More fields carry a calculate action than
+    /// <c>limits::MAX_CALC_FIELDS</c>. Refused rather than truncated, for the
+    /// same reason a failing script refuses the pass.
+    /// </summary>
+    CalcErrorTooManyFields = 20,
+    /// <summary>
+    /// <c>CalcError::NoSuchField</c>: <c>formatted_value</c> was asked about a field the form does not have.
+    /// </summary>
+    CalcErrorNoSuchField = 21,
+    /// <summary>
+    /// <c>CalcError::Invalid</c>: A field's own <c>/AA /V</c> validate action refused the value the pass
+    /// computed for it (12.6.4.16 table 196).
+    /// </summary>
+    CalcErrorInvalid = 22,
+    /// <summary>
+    /// <c>CalcError::DocumentScript</c>: A document-level script (7.7.4) would not read as a name table of
+    /// function definitions. Names the tree key it came under and why.
+    /// </summary>
+    CalcErrorDocumentScript = 23,
+    /// <summary>
+    /// <c>CalcError::Refused</c>: The <c>ScriptPolicy</c> this pass ran under does not allow that trigger
+    /// class, and there was a script of that class to run.
+    /// </summary>
+    CalcErrorRefused = 24,
+    /// <summary>
+    /// <c>DocumentError::PasswordRequired</c>: The document is encrypted and no password has been accepted yet.
+    /// </summary>
+    DocumentErrorPasswordRequired = 25,
+    /// <summary>
+    /// <c>DocumentError::UnsupportedEncryption</c>: The document is encrypted with a handler this build does not implement.
+    /// </summary>
+    DocumentErrorUnsupportedEncryption = 26,
+    // </projected statuses>
 }
 
 /// <summary>What is wrong with a widget an appearance could not be written for.</summary>
@@ -554,11 +601,18 @@ public enum Usage
 /// <summary>Thrown when the engine reports a failure.</summary>
 public sealed class PdfException : Exception
 {
-    internal PdfException(string message, Status status = Status.BadArgument)
+    internal PdfException(string message, Status status = Status.BadArgument, object? error = null)
         : base(message)
     {
         Status = status;
+        Error = error;
     }
+
+    /// <summary>
+    /// The facade's own error, with what its arm carries, where the call is one
+    /// that answers with one: the type the call's documentation names.
+    /// </summary>
+    public object? Error { get; }
 
     /// <summary>
     /// Which failure, as the C ABI numbered it.
@@ -798,7 +852,7 @@ internal static partial class Native
         var message = pointer == IntPtr.Zero
             ? $"tinker-pdf error {status}"
             : Marshal.PtrToStringUTF8(pointer) ?? $"tinker-pdf error {status}";
-        throw new PdfException(message, (Status)status);
+        throw new PdfException(message, (Status)status, LastError());
     }
 
     // ---- the write surface (gap 32) --------------------------------------
@@ -2007,7 +2061,7 @@ public sealed record SkippedWidget(uint ObjectNumber, ushort Generation, WidgetD
 /// idempotent — which is what a <c>finally</c> running after its own
 /// <c>catch</c> needs.
 /// </remarks>
-public sealed class Checkpoint : IDisposable
+public sealed partial class Checkpoint : IDisposable
 {
     private readonly CheckpointHandle _handle;
 

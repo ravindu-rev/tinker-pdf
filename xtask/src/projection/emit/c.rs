@@ -2,13 +2,11 @@
 //! writes `tinker_pdf.h`, and `tinker_pdf_values.h`, the typed readers and
 //! builders over it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use super::super::plan::{
-    snake, Area, Call, Constant, Field, Is, Plan, Shape, Side, Taken, Type, PAGE,
-};
+use super::super::plan::{snake, Area, Call, Constant, Field, Is, Plan, Shape, Side, Taken, Type};
 use super::super::read::Receiver;
-use super::{answered, lend_receiver, safe, said, Out, GENERATED};
+use super::{answered, arranged, lend_receiver, safe, said, Out, GENERATED};
 
 /// Where the Rust files are.
 const DIR: &str = "crates/tinker-pdf-ffi/src/projected";
@@ -72,22 +70,20 @@ const RESERVED: &[&str] = &[
 
 /// What the functions of a type begin with after `tpdf_`.
 pub fn prefix(ty: &Type) -> String {
-    let own = ty.carried.get(&Side::C);
-    let own = own.and_then(|name| name.strip_prefix("Tpdf"));
-    snake(own.unwrap_or(&ty.name))
+    let own = ty.on(Side::C);
+    snake(own.strip_prefix("Tpdf").unwrap_or(&own))
 }
 
 /// The C function a call crosses as.
 pub fn function(call: &Call, plan: &Plan) -> String {
     let before = match call.owner.as_deref() {
-        Some(PAGE) => "page".to_string(),
         Some(owner) => prefix(plan.of(owner)),
         None => call.module.join("_"),
     };
     if before.is_empty() {
-        format!("tpdf_{}", call.name)
+        format!("tpdf_{}", call.on(Side::C))
     } else {
-        format!("tpdf_{before}_{}", call.name)
+        format!("tpdf_{before}_{}", call.on(Side::C))
     }
 }
 
@@ -97,7 +93,7 @@ pub fn c_type(ty: &Type) -> String {
     match ty.carried.get(&Side::C) {
         Some(name) if ty.is_object() => name.clone(),
         Some(_) => "TpdfValue".to_string(),
-        None => format!("Tpdf{}", ty.name),
+        None => format!("Tpdf{}", ty.on(Side::C)),
     }
 }
 
@@ -111,8 +107,6 @@ enum Carried {
     Value(String),
     /// A live object, by its C type.
     Object(String),
-    /// A page: its document and its index.
-    Page,
 }
 
 fn carried(is: &Is, plan: &Plan) -> Carried {
@@ -129,7 +123,6 @@ fn carried(is: &Is, plan: &Plan) -> Carried {
         Is::Real => Carried::Plain("f64"),
         Is::Text => Carried::Text,
         Is::Bytes => Carried::Bytes,
-        Is::Page => Carried::Page,
         Is::Type(path) => {
             let ty = plan.of(path);
             match ty.shape {
@@ -173,11 +166,6 @@ pub fn read_of(is: &Is, plan: &Plan) -> Read {
         Carried::Text => Read::Text,
         Carried::Bytes => Read::Bytes,
         Carried::Value(_) | Carried::Object(_) => Read::Value,
-        Carried::Page => Read::Number {
-            c: "uint32_t",
-            read: "tpdf_value_uint",
-            new: "tpdf_value_new_uint",
-        },
     }
 }
 
@@ -231,16 +219,6 @@ pub struct Function {
     pub result: Kind,
 }
 
-/// The names of the two parameters a page crosses as: of the page a call is
-/// on `doc` and `index`, as the calls written by hand have them.
-pub fn page(name: &str) -> (String, String) {
-    if name == "page" {
-        ("doc".to_string(), "index".to_string())
-    } else {
-        (format!("{name}_doc"), format!("{name}_index"))
-    }
-}
-
 /// The parameters an argument crosses as.
 fn taken(name: &str, is: &Is, how: Taken, plan: &Plan) -> Vec<(String, Kind)> {
     let (of, optional) = match is {
@@ -272,11 +250,6 @@ fn taken(name: &str, is: &Is, how: Taken, plan: &Plan) -> Vec<(String, Kind)> {
                     Kind::Changed(of)
                 },
             )]
-        }
-        Carried::Page => {
-            let (doc, index) = page(name);
-            let document = Kind::Handle("TpdfDocument".to_string());
-            vec![(doc, document), (index, Kind::Number("u32"))]
         }
     }
 }
@@ -312,11 +285,6 @@ fn given(is: &Is, plan: &Plan) -> Vec<(String, Kind)> {
         Carried::Text => vec![out(Kind::OutPointer("c_char".to_string()))],
         Carried::Bytes => vec![out(Kind::OutPointer("TpdfBuffer".to_string()))],
         Carried::Value(of) | Carried::Object(of) => vec![out(Kind::OutPointer(of))],
-        Carried::Page if optional => vec![
-            ("has_out".to_string(), Kind::OutNumber("c_int")),
-            out(Kind::OutNumber("u32")),
-        ],
-        Carried::Page => vec![out(Kind::OutNumber("u32"))],
     }
 }
 
@@ -328,18 +296,20 @@ pub fn receiver(call: &Call, plan: &Plan) -> Option<(String, Is, Taken)> {
         Receiver::Change => Taken::Held,
         Receiver::Consume => Taken::Spent,
     };
-    match call.owner.as_deref()? {
-        PAGE => Some(("page".to_string(), Is::Page, how)),
-        path => {
-            let owner = plan.of(path);
-            let how = match (owner.is_object(), call.changes) {
-                (true, _) => how,
-                (false, true) => Taken::Changed,
-                (false, false) => Taken::Made,
-            };
-            Some((prefix(owner), Is::Type(path.to_string()), how))
-        }
-    }
+    let path = call.owner.as_deref()?;
+    let owner = plan.of(path);
+    let how = match (owner.is_object(), call.changes) {
+        (true, _) => how,
+        (false, true) => Taken::Changed,
+        (false, false) => Taken::Made,
+    };
+    let name = prefix(owner);
+    let name = if call.args.iter().any(|arg| arg.name == name) {
+        "own".to_string()
+    } else {
+        name
+    };
+    Some((name, Is::Type(path.to_string()), how))
 }
 
 /// The C function `call` crosses as.
@@ -384,7 +354,7 @@ fn declared_object(ty: &Type, plan: &Plan) -> Vec<Function> {
         all.push(Function {
             name: format!("tpdf_{own}_take"),
             parameters: vec![
-                ("value".to_string(), Kind::Changed(value())),
+                ("value".to_string(), Kind::Handle(value())),
                 ("place".to_string(), Kind::Number("u32")),
                 ("out".to_string(), Kind::OutPointer(of)),
             ],
@@ -405,7 +375,7 @@ fn declared_object(ty: &Type, plan: &Plan) -> Vec<Function> {
 /// The C function that hands over the facade's default of `ty`, if it has one
 /// a host may take.
 fn declared_default(ty: &Type) -> Option<Function> {
-    let has = ty.default && ty.made && !matches!(ty.shape, Shape::Plain(_));
+    let has = ty.default && ty.made && !matches!(ty.shape, Shape::Plain(_) | Shape::Object);
     has.then(|| Function {
         name: format!("tpdf_{}_default", prefix(ty)),
         parameters: vec![("out".to_string(), Kind::OutPointer(c_type(ty)))],
@@ -424,7 +394,6 @@ fn declared_constant(constant: &Constant, plan: &Plan) -> Function {
             vec![("out".to_string(), Kind::OutPointer(of))],
             Kind::Status,
         ),
-        Carried::Page => (Vec::new(), Kind::Number("u32")),
     };
     Function {
         name: format!("tpdf_{}", constant.name),
@@ -457,7 +426,9 @@ pub fn files(plan: &Plan) -> BTreeMap<String, String> {
     root.line("//! pointer an answer is written to can be written to. What it hands over is the");
     root.line("//! caller's to free.");
     root.line("");
-    for area in &plan.areas {
+    let areas = plan.areas.iter();
+    let areas: Vec<&Area> = areas.filter(|area| !area.is_bare(plan, Side::C)).collect();
+    for area in &areas {
         root.line(&format!("mod {};", area.name));
         let mut out = Out::new(&format!("//! {GENERATED}"));
         out.line("");
@@ -473,12 +444,18 @@ pub fn files(plan: &Plan) -> BTreeMap<String, String> {
                 doc(&format!("`{path}`"), &ty.doc, &mut out);
                 if ty.is_object() {
                     let own = c_type(ty);
-                    out.line(&format!(
-                        "pub struct {own} {{ inner: Consumable<{}> }}",
-                        ty.rust()
-                    ));
+                    let rust = ty.rust();
+                    out.line("///");
+                    out.line(
+                        "/// Opaque. One a call hands over is its caller's, and is released by",
+                    );
+                    out.line(&format!("/// [`tpdf_{}_free`].", prefix(ty)));
+                    out.line(&format!("pub struct {own} {{ held: Held<{rust}> }}"));
                     out.line("");
-                    out.line(&format!("crossing::handle!({own}, {});", ty.rust()));
+                    out.line(&format!("tinker_pdf_values::holds!({own}, {rust});"));
+                    // It is read from any thread, and freed on whichever a
+                    // host's collector runs.
+                    out.line(&format!("crossing::shared!({own});"));
                 } else {
                     out.line(&format!("pub type {} = TpdfValue;", c_type(ty)));
                 }
@@ -497,14 +474,14 @@ pub fn files(plan: &Plan) -> BTreeMap<String, String> {
         files.insert(format!("{DIR}/{}.rs", area.name), out.end());
     }
     root.line("");
-    for area in &plan.areas {
+    for area in &areas {
         root.line(&format!("pub use {}::*;", area.name));
     }
     root.line("");
     root.line("#[allow(unused_imports)]");
     root.line("mod prelude {");
     root.line("pub(super) use std::ffi::{c_char, c_int};");
-    root.line("pub(super) use tinker_pdf_values::{Cx, Node, Take};");
+    root.line("pub(super) use tinker_pdf_values::{Cx, Held, Node, Take};");
     root.line("pub(super) use crate::crossing;");
     root.line("pub(super) use crate::{TpdfBuffer, TpdfStatus, TpdfValue};");
     let every = plan.types.values();
@@ -556,7 +533,6 @@ fn statuses(plan: &Plan, out: &mut Out) {
 fn objects(ty: &Type, plan: &Plan, out: &mut Out) {
     for function in declared_object(ty, plan) {
         out.line("");
-        let own = c_type(ty);
         let name = safe(&prefix(ty), RESERVED);
         if function.result == Kind::Nothing {
             out.line(&format!("/// Releases a `{}`. Null is fine.", ty.path));
@@ -598,7 +574,6 @@ fn objects(ty: &Type, plan: &Plan, out: &mut Out) {
             out.line("})");
         }
         out.line("}");
-        let _ = own;
     }
 }
 
@@ -687,16 +662,6 @@ fn argument(
             };
             format!("let {own} = crossing::{door}({own}, \"{name}\"{by})?{clone};")
         }
-        Carried::Page => {
-            let (doc, index) = page(name);
-            let found = format!("crossing::page_of({doc}, {index})?");
-            let found = if optional {
-                format!("if {doc}.is_null() {{ None }} else {{ Some({found}) }}")
-            } else {
-                found
-            };
-            format!("let {own} = {found};")
-        }
         Carried::Plain(_) => {
             let node = match of {
                 Is::Bool => format!("Node::Bool({own} != 0)"),
@@ -758,17 +723,18 @@ fn handed(is: &Is, plan: &Plan) -> String {
         return "{};".to_string();
     }
     match carried(of, plan) {
-        Carried::Plain(_) | Carried::Page => {
+        Carried::Plain(_) => {
             let one = |one: &str| match of {
                 Is::Bool => format!("c_int::from({one})"),
                 Is::Real => format!("f64::from({one})"),
                 Is::Char => format!("u32::from({one})"),
                 Is::Size => format!("{one} as u64"),
                 Is::Type(_) => format!("crossing::arm_of({one}, cx)"),
-                Is::Page => format!("{one}.index()"),
                 _ => one.to_string(),
             };
-            if optional {
+            if optional && one("one") == "one" {
+                "crossing::hand_option(has_out, out, {});".to_string()
+            } else if optional {
                 format!(
                     "crossing::hand_option(has_out, out, {{}}.map(|one| {}));",
                     one("one")
@@ -798,7 +764,7 @@ fn write_call(call: &Call, plan: &Plan, out: &mut Out) {
     let mut objects: Vec<(String, String, bool)> = Vec::new();
     let mut take = |name: &str, is: &Is, how: Taken, made: (&str, &str)| {
         let (line, own) = argument(name, is, how, made, &function.name, plan);
-        lines.push(line);
+        lines.push((safe(name, RESERVED), vec![line]));
         lent.push(own);
         let of = match is {
             Is::Option(of) => of,
@@ -835,10 +801,16 @@ fn write_call(call: &Call, plan: &Plan, out: &mut Out) {
         }
     }
     let changed: Vec<String> = changed(call, plan);
-    let (before, answer) = answered(call, &lent, &changed);
+    let (before, answer) = answered(call, &lent, &changed, "crossing::refused(error, cx)");
     let hand = handed(&call.answer, plan).replace("{}", &answer);
-    let whole = [lines, before, vec![hand]].concat();
-    let uses = whole.iter().any(|line| line.contains("cx)"));
+    let hand = if call.answer == Is::Nothing {
+        Vec::new()
+    } else {
+        vec![hand]
+    };
+    let whole = [arranged(call, lines), before, hand].concat();
+    let uses = |line: &String| line.contains("cx)") || line.contains("cx.");
+    let uses = whole.iter().any(uses);
     out.line(if uses {
         "crossing::call(|cx| {"
     } else {
@@ -887,7 +859,6 @@ fn write_constant(constant: &Constant, plan: &Plan, out: &mut Out) {
         Carried::Text | Carried::Bytes => {
             out.line(&format!("crossing::lent({path}.as_ref(), len).cast()"))
         }
-        Carried::Page => out.line("0"),
         Carried::Value(_) | Carried::Object(_) => {
             out.line("crossing::call(|cx| {");
             out.line("crossing::ready(out)?;");
@@ -936,7 +907,29 @@ fn header(plan: &Plan) -> String {
         out.line(&format!("  TPDF_TYPE_{name} = {},", ty.number));
     }
     out.line("} TpdfTypeNumber;");
-    for ty in types {
+    // cbindgen names a type where a call does.
+    let functions = plan.areas.iter().flat_map(|area| declared(area, plan));
+    let kinds = functions.flat_map(|function| function.parameters);
+    let named: BTreeSet<String> = kinds
+        .filter_map(|(_, kind)| match kind {
+            Kind::Handle(of) | Kind::Changed(of) | Kind::OutPointer(of) => Some(of),
+            _ => None,
+        })
+        .collect();
+    let by_hand = |ty: &Type| ty.is_carried(Side::C);
+    let others = types.iter().filter(|ty| ty.is_record() && !by_hand(ty));
+    let others: Vec<String> = others.map(|ty| c_type(ty)).collect();
+    let others = others.iter().filter(|own| !named.contains(*own));
+    let others: Vec<&String> = others.collect();
+    if !others.is_empty() {
+        out.line("");
+        out.line("/* The types that cross inside others alone. */");
+        for own in others {
+            out.line(&format!("typedef TpdfValue {own};"));
+        }
+    }
+    let types = types.into_iter();
+    for ty in types.filter(|ty| ty.is_record() || !by_hand(ty)) {
         read_type(ty, plan, &mut out);
     }
     out.line("");
@@ -1042,6 +1035,8 @@ fn read_type(ty: &Type, plan: &Plan, out: &mut Out) {
                 name: "value".to_string(),
                 place: 0,
                 is: is.clone(),
+                lasts: false,
+                counts: Vec::new(),
                 doc: Vec::new(),
             };
             read_field(&format!("tpdf_{name}_value"), &own, &field, None, plan, out);
@@ -1102,11 +1097,8 @@ fn read_field(
         Carried::Object(_) => {
             format!("static inline const TpdfValue *{name}(const {own} *of) {{ return {node}; }}")
         }
-        Carried::Page | Carried::Plain(_) => {
-            let (c, read) = match carried(of, plan) {
-                Carried::Plain(kind) => plain(kind, of),
-                _ => ("uint32_t", "tpdf_value_uint"),
-            };
+        Carried::Plain(kind) => {
+            let (c, read) = plain(kind, of);
             if optional {
                 format!(
                     "static inline int {name}(const {own} *of, {c} *out) {{ const TpdfValue *found = {node}; if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = ({c}){read}(found); return 1; }}"
@@ -1172,11 +1164,8 @@ fn maker(field: &Field, plan: &Plan) -> (String, String) {
         ),
         Carried::Value(kind) => (format!("{kind} *{name}"), name),
         Carried::Object(_) => (format!("TpdfValue *{name}"), name),
-        Carried::Page | Carried::Plain(_) => {
-            let c = match carried(of, plan) {
-                Carried::Plain(kind) => plain(kind, of).0,
-                _ => "uint32_t",
-            };
+        Carried::Plain(kind) => {
+            let (c, _) = plain(kind, of);
             let node = match of {
                 Is::Bool => format!("tpdf_value_new_bool({name})"),
                 Is::Int(_) => format!("tpdf_value_new_int({name})"),

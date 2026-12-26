@@ -1,0 +1,64 @@
+# A document, its pages and what it says of itself.
+let doc = open(@testdata/form-fields.pdf)
+tour doc
+each page in doc.pages() {
+    show page
+    tour page
+}
+with first = doc.page(0) {
+    show first.index()
+}
+show doc.page(99)
+
+# One that wants a password, before it has it and after.
+let locked = open(@testdata/encrypted-aes256.pdf)
+show locked.auth_level()
+fails locked.readable()
+show unlock(locked, "not this one")
+tour locked
+
+# What the owner of a file allows.
+let held = open(@testdata/permissions-noprint.pdf)
+let may = held.permissions()
+show may
+show may.print()
+show may.print_high_res()
+show may.copy()
+show Permissions::from_raw(-4).print()
+every Permissions
+
+# What a document says of itself.
+every Metadata Date Trapped MetadataSync PageBoundary
+let dated = Metadata { creation_date: "D:20240229134500+05'30'", modification_date: "D:2024", trapped: Trapped::True, .. }
+show dated.created()
+show dated.modified()
+with created = dated.created() {
+    show created.unix_seconds()
+}
+show PageBoundary::from_key(b"TrimBox")
+
+# An outline's items, nested as they are and in reading order.
+every OutlineItem OutlineStyle Destination Target DestKind
+
+# What a document does wrong.
+every Defect DefectKind Tier LadderLevel
+let defects = every(Defect)
+show kind_counts(defects)
+show tier_counts(defects)
+
+# An editor's pages and its document information.
+let editor = edit(doc)
+show editor.page_box(0)
+show editor.page_box(99)
+show editor.page_rotation(0)
+do editor.set_info(b"Title", "A title of ours")
+let again = open(saved(editor))
+show again.auth_level()
+show editor.validate("name", "Ada", ScriptPolicy::from_bits(0))
+fails editor.validate("no such field", "", ScriptPolicy::from_bits(63))
+tour editor
+every ScriptPolicy EventVerdict Trigger
+
+# Every error those calls and their neighbours have.
+every AttachError AuthError AuthLevel CalcError DocumentError FillError
+every FillRejection PageLabelError ScriptError TreeWriteError

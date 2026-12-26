@@ -77,6 +77,7 @@ mod crossing;
 mod docops;
 mod forms;
 mod graphics;
+mod objects;
 mod projected;
 #[cfg(test)]
 mod raw_enum_tests;
@@ -101,8 +102,8 @@ use tinker_pdf::{
     AuthLevel, Bitmap, CalcError, Chain, CmsState, Coverage, DestKind, Document, DocumentBuilder,
     DocumentDigest, DocumentEditor, EditCheckpoint, Encryption, EventVerdict, FillError, ImageData,
     Keystroke, OutlineEntry, PageBuilder, PixelFormat, Recalculation, RenderOptions, ScriptPolicy,
-    Signature, SignatureCheck, SimpleFontProvider, SkippedWidget, Target, Trigger, TrustAnchors,
-    Verdict, Weakness, WidgetDefect, WriteMode, WriteOptions,
+    Signature, SignatureCheck, SimpleFontProvider, SkippedWidget, Target, TrustAnchors, Verdict,
+    Weakness, WidgetDefect, WriteMode, WriteOptions,
 };
 use tinker_pdf_sysfonts::SystemFontProvider;
 
@@ -225,6 +226,35 @@ pub enum TpdfStatus {
     /// [`tpdf_last_error_message`]. Distinct from `NotAPdf` because an FDF is
     /// not a PDF and was never claimed to be one.
     FormDataRefused = 17,
+
+    // ---- the facade's errors, a status an arm, appended at 18 ---------------
+    // <projected statuses>
+    /// `CalcError::Script`: A script would not run. Names the field whose action it was
+    /// (12.7.3.2's fully qualified name) and what went wrong.
+    CalcErrorScript = 18,
+    /// `CalcError::Rejected`: The computed values were refused by the fill layer, which named the
+    /// first field to refuse and why.
+    CalcErrorRejected = 19,
+    /// `CalcError::TooManyFields`: More fields carry a calculate action than
+    /// `limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the
+    /// same reason a failing script refuses the pass.
+    CalcErrorTooManyFields = 20,
+    /// `CalcError::NoSuchField`: `formatted_value` was asked about a field the form does not have.
+    CalcErrorNoSuchField = 21,
+    /// `CalcError::Invalid`: A field's own `/AA /V` validate action refused the value the pass
+    /// computed for it (12.6.4.16 table 196).
+    CalcErrorInvalid = 22,
+    /// `CalcError::DocumentScript`: A document-level script (7.7.4) would not read as a name table of
+    /// function definitions. Names the tree key it came under and why.
+    CalcErrorDocumentScript = 23,
+    /// `CalcError::Refused`: The `ScriptPolicy` this pass ran under does not allow that trigger
+    /// class, and there was a script of that class to run.
+    CalcErrorRefused = 24,
+    /// `DocumentError::PasswordRequired`: The document is encrypted and no password has been accepted yet.
+    DocumentErrorPasswordRequired = 25,
+    /// `DocumentError::UnsupportedEncryption`: The document is encrypted with a handler this build does not implement.
+    DocumentErrorUnsupportedEncryption = 26,
+    // </projected statuses>
 }
 
 /// A document's bytes, as ranges the host answers (7.5.6, Annex F).
@@ -604,6 +634,7 @@ thread_local! {
 }
 
 fn set_error(message: &str) {
+    crossing::forget_error();
     let text = CString::new(message).unwrap_or_default();
     LAST_ERROR.with(|slot| *slot.borrow_mut() = Some(text));
 }
@@ -3680,20 +3711,7 @@ pub const TPDF_SCRIPT_DEFAULT: u32 = TPDF_SCRIPT_CALCULATE | TPDF_SCRIPT_FORMAT;
 /// compiled against a later header that sets a bit this build has never heard
 /// of gets this build's answer, which is the one it can give.
 fn policy_of(bits: u32) -> ScriptPolicy {
-    let mut policy = ScriptPolicy::nothing();
-    for (bit, trigger) in [
-        (TPDF_SCRIPT_CALCULATE, Trigger::Calculate),
-        (TPDF_SCRIPT_FORMAT, Trigger::Format),
-        (TPDF_SCRIPT_KEYSTROKE, Trigger::Keystroke),
-        (TPDF_SCRIPT_VALIDATE, Trigger::Validate),
-        (TPDF_SCRIPT_DOCUMENT, Trigger::Document),
-        (TPDF_SCRIPT_CATALOG, Trigger::Catalog),
-    ] {
-        if bits & bit != 0 {
-            policy = policy.allow(trigger);
-        }
-    }
-    policy
+    ScriptPolicy::from_bits(bits)
 }
 
 /// A `CalcError`, as far as a status code can carry one.
@@ -4861,6 +4879,7 @@ endobj
     use super::*;
     use crate::written_support::{authored, rewritten, Key, Locked};
     use std::path::PathBuf;
+    use tinker_pdf::Trigger;
 
     fn fixture(name: &str) -> Vec<u8> {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))

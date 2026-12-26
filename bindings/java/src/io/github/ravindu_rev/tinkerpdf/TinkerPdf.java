@@ -33,7 +33,29 @@ public final class TinkerPdf {
     public enum Status {
         OK, BAD_ARGUMENT, NOT_A_PDF, NEEDS_PASSWORD, WRONG_PASSWORD, NO_SUCH_PAGE, NOT_ENCRYPTED,
         UNSUPPORTED_HANDLER, NO_SUCH_SIGNATURE, NO_SUCH_FIELD, VALUE_REFUSED, FIELD_UNREADABLE, SPENT_HANDLE,
-        EDIT_REFUSED, SOURCE_MISS, SCRIPT_REFUSED, STREAM_UNREADABLE, FORM_DATA_REFUSED
+        EDIT_REFUSED, SOURCE_MISS, SCRIPT_REFUSED, STREAM_UNREADABLE, FORM_DATA_REFUSED,
+
+        // The facade's errors, a status an arm.
+        // <projected statuses>
+        /** <code>CalcError::Script</code>: A script would not run. Names the field whose action it was (12.7.3.2's fully qualified name) and what went wrong. */
+        CALC_ERROR_SCRIPT,
+        /** <code>CalcError::Rejected</code>: The computed values were refused by the fill layer, which named the first field to refuse and why. */
+        CALC_ERROR_REJECTED,
+        /** <code>CalcError::TooManyFields</code>: More fields carry a calculate action than <code>limits::MAX_CALC_FIELDS</code>. Refused rather than truncated, for the same reason a failing script refuses the pass. */
+        CALC_ERROR_TOO_MANY_FIELDS,
+        /** <code>CalcError::NoSuchField</code>: <code>formatted_value</code> was asked about a field the form does not have. */
+        CALC_ERROR_NO_SUCH_FIELD,
+        /** <code>CalcError::Invalid</code>: A field's own <code>/AA /V</code> validate action refused the value the pass computed for it (12.6.4.16 table 196). */
+        CALC_ERROR_INVALID,
+        /** <code>CalcError::DocumentScript</code>: A document-level script (7.7.4) would not read as a name table of function definitions. Names the tree key it came under and why. */
+        CALC_ERROR_DOCUMENT_SCRIPT,
+        /** <code>CalcError::Refused</code>: The <code>ScriptPolicy</code> this pass ran under does not allow that trigger class, and there was a script of that class to run. */
+        CALC_ERROR_REFUSED,
+        /** <code>DocumentError::PasswordRequired</code>: The document is encrypted and no password has been accepted yet. */
+        DOCUMENT_ERROR_PASSWORD_REQUIRED,
+        /** <code>DocumentError::UnsupportedEncryption</code>: The document is encrypted with a handler this build does not implement. */
+        DOCUMENT_ERROR_UNSUPPORTED_ENCRYPTION,
+        // </projected statuses>
     }
 
     /** {@code TpdfAuthLevel}. */

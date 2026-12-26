@@ -1,10 +1,12 @@
 //! The C ABI's leg: a C program over the two headers, which a C compiler has
 //! the readers of `tinker_pdf_values.h` from too.
 
-use super::{function, quoted, real, speak, Speaks};
-use crate::projection::emit::c::{function as c_function, read_of, Read};
+use std::collections::BTreeMap;
+
+use super::{function, object, quoted, real, speak, Speaks};
+use crate::projection::emit::c::{c_type, function as c_function, prefix, read_of, receiver, Read};
 use crate::projection::emit::{Out, GENERATED};
-use crate::projection::plan::{snake, Is, Plan, Shape, Type};
+use crate::projection::plan::{snake, Is, Plan, Shape, Taken, Type};
 use crate::projection::script::{Expr, Script, What};
 
 pub const FILE: &str = "crates/tinker-pdf-ffi/parity/projected.c";
@@ -15,6 +17,9 @@ struct C<'a> {
     depth: usize,
     /// How many names were made so far for what a call answers.
     made: usize,
+    /// What the scripts need of each live object's type beside its calls, by
+    /// its name: a function of the program's own.
+    helpers: BTreeMap<String, String>,
 }
 
 pub fn write(plan: &Plan, scripts: &[Script<'_>]) -> String {
@@ -23,11 +28,22 @@ pub fn write(plan: &Plan, scripts: &[Script<'_>]) -> String {
         out: Out::new(&format!("/* {GENERATED} */")),
         depth: 0,
         made: 0,
+        helpers: BTreeMap::new(),
     };
-    own.out.line("");
-    own.out.line("#include \"harness.h\"");
     for script in scripts {
         speak(&mut own, script);
+    }
+    let scripts_out = std::mem::replace(&mut own.out, Out::new(&format!("/* {GENERATED} */")));
+    own.out.line("");
+    own.out.line("#include \"harness.h\"");
+    for helper in own.helpers.values() {
+        own.out.line("");
+        own.out.line(helper);
+    }
+    let text = scripts_out.end();
+    // Its first line is the one the file begins with.
+    for line in text.lines().skip(1) {
+        own.out.line(line);
     }
     own.out.line("");
     own.out.line("const Script SCRIPTS[] = {");
@@ -43,8 +59,24 @@ pub fn write(plan: &Plan, scripts: &[Script<'_>]) -> String {
     own.out.end()
 }
 
-/// The C type of an expression.
+/// The live object a kind is or may be.
+fn live<'a>(is: &Is, plan: &'a Plan) -> Option<&'a Type> {
+    let inner = match is {
+        Is::Option(inner) => inner,
+        is => is,
+    };
+    match inner {
+        Is::Type(path) => Some(plan.of(path)).filter(|ty| ty.is_object()),
+        _ => None,
+    }
+}
+
+/// The C type of an expression. A live object is its handle, null for one that
+/// is not there.
 fn of(is: &Is, plan: &Plan) -> String {
+    if let Some(ty) = live(is, plan) {
+        return format!("{} *", c_type(ty));
+    }
     match read_of(is, plan) {
         Read::Number { c, .. } => c.to_string(),
         Read::Text => "Text".to_string(),
@@ -64,8 +96,45 @@ impl C<'_> {
         format!("m{}", self.made)
     }
 
+    /// The function that frees a handle of the type to the end of the program.
+    fn frees(&mut self, ty: &Type) -> String {
+        let (own, of) = (prefix(ty), c_type(ty));
+        let name = format!("free_{own}");
+        let text = format!("static void {name}(void *of) {{ tpdf_{own}_free(({of} *)of); }}");
+        self.helpers.insert(name.clone(), text);
+        name
+    }
+
+    /// The function that takes a handle of the type out of a node, null where
+    /// it is nothing.
+    fn takes(&mut self, ty: &Type) -> String {
+        let (own, of) = (prefix(ty), c_type(ty));
+        let free = self.frees(ty);
+        let name = format!("take_{own}");
+        let text = format!(
+            "static {of} *{name}(const TpdfValue *value) {{\n  {of} *own = NULL;\n  if (is_there(value)) {{\n    check(tpdf_{own}_take(value, 0, &own));\n    later(own, {free});\n  }}\n  return own;\n}}"
+        );
+        self.helpers.insert(name.clone(), text);
+        name
+    }
+
+    /// The function that makes a value of a handle of the type.
+    fn gives(&mut self, ty: &Type) -> String {
+        let (own, of) = (prefix(ty), c_type(ty));
+        let name = format!("value_{own}");
+        let text = format!(
+            "static TpdfValue *{name}({of} *of) {{\n  TpdfValue *own = NULL;\n  if (of != NULL) {{\n    check(tpdf_{own}_value(of, &own));\n  }}\n  return own;\n}}"
+        );
+        self.helpers.insert(name.clone(), text);
+        name
+    }
+
     /// What reads the node `node` as what it is.
-    fn read(&self, is: &Is, node: &str) -> String {
+    fn read(&mut self, is: &Is, node: &str) -> String {
+        if let Some(ty) = live(is, self.plan) {
+            let take = self.takes(ty);
+            return format!("{take}({node})");
+        }
         match read_of(is, self.plan) {
             Read::Number { c, read, .. } => format!("({c}){read}({node})"),
             Read::Text => format!("text_of({node})"),
@@ -76,6 +145,11 @@ impl C<'_> {
 
     /// The expression as a node of its own, which what it is handed to takes.
     fn own(&mut self, expr: &Expr<'_>) -> String {
+        if let Some(ty) = live(&expr.is, self.plan) {
+            let own = self.expr(expr);
+            let give = self.gives(ty);
+            return format!("{give}({own})");
+        }
         match &expr.what {
             What::None => "NULL".to_string(),
             What::Some(of) => self.own(of),
@@ -99,10 +173,7 @@ impl C<'_> {
                     .collect();
                 let name = self.name();
                 self.line(&format!("TpdfValue *{name} = NULL;"));
-                self.line(&format!(
-                    "check(tpdf_{}_default(&{name}));",
-                    snake(&ty.name)
-                ));
+                self.line(&format!("check(tpdf_{}_default(&{name}));", prefix(ty)));
                 for (place, one) in set {
                     self.line(&format!("tpdf_value_set({name}, {place}, {one});"));
                 }
@@ -148,6 +219,17 @@ impl C<'_> {
 
     /// The expression as its C type has it, what it needs written before it.
     fn expr(&mut self, expr: &Expr<'_>) -> String {
+        if live(&expr.is, self.plan).is_some() {
+            match &expr.what {
+                What::None => return "NULL".to_string(),
+                What::Some(of) | What::Held(of) => return self.expr(of),
+                What::Field(of, field) => {
+                    let own = self.expr(of);
+                    return self.read(&expr.is, &format!("tpdf_value_at({own}, {})", field.place));
+                }
+                _ => {}
+            }
+        }
         match &expr.what {
             What::Var(name) => word(name),
             What::Bool(one) => i32::from(*one).to_string(),
@@ -182,7 +264,7 @@ impl C<'_> {
                     _ => return String::new(),
                 };
                 let own = self.expr(of);
-                let reader = format!("tpdf_{}_{}", snake(&ty.name), field.name);
+                let reader = format!("tpdf_{}_{}", prefix(ty), field.name);
                 match read_of(&field.is, self.plan) {
                     Read::Number { .. } => format!("{reader}({own})"),
                     Read::Text | Read::Bytes => {
@@ -228,9 +310,24 @@ impl C<'_> {
                     }
                 }
             }
+            What::Given(name, args) => {
+                let args: Vec<String> = args.iter().map(|one| self.expr(one)).collect();
+                format!("given_{name}({})", args.join(", "))
+            }
+            What::Call(..) => self.call(expr, "check"),
+        }
+    }
+
+    /// A call, whose status goes to the harness's `judge`, and what stands for
+    /// its answer.
+    fn call(&mut self, expr: &Expr<'_>, judge: &str) -> String {
+        match &expr.what {
             What::Call(call, on, args) => {
                 let mut handed = Vec::new();
-                for one in on.iter().map(|on| &**on).chain(args) {
+                let taken = receiver(call, self.plan).map(|(_, _, how)| how);
+                let on = on.iter().map(|on| (&**on, taken.unwrap_or(Taken::Made)));
+                let args = args.iter().zip(call.args.iter().map(|arg| arg.taken));
+                for (one, _) in on.chain(args) {
                     handed.extend(self.hand(one));
                 }
                 let name = self.name();
@@ -239,6 +336,15 @@ impl C<'_> {
                     is => (is, false),
                 };
                 let mut after = name.clone();
+                if let Some(ty) = live(inner, self.plan) {
+                    self.line(&format!("{} *{name} = NULL;", c_type(ty)));
+                    handed.push(format!("&{name}"));
+                    let own = c_function(call, self.plan);
+                    self.line(&format!("{judge}({own}({}));", handed.join(", ")));
+                    let free = self.frees(ty);
+                    self.line(&format!("later({name}, {free});"));
+                    return name;
+                }
                 match read_of(inner, self.plan) {
                     _ if *inner == Is::Nothing => after = "NULL".to_string(),
                     Read::Number { c, new, .. } if optional => {
@@ -283,9 +389,10 @@ impl C<'_> {
                     }
                 }
                 let own = c_function(call, self.plan);
-                self.line(&format!("check({own}({}));", handed.join(", ")));
+                self.line(&format!("{judge}({own}({}));", handed.join(", ")));
                 after
             }
+            _ => String::new(),
         }
     }
 
@@ -296,6 +403,9 @@ impl C<'_> {
             Is::Option(of) => (&**of, true),
             is => (is, false),
         };
+        if live(inner, self.plan).is_some() {
+            return vec![self.expr(expr)];
+        }
         if !optional {
             let own = self.expr(expr);
             return match read_of(inner, self.plan) {
@@ -342,7 +452,7 @@ fn arm(ty: &Type, at: usize) -> String {
     };
     format!(
         "TPDF_{}_{}",
-        snake(&ty.name).to_uppercase(),
+        prefix(ty).to_uppercase(),
         snake(&arms[at].name).to_uppercase()
     )
 }
@@ -391,6 +501,22 @@ impl Speaks for C<'_> {
     }
 
     fn show(&mut self, expr: &Expr<'_>) {
+        if let Some(number) = object(expr, self.plan) {
+            self.run(expr);
+            self.line(&format!("show_object({number});"));
+            return;
+        }
+        if expr.is == Is::Nothing {
+            self.run(expr);
+            self.line("show_object(0);");
+            return;
+        }
+        // One that may be left out is null where it is.
+        if let Some(number) = live(&expr.is, self.plan).map(|ty| ty.number) {
+            let own = self.expr(expr);
+            self.line(&format!("show_object({own} == NULL ? 0 : {number});"));
+            return;
+        }
         let line = match read_of(&expr.is, self.plan) {
             Read::Value => format!("show({});", self.expr(expr)),
             _ => format!("show(keep({}));", self.own(expr)),
@@ -401,6 +527,32 @@ impl Speaks for C<'_> {
     fn run(&mut self, expr: &Expr<'_>) {
         let own = self.expr(expr);
         self.line(&format!("(void){own};"));
+    }
+
+    fn fails(&mut self, expr: &Expr<'_>, _: &Is) {
+        let own = self.call(expr, "refused");
+        self.line(&format!("(void){own};"));
+    }
+
+    fn tries(&mut self, expr: &Expr<'_>, _: &Is) {
+        self.made += 1;
+        let went = format!("went{}", self.made);
+        let own = self.call(expr, &format!("int {went} = went"));
+        self.line(&format!("if ({went}) {{"));
+        self.depth += 1;
+        if expr.is == Is::Nothing {
+            self.line("show_object(0);");
+        } else {
+            let made = format!("made{}", self.made);
+            let kind = of(&expr.is, self.plan);
+            let space = if kind.ends_with('*') { "" } else { " " };
+            self.line(&format!("{kind}{space}{} = {own};", word(&made)));
+            self.show(&Expr {
+                is: expr.is.clone(),
+                what: What::Var(made),
+            });
+        }
+        self.close();
     }
 
     fn each(&mut self, name: &str, expr: &Expr<'_>) {
@@ -425,6 +577,15 @@ impl Speaks for C<'_> {
     fn with(&mut self, name: &str, expr: &Expr<'_>) {
         let optional = self.expr(expr);
         let own = self.name();
+        if live(&expr.is, self.plan).is_some() {
+            let kind = of(&expr.is, self.plan);
+            self.line(&format!("{kind}{own} = {optional};"));
+            self.line(&format!("if ({own} != NULL) {{"));
+            self.depth += 1;
+            self.line(&format!("{kind}{} = {own};", word(name)));
+            self.line(&format!("(void){};", word(name)));
+            return;
+        }
         self.line(&format!("const TpdfValue *{own} = {optional};"));
         self.line(&format!("if (is_there({own})) {{"));
         self.depth += 1;

@@ -596,6 +596,10 @@ pub use tinker_pdf_cos::form::flags as field_flags;
 /// Why [`write::append`]'s reopen read the whole document again rather than
 /// its update alone ([`Appended::full_open`]).
 pub use tinker_pdf_cos::FullOpen;
+/// What a [`Name`] is a number of, which a projection of the facade spells
+/// names by.
+#[doc(hidden)]
+pub use tinker_pdf_cos::NameTable;
 /// Writing: creation, editing and saving.
 ///
 /// Without these on the facade a caller depending only on this crate could
@@ -953,7 +957,7 @@ pub use tinker_pdf_cos::{
 };
 /// What [`DocumentEditor::add_to_unicode`] did, and why it did nothing.
 pub use tinker_pdf_cos::{ToUnicodeAdded, ToUnicodeError};
-pub use tinker_pdf_crypto::Permissions;
+pub use tinker_pdf_crypto::{HandlerNote, Permissions};
 /// 7.4.6 Table 11's `/CCITTFaxDecode` parameters, which
 /// [`ImageFilter::CcittFax`] carries and this facade would otherwise leave
 /// unnameable. It comes from the filters crate because there is one definition
@@ -995,6 +999,7 @@ pub use tinker_pdf_filters::{
 /// assert!(!builder.add_embedded_font_at(b"F0", b"Face-Bold", b"not a font", &bold));
 /// assert!(!builder.add_cid_font_at(b"F1", b"Face", b"not a font", &FontInstance::Named(0)));
 /// ```
+pub use tinker_pdf_font::cmap::{Section as CMapSection, Warning as CMapWarning};
 pub use tinker_pdf_font::variation::{Instance as FontInstance, UserCoordinate as FontCoordinate};
 pub use tinker_pdf_raster::canvas::{Color, PixelFormat, Spots, TooManySpots, MAX_SPOT_PLATES};
 pub use tinker_pdf_raster::HardEdge;
@@ -4893,6 +4898,13 @@ pub struct Page {
 }
 
 impl Page {
+    /// The table a [`Name`] of the page's document is a number of, which a
+    /// projection of the facade spells names by.
+    #[doc(hidden)]
+    pub fn name_table(&self) -> Arc<NameTable> {
+        self.doc.name_table()
+    }
+
     /// What is read of the page's document from here on, where what is made of
     /// it may be kept past the call that reads it ([`cache::may_keep`]).
     fn read_from_now(&self) -> Option<ReadSince> {

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use super::super::plan::{camel, pascal, Arm, Call, Constant, Field, Is, Plan, Shape, Type};
+use super::super::plan::{camel, pascal, Arm, Call, Constant, Field, Is, Plan, Shape, Side, Type};
 use super::super::read::Receiver;
 use super::{c, said, Out, GENERATED};
 
@@ -82,11 +82,222 @@ pub fn files(plan: &Plan) -> BTreeMap<String, String> {
         out.line("#include \"tinker_pdf.h\"");
         out.line("*/");
         out.line("import \"C\"");
-        let mut text = out.end();
-        text.push_str(&body.end());
-        files.insert(format!("{DIR}/projected_{}.go", area.name), text);
+        let body = body.end();
+        if body.contains("runtime.") {
+            out.line("");
+            out.line("import \"runtime\"");
+        }
+        let text = format!("{}{body}", out.end());
+        files.insert(format!("{DIR}/projected_{}.go", area.name), laid_out(&text));
     }
+    files.insert(format!("{DIR}/projected_errors.go"), errors(plan));
     files
+}
+
+/// The most letters a function on one line has to gofmt, and the most
+/// statements.
+const LINE: usize = 100;
+const STATEMENTS: usize = 5;
+
+/// `text` as gofmt lays it out where it is not a declaration, whose lines are
+/// written so: a function literal that is too long for one line has one for
+/// each of its statements, and so has an `if`.
+pub fn laid_out(text: &str) -> String {
+    let mut out = String::new();
+    for line in text.lines() {
+        let own = line.trim_start_matches('\t');
+        let depth = line.len() - own.len();
+        if own.starts_with("//") {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        }
+        for (deeper, line) in broken(own) {
+            for _ in 0..depth + deeper {
+                out.push('\t');
+            }
+            out.push_str(&line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// How long the token at the front of `text` is, as far as a layout asks: a
+/// whole text in quotes, or one letter.
+fn token(text: &str) -> usize {
+    let first = text.chars().next().unwrap_or(' ');
+    if !matches!(first, '"' | '\'') {
+        return first.len_utf8();
+    }
+    let mut escaped = false;
+    for (at, letter) in text.char_indices().skip(1) {
+        if letter == first && !escaped {
+            return at + 1;
+        }
+        escaped = letter == '\\' && !escaped;
+    }
+    text.len()
+}
+
+/// Where the bracket at the front of `text` closes.
+fn closed(text: &str) -> Option<usize> {
+    let mut open = 0usize;
+    let mut at = 0;
+    while at < text.len() {
+        let rest = &text[at..];
+        if rest.starts_with(['(', '[', '{']) {
+            open += 1;
+        } else if rest.starts_with([')', ']', '}']) {
+            open = open.saturating_sub(1);
+            if open == 0 {
+                return Some(at);
+            }
+        }
+        at += token(rest);
+    }
+    None
+}
+
+/// The pieces of `text` between each `by` that no bracket and no text holds.
+fn parted<'a>(text: &'a str, by: &str) -> Vec<&'a str> {
+    let mut all = Vec::new();
+    let (mut from, mut at) = (0, 0);
+    while at < text.len() {
+        let rest = &text[at..];
+        if rest.starts_with(by) {
+            all.push(&text[from..at]);
+            at += by.len();
+            from = at;
+        } else if rest.starts_with(['(', '[', '{']) {
+            at += closed(rest).map_or(rest.len(), |close| close + 1);
+        } else {
+            at += token(rest);
+        }
+    }
+    all.push(&text[from..]);
+    all
+}
+
+/// The first function in `text` that has its body there: where it begins,
+/// where its body does, and where that ends.
+fn function_in(text: &str) -> Option<(usize, usize, usize)> {
+    for (at, _) in text.match_indices("func") {
+        let is_word = |letter: char| letter.is_alphanumeric() || letter == '_';
+        let after = &text[at + 4..];
+        if text[..at].ends_with(is_word) || !after.starts_with(['(', ' ']) {
+            continue;
+        }
+        // Its parameters and its results, up to a brace that is no type's.
+        let mut end = at + 4;
+        while let Some(letter) = text[end..].chars().next() {
+            let rest = &text[end..];
+            match letter {
+                '{' if !text[..end].ends_with("struct") && !text[..end].ends_with("interface") => {
+                    if let Some(close) = closed(rest) {
+                        return Some((at, end, end + close));
+                    }
+                    break;
+                }
+                '(' | '[' | '{' => match closed(rest) {
+                    Some(close) => end += close + 1,
+                    None => break,
+                },
+                ',' | ')' | ']' | ';' | '}' => break,
+                other => end += other.len_utf8(),
+            }
+        }
+    }
+    None
+}
+
+/// The lines of one line, each with how much deeper it stands.
+fn broken(line: &str) -> Vec<(usize, String)> {
+    if let Some(all) = branches(line) {
+        return all;
+    }
+    let mut out = vec![(0, String::new())];
+    let mut rest = line;
+    let push = |out: &mut Vec<(usize, String)>, text: &str| {
+        if let Some((_, last)) = out.last_mut() {
+            last.push_str(text);
+        }
+    };
+    while let Some((from, open, close)) = function_in(rest) {
+        let body = rest[open + 1..close].trim();
+        let statements = parted(body, "; ");
+        let head = rest[from..open].trim_end().chars().count();
+        let is_if = statements.iter().any(|one| branches(one).is_some());
+        let size = head + body.chars().count();
+        if size <= LINE && statements.len() <= STATEMENTS && !is_if {
+            push(&mut out, &rest[..=close]);
+        } else {
+            push(&mut out, &rest[..=open]);
+            for one in statements.iter().filter(|one| !one.is_empty()) {
+                let inside = broken(one).into_iter();
+                out.extend(inside.map(|(deeper, line)| (deeper + 1, line)));
+            }
+            out.push((0, "}".to_string()));
+        }
+        rest = &rest[close + 1..];
+    }
+    push(&mut out, rest);
+    out
+}
+
+/// The lines of an `if` that is whole on one line.
+fn branches(line: &str) -> Option<Vec<(usize, String)>> {
+    let mut out = Vec::new();
+    let mut rest = line.strip_prefix("if ")?;
+    let mut head = "if ".to_string();
+    loop {
+        let open = parted(rest, " {").first()?.len() + 1;
+        let close = open + closed(rest.get(open..)?)?;
+        head.push_str(&rest[..=open]);
+        out.push((0, head));
+        for one in parted(rest[open + 1..close].trim(), "; ") {
+            out.extend(broken(one).into_iter().map(|(at, line)| (at + 1, line)));
+        }
+        rest = &rest[close + 1..];
+        if rest.is_empty() {
+            out.push((0, "}".to_string()));
+            return Some(out);
+        }
+        if !rest.starts_with(" else") {
+            return None;
+        }
+        head = "}".to_string();
+    }
+}
+
+/// `projected_errors.go`: the facade's errors by their types' numbers, for the
+/// [`Error`] that carries one.
+fn errors(plan: &Plan) -> String {
+    let mut out = Out::new(&format!("// {GENERATED}"));
+    out.line("");
+    out.line("package tinkerpdf");
+    out.line("");
+    out.line("// readError is the error a value is, or nil for one this package does not");
+    out.line("// know.");
+    out.line("func readError(r *blockReader) any {");
+    let all = plan.errors();
+    if !all.is_empty() {
+        out.line("\tswitch r.typeOf() {");
+        for ty in all {
+            out.line(&format!("\tcase {}:", ty.number));
+            let read = read(&Is::Type(ty.path.clone()), plan);
+            out.line(&format!("\t\treturn {read}"));
+        }
+        out.line("\t}");
+    }
+    out.line("\treturn nil");
+    out.line("}");
+    out.end()
+}
+
+/// The type a facade type is here.
+pub fn type_name(ty: &Type) -> String {
+    ty.on(Side::Go)
 }
 
 fn word(name: &str) -> String {
@@ -130,7 +341,6 @@ pub fn of(is: &Is, plan: &Plan) -> String {
         Is::Bool => "bool".to_string(),
         Is::Int(bits) => format!("int{bits}"),
         Is::Uint(bits) => format!("uint{bits}"),
-        Is::Page => "uint32".to_string(),
         Is::Size => "uint64".to_string(),
         Is::Real => "float64".to_string(),
         Is::Char => "rune".to_string(),
@@ -149,7 +359,11 @@ pub fn of(is: &Is, plan: &Plan) -> String {
         Is::Result(right, wrong) => {
             format!("Result[{}, {}]", of(right, plan), of(wrong, plan))
         }
-        Is::Type(path) => plan.of(path).name.clone(),
+        Is::Type(path) => {
+            let ty = plan.of(path);
+            let pointer = if ty.is_object() { "*" } else { "" };
+            format!("{pointer}{}", type_name(ty))
+        }
     }
 }
 
@@ -159,7 +373,7 @@ fn read(is: &Is, plan: &Plan) -> String {
         Is::Nothing => "struct{}{}".to_string(),
         Is::Bool => "r.bool()".to_string(),
         Is::Int(_) => format!("readInt[{}](r)", of(is, plan)),
-        Is::Uint(_) | Is::Size | Is::Page => format!("readUint[{}](r)", of(is, plan)),
+        Is::Uint(_) | Is::Size => format!("readUint[{}](r)", of(is, plan)),
         Is::Real => "r.real()".to_string(),
         Is::Char => "readRune(r)".to_string(),
         Is::Text => "r.text()".to_string(),
@@ -180,8 +394,8 @@ fn read(is: &Is, plan: &Plan) -> String {
         Is::Type(path) => {
             let ty = plan.of(path);
             match ty.shape {
-                Shape::Plain(_) => format!("readArm[{}](r, {})", ty.name, ty.number),
-                _ => format!("read{}(r)", ty.name),
+                Shape::Plain(_) => format!("readArm[{}](r, {})", type_name(ty), ty.number),
+                _ => format!("read{}(r)", type_name(ty)),
             }
         }
     }
@@ -198,7 +412,7 @@ fn reads(is: &Is, plan: &Plan) -> String {
         Is::Text => "(*blockReader).text".to_string(),
         Is::Bytes => "(*blockReader).data".to_string(),
         Is::Type(path) if !matches!(plan.of(path).shape, Shape::Plain(_)) => {
-            format!("read{}", plan.of(path).name)
+            format!("read{}", type_name(plan.of(path)))
         }
         Is::Tuple(all) => {
             let kind = of(is, plan);
@@ -227,12 +441,12 @@ fn write(is: &Is, one: &str, plan: &Plan) -> Vec<String> {
         Is::Int(64) => only(format!("w.int({one})")),
         Is::Int(_) => only(format!("w.int(int64({one}))")),
         Is::Uint(64) | Is::Size => only(format!("w.uint({one})")),
-        Is::Uint(_) | Is::Char | Is::Page => only(format!("w.uint(uint64({one}))")),
+        Is::Uint(_) | Is::Char => only(format!("w.uint(uint64({one}))")),
         Is::Real => only(format!("w.real({one})")),
         Is::Text => only(format!("w.text({one})")),
         Is::Bytes => only(format!("w.data({one})")),
         Is::Option(inner) if nilable(inner, plan) => match &**inner {
-            Is::Type(_) => write(inner, one, plan),
+            Is::Type(path) if !plan.of(path).is_object() => write(inner, one, plan),
             _ => {
                 let write = write(inner, one, plan).join("; ");
                 only(format!(
@@ -280,8 +494,80 @@ fn writes(is: &Is, plan: &Plan) -> String {
     )
 }
 
+/// A live object: the type that holds it, unless that is written by hand, and
+/// what the generated calls take it by and make it with.
+fn object(ty: &Type, plan: &Plan, out: &mut Out) {
+    let own = &type_name(ty);
+    let (native, of) = (c::prefix(ty), c::c_type(ty));
+    let is_own = !ty.is_carried(Side::Go);
+    if is_own {
+        out.line("");
+        comment("", own, &ty.doc, &format!("the facade's {}.", ty.path), out);
+        out.line("//");
+        out.line("// It is the engine's own, released by Close, or by the garbage collector");
+        out.line("// where nobody did.");
+        out.line(&format!("type {own} struct {{"));
+        out.line(&format!("\tptr *C.{of}"));
+        out.line("}");
+        out.line("");
+        out.line("// Close releases it. A second call does nothing.");
+        out.line(&format!("func (v *{own}) Close() {{"));
+        out.line("\tif v != nil && v.ptr != nil {");
+        out.line(&format!("\t\tC.tpdf_{native}_free(v.ptr)"));
+        out.line("\t\tv.ptr = nil");
+        out.line("\t\truntime.SetFinalizer(v, nil)");
+        out.line("\t}");
+        out.line("}");
+    }
+    out.line("");
+    out.line(&format!("func own{own}(ptr *C.{of}) *{own} {{"));
+    out.line("\tif ptr == nil {");
+    out.line("\t\treturn nil");
+    out.line("\t}");
+    if is_own {
+        out.line(&format!("\tv := &{own}{{ptr: ptr}}"));
+        out.line(&format!("\truntime.SetFinalizer(v, (*{own}).Close)"));
+        out.line("\treturn v");
+    } else {
+        out.line(&format!("\treturn &{own}{{ptr: ptr}}"));
+    }
+    out.line("}");
+    out.line("");
+    out.line("// lent is the engine's own, nil for none, which a call refuses by its name.");
+    out.line(&format!("func (v *{own}) lent() *C.{of} {{"));
+    out.line("\tif v == nil {");
+    out.line("\t\treturn nil");
+    out.line("\t}");
+    out.line("\treturn v.ptr");
+    out.line("}");
+    if plan.held.contains(&ty.path) {
+        out.line("");
+        out.line(&format!("func read{own}(r *blockReader) *{own} {{"));
+        out.line(&format!("\tvar out *C.{of}"));
+        out.line(&format!(
+            "\tr.object(func(value *C.TpdfValue, place C.uint32_t) C.enum_TpdfStatus {{ return C.tpdf_{native}_take(value, place, &out) }})"
+        ));
+        out.line(&format!("\treturn own{own}(out)"));
+        out.line("}");
+        out.line("");
+        out.line(&format!("func (v *{own}) write(w *blockWriter) {{"));
+        out.line("\tdefer runtime.KeepAlive(v)");
+        out.line(&format!(
+            "\tw.object(func(out **C.TpdfValue) C.enum_TpdfStatus {{ return C.tpdf_{native}_value(v.lent(), out) }})"
+        ));
+        out.line("}");
+    }
+}
+
 fn declare(ty: &Type, plan: &Plan, out: &mut Out) {
-    let own = &ty.name;
+    if ty.is_object() {
+        object(ty, plan, out);
+        return;
+    }
+    if ty.is_carried(Side::Go) {
+        return;
+    }
+    let own = &type_name(ty);
     let otherwise = format!("the facade's {}.", ty.path);
     match &ty.shape {
         Shape::Object => {}
@@ -312,6 +598,8 @@ fn declare(ty: &Type, plan: &Plan, out: &mut Out) {
                 name: "value".to_string(),
                 place: 0,
                 is: is.clone(),
+                lasts: false,
+                counts: Vec::new(),
                 doc: vec!["The number it is.".to_string()],
             };
             let fields = [field];
@@ -357,13 +645,13 @@ fn declare(ty: &Type, plan: &Plan, out: &mut Out) {
         }
     }
     if ty.default && ty.made && !matches!(ty.shape, Shape::Plain(_) | Shape::Object) {
-        let function = format!("tpdf_{}_default", super::super::plan::snake(own));
+        let function = format!("tpdf_{}_default", c::prefix(ty));
         out.line("");
         out.line(&format!(
             "// Default{own} is the facade's default {own}, to set the fields of."
         ));
         out.line(&format!("func Default{own}() (answer {own}, err error) {{"));
-        out.line(&format!("\tvar out *C.Tpdf{own}"));
+        out.line(&format!("\tvar out *C.{}", c::c_type(ty)));
         out.line(&format!(
             "\tif err = call(func() C.enum_TpdfStatus {{ return C.{function}(&out) }}); err != nil {{"
         ));
@@ -422,31 +710,14 @@ fn codec(own: &str, (number, arm): (u16, u16), fields: &[Field], plan: &Plan, ou
     for field in fields {
         let one = format!("v.{}", pascal(&field.name));
         for line in write(&field.is, &one, plan) {
-            statement(&line, out);
+            out.line(&format!("\t{line}"));
         }
     }
     out.line("}");
 }
 
-/// A statement as gofmt lays it out: the one that is not a single call has
-/// two branches.
-fn statement(line: &str, out: &mut Out) {
-    let Some(rest) = line.strip_prefix("if ") else {
-        out.line(&format!("\t{line}"));
-        return;
-    };
-    let (condition, rest) = rest.split_once(" { ").unwrap_or((rest, ""));
-    let (then, rest) = rest.split_once(" } else { ").unwrap_or((rest, ""));
-    let otherwise = rest.strip_suffix(" }").unwrap_or(rest);
-    out.line(&format!("\tif {condition} {{"));
-    out.line(&format!("\t\t{then}"));
-    out.line("\t} else {");
-    out.line(&format!("\t\t{otherwise}"));
-    out.line("\t}");
-}
-
 fn write_arm(ty: &Type, arm: &Arm, plan: &Plan, out: &mut Out) {
-    let own = format!("{}{}", ty.name, arm.name);
+    let own = format!("{}{}", type_name(ty), arm.name);
     out.line("");
     comment(
         "",
@@ -457,7 +728,7 @@ fn write_arm(ty: &Type, arm: &Arm, plan: &Plan, out: &mut Out) {
     );
     structure(&own, &arm.fields, plan, out);
     out.line("");
-    out.line(&format!("func ({own}) is{}() {{}}", ty.name));
+    out.line(&format!("func ({own}) is{}() {{}}", type_name(ty)));
     codec(&own, (ty.number, arm.number), &arm.fields, plan, out);
 }
 
@@ -499,6 +770,10 @@ fn hand(name: &str, is: &Is, plan: &Plan) -> (Vec<String>, Vec<String>) {
     }
     let c = format!("c_{own}");
     match inner {
+        Is::Type(path) if plan.of(path).is_object() => (
+            vec![format!("defer runtime.KeepAlive({own})")],
+            vec![format!("{own}.lent()")],
+        ),
         Is::Text if optional => (
             vec![format!("{c} := c.optionalText(\"{name}\", {own})")],
             vec![c],
@@ -541,19 +816,19 @@ fn hand(name: &str, is: &Is, plan: &Plan) -> (Vec<String>, Vec<String>) {
 /// The function a call is, and whether it is a method of its type. An
 /// interface has none but its arms': a function takes one.
 pub fn function(call: &Call, plan: &Plan) -> (String, bool) {
-    let own = pascal(&call.name);
+    let own = pascal(&call.on(Side::Go));
     let Some(ty) = call.owner.as_ref().map(|owner| plan.of(owner)) else {
         let module: String = call.module.iter().map(|segment| pascal(segment)).collect();
         let name = format!("{module}{own}");
         // A package has one name for a function and a type.
-        let is_type = plan.types.values().any(|ty| ty.name == name);
+        let is_type = plan.types.values().any(|ty| type_name(ty) == name);
         return (if is_type { format!("Get{name}") } else { name }, false);
     };
     let is_method = call.receiver != Receiver::None && !matches!(ty.shape, Shape::Arms(_));
     if is_method {
         (own, true)
     } else {
-        (format!("{}{own}", ty.name), false)
+        (format!("{}{own}", type_name(ty)), false)
     }
 }
 
@@ -565,10 +840,11 @@ fn write_call(call: &Call, plan: &Plan, out: &mut Out) {
     let (name, is_method) = function(call, plan);
     let mut receiver = String::new();
     if let (Some(ty), true) = (owner, call.receiver != Receiver::None) {
+        let pointer = if ty.is_object() { "*" } else { "" };
         if is_method {
-            receiver = format!("(v {}) ", ty.name);
+            receiver = format!("(v {pointer}{}) ", type_name(ty));
         } else {
-            parameters.push(format!("v {}", ty.name));
+            parameters.push(format!("v {pointer}{}", type_name(ty)));
         }
     }
     if let (Some(ty), true) = (owner, call.receiver != Receiver::None) {
@@ -603,7 +879,7 @@ fn write_call(call: &Call, plan: &Plan, out: &mut Out) {
         "func {receiver}{name}({}) {results} {{",
         parameters.join(", ")
     ));
-    let crosses = lines.iter().any(|line| line.contains("c."));
+    let crosses = lines.iter().any(|line| line.contains(" c."));
     let run = if crosses {
         out.line("\tc := new(crossing)");
         out.line("\tdefer c.free()");
@@ -678,6 +954,14 @@ fn answered(is: &Is, plan: &Plan) -> (Vec<String>, Vec<String>, Option<Vec<Strin
         );
     }
     match inner {
+        Is::Type(path) if plan.of(path).is_object() => {
+            let ty = plan.of(path);
+            (
+                vec![format!("var out *C.{}", c::c_type(ty))],
+                out(),
+                Some(vec![format!("return own{}(out), nil", type_name(ty))]),
+            )
+        }
         Is::Text => (
             vec!["var out *C.char".to_string()],
             out(),
@@ -766,6 +1050,36 @@ fn write_constant(constant: &Constant, plan: &Plan, out: &mut Out) {
                 reads(&constant.is, plan)
             ));
             out.line("}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_function_has_a_line_for_each_statement() {
+        for (one, all) in [
+            (
+                "\tw.option(v, func(w *blockWriter, v int32) { w.int(int64(v)) })",
+                "\tw.option(v, func(w *blockWriter, v int32) { w.int(int64(v)) })\n",
+            ),
+            (
+                "\tx := f(func(r *blockReader) Tuple2[uint32, uint64] { r.parts(2); return Tuple2[uint32, uint64]{readUint[uint32](r), r.uint()} })(r)",
+                "\tx := f(func(r *blockReader) Tuple2[uint32, uint64] {\n\t\tr.parts(2)\n\t\treturn \
+                 Tuple2[uint32, uint64]{readUint[uint32](r), r.uint()}\n\t})(r)\n",
+            ),
+            (
+                "if v == nil { w.nothing() } else { w.text(\"; }\") }",
+                "if v == nil {\n\tw.nothing()\n} else {\n\tw.text(\"; }\")\n}\n",
+            ),
+            // One that goes on below, and one that is no function.
+            ("if err = call(func() int { return 0 }); err != nil {", "if err = call(func() int { return 0 }); err != nil {\n"),
+            ("type F struct { f func(a int) string }", "type F struct { f func(a int) string }\n"),
+            ("func (X) isY() {}", "func (X) isY() {}\n"),
+        ] {
+            assert_eq!(laid_out(one), all);
         }
     }
 }

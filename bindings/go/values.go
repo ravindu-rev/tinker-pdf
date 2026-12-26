@@ -117,13 +117,23 @@ func (c *crossing) run(f func() C.enum_TpdfStatus) error {
 func (c *crossing) value(write func(*blockWriter)) *C.TpdfValue {
 	w := new(blockWriter)
 	write(w)
+	if c.err == nil {
+		c.err = w.err
+	}
 	var out *C.TpdfValue
-	err := c.run(func() C.enum_TpdfStatus {
+	// The engine takes every object, whatever comes of the call.
+	err := call(func() C.enum_TpdfStatus {
 		data, length := bytesArg(w.block)
-		return C.tpdf_value_decode(data, length, &out)
+		var objects **C.TpdfValue
+		if len(w.objects) > 0 {
+			objects = &w.objects[0]
+		}
+		return C.tpdf_value_decode(data, length, objects, C.size_t(len(w.objects)), &out)
 	})
 	if err != nil {
-		c.err = err
+		if c.err == nil {
+			c.err = err
+		}
 		return nil
 	}
 	c.values = append(c.values, out)
@@ -174,9 +184,9 @@ func optionalBytes(b []byte) (*C.uint8_t, C.size_t) {
 
 // takeValue reads the value a call answered with and frees it.
 func takeValue[T any](value *C.TpdfValue, read func(*blockReader) T) (answer T, err error) {
+	defer C.tpdf_value_free(value)
 	var buffer *C.TpdfBuffer
 	err = call(func() C.enum_TpdfStatus { return C.tpdf_value_encode(value, &buffer) })
-	C.tpdf_value_free(value)
 	if err != nil {
 		return answer, err
 	}
@@ -190,7 +200,21 @@ func takeValue[T any](value *C.TpdfValue, read func(*blockReader) T) (answer T, 
 			err = wrong
 		}
 	}()
-	return read(&blockReader{block: takeBuffer(buffer)}), nil
+	return read(&blockReader{block: takeBuffer(buffer), value: value}), nil
+}
+
+// lastError is the facade's error the last refused call on this thread
+// answered with, nil where what was refused is the host's own mistake.
+func lastError() any {
+	var value *C.TpdfValue
+	if C.tpdf_last_error_value(&value) != C.TPDF_STATUS_OK || value == nil {
+		return nil
+	}
+	found, err := takeValue(value, readError)
+	if err != nil {
+		return nil
+	}
+	return found
 }
 
 // misread is why a block is not the value it was read as: an engine of
@@ -202,7 +226,29 @@ func (m misread) Error() string { return string(m) }
 // blockReader reads the nodes of a block, each as what its place holds.
 type blockReader struct {
 	block []byte
+	value *C.TpdfValue
 	at    int
+}
+
+// typeOf is the type of the next node, an arm or a record, which is not
+// passed.
+func (r *blockReader) typeOf() uint16 {
+	if tag := r.bytes(1)[0]; tag != 9 && tag != 10 {
+		panic(r.wrong("a type", tag))
+	}
+	of := r.short()
+	r.at -= 3
+	return of
+}
+
+// object takes the live object the next node is out of the value.
+func (r *blockReader) object(take func(*C.TpdfValue, C.uint32_t) C.enum_TpdfStatus) {
+	r.tagged(11, "an object")
+	place := binary.LittleEndian.Uint32(r.bytes(4))
+	err := call(func() C.enum_TpdfStatus { return take(r.value, C.uint32_t(place)) })
+	if err != nil {
+		panic(misread(err.Error()))
+	}
 }
 
 func (r *blockReader) wrong(wanted string, tag byte) misread {
@@ -381,6 +427,24 @@ func (r *blockReader) skip(count int) {
 // blockWriter writes the nodes of a block.
 type blockWriter struct {
 	block []byte
+	// The live objects the block names by their places, each a value.
+	objects []*C.TpdfValue
+	err     error
+}
+
+// object writes the live object valueOf makes a value of.
+func (w *blockWriter) object(valueOf func(**C.TpdfValue) C.enum_TpdfStatus) {
+	var value *C.TpdfValue
+	err := call(func() C.enum_TpdfStatus { return valueOf(&value) })
+	if err != nil {
+		if w.err == nil {
+			w.err = err
+		}
+		w.nothing()
+		return
+	}
+	w.block = binary.LittleEndian.AppendUint32(append(w.block, 11), uint32(len(w.objects)))
+	w.objects = append(w.objects, value)
 }
 
 func (w *blockWriter) short(v uint16) { w.block = binary.LittleEndian.AppendUint16(w.block, v) }

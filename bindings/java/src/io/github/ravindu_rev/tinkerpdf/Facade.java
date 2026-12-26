@@ -14,4 +14,22 @@ public final class Facade {
             return call.take(out, BuildInfo::read);
         }
     }
+
+    /** How many defects of each kind a verdict holds, by label. */
+    public static java.util.List<Tuple2<String, Long>> kindCounts(java.util.List<Defect> defects) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeDocuments.tpdf_kind_counts, call.value(w -> { w.list(defects, (x0, v0) -> w.value(v0)); }), out);
+            return call.take(out, r -> r.list(x0 -> r.parts(2, x1 -> new Tuple2<>(r.text(), r.unsigned()))));
+        }
+    }
+
+    /** How many defects of each tier a verdict holds. */
+    public static java.util.List<Tuple2<Tier, Long>> tierCounts(java.util.List<Defect> defects) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeDocuments.tpdf_tier_counts, call.value(w -> { w.list(defects, (x0, v0) -> w.value(v0)); }), out);
+            return call.take(out, r -> r.list(x0 -> r.parts(2, x1 -> new Tuple2<>(r.arm(49, Tier.values()), r.unsigned()))));
+        }
+    }
 }

@@ -465,19 +465,39 @@ pub unsafe extern "C" fn tpdf_value_encode(
 /// The value a block of bytes is, freed with [`tpdf_value_free`]. Bytes that
 /// are no block are [`TpdfStatus::BadArgument`], with the byte that is wrong.
 ///
+/// A block names a live object by its place among `objects`, `count` values
+/// that are one each (`tpdf_<type>_value`). The call takes every one, whatever
+/// comes of it; a block without an object needs none, and null for them.
+///
 /// # Safety
 ///
-/// `data` must point to `len` bytes, and `out` be a valid pointer to write to.
+/// `data` must point to `len` bytes, `objects` be null or point to `count`
+/// values the engine made and the host has not freed, no two of them one, and
+/// `out` be a valid pointer to write to.
 #[no_mangle]
 pub unsafe extern "C" fn tpdf_value_decode(
     data: *const u8,
     len: usize,
+    objects: *const *mut TpdfValue,
+    count: usize,
     out: *mut *mut TpdfValue,
 ) -> TpdfStatus {
+    let mut handed = Vec::new();
+    for at in 0..if objects.is_null() { 0 } else { count } {
+        let object = unsafe { *objects.add(at) };
+        handed.push((!object.is_null()).then(|| unsafe { Box::from_raw(object) }));
+    }
     call(|_| {
         ready(out)?;
         let data = there(unsafe { bytes(data, len) }, "data")?;
-        let node = block::read(data, &mut |_| None).map_err(|wrong| bad(&wrong.to_string()))?;
+        let mut object = |place: u32| {
+            let own = handed.get_mut(usize::try_from(place).ok()?)?.take()?;
+            match own.0 {
+                Node::Object(object) => Some(object),
+                _ => None,
+            }
+        };
+        let node = block::read(data, &mut object).map_err(|wrong| bad(&wrong.to_string()))?;
         unsafe { *out = new_value(node) };
         Ok(())
     })

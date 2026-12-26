@@ -70,14 +70,14 @@ pub trait Make<'a>: Sized {
     /// # Errors
     ///
     /// [`Mistake`], where they are not one.
-    fn make(node: &'a Node, cx: &'a Cx<'a>) -> Result<Self, Mistake>;
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake>;
 
     /// A list of them: from bytes for a `u8`, from a list for anything else.
     ///
     /// # Errors
     ///
     /// [`Mistake`], where the node is no list of them.
-    fn make_all(node: &'a Node, cx: &'a Cx<'a>) -> Result<Vec<Self>, Mistake> {
+    fn make_all(node: &'a Node, cx: &'a Cx) -> Result<Vec<Self>, Mistake> {
         let Node::List(all) = node else {
             return Err(Mistake::of(node, "a list"));
         };
@@ -98,7 +98,7 @@ pub fn field<'a, T: Make<'a>>(
     fields: &'a [Node],
     at: usize,
     name: &str,
-    cx: &'a Cx<'a>,
+    cx: &'a Cx,
     otherwise: Option<T>,
 ) -> Result<T, Mistake> {
     match (fields.get(at), otherwise) {
@@ -109,11 +109,11 @@ pub fn field<'a, T: Make<'a>>(
 }
 
 impl<'a> Make<'a> for u8 {
-    fn make(node: &'a Node, _: &'a Cx<'a>) -> Result<u8, Mistake> {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<u8, Mistake> {
         whole(node, "a number from 0 to 255")
     }
 
-    fn make_all(node: &'a Node, _: &'a Cx<'a>) -> Result<Vec<u8>, Mistake> {
+    fn make_all(node: &'a Node, _: &'a Cx) -> Result<Vec<u8>, Mistake> {
         match node {
             Node::Bytes(bytes) => Ok(bytes.clone()),
             other => Err(Mistake::of(other, "bytes")),
@@ -138,7 +138,7 @@ fn whole<T: TryFrom<i128>>(node: &Node, wanted: &'static str) -> Result<T, Mista
 macro_rules! integers {
     ($($type:ty, $wanted:literal;)+) => {$(
         impl<'a> Make<'a> for $type {
-            fn make(node: &'a Node, _: &'a Cx<'a>) -> Result<$type, Mistake> {
+            fn make(node: &'a Node, _: &'a Cx) -> Result<$type, Mistake> {
                 whole(node, $wanted)
             }
         }
@@ -160,7 +160,7 @@ integers! {
 macro_rules! make {
     ($($type:ty, $wanted:literal, $($pattern:pat => $one:expr),+;)+) => {$(
         impl<'a> Make<'a> for $type {
-            fn make(node: &'a Node, _: &'a Cx<'a>) -> Result<$type, Mistake> {
+            fn make(node: &'a Node, _: &'a Cx) -> Result<$type, Mistake> {
                 match node {
                     $($pattern => Ok($one),)+
                     other => Err(Mistake::of(other, $wanted)),
@@ -182,7 +182,7 @@ make! {
 }
 
 impl<'a> Make<'a> for char {
-    fn make(node: &'a Node, _: &'a Cx<'a>) -> Result<char, Mistake> {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<char, Mistake> {
         let code: u32 = whole(node, "a character's code point")?;
         char::from_u32(code).ok_or_else(|| Mistake {
             at: String::new(),
@@ -192,14 +192,24 @@ impl<'a> Make<'a> for char {
     }
 }
 
+/// The name (7.3.5) those bytes are.
+impl<'a> Make<'a> for tinker_pdf::Name {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        match node {
+            Node::Bytes(bytes) => Ok(cx.named(bytes)),
+            other => Err(Mistake::of(other, "a name's bytes")),
+        }
+    }
+}
+
 impl<'a> Make<'a> for Duration {
-    fn make(node: &'a Node, _: &'a Cx<'a>) -> Result<Duration, Mistake> {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Duration, Mistake> {
         whole(node, "a time in nanoseconds").map(Duration::from_nanos)
     }
 }
 
 impl<'a, T: Make<'a>> Make<'a> for Option<T> {
-    fn make(node: &'a Node, cx: &'a Cx<'a>) -> Result<Option<T>, Mistake> {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Option<T>, Mistake> {
         match node {
             Node::Nothing => Ok(None),
             node => T::make(node, cx).map(Some),
@@ -208,7 +218,7 @@ impl<'a, T: Make<'a>> Make<'a> for Option<T> {
 }
 
 impl<'a, T: Make<'a>, E: Make<'a>> Make<'a> for Result<T, E> {
-    fn make(node: &'a Node, cx: &'a Cx<'a>) -> Result<Result<T, E>, Mistake> {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Result<T, E>, Mistake> {
         match node {
             Node::Record {
                 of: RESULT,
@@ -226,52 +236,52 @@ impl<'a, T: Make<'a>, E: Make<'a>> Make<'a> for Result<T, E> {
 }
 
 impl<'a, T: Make<'a>> Make<'a> for Vec<T> {
-    fn make(node: &'a Node, cx: &'a Cx<'a>) -> Result<Vec<T>, Mistake> {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Vec<T>, Mistake> {
         T::make_all(node, cx)
     }
 }
 
 impl<'a, T: Make<'a>> Make<'a> for Arc<[T]> {
-    fn make(node: &'a Node, cx: &'a Cx<'a>) -> Result<Arc<[T]>, Mistake> {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Arc<[T]>, Mistake> {
         T::make_all(node, cx).map(Arc::from)
     }
 }
 
 impl<'a, T: Make<'a>> Make<'a> for Box<[T]> {
-    fn make(node: &'a Node, cx: &'a Cx<'a>) -> Result<Box<[T]>, Mistake> {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Box<[T]>, Mistake> {
         T::make_all(node, cx).map(Vec::into_boxed_slice)
     }
 }
 
 /// Owned, so that one a type holds for ever is made as any other.
 impl<'a, 'b> Make<'a> for Cow<'b, str> {
-    fn make(node: &'a Node, cx: &'a Cx<'a>) -> Result<Cow<'b, str>, Mistake> {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Cow<'b, str>, Mistake> {
         String::make(node, cx).map(Cow::Owned)
     }
 }
 
 impl<'a, 'b, T: Make<'a> + Clone> Make<'a> for Cow<'b, [T]> {
-    fn make(node: &'a Node, cx: &'a Cx<'a>) -> Result<Cow<'b, [T]>, Mistake> {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Cow<'b, [T]>, Mistake> {
         T::make_all(node, cx).map(Cow::Owned)
     }
 }
 
 /// Lent from what the context keeps.
 impl<'a, T: Make<'a> + 'static> Make<'a> for &'a T {
-    fn make(node: &'a Node, cx: &'a Cx<'a>) -> Result<&'a T, Mistake> {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<&'a T, Mistake> {
         T::make(node, cx).map(|own| cx.keep(own))
     }
 }
 
 /// Lent from what the context keeps.
 impl<'a, T: Make<'a> + 'static> Make<'a> for &'a [T] {
-    fn make(node: &'a Node, cx: &'a Cx<'a>) -> Result<&'a [T], Mistake> {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<&'a [T], Mistake> {
         T::make_all(node, cx).map(|own| cx.keep(own).as_slice())
     }
 }
 
 impl<'a, T: Make<'a>, const N: usize> Make<'a> for [T; N] {
-    fn make(node: &'a Node, cx: &'a Cx<'a>) -> Result<[T; N], Mistake> {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<[T; N], Mistake> {
         let all = T::make_all(node, cx)?;
         let len = all.len();
         <[T; N]>::try_from(all).map_err(|_| Mistake {
@@ -283,25 +293,25 @@ impl<'a, T: Make<'a>, const N: usize> Make<'a> for [T; N] {
 }
 
 impl<'a, K: Make<'a> + Ord, V: Make<'a>> Make<'a> for BTreeMap<K, V> {
-    fn make(node: &'a Node, cx: &'a Cx<'a>) -> Result<BTreeMap<K, V>, Mistake> {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<BTreeMap<K, V>, Mistake> {
         <(K, V)>::make_all(node, cx).map(|pairs| pairs.into_iter().collect())
     }
 }
 
 impl<'a, T: Make<'a>> Make<'a> for Range<T> {
-    fn make(node: &'a Node, cx: &'a Cx<'a>) -> Result<Range<T>, Mistake> {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Range<T>, Mistake> {
         <(T, T)>::make(node, cx).map(|(start, end)| start..end)
     }
 }
 
 impl<'a, T: Make<'a>> Make<'a> for Box<T> {
-    fn make(node: &'a Node, cx: &'a Cx<'a>) -> Result<Box<T>, Mistake> {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Box<T>, Mistake> {
         T::make(node, cx).map(Box::new)
     }
 }
 
 impl<'a, T: Make<'a>> Make<'a> for Arc<T> {
-    fn make(node: &'a Node, cx: &'a Cx<'a>) -> Result<Arc<T>, Mistake> {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Arc<T>, Mistake> {
         T::make(node, cx).map(Arc::new)
     }
 }
@@ -309,7 +319,7 @@ impl<'a, T: Make<'a>> Make<'a> for Arc<T> {
 macro_rules! tuple {
     ($wanted:literal, $($one:ident $at:literal)+) => {
         impl<'a, $($one: Make<'a>),+> Make<'a> for ($($one,)+) {
-            fn make(node: &'a Node, cx: &'a Cx<'a>) -> Result<Self, Mistake> {
+            fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
                 match node {
                     Node::List(all) if all.len() == $wanted => {
                         Ok(($(field::<$one>(all, $at, concat!("[", $at, "]"), cx, None)?,)+))

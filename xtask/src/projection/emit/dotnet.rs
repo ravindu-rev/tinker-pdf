@@ -3,9 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::super::plan::{pascal, Call, Constant, Field, Is, Plan, Shape, Type};
+use super::super::plan::{pascal, Call, Constant, Field, Is, Plan, Shape, Side, Type};
 use super::super::read::Receiver;
-use super::{c, said, xml, Out, GENERATED};
+use super::{c, named, said, Out, GENERATED};
 
 /// Where the files are.
 const DIR: &str = "bindings/dotnet/Projected";
@@ -93,10 +93,14 @@ const RESERVED: &[&str] = &[
     "answer",
 ];
 
+/// Where a type of the binding is, for one an arm hides.
+const ROOT: &str = "global::TinkerPdf.";
+
 /// Every file of the binding the plan writes, by its path.
 pub fn files(plan: &Plan) -> BTreeMap<String, String> {
     let mut files = BTreeMap::new();
-    for area in &plan.areas {
+    let areas = plan.areas.iter();
+    for area in areas.filter(|area| !area.is_bare(plan, Side::DotNet)) {
         let mut out = Out::new(&format!("// {GENERATED}"));
         out.line("");
         out.line("using System;");
@@ -134,7 +138,30 @@ pub fn files(plan: &Plan) -> BTreeMap<String, String> {
         native(area, plan, &mut out);
         files.insert(format!("{DIR}/{}.cs", pascal(&area.name)), out.end());
     }
+    files.insert(format!("{DIR}/Errors.cs"), errors(plan));
     files
+}
+
+/// `Errors.cs`: the facade's errors by their types' numbers, for the exception
+/// that carries one.
+fn errors(plan: &Plan) -> String {
+    let mut out = Out::new(&format!("// {GENERATED}"));
+    out.line("");
+    out.line("namespace TinkerPdf;");
+    out.line("");
+    out.line("internal static partial class Codec");
+    out.line("{");
+    out.line("    /// <summary>The error a value is, or null for one this build does not know.</summary>");
+    out.line("    internal static object? ReadError(BlockReader r) => r.Type() switch");
+    out.line("    {");
+    for ty in plan.errors() {
+        let read = read(&Is::Type(ty.path.clone()), plan);
+        out.line(&format!("        {} => {read},", ty.number));
+    }
+    out.line("        _ => null,");
+    out.line("    };");
+    out.line("}");
+    out.end()
 }
 
 /// The calls on the type at `path`.
@@ -144,8 +171,8 @@ fn methods<'a>(calls: &'a [Call], path: &str) -> Vec<&'a Call> {
 }
 
 /// A type's name in this language, and an argument's.
-fn name(ty: &Type) -> String {
-    ty.name.clone()
+pub fn name(ty: &Type) -> String {
+    ty.on(Side::DotNet)
 }
 
 fn word(name: &str) -> String {
@@ -178,7 +205,7 @@ pub fn of(is: &Is, plan: &Plan) -> String {
         Is::Int(_) => "long".to_string(),
         Is::Uint(8) => "byte".to_string(),
         Is::Uint(16) => "ushort".to_string(),
-        Is::Uint(32) | Is::Page => "uint".to_string(),
+        Is::Uint(32) => "uint".to_string(),
         Is::Uint(_) | Is::Size => "ulong".to_string(),
         Is::Real => "double".to_string(),
         Is::Char => "System.Text.Rune".to_string(),
@@ -191,9 +218,10 @@ pub fn of(is: &Is, plan: &Plan) -> String {
             format!("({})", all.join(", "))
         }
         Is::Result(right, wrong) => {
-            format!("Result<{}, {}>", of(right, plan), of(wrong, plan))
+            let own = named(ROOT, "Result");
+            format!("{own}<{}, {}>", of(right, plan), of(wrong, plan))
         }
-        Is::Type(path) => name(plan.of(path)),
+        Is::Type(path) => named(ROOT, &name(plan.of(path))),
     }
 }
 
@@ -215,7 +243,7 @@ fn read(is: &Is, plan: &Plan) -> String {
         Is::Int(64) => "r.Int()".to_string(),
         Is::Uint(64) | Is::Size => "r.Uint()".to_string(),
         Is::Int(_) => format!("checked(({})r.Int())", of(is, plan)),
-        Is::Uint(_) | Is::Page => format!("checked(({})r.Uint())", of(is, plan)),
+        Is::Uint(_) => format!("checked(({})r.Uint())", of(is, plan)),
         Is::Real => "r.Real()".to_string(),
         Is::Char => "r.Rune()".to_string(),
         Is::Text => "r.Text()".to_string(),
@@ -235,7 +263,7 @@ fn read(is: &Is, plan: &Plan) -> String {
         Is::Type(path) => {
             let ty = plan.of(path);
             match ty.shape {
-                Shape::Plain(_) => format!("({})r.Arm({})", name(ty), ty.number),
+                Shape::Plain(_) => format!("({})r.Arm({})", of(is, plan), ty.number),
                 _ => format!("Codec.Read{}(r)", ty.name),
             }
         }
@@ -258,7 +286,7 @@ fn write(is: &Is, one: &str, plan: &Plan) -> String {
         Is::Nothing => "w.Nothing()".to_string(),
         Is::Bool => format!("w.Bool({one})"),
         Is::Int(_) => format!("w.Int({one})"),
-        Is::Uint(_) | Is::Size | Is::Page => format!("w.Uint({one})"),
+        Is::Uint(_) | Is::Size => format!("w.Uint({one})"),
         Is::Real => format!("w.Real({one})"),
         Is::Char => format!("w.Rune({one})"),
         Is::Text => format!("w.Text({one})"),
@@ -303,15 +331,9 @@ fn writes(is: &Is, plan: &Plan) -> String {
     }
 }
 
-/// Text of a doc comment as XML documentation has it: what is in backticks as
-/// code.
+/// Text of a doc comment as XML documentation has it.
 fn code(text: &str) -> String {
-    let parts = text.split('`').enumerate();
-    let parts = parts.map(|(at, part)| match at % 2 {
-        1 => format!("<c>{}</c>", xml(part)),
-        _ => xml(part),
-    });
-    parts.collect()
+    super::code_as("<c>", "</c>", text)
 }
 
 fn summary(before: &str, doc: &[String], otherwise: &str, out: &mut Out) {
@@ -344,10 +366,36 @@ fn parameters(before: &str, fields: &[Field], within: &str, plan: &Plan, out: &m
 
 fn declare(ty: &Type, calls: &[&Call], plan: &Plan, out: &mut Out) {
     let own = name(ty);
+    if ty.is_carried(Side::DotNet) {
+        if !calls.is_empty() {
+            more(ty, calls, plan, out);
+        }
+        return;
+    }
     out.line("");
     summary("", &ty.doc, &format!("The facade's {}.", ty.path), out);
     match &ty.shape {
-        Shape::Object => {}
+        Shape::Object => {
+            let native = c::prefix(ty);
+            out.line(&format!("public sealed partial class {own} : IDisposable"));
+            out.line("{");
+            out.line(&format!(
+                "    private {own}(IntPtr raw) => Handle = new LiveHandle(raw, Native.tpdf_{native}_free);"
+            ));
+            out.line("");
+            out.line("    internal SafeHandle Handle { get; }");
+            out.line("");
+            out.line(&format!(
+                "    internal static {own} Own(IntPtr raw) => new(raw);"
+            ));
+            out.line("");
+            out.line("    /// <summary>Releases it. A second call does nothing.</summary>");
+            out.line("    public void Dispose() => Handle.Dispose();");
+            for call in calls {
+                method(call, Some(ty), plan, out);
+            }
+            out.line("}");
+        }
         Shape::Plain(arms) => {
             out.line(&format!("public enum {own}"));
             out.line("{");
@@ -376,6 +424,7 @@ fn declare(ty: &Type, calls: &[&Call], plan: &Plan, out: &mut Out) {
             body(ty, calls, plan, out);
         }
         Shape::Arms(arms) => {
+            out.hide(arms.iter().map(|arm| arm_name(&arm.name, &own)));
             out.line(&format!("public abstract partial record {own} : IValue"));
             out.line("{");
             out.line(&format!("    private {own}() {{ }}"));
@@ -394,6 +443,7 @@ fn declare(ty: &Type, calls: &[&Call], plan: &Plan, out: &mut Out) {
                 method(call, Some(ty), plan, out);
             }
             out.line("}");
+            out.hide(std::iter::empty());
         }
     }
 }
@@ -417,7 +467,7 @@ fn body(ty: &Type, calls: &[&Call], plan: &Plan, out: &mut Out) {
         out.line("        {");
         out.line(&format!(
             "            Native.Check(Native.tpdf_{}_default(out var answer));",
-            super::super::plan::snake(&ty.name)
+            c::prefix(ty)
         ));
         out.line(&format!(
             "            return Crossing.Take(answer, Codec.Read{});",
@@ -446,7 +496,10 @@ fn more(ty: &Type, calls: &[&Call], plan: &Plan, out: &mut Out) {
             ));
             out.line(&format!("public static partial class {own}Calls"));
         }
-        Shape::Arms(_) => out.line(&format!("public abstract partial record {own}")),
+        Shape::Arms(ref arms) => {
+            out.hide(arms.iter().map(|arm| arm_name(&arm.name, &own)));
+            out.line(&format!("public abstract partial record {own}"));
+        }
         Shape::Object => out.line(&format!("public sealed partial class {own}")),
         _ => out.line(&format!("public sealed partial record {own}")),
     }
@@ -455,6 +508,7 @@ fn more(ty: &Type, calls: &[&Call], plan: &Plan, out: &mut Out) {
         method_after(call, Some(ty), at > 0, plan, out);
     }
     out.line("}");
+    out.hide(std::iter::empty());
 }
 
 /// The functions and the constants of each module, a static class each.
@@ -564,6 +618,10 @@ fn hand(name: &str, is: &Is, plan: &Plan) -> String {
         Is::Type(path) if matches!(plan.of(path).shape, Shape::Plain(_)) => {
             format!("{has}(int){one}")
         }
+        Is::Type(path) if plan.of(path).is_object() => {
+            let sure = if optional { "?" } else { "" };
+            format!("call.Lend({name}{sure}.Handle)")
+        }
         _ if optional => {
             let write = write(inner, &one, plan);
             format!(
@@ -591,6 +649,7 @@ fn method_after(call: &Call, owner: Option<&Type>, blank: bool, plan: &Plan, out
     summary("    ", &call.doc, &call.path, out);
     let within = owner.map(name).unwrap_or_default();
     let is_enum = owner.is_some_and(|ty| matches!(ty.shape, Shape::Plain(_)));
+    let is_object = owner.is_some_and(Type::is_object);
     let mut parameters = Vec::new();
     let mut handed = Vec::new();
     let mut crosses = false;
@@ -600,7 +659,11 @@ fn method_after(call: &Call, owner: Option<&Type>, blank: bool, plan: &Plan, out
             parameters.push(format!("this {within} self"));
         }
         let own = if is_enum { "self" } else { "this" };
-        let text = hand(own, &is, plan);
+        let text = if is_object {
+            "call.Lend(Handle)".to_string()
+        } else {
+            hand(own, &is, plan)
+        };
         crosses |= text.contains("call.");
         handed.push(text);
     }
@@ -616,7 +679,7 @@ fn method_after(call: &Call, owner: Option<&Type>, blank: bool, plan: &Plan, out
     out.line(&format!(
         "    public {}{answer} {}({})",
         if is_static { "static " } else { "" },
-        member(&call.name, &within),
+        member(&call.on(Side::DotNet), &within),
         parameters.join(", ")
     ));
     out.line("    {");
@@ -651,6 +714,14 @@ fn answered(is: &Is, plan: &Plan) -> (Vec<String>, Option<String>) {
         Is::Char => (vec![answer], "new System.Text.Rune(answer)".to_string()),
         Is::Type(path) if matches!(plan.of(path).shape, Shape::Plain(_)) => {
             (vec![answer], format!("({own})answer"))
+        }
+        Is::Type(path) if plan.of(path).is_object() => {
+            let one = if optional {
+                format!("answer == IntPtr.Zero ? null : {ROOT}{own}.Own(answer)")
+            } else {
+                format!("{ROOT}{own}.Own(answer)")
+            };
+            return (vec![answer], Some(one));
         }
         Is::Text => {
             let end = if optional { "" } else { " ?? string.Empty" };
@@ -690,7 +761,11 @@ fn codec(area: &super::super::plan::Area, plan: &Plan, out: &mut Out) {
     let types: Vec<&Type> = area.types.iter().map(|path| plan.of(path)).collect();
     let types: Vec<&&Type> = types
         .iter()
-        .filter(|ty| !matches!(ty.shape, Shape::Plain(_) | Shape::Object))
+        .filter(|ty| match ty.shape {
+            Shape::Plain(_) => false,
+            Shape::Object => plan.held.contains(&ty.path),
+            _ => !ty.is_carried(Side::DotNet),
+        })
         .collect();
     if types.is_empty() {
         return;
@@ -703,6 +778,18 @@ fn codec(area: &super::super::plan::Area, plan: &Plan, out: &mut Out) {
             out.line("");
         }
         let own = name(ty);
+        if ty.is_object() {
+            let native = c::prefix(ty);
+            out.line(&format!(
+                "    internal static {own} Read{}(BlockReader r) => {own}.Own(r.Object(Native.tpdf_{native}_take));",
+                ty.name
+            ));
+            out.line("");
+            out.line(&format!(
+                "    internal static void Write(BlockWriter w, {own} v) => w.Object(v.Handle, Native.tpdf_{native}_value);"
+            ));
+            continue;
+        }
         let known = ty.number;
         let each = |fields: &[Field]| -> String {
             let all: Vec<String> = fields.iter().map(|field| read(&field.is, plan)).collect();

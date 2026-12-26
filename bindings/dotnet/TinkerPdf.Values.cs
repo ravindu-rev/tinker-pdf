@@ -48,13 +48,28 @@ internal static partial class Native
     internal static extern int tpdf_value_encode(IntPtr value, out IntPtr buffer);
 
     [DllImport(Library)]
-    internal static extern int tpdf_value_decode(byte[] data, nuint len, out IntPtr value);
+    internal static extern int tpdf_value_decode(
+        byte[] data, nuint len, IntPtr[] objects, nuint count, out IntPtr value);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_last_error_value(out IntPtr value);
 
     [DllImport(Library)]
     internal static extern int tpdf_value_show(IntPtr value, out IntPtr text);
 
     [DllImport(Library)]
     internal static extern void tpdf_value_free(IntPtr value);
+
+    /// <summary>The facade's error the last refused call answered with, or
+    /// null where what was refused is the host's own mistake.</summary>
+    internal static object? LastError()
+    {
+        if (tpdf_last_error_value(out var value) != 0 || value == IntPtr.Zero)
+        {
+            return null;
+        }
+        return Crossing.Take(value, Codec.ReadError);
+    }
 
     /// <summary>Bytes to hand in: an empty array points at one never read,
     /// since the engine takes a null pointer for bytes left out.</summary>
@@ -69,35 +84,74 @@ internal static partial class Native
     }
 }
 
-/// <summary>The values one call hands in, freed when it is over.</summary>
+/// <summary>The handle of a live object, released once: by its owner, or by
+/// the finaliser of one nobody released.</summary>
+internal sealed class LiveHandle : SafeHandle
+{
+    private readonly Action<IntPtr> _free;
+
+    internal LiveHandle(IntPtr raw, Action<IntPtr> free)
+        : base(IntPtr.Zero, ownsHandle: true)
+    {
+        _free = free;
+        SetHandle(raw);
+    }
+
+    public override bool IsInvalid => handle == IntPtr.Zero;
+
+    protected override bool ReleaseHandle()
+    {
+        _free(handle);
+        return true;
+    }
+}
+
+/// <summary>What one call hands in, until it is over: the values, freed then,
+/// and the live objects, which nobody releases meanwhile.</summary>
 internal sealed class Crossing : IDisposable
 {
     private readonly List<IntPtr> _values = new();
+    private readonly List<SafeHandle> _lent = new();
 
     /// <summary>What <paramref name="write"/> writes, as the engine's own value.</summary>
     internal IntPtr Value(Action<BlockWriter> write)
     {
-        var writer = new BlockWriter();
+        var writer = new BlockWriter(this);
         write(writer);
         var block = writer.End();
-        Native.Check(Native.tpdf_value_decode(block, (nuint)block.Length, out var value));
+        // The engine takes every object, whatever comes of the call.
+        var objects = writer.Objects();
+        Native.Check(Native.tpdf_value_decode(
+            block, (nuint)block.Length, objects, (nuint)objects.Length, out var value));
         _values.Add(value);
         return value;
+    }
+
+    /// <summary>A live object's handle, or none for one left out.</summary>
+    internal IntPtr Lend(SafeHandle? handle)
+    {
+        if (handle is null)
+        {
+            return IntPtr.Zero;
+        }
+        var added = false;
+        handle.DangerousAddRef(ref added);
+        _lent.Add(handle);
+        return handle.DangerousGetHandle();
     }
 
     /// <summary>The value a call answered with, freed, as <paramref name="read"/> reads it.</summary>
     internal static T Take<T>(IntPtr value, Func<BlockReader, T> read)
     {
-        IntPtr buffer;
         try
         {
-            Native.Check(Native.tpdf_value_encode(value, out buffer));
+            Native.Check(Native.tpdf_value_encode(value, out var buffer));
+            return read(new BlockReader(Buffers.Take(buffer), value));
         }
         finally
         {
             Native.tpdf_value_free(value);
         }
-        return read(new BlockReader(Buffers.Take(buffer)));
     }
 
     public void Dispose()
@@ -107,16 +161,84 @@ internal sealed class Crossing : IDisposable
             Native.tpdf_value_free(value);
         }
         _values.Clear();
+        foreach (var handle in _lent)
+        {
+            handle.DangerousRelease();
+        }
+        _lent.Clear();
     }
+}
+
+/// <summary>A call that takes the live object at a place out of a value.</summary>
+internal delegate int TakeObject(IntPtr value, uint place, out IntPtr handle);
+
+/// <summary>A call that makes a value of a live object, for one that holds it.</summary>
+internal delegate int ValueOfObject(IntPtr handle, out IntPtr value);
+
+// The classes written by hand whose objects the projected calls take and hand
+// out as well.
+
+public sealed partial class Document
+{
+    internal SafeHandle Handle => _handle;
+
+    internal static Document Own(IntPtr raw) => new(raw);
+}
+
+public sealed partial class Editor
+{
+    internal SafeHandle Handle => _handle;
+
+    internal static Editor Own(IntPtr raw) => new(raw);
+}
+
+public sealed partial class Checkpoint
+{
+    internal SafeHandle Handle => _handle;
+
+    internal static Checkpoint Own(IntPtr raw) => new(raw);
+}
+
+public sealed partial class PageBuilder
+{
+    internal SafeHandle Handle => _handle;
+
+    internal static PageBuilder Own(IntPtr raw) => new(raw);
+}
+
+public sealed partial class DocumentBuilder
+{
+    internal SafeHandle Handle => _handle;
+
+    internal static DocumentBuilder Own(IntPtr raw) => new(raw);
 }
 
 /// <summary>Reads the nodes of a block, each as what its place holds.</summary>
 internal sealed class BlockReader
 {
     private readonly byte[] _block;
+    private readonly IntPtr _value;
     private int _at;
 
-    internal BlockReader(byte[] block) => _block = block;
+    internal BlockReader(byte[] block, IntPtr value) => (_block, _value) = (block, value);
+
+    /// <summary>The type of the next node, an arm or a record, which is not passed.</summary>
+    internal ushort Type()
+    {
+        var tag = _block[_at];
+        return tag is 9 or 10
+            ? BinaryPrimitives.ReadUInt16LittleEndian(_block.AsSpan(_at + 1, 2))
+            : throw Wrong("a type", tag);
+    }
+
+    /// <summary>The live object the next node is, taken out of the value.</summary>
+    internal IntPtr Object(TakeObject take)
+    {
+        Tagged(11, "an object");
+        var place = BinaryPrimitives.ReadUInt32LittleEndian(Bytes(4));
+        Native.Check(take(_value, place, out var handle));
+        return handle;
+    }
 
     private byte Tag() => _block[_at++];
 
@@ -309,8 +431,25 @@ internal sealed class BlockReader
 internal sealed class BlockWriter
 {
     private readonly MemoryStream _block = new();
+    private readonly List<IntPtr> _objects = new();
+    private readonly Crossing _call;
+
+    internal BlockWriter(Crossing call) => _call = call;
 
     internal byte[] End() => _block.ToArray();
+
+    /// <summary>The objects the block names by their places.</summary>
+    internal IntPtr[] Objects() => _objects.ToArray();
+
+    internal void Object(SafeHandle handle, ValueOfObject valueOf)
+    {
+        Native.Check(valueOf(_call.Lend(handle), out var value));
+        _block.WriteByte(11);
+        Span<byte> bytes = stackalloc byte[4];
+        BinaryPrimitives.WriteUInt32LittleEndian(bytes, (uint)_objects.Count);
+        _block.Write(bytes);
+        _objects.Add(value);
+    }
 
     private void Short(ushort value)
     {

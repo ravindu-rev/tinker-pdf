@@ -3,9 +3,11 @@
 
 use std::collections::BTreeMap;
 
-use super::super::plan::{camel, pascal, snake, Arm, Call, Constant, Field, Is, Plan, Shape, Type};
+use super::super::plan::{
+    camel, pascal, snake, Arm, Call, Constant, Field, Is, Plan, Shape, Side, Type,
+};
 use super::super::read::Receiver;
-use super::{c, said, xml, Out, GENERATED};
+use super::{c, named, said, Out, GENERATED};
 
 /// Where the files are.
 const DIR: &str = "bindings/java/src/io/github/ravindu_rev/tinkerpdf";
@@ -111,11 +113,18 @@ pub fn files(plan: &Plan) -> BTreeMap<String, String> {
                 .filter(|(call, _)| call.owner.as_deref() == Some(path.as_str()))
                 .collect();
             let default = native(&area.name);
-            if let Some(out) = declare(ty, &calls, &default, plan) {
-                file(&ty.name, out);
+            let (name, out) = if ty.is_carried(Side::Java) {
+                (format!("{}Calls", last(ty)), carried(ty, &calls, plan))
+            } else {
+                (name(ty), declare(ty, &calls, &default, plan))
+            };
+            if let Some(out) = out {
+                file(&name, out);
             }
         }
-        file(&native(&area.name), declarations(area, plan));
+        if !area.is_bare(plan, Side::Java) {
+            file(&native(&area.name), declarations(area, plan));
+        }
     }
     // The functions and the constants of each module, a class each.
     let mut modules: BTreeMap<Vec<String>, Module<'_>> = BTreeMap::new();
@@ -155,7 +164,73 @@ pub fn files(plan: &Plan) -> BTreeMap<String, String> {
         out.line("}");
         file(&name, out);
     }
+    file("FacadeErrors", errors(plan));
     files
+}
+
+/// What a type is called here, and the last of it, of one nested in another.
+pub fn name(ty: &Type) -> String {
+    ty.on(Side::Java)
+}
+
+fn last(ty: &Type) -> String {
+    let name = name(ty);
+    name.rsplit('.').next().unwrap_or(&name).to_string()
+}
+
+/// The class that declares the C functions of a type beside its calls.
+fn native_of(ty: &Type, plan: &Plan) -> String {
+    let area = plan.areas.iter().find(|area| area.types.contains(&ty.path));
+    native(area.map_or("", |area| &area.name))
+}
+
+/// `FacadeErrors.java`: the facade's errors by their types' numbers, for the
+/// exception that carries one.
+fn errors(plan: &Plan) -> Out {
+    let mut out = head();
+    out.line("/** The facade's errors, by the numbers of their types. */");
+    out.line("final class FacadeErrors {");
+    out.line("    private FacadeErrors() {}");
+    out.line("");
+    out.line("    /** The error a value is, or null for one this build does not know. */");
+    out.line("    static Object read(BlockReader r) {");
+    out.line("        return switch (r.type()) {");
+    for ty in plan.errors() {
+        let read = read(&Is::Type(ty.path.clone()), plan);
+        out.line(&format!("            case {} -> {read};", ty.number));
+    }
+    out.line("            default -> null;");
+    out.line("        };");
+    out.line("    }");
+    out.line("}");
+    out
+}
+
+/// The calls on a type that is written by hand: the class one that holds a
+/// live object extends, and for an enum, which can extend none, a class of its
+/// own whose calls take it.
+fn carried(ty: &Type, calls: &[(&Call, String)], plan: &Plan) -> Option<Out> {
+    let own = last(ty);
+    let mut out = head();
+    if ty.is_object() {
+        out.line(&format!(
+            "/** The projected calls of {{@link {}}}. */",
+            name(ty)
+        ));
+        out.line(&format!("abstract class {own}Calls extends Held {{"));
+        out.line(&format!("    {own}Calls() {{}}"));
+    } else if calls.is_empty() {
+        return None;
+    } else {
+        out.line(&format!("/** The calls of {{@link {}}}. */", name(ty)));
+        out.line(&format!("public final class {own}Calls {{"));
+        out.line(&format!("    private {own}Calls() {{}}"));
+    }
+    for (call, native) in calls {
+        method(call, Some(ty), native, plan, &mut out);
+    }
+    out.line("}");
+    Some(out)
 }
 
 fn head() -> Out {
@@ -189,29 +264,34 @@ pub fn constant(name: &str) -> String {
 /// The type a value of a kind has, as itself and where only an object may
 /// stand.
 pub fn of(is: &Is, plan: &Plan, boxed: bool) -> String {
-    let either = |plain: &str, whole: &str| (if boxed { whole } else { plain }).to_string();
+    let own = |name: &str| named(&format!("{PACKAGE}."), name);
+    let either = |plain: &str, whole: &str| {
+        if boxed {
+            named("java.lang.", whole)
+        } else {
+            plain.to_string()
+        }
+    };
     match is {
         Is::Nothing => either("void", "Void"),
         Is::Bool => either("boolean", "Boolean"),
-        Is::Int(64) | Is::Uint(32 | 64) | Is::Size | Is::Page => either("long", "Long"),
+        Is::Int(64) | Is::Uint(32 | 64) | Is::Size => either("long", "Long"),
         Is::Int(_) | Is::Uint(_) | Is::Char => either("int", "Integer"),
         Is::Real => either("double", "Double"),
-        Is::Text => "String".to_string(),
+        Is::Text => named("java.lang.", "String"),
         Is::Bytes => "byte[]".to_string(),
         Is::Option(inner) => of(inner, plan, true),
         Is::List(inner) => format!("java.util.List<{}>", of(inner, plan, true)),
         Is::Tuple(all) => {
             let parts: Vec<String> = all.iter().map(|one| of(one, plan, true)).collect();
-            format!("Tuple{}<{}>", all.len(), parts.join(", "))
+            let tuple = own(&format!("Tuple{}", all.len()));
+            format!("{tuple}<{}>", parts.join(", "))
         }
         Is::Result(right, wrong) => {
-            format!(
-                "Result<{}, {}>",
-                of(right, plan, true),
-                of(wrong, plan, true)
-            )
+            let [right, wrong] = [right, wrong].map(|one| of(one, plan, true));
+            format!("{}<{right}, {wrong}>", own("Result"))
         }
-        Is::Type(path) => plan.of(path).name.clone(),
+        Is::Type(path) => own(&name(plan.of(path))),
     }
 }
 
@@ -229,7 +309,7 @@ fn read_in(is: &Is, plan: &Plan, depth: usize) -> String {
         Is::Bool => "r.bool()".to_string(),
         Is::Int(64) => "r.signed()".to_string(),
         Is::Int(_) => "Math.toIntExact(r.signed())".to_string(),
-        Is::Uint(32 | 64) | Is::Size | Is::Page => "r.unsigned()".to_string(),
+        Is::Uint(32 | 64) | Is::Size => "r.unsigned()".to_string(),
         Is::Uint(_) | Is::Char => "Math.toIntExact(r.unsigned())".to_string(),
         Is::Real => "r.real()".to_string(),
         Is::Text => "r.text()".to_string(),
@@ -252,9 +332,15 @@ fn read_in(is: &Is, plan: &Plan, depth: usize) -> String {
         }
         Is::Type(path) => {
             let ty = plan.of(path);
+            let own = of(is, plan, true);
             match ty.shape {
-                Shape::Plain(_) => format!("r.arm({}, {}.values())", ty.number, ty.name),
-                _ => format!("{}.read(r)", ty.name),
+                Shape::Plain(_) => format!("r.arm({}, {own}.values())", ty.number),
+                Shape::Object => format!(
+                    "{own}.own(r.object({}.tpdf_{}_take))",
+                    native_of(ty, plan),
+                    c::prefix(ty)
+                ),
+                _ => format!("{own}.read(r)"),
             }
         }
     }
@@ -267,8 +353,8 @@ fn reads(is: &Is, plan: &Plan, depth: usize) -> String {
         Is::Real => "BlockReader::real".to_string(),
         Is::Text => "BlockReader::text".to_string(),
         Is::Bytes => "BlockReader::data".to_string(),
-        Is::Type(path) if !matches!(plan.of(path).shape, Shape::Plain(_)) => {
-            format!("{}::read", plan.of(path).name)
+        Is::Type(path) if plan.of(path).is_record() => {
+            format!("{}::read", of(is, plan, true))
         }
         _ => format!("x{depth} -> {}", read_in(is, plan, depth + 1)),
     }
@@ -283,7 +369,7 @@ fn write(is: &Is, one: &str, plan: &Plan, depth: usize) -> Vec<String> {
         Is::Bool => only(format!("w.bool({one})")),
         Is::Int(_) => only(format!("w.signed({one})")),
         Is::Uint(64) | Is::Size => only(format!("w.unsigned({one})")),
-        Is::Uint(_) | Is::Char | Is::Page => only(format!("w.small({one})")),
+        Is::Uint(_) | Is::Char => only(format!("w.small({one})")),
         Is::Real => only(format!("w.real({one})")),
         Is::Text => only(format!("w.text({one})")),
         Is::Bytes => only(format!("w.data({one})")),
@@ -309,6 +395,11 @@ fn write(is: &Is, one: &str, plan: &Plan, depth: usize) -> Vec<String> {
             let ty = plan.of(path);
             only(match ty.shape {
                 Shape::Plain(_) => format!("w.arm({}, {one})", ty.number),
+                Shape::Object => format!(
+                    "w.object({one}, {}.tpdf_{}_value)",
+                    native_of(ty, plan),
+                    c::prefix(ty)
+                ),
                 _ => format!("w.value({one})"),
             })
         }
@@ -354,25 +445,41 @@ fn comment(
     out.line(&format!("{before} */"));
 }
 
-/// Text of a doc comment as Javadoc has it: what is in backticks as code.
-fn code(text: &str) -> String {
-    let mut out = String::new();
-    for (at, part) in text.split('`').enumerate() {
-        if at % 2 == 1 {
-            out.push_str(&format!("<code>{}</code>", xml(part)));
-        } else {
-            out.push_str(&xml(part));
-        }
-    }
-    out.replace("*/", "*&#47;").replace('@', "&#64;")
+/// Text of a doc comment as Javadoc has it.
+pub fn code(text: &str) -> String {
+    let text = super::code_as("<code>", "</code>", text);
+    // `\u` begins a character's number anywhere in Java, a comment included.
+    let text = text.replace("*/", "*&#47;").replace('@', "&#64;");
+    text.replace("\\u", "&#92;u")
 }
 
 fn declare(ty: &Type, calls: &[(&Call, String)], native: &str, plan: &Plan) -> Option<Out> {
-    let own = &ty.name;
+    let own = &name(ty);
     let otherwise = format!("The facade's {{@code {}}}.", ty.path);
     let mut out = head();
     match &ty.shape {
-        Shape::Object => return None,
+        Shape::Object => {
+            comment("", &ty.doc, &otherwise, &[], &mut out);
+            out.line(&format!("public final class {own} extends Live {{"));
+            out.line(&format!(
+                "    private {own}(java.lang.foreign.MemorySegment pointer) {{"
+            ));
+            out.line(&format!(
+                "        super(pointer, {native}.tpdf_{}_free);",
+                c::prefix(ty)
+            ));
+            out.line("    }");
+            out.line("");
+            out.line(&format!(
+                "    static {own} own(java.lang.foreign.MemorySegment pointer) {{"
+            ));
+            out.line(&format!("        return new {own}(pointer);"));
+            out.line("    }");
+            for (call, native) in calls {
+                method(call, Some(ty), native, plan, &mut out);
+            }
+            out.line("}");
+        }
         Shape::Plain(arms) => {
             comment("", &ty.doc, &otherwise, &[], &mut out);
             out.line(&format!("public enum {own} {{"));
@@ -400,7 +507,7 @@ fn declare(ty: &Type, calls: &[(&Call, String)], native: &str, plan: &Plan) -> O
         }
         Shape::Struct(_, fields) => {
             comment("", &ty.doc, &otherwise, &params(fields), &mut out);
-            let head = components(fields, plan, None);
+            let head = components(fields, plan);
             out.line(&format!("public record {own}({head}) implements Value {{"));
             read_struct(own, ty.number, fields, plan, &mut out);
             write_struct("    ", (ty.number, 0), fields, plan, &mut out);
@@ -418,10 +525,12 @@ fn declare(ty: &Type, calls: &[(&Call, String)], native: &str, plan: &Plan) -> O
                 name: "value".to_string(),
                 place: 0,
                 is: is.clone(),
+                lasts: false,
+                counts: Vec::new(),
                 doc: vec!["the number it is".to_string()],
             }];
             comment("", &ty.doc, &otherwise, &params(&fields), &mut out);
-            let head = components(&fields, plan, None);
+            let head = components(&fields, plan);
             out.line(&format!("public record {own}({head}) implements Value {{"));
             read_struct(own, ty.number, &fields, plan, &mut out);
             write_struct("    ", (ty.number, 0), &fields, plan, &mut out);
@@ -436,11 +545,12 @@ fn declare(ty: &Type, calls: &[(&Call, String)], native: &str, plan: &Plan) -> O
         Shape::Arms(arms) => {
             comment("", &ty.doc, &otherwise, &[], &mut out);
             out.line(&format!("public sealed interface {own} extends Value {{"));
+            out.hide(arms.iter().map(|arm| arm_name(&arm.name, own)));
             for (at, arm) in arms.iter().enumerate() {
                 if at > 0 {
                     out.line("");
                 }
-                write_arm(ty, arm, arms, plan, &mut out);
+                write_arm(ty, arm, plan, &mut out);
             }
             out.line("");
             out.line("    /** Reads one, which a call that answers with it does. */");
@@ -489,41 +599,13 @@ fn params(fields: &[Field]) -> Vec<(String, String)> {
     each.collect()
 }
 
-/// A record's components. A type `within` names an arm after is written with
-/// its package, since inside the enum the arm hides it.
-fn components(fields: &[Field], plan: &Plan, within: Option<&[Arm]>) -> String {
-    let all: Vec<String> = fields
-        .iter()
-        .map(|field| {
-            let mut kind = of(&field.is, plan, false);
-            for arm in within.unwrap_or_default() {
-                kind = qualified(&kind, &arm.name);
-            }
-            format!("{kind} {}", word(&field.name))
-        })
-        .collect();
-    all.join(", ")
-}
-
-/// `kind` with every whole word `name` in it written with its package.
-fn qualified(kind: &str, name: &str) -> String {
-    let mut out = String::new();
-    let mut word = String::new();
-    for letter in kind.chars().chain(['\0']) {
-        if letter.is_alphanumeric() || letter == '_' || letter == '.' {
-            word.push(letter);
-            continue;
-        }
-        if word == name {
-            out.push_str(&format!("{PACKAGE}."));
-        }
-        out.push_str(&word);
-        word.clear();
-        if letter != '\0' {
-            out.push(letter);
-        }
-    }
-    out
+/// A record's components.
+fn components(fields: &[Field], plan: &Plan) -> String {
+    let each = fields.iter().map(|field| {
+        let kind = of(&field.is, plan, false);
+        format!("{kind} {}", word(&field.name))
+    });
+    each.collect::<Vec<_>>().join(", ")
 }
 
 fn each(fields: &[Field], plan: &Plan) -> String {
@@ -564,8 +646,8 @@ fn write_struct(
     out.line(&format!("{before}}}"));
 }
 
-fn write_arm(ty: &Type, arm: &Arm, arms: &[Arm], plan: &Plan, out: &mut Out) {
-    let own = arm_name(&arm.name, &ty.name);
+fn write_arm(ty: &Type, arm: &Arm, plan: &Plan, out: &mut Out) {
+    let own = arm_name(&arm.name, &name(ty));
     comment(
         "    ",
         &arm.doc,
@@ -573,10 +655,10 @@ fn write_arm(ty: &Type, arm: &Arm, arms: &[Arm], plan: &Plan, out: &mut Out) {
         &params(&arm.fields),
         out,
     );
-    let head = components(&arm.fields, plan, Some(arms));
+    let head = components(&arm.fields, plan);
     out.line(&format!(
         "    record {own}({head}) implements {} {{",
-        ty.name
+        name(ty)
     ));
     write_struct("        ", (ty.number, arm.number), &arm.fields, plan, out);
     out.line("    }");
@@ -584,7 +666,7 @@ fn write_arm(ty: &Type, arm: &Arm, arms: &[Arm], plan: &Plan, out: &mut Out) {
 
 /// The facade's default, and for each of `fields` a copy with another.
 fn default(ty: &Type, native: &str, fields: &[Field], plan: &Plan, out: &mut Out) {
-    let own = &ty.name;
+    let own = &name(ty);
     out.line("");
     out.line("    /** The facade's default, to set the fields of. */");
     out.line(&format!("    public static {own} defaults() {{"));
@@ -592,7 +674,7 @@ fn default(ty: &Type, native: &str, fields: &[Field], plan: &Plan, out: &mut Out
     out.line("            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);");
     out.line(&format!(
         "            Native.check({native}.tpdf_{}_default, out);",
-        snake(own)
+        c::prefix(ty)
     ));
     out.line(&format!("            return call.take(out, {own}::read);"));
     out.line("        }");
@@ -665,6 +747,7 @@ fn hand(name: &str, is: &Is, plan: &Plan) -> Vec<String> {
             format!("call.bytes({name})"),
             format!("Crossing.length({name})"),
         ],
+        Is::Type(path) if plan.of(path).is_object() => vec![format!("call.lend({name})")],
         Is::Type(_) if optional => {
             vec![format!("call.optional({name}, v -> v::write)")]
         }
@@ -695,21 +778,27 @@ fn zero(is: &Is) -> &'static str {
 
 fn method(call: &Call, owner: Option<&Type>, native: &str, plan: &Plan, out: &mut Out) {
     let mut handed = Vec::new();
+    let mut parameters = Vec::new();
+    // An enum written by hand has its calls in a class beside it.
+    let is_beside = owner.is_some_and(|ty| ty.is_carried(Side::Java) && !ty.is_object());
     if let (Some(owner), true) = (owner, call.receiver != Receiver::None) {
-        handed.extend(if matches!(owner.shape, Shape::Plain(_)) {
-            vec!["ordinal()".to_string()]
-        } else {
-            vec!["call.value(this::write)".to_string()]
+        handed.push(match owner.shape {
+            Shape::Plain(_) if is_beside => {
+                parameters.push(format!("{} own", name(owner)));
+                "own.ordinal()".to_string()
+            }
+            Shape::Plain(_) => "ordinal()".to_string(),
+            Shape::Object => "call.lend(this)".to_string(),
+            _ => "call.value(this::write)".to_string(),
         });
     }
-    let mut parameters = Vec::new();
     for arg in &call.args {
         let own = word(&arg.name);
         parameters.push(format!("{} {own}", of(&arg.is, plan, false)));
         handed.extend(hand(&own, &arg.is, plan));
     }
     let interface = owner.is_some_and(|ty| matches!(ty.shape, Shape::Arms(_)));
-    let modifier = match (call.receiver == Receiver::None, interface) {
+    let modifier = match (call.receiver == Receiver::None || is_beside, interface) {
         (true, true) => "static ",
         (true, false) => "public static ",
         (false, true) => "default ",
@@ -726,7 +815,7 @@ fn method(call: &Call, owner: Option<&Type>, native: &str, plan: &Plan, out: &mu
     out.line(&format!(
         "    {modifier}{} {}({}) {{",
         of(&call.answer, plan, false),
-        word(&call.name),
+        word(&call.on(Side::Java)),
         parameters.join(", ")
     ));
     out.line("        try (Crossing call = new Crossing()) {");
@@ -774,7 +863,7 @@ fn answered(is: &Is, plan: &Plan) -> (Vec<String>, Vec<String>, Option<String>) 
         Is::Int(8 | 16) => Some(format!("(int) {get}")),
         Is::Int(_) | Is::Uint(_) | Is::Size | Is::Real | Is::Char => Some(get),
         Is::Type(path) if matches!(plan.of(path).shape, Shape::Plain(_)) => {
-            Some(format!("{}.values()[{get}]", plan.of(path).name))
+            Some(format!("{}.values()[{get}]", name(plan.of(path))))
         }
         _ => None,
     };
@@ -789,13 +878,26 @@ fn answered(is: &Is, plan: &Plan) -> (Vec<String>, Vec<String>, Option<String>) 
         return (
             vec![place("has", "INT"), place("out", layout)],
             vec!["has".to_string(), "out".to_string()],
-            Some(format!(
-                "has.get(Native.INT, 0) == 0 ? null : ({}) ({one})",
-                of(inner, plan, true)
-            )),
+            Some(match inner {
+                // One of two that are objects is one.
+                Is::Type(_) => format!("has.get(Native.INT, 0) == 0 ? null : {one}"),
+                _ => format!(
+                    "has.get(Native.INT, 0) == 0 ? null : ({}) ({one})",
+                    of(inner, plan, true)
+                ),
+            }),
         );
     }
     let result = match inner {
+        Is::Type(path) if plan.of(path).is_object() => {
+            let own = of(inner, plan, true);
+            let get = "out.get(Native.ADDRESS, 0)";
+            if optional {
+                format!("Native.isNull({get}) ? null : {own}.own({get})")
+            } else {
+                format!("{own}.own({get})")
+            }
+        }
         Is::Text => "Native.takeString(out)".to_string(),
         Is::Bytes => "Native.takeBuffer(out.get(Native.ADDRESS, 0))".to_string(),
         _ if optional => format!("call.takeOptional(out, {})", reader(inner, plan)),

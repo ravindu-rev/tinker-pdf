@@ -26,10 +26,15 @@ module TinkerPdf
   # A failure the engine reported: its status, which a caller branches on,
   # and the engine's own sentence, which names the call and the argument.
   class Error < StandardError
-    attr_reader :status
+    # The status, the engine's own sentence, and the facade's own error with
+    # what its arm carries, where the call is one that answers with one; nil
+    # otherwise.
+    attr_reader :status, :sentence, :error
 
-    def initialize(status, message)
+    def initialize(status, message, error = nil)
       @status = status
+      @sentence = message
+      @error = error
       super("#{message} (status #{status})")
     end
   end
@@ -54,6 +59,35 @@ module TinkerPdf
     SCRIPT_REFUSED = 15
     STREAM_UNREADABLE = 16
     FORM_DATA_REFUSED = 17
+
+    # The facade's errors, a status an arm.
+    # <projected statuses>
+    # `CalcError::Script`: A script would not run. Names the field whose action it was
+    # (12.7.3.2's fully qualified name) and what went wrong.
+    CALC_ERROR_SCRIPT = 18
+    # `CalcError::Rejected`: The computed values were refused by the fill layer, which named the
+    # first field to refuse and why.
+    CALC_ERROR_REJECTED = 19
+    # `CalcError::TooManyFields`: More fields carry a calculate action than
+    # `limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the
+    # same reason a failing script refuses the pass.
+    CALC_ERROR_TOO_MANY_FIELDS = 20
+    # `CalcError::NoSuchField`: `formatted_value` was asked about a field the form does not have.
+    CALC_ERROR_NO_SUCH_FIELD = 21
+    # `CalcError::Invalid`: A field's own `/AA /V` validate action refused the value the pass
+    # computed for it (12.6.4.16 table 196).
+    CALC_ERROR_INVALID = 22
+    # `CalcError::DocumentScript`: A document-level script (7.7.4) would not read as a name table of
+    # function definitions. Names the tree key it came under and why.
+    CALC_ERROR_DOCUMENT_SCRIPT = 23
+    # `CalcError::Refused`: The `ScriptPolicy` this pass ran under does not allow that trigger
+    # class, and there was a script of that class to run.
+    CALC_ERROR_REFUSED = 24
+    # `DocumentError::PasswordRequired`: The document is encrypted and no password has been accepted yet.
+    DOCUMENT_ERROR_PASSWORD_REQUIRED = 25
+    # `DocumentError::UnsupportedEncryption`: The document is encrypted with a handler this build does not implement.
+    DOCUMENT_ERROR_UNSUPPORTED_ENCRYPTION = 26
+    # </projected statuses>
   end
 
   # The C declarations, one per line, as the header spells them with enums as
@@ -404,7 +438,7 @@ module TinkerPdf
 
       pointer = Native.tpdf_last_error_message
       message = pointer.null? ? "tinker-pdf error #{status}" : pointer.to_s.force_encoding(Encoding::UTF_8)
-      raise Error.new(status, message)
+      raise Error.new(status, message, Values.last_error)
     end
 
     # A NUL-terminated UTF-8 copy for a `const char *`.

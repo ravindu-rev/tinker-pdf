@@ -36,6 +36,8 @@ pub use graphics::PdfExtGState;
 mod tagging;
 pub use tagging::PdfTag;
 #[cfg(feature = "whole-surface")]
+mod objects;
+#[cfg(feature = "whole-surface")]
 mod projected;
 #[cfg(feature = "whole-surface")]
 mod values;

@@ -1,10 +1,10 @@
 //! Ruby's leg, beside `write_parity.rb`.
 
-use super::{function, quoted, real, speak, Speaks};
-use crate::projection::emit::ruby::constant;
+use super::{function, object, quoted, real, speak, Speaks};
+use crate::projection::emit::ruby::{constant, name as type_of};
 use crate::projection::emit::values::letters;
 use crate::projection::emit::{Out, GENERATED};
-use crate::projection::plan::{pascal, Plan, Shape};
+use crate::projection::plan::{pascal, Is, Plan, Shape, Side};
 use crate::projection::script::{Expr, Script, What};
 
 pub const FILE: &str = "bindings/ruby/test/projected.rb";
@@ -76,7 +76,7 @@ impl Ruby<'_> {
                     .iter()
                     .map(|(field, one)| format!("{}: {}", field.name, self.expr(one)))
                     .collect();
-                format!("TinkerPdf::{}.new({})", ty.name, set.join(", "))
+                format!("TinkerPdf::{}.new({})", type_of(ty), set.join(", "))
             }
             What::Struct(ty, set, true) => {
                 let set: Vec<String> = set
@@ -84,11 +84,11 @@ impl Ruby<'_> {
                     .map(|(field, one)| format!("v.{} = {}", field.name, self.expr(one)))
                     .collect();
                 if set.is_empty() {
-                    return format!("TinkerPdf::{}.default", ty.name);
+                    return format!("TinkerPdf::{}.default", type_of(ty));
                 }
                 format!(
                     "TinkerPdf::{}.default.tap {{ |v| {} }}",
-                    ty.name,
+                    type_of(ty),
                     set.join("; ")
                 )
             }
@@ -103,10 +103,10 @@ impl Ruby<'_> {
                     } else {
                         format!("({})", set.join(", "))
                     };
-                    format!("TinkerPdf::{}::{}.new{set}", ty.name, arms[*at].name)
+                    format!("TinkerPdf::{}::{}.new{set}", type_of(ty), arms[*at].name)
                 }
                 Shape::Plain(arms) => {
-                    format!("TinkerPdf::{}::{}", ty.name, constant(&arms[*at].name))
+                    format!("TinkerPdf::{}::{}", type_of(ty), constant(&arms[*at].name))
                 }
                 _ => String::new(),
             },
@@ -117,6 +117,13 @@ impl Ruby<'_> {
                     constant.last().to_uppercase()
                 )
             }
+            What::Given(name, args) => {
+                let args = match all(args) {
+                    none if none.is_empty() => none,
+                    some => format!("({some})"),
+                };
+                format!("Shown.given_{name}{args}")
+            }
             What::Call(call, on, args) => {
                 let owner = call.owner.as_ref().map(|owner| self.plan.of(owner));
                 let is_enum = owner.is_some_and(|ty| matches!(ty.shape, Shape::Plain(_)));
@@ -124,10 +131,10 @@ impl Ruby<'_> {
                 let before = match (on, owner) {
                     (Some(on), Some(ty)) if is_enum => {
                         args.insert(0, self.expr(on));
-                        format!("TinkerPdf::{}", ty.name)
+                        format!("TinkerPdf::{}", type_of(ty))
                     }
                     (Some(on), _) => self.expr(on),
-                    (None, Some(ty)) => format!("TinkerPdf::{}", ty.name),
+                    (None, Some(ty)) => format!("TinkerPdf::{}", type_of(ty)),
                     (None, None) => holder(&call.module),
                 };
                 let args = if args.is_empty() {
@@ -135,7 +142,7 @@ impl Ruby<'_> {
                 } else {
                     format!("({})", args.join(", "))
                 };
-                format!("{before}.{}{args}", call.name)
+                format!("{before}.{}{args}", call.on(Side::Ruby))
             }
             What::Field(one, field) => format!("{}.{}", self.expr(one), field.name),
             What::Part(one, at) => format!("{}[{at}]", self.expr(one)),
@@ -193,6 +200,13 @@ impl Speaks for Ruby<'_> {
 
     fn show(&mut self, expr: &Expr<'_>) {
         let own = self.expr(expr);
+        if let Some(number) = object(expr, self.plan) {
+            if !matches!(expr.what, What::Var(_)) {
+                self.line(&own);
+            }
+            self.line(&format!("shown.line('object {number}')"));
+            return;
+        }
         let letters = letters(&expr.is, self.plan);
         self.line(&format!(
             "shown.line(TinkerPdf::Values.show({own}, '{letters}'))"
@@ -202,6 +216,19 @@ impl Speaks for Ruby<'_> {
     fn run(&mut self, expr: &Expr<'_>) {
         let own = self.expr(expr);
         self.line(&own);
+    }
+
+    fn fails(&mut self, expr: &Expr<'_>, error: &Is) {
+        let own = self.expr(expr);
+        let letters = letters(error, self.plan);
+        self.line(&format!("shown.fails('{letters}') {{ {own} }}"));
+    }
+
+    fn tries(&mut self, expr: &Expr<'_>, error: &Is) {
+        let own = self.expr(expr);
+        let answer = letters(&expr.is, self.plan);
+        let error = letters(error, self.plan);
+        self.line(&format!("shown.tries('{answer}', '{error}') {{ {own} }}"));
     }
 
     fn each(&mut self, name: &str, expr: &Expr<'_>) {

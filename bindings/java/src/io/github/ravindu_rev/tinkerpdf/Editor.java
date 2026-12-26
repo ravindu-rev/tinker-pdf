@@ -33,11 +33,20 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** An editor over a document. It holds its own reference to the object store, so the document may be closed first. */
-public final class Editor implements AutoCloseable {
+public final class Editor extends EditorCalls implements AutoCloseable {
     private MemorySegment pointer;
 
     Editor(MemorySegment pointer) {
         this.pointer = pointer;
+    }
+
+    @Override
+    MemorySegment pointer() {
+        return pointer;
+    }
+
+    static Editor own(MemorySegment pointer) {
+        return new Editor(pointer);
     }
 
     @Override

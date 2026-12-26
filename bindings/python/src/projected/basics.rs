@@ -4,7 +4,7 @@
 
 use pyo3::prelude::*;
 #[allow(unused_imports)]
-use tinker_pdf_values::{Cx, Node};
+use tinker_pdf_values::{Cx, Held, Node};
 
 #[allow(unused_imports)]
 use crate::values::{self as crossing, add, method, static_method};

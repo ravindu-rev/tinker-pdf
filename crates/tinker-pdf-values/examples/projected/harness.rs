@@ -3,9 +3,12 @@
 
 #![allow(dead_code, clippy::expect_used)]
 
+use std::any::Any;
+use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
 
-use tinker_pdf_values::{show, Cx};
+use tinker_pdf::{Document, DocumentBuilder, DocumentEditor, PageBuilder, WriteOptions};
+use tinker_pdf_values::{show, Cx, Object};
 pub use tinker_pdf_values::{Make, Node, Take};
 
 /// A script by its name.
@@ -21,6 +24,24 @@ impl Shown {
     pub fn show(&mut self, node: &Node) {
         self.text.push_str(&show::show(node));
         self.text.push('\n');
+    }
+
+    /// A call that is refused: its sentence and its error.
+    pub fn fails(&mut self, run: impl FnOnce(&Cx) -> Result<Node, Refused>) {
+        let Err(Refused { sentence, error }) = run(&Cx::new()) else {
+            panic!("a call the script says fails does not");
+        };
+        self.show(&Node::List(vec![Node::Text(sentence), error]));
+    }
+
+    /// A call that may be refused: what it answers, or that.
+    pub fn tries(&mut self, run: impl FnOnce(&Cx) -> Result<Node, Refused>) {
+        match run(&Cx::new()) {
+            Ok(node) => self.show(&node),
+            Err(Refused { sentence, error }) => {
+                self.show(&Node::List(vec![Node::Text(sentence), error]));
+            }
+        }
     }
 
     pub fn text(&self) -> &str {
@@ -40,16 +61,131 @@ pub fn file(path: &str) -> Vec<u8> {
     std::fs::read(&whole).unwrap_or_else(|error| panic!("{}: {error}", whole.display()))
 }
 
+/// The facade's error where a call is refused: its sentence, and itself.
+pub struct Refused {
+    sentence: String,
+    error: Node,
+}
+
+pub fn refused(error: impl Take + std::fmt::Display, cx: &Cx) -> Refused {
+    Refused {
+        sentence: error.to_string(),
+        error: error.take(cx),
+    }
+}
+
 /// What a call answers, taken apart.
-pub fn answer(run: impl FnOnce(&Cx<'_>) -> Node) -> Node {
-    run(&Cx::new())
+pub fn answer(run: impl FnOnce(&Cx) -> Result<Node, Refused>) -> Node {
+    run(&Cx::new()).unwrap_or_else(|refused| panic!("a call is refused: {}", refused.sentence))
+}
+
+/// The live object a node is.
+fn object(node: &Node) -> &Object {
+    match node {
+        Node::Object(object) => object,
+        other => panic!("{} is no live object", other.what()),
+    }
+}
+
+/// A clone of the live object a node is.
+pub fn cloned<T: Any + Clone>(node: &Node) -> T {
+    object(node).cloned().expect("the object is still there")
+}
+
+/// The live object a node is, used up.
+pub fn taken<T: Any>(node: &Node) -> T {
+    object(node).take().expect("the object is still there")
+}
+
+/// The live object a node is, held for one call.
+pub fn hold<T: Any + Send>(node: &Node) -> Hold<'_, T> {
+    Hold {
+        own: Some(taken(node)),
+        from: object(node),
+    }
+}
+
+pub struct Hold<'a, T: Any + Send> {
+    own: Option<T>,
+    from: &'a Object,
+}
+
+impl<T: Any + Send> Deref for Hold<'_, T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        self.own.as_ref().expect("held to the end of the call")
+    }
+}
+
+impl<T: Any + Send> DerefMut for Hold<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        self.own.as_mut().expect("held to the end of the call")
+    }
+}
+
+impl<T: Any + Send> Drop for Hold<'_, T> {
+    fn drop(&mut self) {
+        if let Some(own) = self.own.take() {
+            self.from.put_back(own);
+        }
+    }
+}
+
+// What a script asks of every harness.
+
+fn bytes_of(node: &Node) -> &[u8] {
+    match node {
+        Node::Bytes(bytes) => bytes,
+        other => panic!("{} is no bytes", other.what()),
+    }
+}
+
+pub fn open(bytes: &Node) -> Document {
+    Document::open(bytes_of(bytes)).expect("a document opens")
+}
+
+pub fn unlock(doc: &Node, password: &Node) -> bool {
+    let Node::Text(password) = password else {
+        panic!("a password is text");
+    };
+    let doc = hold::<Document>(doc);
+    doc.authenticate(password).is_ok()
+}
+
+pub fn edit(doc: &Node) -> DocumentEditor {
+    cloned::<Document>(doc).editor()
+}
+
+pub fn saved(editor: &Node) -> Vec<u8> {
+    let editor = hold::<DocumentEditor>(editor);
+    editor.save(&WriteOptions::default())
+}
+
+pub fn build() -> DocumentBuilder {
+    DocumentBuilder::new()
+}
+
+pub fn begin(builder: &Node, width: &Node, height: &Node) -> PageBuilder {
+    let (Node::Real(width), Node::Real(height)) = (width, height) else {
+        panic!("a page has two numbers");
+    };
+    hold::<DocumentBuilder>(builder).begin_page(*width, *height)
+}
+
+pub fn push(builder: &Node, page: &Node) {
+    hold::<DocumentBuilder>(builder).push_page(taken::<PageBuilder>(page));
+}
+
+pub fn finish(builder: &Node) -> Vec<u8> {
+    taken::<DocumentBuilder>(builder).finish()
 }
 
 /// A node as the type the facade takes. What it borrows from is kept to the
 /// end, as a script's values are.
-pub fn made<T: Make<'static>>(node: &Node, _: &Cx<'_>) -> T {
+pub fn made<T: Make<'static>>(node: &Node, cx: &Cx) -> T {
     let node: &'static Node = Box::leak(Box::new(copy(node)));
-    let cx: &'static Cx<'static> = Box::leak(Box::new(Cx::new()));
+    let cx: &'static Cx = Box::leak(Box::new(cx.again()));
     T::make(node, cx).expect("a script hands in what belongs there")
 }
 
@@ -60,7 +196,7 @@ pub fn record(of: u16, arm: u16, fields: Vec<Node>) -> Node {
 
 /// The facade's default of a type with the fields at these places set.
 pub fn defaulted<T: Take + Default>(set: Vec<(usize, Node)>) -> Node {
-    let mut node = answer(|cx| T::default().take(cx));
+    let mut node = answer(|cx| Ok(T::default().take(cx)));
     let Node::Record { fields, .. } = &mut node else {
         panic!("a default is a record");
     };
@@ -70,22 +206,9 @@ pub fn defaulted<T: Take + Default>(set: Vec<(usize, Node)>) -> Node {
     node
 }
 
-/// Another node of the same data. No live object is in one.
+/// Another node of the same data.
 pub fn copy(node: &Node) -> Node {
-    let all = |all: &[Node]| all.iter().map(copy).collect();
-    match node {
-        Node::Nothing => Node::Nothing,
-        Node::Bool(one) => Node::Bool(*one),
-        Node::Int(one) => Node::Int(*one),
-        Node::Uint(one) => Node::Uint(*one),
-        Node::Real(one) => Node::Real(*one),
-        Node::Text(one) => Node::Text(one.clone()),
-        Node::Bytes(one) => Node::Bytes(one.clone()),
-        Node::List(own) => Node::List(all(own)),
-        Node::Arm { of, arm } => Node::Arm { of: *of, arm: *arm },
-        Node::Record { of, arm, fields } => record(*of, *arm, all(fields)),
-        Node::Object(_) => panic!("a live object is no data"),
-    }
+    node.copy().expect("an object of a value has a clone")
 }
 
 /// The field at a place of a record, or a part of a list.

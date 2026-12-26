@@ -21,8 +21,49 @@ class Shown
   # A file of the checkout.
   def self.file(path) = File.binread(File.join(ENV.fetch('TINKER_PDF_ROOT'), path))
 
+  # What a script asks of every harness.
+  class << self
+    def given_open(bytes) = TinkerPdf::Document.open(bytes)
+
+    def given_unlock(doc, password)
+      doc.authenticate(password)
+      true
+    rescue TinkerPdf::Error
+      false
+    end
+
+    def given_edit(doc) = doc.editor
+    def given_saved(editor) = editor.save
+    def given_build = TinkerPdf::Builder.new
+    def given_begin(builder, width, height) = builder.begin_page(width, height)
+    def given_push(builder, page) = builder.push_page(page)
+    def given_finish(builder) = builder.finish
+  end
+
   def initialize
     @text = String.new(encoding: Encoding::UTF_8)
+  end
+
+  # A call that is refused: its sentence and its error, which +letters+ say
+  # what it is.
+  def fails(letters)
+    yield
+  rescue TinkerPdf::Error => e
+    raise if e.error.nil?
+
+    show = TinkerPdf::Values.method(:show)
+    line("[#{show.call(e.sentence, 't')}, #{show.call(e.error, letters)}]")
+  else
+    raise 'a call the script says fails does not'
+  end
+
+  # A call that may be refused: what it answers, or that.
+  def tries(answer, letters)
+    own = yield
+  rescue TinkerPdf::Error => e
+    fails(letters) { raise e }
+  else
+    line(TinkerPdf::Values.show(own, answer))
   end
 
   def line(text)

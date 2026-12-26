@@ -28,7 +28,77 @@ typedef enum TpdfTypeNumber {
   TPDF_TYPE_BUILD_INFO = 1,
   TPDF_TYPE_QUAD = 2,
   TPDF_TYPE_RECT = 3,
+  TPDF_TYPE_ATTACH_ERROR = 4,
+  TPDF_TYPE_AUTH_ERROR = 5,
+  TPDF_TYPE_AUTH_LEVEL = 6,
+  TPDF_TYPE_C_MAP_SECTION = 7,
+  TPDF_TYPE_C_MAP_WARNING = 8,
+  TPDF_TYPE_CALC_ERROR = 9,
+  TPDF_TYPE_CALCULATOR_TOKEN = 10,
+  TPDF_TYPE_DATE_VALUE = 11,
+  TPDF_TYPE_DEFECT = 12,
+  TPDF_TYPE_DEFECT_KIND = 13,
+  TPDF_TYPE_DELETED_OBJECT = 14,
+  TPDF_TYPE_DEST_KIND_VALUE = 15,
+  TPDF_TYPE_DESTINATION_VALUE = 16,
+  TPDF_TYPE_DOCUMENT = 17,
+  TPDF_TYPE_BUILDER = 18,
+  TPDF_TYPE_EDITOR = 19,
+  TPDF_TYPE_DOCUMENT_ERROR = 20,
+  TPDF_TYPE_CHECKPOINT = 21,
+  TPDF_TYPE_ENTRY_HOLDER = 22,
+  TPDF_TYPE_EVENT_VERDICT = 23,
+  TPDF_TYPE_FILL_ERROR = 24,
+  TPDF_TYPE_FILL_REJECTION = 25,
+  TPDF_TYPE_HANDLER_NOTE = 26,
+  TPDF_TYPE_LADDER_LEVEL = 27,
+  TPDF_TYPE_METADATA = 28,
+  TPDF_TYPE_METADATA_SYNC = 29,
+  TPDF_TYPE_MULTIPLE_MASTER_INSTANCE = 30,
+  TPDF_TYPE_OBJ_REF = 31,
+  TPDF_TYPE_OUTLINE_ITEM = 32,
+  TPDF_TYPE_OUTLINE_STYLE = 33,
+  TPDF_TYPE_PAGE = 34,
+  TPDF_TYPE_PAGE_BOUNDARY = 35,
+  TPDF_TYPE_PAGE_BUILDER = 36,
+  TPDF_TYPE_PAGE_LABEL_ERROR = 37,
+  TPDF_TYPE_PATH_STEP = 38,
+  TPDF_TYPE_PERMISSIONS = 39,
+  TPDF_TYPE_PROGRAM_KEY = 40,
+  TPDF_TYPE_REMOVAL_VALUE = 41,
+  TPDF_TYPE_REMOVED_ENTRY = 42,
+  TPDF_TYPE_RICH_TEXT_FAULT = 43,
+  TPDF_TYPE_SANITISE_VALUE = 44,
+  TPDF_TYPE_SANITISE_REPORT_VALUE = 45,
+  TPDF_TYPE_SCRIPT_ERROR = 46,
+  TPDF_TYPE_SCRIPT_POLICY = 47,
+  TPDF_TYPE_TARGET_VALUE = 48,
+  TPDF_TYPE_TIER = 49,
+  TPDF_TYPE_TRAPPED_VALUE = 50,
+  TPDF_TYPE_TREE_WRITE_ERROR = 51,
+  TPDF_TYPE_TRIGGER = 52,
+  TPDF_TYPE_WARNING_KIND = 53,
+  TPDF_TYPE_INFLATE_WARNING = 54,
 } TpdfTypeNumber;
+
+/* The types that cross inside others alone. */
+typedef TpdfValue TpdfAttachError;
+typedef TpdfValue TpdfCalcError;
+typedef TpdfValue TpdfDefect;
+typedef TpdfValue TpdfDeletedObject;
+typedef TpdfValue TpdfDestKindValue;
+typedef TpdfValue TpdfDestinationValue;
+typedef TpdfValue TpdfEntryHolder;
+typedef TpdfValue TpdfFillRejection;
+typedef TpdfValue TpdfObjRef;
+typedef TpdfValue TpdfOutlineItem;
+typedef TpdfValue TpdfPageLabelError;
+typedef TpdfValue TpdfPathStep;
+typedef TpdfValue TpdfRemovalValue;
+typedef TpdfValue TpdfRemovedEntry;
+typedef TpdfValue TpdfRichTextFault;
+typedef TpdfValue TpdfTargetValue;
+typedef TpdfValue TpdfTreeWriteError;
 
 /* ---- BuildInfo.
  * What this build is and what it can do. */
@@ -38,6 +108,15 @@ static inline const char *tpdf_build_info_version(const TpdfBuildInfo *of, size_
 
 /* The PDF specification this engine targets. */
 static inline const char *tpdf_build_info_spec(const TpdfBuildInfo *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+static inline TpdfBuildInfo *tpdf_build_info_new(const char *version, const char *spec) {
+  TpdfBuildInfo *of = tpdf_value_new_record(1, 0);
+  tpdf_value_push(of, tpdf_value_new_text(version, strlen(version)));
+  tpdf_value_push(of, tpdf_value_new_text(spec, strlen(spec)));
+  return of;
+}
+static inline void tpdf_build_info_set_version(TpdfBuildInfo *of, const char *version) { tpdf_value_set(of, 0, tpdf_value_new_text(version, strlen(version))); }
+static inline void tpdf_build_info_set_spec(TpdfBuildInfo *of, const char *spec) { tpdf_value_set(of, 1, tpdf_value_new_text(spec, strlen(spec))); }
 
 /* ---- Quad.
  * Four corners, in device space (9.4.4). */
@@ -94,6 +173,2845 @@ static inline void tpdf_rect_set_x0(TpdfRect *of, double x0) { tpdf_value_set(of
 static inline void tpdf_rect_set_y0(TpdfRect *of, double y0) { tpdf_value_set(of, 1, tpdf_value_new_real(y0)); }
 static inline void tpdf_rect_set_x1(TpdfRect *of, double x1) { tpdf_value_set(of, 2, tpdf_value_new_real(x1)); }
 static inline void tpdf_rect_set_y1(TpdfRect *of, double y1) { tpdf_value_set(of, 3, tpdf_value_new_real(y1)); }
+
+/* ---- AttachError.
+ * Why a call that attaches, reads back, replaces or detaches a file did not, and wrote
+ * nothing. */
+
+typedef enum TpdfAttachErrorKind {
+  /* The trailer has no `/Root` naming a catalog. */
+  TPDF_ATTACH_ERROR_NO_CATALOG = 0,
+  /* A file is already filed under this name. Two entries under one key is a tree a reader resolves by whichever it reaches first, so which file the caller meant is theirs to decide. */
+  TPDF_ATTACH_ERROR_NAME_TAKEN = 1,
+  /* No file is filed under this name. */
+  TPDF_ATTACH_ERROR_NOT_ATTACHED = 2,
+  /* The document has more than one file filed under this name, and which of them is meant is not to be told by it. */
+  TPDF_ATTACH_ERROR_NAME_SHARED = 3,
+  /* What is filed under this name has no bytes to read: the specification of a file that is not in the document, or a stream that is missing or that this build cannot decode. */
+  TPDF_ATTACH_ERROR_UNREADABLE = 4,
+  /* The MIME type is empty or carries a byte a name should not: a space, a control character or anything outside ASCII. */
+  TPDF_ATTACH_ERROR_MIME_TYPE = 5,
+  /* A date with a field out of range (7.9.4): a year outside 0 to 9999, a month outside 1 to 12, and so on. */
+  TPDF_ATTACH_ERROR_DATE = 6,
+  /* The tree writer refused the entries: more than a reader walks, or a tree in the document that goes on past what is read of it. */
+  TPDF_ATTACH_ERROR_TREE = 7,
+} TpdfAttachErrorKind;
+
+static inline TpdfAttachErrorKind tpdf_attach_error_kind(const TpdfAttachError *of) { return (TpdfAttachErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfAttachError *tpdf_attach_error_new_no_catalog(void) {
+  TpdfAttachError *of = tpdf_value_new_record(4, 0);
+  return of;
+}
+
+/* A file is already filed under this name. Two entries under one key is a tree a reader resolves by whichever it reaches first, so which file the caller meant is theirs to decide. */
+static inline const char *tpdf_attach_error_name_taken_value(const TpdfAttachError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ATTACH_ERROR_NAME_TAKEN ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfAttachError *tpdf_attach_error_new_name_taken(const char *value) {
+  TpdfAttachError *of = tpdf_value_new_record(4, 1);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* No file is filed under this name. */
+static inline const char *tpdf_attach_error_not_attached_value(const TpdfAttachError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ATTACH_ERROR_NOT_ATTACHED ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfAttachError *tpdf_attach_error_new_not_attached(const char *value) {
+  TpdfAttachError *of = tpdf_value_new_record(4, 2);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* The document has more than one file filed under this name, and which of them is meant is not to be told by it. */
+static inline const char *tpdf_attach_error_name_shared_value(const TpdfAttachError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ATTACH_ERROR_NAME_SHARED ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfAttachError *tpdf_attach_error_new_name_shared(const char *value) {
+  TpdfAttachError *of = tpdf_value_new_record(4, 3);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* What is filed under this name has no bytes to read: the specification of a file that is not in the document, or a stream that is missing or that this build cannot decode. */
+static inline const char *tpdf_attach_error_unreadable_value(const TpdfAttachError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ATTACH_ERROR_UNREADABLE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfAttachError *tpdf_attach_error_new_unreadable(const char *value) {
+  TpdfAttachError *of = tpdf_value_new_record(4, 4);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* The MIME type is empty or carries a byte a name should not: a space, a control character or anything outside ASCII. */
+static inline const char *tpdf_attach_error_mime_type_value(const TpdfAttachError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_ATTACH_ERROR_MIME_TYPE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfAttachError *tpdf_attach_error_new_mime_type(const char *value) {
+  TpdfAttachError *of = tpdf_value_new_record(4, 5);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* A date with a field out of range (7.9.4): a year outside 0 to 9999, a month outside 1 to 12, and so on. */
+static inline const TpdfDateValue *tpdf_attach_error_date_value(const TpdfAttachError *of) { return (tpdf_value_arm(of) == TPDF_ATTACH_ERROR_DATE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfAttachError *tpdf_attach_error_new_date(TpdfDateValue *value) {
+  TpdfAttachError *of = tpdf_value_new_record(4, 6);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The tree writer refused the entries: more than a reader walks, or a tree in the document that goes on past what is read of it. */
+static inline const TpdfTreeWriteError *tpdf_attach_error_tree_value(const TpdfAttachError *of) { return (tpdf_value_arm(of) == TPDF_ATTACH_ERROR_TREE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfAttachError *tpdf_attach_error_new_tree(TpdfTreeWriteError *value) {
+  TpdfAttachError *of = tpdf_value_new_record(4, 7);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- AuthError.
+ * Why authentication did not succeed. */
+
+typedef enum TpdfAuthErrorKind {
+  /* The document is not encrypted, so there is nothing to authenticate. */
+  TPDF_AUTH_ERROR_NOT_ENCRYPTED = 0,
+  /* `/Filter` names a handler this engine does not implement — a vendor's own, or `/Adobe.PubSec` reached through the *password* door. */
+  TPDF_AUTH_ERROR_UNSUPPORTED_HANDLER = 1,
+  /* Neither the user nor the owner password matched. */
+  TPDF_AUTH_ERROR_WRONG_PASSWORD = 2,
+} TpdfAuthErrorKind;
+
+/* ---- CMapSection.
+ * One of the mapping sections a CMap body is built from (9.7.5.3). */
+
+typedef enum TpdfCMapSectionKind {
+  /* `begincodespacerange`. */
+  TPDF_C_MAP_SECTION_CODESPACE_RANGE = 0,
+  /* `beginbfchar`. */
+  TPDF_C_MAP_SECTION_BF_CHAR = 1,
+  /* `beginbfrange`. */
+  TPDF_C_MAP_SECTION_BF_RANGE = 2,
+  /* `begincidchar`. */
+  TPDF_C_MAP_SECTION_CID_CHAR = 3,
+  /* `begincidrange`. */
+  TPDF_C_MAP_SECTION_CID_RANGE = 4,
+} TpdfCMapSectionKind;
+
+/* ---- CMapWarning.
+ * Every leniency a CMap parse performs, as data rather than a log line
+ * (ruling 10). */
+
+typedef enum TpdfCMapWarningKind {
+  /* A `begin*` section ended at something that was not its `end*` operator: end of input, or another keyword. What had parsed was kept, and the keyword was left unread so the section it opens still parses. */
+  TPDF_C_MAP_WARNING_SECTION_UNTERMINATED = 0,
+  /* A `usecmap` parent was named and could not be found — neither a predefined CMap (9.7.5.2) nor anything the caller's resolver knew. The child keeps only what it declared itself. */
+  TPDF_C_MAP_WARNING_PARENT_UNRESOLVED = 1,
+  /* A `usecmap` chain reached `MAX_USECMAP_DEPTH`; the parents past that point were not read. */
+  TPDF_C_MAP_WARNING_PARENT_CHAIN_CAPPED = 2,
+  /* A CMap in a `usecmap` chain used one already on that chain. The link was refused, which is what makes a self-referential CMap terminate. */
+  TPDF_C_MAP_WARNING_PARENT_CYCLE = 3,
+} TpdfCMapWarningKind;
+
+static inline TpdfCMapWarningKind tpdf_c_map_warning_kind(const TpdfCMapWarning *of) { return (TpdfCMapWarningKind)tpdf_value_arm(of); }
+
+/* A `begin*` section ended at something that was not its `end*` operator: end of input, or another keyword. What had parsed was kept, and the keyword was left unread so the section it opens still parses. */
+static inline int tpdf_c_map_warning_section_unterminated_value(const TpdfCMapWarning *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_C_MAP_WARNING_SECTION_UNTERMINATED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfCMapWarning *tpdf_c_map_warning_new_section_unterminated(int value) {
+  TpdfCMapWarning *of = tpdf_value_new_record(8, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(7, (uint16_t)value));
+  return of;
+}
+
+static inline TpdfCMapWarning *tpdf_c_map_warning_new_parent_unresolved(void) {
+  TpdfCMapWarning *of = tpdf_value_new_record(8, 1);
+  return of;
+}
+
+static inline TpdfCMapWarning *tpdf_c_map_warning_new_parent_chain_capped(void) {
+  TpdfCMapWarning *of = tpdf_value_new_record(8, 2);
+  return of;
+}
+
+static inline TpdfCMapWarning *tpdf_c_map_warning_new_parent_cycle(void) {
+  TpdfCMapWarning *of = tpdf_value_new_record(8, 3);
+  return of;
+}
+
+/* ---- CalcError.
+ * Why a recalculation produced nothing. */
+
+typedef enum TpdfCalcErrorKind {
+  /* A script would not run. Names the field whose action it was (12.7.3.2's fully qualified name) and what went wrong. */
+  TPDF_CALC_ERROR_SCRIPT = 0,
+  /* The computed values were refused by the fill layer, which named the first field to refuse and why. */
+  TPDF_CALC_ERROR_REJECTED = 1,
+  /* More fields carry a calculate action than `limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the same reason a failing script refuses the pass. */
+  TPDF_CALC_ERROR_TOO_MANY_FIELDS = 2,
+  /* `formatted_value` was asked about a field the form does not have. */
+  TPDF_CALC_ERROR_NO_SUCH_FIELD = 3,
+  /* A field's own `/AA /V` validate action refused the value the pass computed for it (12.6.4.16 table 196). */
+  TPDF_CALC_ERROR_INVALID = 4,
+  /* A document-level script (7.7.4) would not read as a name table of function definitions. Names the tree key it came under and why. */
+  TPDF_CALC_ERROR_DOCUMENT_SCRIPT = 5,
+  /* The `ScriptPolicy` this pass ran under does not allow that trigger class, and there was a script of that class to run. */
+  TPDF_CALC_ERROR_REFUSED = 6,
+} TpdfCalcErrorKind;
+
+static inline TpdfCalcErrorKind tpdf_calc_error_kind(const TpdfCalcError *of) { return (TpdfCalcErrorKind)tpdf_value_arm(of); }
+
+/* The field carrying the action. */
+static inline const char *tpdf_calc_error_script_field(const TpdfCalcError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CALC_ERROR_SCRIPT ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* Why the interpreter refused it. */
+static inline int tpdf_calc_error_script_reason(const TpdfCalcError *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_CALC_ERROR_SCRIPT ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfCalcError *tpdf_calc_error_new_script(const char *field, int reason) {
+  TpdfCalcError *of = tpdf_value_new_record(9, 0);
+  tpdf_value_push(of, tpdf_value_new_text(field, strlen(field)));
+  tpdf_value_push(of, tpdf_value_new_arm(46, (uint16_t)reason));
+  return of;
+}
+
+/* The computed values were refused by the fill layer, which named the first field to refuse and why. */
+static inline const TpdfFillRejection *tpdf_calc_error_rejected_value(const TpdfCalcError *of) { return (tpdf_value_arm(of) == TPDF_CALC_ERROR_REJECTED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfCalcError *tpdf_calc_error_new_rejected(TpdfFillRejection *value) {
+  TpdfCalcError *of = tpdf_value_new_record(9, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* More fields carry a calculate action than `limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the same reason a failing script refuses the pass. */
+static inline uint64_t tpdf_calc_error_too_many_fields_value(const TpdfCalcError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_CALC_ERROR_TOO_MANY_FIELDS ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfCalcError *tpdf_calc_error_new_too_many_fields(uint64_t value) {
+  TpdfCalcError *of = tpdf_value_new_record(9, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+static inline TpdfCalcError *tpdf_calc_error_new_no_such_field(void) {
+  TpdfCalcError *of = tpdf_value_new_record(9, 3);
+  return of;
+}
+
+/* The field whose action refused. */
+static inline const char *tpdf_calc_error_invalid_field(const TpdfCalcError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CALC_ERROR_INVALID ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* The value it refused. */
+static inline const char *tpdf_calc_error_invalid_value(const TpdfCalcError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CALC_ERROR_INVALID ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfCalcError *tpdf_calc_error_new_invalid(const char *field, const char *value) {
+  TpdfCalcError *of = tpdf_value_new_record(9, 4);
+  tpdf_value_push(of, tpdf_value_new_text(field, strlen(field)));
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* The `/Names /JavaScript` key. */
+static inline const char *tpdf_calc_error_document_script_name(const TpdfCalcError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CALC_ERROR_DOCUMENT_SCRIPT ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* Why it would not read. */
+static inline int tpdf_calc_error_document_script_reason(const TpdfCalcError *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_CALC_ERROR_DOCUMENT_SCRIPT ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfCalcError *tpdf_calc_error_new_document_script(const char *name, int reason) {
+  TpdfCalcError *of = tpdf_value_new_record(9, 5);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  tpdf_value_push(of, tpdf_value_new_arm(46, (uint16_t)reason));
+  return of;
+}
+
+/* Which class was refused. */
+static inline int tpdf_calc_error_refused_trigger(const TpdfCalcError *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_CALC_ERROR_REFUSED ? tpdf_value_at(of, 0) : NULL)); }
+
+/* What carried it: a field's fully qualified name (12.7.3.2), or a document-level script's name-tree key. */
+static inline const char *tpdf_calc_error_refused_subject(const TpdfCalcError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_CALC_ERROR_REFUSED ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfCalcError *tpdf_calc_error_new_refused(int trigger, const char *subject) {
+  TpdfCalcError *of = tpdf_value_new_record(9, 6);
+  tpdf_value_push(of, tpdf_value_new_arm(52, (uint16_t)trigger));
+  tpdf_value_push(of, tpdf_value_new_text(subject, strlen(subject)));
+  return of;
+}
+
+/* ---- CalculatorToken.
+ * What kind of token made a type 4 function's program unreadable
+ * (`WarningKind::CalculatorTokenRefused`), by 7.10.5.1's subset. */
+
+typedef enum TpdfCalculatorTokenKind {
+  /* An executable name Table 42 does not list — `min`, `def`, a misspelled operator, or a word such as `inf` that PostScript reads as a name rather than a number. */
+  TPDF_CALCULATOR_TOKEN_OPERATOR = 0,
+  /* A literal name, `/x`, or an immediately evaluated one, `//x`. */
+  TPDF_CALCULATOR_TOKEN_NAME = 1,
+  /* A string: `( … )`, a hexadecimal `< … >` or a base-85 `<~ … ~>`. */
+  TPDF_CALCULATOR_TOKEN_STRING = 2,
+  /* An array or a dictionary: `[ … ]` or `<< … >>`. */
+  TPDF_CALCULATOR_TOKEN_COMPOSITE = 3,
+  /* A brace that pairs with no other. */
+  TPDF_CALCULATOR_TOKEN_PROCEDURE = 4,
+  /* A program past the calculator's bounds: more procedures nested, or more tokens, than it reads. */
+  TPDF_CALCULATOR_TOKEN_BOUND = 5,
+} TpdfCalculatorTokenKind;
+
+/* ---- Date.
+ * A date from a `D:` string (7.9.4), with everything after the year optional
+ * because producers truncate wherever they please. */
+
+/* Four-digit year. */
+static inline int32_t tpdf_date_value_year(const TpdfDateValue *of) { return (int32_t)tpdf_value_int(tpdf_value_at(of, 0)); }
+
+/* 1..=12; 1 when absent, as the specification's defaults say. */
+static inline uint8_t tpdf_date_value_month(const TpdfDateValue *of) { return (uint8_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* 1..=31. */
+static inline uint8_t tpdf_date_value_day(const TpdfDateValue *of) { return (uint8_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* 0..=23. */
+static inline uint8_t tpdf_date_value_hour(const TpdfDateValue *of) { return (uint8_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* 0..=59. */
+static inline uint8_t tpdf_date_value_minute(const TpdfDateValue *of) { return (uint8_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
+
+/* 0..=59. */
+static inline uint8_t tpdf_date_value_second(const TpdfDateValue *of) { return (uint8_t)tpdf_value_uint(tpdf_value_at(of, 5)); }
+
+/* Offset from UT in minutes, or `None` for an unspecified zone. */
+static inline int tpdf_date_value_utc_offset_minutes(const TpdfDateValue *of, int32_t *out) { const TpdfValue *found = tpdf_value_at(of, 6); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int32_t)tpdf_value_int(found); return 1; }
+
+static inline TpdfDateValue *tpdf_date_value_new(int32_t year, uint8_t month, uint8_t day, uint8_t hour, uint8_t minute, uint8_t second, int has_utc_offset_minutes, int32_t utc_offset_minutes) {
+  TpdfDateValue *of = tpdf_value_new_record(11, 0);
+  tpdf_value_push(of, tpdf_value_new_int(year));
+  tpdf_value_push(of, tpdf_value_new_uint(month));
+  tpdf_value_push(of, tpdf_value_new_uint(day));
+  tpdf_value_push(of, tpdf_value_new_uint(hour));
+  tpdf_value_push(of, tpdf_value_new_uint(minute));
+  tpdf_value_push(of, tpdf_value_new_uint(second));
+  tpdf_value_push(of, (has_utc_offset_minutes ? tpdf_value_new_int(utc_offset_minutes) : NULL));
+  return of;
+}
+static inline void tpdf_date_value_set_year(TpdfDateValue *of, int32_t year) { tpdf_value_set(of, 0, tpdf_value_new_int(year)); }
+static inline void tpdf_date_value_set_month(TpdfDateValue *of, uint8_t month) { tpdf_value_set(of, 1, tpdf_value_new_uint(month)); }
+static inline void tpdf_date_value_set_day(TpdfDateValue *of, uint8_t day) { tpdf_value_set(of, 2, tpdf_value_new_uint(day)); }
+static inline void tpdf_date_value_set_hour(TpdfDateValue *of, uint8_t hour) { tpdf_value_set(of, 3, tpdf_value_new_uint(hour)); }
+static inline void tpdf_date_value_set_minute(TpdfDateValue *of, uint8_t minute) { tpdf_value_set(of, 4, tpdf_value_new_uint(minute)); }
+static inline void tpdf_date_value_set_second(TpdfDateValue *of, uint8_t second) { tpdf_value_set(of, 5, tpdf_value_new_uint(second)); }
+static inline void tpdf_date_value_set_utc_offset_minutes(TpdfDateValue *of, int has_utc_offset_minutes, int32_t utc_offset_minutes) { tpdf_value_set(of, 6, (has_utc_offset_minutes ? tpdf_value_new_int(utc_offset_minutes) : NULL)); }
+
+/* ---- Defect.
+ * One finding, addressed to the object or the byte that caused it. */
+
+/* The indirect object it was found in, when the rule has one. */
+static inline const TpdfObjRef *tpdf_defect_object(const TpdfDefect *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* Offset into the document buffer, when the rule has one. */
+static inline int tpdf_defect_offset(const TpdfDefect *of, uint64_t *out) { const TpdfValue *found = tpdf_value_at(of, 1); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint64_t)tpdf_value_uint(found); return 1; }
+
+/* What is wrong. */
+static inline const TpdfDefectKind *tpdf_defect_kind(const TpdfDefect *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfDefect *tpdf_defect_new(TpdfObjRef *object, int has_offset, uint64_t offset, TpdfDefectKind *kind) {
+  TpdfDefect *of = tpdf_value_new_record(12, 0);
+  tpdf_value_push(of, object);
+  tpdf_value_push(of, (has_offset ? tpdf_value_new_uint(offset) : NULL));
+  tpdf_value_push(of, kind);
+  return of;
+}
+static inline void tpdf_defect_set_object(TpdfDefect *of, TpdfObjRef *object) { tpdf_value_set(of, 0, object); }
+static inline void tpdf_defect_set_offset(TpdfDefect *of, int has_offset, uint64_t offset) { tpdf_value_set(of, 1, (has_offset ? tpdf_value_new_uint(offset) : NULL)); }
+static inline void tpdf_defect_set_kind(TpdfDefect *of, TpdfDefectKind *kind) { tpdf_value_set(of, 2, kind); }
+
+/* ---- DefectKind.
+ * The closed set of rules this validator can fail. */
+
+typedef enum TpdfDefectKindKind {
+  /* The document did not open on `LadderLevel::Trust`: an offset lied, or the tables were discarded entirely. */
+  TPDF_DEFECT_KIND_OPENED_LENIENT = 0,
+  /* The reader performed a leniency while opening. One per distinct kind. */
+  TPDF_DEFECT_KIND_REPAIRED = 1,
+  /* The reader performed a leniency while this validation read the file — a stream that only decodes with a repair, a CMap that needed one. Separate from `DefectKind::Repaired` because opening is lazy and these are the repairs no reader sees until it reads that far. */
+  TPDF_DEFECT_KIND_REPAIRED_WHILE_READING = 2,
+  /* 7.5.2: no `%PDF-` at byte zero. */
+  TPDF_DEFECT_KIND_HEADER_MISSING = 3,
+  /* 7.5.2: the header is there but its version is not `N.M`. */
+  TPDF_DEFECT_KIND_HEADER_VERSION_UNREADABLE = 4,
+  /* 7.5.2: no comment line of four bytes above 127 follows the header, so transfer software may treat the file as text. */
+  TPDF_DEFECT_KIND_BINARY_COMMENT_MISSING = 5,
+  /* 7.5.5: the file does not end with `%%EOF`. */
+  TPDF_DEFECT_KIND_EOF_MISSING = 6,
+  /* 7.5.5: bytes other than end-of-line follow the final `%%EOF`. */
+  TPDF_DEFECT_KIND_BYTES_AFTER_EOF = 7,
+  /* 7.5.5: no `startxref` near the end of the file. */
+  TPDF_DEFECT_KIND_STARTXREF_MISSING = 8,
+  /* 7.5.5: `startxref` names an offset that is neither a cross-reference table nor a cross-reference stream. */
+  TPDF_DEFECT_KIND_STARTXREF_NOT_A_SECTION = 9,
+  /* 7.5.4/7.5.8: a `/Prev` or `/XRefStm` link names no section. */
+  TPDF_DEFECT_KIND_SECTION_UNREADABLE = 10,
+  /* 7.5.6: a `/Prev` chain revisits a section it has already read. */
+  TPDF_DEFECT_KIND_PREV_CYCLE = 11,
+  /* 7.5.4: a subsection header is not `first count`. */
+  TPDF_DEFECT_KIND_SUBSECTION_MALFORMED = 12,
+  /* 7.5.4: an entry is not the twenty bytes the clause requires — ten digits, a space, five digits, a space, `n` or `f`, and a two-byte end-of-line. */
+  TPDF_DEFECT_KIND_ENTRY_NOT_TWENTY_BYTES = 13,
+  /* 7.5.4: a classic table is not followed by `trailer`. */
+  TPDF_DEFECT_KIND_TABLE_TRAILER_MISSING = 14,
+  /* 7.5.8.2: `/W` is absent or is not three or more non-negative integers. */
+  TPDF_DEFECT_KIND_XREF_STREAM_WIDTHS_BAD = 15,
+  /* 7.5.8.2: `/Index` is present and is not an even-length array of non-negative integers. */
+  TPDF_DEFECT_KIND_XREF_STREAM_INDEX_BAD = 16,
+  /* 7.5.8: the decoded stream is not exactly the declared number of rows. */
+  TPDF_DEFECT_KIND_XREF_STREAM_ROWS_WRONG = 17,
+  /* 7.5.8.3: an entry type other than 0, 1 or 2. */
+  TPDF_DEFECT_KIND_XREF_STREAM_TYPE_UNKNOWN = 18,
+  /* Table 15: no `/Root`. */
+  TPDF_DEFECT_KIND_TRAILER_ROOT_MISSING = 19,
+  /* Table 15: no `/Size`. */
+  TPDF_DEFECT_KIND_TRAILER_SIZE_MISSING = 20,
+  /* 7.7.2: `/Root` does not resolve to a `/Type /Catalog` dictionary. */
+  TPDF_DEFECT_KIND_ROOT_NOT_A_CATALOG = 21,
+  /* Table 15: `/Encrypt` is present and `/ID` is not. The one defect an outside reader found in this engine's output and no test here did. */
+  TPDF_DEFECT_KIND_ENCRYPT_WITHOUT_ID = 22,
+  /* Table 15: `/ID` is present but is not two non-empty strings. */
+  TPDF_DEFECT_KIND_ID_MALFORMED = 23,
+  /* Table 15: `/Size` is not greater than the highest object number. */
+  TPDF_DEFECT_KIND_SIZE_TOO_SMALL = 24,
+  /* 7.5.4: object zero is not present as the head of the free list. */
+  TPDF_DEFECT_KIND_FREE_HEAD_MISSING = 25,
+  /* 7.5.4: object zero's generation is not 65535. */
+  TPDF_DEFECT_KIND_FREE_HEAD_GENERATION = 26,
+  /* 7.5.4: a free entry's `next` names an object that is in use. */
+  TPDF_DEFECT_KIND_FREE_NEXT_NOT_FREE = 27,
+  /* 7.5.5: an entry defines an object number at or above `/Size`, which a conforming reader must then ignore. */
+  TPDF_DEFECT_KIND_ENTRY_PAST_SIZE = 28,
+  /* 7.5.4: the bytes at the entry's offset are not an `N G obj` header. */
+  TPDF_DEFECT_KIND_OBJECT_HEADER_ABSENT = 29,
+  /* 7.5.4: the header at the entry's offset spells a different object. */
+  TPDF_DEFECT_KIND_OBJECT_HEADER_MISMATCH = 30,
+  /* 7.3.10: the object refers to another by a generation that one is not at, which is a reference to nothing and reads as null. This reader goes by the number alone. */
+  TPDF_DEFECT_KIND_REFERENCE_GENERATION_WRONG = 31,
+  /* 7.3: re-parsing the object at its own offset needed a repair. */
+  TPDF_DEFECT_KIND_OBJECT_REPAIRED = 32,
+  /* A type-2 entry names a container that is not a `/Type /ObjStm` stream. */
+  TPDF_DEFECT_KIND_OBJ_STM_NOT_A_STREAM = 33,
+  /* 7.5.7: the container has no direct `/N` and `/First`. */
+  TPDF_DEFECT_KIND_OBJ_STM_HEADER_MISSING = 34,
+  /* 7.5.7: the entry's index is at or above the container's `/N`. */
+  TPDF_DEFECT_KIND_OBJ_STM_INDEX_OUT_OF_RANGE = 35,
+  /* 7.5.7: the pair at that index names a different object number. */
+  TPDF_DEFECT_KIND_OBJ_STM_NUMBER_MISMATCH = 36,
+  /* 7.5.7: a pair's offset falls outside the decompressed stream. */
+  TPDF_DEFECT_KIND_OBJ_STM_OFFSET_OUT_OF_RANGE = 37,
+  /* 7.7.3.2: a node reached from `/Kids` is neither `/Page` nor `/Pages`. */
+  TPDF_DEFECT_KIND_PAGE_NODE_UNTYPED = 38,
+  /* 7.7.3.2: a node's `/Parent` does not name the node that reached it. The reader walks downwards only, so nothing else here ever looks. */
+  TPDF_DEFECT_KIND_PAGE_PARENT_WRONG = 39,
+  /* 7.7.3.2: `/Count` is not the number of leaves below the node. */
+  TPDF_DEFECT_KIND_PAGE_COUNT_WRONG = 40,
+  /* 7.7.3.2: `/Kids` is absent, or is not an array of references. */
+  TPDF_DEFECT_KIND_KIDS_MALFORMED = 41,
+  /* 7.7.3.2: the tree reaches a node it has already visited. */
+  TPDF_DEFECT_KIND_PAGE_TREE_CYCLE = 42,
+  /* 7.7.3.3: no `/MediaBox` on the page or any ancestor. The reader assumes US Letter and warns; nobody else has to. */
+  TPDF_DEFECT_KIND_MEDIA_BOX_ABSENT = 43,
+  /* 7.7.3.3: `/MediaBox` is not four numbers, or encloses no area. */
+  TPDF_DEFECT_KIND_MEDIA_BOX_DEGENERATE = 44,
+  /* 12.3.3: an item's `/Parent` does not name the node that reached it. */
+  TPDF_DEFECT_KIND_OUTLINE_PARENT_WRONG = 45,
+  /* 12.3.3: the sibling chain runs both ways, and this item's `/Prev` does not name the item before it. A reader that walks forward only — which this one does — cannot tell. */
+  TPDF_DEFECT_KIND_OUTLINE_PREV_WRONG = 46,
+  /* 12.3.3: an item's `/Next` does not name the item after it. */
+  TPDF_DEFECT_KIND_OUTLINE_NEXT_WRONG = 47,
+  /* 12.3.3: `/First` or `/Last` does not name the chain's own ends. */
+  TPDF_DEFECT_KIND_OUTLINE_ENDS_WRONG = 48,
+  /* 12.3.3 Table 152: `/Count` is not the number of items the node exposes, negated when the node is closed. */
+  TPDF_DEFECT_KIND_OUTLINE_COUNT_WRONG = 49,
+  /* 12.3.3: an item has no `/Title`. */
+  TPDF_DEFECT_KIND_OUTLINE_TITLE_MISSING = 50,
+  /* 7.8.3: a name in a resource dictionary resolves to nothing. */
+  TPDF_DEFECT_KIND_RESOURCE_UNRESOLVED = 51,
+  /* 11.6.4.4/11.3.5: a graphics state parameter dictionary entry is not what its table says. */
+  TPDF_DEFECT_KIND_EXT_G_STATE_MALFORMED = 52,
+  /* 11.6.6: a transparency group's own dictionary. */
+  TPDF_DEFECT_KIND_GROUP_MALFORMED = 53,
+  /* 8.7.4.5: a shading dictionary. */
+  TPDF_DEFECT_KIND_SHADING_MALFORMED = 54,
+  /* 7.10: a function dictionary. */
+  TPDF_DEFECT_KIND_FUNCTION_MALFORMED = 55,
+  /* 8.7.3: a pattern dictionary. */
+  TPDF_DEFECT_KIND_PATTERN_MALFORMED = 56,
+  /* 9.5–9.7: a font dictionary. */
+  TPDF_DEFECT_KIND_FONT_MALFORMED = 57,
+  /* 8.9/8.10: an image or form XObject. */
+  TPDF_DEFECT_KIND_X_OBJECT_MALFORMED = 58,
+  /* 12.5.2 Table 164: an annotation with no `/Subtype`. */
+  TPDF_DEFECT_KIND_ANNOT_SUBTYPE_MISSING = 59,
+  /* 12.5.2: `/Rect` is not four numbers. */
+  TPDF_DEFECT_KIND_ANNOT_RECT_MALFORMED = 60,
+  /* 12.5.2: `/Rect`'s corners are not in increasing order, so a viewer that takes them as given draws an inverted or empty hot spot. */
+  TPDF_DEFECT_KIND_ANNOT_RECT_UNORDERED = 61,
+  /* 12.5.6.5: a link annotation names neither `/Dest` nor `/A`. */
+  TPDF_DEFECT_KIND_LINK_WITHOUT_TARGET = 62,
+  /* F.3.3: a parameter dictionary that is not what it declares — `/L` against the file's own length, `/N` against the pages, `/O` against the first page's object, `/T` against the main table's first entry. */
+  TPDF_DEFECT_KIND_LINEARIZED_PARAMETER_WRONG = 63,
+  /* F.3/F.4: the primary hint stream cannot be read at all — no stream at `/H`, no `/S`, or a table that runs out mid-field. */
+  TPDF_DEFECT_KIND_HINT_STREAM_UNREADABLE = 64,
+  /* F.3/F.4: a hint table states a number the file's own object extents contradict. This is the one the writer got wrong in five separate ways while every test passed, because nothing had ever read it back. */
+  TPDF_DEFECT_KIND_HINT_VALUE_WRONG = 65,
+  /* 7.3.8.2: `/Length` is absent, or indirect and unresolvable. */
+  TPDF_DEFECT_KIND_STREAM_LENGTH_UNRESOLVED = 66,
+  /* 7.3.8.1: the declared length does not reach `endstream`. */
+  TPDF_DEFECT_KIND_STREAM_LENGTH_NOT_EXACT = 67,
+  /* 7.4: the filter chain refused the data. */
+  TPDF_DEFECT_KIND_STREAM_DOES_NOT_DECODE = 68,
+} TpdfDefectKindKind;
+
+static inline TpdfDefectKindKind tpdf_defect_kind_kind(const TpdfDefectKind *of) { return (TpdfDefectKindKind)tpdf_value_arm(of); }
+
+/* The document did not open on `LadderLevel::Trust`: an offset lied, or the tables were discarded entirely. */
+static inline int tpdf_defect_kind_opened_lenient_value(const TpdfDefectKind *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_DEFECT_KIND_OPENED_LENIENT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_opened_lenient(int value) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(27, (uint16_t)value));
+  return of;
+}
+
+/* The reader performed a leniency while opening. One per distinct kind. */
+static inline const TpdfWarningKind *tpdf_defect_kind_repaired_value(const TpdfDefectKind *of) { return (tpdf_value_arm(of) == TPDF_DEFECT_KIND_REPAIRED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_repaired(TpdfWarningKind *value) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The reader performed a leniency while this validation read the file — a stream that only decodes with a repair, a CMap that needed one. Separate from `DefectKind::Repaired` because opening is lazy and these are the repairs no reader sees until it reads that far. */
+static inline const TpdfWarningKind *tpdf_defect_kind_repaired_while_reading_value(const TpdfDefectKind *of) { return (tpdf_value_arm(of) == TPDF_DEFECT_KIND_REPAIRED_WHILE_READING ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_repaired_while_reading(TpdfWarningKind *value) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 2);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_header_missing(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 3);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_header_version_unreadable(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 4);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_binary_comment_missing(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 5);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_eof_missing(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 6);
+  return of;
+}
+
+/* How many. */
+static inline uint64_t tpdf_defect_kind_bytes_after_eof_count(const TpdfDefectKind *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_DEFECT_KIND_BYTES_AFTER_EOF ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_bytes_after_eof(uint64_t count) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 7);
+  tpdf_value_push(of, tpdf_value_new_uint(count));
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_startxref_missing(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 8);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_startxref_not_a_section(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 9);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_section_unreadable(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 10);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_prev_cycle(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 11);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_subsection_malformed(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 12);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_entry_not_twenty_bytes(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 13);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_table_trailer_missing(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 14);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_xref_stream_widths_bad(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 15);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_xref_stream_index_bad(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 16);
+  return of;
+}
+
+/* Rows `/Index` (or `/Size`) accounts for. */
+static inline uint64_t tpdf_defect_kind_xref_stream_rows_wrong_declared(const TpdfDefectKind *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_DEFECT_KIND_XREF_STREAM_ROWS_WRONG ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Rows the data holds. */
+static inline uint64_t tpdf_defect_kind_xref_stream_rows_wrong_actual(const TpdfDefectKind *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_DEFECT_KIND_XREF_STREAM_ROWS_WRONG ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_xref_stream_rows_wrong(uint64_t declared, uint64_t actual) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 17);
+  tpdf_value_push(of, tpdf_value_new_uint(declared));
+  tpdf_value_push(of, tpdf_value_new_uint(actual));
+  return of;
+}
+
+/* The type field's value. */
+static inline uint64_t tpdf_defect_kind_xref_stream_type_unknown_kind(const TpdfDefectKind *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_DEFECT_KIND_XREF_STREAM_TYPE_UNKNOWN ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_xref_stream_type_unknown(uint64_t kind) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 18);
+  tpdf_value_push(of, tpdf_value_new_uint(kind));
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_trailer_root_missing(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 19);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_trailer_size_missing(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 20);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_root_not_a_catalog(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 21);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_encrypt_without_id(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 22);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_id_malformed(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 23);
+  return of;
+}
+
+/* What the trailer claims. */
+static inline int64_t tpdf_defect_kind_size_too_small_declared(const TpdfDefectKind *of) { return (int64_t)tpdf_value_int((tpdf_value_arm(of) == TPDF_DEFECT_KIND_SIZE_TOO_SMALL ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The highest number any cross-reference entry defines. */
+static inline uint32_t tpdf_defect_kind_size_too_small_highest(const TpdfDefectKind *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_DEFECT_KIND_SIZE_TOO_SMALL ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_size_too_small(int64_t declared, uint32_t highest) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 24);
+  tpdf_value_push(of, tpdf_value_new_int(declared));
+  tpdf_value_push(of, tpdf_value_new_uint(highest));
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_free_head_missing(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 25);
+  return of;
+}
+
+/* What the entry says. */
+static inline uint16_t tpdf_defect_kind_free_head_generation_gen(const TpdfDefectKind *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_DEFECT_KIND_FREE_HEAD_GENERATION ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_free_head_generation(uint16_t gen) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 26);
+  tpdf_value_push(of, tpdf_value_new_uint(gen));
+  return of;
+}
+
+/* The object number it names. */
+static inline uint32_t tpdf_defect_kind_free_next_not_free_next(const TpdfDefectKind *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_DEFECT_KIND_FREE_NEXT_NOT_FREE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_free_next_not_free(uint32_t next) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 27);
+  tpdf_value_push(of, tpdf_value_new_uint(next));
+  return of;
+}
+
+/* What the trailer claims. */
+static inline int64_t tpdf_defect_kind_entry_past_size_declared(const TpdfDefectKind *of) { return (int64_t)tpdf_value_int((tpdf_value_arm(of) == TPDF_DEFECT_KIND_ENTRY_PAST_SIZE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_entry_past_size(int64_t declared) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 28);
+  tpdf_value_push(of, tpdf_value_new_int(declared));
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_object_header_absent(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 29);
+  return of;
+}
+
+/* What the header spells. */
+static inline const TpdfObjRef *tpdf_defect_kind_object_header_mismatch_found(const TpdfDefectKind *of) { return (tpdf_value_arm(of) == TPDF_DEFECT_KIND_OBJECT_HEADER_MISMATCH ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_object_header_mismatch(TpdfObjRef *found) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 30);
+  tpdf_value_push(of, found);
+  return of;
+}
+
+/* The first such reference in it. */
+static inline const TpdfObjRef *tpdf_defect_kind_reference_generation_wrong_to(const TpdfDefectKind *of) { return (tpdf_value_arm(of) == TPDF_DEFECT_KIND_REFERENCE_GENERATION_WRONG ? tpdf_value_at(of, 0) : NULL); }
+
+/* The generation the object of that number is at. */
+static inline uint16_t tpdf_defect_kind_reference_generation_wrong_held(const TpdfDefectKind *of) { return (uint16_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_DEFECT_KIND_REFERENCE_GENERATION_WRONG ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_reference_generation_wrong(TpdfObjRef *to, uint16_t held) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 31);
+  tpdf_value_push(of, to);
+  tpdf_value_push(of, tpdf_value_new_uint(held));
+  return of;
+}
+
+/* 7.3: re-parsing the object at its own offset needed a repair. */
+static inline const TpdfWarningKind *tpdf_defect_kind_object_repaired_value(const TpdfDefectKind *of) { return (tpdf_value_arm(of) == TPDF_DEFECT_KIND_OBJECT_REPAIRED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_object_repaired(TpdfWarningKind *value) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 32);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The container it names. */
+static inline uint32_t tpdf_defect_kind_obj_stm_not_a_stream_container(const TpdfDefectKind *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_DEFECT_KIND_OBJ_STM_NOT_A_STREAM ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_obj_stm_not_a_stream(uint32_t container) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 33);
+  tpdf_value_push(of, tpdf_value_new_uint(container));
+  return of;
+}
+
+/* The container. */
+static inline uint32_t tpdf_defect_kind_obj_stm_header_missing_container(const TpdfDefectKind *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_DEFECT_KIND_OBJ_STM_HEADER_MISSING ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_obj_stm_header_missing(uint32_t container) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 34);
+  tpdf_value_push(of, tpdf_value_new_uint(container));
+  return of;
+}
+
+/* The container. */
+static inline uint32_t tpdf_defect_kind_obj_stm_index_out_of_range_container(const TpdfDefectKind *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_DEFECT_KIND_OBJ_STM_INDEX_OUT_OF_RANGE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The index the entry names. */
+static inline uint32_t tpdf_defect_kind_obj_stm_index_out_of_range_index(const TpdfDefectKind *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_DEFECT_KIND_OBJ_STM_INDEX_OUT_OF_RANGE ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_obj_stm_index_out_of_range(uint32_t container, uint32_t index) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 35);
+  tpdf_value_push(of, tpdf_value_new_uint(container));
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  return of;
+}
+
+/* The container. */
+static inline uint32_t tpdf_defect_kind_obj_stm_number_mismatch_container(const TpdfDefectKind *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_DEFECT_KIND_OBJ_STM_NUMBER_MISMATCH ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The number the pair carries. */
+static inline uint32_t tpdf_defect_kind_obj_stm_number_mismatch_found(const TpdfDefectKind *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_DEFECT_KIND_OBJ_STM_NUMBER_MISMATCH ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_obj_stm_number_mismatch(uint32_t container, uint32_t found) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 36);
+  tpdf_value_push(of, tpdf_value_new_uint(container));
+  tpdf_value_push(of, tpdf_value_new_uint(found));
+  return of;
+}
+
+/* The container. */
+static inline uint32_t tpdf_defect_kind_obj_stm_offset_out_of_range_container(const TpdfDefectKind *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_DEFECT_KIND_OBJ_STM_OFFSET_OUT_OF_RANGE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_obj_stm_offset_out_of_range(uint32_t container) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 37);
+  tpdf_value_push(of, tpdf_value_new_uint(container));
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_page_node_untyped(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 38);
+  return of;
+}
+
+/* What the node names, when it names anything. */
+static inline const TpdfObjRef *tpdf_defect_kind_page_parent_wrong_found(const TpdfDefectKind *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_DEFECT_KIND_PAGE_PARENT_WRONG ? tpdf_value_at(of, 0) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_page_parent_wrong(TpdfObjRef *found) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 39);
+  tpdf_value_push(of, found);
+  return of;
+}
+
+/* What the node claims. */
+static inline int64_t tpdf_defect_kind_page_count_wrong_declared(const TpdfDefectKind *of) { return (int64_t)tpdf_value_int((tpdf_value_arm(of) == TPDF_DEFECT_KIND_PAGE_COUNT_WRONG ? tpdf_value_at(of, 0) : NULL)); }
+
+/* What its subtree holds. */
+static inline uint64_t tpdf_defect_kind_page_count_wrong_actual(const TpdfDefectKind *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_DEFECT_KIND_PAGE_COUNT_WRONG ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_page_count_wrong(int64_t declared, uint64_t actual) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 40);
+  tpdf_value_push(of, tpdf_value_new_int(declared));
+  tpdf_value_push(of, tpdf_value_new_uint(actual));
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_kids_malformed(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 41);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_page_tree_cycle(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 42);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_media_box_absent(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 43);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_media_box_degenerate(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 44);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_outline_parent_wrong(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 45);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_outline_prev_wrong(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 46);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_outline_next_wrong(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 47);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_outline_ends_wrong(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 48);
+  return of;
+}
+
+/* What the node claims. */
+static inline int64_t tpdf_defect_kind_outline_count_wrong_declared(const TpdfDefectKind *of) { return (int64_t)tpdf_value_int((tpdf_value_arm(of) == TPDF_DEFECT_KIND_OUTLINE_COUNT_WRONG ? tpdf_value_at(of, 0) : NULL)); }
+
+/* What it exposes. */
+static inline int64_t tpdf_defect_kind_outline_count_wrong_actual(const TpdfDefectKind *of) { return (int64_t)tpdf_value_int((tpdf_value_arm(of) == TPDF_DEFECT_KIND_OUTLINE_COUNT_WRONG ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_outline_count_wrong(int64_t declared, int64_t actual) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 49);
+  tpdf_value_push(of, tpdf_value_new_int(declared));
+  tpdf_value_push(of, tpdf_value_new_int(actual));
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_outline_title_missing(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 50);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_resource_unresolved(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 51);
+  return of;
+}
+
+/* The entry at fault. */
+static inline const char *tpdf_defect_kind_ext_g_state_malformed_entry(const TpdfDefectKind *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_DEFECT_KIND_EXT_G_STATE_MALFORMED ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_ext_g_state_malformed(const char *entry) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 52);
+  tpdf_value_push(of, tpdf_value_new_text(entry, strlen(entry)));
+  return of;
+}
+
+/* The entry at fault. */
+static inline const char *tpdf_defect_kind_group_malformed_entry(const TpdfDefectKind *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_DEFECT_KIND_GROUP_MALFORMED ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_group_malformed(const char *entry) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 53);
+  tpdf_value_push(of, tpdf_value_new_text(entry, strlen(entry)));
+  return of;
+}
+
+/* The entry at fault. */
+static inline const char *tpdf_defect_kind_shading_malformed_entry(const TpdfDefectKind *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_DEFECT_KIND_SHADING_MALFORMED ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_shading_malformed(const char *entry) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 54);
+  tpdf_value_push(of, tpdf_value_new_text(entry, strlen(entry)));
+  return of;
+}
+
+/* The entry at fault. */
+static inline const char *tpdf_defect_kind_function_malformed_entry(const TpdfDefectKind *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_DEFECT_KIND_FUNCTION_MALFORMED ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_function_malformed(const char *entry) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 55);
+  tpdf_value_push(of, tpdf_value_new_text(entry, strlen(entry)));
+  return of;
+}
+
+/* The entry at fault. */
+static inline const char *tpdf_defect_kind_pattern_malformed_entry(const TpdfDefectKind *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_DEFECT_KIND_PATTERN_MALFORMED ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_pattern_malformed(const char *entry) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 56);
+  tpdf_value_push(of, tpdf_value_new_text(entry, strlen(entry)));
+  return of;
+}
+
+/* The entry at fault. */
+static inline const char *tpdf_defect_kind_font_malformed_entry(const TpdfDefectKind *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_DEFECT_KIND_FONT_MALFORMED ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_font_malformed(const char *entry) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 57);
+  tpdf_value_push(of, tpdf_value_new_text(entry, strlen(entry)));
+  return of;
+}
+
+/* The entry at fault. */
+static inline const char *tpdf_defect_kind_x_object_malformed_entry(const TpdfDefectKind *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_DEFECT_KIND_X_OBJECT_MALFORMED ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_x_object_malformed(const char *entry) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 58);
+  tpdf_value_push(of, tpdf_value_new_text(entry, strlen(entry)));
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_annot_subtype_missing(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 59);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_annot_rect_malformed(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 60);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_annot_rect_unordered(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 61);
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_link_without_target(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 62);
+  return of;
+}
+
+/* The entry at fault. */
+static inline const char *tpdf_defect_kind_linearized_parameter_wrong_entry(const TpdfDefectKind *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_DEFECT_KIND_LINEARIZED_PARAMETER_WRONG ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_linearized_parameter_wrong(const char *entry) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 63);
+  tpdf_value_push(of, tpdf_value_new_text(entry, strlen(entry)));
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_hint_stream_unreadable(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 64);
+  return of;
+}
+
+/* What the number describes. */
+static inline const char *tpdf_defect_kind_hint_value_wrong_entry(const TpdfDefectKind *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_DEFECT_KIND_HINT_VALUE_WRONG ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_hint_value_wrong(const char *entry) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 65);
+  tpdf_value_push(of, tpdf_value_new_text(entry, strlen(entry)));
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_stream_length_unresolved(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 66);
+  return of;
+}
+
+/* What `/Length` claims. */
+static inline uint64_t tpdf_defect_kind_stream_length_not_exact_declared(const TpdfDefectKind *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_DEFECT_KIND_STREAM_LENGTH_NOT_EXACT ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Where `endstream` actually is, measured from the first data byte, or `None` when there is no `endstream` at all. */
+static inline int tpdf_defect_kind_stream_length_not_exact_actual(const TpdfDefectKind *of, uint64_t *out) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_DEFECT_KIND_STREAM_LENGTH_NOT_EXACT ? tpdf_value_at(of, 1) : NULL); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint64_t)tpdf_value_uint(found); return 1; }
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_stream_length_not_exact(uint64_t declared, int has_actual, uint64_t actual) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 67);
+  tpdf_value_push(of, tpdf_value_new_uint(declared));
+  tpdf_value_push(of, (has_actual ? tpdf_value_new_uint(actual) : NULL));
+  return of;
+}
+
+static inline TpdfDefectKind *tpdf_defect_kind_new_stream_does_not_decode(void) {
+  TpdfDefectKind *of = tpdf_value_new_record(13, 68);
+  return of;
+}
+
+/* ---- DeletedObject.
+ * One object deleted, because only entries this pass removed reached it. */
+
+/* The object. */
+static inline const TpdfObjRef *tpdf_deleted_object_object(const TpdfDeletedObject *of) { return tpdf_value_at(of, 0); }
+
+/* Why the entry that reached it was removed. */
+static inline const TpdfRemovalValue *tpdf_deleted_object_what(const TpdfDeletedObject *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfDeletedObject *tpdf_deleted_object_new(TpdfObjRef *object, TpdfRemovalValue *what) {
+  TpdfDeletedObject *of = tpdf_value_new_record(14, 0);
+  tpdf_value_push(of, object);
+  tpdf_value_push(of, what);
+  return of;
+}
+static inline void tpdf_deleted_object_set_object(TpdfDeletedObject *of, TpdfObjRef *object) { tpdf_value_set(of, 0, object); }
+static inline void tpdf_deleted_object_set_what(TpdfDeletedObject *of, TpdfRemovalValue *what) { tpdf_value_set(of, 1, what); }
+
+/* ---- DestKind.
+ * How a destination positions the page it names (12.3.2.2, Table 151). */
+
+typedef enum TpdfDestKindValueKind {
+  /* `/XYZ left top zoom`; any component may be null, meaning "unchanged". */
+  TPDF_DEST_KIND_VALUE_XYZ = 0,
+  /* `/Fit`: fit the whole page. */
+  TPDF_DEST_KIND_VALUE_FIT = 1,
+  /* `/FitH top`: fit the width. */
+  TPDF_DEST_KIND_VALUE_FIT_H = 2,
+  /* `/FitV left`: fit the height. */
+  TPDF_DEST_KIND_VALUE_FIT_V = 3,
+  /* `/FitR left bottom right top`: fit a rectangle. */
+  TPDF_DEST_KIND_VALUE_FIT_R = 4,
+  /* `/FitB`: fit the bounding box of the page's contents. */
+  TPDF_DEST_KIND_VALUE_FIT_B = 5,
+  /* `/FitBH top`: fit the bounding box's width. */
+  TPDF_DEST_KIND_VALUE_FIT_BH = 6,
+  /* `/FitBV left`: fit the bounding box's height. */
+  TPDF_DEST_KIND_VALUE_FIT_BV = 7,
+} TpdfDestKindValueKind;
+
+static inline TpdfDestKindValueKind tpdf_dest_kind_value_kind(const TpdfDestKindValue *of) { return (TpdfDestKindValueKind)tpdf_value_arm(of); }
+
+/* Left edge, or `None` for the current value. */
+static inline int tpdf_dest_kind_value_xyz_left(const TpdfDestKindValue *of, double *out) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_DEST_KIND_VALUE_XYZ ? tpdf_value_at(of, 0) : NULL); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+/* Top edge, or `None` for the current value. */
+static inline int tpdf_dest_kind_value_xyz_top(const TpdfDestKindValue *of, double *out) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_DEST_KIND_VALUE_XYZ ? tpdf_value_at(of, 1) : NULL); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+/* Magnification, or `None` for the current value. Zero also means it. */
+static inline int tpdf_dest_kind_value_xyz_zoom(const TpdfDestKindValue *of, double *out) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_DEST_KIND_VALUE_XYZ ? tpdf_value_at(of, 2) : NULL); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+static inline TpdfDestKindValue *tpdf_dest_kind_value_new_xyz(int has_left, double left, int has_top, double top, int has_zoom, double zoom) {
+  TpdfDestKindValue *of = tpdf_value_new_record(15, 0);
+  tpdf_value_push(of, (has_left ? tpdf_value_new_real(left) : NULL));
+  tpdf_value_push(of, (has_top ? tpdf_value_new_real(top) : NULL));
+  tpdf_value_push(of, (has_zoom ? tpdf_value_new_real(zoom) : NULL));
+  return of;
+}
+
+static inline TpdfDestKindValue *tpdf_dest_kind_value_new_fit(void) {
+  TpdfDestKindValue *of = tpdf_value_new_record(15, 1);
+  return of;
+}
+
+/* Vertical position of the top edge. */
+static inline int tpdf_dest_kind_value_fit_h_top(const TpdfDestKindValue *of, double *out) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_DEST_KIND_VALUE_FIT_H ? tpdf_value_at(of, 0) : NULL); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+static inline TpdfDestKindValue *tpdf_dest_kind_value_new_fit_h(int has_top, double top) {
+  TpdfDestKindValue *of = tpdf_value_new_record(15, 2);
+  tpdf_value_push(of, (has_top ? tpdf_value_new_real(top) : NULL));
+  return of;
+}
+
+/* Horizontal position of the left edge. */
+static inline int tpdf_dest_kind_value_fit_v_left(const TpdfDestKindValue *of, double *out) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_DEST_KIND_VALUE_FIT_V ? tpdf_value_at(of, 0) : NULL); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+static inline TpdfDestKindValue *tpdf_dest_kind_value_new_fit_v(int has_left, double left) {
+  TpdfDestKindValue *of = tpdf_value_new_record(15, 3);
+  tpdf_value_push(of, (has_left ? tpdf_value_new_real(left) : NULL));
+  return of;
+}
+
+/* Left edge. */
+static inline double tpdf_dest_kind_value_fit_r_left(const TpdfDestKindValue *of) { return (double)tpdf_value_real((tpdf_value_arm(of) == TPDF_DEST_KIND_VALUE_FIT_R ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Bottom edge. */
+static inline double tpdf_dest_kind_value_fit_r_bottom(const TpdfDestKindValue *of) { return (double)tpdf_value_real((tpdf_value_arm(of) == TPDF_DEST_KIND_VALUE_FIT_R ? tpdf_value_at(of, 1) : NULL)); }
+
+/* Right edge. */
+static inline double tpdf_dest_kind_value_fit_r_right(const TpdfDestKindValue *of) { return (double)tpdf_value_real((tpdf_value_arm(of) == TPDF_DEST_KIND_VALUE_FIT_R ? tpdf_value_at(of, 2) : NULL)); }
+
+/* Top edge. */
+static inline double tpdf_dest_kind_value_fit_r_top(const TpdfDestKindValue *of) { return (double)tpdf_value_real((tpdf_value_arm(of) == TPDF_DEST_KIND_VALUE_FIT_R ? tpdf_value_at(of, 3) : NULL)); }
+
+static inline TpdfDestKindValue *tpdf_dest_kind_value_new_fit_r(double left, double bottom, double right, double top) {
+  TpdfDestKindValue *of = tpdf_value_new_record(15, 4);
+  tpdf_value_push(of, tpdf_value_new_real(left));
+  tpdf_value_push(of, tpdf_value_new_real(bottom));
+  tpdf_value_push(of, tpdf_value_new_real(right));
+  tpdf_value_push(of, tpdf_value_new_real(top));
+  return of;
+}
+
+static inline TpdfDestKindValue *tpdf_dest_kind_value_new_fit_b(void) {
+  TpdfDestKindValue *of = tpdf_value_new_record(15, 5);
+  return of;
+}
+
+/* Vertical position of the top edge. */
+static inline int tpdf_dest_kind_value_fit_bh_top(const TpdfDestKindValue *of, double *out) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_DEST_KIND_VALUE_FIT_BH ? tpdf_value_at(of, 0) : NULL); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+static inline TpdfDestKindValue *tpdf_dest_kind_value_new_fit_bh(int has_top, double top) {
+  TpdfDestKindValue *of = tpdf_value_new_record(15, 6);
+  tpdf_value_push(of, (has_top ? tpdf_value_new_real(top) : NULL));
+  return of;
+}
+
+/* Horizontal position of the left edge. */
+static inline int tpdf_dest_kind_value_fit_bv_left(const TpdfDestKindValue *of, double *out) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_DEST_KIND_VALUE_FIT_BV ? tpdf_value_at(of, 0) : NULL); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+static inline TpdfDestKindValue *tpdf_dest_kind_value_new_fit_bv(int has_left, double left) {
+  TpdfDestKindValue *of = tpdf_value_new_record(15, 7);
+  tpdf_value_push(of, (has_left ? tpdf_value_new_real(left) : NULL));
+  return of;
+}
+
+/* ---- Destination.
+ * Where a link or outline entry goes. */
+
+typedef enum TpdfDestinationValueKind {
+  /* A page in this document, with a view. */
+  TPDF_DESTINATION_VALUE_EXPLICIT = 0,
+  /* A name to look up in `/Names /Dests` or the legacy `/Dests` dictionary. */
+  TPDF_DESTINATION_VALUE_NAMED = 1,
+  /* A URI. Never a named destination, however much it may look like one. */
+  TPDF_DESTINATION_VALUE_URI = 2,
+} TpdfDestinationValueKind;
+
+static inline TpdfDestinationValueKind tpdf_destination_value_kind(const TpdfDestinationValue *of) { return (TpdfDestinationValueKind)tpdf_value_arm(of); }
+
+/* Zero-based page index, when the page reference could be resolved. */
+static inline int tpdf_destination_value_explicit_page_index(const TpdfDestinationValue *of, uint32_t *out) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_DESTINATION_VALUE_EXPLICIT ? tpdf_value_at(of, 0) : NULL); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* The page's own reference, kept whether or not it resolved. */
+static inline const TpdfObjRef *tpdf_destination_value_explicit_page_ref(const TpdfDestinationValue *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_DESTINATION_VALUE_EXPLICIT ? tpdf_value_at(of, 1) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* How to position it. */
+static inline const TpdfDestKindValue *tpdf_destination_value_explicit_kind(const TpdfDestinationValue *of) { return (tpdf_value_arm(of) == TPDF_DESTINATION_VALUE_EXPLICIT ? tpdf_value_at(of, 2) : NULL); }
+
+static inline TpdfDestinationValue *tpdf_destination_value_new_explicit(int has_page_index, uint32_t page_index, TpdfObjRef *page_ref, TpdfDestKindValue *kind) {
+  TpdfDestinationValue *of = tpdf_value_new_record(16, 0);
+  tpdf_value_push(of, (has_page_index ? tpdf_value_new_uint(page_index) : NULL));
+  tpdf_value_push(of, page_ref);
+  tpdf_value_push(of, kind);
+  return of;
+}
+
+/* A name to look up in `/Names /Dests` or the legacy `/Dests` dictionary. */
+static inline const uint8_t *tpdf_destination_value_named_value(const TpdfDestinationValue *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_DESTINATION_VALUE_NAMED ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfDestinationValue *tpdf_destination_value_new_named(const uint8_t *value, size_t value_len) {
+  TpdfDestinationValue *of = tpdf_value_new_record(16, 1);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+/* A URI. Never a named destination, however much it may look like one. */
+static inline const uint8_t *tpdf_destination_value_uri_value(const TpdfDestinationValue *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_DESTINATION_VALUE_URI ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfDestinationValue *tpdf_destination_value_new_uri(const uint8_t *value, size_t value_len) {
+  TpdfDestinationValue *of = tpdf_value_new_record(16, 2);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+/* ---- DocumentError.
+ * Why a document could not be *used* after it opened. */
+
+typedef enum TpdfDocumentErrorKind {
+  /* The document is encrypted and no password has been accepted yet. */
+  TPDF_DOCUMENT_ERROR_PASSWORD_REQUIRED = 0,
+  /* The document is encrypted with a handler this build does not implement. */
+  TPDF_DOCUMENT_ERROR_UNSUPPORTED_ENCRYPTION = 1,
+} TpdfDocumentErrorKind;
+
+/* ---- EntryHolder.
+ * Where a path through a document's objects starts: the trailer, or an
+ * object. */
+
+typedef enum TpdfEntryHolderKind {
+  /* The trailer (7.5.5). */
+  TPDF_ENTRY_HOLDER_TRAILER = 0,
+  /* An object in the document. */
+  TPDF_ENTRY_HOLDER_OBJECT = 1,
+} TpdfEntryHolderKind;
+
+static inline TpdfEntryHolderKind tpdf_entry_holder_kind(const TpdfEntryHolder *of) { return (TpdfEntryHolderKind)tpdf_value_arm(of); }
+
+static inline TpdfEntryHolder *tpdf_entry_holder_new_trailer(void) {
+  TpdfEntryHolder *of = tpdf_value_new_record(22, 0);
+  return of;
+}
+
+/* An object in the document. */
+static inline const TpdfObjRef *tpdf_entry_holder_object_value(const TpdfEntryHolder *of) { return (tpdf_value_arm(of) == TPDF_ENTRY_HOLDER_OBJECT ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfEntryHolder *tpdf_entry_holder_new_object(TpdfObjRef *value) {
+  TpdfEntryHolder *of = tpdf_value_new_record(22, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- EventVerdict.
+ * What a keystroke or validate action decided. */
+
+typedef enum TpdfEventVerdictKind {
+  /* The action accepted. For a keystroke this is `event.change` as the script left it — a keystroke action may rewrite what is being typed — and for a validate it is `event.value`. */
+  TPDF_EVENT_VERDICT_ACCEPTED = 0,
+  /* The action set `event.rc = false`. The value is refused whole. */
+  TPDF_EVENT_VERDICT_REFUSED = 1,
+} TpdfEventVerdictKind;
+
+static inline TpdfEventVerdictKind tpdf_event_verdict_kind(const TpdfEventVerdict *of) { return (TpdfEventVerdictKind)tpdf_value_arm(of); }
+
+/* The action accepted. For a keystroke this is `event.change` as the script left it — a keystroke action may rewrite what is being typed — and for a validate it is `event.value`. */
+static inline const char *tpdf_event_verdict_accepted_value(const TpdfEventVerdict *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_EVENT_VERDICT_ACCEPTED ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfEventVerdict *tpdf_event_verdict_new_accepted(const char *value) {
+  TpdfEventVerdict *of = tpdf_value_new_record(23, 0);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+static inline TpdfEventVerdict *tpdf_event_verdict_new_refused(void) {
+  TpdfEventVerdict *of = tpdf_value_new_record(23, 1);
+  return of;
+}
+
+/* ---- FillError.
+ * Why a field could not be filled at all (12.7.4.3). */
+
+typedef enum TpdfFillErrorKind {
+  /* No field carries that fully qualified name (12.7.3.2). */
+  TPDF_FILL_ERROR_NO_SUCH_FIELD = 0,
+  /* The field will not take this value: it is read-only (Table 227), the value is longer than `/MaxLen`, or a non-editable list does not offer it. Refusing beats truncating, which hides a data error inside a file that then looks correctly filled. */
+  TPDF_FILL_ERROR_VALUE_REFUSED = 1,
+  /* The field's own object is not a dictionary, so there is nowhere to put `/V`. */
+  TPDF_FILL_ERROR_FIELD_UNREADABLE = 2,
+} TpdfFillErrorKind;
+
+/* ---- FillRejection.
+ * Which field refused, and why (ruling 10: a warning names its object). */
+
+/* The fully qualified name the caller asked for (12.7.3.2). */
+static inline const char *tpdf_fill_rejection_field(const TpdfFillRejection *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* Why it refused. */
+static inline int tpdf_fill_rejection_reason(const TpdfFillRejection *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 1)); }
+
+static inline TpdfFillRejection *tpdf_fill_rejection_new(const char *field, int reason) {
+  TpdfFillRejection *of = tpdf_value_new_record(25, 0);
+  tpdf_value_push(of, tpdf_value_new_text(field, strlen(field)));
+  tpdf_value_push(of, tpdf_value_new_arm(24, (uint16_t)reason));
+  return of;
+}
+static inline void tpdf_fill_rejection_set_field(TpdfFillRejection *of, const char *field) { tpdf_value_set(of, 0, tpdf_value_new_text(field, strlen(field))); }
+static inline void tpdf_fill_rejection_set_reason(TpdfFillRejection *of, int reason) { tpdf_value_set(of, 1, tpdf_value_new_arm(24, (uint16_t)reason)); }
+
+/* ---- HandlerNote.
+ * What the handler tolerated or noticed. Reported rather than logged, so the
+ * caller can attach it to the document's warning list. */
+
+typedef enum TpdfHandlerNoteKind {
+  /* `/R 5` is the withdrawn Adobe draft. Reading is supported; writing it is not, and nothing should be created at this revision. */
+  TPDF_HANDLER_NOTE_DEPRECATED_REVISION5 = 0,
+  /* `/R` or `/V` was absent and had to be inferred. */
+  TPDF_HANDLER_NOTE_REVISION_INFERRED = 1,
+  /* `/U` or `/O` was shorter than the specification requires. */
+  TPDF_HANDLER_NOTE_SHORT_PASSWORD_ENTRY = 2,
+  /* A revision-6 password exceeded 127 bytes and was truncated (7.6.4.3.3). */
+  TPDF_HANDLER_NOTE_PASSWORD_TRUNCATED = 3,
+  /* `/Perms` did not decrypt to the expected sentinel: the permissions in the document may have been tampered with (7.6.4.3.3 step f). */
+  TPDF_HANDLER_NOTE_PERMS_MISMATCH = 4,
+} TpdfHandlerNoteKind;
+
+/* ---- LadderLevel.
+ * Which rung of the leniency ladder this document opened on. */
+
+typedef enum TpdfLadderLevelKind {
+  /* The tables were used as written and every offset validated. */
+  TPDF_LADDER_LEVEL_TRUST = 0,
+  /* Some offsets lied and were repaired from the repair scanner. */
+  TPDF_LADDER_LEVEL_PATCH = 1,
+  /* The tables were discarded; the whole buffer was scanned for objects. */
+  TPDF_LADDER_LEVEL_RESCAN = 2,
+} TpdfLadderLevelKind;
+
+/* ---- Metadata.
+ * The `/Info` dictionary (14.3.3), decoded. */
+
+/* `/Title`. */
+static inline const char *tpdf_metadata_title(const TpdfMetadata *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* `/Author`. */
+static inline const char *tpdf_metadata_author(const TpdfMetadata *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* `/Subject`. */
+static inline const char *tpdf_metadata_subject(const TpdfMetadata *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* `/Keywords`. */
+static inline const char *tpdf_metadata_keywords(const TpdfMetadata *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 3), len); }
+
+/* `/Creator`: the application that authored the original document. */
+static inline const char *tpdf_metadata_creator(const TpdfMetadata *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 4), len); }
+
+/* `/Producer`: the application that wrote the PDF. */
+static inline const char *tpdf_metadata_producer(const TpdfMetadata *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 5), len); }
+
+/* `/CreationDate`, as written. */
+static inline const char *tpdf_metadata_creation_date(const TpdfMetadata *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 6), len); }
+
+/* `/ModDate`, as written. */
+static inline const char *tpdf_metadata_modification_date(const TpdfMetadata *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 7), len); }
+
+/* `/Trapped`. `None` when the key is absent, which is not the same answer as `Trapped::Unknown` — see that type. */
+static inline int tpdf_metadata_trapped(const TpdfMetadata *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 8); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
+
+static inline TpdfMetadata *tpdf_metadata_new(const char *title, const char *author, const char *subject, const char *keywords, const char *creator, const char *producer, const char *creation_date, const char *modification_date, int has_trapped, int trapped) {
+  TpdfMetadata *of = tpdf_value_new_record(28, 0);
+  tpdf_value_push(of, (title ? tpdf_value_new_text(title, strlen(title)) : NULL));
+  tpdf_value_push(of, (author ? tpdf_value_new_text(author, strlen(author)) : NULL));
+  tpdf_value_push(of, (subject ? tpdf_value_new_text(subject, strlen(subject)) : NULL));
+  tpdf_value_push(of, (keywords ? tpdf_value_new_text(keywords, strlen(keywords)) : NULL));
+  tpdf_value_push(of, (creator ? tpdf_value_new_text(creator, strlen(creator)) : NULL));
+  tpdf_value_push(of, (producer ? tpdf_value_new_text(producer, strlen(producer)) : NULL));
+  tpdf_value_push(of, (creation_date ? tpdf_value_new_text(creation_date, strlen(creation_date)) : NULL));
+  tpdf_value_push(of, (modification_date ? tpdf_value_new_text(modification_date, strlen(modification_date)) : NULL));
+  tpdf_value_push(of, (has_trapped ? tpdf_value_new_arm(50, (uint16_t)trapped) : NULL));
+  return of;
+}
+static inline void tpdf_metadata_set_title(TpdfMetadata *of, const char *title) { tpdf_value_set(of, 0, (title ? tpdf_value_new_text(title, strlen(title)) : NULL)); }
+static inline void tpdf_metadata_set_author(TpdfMetadata *of, const char *author) { tpdf_value_set(of, 1, (author ? tpdf_value_new_text(author, strlen(author)) : NULL)); }
+static inline void tpdf_metadata_set_subject(TpdfMetadata *of, const char *subject) { tpdf_value_set(of, 2, (subject ? tpdf_value_new_text(subject, strlen(subject)) : NULL)); }
+static inline void tpdf_metadata_set_keywords(TpdfMetadata *of, const char *keywords) { tpdf_value_set(of, 3, (keywords ? tpdf_value_new_text(keywords, strlen(keywords)) : NULL)); }
+static inline void tpdf_metadata_set_creator(TpdfMetadata *of, const char *creator) { tpdf_value_set(of, 4, (creator ? tpdf_value_new_text(creator, strlen(creator)) : NULL)); }
+static inline void tpdf_metadata_set_producer(TpdfMetadata *of, const char *producer) { tpdf_value_set(of, 5, (producer ? tpdf_value_new_text(producer, strlen(producer)) : NULL)); }
+static inline void tpdf_metadata_set_creation_date(TpdfMetadata *of, const char *creation_date) { tpdf_value_set(of, 6, (creation_date ? tpdf_value_new_text(creation_date, strlen(creation_date)) : NULL)); }
+static inline void tpdf_metadata_set_modification_date(TpdfMetadata *of, const char *modification_date) { tpdf_value_set(of, 7, (modification_date ? tpdf_value_new_text(modification_date, strlen(modification_date)) : NULL)); }
+static inline void tpdf_metadata_set_trapped(TpdfMetadata *of, int has_trapped, int trapped) { tpdf_value_set(of, 8, (has_trapped ? tpdf_value_new_arm(50, (uint16_t)trapped) : NULL)); }
+
+/* ---- MultipleMasterInstance.
+ * Which instance of an embedded multiple-master program a font was drawn
+ * at (`WarningKind::MultipleMasterInstance`). */
+
+typedef enum TpdfMultipleMasterInstanceKind {
+  /* The design coordinates the font's `/BaseFont` carries, by the convention 9.6.2.3 cites. */
+  TPDF_MULTIPLE_MASTER_INSTANCE_DESIGN = 0,
+  /* Those coordinates, one or more past its axis's `/BlendDesignMap` and taken at the map's end. */
+  TPDF_MULTIPLE_MASTER_INSTANCE_CLAMPED = 1,
+  /* The program's default instance, its `/WeightVector`: the font's dictionary is `/Type1`, which names no instance. */
+  TPDF_MULTIPLE_MASTER_INSTANCE_DEFAULT_TYPE1_FONT = 2,
+  /* The default: the font's `/BaseFont` carries no design coordinates. */
+  TPDF_MULTIPLE_MASTER_INSTANCE_DEFAULT_NO_COORDINATES = 3,
+  /* The default: the font's `/BaseFont` carries another number of design coordinates than the program has axes. */
+  TPDF_MULTIPLE_MASTER_INSTANCE_DEFAULT_AXIS_COUNT = 4,
+  /* The default: the program's blend design is not one this engine instances. */
+  TPDF_MULTIPLE_MASTER_INSTANCE_DEFAULT_BLEND_DESIGN = 5,
+} TpdfMultipleMasterInstanceKind;
+
+/* ---- ObjRef.
+ * An indirect reference (7.3.10). */
+
+/* Object number. */
+static inline uint32_t tpdf_obj_ref_num(const TpdfObjRef *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Generation number. */
+static inline uint16_t tpdf_obj_ref_gen(const TpdfObjRef *of) { return (uint16_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+static inline TpdfObjRef *tpdf_obj_ref_new(uint32_t num, uint16_t gen) {
+  TpdfObjRef *of = tpdf_value_new_record(31, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(num));
+  tpdf_value_push(of, tpdf_value_new_uint(gen));
+  return of;
+}
+static inline void tpdf_obj_ref_set_num(TpdfObjRef *of, uint32_t num) { tpdf_value_set(of, 0, tpdf_value_new_uint(num)); }
+static inline void tpdf_obj_ref_set_gen(TpdfObjRef *of, uint16_t gen) { tpdf_value_set(of, 1, tpdf_value_new_uint(gen)); }
+
+/* ---- OutlineItem.
+ * One entry in the outline tree. */
+
+/* The entry's visible text, already decoded. */
+static inline const char *tpdf_outline_item_title(const TpdfOutlineItem *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* Where it goes, if anywhere. An entry that is only a heading has none. */
+static inline const TpdfDestinationValue *tpdf_outline_item_destination(const TpdfOutlineItem *of) { const TpdfValue *found = tpdf_value_at(of, 1); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* How its title is shown. */
+static inline const TpdfOutlineStyle *tpdf_outline_item_style(const TpdfOutlineItem *of) { return tpdf_value_at(of, 2); }
+
+/* Whether the entry was saved expanded (`/Count` positive). */
+static inline int tpdf_outline_item_open(const TpdfOutlineItem *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 3)); }
+
+/* Nested entries. */
+static inline const TpdfValue *tpdf_outline_item_children(const TpdfOutlineItem *of) { return tpdf_value_at(of, 4); }
+
+static inline TpdfOutlineItem *tpdf_outline_item_new(const char *title, TpdfDestinationValue *destination, TpdfOutlineStyle *style, int open, TpdfValue *children) {
+  TpdfOutlineItem *of = tpdf_value_new_record(32, 0);
+  tpdf_value_push(of, tpdf_value_new_text(title, strlen(title)));
+  tpdf_value_push(of, destination);
+  tpdf_value_push(of, style);
+  tpdf_value_push(of, tpdf_value_new_bool(open));
+  tpdf_value_push(of, children);
+  return of;
+}
+static inline void tpdf_outline_item_set_title(TpdfOutlineItem *of, const char *title) { tpdf_value_set(of, 0, tpdf_value_new_text(title, strlen(title))); }
+static inline void tpdf_outline_item_set_destination(TpdfOutlineItem *of, TpdfDestinationValue *destination) { tpdf_value_set(of, 1, destination); }
+static inline void tpdf_outline_item_set_style(TpdfOutlineItem *of, TpdfOutlineStyle *style) { tpdf_value_set(of, 2, style); }
+static inline void tpdf_outline_item_set_open(TpdfOutlineItem *of, int open) { tpdf_value_set(of, 3, tpdf_value_new_bool(open)); }
+static inline void tpdf_outline_item_set_children(TpdfOutlineItem *of, TpdfValue *children) { tpdf_value_set(of, 4, children); }
+
+/* ---- OutlineStyle.
+ * How the title of an outline entry is shown (12.3.3, Table 153). */
+
+/* `/C`: the colour, in DeviceRGB, each component from 0 to 1. `None` for an entry that states none, which is shown as one that states black. */
+static inline const TpdfValue *tpdf_outline_style_color(const TpdfOutlineStyle *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* In italics, the first bit of `/F`. */
+static inline int tpdf_outline_style_italic(const TpdfOutlineStyle *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+/* In bold, the second bit of `/F`. */
+static inline int tpdf_outline_style_bold(const TpdfOutlineStyle *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 2)); }
+
+static inline TpdfOutlineStyle *tpdf_outline_style_new(TpdfValue *color, int italic, int bold) {
+  TpdfOutlineStyle *of = tpdf_value_new_record(33, 0);
+  tpdf_value_push(of, color);
+  tpdf_value_push(of, tpdf_value_new_bool(italic));
+  tpdf_value_push(of, tpdf_value_new_bool(bold));
+  return of;
+}
+static inline void tpdf_outline_style_set_color(TpdfOutlineStyle *of, TpdfValue *color) { tpdf_value_set(of, 0, color); }
+static inline void tpdf_outline_style_set_italic(TpdfOutlineStyle *of, int italic) { tpdf_value_set(of, 1, tpdf_value_new_bool(italic)); }
+static inline void tpdf_outline_style_set_bold(TpdfOutlineStyle *of, int bold) { tpdf_value_set(of, 2, tpdf_value_new_bool(bold)); }
+
+/* ---- PageLabelError.
+ * Why `DocumentEditor::set_page_labels` wrote nothing. */
+
+typedef enum TpdfPageLabelErrorKind {
+  /* The trailer has no `/Root` naming a catalog to hang the tree on. */
+  TPDF_PAGE_LABEL_ERROR_NO_CATALOG = 0,
+  /* No range starts at page 0. 12.4.2: "the tree shall include a value for page index 0", because a page before the first range has no label and a reader shows it as nothing at all. */
+  TPDF_PAGE_LABEL_ERROR_NO_FIRST_PAGE = 1,
+  /* A range starts at a page the document does not have. */
+  TPDF_PAGE_LABEL_ERROR_PAST_LAST_PAGE = 2,
+  /* A range numbers from 0 (Table 159: `/St` shall be at least 1). */
+  TPDF_PAGE_LABEL_ERROR_START_BELOW_ONE = 3,
+  /* The tree writer refused the ranges: two starting at one page, or more than a reader walks. */
+  TPDF_PAGE_LABEL_ERROR_TREE = 4,
+} TpdfPageLabelErrorKind;
+
+static inline TpdfPageLabelErrorKind tpdf_page_label_error_kind(const TpdfPageLabelError *of) { return (TpdfPageLabelErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfPageLabelError *tpdf_page_label_error_new_no_catalog(void) {
+  TpdfPageLabelError *of = tpdf_value_new_record(37, 0);
+  return of;
+}
+
+static inline TpdfPageLabelError *tpdf_page_label_error_new_no_first_page(void) {
+  TpdfPageLabelError *of = tpdf_value_new_record(37, 1);
+  return of;
+}
+
+/* The range's first page. */
+static inline uint32_t tpdf_page_label_error_past_last_page_first_page(const TpdfPageLabelError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_PAGE_LABEL_ERROR_PAST_LAST_PAGE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* How many pages the document has. */
+static inline uint32_t tpdf_page_label_error_past_last_page_pages(const TpdfPageLabelError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_PAGE_LABEL_ERROR_PAST_LAST_PAGE ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfPageLabelError *tpdf_page_label_error_new_past_last_page(uint32_t first_page, uint32_t pages) {
+  TpdfPageLabelError *of = tpdf_value_new_record(37, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(first_page));
+  tpdf_value_push(of, tpdf_value_new_uint(pages));
+  return of;
+}
+
+/* The range's first page. */
+static inline uint32_t tpdf_page_label_error_start_below_one_first_page(const TpdfPageLabelError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_PAGE_LABEL_ERROR_START_BELOW_ONE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfPageLabelError *tpdf_page_label_error_new_start_below_one(uint32_t first_page) {
+  TpdfPageLabelError *of = tpdf_value_new_record(37, 3);
+  tpdf_value_push(of, tpdf_value_new_uint(first_page));
+  return of;
+}
+
+/* The tree writer refused the ranges: two starting at one page, or more than a reader walks. */
+static inline const TpdfTreeWriteError *tpdf_page_label_error_tree_value(const TpdfPageLabelError *of) { return (tpdf_value_arm(of) == TPDF_PAGE_LABEL_ERROR_TREE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPageLabelError *tpdf_page_label_error_new_tree(TpdfTreeWriteError *value) {
+  TpdfPageLabelError *of = tpdf_value_new_record(37, 4);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- PathStep.
+ * One step of a path, from a value to one inside it. */
+
+typedef enum TpdfPathStepKind {
+  /* A dictionary key, as its bytes. */
+  TPDF_PATH_STEP_KEY = 0,
+  /* An array position, counted from zero. */
+  TPDF_PATH_STEP_INDEX = 1,
+} TpdfPathStepKind;
+
+static inline TpdfPathStepKind tpdf_path_step_kind(const TpdfPathStep *of) { return (TpdfPathStepKind)tpdf_value_arm(of); }
+
+/* A dictionary key, as its bytes. */
+static inline const uint8_t *tpdf_path_step_key_value(const TpdfPathStep *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_PATH_STEP_KEY ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfPathStep *tpdf_path_step_new_key(const uint8_t *value, size_t value_len) {
+  TpdfPathStep *of = tpdf_value_new_record(38, 0);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+/* An array position, counted from zero. */
+static inline uint64_t tpdf_path_step_index_value(const TpdfPathStep *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_PATH_STEP_INDEX ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfPathStep *tpdf_path_step_new_index(uint64_t value) {
+  TpdfPathStep *of = tpdf_value_new_record(38, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* ---- Permissions.
+ * A document's permission flags (7.6.4.2, Table 22). */
+
+static inline int32_t tpdf_permissions_value(const TpdfPermissions *of) { return (int32_t)tpdf_value_int(tpdf_value_at(of, 0)); }
+
+static inline TpdfPermissions *tpdf_permissions_new(int32_t value) {
+  TpdfPermissions *of = tpdf_value_new_record(39, 0);
+  tpdf_value_push(of, tpdf_value_new_int(value));
+  return of;
+}
+
+/* ---- ProgramKey.
+ * Which `/FontFile*` key of a font descriptor carried an embedded program
+ * (9.9, Table 126). */
+
+typedef enum TpdfProgramKeyKind {
+  /* `/FontFile`: a Type 1 program. */
+  TPDF_PROGRAM_KEY_FONT_FILE = 0,
+  /* `/FontFile2`: an sfnt, `glyf` outlines. */
+  TPDF_PROGRAM_KEY_FONT_FILE2 = 1,
+  /* `/FontFile3`: CFF (`/Type1C`, `/CIDFontType0C`) or a whole sfnt (`/OpenType`), per the stream's own `/Subtype`. */
+  TPDF_PROGRAM_KEY_FONT_FILE3 = 2,
+} TpdfProgramKeyKind;
+
+/* ---- Removal.
+ * Why something was removed. */
+
+typedef enum TpdfRemovalValueKind {
+  /* A JavaScript action, or a script that something else than an action names (`Sanitise::javascript`). */
+  TPDF_REMOVAL_VALUE_JAVA_SCRIPT = 0,
+  /* `/Names /JavaScript`: the document-level scripts. */
+  TPDF_REMOVAL_VALUE_DOCUMENT_JAVA_SCRIPT = 1,
+  /* `/AcroForm /CO`: the calculation order. */
+  TPDF_REMOVAL_VALUE_CALCULATION_ORDER = 2,
+  /* `/AcroForm /XFA`: an XFA form's packets. */
+  TPDF_REMOVAL_VALUE_XFA_FORM = 3,
+  /* An outward-reaching action (`Sanitise::actions`), by its `/S`. */
+  TPDF_REMOVAL_VALUE_ACTION = 4,
+  /* `/Names /EmbeddedFiles`: the attachment tree; or `/Collection`, how a portfolio lists what is in it. */
+  TPDF_REMOVAL_VALUE_EMBEDDED_FILE_TREE = 5,
+  /* A file specification's `/EF` or `/RF`, or an embedded file stream. */
+  TPDF_REMOVAL_VALUE_EMBEDDED_FILE = 6,
+  /* `/Info`. */
+  TPDF_REMOVAL_VALUE_INFO = 7,
+  /* A `/Metadata` stream. */
+  TPDF_REMOVAL_VALUE_METADATA = 8,
+} TpdfRemovalValueKind;
+
+static inline TpdfRemovalValueKind tpdf_removal_value_kind(const TpdfRemovalValue *of) { return (TpdfRemovalValueKind)tpdf_value_arm(of); }
+
+static inline TpdfRemovalValue *tpdf_removal_value_new_java_script(void) {
+  TpdfRemovalValue *of = tpdf_value_new_record(41, 0);
+  return of;
+}
+
+static inline TpdfRemovalValue *tpdf_removal_value_new_document_java_script(void) {
+  TpdfRemovalValue *of = tpdf_value_new_record(41, 1);
+  return of;
+}
+
+static inline TpdfRemovalValue *tpdf_removal_value_new_calculation_order(void) {
+  TpdfRemovalValue *of = tpdf_value_new_record(41, 2);
+  return of;
+}
+
+static inline TpdfRemovalValue *tpdf_removal_value_new_xfa_form(void) {
+  TpdfRemovalValue *of = tpdf_value_new_record(41, 3);
+  return of;
+}
+
+/* An outward-reaching action (`Sanitise::actions`), by its `/S`. */
+static inline const uint8_t *tpdf_removal_value_action_value(const TpdfRemovalValue *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_REMOVAL_VALUE_ACTION ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfRemovalValue *tpdf_removal_value_new_action(const uint8_t *value, size_t value_len) {
+  TpdfRemovalValue *of = tpdf_value_new_record(41, 4);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+static inline TpdfRemovalValue *tpdf_removal_value_new_embedded_file_tree(void) {
+  TpdfRemovalValue *of = tpdf_value_new_record(41, 5);
+  return of;
+}
+
+static inline TpdfRemovalValue *tpdf_removal_value_new_embedded_file(void) {
+  TpdfRemovalValue *of = tpdf_value_new_record(41, 6);
+  return of;
+}
+
+static inline TpdfRemovalValue *tpdf_removal_value_new_info(void) {
+  TpdfRemovalValue *of = tpdf_value_new_record(41, 7);
+  return of;
+}
+
+static inline TpdfRemovalValue *tpdf_removal_value_new_metadata(void) {
+  TpdfRemovalValue *of = tpdf_value_new_record(41, 8);
+  return of;
+}
+
+/* ---- RemovedEntry.
+ * One entry removed from an object that stays, or from the trailer. */
+
+/* The object, still in the document, or the trailer, it was removed from. */
+static inline const TpdfEntryHolder *tpdf_removed_entry_holder(const TpdfRemovedEntry *of) { return tpdf_value_at(of, 0); }
+
+/* The keys and positions from the holder down to the removed value; the last step is the one removed. A position is counted in the array **as it was** before anything was removed from it. */
+static inline const TpdfValue *tpdf_removed_entry_path(const TpdfRemovedEntry *of) { return tpdf_value_at(of, 1); }
+
+/* Why. */
+static inline const TpdfRemovalValue *tpdf_removed_entry_what(const TpdfRemovedEntry *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfRemovedEntry *tpdf_removed_entry_new(TpdfEntryHolder *holder, TpdfValue *path, TpdfRemovalValue *what) {
+  TpdfRemovedEntry *of = tpdf_value_new_record(42, 0);
+  tpdf_value_push(of, holder);
+  tpdf_value_push(of, path);
+  tpdf_value_push(of, what);
+  return of;
+}
+static inline void tpdf_removed_entry_set_holder(TpdfRemovedEntry *of, TpdfEntryHolder *holder) { tpdf_value_set(of, 0, holder); }
+static inline void tpdf_removed_entry_set_path(TpdfRemovedEntry *of, TpdfValue *path) { tpdf_value_set(of, 1, path); }
+static inline void tpdf_removed_entry_set_what(TpdfRemovedEntry *of, TpdfRemovalValue *what) { tpdf_value_set(of, 2, what); }
+
+/* ---- RichTextFault.
+ * How what a look shows is not the rich text (12.7.3.4) that it was drawn from. */
+
+typedef enum TpdfRichTextFaultKind {
+  /* The text is not well-formed XML, and is read as HTML. */
+  TPDF_RICH_TEXT_FAULT_NOT_XML = 0,
+  /* So many declarations of its styles, its default style's among them, are not honoured or cannot be read. */
+  TPDF_RICH_TEXT_FAULT_STYLES = 1,
+  /* So many of the pictures in it are not shown. */
+  TPDF_RICH_TEXT_FAULT_PICTURES = 2,
+  /* There is no text in it; the plain text beside it is shown. */
+  TPDF_RICH_TEXT_FAULT_EMPTY = 3,
+  /* It cannot be read, or not to its end; the plain text beside it is shown. */
+  TPDF_RICH_TEXT_FAULT_UNREAD = 4,
+  /* It is one that cannot be set, as in a font that writes columns, or has more in it than is set of one; the plain text beside it is shown. */
+  TPDF_RICH_TEXT_FAULT_UNSET = 5,
+  /* No font at hand has this character of it; the plain text beside it is shown. */
+  TPDF_RICH_TEXT_FAULT_UNDRAWN = 6,
+} TpdfRichTextFaultKind;
+
+static inline TpdfRichTextFaultKind tpdf_rich_text_fault_kind(const TpdfRichTextFault *of) { return (TpdfRichTextFaultKind)tpdf_value_arm(of); }
+
+static inline TpdfRichTextFault *tpdf_rich_text_fault_new_not_xml(void) {
+  TpdfRichTextFault *of = tpdf_value_new_record(43, 0);
+  return of;
+}
+
+/* So many declarations of its styles, its default style's among them, are not honoured or cannot be read. */
+static inline uint32_t tpdf_rich_text_fault_styles_value(const TpdfRichTextFault *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_RICH_TEXT_FAULT_STYLES ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfRichTextFault *tpdf_rich_text_fault_new_styles(uint32_t value) {
+  TpdfRichTextFault *of = tpdf_value_new_record(43, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* So many of the pictures in it are not shown. */
+static inline uint32_t tpdf_rich_text_fault_pictures_value(const TpdfRichTextFault *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_RICH_TEXT_FAULT_PICTURES ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfRichTextFault *tpdf_rich_text_fault_new_pictures(uint32_t value) {
+  TpdfRichTextFault *of = tpdf_value_new_record(43, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+static inline TpdfRichTextFault *tpdf_rich_text_fault_new_empty(void) {
+  TpdfRichTextFault *of = tpdf_value_new_record(43, 3);
+  return of;
+}
+
+static inline TpdfRichTextFault *tpdf_rich_text_fault_new_unread(void) {
+  TpdfRichTextFault *of = tpdf_value_new_record(43, 4);
+  return of;
+}
+
+static inline TpdfRichTextFault *tpdf_rich_text_fault_new_unset(void) {
+  TpdfRichTextFault *of = tpdf_value_new_record(43, 5);
+  return of;
+}
+
+/* No font at hand has this character of it; the plain text beside it is shown. */
+static inline uint32_t tpdf_rich_text_fault_undrawn_value(const TpdfRichTextFault *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_RICH_TEXT_FAULT_UNDRAWN ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfRichTextFault *tpdf_rich_text_fault_new_undrawn(uint32_t value) {
+  TpdfRichTextFault *of = tpdf_value_new_record(43, 6);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* ---- Sanitise.
+ * What `DocumentEditor::sanitise` takes out. Each is independent;
+ * `Sanitise::ALL` is all four. */
+
+/* Every JavaScript action (12.6.4.17) — a `/S /JavaScript`, a `/URI` action whose URI is a `javascript:` one, a `/Rendition` carrying `/JS` — wherever an action sits; the document-level scripts in `/Names /JavaScript` (7.7.4); the script that is run for the artwork of a 3D annotation (13.6.3 `/OnInstantiate`), and those that rich media are activated with (ISO 32000-2 13.7 `/Scripts`); and from `/AcroForm`, the calculation order `/CO`, which orders calculate scripts that no longer exist (12.7.2 Table 218), and `/XFA`, whose packets carry scripts of their own. */
+static inline int tpdf_sanitise_value_javascript(const TpdfSanitiseValue *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 0)); }
+
+/* Every action that reaches outside the document, sends its data somewhere or plays media: `/Launch`, `/URI`, `/SubmitForm`, `/ImportData`, `/GoToR`, `/GoToE`, `/Sound`, `/Movie`, `/Rendition` and `/RichMediaExecute` (12.6.4). Navigation inside the document — `/GoTo`, `/Named`, `/Thread`, `/Hide`, `/ResetForm`, `/SetOCGState`, `/Trans`, `/GoTo3DView`, `/GoToDp` — stays. */
+static inline int tpdf_sanitise_value_actions(const TpdfSanitiseValue *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+/* Every embedded file (7.11.4): `/Names /EmbeddedFiles`, and the `/EF` and `/RF` of every file specification — a file attachment annotation's among them, which keeps its name and loses its bytes. With them goes the catalog's `/Collection` (12.3.5), which says how they are listed and in which folders. */
+static inline int tpdf_sanitise_value_embedded_files(const TpdfSanitiseValue *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 2)); }
+
+/* The document information dictionary (14.3.3) — the trailer's `/Info`, and the catalog's where a producer put one there — and every `/Metadata` stream (14.3.2), the catalog's and any other object's. */
+static inline int tpdf_sanitise_value_metadata(const TpdfSanitiseValue *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 3)); }
+
+static inline TpdfSanitiseValue *tpdf_sanitise_value_new(int javascript, int actions, int embedded_files, int metadata) {
+  TpdfSanitiseValue *of = tpdf_value_new_record(44, 0);
+  tpdf_value_push(of, tpdf_value_new_bool(javascript));
+  tpdf_value_push(of, tpdf_value_new_bool(actions));
+  tpdf_value_push(of, tpdf_value_new_bool(embedded_files));
+  tpdf_value_push(of, tpdf_value_new_bool(metadata));
+  return of;
+}
+static inline void tpdf_sanitise_value_set_javascript(TpdfSanitiseValue *of, int javascript) { tpdf_value_set(of, 0, tpdf_value_new_bool(javascript)); }
+static inline void tpdf_sanitise_value_set_actions(TpdfSanitiseValue *of, int actions) { tpdf_value_set(of, 1, tpdf_value_new_bool(actions)); }
+static inline void tpdf_sanitise_value_set_embedded_files(TpdfSanitiseValue *of, int embedded_files) { tpdf_value_set(of, 2, tpdf_value_new_bool(embedded_files)); }
+static inline void tpdf_sanitise_value_set_metadata(TpdfSanitiseValue *of, int metadata) { tpdf_value_set(of, 3, tpdf_value_new_bool(metadata)); }
+
+/* ---- SanitiseReport.
+ * Everything `DocumentEditor::sanitise` took out, in object order. */
+
+/* Entries removed from objects that are still in the document, and from the trailer. */
+static inline const TpdfValue *tpdf_sanitise_report_value_removed(const TpdfSanitiseReportValue *of) { return tpdf_value_at(of, 0); }
+
+/* Objects deleted. */
+static inline const TpdfValue *tpdf_sanitise_report_value_deleted(const TpdfSanitiseReportValue *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfSanitiseReportValue *tpdf_sanitise_report_value_new(TpdfValue *removed, TpdfValue *deleted) {
+  TpdfSanitiseReportValue *of = tpdf_value_new_record(45, 0);
+  tpdf_value_push(of, removed);
+  tpdf_value_push(of, deleted);
+  return of;
+}
+static inline void tpdf_sanitise_report_value_set_removed(TpdfSanitiseReportValue *of, TpdfValue *removed) { tpdf_value_set(of, 0, removed); }
+static inline void tpdf_sanitise_report_value_set_deleted(TpdfSanitiseReportValue *of, TpdfValue *deleted) { tpdf_value_set(of, 1, deleted); }
+
+/* ---- ScriptError.
+ * Why a script would not run. */
+
+typedef enum TpdfScriptErrorKind {
+  /* Source past `limits::MAX_SCRIPT_LEN`, or a `/JS` the field model already reported as `crate::form::Script::Oversize`. */
+  TPDF_SCRIPT_ERROR_TOO_LONG = 0,
+  /* A character the subset's grammar has no token for. */
+  TPDF_SCRIPT_ERROR_BAD_TOKEN = 1,
+  /* More tokens than `limits::MAX_SCRIPT_TOKENS`. */
+  TPDF_SCRIPT_ERROR_TOO_MANY_TOKENS = 2,
+  /* Syntax the subset does not accept, including every construct it deliberately excludes. */
+  TPDF_SCRIPT_ERROR_SYNTAX = 3,
+  /* Nesting past `limits::MAX_SCRIPT_DEPTH`. */
+  TPDF_SCRIPT_ERROR_TOO_DEEP = 4,
+  /* The step budget ran out. The script does not terminate cheaply, which for a document-supplied script is the same as not terminating. */
+  TPDF_SCRIPT_ERROR_OUT_OF_STEPS = 5,
+  /* A name the subset does not define. */
+  TPDF_SCRIPT_ERROR_UNKNOWN_NAME = 6,
+  /* A member the subset does not define on that value. */
+  TPDF_SCRIPT_ERROR_UNKNOWN_MEMBER = 7,
+  /* A call to something that is not a function. */
+  TPDF_SCRIPT_ERROR_NOT_CALLABLE = 8,
+  /* An argument of the wrong shape, or a missing one. */
+  TPDF_SCRIPT_ERROR_BAD_ARGUMENT = 9,
+  /* A field name that is not in the form (12.7.3.2). */
+  TPDF_SCRIPT_ERROR_NO_SUCH_FIELD = 10,
+  /* The host refused the write — read-only, over `/MaxLen`, or not an option the field offers. */
+  TPDF_SCRIPT_ERROR_FIELD_REFUSED = 11,
+  /* Assignment to something that is not a place a value can go. */
+  TPDF_SCRIPT_ERROR_NOT_ASSIGNABLE = 12,
+  /* A value that is not a finite number where one is required, or a value with no sensible text form to store. */
+  TPDF_SCRIPT_ERROR_NOT_STORABLE = 13,
+  /* A string past `limits::MAX_SCRIPT_STRING`. */
+  TPDF_SCRIPT_ERROR_STRING_TOO_LONG = 14,
+  /* An array past `limits::MAX_SCRIPT_ARRAY`. */
+  TPDF_SCRIPT_ERROR_ARRAY_TOO_LONG = 15,
+  /* More variables than `limits::MAX_SCRIPT_VARS`. */
+  TPDF_SCRIPT_ERROR_TOO_MANY_VARS = 16,
+  /* Something at document scope that is not a function definition (7.7.4). */
+  TPDF_SCRIPT_ERROR_NOT_A_DEFINITION = 17,
+  /* A function that calls itself, directly or through another. */
+  TPDF_SCRIPT_ERROR_RECURSION = 18,
+  /* More document-level functions than `limits::MAX_SCRIPT_FUNCTIONS`. */
+  TPDF_SCRIPT_ERROR_TOO_MANY_FUNCTIONS = 19,
+} TpdfScriptErrorKind;
+
+/* ---- ScriptPolicy.
+ * Which trigger classes a host allows to run. */
+
+static inline uint32_t tpdf_script_policy_value(const TpdfScriptPolicy *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+static inline TpdfScriptPolicy *tpdf_script_policy_new(uint32_t value) {
+  TpdfScriptPolicy *of = tpdf_value_new_record(47, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* ---- Target.
+ * Where a link annotation or an outline entry goes. */
+
+typedef enum TpdfTargetValueKind {
+  /* A page in this document, positioned as `view` says (12.3.2.2). */
+  TPDF_TARGET_VALUE_PAGE = 0,
+  /* A URI, written as the `/URI` action of 12.6.4.7, or an IRI, written as the URI it stands for: RFC 3987 3.1 maps `https://b\u{fc}cher.example/` to `https://b%C3%BCcher.example/`. `crate::dest::uri_of` is the mapping, and says what is refused. */
+  TPDF_TARGET_VALUE_URI = 1,
+  /* A named destination (12.3.2.3), written as a byte string `/Dest` and resolved through the catalog's `/Names /Dests` tree, which `finish` writes from `DocumentBuilder::add_named_destination`. */
+  TPDF_TARGET_VALUE_NAMED = 2,
+  /* A place that is said later (`DocumentBuilder::place_ahead`), written as the `Target::Page` that it is said to be. */
+  TPDF_TARGET_VALUE_PLACE = 3,
+} TpdfTargetValueKind;
+
+static inline TpdfTargetValueKind tpdf_target_value_kind(const TpdfTargetValue *of) { return (TpdfTargetValueKind)tpdf_value_arm(of); }
+
+/* Zero-based page index. */
+static inline uint32_t tpdf_target_value_page_index(const TpdfTargetValue *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TARGET_VALUE_PAGE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* How the page is positioned when the link is followed (Table 151). */
+static inline const TpdfDestKindValue *tpdf_target_value_page_view(const TpdfTargetValue *of) { return (tpdf_value_arm(of) == TPDF_TARGET_VALUE_PAGE ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfTargetValue *tpdf_target_value_new_page(uint32_t index, TpdfDestKindValue *view) {
+  TpdfTargetValue *of = tpdf_value_new_record(48, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  tpdf_value_push(of, view);
+  return of;
+}
+
+/* A URI, written as the `/URI` action of 12.6.4.7, or an IRI, written as the URI it stands for: RFC 3987 3.1 maps `https://b\u{fc}cher.example/` to `https://b%C3%BCcher.example/`. `crate::dest::uri_of` is the mapping, and says what is refused. */
+static inline const char *tpdf_target_value_uri_value(const TpdfTargetValue *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_TARGET_VALUE_URI ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfTargetValue *tpdf_target_value_new_uri(const char *value) {
+  TpdfTargetValue *of = tpdf_value_new_record(48, 1);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* A named destination (12.3.2.3), written as a byte string `/Dest` and resolved through the catalog's `/Names /Dests` tree, which `finish` writes from `DocumentBuilder::add_named_destination`. */
+static inline const uint8_t *tpdf_target_value_named_value(const TpdfTargetValue *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_TARGET_VALUE_NAMED ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfTargetValue *tpdf_target_value_new_named(const uint8_t *value, size_t value_len) {
+  TpdfTargetValue *of = tpdf_value_new_record(48, 2);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+static inline const TpdfValue *tpdf_target_value_place_value(const TpdfTargetValue *of) { return (tpdf_value_arm(of) == TPDF_TARGET_VALUE_PLACE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfTargetValue *tpdf_target_value_new_place(TpdfValue *value) {
+  TpdfTargetValue *of = tpdf_value_new_record(48, 3);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- Tier.
+ * Which half of the verdict a rule belongs to. */
+
+typedef enum TpdfTierKind {
+  /* File structure the writer owns whatever it was handed. */
+  TPDF_TIER_STRUCTURE = 0,
+  /* Document semantics, which a rewrite inherits from its source. */
+  TPDF_TIER_SEMANTICS = 1,
+} TpdfTierKind;
+
+/* ---- Trapped.
+ * Whether the document has been trapped (7.7.2, Table 349). */
+
+typedef enum TpdfTrappedValueKind {
+  /* `/True`: the document has been trapped. */
+  TPDF_TRAPPED_VALUE_TRUE = 0,
+  /* `/False`: it has not. */
+  TPDF_TRAPPED_VALUE_FALSE = 1,
+  /* `/Unknown`: partly trapped, or the producer would not say. Table 349's default, and what a name outside the three reads as. */
+  TPDF_TRAPPED_VALUE_UNKNOWN = 2,
+} TpdfTrappedValueKind;
+
+/* ---- TreeWriteError.
+ * Why a name or number tree was not written. */
+
+typedef enum TpdfTreeWriteErrorKind {
+  /* Two entries carry this name. 7.9.6 maps each key to one value, and a reader given two finds whichever its search happens to reach first, so which one the caller meant is a decision for the caller, not a policy to hide here. */
+  TPDF_TREE_WRITE_ERROR_DUPLICATE_NAME = 0,
+  /* Two entries carry this number (7.9.7), for the same reason. */
+  TPDF_TREE_WRITE_ERROR_DUPLICATE_NUMBER = 1,
+  /* More entries than `limits::MAX_TREE_ENTRIES`, past which this repository's own reader stops and warns. Writing a tree that reads back truncated would be a file that looks complete and is not. */
+  TPDF_TREE_WRITE_ERROR_TOO_MANY_ENTRIES = 2,
+  /* The document's own tree, whose entries the new one was to hold as well, is longer or deeper than this repository's reader walks. What it does not read would be gone from the new tree. */
+  TPDF_TREE_WRITE_ERROR_READ_SHORT = 3,
+} TpdfTreeWriteErrorKind;
+
+static inline TpdfTreeWriteErrorKind tpdf_tree_write_error_kind(const TpdfTreeWriteError *of) { return (TpdfTreeWriteErrorKind)tpdf_value_arm(of); }
+
+/* Two entries carry this name. 7.9.6 maps each key to one value, and a reader given two finds whichever its search happens to reach first, so which one the caller meant is a decision for the caller, not a policy to hide here. */
+static inline const uint8_t *tpdf_tree_write_error_duplicate_name_value(const TpdfTreeWriteError *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_TREE_WRITE_ERROR_DUPLICATE_NAME ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfTreeWriteError *tpdf_tree_write_error_new_duplicate_name(const uint8_t *value, size_t value_len) {
+  TpdfTreeWriteError *of = tpdf_value_new_record(51, 0);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+/* Two entries carry this number (7.9.7), for the same reason. */
+static inline int64_t tpdf_tree_write_error_duplicate_number_value(const TpdfTreeWriteError *of) { return (int64_t)tpdf_value_int((tpdf_value_arm(of) == TPDF_TREE_WRITE_ERROR_DUPLICATE_NUMBER ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfTreeWriteError *tpdf_tree_write_error_new_duplicate_number(int64_t value) {
+  TpdfTreeWriteError *of = tpdf_value_new_record(51, 1);
+  tpdf_value_push(of, tpdf_value_new_int(value));
+  return of;
+}
+
+/* More entries than `limits::MAX_TREE_ENTRIES`, past which this repository's own reader stops and warns. Writing a tree that reads back truncated would be a file that looks complete and is not. */
+static inline uint64_t tpdf_tree_write_error_too_many_entries_value(const TpdfTreeWriteError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TREE_WRITE_ERROR_TOO_MANY_ENTRIES ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfTreeWriteError *tpdf_tree_write_error_new_too_many_entries(uint64_t value) {
+  TpdfTreeWriteError *of = tpdf_value_new_record(51, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+static inline TpdfTreeWriteError *tpdf_tree_write_error_new_read_short(void) {
+  TpdfTreeWriteError *of = tpdf_value_new_record(51, 3);
+  return of;
+}
+
+/* ---- Trigger.
+ * Where a script came from, which is the only thing that distinguishes one
+ * run of this interpreter from another. */
+
+typedef enum TpdfTriggerKind {
+  /* `/AA /C` — recalculate a field when another changes. */
+  TPDF_TRIGGER_CALCULATE = 0,
+  /* `/AA /F` — produce the text a viewer displays, without touching `/V`. */
+  TPDF_TRIGGER_FORMAT = 1,
+  /* `/AA /K` — a keystroke, a paste, or the commit at the end of one. */
+  TPDF_TRIGGER_KEYSTROKE = 2,
+  /* `/AA /V` — validate a value the user committed. */
+  TPDF_TRIGGER_VALIDATE = 3,
+  /* `/Names /JavaScript` (7.7.4) — the document's own script, which is where a form keeps the helpers its field scripts call. */
+  TPDF_TRIGGER_DOCUMENT = 4,
+  /* The catalog's `/AA` (12.6.3 table 200) — `WC`, `WS`, `DS`, `WP`, `DP`. */
+  TPDF_TRIGGER_CATALOG = 5,
+} TpdfTriggerKind;
+
+/* ---- WarningKind.
+ * The closed set of repairs the lexer and object parser can perform. */
+
+typedef enum TpdfWarningKindKind {
+  /* 7.6: something the security handler tolerated reaching its answer. */
+  TPDF_WARNING_KIND_SECURITY_HANDLER = 0,
+  /* 7.7.3.2: a page-tree node was reached twice; the branch was cut. */
+  TPDF_WARNING_KIND_PAGE_TREE_CYCLE = 1,
+  /* 7.7.3.2: the page tree exceeded its depth or page cap, or has nodes that list each other in more ways than a walk follows (`limits::MAX_KIDS_FOLLOWED_AGAIN`). */
+  TPDF_WARNING_KIND_PAGE_TREE_TRUNCATED = 2,
+  /* 7.7.3.3: `/MediaBox` was absent or degenerate; US Letter was assumed. */
+  TPDF_WARNING_KIND_MEDIA_BOX_MISSING = 3,
+  /* 7.7.3.2: `/Count` disagreed with the pages actually found. */
+  TPDF_WARNING_KIND_PAGE_COUNT_MISMATCH = 4,
+  /* 7.7.3.3: the streams a page's `/Contents` names hold more than `limits::MAX_PAGE_CONTENT`, and those from there on were not read. */
+  TPDF_WARNING_KIND_CONTENT_TRUNCATED = 5,
+  /* 7.9.6: a name or number tree node was reached twice. */
+  TPDF_WARNING_KIND_TREE_CYCLE = 6,
+  /* 7.9.6: a tree exceeded its depth or entry cap, or the attachments that are listed in one say more than `limits::MAX_ATTACHMENT_TEXT`. */
+  TPDF_WARNING_KIND_TREE_TRUNCATED = 7,
+  /* 7.9.6: a leaf's key/value array had an odd length. */
+  TPDF_WARNING_KIND_TREE_ODD_ENTRIES = 8,
+  /* 12.3.3: an outline `/Next` or `/First` chain looped. */
+  TPDF_WARNING_KIND_OUTLINE_CYCLE = 9,
+  /* 12.3.3: the outline exceeded its depth or entry cap, or its titles `limits::MAX_OUTLINE_BYTES`. */
+  TPDF_WARNING_KIND_OUTLINE_TRUNCATED = 10,
+  /* 12.4.2: the labels of the pages came to more than `limits::MAX_LABEL_BYTES`; the pages after have none. */
+  TPDF_WARNING_KIND_PAGE_LABELS_TRUNCATED = 11,
+  /* 12.4.3: the beads of an article do not lead round to its first, and are read as far as they go; an article is listed again or is none, and is left out; or what the articles say of themselves is more than is read of it. */
+  TPDF_WARNING_KIND_ARTICLE_BROKEN = 12,
+  /* 12.4.3: a bead is on no page of the document or gives no rectangle; its article is read without it. */
+  TPDF_WARNING_KIND_BEAD_UNPLACED = 13,
+  /* 12.3.5: the document's portfolio has a field of a kind that is not known, or folders that have no number of their own, are more than are read or come round on themselves; it is read without what is wrong. */
+  TPDF_WARNING_KIND_PORTFOLIO_BROKEN = 14,
+  /* 12.7.3.1: the field tree exceeded its depth or field cap, its fields say more than `limits::MAX_FIELD_BYTES`, or they list each other in more ways than a walk follows (`limits::MAX_KIDS_FOLLOWED_AGAIN`). */
+  TPDF_WARNING_KIND_FIELD_TREE_TRUNCATED = 15,
+  /* 12.6.2: an action comes round to itself by the `/Next` of what follows it, and is not performed again; or the targets of an embedded go-to action, which are the steps of its way (12.6.4.4), come round, and it goes nowhere. */
+  TPDF_WARNING_KIND_ACTION_CYCLE = 16,
+  /* 12.6.2: what the actions say is more than `limits::MAX_ACTION_BYTES`, and those past it are read as far as their type; or they follow one another in more ways than `limits::MAX_KIDS_FOLLOWED_AGAIN` has room for, and are read as far as that. */
+  TPDF_WARNING_KIND_ACTIONS_TRUNCATED = 17,
+  /* 7.3.4.2: a literal string ran to end of input; it was closed there. */
+  TPDF_WARNING_KIND_UNTERMINATED_STRING = 18,
+  /* 7.3.4.3: a hex string ran to end of input; it was closed there. */
+  TPDF_WARNING_KIND_UNTERMINATED_HEX_STRING = 19,
+  /* 7.3.4.3: a byte that is neither a hex digit nor whitespace was skipped. */
+  TPDF_WARNING_KIND_NON_HEX_IN_HEX_STRING = 20,
+  /* 7.3.5: a `#` not followed by two hex digits was taken literally. */
+  TPDF_WARNING_KIND_BAD_NAME_ESCAPE = 21,
+  /* 7.3.5: a name longer than `limits::MAX_NAME_LEN` was truncated. */
+  TPDF_WARNING_KIND_NAME_TRUNCATED = 22,
+  /* 7.3.3: an integer outside `i64` was clamped to the nearest bound. */
+  TPDF_WARNING_KIND_INT_OVERFLOW_CLAMPED = 23,
+  /* 7.3.3: a real outside `f64`'s finite range was clamped to it. */
+  TPDF_WARNING_KIND_REAL_OVERFLOW_CLAMPED = 24,
+  /* 7.3.3: more than one sign character; any `-` present makes it negative. */
+  TPDF_WARNING_KIND_DOUBLED_SIGN = 25,
+  /* 7.3.3: exponent notation, which PDF does not permit, was evaluated. */
+  TPDF_WARNING_KIND_EXPONENT_NUMBER = 26,
+  /* 7.3.3: a malformed numeric read as its longest valid prefix, or as 0. */
+  TPDF_WARNING_KIND_MALFORMED_NUMBER_PREFIX = 27,
+  /* 7.3.8.1: `stream` was not followed by CRLF or LF. */
+  TPDF_WARNING_KIND_STREAM_KEYWORD_BAD_EOL = 28,
+  /* 7.3.8: a `stream` keyword followed something that was not a dictionary. */
+  TPDF_WARNING_KIND_STREAM_WITHOUT_DICT = 29,
+  /* 7.3.8.2: `/Length` was absent, negative, or of the wrong type. An indirect `/Length` is legal and common, and is not this. */
+  TPDF_WARNING_KIND_STREAM_LENGTH_MISSING = 30,
+  /* 7.3.6/7.3.7: nesting exceeded `limits::MAX_NEST_DEPTH`; the container was skipped and read as null. */
+  TPDF_WARNING_KIND_DEPTH_CAP_HIT = 31,
+  /* An array exceeded `limits::MAX_ARRAY_LEN`; further elements dropped. */
+  TPDF_WARNING_KIND_ARRAY_CAP_HIT = 32,
+  /* A dictionary exceeded `limits::MAX_DICT_ENTRIES`; further entries dropped. */
+  TPDF_WARNING_KIND_DICT_CAP_HIT = 33,
+  /* 7.3.6: an array ended at something other than `]`. */
+  TPDF_WARNING_KIND_UNTERMINATED_ARRAY = 34,
+  /* 7.3.7: a dictionary ended at something other than `>>`. */
+  TPDF_WARNING_KIND_UNTERMINATED_DICT = 35,
+  /* A closing delimiter did not match the container it appeared in. */
+  TPDF_WARNING_KIND_MISMATCHED_CLOSE = 36,
+  /* 7.3.7: a dictionary key position held something other than a name. */
+  TPDF_WARNING_KIND_DICT_KEY_NOT_NAME = 37,
+  /* 7.3.7: a dictionary key had no value; it was stored as null. */
+  TPDF_WARNING_KIND_MISSING_DICT_VALUE = 38,
+  /* 7.3.7: a key appeared twice; the later value replaced the earlier one. */
+  TPDF_WARNING_KIND_DUPLICATE_DICT_KEY = 39,
+  /* A keyword appeared where an object was expected; read as null. */
+  TPDF_WARNING_KIND_UNEXPECTED_KEYWORD = 40,
+  /* A delimiter or unrecognizable token appeared where an object was expected; read as null. */
+  TPDF_WARNING_KIND_UNEXPECTED_TOKEN = 41,
+  /* 7.3.10: an indirect object was not closed by `endobj`. */
+  TPDF_WARNING_KIND_MISSING_ENDOBJ = 42,
+  /* `limits::MAX_WARNINGS` was reached; later warnings were counted but not retained. Emitted exactly once per sink. */
+  TPDF_WARNING_KIND_WARNING_CAP_REACHED = 43,
+  /* 7.5.2: `%PDF-` was not at byte 0. Every stored offset is short by the header's position, so that shift is tried first at every offset. */
+  TPDF_WARNING_KIND_HEADER_NOT_AT_START = 44,
+  /* 7.5.2: no `%PDF-` header anywhere in the first `limits::MAX_HEADER_SCAN` bytes. */
+  TPDF_WARNING_KIND_HEADER_MISSING = 45,
+  /* 7.5.5: no `startxref` in the last `limits::STARTXREF_SCAN_MAX` bytes. */
+  TPDF_WARNING_KIND_STARTXREF_MISSING = 46,
+  /* 7.5.5: `startxref` named an offset that is not a cross-reference section. */
+  TPDF_WARNING_KIND_STARTXREF_UNUSABLE = 47,
+  /* 7.5.4/7.5.8: the section at this offset is neither a table nor a cross-reference stream; the chain stopped here. */
+  TPDF_WARNING_KIND_XREF_UNREADABLE = 48,
+  /* 7.5.4: a subsection header was not `first count`. */
+  TPDF_WARNING_KIND_XREF_SUBSECTION_MALFORMED = 49,
+  /* 7.5.4: an entry did not read as `offset generation n|f`. Entries are resynchronized on the grammar, so 19- and 21-byte entries are fine and this means something worse. */
+  TPDF_WARNING_KIND_XREF_ENTRY_MALFORMED = 50,
+  /* 7.5.4: the table was not followed by `trailer`. */
+  TPDF_WARNING_KIND_XREF_TRAILER_MISSING = 51,
+  /* 7.5.8.2: `/W` was absent, not an array of non-negative integers, or described a zero-width entry. */
+  TPDF_WARNING_KIND_XREF_STREAM_WIDTHS_BAD = 52,
+  /* 7.5.8.2: `/Index` was not an array of integer pairs; the default `[0 /Size]` was used. */
+  TPDF_WARNING_KIND_XREF_STREAM_INDEX_BAD = 53,
+  /* 7.5.8: the decoded stream ended mid-entry; the entries read so far were kept. */
+  TPDF_WARNING_KIND_XREF_STREAM_TRUNCATED = 54,
+  /* 7.5.8.3: an entry type other than 0, 1 or 2 was read as a reference to the null object. */
+  TPDF_WARNING_KIND_XREF_STREAM_UNKNOWN_TYPE = 55,
+  /* 7.5.6: a `/Prev` link pointed at a section already visited. */
+  TPDF_WARNING_KIND_XREF_PREV_CYCLE = 56,
+  /* 7.5.6: a `/Prev` value was not a usable offset. */
+  TPDF_WARNING_KIND_XREF_PREV_BAD = 57,
+  /* The chain of `/Prev` links went past `limits::MAX_XREF_CHAIN` sections, or its sections together past the file's own length or `limits::MAX_XREF_DECODED`; the rest of it was ignored. */
+  TPDF_WARNING_KIND_XREF_CHAIN_CAP_HIT = 58,
+  /* 7.5.8.4: the `/XRefStm` of a hybrid file was unreadable; the classic entries of that revision still apply. */
+  TPDF_WARNING_KIND_HYBRID_XREF_STM_UNREADABLE = 59,
+  /* The bytes at a cross-reference offset are not this object's `N G obj` header. */
+  TPDF_WARNING_KIND_OBJECT_HEADER_MISMATCH = 60,
+  /* An object was located through the repair scanner rather than the cross-reference table (ladder level 2). */
+  TPDF_WARNING_KIND_OBJECT_REPAIRED = 61,
+  /* An object could be found neither in the table nor by the scanner; it reads as null. */
+  TPDF_WARNING_KIND_OBJECT_MISSING = 62,
+  /* An object was re-entered while it was still loading — a `/Length` into its own stream, a self-referential dictionary. It reads as null. */
+  TPDF_WARNING_KIND_OBJECT_CYCLE = 63,
+  /* `limits::MAX_LOAD_DEPTH` nested loads; this one reads as null. */
+  TPDF_WARNING_KIND_LOAD_DEPTH_CAP_HIT = 64,
+  /* `limits::MAX_RESOLVE_DEPTH` `Ref → Ref` hops; the chain reads as null. */
+  TPDF_WARNING_KIND_RESOLVE_DEPTH_CAP_HIT = 65,
+  /* The container named by a type-2 entry is not a stream. */
+  TPDF_WARNING_KIND_OBJ_STM_NOT_A_STREAM = 66,
+  /* 7.5.7: `/N` or `/First` was absent or unusable; the pairs were recovered by lexing until they stopped making sense. */
+  TPDF_WARNING_KIND_OBJ_STM_HEADER_BAD = 67,
+  /* 7.5.7: fewer pairs were readable than `/N` claimed; what parsed was kept. */
+  TPDF_WARNING_KIND_OBJ_STM_PAIRS_TRUNCATED = 68,
+  /* 7.5.7: a pair's offset falls outside the decompressed stream. */
+  TPDF_WARNING_KIND_OBJ_STM_ENTRY_OUT_OF_RANGE = 69,
+  /* 7.5.7: the pair at the index a type-2 entry named holds a different object number; the stream was searched by number instead. */
+  TPDF_WARNING_KIND_OBJ_STM_INDEX_MISMATCH = 70,
+  /* 7.5.7: a contained object is itself a stream, which 7.5.7 forbids; the entry was skipped. */
+  TPDF_WARNING_KIND_OBJ_STM_ENTRY_IS_STREAM = 71,
+  /* `/Length` did not end at `endstream`; the extent was recovered by scanning forward. Both lengths are carried so the damage is visible. */
+  TPDF_WARNING_KIND_STREAM_LENGTH_RECOVERED = 72,
+  /* No `endstream` follows the data at all; it was truncated at the next `N G obj` header or at end of buffer. */
+  TPDF_WARNING_KIND_STREAM_ENDSTREAM_MISSING = 73,
+  /* An indirect `/Length` resolved to something that is not a non-negative integer. */
+  TPDF_WARNING_KIND_STREAM_LENGTH_NOT_AN_INTEGER = 74,
+  /* `/Filter` named something this crate has no decoder for; the chain stops there and the bytes decoded so far come back. Or it named more filters than are read, `crate::limits::MAX_FILTERS`, and none is undone. */
+  TPDF_WARNING_KIND_FILTER_UNKNOWN = 75,
+  /* `/DecodeParms` could not describe any stream; the chain stops there. */
+  TPDF_WARNING_KIND_FILTER_PARAMS_BAD = 76,
+  /* An image codec terminated the chain: the bytes come back still encoded. */
+  TPDF_WARNING_KIND_IMAGE_CODEC_NOT_DECODED = 77,
+  /* One leniency performed by `tinker_pdf_filters` while decoding. */
+  TPDF_WARNING_KIND_FILTER = 78,
+  /* 9.7.5.3: one leniency performed while reading a CMap — a section that did not close, or a `usecmap` parent that was refused. The object is the CMap stream it was read from. */
+  TPDF_WARNING_KIND_C_MAP = 79,
+  /* 9.7.5.2: a name was used where a predefined CMap was expected and the registry does not define it. Nothing was substituted, so the font maps no codes at all — which is the point. The alternative, and what this engine used to do, is to guess a codespace and hand back the code as its own CID: text that lays out and reads as gibberish, indexed by a CMap nobody wrote, reported by nothing. */
+  TPDF_WARNING_KIND_PREDEFINED_C_MAP_UNKNOWN = 80,
+  /* 9.7.5.2: the registry defines this CMap and **this build did not compile its table in** (`cmap-predefined` off). Its codespace ranges are known, so strings still split at the right widths and the advances are right; the code-to-CID mapping is not, and no CID is invented for it. Distinct from `WarningKind::PredefinedCMapUnknown` because "we left it out" and "no such CMap" are different problems with different fixes. */
+  TPDF_WARNING_KIND_PREDEFINED_C_MAP_APPROXIMATE = 81,
+  /* 9.6.2.3: a font embeds a whole multiple-master Type 1 program where the clause asks an `/MMType1` font for a snapshot of one instance, and the program was drawn at the instance this names (`docs/design/type42-and-multiple-master.md`). Reported once a font, the `Warning`'s object the font's dictionary where it has one. */
+  TPDF_WARNING_KIND_MULTIPLE_MASTER_INSTANCE = 82,
+  /* 9.9: a font's embedded program is a Type 42 program — a TrueType face wrapped in a PostScript font dictionary, Adobe's TN #5012, which Table 124 gives no key — found under the key this names and drawn as the face it wraps (`docs/design/type42-and-multiple-master.md`). Reported once a font, the `Warning`'s object the font's dictionary where it has one. */
+  TPDF_WARNING_KIND_TYPE42_PROGRAM = 83,
+  /* 7.10.5.1: a type 4 function's program holds a token the calculator's subset of PostScript does not allow — an operator Table 42 does not list, a name, a string, an array or a dictionary, a brace that pairs with none — or passes its bounds, and the function was refused, read as a function that cannot be read is by whatever names it. The `CalculatorToken` says what kind of token it was, and the `Name` is the token as the program writes it, its first 64 bytes, resolvable through `crate::CosDocument::name_bytes`: a warning that cannot say *which* token is not actionable (ruling 10). Reported once a function, the `Warning`'s object the function's stream. */
+  TPDF_WARNING_KIND_CALCULATOR_TOKEN_REFUSED = 84,
+  /* No trailer dictionary was found; one was assembled from what the scanner recovered. */
+  TPDF_WARNING_KIND_TRAILER_SYNTHESIZED = 85,
+  /* No `/Root` anywhere; the `/Type /Catalog` object at the highest offset was taken as the catalog. */
+  TPDF_WARNING_KIND_ROOT_SYNTHESIZED = 86,
+  /* Neither a `/Root` nor a catalog could be found. The document opens, but nothing above this layer can walk it. */
+  TPDF_WARNING_KIND_ROOT_MISSING = 87,
+  /* Ladder level 3: the cross-reference tables were discarded and the whole buffer was scanned for objects. */
+  TPDF_WARNING_KIND_DOCUMENT_RESCANNED = 88,
+  /* Annex F: a file declares itself linearized and its `/L` is not the length of the file, so it was updated after it was linearized and must be read as an ordinary one. The head-only fast path stands down. */
+  TPDF_WARNING_KIND_LINEARIZED_LENGTH_MISMATCH = 89,
+  /* Annex F: the linearization parameter dictionary is there and does not describe a file this reader can open from its head alone. The generic path reads it instead, which is what every other reader would have done anyway. */
+  TPDF_WARNING_KIND_LINEARIZED_PARAMETERS_UNUSABLE = 90,
+  /* Annex F: the primary hint stream `/H` names could not be read, so a page other than the first is reached through the main cross-reference table instead. */
+  TPDF_WARNING_KIND_LINEARIZED_HINTS_UNUSABLE = 91,
+  /* Annex F: the page offset hint table pointed at bytes that are not the page it claimed, so the page tree was walked instead. */
+  TPDF_WARNING_KIND_LINEARIZED_PAGE_HINT_REJECTED = 92,
+  /* A streamed document needed every byte and fetched them. */
+  TPDF_WARNING_KIND_WHOLE_FILE_FETCHED = 93,
+  /* A character of a field's value did not reach a glyph in the `/DA` font, and the appearance was written with a substitute in its place. */
+  TPDF_WARNING_KIND_FIELD_CHARACTER_UNREPRESENTABLE = 94,
+  /* 12.7.3.4: what a look that was drawn shows of a rich text is not as that says, or is the plain text beside it. */
+  TPDF_WARNING_KIND_RICH_TEXT = 95,
+  /* An embedded file's bytes are not the ones its stream states the checksum of (`/Params /CheckSum`, the MD5 Table 45 asks for): the file was damaged or changed since, or what is stated is no checksum of it. The bytes are handed over all the same. */
+  TPDF_WARNING_KIND_EMBEDDED_FILE_CHECKSUM = 96,
+  /* An embedded file is longer or shorter than its stream says (`/Params /Size`, Table 45). The bytes there are are the file. */
+  TPDF_WARNING_KIND_EMBEDDED_FILE_SIZE = 97,
+} TpdfWarningKindKind;
+
+static inline TpdfWarningKindKind tpdf_warning_kind_kind(const TpdfWarningKind *of) { return (TpdfWarningKindKind)tpdf_value_arm(of); }
+
+/* 7.6: something the security handler tolerated reaching its answer. */
+static inline int tpdf_warning_kind_security_handler_value(const TpdfWarningKind *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_WARNING_KIND_SECURITY_HANDLER ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_security_handler(int value) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(26, (uint16_t)value));
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_page_tree_cycle(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 1);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_page_tree_truncated(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 2);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_media_box_missing(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 3);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_page_count_mismatch(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 4);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_content_truncated(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 5);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_tree_cycle(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 6);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_tree_truncated(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 7);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_tree_odd_entries(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 8);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_outline_cycle(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 9);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_outline_truncated(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 10);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_page_labels_truncated(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 11);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_article_broken(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 12);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_bead_unplaced(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 13);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_portfolio_broken(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 14);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_field_tree_truncated(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 15);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_action_cycle(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 16);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_actions_truncated(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 17);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_unterminated_string(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 18);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_unterminated_hex_string(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 19);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_non_hex_in_hex_string(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 20);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_bad_name_escape(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 21);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_name_truncated(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 22);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_int_overflow_clamped(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 23);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_real_overflow_clamped(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 24);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_doubled_sign(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 25);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_exponent_number(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 26);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_malformed_number_prefix(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 27);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_stream_keyword_bad_eol(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 28);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_stream_without_dict(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 29);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_stream_length_missing(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 30);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_depth_cap_hit(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 31);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_array_cap_hit(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 32);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_dict_cap_hit(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 33);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_unterminated_array(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 34);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_unterminated_dict(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 35);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_mismatched_close(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 36);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_dict_key_not_name(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 37);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_missing_dict_value(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 38);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_duplicate_dict_key(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 39);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_unexpected_keyword(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 40);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_unexpected_token(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 41);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_missing_endobj(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 42);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_warning_cap_reached(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 43);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_header_not_at_start(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 44);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_header_missing(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 45);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_startxref_missing(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 46);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_startxref_unusable(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 47);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_xref_unreadable(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 48);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_xref_subsection_malformed(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 49);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_xref_entry_malformed(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 50);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_xref_trailer_missing(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 51);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_xref_stream_widths_bad(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 52);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_xref_stream_index_bad(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 53);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_xref_stream_truncated(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 54);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_xref_stream_unknown_type(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 55);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_xref_prev_cycle(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 56);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_xref_prev_bad(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 57);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_xref_chain_cap_hit(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 58);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_hybrid_xref_stm_unreadable(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 59);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_object_header_mismatch(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 60);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_object_repaired(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 61);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_object_missing(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 62);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_object_cycle(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 63);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_load_depth_cap_hit(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 64);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_resolve_depth_cap_hit(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 65);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_obj_stm_not_a_stream(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 66);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_obj_stm_header_bad(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 67);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_obj_stm_pairs_truncated(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 68);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_obj_stm_entry_out_of_range(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 69);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_obj_stm_index_mismatch(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 70);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_obj_stm_entry_is_stream(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 71);
+  return of;
+}
+
+/* What `/Length` claimed, once resolved. `None` when it resolved to nothing usable. */
+static inline int tpdf_warning_kind_stream_length_recovered_declared(const TpdfWarningKind *of, uint64_t *out) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_WARNING_KIND_STREAM_LENGTH_RECOVERED ? tpdf_value_at(of, 0) : NULL); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint64_t)tpdf_value_uint(found); return 1; }
+
+/* What the `endstream` keyword said. */
+static inline uint64_t tpdf_warning_kind_stream_length_recovered_actual(const TpdfWarningKind *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_WARNING_KIND_STREAM_LENGTH_RECOVERED ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_stream_length_recovered(int has_declared, uint64_t declared, uint64_t actual) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 72);
+  tpdf_value_push(of, (has_declared ? tpdf_value_new_uint(declared) : NULL));
+  tpdf_value_push(of, tpdf_value_new_uint(actual));
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_stream_endstream_missing(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 73);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_stream_length_not_an_integer(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 74);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_filter_unknown(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 75);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_filter_params_bad(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 76);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_image_codec_not_decoded(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 77);
+  return of;
+}
+
+/* One leniency performed by `tinker_pdf_filters` while decoding. */
+static inline int tpdf_warning_kind_filter_value(const TpdfWarningKind *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_WARNING_KIND_FILTER ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_filter(int value) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 78);
+  tpdf_value_push(of, tpdf_value_new_arm(54, (uint16_t)value));
+  return of;
+}
+
+/* 9.7.5.3: one leniency performed while reading a CMap — a section that did not close, or a `usecmap` parent that was refused. The object is the CMap stream it was read from. */
+static inline const TpdfCMapWarning *tpdf_warning_kind_c_map_value(const TpdfWarningKind *of) { return (tpdf_value_arm(of) == TPDF_WARNING_KIND_C_MAP ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_c_map(TpdfCMapWarning *value) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 79);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* 9.7.5.2: a name was used where a predefined CMap was expected and the registry does not define it. Nothing was substituted, so the font maps no codes at all — which is the point. The alternative, and what this engine used to do, is to guess a codespace and hand back the code as its own CID: text that lays out and reads as gibberish, indexed by a CMap nobody wrote, reported by nothing. */
+static inline const uint8_t *tpdf_warning_kind_predefined_c_map_unknown_value(const TpdfWarningKind *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_WARNING_KIND_PREDEFINED_C_MAP_UNKNOWN ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_predefined_c_map_unknown(const uint8_t *value, size_t value_len) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 80);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+/* 9.7.5.2: the registry defines this CMap and **this build did not compile its table in** (`cmap-predefined` off). Its codespace ranges are known, so strings still split at the right widths and the advances are right; the code-to-CID mapping is not, and no CID is invented for it. Distinct from `WarningKind::PredefinedCMapUnknown` because "we left it out" and "no such CMap" are different problems with different fixes. */
+static inline const uint8_t *tpdf_warning_kind_predefined_c_map_approximate_value(const TpdfWarningKind *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_WARNING_KIND_PREDEFINED_C_MAP_APPROXIMATE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_predefined_c_map_approximate(const uint8_t *value, size_t value_len) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 81);
+  tpdf_value_push(of, tpdf_value_new_bytes(value, value_len));
+  return of;
+}
+
+/* 9.6.2.3: a font embeds a whole multiple-master Type 1 program where the clause asks an `/MMType1` font for a snapshot of one instance, and the program was drawn at the instance this names (`docs/design/type42-and-multiple-master.md`). Reported once a font, the `Warning`'s object the font's dictionary where it has one. */
+static inline int tpdf_warning_kind_multiple_master_instance_value(const TpdfWarningKind *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_WARNING_KIND_MULTIPLE_MASTER_INSTANCE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_multiple_master_instance(int value) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 82);
+  tpdf_value_push(of, tpdf_value_new_arm(30, (uint16_t)value));
+  return of;
+}
+
+/* 9.9: a font's embedded program is a Type 42 program — a TrueType face wrapped in a PostScript font dictionary, Adobe's TN #5012, which Table 124 gives no key — found under the key this names and drawn as the face it wraps (`docs/design/type42-and-multiple-master.md`). Reported once a font, the `Warning`'s object the font's dictionary where it has one. */
+static inline int tpdf_warning_kind_type42_program_value(const TpdfWarningKind *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_WARNING_KIND_TYPE42_PROGRAM ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_type42_program(int value) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 83);
+  tpdf_value_push(of, tpdf_value_new_arm(40, (uint16_t)value));
+  return of;
+}
+
+/* 7.10.5.1: a type 4 function's program holds a token the calculator's subset of PostScript does not allow — an operator Table 42 does not list, a name, a string, an array or a dictionary, a brace that pairs with none — or passes its bounds, and the function was refused, read as a function that cannot be read is by whatever names it. The `CalculatorToken` says what kind of token it was, and the `Name` is the token as the program writes it, its first 64 bytes, resolvable through `crate::CosDocument::name_bytes`: a warning that cannot say *which* token is not actionable (ruling 10). Reported once a function, the `Warning`'s object the function's stream. */
+static inline int tpdf_warning_kind_calculator_token_refused_value_0(const TpdfWarningKind *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_WARNING_KIND_CALCULATOR_TOKEN_REFUSED ? tpdf_value_at(of, 0) : NULL)); }
+
+/* 7.10.5.1: a type 4 function's program holds a token the calculator's subset of PostScript does not allow — an operator Table 42 does not list, a name, a string, an array or a dictionary, a brace that pairs with none — or passes its bounds, and the function was refused, read as a function that cannot be read is by whatever names it. The `CalculatorToken` says what kind of token it was, and the `Name` is the token as the program writes it, its first 64 bytes, resolvable through `crate::CosDocument::name_bytes`: a warning that cannot say *which* token is not actionable (ruling 10). Reported once a function, the `Warning`'s object the function's stream. */
+static inline const uint8_t *tpdf_warning_kind_calculator_token_refused_value_1(const TpdfWarningKind *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_WARNING_KIND_CALCULATOR_TOKEN_REFUSED ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_calculator_token_refused(int value_0, const uint8_t *value_1, size_t value_1_len) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 84);
+  tpdf_value_push(of, tpdf_value_new_arm(10, (uint16_t)value_0));
+  tpdf_value_push(of, tpdf_value_new_bytes(value_1, value_1_len));
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_trailer_synthesized(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 85);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_root_synthesized(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 86);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_root_missing(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 87);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_document_rescanned(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 88);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_linearized_length_mismatch(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 89);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_linearized_parameters_unusable(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 90);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_linearized_hints_unusable(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 91);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_linearized_page_hint_rejected(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 92);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_whole_file_fetched(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 93);
+  return of;
+}
+
+/* The character the font could not draw. */
+static inline uint32_t tpdf_warning_kind_field_character_unrepresentable_character(const TpdfWarningKind *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_WARNING_KIND_FIELD_CHARACTER_UNREPRESENTABLE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_field_character_unrepresentable(uint32_t character) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 94);
+  tpdf_value_push(of, tpdf_value_new_uint(character));
+  return of;
+}
+
+/* 12.7.3.4: what a look that was drawn shows of a rich text is not as that says, or is the plain text beside it. */
+static inline const TpdfRichTextFault *tpdf_warning_kind_rich_text_value(const TpdfWarningKind *of) { return (tpdf_value_arm(of) == TPDF_WARNING_KIND_RICH_TEXT ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_rich_text(TpdfRichTextFault *value) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 95);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_embedded_file_checksum(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 96);
+  return of;
+}
+
+static inline TpdfWarningKind *tpdf_warning_kind_new_embedded_file_size(void) {
+  TpdfWarningKind *of = tpdf_value_new_record(53, 97);
+  return of;
+}
+
+/* ---- cbz::InflateWarning.
+ * Every leniency this crate performs, as data rather than a log line. */
+
+typedef enum TpdfInflateWarningKind {
+  /* The zlib header was absent or invalid; the same bytes were decoded as raw deflate (RFC 1951 with no wrapper). */
+  TPDF_INFLATE_WARNING_RAW_DEFLATE_FALLBACK = 0,
+  /* FDICT was set. Preset dictionaries do not occur in PDFs; the dictionary id was skipped and decoding attempted anyway. */
+  TPDF_INFLATE_WARNING_FDICT_IGNORED = 1,
+  /* The zlib Adler-32 did not match the decoded bytes. */
+  TPDF_INFLATE_WARNING_ADLER_MISMATCH = 2,
+  /* Input ended in the middle of a code, block or run. */
+  TPDF_INFLATE_WARNING_TRUNCATED_INPUT = 3,
+  /* The stream ended before its EOD marker (`>`, `~>`, `128`, code 257 or a final deflate block) appeared. */
+  TPDF_INFLATE_WARNING_EARLY_EOD = 4,
+  /* Bytes remained after the stream's end; they were ignored. */
+  TPDF_INFLATE_WARNING_TRAILING_GARBAGE = 5,
+  /* `Limits::max_output` was reached; the output is truncated there. */
+  TPDF_INFLATE_WARNING_OUTPUT_CAP_HIT = 6,
+  /* A deflate block was structurally invalid (over-subscribed Huffman table, reserved block type, distance past the window); decoding stopped at that point. */
+  TPDF_INFLATE_WARNING_CORRUPT_DEFLATE_STREAM = 7,
+  /* A Brotli stream broke a rule of its format (a prefix code that is not full, a copy past its meta-block, a dictionary word that does not exist); decoding stopped at that point. */
+  TPDF_INFLATE_WARNING_CORRUPT_BROTLI_STREAM = 8,
+  /* ASCIIHex: an odd number of digits; a trailing `0` was implied. */
+  TPDF_INFLATE_WARNING_ODD_HEX_DIGIT = 9,
+  /* ASCIIHex: a byte that is neither a hex digit nor white space was skipped. */
+  TPDF_INFLATE_WARNING_NON_HEX_BYTE = 10,
+  /* ASCII85: a byte outside `!`..=`u` (`y` included — 7.4.3 has no `y` shortcut) was skipped. */
+  TPDF_INFLATE_WARNING_BAD_ASCII85_BYTE = 11,
+  /* ASCII85: `z` appeared inside a group rather than at its start; it was skipped. */
+  TPDF_INFLATE_WARNING_ASCII85_Z_IN_GROUP = 12,
+  /* ASCII85: a group decoded above 2^32-1; it was clamped. */
+  TPDF_INFLATE_WARNING_ASCII85_OVERFLOW = 13,
+  /* LZW: a code outside the current table; decoding stopped there. */
+  TPDF_INFLATE_WARNING_BAD_LZW_CODE = 14,
+  /* LZW: the table filled without a Clear code; it was frozen and decoding continued. */
+  TPDF_INFLATE_WARNING_LZW_TABLE_FULL = 15,
+  /* Predictor: the last row was short; the bytes present were unfiltered. */
+  TPDF_INFLATE_WARNING_PREDICTOR_ROW_SHORT = 16,
+  /* Predictor: a PNG row tag above 4; the row was taken unfiltered. */
+  TPDF_INFLATE_WARNING_BAD_PREDICTOR_TAG = 17,
+  /* A chain entry followed an image codec; the tail was ignored. */
+  TPDF_INFLATE_WARNING_CHAIN_TAIL_IGNORED = 18,
+  /* CCITT: `/EndOfLine true` says every line is preceded by an EOL and a line was not; it was decoded from the cursor anyway. */
+  TPDF_INFLATE_WARNING_MISSING_END_OF_LINE = 19,
+  /* JBIG2: a segment this build does not decode was skipped, and anything it would have drawn is missing from the page. */
+  TPDF_INFLATE_WARNING_JBIG2_SEGMENT_SKIPPED = 20,
+  /* JBIG2: a region or page declared more pixels than the output ceiling allows, so it was refused rather than allocated. */
+  TPDF_INFLATE_WARNING_JBIG2_REGION_TOO_LARGE = 21,
+  /* JBIG2: the decode as a whole spent `MAX_JBIG2_WORK_MULTIPLE` times what its caller's ceiling holds, and stopped at the segment that ran the budget out. The page keeps what was drawn before it. */
+  TPDF_INFLATE_WARNING_JBIG2_BUDGET_SPENT = 22,
+  /* JBIG2: a segment this build decodes, refused for a reference that does not resolve — a missing or wrong-shaped retained context, a custom table the segment does not refer to, a text region whose dictionary is absent or refused — or for a reserved table selector or a refinement with no refinement tables. */
+  TPDF_INFLATE_WARNING_JBIG2_VARIANT_SKIPPED = 23,
+  /* JBIG2: a symbol dictionary asked for more symbols, or more pixels of them, than the bounds allow — or promised a count its own data did not keep to. */
+  TPDF_INFLATE_WARNING_JBIG2_SYMBOL_LIMIT_HIT = 24,
+  /* PackBits (TIFF 6.0 §9): the -128 tag, which §9 calls a no-op and 7.4.5 calls an end marker. It was skipped, not obeyed. */
+  TPDF_INFLATE_WARNING_PACK_BITS_NO_OP = 25,
+  /* PackBits: a literal or replicate run reached past the byte count the caller expected; the excess was dropped. */
+  TPDF_INFLATE_WARNING_PACK_BITS_RUN_OVERRUNS = 26,
+  /* JPX: a marker T.800 Table A.2 defines, in a place the clause that defines it does not put — SOP or EPH in a header rather than in the bit stream (A.8). */
+  TPDF_INFLATE_WARNING_JPX_MARKER_UNSUPPORTED = 27,
+  /* JPX: a marker code Table A.2 does not define at all, which is where every ISO/IEC 15444-2 marker lands. */
+  TPDF_INFLATE_WARNING_JPX_MARKER_UNKNOWN = 28,
+  /* JPX: a structural constraint was violated — A.5.1's tile grid, a marker segment length, marker ordering, a JP2 box past its parent. */
+  TPDF_INFLATE_WARNING_JPX_STRUCTURE_INVALID = 29,
+  /* JPX: a coding feature this build does not implement — a progression order, a Table A.19 code-block style bit, a quantisation style, an `Rsiz` capability, a `colr` method. */
+  TPDF_INFLATE_WARNING_JPX_FEATURE_UNSUPPORTED = 30,
+  /* JPX: component precision above 16 bits, which is refused rather than truncated. */
+  TPDF_INFLATE_WARNING_JPX_PRECISION_UNSUPPORTED = 31,
+  /* JPX: the codestream ended inside a marker segment, a packet header or a code-block segment. */
+  TPDF_INFLATE_WARNING_JPX_TRUNCATED = 32,
+  /* JPX: **an integrity check, not a capability check.** A packet's declared length did not land where the next packet begins, so tier-2 has gone wrong — and it is caught before any pixel exists, because a mis-parsed packet header almost never lands on a boundary by accident. */
+  TPDF_INFLATE_WARNING_JPX_PACKET_LENGTH = 33,
+  /* JPX: **an integrity check, not a capability check.** A cleanup pass ended with a segmentation symbol that was not `1010` (T.800 D.5), so the arithmetic decoder is out of step with the encoder. */
+  TPDF_INFLATE_WARNING_JPX_SEGMENTATION_SYMBOL = 34,
+  /* JPX: one of `MAX_JPX_SAMPLES`, `MAX_JPX_CODE_BLOCKS` or `MAX_JPX_WORK` was spent, or the caller's own output ceiling was. */
+  TPDF_INFLATE_WARNING_JPX_BUDGET_SPENT = 35,
+  /* JPX: **a leniency, not a refusal.** A dequantised coefficient asked for a magnitude past T.800 E.1's nominal dynamic range plus one guard bit and was clamped to it before it reached a plane. */
+  TPDF_INFLATE_WARNING_JPX_COEFFICIENT_CLAMPED = 36,
+  /* JPEG: the frame's sample precision was twelve bits (T.81 B.2.2) and the samples handed out are eight. */
+  TPDF_INFLATE_WARNING_JPEG_PRECISION_NARROWED = 37,
+  /* TIFF: the LZW strip was packed least significant bit first and widened its codes one code late — the pre-1993 encoders' form, which §13 does not describe. It was repacked and decoded. */
+  TPDF_INFLATE_WARNING_TIFF_OLD_STYLE_LZW = 38,
+  /* TIFF: a strip or tile would not decode at all, so the rows it covers are missing from the raster. */
+  TPDF_INFLATE_WARNING_TIFF_SEGMENT_UNDECODABLE = 39,
+  /* TIFF: the `NextIFD` chain pointed back at a directory already read, or ran past the depth bound. The chain was cut there. */
+  TPDF_INFLATE_WARNING_TIFF_DIRECTORY_CYCLE = 40,
+  /* TIFF: `SamplesPerPixel` was smaller than the `PhotometricInterpretation` needs. The photometric won. */
+  TPDF_INFLATE_WARNING_TIFF_SAMPLES_PER_PIXEL_WRONG = 41,
+  /* TIFF: `FillOrder` 2 on a coding whose strips are a byte stream rather than a bit stream. Reversing them would destroy the strip, so the tag was ignored. */
+  TPDF_INFLATE_WARNING_TIFF_FILL_ORDER_IGNORED = 42,
+  /* TIFF: every `ColorMap` value was at or below 255, so the map was read as an 8-bit one rather than as the 16-bit one p.23 describes. */
+  TPDF_INFLATE_WARNING_TIFF_COLOR_MAP_IS_EIGHT_BIT = 43,
+  /* TIFF: the file holds more than one image file directory and was read through `tiff_scan`, which takes the first. `tiff_scan_directory` reads the others by index, and a caller that pages uses it instead. */
+  TPDF_INFLATE_WARNING_TIFF_EXTRA_PAGES_IGNORED = 44,
+  /* PNG: an **ancillary** chunk's CRC-32 did not match, so the chunk was dropped and whatever it said is missing. */
+  TPDF_INFLATE_WARNING_PNG_CHUNK_CRC_MISMATCH = 45,
+  /* PNG: a chunk whose CRC was fine was dropped for a structural reason — a second IHDR or PLTE, a PLTE where the colour type forbids one, a `tRNS` of the wrong length for its colour type, or one that arrived before the palette it indexes, or an `iCCP` that is a second one, comes after PLTE or IDAT, or is not laid out as 11.3.3.3 lays it out. */
+  TPDF_INFLATE_WARNING_PNG_CHUNK_DROPPED = 46,
+  /* PNG: a sample indexed past the end of PLTE. 11.2.3 makes that an error; ruling 2 makes it a black pixel here, because refusing the image would throw away every pixel that was fine. */
+  TPDF_INFLATE_WARNING_PNG_PALETTE_INDEX_OUT_OF_RANGE = 47,
+  /* BMP: a pixel indexed past the end of the colour table the file supplied. The table is padded with black to the depth's own size, so the pixel is black — `Warning::PngPaletteIndexOutOfRange`'s bargain. */
+  TPDF_INFLATE_WARNING_BMP_PALETTE_INDEX_OUT_OF_RANGE = 48,
+  /* BMP: an RLE delta or an early end-of-line or end-of-bitmap left pixels the stream never defined. The documentation does not say what they are, and they are index 0 here. */
+  TPDF_INFLATE_WARNING_BMP_RLE_UNDEFINED_PIXELS = 49,
+  /* BMP: an RLE run or literal reached past the end of its row or of the image. The excess was dropped rather than wrapped onto the next row. */
+  TPDF_INFLATE_WARNING_BMP_RLE_OVERRUN = 50,
+  /* GIF: an index past the end of the active colour table. The table is padded with black to 256 entries, so the pixel is black. */
+  TPDF_INFLATE_WARNING_GIF_PALETTE_INDEX_OUT_OF_RANGE = 51,
+  /* GIF: the file holds more than one image. The first is the picture; the rest are not decoded — an animation drawn as its first frame. */
+  TPDF_INFLATE_WARNING_GIF_FRAMES_IGNORED = 52,
+  /* GIF: the first image reaches past its logical screen, and the part outside it was clipped. */
+  TPDF_INFLATE_WARNING_GIF_FRAME_OUTSIDE_SCREEN = 53,
+  /* WebP: a back-reference reached before the image or past its end, or a colour-cache index past the cache — data that is well formed and impossible. The image stops there and the rest is transparent black. */
+  TPDF_INFLATE_WARNING_WEBP_CORRUPT_DATA = 54,
+  /* WebP: an animation's frames after the first are not decoded. */
+  TPDF_INFLATE_WARNING_WEBP_FRAMES_IGNORED = 55,
+  /* WebP: an `ALPH` chunk would not decode, so the picture is opaque. */
+  TPDF_INFLATE_WARNING_WEBP_ALPHA_DROPPED = 56,
+  /* Netpbm: a sample above the header's maxval, which every description puts samples at or below. It was read as the maxval. */
+  TPDF_INFLATE_WARNING_NETPBM_SAMPLE_ABOVE_MAXVAL = 57,
+  /* Netpbm: the file holds more than one image. The first is the picture; the rest are not decoded. */
+  TPDF_INFLATE_WARNING_NETPBM_IMAGES_IGNORED = 58,
+  /* PAM: a depth greater than the tuple type uses. The higher planes were ignored, as the PAM description advises. */
+  TPDF_INFLATE_WARNING_NETPBM_PLANES_IGNORED = 59,
+  /* Netpbm: a plain raster held a byte that is neither white space nor a sample. A `#` was read as a comment to its line's end and skipped; anything else ends the raster there. */
+  TPDF_INFLATE_WARNING_NETPBM_RASTER_JUNK = 60,
+  /* PAM: a header line of a type the description does not define, a `TUPLTYPE` with nothing after it, or tokens after a field's value, was passed over. */
+  TPDF_INFLATE_WARNING_NETPBM_HEADER_LINE_IGNORED = 61,
+} TpdfInflateWarningKind;
 
 #ifdef __cplusplus
 }  /* extern "C" */

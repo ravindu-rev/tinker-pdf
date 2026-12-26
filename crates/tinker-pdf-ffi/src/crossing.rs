@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::ffi::{c_char, c_int, CStr};
 use std::ptr;
 
-use tinker_pdf_values::{Cx, Make, Node, Take};
+use tinker_pdf_values::{Cx, Holds, Make, Node, Spent, Take};
 
 use crate::projected::status_of;
 use crate::{hand_over_string, set_error, TpdfBuffer, TpdfStatus, TpdfValue};
@@ -26,9 +26,14 @@ pub(crate) fn last_error() -> Option<Node> {
     LAST_ERROR.with(|slot| slot.borrow_mut().take())
 }
 
+/// Forgets that error: what is refused next is not the facade's.
+pub(crate) fn forget_error() {
+    LAST_ERROR.with(|slot| *slot.borrow_mut() = None);
+}
+
 /// Runs a projected call: what it refuses is its status, its message left for
 /// [`crate::tpdf_last_error_message`].
-pub(crate) fn call(run: impl FnOnce(&Cx<'_>) -> Result<(), TpdfStatus>) -> TpdfStatus {
+pub(crate) fn call(run: impl FnOnce(&Cx) -> Result<(), TpdfStatus>) -> TpdfStatus {
     let cx = Cx::new();
     match run(&cx) {
         Ok(()) => TpdfStatus::Ok,
@@ -69,7 +74,7 @@ pub(crate) unsafe fn given<'a>(
 pub(crate) fn made<'a, T: Make<'a>>(
     node: &'a Node,
     name: &str,
-    cx: &'a Cx<'a>,
+    cx: &'a Cx,
 ) -> Result<T, TpdfStatus> {
     T::make(node, cx).map_err(|mistake| bad(&mistake.inside(name).to_string()))
 }
@@ -110,11 +115,171 @@ pub(crate) fn arm(of: u16, raw: c_int) -> Node {
 }
 
 /// The number of the arm `one` is.
-pub(crate) fn arm_of(one: impl Take, cx: &Cx<'_>) -> c_int {
+pub(crate) fn arm_of(one: impl Take, cx: &Cx) -> c_int {
     match one.take(cx) {
         Node::Arm { arm, .. } => c_int::from(arm),
         _ => -1,
     }
+}
+
+/// Holds the build to it that a handle may be read from any thread and freed
+/// on whichever a host's collector runs.
+macro_rules! shared {
+    ($handle:ty) => {
+        const _: () = {
+            const fn shared<T: Send + Sync>() {}
+            shared::<$handle>()
+        };
+    };
+}
+#[allow(unused_imports)] // Where there is a live object.
+pub(crate) use shared;
+
+fn used_up(spent: Spent) -> TpdfStatus {
+    set_error(&spent.to_string());
+    TpdfStatus::SpentHandle
+}
+
+/// The live object a host handed in as the argument `name`, which the call
+/// reads.
+///
+/// # Safety
+///
+/// `handle` is null or one the engine made and the host has not freed, and no
+/// other call changes it meanwhile.
+pub(crate) unsafe fn held<'a, H: Holds>(
+    handle: *const H,
+    name: &str,
+) -> Result<&'a H::Of, TpdfStatus> {
+    let handle: Option<&'a H> = unsafe { handle.as_ref() };
+    there(handle, name)?.lend(name).map_err(used_up)
+}
+
+/// The same of one a host may leave out.
+///
+/// # Safety
+///
+/// As [`held`].
+pub(crate) unsafe fn held_or_none<'a, H: Holds>(
+    handle: *const H,
+    name: &str,
+) -> Result<Option<&'a H::Of>, TpdfStatus> {
+    let handle: Option<&'a H> = unsafe { handle.as_ref() };
+    let held = handle.map(|handle| handle.lend(name)).transpose();
+    held.map_err(used_up)
+}
+
+/// The live object a host handed in as the argument `name`, which the call
+/// changes.
+///
+/// # Safety
+///
+/// As [`held`], and no other call has it meanwhile.
+pub(crate) unsafe fn changed<'a, H: Holds>(
+    handle: *mut H,
+    name: &str,
+) -> Result<&'a mut H::Of, TpdfStatus> {
+    let handle: Option<&'a mut H> = unsafe { handle.as_mut() };
+    there(handle, name)?.change(name).map_err(used_up)
+}
+
+/// The same of one a host may leave out.
+///
+/// # Safety
+///
+/// As [`changed`].
+pub(crate) unsafe fn changed_or_none<'a, H: Holds>(
+    handle: *mut H,
+    name: &str,
+) -> Result<Option<&'a mut H::Of>, TpdfStatus> {
+    let handle: Option<&'a mut H> = unsafe { handle.as_mut() };
+    let held = handle.map(|handle| handle.change(name)).transpose();
+    held.map_err(used_up)
+}
+
+/// The live object a host handed in as the argument `name`, which the call
+/// `by` uses up: the handle is still its caller's to free.
+///
+/// # Safety
+///
+/// As [`changed`].
+pub(crate) unsafe fn spent<H: Holds>(
+    handle: *mut H,
+    name: &str,
+    by: &'static str,
+) -> Result<H::Of, TpdfStatus> {
+    let handle = unsafe { handle.as_mut() };
+    there(handle, name)?.spend(name, by).map_err(used_up)
+}
+
+/// The same of one a host may leave out.
+///
+/// # Safety
+///
+/// As [`changed`].
+pub(crate) unsafe fn spent_or_none<H: Holds>(
+    handle: *mut H,
+    name: &str,
+    by: &'static str,
+) -> Result<Option<H::Of>, TpdfStatus> {
+    let handle = unsafe { handle.as_mut() };
+    let own = handle.map(|handle| handle.spend(name, by)).transpose();
+    own.map_err(used_up)
+}
+
+/// Refuses one handle handed in as two arguments of which the call changes
+/// one: it would be two of what may only be one.
+pub(crate) fn apart<H>(
+    one: *const H,
+    other: *const H,
+    name: &str,
+    other_name: &str,
+) -> Result<(), TpdfStatus> {
+    if !one.is_null() && ptr::eq(one, other) {
+        return Err(bad(&format!("{name} and {other_name} are one handle")));
+    }
+    Ok(())
+}
+
+/// Hands a live object over, null where there is none.
+///
+/// # Safety
+///
+/// As [`hand`].
+pub(crate) unsafe fn hand_object<H: Holds>(out: *mut *mut H, answer: Option<H::Of>) {
+    let answer = answer.map(|answer| Box::into_raw(Box::new(H::holding(answer))));
+    unsafe { *out = answer.unwrap_or(ptr::null_mut()) };
+}
+
+/// Releases a handle. Null is fine.
+///
+/// # Safety
+///
+/// `handle` is null or one the engine made and the host has not freed.
+pub(crate) unsafe fn free<H>(handle: *mut H) {
+    if !handle.is_null() {
+        drop(unsafe { Box::from_raw(handle) });
+    }
+}
+
+/// The live object at `place` among those of a value, taken out of it.
+///
+/// # Safety
+///
+/// `value` is null or a value the engine made and the host has not freed.
+pub(crate) unsafe fn take_object<T: std::any::Any>(
+    value: *const TpdfValue,
+    place: u32,
+) -> Result<T, TpdfStatus> {
+    let value = there(unsafe { value.as_ref() }, "value")?;
+    let objects = value.0.objects();
+    let object = usize::try_from(place).ok().and_then(|at| objects.get(at));
+    let object = object.ok_or_else(|| bad(&format!("the value has no object {place}")))?;
+    object.take().ok_or_else(|| {
+        bad(&format!(
+            "the value's object {place} is another, or taken already"
+        ))
+    })
 }
 
 /// `found`, or the refusal of the argument `name` left out.
@@ -127,7 +292,7 @@ pub(crate) fn there<T>(found: Option<T>, name: &str) -> Result<T, TpdfStatus> {
 /// # Safety
 ///
 /// `out` is a valid pointer, which [`ready`] has held not to be null.
-pub(crate) unsafe fn hand(out: *mut *mut TpdfValue, answer: impl Take, cx: &Cx<'_>) {
+pub(crate) unsafe fn hand(out: *mut *mut TpdfValue, answer: impl Take, cx: &Cx) {
     let answer = match answer.take(cx) {
         Node::Nothing => ptr::null_mut(),
         node => Box::into_raw(Box::new(TpdfValue(node))),
@@ -178,7 +343,7 @@ pub(crate) unsafe fn hand_option<T>(has: *mut c_int, out: *mut T, answer: Option
 /// What a call refuses with where the facade does: its arm's status, the
 /// error's own sentence for the message, and the error for
 /// [`crate::tpdf_last_error_value`].
-pub(crate) fn refused(error: impl Take + std::fmt::Display, cx: &Cx<'_>) -> TpdfStatus {
+pub(crate) fn refused(error: impl Take + std::fmt::Display, cx: &Cx) -> TpdfStatus {
     set_error(&error.to_string());
     let error = error.take(cx);
     let status = match error {
@@ -196,4 +361,100 @@ pub(crate) fn refused(error: impl Take + std::fmt::Display, cx: &Cx<'_>) -> Tpdf
 /// `len` is null or a valid pointer.
 pub(crate) unsafe fn lent(found: &'static [u8], len: *mut usize) -> *const u8 {
     unsafe { crate::values::lend(Some(found), len) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tinker_pdf_values::{show, Held, Object};
+
+    /// A live object as `projected/` has every one.
+    struct Handle {
+        held: Held<String>,
+    }
+
+    tinker_pdf_values::holds!(Handle, String);
+
+    fn message() -> String {
+        let text = unsafe { crate::tpdf_last_error_message() };
+        assert!(!text.is_null(), "a refusal says why");
+        let text = unsafe { CStr::from_ptr(text) };
+        text.to_str().expect("a message is UTF-8").to_owned()
+    }
+
+    #[test]
+    fn a_spent_handle_is_refused_by_the_call_that_spent_it() {
+        let mut handle = Handle::holding("one".to_owned());
+        let own = unsafe { spent(&mut handle, "text", "tpdf_text_finish") };
+        assert_eq!(own, Ok("one".to_owned()));
+        let refused = [
+            unsafe { held(&handle, "text") }.map(drop),
+            unsafe { changed(&mut handle, "text") }.map(drop),
+            unsafe { spent(&mut handle, "text", "tpdf_text_again") }.map(drop),
+        ];
+        for refused in refused {
+            assert_eq!(refused, Err(TpdfStatus::SpentHandle));
+            assert_eq!(
+                message(),
+                "text: this handle was consumed by tpdf_text_finish"
+            );
+        }
+    }
+
+    #[test]
+    fn a_handle_that_is_not_there_is_refused_by_its_name() {
+        let none: *mut Handle = ptr::null_mut();
+        let refused = unsafe { held::<Handle>(none, "text") };
+        assert_eq!(refused, Err(TpdfStatus::BadArgument));
+        assert_eq!(message(), "text is null");
+        // One that may be left out is none.
+        assert_eq!(unsafe { held_or_none::<Handle>(none, "text") }, Ok(None));
+        assert_eq!(unsafe { spent_or_none(none, "text", "a call") }, Ok(None));
+        unsafe { free(none) };
+    }
+
+    #[test]
+    fn one_handle_is_not_two_where_a_call_changes_it() {
+        let handle = Handle::holding("one".to_owned());
+        let other = Handle::holding("one".to_owned());
+        assert_eq!(apart(&handle, &other, "to", "from"), Ok(()));
+        let none: *const Handle = ptr::null();
+        assert_eq!(apart(none, none, "to", "from"), Ok(()));
+        let refused = apart(&handle, &handle, "to", "from");
+        assert_eq!(refused, Err(TpdfStatus::BadArgument));
+        assert_eq!(message(), "to and from are one handle");
+    }
+
+    #[test]
+    fn a_value_gives_each_of_its_objects_once() {
+        let object = |text: &str| Node::Object(Object::new(3, text.to_owned()));
+        let value = TpdfValue(Node::List(vec![object("one"), object("two")]));
+        let take = |place: u32| unsafe { take_object::<String>(&value, place) };
+        assert_eq!(take(1), Ok("two".to_owned()));
+        assert_eq!(take(0), Ok("one".to_owned()));
+        for (place, why) in [
+            (1, "the value's object 1 is another, or taken already"),
+            (2, "the value has no object 2"),
+        ] {
+            assert_eq!(take(place), Err(TpdfStatus::BadArgument));
+            assert_eq!(message(), why);
+        }
+    }
+
+    #[test]
+    fn a_refusal_of_the_facades_has_a_status_a_sentence_and_a_value() {
+        let cx = Cx::new();
+        let status = refused(tinker_pdf::DocumentError::PasswordRequired, &cx);
+        assert_eq!(status, TpdfStatus::DocumentErrorPasswordRequired);
+        let sentence = tinker_pdf::DocumentError::PasswordRequired.to_string();
+        assert_eq!(message(), sentence);
+        let error = last_error().expect("the error is kept");
+        let whole = tinker_pdf::DocumentError::PasswordRequired.take(&cx);
+        assert_eq!(show::show(&error), show::show(&whole));
+        assert!(last_error().is_none(), "it is handed over once");
+        // A host's own mistake is none of the facade's.
+        refused(tinker_pdf::DocumentError::PasswordRequired, &cx);
+        bad("a mistake");
+        assert!(last_error().is_none());
+    }
 }

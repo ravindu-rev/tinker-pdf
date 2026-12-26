@@ -3,8 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use super::plan::Plan;
-use super::script::{Expr, Script, Statement};
+use super::plan::{Is, Plan};
+use super::script::{Expr, Script, Statement, What};
 
 mod c;
 mod dotnet;
@@ -23,6 +23,10 @@ trait Speaks {
     fn bind(&mut self, name: &str, expr: &Expr<'_>);
     fn show(&mut self, expr: &Expr<'_>);
     fn run(&mut self, expr: &Expr<'_>);
+    /// Makes a call that is refused with an error of the kind `error`.
+    fn fails(&mut self, expr: &Expr<'_>, error: &Is);
+    /// Makes a call that may be, and shows which it was.
+    fn tries(&mut self, expr: &Expr<'_>, error: &Is);
     /// Opens a block that is run for each entry of a list, each called
     /// `name`.
     fn each(&mut self, name: &str, expr: &Expr<'_>);
@@ -56,6 +60,19 @@ fn speak(language: &mut dyn Speaks, script: &Script<'_>) {
                 Statement::Let(name, expr) => language.bind(name, expr),
                 Statement::Show(expr) => language.show(expr),
                 Statement::Do(expr) => language.run(expr),
+                Statement::Fails(expr) => {
+                    if let What::Call(call, ..) = &expr.what {
+                        let error = call.error.as_ref();
+                        language.fails(expr, error.unwrap_or(&Is::Nothing));
+                    }
+                }
+                Statement::Tries(expr) => match &expr.what {
+                    What::Call(call, ..) if call.error.is_some() => {
+                        let error = call.error.as_ref();
+                        language.tries(expr, error.unwrap_or(&Is::Nothing));
+                    }
+                    _ => language.show(expr),
+                },
                 Statement::Each(name, expr, inside) => {
                     language.each(name, expr);
                     all(language, inside);
@@ -72,6 +89,16 @@ fn speak(language: &mut dyn Speaks, script: &Script<'_>) {
     language.begin(script);
     all(language, &script.statements);
     language.end();
+}
+
+/// The number of the live object an expression is, if it is one: it has no text
+/// but that.
+fn object(expr: &Expr<'_>, plan: &Plan) -> Option<u16> {
+    let Is::Type(path) = &expr.is else {
+        return None;
+    };
+    let ty = plan.of(path);
+    ty.is_object().then_some(ty.number)
 }
 
 /// A script's name as a function's: `first-values` is `first_values`.

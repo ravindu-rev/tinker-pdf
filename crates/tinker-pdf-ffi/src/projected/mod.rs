@@ -7,16 +7,34 @@
 //! caller's to free.
 
 mod basics;
+mod documents;
+mod warnings;
 
 pub use basics::*;
+pub use documents::*;
+pub use warnings::*;
 
 #[allow(unused_imports)]
 mod prelude {
     pub(super) use crate::crossing;
-    pub(super) use crate::projected::{TpdfBuildInfo, TpdfQuad, TpdfRect};
+    pub(super) use crate::projected::{
+        TpdfAttachError, TpdfAuthError, TpdfBuildInfo, TpdfCMapSection, TpdfCMapWarning,
+        TpdfCalcError, TpdfCalculatorToken, TpdfDateValue, TpdfDefect, TpdfDefectKind,
+        TpdfDeletedObject, TpdfDestKindValue, TpdfDestinationValue, TpdfDocumentError,
+        TpdfEntryHolder, TpdfEventVerdict, TpdfFillError, TpdfFillRejection, TpdfHandlerNote,
+        TpdfInflateWarning, TpdfLadderLevel, TpdfMetadata, TpdfMultipleMasterInstance, TpdfObjRef,
+        TpdfOutlineItem, TpdfOutlineStyle, TpdfPage, TpdfPageLabelError, TpdfPathStep,
+        TpdfPermissions, TpdfProgramKey, TpdfQuad, TpdfRect, TpdfRemovalValue, TpdfRemovedEntry,
+        TpdfRichTextFault, TpdfSanitiseReportValue, TpdfSanitiseValue, TpdfScriptError,
+        TpdfScriptPolicy, TpdfTargetValue, TpdfTier, TpdfTrappedValue, TpdfTreeWriteError,
+        TpdfTrigger, TpdfWarningKind,
+    };
     pub(super) use crate::{TpdfBuffer, TpdfStatus, TpdfValue};
+    pub(super) use crate::{
+        TpdfBuilder, TpdfCheckpoint, TpdfDocument, TpdfEditor, TpdfPageBuilder,
+    };
     pub(super) use std::ffi::{c_char, c_int};
-    pub(super) use tinker_pdf_values::{Cx, Node, Take};
+    pub(super) use tinker_pdf_values::{Cx, Held, Node, Take};
 }
 
 /// The status of the facade's error that is arm `arm` of the type numbered
@@ -24,6 +42,15 @@ mod prelude {
 pub(crate) fn status_of(of: u16, arm: u16) -> crate::TpdfStatus {
     #[allow(clippy::match_single_binding)]
     match (of, arm) {
+        (9, 0) => crate::TpdfStatus::CalcErrorScript,
+        (9, 1) => crate::TpdfStatus::CalcErrorRejected,
+        (9, 2) => crate::TpdfStatus::CalcErrorTooManyFields,
+        (9, 3) => crate::TpdfStatus::CalcErrorNoSuchField,
+        (9, 4) => crate::TpdfStatus::CalcErrorInvalid,
+        (9, 5) => crate::TpdfStatus::CalcErrorDocumentScript,
+        (9, 6) => crate::TpdfStatus::CalcErrorRefused,
+        (20, 0) => crate::TpdfStatus::DocumentErrorPasswordRequired,
+        (20, 1) => crate::TpdfStatus::DocumentErrorUnsupportedEncryption,
         _ => crate::TpdfStatus::ValueRefused,
     }
 }

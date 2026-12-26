@@ -67,10 +67,13 @@ const (
 )
 
 // Error is a failure the engine reported: its status, which a caller branches
-// on, and the engine's own sentence, which names the call and the argument.
+// on, the engine's own sentence, which names the call and the argument, and,
+// of a call that answers with an error of the facade's, that error with what
+// its arm carries, of the type the call's comment names; nil otherwise.
 type Error struct {
 	Status  Status
 	Message string
+	Value   any
 }
 
 func (e *Error) Error() string {
@@ -93,7 +96,7 @@ func call(f func() C.enum_TpdfStatus) error {
 	if p := C.tpdf_last_error_message(); p != nil {
 		message = C.GoString(p)
 	}
-	return &Error{Status: Status(status), Message: message}
+	return &Error{Status: Status(status), Message: message, Value: lastError()}
 }
 
 // takeString copies an engine-allocated string and frees it; nil for null,

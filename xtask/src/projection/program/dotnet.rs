@@ -1,9 +1,9 @@
 //! .NET's leg, beside `Smoke`'s other scripts.
 
-use super::{function, quoted, real, speak, utf16, Speaks};
-use crate::projection::emit::dotnet::{arm_name, member, of, scalar};
+use super::{function, object, quoted, real, speak, utf16, Speaks};
+use crate::projection::emit::dotnet::{arm_name, member, name as type_of, of, scalar};
 use crate::projection::emit::{Out, GENERATED};
-use crate::projection::plan::{pascal, Is, Plan, Shape};
+use crate::projection::plan::{pascal, Is, Plan, Shape, Side};
 use crate::projection::read::Receiver;
 use crate::projection::script::{Expr, Script, What};
 
@@ -94,25 +94,25 @@ impl CSharp<'_> {
             }
             What::Struct(ty, set, false) => {
                 let all: Vec<String> = set.iter().map(|(_, one)| self.expr(one)).collect();
-                format!("new {}({})", ty.name, all.join(", "))
+                format!("new {}({})", type_of(ty), all.join(", "))
             }
             What::Struct(ty, set, true) => {
                 if set.is_empty() {
-                    return format!("{}.Default", ty.name);
+                    return format!("{}.Default", type_of(ty));
                 }
                 let all = set.iter().map(|(field, one)| {
-                    format!("{} = {}", member(&field.name, &ty.name), self.expr(one))
+                    format!("{} = {}", member(&field.name, &type_of(ty)), self.expr(one))
                 });
                 let all: Vec<String> = all.collect();
-                format!("({}.Default with {{ {} }})", ty.name, all.join(", "))
+                format!("({}.Default with {{ {} }})", type_of(ty), all.join(", "))
             }
             What::Arm(ty, at, set) => match &ty.shape {
                 Shape::Arms(arms) => {
                     let all: Vec<String> = set.iter().map(|(_, one)| self.expr(one)).collect();
-                    let arm = arm_name(&arms[*at].name, &ty.name);
-                    format!("new {}.{arm}({})", ty.name, all.join(", "))
+                    let arm = arm_name(&arms[*at].name, &type_of(ty));
+                    format!("new {}.{arm}({})", type_of(ty), all.join(", "))
                 }
-                Shape::Plain(arms) => format!("{}.{}", ty.name, arms[*at].name),
+                Shape::Plain(arms) => format!("{}.{}", type_of(ty), arms[*at].name),
                 _ => String::new(),
             },
             What::Constant(constant) => format!(
@@ -120,28 +120,32 @@ impl CSharp<'_> {
                 holder(&constant.module()),
                 pascal(&constant.last().to_lowercase())
             ),
+            What::Given(name, args) => {
+                let args: Vec<String> = args.iter().map(|one| self.expr(one)).collect();
+                format!("Shown.Given{}({})", pascal(name), args.join(", "))
+            }
             What::Call(call, on, args) => {
                 let args: Vec<String> = args.iter().map(|one| self.expr(one)).collect();
                 let owner = call.owner.as_ref().map(|owner| self.plan.of(owner));
-                let within = owner.map(|ty| ty.name.clone()).unwrap_or_default();
+                let within = owner.map(type_of).unwrap_or_default();
                 let before = match (on, owner) {
                     (Some(on), _) => self.expr(on),
                     (None, Some(ty)) if matches!(ty.shape, Shape::Plain(_)) => {
-                        format!("{}Calls", ty.name)
+                        format!("{}Calls", type_of(ty))
                     }
-                    (None, Some(ty)) => ty.name.clone(),
+                    (None, Some(ty)) => type_of(ty),
                     (None, None) => holder(&call.module),
                 };
                 debug_assert!(on.is_some() || call.receiver == Receiver::None);
                 format!(
                     "{before}.{}({})",
-                    member(&call.name, &within),
+                    member(&call.on(Side::DotNet), &within),
                     args.join(", ")
                 )
             }
             What::Field(one, field) => {
                 let within = match &one.is {
-                    Is::Type(path) => self.plan.of(path).name.clone(),
+                    Is::Type(path) => type_of(self.plan.of(path)),
                     _ => String::new(),
                 };
                 format!("{}.{}", self.expr(one), member(&field.name, &within))
@@ -165,7 +169,7 @@ impl CSharp<'_> {
             Is::Nothing => "\"none\"".to_string(),
             Is::Bool => format!("Shown.Bool({one})"),
             Is::Int(_) => format!("Shown.Int({one})"),
-            Is::Uint(_) | Is::Size | Is::Page => format!("Shown.Uint({one})"),
+            Is::Uint(_) | Is::Size => format!("Shown.Uint({one})"),
             Is::Real => format!("Shown.Real({one})"),
             Is::Char => format!("Shown.Uint((ulong){one}.Value)"),
             Is::Text => format!("Shown.Text({one})"),
@@ -253,6 +257,11 @@ impl Speaks for CSharp<'_> {
             self.line("shown.Line(\"none\");");
             return;
         }
+        if let Some(number) = object(expr, self.plan) {
+            self.run(expr);
+            self.line(&format!("shown.Line(Shown.Object({number}));"));
+            return;
+        }
         let text = self.text(&expr.is, &self.expr(expr));
         self.line(&format!("shown.Line({text});"));
     }
@@ -265,6 +274,30 @@ impl Speaks for CSharp<'_> {
             format!("_ = {own};")
         };
         self.line(&line);
+    }
+
+    fn fails(&mut self, expr: &Expr<'_>, error: &Is) {
+        let own = self.expr(expr);
+        let run = if expr.is == Is::Nothing {
+            own
+        } else {
+            format!("_ = {own}")
+        };
+        let kind = of(error, self.plan);
+        let text = self.text(error, &format!("(({kind})e)"));
+        self.line(&format!("shown.Fails(() => {{ {run}; }}, e => {text});"));
+    }
+
+    fn tries(&mut self, expr: &Expr<'_>, error: &Is) {
+        let own = self.expr(expr);
+        let kind = of(error, self.plan);
+        let text = self.text(error, &format!("(({kind})e)"));
+        let run = if expr.is == Is::Nothing {
+            format!("{own}; return \"none\";")
+        } else {
+            format!("var v = {own}; return {};", self.text(&expr.is, "v"))
+        };
+        self.line(&format!("shown.Tries(() => {{ {run} }}, e => {text});"));
     }
 
     fn each(&mut self, name: &str, expr: &Expr<'_>) {

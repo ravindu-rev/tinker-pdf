@@ -147,6 +147,31 @@ typedef enum TpdfStatus {
   // [`tpdf_last_error_message`]. Distinct from `NotAPdf` because an FDF is
   // not a PDF and was never claimed to be one.
   TPDF_STATUS_FORM_DATA_REFUSED = 17,
+  // `CalcError::Script`: A script would not run. Names the field whose action it was
+  // (12.7.3.2's fully qualified name) and what went wrong.
+  TPDF_STATUS_CALC_ERROR_SCRIPT = 18,
+  // `CalcError::Rejected`: The computed values were refused by the fill layer, which named the
+  // first field to refuse and why.
+  TPDF_STATUS_CALC_ERROR_REJECTED = 19,
+  // `CalcError::TooManyFields`: More fields carry a calculate action than
+  // `limits::MAX_CALC_FIELDS`. Refused rather than truncated, for the
+  // same reason a failing script refuses the pass.
+  TPDF_STATUS_CALC_ERROR_TOO_MANY_FIELDS = 20,
+  // `CalcError::NoSuchField`: `formatted_value` was asked about a field the form does not have.
+  TPDF_STATUS_CALC_ERROR_NO_SUCH_FIELD = 21,
+  // `CalcError::Invalid`: A field's own `/AA /V` validate action refused the value the pass
+  // computed for it (12.6.4.16 table 196).
+  TPDF_STATUS_CALC_ERROR_INVALID = 22,
+  // `CalcError::DocumentScript`: A document-level script (7.7.4) would not read as a name table of
+  // function definitions. Names the tree key it came under and why.
+  TPDF_STATUS_CALC_ERROR_DOCUMENT_SCRIPT = 23,
+  // `CalcError::Refused`: The `ScriptPolicy` this pass ran under does not allow that trigger
+  // class, and there was a script of that class to run.
+  TPDF_STATUS_CALC_ERROR_REFUSED = 24,
+  // `DocumentError::PasswordRequired`: The document is encrypted and no password has been accepted yet.
+  TPDF_STATUS_DOCUMENT_ERROR_PASSWORD_REQUIRED = 25,
+  // `DocumentError::UnsupportedEncryption`: The document is encrypted with a handler this build does not implement.
+  TPDF_STATUS_DOCUMENT_ERROR_UNSUPPORTED_ENCRYPTION = 26,
 } TpdfStatus;
 
 // How far a password got.
@@ -893,6 +918,14 @@ typedef struct TpdfOutline TpdfOutline;
 // each of which takes it into the tree it is joining.
 typedef struct TpdfOutlineEntry TpdfOutlineEntry;
 
+// `Page`.
+//
+// One page.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_page_free`].
+typedef struct TpdfPage TpdfPage;
+
 // A page being drawn, owned by the caller until it is pushed. Opaque.
 //
 // Spent by [`tpdf_builder_push_page`]. A page begun and never pushed is
@@ -1392,6 +1425,64 @@ typedef TpdfValue TpdfRect;
 //
 // What this build is and what it can do.
 typedef TpdfValue TpdfBuildInfo;
+
+// `Date`.
+//
+// A date from a `D:` string (7.9.4), with everything after the year optional
+// because producers truncate wherever they please.
+typedef TpdfValue TpdfDateValue;
+
+// `Metadata`.
+//
+// The `/Info` dictionary (14.3.3), decoded.
+typedef TpdfValue TpdfMetadata;
+
+// `OutlineStyle`.
+//
+// How the title of an outline entry is shown (12.3.3, Table 153).
+typedef TpdfValue TpdfOutlineStyle;
+
+// `Permissions`.
+//
+// A document's permission flags (7.6.4.2, Table 22).
+typedef TpdfValue TpdfPermissions;
+
+// `ScriptPolicy`.
+//
+// Which trigger classes a host allows to run.
+typedef TpdfValue TpdfScriptPolicy;
+
+// `DefectKind`.
+//
+// The closed set of rules this validator can fail.
+typedef TpdfValue TpdfDefectKind;
+
+// `EventVerdict`.
+//
+// What a keystroke or validate action decided.
+typedef TpdfValue TpdfEventVerdict;
+
+// `Sanitise`.
+//
+// What `DocumentEditor::sanitise` takes out. Each is independent;
+// `Sanitise::ALL` is all four.
+typedef TpdfValue TpdfSanitiseValue;
+
+// `SanitiseReport`.
+//
+// Everything `DocumentEditor::sanitise` took out, in object order.
+typedef TpdfValue TpdfSanitiseReportValue;
+
+// `CMapWarning`.
+//
+// Every leniency a CMap parse performs, as data rather than a log line
+// (ruling 10).
+typedef TpdfValue TpdfCMapWarning;
+
+// `WarningKind`.
+//
+// The closed set of repairs the lexer and object parser can perform.
+typedef TpdfValue TpdfWarningKind;
 
 // A destination as read, which is `Destination` in C.
 //
@@ -3988,6 +4079,597 @@ enum TpdfStatus tpdf_rect_width(const TpdfRect *rect, double *out);
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_build_info(TpdfBuildInfo **out);
 
+// Releases a `Page`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_page_free(struct TpdfPage *page);
+
+// The `Page` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_take(const TpdfValue *value, uint32_t place, struct TpdfPage **out);
+
+// A value that is a `Page`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_value(const struct TpdfPage *page, TpdfValue **out);
+
+// The facade's default of `Date`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_date_value_default(TpdfDateValue **out);
+
+// The facade's default of `Metadata`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_metadata_default(TpdfMetadata **out);
+
+// The facade's default of `OutlineStyle`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_outline_style_default(TpdfOutlineStyle **out);
+
+// The facade's default of `Permissions`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_permissions_default(TpdfPermissions **out);
+
+// The facade's default of `ScriptPolicy`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_policy_default(TpdfScriptPolicy **out);
+
+// `Date::unix_seconds`.
+//
+// The moment this is, in seconds from the beginning of 1970 in Universal Time and
+// negative before that: of two dates the earlier has the smaller number, whatever zone
+// each is told in. A date that names no zone is taken to be told in Universal Time
+// (7.9.4).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_date_value_unix_seconds(const TpdfDateValue *date_value, int64_t *out);
+
+// `DefectKind::as_str`.
+//
+// A short stable identifier, for a report's per-kind counts.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_defect_kind_as_str(const TpdfDefectKind *defect_kind, char **out);
+
+// `DefectKind::tier`.
+//
+// Which half of the verdict this rule belongs to.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_defect_kind_tier(const TpdfDefectKind *defect_kind, int *out);
+
+// `Document::auth_level`.
+//
+// How far the accepted password got.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_auth_level(const struct TpdfDocument *document, int *out);
+
+// `Document::page`.
+//
+// One page by zero-based index.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_page(const struct TpdfDocument *document,
+                                   uint32_t index,
+                                   struct TpdfPage **out);
+
+// `Document::pages`.
+//
+// Every page, in document order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_pages(const struct TpdfDocument *document, TpdfValue **out);
+
+// `Document::permissions`.
+//
+// The document's permission flags, respecting the authentication level.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_permissions(const struct TpdfDocument *document,
+                                          TpdfPermissions **out);
+
+// `Document::readable`.
+//
+// Whether the document can be read, or what it wants first.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_readable(const struct TpdfDocument *document);
+
+// `DocumentEditor::page_box`.
+//
+// The media box of page `index` as this editor has it, for callers
+// placing things on the page: its own or the one the page tree hands it,
+// and US Letter for a page with neither, which is how one is read.
+// `None` past the last page.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_page_box(const struct TpdfEditor *editor,
+                                     uint32_t index,
+                                     TpdfRect **out);
+
+// `DocumentEditor::page_rotation`.
+//
+// How far page `index` is shown turned clockwise as this editor has it, in degrees
+// (Table 30, `/Rotate`): the quarter turns that it has or inherits, and 0 where there
+// are none. `None` past the last page.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_page_rotation(const struct TpdfEditor *editor,
+                                          uint32_t index,
+                                          int *has_out,
+                                          uint16_t *out);
+
+// `DocumentEditor::set_info`.
+//
+// Sets a document information entry (14.3.3), creating `/Info` when the
+// document has none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_set_info_value(struct TpdfEditor *editor,
+                                           const uint8_t *key,
+                                           size_t key_len,
+                                           const char *value);
+
+// `DocumentEditor::validate`.
+//
+// Offers a committed value to a field's `/AA /V` action (12.6.4.16
+// table 196).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_validate_value(const struct TpdfEditor *editor,
+                                           const char *name,
+                                           const char *value,
+                                           const TpdfScriptPolicy *policy,
+                                           TpdfEventVerdict **out);
+
+// `EventVerdict::is_accepted`.
+//
+// Whether the action accepted.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_event_verdict_is_accepted(const TpdfEventVerdict *event_verdict, int *out);
+
+// `EventVerdict::text`.
+//
+// The accepted text, or `None` for a refusal.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_event_verdict_text(const TpdfEventVerdict *event_verdict, char **out);
+
+// `Metadata::created`.
+//
+// `/CreationDate` parsed, when it parses.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_metadata_created(const TpdfMetadata *metadata, TpdfDateValue **out);
+
+// `Metadata::modified`.
+//
+// `/ModDate` parsed, when it parses.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_metadata_modified(const TpdfMetadata *metadata, TpdfDateValue **out);
+
+// `OutlineItem::flatten`.
+//
+// Flattens the tree to `(depth, item)` pairs in reading order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_outline_item_flatten(const TpdfValue *items, TpdfValue **out);
+
+// `OutlineStyle::is_writable`.
+//
+// Whether it can be written: every component of a colour from 0 to 1.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_outline_style_is_writable(const TpdfOutlineStyle *outline_style, int *out);
+
+// `Page::art_box`.
+//
+// `/ArtBox` (14.11.2): the extent of the page's meaningful content, under
+// `Page::bleed_box`'s rules.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_art_box(const struct TpdfPage *page, TpdfValue **out);
+
+// `Page::bleed_box`.
+//
+// `/BleedBox` (14.11.2): the page's own, clipped to the media box, and
+// the crop box when the page states none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_bleed_box(const struct TpdfPage *page, TpdfValue **out);
+
+// `Page::crop_box`.
+//
+// `/CropBox`, clipped to the media box, in the space
+// `Page::media_box` is in.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_crop_box(const struct TpdfPage *page, TpdfValue **out);
+
+// `Page::index`.
+//
+// Zero-based position in the document.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_index(const struct TpdfPage *page, uint32_t *out);
+
+// `Page::media_box`.
+//
+// `/MediaBox`, as `(x0, y0, x1, y1)` in the page's default user space,
+// a unit of which is `Page::user_unit` points.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_media_box(const struct TpdfPage *page, TpdfValue **out);
+
+// `Page::rotation`.
+//
+// `/Rotate`, normalized to 0, 90, 180 or 270.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_rotation(const struct TpdfPage *page, uint16_t *out);
+
+// `Page::trim_box`.
+//
+// `/TrimBox` (14.11.2): the finished page after trimming, under
+// `Page::bleed_box`'s rules.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_trim_box(const struct TpdfPage *page, TpdfValue **out);
+
+// `Page::user_unit`.
+//
+// `/UserUnit` (Table 30): how many points, seventy-seconds of an inch,
+// one unit of the page's default user space is — the page's own positive
+// number, and 1 where it states none, which is almost every page.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_user_unit(const struct TpdfPage *page, double *out);
+
+// `PageBoundary::from_key`.
+//
+// The boundary a key names, or `None` for any other name.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_boundary_from_key(const uint8_t *bytes,
+                                            size_t bytes_len,
+                                            int *has_out,
+                                            int *out);
+
+// `PageBoundary::key`.
+//
+// The key the boundary is stored under, and the name a viewer preference
+// spells it with.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_page_boundary_key(int page_boundary, struct TpdfBuffer **out);
+
+// `Permissions::accessibility`.
+//
+// Bit 10: extract for accessibility.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_permissions_accessibility(const TpdfPermissions *permissions, int *out);
+
+// `Permissions::all`.
+//
+// Everything permitted: an unencrypted document, or one opened with the
+// owner password.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_permissions_all(TpdfPermissions **out);
+
+// `Permissions::annotate`.
+//
+// Bit 6: add or modify annotations.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_permissions_annotate(const TpdfPermissions *permissions, int *out);
+
+// `Permissions::assemble`.
+//
+// Bit 11: insert, rotate or delete pages.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_permissions_assemble(const TpdfPermissions *permissions, int *out);
+
+// `Permissions::copy`.
+//
+// Bit 5: copy or otherwise extract text and graphics.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_permissions_copy(const TpdfPermissions *permissions, int *out);
+
+// `Permissions::fill_forms`.
+//
+// Bit 9, or bit 6, which also grants it (Table 22).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_permissions_fill_forms(const TpdfPermissions *permissions, int *out);
+
+// `Permissions::from_raw`.
+//
+// Wraps a `/P` value.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_permissions_from_raw(int32_t raw, TpdfPermissions **out);
+
+// `Permissions::modify`.
+//
+// Bit 4: modify the document's contents.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_permissions_modify(const TpdfPermissions *permissions, int *out);
+
+// `Permissions::print`.
+//
+// Bit 3: print, at whatever quality bit 12 allows.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_permissions_print(const TpdfPermissions *permissions, int *out);
+
+// `Permissions::print_high_res`.
+//
+// Bit 12: print at full resolution rather than a degraded image.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_permissions_print_high_res(const TpdfPermissions *permissions, int *out);
+
+// `Permissions::raw`.
+//
+// `/P` exactly as stored, for callers that must round-trip it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_permissions_raw(const TpdfPermissions *permissions, int32_t *out);
+
+// `ScriptPolicy::bits`.
+//
+// The policy as a number: a bit a trigger class, set where it may run, in
+// the order `Trigger` has them, `Trigger::Calculate` the lowest.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_policy_bits(const TpdfScriptPolicy *script_policy, uint32_t *out);
+
+// `ScriptPolicy::from_bits`.
+//
+// The policy that number is. A bit of no trigger class says nothing.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_policy_from_bits(uint32_t bits, TpdfScriptPolicy **out);
+
+// `Tier::as_str`.
+//
+// A short stable identifier for a report.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_tier_as_str(int tier, char **out);
+
+// `Trigger::name`.
+//
+// The trigger's name, as this project writes it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_trigger_name(int trigger, char **out);
+
+// `kind_counts`.
+//
+// How many defects of each kind a verdict holds, by label.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_kind_counts(const TpdfValue *defects, TpdfValue **out);
+
+// `tier_counts`.
+//
+// How many defects of each tier a verdict holds.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_tier_counts(const TpdfValue *defects, TpdfValue **out);
+
+// The facade's default of `Sanitise`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_sanitise_value_default(TpdfSanitiseValue **out);
+
+// The facade's default of `SanitiseReport`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_sanitise_report_value_default(TpdfSanitiseReportValue **out);
+
+// `CMapSection::as_str`.
+//
+// A short stable identifier, for a warning name or a test.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_c_map_section_as_str(int c_map_section, char **out);
+
+// `CMapWarning::as_str`.
+//
+// A short stable identifier, for a debug dump or a test name.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_c_map_warning_as_str(const TpdfCMapWarning *c_map_warning, char **out);
+
+// `CalculatorToken::as_str`.
+//
+// A short stable identifier.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_calculator_token_as_str(int calculator_token, char **out);
+
+// `MultipleMasterInstance::as_str`.
+//
+// A short stable identifier.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_multiple_master_instance_as_str(int multiple_master_instance, char **out);
+
+// `SanitiseReport::is_empty`.
+//
+// Whether the pass found nothing to take out.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_sanitise_report_value_is_empty(const TpdfSanitiseReportValue *sanitise_report_value,
+                                                    int *out);
+
+// `WarningKind::as_str`.
+//
+// A short stable identifier, suitable for a debug dump or a test name.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_warning_kind_as_str(const TpdfWarningKind *warning_kind, char **out);
+
+// `WarningKind::is_a_repair`.
+//
+// Whether it says that a file was read otherwise than as it is written: its
+// syntax, its cross-reference and its trailer, where an object is or how far a
+// stream's data goes (`crate::CosDocument::first_repair`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_warning_kind_is_a_repair(const TpdfWarningKind *warning_kind, int *out);
+
+// `cbz::InflateWarning::as_str`.
+//
+// A short stable identifier, suitable for a debug dump or a test name.
+// Callers that re-export these as their own typed warnings need a name
+// that does not change when the prose does.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_inflate_warning_as_str(int inflate_warning, char **out);
+
 // One `/Info` text entry (14.3.3), decoded. `key` is a [`TpdfInfoKey`]; any
 // other number is [`TpdfStatus::BadArgument`].
 //
@@ -4665,10 +5347,20 @@ enum TpdfStatus tpdf_value_encode(const TpdfValue *value, struct TpdfBuffer **ou
 // The value a block of bytes is, freed with [`tpdf_value_free`]. Bytes that
 // are no block are [`TpdfStatus::BadArgument`], with the byte that is wrong.
 //
+// A block names a live object by its place among `objects`, `count` values
+// that are one each (`tpdf_<type>_value`). The call takes every one, whatever
+// comes of it; a block without an object needs none, and null for them.
+//
 // # Safety
 //
-// `data` must point to `len` bytes, and `out` be a valid pointer to write to.
-enum TpdfStatus tpdf_value_decode(const uint8_t *data, size_t len, TpdfValue **out);
+// `data` must point to `len` bytes, `objects` be null or point to `count`
+// values the engine made and the host has not freed, no two of them one, and
+// `out` be a valid pointer to write to.
+enum TpdfStatus tpdf_value_decode(const uint8_t *data,
+                                  size_t len,
+                                  TpdfValue *const *objects,
+                                  size_t count,
+                                  TpdfValue **out);
 
 // The facade's error the last refused call on this thread answered with, as
 // a value the caller frees; null where there was none. It is handed over

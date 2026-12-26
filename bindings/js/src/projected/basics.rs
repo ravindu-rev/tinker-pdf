@@ -3,7 +3,7 @@
 #![allow(clippy::too_many_arguments)]
 
 #[allow(unused_imports)]
-use tinker_pdf_values::Cx;
+use tinker_pdf_values::{Cx, Held};
 use wasm_bindgen::prelude::*;
 
 #[allow(unused_imports)]
@@ -47,7 +47,7 @@ export interface Rect {
 #[wasm_bindgen(js_name = quadBounds, unchecked_return_type = "[number, number, number, number]")]
 pub fn quad_bounds(
     #[wasm_bindgen(js_name = quad, unchecked_param_type = "Quad")] quad: &JsValue,
-) -> Result<JsValue, JsError> {
+) -> Result<JsValue, JsValue> {
     let cx = Cx::new();
     let quad = crossing::node(quad, "#2;", "quad")?;
     let quad: tinker_pdf::Quad = crossing::made(&quad, "quad", &cx)?;
@@ -58,7 +58,7 @@ pub fn quad_bounds(
 #[wasm_bindgen(js_name = quadIsFinite, unchecked_return_type = "boolean")]
 pub fn quad_is_finite(
     #[wasm_bindgen(js_name = quad, unchecked_param_type = "Quad")] quad: &JsValue,
-) -> Result<JsValue, JsError> {
+) -> Result<JsValue, JsValue> {
     let cx = Cx::new();
     let quad = crossing::node(quad, "#2;", "quad")?;
     let quad: tinker_pdf::Quad = crossing::made(&quad, "quad", &cx)?;
@@ -69,7 +69,7 @@ pub fn quad_is_finite(
 #[wasm_bindgen(js_name = rectHeight, unchecked_return_type = "number")]
 pub fn rect_height(
     #[wasm_bindgen(js_name = rect, unchecked_param_type = "Rect")] rect: &JsValue,
-) -> Result<JsValue, JsError> {
+) -> Result<JsValue, JsValue> {
     let cx = Cx::new();
     let rect = crossing::node(rect, "#3;", "rect")?;
     let rect: tinker_pdf::Rect = crossing::made(&rect, "rect", &cx)?;
@@ -81,7 +81,7 @@ pub fn rect_height(
 pub fn rect_intersect(
     #[wasm_bindgen(js_name = rect, unchecked_param_type = "Rect")] rect: &JsValue,
     #[wasm_bindgen(js_name = other, unchecked_param_type = "Rect")] other: &JsValue,
-) -> Result<JsValue, JsError> {
+) -> Result<JsValue, JsValue> {
     let cx = Cx::new();
     let rect = crossing::node(rect, "#3;", "rect")?;
     let rect: tinker_pdf::Rect = crossing::made(&rect, "rect", &cx)?;
@@ -94,7 +94,7 @@ pub fn rect_intersect(
 #[wasm_bindgen(js_name = rectIsEmpty, unchecked_return_type = "boolean")]
 pub fn rect_is_empty(
     #[wasm_bindgen(js_name = rect, unchecked_param_type = "Rect")] rect: &JsValue,
-) -> Result<JsValue, JsError> {
+) -> Result<JsValue, JsValue> {
     let cx = Cx::new();
     let rect = crossing::node(rect, "#3;", "rect")?;
     let rect: tinker_pdf::Rect = crossing::made(&rect, "rect", &cx)?;
@@ -105,7 +105,7 @@ pub fn rect_is_empty(
 #[wasm_bindgen(js_name = rectIsFinite, unchecked_return_type = "boolean")]
 pub fn rect_is_finite(
     #[wasm_bindgen(js_name = rect, unchecked_param_type = "Rect")] rect: &JsValue,
-) -> Result<JsValue, JsError> {
+) -> Result<JsValue, JsValue> {
     let cx = Cx::new();
     let rect = crossing::node(rect, "#3;", "rect")?;
     let rect: tinker_pdf::Rect = crossing::made(&rect, "rect", &cx)?;
@@ -116,7 +116,7 @@ pub fn rect_is_finite(
 #[wasm_bindgen(js_name = rectWidth, unchecked_return_type = "number")]
 pub fn rect_width(
     #[wasm_bindgen(js_name = rect, unchecked_param_type = "Rect")] rect: &JsValue,
-) -> Result<JsValue, JsError> {
+) -> Result<JsValue, JsValue> {
     let cx = Cx::new();
     let rect = crossing::node(rect, "#3;", "rect")?;
     let rect: tinker_pdf::Rect = crossing::made(&rect, "rect", &cx)?;
@@ -125,7 +125,7 @@ pub fn rect_width(
 
 /// Describes this build.
 #[wasm_bindgen(js_name = buildInfo, unchecked_return_type = "BuildInfo")]
-pub fn call_build_info() -> Result<JsValue, JsError> {
+pub fn call_build_info() -> Result<JsValue, JsValue> {
     let cx = Cx::new();
     crossing::give(tinker_pdf::build_info(), "#1;", &cx)
 }

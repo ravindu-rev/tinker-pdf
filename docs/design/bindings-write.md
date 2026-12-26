@@ -458,11 +458,23 @@ what it says to a line:
 | `script <name>…` | the scripts that call them |
 | `name <type> <name>` | the name every surface has a type under, where two of the facade share one |
 | `number <type> <read> <make>` | a type that is one number behind calls: the call that reads it and the one that makes one |
-| `carried <type> <surface>=<name>…` | a type a surface has by hand, by what it calls it there |
+| `object <type>` | a type that crosses as a live object though all its fields are public, since a copy of one costs what a page's pixels do |
+| `interns <type>…` | the live objects that have a table of names of their own |
+| `carried <type> <surface>=<name>…` | a live object a surface has by hand, by what it calls it there; `all` stands for every surface, and a name left out is the type's own |
 
 It states nothing the sources say. An item the spec leaves to a rule that
 cannot carry it stops the generator with the item's name and the part of its
 signature no rule has.
+
+**What is written by hand stays.** The generator reads each surface's own
+files too and keeps out of their way. An enum that carries nothing and stands
+in the header with the facade's arms (`AuthLevel`, `PageBoundary`) is that one
+enum on every surface that has it, under the header's numbers. Any other type
+whose name a surface has already is `Value` after its own there (`DateValue`
+in Go, `TpdfDateValue` in C), and a call whose name is taken is `_value` after
+its own (`tpdf_editor_set_info_value`), so nothing a host calls today changes
+its meaning. A name every type of a language has by itself is taken as well:
+`Trigger::name` is `nameValue()` in Java, whose enums have a `name()`.
 
 **The ledger**, `bindings/projection.ledger`, is what must not move: the
 number of every type, of every arm and of every status, and the place of every
@@ -509,7 +521,7 @@ ledger. The rules are the facade's own types, one by one:
 | `bool`, an integer, a float | a boolean, an integer of its sign, a double |
 | `char` | its code point, unsigned |
 | `String`, `&str`; `Vec<u8>`, `&[u8]`, an array of bytes | text; bytes |
-| `Name` (7.3.5) | its bytes: a name's number is its own document's |
+| `Name` (7.3.5) | its bytes: a name's number is its own document's, whose table the call takes from the first live object of its own that has one, and makes for itself where none does |
 | `Option<T>` | nothing, or `T` |
 | `Vec<T>`, a slice, an array, an iterator, a set | a list, in the facade's order |
 | a tuple, a `Range` | a list of its parts |
@@ -583,8 +595,11 @@ code of all three hands its calls as well:
 | Go | a struct | an interface, a struct an arm | an integer type and its constants |
 | Java | a `record` | a `sealed interface`, a record an arm inside it | an `enum` |
 | Ruby | a `Struct` with keywords | a module, a `Struct` an arm inside it | a module of constants |
-| Python | a class of read-only attributes, compared and shown by them | the same, with `kind` | the arm's name, in snake case |
+| Python | a class of read-only attributes, compared and shown by them | the same, with `kind` | the arm's name, in snake case, which a class of the enum's name has as a constant |
 | JavaScript | an object, with a TypeScript interface | the same, with `kind` | the arm's name, in snake case |
+
+Where an arm has a field called `kind` itself, that field is `kind_value` in
+Python and `kindValue` in JavaScript.
 
 **A method of a value** is a call on it: the wrapper hands the value over with
 the call and takes the answer back, and nothing is kept between. A method that
@@ -607,6 +622,9 @@ frees or drops its own whenever it likes.
 - **A struct the facade marks `#[non_exhaustive]` without a default** is made
   by the facade's own constructors, each a call, and its fields set after.
 - **An enum** is made of an arm and that arm's fields.
+- **Text the facade has for ever** — a `&'static str` field, the name of a
+  rule — is kept when a host hands one back, once however often it comes and
+  up to a cap far above every name the facade has.
 - **A mistake is refused before the facade is called**: a value of another
   shape than the type is `BadArgument`, naming the argument, the field and
   what stands there.
@@ -635,11 +653,19 @@ and the builder do.
 - **What it hands back is a copy or an object of its own**, never a pointer
   into it, so no order of freeing is wrong.
 
-**A page is its document and its index.** `Page` borrows its document in Rust.
-On the C ABI each of its calls takes the document and the index
-(`tpdf_page_analysis(doc, index, out)`), and a page past the end is
-`NoSuchPage`. The wrappers, Python and JavaScript have a `Page` that holds the
-two, which `Document::page` and `Document::pages` hand out.
+- **One the facade has a default of** and no call without arguments that makes
+  it is made by `tpdf_<type>_default`, and by `Default`, `defaults()` or
+  `default` in a wrapper.
+- **A value may hold one.** On the C ABI `tpdf_<type>_take` takes the object at
+  a place out of a value, once, and `tpdf_<type>_value` makes a value of one,
+  which copies it where the facade can and otherwise uses the handle up. A
+  block has only their places, so `tpdf_value_decode` is handed the objects
+  beside it and takes each. A wrapper owns every object of what it reads.
+
+**A page is a live object as any other.** `Page` holds a share of its document
+in Rust, so `tpdf_document_page` hands a `TpdfPage` over that outlives the
+document's handle, null past the end, and `tpdf_document_pages` a list of
+them.
 
 **`Document::cos` is a `TpdfCos`**, which holds a share of the document of its
 own and outlives it; `CosDocument::open`, `open_appended`, `reopen`,
@@ -655,7 +681,9 @@ from anywhere at any time, and it may be freed while the render still runs.
 An error the facade returns crosses three ways at once:
 
 - **as a status**: each arm of each error type has a `TpdfStatus` of its own,
-  appended by the ledger, so a caller can branch on it;
+  appended by the ledger, so a caller can branch on it. The generator writes
+  them into the enum itself, between two marks in the file that has it, on the
+  C ABI and in each wrapper;
 - **as its sentence**, by `tpdf_last_error_message`;
 - **as a value**, by `tpdf_last_error_value`: the facade's error whole, with
   what its arm carries.
@@ -720,10 +748,7 @@ attribute of the module in Python and JavaScript.
 What the C ABI carries by hand under a name of its own keeps it, and the
 **Projections** table of [bindings](../features/bindings.md) names it: an enum
 that is an `int` field of a struct (`StateMask`, `MaskKind`, `DeviceSpace`),
-the `TPDF_SCRIPT_*` bits (`ScriptPolicy`), `TpdfDate` (`Date`),
-`TpdfPageBoundary`. The methods of such a type are calls over the carried
-value. Where a value holds one, it stands there as the rules above have it,
-and each wrapper makes its own type of it, so a language has one type for it.
+the `TPDF_SCRIPT_*` bits (`ScriptPolicy`), whose number is `ScriptPolicy::bits`.
 
 ### Types the facade does not export
 
@@ -811,15 +836,25 @@ show page.width()
 with both = page.intersect(Rect { x0: 500, y0: 800, x1: 700, y1: 900 }) {
     show both
 }
-let doc = Document::open(@testdata/form-fields.pdf)
+let doc = open(@testdata/form-fields.pdf)
 each found in doc.pages() {
     show found.media_box()
 }
+let locked = open(@testdata/encrypted-aes256.pdf)
+fails locked.readable()
+tour locked
+every Defect Tier
 ```
 
 `let` names a value, `show` writes one down, `do` makes a call for what it
-does, `each` runs its block for every entry of a list and `with` where an
-optional is there. `x!` is what an optional `x` holds, `x[1]` a part of a
+does, `fails` writes down the sentence and the error of a call that is
+refused and `try` that or the answer, `each` runs its block for every entry of
+a list and `with` where an optional is there. `every T` makes one `T` an arm,
+or two where it is a struct, no two of whose fields hold the same, and shows
+each with what every call on it answers; `every(T)` is that list. `tour x`
+makes every call on a live object that leaves it there, but those named after
+`but`. Both make the calls of the script's own area, with arguments made the
+same way and the script's own live objects. `x!` is what an optional `x` holds, `x[1]` a part of a
 tuple or an entry of a list, `@` a file of the repository as its bytes, `none`
 what is absent, and `..` in a struct the facade's default of the fields left
 out. A number takes the kind of the place it stands in.
@@ -844,6 +879,9 @@ out. A number takes the kind of the place it stands in.
 - **Every item is called.** The generator fails on an item of an area that no
   script of that area calls or shows, so a step's scripts are the tests its
   row asks for of each surface.
+- **What every surface has by hand is given**: each program's harness opens a
+  document (`open`, `unlock`), edits it (`edit`, `saved`) and builds one
+  (`build`, `begin`, `push`, `finish`) in its own surface's words.
 
 ### Risks
 
@@ -866,7 +904,6 @@ prints its recorded hash on every surface in `cargo xtask bindings-parity`.
 
 | Step | What it projects | The rules it applies | Its scripts |
 | --- | --- | --- | --- |
-| SU-12.77b | the generator's live objects, pages and errors | *Live objects*, *Errors* | the first area's that has them, SU-12.27's |
 | SU-12.5 | associated files and their readers, page output intents, links | values; values a host builds | by its row |
 | SU-12.6 | the reporting finish and the archival builder | values; errors (`ArchivalRefusal`); closures (the streamed document's sink) | by its row |
 | SU-12.7 | editor pages and annotations, `Page::annotation_list` | values (the annotation payloads), those a host builds and those a method changes; warnings; errors | by its row |
@@ -882,8 +919,6 @@ prints its recorded hash on every surface in `cargo xtask bindings-parity`.
 | SU-12.21 | redaction and search | values; live objects (`TextIndex`, `DocumentSearch`) | by its row |
 | SU-12.22 | the structured-text writers, reading order, tables, font listing | trees; values; live objects (`TextWriter`, `TableWriter`) | by its row |
 | SU-12.23 | `render_form`, `render_annotation`, the layer listing, the subset report | errors; values | by its row |
-| SU-12.27 | documents, pages and their values | values; live objects (the page); errors; constants; carried under another name | `documents` |
-| SU-12.28 | a warning's kind and the sanitise report's values | values with arms; carried under another name | `warning-kinds`, and `sanitise-report` and `read-surface` unchanged |
 | SU-12.29 | the object model behind `Document::cos` | live objects (`TpdfCos`, `XrefTable`); values (`Object`, `Dict`, `Revision`); errors; types exported and plumbing hidden | `object-model` |
 | SU-12.30 | the editor's object calls | values a host builds; live objects (`GraftMap`); closures (`update_catalog`, `transaction`); errors | `object-edits` |
 | SU-12.31 | byte sources and what a streamed open fetched | byte sources; values; constants | `sources` |

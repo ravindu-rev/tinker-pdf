@@ -6,7 +6,7 @@
 
 use super::{function, quoted, real, speak, Speaks};
 use crate::projection::emit::c::receiver;
-use crate::projection::emit::{answered, lend_receiver, Out, GENERATED};
+use crate::projection::emit::{answered, arranged, lend_receiver, Door, Out, GENERATED};
 use crate::projection::plan::{Is, Plan, Shape, Taken, Type};
 use crate::projection::script::{Expr, Script, What};
 
@@ -88,37 +88,55 @@ impl Rust<'_> {
             }
             What::Arm(ty, at, set) => self.arm(ty, *at, set.iter().map(|(_, one)| one)),
             What::Constant(constant) => {
-                format!("answer(|cx| tinker_pdf::{}.take(cx))", constant.path)
+                format!("answer(|cx| Ok(tinker_pdf::{}.take(cx)))", constant.path)
             }
-            What::Call(call, on, args) => {
-                let mut lines = Vec::new();
-                let mut lent = Vec::new();
-                let mut changed = Vec::new();
-                let mut take = |own: &str, how: Taken, made: (&str, &str), one: &Expr<'_>| {
-                    let (make, lend) = made;
-                    let changes = if how == Taken::Changed { "mut " } else { "" };
-                    let one = self.lent(one);
-                    lines.push(format!("let {changes}{own}: {make} = made({one}, cx);"));
-                    lent.push(lend.replace("{}", own));
-                    if how == Taken::Changed {
-                        changed.push(own.to_string());
-                    }
-                };
-                if let (Some(on), Some((_, is, how))) = (on, receiver(call, self.plan)) {
-                    let make = match &is {
-                        Is::Type(path) => self.plan.of(path).rust(),
-                        _ => String::new(),
-                    };
-                    take("on", how, (&make, lend_receiver(call, how)), on);
-                }
-                for (at, (arg, one)) in call.args.iter().zip(args).enumerate() {
-                    take(&format!("a{at}"), arg.taken, (&arg.make, &arg.lend), one);
-                }
-                let (before, answer) = answered(call, &lent, &changed);
-                lines.extend(before);
-                format!("answer(|cx| {{ {} {answer}.take(cx) }})", lines.join(" "))
+            What::Given(name, args) => {
+                let args: Vec<String> = args.iter().map(|one| self.lent(one)).collect();
+                format!("answer(|cx| Ok({name}({}).take(cx)))", args.join(", "))
             }
+            What::Call(..) => format!("answer({})", self.call(expr)),
         }
+    }
+
+    /// The closure that makes a call and takes its answer apart.
+    fn call(&self, expr: &Expr<'_>) -> String {
+        let What::Call(call, on, args) = &expr.what else {
+            return String::new();
+        };
+        let mut lines = Vec::new();
+        let mut lent = Vec::new();
+        let mut changed = Vec::new();
+        let mut take = |own: &str, how: Taken, made: (&str, &str), one: &Expr<'_>| {
+            let (make, lend) = made;
+            if let Some((ty, optional)) = object(&one.is, self.plan) {
+                let one = self.lent(one);
+                let (line, given) = held(own, ty, Door::of(how, ty.clone), optional, &one);
+                lines.push((own.to_string(), vec![line]));
+                lent.push(given);
+                return;
+            }
+            let changes = if how == Taken::Changed { "mut " } else { "" };
+            let one = self.lent(one);
+            let line = format!("let {changes}{own}: {make} = made({one}, cx);");
+            lines.push((own.to_string(), vec![line]));
+            lent.push(lend.replace("{}", own));
+            if how == Taken::Changed {
+                changed.push(own.to_string());
+            }
+        };
+        if let (Some(on), Some((_, is, how))) = (on, receiver(call, self.plan)) {
+            let make = match &is {
+                Is::Type(path) => self.plan.of(path).rust(),
+                _ => String::new(),
+            };
+            take("on", how, (&make, lend_receiver(call, how)), on);
+        }
+        for (at, (arg, one)) in call.args.iter().zip(args).enumerate() {
+            take(&format!("a{at}"), arg.taken, (&arg.make, &arg.lend), one);
+        }
+        let (before, answer) = answered(call, &lent, &changed, "refused(error, cx)");
+        let lines = [arranged(call, lines), before].concat();
+        format!("|cx| {{ {} Ok({answer}.take(cx)) }}", lines.join(" "))
     }
 
     fn arm<'e>(&self, ty: &Type, at: usize, set: impl Iterator<Item = &'e Expr<'e>>) -> String {
@@ -140,6 +158,38 @@ impl Rust<'_> {
             }
             _ => String::new(),
         }
+    }
+}
+
+/// The live object a kind is, and whether it may be left out.
+fn object<'a>(is: &Is, plan: &'a Plan) -> Option<(&'a Type, bool)> {
+    let (inner, optional) = match is {
+        Is::Option(inner) => (&**inner, true),
+        is => (is, false),
+    };
+    let Is::Type(path) = inner else { return None };
+    let ty = plan.of(path);
+    ty.is_object().then_some((ty, optional))
+}
+
+/// The line that takes a live object out of the node `one`, and what is
+/// written for it in the call. One that has a clone is read by it, so that a
+/// call may read one object twice.
+fn held(own: &str, ty: &Type, door: Door, optional: bool, one: &str) -> (String, String) {
+    let rust = ty.rust();
+    let (changes, get, plain, there) = match door {
+        Door::Lent if ty.clone => ("", "cloned", "&{}", "{}.as_ref()"),
+        Door::Lent => ("", "hold", "&{}", "{}.as_deref()"),
+        Door::Cloned => ("", "cloned", "{}", "{}"),
+        Door::Changed => ("mut ", "hold", "&mut {}", "{}.as_deref_mut()"),
+        Door::Spent => ("", "taken", "{}", "{}"),
+    };
+    if optional {
+        let line = format!("let {changes}{own} = there({one}).map(|one| {get}::<{rust}>(one));");
+        (line, there.replace("{}", own))
+    } else {
+        let line = format!("let {changes}{own} = {get}::<{rust}>({one});");
+        (line, plain.replace("{}", own))
     }
 }
 
@@ -188,6 +238,16 @@ impl Speaks for Rust<'_> {
     fn run(&mut self, expr: &Expr<'_>) {
         let own = self.own(expr);
         self.out.line(&format!("let _ = {own};"));
+    }
+
+    fn fails(&mut self, expr: &Expr<'_>, _: &Is) {
+        let call = self.call(expr);
+        self.out.line(&format!("out.fails({call});"));
+    }
+
+    fn tries(&mut self, expr: &Expr<'_>, _: &Is) {
+        let call = self.call(expr);
+        self.out.line(&format!("out.tries({call});"));
     }
 
     fn each(&mut self, name: &str, expr: &Expr<'_>) {

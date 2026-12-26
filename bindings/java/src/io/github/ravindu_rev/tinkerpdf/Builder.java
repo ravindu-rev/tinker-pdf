@@ -8,11 +8,24 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 /** Assembles a document from pages, fonts and images. */
-public final class Builder implements AutoCloseable {
+public final class Builder extends BuilderCalls implements AutoCloseable {
     private MemorySegment pointer;
 
     public Builder() {
         pointer = Document.handle(Native.tpdf_builder_new);
+    }
+
+    private Builder(MemorySegment pointer) {
+        this.pointer = pointer;
+    }
+
+    @Override
+    MemorySegment pointer() {
+        return pointer;
+    }
+
+    static Builder own(MemorySegment pointer) {
+        return new Builder(pointer);
     }
 
     private static byte[] ascii(String name) {
@@ -83,10 +96,6 @@ public final class Builder implements AutoCloseable {
             Native.check(Native.tpdf_builder_set_outline, pointer, OutlineEntry.array(arena, entries),
                     (long) entries.size());
         }
-    }
-
-    private Builder(MemorySegment pointer) {
-        this.pointer = pointer;
     }
 
     /** Starts a document whose header declares PDF major.minor (7.5.2). */

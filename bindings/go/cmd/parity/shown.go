@@ -28,6 +28,48 @@ func (s *shown) line(text string) {
 	s.text.WriteByte('\n')
 }
 
+// fails is a call that is refused: its sentence and its error.
+func (s *shown) fails(run func() error, text func(any) string) {
+	refused, ok := run().(*Error)
+	if !ok || refused.Value == nil {
+		panic("a call the script says fails does not")
+	}
+	s.line(showParts(showText(refused.Message), text(refused.Value)))
+}
+
+// tries is a call that may be refused: what it answers, or that.
+func (s *shown) tries(run func() (string, error), text func(any) string) {
+	own, err := run()
+	if err == nil {
+		s.line(own)
+		return
+	}
+	s.fails(func() error { return err }, text)
+}
+
+// What a script asks of every harness.
+
+func givenOpen(data []byte) *Document { return got(Open(data)) }
+
+func givenUnlock(doc *Document, password string) bool {
+	_, err := doc.Authenticate(password)
+	return err == nil
+}
+
+func givenEdit(doc *Document) *Editor { return got(doc.Editor()) }
+
+func givenSaved(editor *Editor) []byte { return got(editor.Save(got(DefaultWriteOptions()))) }
+
+func givenBuild() *Builder { return got(NewBuilder()) }
+
+func givenBegin(builder *Builder, width, height float64) *PageBuilder {
+	return got(builder.BeginPage(width, height))
+}
+
+func givenPush(builder *Builder, page *PageBuilder) { done(builder.PushPage(page)) }
+
+func givenFinish(builder *Builder) []byte { return got(builder.Finish()) }
+
 // showAll runs every script, each into a file of its name in the directory
 // to.
 func showAll(to string) {

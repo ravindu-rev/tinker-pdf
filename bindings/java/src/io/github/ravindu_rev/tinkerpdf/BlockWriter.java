@@ -1,17 +1,42 @@
 package io.github.ravindu_rev.tinkerpdf;
 
 import java.io.ByteArrayOutputStream;
+import java.lang.foreign.MemorySegment;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
 
 /** Writes the nodes of a value's block. */
 public final class BlockWriter {
     private final ByteArrayOutputStream block = new ByteArrayOutputStream();
+    private final List<MemorySegment> objects = new ArrayList<>();
+    private final Crossing call;
 
-    BlockWriter() {}
+    BlockWriter(Crossing call) {
+        this.call = call;
+    }
+
+    /** The objects the block names by their places, each a value. */
+    List<MemorySegment> objects() {
+        return objects;
+    }
+
+    /** A live object, which {@code valueOf} makes a value of; nothing for null. */
+    void object(Held held, Native.Function valueOf) {
+        if (held == null) {
+            nothing();
+            return;
+        }
+        MemorySegment out = call.out(Native.ADDRESS);
+        Native.check(valueOf, call.lend(held), out);
+        block.write(11);
+        number(objects.size());
+        number(objects.size() >>> 16);
+        objects.add(out.get(Native.ADDRESS, 0));
+    }
 
     byte[] end() {
         return block.toByteArray();

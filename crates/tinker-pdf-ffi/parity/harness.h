@@ -43,6 +43,20 @@ typedef struct Bytes {
 /* Ends the program where a call is refused, with the engine's own words. */
 void check(enum TpdfStatus status);
 
+/* Writes down what a call was refused with, its sentence and its error, and
+ * ends the program where it was not. */
+void refused(enum TpdfStatus status);
+
+/* Whether a call went right. Where it was refused, that is written down. */
+int went(enum TpdfStatus status);
+
+/* Frees a live object when the program ends, unless it is null. */
+void later(void *handle, void (*release)(void *));
+
+/* Writes down that a live object of the type `number` stands there, or none
+ * for 0. */
+void show_object(int number);
+
 /* Holds a value until the program ends, and hands it back. */
 const TpdfValue *keep(TpdfValue *value);
 
@@ -64,6 +78,16 @@ const char *c_text(Text text);
 
 /* What an optional holds, which the script says is there. */
 const TpdfValue *held(const TpdfValue *value);
+
+/* What a script asks of every harness. */
+struct TpdfDocument *given_open(Bytes bytes);
+int given_unlock(struct TpdfDocument *doc, Text password);
+struct TpdfEditor *given_edit(struct TpdfDocument *doc);
+Bytes given_saved(struct TpdfEditor *editor);
+struct TpdfBuilder *given_build(void);
+struct TpdfPageBuilder *given_begin(struct TpdfBuilder *builder, double width, double height);
+int given_push(struct TpdfBuilder *builder, struct TpdfPageBuilder *page);
+Bytes given_finish(struct TpdfBuilder *builder);
 
 static inline int is_there(const TpdfValue *value) {
   return tpdf_value_kind(value) != TPDF_VALUE_KIND_NOTHING;

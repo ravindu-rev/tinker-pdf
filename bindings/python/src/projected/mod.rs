@@ -3,9 +3,14 @@
 use pyo3::prelude::*;
 
 mod basics;
+mod documents;
+pub mod objects;
+mod warnings;
 
 /// Puts what each area has in the module.
 pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     basics::register(module)?;
+    warnings::register(module)?;
+    documents::register(module)?;
     Ok(())
 }

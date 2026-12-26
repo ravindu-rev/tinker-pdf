@@ -5,13 +5,18 @@ import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 
 /** A page being drawn, owned until it is pushed; one never pushed leaves no trace. */
-public final class PageBuilder implements AutoCloseable {
+public final class PageBuilder extends PageBuilderCalls implements AutoCloseable {
     private MemorySegment pointer;
 
     PageBuilder(MemorySegment pointer) {
         this.pointer = pointer;
     }
 
+    static PageBuilder own(MemorySegment pointer) {
+        return new PageBuilder(pointer);
+    }
+
+    @Override
     MemorySegment pointer() {
         return pointer;
     }

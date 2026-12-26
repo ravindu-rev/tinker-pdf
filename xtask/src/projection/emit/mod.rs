@@ -7,12 +7,23 @@ pub mod java;
 pub mod js;
 pub mod python;
 pub mod ruby;
+pub mod statuses;
 pub mod values;
+
+use std::collections::BTreeSet;
 
 /// Text built a line at a time.
 #[derive(Default)]
 pub struct Out {
     text: String,
+    /// The names something nested in what is written has for its own.
+    hidden: BTreeSet<String>,
+}
+
+/// `name`, which is written as it is where nothing hides it, and with
+/// `before` in front of it where an arm has it for its own ([`Out::hide`]).
+pub fn named(before: &str, name: &str) -> String {
+    format!("\u{1}{before}\u{2}{name}\u{3}")
 }
 
 impl Out {
@@ -23,8 +34,32 @@ impl Out {
     }
 
     pub fn line(&mut self, line: &str) {
-        self.text.push_str(line.trim_end());
+        let line = self.spelled(line.trim_end());
+        self.text.push_str(&line);
         self.text.push('\n');
+    }
+
+    /// From here on `names` mean what is nested here.
+    pub fn hide(&mut self, names: impl Iterator<Item = String>) {
+        self.hidden = names.collect();
+    }
+
+    /// A line with each name [`named`] in it spelled as it is meant here.
+    fn spelled(&self, line: &str) -> String {
+        let mut out = String::new();
+        let mut rest = line;
+        while let Some((plain, name)) = rest.split_once('\u{1}') {
+            out.push_str(plain);
+            let (name, after) = name.split_once('\u{3}').unwrap_or((name, ""));
+            let (before, name) = name.split_once('\u{2}').unwrap_or(("", name));
+            if self.hidden.contains(name) {
+                out.push_str(before);
+            }
+            out.push_str(name);
+            rest = after;
+        }
+        out.push_str(rest);
+        out
     }
 
     /// Each line of `lines` with `before` in front of it.
@@ -39,7 +74,7 @@ impl Out {
     }
 }
 
-use super::plan::{Call, Is, Taken, PAGE};
+use super::plan::{Call, Is, Taken};
 use super::read::Receiver;
 
 /// What a generated file begins by saying.
@@ -110,8 +145,14 @@ fn unlinked(text: &str) -> String {
 
 /// The facade's call as Rust writes it, on what is `lent` to it: the lines
 /// that make it, and its whole answer, what it `changed` after what the
-/// facade answers.
-pub fn answered(call: &Call, lent: &[String], changed: &[String]) -> (Vec<String>, String) {
+/// facade answers. `refused` makes what the surface answers of the facade's
+/// `error`.
+pub fn answered(
+    call: &Call,
+    lent: &[String],
+    changed: &[String],
+    refused: &str,
+) -> (Vec<String>, String) {
     let mut made = if call.is_field {
         let own = lent.first().map_or("", |own| own.trim_start_matches('&'));
         format!("{own}.{}.clone()", call.name)
@@ -119,7 +160,7 @@ pub fn answered(call: &Call, lent: &[String], changed: &[String]) -> (Vec<String
         format!("tinker_pdf::{}({})", call.path, lent.join(", "))
     };
     if call.error.is_some() {
-        made.push_str(".map_err(|error| crossing::refused(error, cx))?");
+        made.push_str(&format!(".map_err(|error| {refused})?"));
     }
     if call.lent {
         let optional = matches!(call.answer, Is::Option(_));
@@ -127,6 +168,9 @@ pub fn answered(call: &Call, lent: &[String], changed: &[String]) -> (Vec<String
     }
     if call.collected {
         made.push_str(".collect::<Vec<_>>()");
+    }
+    if changed.is_empty() && !call.answers {
+        return (vec![format!("{made};")], "()".to_string());
     }
     if changed.is_empty() {
         return (Vec::new(), made);
@@ -150,15 +194,69 @@ pub fn answered(call: &Call, lent: &[String], changed: &[String]) -> (Vec<String
     }
 }
 
+/// The lines that make what a call takes, `each` a name of the code's own with
+/// the lines that make it: the object the values' names are written with
+/// first, whose table the others are then made by.
+pub fn arranged(call: &Call, mut each: Vec<(String, Vec<String>)>) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some(holder) = call.names.filter(|at| *at < each.len()) {
+        let (own, made) = each.remove(holder);
+        lines.extend(made);
+        lines.push(format!("cx.names_of(&{own});"));
+    }
+    lines.extend(each.into_iter().flat_map(|(_, made)| made));
+    lines
+}
+
 /// What is written for the value a call is on, `{}` where it stands.
 pub fn lend_receiver(call: &Call, how: Taken) -> &'static str {
     match (how, call.receiver) {
         (Taken::Changed, _) => "&mut {}",
         (Taken::Made, Receiver::Consume) => "{}",
         (Taken::Made, _) => "&{}",
-        _ if call.owner.as_deref() == Some(PAGE) && call.receiver != Receiver::Consume => "&{}",
         _ => "{}",
     }
+}
+
+/// How a live object is taken out of what holds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Door {
+    /// It is read.
+    Lent,
+    /// It is read, and a clone of it used up.
+    Cloned,
+    /// It is changed.
+    Changed,
+    /// It is used up.
+    Spent,
+}
+
+impl Door {
+    /// The door for an object that is taken `how`, and has a clone or not.
+    pub fn of(how: Taken, has_clone: bool) -> Door {
+        match how {
+            Taken::Held => Door::Changed,
+            Taken::Spent if has_clone => Door::Cloned,
+            Taken::Spent => Door::Spent,
+            _ => Door::Lent,
+        }
+    }
+
+    /// Whether the call writes to what holds the object.
+    pub fn writes(self) -> bool {
+        matches!(self, Door::Changed | Door::Spent)
+    }
+}
+
+/// Text of a doc comment as XML and Java's HTML have it, what is in backticks
+/// between `open` and `close`.
+pub fn code_as(open: &str, close: &str, text: &str) -> String {
+    let parts = text.split('`').enumerate();
+    let parts = parts.map(|(at, part)| match at % 2 {
+        1 => format!("{open}{}{close}", xml(part)),
+        _ => xml(part),
+    });
+    parts.collect()
 }
 
 /// `text` as it stands in XML and in Java's HTML.
@@ -166,6 +264,16 @@ pub fn xml(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
+}
+
+/// What a field of an arm is called where the arm's own name is the value's
+/// `kind`, in Python and in JavaScript.
+pub fn beside_kind(name: &str) -> &str {
+    if name == "kind" {
+        "kind_value"
+    } else {
+        name
+    }
 }
 
 /// `word` with `_` after it where it is one of `reserved`.
@@ -180,6 +288,21 @@ pub fn safe(word: &str, reserved: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_an_arm_hides_is_written_whole() {
+        let date = named("global::TinkerPdf.", "Date");
+        let line = format!("record Tree(List<{date}> Value, {date}? Other);");
+        let mut out = Out::default();
+        out.line(&line);
+        out.hide(["Tree", "Date"].map(str::to_string).into_iter());
+        out.line(&line);
+        assert_eq!(
+            out.end(),
+            "record Tree(List<Date> Value, Date? Other);\n\
+             record Tree(List<global::TinkerPdf.Date> Value, global::TinkerPdf.Date? Other);\n"
+        );
+    }
 
     #[test]
     fn a_doc_comment_keeps_its_words_and_loses_its_links() {

@@ -7,7 +7,8 @@
 //! snake case, and whose other attributes are that arm's fields; and an enum
 //! that carries nothing is the arm's name. The classes are made at import,
 //! each a subclass of [`Value`], and the calls on them are functions the area
-//! modules under `projected/` hang on them.
+//! modules under `projected/` hang on them. What is no data is a live object,
+//! of a class of its own that holds it.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -16,9 +17,14 @@ use pyo3::exceptions::{PyAttributeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyByteArray, PyBytes, PyDict, PyList, PyString, PyTuple, PyType};
+use pyo3::{PyClass, PyClassInitializer};
 
 use tinker_pdf_values::table::{self, snake, Field, Is, Shape, Type};
-use tinker_pdf_values::{default_of, show, Cx, Make, Mistake, Node, Take, RESULT, TYPES};
+use tinker_pdf_values::{
+    default_of, show, Cx, Holds, Make, Mistake, Node, Object, Spent, Take, RESULT, TYPES,
+};
+
+use crate::projected::objects;
 
 /// The class of each type that is a record, by the type's number.
 static CLASSES: PyOnceLock<HashMap<u16, Py<PyType>>> = PyOnceLock::new();
@@ -221,15 +227,16 @@ impl Value {
         Ok(names)
     }
 
-    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+    fn __repr__(slf: &Bound<'_, Self>) -> PyResult<String> {
+        let own = slf.get();
         let mut all = Vec::new();
-        if let (Shape::Arms(_), Some(kind)) = (self.ty.shape, self.kind()) {
+        if let (Shape::Arms(_), Some(kind)) = (own.ty.shape, own.kind()) {
             all.push(format!("kind='{kind}'"));
         }
-        for (field, own) in self.known().iter().zip(&self.fields) {
-            all.push(format!("{}={}", field.name, own.bind(py).repr()?));
+        for (field, one) in own.known().iter().zip(&own.fields) {
+            all.push(format!("{}={}", field.name, one.bind(slf.py()).repr()?));
         }
-        Ok(format!("{}({})", self.ty.name, all.join(", ")))
+        Ok(format!("{}({})", slf.get_type().name()?, all.join(", ")))
     }
 
     fn __eq__(&self, py: Python<'_>, other: &Bound<'_, PyAny>) -> PyResult<bool> {
@@ -313,18 +320,38 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(show_value, module)?)?;
     let make = py.get_type::<PyType>();
     let base = PyTuple::new(py, [py.get_type::<Value>()])?;
+    let none = PyTuple::empty(py);
     let mut classes = HashMap::new();
     for ty in TYPES {
-        if let Shape::Plain(_) | Shape::Object = ty.shape {
-            continue;
-        }
         let own = PyDict::new(py);
-        own.set_item("_type", ty.number)?;
         own.set_item("__module__", "tinker_pdf")?;
-        own.set_item("__slots__", PyTuple::empty(py))?;
-        let class = make.call1((ty.name, &base, own))?.cast_into::<PyType>()?;
-        module.add(ty.name, &class)?;
-        classes.insert(ty.number, class.unbind());
+        own.set_item("__slots__", &none)?;
+        let base = match ty.shape {
+            Shape::Object => continue,
+            // An arm that carries nothing is its name: the class has each, and
+            // the calls that take one.
+            Shape::Plain(arms) => {
+                for arm in arms {
+                    let name = snake(arm.name);
+                    own.set_item(name.to_uppercase(), name)?;
+                }
+                &none
+            }
+            _ => {
+                own.set_item("_type", ty.number)?;
+                &base
+            }
+        };
+        // A class written by hand has its name first.
+        let name = match module.hasattr(ty.name)? {
+            true => format!("{}Value", ty.name),
+            false => ty.name.to_string(),
+        };
+        let class = make.call1((&name, base, own))?.cast_into::<PyType>()?;
+        module.add(&*name, &class)?;
+        if !matches!(ty.shape, Shape::Plain(_)) {
+            classes.insert(ty.number, class.unbind());
+        }
     }
     let _ = CLASSES.set(py, classes);
     Ok(())
@@ -406,9 +433,94 @@ pub fn node(value: &Bound<'_, PyAny>, letters: &str, name: &str) -> PyResult<Nod
     })
 }
 
+/// The live object a class holds, for a call that reads it.
+pub fn lent<'a, H: Holds>(held: &'a H, name: &str) -> PyResult<&'a H::Of> {
+    held.lend(name).map_err(spent_already)
+}
+
+/// The same, for a call that changes it.
+pub fn changed<'a, H: Holds>(held: &'a mut H, name: &str) -> PyResult<&'a mut H::Of> {
+    held.change(name).map_err(spent_already)
+}
+
+/// The same, for the call `by`, which uses it up.
+pub fn spent<H: Holds>(held: &mut H, name: &str, by: &'static str) -> PyResult<H::Of> {
+    held.spend(name, by).map_err(spent_already)
+}
+
+fn spent_already(spent: Spent) -> PyErr {
+    PyValueError::new_err(spent.to_string())
+}
+
+/// What a call raises where the facade answers with an error: its sentence,
+/// and the error itself, which `letters` say what it is, as `error`.
+pub fn refused(
+    py: Python<'_>,
+    error: impl Take + std::fmt::Display,
+    letters: &str,
+    cx: &Cx,
+) -> PyErr {
+    let raised = PyValueError::new_err(error.to_string());
+    let own = give(py, error, letters, cx).and_then(|own| raised.value(py).setattr("error", own));
+    // An error that could not be made one is raised with its sentence alone.
+    let _ = own;
+    raised
+}
+
+/// An object of the class `H` that holds the live object, taken out of its
+/// value.
+pub fn holding<H>(py: Python<'_>, object: &Object) -> PyResult<Py<PyAny>>
+where
+    H: Holds + PyClass + Into<PyClassInitializer<H>>,
+    H::Of: Send + 'static,
+{
+    let own = object.take::<H::Of>().ok_or_else(no_class)?;
+    Ok(Py::new(py, H::holding(own))?.into_any())
+}
+
+pub fn no_class() -> PyErr {
+    PyTypeError::new_err("a live object of no class of this module")
+}
+
+fn not_of(value: &Bound<'_, PyAny>, wanted: &str) -> Refused {
+    let found = match value.get_type().name() {
+        Ok(name) => format!("a {name}"),
+        Err(_) => "something else".to_string(),
+    };
+    Refused::Mistake(Mistake {
+        at: String::new(),
+        wanted: format!("a {wanted}").into(),
+        found: found.into(),
+    })
+}
+
+/// A clone of the live object `value` holds, to stand in a value as one of the
+/// type `of`.
+pub fn cloned<H>(value: &Bound<'_, PyAny>, of: u16, wanted: &str) -> Result<Object, Refused>
+where
+    H: Holds + PyClass,
+    H::Of: Clone + Send + 'static,
+{
+    let held = value.cast::<H>().map_err(|_| not_of(value, wanted))?;
+    let held = held.try_borrow().map_err(PyErr::from)?;
+    Ok(Object::new(of, lent(&*held, wanted)?.clone()))
+}
+
+/// The same of one that has no clone, which the value uses up.
+#[allow(dead_code)] // Where there is one.
+pub fn moved<H>(value: &Bound<'_, PyAny>, of: u16, wanted: &str) -> Result<Object, Refused>
+where
+    H: Holds + PyClass<Frozen = pyo3::pyclass::boolean_struct::False>,
+    H::Of: Send + 'static,
+{
+    let held = value.cast::<H>().map_err(|_| not_of(value, wanted))?;
+    let mut held = held.try_borrow_mut().map_err(PyErr::from)?;
+    Ok(Object::new(of, spent(&mut *held, wanted, "a value")?))
+}
+
 /// Why a host's object is not what belongs there: a mistake with its place,
 /// or what Python raised while it was looked at.
-enum Refused {
+pub enum Refused {
     Mistake(Mistake),
     Raised(PyErr),
 }
@@ -533,6 +645,9 @@ fn nodes(value: &Bound<'_, PyAny>, letters: &str) -> Result<Node, Refused> {
                 };
                 return Ok(Node::Arm { of: number, arm });
             }
+            if let Shape::Object = ty.shape {
+                return objects::lent(value, number).map(Node::Object);
+            }
             let own = value
                 .cast::<Value>()
                 .ok()
@@ -556,12 +671,12 @@ fn nodes(value: &Bound<'_, PyAny>, letters: &str) -> Result<Node, Refused> {
 }
 
 /// The nodes of the argument `name` as the type the facade takes.
-pub fn made<'a, T: Make<'a>>(node: &'a Node, name: &str, cx: &'a Cx<'a>) -> PyResult<T> {
+pub fn made<'a, T: Make<'a>>(node: &'a Node, name: &str, cx: &'a Cx) -> PyResult<T> {
     T::make(node, cx).map_err(|mistake| wrong(&mistake.inside(name)))
 }
 
 /// `value`, which `letters` say what it is, as Python's own.
-pub fn give(py: Python<'_>, value: impl Take, letters: &str, cx: &Cx<'_>) -> PyResult<Py<PyAny>> {
+pub fn give(py: Python<'_>, value: impl Take, letters: &str, cx: &Cx) -> PyResult<Py<PyAny>> {
     object(py, value.take(cx), letters)
 }
 
@@ -629,6 +744,6 @@ fn object(py: Python<'_>, node: Node, letters: &str) -> PyResult<Py<PyAny>> {
             let class = class.ok_or_else(|| PyTypeError::new_err("no class of the module"))?;
             whole(class.bind(py).call1((parts,))?)
         }
-        (_, Node::Object(_)) => Err(PyTypeError::new_err("an object no call hands over")),
+        (_, Node::Object(own)) => objects::holding(py, &own),
     }
 }
