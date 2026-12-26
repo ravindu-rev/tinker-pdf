@@ -37,7 +37,7 @@ with junk in front stay PDFs wherever the parser would have opened them as one.
 sniff using that window would turn a PDF behind 1 500 bytes of junk that begins
 like a JPEG or an SVG into a synthesised placeholder.) Past that, an image is told
 by its magic at offset zero (JPEG, PNG, TIFF, JPEG 2000, GIF, WebP, AVIF — the
-comic path's own classifier, less BMP's two-byte signature) and a markup
+comic path's own classifier) and a markup
 document by its root element once the prolog is walked: byte-order mark, white
 space, the XML declaration, processing instructions, comments and a doctype
 with its internal subset, all inside the first 4 096 bytes (`SNIFF_WINDOW`),
@@ -45,7 +45,19 @@ in UTF-8 or in UTF-16 of either byte order, marked or in XML Appendix F's
 unmarked shape, which is what `tinker-pdf-xml` decodes. A root named `svg` is an SVG; one named
 `html`, `head`, `body`, `p`, `div`, `table` or another of the fifteen WHATWG
 MIME Sniffing §7.1 takes to mean HTML, in any case, or a doctype naming
-`html`, is an HTML document. **Each is built by the code that builds
+`html`, is an HTML document. **What says little is asked last**, of bytes in which
+the PDF parser has found no object, so that a file which opens as a PDF by the
+objects in it, its header damaged or gone, is that PDF whatever it begins with
+(`a_pdf_the_parser_opens_without_its_header_stays_that_pdf`): a **bare BMP**,
+whose signature is the two letters a text about a car begins with too, and which
+is one where an info header follows it — a size of one of the layouts there are, a
+width, a height and a depth (`tinker_pdf_filters::is_bmp`); and a markup document
+whose **root stands past those 4 096 bytes**, behind a licence, a list of entities or
+a page of blank lines. Its prolog is walked on for 1 MiB (`MAX_PROLOG_BYTES`), and it
+is the document it is with a short one
+(`a_root_past_the_window_opens_as_it_does_inside_it`). A root is never searched for:
+anything that is no prolog ends the walk, because a sniff that scans is one that
+finds `<svg` inside a PDF's stream. **Each is built by the code that builds
 the larger document it would be one part of**: an SVG is a book of one
 pre-paginated chapter — one page, the size its root states, the caller's
 `OpenOptions::page` as the viewport a root with no size fills, and read a
@@ -57,7 +69,7 @@ well-formed XHTML file is exactly an EPUB's chapter, and **when it is not XML,
 read again by HTML's own parser** (below); a bare image is the comic of
 its one picture, paged by the comic path's own body with no archive around it,
 one pixel to one point and the way up its Exif or its tags say
-([cbz](cbz.md)) — a GIF and a WebP drawn, a multi-page TIFF one page per
+([cbz](cbz.md)) — a GIF, a WebP and a BMP drawn, a multi-page TIFF one page per
 directory. `tests/standalone.rs` holds that as equalities — the same XHTML
 bytes render to the same pixels alone and as an EPUB's one chapter, and a bare
 PNG, JPEG, TIFF, GIF, WebP and three-page TIFF to the same pages, pixels and
@@ -134,7 +146,9 @@ RFC 2397's `data:` URL carries its own bytes and resolves. A streamed open of on
 its wider sniff is read only when the first kilobyte holds no PDF header, so
 a streamed PDF whose header is in that kilobyte costs no extra read; one with
 more junk in front costs one read of the 4 096-byte head the
-parser searches anyway.
+parser searches anyway. A file whose first 4 096 bytes hold no header and begin as
+a BMP does, or are a prolog that has not ended, is fetched whole as well, and
+opened as the same bytes in a buffer are.
 
 **An FB2 opens like a loose XHTML file** — a root named `FictionBook`,
 and the `.fb2.zip` it is usually shipped as, a ZIP of one file whose bytes
@@ -572,8 +586,9 @@ facade.
 
 `tinker_pdf::standalone` exposes the sniff as its own question —
 `sniff(bytes) -> Option<Standalone>` with `Standalone::{Svg, Html,
-Image(ImageFormat)}` (`#[non_exhaustive]`, re-exported on the facade) and
-`SNIFF_WINDOW` — and the two decoders a loose file's references go through,
+Image(ImageFormat)}` (`#[non_exhaustive]`, re-exported on the facade),
+`SNIFF_WINDOW`, the bytes that are asked before the PDF parser is, and
+`MAX_PROLOG_BYTES`, those that are walked for a root — and the two decoders a loose file's references go through,
 `data_url` (RFC 2397) and `base64_decode` (RFC 4648 §4, white space skipped,
 padding optional), with `DataUrls`, the `epub::read::Resources` provider that
 answers `data:` URLs and hands every other reference to the one behind it.
@@ -670,8 +685,7 @@ exceed it routinely — declared in one place,
 | An FB2 in a multi-byte legacy encoding — GBK, gb18030, Big5, EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR | one empty page and `ArchiveWarning::Markup(Truncated)` | `tinker-pdf-xml` decodes UTF-8, UTF-16 and the Encoding Standard's single-byte encodings and refuses the rest by name, and a book set in the wrong letters would be worse than one not set. What is left of the FB2 row is to read one by the decoder that `tinker_pdf_xml::encoding` has for its encoding, and to write the two that are not there, EUC-JP's and ISO-2022-JP's | [ROADMAP](../ROADMAP.md) |
 | A byte an FB2's declared single-byte encoding leaves unmapped | `ArchiveWarning::Translation { defect: TranslationDefect::UnmappedByte, count }` | U+FFFD, the Encoding Standard's own *replacement* error mode; windows-1253's 0xAA is one | `crates/tinker-pdf/src/fb2.rs` |
 | An FB2 element the schema does not define; a `<binary>` that is not base64 | `TranslationDefect::{UnknownElement, BinaryUnreadable}`, and `ImageNotDrawn` for the picture | the unknown element's text is kept and its structure is not; the picture has nothing to draw | `crates/tinker-pdf/src/fb2.rs` |
-| A bare BMP | `OpenError::NotAPdf` | `BM` is two bytes, and also how a text file about a car begins; the comic path can afford it because an archive's entries are already pictures, and a sniff over every input cannot | `crates/tinker-pdf/src/standalone.rs` |
-| An SVG or HTML whose root element is past byte 4 096 | `OpenError::NotAPdf` | the prolog is walked inside `SNIFF_WINDOW` and not searched past it, because a sniff that scans is one that finds `<svg` inside a PDF's stream | `crates/tinker-pdf/src/standalone.rs` |
+| An SVG, HTML or FB2 whose root element is past its first mebibyte | `OpenError::NotAPdf` | the prolog is walked for `MAX_PROLOG_BYTES`, so that a file which begins as a comment does, and is no document, costs no more | `crates/tinker-pdf/src/standalone.rs` |
 | A bare AVIF | `ArchiveWarning::PlaceholderPage { defect: PageDefect::UnsupportedFormat(Avif), .. }` | recognised by magic and not decoded here; one placeholder page naming the format, which is what a one-entry comic archive holding it produces, because a bare picture is paged by the comic path itself | [cbz](cbz.md) |
 | A resource a document's host answers with, past 128 MiB or past the 1 GiB taken of them all, and a name past the 16 384 one document asks for | `ArchiveWarning::HostResourceRefused { name, refusal: HostRefusal::{TooLarge, BudgetSpent, TooMany} }` | a container's entries are held to the same numbers; the page is set without the resource, and what named it is warned of as for any that is missing | `crates/tinker-pdf/src/host_resources.rs` |
 | Encrypted, nothing authenticated | `DocumentError::PasswordRequired` | The document opened; reading it is the thing that waits | [encryption](encryption.md) |
@@ -795,6 +809,16 @@ The tests that cover opening ([verification](../verification.md)):
   the walk cannot answer for at all; and **every one with a page two draws the
   page the main table draws**. An encrypted corpus file is compared unsealed
   by the empty user password, given to both opens before either draws.
+- **`crates/tinker-pdf/tests/sniffing.rs`** — what says little of itself: every
+  committed BMP opened bare, with the pages, pixels and warnings it has as the one
+  entry of a CBZ; an SVG, an XHTML file, tag soup and an FB2 behind each construct
+  of a prolog, past the first window, written as the same document they are behind a
+  short one, in UTF-8 and UTF-16, and a root at the cap and one byte past it. Each
+  committed PDF behind the beginning of a bitmap and of each kind of prolog, its
+  header where the parser looks and out of its reach, is what the COS parser makes of
+  the same bytes, entry for entry; texts and bytes made at random are refused; and a
+  file that is still arriving names the part it lacks. Each is opened from a buffer
+  and from a source that answers a byte at a time.
 - **`crates/tinker-pdf/tests/standalone.rs`** — a standalone SVG, a bare image
   and a loose XHTML file through `Document::open`: an SVG's page at the size
   its root states with its pixels and its text, a loose XHTML file **pixel for

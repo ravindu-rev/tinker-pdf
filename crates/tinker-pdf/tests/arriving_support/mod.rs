@@ -56,6 +56,16 @@ impl ByteSource for Arriving {
     }
 }
 
+/// The file `bytes` is, of which the part it `lacks` has not come.
+pub fn arriving(bytes: &[u8], lacks: Range<u64>) -> Arc<Arriving> {
+    Arc::new(Arriving {
+        bytes: bytes.to_vec(),
+        lacks,
+        has_come: AtomicBool::new(false),
+        has_missed: AtomicBool::new(false),
+    })
+}
+
 /// Opens the file `bytes` is without each of its parts in turn, and hands `each` the
 /// document and its source. Answers how many of them opened: not every file does without
 /// each part.
@@ -66,12 +76,7 @@ pub fn without_each_part(
 ) -> usize {
     let mut opened = 0;
     for part in 0..(bytes.len() as u64).div_ceil(CHUNK_SIZE) {
-        let source = Arc::new(Arriving {
-            bytes: bytes.to_vec(),
-            lacks: part * CHUNK_SIZE..(part + 1) * CHUNK_SIZE,
-            has_come: AtomicBool::new(false),
-            has_missed: AtomicBool::new(false),
-        });
+        let source = arriving(bytes, part * CHUNK_SIZE..(part + 1) * CHUNK_SIZE);
         let streamed = Arc::clone(&source) as Arc<dyn ByteSource>;
         let Ok(document) = Document::open_streaming_with(streamed, options) else {
             continue;

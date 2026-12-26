@@ -84,7 +84,7 @@ mod xxhash;
 
 use core::fmt;
 
-pub use bmp::{bmp_decode, bmp_decode_counted, BmpError, BmpImage, MAX_BMP_SAMPLES};
+pub use bmp::{bmp_decode, bmp_decode_counted, is_bmp, BmpError, BmpImage, MAX_BMP_SAMPLES};
 pub use brotli::{brotli_decode, brotli_decode_counted, BrotliError};
 pub use brotli_encode::{brotli_compress, BrotliLevel};
 pub use ccitt::{

@@ -333,6 +333,71 @@ fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
     ]))
 }
 
+/// Which family of info header a `biSize` announces.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Layout {
+    /// `BITMAPCOREHEADER`.
+    Core,
+    /// One of [`WINDOWS_HEADERS`].
+    Windows,
+    /// OS/2 2.x's, whole or cut to its first fields.
+    Os2,
+}
+
+impl Layout {
+    fn of(size: u32) -> Option<Layout> {
+        if size == CORE_HEADER {
+            Some(Layout::Core)
+        } else if WINDOWS_HEADERS.contains(&size) {
+            Some(Layout::Windows)
+        } else if (OS2_V2_MIN..=OS2_V2_MAX).contains(&size) {
+            Some(Layout::Os2)
+        } else {
+            None
+        }
+    }
+}
+
+/// The width, the height and the `biBitCount` of the info header `layout`, or
+/// `None` where the bytes end before them.
+fn shape(bytes: &[u8], layout: Layout) -> Option<(i64, i64, u16)> {
+    if layout == Layout::Core {
+        // `BITMAPCOREHEADER`: unsigned 16-bit dimensions, so always bottom-up.
+        let width = u16_at(bytes, FILE_HEADER + 4)?;
+        let height = u16_at(bytes, FILE_HEADER + 6)?;
+        let bits = u16_at(bytes, FILE_HEADER + 10)?;
+        Some((i64::from(width), i64::from(height), bits))
+    } else {
+        let width = u32_at(bytes, FILE_HEADER + 4)? as i32;
+        let height = u32_at(bytes, FILE_HEADER + 8)? as i32;
+        let bits = u16_at(bytes, FILE_HEADER + 14)?;
+        Some((i64::from(width), i64::from(height), bits))
+    }
+}
+
+/// Whether `bytes` begin as a bitmap does, by more than the two letters its
+/// signature is: for a caller that has not been told that they are a picture.
+///
+/// `BM` is also how a text begins, so the info header after it is asked as
+/// well: a `biSize` of one of the layouts this module knows, which no text has
+/// there since three of its four bytes are zeros, a width and a height that are
+/// some, and a `biBitCount` that `BITMAPINFOHEADER` defines — 0, for a JPEG or a
+/// PNG inside the bitmap, and scRGB's 64 among them, which are bitmaps
+/// [`bmp_decode`] refuses by name. What it says of any other field is
+/// [`bmp_decode`]'s to judge. No byte past the thirtieth is read, so the head of
+/// a file answers for all of it.
+#[must_use]
+pub fn is_bmp(bytes: &[u8]) -> bool {
+    if !bytes.starts_with(b"BM") {
+        return false;
+    }
+    let layout = u32_at(bytes, FILE_HEADER).and_then(Layout::of);
+    let shape = layout.and_then(|layout| shape(bytes, layout));
+    shape.is_some_and(|(width, height, bits)| {
+        width > 0 && height != 0 && matches!(bits, 0 | 1 | 2 | 4 | 8 | 16 | 24 | 32 | 64)
+    })
+}
+
 fn read_header(bytes: &[u8]) -> Result<Header, BmpError> {
     if !bytes.starts_with(b"BM") {
         return Err(BmpError::NotBmp);
@@ -340,12 +405,9 @@ fn read_header(bytes: &[u8]) -> Result<Header, BmpError> {
     let data_offset = u32_at(bytes, 10).ok_or(BmpError::NotBmp)?;
     let size = u32_at(bytes, FILE_HEADER).ok_or(BmpError::NotBmp)?;
 
-    let core = size == CORE_HEADER;
-    let windows = WINDOWS_HEADERS.contains(&size);
-    let os2 = !windows && (OS2_V2_MIN..=OS2_V2_MAX).contains(&size);
-    if !core && !windows && !os2 {
-        return Err(BmpError::UnsupportedHeader(size));
-    }
+    let layout = Layout::of(size).ok_or(BmpError::UnsupportedHeader(size))?;
+    let core = layout == Layout::Core;
+    let os2 = layout == Layout::Os2;
     let header_end = FILE_HEADER
         .checked_add(size as usize)
         .ok_or(BmpError::TruncatedHeader)?;
@@ -354,24 +416,13 @@ fn read_header(bytes: &[u8]) -> Result<Header, BmpError> {
     }
     let field = |offset: usize| u32_at(bytes, FILE_HEADER + offset);
 
-    let (width, height, bits, compression) = if core {
-        // `BITMAPCOREHEADER`: unsigned 16-bit dimensions, so always bottom-up.
-        let w = u16_at(bytes, FILE_HEADER + 4).ok_or(BmpError::TruncatedHeader)?;
-        let h = u16_at(bytes, FILE_HEADER + 6).ok_or(BmpError::TruncatedHeader)?;
-        let bits = u16_at(bytes, FILE_HEADER + 10).ok_or(BmpError::TruncatedHeader)?;
-        (i64::from(w), i64::from(h), bits, BI_RGB)
+    let (width, height, bits) = shape(bytes, layout).ok_or(BmpError::TruncatedHeader)?;
+    // OS/2 2.x lets a writer stop the header before `ulCompression`, and what it
+    // did not write is zero. `BITMAPCOREHEADER` has no such field.
+    let compression = if size >= 20 {
+        field(16).ok_or(BmpError::TruncatedHeader)?
     } else {
-        let w = field(4).ok_or(BmpError::TruncatedHeader)? as i32;
-        let h = field(8).ok_or(BmpError::TruncatedHeader)? as i32;
-        let bits = u16_at(bytes, FILE_HEADER + 14).ok_or(BmpError::TruncatedHeader)?;
-        // OS/2 2.x lets a writer stop the header before `ulCompression`, and
-        // what it did not write is zero.
-        let compression = if size >= 20 {
-            field(16).ok_or(BmpError::TruncatedHeader)?
-        } else {
-            BI_RGB
-        };
-        (i64::from(w), i64::from(h), bits, compression)
+        BI_RGB
     };
 
     // `biHeight`: "If biHeight is negative, the bitmap is a top-down DIB".

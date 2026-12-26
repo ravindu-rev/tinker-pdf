@@ -395,6 +395,70 @@ fn every_refusal_is_reached_by_name() {
     );
 }
 
+/// **A bitmap is told from a text that begins with the same two letters** by its
+/// info header, from its first thirty bytes, whether or not the decoder goes on
+/// to refuse it.
+#[test]
+fn a_bitmap_is_told_from_a_text_by_its_info_header() {
+    for size in [16, 40, 48, 52, 56, 64, 108, 124] {
+        let file = bmp(size, 3, -2, 24, 0, 0, &[], &[], &[0; 24]);
+        assert!(is_bmp(&file[..30]), "a header of {size} bytes");
+        assert!(!is_bmp(&file[..29]), "{size}: cut before its depth ends");
+    }
+    let core = |bits: u8| {
+        [
+            b"BM",
+            &[0; 12][..],
+            &[12, 0, 0, 0, 2, 0, 1, 0, 1, 0, bits, 0],
+        ]
+        .concat()
+    };
+    assert!(
+        is_bmp(&core(8)),
+        "OS/2 1.x's, whose fields are of two bytes"
+    );
+    // Bitmaps the decoder refuses by name are bitmaps: a PNG inside one, and
+    // scRGB.
+    for (bits, compression) in [(0, 5), (64, 0)] {
+        let file = bmp(40, 1, 1, bits, compression, 0, &[], &[], &[0; 8]);
+        assert!(bmp_decode(&file, &CAP).is_err() && is_bmp(&file), "{bits}");
+    }
+
+    let not = [
+        (
+            "a text",
+            b"BMW reports a record year, and so on, for ever and ever".to_vec(),
+        ),
+        (
+            "another format",
+            b"\x89PNG\r\n\x1a\n and what follows it, and so on".to_vec(),
+        ),
+        ("zeros after the letters", [b"BM", &[0; 60][..]].concat()),
+        (
+            "cut before its info header",
+            bmp(40, 1, 1, 24, 0, 0, &[], &[], &[0; 4])[..14].to_vec(),
+        ),
+        (
+            "a size past them all",
+            bmp(200, 1, 1, 24, 0, 0, &[], &[], &[0; 4]),
+        ),
+        ("no width", bmp(40, 0, 1, 24, 0, 0, &[], &[], &[0; 4])),
+        (
+            "a width below none",
+            bmp(40, -1, 1, 24, 0, 0, &[], &[], &[0; 4]),
+        ),
+        ("no height", bmp(40, 1, 0, 24, 0, 0, &[], &[], &[0; 4])),
+        (
+            "a depth nobody has",
+            bmp(40, 1, 1, 13, 0, 0, &[], &[], &[0; 4]),
+        ),
+        ("a depth nobody has, in the core header", core(13)),
+    ];
+    for (what, bytes) in not {
+        assert!(!is_bmp(&bytes), "{what}");
+    }
+}
+
 #[test]
 fn an_image_past_the_sample_cap_is_refused_before_it_allocates() {
     // 2^31 - 1 square at three components: about 1.4 x 10^19 samples, from a

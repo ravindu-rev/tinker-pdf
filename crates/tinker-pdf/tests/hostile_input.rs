@@ -1312,11 +1312,11 @@ fn a_whole_fdf_file_says_no_more_than_there_is_room_for() {
 }
 
 /// One-file documents that are not PDFs (tier 5's formats row), damaged the
-/// same way: a standalone SVG, a loose XHTML file, tag soup, and a PNG, JPEG and
-/// TIFF each opened bare. The sniff, the XML prolog walk, the `data:` URL and
-/// base64 readers, the cascade and the image embedders all see hostile bytes
-/// here, buffered and streamed. `fuzz/fuzz_targets/standalone.rs` is the deep
-/// version.
+/// same way: a standalone SVG, alone and behind a prolog longer than the first
+/// window, a loose XHTML file, tag soup, and a PNG, JPEG, TIFF and BMP each opened
+/// bare. The sniff, the XML prolog walk, the `data:` URL and base64 readers, the
+/// cascade and the image embedders all see hostile bytes here, buffered and
+/// streamed. `fuzz/fuzz_targets/standalone.rs` is the deep version.
 #[test]
 fn mutated_standalone_documents_never_panic() {
     let png = {
@@ -1397,6 +1397,25 @@ fn mutated_standalone_documents_never_panic() {
         (
             "jpeg",
             b"\xFF\xD8\xFF\xC0\0\x0B\x08\0\x08\0\x08\x01\x01\x11\0\xFF\xD9".to_vec(),
+        ),
+        (
+            "svg behind a long prolog",
+            format!(
+                "<?xml version=\"1.0\"?>\n<!--{}-->\n<!DOCTYPE svg [\n<!ENTITY a \"b>\">\n]>\n\
+                 <svg xmlns=\"http://www.w3.org/2000/svg\" width=\"9\" height=\"9\"/>",
+                " a licence, a line at a time\n".repeat(150)
+            )
+            .into_bytes(),
+        ),
+        (
+            "bmp",
+            [
+                b"BM\x46\0\0\0\0\0\0\0\x36\0\0\0".as_slice(),
+                b"\x28\0\0\0\x02\0\0\0\x02\0\0\0\x01\0\x18\0\0\0\0\0\x10\0\0\0",
+                &[0; 16],
+                b"\0\0\xFF\0\xFF\0\0\0\xFF\0\0\xFF\xFF\xFF\0\0",
+            ]
+            .concat(),
         ),
         (
             "tiff",

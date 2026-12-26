@@ -1184,7 +1184,10 @@ to eight bits by rounding `v x 255 / max`, the definition, rather than by bit
 replication; an index past the colour table is black, with
 `Warning::BmpPaletteIndexOutOfRange`; and a pixel an RLE delta or early
 end-of-line skipped is index 0, with `Warning::BmpRleUndefinedPixels`, since
-the documentation says nothing about what it is.
+the documentation says nothing about what it is. `is_bmp` says whether bytes begin
+as one, for a caller nobody has told that they are a picture: the signature is two
+letters a text may begin with, so the info header's size, width, height and depth
+have to be ones there are too.
 
 **GIF** is the fourth, 87a and 89a, and it is the one whose LZW could *not*
 be `lzw.rs`: GIF89a Appendix F sizes the root set from a byte in front of the
@@ -1466,7 +1469,7 @@ half is `png_decode`, `png_scan`, `tiff_decode`, `tiff_scan`, `packbits_decode`,
 `GzipMember` or the file's data, or a `GzipError`), `xxh64`, `picture_shown`
 (returns a `PictureShown`), `jxr_decode`
 (returns `JxrImage`), `bmp_decode`
-(returns `BmpImage`, whose pixels are an `ImagePixels`), `gif_decode`
+(returns `BmpImage`, whose pixels are an `ImagePixels`) with `is_bmp`, `gif_decode`
 (returns `GifImage`, the same pixels), `webp_decode` (returns `WebpImage`,
 the same pixels, never indexed) and `netpbm_decode` (returns `NetpbmImage`, an
 interleaved raster at eight or sixteen bits).

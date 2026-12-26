@@ -3215,24 +3215,44 @@ impl Document {
         // PDF with no objects. `sniff` answers `None` for anything with a PDF
         // header where the COS parser looks for one, so a PDF never reaches
         // this.
-        if let Some(kind) = standalone::sniff(&bytes) {
-            let (layout, mut unusable) =
-                epub::BookLayout::sanitised(options.page, options.font_size);
-            let (host, unplaced) = options.host();
-            unusable.extend(unplaced);
-            let (pdf, mut report) = standalone::synthesise(kind, &bytes, &layout, host)
-                .map_err(OpenError::UnsupportedArchive)?;
-            // A bare image's page is its own pixels and never the caller's
-            // box, so a bad box is only news for a document laid out into one.
-            if report.layout().is_some() {
-                for defect in unusable {
-                    report.warn(ArchiveWarning::UnusableOption(defect));
-                }
-            }
-            return Document::synthesised((pdf, report), options);
+        if let Some(kind) = standalone::sniff_first(&bytes) {
+            return Document::open_one_file(kind, &bytes, options);
         }
 
-        let inner = CosDocument::open(bytes).map_err(|_| OpenError::NotAPdf)?;
+        match CosDocument::open(Arc::clone(&bytes)) {
+            Ok(inner) => Document::parsed(inner, options),
+            // No object in all of them, so whatever they are they are no PDF:
+            // now what they begin with may say, however little it is.
+            Err(_) => match standalone::sniff_last(&bytes) {
+                Some(kind) => Document::open_one_file(kind, &bytes, options),
+                None => Err(OpenError::NotAPdf),
+            },
+        }
+    }
+
+    /// The one-file document the sniff took `bytes` for.
+    fn open_one_file(
+        kind: Standalone,
+        bytes: &[u8],
+        options: &OpenOptions,
+    ) -> Result<Document, OpenError> {
+        let (layout, mut unusable) = epub::BookLayout::sanitised(options.page, options.font_size);
+        let (host, unplaced) = options.host();
+        unusable.extend(unplaced);
+        let (pdf, mut report) = standalone::synthesise(kind, bytes, &layout, host)
+            .map_err(OpenError::UnsupportedArchive)?;
+        // A bare image's page is its own pixels and never the caller's
+        // box, so a bad box is only news for a document laid out into one.
+        if report.layout().is_some() {
+            for defect in unusable {
+                report.warn(ArchiveWarning::UnusableOption(defect));
+            }
+        }
+        Document::synthesised((pdf, report), options)
+    }
+
+    /// A document over a PDF as the parser read it, from a buffer or a source.
+    fn parsed(inner: CosDocument, options: &OpenOptions) -> Result<Document, OpenError> {
         let cache = options.cache_over(&inner);
         options.check_repairs(&inner)?;
         Ok(Document {
@@ -3384,10 +3404,15 @@ impl Document {
         // which keeps a PDF whose header is in its first kilobyte to the reads
         // it always made. One with more junk in front than that costs the read
         // of the head window the parser searches for its header anyway, and
-        // `sniff` answers `None` for it there, as it does buffered.
+        // `sniff` answers `None` for it there, as it does buffered. A file that
+        // may be one all the same once the parser has refused it is read whole
+        // here, since the parser would have it whole before it refused, and
+        // opens as the bytes it is.
         let standalone = !head.windows(5).any(|w| w == b"%PDF-") && {
             let wider = filled(&*source, standalone::SNIFF_WINDOW as u64)?;
-            standalone::sniff(&wider).is_some()
+            let goes_on = (wider.len() as u64) < source.len();
+            standalone::sniff_first(&wider).is_some()
+                || standalone::may_be_told_last(&wider, goes_on)
         };
         if cbz::container(&head).is_some() || standalone {
             // Whole-file by contract, and the only honest way to read one.
@@ -3404,16 +3429,7 @@ impl Document {
             }
             tinker_pdf_cos::OpenError::NoObjects => OpenError::NotAPdf,
         })?;
-        let cache = options.cache_over(&inner);
-        options.check_repairs(&inner)?;
-        Ok(Document {
-            inner: Arc::new(inner),
-            fonts: fonts::Faces::of(options.fonts.clone(), options.metric_matching),
-            metric_matching: options.metric_matching,
-            outlines: Arc::default(),
-            archive: None,
-            cache,
-        })
+        Document::parsed(inner, options)
     }
 
     /// Whether this document's bytes are fetched from a [`ByteSource`].

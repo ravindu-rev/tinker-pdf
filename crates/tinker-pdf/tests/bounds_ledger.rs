@@ -1,5 +1,13 @@
 //! Gap 29's seven bounds, gap 30's and gap 31's, swept in one place.
 //!
+//! *Amended, the root of a markup document behind a long prolog (FI-24.1).* **One
+//! more row, `MAX_PROLOG_BYTES`, how far into a file the sniff walks for it.** A
+//! file that begins as a comment does goes on as long as it likes, and is walked
+//! once the PDF parser has found nothing in it. Past the cap it is refused as no
+//! document. Its `fixtures` is the cap — the firing test puts a root at it and one
+//! byte past it — and its three yardsticks are zeros, because no container is
+//! told this way: each has a signature at a fixed place.
+//!
 //! *Amended, 3D artwork drawn (AN-11b.2, AN-11b.6a).* **One more row,
 //! `MAX_DRAWN_SAMPLES`**, what one picture of a scene may take, in samples and
 //! past the 512 that are free for each of its pixels: the size of a scene does
@@ -780,6 +788,7 @@ use tinker_pdf::markdown::{MAX_MARKDOWN_NESTING, MAX_MARKDOWN_REFERENCE_BYTES};
 use tinker_pdf::measure::MAX_MEASURE_BYTES;
 use tinker_pdf::ocr::MAX_IMPORTED_WORDS;
 use tinker_pdf::redact::MAX_FORM_COPY_BYTES;
+use tinker_pdf::standalone::MAX_PROLOG_BYTES;
 use tinker_pdf::structure::{MAX_STRUCTURE_BYTES, MAX_STRUCTURE_VALUES};
 use tinker_pdf::three_d::MAX_ARTWORK_BYTES;
 use tinker_pdf::xps::{
@@ -904,6 +913,10 @@ const CONTENT_SPLICE: &str = include_str!("../../tinker-pdf-content/src/splice.r
 const CONTENT_FILTER: &str = include_str!("../../tinker-pdf-content/src/filter.rs");
 const CONTENT_DRAWN: &str = include_str!("../src/content_filter/drawn.rs");
 const DISPLAY_LIST_TESTS: &str = include_str!("display_list.rs");
+/// The sniff of a one-file document: the cap on the prolog it walks, declared
+/// beside it, and fired by its suite.
+const STANDALONE: &str = include_str!("../src/standalone.rs");
+const SNIFFING_TESTS: &str = include_str!("sniffing.rs");
 const MARKDOWN: &str = include_str!("../src/markdown.rs");
 const MARKDOWN_TESTS: &str = include_str!("markdown.rs");
 /// The OCR import seam: the word cap, declared beside the import, and fired
@@ -3927,6 +3940,22 @@ fn ledger() -> Vec<Bound> {
                 MATH_EXTRACTION_TESTS,
             ),
         },
+        Bound {
+            name: "MAX_PROLOG_BYTES",
+            cap: MAX_PROLOG_BYTES as u128,
+            published: "1 MiB",
+            fixtures: MAX_PROLOG_BYTES as u128,
+            // An archive is told by its signature, and the markup in one by the
+            // names that lead to it.
+            comic: 0,
+            document: 0,
+            book: 0,
+            reachable: ARCHIVE_CEILING,
+            reachable_because: "a comment is as long as the file it stands in, 4 GiB on the \
+                                narrowest target",
+            declared_in: STANDALONE,
+            fires_in: ("a_root_past_the_cap_is_no_document", SNIFFING_TESTS),
+        },
     ]
 }
 
@@ -4046,8 +4075,9 @@ fn segment_size() -> u128 {
 /// `MAX_PLACES`, and one over all they are drawn from `MAX_DRAWN_BYTES`; and
 /// 3D artwork adds `MAX_INSTANCES`, `MAX_DECODED_BYTES` and
 /// `MAX_DECODE_STEPS`, and pictures of it `MAX_DRAWN_SAMPLES`; and the
-/// mathematics read off a page adds `MAX_MATH_GLYPHS` and `MAX_MATH_DEPTH`.
-/// All **one hundred and six** are here, and a bound added without a row
+/// mathematics read off a page adds `MAX_MATH_GLYPHS` and `MAX_MATH_DEPTH`;
+/// and the sniff of a one-file document adds `MAX_PROLOG_BYTES`.
+/// All **one hundred and seven** are here, and a bound added without a row
 /// fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
@@ -4161,6 +4191,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_DRAWN_SAMPLES",
             "MAX_MATH_GLYPHS",
             "MAX_MATH_DEPTH",
+            "MAX_PROLOG_BYTES",
         ],
         "a bound was added or renamed without a row in this sweep"
     );
@@ -4266,7 +4297,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 106, "the ledger is one hundred and six rows");
+    assert_eq!(measured, 107, "the ledger is one hundred and seven rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -4300,8 +4331,8 @@ fn no_bound_refuses_a_real_book() {
     // A sweep that found nothing to sweep is a sweep that does not run.
     assert_eq!(
         ledger().len(),
-        106,
-        "the ledger is one hundred and six rows"
+        107,
+        "the ledger is one hundred and seven rows"
     );
 }
 
@@ -4632,6 +4663,7 @@ fn every_bound_names_a_test_that_exists() {
         MATH_EXTRACTION_TESTS,
         CONTENT_DRAWN,
         CONTENT_FILTER,
+        SNIFFING_TESTS,
     ] {
         assert!(
             !source.contains("Instant::now"),
@@ -6043,6 +6075,12 @@ fn fuzz_paths() -> Vec<FuzzPath> {
             "standalone",
             vec![
                 buffer(Input, 1, 2, "the wrapped input, for each of the two opens"),
+                buffer(
+                    Row("MAX_PROLOG_BYTES"),
+                    1,
+                    1,
+                    "the prolog of a file in UTF-16, a byte a unit, while it is walked",
+                ),
                 buffer(Input, PARSED, 2, "what each open parses"),
                 buffer(
                     Row("MAX_SYNTHESISED_PDF"),

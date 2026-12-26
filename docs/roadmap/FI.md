@@ -547,18 +547,6 @@ it.
 | FI-23.3 | build | EUC-JP and stateful ISO-2022-JP. *Note:* index jis0208 is compiled as a decoder reads it, beside the order its encoders search; index jis0212, which only EUC-JP's decoder reads, is vendored and not yet compiled. | `crates/tinker-pdf-xml/src/encoding.rs`, `crates/tinker-pdf-xml/build.rs` | Unit tests: each holds to its index and the standard's test files. | FI-23.1 |
 | FI-23.4 | build | The decoders wired into FB2, loose HTML and XHTML by their declarations and labels. | `crates/tinker-pdf/src/fb2.rs`, `crates/tinker-pdf/src/html.rs`, `crates/tinker-pdf/tests/legacy_encodings.rs` (new), `docs/features/opening.md` | `legacy_encodings.rs` (new): an FB2 in each encoding equals its UTF-8 twin, and so does a loose HTML page. | FI-23.2, FI-23.3 |
 
-## FI-24 — Sniffing refusals
-
-**Sniffing refusals**: a bare BMP, an SVG or HTML root past byte 4 096
-
-**Exit criterion.** each opens; a PDF header in the first 4 096 bytes still wins
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| FI-24.1 | fix | Sniffing: a bare BMP, and an SVG or HTML root found past byte 4 096 within a stated cap, a PDF header in the first 4 096 bytes still winning. | `crates/tinker-pdf/src/standalone.rs`, `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/sniffing.rs` (new), `docs/features/opening.md` | `sniffing.rs` (new): each case opens; a file with both a PDF header and a markup root opens as PDF. | — |
-
 ## FI-25 — Archive breadth
 
 **Archive breadth**: 7z coders not read, ZIP shrink, implode, XZ and PPMd, Zstandard dictionaries, randomised bzip2, sparse tar entries

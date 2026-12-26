@@ -29,15 +29,24 @@
 //! root element once the prolog is skipped: the byte-order mark, white space,
 //! the XML declaration and any processing instruction, comments, and the
 //! document type declaration with its internal subset — in UTF-8, or in the
-//! UTF-16 `tinker-pdf-xml` decodes (see `narrowed`). The window is
-//! [`SNIFF_WINDOW`] bytes and nothing past it is read, so an SVG whose licence
-//! comment runs longer than that is not recognised — named in
-//! `docs/features/opening.md` rather than searched for, because a sniff that
-//! scans is one that finds `<svg` inside a PDF's stream.
+//! UTF-16 `tinker-pdf-xml` decodes (see `narrowed`). A root is never searched
+//! for: what stands before it is walked, and anything that is no prolog ends
+//! the walk, because a sniff that scans is one that finds `<svg` inside a PDF's
+//! stream.
 //!
-//! A BMP is not sniffed. Its signature is two bytes, `BM`, which is also how a
-//! text file about a car starts, and [`crate::cbz::image_format`] can afford it only
-//! because a comic's entries are already known to be pictures.
+//! **Two of its answers are given after the parser, not before it.** A PDF whose
+//! header is damaged or gone is still read by the objects in it, and it may
+//! begin with anything; so what says little is asked last, of bytes in which
+//! the parser found no object (`sniff_last`), and a file that opens as a PDF
+//! stays the PDF it is:
+//!
+//! - **A root past the first [`SNIFF_WINDOW`] bytes**, behind a licence in a
+//!   comment, a document type declaration that lists its entities or a page of
+//!   blank lines. The walk goes on for [`MAX_PROLOG_BYTES`].
+//! - **A BMP.** Its signature is two bytes, `BM`, which is also how a text file
+//!   about a car starts. A comic's entries are already known to be pictures, so
+//!   [`crate::cbz::image_format`] can afford it alone; here the info header after
+//!   it has to be one as well ([`tinker_pdf_filters::is_bmp`]).
 //!
 //! # What each one becomes
 //!
@@ -56,7 +65,7 @@
 //! - **A bare image** is the comic of that one picture, paged by
 //!   [`crate::cbz`]'s own body (`cbz::pages_from_picture`) and not by a copy of
 //!   it: one image pixel to one point (8.9.5.2), a JPEG, PNG, TIFF, JPEG 2000,
-//!   GIF or WebP drawn, a multi-page TIFF one page per directory that is a page,
+//!   GIF, WebP or BMP drawn, a multi-page TIFF one page per directory that is a page,
 //!   and a format recognised and not decoded — AVIF — or bytes that will not
 //!   decode one placeholder page naming why, exactly as a one-entry comic
 //!   archive holding it.
@@ -80,22 +89,48 @@
 
 use std::borrow::Cow;
 
+use tinker_pdf_filters::is_bmp;
+
 use crate::cbz::{image_format, ArchiveRefusal, ArchiveReport, ArchiveWarning, ImageFormat};
 use crate::epub::read::{Resources, Unavailable};
 use crate::epub::{self, BookLayout, Loose};
 use crate::host_resources::HostResources;
 
-/// How many bytes [`sniff`] looks at.
+/// How many bytes of a file say what it is before the PDF parser is asked.
 ///
 /// Four kilobytes — the chunk a streamed open reads anyway
 /// ([`crate::CHUNK_SIZE`]) — because the root element of a markup document
 /// comes after its prolog, and an XML declaration, a generator's comment and a
-/// doctype with a small internal subset fit in it. It is never less than the
-/// window a PDF header is looked for in, the COS parser's
-/// [`tinker_pdf_cos::limits::MAX_HEADER_SCAN`], which a streamed open relies
-/// on: the window it reads for this sniff is the one that header is looked for
-/// in.
+/// doctype with a small internal subset fit in it. A prolog that does not is
+/// walked on, for [`MAX_PROLOG_BYTES`], once the parser has found no PDF in the
+/// file. The window is never less than the one a PDF header is looked for in, the
+/// COS parser's [`tinker_pdf_cos::limits::MAX_HEADER_SCAN`], which a streamed open
+/// relies on: the window it reads for this sniff is the one that header is looked
+/// for in.
 pub const SNIFF_WINDOW: usize = 4_096;
+
+/// How many bytes of a file are walked for the root element of a markup document:
+/// the longest prolog a document may have, with the name of its root, and open as
+/// one.
+///
+/// A drawing program states its entities in the document type declaration, a
+/// licence stands in a comment, and a template leaves the blank lines of what it
+/// was made from; none of the three is long beside the document it opens. The
+/// walk is linear in what it reads and keeps none of it, but for UTF-16, which it
+/// copies at a byte a unit, so the cap bounds what is spent on a file that is no
+/// document at all and begins as if it were.
+///
+/// | | Bytes |
+/// | --- | --- |
+/// | The most any fixture in this repository spends | 1 048 576 (the firing test's root is told by the last byte of it) |
+/// | A comic archive, a fixed document or a book | 0: a container is told by its signature, and what its markup is by the names in it |
+/// | **This cap** | **1 MiB** |
+///
+/// Reachable: a prolog is as long as its file, and `sniffing.rs`'s
+/// `a_root_past_the_cap_is_no_document` puts one byte more in front of a root than
+/// the cap has room for. The file is then refused as not a PDF, as any other is
+/// that this build knows nothing of.
+pub const MAX_PROLOG_BYTES: usize = 1 << 20;
 
 /// Where a PDF header is looked for before anything else is: the COS parser's
 /// own [`tinker_pdf_cos::limits::MAX_HEADER_SCAN`], because a header it would
@@ -107,6 +142,7 @@ const PDF_HEADER_WINDOW: usize = tinker_pdf_cos::limits::MAX_HEADER_SCAN;
 // The streamed open reads `SNIFF_WINDOW` bytes for this sniff, so a header past
 // them would go unseen streamed and be seen buffered.
 const _: () = assert!(SNIFF_WINDOW >= PDF_HEADER_WINDOW);
+const _: () = assert!(MAX_PROLOG_BYTES > SNIFF_WINDOW);
 
 /// What translating a document written in another language into the EPUB
 /// reader's tree had to do (tier 5's Markdown and FB2 rows), reported as
@@ -180,31 +216,90 @@ const HTML_ROOTS: [&str; 15] = [
 
 /// Whether the bytes are a one-file document this build opens, and which.
 ///
-/// Reads at most [`SNIFF_WINDOW`] bytes, and answers `None` for anything with
-/// `%PDF-` where the COS parser looks for a header — see the module comment
-/// for why a PDF always wins.
+/// Reads at most [`MAX_PROLOG_BYTES`] bytes, and more than [`SNIFF_WINDOW`] of
+/// them only where a prolog does not end before that. Answers `None` for anything
+/// with `%PDF-` where the COS parser looks for a header — see the module comment
+/// for why a PDF always wins, and for the two answers, a BMP and a root past
+/// [`SNIFF_WINDOW`], that [`crate::Document::open`] takes only once the parser has
+/// found no object in the file.
 #[must_use]
 pub fn sniff(bytes: &[u8]) -> Option<Standalone> {
-    let head = bytes.get(..bytes.len().min(SNIFF_WINDOW)).unwrap_or(bytes);
-    let pdf_window = head
-        .get(..head.len().min(PDF_HEADER_WINDOW))
-        .unwrap_or(head);
-    if pdf_window.windows(5).any(|w| w == b"%PDF-") {
+    sniff_first(bytes).or_else(|| sniff_last(bytes))
+}
+
+/// What [`sniff`] says of bytes the PDF parser has not seen.
+pub(crate) fn sniff_first(bytes: &[u8]) -> Option<Standalone> {
+    let head = first(bytes, SNIFF_WINDOW);
+    if has_pdf_header(head) {
         return None;
     }
     match image_format(head) {
         // Two bytes of signature; see the module comment.
-        Some(ImageFormat::Bmp) => {}
+        Some(ImageFormat::Bmp) | None => {}
         Some(format) => return Some(Standalone::Image(format)),
-        None => {}
     }
+    markup(head, head.len() < bytes.len()).kind
+}
+
+/// What [`sniff`] says of bytes that hold no PDF, which the parser has found out:
+/// that they are a BMP, or a markup document whose prolog runs past
+/// [`SNIFF_WINDOW`].
+pub(crate) fn sniff_last(bytes: &[u8]) -> Option<Standalone> {
+    if has_pdf_header(bytes) {
+        return None;
+    }
+    if is_bmp(bytes) {
+        return Some(Standalone::Image(ImageFormat::Bmp));
+    }
+    let head = first(bytes, MAX_PROLOG_BYTES);
+    markup(head, head.len() < bytes.len()).kind
+}
+
+/// Whether [`sniff_last`] may say of a file what [`sniff_first`] does not, where
+/// `head` is its first [`SNIFF_WINDOW`] bytes and it `goes_on` after them: what a
+/// streamed open asks before it hands the file to the parser, since a file the
+/// parser refuses is one it has to have whole.
+pub(crate) fn may_be_told_last(head: &[u8], goes_on: bool) -> bool {
+    !has_pdf_header(head) && (is_bmp(head) || (goes_on && markup(head, goes_on).is_cut))
+}
+
+/// The first `len` of the bytes, or all of them.
+fn first(bytes: &[u8], len: usize) -> &[u8] {
+    bytes.get(..len).unwrap_or(bytes)
+}
+
+/// Whether a PDF header stands where the COS parser looks for one.
+fn has_pdf_header(bytes: &[u8]) -> bool {
+    let window = first(bytes, PDF_HEADER_WINDOW);
+    window.windows(5).any(|w| w == b"%PDF-")
+}
+
+/// What the beginning of a file says of it as markup.
+struct Markup {
+    /// The document it is.
+    kind: Option<Standalone>,
+    /// Whether the walk met the end of the bytes before a root element, so that
+    /// more of the file may say what these do not.
+    is_cut: bool,
+}
+
+/// The markup document the bytes begin, by the root element or the document type
+/// declaration they show, where the file `goes_on` after them or does not.
+fn markup(head: &[u8], goes_on: bool) -> Markup {
     let narrowed = narrowed(head);
-    let (doctype, root) = prolog(&narrowed);
+    let Prolog {
+        doctype,
+        root,
+        is_cut,
+    } = prolog(&narrowed);
+    // A name the bytes end in is whole only where the file ends there too: `<b`
+    // is how `<books>` begins.
+    let root = root.filter(|_| !(is_cut && goes_on));
     let root = root.map(|name| match name.iter().rposition(|&b| b == b':') {
         Some(colon) => name.get(colon + 1..).unwrap_or_default(),
         None => name,
     });
-    match root {
+    let kind = match root {
         Some(b"svg") => Some(Standalone::Svg),
         // HTML lets a document leave out its `<html>`, its `<head>` and its
         // `<body>`, and tag soup often begins with whatever it begins with. The
@@ -224,7 +319,8 @@ pub fn sniff(bytes: &[u8]) -> Option<Standalone> {
             Some(Standalone::Html)
         }
         _ => None,
-    }
+    };
+    Markup { kind, is_cut }
 }
 
 /// The window as the bytes [`prolog`] walks: UTF-8 as it is, and UTF-16 one
@@ -268,21 +364,32 @@ fn narrowed(head: &[u8]) -> Cow<'_, [u8]> {
     )
 }
 
+/// What a walk of the prolog found.
+#[derive(Default)]
+struct Prolog<'a> {
+    /// The document type declaration's name.
+    doctype: Option<&'a [u8]>,
+    /// The root element's qualified name.
+    root: Option<&'a [u8]>,
+    /// Whether the bytes ended before the walk did.
+    is_cut: bool,
+}
+
 /// The document type declaration's name and the root element's qualified
-/// name, as far as the window shows them.
+/// name, as far as the bytes show them.
 ///
 /// XML 1.0 §2.8's prolog: an optional declaration, then any number of
 /// comments, processing instructions and white space, with at most one
 /// document type declaration among them. Nothing is validated — a construct
-/// that does not end inside the window ends the walk — and nothing is decoded
+/// that does not end inside the bytes ends the walk — and nothing is decoded
 /// here: [`narrowed`] has already made UTF-16 the bytes this reads.
-fn prolog(head: &[u8]) -> (Option<&[u8]>, Option<&[u8]>) {
+fn prolog(head: &[u8]) -> Prolog<'_> {
+    let mut found = Prolog::default();
     let mut at = if head.starts_with(&[0xEF, 0xBB, 0xBF]) {
         3
     } else {
         0
     };
-    let mut doctype = None;
     loop {
         while head
             .get(at)
@@ -291,16 +398,10 @@ fn prolog(head: &[u8]) -> (Option<&[u8]>, Option<&[u8]>) {
             at += 1;
         }
         let rest = head.get(at..).unwrap_or_default();
-        if rest.starts_with(b"<?") {
-            let Some(end) = find(rest, b"?>") else {
-                return (doctype, None);
-            };
-            at += end + 2;
+        let past = if rest.starts_with(b"<?") {
+            find(rest, b"?>").map(|end| end + 2)
         } else if rest.starts_with(b"<!--") {
-            let Some(end) = find(rest.get(4..).unwrap_or_default(), b"-->") else {
-                return (doctype, None);
-            };
-            at += 4 + end + 3;
+            find(rest.get(4..).unwrap_or_default(), b"-->").map(|end| 4 + end + 3)
         } else if rest
             .get(..9)
             .is_some_and(|open| open.eq_ignore_ascii_case(b"<!DOCTYPE"))
@@ -310,16 +411,25 @@ fn prolog(head: &[u8]) -> (Option<&[u8]>, Option<&[u8]>) {
                 .skip(9)
                 .position(|b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
                 .map_or(rest.len(), |p| p + 9);
-            doctype = Some(name(rest.get(name_at..).unwrap_or_default()));
-            let Some(end) = doctype_end(rest) else {
-                return (doctype, None);
-            };
-            at += end + 1;
-        } else if rest.first() == Some(&b'<') {
-            let root = name(rest.get(1..).unwrap_or_default());
-            return (doctype, (!root.is_empty()).then_some(root));
+            found.doctype = Some(name(rest.get(name_at..).unwrap_or_default()));
+            doctype_end(rest).map(|end| end + 1)
         } else {
-            return (doctype, None);
+            if let Some(tag) = rest.strip_prefix(b"<") {
+                let root = name(tag);
+                found.root = (!root.is_empty()).then_some(root);
+                // Or the name may go on, and `<!` be a comment or a declaration.
+                found.is_cut = root.len() == tag.len() || (tag.starts_with(b"!") && rest.len() < 9);
+            } else {
+                found.is_cut = rest.is_empty();
+            }
+            return found;
+        };
+        match past {
+            Some(past) => at += past,
+            None => {
+                found.is_cut = true;
+                return found;
+            }
         }
     }
 }
@@ -336,7 +446,7 @@ fn name(bytes: &[u8]) -> &[u8] {
 
 /// Where a document type declaration's closing `>` is, past any internal
 /// subset in `[` `]` and any quoted literal, or `None` when it does not close
-/// inside the window.
+/// inside the bytes.
 fn doctype_end(rest: &[u8]) -> Option<usize> {
     let mut quote: Option<u8> = None;
     let mut subset = false;
@@ -899,14 +1009,96 @@ mod tests {
         assert_eq!(sniff(b"\xFF\xD8\xFF%PDF-1.4"), None, "a JPEG polyglot");
     }
 
+    /// The first thirty bytes of a bitmap of one pixel.
+    const BITMAP: &[u8] =
+        b"BM\x3A\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0\x01\0\0\0\x01\0\0\0\x01\0\x18\0";
+
     #[test]
-    fn an_image_is_told_by_its_magic_and_a_bmp_is_not_sniffed() {
+    fn an_image_is_told_by_its_magic_and_a_bmp_by_its_header_too() {
         assert_eq!(
             sniff(b"\x89PNG\r\n\x1A\n...."),
             Some(Standalone::Image(ImageFormat::Png))
         );
         assert_eq!(sniff(b"GIF89a"), Some(Standalone::Image(ImageFormat::Gif)));
         assert_eq!(sniff(b"BMW reports a record year, and so on"), None);
+        assert_eq!(sniff(BITMAP), Some(Standalone::Image(ImageFormat::Bmp)));
+        assert_eq!(sniff_first(BITMAP), None, "the parser is asked before it");
+        let polyglot = [BITMAP, b"%PDF-1.7"].concat();
+        assert_eq!(sniff(&polyglot), None, "a PDF header wins");
+    }
+
+    /// A root behind `prolog` and `spaces` bytes of white space.
+    fn behind(prolog: &str, spaces: usize, root: &str) -> Vec<u8> {
+        [prolog.as_bytes(), &vec![b' '; spaces], root.as_bytes()].concat()
+    }
+
+    /// **A prolog that runs past the window says so, and one that ends in it says
+    /// what follows**, which is what decides whether a file is asked again once
+    /// the parser has refused it.
+    #[test]
+    fn a_prolog_past_the_window_is_told_last() {
+        for prolog in [
+            "",
+            "<?xml version=\"1.0\"?><!-- a licence -->",
+            "<!DOCTYPE svg [<!ENTITY ns \"http://www.w3.org/2000/svg\">]>",
+        ] {
+            let bytes = behind(prolog, SNIFF_WINDOW, "<svg/>");
+            assert_eq!(sniff_first(&bytes), None, "{prolog}");
+            assert_eq!(sniff_last(&bytes), Some(Standalone::Svg), "{prolog}");
+            assert!(may_be_told_last(first(&bytes, SNIFF_WINDOW), true));
+        }
+        // Each construct cut at each of its bytes by the window's end.
+        for (construct, root) in [
+            ("<?xml version=\"1.0\"?>", "<svg/>"),
+            ("<!-- <html> > -- -->", "<svg/>"),
+            (
+                "<!DOCTYPE svg SYSTEM \"a>b\" [<!ENTITY c \"]>\">]>",
+                "<svg/>",
+            ),
+            ("<!-- the root is cut -->", "<svg:svg xmlns:svg=\"s\"/>"),
+        ] {
+            let whole = [construct, root].concat();
+            for cut in 1..whole.len() {
+                let bytes = behind("", SNIFF_WINDOW - cut, &whole);
+                let head = first(&bytes, SNIFF_WINDOW);
+                let told = sniff_first(&bytes);
+                assert_eq!(told.or_else(|| sniff_last(&bytes)), Some(Standalone::Svg));
+                assert!(
+                    told.is_some() || may_be_told_last(head, true),
+                    "{whole} cut at {cut} is not asked about again"
+                );
+            }
+        }
+        // What has said all it will is not asked about again.
+        for done in [
+            "text",
+            "<pre>",
+            "<FixedPage>",
+            "<!-- a --> text",
+            "<!DOCTYPE a> b",
+        ] {
+            let bytes = behind(done, SNIFF_WINDOW, "<svg/>");
+            assert!(
+                !may_be_told_last(first(&bytes, SNIFF_WINDOW), true),
+                "{done}"
+            );
+            assert_eq!(sniff(&bytes), None, "{done}");
+        }
+        assert!(
+            !may_be_told_last(b"<!-- never closes", false),
+            "all of a file"
+        );
+        assert!(may_be_told_last(BITMAP, false), "a bitmap, however short");
+    }
+
+    /// `<b` is one of HTML's roots, and the beginning of `<books>`.
+    #[test]
+    fn a_name_the_window_cuts_is_no_name_yet() {
+        let cut = |root: &str, at: usize| behind("", SNIFF_WINDOW - 1 - at, root);
+        assert_eq!(sniff(&cut("<books/>", 1)), None);
+        assert_eq!(sniff(&cut("<body>", 1)), Some(Standalone::Html));
+        assert_eq!(sniff_first(&cut("<body>", 5)), Some(Standalone::Html));
+        assert_eq!(sniff_first(b"<b"), Some(Standalone::Html), "where it ends");
     }
 
     #[test]

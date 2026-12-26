@@ -10,7 +10,10 @@
 //! `<svg>` root on `1` and an XHTML `<html><body>` on `2`, because a mutator
 //! that has to rediscover a root element before every iteration spends its
 //! time on the sniff and never reaches the cascade or the scene. `3` hands the
-//! body to the two URL readers alone.
+//! body to the two URL readers alone. Its third bit puts a comment longer than
+//! the sniff's first window in front of whichever of the first three it is, which
+//! is how the walk past that window, and the asking of the PDF parser before it,
+//! are reached.
 //!
 //! # What this target checks
 //!
@@ -22,6 +25,8 @@
 //!   `MAX_SYNTHESISED_PDF`, which these inputs cannot reach: an unreadable
 //!   SVG, tag soup and an undecodable picture are each a page saying so. An
 //!   `Err` here is a refusal the module comment says does not exist.
+//! - **What opens as a PDF is one**: a document that no report says was
+//!   converted is one the COS parser reads in the same bytes.
 //! - **A PDF header where the COS parser looks for one wins** (its first
 //!   `MAX_HEADER_SCAN` bytes): the sniff answers `None`, so a polyglot and a
 //!   PDF behind junk stay PDFs.
@@ -43,7 +48,7 @@
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 
-use tinker_pdf::standalone::{base64_decode, data_url, sniff};
+use tinker_pdf::standalone::{base64_decode, data_url, sniff, SNIFF_WINDOW};
 use tinker_pdf::{Document, RenderOptions, Standalone};
 
 fuzz_target!(|data: &[u8]| {
@@ -83,6 +88,12 @@ fuzz_target!(|data: &[u8]| {
         }
     };
 
+    let input = if knob & 4 != 0 {
+        [b"<!--".as_slice(), &[b' '; SNIFF_WINDOW], b"-->", &input].concat()
+    } else {
+        input
+    };
+
     let head = input
         .get(..input.len().min(tinker_pdf_cos::limits::MAX_HEADER_SCAN))
         .unwrap_or_default();
@@ -100,6 +111,13 @@ fuzz_target!(|data: &[u8]| {
         Ok(doc) => doc,
         Err(error) => panic!("a sniffed document was refused: {error:?}"),
     };
+    if doc.archive().is_none() {
+        // What is in it is `cos_document`'s and `render_page`'s to read.
+        drop(doc);
+        let parsed = tinker_pdf_cos::CosDocument::open(input);
+        assert!(parsed.is_ok(), "no report, and the parser reads no PDF in it");
+        return;
+    }
     let again = Document::open(input).expect("the same bytes refused on a second run");
     assert_eq!(doc.page_count(), again.page_count(), "the page count moved");
     let warnings = doc.archive().map(|report| report.warnings().to_vec());
