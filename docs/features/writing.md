@@ -17,10 +17,18 @@ escapes where a byte demands one (7.3.5), literal strings escaping only
 what they must (7.3.4.2), reals without exponents — which PDF output does
 not allow — and dictionaries in insertion order. A stream's `/Length` is
 computed from the bytes actually written (7.3.8.2), never trusted from the
-dictionary. A rewrite opens with the declared version header
-(`WriteOptions::version`, default 1.7) and the four-byte binary marker of
-7.5.2, and nesting past the depth limit degrades to `null` rather than
-overflowing the stack.
+dictionary. A rewrite opens with the header of the version it is of and the
+four-byte binary marker of 7.5.2, and nesting past the depth limit degrades to
+`null` rather than overflowing the stack.
+
+**The version** a rewrite declares is `WriteOptions::version`, 1.7 by default,
+for a document that says it is of none that is later. One that does, by its header
+(7.5.2) or by its catalog's `/Version` (7.7.2), is declared as of that one: what
+the version brought is in the file still, and its text strings are encoded for it.
+The catalog says no earlier one then either, where it says one; in any other file
+what it says is as it came
+(`a_rewrite_declares_no_earlier_version_than_the_document`). A coding that extends a
+version raises both to it, below, and an update changes neither.
 
 **Numbers.** A real is written to six decimals, or to fifteen significant
 digits where those are more: the digits a double keeps of every decimal, so a
@@ -221,8 +229,8 @@ version an extension extends no later than the document's, so the header, and
 a catalog's `/Version`, are raised to 2.0 where they state an earlier one. The
 catalog is written after the streams, when it is known whether one was coded,
 and never inside the object-stream container, which is coded itself. A rewrite
-that finds nothing worth coding declares nothing and keeps the version it was
-asked for. What Brotli saves over Flate on the documents this repository
+that finds nothing worth coding declares nothing and is of the version it is of
+without. What Brotli saves over Flate on the documents this repository
 commits, at each level, is `crates/tinker-pdf/tests/brotli_savings.tsv`,
 beside the test that writes it.
 

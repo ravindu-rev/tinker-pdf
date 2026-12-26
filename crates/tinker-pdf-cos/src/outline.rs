@@ -452,17 +452,21 @@ pub fn version_string(doc: &CosDocument) -> String {
 #[doc(hidden)]
 #[must_use]
 pub fn text_version<R: Resolve + ?Sized>(view: &R) -> (u8, u8) {
+    stated_version(view).unwrap_or((1, 7))
+}
+
+/// The version of PDF that the document `view` reads says it is of: its header's (7.5.2), or
+/// its catalog's `/Version` (7.7.2) where that is later. `None` where neither says one that can
+/// be read.
+pub(crate) fn stated_version<R: Resolve + ?Sized>(view: &R) -> Option<(u8, u8)> {
     let header = view.document().header_version();
     let header = header.as_deref().and_then(version_number);
     let catalog = catalog_version(view);
     let catalog = catalog.as_deref().and_then(version_number);
-    let stated = match (header, catalog) {
-        (Some(h), Some(c)) => h.max(c),
-        (Some(v), None) | (None, Some(v)) => v,
-        (None, None) => return (1, 7),
-    };
+    // The later of the two, for one that is not there is earlier than any.
+    let (major, minor) = header.max(catalog)?;
     let narrow = |part: u32| u8::try_from(part).unwrap_or(u8::MAX);
-    (narrow(stated.0), narrow(stated.1))
+    Some((narrow(major), narrow(minor)))
 }
 
 /// The catalog's `/Version` (7.7.2), as the name was written.

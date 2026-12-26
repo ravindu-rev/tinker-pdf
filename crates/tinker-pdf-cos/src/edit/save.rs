@@ -715,6 +715,11 @@ impl DocumentEditor {
                         }
                     }
                 }
+                let version = self.version_of_a_rewrite(&mut all, &mut trailer, options.version);
+                let options = &WriteOptions {
+                    version,
+                    ..options.clone()
+                };
                 write::rewrite_sealed(
                     &all,
                     &trailer,
@@ -852,6 +857,35 @@ impl DocumentEditor {
                 set.state(num, stated);
             }
         }
+    }
+
+    /// The version of PDF that a rewrite of `set` under `trailer` declares, which was asked for
+    /// `asked`: that one, and the one the document says it is of where that is later (7.5.2,
+    /// 7.7.2). What the later version brought is in the file still, and its text strings are
+    /// encoded for it. The catalog's own `/Version` is no earlier then, where it has one.
+    fn version_of_a_rewrite(
+        &self,
+        set: &mut ObjectSet,
+        trailer: &mut Dict,
+        asked: (u8, u8),
+    ) -> (u8, u8) {
+        let stated = crate::outline::stated_version(self);
+        let Some(version) = stated.filter(|stated| *stated > asked) else {
+            return asked;
+        };
+        let names = self.doc.names_table();
+        let catalog = write::catalog(set, trailer);
+        let raised =
+            catalog.and_then(|catalog| write::coding::raised_to(catalog, version, set, names));
+        if let Some(catalog) = raised.map(Object::Dict) {
+            match trailer.get_ref(Name::ROOT) {
+                Some(root) => set.insert(root.num, catalog),
+                None => {
+                    trailer.insert(Name::ROOT, catalog);
+                }
+            }
+        }
+        version
     }
 
     /// Has `set`, what a rewrite of this document writes, say which object stream each of

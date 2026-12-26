@@ -599,6 +599,27 @@ mod tests {
         }
     }
 
+    /// **A document of a later version stays of it**, whichever command writes it: PDF 2.0's is
+    /// not said to be 1.7's, which every command asks for.
+    #[test]
+    fn a_document_of_a_later_version_stays_of_it() {
+        let dir = scratch("later-version");
+        let out = format!("{dir}/out.pdf");
+        for (version, says) in [((2, 0), "%PDF-2.0\n"), ((1, 5), "%PDF-1.7\n")] {
+            let mut builder = DocumentBuilder::with_version(version.0, version.1);
+            builder.add_page(100.0, 100.0, |page| page.fill_rect(1.0, 1.0, 9.0, 9.0, 0.5));
+            let built = builder.finish();
+            authored("a document of its version", &built);
+            let source = write(&dir, "in.pdf", &built);
+            for command in [linearize, clean] {
+                command(&parse(&[&source, "--out", &out])).expect("it is written");
+                held("a later version", (&source, None), &out, None);
+                let bytes = std::fs::read(&out).expect("the output");
+                assert!(bytes.starts_with(says.as_bytes()), "{version:?}");
+            }
+        }
+    }
+
     /// **A flag that would say nothing is refused**: how to compress where nothing is,
     /// which streams where none is written another way, and a value a flag does not have.
     #[test]

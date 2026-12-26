@@ -176,11 +176,14 @@ pub struct WriteOptions {
     /// objects in the same blob as everything else, which is the opposite of
     /// the point.
     pub linearize: bool,
-    /// The PDF version to declare in the header, on a rewrite.
+    /// The PDF version to declare in the header, on a rewrite, where the document
+    /// says that it is of none that is later.
     ///
-    /// Raised to 2.0 by a rewrite whose document holds a `/BrotliDecode`
-    /// stream, coded by it ([`StreamCoding::Brotli`]) or carried through it:
-    /// the filter extends that version.
+    /// A document of a later one, by its header (7.5.2) or by its catalog's
+    /// `/Version` (7.7.2), is written as of that one: what the version brought is
+    /// in the file still. Raised to 2.0 by a rewrite whose document holds a
+    /// `/BrotliDecode` stream, coded by it ([`StreamCoding::Brotli`]) or carried
+    /// through it: the filter extends that version.
     pub version: (u8, u8),
     /// Pack eligible objects into object streams (7.5.7).
     ///

@@ -415,24 +415,38 @@ pub(crate) fn declared(catalog: &Dict, objects: &ObjectSet, names: &NameTable) -
     };
     extensions.insert(prefix, entry);
     out.insert(extensions_key, Object::Dict(extensions));
-
-    let version_key = names.intern(b"Version");
-    if let Some(Object::Name(stated)) = resolved(catalog.get(version_key), objects) {
-        let earlier = names
-            .bytes(*stated)
-            .and_then(|bytes| crate::outline::version_number(std::str::from_utf8(&bytes).ok()?))
-            .is_some_and(|stated| stated < (u32::from(BASE.0), u32::from(BASE.1)));
-        if earlier {
-            out.insert(version_key, base(names));
-        }
+    match raised_to(&out, BASE, objects, names) {
+        Some(raised) => raised,
+        None => out,
     }
-    out
+}
+
+/// `catalog` with its `/Version` that of a document of `version`, where it says an earlier one
+/// (7.7.2); `None` where it does not, and where it says none.
+pub(crate) fn raised_to(
+    catalog: &Dict,
+    version: (u8, u8),
+    objects: &ObjectSet,
+    names: &NameTable,
+) -> Option<Dict> {
+    let key = names.intern(b"Version");
+    let Some(Object::Name(stated)) = resolved(catalog.get(key), objects) else {
+        return None;
+    };
+    let stated = names.bytes(*stated)?;
+    let stated = crate::outline::version_number(std::str::from_utf8(&stated).ok()?)?;
+    if stated >= (u32::from(version.0), u32::from(version.1)) {
+        return None;
+    }
+    let mut out = catalog.clone();
+    out.insert(key, named(version, names));
+    Some(out)
 }
 
 /// The extension's own dictionary (7.12.2).
 fn declaration(names: &NameTable) -> Dict {
     let mut dict = Dict::new();
-    dict.insert(names.intern(b"BaseVersion"), base(names));
+    dict.insert(names.intern(b"BaseVersion"), named(BASE, names));
     dict.insert(names.intern(b"ExtensionLevel"), Object::Int(LEVEL));
     dict.insert(
         names.intern(b"ExtensionRevision"),
@@ -452,9 +466,8 @@ fn states(dict: &Dict, declaration: &Dict) -> bool {
         })
 }
 
-/// [`BASE`] as the name a dictionary states it with.
-fn base(names: &NameTable) -> Object {
-    let (major, minor) = BASE;
+/// `version` as the name a dictionary states it with.
+fn named((major, minor): (u8, u8), names: &NameTable) -> Object {
     Object::Name(names.intern(format!("{major}.{minor}").as_bytes()))
 }
 
