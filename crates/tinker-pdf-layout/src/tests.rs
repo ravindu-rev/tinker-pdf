@@ -2976,6 +2976,32 @@ fn a_float_continuing_onto_a_page_starts_at_the_top_of_it() {
     conserved(&tree, &laid);
 }
 
+/// **Where the column ended sooner than the float it does so too.** A break ends the first
+/// page after one line and the float beside it has five there, so that page is further up
+/// the column than what is left of the float. An absolutely positioned box is broken alike.
+#[test]
+fn a_float_goes_on_at_the_top_of_a_page_that_a_break_begins() {
+    let lines = vec![text("a b c d e f g")];
+    let mut positioned = inset_by(Position::Absolute, [None; 4]);
+    positioned.width = basis(10.0);
+    for style in [floated(Float::Left, 10.0), positioned] {
+        let mut next = para("N");
+        next.style.page_break_before = PageBreak::Always;
+        let node = BoxNode::element(style, lines.clone());
+        let tree = BoxNode::element(block(), vec![node, para("M"), next]);
+        let laid = run(&tree, 100.0, 60.0);
+        conserved(&tree, &laid);
+        let tops = |page: usize| -> Vec<(&str, f64)> {
+            let runs = laid.pages[page].runs.iter();
+            runs.map(|run| (run.text.as_str(), run.y - BASELINE))
+                .collect()
+        };
+        assert_eq!(laid.pages.len(), 2);
+        assert_eq!(tops(0)[4..], [("e", 48.0), ("M", 0.0)]);
+        assert_eq!(tops(1), [("f", 0.0), ("g", 12.0), ("N", 0.0)]);
+    }
+}
+
 /// §10.3.5: a float with no stated width is shrunk to fit its content.
 ///
 /// `min(max(preferred minimum, available), preferred)`, and all three are

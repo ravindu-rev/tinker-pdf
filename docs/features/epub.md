@@ -100,7 +100,8 @@ of the flow, whose margins and those in it do not collapse (§8.3.1) and which
 is as high as the floats in it reach (§10.6.7); all
 nine float rules of §9.5, each its own step and fixture, and a table, a picture
 that is a block, a flex container or a column set under the floats it would
-overlap; the §17 table model
+overlap, what a page has no room for of a float or of a box out of the flow at the
+top of the next one; the §17 table model
 with one header group and one footer group, the first of each — another is a row
 group where it is written (§17.2) — §17.2.1's anonymous-box generation — cells
 written straight into a table

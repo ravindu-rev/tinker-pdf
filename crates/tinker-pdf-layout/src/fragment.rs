@@ -1292,10 +1292,12 @@ fn beside(
         }
         // A float continuing onto this page, or held back from the one before,
         // starts at the top of it, and everything after it keeps the spacing the
-        // column gave it. One that is above the top of the first page is there by
-        // its own offset or its own margin, and stays there.
+        // column gave it. The page may begin further up the column than what goes
+        // on here, where the one before ended sooner than the float did. One that
+        // is above the top of the first page is there by its own offset or its own
+        // margin, and stays there.
         let shift = match start > 0 || cursor.held {
-            true => -(float.items[start].y - top).min(0.0),
+            true => top - float.items[start].y,
             false => 0.0,
         };
         let offset = shift - top;
