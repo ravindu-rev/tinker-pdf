@@ -151,7 +151,6 @@ it.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FI-03.1 | build | Plain text opened as a document: encoding detected from byte-order marks, UTF-8 validity and a single-byte fallback; set monospaced, one page per form feed, box-drawing characters drawn. | `crates/tinker-pdf/src/plain_text.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/plain_text_documents.rs` (new), `docs/features/opening.md` | `plain_text_documents.rs` (new): fixtures in each detectable encoding open to their text, monospaced, one page per form feed, in both builds. | — |
 | FI-03.2 | build | Plain text sniffed and opened by `Document::open`, and a fingerprint of one page. | `crates/tinker-pdf/src/standalone.rs`, `crates/tinker-pdf/tests/determinism.rs` | `Document::open` opens a `.txt` fixture; the fingerprint holds on every K-07 target. | FI-03.1, K-07 |
 
 ## FI-05 — Netpbm (PBM, PGM, PPM, PAM, PFM, and PKM, the 1-bit CMYK variant) and PSD composite images

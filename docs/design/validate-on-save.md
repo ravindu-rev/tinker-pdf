@@ -421,7 +421,7 @@ entry point:
 | the cos crate's lower entry points | `incremental_update(` or `linearize::linearize` |
 | the C ABI | `tpdf_builder_finish` or `tpdf_editor_save` |
 | the CLI | a writing command of `tools/tpdf/src/writing.rs` — `create`, `merge`, `convert`, `split`, `collate`, `rotate`, `encrypt`, `decrypt`, `attach`, `stamp`, `overlay`, `impose`, `sanitise`, `clean`, `repair`, `outline_text`, `recolour`, `trim`, `optimise`, `header_footer`, `bates`, `watermark` — called through `writing::`, or as a free call, not a method of the same name, from the test module of a file that defines them |
-| a conversion | `open_markdown`, `.archive()`, or a conversion fixture module — `epub_support`, `xps_support`, `cbz_support` — in a unit that names `Document` |
+| a conversion | `open_markdown`, `open_text(`, `.archive()`, or a conversion fixture module — `epub_support`, `xps_support`, `cbz_support` — in a unit that names `Document` |
 
 The entry points are the public functions that hand back a document's bytes:
 `DocumentBuilder::finish`, `finish_reporting` and `finish_archival`
@@ -433,26 +433,27 @@ The entry points are the public functions that hand back a document's bytes:
 (`crates/tinker-pdf-cos/src/write/update.rs`,
 `crates/tinker-pdf-cos/src/linearize.rs`); `tpdf_editor_save` and
 `tpdf_builder_finish` (`crates/tinker-pdf-ffi/src/lib.rs`); and the CLI's
-commands, which all write through `write_saved`
-(`tools/tpdf/src/writing.rs`). The pairings keep a name that is not a writer
-from counting: `corrupt.rs`'s hand-built `b.finish("/Root 1 0 R")`
+commands, which all write through `write_saved` (`tools/tpdf/src/writing.rs`).
+The pairings keep a name that is not a writer from counting: `corrupt.rs`'s
+hand-built `b.finish("/Root 1 0 R")`
 (`crates/tinker-pdf-cos/tests/corrupt.rs`) and a digest's `.finish()` sit in
 units that name no `DocumentBuilder`. A conversion writes inside
 `Document::open`, a name every reading test shares, so a conversion is
-recognised by what only a conversion test names: Markdown's own entry point
-(`Document::open_markdown`, `lib.rs`), the synthesised document's report,
-and the modules that build EPUB, XPS and comic containers. `.archive()` is
-also the name of the XPS and EPUB package readers' accessor for their ZIP
-(`crates/tinker-pdf/src/xps/opc.rs`, `crates/tinker-pdf/src/epub/ocf.rs`),
-which only a conversion's own tests reach. A fixture module counts beside
-the `Document` a conversion opens its container as: a unit that takes one
-for its parts — a stylesheet a book holds, a layout of markup — and names no
-`Document` converts nothing. A fixture module that converts on its tests'
-behalf and reads the report holds what it converts itself, as
-`epub_support`'s `todays_answer` does, through the facade reading it takes
-by `#[path]`, and so does a support module that builds documents for its
-tests, as `render_support` does. `DocumentBuilder::from_html` hands back a
-builder and is counted by the builder row.
+recognised by what only a conversion test names: the entry points of Markdown
+and of plain text (`Document::open_markdown` and `Document::open_text`,
+`lib.rs`), the synthesised document's report, and the modules that build EPUB,
+XPS and comic containers. `.archive()` is also the name of the XPS and EPUB
+package readers' accessor for their ZIP (`crates/tinker-pdf/src/xps/opc.rs`,
+`crates/tinker-pdf/src/epub/ocf.rs`), which only a conversion's own tests
+reach. A fixture module counts beside the `Document` a conversion opens its
+container as: a unit that takes one for its parts — a stylesheet a book holds,
+a layout of markup — and names no `Document` converts nothing. A fixture
+module that converts on its tests' behalf and reads the report holds what it
+converts itself, as `epub_support`'s `todays_answer` does, through the facade
+reading it takes by `#[path]`, and so does a support module that builds
+documents for its tests, as `render_support` does.
+`DocumentBuilder::from_html` hands back a builder and is counted by the
+builder row.
 
 **What counts as calling the helper.** The unit names `written_support` —
 in a `mod`, a `use` or a `#[path]` — and calls a door, through it or

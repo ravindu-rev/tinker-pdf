@@ -216,6 +216,34 @@ well-formed XML would stop the reader and lose the rest of the document. **A
 tag, read by the HTML parser and laid out as the same element in a book is
 ([design/mathml.md](../design/mathml.md), *Markdown*).
 
+**Plain text opens by name too.** `Document::open_text(bytes, &OpenOptions)` sets a
+file of letters as a line printer does, by a tree of blocks that the path of a loose
+XHTML file lays out (`tinker_pdf::plain_text`). **Its encoding is what it says, or what
+its bytes are**: that of its byte-order mark, UTF-8, UTF-16 or UTF-32; UTF-8 where the
+bytes are that, or where more of their longer sequences are whole than broken, each
+broken one U+FFFD (`TranslationDefect::MalformedText`); and else windows-1252, which
+has a character for every byte and is a guess (`EncodingGuessed`). **A line is a line
+and a form feed ends its page.** A line ends with a line feed, a carriage return or
+both, with a vertical tab, U+0085, U+2028 or U+2029, and the last one with the file; a
+file of nothing but form feeds is as many blank pages, and blank lines at the foot of a
+page take no room, so that a file padded to its printer's paper has no blank page after
+each. A tab goes on to the next eighth column. What follows a backspace is struck over
+what is there, which is how a printer underlines and emboldens, and the letter stays
+once. A NUL, every other control character, a terminal's control sequence and a code
+point that is no character are left out and counted (`ControlDropped`).
+
+**Each character stands in a cell**, three fifths of an em wide and 1.2 em high: Courier,
+and one that Courier lacks in the first face that has it, as wide as it is there. What
+boxes and blocks are drawn with, U+2500 to U+259F, is drawn by a face made to the cell
+([fonts](fonts.md), "A face of the box characters"), so that a frame is one line from
+corner to corner in a build that carries faces and in one that carries none. The text is
+of the size asked for, or as much smaller, to half of it, as has more of its lines keep
+to one line and more of its pages to one page, where it was written to those of a
+printer: up to eighty columns, up to 66 lines. **A line longer than the page goes on
+below it**, broken at a space, and inside a word that is longer than a line; nothing is
+cut, and nothing stands past the margin (`a_long_line_goes_on_below`). `open` itself
+answers `NotAPdf` for a text. The host is asked for nothing.
+
 **A format of the host's opens too.** `OpenOptions::handlers` (`with_handler`) is a
 list of `DocumentHandler`s, each the reader of a format that this engine has none for:
 it is asked whether a file may be its own by the first 4 096 bytes, and then, with all
@@ -644,7 +672,8 @@ out of their definitions). What a translation had to do is
 `ArchiveWarning::Translation { item, defect: TranslationDefect, count }`.
 `tinker_pdf::fb2` exposes `to_xhtml` (the translation, without its
 pictures), `STYLESHEET` and `FB2_NAMESPACE`; `Standalone::Fb2` is the sniff's
-answer.
+answer. `Document::open_text(bytes, &OpenOptions)` is plain text's door, and
+`MAX_TEXT_CHARACTERS` how many characters of one are set.
 
 `tinker_pdf::DocumentHandler` is the trait a host implements for a format of its own,
 `document(&[u8]) -> Option<Vec<u8>>`, a PDF, and, where it can tell its files by how
@@ -729,6 +758,8 @@ exceed it routinely — declared in one place,
 | Raw HTML in Markdown, but for a `<math>` element | `ArchiveWarning::Translation { defect: TranslationDefect::RawHtmlAsText, .. }` | set as the text it is: CommonMark passes it through, and a tag that is not well-formed XML would stop the XML reader and lose the rest of the document. Every character still reaches the page. A `<math>` with no end tag before the next blank line, or one HTML ends early, is among it | `crates/tinker-pdf/src/markdown.rs` |
 | A named character reference outside XHTML 1.0's 253, in Markdown | the reference stays literal | CommonMark resolves HTML's 2 231 names; this repository vendors XHTML 1.0's sets (W3C) and not HTML's list, so `&HilbertSpace;` is text. CommonMark's example 25 is the example this costs | [THIRDPARTY.md](../../THIRDPARTY.md) |
 | Markdown containers past 100 deep, inlines nested past the 202 elements that bounds a document to, references past their copy budget | `TranslationDefect::{NestingTooDeep, ReferenceBudgetSpent}` | read as the text they then are — a too-deep emphasis or link keeps its text and loses its element, and a formula is set as its source, so the XML reader's depth cap is never what stops a document and nothing after a deep nest is lost; the two caps are `bounds_ledger.rs` rows. A reference is the one construct whose output is not bounded by its input, so its copies are held to 100 KiB or the document's own length, cmark's rule | `crates/tinker-pdf/src/markdown.rs` |
+| A plain text of more than 16 000 000 characters, a tab as many as it is wide, or of more than 65 536 pages | `OpenError::UnsupportedArchive(ArchiveRefusal::TooLarge)` | every page of it would be laid out, and a file is as long as what wrote it was left running; refused, never cut | `crates/tinker-pdf/src/plain_text.rs` |
+| A plain text in an encoding that nothing in it tells: an 8-bit one other than windows-1252, or a multi-byte one | `TranslationDefect::EncodingGuessed`, with how many bytes are guessed at | read as windows-1252; which encoding a text's bytes are most like is a guess about its language, which `open_text` does not make | `crates/tinker-pdf/src/plain_text.rs` |
 | An FB2 in a multi-byte legacy encoding — GBK, gb18030, Big5, EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR | one empty page and `ArchiveWarning::Markup(Truncated)` | `tinker-pdf-xml` decodes UTF-8, UTF-16 and the Encoding Standard's single-byte encodings and refuses the rest by name, and a book set in the wrong letters would be worse than one not set. What is left of the FB2 row is to read one by the decoder that `tinker_pdf_xml::encoding` has for its encoding, and to write the two that are not there, EUC-JP's and ISO-2022-JP's | [ROADMAP](../ROADMAP.md) |
 | A byte an FB2's declared single-byte encoding leaves unmapped | `ArchiveWarning::Translation { defect: TranslationDefect::UnmappedByte, count }` | U+FFFD, the Encoding Standard's own *replacement* error mode; windows-1253's 0xAA is one | `crates/tinker-pdf/src/fb2.rs` |
 | An FB2 element the schema does not define; a `<binary>` that is not base64 | `TranslationDefect::{UnknownElement, BinaryUnreadable}`, and `ImageNotDrawn` for the picture | the unknown element's text is kept and its structure is not; the picture has nothing to draw | `crates/tinker-pdf/src/fb2.rs` |
@@ -918,6 +949,15 @@ The tests that cover opening ([verification](../verification.md)):
   streamed open. The names themselves are unit tests in
   `src/host_resources/tests.rs`, held to RFC 3986 5.4's own examples, with each
   bound at a lowered number.
+- **`crates/tinker-pdf/tests/plain_text_documents.rs`** — texts the test writes in each
+  encoding that can be told, each the same document as its UTF-8 twin: their lines, the
+  pages of their form feeds, and every character in its cell, by its origin on the page;
+  each end of a line, tabs, overstrikes and what is left out, counted; a line longer than
+  the page; texts of every width up to eighty columns kept to their lines on three pages
+  at three sizes; a frame's lines followed pixel by pixel through the characters it is
+  made of, and the pixels of all the box characters, the same in both builds; and the cap.
+  `hostile_input.rs` opens damaged ones, and `fuzz/fuzz_targets/plain_text.rs` is the
+  deep version.
 - **`crates/tinker-pdf/tests/fb2.rs`** — an FB2 written from FictionBook
   2.1's schema: its words on its pages and its description off them, its
   title and author as document information, set by the format's sheet (a

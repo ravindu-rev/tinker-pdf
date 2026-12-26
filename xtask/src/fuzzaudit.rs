@@ -289,6 +289,10 @@ const UNSIGNED: &[(&str, &str)] = &[
         "paragraph_edit",
         "a page's operator text, and past a zero byte what its paragraphs are to say",
     ),
+    (
+        "plain_text",
+        "a text has no header, and the byte-order mark some begin with is the control byte's",
+    ),
     ("pki_cms", "DER: a SEQUENCE tag, which any DER shares"),
     ("pki_der", "DER: a SEQUENCE tag, which any DER shares"),
     (

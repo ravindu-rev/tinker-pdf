@@ -2050,6 +2050,16 @@ requests alone. A composite font of `Adobe-Identity`, or of any other
 collection, is not a CJK request, and the Latin families read it by its name
 and flags as before.
 
+**A face of the box characters is made, not carried.** What U+2500 to U+259F draw holds
+together only where it meets: a line that leaves one character's cell goes on in the
+next one's, along the line of text and down to the one below. So a glyph of theirs is as
+wide as the text's characters are and as high as its lines are apart, which a face drawn
+beforehand cannot be. `tinker_pdf_font::box_drawing::face(Cell { width, ascent, descent
+})` draws all 160 to such a cell, each from the light, heavy and double lines, the arcs,
+the diagonals, the parts of a block and the shades that its name in Unicode says, and
+hands back a TrueType program of nothing else. A plain text asks for it
+([opening](opening.md)), in every build.
+
 ## Shaping, and what it is allowed to claim
 
 `crates/tinker-pdf-shape` is a leaf crate: face bytes and text in, positioned
@@ -3348,6 +3358,11 @@ corpora already vendored here. So every name stays on the list.
   2048, and an OpenType font of outlines alone, each written as a font and read again: its
   characters, one past the first plane among them, its units, its advances and its reach;
   and an sfnt that keeps every table but its `cmap` and its signature.
+- `crates/tinker-pdf-font/src/box_drawing.rs` — the face of the box characters read back
+  as the program it is, for a cell of any size: every one of them a glyph as wide as its
+  cell and no other character one, each held at sampled points to what its name says, and
+  twelve drawings of them held to go on from cell to cell, all along the edges that two
+  of their characters share.
 - `crates/tinker-pdf-font/tests/complexity.rs` — the parsers held to
   [resource exhaustion](../design/resource-exhaustion.md)'s size-scaling law
   through their counted siblings, in both feature builds: the work of a font

@@ -1,5 +1,13 @@
 //! Gap 29's seven bounds, gap 30's and gap 31's, swept in one place.
 //!
+//! *Amended, a plain text as a document (FI-03.1).* **One more row,
+//! `MAX_TEXT_CHARACTERS`, how much of one is set.** A page costs what is on it, and a
+//! text is as long as whatever wrote it was left running. Past the cap it is refused by
+//! name, never cut. It stands in front of `MAX_LINE_BREAK_WORK`, of which a text is
+//! given as much as it is long; the firing test goes past it with letters, with the ends
+//! of lines and with tabs, each eight characters, and the `fixtures` is the text that is
+//! made longer than that other cap.
+//!
 //! *Amended, a document in a gzip file (FI-04.1).* **Two more rows, one open's.**
 //! `MAX_GUNZIPPED_BYTES` is what it inflates in all, over the members of a file and
 //! over the files a document is wrapped in, since deflate makes a thousand bytes of
@@ -833,7 +841,7 @@ use tinker_pdf::MAX_VECTOR_BLOCKS;
 use tinker_pdf::MAX_VECTOR_BYTES;
 use tinker_pdf::{MAX_ANNOTATION_BYTES, MAX_ASSOCIATED_FILE_BYTES, MAX_OUTPUT_INTENT_BYTES};
 use tinker_pdf::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_DEPTH, MAX_SEARCHED_ATTACHMENTS};
-use tinker_pdf::{MAX_GUNZIPPED_BYTES, MAX_GZIP_NESTING};
+use tinker_pdf::{MAX_GUNZIPPED_BYTES, MAX_GZIP_NESTING, MAX_TEXT_CHARACTERS};
 use tinker_pdf::{
     MAX_PATTERN_BYTES, MAX_PATTERN_NESTING, MAX_PATTERN_REPETITION, MAX_PATTERN_STATES,
 };
@@ -953,6 +961,10 @@ const SNIFFING_TESTS: &str = include_str!("sniffing.rs");
 /// it, the total fired there and the depth by the suite.
 const GUNZIP: &str = include_str!("../src/gunzip.rs");
 const GZIP_DOCUMENTS_TESTS: &str = include_str!("gzip_documents.rs");
+/// A plain text as a document: how long one is set, declared in the module that reads
+/// it, and fired by its suite.
+const PLAIN_TEXT: &str = include_str!("../src/plain_text.rs");
+const PLAIN_TEXT_TESTS: &str = include_str!("plain_text_documents.rs");
 const MARKDOWN: &str = include_str!("../src/markdown.rs");
 const MARKDOWN_TESTS: &str = include_str!("markdown.rs");
 /// The OCR import seam: the word cap, declared beside the import, and fired
@@ -4083,6 +4095,25 @@ fn ledger() -> Vec<Bound> {
                 CRYPTO_DSA_TESTS,
             ),
         },
+        Bound {
+            name: "MAX_TEXT_CHARACTERS",
+            cap: MAX_TEXT_CHARACTERS as u128,
+            published: "16 000 000",
+            // The unit test's text, a sixteenth longer than the work a book is given to
+            // break its lines.
+            fixtures: layout_limits::MAX_LINE_BREAK_WORK as u128 / 16 * 17,
+            // A comic has no text of its own.
+            comic: 0,
+            // Each as the text it comes to: 200 pages of a line printer's 66 lines of 80
+            // columns, and a novel.
+            document: 200 * 66 * 80,
+            book: 900_000,
+            reachable: ARCHIVE_CEILING * 8,
+            reachable_because: "a file of nothing but tabs, each as many characters as it is \
+                                wide, 4 GiB of them on the narrowest target",
+            declared_in: PLAIN_TEXT,
+            fires_in: ("a_text_past_the_cap_is_refused", PLAIN_TEXT_TESTS),
+        },
     ]
 }
 
@@ -4213,8 +4244,9 @@ fn segment_size() -> u128 {
 /// mathematics read off a page adds `MAX_MATH_GLYPHS` and `MAX_MATH_DEPTH`;
 /// and the sniff of a one-file document adds `MAX_PROLOG_BYTES`; and a
 /// document in a gzip file `MAX_GUNZIPPED_BYTES` and `MAX_GZIP_NESTING`; and
-/// and the widest RSA key adds `MAX_RSA_MODULUS_BITS`. All **one hundred and
-/// eleven** are here, and a bound added without a row fails this.
+/// and the widest RSA key adds `MAX_RSA_MODULUS_BITS`; and a plain text
+/// `MAX_TEXT_CHARACTERS`. All **one hundred and twelve** are here, and a bound
+/// added without a row fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
     let names: Vec<&str> = ledger().iter().map(|b| b.name).collect();
@@ -4332,6 +4364,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_GZIP_NESTING",
             "MAX_RSA_MODULUS_BITS",
             "MAX_DSA_PRIME_BITS",
+            "MAX_TEXT_CHARACTERS",
         ],
         "a bound was added or renamed without a row in this sweep"
     );
@@ -4437,7 +4470,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 111, "the ledger is one hundred and eleven rows");
+    assert_eq!(measured, 112, "the ledger is one hundred and twelve rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -4471,8 +4504,8 @@ fn no_bound_refuses_a_real_book() {
     // A sweep that found nothing to sweep is a sweep that does not run.
     assert_eq!(
         ledger().len(),
-        111,
-        "the ledger is one hundred and eleven rows"
+        112,
+        "the ledger is one hundred and twelve rows"
     );
 }
 
@@ -4807,6 +4840,7 @@ fn every_bound_names_a_test_that_exists() {
         GUNZIP,
         GZIP_DOCUMENTS_TESTS,
         CRYPTO_RSA_WIDE_TESTS,
+        PLAIN_TEXT_TESTS,
     ] {
         assert!(
             !source.contains("Instant::now"),
@@ -5938,6 +5972,43 @@ fn fuzz_paths() -> Vec<FuzzPath> {
         path(
             "pki_der",
             vec![buffer(Input, PARSED, 1, "the DER walked and parsed")],
+        ),
+        path(
+            "plain_text",
+            vec![
+                buffer(
+                    Input,
+                    1,
+                    2,
+                    "the input behind its mark, for each of the two opens",
+                ),
+                buffer(
+                    Input,
+                    3,
+                    2,
+                    "the text each reads out of it, in UTF-8: three bytes to a byte of \
+                     windows-1252 at the most",
+                ),
+                buffer(
+                    Input,
+                    8,
+                    4,
+                    "its lines as they are typed and as each tree has them, a tab eight \
+                     characters",
+                ),
+                buffer(
+                    Input,
+                    PARSED,
+                    2,
+                    "the runs of each open's pages, one to a line at least",
+                ),
+                buffer(
+                    Row("MAX_SYNTHESISED_PDF"),
+                    1,
+                    2,
+                    "the PDF each open synthesises",
+                ),
+            ],
         ),
         written(
             "png",

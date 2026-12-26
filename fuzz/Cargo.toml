@@ -391,6 +391,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "plain_text"
+path = "fuzz_targets/plain_text.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "ocr_import"
 path = "fuzz_targets/ocr_import.rs"
 test = false

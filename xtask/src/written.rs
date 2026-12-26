@@ -216,6 +216,11 @@ pub const WRITERS: &[Writer] = &[
         beside: &[],
     },
     Writer {
+        entry: "Document::open_text",
+        needle: "open_text(",
+        beside: &[],
+    },
+    Writer {
         entry: "Document::archive, a conversion's report",
         needle: ".archive()",
         beside: &[],
@@ -1271,6 +1276,10 @@ mod tests {
             (
                 "markdown",
                 "fn t() { let _ = Document::open_markdown(b, &o); }\n",
+            ),
+            (
+                "plain text",
+                "fn t() { let _ = Document::open_text(b, &o); }\n",
             ),
             ("report", "fn t(d: Document) { let _ = d.archive(); }\n"),
             (

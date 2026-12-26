@@ -123,6 +123,7 @@ pub mod pdfa;
 pub mod pdfua;
 pub mod pdfx;
 mod placing;
+mod plain_text;
 mod png_read;
 pub mod portfolio;
 pub mod reading_order;
@@ -568,6 +569,8 @@ pub use parallel::Parallelism;
 /// What [`write::Appended::patch`] did to the bitmap it re-rendered, and why
 /// it rendered a page whole when it did.
 pub use patch::{Patch, PatchFallback};
+/// The most characters of a plain text that [`Document::open_text`] sets.
+pub use plain_text::MAX_TEXT_CHARACTERS;
 /// Why [`Bitmap::from_png`] would not read a file: the decoder's own reason,
 /// named rather than collapsed, because "not a PNG" and "a colour type Table
 /// 11.1 does not permit" are different answers to show a person.
@@ -3478,6 +3481,48 @@ impl Document {
         unusable.extend(unplaced);
         let (pdf, mut report) =
             standalone::markdown(&bytes, &layout, host).map_err(OpenError::UnsupportedArchive)?;
+        for defect in unusable {
+            report.warn(ArchiveWarning::UnusableOption(defect));
+        }
+        let mut document = Document::synthesised((pdf, report), options)?;
+        document.gzip_layers = gzip_layers;
+        Ok(document)
+    }
+
+    /// Opens a **plain text** by name, laid out into `options`' page.
+    ///
+    /// By name and not by sniff, as [`Document::open_markdown`] is, and for its
+    /// reason. The text is read in the encoding its byte-order mark names, as UTF-8
+    /// where it is that, and as windows-1252 where it is not; and set in a fixed
+    /// pitch, a line to a line and a page to a form feed, with the characters that
+    /// boxes are drawn with drawn to meet. It is set at [`OpenOptions::font_size`],
+    /// or as much smaller, to half of it, as has more of its lines fit where they are
+    /// of up to eighty columns; and a line that is longer than the page goes on below.
+    /// What did not arrive as itself is named by [`Document::archive`]'s report,
+    /// under [`standalone::TranslationDefect`].
+    ///
+    /// The host is asked for nothing, since a text names nothing. A gzip file is read
+    /// as the text it wraps.
+    ///
+    /// # Errors
+    /// [`OpenError::Empty`] for no bytes,
+    /// [`OpenError::UnsupportedArchive`]`(`[`ArchiveRefusal::TooLarge`]`)` for a text
+    /// of more than [`MAX_TEXT_CHARACTERS`], of more pages than the 65 536 one layout
+    /// has or past the synthesised-document ceiling, and [`OpenError::Gzip`] for a gzip
+    /// file that does not read. Nothing else refuses.
+    pub fn open_text(
+        bytes: impl Into<Arc<[u8]>>,
+        options: &OpenOptions,
+    ) -> Result<Document, OpenError> {
+        let (bytes, gzip_layers) = Unwrapping::new()
+            .innermost(bytes.into())
+            .map_err(OpenError::Gzip)?;
+        if bytes.is_empty() {
+            return Err(OpenError::Empty);
+        }
+        let (layout, unusable) = epub::BookLayout::sanitised(options.page, options.font_size);
+        let (pdf, mut report) =
+            standalone::text(&bytes, &layout).map_err(OpenError::UnsupportedArchive)?;
         for defect in unusable {
             report.warn(ArchiveWarning::UnusableOption(defect));
         }

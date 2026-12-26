@@ -75,6 +75,10 @@
 //!   own sheet and its pictures answered from its own `<binary>` elements.
 //!   `Document::open` also takes the `.fb2.zip` it is shipped as: a ZIP of one
 //!   file whose bytes sniff as FB2.
+//! - **A plain text** and a Markdown document are none of the sniff's, since nothing
+//!   in a text says which of the two it is or that it is either:
+//!   [`crate::Document::open_text`] and [`crate::Document::open_markdown`] are their
+//!   doors, and each is translated into a tree and laid out as a loose XHTML file is.
 //!
 //! # References, and what answers for them
 //!
@@ -186,6 +190,18 @@ pub enum TranslationDefect {
     /// unmapped, each read as U+FFFD — the Encoding Standard's own
     /// *replacement* error mode. Counted per byte.
     UnmappedByte,
+    /// Bytes of a plain text that are no character of the encoding it is in, by its
+    /// byte-order mark or by all the rest of it: each such sequence read as U+FFFD.
+    MalformedText,
+    /// A plain text that neither has a byte-order mark nor is UTF-8, read as
+    /// windows-1252, which has a character for each byte: a guess. Counted per byte
+    /// past ASCII, any of which may be another character in the encoding the text was
+    /// written in.
+    EncodingGuessed,
+    /// Control characters of a plain text that do nothing on a page, NUL among them,
+    /// and code points that are no character: left out. A terminal's control sequence
+    /// is counted once.
+    ControlDropped,
 }
 
 /// What a one-file document turned out to be.
@@ -546,6 +562,41 @@ pub(crate) fn markdown(
     )
 }
 
+/// A plain text as a synthesised PDF: read and made into a tree by
+/// [`crate::plain_text`], and laid out as a loose XHTML file is, by the sheet that
+/// comes with it.
+///
+/// # Errors
+/// [`synthesise`]'s, and [`ArchiveRefusal::TooLarge`] for a text past
+/// [`crate::MAX_TEXT_CHARACTERS`] or of more pages than one layout has.
+pub(crate) fn text(
+    bytes: &[u8],
+    layout: &BookLayout,
+) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
+    let set = crate::plain_text::set(bytes, layout)?;
+    let defects = set.defects.into_iter();
+    let before = defects.map(|(defect, count)| ArchiveWarning::Translation {
+        item: String::new(),
+        defect,
+        count,
+    });
+    laid_out(
+        Loose::Markup(set.tree),
+        before.collect(),
+        set.face.map(|face| Box::new(face) as Box<dyn Resources>),
+        None,
+        Page {
+            layout,
+            sheet: &set.sheet,
+            author: None,
+            limits: set.limits,
+            // Nothing in a text is wrong that it could be a page about: a layout ends
+            // where there is too much of one.
+            refuses: true,
+        },
+    )
+}
+
 /// A FictionBook 2 document as a synthesised PDF (tier 5's FB2 row):
 /// translated by [`crate::fb2`] into an XHTML document whose pictures are its
 /// own `<binary>` elements, and laid out with the format's reading-system sheet
@@ -597,12 +648,14 @@ fn fb2(
     laid_out(
         Loose::Markup(dom),
         before,
-        Some(translated.binaries),
+        Some(Box::new(translated.binaries)),
         host,
         Page {
             layout,
             sheet: crate::fb2::STYLESHEET,
             author: translated.author.as_deref(),
+            limits,
+            refuses: false,
         },
     )
 }
@@ -631,6 +684,11 @@ struct Page<'a> {
     sheet: &'a str,
     /// `/Author`, where the format names one outside its markup.
     author: Option<&'a str>,
+    /// What it may cost.
+    limits: epub::Limits,
+    /// Whether a document that the layout refuses is refused, and is not a page that
+    /// says so.
+    refuses: bool,
 }
 
 impl<'a> Page<'a> {
@@ -639,14 +697,17 @@ impl<'a> Page<'a> {
             layout,
             sheet: "",
             author: None,
+            limits: epub::Limits::DEFAULT,
+            refuses: false,
         }
     }
 }
 
-/// The pictures a file carries itself, and behind them the host that answers
-/// for everything else.
+/// What a document brings itself — the pictures an FB2 carries, the face a plain
+/// text's boxes are drawn in — and behind it the host that answers for everything
+/// else.
 struct HeldOrHost {
-    held: Option<crate::fb2::Binaries>,
+    held: Option<Box<dyn Resources>>,
     host: Option<HostResources>,
 }
 
@@ -657,9 +718,10 @@ impl Resources for HeldOrHost {
         reference: &str,
         limits: &epub::Limits,
     ) -> Result<(String, Vec<u8>), Unavailable> {
-        match self.held.fetch(referring, reference, limits) {
-            Err(Unavailable::Missing) => self.host.fetch(referring, reference, limits),
-            answer => answer,
+        let held = self.held.as_deref_mut();
+        match held.map(|held| held.fetch(referring, reference, limits)) {
+            None | Some(Err(Unavailable::Missing)) => self.host.fetch(referring, reference, limits),
+            Some(answer) => answer,
         }
     }
 
@@ -674,7 +736,7 @@ impl Resources for HeldOrHost {
 fn laid_out(
     content: Loose<'_>,
     before: Vec<ArchiveWarning>,
-    held: Option<crate::fb2::Binaries>,
+    held: Option<Box<dyn Resources>>,
     host: Option<HostResources>,
     page: Page<'_>,
 ) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
@@ -682,8 +744,9 @@ fn laid_out(
         layout,
         sheet,
         author,
+        limits,
+        refuses,
     } = page;
-    let limits = epub::Limits::DEFAULT;
     let mut builder = epub::builder_for(match &content {
         Loose::Markup(dom) => Some(dom),
         Loose::Svg(_) => None,
@@ -710,6 +773,9 @@ fn laid_out(
         },
         &limits,
     );
+    if refuses && laid.defect.is_some() {
+        return Err(ArchiveRefusal::TooLarge);
+    }
     let pdf = builder.finish();
     if pdf.len() > limits.max_synthesised {
         return Err(ArchiveRefusal::TooLarge);

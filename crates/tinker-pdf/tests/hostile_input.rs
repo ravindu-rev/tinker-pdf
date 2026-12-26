@@ -1921,3 +1921,85 @@ fn markdown_never_panics_hangs_or_hands_the_reader_bad_xml() {
         }
     }
 }
+
+/// A plain text (`plain_text.rs`) refuses nothing but its length: shapes that each lean
+/// on one thing it does, and texts in each encoding with bytes of them changed, all open
+/// as a document that holds, however little of them is a text.
+#[test]
+fn damaged_plain_texts_open_and_never_panic() {
+    use tinker_pdf::OpenOptions;
+    struct Guard<'a>(&'a str);
+    impl Drop for Guard<'_> {
+        fn drop(&mut self) {
+            if std::thread::panicking() {
+                eprintln!("the text of {}", self.0);
+            }
+        }
+    }
+    let hold = |label: &str, bytes: Vec<u8>, options: &OpenOptions| {
+        let _guard = Guard(label);
+        let document = Document::open_text(bytes, options).expect("a text opens");
+        let document = synthesised(label, document);
+        assert!(document.page_count() > 0);
+        let page = document.page(0).expect("a page");
+        let _ = page.text();
+        let _ = page.render(&RenderOptions {
+            scale: 0.25,
+            ..RenderOptions::default()
+        });
+    };
+
+    let page = OpenOptions::default();
+    // Hardly wider than a letter, and one with no room for a letter between its margins:
+    // a page of each holds a few, and one.
+    let narrow = OpenOptions::at_page(90.0, 120.0);
+    let nothing = OpenOptions::at_page(60.0, 60.0);
+    for (options, n) in [(&page, 4_000), (&narrow, 200), (&nothing, 40)] {
+        for (name, text) in [
+            ("one line", "x".repeat(n)),
+            ("spaces", " ".repeat(n) + "x"),
+            ("tabs", "\t".repeat(n / 8) + "x"),
+            ("line ends", "\r\r\n\n".repeat(n / 4) + "x"),
+            ("form feeds", "\u{C}".repeat(n / 40)),
+            ("form feeds and blank lines", "\n\u{C}\r".repeat(n / 40)),
+            ("backspaces", "ab\u{8}\u{8}\u{8}".repeat(n / 5)),
+            (
+                "a line struck over",
+                "a".repeat(n / 2) + &"\u{8}".repeat(n) + "b",
+            ),
+            ("sequences left open", "\u{1B}[1;".repeat(n / 5)),
+            ("one sequence", "\u{1B}[".to_owned() + &"1;".repeat(n / 2)),
+            ("marks", "e".to_owned() + &"\u{301}".repeat(n)),
+            ("joiners", "\u{200D}\u{FEFF}\u{AD}".repeat(n / 3)),
+            ("embeddings", "\u{202E}a\u{2067}\u{05D0}".repeat(n / 4)),
+            ("boxes", "\u{2550}\u{2588}\n".repeat(n / 3)),
+            ("nothing", "\0".repeat(n)),
+            ("no characters", "\u{FFFF}\u{FDD0}".repeat(n / 2)),
+        ] {
+            hold(name, text.into_bytes(), options);
+        }
+    }
+
+    let text = "Name:\tGr\u{F6}\u{DF}e \u{2014} 3 \u{20AC}\r\n\u{250C}\u{2500}\u{2510}\n\
+                N\u{8}NA\u{8}A \u{1B}[1mbold\u{1B}[0m\u{C}\u{5D0}\u{5D1} 12\u{2028}\
+                \u{65E5}\u{672C} \u{1F642}\n";
+    let wide = |order: fn(u16) -> [u8; 2]| -> Vec<u8> {
+        let units = std::iter::once(0xFEFF).chain(text.encode_utf16());
+        units.flat_map(order).collect()
+    };
+    let texts = [
+        text.as_bytes().to_vec(),
+        wide(u16::to_le_bytes),
+        wide(u16::to_be_bytes),
+        b"Caf\xE9 \x84Zur Post\x93 \x96 3 \x80\r\n\tand so on\x0C".to_vec(),
+    ];
+    let mut rng = Rng(0x504C_4149_4E54_4558);
+    for case in 0..sweep(400) {
+        let mutated = mutate(&texts[case % texts.len()], &mut rng);
+        if mutated.is_empty() {
+            continue;
+        }
+        let options = if case % 5 == 0 { &narrow } else { &page };
+        hold(&format!("plain text case {case}"), mutated, options);
+    }
+}
