@@ -35,6 +35,21 @@ pub(crate) struct Spelling {
     /// hexadecimal digits however it came, so that every byte of an object is
     /// ASCII's: the rest of what an object is spelled with is ASCII always.
     pub(crate) ascii: bool,
+    /// Whether `endstream` follows the data of a stream on its last line
+    /// ([`WriteOptions::newline_before_endstream`](super::WriteOptions::newline_before_endstream)).
+    pub(crate) runs_on: bool,
+}
+
+impl Spelling {
+    /// That of a write by `options`, but for whether it is to be text, which is not
+    /// theirs alone to say ([`super::Making::armours`]).
+    pub(crate) fn of(options: &super::WriteOptions) -> Spelling {
+        Spelling {
+            syntax: options.syntax,
+            ascii: false,
+            runs_on: !options.newline_before_endstream,
+        }
+    }
 }
 
 /// What a write spells objects with: the table their names are from, and how.

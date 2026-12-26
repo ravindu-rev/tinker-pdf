@@ -14,7 +14,7 @@ use tinker_pdf::{
     BilevelCodec, BrotliLevel, ContinuousCodec, DefectKind, DeflateLevel, Document, DocumentEditor,
     Encryption, FileIdentifier, ImagePolicy, ImageRecoding, ObjRef, Object, ObjectSyntax,
     Parallelism, StreamCoding, StreamRoles, UntouchedImageReason, WarningKind, WriteMode,
-    WriteOptions,
+    WriteOptions, XrefEntry,
 };
 use tinker_pdf_cos::write::write_object;
 use tinker_pdf_cos::{Dict, Name, PdfString};
@@ -1532,10 +1532,12 @@ fn metadata_untouched_and_id_choices() {
 /// that has none by one that is made.
 fn identified_as_asked(source: &Source) {
     let [first, second] = IDENTIFIER.map(<[u8]>::to_vec);
+    let constant = FileIdentifier::STATIC.to_vec();
     let choices = [
         FileIdentifier::Revised,
         FileIdentifier::Kept,
         FileIdentifier::Regenerated,
+        FileIdentifier::Static,
     ];
     let known_by = |of: &Source, how: &str, options: &WriteOptions| {
         choices.map(|identifier| {
@@ -1552,7 +1554,10 @@ fn identified_as_asked(source: &Source) {
         ..WriteOptions::default()
     };
     for (how, options) in layouts().into_iter().chain([("an update", update.clone())]) {
-        let [revised, kept, regenerated] = known_by(source, how, &options);
+        let [revised, kept, regenerated, fixed] = known_by(source, how, &options);
+        let whole = options.mode == WriteMode::Rewrite;
+        let first_fixed = if whole { &constant } else { &first };
+        assert_eq!(fixed, [first_fixed.clone(), constant.clone()], "{how}");
         assert_eq!(kept, [first.clone(), second.clone()], "{how}");
         let made = &revised[1];
         assert!(made.len() == 16 && *made != second, "{how}");
@@ -1639,6 +1644,77 @@ fn every_stream_a_save_deflates_takes_its_effort() {
             shown_at(&written, 96.0) == shown_at(&picture.doc, 96.0),
             "{how}"
         );
+    }
+}
+
+/// How many streams `written`, which is `bytes`, has from byte `from` on, each held to
+/// end as it was asked to: before `endstream` on a line of its own, or on the line that
+/// its data ends on.
+#[track_caller]
+fn streams_ending(
+    label: &str,
+    (bytes, written): (&[u8], &Document),
+    from: usize,
+    on_its_own_line: bool,
+) -> usize {
+    let cos = written.cos();
+    let ends: &[u8] = match on_its_own_line {
+        true => b"\nendstream\nendobj\n",
+        false => b"endstream\nendobj\n",
+    };
+    let mut count = 0;
+    for (num, entry) in cos.xref().iter() {
+        let XrefEntry::Offset { offset, gen } = entry else {
+            continue;
+        };
+        let object = cos.get(ObjRef::new(num, gen)).expect("it is read");
+        let Some(stream) = object.as_stream().filter(|_| offset >= from as u64) else {
+            continue;
+        };
+        let end = usize::try_from(stream.data_range().end).expect("in the file");
+        assert!(bytes[end..].starts_with(ends), "{label}: object {num}");
+        count += 1;
+    }
+    count
+}
+
+/// **Every stream ends as it is asked to** ([`WriteOptions::newline_before_endstream`]):
+/// on a line before `endstream`, which is the default, or on that of `endstream`; in each
+/// layout, the containers, the cross-reference and the hint stream among them, and of an
+/// update in what it appends alone. The file says the same either way.
+#[test]
+fn every_stream_ends_as_it_is_asked_to() {
+    let update = WriteOptions {
+        mode: WriteMode::Incremental,
+        ..WriteOptions::default()
+    };
+    assert!(update.newline_before_endstream);
+    for name in SHAPED {
+        let source = Source::open(name);
+        let mut editor = source.doc.editor();
+        let all = streams(&source.doc);
+        for num in all.keys().take(2) {
+            let at = ObjRef::new(*num, 0);
+            let dict = editor.get(at).and_then(|object| object.as_dict().cloned());
+            assert!(editor.put_dict_stated(at, dict.expect("its dictionary")));
+        }
+        for (how, options) in layouts().into_iter().chain([("an update", update.clone())]) {
+            let is_update = options.mode == WriteMode::Incremental;
+            let from = if is_update { source.bytes.len() } else { 0 };
+            let found = [true, false].map(|newline_before_endstream| {
+                let options = WriteOptions {
+                    newline_before_endstream,
+                    ..options.clone()
+                };
+                let label = format!("{how}, a line for it: {newline_before_endstream}");
+                let (bytes, written) = source.saved_from(&mut editor, &label, &options);
+                let label = format!("{name}, {label}");
+                let written = (&bytes[..], &written);
+                streams_ending(&label, written, from, newline_before_endstream)
+            });
+            assert!(found[0] == found[1] && found[0] > 0, "{name}, {how}");
+            assert!(!is_update || found[0] == all.len().min(2), "{name}, {how}");
+        }
     }
 }
 

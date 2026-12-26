@@ -20,7 +20,7 @@ use super::xref::{
 };
 use super::{
     header, is_stale, with_identifier, write_entry, Codings, Enclosing, Identity, ObjectCipher,
-    StreamCoding, StreamRoles, WriteMode, WriteOptions, Written,
+    Spelling, StreamCoding, StreamRoles, WriteMode, WriteOptions, Written,
 };
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object};
@@ -316,7 +316,8 @@ impl<W: Write> SinkWriter<W> {
         let entropy = Sealing::from_options(&self.options).map(Sealing::identifier_entropy);
         let identity = std::mem::take(&mut self.identity);
         let choice = self.options.identifier;
-        let identified = with_identifier(trailer, || identity, &names, entropy, &Gone, choice);
+        let identified =
+            with_identifier(trailer, || identity, &names, entropy, &Gone, choice, false);
         let mut trailer = crate::edit::without(&identified, Name::PREV);
         trailer = crate::edit::without(&trailer, Name::XREF_STM);
 
@@ -404,7 +405,7 @@ fn making<'a>(options: &WriteOptions, names: &'a NameTable, is_sealed: bool) -> 
         codings: Codings::of_a_stream(options, names),
         roles: None,
         metadata: None,
-        syntax: options.syntax,
+        spelling: Spelling::of(options),
         plainly: None,
         enclosing: Enclosing::of_a_rewrite(is_sealed),
         lookup: &Gone,

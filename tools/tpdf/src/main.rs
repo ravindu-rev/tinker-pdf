@@ -692,8 +692,8 @@ tpdf linearize <file.pdf> --out FILE [--decompress]
                          [--compress [--coding flate|brotli]
                           [--effort fast|ratio|dense]] [--streams LIST]
                          [--syntax plain|pretty|compact] [--ascii]
-                         [--keep-metadata]
-                         [--identifier revised|kept|regenerated]
+                         [--no-newline-before-endstream] [--keep-metadata]
+                         [--identifier revised|kept|regenerated|static]
 ",
         )],
         run: Run::Writes(writing::linearize),
@@ -1527,12 +1527,17 @@ writing options:
                more white space than it takes to read them
   --ascii      with the same, the file as text: what is not text in its streams and
                its strings in hexadecimal digits, two for a byte
+  --no-newline-before-endstream
+               with the same, no end of line between the data of a stream and the
+               word that ends it, which there should be and a reader does not need
   --keep-metadata
                with the same, the document's XMP and its information dictionary as
                the file has them, byte for byte
-  --identifier revised|kept|regenerated
+  --identifier revised|kept|regenerated|static
                with the same, the two strings a file is known by: the first kept and
-               the second made anew (the default), both kept, or both made anew
+               the second made anew of what the file says (the default), both kept,
+               both made anew, or both the one string that every file has so, which
+               is for tests alone
   --object-streams
                with clean, every object that is no stream packed into streams of
                objects, which with --compress makes a file of many of them smaller

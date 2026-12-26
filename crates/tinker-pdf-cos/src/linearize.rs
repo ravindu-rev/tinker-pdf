@@ -187,7 +187,10 @@ pub(crate) fn linearize_sealed(
             codings: Codings::of(options, objects, trailer, names),
             roles: roles.as_ref(),
             metadata: Metadata::of(options, objects, catalog, names),
-            syntax,
+            spelling: Spelling {
+                syntax,
+                ..Spelling::of(options)
+            },
             plainly: None,
             enclosing: Enclosing::of_a_rewrite(encryption.is_some()),
             lookup: objects,
@@ -315,7 +318,7 @@ impl Plan {
             codings: Codings::of(&WriteOptions::default(), objects, trailer, names),
             roles: None,
             metadata: None,
-            syntax: ObjectSyntax::Plain,
+            spelling: Spelling::default(),
             plainly: None,
             enclosing: Enclosing::of_a_rewrite(encryption.is_some()),
             lookup: objects,
@@ -1818,7 +1821,10 @@ mod tests {
             codings: Codings::of(&WriteOptions::default(), &objects, &trailer, &names),
             roles: None,
             metadata: None,
-            syntax: ObjectSyntax::Compact,
+            spelling: Spelling {
+                syntax: ObjectSyntax::Compact,
+                ..Spelling::default()
+            },
             plainly: None,
             enclosing: Enclosing::of_a_rewrite(false),
             lookup: &objects,

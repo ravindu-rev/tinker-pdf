@@ -148,7 +148,7 @@ impl DocumentEditor {
             roles: parts.roles.as_ref(),
             metadata: parts.metadata(options, self.doc.names_table()),
             identifier: options.identifier,
-            syntax: options.syntax,
+            spelling: write::Spelling::of(options),
             crypt: cipher.as_ref().map(|c| c as &dyn write::ObjectCipher),
             enclosing: write::Enclosing::of_an_update(&self.doc),
             lookup: settled,

@@ -358,14 +358,30 @@ metadata with everything else (`metadata_untouched_and_id_choices`).
 **What the file is known by.** The trailer's `/ID` is two strings, the first the
 document's through all its revisions and the second each revision's own (14.4).
 `WriteOptions::identifier` says what a save makes of them.
-`FileIdentifier::Revised`, the default, keeps the first and makes the second, a
-hash of what is written; `Kept` keeps both, for a file that is to pass for the
-one it was made from; and `Regenerated` makes both, as 14.4 has a file first
+`FileIdentifier::Revised`, the default, keeps the first and makes the second.
+One that is made is a hash of what is written, and of no clock and no path, so a
+document saved twice by the same options is one file, on every target
+([determinism](determinism.md)). `Kept` keeps both, for a file that is to pass for
+the one it was made from; and `Regenerated` makes both, as 14.4 has a file first
 written, which is a document that owes nothing to the one it came from. An
 update leaves the first in every case, since the document's encryption may be
 made of it, and a string there is none of is made in every case. An encrypted
 rewrite makes both by default, for [the reason encryption gives](encryption.md);
 `Kept` keeps them there too.
+
+`Static` is for tests that hold two files to each other but for what they are known
+by. Both strings are `FileIdentifier::STATIC` then, the sixteen characters
+`tinker-pdf/fixed`, whatever the document says and whatever it was known by: every
+file written so has the one identifier, which is there to tell documents apart, so
+none is to be handed on
+(`each_write_switch_is_the_same_bytes_on_every_target`).
+
+**How a stream ends.** 7.3.8.1 has it that there should be an end of line after the
+data of a stream and before `endstream`, which `/Length` does not count, and ISO
+19005 that there has to be. Every stream a save writes has one.
+`WriteOptions::newline_before_endstream` set to false leaves it out, of the containers,
+the cross-reference stream and a hint stream too, for a file a byte shorter by each,
+which reads the same (`every_stream_ends_as_it_is_asked_to`).
 
 **Compression on the pool, when asked.** `WriteOptions::parallelism` is
 `Parallelism::Serial` by default, and each object is compressed and written in
@@ -539,8 +555,9 @@ the objects of a file are written (`tools/tpdf/src/writing/saving.rs`):
 flate|brotli` and `--effort fast|ratio|dense` beside it, the effort that of
 whichever coding is asked for. `--streams` is `roles`, one of `fonts`, `images` and
 `others` or several, `--syntax plain|pretty|compact` is `syntax`, `--ascii` is
-`armour`, `--keep-metadata` is `verbatim_metadata`, and `--identifier
-revised|kept|regenerated` is `identifier`. `tpdf clean`, whose file is not laid out
+`armour`, `--no-newline-before-endstream` takes `newline_before_endstream` away,
+`--keep-metadata` is `verbatim_metadata`, and `--identifier
+revised|kept|regenerated|static` is `identifier`. `tpdf clean`, whose file is not laid out
 for its first page, has `--object-streams` and `--keep-object-streams` too, by the
 names of their fields. Each command writes what a save with
 those fields does, to the byte
@@ -561,7 +578,8 @@ traits in the core, because `wasm32-unknown-unknown` has no files.
 `keep_object_streams`,
 `compress`, `coding` (`StreamCoding::Flate`), `effort` (`DeflateLevel::Ratio`),
 `undo_filters`, `roles` (`StreamRoles::ALL`), `syntax`
-(`ObjectSyntax::Plain`), `armour`, `verbatim_metadata`, `identifier`
+(`ObjectSyntax::Plain`), `armour`, `newline_before_endstream` (on),
+`verbatim_metadata`, `identifier`
 (`FileIdentifier::Revised`), `encryption` (`Option<Encryption>`),
 `garbage_collect`, `deduplicate_streams` and `parallelism`
 (`Parallelism::Serial`); the default is a plain rewrite on the calling thread

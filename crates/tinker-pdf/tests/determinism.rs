@@ -15269,6 +15269,91 @@ fn each_object_stream_policy_is_the_same_bytes_on_every_target() {
     );
 }
 
+/// What `each_write_switch_is_the_same_bytes_on_every_target` hashes: the files that two
+/// documents are saved in by each of the switches, one after another, recorded from the
+/// first target it runs on, which prints the line to paste, and held on every other.
+const WRITE_SWITCHES: &str = "ed114ec7db689a4afb8e7d2a48e5e5790a611e69d646edd5f38253ac539df1b3";
+
+/// **Each switch of what a file says of itself alone is the same bytes on every target**
+/// (SU-08.2), by the SHA-256 of the files that two documents are saved in: known by what they
+/// say, which is the default, and by the one identifier for tests, their streams ending on a
+/// line before `endstream` and on that of it. Before it hashes, it holds both documents to the
+/// constant under that identifier, and to strings of their own without it that are the same
+/// in every save.
+#[test]
+fn each_write_switch_is_the_same_bytes_on_every_target() {
+    use tinker_pdf::{FileIdentifier, Name, ObjRef, WriteOptions};
+
+    let mut builder = DocumentBuilder::new();
+    builder.add_page(100.0, 100.0, |page| {
+        page.fill_rect(10.0, 10.0, 50.0, 50.0, 0.3)
+    });
+    let square = built("a filled square", builder);
+    let documents = [packed_support::packed(), square];
+
+    let mut all = Vec::new();
+    for (identifier, newline_before_endstream) in [
+        (FileIdentifier::Revised, true),
+        (FileIdentifier::Static, true),
+        (FileIdentifier::Revised, false),
+        (FileIdentifier::Static, false),
+    ] {
+        let how = format!("{identifier:?}, a line for it: {newline_before_endstream}");
+        let options = WriteOptions {
+            identifier,
+            newline_before_endstream,
+            ..WriteOptions::default()
+        };
+        let known_by = documents.each_ref().map(|input| {
+            let save = || {
+                let document = Document::open(input.clone()).expect("it opens");
+                document.editor().save(&options)
+            };
+            let saved = save();
+            assert!(save() == saved, "{how}: once more");
+            let after = written_support::rewritten(&how, input, saved.clone());
+            let cos = after.cos();
+            let numbered = cos
+                .xref()
+                .iter()
+                .filter_map(|(num, _)| cos.get(ObjRef::new(num, 0)).ok());
+            let on_its_own_line: Vec<bool> = numbered
+                .filter_map(|object| {
+                    let end = object.as_stream()?.data_range().end;
+                    let end = usize::try_from(end).expect("in the file");
+                    Some(saved[end..].starts_with(b"\nendstream"))
+                })
+                .collect();
+            let is_as_asked = |line: &bool| *line == newline_before_endstream;
+            assert!(!on_its_own_line.is_empty(), "{how}");
+            assert!(on_its_own_line.iter().all(is_as_asked), "{how}");
+            all.extend_from_slice(&saved);
+            let strings = cos.trailer().get_array(Name::ID).expect("two strings");
+            let strings = strings.iter().filter_map(|string| string.as_string());
+            strings
+                .map(|string| string.bytes.clone())
+                .collect::<Vec<_>>()
+        });
+        let [one, other] = known_by;
+        if identifier == FileIdentifier::Static {
+            let constant = FileIdentifier::STATIC.to_vec();
+            assert_eq!(constant, b"tinker-pdf/fixed");
+            assert_eq!(one, [constant.clone(), constant], "{how}");
+            assert_eq!(other, one, "{how}");
+        } else {
+            assert_ne!(one[1], other[1], "{how}");
+        }
+    }
+    let hash = sha(&all);
+    assert_eq!(
+        hash, WRITE_SWITCHES,
+        "the files are not the bytes they were. If two targets disagree, this is a \
+         determinism bug; if how a file is written changed on purpose, read it first, \
+         then paste:\n\n\
+         const WRITE_SWITCHES: &str = \"{hash}\";\n"
+    );
+}
+
 /// What [`every_type_of_field_is_the_same_on_every_target`] hashes.
 const FIELD_TYPES: &str = "22291be9185c6338e7646ee6d5639d91c246ac0e462939869f95f4b0ed13fb22";
 

@@ -48,7 +48,10 @@ that paginated at random.
 
 Nothing to call — determinism is a property of `Page::render` and
 `DocumentEditor::save`, not an option. The contract is stated here and
-enforced by the suite below.
+enforced by the suite below. What a file is known by is no exception: the
+strings of `/ID` that a save makes are a hash of what it writes, where 14.4
+suggests the time and the file's path ([writing](writing.md), "What the file is
+known by").
 
 ## Verified
 
@@ -774,6 +777,14 @@ the four files to a committed value (`OBJECT_STREAM_POLICIES`): with none, with 
 object that can be in one packed anew, with each in the stream that it came in, and with
 the others packed beside those. Before it hashes, it holds each file to where its policy
 has every object.
+
+**What a file says of itself alone is pinned as eight files.**
+`each_write_switch_is_the_same_bytes_on_every_target` saves two documents known by what
+they say and by the identifier for tests, their streams ending on a line before
+`endstream` and on that of it ([writing](writing.md)), and holds the SHA-256 of the eight
+files to a committed value (`WRITE_SWITCHES`). Before it hashes, it holds both documents
+to `FileIdentifier::STATIC` where that is asked for, and to strings of their own, the same
+in every save, where it is not.
 
 **An annotation's text is pinned by its JSON.**
 `annotation_text_is_stable_across_targets` reads every annotation of the

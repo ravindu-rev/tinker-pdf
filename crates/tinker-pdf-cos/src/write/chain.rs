@@ -565,7 +565,7 @@ mod tests {
                     names: &names,
                     roles: None,
                     metadata: None,
-                    syntax: crate::write::ObjectSyntax::Plain,
+                    spelling: crate::write::Spelling::default(),
                     plainly: None,
                     codings: Codings::of_an_update(&options, &names),
                     enclosing,

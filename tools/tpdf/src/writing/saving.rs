@@ -25,7 +25,7 @@ use super::{
 use crate::Options;
 
 /// The flags that say how a file is written.
-pub(super) const WRITTEN: [&str; 9] = [
+pub(super) const WRITTEN: [&str; 10] = [
     "--decompress",
     "--compress",
     "--coding",
@@ -33,6 +33,7 @@ pub(super) const WRITTEN: [&str; 9] = [
     "--streams",
     "--syntax",
     "--ascii",
+    "--no-newline-before-endstream",
     "--keep-metadata",
     "--identifier",
 ];
@@ -58,9 +59,11 @@ pub(crate) struct Saving {
     syntax: ObjectSyntax,
     /// `--ascii`: the file as text.
     ascii: bool,
+    /// `--no-newline-before-endstream`: the data of a stream ended by that word alone.
+    runs_on: bool,
     /// `--keep-metadata`: the metadata as it came.
     keep_metadata: bool,
-    /// `--identifier revised|kept|regenerated`.
+    /// `--identifier revised|kept|regenerated|static`.
     identifier: FileIdentifier,
     /// `--object-streams`: every object that can be packed into one.
     object_streams: bool,
@@ -128,15 +131,17 @@ impl Saving {
                 self.syntax = read(flag, &value()?, what, syntax)?;
             }
             "--ascii" => self.ascii = true,
+            "--no-newline-before-endstream" => self.runs_on = true,
             "--keep-metadata" => self.keep_metadata = true,
             "--identifier" => {
                 let identifier = |raw: &str| match raw {
                     "revised" => Some(FileIdentifier::Revised),
                     "kept" => Some(FileIdentifier::Kept),
                     "regenerated" => Some(FileIdentifier::Regenerated),
+                    "static" => Some(FileIdentifier::Static),
                     _ => None,
                 };
-                let what = "`revised`, `kept` or `regenerated`";
+                let what = "`revised`, `kept`, `regenerated` or `static`";
                 self.identifier = read(flag, &value()?, what, identifier)?;
             }
             "--object-streams" => self.object_streams = true,
@@ -179,6 +184,7 @@ impl Saving {
             roles: self.roles.unwrap_or(usual.roles),
             syntax: self.syntax,
             armour: self.ascii,
+            newline_before_endstream: !self.runs_on,
             verbatim_metadata: self.keep_metadata,
             identifier: self.identifier,
             object_streams: self.object_streams,
@@ -267,7 +273,7 @@ mod tests {
     type Asked = (&'static [&'static str], fn(&mut WriteOptions), bool);
 
     /// Every flag with each of its values.
-    const ASKED: [Asked; 20] = [
+    const ASKED: [Asked; 22] = [
         (&["--decompress"], |o| o.undo_filters = true, true),
         (&["--compress"], |o| o.compress = true, true),
         (
@@ -344,6 +350,11 @@ mod tests {
         ),
         (&["--ascii"], |o| o.armour = true, true),
         (
+            &["--no-newline-before-endstream"],
+            |o| o.newline_before_endstream = false,
+            true,
+        ),
+        (
             &["--keep-metadata", "--syntax", "plain"],
             |o| o.verbatim_metadata = true,
             true,
@@ -369,6 +380,11 @@ mod tests {
         (
             &["--identifier", "regenerated"],
             |o| o.identifier = FileIdentifier::Regenerated,
+            true,
+        ),
+        (
+            &["--identifier", "static"],
+            |o| o.identifier = FileIdentifier::Static,
             true,
         ),
     ];
@@ -602,7 +618,11 @@ mod tests {
                 "`fonts`, `images` or `others`, or several of them, `fonts,images`",
             ),
             ("--syntax", "", "`plain`, `pretty` or `compact`"),
-            ("--identifier", "none", "`revised`, `kept` or `regenerated`"),
+            (
+                "--identifier",
+                "none",
+                "`revised`, `kept`, `regenerated` or `static`",
+            ),
         ] {
             let args = [source.as_str(), flag, raw].map(str::to_string);
             let refused = Options::parse(&args).err();

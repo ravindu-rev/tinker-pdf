@@ -875,6 +875,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "each_object_stream_policy_is_the_same_bytes_on_every_target",
     },
+    // SU-08.2: two documents under the identifier of their own and under the one for tests,
+    // their streams ending on a line of their own and not.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "each_write_switch_is_the_same_bytes_on_every_target",
+    },
     // AN-14.4: a page with a form field of every type, laid out by the editor and drawn:
     // the file it writes, and its pixels.
     Fingerprint {

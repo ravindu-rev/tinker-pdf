@@ -297,6 +297,15 @@ pub struct WriteOptions {
     /// Nothing is put in digits in an encrypted file. The cipher's bytes stand
     /// outside every filter there, and are not text whatever they are made of.
     pub armour: bool,
+    /// End the line that the data of a stream ends on before `endstream`, in every
+    /// stream the save writes, its containers and its cross-reference stream among
+    /// them. On by default, as 7.3.8.1 has it that there should be an end of line
+    /// there and ISO 19005 that there has to be.
+    ///
+    /// `/Length` counts it in neither case, so a file reads the same without them and
+    /// is a byte shorter for each stream. What an update or a signature appends is
+    /// written so, and what is there already stays as it is.
+    pub newline_before_endstream: bool,
     /// Write the document's metadata as it came: every metadata stream, the
     /// catalog's and those of its other objects (14.3.2), with the filters and
     /// the bytes it has, and the information dictionary (14.3.3) in the text
@@ -316,7 +325,9 @@ pub struct WriteOptions {
     /// and a stream is sealed with the rest of an encrypted file.
     pub verbatim_metadata: bool,
     /// What becomes of the file's identifier (14.4). By default
-    /// [`FileIdentifier::Revised`].
+    /// [`FileIdentifier::Revised`], whose strings are kept or made of what the file
+    /// says, and of nothing else: one document saved twice by the same options is one
+    /// file, whenever and wherever it is saved.
     pub identifier: FileIdentifier,
     /// Encrypt on save. Requires an entropy source at the call site.
     pub encryption: Option<Encryption>,
@@ -382,6 +393,7 @@ impl Default for WriteOptions {
             roles: StreamRoles::ALL,
             syntax: ObjectSyntax::Plain,
             armour: false,
+            newline_before_endstream: true,
             verbatim_metadata: false,
             identifier: FileIdentifier::Revised,
             encryption: None,
@@ -397,7 +409,8 @@ impl Default for WriteOptions {
 /// case, so that every file has both.
 ///
 /// One that is made is a hash of what the save writes, before any filter and
-/// any cipher, with the entropy an encrypted file is made with.
+/// any cipher, with the entropy an encrypted file is made with. No clock and no path
+/// goes into it, so it is the same for the same document on every target.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum FileIdentifier {
@@ -417,6 +430,21 @@ pub enum FileIdentifier {
     /// update of a file: what the document is encrypted with may be made of
     /// it (7.6.4.3).
     Regenerated,
+    /// Both are [`FileIdentifier::STATIC`], whatever the file says.
+    ///
+    /// For tests, which hold two files to each other but for what they are known
+    /// by. An identifier tells one document from another, and every document has
+    /// this one: no file is to be handed on with it.
+    ///
+    /// In an incremental update the first stays where there is one, as it does under
+    /// [`FileIdentifier::Regenerated`].
+    Static,
+}
+
+impl FileIdentifier {
+    /// The string that every file has under [`FileIdentifier::Static`]: the sixteen
+    /// characters `tinker-pdf/fixed`.
+    pub const STATIC: [u8; 16] = *b"tinker-pdf/fixed";
 }
 
 /// A stream ready to be written: a dictionary and its already-encoded bytes.
@@ -611,7 +639,7 @@ pub(crate) fn catalog<'d>(objects: &'d ObjectSet, trailer: &'d Dict) -> Option<&
 ///
 /// # `/ID[0]` survives, except where keeping it would leak
 ///
-/// This is [`FileIdentifier::Revised`]; the other two say what they do.
+/// This is [`FileIdentifier::Revised`]; the others say what they do.
 ///
 /// 14.4: the first string is the document's permanent identifier and the
 /// second changes with each revision. A trailer that already carries a usable
@@ -632,6 +660,7 @@ pub(crate) fn catalog<'d>(objects: &'d ObjectSet, trailer: &'d Dict) -> Option<&
 /// and they are in every one that is written.
 ///
 /// `identity` is the digest of what is written, asked for where a string is made of it.
+/// In an update the first string stays that the file has, whatever the choice (14.4).
 fn with_identifier(
     trailer: &Dict,
     identity: impl FnOnce() -> Identity,
@@ -639,6 +668,7 @@ fn with_identifier(
     entropy: Option<&[u8; 48]>,
     lookup: &dyn Lookup,
     choice: FileIdentifier,
+    is_update: bool,
 ) -> Dict {
     let stated = trailer.get(Name::ID).map(|stated| lookup.look(stated));
     let inherited = |at: usize| {
@@ -646,12 +676,16 @@ fn with_identifier(
         let string = string.as_string().filter(|string| !string.bytes.is_empty());
         string.cloned()
     };
-    let kept = match choice {
+    let constant = || Some(PdfString::hex(FileIdentifier::STATIC.to_vec()));
+    let [first, second] = match choice {
         FileIdentifier::Revised if entropy.is_some() => [None, None],
         FileIdentifier::Revised => [inherited(0), None],
         FileIdentifier::Kept => [inherited(0), inherited(1)],
         FileIdentifier::Regenerated => [None, None],
+        FileIdentifier::Static => [constant(), constant()],
     };
+    let stays = is_update.then(|| inherited(0)).flatten();
+    let kept = [stays.or(first), second];
     let is_made = kept.iter().any(Option::is_none);
     let made = is_made.then(|| identity().string(trailer, names, entropy));
     let strings = kept
@@ -762,6 +796,7 @@ pub(crate) fn rewrite_sealed(
         sealing.map(Sealing::identifier_entropy),
         objects,
         options.identifier,
+        false,
     );
     // 7.5.6: a rewrite is one revision, so it has no earlier section to chain
     // to. Both keys arrive from the *source* document's trailer — every file
@@ -815,7 +850,7 @@ pub(crate) fn rewrite_sealed(
         codings: Codings::of(options, objects, trailer, names),
         roles: roles.as_ref(),
         metadata: Metadata::of(options, objects, given, names),
-        syntax: options.syntax,
+        spelling: Spelling::of(options),
         plainly: None,
         enclosing: Enclosing::of_a_rewrite(crypt.is_some()),
         lookup: objects,

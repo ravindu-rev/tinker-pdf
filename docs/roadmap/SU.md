@@ -113,7 +113,6 @@ is checked for breaks and documented by examples that run.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| SU-08.2 | build | A static-identifier switch for tests, the content-derived `/ID` stated as the default, and a switch for a newline before `endstream`. | `crates/tinker-pdf-cos/src/write.rs`, `crates/tinker-pdf/tests/determinism.rs` | Each switch held to a fixture; with the static switch, writes of two different documents carry the documented constant. | — |
 | SU-08.3 | test | Reproducible output stated as a guarantee and checked: the same inputs and options written on every target and the hashes compared. | `crates/tinker-pdf/tests/determinism.rs`, `docs/features/determinism.md` | The hashes are byte-identical for every determinism fixture under every switch, under `cargo test` on Linux and Windows (CI runs it on every pull request) and under `--target wasm32-wasip1` locally, recorded here; the guarantee is written in `determinism.md`. | SU-08.1, SU-08.2, MS-11 |
 
 ## SU-09 — Version management

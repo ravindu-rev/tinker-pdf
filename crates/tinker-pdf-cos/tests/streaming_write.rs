@@ -295,6 +295,14 @@ fn asked() -> Vec<(&'static str, WriteOptions)> {
             },
         ),
         (
+            "known as every other, its streams ending on their last line",
+            WriteOptions {
+                identifier: FileIdentifier::Static,
+                newline_before_endstream: false,
+                ..plain()
+            },
+        ),
+        (
             "with the object streams it came in, which are none",
             WriteOptions {
                 keep_object_streams: true,

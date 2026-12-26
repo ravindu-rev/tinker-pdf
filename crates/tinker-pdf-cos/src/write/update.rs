@@ -5,7 +5,7 @@ use tinker_pdf_pool::Parallelism;
 
 use super::chain::{Enclosing, Lookup};
 use super::ready::{write_entries, Making, Passes, Serialising};
-use super::syntax::ObjectSyntax;
+use super::syntax::Spelling;
 use super::xref::{write_classic_rows, write_xref_stream, ClassicRow, Rows, FURTHEST_IN_A_TABLE};
 use super::{
     with_identifier, Codings, FileIdentifier, Identity, Metadata, ObjectCipher, ObjectSet, Roles,
@@ -141,7 +141,7 @@ pub(crate) struct UpdatePlan<'a> {
     /// What becomes of the file's identifier.
     pub(crate) identifier: FileIdentifier,
     /// How it spells its objects.
-    pub(crate) syntax: ObjectSyntax,
+    pub(crate) spelling: Spelling,
     pub(crate) crypt: Option<&'a dyn ObjectCipher>,
     /// What the document says of the encryption of its streams.
     pub(crate) enclosing: Enclosing,
@@ -181,7 +181,7 @@ impl<'a> UpdatePlan<'a> {
             roles: None,
             metadata: None,
             identifier: options.identifier,
-            syntax: options.syntax,
+            spelling: Spelling::of(&options),
             crypt,
             enclosing: Enclosing {
                 is_sealed: crypt.is_some(),
@@ -204,7 +204,7 @@ impl<'a> UpdatePlan<'a> {
             codings: self.codings,
             roles: self.roles,
             metadata: self.metadata,
-            syntax: self.syntax,
+            spelling: self.spelling,
             plainly: None,
             enclosing: self.enclosing,
             lookup: self.lookup,
@@ -363,17 +363,14 @@ pub(crate) fn update_section_reserving(
     // second string, so a reader can tell two revisions of one document from
     // two documents. Derived from the objects this revision actually writes,
     // which is what makes it move at all.
-    let choice = match plan.identifier {
-        FileIdentifier::Kept => FileIdentifier::Kept,
-        FileIdentifier::Revised | FileIdentifier::Regenerated => FileIdentifier::Revised,
-    };
     let mut trailer = with_identifier(
         trailer,
         || Identity::of(changed, names),
         names,
         None,
         plan.lookup,
-        choice,
+        plan.identifier,
+        true,
     );
     // The *changed* set's highest number is not the file's. Writing it
     // unqualified clobbered the correct value the caller passes in, and a

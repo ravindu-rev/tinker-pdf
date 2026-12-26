@@ -11,7 +11,7 @@ use super::chain::{restated, Clear, Enclosing, Lookup, Stage, Treatment};
 use super::coding::{Coder, Codings};
 use super::metadata::Metadata;
 use super::roles::Roles;
-use super::syntax::{is_text, ObjectSyntax, Speller, Spelling};
+use super::syntax::{is_text, Speller, Spelling};
 use super::undo::{Kept, KeptFilters, Undoing, Undone};
 use super::{ObjectCipher, StreamData, Written};
 use crate::limits;
@@ -171,8 +171,9 @@ pub(crate) struct Making<'a> {
     pub(crate) roles: Option<&'a Roles>,
     /// What of the document's metadata it leaves as it is.
     pub(crate) metadata: Option<Metadata<'a>>,
-    /// How the file spells its objects.
-    pub(crate) syntax: ObjectSyntax,
+    /// How the file spells its objects, but for whether it is to be text, which
+    /// [`Making::armours`] says.
+    pub(crate) spelling: Spelling,
     /// The containers of a file whose objects are to take no more than they
     /// need, by number, with the same objects spelled as they are by default:
     /// what is shorter may be longer once it is coded, and a container is
@@ -216,8 +217,8 @@ impl<'a> Making<'a> {
         Speller {
             names: self.names,
             spelling: Spelling {
-                syntax: self.syntax,
                 ascii: self.armours(),
+                ..self.spelling
             },
             stated: self.metadata.map(|metadata| metadata.stated),
             lookup: Some(self.lookup),
@@ -809,7 +810,10 @@ pub(crate) fn write_ready(
             }
             out.extend_from_slice(b"\nstream\n");
             out.extend_from_slice(&data);
-            out.extend_from_slice(b"\nendstream");
+            if !speller.spelling.runs_on {
+                out.push(b'\n');
+            }
+            out.extend_from_slice(b"endstream");
         }
     }
     out.extend_from_slice(b"\nendobj\n");
@@ -976,7 +980,7 @@ mod tests {
             codings: Codings::of_a_stream(options, table),
             roles: None,
             metadata: None,
-            syntax: ObjectSyntax::Plain,
+            spelling: Spelling::default(),
             plainly: None,
             enclosing: Enclosing::of_a_rewrite(is_sealed),
             lookup: &objects,
@@ -1164,7 +1168,7 @@ mod tests {
                     codings: Codings::of_a_stream(&options, &table),
                     roles: None,
                     metadata: None,
-                    syntax: ObjectSyntax::Plain,
+                    spelling: Spelling::default(),
                     plainly: None,
                     // An update of a document it has no key to.
                     enclosing: Enclosing {
@@ -1579,7 +1583,7 @@ mod tests {
             codings: Codings::of_an_update(&options, &table),
             roles: None,
             metadata: None,
-            syntax: ObjectSyntax::Plain,
+            spelling: Spelling::default(),
             plainly: None,
             enclosing: Enclosing::of_a_rewrite(false),
             lookup: &objects,
