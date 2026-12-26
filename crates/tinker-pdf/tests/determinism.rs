@@ -101,6 +101,10 @@ use render_support::{
 #[path = "../benches/support/plates.rs"]
 mod plates;
 
+/// The file whose objects lie in object streams, that the writer's own tests save.
+#[path = "../../tinker-pdf-cos/tests/packed_support/mod.rs"]
+mod packed_support;
+
 /// The report made in code that the layout group times, and its markup.
 #[path = "../benches/support/made.rs"]
 mod made;
@@ -15180,6 +15184,88 @@ fn an_optimised_document_is_the_same_bytes_on_every_target() {
          this is a determinism bug; if what a preset writes changed on purpose, \
          read the document first, then paste:\n\n\
          const OPTIMISED_DOCUMENT: &str = \"{hash}\";\n"
+    );
+}
+
+/// What `each_object_stream_policy_is_the_same_bytes_on_every_target` hashes: the file saved
+/// by each of the policies, one after another, recorded from the first target it runs on,
+/// which prints the line to paste, and held on every other.
+const OBJECT_STREAM_POLICIES: &str =
+    "ce76aca610fbcbf9565d023912557228f519376c3e3d203d490fa791a27d83fa";
+
+/// **Each object-stream policy is the same bytes on every target** (SU-08.1), by the SHA-256
+/// of the files that one document is saved in: with no object stream, with every object that
+/// can be in one packed anew, with each in the stream that it came in, and with the others
+/// packed beside those. The document has two such streams, their numbers among those of its
+/// objects and their objects in an order of their own. Before it hashes, it holds each file to
+/// where its policy has every object, so one that does something else fails rather than
+/// becoming the pin.
+#[test]
+fn each_object_stream_policy_is_the_same_bytes_on_every_target() {
+    use std::collections::BTreeMap;
+    use tinker_pdf::{Object, WriteOptions, XrefEntry};
+
+    // The objects in each of the streams of `document`, by the stream's number, and how many
+    // that are no stream lie by themselves.
+    let placed = |document: &Document| {
+        let mut streams: BTreeMap<u32, Vec<(u32, u32)>> = BTreeMap::new();
+        let mut loose = 0;
+        for (num, entry) in document.cos().xref().iter() {
+            match entry {
+                XrefEntry::InStream { stream_num, idx } => {
+                    streams.entry(stream_num).or_default().push((idx, num));
+                }
+                XrefEntry::Offset { gen, .. } => {
+                    let object = document.cos().get(tinker_pdf::ObjRef::new(num, gen));
+                    let object = object.expect("it is there");
+                    loose += usize::from(!matches!(*object, Object::Stream(_)));
+                }
+                XrefEntry::Free { .. } => {}
+            }
+        }
+        let in_order = |mut objects: Vec<(u32, u32)>| {
+            objects.sort_unstable();
+            objects
+                .into_iter()
+                .map(|(_, num)| num)
+                .collect::<Vec<u32>>()
+        };
+        let streams = streams
+            .into_iter()
+            .map(|(num, objects)| (num, in_order(objects)));
+        (streams.collect::<Vec<_>>(), loose)
+    };
+    let input = packed_support::packed();
+    let document = Document::open(input.clone()).expect("it opens");
+    let came = [(5, vec![7, 1, 2]), (6, vec![10, 8])];
+    assert_eq!(placed(&document), (came.to_vec(), 2));
+
+    let mut all = Vec::new();
+    for (object_streams, keep_object_streams, expected) in [
+        (false, false, (Vec::new(), 7)),
+        (true, false, (vec![(11, vec![1, 2, 3, 7, 8, 9, 10])], 0)),
+        (false, true, (came.to_vec(), 2)),
+        (true, true, ([&came[..], &[(11, vec![3, 9])]].concat(), 0)),
+    ] {
+        let saved = document.editor().save(&WriteOptions {
+            object_streams,
+            keep_object_streams,
+            ..WriteOptions::default()
+        });
+        let after = written_support::rewritten("a file of objects packed", &input, saved.clone());
+        let how = format!("packed: {object_streams}, kept: {keep_object_streams}");
+        assert_eq!(placed(&after), expected, "{how}");
+        let text = after.page(0).expect("a page").text().plain_text();
+        assert_eq!(text.trim_end(), "packed and kept", "{how}");
+        all.extend_from_slice(&saved);
+    }
+    let hash = sha(&all);
+    assert_eq!(
+        hash, OBJECT_STREAM_POLICIES,
+        "the files are not the bytes they were. If two targets disagree, this is a \
+         determinism bug; if how a file is written changed on purpose, read it first, \
+         then paste:\n\n\
+         const OBJECT_STREAM_POLICIES: &str = \"{hash}\";\n"
     );
 }
 

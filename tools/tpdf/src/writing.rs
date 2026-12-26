@@ -924,7 +924,7 @@ pub(crate) fn clean(options: &Options) -> Result<Vec<String>, String> {
     takes(
         options,
         "clean",
-        &[&of_content[..], &saving::WRITTEN].concat(),
+        &[&of_content[..], &saving::WRITTEN, &saving::PACKED].concat(),
     )?;
     let out = needs_out(options, "clean", "FILE")?;
     let path = only_input(options, "clean")?;

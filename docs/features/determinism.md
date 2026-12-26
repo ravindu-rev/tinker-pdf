@@ -766,6 +766,15 @@ a picture brought down with its soft mask, each sample weighed by its opacity, a
 one-bit image coded by its symbols. Before it hashes, it holds the save to what each pass
 did.
 
+**What becomes of object streams is pinned as four files.**
+`each_object_stream_policy_is_the_same_bytes_on_every_target` saves a file whose objects
+lie in two object streams by each of the policies a save has for those
+([writing](writing.md), "Which objects lie in object streams"), and holds the SHA-256 of
+the four files to a committed value (`OBJECT_STREAM_POLICIES`): with none, with every
+object that can be in one packed anew, with each in the stream that it came in, and with
+the others packed beside those. Before it hashes, it holds each file to where its policy
+has every object.
+
 **An annotation's text is pinned by its JSON.**
 `annotation_text_is_stable_across_targets` reads every annotation of the
 subtype fixture page `annotation_text.rs` reads — one of each subtype but

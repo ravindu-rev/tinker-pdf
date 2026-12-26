@@ -295,6 +295,13 @@ fn asked() -> Vec<(&'static str, WriteOptions)> {
             },
         ),
         (
+            "with the object streams it came in, which are none",
+            WriteOptions {
+                keep_object_streams: true,
+                ..plain()
+            },
+        ),
+        (
             "encrypted",
             WriteOptions {
                 encryption: encryption(),

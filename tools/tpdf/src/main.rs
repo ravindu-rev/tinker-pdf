@@ -676,7 +676,8 @@ tpdf watermark <file.pdf> --out FILE
             Part::Writing,
             "\
 tpdf clean    <file.pdf> --out FILE [--normalise] [--balance] [--colours]
-                         [--isolate] [the other flags of linearize]
+                         [--isolate] [--object-streams] [--keep-object-streams]
+                         [the other flags of linearize]
 ",
         )],
         run: Run::Writes(writing::clean),
@@ -1532,6 +1533,13 @@ writing options:
   --identifier revised|kept|regenerated
                with the same, the two strings a file is known by: the first kept and
                the second made anew (the default), both kept, or both made anew
+  --object-streams
+               with clean, every object that is no stream packed into streams of
+               objects, which with --compress makes a file of many of them smaller
+  --keep-object-streams
+               with clean, the objects that came in a stream of objects in it again,
+               and the others each by itself, or with --object-streams packed too;
+               with neither flag a file has no such stream
   --to gray|rgb|cmyk
                with recolour, the device space every colour is stated in
   --remove-output-intents

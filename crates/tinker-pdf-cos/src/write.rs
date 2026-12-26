@@ -71,7 +71,8 @@ pub(crate) use update::{
     incremental_update_reserving, update_section_reserving, Standing, UpdatePlan,
 };
 
-use container::Packed;
+pub(crate) use container::CameIn;
+use container::{Group, Packed};
 use ready::{write_entries, Serialising};
 use xref::{write_classic_xref, write_xref_stream, ClassicRow, Rows, FURTHEST_IN_A_TABLE};
 
@@ -171,9 +172,10 @@ pub struct WriteOptions {
     /// as it serialises it and measures the layout from the ciphertext, so the
     /// padding AES-256-CBC adds is inside every offset the file declares.
     ///
-    /// `object_streams` is ignored when this succeeds: packing objects into a
-    /// container would put the first page's objects in the same blob as
-    /// everything else, which is the opposite of the point.
+    /// `object_streams` and `keep_object_streams` are ignored when this
+    /// succeeds: packing objects into a container would put the first page's
+    /// objects in the same blob as everything else, which is the opposite of
+    /// the point.
     pub linearize: bool,
     /// The PDF version to declare in the header, on a rewrite.
     ///
@@ -186,7 +188,36 @@ pub struct WriteOptions {
     /// Smaller files, because the packed objects compress together and their
     /// cross-reference entries shrink. Streams, and anything a reader must
     /// find before decryption, cannot go in one.
+    ///
+    /// This and [`WriteOptions::keep_object_streams`] say between them what a
+    /// rewrite does with object streams; an update reads neither. With neither, the
+    /// default, a file has none, whatever the one it is made from had. With this one
+    /// every object that can be is packed anew. With that one the objects that came in
+    /// a stream are in it again, and no other is in any. With both the others are
+    /// packed too, into streams of their own.
     pub object_streams: bool,
+    /// Keep each object in the object stream that it came in (7.5.7), on a rewrite of
+    /// a document that was read from a file.
+    ///
+    /// Every object stream of that file is written again, under the number it had and
+    /// with those of its objects that the save writes, in the order it had them. What
+    /// becomes of an object goes by its number:
+    ///
+    /// - one that was changed stays in its stream;
+    /// - one that is new, or that came in no stream, is written by itself, or packed
+    ///   with the others that are where [`WriteOptions::object_streams`] says so;
+    /// - one that is left alone in its stream stays in it, and a stream that nothing is
+    ///   left of is not written;
+    /// - one that can be in no stream any more is written by itself: one that was made a
+    ///   stream, and the catalog of a file that is to declare an extension
+    ///   ([`WriteOptions::coding`]).
+    ///
+    /// The streams are the save's own: they are compressed where it compresses
+    /// ([`WriteOptions::compress`]), and do not say which other they extend. One that
+    /// would hold more than the writer puts into one is followed by another for the rest,
+    /// under a new number. A file laid out for its first page has none of them
+    /// ([`WriteOptions::linearize`]).
+    pub keep_object_streams: bool,
     /// Compress content streams the caller has not already encoded, and those
     /// [`WriteOptions::undo_filters`] has undone.
     pub compress: bool,
@@ -343,6 +374,7 @@ impl Default for WriteOptions {
             linearize: false,
             version: (1, 7),
             object_streams: false,
+            keep_object_streams: false,
             compress: false,
             coding: StreamCoding::Flate,
             effort: DeflateLevel::Ratio,
@@ -418,6 +450,9 @@ pub struct ObjectSet {
     /// The text that some of them came with, for a write that leaves metadata
     /// as it is ([`WriteOptions::verbatim_metadata`]).
     stated: metadata::StatedObjects,
+    /// Where those lay that came in an object stream, for a write that keeps them
+    /// there ([`WriteOptions::keep_object_streams`]).
+    came_in: BTreeMap<u32, CameIn>,
 }
 
 impl ObjectSet {
@@ -485,6 +520,11 @@ impl ObjectSet {
     /// Records the text that object `num` came with.
     pub(crate) fn state(&mut self, num: u32, stated: Stated) {
         self.stated.insert(num, stated);
+    }
+
+    /// Records the object stream that object `num` came in.
+    pub(crate) fn state_came_in(&mut self, num: u32, place: CameIn) {
+        self.came_in.insert(num, place);
     }
 
     /// Takes out every object from number `first` on.
@@ -795,19 +835,11 @@ pub(crate) fn rewrite_sealed(
     // Built before anything is written, so that a container's stream is
     // compressed beside the loose objects' streams; it is written after them
     // all, where it always stands.
-    let packed = if options.object_streams {
-        let into = objects
-            .entries
-            .iter()
-            .filter(|(num, entry)| Some(**num) != last && !is_stale(entry, names))
-            .filter_map(|(num, entry)| match entry {
-                Written::Object(object) if packable(object) => Some((*num, object)),
-                _ => None,
-            });
-        Packed::of(into, speller)
-    } else {
-        Packed::default()
+    let may = |num: u32, entry: &Written| {
+        let is_packable = matches!(entry, Written::Object(object) if packable(object));
+        is_packable && Some(num) != last && !is_stale(entry, names)
     };
+    let packed = Packed::of(Group::of(objects, options, may), speller);
 
     let hollow = Written::Object(Object::Dict(Dict::new()));
 
@@ -820,23 +852,43 @@ pub(crate) fn rewrite_sealed(
         entries.push((*num, if is_stale { &hollow } else { object }));
     }
 
-    // The numbers the write itself takes, above every object's: the first
-    // container's, then the /Encrypt dictionary's, then the further
+    // An object stream that is written again has the number it had, unless an
+    // edit has put an object there. Zero is the head of the free list.
+    let is_free = |num: &u32| *num != 0 && objects.get(*num).is_none();
+    let again: Vec<Option<u32>> = packed
+        .containers
+        .iter()
+        .map(|container| container.stream.filter(is_free))
+        .collect();
+    // The numbers the write itself takes, above every object's and those: the
+    // first container's, then the /Encrypt dictionary's, then the further
     // containers'. A gap is not merely untidy: the cross-reference table is
     // sized from the numbers actually used, and a number nobody claims is a
     // free entry a reader will honour.
-    let own = unused_from(objects.max_number(), || objects.entries.keys().copied());
+    let taken = || {
+        let again = again.iter().flatten();
+        crate::sort::set(objects.entries.keys().chain(again).copied()).into_iter()
+    };
+    let highest = again.iter().flatten().copied().max();
+    let own = unused_from(objects.max_number().max(highest.unwrap_or(0)), taken);
     let above = |by: u32| own.saturating_sub(1).saturating_add(by);
     let encrypt_num = above(2);
     let past_encrypt = u32::from(encryption.is_some());
-    let containers: Vec<u32> = (1..)
-        .take(packed.containers.len())
-        .map(|nth: u32| match nth {
-            1 => above(1),
-            _ => above(nth.saturating_add(past_encrypt)),
+    let mut added: u32 = 0;
+    let containers: Vec<u32> = again
+        .iter()
+        .map(|again| {
+            again.unwrap_or_else(|| {
+                added = added.saturating_add(1);
+                match added {
+                    1 => above(1),
+                    nth => above(nth.saturating_add(past_encrypt)),
+                }
+            })
         })
         .collect();
-    entries.extend(containers.iter().copied().zip(&packed.containers));
+    let written = packed.containers.iter().map(|container| &container.written);
+    entries.extend(containers.iter().copied().zip(written));
     // A container is compressed whenever compression is on at all: packing
     // many small objects together and then leaving the result uncompressed
     // makes the file *larger* than not packing it, which is the opposite of
@@ -928,8 +980,7 @@ pub(crate) fn rewrite_sealed(
         let rows = rows.and_packed(&packed.places, &containers);
         // After the last container and the /Encrypt dictionary, which is never
         // the first of these.
-        let taken = u32::try_from(containers.len()).unwrap_or(u32::MAX);
-        let taken = taken.max(past_encrypt).saturating_add(past_encrypt);
+        let taken = added.max(past_encrypt).saturating_add(past_encrypt);
         let num = above(taken.saturating_add(1));
         write_xref_stream(&mut out, (num, xref_at), rows, &trailer, speller);
     }

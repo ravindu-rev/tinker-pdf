@@ -705,6 +705,9 @@ impl DocumentEditor {
                 }
                 let catalog = write::catalog(&all, &trailer).cloned();
                 self.state_metadata(&mut all, &trailer, catalog.as_ref(), options);
+                if options.keep_object_streams {
+                    self.state_object_streams(&mut all);
+                }
                 write::rewrite_sealed(
                     &all,
                     &trailer,
@@ -840,6 +843,22 @@ impl DocumentEditor {
         for num in holders.into_iter().flatten() {
             if let Some(stated) = self.doc.stated(num) {
                 set.state(num, stated);
+            }
+        }
+    }
+
+    /// Has `set`, what a rewrite of this document writes, say which object stream each of
+    /// them lies in there, where it lies in one ([`WriteOptions::keep_object_streams`]).
+    /// An object is known by its number, whatever an edit has made of it.
+    fn state_object_streams(&self, set: &mut ObjectSet) {
+        for num in set.numbers() {
+            let entry = self.doc.xref().get(num);
+            if let Some(crate::XrefEntry::InStream { stream_num, idx }) = entry {
+                let place = write::CameIn {
+                    stream: stream_num,
+                    index: idx,
+                };
+                set.state_came_in(num, place);
             }
         }
     }

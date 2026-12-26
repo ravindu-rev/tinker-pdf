@@ -51,7 +51,7 @@ every save of its editor, an update as well, leaves out the objects that nothing
 in the document leads to ([editing](editing.md)). What is not serialized is what
 the source was written in: its object streams (7.5.7) and cross-reference
 streams (7.5.8) hold everything that lay in them as it was before any edit, and
-a rewrite has none of them
+a rewrite has none of them as they were
 (`edit::tests::a_rewrite_leaves_the_containers_of_its_file_behind`). Every
 object is at generation zero, whatever it was at, and a reference to it says so
 (7.3.10). The parameter dictionary of a file that was linearized says nothing
@@ -78,6 +78,29 @@ reads one into, that is in the widest run of numbers that no object has
 (`what_a_write_adds_beside_the_last_numbers_has_its_own`). The trailer `/Size`
 is one more than the highest object number *in the file*, containers and the
 `/Encrypt` dictionary included (7.5.5 Table 15).
+
+**Which objects lie in object streams.** Two options say it between them, on a
+rewrite. An update reads neither, and leaves the object streams of its file where
+they are; a file laid out for its first page has none.
+
+| `object_streams` | `keep_object_streams` | The file has |
+| --- | --- | --- |
+| off | off | none, the default, whatever the one it is made from had |
+| on | off | every object that can be in one, packed anew |
+| off | on | the object streams of the one it is made from; what came in none is by itself |
+| on | on | the same streams, and what came in none packed into others |
+
+A stream that is kept has the number it had, and its objects in the order it had
+them. It is written anew all the same: compressed where the save compresses, and
+saying nothing of a stream that it extends. An object is known by its number. One
+that was changed stays in its stream; one that is new came in none. A stream that has
+one object left has that one, and one that has none left is not written. An object
+that can be in none any more is written by itself: one that an edit made a stream,
+and the catalog of a file that is to declare an extension, which a reader has to
+find without its filter. What a stream has more than a container takes goes into
+another under a new number, and so does the whole of one whose own number an edit
+gave to an object
+(`crates/tinker-pdf-cos/tests/object_streams.rs`).
 
 **A document with no catalog.** Table 15 makes `/Root` a required reference
 to the catalog, and 7.7.2's catalog names the page tree. A damaged file can
@@ -517,7 +540,9 @@ flate|brotli` and `--effort fast|ratio|dense` beside it, the effort that of
 whichever coding is asked for. `--streams` is `roles`, one of `fonts`, `images` and
 `others` or several, `--syntax plain|pretty|compact` is `syntax`, `--ascii` is
 `armour`, `--keep-metadata` is `verbatim_metadata`, and `--identifier
-revised|kept|regenerated` is `identifier`. Each command writes what a save with
+revised|kept|regenerated` is `identifier`. `tpdf clean`, whose file is not laid out
+for its first page, has `--object-streams` and `--keep-object-streams` too, by the
+names of their fields. Each command writes what a save with
 those fields does, to the byte
 (`linearize_and_clean_write_the_bytes_the_facade_does_with_each_option`). A flag
 that would say nothing, an effort where nothing is compressed, is refused
@@ -533,6 +558,7 @@ Everything goes through the facade (ruling 11, [rulings](../rulings.md)):
 traits in the core, because `wasm32-unknown-unknown` has no files.
 `WriteOptions` carries `mode` (`WriteMode::Rewrite` or
 `WriteMode::Incremental`), `linearize`, `version`, `object_streams`,
+`keep_object_streams`,
 `compress`, `coding` (`StreamCoding::Flate`), `effort` (`DeflateLevel::Ratio`),
 `undo_filters`, `roles` (`StreamRoles::ALL`), `syntax`
 (`ObjectSyntax::Plain`), `armour`, `verbatim_metadata`, `identifier`

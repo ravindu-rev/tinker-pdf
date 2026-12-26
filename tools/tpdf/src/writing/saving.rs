@@ -1,6 +1,8 @@
 //! `linearize`, and the flags that say how a file is written rather than what is
 //! in it, which `linearize` and `clean` take: what its streams are coded in, how
-//! its objects are spelled, and what becomes of its metadata and its identifier.
+//! its objects are spelled, and what becomes of its metadata and its identifier;
+//! and `clean`, whose files are not laid out for their first page, which of its
+//! objects lie together in streams.
 //!
 //! The facade does all of it: each flag is one field of [`WriteOptions`], by the
 //! names that field's values have there, and with none of them a file is written
@@ -35,6 +37,10 @@ pub(super) const WRITTEN: [&str; 9] = [
     "--identifier",
 ];
 
+/// The flags that say which objects lie together in object streams, of which a file
+/// that is laid out for its first page has none.
+pub(super) const PACKED: [&str; 2] = ["--object-streams", "--keep-object-streams"];
+
 /// The flags that say how a file is written, as they were given.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Saving {
@@ -56,6 +62,10 @@ pub(crate) struct Saving {
     keep_metadata: bool,
     /// `--identifier revised|kept|regenerated`.
     identifier: FileIdentifier,
+    /// `--object-streams`: every object that can be packed into one.
+    object_streams: bool,
+    /// `--keep-object-streams`: those that came in one in it again.
+    keep_object_streams: bool,
 }
 
 /// What streams are compressed in: [`StreamCoding`] without the effort of it, which a
@@ -129,6 +139,8 @@ impl Saving {
                 let what = "`revised`, `kept` or `regenerated`";
                 self.identifier = read(flag, &value()?, what, identifier)?;
             }
+            "--object-streams" => self.object_streams = true,
+            "--keep-object-streams" => self.keep_object_streams = true,
             _ => return Ok(false),
         }
         Ok(true)
@@ -169,6 +181,8 @@ impl Saving {
             armour: self.ascii,
             verbatim_metadata: self.keep_metadata,
             identifier: self.identifier,
+            object_streams: self.object_streams,
+            keep_object_streams: self.keep_object_streams,
             ..usual
         })
     }
@@ -359,9 +373,25 @@ mod tests {
         ),
     ];
 
-    /// The committed documents, and one made of one of them that has metadata of every
-    /// kind, an identifier, an image and a file attached to it, with every stream compressed
-    /// and every object spelled as this engine spells none.
+    /// The flags that `clean` has beside those, the same way.
+    const ASKED_OF_CLEAN: [Asked; 3] = [
+        (&["--object-streams"], |o| o.object_streams = true, true),
+        (
+            &["--keep-object-streams"],
+            |o| o.keep_object_streams = true,
+            true,
+        ),
+        (
+            &["--keep-object-streams", "--object-streams", "--compress"],
+            |o| (o.object_streams, o.keep_object_streams, o.compress) = (true, true, true),
+            true,
+        ),
+    ];
+
+    /// The committed documents, one of them written into object streams, and one made of
+    /// another that has metadata of every kind, an identifier, an image and a file attached
+    /// to it, with every stream compressed and every object spelled as this engine spells
+    /// none.
     fn sources(dir: &str) -> Vec<String> {
         let names = [
             "simple-text.pdf",
@@ -370,6 +400,13 @@ mod tests {
             "annotations.pdf",
         ];
         let mut sources = names.map(fixture).to_vec();
+        let packed = WriteOptions {
+            object_streams: true,
+            ..rewrite()
+        };
+        let packed = facades(&sources[0], false, packed).bytes;
+        authored("a text in object streams", &packed);
+        sources.push(write(dir, "packed.pdf", &packed));
         let mut editor = reopen(&fixture("form-fields.pdf"), None).editor();
         let _ = editor.set_title("Of a form");
         assert!(editor.set_xmp_metadata(PACKET).is_some());
@@ -455,7 +492,8 @@ mod tests {
                 bytes
             });
             let plainly: Vec<Vec<u8>> = plainly.collect();
-            for (flags, set, says) in ASKED {
+            let of_clean = ASKED_OF_CLEAN.into_iter().filter(|_| cleans);
+            for (flags, set, says) in ASKED.into_iter().chain(of_clean) {
                 let mut write = usual.clone();
                 set(&mut write);
                 let mut others = 0;
@@ -573,6 +611,11 @@ mod tests {
         for name in ["rotate", "merge"] {
             let refused = takes(&parse(&[&source, "--compress"]), name, &[]);
             assert_eq!(refused, Err(format!("{name} takes no --compress")));
+        }
+        // A file laid out for its first page has no object streams.
+        for flag in PACKED {
+            let refused = linearize(&parse(&[&source, "--out", "none.pdf", flag]));
+            assert_eq!(refused, Err(format!("linearize takes no {flag}")));
         }
     }
 
