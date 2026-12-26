@@ -68,6 +68,7 @@ fuzz_target!(|data: &[u8]| {
             }
             ImagePixels::Rgb(_) => {}
             ImagePixels::Indexed { .. } => panic!("a WebP is never indexed"),
+            ImagePixels::Cmyk(_) | ImagePixels::IndexedCmyk { .. } => panic!("a WebP has no ink"),
         }
 
         let roomier = Limits::new(limits.max_output.saturating_mul(4).max(1 << 22));

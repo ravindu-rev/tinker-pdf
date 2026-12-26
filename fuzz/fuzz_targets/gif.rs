@@ -54,6 +54,7 @@ fuzz_target!(|data: &[u8]| {
             }
             ImagePixels::Rgba(_) => {}
             ImagePixels::Rgb(_) => panic!("a GIF is never plain RGB"),
+            ImagePixels::Cmyk(_) | ImagePixels::IndexedCmyk { .. } => panic!("a GIF has no ink"),
         }
 
         let roomier = Limits::new(limits.max_output.saturating_mul(4).max(1 << 22));
