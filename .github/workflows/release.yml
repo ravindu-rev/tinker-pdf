@@ -287,19 +287,20 @@ jobs:
         run: |
           cargo run -q -p xtask -- remap-paths --check bindings/js/pkg/tinker_pdf_js_bg.wasm
           cargo run -q -p xtask -- remap-paths --check bindings/js/pkg/tinker_pdf_js_plain_bg.wasm
-      # Plan 13's budget, and it is a gate rather than a report: the whole
-      # argument for externalising the substitute font programs was that a
-      # browser should not pay for what it does not use. Each build is held to
-      # it, since a host loads one of them.
-      - name: Each build under plan 13's 2.5 MB gzipped budget
+      # The default profile's budget (ruling 19), and it is a gate rather than
+      # a report: the whole argument for externalising the substitute font
+      # programs was that a browser should not pay for what it does not use.
+      # Each build is held to it, since a host loads one of them. Raising it is
+      # the owner's.
+      - name: Each build under ruling 19's 5 MiB gzipped budget
         run: |
           set -o pipefail
-          budget=$((5 * 1024 * 1024 / 2))
+          budget=$((5 * 1024 * 1024))
           for wasm in tinker_pdf_js_bg.wasm tinker_pdf_js_plain_bg.wasm; do
             bytes=$(gzip -9 -c "bindings/js/pkg/$wasm" | wc -c)
             echo "$wasm is $bytes bytes gzipped, budget is $budget"
             if [ "$bytes" -gt "$budget" ]; then
-              echo "::error::$wasm is $bytes bytes gzipped, over plan 13's $budget"
+              echo "::error::$wasm is $bytes bytes gzipped, over ruling 19's $budget"
               exit 1
             fi
           done

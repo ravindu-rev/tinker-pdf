@@ -3,7 +3,7 @@
 //!
 //! # Why this exists
 //!
-//! `release.yml`'s npm job fails above a 2.5 MiB gzipped budget, and it runs
+//! `release.yml`'s npm job fails above a 5 MiB gzipped budget, and it runs
 //! only when the owner's merge releases, so nothing else between two releases
 //! looks at the size: the work between them can cross the budget without
 //! anybody seeing which commit did it. A figure held by the local proof of a

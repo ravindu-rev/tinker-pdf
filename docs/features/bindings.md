@@ -690,7 +690,7 @@ package of the two `wasm-pack` builds and refuses two whose glue differs, and
 `node_smoke.mjs` holds a page drawn through each to the same bytes. The
 package is `tinker-pdf-js`, name and version derived from `Cargo.toml` so
 `cargo xtask versions` has no extra manifest to police. `release.yml` builds
-both and gates each gzipped `.wasm` at 2.5 MiB, with every predefined CMap
+both and gates each gzipped `.wasm` at 5 MiB, with every predefined CMap
 in; `cmap-predefined` off is the switch for a host that renders no CJK. Between releases the
 footprint is local proof: the same `.wasm` is built as the release builds it,
 `wasm-pack build --release --target web --out-dir pkg bindings/js` under the
@@ -712,7 +712,7 @@ one more under the previous stable toolchain, the drift a floating `stable`
 brings, with the runs and both compilers named beside it. Growth past the
 tolerance fails, because a larger figure is the owner's price (ruling 19);
 growth inside it passes unrecorded; a shrink passes and prints the `--record`
-line that lowers the figure. The release's 2.5 MiB gate is the owner's to
+line that lowers the figure. The release's 5 MiB gate is the owner's to
 raise, on the default profile's figure.
 
 **.NET** (`bindings/dotnet`, C# over the C ABI). Every native handle lives
@@ -1062,7 +1062,7 @@ CI's tests first, then a preflight — `cargo xtask check`, and whether the
 workspace version already has a `v<version>` tag. A merge that does not change
 the version releases nothing. For an untagged version it packages the crates
 and verifies them against each other; builds an abi3 wheel per platform
-(Linux, Windows, macOS), the npm package, held to its 2.5 MiB gzipped gate
+(Linux, Windows, macOS), the npm package, held to its 5 MiB gzipped gate
 and installed and rendered in Node, and the NuGet package with its three
 native libraries (linux-x64, win-x64, osx-arm64); runs the browser demo's
 check; and a final job counts the three abi3 wheels, the npm package's two

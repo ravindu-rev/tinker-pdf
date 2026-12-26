@@ -163,7 +163,7 @@ demand; `demo/package.json` is `"private": true` and is never published.
 ## Size
 
 `cmap-predefined` is on by default, and it carries all of Adobe's predefined
-CMaps. `release.yml` gates the gzipped `.wasm` at 2.5 MiB. Turning the feature
+CMaps. `release.yml` gates the gzipped `.wasm` at 5 MiB. Turning the feature
 off is `--no-default-features`, and it is the switch a host that renders no CJK
 reaches for.
 

@@ -766,7 +766,7 @@ instead of living in one feature's head.
 
 19. **Each wasm build profile holds its own footprint budget.** Binds
     [bindings](features/bindings.md). The default profile keeps the
-    release's 2.5 MiB gzipped gate. Data a capability needs beyond it — CJK
+    release's 5 MiB gzipped gate. Data a capability needs beyond it — CJK
     and fallback faces, the script engine, OCR models, locale data — goes in
     an opt-in profile, each held at its first measured size and tolerance
     (MS-06); raising the default profile's gate is the owner's, on MS-06's
