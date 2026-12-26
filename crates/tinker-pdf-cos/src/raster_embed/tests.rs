@@ -40,6 +40,35 @@ fn an_indexed_picture_stays_indexed_and_its_transparent_index_is_a_colour_key() 
     assert_eq!(inflate(c.data), [1, 0]);
 }
 
+/// Ink goes into `/DeviceCMYK` as it is, a pixel at a time or a table's entry.
+#[test]
+fn ink_is_device_cmyk_with_a_table_and_without() {
+    let pixels = ImagePixels::Cmyk(vec![1, 2, 3, 4, 5, 6, 7, 8]);
+    let image = RasterImageData::new(2, 1, pixels, true, Vec::new());
+    let ImageData::Compressed(c) = image.image() else {
+        panic!("compressed");
+    };
+    assert_eq!(c.color_space, ImageColorSpace::DeviceCmyk);
+    assert_eq!(inflate(c.data), [1, 2, 3, 4, 5, 6, 7, 8]);
+
+    let pixels = ImagePixels::IndexedCmyk {
+        palette: vec![0, 0, 0, 255, 9, 8, 7, 6],
+        indices: vec![1, 0],
+    };
+    let image = RasterImageData::new(2, 1, pixels, true, Vec::new());
+    assert!(image.is_indexed());
+    let ImageData::Compressed(c) = image.image() else {
+        panic!("compressed");
+    };
+    let table = ImageColorSpace::Indexed {
+        base: DeviceSpace::Cmyk,
+        lookup: &[0, 0, 0, 255, 9, 8, 7, 6],
+    };
+    assert_eq!(c.color_space, table);
+    assert_eq!(inflate(c.data), [1, 0]);
+    assert!(c.color_key_mask.is_none() && c.soft_mask.is_none());
+}
+
 #[test]
 fn rgba_is_split_into_colour_and_an_eight_bit_soft_mask() {
     let image = RasterImageData::new(

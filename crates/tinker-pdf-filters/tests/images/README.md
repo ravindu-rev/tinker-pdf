@@ -21,7 +21,7 @@ the committed files are the record.
 | --- | --- | --- |
 | `bmp/pillow-*.bmp` | **Pillow 12.3.0** (`PIL.BmpImagePlugin`), CPython 3.11.15, Linux x86_64 | `python3 make-images.py` |
 | `bmp/imagecodecs-*.bmp` | **imagecodecs 2026.3.6** (`imagecodecs.bmp_encode`), numpy 2.4.6 | the same script |
-| `bmpsuite/*.bmp` | **bmpsuite 2.8**, Jason Summers' generator, at [`jsummers/bmpsuite`](https://github.com/jsummers/bmpsuite) `555e43a` | `make` with gcc 13.3.0, then `make check`, which verifies every generated file against upstream's own `checksums` |
+| `bmpsuite/*.bmp` | **bmpsuite 2.8**, Jason Summers' generator, at [`jsummers/bmpsuite`](https://github.com/jsummers/bmpsuite) `555e43a` | `make` with gcc 13.3.0, then `make check`, which verifies every generated file against upstream's own `checksums`; `q-pal1huffmsb`, `q-rgb24jpeg`, `q-rgb24png` and `q-rgb24rle24` are the copies of the suite's own page, <https://entropymine.com/jason/bmpsuite/>, whose `pal1`, `pal2`, `rgb24` and `pal8os2v2` are byte for byte the generator's |
 | `gif/pillow-*.gif` | **Pillow 12.3.0** (`PIL.GifImagePlugin`) | `python3 make-images.py` |
 | `gif/omggif-*.gif` | **omggif 1.0.10** (Dean McNamee, MIT, from npm), Node v22.22.2 | `npm install omggif@1.0.10`, then `node make-gif.js` |
 | `webp/pillow-*.webp` | **Pillow 12.3.0** (`PIL.WebPImagePlugin`) over its bundled libwebp 1.6.0 | `python3 make-images.py` |
@@ -126,7 +126,9 @@ decoder, so what is asserted is **relations**: files that describe one picture
 must decode to one picture. `pal8rle` must be `pal8`; `pal4rle` must be
 `pal4`; top-down, OS/2 1.x and 2.x, V5 and an oversized palette must all be
 `pal8`; 32-bit `BI_RGB`, shuffled bit fields and garbage in the unused byte
-must all be `rgb24`; three alpha files with three mask layouts must agree. The
+must all be `rgb24`; three alpha files with three mask layouts must agree;
+OS/2's RLE24 must be `pal8`, whose colours it has, and its Huffman 1D `pal1`;
+and the PNG in a bitmap must be `rgb24`, which the JPEG in one is near. The
 chain ends at an expected answer nobody decoded, because the uncompressed
 8-bit path those relations lean on is the one Pillow's authored palette pins.
 
@@ -158,6 +160,10 @@ SHA-256 of what was committed:
 | `q-rgba32-1.bmp` | `6208cb30edd75b0ad23a54b9d64fea29aa264aedeec61b2bed6d4a0c75e86563` |
 | `q-rgba32-2.bmp` | `257e0127fa0ccdb6eb8381338dda0fb692b2ea4d38775f1aed56dfdccaed2ab4` |
 | `q-rgba32abf.bmp` | `1d2183466e05c768b5a9d2ce5d132d72db2272bb331c7b27560d24f197f4165e` |
+| `q-pal1huffmsb.bmp` | `cad3a788ec02c3920e867b4937cdde98427ca1d0a9b1b3946f4e57c17eaf873e` |
+| `q-rgb24jpeg.bmp` | `c09aad5b4717408e42d7cdd3d51d884d20be6a69adf73c7afcc47201df051f30` |
+| `q-rgb24png.bmp` | `07dcf8ac7fceee50ba5c3d89ece956e14b9bb4ea05f0a2b75f6958150d3d7a03` |
+| `q-rgb24rle24.bmp` | `351d358824671a79dc63147a78fc555d46cbee357661674e80c898e133e0b5c5` |
 
 ## What this still does not buy
 

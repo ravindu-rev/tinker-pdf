@@ -68,6 +68,14 @@ fuzz_target!(|data: &[u8]| {
                 "an index addresses nothing"
             );
         }
+        if let ImagePixels::IndexedCmyk { palette, indices } = &img.pixels {
+            assert!(palette.len() % 4 == 0 && palette.len() <= 256 * 4);
+            let entries = palette.len() / 4;
+            assert!(
+                indices.iter().all(|&i| usize::from(i) < entries),
+                "an index addresses nothing"
+            );
+        }
 
         let roomier = Limits::new(limits.max_output.saturating_mul(4).max(1 << 22));
         match bmp_decode(body, &roomier) {

@@ -18,6 +18,8 @@
 //! | Indexed | `[/Indexed /DeviceRGB hival lookup]`, eight bits an index | a transparent index becomes 8.9.6.4's colour-key `/Mask [t t]` |
 //! | RGB | `/DeviceRGB` | — |
 //! | RGBA | `/DeviceRGB` | the alpha samples become an eight-bit `/SMask` |
+//! | CMYK | `/DeviceCMYK`, whose components are the amounts of ink that the samples are (8.6.4.4) | — |
+//! | CMYK, indexed | `[/Indexed /DeviceCMYK hival lookup]` | — |
 //!
 //! An indexed picture is **kept** indexed, which is the cost argument
 //! `cbz.rs`'s module note makes: a GIF or a paletted BMP costs one byte a pixel
@@ -47,8 +49,10 @@ use crate::build::{
 pub struct RasterImageData {
     width: u32,
     height: u32,
-    /// `None` for `/DeviceRGB`, the lookup table for `/Indexed`.
+    /// `None` for the device space itself, the lookup table for `/Indexed`.
     lookup: Option<Vec<u8>>,
+    /// The device space of the samples, or of the table's entries.
+    space: DeviceSpace,
     /// The colour samples, zlib-compressed.
     data: Vec<u8>,
     color_key: Option<[(u32, u32); 1]>,
@@ -67,6 +71,10 @@ impl RasterImageData {
         complete: bool,
         warnings: Vec<FilterWarning>,
     ) -> Self {
+        let space = match &pixels {
+            ImagePixels::Cmyk(_) | ImagePixels::IndexedCmyk { .. } => DeviceSpace::Cmyk,
+            _ => DeviceSpace::Rgb,
+        };
         let (lookup, samples, color_key, alpha) = match pixels {
             ImagePixels::Indexed {
                 palette,
@@ -78,7 +86,8 @@ impl RasterImageData {
                 transparent.map(|t| [(u32::from(t), u32::from(t))]),
                 None,
             ),
-            ImagePixels::Rgb(data) => (None, data, None, None),
+            ImagePixels::IndexedCmyk { palette, indices } => (Some(palette), indices, None, None),
+            ImagePixels::Rgb(data) | ImagePixels::Cmyk(data) => (None, data, None, None),
             ImagePixels::Rgba(data) => {
                 let pixels = data.len() / 4;
                 let mut colour = Vec::with_capacity(pixels * 3);
@@ -96,6 +105,7 @@ impl RasterImageData {
             width,
             height,
             lookup,
+            space,
             data: zlib_compress(&samples),
             color_key,
             soft_mask: alpha.map(|a| zlib_compress(&a)),
@@ -111,12 +121,10 @@ impl RasterImageData {
             width: self.width,
             height: self.height,
             bits_per_component: 8,
-            color_space: match &self.lookup {
-                Some(lookup) => ImageColorSpace::Indexed {
-                    base: DeviceSpace::Rgb,
-                    lookup,
-                },
-                None => ImageColorSpace::DeviceRgb,
+            color_space: match (&self.lookup, self.space) {
+                (Some(lookup), base) => ImageColorSpace::Indexed { base, lookup },
+                (None, DeviceSpace::Cmyk) => ImageColorSpace::DeviceCmyk,
+                (None, _) => ImageColorSpace::DeviceRgb,
             },
             filter: Some(ImageFilter::Flate),
             data: &self.data,

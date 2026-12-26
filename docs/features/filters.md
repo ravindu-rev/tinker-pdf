@@ -1212,22 +1212,37 @@ its end.
 layouts (`BITMAPCOREHEADER`, `BITMAPINFOHEADER`, the V2 and V3 extensions
 that move the masks into the header, `BITMAPV4HEADER`, `BITMAPV5HEADER`) plus
 OS/2 2.x's, at 1, 2, 4, 8, 16, 24 and 32 bits, bottom-up or top-down, with
-`BI_RGB`, `BI_RLE8`, `BI_RLE4`, `BI_BITFIELDS` and `BI_ALPHABITFIELDS`. What
+`BI_RGB`, `BI_RLE8`, `BI_RLE4`, `BI_BITFIELDS`, `BI_ALPHABITFIELDS`, the three
+`BI_CMYK` values, `BI_JPEG`, `BI_PNG` and OS/2 2.x's Huffman 1D and RLE24. What
 comes out is `ImagePixels` — the one shape `bmp_decode` and the two decoders
 that follow it share: **indexed or direct, eight bits**, because a bitmap is
 overwhelmingly paletted and expanding it would triple the allocation the
-comic path argues about. Four decisions the format forces are taken in the
+comic path argues about. The decisions the format forces are taken in the
 module note and not left to be inferred: the fourth byte of a 32-bit
 `BI_RGB` pixel is **not** alpha (the header documentation says it is unused,
 and alpha is read only from a stated alpha mask); a bit-field sample is scaled
 to eight bits by rounding `v x 255 / max`, the definition, rather than by bit
 replication; an index past the colour table is black, with
 `Warning::BmpPaletteIndexOutOfRange`; and a pixel an RLE delta or early
-end-of-line skipped is index 0, with `Warning::BmpRleUndefinedPixels`, since
-the documentation says nothing about what it is. `is_bmp` says whether bytes begin
-as one, for a caller nobody has told that they are a picture: the signature is two
-letters a text may begin with, so the info header's size, width, height and depth
+end-of-line skipped is index 0, or black, with `Warning::BmpRleUndefinedPixels`,
+since the documentation says nothing about what it is. `is_bmp` says whether bytes
+begin as one, for a caller nobody has told that they are a picture: the signature is
+two letters a text may begin with, so the info header's size, width, height and depth
 have to be ones there are too.
+
+A JPEG or a PNG in the pixels' place is read by its own decoder, within its own
+bounds and the bitmap's, and the picture is of its size, top row first; a grey
+one is an indexed picture over a table of greys. **Ink stays ink**: a `BI_CMYK`
+bitmap's four bytes a pixel, or a table's entry, are handed out as cyan, magenta,
+yellow and black (`ImagePixels::Cmyk`, `IndexedCmyk`) and embedded in
+`/DeviceCMYK` or an `/Indexed` over it, with nothing converted; their order in
+the file, black first, is that of `BM_CMYKQUADS` in Microsoft's table of bitmap
+formats. OS/2 2.x has Huffman 1D and RLE24 under the numbers 3 and 4, which are
+Windows' bit fields and JPEG: a header of a length only OS/2 writes has its own,
+and one of a length that both write is told by its depth, 1 bit and 24, which
+Windows' two never have, and by a JPEG's first two bytes. Huffman 1D is T.4's
+one-dimensional coding read by `ccitt.rs`, its white index 0; RLE24 is the run
+lengths of `BI_RLE8` with three bytes to a pixel.
 
 **GIF** is the fourth, 87a and 89a, and it is the one whose LZW could *not*
 be `lzw.rs`: GIF89a Appendix F sizes the root set from a byte in front of the
@@ -1618,8 +1633,9 @@ applied, so it keeps the empty dependency row it has.
 | TIFF `Predictor` 3 on non-float samples or 2 on float ones, `PlanarConfiguration` past 2, a `BitsPerSample` its `SampleFormat` cannot carry or, under a JPEG coding, no frame has, two depths in one image | `TiffError::UnsupportedPredictor`, `UnsupportedPlanarConfiguration`, `UnsupportedBitDepth`, `UnequalBitDepths` | Technical Note 3's predictor is defined for floating point only; nothing in the sample path carries two depths at once | — |
 | A magic-43 header whose offset size is not 8 | `TiffError::BigTiff` | BigTIFF is read; a header claiming it with any other offset width is not one | — |
 | TIFF past `MAX_TIFF_SAMPLES`, `MAX_TIFF_SEGMENTS` or the caller's ceiling | `TiffError::TooManySamples`, `TooManySegments`, `ExceedsOutputLimit` | Width, height and `StripOffsets`'s count are attacker-controlled 32-bit values; refused before allocation (ruling 1) | [rulings](../rulings.md) |
-| BMP `BI_JPEG` (4) and `BI_PNG` (5), the `BI_CMYK` family (11 to 13), and OS/2 2.x's Huffman 1D and RLE24 under its own numbers 3 and 4 | `BmpError::UnsupportedCompression` | Named by the number the file used. The first two are a whole JPEG or PNG inside the bitmap, which the documentation restricts to printer device contexts; the CMYK family is a print-spooler format; OS/2's two have no writer on any machine this repository has seen | — |
-| BMP at 64 bits a pixel, or a depth its compression cannot carry | `BmpError::UnsupportedBitDepth` | 64 is scRGB fixed point, a number nothing here maps to a display value; `BI_RLE8` at anything but 8 is not RLE8 | — |
+| BMP under a `biCompression` that is none of Windows' or OS/2's | `BmpError::UnsupportedCompression` | No documentation has a coding for the number | — |
+| BMP whose `BI_JPEG` or `BI_PNG` file is refused | `BmpError::Jpeg`, `BmpError::Png` | The refusal of that decoder, by its own name | — |
+| BMP at 64 bits a pixel, or a depth its compression cannot carry | `BmpError::UnsupportedBitDepth` | 64 is scRGB fixed point, a number nothing here maps to a display value; `BI_RLE8` at anything but 8 is not RLE8, and no more are ink at 24, RLE24 at 8 or Huffman 1D at 4 | — |
 | BMP colour masks that are split, or all zero | `BmpError::BadBitfields` | Shifting a mask with a hole in it produces numbers, and the numbers are not colours | — |
 | BMP past `MAX_BMP_SAMPLES` or the caller's ceiling | `BmpError::TooManySamples`, `ExceedsOutputLimit` | `biWidth` and `biHeight` are signed 32-bit fields; refused before allocation (ruling 1) | [rulings](../rulings.md) |
 | A GIF image with neither a local nor a global colour table | `GifError::NoColourTable` | §18 lets a decoder supply a system default; a guessed palette is a guessed picture | — |

@@ -245,6 +245,28 @@ fn bmpsuite_rle_files_are_their_uncompressed_twins() {
     same_picture("g-pal4.bmp", "g-pal4rle.bmp");
 }
 
+/// OS/2 2.x's two codings, each beside the uncompressed file of its picture:
+/// RLE24 of the colours of the 8-bit one, and Huffman 1D of the 1-bit one,
+/// whose table has the two colours the other way about.
+#[test]
+fn bmpsuite_os2_codings_are_their_uncompressed_twins() {
+    same_picture("g-pal8.bmp", "q-rgb24rle24.bmp");
+    same_picture("g-pal1.bmp", "q-pal1huffmsb.bmp");
+}
+
+/// A PNG in a bitmap is the picture of the uncompressed file, and a JPEG as
+/// near it as a JPEG is.
+#[test]
+fn bmpsuite_files_in_a_bitmap_are_their_pictures() {
+    same_picture("g-rgb24.bmp", "q-rgb24png.bmp");
+    let (plain, jpeg) = (suite("g-rgb24.bmp"), suite("q-rgb24jpeg.bmp"));
+    assert_eq!((jpeg.width, jpeg.height), (plain.width, plain.height));
+    let (own, got) = (plain.pixels.data(), jpeg.pixels.data());
+    let apart = own.iter().zip(got).map(|(a, b)| u64::from(a.abs_diff(*b)));
+    let mean = apart.sum::<u64>() as f64 / own.len() as f64;
+    assert!(mean < 12.0, "{mean} of 255 apart on average");
+}
+
 #[test]
 fn bmpsuite_headers_and_orders_that_describe_one_picture_agree() {
     for other in [

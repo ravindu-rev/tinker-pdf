@@ -37,6 +37,18 @@ pub enum ImagePixels {
     /// `width x height x 4` samples, red first, alpha last and **not**
     /// premultiplied.
     Rgba(Vec<u8>),
+    /// `width x height x 4` samples: cyan, magenta, yellow and black, each an
+    /// amount of ink and zero for none.
+    Cmyk(Vec<u8>),
+    /// One byte an index into `palette`, as [`ImagePixels::Indexed`] has them,
+    /// of which every entry is four amounts of ink.
+    IndexedCmyk {
+        /// Cyan, magenta, yellow and black of each entry, index zero first, and
+        /// as many entries as the indices need.
+        palette: Vec<u8>,
+        /// `width x height` indices.
+        indices: Vec<u8>,
+    },
 }
 
 impl ImagePixels {
@@ -44,9 +56,9 @@ impl ImagePixels {
     #[must_use]
     pub const fn bytes_per_pixel(&self) -> usize {
         match self {
-            Self::Indexed { .. } => 1,
+            Self::Indexed { .. } | Self::IndexedCmyk { .. } => 1,
             Self::Rgb(_) => 3,
-            Self::Rgba(_) => 4,
+            Self::Rgba(_) | Self::Cmyk(_) => 4,
         }
     }
 
@@ -54,16 +66,17 @@ impl ImagePixels {
     #[must_use]
     pub fn data(&self) -> &[u8] {
         match self {
-            Self::Indexed { indices, .. } => indices,
-            Self::Rgb(data) | Self::Rgba(data) => data,
+            Self::Indexed { indices, .. } | Self::IndexedCmyk { indices, .. } => indices,
+            Self::Rgb(data) | Self::Rgba(data) | Self::Cmyk(data) => data,
         }
     }
 
-    /// One pixel as `[r, g, b, a]`, or `None` past the end.
+    /// One pixel as `[r, g, b, a]`, or `None` past the end and for the layouts
+    /// of ink, which light has no part in.
     ///
     /// Not a fast path — the embedders never call it — but the one place the
-    /// three layouts are reconciled, so a test comparing a decode against an
-    /// authored picture compares colours rather than layouts.
+    /// three layouts of light are reconciled, so a test comparing a decode
+    /// against an authored picture compares colours rather than layouts.
     #[must_use]
     pub fn rgba_at(&self, index: usize) -> Option<[u8; 4]> {
         match self {
@@ -86,6 +99,7 @@ impl ImagePixels {
                 let px = data.get(index.checked_mul(4)?..index.checked_mul(4)? + 4)?;
                 Some([*px.first()?, *px.get(1)?, *px.get(2)?, *px.get(3)?])
             }
+            Self::Cmyk(_) | Self::IndexedCmyk { .. } => None,
         }
     }
 }

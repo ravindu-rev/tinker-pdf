@@ -300,7 +300,8 @@ transformed pixels or a VP8 key frame, so those pages are decoded
 (`bmp_decode`, `gif_decode`, `webp_decode`) and arranged by
 `tinker_pdf_cos::bmp_image`, `gif_image` and `webp_image`: an indexed picture
 stays `/Indexed` over its own palette — one byte a pixel held rather than
-three — a direct one is `/DeviceRGB`, an alpha channel becomes an `/SMask`,
+three — a direct one is `/DeviceRGB`, or `/DeviceCMYK` where a bitmap's samples
+are ink, an alpha channel becomes an `/SMask`,
 and a GIF's transparent index becomes a colour-key `/Mask`. A GIF page is its
 **first image**, and an animated WebP its first frame; later frames are not
 drawn. A lossy WebP's colour is converted from VP8's planes the way libwebp

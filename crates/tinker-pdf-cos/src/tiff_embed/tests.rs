@@ -768,7 +768,11 @@ fn a_jpeg_strip_is_spliced_or_placed_and_never_decoded() {
         tags.push(long(513, at));
         build(tags, vec![strip.clone(), vec![0; 6]])
     };
-    let scanned = [&strip[..15], &[0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 63, 0, 0x7F][..], &strip[15..]];
+    let scanned = [
+        &strip[..15],
+        &[0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 63, 0, 0x7F][..],
+        &strip[15..],
+    ];
     let scanned = scanned.concat();
     let at = old(0).len() as u32;
     let file = [&old(at)[..], &scanned, b"something else"].concat();

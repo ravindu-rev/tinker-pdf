@@ -6,8 +6,10 @@
 //! and an uncompressed BMP is not even an uncompressed PDF image — its rows
 //! are upside down and its samples blue first. So every bitmap is decoded, and
 //! [`crate::raster_embed::RasterImageData`] is the whole of the arrangement:
-//! an indexed BMP stays `/Indexed`, a direct one is `/DeviceRGB`, and an alpha
-//! mask becomes an `/SMask`.
+//! an indexed BMP stays `/Indexed`, a direct one is `/DeviceRGB`, or
+//! `/DeviceCMYK` where its samples are ink, and an alpha mask becomes an
+//! `/SMask`. The JPEG or PNG that may be in the pixels' place is decoded too:
+//! its bitmap is a rare one, and the picture is what a page needs of it.
 //!
 //! What `bmp.rs` decided on the way — that the fourth byte of a 32-bit
 //! `BI_RGB` pixel is not alpha, that an RLE delta's undefined pixels are index

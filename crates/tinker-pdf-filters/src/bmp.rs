@@ -11,10 +11,13 @@
 //! There is no single BMP standard. The layouts are Microsoft's Win32
 //! documentation of `BITMAPFILEHEADER`, `BITMAPCOREHEADER`,
 //! `BITMAPINFOHEADER`, `BITMAPV4HEADER` and `BITMAPV5HEADER`, and of the
-//! `biCompression` values `BI_RGB`, `BI_RLE8`, `BI_RLE4`, `BI_BITFIELDS` and
-//! `BI_ALPHABITFIELDS`; IBM's OS/2 2.x header is the same first forty bytes
-//! under different compression numbers. Everything below cites the structure
-//! and field it reads rather than a page number, because there are no pages.
+//! `biCompression` values `BI_RGB`, `BI_RLE8`, `BI_RLE4`, `BI_BITFIELDS`,
+//! `BI_ALPHABITFIELDS`, `BI_JPEG` and `BI_PNG`, and MS-WMF's of the three
+//! `BI_CMYK` values (2.1.1.7). IBM's OS/2 2.x header is the same first forty
+//! bytes under different compression numbers, as the Encyclopedia of Graphics
+//! File Formats describes it ("OS/2 Bitmap"). Everything below cites the
+//! structure and field it reads rather than a page number, because there are no
+//! pages.
 //!
 //! # The decisions a BMP forces, each taken once and written down
 //!
@@ -41,27 +44,45 @@
 //!   definition, rather than bit replication, which agrees with it for some
 //!   widths and not others ([`crate::raster`]). `BI_RGB` at 16 bits is the
 //!   5-5-5 masks the documentation names as its default.
+//! - **`BI_JPEG` and `BI_PNG` are a file in the pixels' place**, `biSizeImage`
+//!   bytes of it, and the picture is that file's, of its size and top row first
+//!   whatever the sign of `biHeight`. This crate's own decoders read it. A grey
+//!   picture is an indexed one of a grey table, and sixteen bits a sample are
+//!   scaled to nearest into the eight a bitmap has.
+//! - **The `BI_CMYK` values are of ink**: 32 bits a pixel, or an index into a
+//!   table of the same four bytes, with black first, then yellow, magenta and
+//!   cyan, the order of `BM_CMYKQUADS` in the table of bitmap formats that
+//!   Microsoft's `BMFORMAT` page has, which is to a CMYK bitmap what
+//!   `BM_xRGBQUADS` is to `BI_RGB`'s. They are handed out as they are stored, in
+//!   the order cyan, magenta, yellow, black.
+//! - **OS/2 2.x numbers two codings of its own where Windows has the bit fields
+//!   and the JPEG**, 3 and 4. A header of a length only OS/2 writes says so
+//!   itself, and in one that either may have written the depth does: Huffman 1D
+//!   is of one bit a pixel and RLE24 of 24, and bit fields are of neither.
+//!   Huffman 1D is T.4's one-dimensional coding, most significant bit first, its
+//!   white runs index 0 and its black ones index 1. RLE24 is the coding of the
+//!   other two run lengths with three bytes to a pixel, blue first as the
+//!   uncompressed 24 bits are.
 //! - **An RLE "delta" or early end-of-line leaves pixels undefined**, and the
-//!   documentation says nothing about what they are. They are index 0 here,
-//!   with [`Warning::BmpRleUndefinedPixels`], because a colour chosen quietly
+//!   documentation says nothing about what they are. They are index 0 here, or
+//!   black, with [`Warning::BmpRleUndefinedPixels`], because a colour chosen quietly
 //!   is a colour a reader cannot tell from one the file stated. A run that
 //!   reaches past the end of its row is clipped there rather than wrapped,
 //!   with [`Warning::BmpRleOverrun`].
 //!
 //! # What is refused, by name
 //!
-//! [`BmpError`] carries each. `BI_JPEG` and `BI_PNG` are a whole JPEG or PNG
-//! file inside the bitmap, which the documentation restricts to printer device
-//! contexts; OS/2's Huffman 1D and RLE24 are the two codings OS/2 2.x numbered
-//! 3 and 4; `BI_CMYK` and its two RLE forms are Windows Metafile print-spooler
-//! formats; and a 64-bit pixel is a scRGB fixed-point number nothing here maps
-//! to a display value. Every one of those is refused rather than guessed at,
-//! for `png.rs`'s reason: a decoder that answers a header it does not
-//! understand with a plausible raster produces a page indistinguishable from a
-//! correct one.
+//! [`BmpError`] carries each: a `biCompression` no documentation has, a depth
+//! that its coding does not have, and among those a 64-bit pixel, which is a
+//! scRGB fixed-point number nothing here maps to a display value. Each is
+//! refused rather than guessed at, for `png.rs`'s reason: a decoder that answers
+//! a header it does not understand with a plausible raster produces a page
+//! indistinguishable from a correct one.
 
+use crate::jpeg::{JpegColor, JpegError};
+use crate::png::{PngColour, PngError};
 use crate::raster::{scale_to_8, ImagePixels};
-use crate::{Limits, Warning, Warnings};
+use crate::{ccitt, jpeg, png, CcittParams, Limits, Warning, Warnings};
 
 // --- the budget ---------------------------------------------------------
 
@@ -107,7 +128,16 @@ const BI_RGB: u32 = 0;
 const BI_RLE8: u32 = 1;
 const BI_RLE4: u32 = 2;
 const BI_BITFIELDS: u32 = 3;
+const BI_JPEG: u32 = 4;
+const BI_PNG: u32 = 5;
 const BI_ALPHABITFIELDS: u32 = 6;
+const BI_CMYK: u32 = 11;
+const BI_CMYKRLE8: u32 = 12;
+const BI_CMYKRLE4: u32 = 13;
+
+/// OS/2 2.x's `ulCompression`, under numbers that Windows has for two others.
+const BCA_HUFFMAN1D: u32 = 3;
+const BCA_RLE24: u32 = 4;
 
 // --- the refusals -------------------------------------------------------
 
@@ -130,12 +160,15 @@ pub enum BmpError {
     BadDimensions { width: i64, height: i64 },
     /// A `biBitCount` outside {1, 2, 4, 8, 16, 24, 32}, or one its compression
     /// cannot carry (`BI_RLE8` at anything but 8, `BI_RLE4` at anything but 4,
-    /// bit fields at an indexed depth). 64 is scRGB and is here too.
+    /// bit fields at an indexed depth, ink at 2, 16 or 24, OS/2's Huffman 1D and
+    /// RLE24 at anything but 1 and 24). 64 is scRGB and is here too.
     UnsupportedBitDepth(u16),
-    /// A `biCompression` this build does not decode, by its own number:
-    /// `BI_JPEG` 4, `BI_PNG` 5, the `BI_CMYK` family 11 to 13, and OS/2 2.x's
-    /// Huffman 1D and RLE24, which it numbers 3 and 4.
+    /// A `biCompression` that is none of those above, by its own number.
     UnsupportedCompression(u32),
+    /// `BI_JPEG`, and the JPEG in the pixels' place is refused.
+    Jpeg(JpegError),
+    /// `BI_PNG`, and the PNG in the pixels' place is refused.
+    Png(PngError),
     /// A colour mask that is not one contiguous run of bits, or three colour
     /// masks that are all zero. Shifting a split mask produces numbers, and
     /// the numbers are not colours.
@@ -163,6 +196,8 @@ impl core::fmt::Display for BmpError {
             }
             Self::UnsupportedBitDepth(bits) => write!(f, "BMP biBitCount {bits}"),
             Self::UnsupportedCompression(c) => write!(f, "BMP biCompression {c}"),
+            Self::Jpeg(error) => write!(f, "the JPEG in a BMP: {error}"),
+            Self::Png(error) => write!(f, "the PNG in a BMP: {error}"),
             Self::BadBitfields => f.write_str("BMP colour masks that are not colour masks"),
             Self::NoPalette => f.write_str("an indexed BMP with no colour table"),
             Self::BadDataOffset(at) => write!(f, "BMP pixel data offset {at}"),
@@ -176,7 +211,15 @@ impl core::fmt::Display for BmpError {
     }
 }
 
-impl std::error::Error for BmpError {}
+impl std::error::Error for BmpError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Jpeg(error) => Some(error),
+            Self::Png(error) => Some(error),
+            _ => None,
+        }
+    }
+}
 
 // --- what comes out -----------------------------------------------------
 
@@ -185,8 +228,9 @@ impl std::error::Error for BmpError {}
 pub struct BmpImage {
     pub width: u32,
     pub height: u32,
-    /// Indexed for 1, 2, 4 and 8 bits a pixel; RGB or RGBA for the rest. A
-    /// BMP has no transparent index, so an indexed one's is always `None`.
+    /// Indexed for 1, 2, 4 and 8 bits a pixel and for a grey JPEG or PNG; RGB,
+    /// RGBA or ink for the rest. A BMP has no transparent index, so an indexed
+    /// one's is always `None`.
     pub pixels: ImagePixels,
     /// False when the pixel array or the RLE stream ended before the image
     /// did — [`crate::Decoded::complete`]'s contract.
@@ -201,8 +245,15 @@ enum Coding {
     Rgb,
     Rle8,
     Rle4,
+    /// OS/2 2.x's run lengths of three bytes a pixel.
+    Rle24,
+    /// OS/2 2.x's Huffman 1D.
+    Huffman,
     /// Red, green, blue and alpha masks, alpha zero for none.
     Bitfields([u32; 4]),
+    /// A JPEG file, or a PNG file, for the pixels.
+    Jpeg,
+    Png,
 }
 
 /// Everything the header said.
@@ -212,12 +263,16 @@ struct Header {
     bottom_up: bool,
     bits: u16,
     coding: Coding,
+    /// Whether a pixel, or an entry of the colour table, is of ink.
+    cmyk: bool,
     /// Where the colour table starts and how wide one entry is.
     table_at: usize,
     entry: usize,
     /// `biClrUsed`, zero when the header has none.
     colours_used: u32,
     data_at: usize,
+    /// `biSizeImage`, zero when the header has none.
+    size_image: usize,
 }
 
 // --- the entry point ----------------------------------------------------
@@ -243,18 +298,19 @@ fn decode_with(bytes: &[u8], limits: &Limits, steps: &mut u64) -> Result<BmpImag
     let header = read_header(bytes)?;
     let mut w = Warnings::default();
 
-    let indexed = header.bits <= 8;
+    let embedded = matches!(header.coding, Coding::Jpeg | Coding::Png);
+    let indexed = header.bits <= 8 && !embedded;
     let alpha = matches!(header.coding, Coding::Bitfields(masks) if masks[3] != 0);
-    let components: u64 = if indexed {
-        1
-    } else if alpha {
+    let components = if indexed {
+        1usize
+    } else if alpha || header.cmyk {
         4
     } else {
         3
     };
     let samples = (header.width as u64)
         .saturating_mul(header.height as u64)
-        .saturating_mul(components);
+        .saturating_mul(components as u64);
     if samples > MAX_BMP_SAMPLES {
         return Err(BmpError::TooManySamples {
             samples,
@@ -271,14 +327,27 @@ fn decode_with(bytes: &[u8], limits: &Limits, steps: &mut u64) -> Result<BmpImag
     let pixels_n = header.width * header.height;
     let data = bytes.get(header.data_at..).unwrap_or(&[]);
 
-    let (pixels, complete) = if indexed {
+    let mut size = (header.width as u32, header.height as u32);
+    let (pixels, complete) = if embedded {
+        let read = picture(data, &header, limits, &mut w);
+        *steps = w.steps();
+        let (own, pixels, complete) = read?;
+        size = own;
+        (pixels, complete)
+    } else if indexed {
         let palette = read_palette(bytes, &header)?;
         let mut indices = vec![0u8; pixels_n];
         let complete = match header.coding {
             Coding::Rle8 | Coding::Rle4 => rle(data, &header, &mut indices, &mut w),
+            Coding::Huffman => huffman(data, &header, &mut indices, &mut w),
             _ => packed_indices(data, &header, &mut indices, &mut w),
         };
-        let entries = palette.len() / 3;
+        let black: &[u8] = if header.cmyk {
+            &[0, 0, 0, 255]
+        } else {
+            &[0; 3]
+        };
+        let entries = palette.len() / black.len();
         if indices.iter().any(|&i| usize::from(i) >= entries) {
             w.push(Warning::BmpPaletteIndexOutOfRange);
         }
@@ -286,15 +355,22 @@ fn decode_with(bytes: &[u8], limits: &Limits, steps: &mut u64) -> Result<BmpImag
         // Padded with black to the depth's own table size, so that every index
         // the depth can express addresses an entry.
         let full = 1usize << header.bits;
-        palette.resize(full * 3, 0);
-        (
-            ImagePixels::Indexed {
+        for _ in entries..full {
+            palette.extend_from_slice(black);
+        }
+        let pixels = match header.cmyk {
+            true => ImagePixels::IndexedCmyk { palette, indices },
+            false => ImagePixels::Indexed {
                 palette,
                 indices,
                 transparent: None,
             },
-            complete,
-        )
+        };
+        (pixels, complete)
+    } else if matches!(header.coding, Coding::Rle24) {
+        let mut samples = vec![0u8; pixels_n * 3];
+        let complete = rle(data, &header, &mut samples, &mut w);
+        (ImagePixels::Rgb(samples), complete)
     } else {
         let masks = match header.coding {
             Coding::Bitfields(masks) => masks,
@@ -302,20 +378,94 @@ fn decode_with(bytes: &[u8], limits: &Limits, steps: &mut u64) -> Result<BmpImag
             // 16 bits and 8-8-8 with an unused byte at 32. Twenty-four bits
             // is three bytes in B, G, R order, which these masks also say.
             _ if header.bits == 16 => [0x7C00, 0x03E0, 0x001F, 0],
+            // Cyan is the high byte, and black the low one.
+            _ if header.cmyk => [0xFF00_0000, 0x00FF_0000, 0x0000_FF00, 0x0000_00FF],
             _ => [0x00FF_0000, 0x0000_FF00, 0x0000_00FF, 0],
         };
-        direct(data, &header, masks, alpha, &mut w)
+        let (samples, complete) = direct(data, &header, masks, components, &mut w);
+        let pixels = match (header.cmyk, alpha) {
+            (true, _) => ImagePixels::Cmyk(samples),
+            (_, true) => ImagePixels::Rgba(samples),
+            (_, false) => ImagePixels::Rgb(samples),
+        };
+        (pixels, complete)
     };
 
     w.step_len(pixels.data().len());
     *steps = w.steps();
     Ok(BmpImage {
-        width: header.width as u32,
-        height: header.height as u32,
+        width: size.0,
+        height: size.1,
         pixels,
         complete,
         warnings: w.into_vec(),
     })
+}
+
+/// The JPEG or the PNG that is in the pixels' place, by this crate's decoder of
+/// it and within its bounds and the bitmap's: its size, its pixels, and whether
+/// they are all there.
+fn picture(
+    data: &[u8],
+    header: &Header,
+    limits: &Limits,
+    w: &mut Warnings,
+) -> Result<((u32, u32), ImagePixels, bool), BmpError> {
+    // `biSizeImage`: "the size of the JPEG or PNG image buffer".
+    let data = match header.size_image {
+        0 => data,
+        size => data.get(..size).unwrap_or(data),
+    };
+    let most = limits.max_output.min(MAX_BMP_SAMPLES as usize);
+    // A grey sample is an index into a table of all the greys there are.
+    let grey = |indices| ImagePixels::Indexed {
+        palette: (0..=255u8).flat_map(|level| [level; 3]).collect(),
+        indices,
+        transparent: None,
+    };
+    if matches!(header.coding, Coding::Jpeg) {
+        let (image, steps) = jpeg::decode_counted(data, most);
+        w.step_by(steps);
+        let image = image.map_err(BmpError::Jpeg)?;
+        let pixels = match image.color {
+            JpegColor::Gray => grey(image.data),
+            JpegColor::Rgb => ImagePixels::Rgb(image.data),
+            JpegColor::Cmyk => ImagePixels::Cmyk(image.data),
+            // Adobe's marker has 255 be no ink (T.872 6.5.3).
+            JpegColor::CmykInverted => {
+                ImagePixels::Cmyk(image.data.iter().map(|ink| 255 - ink).collect())
+            }
+        };
+        for &warning in &image.warnings {
+            w.push(warning);
+        }
+        let whole = !image.warnings.contains(&Warning::TruncatedInput);
+        return Ok(((image.width, image.height), pixels, whole));
+    }
+    let (image, steps) = png::png_decode_counted(data, &Limits::new(most));
+    w.step_by(steps);
+    let image = image.map_err(BmpError::Png)?;
+    for &warning in &image.warnings {
+        w.push(warning);
+    }
+    let samples = match image.bits_per_component {
+        16 => {
+            let wide = image.data.chunks_exact(2);
+            let nearest = |s: &[u8]| scale_to_8(u32::from(s[0]) << 8 | u32::from(s[1]), 65_535);
+            wide.map(nearest).collect()
+        }
+        _ => image.data,
+    };
+    let pixels = match image.colour {
+        PngColour::Grey => grey(samples),
+        PngColour::GreyAlpha => {
+            let pairs = samples.chunks_exact(2);
+            ImagePixels::Rgba(pairs.flat_map(|s| [s[0], s[0], s[0], s[1]]).collect())
+        }
+        PngColour::Rgb => ImagePixels::Rgb(samples),
+        PngColour::Rgba => ImagePixels::Rgba(samples),
+    };
+    Ok(((image.width, image.height), pixels, image.complete))
 }
 
 fn u16_at(bytes: &[u8], at: usize) -> Option<u16> {
@@ -435,18 +585,23 @@ fn read_header(bytes: &[u8]) -> Result<Header, BmpError> {
         return Err(BmpError::BadDimensions { width, height });
     };
 
-    // OS/2 2.x numbers two codings of its own where Windows put bit fields
-    // and JPEG. Neither is decoded here, and saying so by the number the
-    // file used is the whole of what can honestly be said.
-    if os2 && (compression == 3 || compression == 4) {
-        return Err(BmpError::UnsupportedCompression(compression));
-    }
+    // Where both of the two may have written the header: a JPEG has no depth but
+    // its own, and says at once what it is.
+    let either = size <= OS2_V2_MAX;
+    let data_at = data_offset as usize;
+    let is_jpeg = bytes
+        .get(data_at..)
+        .is_some_and(|data| data.starts_with(&[0xFF, 0xD8]));
 
     let mut extra = 0usize;
     let coding = match compression {
-        BI_RGB => Coding::Rgb,
-        BI_RLE8 => Coding::Rle8,
-        BI_RLE4 => Coding::Rle4,
+        BI_RGB | BI_CMYK => Coding::Rgb,
+        BI_RLE8 | BI_CMYKRLE8 => Coding::Rle8,
+        BI_RLE4 | BI_CMYKRLE4 => Coding::Rle4,
+        BCA_HUFFMAN1D if os2 || (either && bits == 1) => Coding::Huffman,
+        BCA_RLE24 if os2 || (either && bits == 24 && !is_jpeg) => Coding::Rle24,
+        BI_JPEG => Coding::Jpeg,
+        BI_PNG => Coding::Png,
         BI_BITFIELDS | BI_ALPHABITFIELDS => {
             let alpha_too = compression == BI_ALPHABITFIELDS;
             let masks = if size >= 52 {
@@ -485,18 +640,24 @@ fn read_header(bytes: &[u8]) -> Result<Header, BmpError> {
         other => return Err(BmpError::UnsupportedCompression(other)),
     };
 
+    let cmyk = matches!(compression, BI_CMYK | BI_CMYKRLE8 | BI_CMYKRLE4);
     let depth_ok = match coding {
+        Coding::Rgb if cmyk => matches!(bits, 1 | 4 | 8 | 32),
         Coding::Rgb => matches!(bits, 1 | 2 | 4 | 8 | 16 | 24 | 32),
         Coding::Rle8 => bits == 8,
         Coding::Rle4 => bits == 4,
+        Coding::Rle24 => bits == 24,
+        Coding::Huffman => bits == 1,
         Coding::Bitfields(_) => matches!(bits, 16 | 24 | 32),
+        // "The number of bits-per-pixel is specified or is implied by the JPEG
+        // or PNG format."
+        Coding::Jpeg | Coding::Png => true,
     };
     if !depth_ok {
         return Err(BmpError::UnsupportedBitDepth(bits));
     }
 
     let table_at = header_end + extra;
-    let data_at = data_offset as usize;
     if data_at < header_end || data_at > bytes.len() {
         return Err(BmpError::BadDataOffset(data_offset));
     }
@@ -507,6 +668,7 @@ fn read_header(bytes: &[u8]) -> Result<Header, BmpError> {
         bottom_up,
         bits,
         coding,
+        cmyk,
         table_at,
         entry: if core { 3 } else { 4 },
         colours_used: if core || size < 36 {
@@ -515,6 +677,11 @@ fn read_header(bytes: &[u8]) -> Result<Header, BmpError> {
             field(32).unwrap_or(0)
         },
         data_at,
+        size_image: if core || size < 24 {
+            0
+        } else {
+            field(20).unwrap_or(0) as usize
+        },
     })
 }
 
@@ -527,7 +694,7 @@ const fn contiguous(mask: u32) -> bool {
     shifted & shifted.wrapping_add(1) == 0
 }
 
-/// The colour table, as RGB triples.
+/// The colour table, as RGB triples, or as the four inks of each entry.
 ///
 /// `biClrUsed` entries, or `2^biBitCount` when it is zero — and never more
 /// than the depth can index nor more than lie between the header and
@@ -543,14 +710,20 @@ fn read_palette(bytes: &[u8], header: &Header) -> Result<Vec<u8>, BmpError> {
     if entries == 0 {
         return Err(BmpError::NoPalette);
     }
-    let mut palette = Vec::with_capacity(entries * 3);
+    let mut palette = Vec::with_capacity(entries * 4);
     for index in 0..entries {
         let at = header.table_at + index * header.entry;
-        // `RGBQUAD` and `RGBTRIPLE` both store blue first.
-        let Some(&[blue, green, red]) = bytes.get(at..at + 3) else {
+        let Some(entry) = bytes.get(at..at + header.entry) else {
             break;
         };
-        palette.extend_from_slice(&[red, green, blue]);
+        match (entry, header.cmyk) {
+            (&[black, yellow, magenta, cyan], true) => {
+                palette.extend_from_slice(&[cyan, magenta, yellow, black]);
+            }
+            // `RGBQUAD` and `RGBTRIPLE` both store blue first.
+            (&[blue, green, red, ..], _) => palette.extend_from_slice(&[red, green, blue]),
+            _ => break,
+        }
     }
     if palette.is_empty() {
         return Err(BmpError::NoPalette);
@@ -606,17 +779,17 @@ fn packed_indices(data: &[u8], header: &Header, out: &mut [u8], w: &mut Warnings
 }
 
 /// 16, 24 and 32 bits a pixel, under the masks the header gave or the
-/// defaults `BI_RGB` implies.
+/// defaults `BI_RGB` and `BI_CMYK` imply: the first `components` of them, a
+/// sample each. Returns whether every row was present, too.
 fn direct(
     data: &[u8],
     header: &Header,
     masks: [u32; 4],
-    alpha: bool,
+    components: usize,
     w: &mut Warnings,
-) -> (ImagePixels, bool) {
+) -> (Vec<u8>, bool) {
     let stride = stride(header.width, header.bits);
     let bytes_per_pixel = usize::from(header.bits / 8);
-    let components = if alpha { 4 } else { 3 };
     let mut out = vec![0u8; header.width * header.height * components];
     let shifts = masks.map(|m| if m == 0 { 0 } else { m.trailing_zeros() });
     let maxima = [0, 1, 2, 3].map(|i| masks[i].checked_shr(shifts[i]).unwrap_or(0));
@@ -649,23 +822,73 @@ fn direct(
     if !complete {
         w.push(Warning::TruncatedInput);
     }
-    (
-        if alpha {
-            ImagePixels::Rgba(out)
-        } else {
-            ImagePixels::Rgb(out)
-        },
-        complete,
-    )
+    (out, complete)
 }
 
-/// `BI_RLE8` and `BI_RLE4`: pairs of bytes, a count and a value, with a count
-/// of zero introducing one of four escapes.
+/// OS/2 2.x's Huffman 1D: a fax's rows (T.4 4.1.1), an end-of-line before each
+/// or none, with index 0 for white.
+fn huffman(data: &[u8], header: &Header, out: &mut [u8], w: &mut Warnings) -> bool {
+    let stride = header.width.div_ceil(8);
+    let params = CcittParams {
+        k: 0,
+        columns: header.width as u32,
+        rows: header.height as u32,
+        black_is_1: true,
+        byte_align: false,
+        end_of_line: false,
+        // The header has the number of the rows, whatever ends them.
+        end_of_block: false,
+    };
+    let most = stride.saturating_mul(header.height);
+    let ((rows, warnings), steps) = ccitt::decode_counted(data, &params, most);
+    w.step_by(steps);
+    for (stored, row) in rows.chunks_exact(stride).enumerate().take(header.height) {
+        let at = target_row(header, stored) * header.width;
+        let Some(row_out) = out.get_mut(at..at + header.width) else {
+            continue;
+        };
+        for (x, index) in row_out.iter_mut().enumerate() {
+            *index = row.get(x / 8).map_or(0, |byte| byte >> (7 - x % 8) & 1);
+        }
+    }
+    let whole = !warnings.contains(&Warning::TruncatedInput) && rows.len() >= most;
+    for warning in warnings {
+        w.push(warning);
+    }
+    whole
+}
+
+/// `BI_RLE8`, `BI_RLE4` and OS/2's RLE24: a count and a value, with a count of
+/// zero introducing one of four escapes.
 ///
-/// Returns whether the stream was read to its end-of-bitmap marker without
-/// being cut off.
+/// `out` has a byte for each pixel's index, or three for its colour. Returns
+/// whether the stream was read to its end-of-bitmap marker without being cut
+/// off.
 fn rle(data: &[u8], header: &Header, out: &mut [u8], w: &mut Warnings) -> bool {
-    let four = matches!(header.coding, Coding::Rle4);
+    let (four, wide) = match header.coding {
+        Coding::Rle4 => (true, false),
+        Coding::Rle24 => (false, true),
+        _ => (false, false),
+    };
+    // Bytes a pixel has in `out`, and in the value of a run.
+    let size = if wide { 3 } else { 1 };
+    // The `k`th pixel of the values that begin at `at`.
+    let value_at = |at: usize, k: usize| -> Option<[u8; 3]> {
+        if wide {
+            let &[blue, green, red] = data.get(at + 3 * k..at + 3 * k + 3)? else {
+                return None;
+            };
+            return Some([red, green, blue]);
+        }
+        let byte = *data.get(at + if four { k / 2 } else { k })?;
+        // The high nibble is the first of the two.
+        let index = match (four, k % 2) {
+            (true, 0) => byte >> 4,
+            (true, _) => byte & 0x0F,
+            (false, _) => byte,
+        };
+        Some([index, 0, 0])
+    };
     // `x` across the row and `y` in *stored* rows, bottom first.
     let (mut x, mut y) = (0usize, 0usize);
     let mut at = 0usize;
@@ -674,11 +897,11 @@ fn rle(data: &[u8], header: &Header, out: &mut [u8], w: &mut Warnings) -> bool {
     let mut ended = false;
     let mut cut = false;
 
-    let mut put = |x: usize, y: usize, value: u8, written: &mut usize, overrun: &mut bool| {
+    let mut put = |x: usize, y: usize, value: [u8; 3], written: &mut usize, overrun: &mut bool| {
         if x < header.width && y < header.height {
-            let row = target_row(header, y);
-            if let Some(slot) = out.get_mut(row * header.width + x) {
-                *slot = value;
+            let at = (target_row(header, y) * header.width + x) * size;
+            if let (Some(slot), Some(value)) = (out.get_mut(at..at + size), value.get(..size)) {
+                slot.copy_from_slice(value);
                 *written += 1;
             }
         } else {
@@ -692,25 +915,24 @@ fn rle(data: &[u8], header: &Header, out: &mut [u8], w: &mut Warnings) -> bool {
             cut = at < data.len();
             break;
         };
-        at += 2;
         if count > 0 {
             // An encoded run. RLE4 alternates the high and low nibbles of the
             // one byte, starting with the high.
             for k in 0..usize::from(count) {
-                let v = if four {
-                    if k % 2 == 0 {
-                        value >> 4
-                    } else {
-                        value & 0x0F
-                    }
-                } else {
-                    value
+                let Some(v) = value_at(at + 1, if four { k % 2 } else { 0 }) else {
+                    cut = true;
+                    break;
                 };
                 put(x, y, v, &mut written, &mut overrun);
                 x = x.saturating_add(1);
             }
+            if cut {
+                break;
+            }
+            at += 1 + size;
             continue;
         }
+        at += 2;
         match value {
             // End of line.
             0 => {
@@ -735,20 +957,11 @@ fn rle(data: &[u8], header: &Header, out: &mut [u8], w: &mut Warnings) -> bool {
             // Absolute mode: `value` literal pixels, padded to a whole word.
             n => {
                 let n = usize::from(n);
-                let len = if four { n.div_ceil(2) } else { n };
+                let len = if four { n.div_ceil(2) } else { n * size };
                 for k in 0..n {
-                    let Some(&byte) = data.get(at + if four { k / 2 } else { k }) else {
+                    let Some(v) = value_at(at, k) else {
                         cut = true;
                         break;
-                    };
-                    let v = if four {
-                        if k % 2 == 0 {
-                            byte >> 4
-                        } else {
-                            byte & 0x0F
-                        }
-                    } else {
-                        byte
                     };
                     put(x, y, v, &mut written, &mut overrun);
                     x = x.saturating_add(1);
