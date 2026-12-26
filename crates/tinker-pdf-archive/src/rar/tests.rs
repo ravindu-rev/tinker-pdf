@@ -396,12 +396,12 @@ fn a_compressed_entry_is_refused_by_its_method_number() {
 fn multi_volume_and_encrypted_archives_are_refused_by_name() {
     let files: &[Line<'_>] = &[("page1.png", b"a page", As::Stored)];
     assert_eq!(
-        Archive::open(&archive_with_flags(files, ARCHIVE_VOLUME), &Limits::DEFAULT).err(),
+        Archive::open(archive_with_flags(files, ARCHIVE_VOLUME), &Limits::DEFAULT).err(),
         Some(Error::MultiVolume)
     );
     assert_eq!(
         Archive::open(
-            &archive_with_flags(files, ARCHIVE_HAS_VOLUME_NUMBER),
+            archive_with_flags(files, ARCHIVE_HAS_VOLUME_NUMBER),
             &Limits::DEFAULT
         )
         .err(),

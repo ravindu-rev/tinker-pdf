@@ -715,7 +715,7 @@ fn the_named_rar_seeds_still_carry_what_they_are_named_for() {
     };
 
     assert_eq!(
-        rar::Archive::open(&find("rar4-signature"), &rar::Limits::DEFAULT).err(),
+        rar::Archive::open(find("rar4-signature"), &rar::Limits::DEFAULT).err(),
         Some(rar::Error::Rar4),
         "the seed that exists to be a RAR 4 is no longer one"
     );
