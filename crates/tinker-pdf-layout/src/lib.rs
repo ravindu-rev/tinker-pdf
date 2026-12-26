@@ -535,6 +535,11 @@ pub struct Page {
     /// by it and none of them is beside it here. The caller has the tree;
     /// [`ClipFragment::anchor`] says whose clip this is.
     pub clips: Vec<ClipFragment>,
+    /// The elements that have something on this page which no page has room for, and what
+    /// of the page they are drawn on: a picture, a letter or a formula that is higher than a
+    /// page is drawn on each that has some of it, whole and as much further up as the pages
+    /// before have had of it, and is cut where the page ends.
+    pub cuts: Vec<CutFragment>,
     /// The atomic inline-level boxes set on this page's lines, each with its
     /// margin box and the unit its line set for it ([`AtomicFragment`]): an
     /// empty one and one its margins set apart included, since a line places
@@ -546,7 +551,8 @@ pub struct Page {
     pub frames: Option<Vec<FrameFragment>>,
     /// What this page has again of a table that is on more pages than one: the
     /// table's header over the first of its rows here, and its footer under the
-    /// last, where those rows are on another page (`css-tables-3` §6.2).
+    /// last, where those rows are on another page (`css-tables-3` §6.2). And the rest of what
+    /// is higher than a page and begins on an earlier one ([`Page::cuts`]).
     ///
     /// Each is a page of its own in this page's coordinates, drawn after it, for
     /// none of it is the document's a second time: its text is not in
@@ -556,7 +562,7 @@ pub struct Page {
     /// neither [`Page::frames`] nor another `repeated`.
     ///
     /// The room is made in the layout, so nothing of the page is under them, and
-    /// the table's own box on this page is round them.
+    /// the box that each is in is round it on this page.
     pub repeated: Vec<Page>,
 }
 
@@ -684,6 +690,19 @@ pub struct ClipFragment {
     pub radius: [(f64, f64); 4],
 }
 
+/// What of a page the fragments of one element are drawn on, where one of them is higher than
+/// a page ([`Page::cuts`]): nothing is of them over `y`, nor under `y` and `height`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CutFragment {
+    /// The [`BoxNode::anchor`] that the fragments have. Never `None`: what no caller
+    /// anchored is not cut.
+    pub anchor: u32,
+    /// The top edge on this page.
+    pub y: f64,
+    /// How far down that the page has some of it.
+    pub height: f64,
+}
+
 /// A replaced element's content box on one page.
 ///
 /// **The content box and not the border box**, CSS 2.2 §8.1: a picture is drawn
@@ -699,12 +718,11 @@ pub struct ReplacedFragment {
     pub width: f64,
     /// The used `height`, §10.6.2.
     ///
-    /// **Not clipped to the page.** A replaced box taller than the page it
-    /// begins on is drawn whole, overflowing the bottom — CSS 2.2 §13.3.3
-    /// offers no break position inside a box with no line boxes in it, and this
-    /// crate's answer to an atomic box taller than a page is everywhere else to
-    /// draw it where it starts. One fragment per picture for that reason: a
-    /// second one on the next page would draw the picture twice.
+    /// **Not clipped to the page.** One fragment per picture, on the page that it
+    /// is on, which has room for it if any page has: a second one on the next page
+    /// would draw the picture twice. One higher than a page overflows it, and is on
+    /// the pages after it as well, further up on each and cut where they end
+    /// ([`Page::cuts`], [`Page::repeated`]).
     pub height: f64,
     /// The [`BoxNode::anchor`] of the node this box came from, unchanged.
     ///
@@ -1363,42 +1381,19 @@ pub enum Warning {
     /// since what builds it at that size is more than
     /// [`limits::MAX_MATH_ASSEMBLY_GLYPHS`] glyphs. Counted per operator.
     OperatorPartsCapped,
-    /// A table row taller than a whole page, drawn past the page bottom.
-    /// Milestone 11.
-    ///
-    /// **This is the staged half of table fragmentation and it is named rather
-    /// than silent.** A table breaks *between* its rows, which is where CSS
-    /// 2.2 §13.3.3 puts a break position and is what a real book's table needs;
-    /// a row taller than the page has no such position inside it and this build
-    /// draws it anyway rather than dropping it. Slicing a row's cells at a line
-    /// boundary — every cell cut at the same height, each continuing on the
-    /// next page — is `css-break-3`'s and is not here. See the refusal table
-    /// in `docs/features/epub.md`.
+    /// A table row that holds something higher than a page. Nothing says this: that is on
+    /// each page that has some of it ([`Page::cuts`]).
     TableRowTallerThanPage,
     /// A table cell whose `rowspan` reaches past the last row of its row group,
     /// clamped to it. CSS 2.2 §17.5: *"the cell is clamped so that it does not
     /// extend beyond the last row"*.
     RowspanPastTheRowGroup,
-    /// A flex line taller than a whole page, drawn past the page bottom.
-    ///
-    /// **The same staged half as [`Warning::TableRowTallerThanPage`] and for
-    /// the same reason.** `css-flexbox-1` §11 fragments a flex container
-    /// between its lines in a row container and inside a line in a column one;
-    /// a line taller than the page has no break position inside it here, and
-    /// this build draws it anyway rather than dropping it. A `column` container
-    /// is one line whatever its length, so this is the warning a long
-    /// `flex-direction: column` raises.
+    /// The same of a flex line, which nothing says either.
     FlexLineTallerThanPage,
     /// A `max-height` shorter than the content (CSS 2.2 §10.7). Nothing says this: such a
     /// box is as high as its `max-height`, and its content goes on past it.
     MaxHeightAsAuto,
-    /// A column of a multi-column container that is taller than a page.
-    ///
-    /// The third of `Abreast`'s three shapes and the same sentence the other
-    /// two carry: the container is cut across pages like any band, and this is
-    /// raised only when one **atomic** box inside a column -- a line box, or a
-    /// band inside it -- is itself taller than a whole page, which no cut can
-    /// halve.
+    /// The same of a column of a multi-column container, which nothing says either.
     ColumnTallerThanPage,
     /// `column-span: all` on a box **below** a multi-column container's own
     /// children, laid out in its column.

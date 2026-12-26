@@ -43,21 +43,23 @@
 //! says where the rules had to be given up.
 
 mod beside;
+mod high;
 
 use std::collections::BTreeMap;
 
 use crate::flow::{
-    tell, Abreast, Again, BlockRecord, FloatRecord, Flow, Item, ItemKind, LineBox, Name, Repeats,
+    tell, Again, BlockRecord, FloatRecord, Flow, InlineBox, Item, ItemKind, LineBox, Name, Repeats,
     Rows,
 };
 use crate::part::{Laid, Mark, Next, NotInParts, Part};
 use crate::style::BoxPaint;
 use crate::{
     AtomicFragment, BoxFragment, Budget, ClipFragment, FrameFragment, FrameKind, Layout, Limits,
-    Options, Page, Refusal, ReplacedFragment, Warning,
+    Options, Page, Refusal, ReplacedFragment, TextRun, Warning,
 };
 use beside::Going;
 pub(crate) use beside::Passed;
+use high::{is_high, Held};
 use tinker_pdf_css::property::{LengthPercentage, Sides};
 
 /// Slack for a comparison against a page height, in points.
@@ -157,6 +159,8 @@ impl Drawn<'_> {
 pub(crate) struct FloatCursor {
     /// One past the last of its items already on a page.
     next: usize,
+    /// How much of the item after that is, which no page has room for.
+    drawn: f64,
     /// Whether any of it has been drawn at all. A float that begins below this
     /// page is not started; one that began above it and is still going is.
     started: bool,
@@ -168,6 +172,44 @@ impl FloatCursor {
     /// Whether the page that it is beside is done, with it or without room for it.
     fn is_met(&self) -> bool {
         self.started || self.held
+    }
+
+    /// Where the page begins that goes on with it, or `None` of the pages before that.
+    fn slice(&self) -> Slice {
+        match self.drawn > 0.0 {
+            true => Slice {
+                from: self.drawn,
+                to: f64::INFINITY,
+            },
+            false => Slice::WHOLE,
+        }
+    }
+
+    /// What of it is on the pages that are done, `offset` down one that has all of that.
+    fn before(&self, offset: f64) -> Here {
+        let cut = Slice {
+            from: f64::NEG_INFINITY,
+            to: self.drawn,
+        };
+        Here {
+            cutting: Cutting {
+                cut: Cutting::first(self.next, cut),
+                ..Cutting::NONE
+            },
+            ..Here::all(self.next + usize::from(self.drawn > 0.0), offset)
+        }
+    }
+
+    /// And the rest of it, of so many items.
+    fn after(&self, all: usize) -> Here {
+        Here {
+            start: self.next,
+            cutting: Cutting {
+                cut: Cutting::first(self.next, self.slice()),
+                ..Cutting::NONE
+            },
+            ..Here::all(all, 0.0)
+        }
     }
 }
 
@@ -205,11 +247,17 @@ impl Slice {
     /// The top and not the middle or the bottom, because [`slice`] takes the
     /// cut where nothing atomic straddles it: every such item is wholly inside
     /// the slice its top is in. The one exception is an item taller than a
-    /// whole page, which no cut avoids -- it is drawn on the page it starts on,
-    /// overflows it, and is what [`Warning::TableRowTallerThanPage`] and
-    /// [`Warning::FlexLineTallerThanPage`] now name.
+    /// whole page, which no cut avoids ([`high`]).
     fn holds(self, y: f64) -> bool {
         y + EPSILON >= self.from && y + EPSILON < self.to
+    }
+
+    /// The same of what is `y` down what it is of.
+    fn under(self, y: f64) -> Slice {
+        Slice {
+            from: self.from - y,
+            to: self.to - y,
+        }
     }
 }
 
@@ -305,6 +353,9 @@ struct Sheet<'a> {
     /// The rows of a table in such a flow that are on it again, and how far down.
     again: Vec<(&'a Again, f64)>,
     warnings: Vec<(Warning, usize)>,
+    /// What there is on it a second time for a page that ends in what it is of costs
+    /// ([`cost`]).
+    again_cost: usize,
     /// How much of each such flow is on the pages before this one, which has all that is
     /// before some place and is none of the document's ([`text_before`]).
     before: Option<&'a BTreeMap<Name, Passed>>,
@@ -333,6 +384,7 @@ impl<'a> Sheet<'a> {
             beside: BTreeMap::new(),
             again: Vec::new(),
             warnings: Vec::new(),
+            again_cost: 0,
             before: None,
         }
     }
@@ -344,6 +396,7 @@ impl<'a> Sheet<'a> {
         budget: &mut Budget,
         warnings: &mut Vec<(Warning, usize)>,
     ) -> Result<Page, Refusal> {
+        budget.spend_layout(self.again_cost)?;
         for (rows, y) in std::mem::take(&mut self.again) {
             again(rows, y, budget, &mut self.page)?;
         }
@@ -414,18 +467,20 @@ fn again(rows: &Again, y: f64, budget: &mut Budget, out: &mut Page) -> Result<()
     Ok(())
 }
 
-/// Where this page's slice of a band ends, in band-local coordinates.
+/// Where the page ends in something that it goes through, down that: a band, or an item
+/// that no page has room for. The page has it from `from` on and `available` room for it,
+/// of the `page` that a whole one has.
 ///
 /// `css-break-3` §3.1's class-3 break -- a break **inside** a box, which CSS
 /// 2.2 §13.3.3 gives no position for at all. It is here because the
-/// alternative, and what this build did until now, is a band drawn over the
-/// bottom edge of the page with a warning saying so.
+/// alternative is a band drawn over the bottom edge of the page.
 ///
-/// **A line box is atomic and so is a nested band.** The cut is taken at the
-/// top of the first thing that will not fit, so nothing that cannot be halved
-/// is halved. A border edge and a row's own spacer *are* divided, because a
-/// length can be and a box of text cannot -- and the decorations they anchor
-/// are clipped to the cut by [`draw_band`].
+/// **A line box is atomic and so are a picture and a nested band.** The cut is
+/// taken at the top of the first thing that will not fit, so nothing that cannot
+/// be halved is halved. A border edge and a row's own spacer *are* divided, because
+/// a length can be and a box of text cannot -- and the decorations they anchor
+/// are clipped to the cut by [`draw_held`]. What is higher than a page is gone
+/// through where it begins the page ([`high`]).
 ///
 /// **The `rowspan` constraint is honoured one level up and not here.** A band
 /// is already the maximal run of grid rows a spanning cell joins, so any cut
@@ -434,37 +489,26 @@ fn again(rows: &Again, y: f64, budget: &mut Budget, out: &mut Page) -> Result<()
 /// table break goes between bands, where [`permitted`] puts it, and this
 /// function is reached only when there is no page left to move the band to.
 ///
-/// Returns the cut, and whether the page had to be overflowed to make it.
-fn slice(band: &Abreast, from: f64, available: f64) -> (f64, bool) {
+/// Returns the cut, and whether something that begins here has no room for all
+/// of it though a whole page has.
+fn slice((held, y): (Held<'_>, f64), from: f64, available: f64, page: f64) -> (f64, bool) {
     let limit = from + available;
     let mut cut = limit;
     let mut forced = false;
-    for item in &band.items {
-        match item.kind {
-            ItemKind::Line(_)
-            | ItemKind::Rows(_)
-            | ItemKind::FlexLine(_)
-            | ItemKind::Columns(_) => {}
-            // What goes on beside what is in the band is cut by itself.
-            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Room { .. } | ItemKind::Beyond(_) => {
-                continue
-            }
+    high::each_whole(held, y, page, &mut |top, bottom| {
+        if bottom <= limit + EPSILON {
+            return;
         }
-        if item.y + item.height <= limit + EPSILON {
-            continue;
+        if top <= from + EPSILON {
+            // It begins where this page begins and does not end on it.
+            forced |= !is_high(bottom - top, page);
+            return;
         }
-        if item.y <= from + EPSILON {
-            // It begins where this page begins and does not end on it. No cut
-            // avoids it, so it is drawn here and overflows.
-            forced = true;
-            continue;
-        }
-        cut = cut.min(item.y);
-    }
+        cut = cut.min(top);
+    });
     if cut <= from + EPSILON {
         // Every candidate cut is the top of the page, which is a page with
-        // nothing on it and a loop with no end. Ruling 2: the page overflows
-        // and says so, rather than the book failing.
+        // nothing on it and a loop with no end.
         forced = true;
         cut = limit;
     }
@@ -598,25 +642,36 @@ fn span<'a>(
         // broken where it stands rather than pushed for ever. For every other
         // item `choose` is the push, because the break it finds is before the
         // item. For a band it is this arm, because there is no break position
-        // *inside* one for `choose` to find.
+        // *inside* one for `choose` to find, and so it is for a line, a picture and an
+        // edge that no page has room for: the page ends in the edge wherever it is, and
+        // in the others where they are at its top, with nothing over them that is seen.
         //
         // Getting this wrong is a blank page, not a wrong one, which is why it
         // is worth the sentence: a band taller than a page that is pushed
         // anyway leaves the page it came from empty and then overflows the
         // next one.
-        let overflowing = overflow_at.and_then(|at| match &flow.items[at].kind {
-            ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
-                Some((at, &**band))
+        let is_band = |at: usize| {
+            matches!(
+                flow.items[at].kind,
+                ItemKind::Rows(_) | ItemKind::FlexLine(_) | ItemKind::Columns(_)
+            )
+        };
+        let overflowing = overflow_at.filter(|at| {
+            let item = &flow.items[*at];
+            let is_at_top = *at == cursor || (drawn == 0.0 && item.y <= top + EPSILON);
+            match item.kind {
+                ItemKind::Line(_) | ItemKind::Picture => {
+                    is_at_top && is_high(item.height, fragmentainer)
+                }
+                ItemKind::Edge => {
+                    (is_at_top || drawn == 0.0) && is_high(item.height, fragmentainer)
+                }
+                _ => is_band(*at),
             }
-            ItemKind::Line(_)
-            | ItemKind::Margin(_)
-            | ItemKind::Edge
-            | ItemKind::Room { .. }
-            | ItemKind::Beyond(_) => None,
         });
         let mut by_rules = true;
         let mut ending = None;
-        if let Some((at, band)) = overflowing {
+        if let Some(at) = overflowing {
             // What a page has again beside a row of the table that this is one of.
             let table = table_at(flow, at)
                 .filter(|table| at < table.body.end)
@@ -625,7 +680,7 @@ fn span<'a>(
             let below = table.and_then(|table| height(&table.footer)).unwrap_or(0.0);
             let from = if at == cursor { drawn } else { 0.0 };
             let available = limit - below - flow.items[at].y - from;
-            let (end, forced) = slice(band, from, available);
+            let (end, forced) = slice(Held::of(&flow.items[at]), from, available, fragmentainer);
             // Cut it here if it begins this page -- there is nowhere left to
             // move it to -- or if a page of its own would not hold it either
             // and cutting it here costs no overflow. A cut that would overflow
@@ -636,27 +691,17 @@ fn span<'a>(
             // A later band is cut here only on a page that did not begin
             // partway through a band: that page is told about one slice, so
             // the band it began inside would be drawn whole again.
-            if available > EPSILON && (at == cursor || (hopeless && !forced && drawn == 0.0)) {
+            let is_here = at == cursor || (hopeless && !forced && drawn == 0.0);
+            if available > EPSILON && (is_here || !is_band(at)) {
                 if forced && above + below > 0.0 {
                     // The room the two take is what it needs, or some of it.
                     alone = true;
                     continue;
                 }
-                by_rules = !forced;
-                if forced {
-                    // **Narrowed, not gone.** What overflows a page now is one
-                    // box *inside* the band that is itself taller than a page,
-                    // and no longer the band. That is why both warnings stay,
-                    // and why they are still two: a host with no table in its
-                    // book must not be told that a table row overflowed.
-                    warn(
-                        warnings,
-                        match &flow.items[at].kind {
-                            ItemKind::FlexLine(_) => Warning::FlexLineTallerThanPage,
-                            ItemKind::Columns(_) => Warning::ColumnTallerThanPage,
-                            _ => Warning::TableRowTallerThanPage,
-                        },
-                    );
+                by_rules = !forced && is_band(at);
+                if !is_band(at) && from == 0.0 {
+                    // Where no rule has a page end.
+                    warn(warnings, Warning::BreakForcedPastTheRules);
                 }
                 let bottom = flow.items[at].y + end;
                 ending = Some(Ending {
@@ -1213,7 +1258,7 @@ fn text_before(flow: &Flow, begun: &Begun<'_>) -> Page {
         (&flow.positioned, &begun.placed),
     ] {
         for (record, drawn) in records.iter().zip(drawn) {
-            let here = Here::all(drawn.cursor.next, 0.0);
+            let here = drawn.cursor.before(0.0);
             draw(&record.items, &record.blocks, here, &mut out);
         }
     }
@@ -1246,10 +1291,7 @@ fn text_after<'a>(flow: &'a Flow, begun: &Begun<'a>) -> Page {
         (&flow.positioned, &begun.placed),
     ] {
         for (record, drawn) in records.iter().zip(drawn) {
-            let here = Here {
-                start: drawn.cursor.next,
-                ..Here::all(record.items.len(), 0.0)
-            };
+            let here = drawn.cursor.after(record.items.len());
             let mut going = drawn.going.clone();
             draw_with(&record.items, &record.blocks, here, &mut going, &mut out);
         }
@@ -1563,22 +1605,47 @@ fn beside<'a>(
         // on here, where the one before ended sooner than the float did. One that
         // is above the top of the first page is there by its own offset or its own
         // margin, and stays there.
-        let shift = match start > 0 || cursor.held {
-            true => top - float.items[start].y,
+        let drawn = cursor.drawn;
+        let shift = match start > 0 || drawn > 0.0 || cursor.held {
+            true => top - float.items[start].y - drawn,
             false => 0.0,
         };
         let offset = shift - top;
-        while cursor.next < float.items.len() {
-            let item = &float.items[cursor.next];
-            if item.y + offset + item.height > height + EPSILON && cursor.next > start {
-                warn(&mut out.warnings, Warning::FloatBrokenAcrossPages);
-                break;
+        let mut cut = (start, cursor.slice());
+        cursor.drawn = 0.0;
+        while let Some(item) = float.items.get(cursor.next) {
+            let y = item.y + offset;
+            if y + item.height > height + EPSILON {
+                // The page ends in what no page has room for, where nothing that is seen is
+                // over it here, and the next one goes on with it.
+                let from = if cursor.next == start { drawn } else { 0.0 };
+                let is_at_top = item.y + from <= float.items[start].y + drawn + EPSILON;
+                let room = height - y - from;
+                if is_at_top && is_high(item.height, height) && room > EPSILON {
+                    let (to, _) = slice(Held::of(item), from, room, height);
+                    cut = (
+                        cursor.next,
+                        Slice {
+                            from: if from > 0.0 { from } else { f64::NEG_INFINITY },
+                            to,
+                        },
+                    );
+                    cursor.drawn = to;
+                }
+                if cursor.next > start || cursor.drawn > 0.0 {
+                    warn(&mut out.warnings, Warning::FloatBrokenAcrossPages);
+                    break;
+                }
             }
             cursor.next += 1;
         }
         let here = Here {
             start,
-            ..Here::all(cursor.next, offset)
+            cutting: Cutting {
+                cut: Cutting::first(cut.0, cut.1),
+                ..Cutting::NONE
+            },
+            ..Here::all(cursor.next + usize::from(cursor.drawn > 0.0), offset)
         };
         draw_with(&float.items, &float.blocks, here, going, out);
         going.retain_mut(Going::is_going);
@@ -1697,6 +1764,7 @@ fn permitted(flow: &Flow, index: usize, tier: Tier) -> Option<Cut> {
         // ([`beside::has_room`]): so where it is the item that a page ends before,
         // that is none of these places either.
         ItemKind::Edge
+        | ItemKind::Picture
         | ItemKind::Rows(_)
         | ItemKind::FlexLine(_)
         | ItemKind::Columns(_)
@@ -1980,18 +2048,25 @@ fn draw_boxes<'a>(
             (cut_top, cut_bottom),
             &mut out.page,
         );
-        // The picture, once, on the page its box **begins** on. `from == head`
-        // is that condition: a box cut across a page boundary has a fragment on
-        // each page, and a picture drawn once per fragment would be drawn twice
-        // at two different heights. See [`crate::ReplacedFragment::height`].
+        // The picture, on the page that has the **room** it was given, and once: a box
+        // cut across a page boundary has a fragment on each page, and a picture drawn
+        // once per fragment would be drawn twice at two different heights. One that no
+        // page has room for is on each that has some of it ([`high`]).
         if let Some(replaced) = &block.replaced {
-            if from == head {
-                out.page.replaced.push(ReplacedFragment {
-                    x: block.x + replaced.left,
-                    y: items[head].y + offset + block.dy + replaced.top,
-                    width: replaced.width,
-                    height: replaced.height,
-                    anchor: replaced.anchor,
+            let top = items[head].y + replaced.top;
+            let own = items.get(head..block.last).unwrap_or_default();
+            let is_it = |item: &Item| matches!(item.kind, ItemKind::Picture);
+            let at = own.iter().position(is_it).map_or(head, |at| head + at);
+            if (from..to).contains(&at) {
+                let window = (top + offset, cutting.of(at));
+                high::sliced((0.0, replaced.height), window, out, |out| {
+                    out.page.replaced.push(ReplacedFragment {
+                        x: block.x + replaced.left,
+                        y: top + offset + block.dy,
+                        width: replaced.width,
+                        height: replaced.height,
+                        anchor: replaced.anchor,
+                    });
                 });
             }
         }
@@ -2028,6 +2103,11 @@ fn draw_items<'a>(
         let within = inside.get(at - start).copied().unwrap_or_default();
         let before = met.len();
         match &item.kind {
+            ItemKind::Line(line) if is_high(item.height, out.height) => {
+                let window = (item.y + offset, cutting.of(at));
+                let place = (0.0, item.height);
+                high::draw_line(line, place, window, within, &mut met, out);
+            }
             ItemKind::Line(line) => {
                 let place = (item.y + offset, item.height);
                 frame_line(line, place, within, &mut out.page);
@@ -2037,14 +2117,19 @@ fn draw_items<'a>(
             // by height where this one is cut by index -- so it has its own
             // function rather than this one recursing. One function still, and
             // the same reason: every band in the book goes through
-            // [`draw_band`], nested or not and cut or not, so a nested table's
+            // [`draw_held`], nested or not and cut or not, so a nested table's
             // backgrounds cannot quietly stop being drawn and a cut band's
             // cannot quietly stop being clipped.
             ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
                 let window = cutting.of(at);
-                draw_band(band, item.y + offset, window, within, &mut met, out);
+                let held = band.as_ref().into();
+                draw_held(held, item.y + offset, window, within, &mut met, out);
             }
-            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Room { .. } | ItemKind::Beyond(_) => {}
+            ItemKind::Margin(_)
+            | ItemKind::Edge
+            | ItemKind::Picture
+            | ItemKind::Room { .. }
+            | ItemKind::Beyond(_) => {}
         }
         for inner in met.iter_mut().skip(before) {
             (inner.at, inner.is_in) = (at, true);
@@ -2153,16 +2238,7 @@ fn draw_line<'a>(
     out: &mut Sheet<'a>,
 ) {
     for run in &line.runs {
-        let mut run = run.clone();
-        // **Added, not assigned.** A run's `y` inside a line box is CSS 2.2
-        // §10.8.1's shift from the baseline, which [`LineBox`] documents and
-        // `vertical-align` is; this is where the two become one number on a
-        // page. A formula's are where its layout has them on the line.
-        if run.math.is_none() {
-            run.rise = 0.0 - run.y;
-        }
-        run.y += baseline;
-        out.page.runs.push(run);
+        draw_run(run, baseline, out);
     }
     if let Some(formula) = &line.math {
         out.page
@@ -2172,30 +2248,54 @@ fn draw_line<'a>(
                 ..decoration.clone()
             }));
     }
-    // §9.2.2's atomic boxes, each a flow of its own hung from this line's
-    // baseline. Its runs keep their own reading-order stamps, so an
-    // `inline-block` reads where it was written.
     for placed in &line.boxes {
-        // A box inside a formula is a part of the formula's, and the formula
-        // is what stands on a line.
-        if line.math.is_none() {
-            out.page.atomics.push(atomic_on(placed, baseline));
-        }
-        let offset = baseline + placed.dy;
-        let here = Here {
-            place: out.top + offset,
-            ..Here::all(placed.items.len(), offset)
-        };
-        let mut own = Vec::new();
-        emit(&placed.items, &placed.blocks, here, &mut own, out);
-        going.append(&mut own);
+        draw_placed(line, placed, baseline, going, out);
     }
+}
+
+/// Draws one run of a line whose baseline is at `baseline` on the page.
+fn draw_run(run: &TextRun, baseline: f64, out: &mut Sheet<'_>) {
+    let mut run = run.clone();
+    // **Added, not assigned.** A run's `y` inside a line box is CSS 2.2
+    // §10.8.1's shift from the baseline, which [`LineBox`] documents and
+    // `vertical-align` is; this is where the two become one number on a
+    // page. A formula's are where its layout has them on the line.
+    if run.math.is_none() {
+        run.rise = 0.0 - run.y;
+    }
+    run.y += baseline;
+    out.page.runs.push(run);
+}
+
+/// Draws one of §9.2.2's atomic boxes, a flow of its own hung from the baseline of the
+/// line that it is on. Its runs keep their own reading-order stamps, so an `inline-block`
+/// reads where it was written.
+fn draw_placed<'a>(
+    line: &LineBox,
+    placed: &'a InlineBox,
+    baseline: f64,
+    going: &mut Vec<Going<'a>>,
+    out: &mut Sheet<'a>,
+) {
+    // A box inside a formula is a part of the formula's, and the formula
+    // is what stands on a line.
+    if line.math.is_none() {
+        out.page.atomics.push(atomic_on(placed, baseline));
+    }
+    let offset = baseline + placed.dy;
+    let here = Here {
+        place: out.top + offset,
+        ..Here::all(placed.items.len(), offset)
+    };
+    let mut own = Vec::new();
+    emit(&placed.items, &placed.blocks, here, &mut own, out);
+    going.append(&mut own);
 }
 
 /// The record of an atomic box placed on a line whose baseline is at
 /// `baseline` on the page: its margin box, and the unit the line set for it
 /// with its `y` on the page, as the line's runs are given theirs.
-fn atomic_on(placed: &crate::flow::InlineBox, baseline: f64) -> AtomicFragment {
+fn atomic_on(placed: &InlineBox, baseline: f64) -> AtomicFragment {
     let mut unit = placed.unit.clone();
     unit.y += baseline;
     AtomicFragment {
@@ -2338,7 +2438,8 @@ pub(crate) fn corner_radii(
     radii
 }
 
-/// Draws one band, or the part of one that belongs to this page.
+/// Draws one band, or a box on a line that is higher than a page, or the part of one that
+/// belongs to this page.
 ///
 /// `offset` puts the band's local origin in the page's coordinates. A band
 /// that began on an earlier page gets a **negative** one, which is what lands
@@ -2346,8 +2447,8 @@ pub(crate) fn corner_radii(
 /// box the band is in.
 ///
 /// What goes on beside a flow in it is added to `going`.
-fn draw_band<'a>(
-    band: &'a Abreast,
+fn draw_held<'a>(
+    held: Held<'a>,
     offset: f64,
     window: Slice,
     outer: Within,
@@ -2355,8 +2456,8 @@ fn draw_band<'a>(
     out: &mut Sheet<'a>,
 ) {
     let mut own = Vec::new();
-    look_beside(band.items.len());
-    for (at, item) in band.items.iter().enumerate() {
+    look_beside(held.items.len());
+    for (at, item) in held.items.iter().enumerate() {
         if let ItemKind::Beyond(beyond) = &item.kind {
             if window.holds(item.y) {
                 own.push(Going::begin(beyond, at, item.y + offset, out));
@@ -2364,7 +2465,7 @@ fn draw_band<'a>(
         }
     }
     let mut beside = own.iter().peekable();
-    for block in &band.blocks {
+    for block in held.blocks {
         if let Some(head) = block.first {
             while let Some(before) = beside.next_if(|before| before.at < head) {
                 before.draw_boxes(out);
@@ -2376,16 +2477,17 @@ fn draw_band<'a>(
         let Some(head) = block.first else {
             continue;
         };
-        if head >= block.last || block.last > band.items.len() {
+        if head >= block.last || block.last > held.items.len() {
             continue;
         }
-        let box_top = band.items[head].y.max(window.from);
-        let tail = &band.items[block.last - 1];
+        let head = &held.items[head];
+        let box_top = head.y.max(window.from);
+        let tail = &held.items[block.last - 1];
         let box_bottom = (tail.y + tail.height).min(window.to);
         if box_bottom < box_top {
             continue;
         }
-        let cut_top = box_top > band.items[head].y;
+        let cut_top = box_top > head.y;
         let cut_bottom = box_bottom < tail.y + tail.height;
         draw_box(
             block,
@@ -2395,29 +2497,46 @@ fn draw_band<'a>(
             &mut out.page,
         );
         // A picture inside a band — a table cell, a flex item, a column — on
-        // the page the band's own top is on, which is `window.from`'s job: a
-        // band cut across pages has its own window and a box above it is not on
-        // this page at all.
-        if let Some(replaced) = &block.replaced {
-            if band.items[head].y >= window.from {
+        // the page that has its top, and on each that has some of it where it is
+        // higher than a page.
+        if let (Some(replaced), Some(place)) = (&block.replaced, held.picture(block)) {
+            high::sliced(place, (offset, window), out, |out| {
                 out.page.replaced.push(ReplacedFragment {
                     x: block.x + replaced.left,
-                    y: band.items[head].y + offset + block.dy + replaced.top,
+                    y: head.y + offset + block.dy + replaced.top,
                     width: replaced.width,
                     height: replaced.height,
                     anchor: replaced.anchor,
                 });
-            }
+            });
         }
     }
     beside.for_each(|beside| beside.draw_boxes(out));
-    let inside = within(&band.blocks, (0, band.items.len()), outer, &out.page);
+    let inside = within(held.blocks, (0, held.items.len()), outer, &out.page);
     let mut own = own.into_iter();
-    for (at, item) in band.items.iter().enumerate() {
+    for (at, item) in held.items.iter().enumerate() {
+        let within = inside.get(at).copied().unwrap_or_default();
+        if is_high(item.height, out.height) {
+            // What no page has room for is on each that has some of it, which is for
+            // each thing in it to say: a margin may have pulled one up out of it.
+            match &item.kind {
+                ItemKind::Line(line) => {
+                    let place = (item.y, item.height);
+                    high::draw_line(line, place, (offset, window), within, going, out);
+                    continue;
+                }
+                ItemKind::Rows(inner) | ItemKind::FlexLine(inner) | ItemKind::Columns(inner) => {
+                    let window = window.under(item.y);
+                    let held = inner.as_ref().into();
+                    draw_held(held, item.y + offset, window, within, going, out);
+                    continue;
+                }
+                _ => {}
+            }
+        }
         if !window.holds(item.y) {
             continue;
         }
-        let within = inside.get(at).copied().unwrap_or_default();
         match &item.kind {
             ItemKind::Line(line) => {
                 let place = (item.y + offset, item.height);
@@ -2428,10 +2547,10 @@ fn draw_band<'a>(
             // this cut is one height across every cell of the outer band, and
             // the inner one has cells of its own that the same height would
             // not cut in the same places. It is drawn whole on the page its
-            // top is on -- and if that overflows, [`slice`] has already said
-            // so by name.
+            // top is on.
             ItemKind::Rows(inner) | ItemKind::FlexLine(inner) | ItemKind::Columns(inner) => {
-                draw_band(inner, item.y + offset, Slice::WHOLE, within, going, out);
+                let held = inner.as_ref().into();
+                draw_held(held, item.y + offset, Slice::WHOLE, within, going, out);
             }
             ItemKind::Beyond(_) => {
                 if let Some(mut beside) = own.next() {
@@ -2439,7 +2558,7 @@ fn draw_band<'a>(
                     going.push(beside);
                 }
             }
-            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Room { .. } => {}
+            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Picture | ItemKind::Room { .. } => {}
         }
     }
 }

@@ -193,7 +193,9 @@ pub(super) fn cut_off(items: &mut [Item], line: f64) -> bool {
                 let cut = boxes.map(|placed| cut_off(&mut placed.items, line - placed.dy));
                 cut.fold(false, |any, cut| any | cut)
             }
-            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Room { .. } => false,
+            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Picture | ItemKind::Room { .. } => {
+                false
+            }
         };
     }
     reached
@@ -334,7 +336,9 @@ impl<M: Metrics> Builder<'_, M> {
             }
         }
         // Room at the end that is of no box in it is not there to be seen.
-        while let Some(ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Room { .. }) = flow
+        while let Some(
+            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Picture | ItemKind::Room { .. },
+        ) = flow
             .items
             .get(drawn..)
             .and_then(|rest| rest.last())

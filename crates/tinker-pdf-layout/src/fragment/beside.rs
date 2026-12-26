@@ -75,7 +75,7 @@ pub(super) fn has_room(beyond: &Beyond, room: f64, page: f64) -> bool {
         ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band)
             if first.height > page + EPSILON && room > EPSILON =>
         {
-            !slice(band, 0.0, room).1
+            !slice((band.as_ref().into(), 0.0), 0.0, room, page).1
         }
         _ => permitted(&beyond.flow, 0, Tier::All).is_some(),
     }
@@ -259,9 +259,11 @@ impl<'a> Going<'a> {
             let passed = passed.get(&self.beyond.name);
             for (at, float) in floats.iter().enumerate() {
                 let all = float.items.len();
-                let next = passed.map(|passed| passed.floats.get(at).copied());
-                let next = next.map_or(all, |cursor| cursor.unwrap_or_default().next);
-                let here = Here::all(next, 0.0);
+                let cursor = passed.map(|passed| passed.floats.get(at).copied());
+                let here = match cursor {
+                    Some(cursor) => cursor.unwrap_or_default().before(0.0),
+                    None => Here::all(all, 0.0),
+                };
                 emit(&float.items, &float.blocks, here, &mut Vec::new(), out);
             }
         } else if let Some((top, column)) = self.column {
@@ -334,7 +336,7 @@ pub(super) fn resume<'a>(items: &'a [Item], passed: &BTreeMap<Name, Passed>) -> 
                     going.extend(resume(&placed.items, passed));
                 }
             }
-            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Room { .. } => {}
+            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Picture | ItemKind::Room { .. } => {}
         }
         if !matches!(item.kind, ItemKind::Beyond(_)) {
             for inner in going.iter_mut().skip(from) {

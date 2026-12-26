@@ -33,6 +33,7 @@
 //! Without that a reftest suite passes with the layout engine deleted, because
 //! two empty documents agree perfectly.
 
+mod cbz_support;
 mod epub_support;
 mod written_support;
 
@@ -1017,6 +1018,18 @@ fn inline_flex_is_an_atomic_inline_holding_a_flex_layout() {
 /// A one-chapter book set by `style`, rendered: the page's pixels, for the
 /// pairs whose two spellings agree on paint rather than on lines.
 fn rendered(style: &str, body: &str) -> Vec<u8> {
+    pixels(&book_of(style, body, None)).swap_remove(0)
+}
+
+/// The pixels of each page of a document.
+fn pixels(doc: &Document) -> Vec<Vec<u8>> {
+    let page = |at: u32| doc.page(at).expect("a page");
+    let picture = |at| page(at).render(&tinker_pdf::RenderOptions::default()).data;
+    (0..doc.page_count()).map(picture).collect()
+}
+
+/// A one-chapter book set by `style`, with `pic.png` in it where there is one.
+fn book_of(style: &str, body: &str, picture: Option<&[u8]>) -> Document {
     use epub_support::{ocf_zip, OcfEntry};
     const CONTAINER: &str = concat!(
         r#"<?xml version="1.0" encoding="UTF-8"?>"#,
@@ -1031,6 +1044,7 @@ fn rendered(style: &str, body: &str) -> Vec<u8> {
         r#"<dc:identifier id="id">urn:uuid:6a6a6a6a-0000-4000-8000-000000000002</dc:identifier>"#,
         r#"<dc:title>Pair</dc:title><dc:language>en</dc:language></metadata><manifest>"#,
         r#"<item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/>"#,
+        r#"<item id="p1" href="pic.png" media-type="image/png"/>"#,
         r#"</manifest><spine><itemref idref="c1"/></spine></package>"#
     );
     let chapter = format!(
@@ -1041,21 +1055,18 @@ fn rendered(style: &str, body: &str) -> Vec<u8> {
         ),
         RESET, style, body
     );
-    let entries = vec![
+    let mut entries = vec![
         OcfEntry::stored("mimetype", b"application/epub+zip"),
         OcfEntry::deflated("META-INF/container.xml", CONTAINER.as_bytes()),
         OcfEntry::deflated("EPUB/content.opf", PACKAGE.as_bytes()),
         OcfEntry::deflated("EPUB/ch1.xhtml", chapter.as_bytes()),
     ];
+    entries.extend(picture.map(|picture| OcfEntry::stored("EPUB/pic.png", picture)));
     let directory: Vec<usize> = (0..entries.len()).collect();
-    let doc = converted(
+    converted(
         "rendered",
         Document::open(ocf_zip(&entries, &directory)).expect("the book opens"),
-    );
-    doc.page(0)
-        .expect("a page")
-        .render(&tinker_pdf::RenderOptions::default())
-        .data
+    )
 }
 
 /// **A column's background is painted under its cells** (CSS 2.2 §17.5.1's
@@ -1444,6 +1455,104 @@ fn a_spanning_child_is_the_column_sets_either_side_of_a_block() {
         r#"<div class="mc"><p>aa</p><p>bb</p><p>span</p><p>cc</p><p>dd</p></div>"#,
     );
     same("column-span: all", spanning, written, broken);
+}
+
+/// **What no page has room for is on each page that has some of it** (`css-break-3` §4.4:
+/// a box that nothing may break inside is broken *"by slicing the element's graphical
+/// representation"*). A picture two and a half pages high, in a table's cell, in a flex line
+/// and in a column, is the same picture written out page by page: in a box as high as a page
+/// that cuts off the rest, and as many times that further up. What is after it is under the
+/// end of it.
+///
+/// The mismatch is the picture on the first page alone, which is what is left where the page
+/// overflows and nothing says how it goes on.
+#[test]
+fn a_picture_higher_than_a_page_is_its_slices_in_every_context() {
+    // The room of a page: its 648 points less a margin of 36 on both sides, in pixels.
+    const PAGE: u32 = 768;
+    const HIGH: u32 = 2 * PAGE + 400;
+    let pixel = |at: u32| {
+        [
+            (at / HIGH.div_ceil(255)) as u8,
+            (at % 7 * 30) as u8,
+            (at % 97) as u8,
+        ]
+    };
+    let picture: Vec<u8> = (0..HIGH).flat_map(|at| pixel(at).repeat(8)).collect();
+    let picture = cbz_support::rgb_png(8, HIGH, &picture);
+    let style = "img { display: block } table { border-spacing: 0 } td { vertical-align: top } \
+                 .f { display: flex; align-items: flex-start } \
+                 .c { column-count: 2; column-gap: 0 } \
+                 .s { overflow: hidden } .n { break-before: page }";
+    let slice = |at: u32| {
+        let high = PAGE.min(HIGH - at * PAGE);
+        let next = if at > 0 { "s n" } else { "s" };
+        let up = at * PAGE;
+        format!(
+            r#"<div class="{next}" style="height: {high}px"><img src="pic.png" style="margin-top: -{up}px"/></div>"#
+        )
+    };
+    let after = "<p>after</p>";
+    let written = format!("{}{}{}{after}", slice(0), slice(1), slice(2));
+    let written = pixels(&book_of(style, &written, Some(&picture)));
+    let once = format!(r#"{}<p class="n">after</p>"#, slice(0));
+    let once = pixels(&book_of(style, &once, Some(&picture)));
+    let image = r#"<img src="pic.png"/>"#;
+    for (context, body) in [
+        ("a cell", format!("<table><tr><td>{image}</td></tr></table>")),
+        ("a flex line", format!(r#"<div class="f">{image}</div>"#)),
+        ("a column", format!(r#"<div class="c">{image}</div>"#)),
+        (
+            "a line in a cell",
+            r#"<table><tr><td><img src="pic.png" style="display: inline; vertical-align: top"/></td></tr></table>"#.to_owned(),
+        ),
+    ] {
+        let doc = book_of(style, &format!("{body}{after}"), Some(&picture));
+        let sliced = pixels(&doc);
+        assert_eq!(sliced.len(), 3, "{context}");
+        for (at, (one, other)) in sliced.iter().zip(&written).enumerate() {
+            assert!(one == other, "{context}: page {at} is not the slice written out");
+        }
+        assert!(sliced[1..] != once[1..], "{context}: the pair proves nothing");
+        let report = doc.archive().expect("a book has one");
+        assert_eq!(report.warnings(), [], "{context}");
+    }
+}
+
+/// The same of a letter, by where it is on each page: as much further up as the pages before
+/// it are high, and read once. The pair is the letter in a line of its own in each context
+/// and the same line by itself.
+#[test]
+fn a_letter_higher_than_a_page_is_where_the_pages_before_leave_it() {
+    let style = "p, td, div { font-size: 300px; line-height: 360px } table { border-spacing: 0 } \
+                 .f { display: flex } .c { column-count: 1 }";
+    let author = format!("{RESET} {style}");
+    let places = |body: &str| -> Vec<(Vec<f64>, Vec<f64>)> {
+        let laid = lay_out(&document(body), &author, MEASURE, 150.0).2;
+        assert_eq!(laid.text().trim(), "x");
+        let of = |page: &tinker_pdf_layout::Page| -> Vec<f64> {
+            page.runs.iter().map(|run| run.y).collect()
+        };
+        let pages = laid.pages.iter();
+        let pages = pages.map(|page| (of(page), page.repeated.iter().flat_map(of).collect()));
+        pages.collect()
+    };
+    let alone = places("<p>x</p>");
+    let baseline = alone[0].0[0];
+    let expected = [
+        (vec![baseline], vec![]),
+        (vec![], vec![baseline - 150.0]),
+        (vec![], vec![baseline - 300.0]),
+    ];
+    assert_eq!(alone, expected);
+    for body in [
+        "<table><tr><td>x</td></tr></table>",
+        r#"<div class="f"><p>x</p></div>"#,
+        r#"<div class="c"><p>x</p></div>"#,
+    ] {
+        assert_eq!(places(body), alone, "{body}");
+        says_nothing(style, body, 150.0);
+    }
 }
 
 // ---- hyphens ------------------------------------------------------------------

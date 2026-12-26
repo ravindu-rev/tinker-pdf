@@ -439,8 +439,12 @@ pub(crate) struct Abreast {
 pub(crate) enum ItemKind {
     /// A collapsed margin. Breaking here is §13.3.3's case (1).
     Margin(MarginBreak),
-    /// A border or a padding edge. Nothing may break inside one.
+    /// A border or a padding edge, or what is left of a height that a style states.
+    /// Nothing may break inside one that a page has room for.
     Edge,
+    /// The room of a replaced element's content box ([`BlockRecord::replaced`]), which is
+    /// all on one page if a page has room for it (`css-break-3` §4.1).
+    Picture,
     /// What is left of a box's height beside the content that goes on past it
     /// ([`Beyond`]): nothing is in it, and a page that has no room for all of it has
     /// some and the next one the rest (`css-break-3` §5.3).
@@ -3033,11 +3037,9 @@ impl<M: Metrics> Builder<'_, M> {
     /// A replaced box has no children to lay out — CSS 2.2 §3.1 puts its
     /// content *"outside the scope of the CSS formatting model"* — so the flow
     /// gets one item of the used height and the picture is recorded against the
-    /// box that item belongs to. An `ItemKind::Edge` rather than an item kind
-    /// of its own, which is what makes a picture page-breakable,
-    /// float-placeable and band-placeable for free: an edge is what a border
-    /// and a padding already are, and nothing in [`crate::fragment`] has to
-    /// learn a new shape.
+    /// box that item belongs to: an edge that no page ends in, and in everything
+    /// else what a border and a padding are, which is what makes a picture
+    /// float-placeable and band-placeable for free.
     ///
     /// **`visibility` gates the picture and not the box.** CSS 2.2 §11.2 makes
     /// `visibility: hidden` a box that is laid out and not painted, which is
@@ -3053,7 +3055,7 @@ impl<M: Metrics> Builder<'_, M> {
     ) {
         if size.1 > 0.0 {
             self.commit_margin();
-            self.emit(size.1, ItemKind::Edge, true);
+            self.emit(size.1, ItemKind::Picture, true);
         }
         self.flow.blocks[block].replaced = style.visible.then_some(ReplacedPaint {
             left: inset.0,
@@ -6325,10 +6327,11 @@ impl<M: Metrics> Builder<'_, M> {
                 blocks: Vec::new(),
             };
             // An item may be higher than the line where that is as high as the container
-            // says. Then the container's content is that high, and goes on past it.
+            // says, and a set of columns higher than it is told to be. Then the container's
+            // content is that high, and goes on past it.
             let mut height = line_cross[line];
             for &at in &placement[from..to] {
-                let bottom = cross_at[at] + outer_cross[at];
+                let bottom = cross_at[at] + outer_cross[at].max(height_of(&laid[at]));
                 if bottom > height + EPSILON {
                     height = bottom;
                 }
@@ -6372,7 +6375,10 @@ impl<M: Metrics> Builder<'_, M> {
         self.commit_margin();
         let outer = |position: usize| used_main[position] + sizes[position].extra;
         let ends = placement.iter().enumerate();
-        let ends = ends.map(|(position, &at)| main_at[at] + outer(position));
+        let ends = ends.map(|(position, &at)| {
+            let outer = outer(position).max(height_of(&laid[at]));
+            main_at[at] + outer
+        });
         let height = ends.fold(0.0, f64::max);
         for (position, &at) in placement.iter().enumerate() {
             let outer_main = outer(position);
@@ -8373,7 +8379,7 @@ fn hide(items: &mut [Item], blocks: &mut [BlockRecord], at: Option<f64>) {
                 hide(items, blocks, None);
             }
             ItemKind::Beyond(beyond) => beyond.hide(),
-            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Room { .. } => {}
+            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Picture | ItemKind::Room { .. } => {}
         }
     }
 }
@@ -8503,7 +8509,10 @@ impl Reach {
                         self.held(&float.items, &float.blocks);
                     }
                 }
-                ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Room { .. } => {}
+                ItemKind::Margin(_)
+                | ItemKind::Edge
+                | ItemKind::Picture
+                | ItemKind::Room { .. } => {}
             }
         }
     }
@@ -8817,7 +8826,7 @@ fn last_line(items: &[Item]) -> Option<f64> {
                 let last = last_line(&beyond.flow.items);
                 found = last.map(|baseline| item.y + baseline).or(found);
             }
-            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Room { .. } => {}
+            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Picture | ItemKind::Room { .. } => {}
         }
     }
     found
@@ -8845,7 +8854,7 @@ fn first_line(items: &[Item]) -> Option<f64> {
         ItemKind::Beyond(beyond) => {
             first_line(&beyond.flow.items).map(|baseline| item.y + baseline)
         }
-        ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Room { .. } => None,
+        ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Picture | ItemKind::Room { .. } => None,
     })
 }
 
@@ -8906,6 +8915,11 @@ fn place_flex_item(
     beyond::fold(floats, (&mut band.items, &mut band.blocks), (x, top), line);
 }
 
+/// How high a flex item has turned out to be with its margins.
+fn height_of(laid: &Option<Sublayout>) -> f64 {
+    laid.as_ref().map_or(0.0, |sub| sub.height)
+}
+
 /// How many items the floats of a cell or a flex item come to in the band it is in.
 fn items_of(floats: &[FloatRecord]) -> usize {
     floats.iter().map(|float| float.items.len()).sum()
@@ -8961,7 +8975,7 @@ fn shift(items: &mut [Item], dx: f64, dy: f64) {
                 }
             }
             ItemKind::Beyond(beyond) => beyond.shift(dx, dy),
-            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Room { .. } => {}
+            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Picture | ItemKind::Room { .. } => {}
         }
     }
 }
@@ -8994,7 +9008,7 @@ pub(crate) fn translate(items: &mut [Item], blocks: &mut [BlockRecord], dx: f64,
                 translate(&mut band.items, &mut band.blocks, dx, 0.0);
             }
             ItemKind::Beyond(beyond) => beyond.translate(dx),
-            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Room { .. } => {}
+            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Picture | ItemKind::Room { .. } => {}
         }
     }
     for block in blocks {
@@ -9019,7 +9033,7 @@ fn each_order(items: &mut [Item], visit: &mut dyn FnMut(&mut usize)) {
                 each_order(&mut band.items, visit);
             }
             ItemKind::Beyond(beyond) => beyond.each_order(visit),
-            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Room { .. } => {}
+            ItemKind::Margin(_) | ItemKind::Edge | ItemKind::Picture | ItemKind::Room { .. } => {}
         }
     }
 }

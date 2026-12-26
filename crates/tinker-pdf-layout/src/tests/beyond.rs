@@ -4,6 +4,8 @@
 //! A line is twelve points high and a letter ten wide, so that a box of forty points sets
 //! four letters to the line and each number here can be added up.
 
+use std::collections::BTreeMap;
+
 use super::*;
 
 /// A box with a ground of its own that is no higher than `height`, which it states or which
@@ -790,11 +792,18 @@ impl Dice {
         of[self.roll(of.len())].clone()
     }
 
-    /// A box of some kind with others in it, no more than `depth` deep, that is in a band of
-    /// another where `is_in` says so.
-    fn node(&mut self, depth: usize, is_in: bool) -> BoxNode {
+    /// A box of some kind with others in it, no more than `depth` deep. Each picture has an
+    /// anchor of its own, from a thousand on.
+    fn node(&mut self, depth: usize) -> BoxNode {
         if depth == 0 || self.roll(4) == 0 {
-            return para(&letters(1 + self.roll(5)));
+            return match self.roll(6) {
+                0 => {
+                    let high = self.pick(&[10.0, 30.0, 50.0, 130.0]);
+                    let picture = BoxNode::replaced(block(), Intrinsic::raster(20.0, high));
+                    picture.with_anchor(1000 + self.roll(1 << 20) as u32)
+                }
+                _ => para(&letters(1 + self.roll(5))),
+            };
         }
         let mut style = tinted(block());
         match self.roll(4) {
@@ -807,16 +816,15 @@ impl Dice {
         style.margin.bottom = px(self.pick(&[0.0, 0.0, 4.0, 8.0]));
         style.padding.top = LengthPercentage::Px(self.pick(&[0.0, 0.0, 2.0]));
         style.padding.bottom = LengthPercentage::Px(self.pick(&[0.0, 0.0, 2.0]));
-        let children = |dice: &mut Dice, is_in| {
+        let children = |dice: &mut Dice| {
             let count = 1 + dice.roll(3);
-            (0..count).map(|_| dice.node(depth - 1, is_in)).collect()
+            (0..count).map(|_| dice.node(depth - 1)).collect()
         };
-        match self.roll(if is_in { 6 } else { 10 }) {
+        match self.roll(12) {
             0 => {
                 style.float = self.pick(&[Float::Left, Float::Right]);
                 style.width = basis(30.0);
-                let inside = children(self, true);
-                return BoxNode::element(style, inside);
+                return BoxNode::element(style, children(self));
             }
             1 => {
                 style.position = Position::Relative;
@@ -824,27 +832,24 @@ impl Dice {
             2 => {
                 style.overflow_x = Overflow::Hidden;
                 style.overflow_y = Overflow::Hidden;
-                let inside = children(self, is_in);
-                return BoxNode::element(style, inside).with_anchor(7);
+                return BoxNode::element(style, children(self)).with_anchor(7);
             }
             3 => {
                 let away = away([None; 4], "p");
-                let mut inside: Vec<BoxNode> = children(self, is_in);
+                let mut inside: Vec<BoxNode> = children(self);
                 inside.push(away);
                 return BoxNode::element(style, inside);
             }
             6 => {
-                let cells = (0..1 + self.roll(2)).map(|_| {
-                    let inside = children(self, true);
-                    BoxNode::element(styled(Display::TableCell), inside)
-                });
+                let cells = (0..1 + self.roll(2))
+                    .map(|_| BoxNode::element(styled(Display::TableCell), children(self)));
                 let rows = vec![row_of(cells.collect()), row_of(vec![cell_of("r")])];
                 return table_of(rows);
             }
             9 => {
                 style.column_count = ColumnCount::Count(2);
                 style.max_height = MaxSize::None;
-                let mut inside: Vec<BoxNode> = children(self, true);
+                let mut inside: Vec<BoxNode> = children(self);
                 inside.iter_mut().for_each(without_floats);
                 return BoxNode::element(style, inside);
             }
@@ -852,41 +857,62 @@ impl Dice {
                 let along = self.pick(&[FlexDirection::Row, FlexDirection::Column]);
                 let mut container = flex_container(along, FlexWrap::NoWrap);
                 (container.height, container.max_height) = (style.height, style.max_height);
-                return BoxNode::element(container, children(self, true));
+                return BoxNode::element(container, children(self));
+            }
+            10 => {
+                let mut set = styled(Display::InlineBlock);
+                (set.height, set.max_height) = (style.height, style.max_height);
+                let set = BoxNode::element(set, children(self));
+                return BoxNode::element(style, vec![text("a "), set, text(" b c")]);
             }
             _ => {}
         }
-        let inside = children(self, is_in);
-        BoxNode::element(style, inside)
+        BoxNode::element(style, children(self))
     }
+}
+
+/// What of a picture is on each page, from where to where down it, by the page; and how high
+/// it is.
+type Parts = (Vec<(usize, f64, f64)>, f64);
+
+/// The parts of each picture, by its anchor.
+fn pictures(laid: &Layout, high: f64) -> BTreeMap<u32, Parts> {
+    let mut pictures: BTreeMap<u32, Parts> = BTreeMap::new();
+    for (at, page) in laid.pages.iter().enumerate() {
+        for sheet in std::iter::once(page).chain(&page.repeated) {
+            for picture in &sheet.replaced {
+                let anchor = picture.anchor.expect("each has one");
+                let cut = sheet.cuts.iter().find(|cut| cut.anchor == anchor);
+                let (top, bottom) = cut.map_or((0.0, high), |cut| (cut.y, cut.y + cut.height));
+                let from = (top - picture.y).max(0.0);
+                let to = (bottom - picture.y).min(picture.height);
+                let known = pictures.entry(anchor).or_default();
+                known.0.push((at, from, to));
+                known.1 = picture.height;
+            }
+        }
+    }
+    pictures
 }
 
 /// **Whatever holds what, every line is on a page and all of it is**, and each text is read
 /// in its order: over a thousand documents of boxes in boxes of every kind, many of them
-/// lower than what they hold, on pages of six sizes.
+/// lower than what they hold, on pages of six sizes. And so is every picture, or it is on as
+/// many pages as it takes, each going on where the one before ends.
 ///
 /// What a box clips may end past the page that it is on, where nobody sees it, and one that
-/// is positioned stays where it is; and a band in a band is one thing that no page cuts,
-/// which is said where it is too high for one.
+/// is positioned stays where it is.
 #[test]
 fn every_line_of_any_document_is_all_on_a_page() {
     let mut dice = Dice(0x9E37_79B9_7F4A_7C15);
-    let (mut looked, mut gone_on) = (0, 0);
+    let (mut looked, mut gone_on, mut sliced) = (0, 0, 0);
     for case in 0..1_000 {
-        let children = (0..1 + dice.roll(4)).map(|_| dice.node(3, false)).collect();
+        let children = (0..1 + dice.roll(4)).map(|_| dice.node(3)).collect();
         let tree = BoxNode::element(block(), children);
         let high = dice.pick(&[26.0, 40.0, 60.0, 61.0, 100.0, 400.0]);
         let laid = run(&tree, 100.0, high);
         conserved(&tree, &laid);
-        let overflows = laid.warnings.iter().any(|(warning, _)| {
-            matches!(
-                warning,
-                Warning::TableRowTallerThanPage
-                    | Warning::FlexLineTallerThanPage
-                    | Warning::ColumnTallerThanPage
-            )
-        });
-        if overflows || laid.pages.iter().any(|page| !page.clips.is_empty()) {
+        if laid.pages.iter().any(|page| !page.clips.is_empty()) {
             continue;
         }
         looked += 1;
@@ -903,9 +929,26 @@ fn every_line_of_any_document_is_all_on_a_page() {
                 );
             }
         }
+        let pictures = pictures(&laid, high).into_iter();
+        for (anchor, (parts, height)) in pictures.filter(|(_, (_, height))| *height > 0.0) {
+            sliced += usize::from(parts.len() > 1);
+            assert!(parts.len() == 1 || height > high, "case {case}: {parts:?}");
+            let mut before = (None, 0.0);
+            for (page, from, to) in &parts {
+                let follows = before.0.is_none_or(|before| before + 1 == *page);
+                assert!(
+                    follows && (from - before.1).abs() < 1e-6 && to > from,
+                    "case {case}: {anchor} is on {parts:?}, {high} high: {}",
+                    told(&tree),
+                );
+                before = (Some(*page), *to);
+            }
+            assert!((before.1 - height).abs() < 1e-6, "case {case}: {parts:?}");
+        }
     }
     assert!(
         looked > 500 && gone_on > 300,
         "{looked}, {gone_on} on more pages"
     );
+    assert!(sliced > 50, "{sliced} pictures on more pages than one");
 }

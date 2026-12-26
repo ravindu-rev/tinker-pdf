@@ -29,6 +29,7 @@ use crate::{
 };
 
 mod beyond;
+mod high;
 mod parts;
 
 /// One point of advance per point of font size.
@@ -5906,30 +5907,6 @@ fn a_header_on_every_page_is_charged_to_the_budget() {
     );
 }
 
-/// The narrowed warning: what overflows a page now is one box **inside** a
-/// band that is itself taller than a page, which no cut can avoid.
-///
-/// A line box is atomic, so a font big enough that one line is taller than the
-/// page has no cut position anywhere. The band is drawn, the page overflows,
-/// and `TableRowTallerThanPage` is what says so — the same variant, a smaller
-/// claim.
-#[test]
-fn a_line_taller_than_a_page_inside_a_band_still_says_so() {
-    let mut huge = base();
-    huge.font_size = 60.0;
-    let cell = BoxNode::element(styled(Display::TableCell), vec![BoxNode::text(huge, "x")]);
-    let tree = table_of(vec![row_of(vec![cell])]);
-    let laid = run(&tree, 400.0, 30.0);
-    assert!(
-        laid.warnings
-            .iter()
-            .any(|(w, _)| *w == Warning::TableRowTallerThanPage),
-        "{:?}",
-        laid.warnings
-    );
-    assert_eq!(laid.text(), "x", "and the letter is still on a page");
-}
-
 // ---- CSS 2.2 §9.2.2, the atomic inline-level box ---------------------------
 
 /// An `inline-block` at a stated width, holding the given text.
@@ -9544,7 +9521,7 @@ fn a_picture_whose_box_is_cut_above_it_is_still_drawn_once() {
     let mut node = picture(WIDE);
     node.style.padding = Sides::all(LengthPercentage::Px(40.0));
     let tree = BoxNode::element(block(), vec![para("first"), node]);
-    let laid = run(&tree, 1000.0, 60.0);
+    let laid = run(&tree, 1000.0, 105.0);
     let drawn: Vec<(usize, f64)> = laid
         .pages
         .iter()
@@ -9562,10 +9539,9 @@ fn a_picture_whose_box_is_cut_above_it_is_still_drawn_once() {
         .filter(|b| b.width == 400.0 + 80.0)
         .count();
     assert_eq!(fragments, 3, "the padded box is not cut across pages");
-    // And the picture is drawn once, on the page the box **begins** on, below
-    // its own padding — overflowing that page's bottom edge the way an atomic
-    // box does everywhere else in this crate.
-    assert_eq!(drawn, [(1, 40.0)]);
+    // And the picture is drawn once, on the page that has room for it, which its
+    // padding is not on.
+    assert_eq!(drawn, [(2, 0.0)]);
 }
 
 /// A `float: left` picture is shrunk to its own width and not to the measure.

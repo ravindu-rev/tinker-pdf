@@ -132,8 +132,8 @@ use tinker_pdf_layout::metrics::{
     ShapedText, Shaper, ShapingContext, Share, Vertical, CONTEXT_BYTES,
 };
 use tinker_pdf_layout::{
-    BackgroundLayer, BoxFragment, BoxNode, ClipFragment, Content, Decoration, Embedding,
-    EmbeddingKind, FrameKind, MathRun, Page as LayoutPage, ReplacedFragment, TextRun,
+    BackgroundLayer, BoxFragment, BoxNode, ClipFragment, Content, CutFragment, Decoration,
+    Embedding, EmbeddingKind, FrameKind, MathRun, Page as LayoutPage, ReplacedFragment, TextRun,
 };
 use tinker_pdf_shape::bidi::{
     drawn_direction, order_units, reorder, BaseDirection, Level, Paragraph,
@@ -5164,6 +5164,7 @@ impl Effects {
         let on = |sheet: &'a LayoutPage, around: Option<&'a LayoutPage>, at: usize| OnPage {
             effects: self,
             clips: [&sheet.clips, around.map_or(&[], |around| &around.clips)],
+            cuts: &sheet.cuts,
             frame,
             backgrounds: planned.get(at).map_or(&[], Vec::as_slice),
             locals: self.locals(sheet, around, frame),
@@ -5266,6 +5267,9 @@ pub struct OnPage<'a> {
     /// The page's, and those of the page it is on where it is one of that page's
     /// [`LayoutPage::repeated`].
     clips: [&'a [ClipFragment]; 2],
+    /// What of the page an element is drawn on that has something here which is higher than
+    /// a page ([`LayoutPage::cuts`]).
+    cuts: &'a [CutFragment],
     frame: &'a Frame,
     backgrounds: &'a [(usize, Plan)],
     /// [`Effects::locals`] for this page.
@@ -5372,14 +5376,23 @@ impl OnPage<'_> {
     /// transform above it, and inside its own. So each transform is its own
     /// matrix, `cm`'d after the ones above it, and the page's matrix at the
     /// fragment is their product without a matrix ever being inverted.
+    ///
+    /// Where the page ends in what the element has here, that is round them all:
+    /// *"a transformed fragment that spans pages should be sliced at the page
+    /// breaks"* (`css-break-3` §5.5).
     pub(crate) fn open(&self, page: &mut PageBuilder, anchor: Option<u32>, inside: bool) -> bool {
         let order = self.order(anchor, inside);
         let steps = self.effects.steps(anchor);
         let translucent = f64::from(steps) < ALPHA_STEPS;
-        if order.is_empty() && !translucent {
+        let cut = self.cut(anchor);
+        if order.is_empty() && !translucent && cut.is_none() {
             return false;
         }
         page.raw(b"q");
+        if let Some((top, bottom)) = cut {
+            let width = self.frame.page.0;
+            page.raw(format!("0 {bottom} {width} {} re W n", top - bottom).as_bytes());
+        }
         for (element, clips) in &order {
             let (element, clips) = (*element, *clips);
             if clips {
@@ -5400,11 +5413,19 @@ impl OnPage<'_> {
         // False when the resource was refused at registration — an archival
         // profile's — and then the fragment is drawn opaque rather than the
         // page naming a resource it does not carry.
-        if !translucent || page.set_ext_gstate(&alpha_name(steps)) || !order.is_empty() {
+        let is_open = !order.is_empty() || cut.is_some();
+        if !translucent || page.set_ext_gstate(&alpha_name(steps)) || is_open {
             return true;
         }
         page.raw(b"Q");
         false
+    }
+
+    /// From where to where down the page, in points, a fragment anchored here is drawn, if
+    /// the page ends in something that its element has on it.
+    fn cut(&self, anchor: Option<u32>) -> Option<(f64, f64)> {
+        let cut = self.cuts.iter().find(|cut| Some(cut.anchor) == anchor)?;
+        Some((self.frame.y(cut.y), self.frame.y(cut.y + cut.height)))
     }
 
     /// The elements whose transform moves a fragment anchored here, each with
@@ -5478,7 +5499,10 @@ impl OnPage<'_> {
                 None => return Vec::new(),
             }
         }
-        shape
+        match self.cut(anchor) {
+            Some((top, bottom)) => within(shape, [f64::NEG_INFINITY, bottom, f64::INFINITY, top]),
+            None => shape,
+        }
     }
 
     /// How far what is on the page reaches past its left, its bottom, its right
@@ -5958,7 +5982,8 @@ pub fn draw_page(
 /// What the page has again of a table ([`LayoutPage::repeated`]) is drawn over
 /// the rest of it and is 14.8.2.2.2's pagination artifact, in a tagged page and
 /// in any other: the table's header and its footer are the document's once, on
-/// the page that has their rows, and that is where they are read.
+/// the page that has their rows, and that is where they are read. So is what is
+/// higher than a page, which is the document's on the first that has some of it.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_page_tagged(
     builder: &mut DocumentBuilder,

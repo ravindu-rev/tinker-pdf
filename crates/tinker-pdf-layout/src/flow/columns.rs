@@ -11,6 +11,10 @@
 //! generating additional fragmentainers as necessary"* (`css-break-3` §2.1): the columns are
 //! as high and as many as the two of them take. In a set of columns there is nothing left of
 //! it but what each of them has.
+//!
+//! **What no page has room for is in a set of its own**, whose one column is as high as it is:
+//! the pages go through that ([`crate::fragment`]), and would go through what is beside it in
+//! other columns, which is not read down the pages but down each column.
 
 use std::collections::BTreeMap;
 
@@ -54,6 +58,14 @@ impl<'a> Open<'a> {
             used: 0.0,
             y: 0.0,
         }
+    }
+
+    /// How high the item is that it goes on with, where a page of this height has no room
+    /// for it.
+    fn high(&self, page: f64) -> Option<f64> {
+        let next = self.items.get(self.next)?;
+        let is_high = next.height > page + EPSILON && !matches!(next.kind, ItemKind::Room { .. });
+        is_high.then_some(next.height)
     }
 }
 
@@ -139,7 +151,7 @@ impl Set<'_> {
 }
 
 /// Fills at most `count` columns `height` high, greedily, with what is left of the flows in
-/// `open`.
+/// `open`, which are cut into pages of the height `page` after that.
 ///
 /// A column ends **before** the first item that would take it past the height,
 /// which is `css-break-3`'s class-2 break — between line boxes — with a box's
@@ -150,14 +162,18 @@ impl Set<'_> {
 /// A column always takes at least one item of a flow that begins or goes on at its top,
 /// however tall the item is. Without that clause a box taller than the target starts a new
 /// column for ever, which is §9.3's own `"if the very first uncollected item wouldn't fit,
-/// collect just it"` met in a different specification.
-fn fill<'a>(open: &[Open<'a>], height: f64, count: usize) -> Set<'a> {
+/// collect just it"` met in a different specification. One that no page has room for is
+/// taken by a set that is as high as it is and has one column.
+fn fill<'a>(open: &[Open<'a>], height: f64, count: usize, page: f64) -> Set<'a> {
     let mut set = Set::default();
     let mut flows: Vec<(Open<'a>, usize, f64)> = open.iter().map(|flow| (*flow, 0, 0.0)).collect();
     let mut at = 0;
     while let Some((mut flow, mut column, mut down)) = flows.get(at).copied() {
         at += 1;
         while let Some(first) = flow.items.get(flow.next).filter(|_| column < count) {
+            if flow.high(page).is_some_and(|high| high > height + EPSILON) {
+                break;
+            }
             let top = first.y + flow.used;
             let bottom = top + (height - down);
             // How much of an item there is over the end of the column, if that cuts it.
@@ -221,9 +237,14 @@ fn sets(
     let (mut total, mut held, mut room) = (0.0, 0.0, first);
     while !open.is_empty() {
         let height = filling.height(held).min(room);
-        let mut set = fill(&open, height, count);
-        if set.open.is_empty() && matches!(filling, Filling::Balanced) {
-            set = fill(&open, balance(&open, count).min(room), count);
+        let high = open.iter().filter_map(|flow| flow.high(page));
+        let high = high.fold(0.0, f64::max);
+        let mut set = match high > height {
+            true => fill(&open, high, 1, page),
+            false => fill(&open, height, count, page),
+        };
+        if high <= height && set.open.is_empty() && matches!(filling, Filling::Balanced) {
+            set = fill(&open, balance(&open, count, page).min(room), count, page);
         }
         total += set.height();
         open = std::mem::take(&mut set.open);
@@ -237,8 +258,11 @@ fn sets(
 /// Whether a container can begin where there is `room` for its first set of columns:
 /// each has something in it that fits, and the first is not one line of a paragraph
 /// that has more of them to be together (§13.3.2's `orphans`).
-fn begins(own: Open<'_>, count: usize, filling: Filling, room: f64) -> bool {
-    let set = fill(&[own], filling.height(0.0).min(room), count);
+fn begins(own: Open<'_>, count: usize, filling: Filling, room: f64, page: f64) -> bool {
+    if own.high(page).is_some() {
+        return false;
+    }
+    let set = fill(&[own], filling.height(0.0).min(room), count, page);
     let first = set.pieces.first().map_or(&[][..], Piece::items);
     let lines = first
         .iter()
@@ -269,9 +293,9 @@ fn begins(own: Open<'_>, count: usize, filling: Filling, room: f64) -> bool {
 ///
 /// Ruling 4: `floor` and halving are exact in IEEE-754 and identical on every
 /// target, which is why the balance is arithmetic rather than a transcendental.
-fn balance(open: &[Open<'_>], count: usize) -> f64 {
+fn balance(open: &[Open<'_>], count: usize, page: f64) -> f64 {
     // In one column that has no end.
-    let total = fill(open, f64::INFINITY, 1).height();
+    let total = fill(open, f64::INFINITY, 1, page).height();
     if count <= 1 || total <= 0.0 {
         return total;
     }
@@ -279,7 +303,7 @@ fn balance(open: &[Open<'_>], count: usize) -> f64 {
     let mut hi = total;
     for _ in 0..64 {
         let mid = lo + (hi - lo) / 2.0;
-        if fill(open, mid, count).open.is_empty() {
+        if fill(open, mid, count, page).open.is_empty() {
             hi = mid;
         } else {
             lo = mid;
@@ -298,7 +322,7 @@ fn balance(open: &[Open<'_>], count: usize) -> f64 {
     // and the loop is bounded rather than trusted.
     let mut height = hi;
     for _ in 0..4 {
-        let actual = fill(open, height, count).height();
+        let actual = fill(open, height, count, page).height();
         if actual <= height + EPSILON {
             break;
         }
@@ -494,7 +518,7 @@ impl<M: Metrics> Builder<'_, M> {
                 let next = room_after(&self.flow, self.y, page, reached);
                 kept &= height <= next + EPSILON;
                 if !kept {
-                    let first = match begins(own, count, filling, here) {
+                    let first = match begins(own, count, filling, here, page) {
                         true => here,
                         false => next,
                     };

@@ -164,11 +164,29 @@ would be five more places to move it and five ways to forget.
 `Page::replaced` is a third list beside `Page::boxes` and `Page::runs` because
 a fragment and a picture answer different questions about the same box: a
 `BoxFragment` is a border box and exists **once per page the box crosses**,
-while a picture is drawn once, whole, from the page its box began on. A box cut
+while a picture is drawn once, whole, on the page that has the room it was given,
+which is an item of its own (`ItemKind::Picture`). A box cut
 across a page boundary with a picture emitted per fragment is the same
 photograph printed twice at two different heights. A box of one flow item is
 on one page, where the two agree, so the fixture is a padded box: three items,
 cut across three pages.
+
+### What is higher than a page is drawn on each page that has some of it
+
+The page cutter moves what has no room on a page to the next one, and what no page has room
+for cannot be moved. `fragment::high` goes through it. Where it holds boxes of its own —
+a band in a band, an inline block on a line — the page ends between the lines in them, found
+by the one function that finds where a page ends in a band (`fragment::slice`), so a line is
+never halved because of what it is in.
+
+A picture, a letter and a formula are nothing but themselves, and are sliced. **A slice is
+the same fragment again and a cut**, not a part of a fragment: `Page::cuts` says of an element
+from where to where down the page it is drawn, and the painter writes that round what it
+draws of it. The first page has the fragment on its own lists, and each after it in
+`Page::repeated`, beside the header of a table that it goes on with, for the same reason:
+none of it is the document's a second time, so it is painted as an artifact and no text,
+link, tag or destination is looked for in it. It is charged to the layout's work budget by
+what is in it, since a stated size is all that is behind the number of its slices.
 
 ### What a box holds past its height is a flow beside the column
 
