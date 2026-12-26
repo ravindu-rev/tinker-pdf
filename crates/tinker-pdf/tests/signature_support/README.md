@@ -335,6 +335,9 @@ its own `signingTime`.
 | `rsa-pss-sha3-384` | RSA, RSASSA-PSS with SHA3-384 and a 48-octet salt; structure by the script | RSA with SHA3-256 |
 | `rsa-pss-shake256` | RSA, RSASSA-PSS under SHAKE256; structure by the script, and the block OpenSSL applied the private key to | RSA with SHA-256 |
 | `ecdsa-sha3-256` | ECDSA on P-256 with SHA3-256; structure by the script | ECDSA on P-384 with SHA3-384 |
+| `ecdsa-brainpool-p256r1` | ECDSA on Brainpool P256r1 with SHA-256 | ECDSA on Brainpool P512r1 with SHA-512 |
+| `ecdsa-brainpool-p384r1` | ECDSA on Brainpool P384r1 with SHA-384 | ECDSA on Brainpool P256r1 with SHA-256 |
+| `ecdsa-brainpool-p512r1` | ECDSA on Brainpool P512r1 with SHA-512 | ECDSA on Brainpool P384r1 with SHA-384 |
 | `dsa-1024-sha1` | DSA, 1 024 and 160 bits, with SHA-1 | DSA, 2 048 and 224 bits, with SHA-224 |
 | `dsa-3072-sha256` | DSA, 3 072 and 256 bits, with SHA-256 | ECDSA on P-256 with SHA-256 |
 | `dsa-inherited` | DSA, 2 048 and 256 bits, with SHA-256; the certificate leaves its parameters out, which the script took from the one OpenSSL made and had it sign again, and structure by the script | DSA with SHA-256, in the same group |

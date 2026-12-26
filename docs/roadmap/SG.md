@@ -58,18 +58,6 @@ deterministic by default.
 | SG-03.3 | build | Ed448 signing and verification over SHAKE256. | `crates/tinker-pdf-crypto/src/eddsa.rs` (new), `crates/tinker-pdf-crypto/tests/eddsa.rs` (new) | RFC 8032's Ed448 vectors and Wycheproof's pass. | SG-03.2, SG-04 |
 | SG-03.4 | build | EdDSA in CMS by RFC 8419, signing and verifying, retiring `Unchecked::UnsupportedKey` for EdDSA keys. | `crates/tinker-pdf-pki/src/cms.rs`, `crates/tinker-pdf/tests/signatures_eddsa.rs` (new), `docs/features/signatures.md` | `signatures_eddsa.rs` (new): documents signed with each key verify through the engine's verdict. | SG-03.3, SG-06.6 |
 
-## SG-04 — Hash and curve breadth
-
-**Hash and curve breadth**: SHA-3-256/384/512 and SHAKE256, SHA-512/256 (ISO/TS 32001); Brainpool P256r1, P384r1 and P512r1 (SG-02 signs with them); DSA verification for legacy signatures; RSA moduli up to 16 384 bits
-
-**Exit criterion.** NIST SHA3VS vectors; the curves' parameters checked against RFC 5639 and Wycheproof's Brainpool vectors; CAVP DSA verification vectors
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| SG-04.3 | build | Brainpool P256r1, P384r1 and P512r1 for verification, retiring `Unchecked::UnsupportedKey` for them. | `crates/tinker-pdf-crypto/src/ecdsa.rs`, `docs/features/signatures.md` | The parameters equal RFC 5639's; Wycheproof's Brainpool verification vectors pass. | H-92 |
-
 ## SG-05 — Key import
 
 **Key import**: PKCS#8 plain and encrypted (PBES2 with PBKDF2-HMAC-SHA-256 or SHA-1 and AES-CBC; PBES1), PKCS#12 (PBES2, and the legacy SHA-1 triple-DES and 40-bit RC2 schemes; the MAC by the PKCS#12 key derivation with HMAC-SHA-1 or SHA-256), PKCS#1 `RSAPrivateKey`, SEC 1 `ECPrivateKey`, PEM armour, certificate chains extracted; passphrases as bytes, never logged, zeroised

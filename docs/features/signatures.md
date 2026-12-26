@@ -336,7 +336,7 @@ let crl = document.cos().stream_decoded(store.crls[0]);
 | A bundled root store | `Chain::NoAnchors` when the caller supplies none | which certificates to trust is a policy, and a library that ships one has made the caller's decision for them; trust lists the host supplies are a roadmap row | [ROADMAP](../ROADMAP.md) SG-14 |
 | Deciding whether a certificate is expired, unasked | validity reported; judged only against a caller-supplied instant | ruling 4 bans a clock, and "expired" is a claim about *now* — a library that invents one answers differently on different days | [rulings](../rulings.md) ruling 4 |
 | CRL and OCSP fetching | embedded revocation data surfaced, not evaluated | the engine performs no I/O, so fetching stays the host's; parsing and evaluating what the host supplies is a roadmap row | [ROADMAP](../ROADMAP.md) SG-10 |
-| An elliptic curve that is not P-256 or P-384 | `Unchecked::UnsupportedKey`, naming the curve's OID | each curve needs its own constants and its own vectors; P-521, the Brainpool curves and EdDSA are roadmap rows | RFC 5480 §2.1.1; [ROADMAP](../ROADMAP.md) SG-02…SG-04 |
+| An elliptic curve that is none of P-256, P-384 and Brainpool's P256r1, P384r1 and P512r1 | `Unchecked::UnsupportedKey`, naming the curve's OID | each curve needs its own constants and its own vectors; P-521 and EdDSA are roadmap rows | RFC 5480 §2.1.1, RFC 5639 §4.1; [ROADMAP](../ROADMAP.md) SG-02, SG-03 |
 | An RSA modulus wider than 16 384 bits | `Unchecked::UnsupportedKey`, naming the limit | a verification costs with the square of a number the document chose, so the widest key's cost is a stated bound, and a wider key is refused before any arithmetic. Beside a modulus of more than 4 096 bits a public exponent has at most 256 (FIPS 186-4 B.3.1), or the cost would grow with the cube | `MAX_RSA_MODULUS_BITS`, `crates/tinker-pdf-crypto/src/rsa.rs` |
 | RSASSA-PKCS1-v1_5 over SHAKE256 | `Unchecked::UnsupportedAlgorithm` | no standard gives SHAKE256 a `DigestInfo`; it signs by RSASSA-PSS and ECDSA | RFC 8702 §3.2 |
 | A DSA key whose prime is wider than 4 096 bits, whose group is not one, or whose group no certificate at hand says | `Unchecked::UnsupportedKey`, saying which | the widest prime is a stated cost, ISO 32000-1's own; the group is the certificate's to state and is checked before it is used; and RFC 3279 §2.3.2 has a certificate rejected whose parameters are neither in it nor its issuer's to give | `MAX_DSA_PRIME_BITS`, `crates/tinker-pdf-crypto/src/dsa.rs` |
@@ -416,8 +416,12 @@ issuer's. Beside that one stands a forgery made as the paragraph on DSA above
 says, which verifies where nobody is trusted and `Failed` where the root is
 (`a_group_is_taken_from_nobody_but_the_issuer_who_is_trusted`).
 
-**ECDSA** is wired against published vectors — the curve arithmetic is NIST
-CAVP's — and two committed fixtures (`tests/signature_support/ecdsa-p256.pdf`
+**ECDSA** is wired against published vectors — on P-256 and P-384 the curve
+arithmetic is NIST CAVP's, and on Brainpool's P256r1, P384r1 and P512r1
+Wycheproof's (`tinker-pdf-pki/tests/wycheproof.rs`), their parameters held to
+RFC 5639 by being made again from the two seeds it prints for each
+(`the_brainpool_curves_are_what_their_seeds_make`, `ecdsa.rs`), with a document
+OpenSSL signed on each — and two committed fixtures (`tests/signature_support/ecdsa-p256.pdf`
 and `-p384.pdf`, built by `ecdsa-fixtures.py` and OpenSSL 3.5.5) carry the CMS,
 the certificates and the signature value that a second implementation
 produced. `tests/ecdsa_verdict.rs` takes them from the `/ByteRange` to an

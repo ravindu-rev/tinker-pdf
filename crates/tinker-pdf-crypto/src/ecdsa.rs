@@ -1,16 +1,16 @@
-//! ECDSA **verification** over P-256 and P-384 (FIPS 186-4 §6.4.2).
+//! ECDSA **verification** (FIPS 186-4 §6.4.2) over P-256 and P-384, and over
+//! the Brainpool curves P256r1, P384r1 and P512r1 (RFC 5639).
 //!
 //! Verification only, for [`crate::rsa`]'s reasons and one more: signing needs
 //! a per-signature random `k` whose bias leaks the private key, and this crate
 //! deliberately owns no entropy source (see [`crate::EntropySource`]). A
 //! verifier needs no randomness at all.
 //!
-//! Two curves, because those are the two a PDF signature realistically
-//! carries. P-521, the Koblitz and binary curves, Ed25519 and the Brainpool
-//! set are absent: each would need its own constants and its own vectors, and
-//! a curve nobody has produced a signature on is a liability rather than a
-//! feature. An unrecognised curve is the caller's refusal to report, not a
-//! guess this module makes.
+//! Five curves, each with its own constants and its own vectors: the two NIST
+//! curves most signers use, and the three Brainpool ones that European
+//! authorities issue certificates on. P-521 and the Koblitz and binary curves
+//! are absent, and an unrecognised curve is the caller's refusal to report,
+//! not a guess this module makes.
 //!
 //! # What is checked, and in which order
 //!
@@ -22,27 +22,27 @@
 //!    multiplication first is a verifier doing arithmetic on values it has not
 //!    yet agreed to.
 //! 2. The public key's coordinates are below `p`.
-//! 3. The public key satisfies `y^2 = x^3 - 3x + b`. A point off the curve
+//! 3. The public key satisfies `y^2 = x^3 + ax + b`. A point off the curve
 //!    lands in a different group, where the discrete logarithm may be easy;
 //!    accepting one is the invalid-curve attack. Refused at construction, so
 //!    an [`EcPublicKey`] that exists has been checked.
-//! 4. The public key is not the point at infinity. Both supported curves have
+//! 4. The public key is not the point at infinity. Every supported curve has
 //!    prime order and cofactor 1, so any other on-curve point has order `n`
 //!    and no separate subgroup check is needed — that is a property of these
-//!    two curves, not a general one.
+//!    curves, not a general one.
 //!
 //! Then `u1 G + u2 Q` is computed, and the point at infinity is refused there
 //! too (§6.4.2 step 4).
 //!
-//! # Jacobian coordinates, and `a = -3`
+//! # Jacobian coordinates, and `a`
 //!
 //! Points are held in Jacobian projective form `(X, Y, Z)` standing for the
 //! affine `(X/Z^2, Y/Z^3)`, so the whole scalar multiplication costs one field
-//! inversion at the end instead of one per addition. The doubling formula is
-//! the `a = -3` special case (Bernstein–Lange `dbl-2001-b`), which is why the
-//! curve parameter `a` never appears as a constant below: both NIST prime
-//! curves fix `a = p - 3` and the formula folds it in. Addition is
-//! `add-2007-bl`, with its two degenerate cases — equal points, and points
+//! inversion at the end instead of one per addition. The doubling formula has
+//! the curve parameter `a` in one term. Both NIST curves fix `a = p - 3`, where
+//! that term is a product of two sums (Bernstein–Lange `dbl-2001-b`); RFC 5639's
+//! are pseudo-random numbers, and their term is computed as it stands. Addition
+//! is `add-2007-bl`, with its two degenerate cases — equal points, and points
 //! that sum to infinity — handled explicitly rather than left to produce a
 //! wrong answer.
 //!
@@ -65,8 +65,11 @@ pub const P256_LIMBS: usize = 4;
 /// Limbs behind a P-384 field element or scalar.
 pub const P384_LIMBS: usize = 6;
 
-/// The longest coordinate either supported curve has.
-const MAX_FIELD_BYTES: usize = 48;
+/// Limbs behind a Brainpool P512r1 field element or scalar.
+const P512_LIMBS: usize = 8;
+
+/// The longest coordinate a supported curve has.
+const MAX_FIELD_BYTES: usize = 64;
 
 /// A supported curve.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,16 +78,23 @@ pub enum Curve {
     P256,
     /// NIST P-384, also called secp384r1.
     P384,
+    /// Brainpool P256r1 (RFC 5639 §3.4).
+    BrainpoolP256r1,
+    /// Brainpool P384r1 (RFC 5639 §3.6).
+    BrainpoolP384r1,
+    /// Brainpool P512r1 (RFC 5639 §3.7).
+    BrainpoolP512r1,
 }
 
 impl Curve {
     /// The byte length of one affine coordinate — and of `r`, `s` and the
-    /// scalar field, both curves having a field and an order of the same size.
+    /// scalar field, every curve having a field and an order of the same size.
     #[must_use]
     pub const fn field_bytes(self) -> usize {
         match self {
-            Self::P256 => 32,
-            Self::P384 => 48,
+            Self::P256 | Self::BrainpoolP256r1 => 32,
+            Self::P384 | Self::BrainpoolP384r1 => 48,
+            Self::BrainpoolP512r1 => 64,
         }
     }
 }
@@ -176,6 +186,9 @@ impl EcPublicKey {
         match curve {
             Curve::P256 => check_membership(&p256()?, x, y),
             Curve::P384 => check_membership(&p384()?, x, y),
+            Curve::BrainpoolP256r1 => check_membership(&brainpool_p256()?, x, y),
+            Curve::BrainpoolP384r1 => check_membership(&brainpool_p384()?, x, y),
+            Curve::BrainpoolP512r1 => check_membership(&brainpool_p512()?, x, y),
         }?;
         Ok(key)
     }
@@ -203,6 +216,9 @@ impl EcPublicKey {
         match self.curve {
             Curve::P256 => verify_on(&p256()?, x, y, digest, r, s),
             Curve::P384 => verify_on(&p384()?, x, y, digest, r, s),
+            Curve::BrainpoolP256r1 => verify_on(&brainpool_p256()?, x, y, digest, r, s),
+            Curve::BrainpoolP384r1 => verify_on(&brainpool_p384()?, x, y, digest, r, s),
+            Curve::BrainpoolP512r1 => verify_on(&brainpool_p512()?, x, y, digest, r, s),
         }
     }
 
@@ -229,14 +245,23 @@ struct Parameters<const N: usize> {
     field: Modulus<N>,
     /// The group order `n`.
     order: Modulus<N>,
+    /// The curve coefficient `a`.
+    a: Coefficient<N>,
     /// The curve coefficient `b`, in the Montgomery domain of `field`.
     b: Uint<N>,
     /// The base point, in the Montgomery domain of `field`.
     generator: Point<N>,
 }
 
-/// P-256's constants (FIPS 186-4 D.1.2.3; `a` is `p - 3` and folded into the
-/// doubling formula, so it is not stored).
+/// The coefficient `a` of a curve's equation.
+enum Coefficient<const N: usize> {
+    /// `p - 3`.
+    MinusThree,
+    /// Any other, in the Montgomery domain of the field.
+    Other(Uint<N>),
+}
+
+/// P-256's constants (FIPS 186-4 D.1.2.3).
 ///
 /// `p = 2^256 - 2^224 + 2^192 + 2^96 - 1`, and the test below recomputes that
 /// identity rather than trusting the digits.
@@ -244,6 +269,7 @@ fn p256() -> Result<Parameters<P256_LIMBS>, EcdsaRefusal> {
     parameters(
         "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff",
         "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551",
+        None,
         "5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b",
         "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296",
         "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5",
@@ -259,6 +285,7 @@ fn p384() -> Result<Parameters<P384_LIMBS>, EcdsaRefusal> {
          ffffffff0000000000000000ffffffff",
         "ffffffffffffffffffffffffffffffffffffffffffffffff\
          c7634d81f4372ddf581a0db248b0a77aecec196accc52973",
+        None,
         "b3312fa7e23ee7e4988e056be3f82d19181d9c6efe814112\
          0314088f5013875ac656398d8a2ed19d2a85c8edd3ec2aef",
         "aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b98\
@@ -268,9 +295,63 @@ fn p384() -> Result<Parameters<P384_LIMBS>, EcdsaRefusal> {
     )
 }
 
+/// Brainpool P256r1's constants (RFC 5639 §3.4).
+fn brainpool_p256() -> Result<Parameters<P256_LIMBS>, EcdsaRefusal> {
+    parameters(
+        "a9fb57dba1eea9bc3e660a909d838d726e3bf623d52620282013481d1f6e5377",
+        "a9fb57dba1eea9bc3e660a909d838d718c397aa3b561a6f7901e0e82974856a7",
+        Some("7d5a0975fc2c3057eef67530417affe7fb8055c126dc5c6ce94a4b44f330b5d9"),
+        "26dc5c6ce94a4b44f330b5d9bbd77cbf958416295cf7e1ce6bccdc18ff8c07b6",
+        "8bd2aeb9cb7e57cb2c4b482ffc81b7afb9de27e1e3bd23c23a4453bd9ace3262",
+        "547ef835c3dac4fd97f8461a14611dc9c27745132ded8e545c1d54c72f046997",
+    )
+}
+
+/// Brainpool P384r1's constants (RFC 5639 §3.6).
+fn brainpool_p384() -> Result<Parameters<P384_LIMBS>, EcdsaRefusal> {
+    parameters(
+        "8cb91e82a3386d280f5d6f7e50e641df152f7109ed5456b4\
+         12b1da197fb71123acd3a729901d1a71874700133107ec53",
+        "8cb91e82a3386d280f5d6f7e50e641df152f7109ed5456b3\
+         1f166e6cac0425a7cf3ab6af6b7fc3103b883202e9046565",
+        Some(
+            "7bc382c63d8c150c3c72080ace05afa0c2bea28e4fb22787\
+         139165efba91f90f8aa5814a503ad4eb04a8c7dd22ce2826",
+        ),
+        "04a8c7dd22ce28268b39b55416f0447c2fb77de107dcd2a6\
+         2e880ea53eeb62d57cb4390295dbc9943ab78696fa504c11",
+        "1d1c64f068cf45ffa2a63a81b7c13f6b8847a3e77ef14fe3\
+         db7fcafe0cbd10e8e826e03436d646aaef87b2e247d4af1e",
+        "8abe1d7520f9c2a45cb1eb8e95cfd55262b70b29feec5864\
+         e19c054ff99129280e4646217791811142820341263c5315",
+    )
+}
+
+/// Brainpool P512r1's constants (RFC 5639 §3.7).
+fn brainpool_p512() -> Result<Parameters<P512_LIMBS>, EcdsaRefusal> {
+    parameters(
+        "aadd9db8dbe9c48b3fd4e6ae33c9fc07cb308db3b3c9d20ed6639cca70330871\
+         7d4d9b009bc66842aecda12ae6a380e62881ff2f2d82c68528aa6056583a48f3",
+        "aadd9db8dbe9c48b3fd4e6ae33c9fc07cb308db3b3c9d20ed6639cca70330870\
+         553e5c414ca92619418661197fac10471db1d381085ddaddb58796829ca90069",
+        Some(
+            "7830a3318b603b89e2327145ac234cc594cbdd8d3df91610a83441caea9863bc\
+         2ded5d5aa8253aa10a2ef1c98b9ac8b57f1117a72bf2c7b9e7c1ac4d77fc94ca",
+        ),
+        "3df91610a83441caea9863bc2ded5d5aa8253aa10a2ef1c98b9ac8b57f1117a7\
+         2bf2c7b9e7c1ac4d77fc94cadc083e67984050b75ebae5dd2809bd638016f723",
+        "81aee4bdd82ed9645a21322e9c4c6a9385ed9f70b5d916c1b43b62eef4d0098e\
+         ff3b1f78e2d0d48d50d1687b93b97d5f7c6d5047406a5e688b352209bcb9f822",
+        "7dde385d566332ecc0eabfa9cf7822fdf209f70024a57b1aa000c55b881f8111\
+         b2dcde494a5f485e5bca4bd88a2763aed1ca2b2fa8f0540678cd1e0f3ad80892",
+    )
+}
+
+/// A curve's constants from their digits. `a` is `None` for `p - 3`.
 fn parameters<const N: usize>(
     p: &str,
     n: &str,
+    a: Option<&str>,
     b: &str,
     gx: &str,
     gy: &str,
@@ -279,6 +360,9 @@ fn parameters<const N: usize>(
     let order = Modulus::new(hex(n)).ok_or(EcdsaRefusal::ArithmeticFailed)?;
     let one = field.to_montgomery(&Uint::from_u64(1));
     Ok(Parameters {
+        a: a.map_or(Coefficient::MinusThree, |a| {
+            Coefficient::Other(field.to_montgomery(&hex(a)))
+        }),
         b: field.to_montgomery(&hex(b)),
         generator: Point {
             x: field.to_montgomery(&hex(gx)),
@@ -342,19 +426,28 @@ impl<const N: usize> Point<N> {
     }
 }
 
-/// Doubling, `a = -3` (Bernstein–Lange `dbl-2001-b`).
+/// Doubling (Bernstein–Lange `dbl-2001-b`, whose `alpha` is `3x^2 + az^4` with
+/// `a = -3` put in).
 ///
 /// Doubling the point at infinity gives the point at infinity: `z = 0` makes
 /// `delta` zero and `z3 = (y + 0)^2 - y^2 - 0 = 0`.
-fn double<const N: usize>(f: &Modulus<N>, p: &Point<N>) -> Point<N> {
+fn double<const N: usize>(curve: &Parameters<N>, p: &Point<N>) -> Point<N> {
+    let f = &curve.field;
     let delta = f.mul(&p.z, &p.z);
     let gamma = f.mul(&p.y, &p.y);
     let beta = f.mul(&p.x, &gamma);
 
-    let difference = f.sub(&p.x, &delta);
-    let sum = f.add(&p.x, &delta);
-    let product = f.mul(&difference, &sum);
-    let alpha = f.add(&f.add(&product, &product), &product);
+    let alpha = match &curve.a {
+        Coefficient::MinusThree => {
+            let product = f.mul(&f.sub(&p.x, &delta), &f.add(&p.x, &delta));
+            f.add(&f.add(&product, &product), &product)
+        }
+        Coefficient::Other(a) => {
+            let square = f.mul(&p.x, &p.x);
+            let three = f.add(&f.add(&square, &square), &square);
+            f.add(&three, &f.mul(a, &f.mul(&delta, &delta)))
+        }
+    };
 
     let beta2 = f.add(&beta, &beta);
     let beta4 = f.add(&beta2, &beta2);
@@ -382,7 +475,8 @@ fn double<const N: usize>(f: &Modulus<N>, p: &Point<N>) -> Point<N> {
 /// Addition (Bernstein–Lange `add-2007-bl`), with both degenerate cases
 /// handled: equal points fall back to doubling, and points summing to infinity
 /// fall out of the formula as `z3 = 0`.
-fn add<const N: usize>(f: &Modulus<N>, a: &Point<N>, b: &Point<N>) -> Point<N> {
+fn add<const N: usize>(curve: &Parameters<N>, a: &Point<N>, b: &Point<N>) -> Point<N> {
+    let f = &curve.field;
     if a.is_infinity() {
         return *b;
     }
@@ -404,7 +498,7 @@ fn add<const N: usize>(f: &Modulus<N>, a: &Point<N>, b: &Point<N>) -> Point<N> {
     if h.is_zero() {
         if rr.is_zero() {
             // The same point: `add-2007-bl` divides by zero here.
-            return double(f, a);
+            return double(curve, a);
         }
         // Opposite points: the sum is the point at infinity.
         return Point::infinity();
@@ -434,29 +528,28 @@ fn add<const N: usize>(f: &Modulus<N>, a: &Point<N>, b: &Point<N>) -> Point<N> {
 /// two scalars, and one addition from a four-entry table.
 ///
 /// Half the doublings of two separate scalar multiplications, and the table is
-/// four points rather than a window, which keeps the stack small enough that a
-/// P-384 verification never allocates.
+/// four points rather than a window, which keeps the stack small enough that no
+/// verification allocates.
 fn double_scalar_multiply<const N: usize>(
     parameters: &Parameters<N>,
     u1: &Uint<N>,
     u2: &Uint<N>,
     q: &Point<N>,
 ) -> Point<N> {
-    let f = &parameters.field;
     let table = [
         Point::infinity(),
         parameters.generator,
         *q,
-        add(f, &parameters.generator, q),
+        add(parameters, &parameters.generator, q),
     ];
 
     let mut accumulator = Point::infinity();
     for i in (0..parameters.order.bits()).rev() {
-        accumulator = double(f, &accumulator);
+        accumulator = double(parameters, &accumulator);
         let index = usize::from(u1.bit(i)) | (usize::from(u2.bit(i)) << 1);
         if index != 0 {
             if let Some(addend) = table.get(index) {
-                accumulator = add(f, &accumulator, addend);
+                accumulator = add(parameters, &accumulator, addend);
             }
         }
     }
@@ -490,7 +583,7 @@ fn check_membership<const N: usize>(
     }
     if x.is_zero() && y.is_zero() {
         // The point at infinity has no affine coordinates; `(0, 0)` is the
-        // encoding some callers reach for, and it is not on either curve
+        // encoding some callers reach for, and it is on none of the curves
         // anyway. Named separately so the verdict can say so.
         return Err(EcdsaRefusal::PointAtInfinity);
     }
@@ -499,8 +592,11 @@ fn check_membership<const N: usize>(
     let y = f.to_montgomery(&y);
     let left = f.mul(&y, &y);
     let x3 = f.mul(&f.mul(&x, &x), &x);
-    let three_x = f.add(&f.add(&x, &x), &x);
-    let right = f.add(&f.sub(&x3, &three_x), &parameters.b);
+    let with_ax = match &parameters.a {
+        Coefficient::MinusThree => f.sub(&x3, &f.add(&f.add(&x, &x), &x)),
+        Coefficient::Other(a) => f.add(&x3, &f.mul(a, &x)),
+    };
+    let right = f.add(&with_ax, &parameters.b);
     if left == right {
         Ok(())
     } else {
@@ -511,8 +607,8 @@ fn check_membership<const N: usize>(
 /// FIPS 186-4 §6.4: `e` is the integer of the leftmost `min(N, outlen)` bits
 /// of the digest, where `N` is the order's bit length.
 ///
-/// Both supported orders are a whole number of bytes — 256 and 384 bits — so
-/// the truncation is a byte slice and no bit shift is needed. P-521, whose
+/// Every supported order is a whole number of bytes — 256, 384 or 512 bits —
+/// so the truncation is a byte slice and no bit shift is needed. P-521, whose
 /// order is 521 bits, is the NIST curve where that would stop being true, and
 /// it is not supported.
 fn scalar_from_digest<const N: usize>(
@@ -661,40 +757,164 @@ mod tests {
     /// external data.
     #[test]
     fn the_curve_constants_are_self_consistent() {
-        let p256 = p256().expect("P-256 parameters");
-        assert_eq!(p256.field.bits(), 256);
-        assert_eq!(p256.order.bits(), 256);
-        let gx = p256.field.from_montgomery(&p256.generator.x);
-        let gy = p256.field.from_montgomery(&p256.generator.y);
-        let mut x = [0u8; 32];
-        let mut y = [0u8; 32];
-        assert!(gx.to_be_bytes(&mut x) && gy.to_be_bytes(&mut y));
-        assert_eq!(check_membership(&p256, &x, &y), Ok(()), "P-256's G");
+        fn check<const N: usize>(parameters: Result<Parameters<N>, EcdsaRefusal>, curve: Curve) {
+            let parameters = parameters.expect("parameters");
+            let width = curve.field_bytes();
+            assert_eq!(parameters.field.bits(), width * 8, "{curve:?}");
+            assert_eq!(parameters.order.bits(), width * 8, "{curve:?}");
+            let gx = parameters.field.from_montgomery(&parameters.generator.x);
+            let gy = parameters.field.from_montgomery(&parameters.generator.y);
+            let mut x = vec![0u8; width];
+            let mut y = vec![0u8; width];
+            assert!(gx.to_be_bytes(&mut x) && gy.to_be_bytes(&mut y));
+            assert_eq!(
+                check_membership(&parameters, &x, &y),
+                Ok(()),
+                "{curve:?}'s G"
+            );
+        }
+        check(p256(), Curve::P256);
+        check(p384(), Curve::P384);
+        check(brainpool_p256(), Curve::BrainpoolP256r1);
+        check(brainpool_p384(), Curve::BrainpoolP384r1);
+        check(brainpool_p512(), Curve::BrainpoolP512r1);
+    }
 
-        let p384 = p384().expect("P-384 parameters");
-        assert_eq!(p384.field.bits(), 384);
-        assert_eq!(p384.order.bits(), 384);
-        let gx = p384.field.from_montgomery(&p384.generator.x);
-        let gy = p384.field.from_montgomery(&p384.generator.y);
-        let mut x = [0u8; 48];
-        let mut y = [0u8; 48];
-        assert!(gx.to_be_bytes(&mut x) && gy.to_be_bytes(&mut y));
-        assert_eq!(check_membership(&p384, &x, &y), Ok(()), "P-384's G");
+    /// RFC 5639 Appendix A's `find_integer`, and with one bit less its
+    /// `find_integer_2`: `bits` bits of SHA-1 over `seed`, `seed + 1`, … .
+    fn found<const N: usize>(seed: &Uint<4>, bits: usize) -> Uint<N> {
+        let blocks = bits.div_ceil(160);
+        let mut out = Vec::new();
+        let mut seed = *seed;
+        for _ in 0..blocks {
+            let mut octets = [0u8; 20];
+            assert!(seed.to_be_bytes(&mut octets), "a seed has 160 bits");
+            out.extend(crate::sha1::sha1(&octets));
+            seed = seed.add_carry(&Uint::from_u64(1)).0;
+        }
+        let spare = blocks * 160 - bits;
+        out.drain(..spare / 8);
+        out[0] &= 0xff >> (spare % 8);
+        Uint::from_be_bytes(&out).expect("as wide as the field")
+    }
+
+    /// Each Brainpool curve is what RFC 5639 Appendix A's procedure makes of
+    /// the two seeds it prints, first digits of pi and of e: so every digit of
+    /// `p`, `A`, `B` and the base point above is checked against something
+    /// other than a second copy of itself.
+    ///
+    /// What the procedure tests a candidate for and discards it over — a prime
+    /// order, a large embedding degree — is not repeated: that some seed in the
+    /// row gives `A` to its last digit, that `B` comes a seed or two after it
+    /// and the base point's multiplier right behind, does not happen to a wrong
+    /// one.
+    #[test]
+    fn the_brainpool_curves_are_what_their_seeds_make() {
+        fn check<const N: usize>(
+            parameters: Result<Parameters<N>, EcdsaRefusal>,
+            prime_seed: &str,
+            curve_seed: &str,
+        ) {
+            let parameters = parameters.expect("parameters");
+            let f = &parameters.field;
+            let bits = f.bits();
+            let next = |seed: &Uint<4>| seed.add_carry(&Uint::from_u64(1)).0;
+
+            // A.1: the smallest prime congruent to 3 mod 4 from a seed's number
+            // up, or the next seed's where that number is too short.
+            let mut seed: Uint<4> = hex(prime_seed);
+            let mut start: Uint<N> = found(&seed, bits);
+            while start.bits() < bits {
+                seed = next(&seed);
+                start = found(&seed, bits);
+            }
+            let (gap, below) = f.value().sub_borrow(&start);
+            assert!(!below && gap.bits() <= 12, "{bits}: p is just above it");
+            assert_eq!(f.value().limb(0) & 3, 3, "{bits}: p mod 4");
+
+            // A.2: A, then B, then the multiplier of the base point.
+            let mut seed: Uint<4> = hex(curve_seed);
+            let mut find = |wanted: &Uint<N>, within: usize| {
+                (0..within).any(|_| {
+                    let here = found::<N>(&seed, bits - 1) == *wanted;
+                    seed = next(&seed);
+                    here
+                })
+            };
+            let Coefficient::Other(a) = &parameters.a else {
+                panic!("{bits}: a is not p - 3");
+            };
+            assert!(find(&f.from_montgomery(a), 10_000), "{bits}: A");
+            assert!(find(&f.from_montgomery(&parameters.b), 3), "{bits}: B");
+            let multiplier = found::<N>(&seed, bits - 1);
+
+            // The point of the smallest x, whose y is the root of a square: p
+            // is 3 mod 4, so that is the power (p + 1) / 4, p / 4 and one.
+            let mut quarter = Uint::<N>::zero();
+            for i in (2..bits).rev() {
+                quarter = quarter.add_carry(&quarter).0;
+                quarter = quarter
+                    .add_carry(&Uint::from_u64(f.value().bit(i).into()))
+                    .0;
+            }
+            quarter = quarter.add_carry(&Uint::from_u64(1)).0;
+            let smallest = (0..100u64)
+                .find_map(|x| {
+                    let x = f.to_montgomery(&Uint::from_u64(x));
+                    let cube = f.mul(&f.mul(&x, &x), &x);
+                    let square = f.add(&f.add(&cube, &f.mul(a, &x)), &parameters.b);
+                    let y = f.to_montgomery(&f.pow(&f.from_montgomery(&square), &quarter));
+                    (f.mul(&y, &y) == square).then(|| Point {
+                        x,
+                        y,
+                        z: f.to_montgomery(&Uint::from_u64(1)),
+                    })
+                })
+                .expect("half of all numbers are squares");
+            let base = double_scalar_multiply(&parameters, &Uint::zero(), &multiplier, &smallest);
+            assert_eq!(
+                affine_x(f, &base),
+                Some(f.from_montgomery(&parameters.generator.x)),
+                "{bits}: the base point"
+            );
+        }
+        check(
+            brainpool_p256(),
+            "5B54709179216D5D98979FB1BD1310BA698DFB5A",
+            "757F5958490CFD47D7C19BB42158D9554F7B46BC",
+        );
+        check(
+            brainpool_p384(),
+            "5F12C7F9924A19947B3916CF70801F2E2858EFC1",
+            "BCFBFA1C877C56284DAB79CD4C2B3293D20E9E5E",
+        );
+        check(
+            brainpool_p512(),
+            "6636920D871574E69A458FEA3F4933D7E0D95748",
+            "AF02AC60ACC93ED874422A52ECB238FEEE5AB6AD",
+        );
     }
 
     /// `n * G` is the point at infinity: the order really is the generator's
     /// order, which no amount of squinting at hex digits establishes.
     #[test]
     fn the_generator_has_the_order_the_constants_claim() {
-        let p256 = p256().expect("P-256 parameters");
-        let n = *p256.order.value();
-        let infinity = double_scalar_multiply(&p256, &n, &Uint::zero(), &Point::infinity());
-        assert!(infinity.is_infinity(), "n * G on P-256");
-
-        let p384 = p384().expect("P-384 parameters");
-        let n = *p384.order.value();
-        let infinity = double_scalar_multiply(&p384, &n, &Uint::zero(), &Point::infinity());
-        assert!(infinity.is_infinity(), "n * G on P-384");
+        fn check<const N: usize>(parameters: Result<Parameters<N>, EcdsaRefusal>, curve: Curve) {
+            let parameters = parameters.expect("parameters");
+            let n = *parameters.order.value();
+            let infinity =
+                double_scalar_multiply(&parameters, &n, &Uint::zero(), &Point::infinity());
+            assert!(infinity.is_infinity(), "n * G on {curve:?}");
+            let less = n.sub_borrow(&Uint::from_u64(1)).0;
+            let opposite =
+                double_scalar_multiply(&parameters, &less, &Uint::zero(), &Point::infinity());
+            assert!(!opposite.is_infinity(), "(n - 1) * G on {curve:?}");
+        }
+        check(p256(), Curve::P256);
+        check(p384(), Curve::P384);
+        check(brainpool_p256(), Curve::BrainpoolP256r1);
+        check(brainpool_p384(), Curve::BrainpoolP384r1);
+        check(brainpool_p512(), Curve::BrainpoolP512r1);
     }
 
     struct Rfc6979Vector {

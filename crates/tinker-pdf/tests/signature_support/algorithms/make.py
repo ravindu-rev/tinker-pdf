@@ -420,6 +420,12 @@ BUILDERS = {
     "rsa-sha512-256": rsa_truncated,
     "rsa-pss-sha3-384": rsa_pss_sha3,
     "rsa-pss-shake256": rsa_pss_shake,
+    "ecdsa-brainpool-p256r1": lambda name: signed(
+        name, ec(name + "-root", "brainpoolP512r1"), ec(name, "brainpoolP256r1"), "sha512"),
+    "ecdsa-brainpool-p384r1": lambda name: signed(
+        name, ec(name + "-root", "brainpoolP256r1"), ec(name, "brainpoolP384r1"), digest="sha384"),
+    "ecdsa-brainpool-p512r1": lambda name: signed(
+        name, ec(name + "-root", "brainpoolP384r1"), ec(name, "brainpoolP512r1"), "sha384", "sha512"),
     "ecdsa-sha3-256": ecdsa_sha3,
     "ecdsa-shake256": ecdsa_shake,
     "dsa-1024-sha1": lambda name: signed(

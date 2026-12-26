@@ -2496,6 +2496,9 @@ how many tests it had and how many of each combination were taken:
 | `ecdsa_secp384r1_sha3_384.selection.json` | 1 | `4f0de3f8591ca70913996585f4699e96b909ab69f50cb6af70c20697ce4f8e64` |
 | `ecdsa_secp384r1_sha3_512.selection.json` | 1 | `52ed6a0138408346a5886fe9135700d3e76407308fa9ef685fa4e28d1c343446` |
 | `ecdsa_secp384r1_shake256.selection.json` | 1 | `72b780ca3cef8985c25cd7c5ccffcdb1d6f5b2ee12cb9374362ee41a2a4057ac` |
+| `ecdsa_brainpoolP256r1_sha256.selection.json` | 1 | `0c1bb62a715cf20a0de88d5e81d05dbd8d0b439e4e8edd88d2229e98961583d4` |
+| `ecdsa_brainpoolP384r1_sha384.selection.json` | 1 | `b7338b35a71d3269abde4c2548ea6f95dff17f80ba5f34c20f9821da37963694` |
+| `ecdsa_brainpoolP512r1_sha512.selection.json` | 1 | `4977b4e1effc815adb4d9cbeeb7d3d5896bda5078b29deda5a7d03c2e750d02b` |
 | `dsa_2048_224_sha224.selection.json` | 1 | `b7d1838d85e539985b4de37d363e66cfb9f47af1d0817efd07901046c2040fb7` |
 | `dsa_2048_224_sha256.selection.json` | 1 | `892abcf306947823a979597c15452db6a21f5ab4b6d2cd85960ec7744067f4da` |
 | `dsa_3072_256_sha256.selection.json` | 1 | `a21e6d1fb4201b80f8b4fc1b8c263eff8fc3b5015f2d2a6c5ff86b2b8d64aebd` |

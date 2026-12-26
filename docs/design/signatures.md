@@ -228,10 +228,11 @@ absent, or a reference to no object, 7.3.10 — is `None`.
   `ETSI.CAdES.detached` (ISO 32000-2, CAdES subfilter clause); `adbe.x509.rsa_sha1` recognised
   and reported, not verified.
 - **Read: signature verification, hand-rolled, verify-only.** RSASSA-PKCS1-v1_5 and
-  RSASSA-PSS (RFC 8017) and ECDSA over P-256/P-384 (FIPS 186-4) verification in
-  `tinker-pdf-crypto`, gated on published vectors exactly as the AES/SHA code is. Digests are
-  the crate's `sha256`/`sha384`/`sha512` (RFC 5754 names them for CMS); SHA-1 accepted for
-  legacy signatures and flagged as weak in the verdict.
+  RSASSA-PSS (RFC 8017), ECDSA over P-256, P-384 and Brainpool's P256r1, P384r1 and P512r1,
+  and DSA (FIPS 186-4) verification in `tinker-pdf-crypto`, gated on published vectors exactly
+  as the AES/SHA code is. Digests are the crate's SHA-2 family, SHA-3 and SHAKE256 (RFC 5754,
+  9688 and 8702 name them for CMS); SHA-1 accepted for legacy signatures and flagged as weak in
+  the verdict.
 - **Read: modification detection (12.8.2.2, 12.8.2.4).** A signature covering revision *N*
   plus later revisions from `CosDocument::revisions()` yields the set of objects the later
   revisions touched; classify them against the `/DocMDP` `/P` level and `/FieldMDP` field
@@ -424,7 +425,7 @@ unstated is worse than one that says so.
 2. `tinker-pdf-pki`'s DER walker and X.509.
 3. CMS `SignedData` parsing, signed attributes included.
 4. Big-unsigned arithmetic and RSASSA-PKCS1-v1_5 verification in `tinker-pdf-crypto`.
-5. ECDSA P-256/P-384 verification.
+5. ECDSA verification.
 6. End-to-end verdicts and trust anchors.
 7. `/DocMDP` and `/FieldMDP` over `revisions()`.
 8. Signing on incremental save: the seam and the `Signer` callback.

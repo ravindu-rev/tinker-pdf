@@ -107,6 +107,36 @@ fn ecdsa_over_sha3_and_shake256() {
     }
 }
 
+/// ECDSA on the Brainpool curves (SG-04.3), each with the digest as long as its
+/// order: points whose sum is a doubling, scalars at the edges of their range,
+/// and every way of writing a signature that DER does not have.
+#[test]
+fn ecdsa_on_the_brainpool_curves() {
+    for (selection, curve, named, digest) in [
+        (
+            selection!("ecdsa_brainpoolP256r1_sha256"),
+            Curve::BrainpoolP256r1,
+            "brainpoolP256r1",
+            DigestAlgorithm::Sha256,
+        ),
+        (
+            selection!("ecdsa_brainpoolP384r1_sha384"),
+            Curve::BrainpoolP384r1,
+            "brainpoolP384r1",
+            DigestAlgorithm::Sha384,
+        ),
+        (
+            selection!("ecdsa_brainpoolP512r1_sha512"),
+            Curve::BrainpoolP512r1,
+            "brainpoolP512r1",
+            DigestAlgorithm::Sha512,
+        ),
+    ] {
+        let tally = run_ecdsa(&selection, curve, named, digest);
+        assert_eq!(counts(&tally), (9, 11), "{named}");
+    }
+}
+
 /// DSA, its signatures as RFC 3279 §2.2.2's `SEQUENCE` and each key with a
 /// group of its own: a digest as long as `q`, and one longer that is cut to it.
 #[test]

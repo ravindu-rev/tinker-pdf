@@ -1,0 +1,48 @@
+{
+"selection": "A selection of testvectors_v1/ecdsa_brainpoolP256r1_sha256_test.json, by Project Wycheproof (https://github.com/C2SP/wycheproof), commit cb2308fa39a7451e03405ef4796d62dc9924d82d, SHA-256 0c1bb62a715cf20a0de88d5e81d05dbd8d0b439e4e8edd88d2229e98961583d4, made by select.py beside this file. CHANGED from the published file: of its 485 tests, the first 1 of each combination of result and flags; of each group, key and test, the fields the crate's tests read; and the layout.",
+"license": "Apache-2.0",
+"algorithm": "ECDSA",
+"numberOfTests": 20,
+"testGroups": [
+{"type": "EcdsaVerify", "sha": "SHA-256", "publicKey": {"curve": "brainpoolP256r1", "uncompressed": "042676bd1e3fd83f3328d1af941442c036760f09587729419053083eb61d1ed22c2cf769688a5ffd67da1899d243e66bcabe21f9e78335263bf5308b8e41a71b39"}, "tests": [
+{"tcId": 1, "comment": "pseudorandom signature", "flags": ["ValidSignature"], "msg": "", "sig": "30440220745be1da902d19c76c8f57d4a1f3362b4b20ed7c8de8fc0463d566795f979cea02205916c317a1e325b53735216a0fa37737f08b32245c88084817b468a41f5afee9", "result": "valid"}
+]},
+{"type": "EcdsaVerify", "sha": "SHA-256", "publicKey": {"curve": "brainpoolP256r1", "uncompressed": "04019a2d9637743a63ddaefdbca0ee229a163b809b9b145e5313bbeb8defeab9d6548caf89bf5ba49499404145651234336401b9b2843a579ed152e090f11b9e59"}, "tests": [
+{"tcId": 7, "comment": "length of sequence [r, s] uses long form encoding", "flags": ["BerEncodedSignature"], "msg": "313233343030", "sig": "30814402200a5f8c70ba2d0842d5d0f841f160ad15195769a8159bfe692634d73d469d111f0220678cd260f4aeb211a781388fdd48478007cf43d32b736de019916ce1c0737c39", "result": "invalid"},
+{"tcId": 9, "comment": "length of sequence [r, s] uses 69 instead of 68", "flags": ["InvalidEncoding"], "msg": "313233343030", "sig": "304502200a5f8c70ba2d0842d5d0f841f160ad15195769a8159bfe692634d73d469d111f0220678cd260f4aeb211a781388fdd48478007cf43d32b736de019916ce1c0737c39", "result": "invalid"},
+{"tcId": 22, "comment": "appending 0's to sequence [r, s]", "flags": ["ModifiedSignature"], "msg": "313233343030", "sig": "304602200a5f8c70ba2d0842d5d0f841f160ad15195769a8159bfe692634d73d469d111f0220678cd260f4aeb211a781388fdd48478007cf43d32b736de019916ce1c0737c390000", "result": "invalid"},
+{"tcId": 152, "comment": "replaced r by r + n", "flags": ["RangeCheck"], "msg": "313233343030", "sig": "3045022100b45ae44c5c1bb1ff143702d28ee43a86a590e44bcafda560b652e5bfdde567c60220678cd260f4aeb211a781388fdd48478007cf43d32b736de019916ce1c0737c39", "result": "invalid"},
+{"tcId": 155, "comment": "replaced r by -r", "flags": ["ModifiedInteger"], "msg": "313233343030", "sig": "30440220f5a0738f45d2f7bd2a2f07be0e9f52eae6a89657ea640196d9cb28c2b962eee10220678cd260f4aeb211a781388fdd48478007cf43d32b736de019916ce1c0737c39", "result": "invalid"},
+{"tcId": 158, "comment": "replaced r by r + 2**256", "flags": ["IntegerOverflow"], "msg": "313233343030", "sig": "30450221010a5f8c70ba2d0842d5d0f841f160ad15195769a8159bfe692634d73d469d111f0220678cd260f4aeb211a781388fdd48478007cf43d32b736de019916ce1c0737c39", "result": "invalid"},
+{"tcId": 168, "comment": "Signature with special case values r=0 and s=0", "flags": ["InvalidSignature"], "msg": "313233343030", "sig": "3006020100020100", "result": "invalid"},
+{"tcId": 232, "comment": "Signature encoding contains incorrect types: r=0, s=0.25", "flags": ["InvalidTypesInSignature"], "msg": "313233343030", "sig": "3008020100090380fe01", "result": "invalid"},
+{"tcId": 295, "comment": "Edge case for Shamir multiplication", "flags": ["EdgeCaseShamirMultiplication"], "msg": "3638393434", "sig": "304402200c939a92486c6d0d619510b4a94162b9221be2eb15faf878bff75e6cdf4e370702203977619b43e6b4ea1870d861206483b306560e3c4a3ef82b11a802ff8892dc1d", "result": "valid"},
+{"tcId": 296, "comment": "special case hash", "flags": ["SpecialCaseHash"], "msg": "343236343739373234", "sig": "304402205583dd480964bd2332885fbb50b7475ebd428399e7166fd9bd529611534b9f3402200ed035a02c4b665cacb70de8e822facd71645a15f93fee661324f850b847b51d", "result": "valid"}
+]},
+{"type": "EcdsaVerify", "sha": "SHA-256", "publicKey": {"curve": "brainpoolP256r1", "uncompressed": "044b402a9ae18fc1a87cda337483900499fe729e471607671651a263fbf0d93f781ef9b0f98fb73bcb605a7823a427ea5f0d98788c7dae42a04536202022c021cd"}, "tests": [
+{"tcId": 350, "comment": "k*G has a large x-coordinate", "flags": ["ArithmeticError"], "msg": "313233343030", "sig": "3036021100e2027b801fc479308ff5399a8825fccf022100a9fb57dba1eea9bc3e660a909d838d718c397aa3b561a6f7901e0e82974856a4", "result": "valid"},
+{"tcId": 351, "comment": "r too large", "flags": ["ArithmeticError"], "msg": "313233343030", "sig": "3046022100a9fb57dba1eea9bc3e660a909d838d726e3bf623d52620282013481d1f6e5376022100a9fb57dba1eea9bc3e660a909d838d718c397aa3b561a6f7901e0e82974856a4", "result": "invalid"}
+]},
+{"type": "EcdsaVerify", "sha": "SHA-256", "publicKey": {"curve": "brainpoolP256r1", "uncompressed": "04149d893f1306fb253bbf3a8691aba8a50002b0a27693aa97435a7b5cb33a55ee24b075fcdbc1a739f2f492dbe4799474ee3ad3804447e7d584e3430ce15a968a"}, "tests": [
+{"tcId": 355, "comment": "small r and s", "flags": ["SmallRandS", "ArithmeticError"], "msg": "313233343030", "sig": "3006020101020101", "result": "valid"}
+]},
+{"type": "EcdsaVerify", "sha": "SHA-256", "publicKey": {"curve": "brainpoolP256r1", "uncompressed": "0482abe2f6b8150d11478d0014f6bac230f8396fcfea4ac5b6693189ce342cc00640252a7f09dc8b0ba0a8b62fcdb00e8ee1bb65c2318a30cd294f856be9cbb639"}, "tests": [
+{"tcId": 375, "comment": "edge case modular inverse", "flags": ["ModularInverse", "ArithmeticError"], "msg": "313233343030", "sig": "3044022038a91d4935fa389414ccae3034812f25d9687e3691cb37a7dab4af80dd181ce20220253f2522f5ea35c8d48a5aa79ad3da0af8eeaf1a5e0aeaab295494c94bb615b4", "result": "valid"}
+]},
+{"type": "EcdsaVerify", "sha": "SHA-256", "publicKey": {"curve": "brainpoolP256r1", "uncompressed": "0425d17570e4bae1e468e6dd0975b382368061e0c704241c1d18fd5baa8ca8dc135acadcd13992f6665b469c9f9ab7797e3c4b881c6d7f4d2601c96a1536f76d05"}, "tests": [
+{"tcId": 390, "comment": "point at infinity during verify", "flags": ["PointDuplication", "ArithmeticError"], "msg": "313233343030", "sig": "3044022054fdabedd0f754de1f3305484ec1c6b8c61cbd51dab0d37bc80f07414ba42b53022038a91d4935fa389414ccae3034812f25d9687e3691cb37a7dab4af80dd181ce2", "result": "invalid"}
+]},
+{"type": "EcdsaVerify", "sha": "SHA-256", "publicKey": {"curve": "brainpoolP256r1", "uncompressed": "046dbc5605b4e113932fede7b4743f4dfc62fdecae16735b51653d79ee008f2fc51288fb2ca09ee336ef316b73919a7f3b329fca2f5c365cc427425fecf64f7bf3"}, "tests": [
+{"tcId": 421, "comment": "point duplication during verification", "flags": ["PointDuplication"], "msg": "313233343030", "sig": "30440220074c035603e1eb49ab5382819bf82af82929b500c6e78841c1b2c3ff54a615dd02202035ac9ea7119e30e54f369cd22aa27af38b566ae6093f1df35b612de6f07598", "result": "valid"}
+]},
+{"type": "EcdsaVerify", "sha": "SHA-256", "publicKey": {"curve": "brainpoolP256r1", "uncompressed": "046dbc5605b4e113932fede7b4743f4dfc62fdecae16735b51653d79ee008f2fc597725caf014fc6854f349f1d0be90e373b9c2bf478efc363f8d0e830291ed784"}, "tests": [
+{"tcId": 422, "comment": "duplication bug", "flags": ["PointDuplication"], "msg": "313233343030", "sig": "30440220074c035603e1eb49ab5382819bf82af82929b500c6e78841c1b2c3ff54a615dd02202035ac9ea7119e30e54f369cd22aa27af38b566ae6093f1df35b612de6f07598", "result": "invalid"}
+]},
+{"type": "EcdsaVerify", "sha": "SHA-256", "publicKey": {"curve": "brainpoolP256r1", "uncompressed": "04a9fb57db62501389594f0ee9fc1652fa83377fa302e19cef64252fc0b147f7749507acf5b04339ed102b9ca60db98c165b94ebe855d2202e46dce15ba1e028be"}, "tests": [
+{"tcId": 440, "comment": "x-coordinate of the public key is large", "flags": ["EdgeCasePublicKey"], "msg": "4d657373616765", "sig": "3045022062aab40a36d6a0d25644719ce31dc629ec684f6f0da32f9dd034ccc421dbd0ed022100a1fa6b0dfd9558da29374fb77505ee8ab3572161711f821d11807c7fff910c1c", "result": "valid"}
+]},
+{"type": "EcdsaVerify", "sha": "SHA-256", "publicKey": {"curve": "brainpoolP256r1", "uncompressed": "0481528b7adbbebf1b6b3c7fa1d61284b07759b9a98d31a5702707b018fdecff1175bbfccb545381bf8601031731841829401b08dcdc68cc34e06a64e412038512"}, "tests": [
+{"tcId": 458, "comment": "x-coordinate of the public key has many trailing 1's on brainpoolP256t1", "flags": ["EdgeCasePublicKey", "GroupIsomorphism"], "msg": "4d657373616765", "sig": "3045022100a50318c3066a4966ad18ae8f85253fbb5835a34b2f9187daac71ee28d3d5d0eb02200890ef0fc93df222d11197cb221483ce897b0cf1acf4a909c306c5a485776abc", "result": "valid"}
+]}
+]
+}

@@ -428,6 +428,61 @@ fn a_dsa_key_that_cannot_be_one_is_named() {
     }
 }
 
+// ---- The Brainpool curves ---------------------------------------------------
+
+const BRAINPOOL_P256R1: Made = made!("ecdsa-brainpool-p256r1");
+const BRAINPOOL_P384R1: Made = made!("ecdsa-brainpool-p384r1");
+const BRAINPOOL_P512R1: Made = made!("ecdsa-brainpool-p512r1");
+
+/// SG-04.3 on whole documents: each of the three curves signs one, and issues
+/// the certificate of another's signer.
+#[test]
+fn documents_signed_on_the_brainpool_curves_verify() {
+    verifies("ecdsa-brainpool-p256r1", &BRAINPOOL_P256R1, &[]);
+    verifies("ecdsa-brainpool-p384r1", &BRAINPOOL_P384R1, &[]);
+    verifies("ecdsa-brainpool-p512r1", &BRAINPOOL_P512R1, &[]);
+}
+
+/// The curve is the certificate's to name, and a point is a point of that one
+/// or no key: two curves have coordinates of 32 octets and two of 48, and a
+/// point of one is not taken for a point of the other.
+#[test]
+fn a_brainpool_point_is_on_no_other_curve_of_its_width() {
+    const P256: &[u8] = &[0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07];
+    const P384: &[u8] = &[0x06, 0x05, 0x2b, 0x81, 0x04, 0x00, 0x22];
+    const P521: &[u8] = &[0x06, 0x05, 0x2b, 0x81, 0x04, 0x00, 0x23];
+    let brainpool = |last: u8| {
+        [
+            0x06, 0x09, 0x2b, 0x24, 0x03, 0x03, 0x02, 0x08, 0x01, 0x01, last,
+        ]
+    };
+    for (made, own, named, why) in [
+        (&BRAINPOOL_P256R1, 0x07, P256, "PointNotOnCurve"),
+        (&BRAINPOOL_P384R1, 0x0b, P384, "PointNotOnCurve"),
+        (&BRAINPOOL_P256R1, 0x07, &brainpool(0x0b)[..], "not the 96"),
+        // brainpoolP256t1, the twisted curve beside it, and P-521.
+        (
+            &BRAINPOOL_P256R1,
+            0x07,
+            &brainpool(0x08)[..],
+            "1.3.36.3.3.2.8.1.1.8",
+        ),
+        (&BRAINPOOL_P512R1, 0x0d, P521, "1.3.132.0.35"),
+    ] {
+        let signer = certificate_named(made.cms, "Signer");
+        let (other, count) = replaced(&signer, &brainpool(own), named);
+        assert_eq!(count, 1);
+        let (cms, count) = replaced(made.cms, &signer, &other);
+        assert_eq!(count, 1);
+        let verdict = verdict_of(&signed(&cms), &[made.root]);
+        assert!(
+            unsupported_key(&verdict).contains(why),
+            "{why}: {verdict:?}"
+        );
+        assert!(!verdict.is_trusted());
+    }
+}
+
 /// The instant the verdicts are asked at is one every certificate is valid at,
 /// so none of them is judged on a window by accident.
 #[test]
@@ -443,6 +498,9 @@ fn every_certificate_is_valid_when_it_is_asked() {
         &DSA_1024_SHA1,
         &DSA_3072_SHA256,
         &DSA_INHERITED,
+        &BRAINPOOL_P256R1,
+        &BRAINPOOL_P384R1,
+        &BRAINPOOL_P512R1,
     ] {
         let document = Document::open(signed(made.cms)).expect("opens");
         let mut anchors = TrustAnchors::new();

@@ -131,9 +131,9 @@ pub enum Unchecked {
     /// The certificate's public key is not one this build verifies with —
     /// not one of the algorithm the signature names, an RSA modulus wider than
     /// 16 384 bits, a DSA prime wider than 4 096, a DSA key whose group is not
-    /// one or that no certificate says, or an elliptic-curve point that is not
-    /// on P-256 or P-384 or is not in the form this build reads. The string
-    /// says which.
+    /// one or that no certificate says, or an elliptic-curve point that is on
+    /// none of P-256, P-384 and Brainpool's P256r1, P384r1 and P512r1, or is
+    /// not in the form this build reads. The string says which.
     UnsupportedKey(String),
     /// The `signatureValue` did not hold the structure its algorithm's
     /// signature is encoded in — today, an ECDSA or a DSA signature that is
@@ -1439,9 +1439,9 @@ fn dsa_key(
 ///
 /// * **The curve comes from `parameters` and nowhere else.** RFC 5480 §2.1.1
 ///   puts a named-curve OID there and this reads it; a build that assumed
-///   P-256 because the point happened to be 65 bytes would verify a P-384
-///   signature in the wrong group, and a build that let the *signature*
-///   algorithm pick the curve would let the signer pick it.
+///   P-256 because the point happened to be 65 bytes would take one on
+///   Brainpool's P256r1 for a point of it, and a build that let the
+///   *signature* algorithm pick the curve would let the signer pick it.
 /// * **Only SEC 1 §2.3.3's uncompressed form is read.** A compressed point
 ///   needs a square root in the field to recover `y`, and guessing the sign
 ///   would produce a different key half the time. Declining is the honest
@@ -1458,16 +1458,21 @@ fn ec_key(certificate: &Certificate<'_>) -> Result<EcPublicKey, String> {
             "the key's parameters do not name a curve, which RFC 5480 §2.1.1 requires".to_string(),
         );
     };
-    let curve = if named == oid::SECP256R1 {
-        Curve::P256
-    } else if named == oid::SECP384R1 {
-        Curve::P384
-    } else {
-        return Err(format!(
+    let curve = [
+        (oid::SECP256R1, Curve::P256),
+        (oid::SECP384R1, Curve::P384),
+        (oid::BRAINPOOL_P256R1, Curve::BrainpoolP256r1),
+        (oid::BRAINPOOL_P384R1, Curve::BrainpoolP384r1),
+        (oid::BRAINPOOL_P512R1, Curve::BrainpoolP512r1),
+    ]
+    .into_iter()
+    .find_map(|(oid, curve)| (oid == named).then_some(curve))
+    .ok_or_else(|| {
+        format!(
             "the named curve {} is not one this build implements",
             named.to_dotted()
-        ));
-    };
+        )
+    })?;
 
     let Some((form, coordinates)) = point.split_first() else {
         return Err("the subject public key holds no point".to_string());
