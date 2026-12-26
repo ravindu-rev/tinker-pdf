@@ -4,18 +4,19 @@
 //! Feature documentation: `docs/features/cbz.md`; the design is
 //! `docs/design/comic-archives.md`.
 //!
-//! A CBR is a RAR, a CB7 is a 7z and a CBT is a tar, and each of the three is
-//! a comic archive this engine recognised by name and refused. This crate is
-//! the three readers. It is a leaf under ruling 8 — names and byte ranges out,
-//! no COS types, no idea what an entry is *for* — and the deciding of what a
-//! page is stays in the facade, exactly as it does for `tinker-pdf-zip`.
+//! A CBR is a RAR, a CB7 is a 7z and a CBT is a tar, and this crate is the three
+//! readers; beside them is the reader of compound files, [`cfb`], the file system in
+//! a file that Office's binary formats and Outlook's messages are kept in. It is a
+//! leaf under ruling 8 — names and byte ranges out, no COS types, no idea what an
+//! entry is *for* — and the deciding of what a page is stays in the facade, exactly as
+//! it does for `tinker-pdf-zip`.
 //!
 //! # The rule this crate is organised by, written down because it is unusual
 //!
-//! **One crate, three container modules, three error enums, three entry types,
-//! and no trait over them.**
+//! **One crate, a module to a container, an error enum and an entry type of its own
+//! in each, and no trait over them.**
 //!
-//! [`lzma`] is a fourth module and is not one of the three: it is the
+//! [`lzma`] is a module and not one of those: it is the
 //! compression [`sevenz`] carries rather than a container, it has no `Archive`
 //! and no entries, and it is public because a `.7z`'s coder list names it and
 //! a caller reading a refusal deserves to reach the error type that refusal
@@ -30,7 +31,7 @@
 //! second's two failures surface as `sevenz::EntryError`s, and `sevenz` is
 //! the only door to either.
 //!
-//! What [`tar`], `sevenz` and `rar` have in common is a *negative* — they
+//! What [`tar`], `sevenz`, `rar` and `cfb` have in common is a *negative* — they
 //! are the archive containers that are not ZIP — which is a weaker binding
 //! than `filters`' "decoders" and is honestly weaker. It is still real, and it
 //! buys one node in the crate graph and one edge instead of three of each. The
@@ -48,10 +49,10 @@
 //! **7z cannot.** A solid block decodes many files from one LZMA stream, so
 //! there is no byte range in the input that is any one file, and
 //! `sevenz::Archive::read` must return owned bytes in the general case. A
-//! trait over all three would have to return the *weakest* of the three
+//! trait over them all would have to return the *weakest* of their
 //! signatures — owned bytes — which would delete the exact property that ZIP
-//! test exists to hold, in the crate that has it, to make three unrelated
-//! readers share a name. So the three modules are three readers that a caller
+//! test exists to hold, in the crate that has it, to make unrelated
+//! readers share a name. So each module is a reader of its own that a caller
 //! matches on, and the caller is one `match` longer for it.
 //!
 //! The failure this avoids is visible one layer up and is worth naming, since
@@ -78,7 +79,9 @@
 //! decompression, which is first-party in the only sense ruling 13 cares
 //! about. tar has no checksum over file data at all and only one over each
 //! header, which is a real difference between the three and is why the tar
-//! module's tests lean on the cross-container page identity instead.
+//! module's tests lean on the cross-container page identity instead. A compound
+//! file has none either, and is held to what no other container states: that each of
+//! its sectors is one chain's.
 //!
 //! What a CRC does **not** cover is metadata: the `vint` encoding, filename
 //! decoding, volume flags. A mis-decoded filename changes page order and fails
@@ -90,6 +93,7 @@
 mod bcj;
 mod bcj2;
 pub mod bzip2;
+pub mod cfb;
 pub mod lzma;
 pub mod ppmd;
 pub mod rar;

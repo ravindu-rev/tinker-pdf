@@ -246,7 +246,7 @@ Convenient shortcuts between crates are how seams die.
 | `tinker-pdf-barcode` | barcode symbologies: the postal codes whose posts publish them freely, and the Reed-Solomon coding the symbologies share | [design/barcodes.md](design/barcodes.md) | — (no untrusted input) |
 | `tinker-pdf-3d` | 3D artwork: a Universal 3D file read into one scene, where each node stands in the world, its meshes, points and lines decoded to any resolution, its motions, and views of it drawn | [design/3d.md](design/3d.md) | `u3d` |
 | `tinker-pdf-zip` | ZIP reader | [cbz](features/cbz.md) | `zip_archive` |
-| `tinker-pdf-archive` | the containers that are not ZIP: tar, 7z, RAR | [cbz](features/cbz.md), [design/comic-archives.md](design/comic-archives.md) | `tar`, `sevenz`, `rar`, `bzip2`, `ppmd`, `zstd` |
+| `tinker-pdf-archive` | the containers that are not ZIP: tar, 7z and RAR, and the compound files of [MS-CFB], whose streams it hands out by name | [cbz](features/cbz.md), [design/comic-archives.md](design/comic-archives.md) | `tar`, `sevenz`, `rar`, `bzip2`, `ppmd`, `zstd`, `cfb` |
 | `tinker-pdf-xml` | XML pull parser; WHATWG HTML tokenizer and tree builder; the Encoding Standard's single-byte decoders and its legacy encoders | [xps](features/xps.md), [opening](features/opening.md) | `xml`, `html` |
 | `tinker-pdf-css` | CSS engine | [epub](features/epub.md) | `css` |
 | `tinker-pdf-svg` | SVG 1.1: markup in, a display list out | [epub](features/epub.md) | `svg` |
@@ -285,7 +285,8 @@ over the C ABI.
 ### `tinker-pdf-archive`: why a second archive crate, and why no trait
 
 The comic path reads four containers, and the three that are not ZIP live
-in their own leaf rather than in `tinker-pdf-zip`. The argument is a
+in their own leaf rather than in `tinker-pdf-zip`, beside the reader of
+compound files. The argument is a
 measurement, not a taste, and it is worth stating here because the obvious
 shape — one archive crate with a `trait Container` over all four — is the one
 this rejects.
@@ -306,13 +307,23 @@ charter is APPNOTE 6.3.10 and nothing else ([cbz](features/cbz.md), and
 ruling 8's own example), and a crate whose charter names one specification is
 not where three more go.
 
-So: **one crate, three container modules, three error enums, three entry
-types, and no trait over them.** What tar, 7z and RAR share is a negative —
-the archive containers that are not ZIP — which is weaker than `filters`'
-"decoders" and is honestly weaker. It is still real, and it buys one node and
-one edge instead of three of each. Where the four converge is the facade,
-which is where they have to: deciding what a *page* is needs document types,
-and a leaf may not have them.
+So: **one crate, a module to a container, each with an error enum and an
+entry type of its own, and no trait over them.** What tar, 7z and RAR share is
+a negative — the archive containers that are not ZIP — which is weaker than
+`filters`' "decoders" and is honestly weaker. It is still real, and it buys one
+node and one edge instead of three of each. Where the four converge is the
+facade, which is where they have to: deciding what a *page* is needs document
+types, and a leaf may not have them.
+
+**A compound file is the fourth module by the same negative, and is no
+comic.** It is the file system in a file that Office's binary formats and
+Outlook's messages are kept in ([MS-CFB]), so its entries are a tree and not a
+list, and what a caller asks it for is a stream by its name. It compresses
+nothing: a stream that lies in one piece is lent out of the input as a tar's
+entry is, and one whose sectors are scattered is put together. Its own bound is
+the one the others need a budget for: no sector is in two chains, which the
+reader holds a file to in one pass over its tables, so all the streams of a file
+are together no longer than it is.
 
 The crate takes no edge to `tinker-pdf-crypto` for the AES-256 that 7z and
 RAR 5 both offer: encrypted archives are refused by name in both, and a

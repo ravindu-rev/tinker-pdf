@@ -93,6 +93,8 @@ fn signatures() -> BTreeMap<&'static str, Vec<Signature>> {
         "rar",
         vec![sig(0, b"Rar!\x1a\x07\0"), sig(0, b"Rar!\x1a\x07\x01")],
     );
+    // [MS-CFB] 2.2, *Header Signature*.
+    m.insert("cfb", vec![sig(0, b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")]);
     // p.2 of POSIX.1: the magic sits at offset 257 of the first header block.
     m.insert("tar", vec![sig(257, b"ustar")]);
     m.insert(

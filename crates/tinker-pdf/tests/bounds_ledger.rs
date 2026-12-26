@@ -4975,6 +4975,24 @@ fn fuzz_paths() -> Vec<FuzzPath> {
             vec![buffer(Value(1 << 20), 1, 1, "the packed page")],
             vec![(FUZZ_CCITT, "ccitt_decode(body, &params, 1 << 20)")],
         ),
+        path(
+            "cfb",
+            vec![
+                buffer(
+                    Input,
+                    PARSED,
+                    1,
+                    "the entries listed, and whose each sector of the file is",
+                ),
+                buffer(
+                    Input,
+                    1,
+                    3,
+                    "a stream read, read again, and the copy the two are compared by: no \
+                     more than the file, since none of its sectors is two streams'",
+                ),
+            ],
+        ),
         written(
             "cff",
             [

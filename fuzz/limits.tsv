@@ -5,6 +5,7 @@ bmp	341	9	512
 brotli	341	9	512
 bzip2	350	9	512
 ccitt	325	3	512
+cfb	617	257	512
 cff	638	257	512
 cff2	619	257	512
 cff_charstrings	2448	1025	512

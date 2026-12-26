@@ -1,4 +1,4 @@
-//! The committed `tar`, `sevenz`, `bzip2`, `ppmd`, `zstd` and `rar` fuzz
+//! The committed `tar`, `cfb`, `sevenz`, `bzip2`, `ppmd`, `zstd` and `rar` fuzz
 //! seeds, replayed on stable.
 //!
 //! `fuzz/corpus/tar/` and `fuzz/corpus/sevenz/` are seven inputs each written
@@ -34,7 +34,7 @@
 use std::path::{Path, PathBuf};
 
 use tinker_pdf_archive::tar::{Archive, EntryError, Kind, Limits};
-use tinker_pdf_archive::{bzip2, ppmd, rar, sevenz, zstd};
+use tinker_pdf_archive::{bzip2, cfb, ppmd, rar, sevenz, zstd};
 use tinker_pdf_filters::crc32;
 
 /// Every seed, by name, sorted so a failure names the same file on every
@@ -444,6 +444,79 @@ fn the_coder_seeds_reach_their_coders() {
     println!(
         "RAN: {} coder seeds decode to their recorded CRC-32s",
         named.len()
+    );
+}
+
+// ---- compound files ---------------------------------------------------------
+
+/// Every committed compound file replays with what `fuzz_targets/cfb.rs` asserts,
+/// under the cap its control byte picks; each of them opens but the one that is held
+/// to one entry, and each fault that a seed is named for is still in it.
+#[test]
+fn the_committed_cfb_seeds_replay() {
+    let Some(seeds) = corpus("cfb") else {
+        println!("SKIPPED: fuzz/corpus/cfb is not in this tree");
+        return;
+    };
+    let (mut streams, mut refused) = (0usize, 0usize);
+    for (name, data) in &seeds {
+        let (control, body) = data.split_at(data.len().min(1));
+        let limits = cfb::Limits {
+            max_entries: match control.first().copied().unwrap_or(0) & 3 {
+                0 => 1,
+                1 => 4,
+                2 => 64,
+                _ => 4096,
+            },
+        };
+        let archive = match cfb::Archive::open(body, &limits) {
+            Ok(archive) => archive,
+            Err(why) => {
+                assert_eq!(why, cfb::Error::TooManyEntries, "{name}");
+                refused += 1;
+                continue;
+            }
+        };
+        assert!(archive.entries().len() <= limits.max_entries, "{name}");
+        let mut read = 0;
+        let mut faults = Vec::new();
+        for entry in archive.entries() {
+            let is_in_its_storage = entry
+                .parent
+                .is_none_or(|parent| archive.children(parent).contains(entry));
+            assert!(is_in_its_storage, "{name}: {}", entry.name);
+            match archive.read(entry.index) {
+                Ok(bytes) => {
+                    assert_eq!(bytes.len() as u64, entry.size, "{name}: {}", entry.name);
+                    read += bytes.len();
+                    streams += 1;
+                }
+                Err(cfb::EntryError::NotAStream) => {}
+                Err(why) => faults.push(why),
+            }
+        }
+        assert!(read <= body.len(), "{name}: {read} bytes of {}", body.len());
+        use cfb::EntryError::{Crosses, Loops};
+        use cfb::Warning::{BadEntry, DirectoryCut};
+        let (expected, warned): (&[_], &[_]) = match name.as_str() {
+            "chain-loops" => (&[Loops], &[]),
+            "chains-cross" | "mini-chains-cross" => (&[Crosses, Crosses], &[]),
+            "tree-loops" => (&[], &[BadEntry { id: 1 }]),
+            "directory-loops" => (&[], &[DirectoryCut]),
+            _ => (&[], &[]),
+        };
+        assert_eq!(faults, expected, "{name}");
+        assert!(archive.warnings().starts_with(warned), "{name}");
+        assert_eq!(archive.warnings().is_empty(), warned.is_empty(), "{name}");
+    }
+    println!(
+        "RAN: {} compound files, {streams} streams read",
+        seeds.len()
+    );
+    assert_eq!(
+        (seeds.len(), refused),
+        (9, 1),
+        "`write_the_fuzz_seeds` writes nine"
     );
 }
 

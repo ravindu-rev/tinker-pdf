@@ -5,7 +5,8 @@
 //! Each shape is an archive or a stream at a size n and at four times n,
 //! read through a counted door that returns the steps it took: a tar's and a
 //! RAR's headers and the bytes their checks covered, a 7z's header and its
-//! files, and each coder's own work — LZMA's and LZMA2's bits and copies,
+//! files, a compound file's tables, chains and directory, and each coder's own
+//! work — LZMA's and LZMA2's bits and copies,
 //! BCJ's bytes looked at, BCJ2's bytes, decisions and targets, PPMd's
 //! symbols, states and contexts, bzip2's codes, tables and transform, and
 //! zstd's blocks, literals and sequences. The law is the design's: the work
@@ -25,7 +26,7 @@
 
 use std::path::Path;
 
-use tinker_pdf_archive::{bzip2, lzma, ppmd, rar, sevenz, tar, zstd};
+use tinker_pdf_archive::{bzip2, cfb, lzma, ppmd, rar, sevenz, tar, zstd};
 use tinker_pdf_filters::{crc32, xxh64};
 
 /// Four times the size: the factor the law is stated for.
@@ -115,6 +116,127 @@ fn tar_headers(n: usize) -> u64 {
 #[test]
 fn a_tar_of_more_headers_costs_work_linear_in_its_headers() {
     holds_the_law("tar n headers", tar_headers(500), tar_headers(2000));
+}
+
+// ---------------------------------------------------------------------------
+// Compound files.
+// ---------------------------------------------------------------------------
+
+/// A version 3 compound file ([MS-CFB] 2.2 to 2.6): a stream of `size` bytes for each
+/// of `starts`, the first of its chain's sectors among the file's `data`, whose
+/// sectors follow each other but for those that `ends` says are a chain's last. The
+/// streams are siblings in a list, each to the right of the one before, the deepest
+/// tree that so many can be.
+fn cfb_of(starts: &[usize], size: usize, data: &[u8], ends: impl Fn(usize) -> bool) -> Vec<u8> {
+    const END: u32 = 0xFFFF_FFFE;
+    const FREE: u32 = 0xFFFF_FFFF;
+    let sectors = data.len() / 512;
+    let directory = (starts.len() + 1).div_ceil(4);
+    let mut fat = 0;
+    while (fat + directory + sectors).div_ceil(128) != fat {
+        fat = (fat + directory + sectors).div_ceil(128);
+    }
+    assert!(fat <= 109, "the header lists all of the table");
+    let first = fat + directory;
+
+    let mut out = b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1".to_vec();
+    out.resize(24, 0);
+    for short in [0x3Eu16, 3, 0xFFFE, 9, 6, 0, 0, 0] {
+        out.extend_from_slice(&short.to_le_bytes());
+    }
+    for long in [0, fat as u32, fat as u32, 0, 4_096, END, 0, END, 0] {
+        out.extend_from_slice(&long.to_le_bytes());
+    }
+    for nth in 0..109 {
+        let listed = if nth < fat { nth as u32 } else { FREE };
+        out.extend_from_slice(&listed.to_le_bytes());
+    }
+    for at in 0..fat * 128 {
+        let next = match at {
+            _ if at < fat => 0xFFFF_FFFD,
+            _ if at + 1 == first => END,
+            _ if at < first => at as u32 + 1,
+            _ if at >= first + sectors => FREE,
+            _ if ends(at - first) => END,
+            _ => at as u32 + 1,
+        };
+        out.extend_from_slice(&next.to_le_bytes());
+    }
+    let mut entry = |name: &str, kind: u8, links: [u32; 3], start: u32, size: usize| {
+        let mut raw: Vec<u8> = name.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let len = raw.len() as u16 + 2;
+        raw.resize(64, 0);
+        raw.extend_from_slice(&len.to_le_bytes());
+        raw.extend_from_slice(&[kind, 1]);
+        raw.extend(links.iter().flat_map(|link| link.to_le_bytes()));
+        raw.resize(116, 0);
+        raw.extend_from_slice(&start.to_le_bytes());
+        raw.extend_from_slice(&(size as u64).to_le_bytes());
+        out.extend_from_slice(&raw);
+    };
+    entry("Root Entry", 5, [FREE, FREE, 1], END, 0);
+    for (nth, start) in starts.iter().enumerate() {
+        let next = if nth + 1 < starts.len() {
+            nth as u32 + 2
+        } else {
+            FREE
+        };
+        let start = (first + start) as u32;
+        entry(&format!("s{nth:05}"), 2, [FREE, next, FREE], start, size);
+    }
+    out.resize((1 + first) * 512, 0);
+    out.extend_from_slice(data);
+    out
+}
+
+/// The steps a file took to open, with what each of its streams reads as looked at by
+/// `check`.
+fn cfb_steps(file: &[u8], check: impl Fn(usize, Result<&[u8], cfb::EntryError>)) -> u64 {
+    let (opened, steps) = cfb::Archive::open_counted(file, &cfb::Limits::DEFAULT);
+    let archive = opened.expect("the compound file opens");
+    assert_eq!(archive.warnings(), []);
+    for (nth, entry) in archive.children(0).iter().enumerate() {
+        assert_eq!(entry.name, format!("s{nth:05}"));
+        let read = archive.read(entry.index);
+        check(nth, read.as_deref().map_err(|why| *why));
+    }
+    let plain = cfb::Archive::open(file, &cfb::Limits::DEFAULT).expect("uncounted");
+    assert_eq!(plain.entries(), archive.entries());
+    steps
+}
+
+/// `n` streams of eight sectors each.
+fn cfb_streams(n: usize) -> u64 {
+    let data = bytes(n * 4_096, 11);
+    let starts: Vec<usize> = (0..n).map(|nth| nth * 8).collect();
+    let file = cfb_of(&starts, 4_096, &data, |at| at % 8 == 7);
+    cfb_steps(&file, |nth, read| {
+        assert!(read == Ok(&data[nth * 4_096..][..4_096]), "stream {nth}");
+    })
+}
+
+/// One stream of `n` sectors.
+fn cfb_chain(n: usize) -> u64 {
+    let data = bytes(n * 512, 12);
+    let file = cfb_of(&[0], data.len(), &data, |at| at + 1 == n);
+    cfb_steps(&file, |_, read| assert!(read == Ok(&data[..])))
+}
+
+/// `n` streams that each state the one chain of `n` sectors is theirs, which is `n`
+/// times `n` for whoever follows it for each.
+fn cfb_crossed(n: usize) -> u64 {
+    let data = bytes(n * 512, 13);
+    let file = cfb_of(&vec![0; n], data.len(), &data, |at| at + 1 == n);
+    cfb_steps(&file, |nth, read| {
+        assert_eq!(read, Err(cfb::EntryError::Crosses), "stream {nth}");
+    })
+}
+
+#[test]
+fn a_compound_file_costs_work_linear_in_its_entries_and_its_sectors() {
+    holds_the_law("cfb n streams", cfb_streams(300), cfb_streams(1_200));
+    holds_the_law("cfb a chain of n", cfb_chain(3_000), cfb_chain(12_000));
+    holds_the_law("cfb n on one chain", cfb_crossed(500), cfb_crossed(2_000));
 }
 
 // ---------------------------------------------------------------------------

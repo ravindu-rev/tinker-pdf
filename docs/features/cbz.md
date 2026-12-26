@@ -618,7 +618,8 @@ let bitmap = doc.page(0).expect("a page").render(&RenderOptions::default());
   stored by turns, more bytes through BCJ fed by Copy and through BCJ2 over
   four pack streams, a longer prefix of a real writer's PPMd stream, more
   copies of a real writer's bzip2 stream read one after another, and more
-  zstd raw and RLE blocks and frames of raw literals. The LZMA streams come
+  zstd raw and RLE blocks and frames of raw literals; and beside them the
+  compound files the crate also reads, which are no comics. The LZMA streams come
   from a range encoder written in the test from the format's description of
   its decoder; each read gives back what was written.
 - `crates/tinker-pdf-zip/src/tests.rs` — both routes of the archive reader;
