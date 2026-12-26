@@ -253,7 +253,9 @@ pub use trees::{
     name_tree, name_tree_lookup, name_tree_of, number_tree, number_tree_lookup,
     number_tree_lookup_of, number_tree_of, write_name_tree, write_number_tree, TreeWriteError,
 };
-pub use validate::{kind_counts, tier_counts, validate, Defect, DefectKind, Tier};
+pub use validate::{
+    category_counts, kind_counts, tier_counts, validate, Defect, DefectCategory, DefectKind, Tier,
+};
 pub use viewer::{
     viewer_preferences, Duplex, EnforcedPreference, NonFullScreenPageMode, PrintScaling,
     ReadingDirection, ViewerPreferences,

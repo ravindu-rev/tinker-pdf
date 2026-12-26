@@ -951,9 +951,10 @@ every number it reads back is compared against the file's own object extents.
 `crates/tinker-pdf-cos/tests/strict_validator.rs` holds each rule to a defect
 put into a document this engine wrote: the helper's `expecting` door (below)
 holds each injection to exactly the defects it writes, the rule's own among
-them, and its `authored` door holds the undamaged twin and the writer's
-layouts clean, in the same file.
-`tpdf check --strict` exits by the verdict.
+them, and its `authored` door holds the undamaged twin and the writer's layouts
+clean, in the same file. `tpdf check --strict` exits by the verdict, with a
+status for each part of a file
+([features/inspection.md](features/inspection.md)).
 
 A test that writes a document holds it to this validator, and to each
 profile the document claims, through one helper, `written_support`

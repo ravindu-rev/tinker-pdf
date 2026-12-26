@@ -64,13 +64,13 @@ use tinker_pdf::recolour::DeviceSpace;
 use tinker_pdf::trim::{TrimArea, TrimMargins};
 use tinker_pdf::write::Preset;
 use tinker_pdf::{
-    BilevelCodec, Bitmap, ComparedDocument, CosDocument, Dict, Document, FlattenUsage, FontPolicy,
-    FontProvider, HeaderEvidence, InferenceOptions, InferredOrder, InferredTable, JpegPreset,
-    LadderLevel, NetpbmKind, ObjRef, Object, OrderedText, Page, PageBoundary, PageTables,
-    Parallelism, PixelFormat, ReadingOrder, Rect, Renaming, RenderOptions, Resampling, Sanitise,
-    Screening, SearchSources, SimpleFontProvider, StreamObj, StructureTree, TableEvidence,
-    TableFormat, TableOptions, TableSource, TableWriter, TextFormat, TextWriter, Tier, WriteMode,
-    WriteOptions, XrefEntry,
+    category_counts, BilevelCodec, Bitmap, ComparedDocument, CosDocument, DefectCategory, Dict,
+    Document, FlattenUsage, FontPolicy, FontProvider, HeaderEvidence, InferenceOptions,
+    InferredOrder, InferredTable, JpegPreset, LadderLevel, NetpbmKind, ObjRef, Object, OrderedText,
+    Page, PageBoundary, PageTables, Parallelism, PixelFormat, ReadingOrder, Rect, Renaming,
+    RenderOptions, Resampling, Sanitise, Screening, SearchSources, SimpleFontProvider, StreamObj,
+    StructureTree, TableEvidence, TableFormat, TableOptions, TableSource, TableWriter, TextFormat,
+    TextWriter, Tier, WriteMode, WriteOptions, XrefEntry,
 };
 use tinker_pdf::{LayoutMode, LayoutOptions, LayoutText, LineEnding, PageBreak, TextEncoding};
 use tinker_pdf::{MathOptions, MathSource};
@@ -116,6 +116,8 @@ enum Run {
     EachWhole(EachFile),
     /// All that it is given at once; it prints what it has to say.
     All(fn(&Options) -> Result<(), String>),
+    /// The same for one that fails in more ways than one, each with a status.
+    Judges(fn(&Options) -> Result<(), (u8, String)>),
     /// The same for one that writes a file: what it has to say is handed back, and
     /// printed unless `--quiet` ([`writing::print`]).
     Writes(fn(&Options) -> Result<Vec<String>, String>),
@@ -413,7 +415,7 @@ tpdf compare --visual <old.pdf> <new.pdf> | <file.pdf> --revision N
 tpdf check   <file.pdf>... [--strict] [--pdfa] [--pdfua] [--pdfx]
 ",
         )],
-        run: Run::All(check),
+        run: Run::Judges(check),
     },
     Verb {
         name: "grep",
@@ -1829,6 +1831,30 @@ is right.
     Note {
         of: &["check"],
         text: "\
+What `check` exits with is a contract. 0: every file opened, and nothing that was
+asked for was found. 1: a file did not open, or one breaks a clause of what it
+claims to be (`--pdfa`, `--pdfua`, `--pdfx`). 2: the command line. With `--strict`
+the defects of each file are counted by the part of it that they are in, and the
+first of these that has one, in any file, is what `check` exits with, unless one did
+not open:
+
+   3  cross-reference  where the objects are: `startxref`, the tables, the streams
+                       and the chain of them, and each entry against its object
+   4  stream-lengths   `/Length`, and the `endstream` it leads to
+   5  encryption       what the file says of how it is encrypted
+   6  linearization    the parameter dictionary and the hint tables
+   7  object-streams   their headers, and the objects in them
+   8  page-tree        its nodes, their counts, and the box a page has to have
+   9  file-frame       the header, the end of the file, and the trailer
+  10  objects          how an object is written, and what it refers to
+  11  stream-data      what a stream's filters make of its data
+  12  document         the catalog, the outline, the annotations, and what a page
+                       draws with
+",
+    },
+    Note {
+        of: &["check"],
+        text: "\
 `--pdfa` asks a different question again: not whether the file is a valid
 PDF but whether it is a valid *archival* one. A file can be one and not the
 other in both directions, which is why this is a separate flag rather than a
@@ -2412,6 +2438,7 @@ impl Verb {
             Run::Each(each) => run(&options()?, each),
             Run::EachWhole(each) => run_whole(&options()?, each),
             Run::All(all) => all(&options()?),
+            Run::Judges(judges) => return judges(&options()?).map(|()| 0),
             Run::Writes(writes) => {
                 let options = options()?;
                 writing::print(&options, writes(&options))
@@ -5056,11 +5083,14 @@ fn checked(path: &str, doc: &Document) -> (String, Vec<tinker_pdf::Warning>) {
 /// This is the corpus pass: it exits non-zero only when a file could not be
 /// opened at all, because a file that opens with warnings is the case the
 /// leniency ladder exists to handle rather than a failure.
-fn check(options: &Options) -> Result<(), String> {
-    let fonts = options.font_provider()?;
+///
+/// With `--strict` it judges as well, and exits by what it found ([`defect_status`]).
+fn check(options: &Options) -> Result<(), (u8, String)> {
+    let fonts = options.font_provider().map_err(|message| (1, message))?;
     let mut failed = 0usize;
     let mut warned = 0usize;
     let mut invalid = 0usize;
+    let mut broken: BTreeSet<DefectCategory> = BTreeSet::new();
     let mut nonconforming = 0usize;
     let mut unclaimed = 0usize;
     let mut inaccessible = 0usize;
@@ -5098,11 +5128,21 @@ fn check(options: &Options) -> Result<(), String> {
                 if !defects.is_empty() {
                     invalid += 1;
                 }
+                let mut parts = Vec::new();
+                for (category, count) in category_counts(&defects) {
+                    if count > 0 {
+                        parts.push(format!("{} {count}", category.as_str()));
+                        broken.insert(category);
+                    }
+                }
                 if !options.quiet {
                     println!("{line}");
                 }
                 for defect in &defects {
                     println!("      {} {defect}", defect.kind.tier().as_str());
+                }
+                if !parts.is_empty() {
+                    println!("      defects in {}", parts.join(", "));
                 }
 
                 if options.pdfa {
@@ -5256,28 +5296,47 @@ fn check(options: &Options) -> Result<(), String> {
     if options.pdfx {
         println!("{unprintable} with PDF/X findings, {x_unclaimed} claiming no PDF/X level");
     }
+    let failed_as = |count: usize, what: &str| (1, format!("{count} files {what}"));
     if failed > 0 {
-        return Err(format!("{failed} files could not be opened"));
+        return Err(failed_as(failed, "could not be opened"));
     }
-    if invalid > 0 {
-        return Err(format!("{invalid} files did not validate"));
+    if let Some(first) = broken.first() {
+        let parts: Vec<&str> = broken.iter().map(|category| category.as_str()).collect();
+        let message = format!("{invalid} files did not validate: {}", parts.join(", "));
+        return Err((defect_status(*first), message));
     }
     if nonconforming > 0 {
-        return Err(format!(
-            "{nonconforming} files did not conform to the flavour they claim"
-        ));
+        let what = "did not conform to the flavour they claim";
+        return Err(failed_as(nonconforming, what));
     }
     if inaccessible > 0 {
-        return Err(format!(
-            "{inaccessible} files broke a PDF/UA clause of the part they claim"
-        ));
+        let what = "broke a PDF/UA clause of the part they claim";
+        return Err(failed_as(inaccessible, what));
     }
     if unprintable > 0 {
-        return Err(format!(
-            "{unprintable} files broke a PDF/X requirement of the level they claim"
-        ));
+        let what = "broke a PDF/X requirement of the level they claim";
+        return Err(failed_as(unprintable, what));
     }
     Ok(())
+}
+
+/// The status `check --strict` exits with where `category` is the first of the parts of a file
+/// that have a defect. They are a contract, which `tpdf help check` and
+/// `docs/features/inspection.md` state: none is changed, and none is given to another. 0, 1 and
+/// 2 are every command's ([`Verb::run`]).
+fn defect_status(category: DefectCategory) -> u8 {
+    match category {
+        DefectCategory::CrossReference => 3,
+        DefectCategory::StreamLengths => 4,
+        DefectCategory::Encryption => 5,
+        DefectCategory::Linearization => 6,
+        DefectCategory::ObjectStreams => 7,
+        DefectCategory::PageTree => 8,
+        DefectCategory::FileFrame => 9,
+        DefectCategory::Objects => 10,
+        DefectCategory::StreamData => 11,
+        DefectCategory::Document => 12,
+    }
 }
 
 // ---- metamorphic probes (ruling 13, roadmap step 7) -----------------------
@@ -9328,7 +9387,7 @@ mod tests {
         assert!(
             verdict
                 .as_ref()
-                .is_err_and(|message| message.contains("PDF/X")),
+                .is_err_and(|(status, message)| *status == 1 && message.contains("PDF/X")),
             "{verdict:?}"
         );
         assert_eq!(check_pdfx(write("unclaimed", None)), Ok(()));

@@ -72,6 +72,73 @@ impl Tier {
     }
 }
 
+/// The part of a file that a rule is about, so that a verdict answers one question of a file by
+/// itself: whether its cross-reference leads to its objects, whether its streams are as long as
+/// they say. Every rule is about one of them ([`DefectKind::category`]).
+///
+/// They are in the order in which one explains the next: where the objects are cannot be told of
+/// a file of a broken table, and what the document says is read last. `tpdf check --strict` exits
+/// by the first of them that has a defect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DefectCategory {
+    /// Where the objects are: `startxref`, the cross-reference tables and streams and the chain
+    /// of them, and each entry against the object it leads to (7.5.4, 7.5.6, 7.5.8).
+    CrossReference,
+    /// How long a stream is: its `/Length`, and the `endstream` it leads to (7.3.8).
+    StreamLengths,
+    /// What the file says of how it is encrypted (7.6).
+    Encryption,
+    /// Linearization: the parameter dictionary and the hint tables (Annex F).
+    Linearization,
+    /// The object streams: their headers, and the objects in them (7.5.7).
+    ObjectStreams,
+    /// The page tree: its nodes, how many pages each has, and the box that a page has to have
+    /// (7.7.3).
+    PageTree,
+    /// The header, the end of the file, and the trailer (7.5.2, 7.5.5).
+    FileFrame,
+    /// How an object is written, and that what it refers to is there (7.3).
+    Objects,
+    /// What the filters of a stream make of its data (7.4).
+    StreamData,
+    /// What the document says: its catalog, its outline, its annotations and actions, its
+    /// attachments, and what its pages draw with.
+    Document,
+}
+
+impl DefectCategory {
+    /// Every category, in their order.
+    pub const ALL: [DefectCategory; 10] = [
+        DefectCategory::CrossReference,
+        DefectCategory::StreamLengths,
+        DefectCategory::Encryption,
+        DefectCategory::Linearization,
+        DefectCategory::ObjectStreams,
+        DefectCategory::PageTree,
+        DefectCategory::FileFrame,
+        DefectCategory::Objects,
+        DefectCategory::StreamData,
+        DefectCategory::Document,
+    ];
+
+    /// A short stable identifier for a report.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DefectCategory::CrossReference => "cross-reference",
+            DefectCategory::StreamLengths => "stream-lengths",
+            DefectCategory::Encryption => "encryption",
+            DefectCategory::Linearization => "linearization",
+            DefectCategory::ObjectStreams => "object-streams",
+            DefectCategory::PageTree => "page-tree",
+            DefectCategory::FileFrame => "file-frame",
+            DefectCategory::Objects => "objects",
+            DefectCategory::StreamData => "stream-data",
+            DefectCategory::Document => "document",
+        }
+    }
+}
+
 /// One finding, addressed to the object or the byte that caused it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Defect {
@@ -484,6 +551,97 @@ impl DefectKind {
         }
     }
 
+    /// The part of the file that this rule is about. Each has one, and the match has no arm for
+    /// the rest, so that a rule that comes is given its own.
+    #[must_use]
+    pub fn category(self) -> DefectCategory {
+        match self {
+            // What the reader repaired is a defect of the part that it repaired.
+            DefectKind::Repaired(kind)
+            | DefectKind::RepairedWhileReading(kind)
+            | DefectKind::ObjectRepaired(kind) => repair_category(kind),
+
+            // An offset was not its object's, or the tables led nowhere.
+            DefectKind::OpenedLenient(_)
+            | DefectKind::StartxrefMissing
+            | DefectKind::StartxrefNotASection
+            | DefectKind::SectionUnreadable
+            | DefectKind::PrevCycle
+            | DefectKind::SubsectionMalformed
+            | DefectKind::EntryNotTwentyBytes
+            | DefectKind::TableTrailerMissing
+            | DefectKind::XrefStreamWidthsBad
+            | DefectKind::XrefStreamIndexBad
+            | DefectKind::XrefStreamRowsWrong { .. }
+            | DefectKind::XrefStreamTypeUnknown { .. }
+            // `/Size` is of the table, though the trailer has it (Table 15).
+            | DefectKind::SizeTooSmall { .. }
+            | DefectKind::EntryPastSize { .. }
+            | DefectKind::FreeHeadMissing
+            | DefectKind::FreeHeadGeneration { .. }
+            | DefectKind::FreeNextNotFree { .. }
+            | DefectKind::ObjectHeaderAbsent
+            | DefectKind::ObjectHeaderMismatch { .. } => DefectCategory::CrossReference,
+
+            DefectKind::StreamLengthUnresolved | DefectKind::StreamLengthNotExact { .. } => {
+                DefectCategory::StreamLengths
+            }
+
+            DefectKind::EncryptWithoutId => DefectCategory::Encryption,
+
+            DefectKind::LinearizedParameterWrong { .. }
+            | DefectKind::HintStreamUnreadable
+            | DefectKind::HintValueWrong { .. } => DefectCategory::Linearization,
+
+            DefectKind::ObjStmNotAStream { .. }
+            | DefectKind::ObjStmHeaderMissing { .. }
+            | DefectKind::ObjStmIndexOutOfRange { .. }
+            | DefectKind::ObjStmNumberMismatch { .. }
+            | DefectKind::ObjStmOffsetOutOfRange { .. } => DefectCategory::ObjectStreams,
+
+            DefectKind::PageNodeUntyped
+            | DefectKind::PageParentWrong { .. }
+            | DefectKind::PageCountWrong { .. }
+            | DefectKind::KidsMalformed
+            | DefectKind::PageTreeCycle
+            | DefectKind::MediaBoxAbsent
+            | DefectKind::MediaBoxDegenerate => DefectCategory::PageTree,
+
+            DefectKind::HeaderMissing
+            | DefectKind::HeaderVersionUnreadable
+            | DefectKind::BinaryCommentMissing
+            | DefectKind::EofMissing
+            | DefectKind::BytesAfterEof { .. }
+            | DefectKind::TrailerRootMissing
+            | DefectKind::TrailerSizeMissing
+            | DefectKind::IdMalformed => DefectCategory::FileFrame,
+
+            DefectKind::ReferenceGenerationWrong { .. } => DefectCategory::Objects,
+
+            DefectKind::StreamDoesNotDecode => DefectCategory::StreamData,
+
+            DefectKind::RootNotACatalog
+            | DefectKind::OutlineParentWrong
+            | DefectKind::OutlinePrevWrong
+            | DefectKind::OutlineNextWrong
+            | DefectKind::OutlineEndsWrong
+            | DefectKind::OutlineCountWrong { .. }
+            | DefectKind::OutlineTitleMissing
+            | DefectKind::AnnotSubtypeMissing
+            | DefectKind::AnnotRectMalformed
+            | DefectKind::AnnotRectUnordered
+            | DefectKind::LinkWithoutTarget
+            | DefectKind::ResourceUnresolved
+            | DefectKind::ExtGStateMalformed { .. }
+            | DefectKind::GroupMalformed { .. }
+            | DefectKind::ShadingMalformed { .. }
+            | DefectKind::FunctionMalformed { .. }
+            | DefectKind::PatternMalformed { .. }
+            | DefectKind::FontMalformed { .. }
+            | DefectKind::XObjectMalformed { .. } => DefectCategory::Document,
+        }
+    }
+
     /// A short stable identifier, for a report's per-kind counts.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -770,6 +928,16 @@ pub fn tier_counts(defects: &[Defect]) -> BTreeMap<Tier, usize> {
     out
 }
 
+/// How many defects of each category a verdict holds, those with none among them.
+#[must_use]
+pub fn category_counts(defects: &[Defect]) -> BTreeMap<DefectCategory, usize> {
+    let mut out = BTreeMap::from(DefectCategory::ALL.map(|category| (category, 0)));
+    for defect in defects {
+        *out.entry(defect.kind.category()).or_default() += 1;
+    }
+    out
+}
+
 /// How many defects of each kind a verdict holds, by label.
 #[must_use]
 pub fn kind_counts(defects: &[Defect]) -> BTreeMap<&'static str, usize> {
@@ -864,6 +1032,121 @@ fn repair_tier(kind: WarningKind) -> Tier {
         | WarningKind::EmbeddedFileChecksum
         | WarningKind::EmbeddedFileSize => Tier::Semantics,
         _ => Tier::Structure,
+    }
+}
+
+/// The part of the file that a repair was of, each by itself: none is left to an arm for the
+/// rest.
+fn repair_category(kind: WarningKind) -> DefectCategory {
+    match kind {
+        WarningKind::StartxrefMissing
+        | WarningKind::StartxrefUnusable
+        | WarningKind::XrefUnreadable
+        | WarningKind::XrefSubsectionMalformed
+        | WarningKind::XrefEntryMalformed
+        | WarningKind::XrefTrailerMissing
+        | WarningKind::XrefStreamWidthsBad
+        | WarningKind::XrefStreamIndexBad
+        | WarningKind::XrefStreamTruncated
+        | WarningKind::XrefStreamUnknownType
+        | WarningKind::XrefPrevCycle
+        | WarningKind::XrefPrevBad
+        | WarningKind::XrefChainCapHit
+        | WarningKind::HybridXrefStmUnreadable
+        | WarningKind::ObjectHeaderMismatch
+        | WarningKind::ObjectRepaired
+        | WarningKind::ObjectMissing
+        | WarningKind::DocumentRescanned => DefectCategory::CrossReference,
+
+        WarningKind::StreamKeywordBadEol
+        | WarningKind::StreamLengthMissing
+        | WarningKind::StreamLengthRecovered { .. }
+        | WarningKind::StreamEndstreamMissing
+        | WarningKind::StreamLengthNotAnInteger => DefectCategory::StreamLengths,
+
+        WarningKind::SecurityHandler(_) => DefectCategory::Encryption,
+
+        WarningKind::LinearizedLengthMismatch
+        | WarningKind::LinearizedParametersUnusable
+        | WarningKind::LinearizedHintsUnusable
+        | WarningKind::LinearizedPageHintRejected => DefectCategory::Linearization,
+
+        WarningKind::ObjStmNotAStream
+        | WarningKind::ObjStmHeaderBad
+        | WarningKind::ObjStmPairsTruncated
+        | WarningKind::ObjStmEntryOutOfRange
+        | WarningKind::ObjStmIndexMismatch
+        | WarningKind::ObjStmEntryIsStream => DefectCategory::ObjectStreams,
+
+        WarningKind::PageTreeCycle
+        | WarningKind::PageTreeTruncated
+        | WarningKind::MediaBoxMissing
+        | WarningKind::PageCountMismatch => DefectCategory::PageTree,
+
+        WarningKind::HeaderNotAtStart
+        | WarningKind::HeaderMissing
+        | WarningKind::TrailerSynthesized
+        | WarningKind::RootSynthesized
+        | WarningKind::RootMissing
+        // No defect of any file, but of how one came ([`is_a_defect`]).
+        | WarningKind::WholeFileFetched => DefectCategory::FileFrame,
+
+        WarningKind::UnterminatedString
+        | WarningKind::UnterminatedHexString
+        | WarningKind::NonHexInHexString
+        | WarningKind::BadNameEscape
+        | WarningKind::NameTruncated
+        | WarningKind::IntOverflowClamped
+        | WarningKind::RealOverflowClamped
+        | WarningKind::DoubledSign
+        | WarningKind::ExponentNumber
+        | WarningKind::MalformedNumberPrefix
+        | WarningKind::StreamWithoutDict
+        | WarningKind::DepthCapHit
+        | WarningKind::ArrayCapHit
+        | WarningKind::DictCapHit
+        | WarningKind::UnterminatedArray
+        | WarningKind::UnterminatedDict
+        | WarningKind::MismatchedClose
+        | WarningKind::DictKeyNotName
+        | WarningKind::MissingDictValue
+        | WarningKind::DuplicateDictKey
+        | WarningKind::UnexpectedKeyword
+        | WarningKind::UnexpectedToken
+        | WarningKind::MissingEndobj
+        | WarningKind::WarningCapReached
+        | WarningKind::ObjectCycle
+        | WarningKind::LoadDepthCapHit
+        | WarningKind::ResolveDepthCapHit => DefectCategory::Objects,
+
+        WarningKind::FilterUnknown
+        | WarningKind::FilterParamsBad
+        | WarningKind::ImageCodecNotDecoded
+        | WarningKind::Filter(_) => DefectCategory::StreamData,
+
+        WarningKind::ContentTruncated
+        | WarningKind::TreeCycle
+        | WarningKind::TreeTruncated
+        | WarningKind::TreeOddEntries
+        | WarningKind::OutlineCycle
+        | WarningKind::OutlineTruncated
+        | WarningKind::PageLabelsTruncated
+        | WarningKind::ArticleBroken
+        | WarningKind::BeadUnplaced
+        | WarningKind::PortfolioBroken
+        | WarningKind::FieldTreeTruncated
+        | WarningKind::ActionCycle
+        | WarningKind::ActionsTruncated
+        | WarningKind::CMap(_)
+        | WarningKind::PredefinedCMapUnknown(_)
+        | WarningKind::PredefinedCMapApproximate(_)
+        | WarningKind::MultipleMasterInstance(_)
+        | WarningKind::Type42Program(_)
+        | WarningKind::CalculatorTokenRefused(..)
+        | WarningKind::FieldCharacterUnrepresentable { .. }
+        | WarningKind::RichText(_)
+        | WarningKind::EmbeddedFileChecksum
+        | WarningKind::EmbeddedFileSize => DefectCategory::Document,
     }
 }
 
@@ -3842,6 +4125,51 @@ mod tests {
                  validator that exists to catch them"
             );
         }
+    }
+
+    /// Every rule and every repair is of one part of the file, which the two matches that say so
+    /// name by itself: neither has an arm for the rest, so that one that comes is not built until
+    /// it is given its part; and each part has a rule of its own and a repair.
+    #[test]
+    fn every_rule_and_every_repair_is_of_one_part() {
+        let source = include_str!("validate.rs");
+        for (begins, ends) in [
+            ("    pub fn category(self) -> DefectCategory {", "\n    }\n"),
+            (
+                "\nfn repair_category(kind: WarningKind) -> DefectCategory {",
+                "\n}\n",
+            ),
+        ] {
+            let (_, body) = source.split_once(begins).expect("it is there");
+            let (body, _) = body.split_once(ends).expect("it ends");
+            assert!(!body.contains("_ =>"), "{begins} has an arm for the rest");
+            for part in DefectCategory::ALL {
+                let named = format!("DefectCategory::{part:?}");
+                assert_eq!(body.matches(&named).count(), 1, "{begins} names {named}");
+            }
+        }
+        let mut ordered = DefectCategory::ALL;
+        ordered.sort();
+        assert_eq!(ordered, DefectCategory::ALL);
+        let names: BTreeSet<&str> = ordered.iter().map(|part| part.as_str()).collect();
+        assert_eq!(names.len(), DefectCategory::ALL.len());
+        // What nothing was found in is counted too.
+        let defect = |kind| Defect {
+            object: None,
+            offset: None,
+            kind,
+        };
+        let repaired = DefectKind::RepairedWhileReading(WarningKind::FilterUnknown);
+        let defects = [
+            defect(DefectKind::EofMissing),
+            defect(repaired),
+            defect(DefectKind::StreamDoesNotDecode),
+        ];
+        let counts = category_counts(&defects);
+        assert_eq!(counts.len(), DefectCategory::ALL.len());
+        assert_eq!(counts[&DefectCategory::StreamData], 2);
+        assert_eq!(counts[&DefectCategory::FileFrame], 1);
+        assert_eq!(counts[&DefectCategory::CrossReference], 0);
     }
 
     /// A container's numbers are read once, however many objects it holds,

@@ -57,7 +57,6 @@ is checked for breaks and documented by examples that run.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| SU-04.1 | build | The structural check's categories over the strict validator's findings, cross-reference, stream lengths, encryption, linearization and hint tables, object streams and page tree, each with a documented exit code in `tpdf check`. | `crates/tinker-pdf-cos/src/validate.rs`, `tools/tpdf/src/main.rs`, `tools/tpdf/tests/check.rs` (new) | `check.rs` (new): each category's failure is reached by a fixture and exits with its documented code; a clean file exits zero. | — |
 | SU-04.2 | build | Hint tables displayed: the page-offset and shared-object hint tables decoded and printed by `tpdf check --hints`. | `crates/tinker-pdf-cos/src/linearize.rs`, `tools/tpdf/src/main.rs`, `tools/tpdf/tests/check.rs` (new) | The printed tables of a linearized fixture equal the values the test decodes by hand; a damaged table falls in the linearization category. | SU-04.1 |
 
 ## SU-05 — Inspection breadth

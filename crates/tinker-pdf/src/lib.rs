@@ -393,9 +393,12 @@ pub use tinker_pdf_content::{MAX_LAYOUT_COLUMNS, MAX_LAYOUT_ROWS};
 pub use tinker_pdf_cos::CharacterCollection;
 /// The strict validator's verdict (ruling 13), behind [`Document::validate`].
 ///
-/// `kind_counts` and `tier_counts` are how a report says *which* rules a file
-/// broke without carrying every instance of them.
-pub use tinker_pdf_cos::{kind_counts, tier_counts, Defect, DefectKind, Tier};
+/// `kind_counts`, `category_counts` and `tier_counts` are how a report says *which*
+/// rules a file broke, and in which part of it, without carrying every instance of
+/// them.
+pub use tinker_pdf_cos::{
+    category_counts, kind_counts, tier_counts, Defect, DefectCategory, DefectKind, Tier,
+};
 pub use tinker_pdf_cos::{
     Action, Attachment, AuthError, AuthLevel, CalculatorToken, Date, DestKind, Destination,
     DocumentScript, Field, FieldKind, FieldScripts, FieldValue, LadderLevel, Link, Metadata,
