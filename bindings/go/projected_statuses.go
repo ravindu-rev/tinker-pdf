@@ -213,4 +213,48 @@ const (
 	// `MAX_SPOT_PLATES`: refused by name rather than clamped, because which
 	// spots to keep is the caller's plan and not this crate's to choose.
 	StatusTooManySpots Status = C.TPDF_STATUS_TOO_MANY_SPOTS
+	// StatusFontMetricsErrorNotAFont: `FontMetricsError::NotAFont`: No reader of this engine takes the bytes as a font program.
+	StatusFontMetricsErrorNotAFont Status = C.TPDF_STATUS_FONT_METRICS_ERROR_NOT_A_FONT
+	// StatusFontMetricsErrorNoSuchFace: `FontMetricsError::NoSuchFace`: A collection has no face of the index asked for.
+	StatusFontMetricsErrorNoSuchFace Status = C.TPDF_STATUS_FONT_METRICS_ERROR_NO_SUCH_FACE
+	// StatusFontMetricsErrorContainer: `FontMetricsError::Container`: A WOFF or WOFF 2.0 container that does not decode within its limit.
+	StatusFontMetricsErrorContainer Status = C.TPDF_STATUS_FONT_METRICS_ERROR_CONTAINER
+	// StatusFontMetricsErrorNotEmbedded: `FontMetricsError::NotEmbedded`: The document embeds no program for the font.
+	StatusFontMetricsErrorNotEmbedded Status = C.TPDF_STATUS_FONT_METRICS_ERROR_NOT_EMBEDDED
+	// StatusFontMetricsErrorUndecodable: `FontMetricsError::Undecodable`: The document's program stream does not decode.
+	StatusFontMetricsErrorUndecodable Status = C.TPDF_STATUS_FONT_METRICS_ERROR_UNDECODABLE
+	// StatusToUnicodeErrorNotAFont: `ToUnicodeError::NotAFont`: The object is no font a content stream selects (9.5): it is no
+	// dictionary, or its `/Subtype` is not that of a simple font or of a
+	// Type 0 font. A composite font's descendant is one of these.
+	StatusToUnicodeErrorNotAFont Status = C.TPDF_STATUS_TO_UNICODE_ERROR_NOT_A_FONT
+	// StatusToUnicodeErrorEncodingUnread: `ToUnicodeError::EncodingUnread`: The font is a composite one whose `/Encoding` is no CMap this build
+	// reads (9.7.5), so that which codes a string of it shows is not known,
+	// and neither is what a CMap over them would say.
+	StatusToUnicodeErrorEncodingUnread Status = C.TPDF_STATUS_TO_UNICODE_ERROR_ENCODING_UNREAD
+	// StatusToUnicodeErrorTooLarge: `ToUnicodeError::TooLarge`: What the font would state is more than a `/ToUnicode` is written with:
+	// more than 65 536 codes, or a million UTF-16 units of text; or finding
+	// out what it states already is too dear.
+	StatusToUnicodeErrorTooLarge Status = C.TPDF_STATUS_TO_UNICODE_ERROR_TOO_LARGE
+	// StatusOcrImportErrorNotRecognised: `ocr::ImportError::NotRecognised`: The file is none of hOCR, ALTO and PAGE XML.
+	StatusOcrImportErrorNotRecognised Status = C.TPDF_STATUS_OCR_IMPORT_ERROR_NOT_RECOGNISED
+	// StatusOcrImportErrorMarkup: `ocr::ImportError::Markup`: Markup the reader refuses, with the reader's own refusal: an ALTO or
+	// PAGE XML file that is not well-formed, an hOCR file past the HTML
+	// parser's caps, or a document type declaration with an internal subset
+	// in a file that holds no hOCR page.
+	StatusOcrImportErrorMarkup Status = C.TPDF_STATUS_OCR_IMPORT_ERROR_MARKUP
+	// StatusOcrImportErrorPageWithoutExtent: `ocr::ImportError::PageWithoutExtent`: A page with no extent — an `ocr_page` with no `bbox`, an ALTO `Page`
+	// with no `WIDTH` or `HEIGHT`, a PAGE XML `Page` with no `imageWidth` or
+	// `imageHeight`, or one whose extent has no area — named by its position
+	// in the file: no layer can place a page it cannot measure.
+	StatusOcrImportErrorPageWithoutExtent Status = C.TPDF_STATUS_OCR_IMPORT_ERROR_PAGE_WITHOUT_EXTENT
+	// StatusOcrImportErrorUnknownUnit: `ocr::ImportError::UnknownUnit`: An ALTO `MeasurementUnit` other than `pixel`, `mm10` and `inch1200`.
+	StatusOcrImportErrorUnknownUnit Status = C.TPDF_STATUS_OCR_IMPORT_ERROR_UNKNOWN_UNIT
+	// StatusLayerErrorNoSuchPage: `ocr::LayerError::NoSuchPage`: The document the editor edits has no such page.
+	StatusLayerErrorNoSuchPage Status = C.TPDF_STATUS_LAYER_ERROR_NO_SUCH_PAGE
+	// StatusLayerErrorNoArea: `ocr::LayerError::NoArea`: The imported page's extent, the rectangle named, or the page's crop
+	// box has no area, or is not finite: nothing can be mapped onto it.
+	StatusLayerErrorNoArea Status = C.TPDF_STATUS_LAYER_ERROR_NO_AREA
+	// StatusLayerErrorTooManyCharacters: `ocr::LayerError::TooManyCharacters`: The page's words hold more distinct characters than
+	// `MAX_LAYER_CHARACTERS`.
+	StatusLayerErrorTooManyCharacters Status = C.TPDF_STATUS_LAYER_ERROR_TOO_MANY_CHARACTERS
 )

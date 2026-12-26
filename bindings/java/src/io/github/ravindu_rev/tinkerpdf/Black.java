@@ -41,6 +41,15 @@ public record Black(boolean text, boolean paths) implements Value {
         return new Black(text, paths);
     }
 
+    /** Nothing forced. */
+    public static Black none() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRendering.tpdf_black_none, out);
+            return call.take(out, Black::read);
+        }
+    }
+
     /**
      * Whether <code>class</code> is forced black. Only text and paths can be: a clip
      * paints nothing, an image paints its own samples and a shading its own

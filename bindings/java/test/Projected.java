@@ -24,6 +24,8 @@ final class Projected {
         each.accept("separations", Projected::separations);
         each.accept("page-walks", Projected::pageWalks);
         each.accept("counted", Projected::counted);
+        each.accept("text-structure", Projected::textStructure);
+        each.accept("ocr-layer", Projected::ocrLayer);
     }
 
     private static void firstValues(Shown shown) {
@@ -55,6 +57,7 @@ final class Projected {
         }
         shown.line(Shown.real(quad_.ll().v1()));
         shown.line(Shown.bool(quad_.isFinite()));
+        shown.line(Rect.usLetter().show());
     }
 
     private static void warningKinds(Shown shown) {
@@ -98,6 +101,7 @@ final class Projected {
         for (Sanitise one_ : java.util.List.of(new Sanitise(true, false, true, false), new Sanitise(true, false, true, false))) {
             shown.line(one_.show());
         }
+        shown.line(Sanitise.all().show());
         for (SanitiseReport one_ : java.util.List.of(new SanitiseReport(java.util.List.of(new RemovedEntry(new EntryHolder.Trailer(), java.util.List.of(new PathStep.Key(new byte[] {6, 0, -1}), new PathStep.Key(new byte[] {8, 0, -1})), new Removal.JavaScript()), new RemovedEntry(new EntryHolder.Trailer(), java.util.List.of(new PathStep.Key(new byte[] {14, 0, -1}), new PathStep.Key(new byte[] {16, 0, -1})), new Removal.JavaScript())), java.util.List.of(new DeletedObject(new ObjRef(21L, 22), new Removal.JavaScript()), new DeletedObject(new ObjRef(26L, 27), new Removal.JavaScript()))), new SanitiseReport(java.util.List.of(new RemovedEntry(new EntryHolder.Trailer(), java.util.List.of(new PathStep.Key(new byte[] {34, 0, -1}), new PathStep.Key(new byte[] {36, 0, -1})), new Removal.JavaScript()), new RemovedEntry(new EntryHolder.Trailer(), java.util.List.of(new PathStep.Key(new byte[] {42, 0, -1}), new PathStep.Key(new byte[] {44, 0, -1})), new Removal.JavaScript())), java.util.List.of(new DeletedObject(new ObjRef(49L, 50), new Removal.JavaScript()), new DeletedObject(new ObjRef(54L, 55), new Removal.JavaScript()))))) {
             shown.line(one_.show());
             shown.line(Shown.bool(one_.isEmpty()));
@@ -205,6 +209,7 @@ final class Projected {
             shown.line(Shown.arm(35, one_));
             shown.line(Shown.bytes(PageBoundaryCalls.key(one_)));
         }
+        shown.line(Shown.list(PageBoundaryCalls.all(), v0 -> Shown.arm(35, v0)));
         shown.line(Shown.option(PageBoundaryCalls.fromKey(new byte[] {1, 0, -1}), v0 -> Shown.arm(35, v0)));
         Metadata dated_ = Metadata.defaults().withCreationDate("D:20240229134500+05'30'").withModificationDate("D:2024").withTrapped(Trapped.TRUE);
         shown.line(Shown.option(dated_.created(), v0 -> v0.show()));
@@ -888,6 +893,7 @@ final class Projected {
             shown.line(Shown.bool(one_.swapsSides()));
             shown.line(Shown.signed(one_.tag()));
         }
+        shown.line(Shown.list(ImageOrientation.all(), v0 -> Shown.arm(136, v0)));
         shown.line(Shown.option(ImageOrientation.fromTag(1L), v0 -> Shown.arm(136, v0)));
         for (ImageResolution one_ : java.util.List.of(new ImageResolution(new Tuple2<>(2L, 3L), new Tuple2<>(5L, 6L), LengthUnit.INCH), new ImageResolution(new Tuple2<>(9L, 10L), new Tuple2<>(12L, 13L), LengthUnit.CENTIMETRE))) {
             shown.line(one_.show());
@@ -942,11 +948,15 @@ final class Projected {
             shown.line(Shown.bool(one_.forces(ContentClass.PATHS)));
             shown.line(Shown.bool(one_.isNone()));
         }
+        shown.line(Black.none().show());
         for (Color one_ : java.util.List.of(new Color(1, 2, 3, 4), new Color(5, 6, 7, 8))) {
             shown.line(one_.show());
             shown.line(Shown.signed(one_.luma()));
             shown.line(Shown.signed(one_.luminosity()));
         }
+        shown.line(Color.black().show());
+        shown.line(Color.transparent().show());
+        shown.line(Color.white().show());
         shown.line(Color.rgb(9, 10, 11).show());
         for (ContentClass one_ : java.util.List.of(ContentClass.TEXT, ContentClass.PATHS, ContentClass.CLIPS, ContentClass.IMAGES, ContentClass.SHADINGS)) {
             shown.line(Shown.arm(114, one_));
@@ -956,6 +966,9 @@ final class Projected {
             shown.line(Shown.bool(one_.drops(ContentClass.PATHS)));
             shown.line(Shown.bool(one_.isNone()));
         }
+        shown.line(Cull.none().show());
+        shown.line(Cull.noText().show());
+        shown.line(Cull.textOnly().show());
         for (Parallelism one_ : java.util.List.of(new Parallelism.Serial(), new Parallelism.Threads(1L))) {
             shown.line(one_.show());
             shown.line(Shown.unsigned(one_.workers(2L)));
@@ -978,6 +991,8 @@ final class Projected {
         }
         shown.line(PixelRegion.new_(11L, 12L, 13L, 14L).show());
         Spots.default_();
+        shown.line(Shown.object(183));
+        Spots.none();
         shown.line(Shown.object(183));
         shown.line(Shown.unsigned(Facade.MAX_SPOT_PLATES));
     }
@@ -1074,5 +1089,393 @@ final class Projected {
         shown.line(Shown.unsigned(work_.stats().work()));
         shown.tries(() -> { var v = cos_.streamDecodedCounted(new ObjRef(2L, 3), work_); return Shown.bytes(v); }, e -> ((CosError) e).show());
         shown.tries(() -> { var v = cos_.streamImageInputCounted(new ObjRef(5L, 6), work_); return Shown.bytes(v); }, e -> ((CosError) e).show());
+        for (BrotliLevel one_ : java.util.List.of(BrotliLevel.FAST, BrotliLevel.RATIO, BrotliLevel.DENSE)) {
+            shown.line(Shown.arm(104, one_));
+        }
+        shown.line(Shown.list(BrotliLevel.all(), v0 -> Shown.arm(104, v0)));
+        for (StreamRoles one_ : java.util.List.of(new StreamRoles(true, false, true), new StreamRoles(false, true, false))) {
+            shown.line(one_.show());
+        }
+        shown.line(StreamRoles.all().show());
+        shown.line(StreamRoles.fontsValue().show());
+        shown.line(StreamRoles.imagesValue().show());
+    }
+
+    private static void textStructure(Shown shown) {
+        Document book_ = Shown.givenOpen(Shown.file("testdata/formats/book.epub"));
+        Page page_ = book_.page(0L);
+        TextPage text_ = page_.textWith(TextOptions.defaults());
+        shown.line(Shown.text(text_.plainText()));
+        shown.line(Shown.list(text_.lines().get(0).words(), v0 -> v0.show()));
+        shown.line(Shown.text(text_.serialize(TextFormat.HTML, page_.textFrame())));
+        for (TextPosition first_ : Shown.there(text_.hit(new Tuple2<>(80.0, 700.0)))) {
+            shown.line(first_.show());
+        }
+        StructureTree tree_ = book_.structure();
+        shown.line(Shown.unsigned(tree_.elementCount()));
+        shown.line(Shown.text(tree_.textForPage(0L, text_).plainText()));
+        shown.line(Shown.text(page_.structuredText().plainText()));
+        shown.line(Shown.bool(CharFlags.bold().union(CharFlags.filled()).contains(CharFlags.bold())));
+        shown.line(Shown.list(TextSpan.of(text_.lines().get(0), false), v0 -> v0.show()));
+        Builder builder_ = Shown.givenBuild();
+        shown.line(Shown.unsigned(builder_.addContentTextWith(new byte[] {37, 64, 109, 101, 100, 105, 97, 32, 48, 32, 48, 32, 51, 48, 48, 32, 51, 48, 48, 10, 37, 64, 112, 97, 103, 101, 10, 37, 64, 102, 111, 110, 116, 32, 47, 70, 32, 47, 72, 101, 108, 118, 101, 116, 105, 99, 97, 10, 49, 32, 119, 32, 50, 48, 32, 50, 48, 48, 32, 50, 48, 48, 32, 54, 48, 32, 114, 101, 32, 83, 32, 50, 48, 32, 50, 51, 48, 32, 109, 32, 50, 50, 48, 32, 50, 51, 48, 32, 108, 32, 83, 32, 49, 50, 48, 32, 50, 48, 48, 32, 109, 32, 49, 50, 48, 32, 50, 54, 48, 32, 108, 32, 83, 10, 66, 84, 32, 47, 70, 32, 49, 48, 32, 84, 102, 32, 50, 53, 32, 50, 52, 48, 32, 84, 100, 32, 40, 78, 97, 109, 101, 41, 32, 84, 106, 32, 49, 48, 48, 32, 48, 32, 84, 100, 32, 40, 65, 103, 101, 41, 32, 84, 106, 32, 45, 49, 48, 48, 32, 45, 51, 48, 32, 84, 100, 32, 40, 65, 100, 97, 41, 32, 84, 106, 32, 49, 48, 48, 32, 48, 32, 84, 100, 32, 40, 51, 54, 41, 32, 84, 106, 32, 69, 84, 10}, java.util.List.of())));
+        Document ruled_ = Shown.givenOpen(Shown.givenFinish(builder_));
+        Page sheet_ = ruled_.page(0L);
+        shown.line(sheet_.tableRules().show());
+        shown.line(sheet_.tables(TableSource.INFERRED).show());
+        DocumentTables tables_ = ruled_.tables(new Tuple2<>(0L, 1L), TableOptions.defaults());
+        shown.line(Shown.option(tables_.next(), v0 -> v0.show()));
+        shown.line(Shown.option(tables_.next(), v0 -> v0.show()));
+        TextRect part_ = TextRect.new_(0.0, 400.0, 600.0, 842.0);
+        Template template_ = Template.new_().region("title", part_).columns("rows", part_, java.util.List.of(200.0)).anchored("next", "The", part_);
+        shown.line(template_.apply(page_).show());
+        TableWriter rows_ = TableWriter.new_(TableFormat.CSV);
+        PdfTextWriter lines_ = PdfTextWriter.new_(TextFormat.JSON);
+        lines_.page(page_.textFrame(), text_);
+        FontMetrics metrics_ = FontMetrics.fromBytes(Shown.file("crates/tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf"));
+        shown.line(Shown.real(metrics_.textLength("AVA", 12.0)));
+        shown.line(Shown.option(metrics_.glyphName(metrics_.glyphForChar(65)), v0 -> Shown.text(v0)));
+        shown.fails(() -> FontMetrics.fromBytes(new byte[] {112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 32, 102, 111, 110, 116}), e -> ((FontMetricsError) e).show());
+        java.util.List<DocumentFont> fonts_ = book_.fonts();
+        DocumentFont font_ = fonts_.get(0);
+        Editor editor_ = Shown.givenEdit(book_);
+        InferredPages orders_ = book_.inferredPages(new Tuple2<>(0L, 2L), InferenceOptions.defaults());
+        shown.line(Shown.option(book_.inferredOrder(1L, new InferenceOptions(true)), v0 -> v0.show()));
+        shown.line(Shown.list(book_.inferredOrders(new Tuple2<>(5L, 6L), new InferenceOptions(false)), v0 -> v0.show()));
+        {
+            var once = book_.inferredOrdersCounted(new Tuple2<>(10L, 11L), new InferenceOptions(true));
+            shown.line(Shown.parts(Shown.list(once.v0(), v0 -> v0.show()), once.v1().show()));
+        }
+        shown.line(book_.layoutText(new Tuple2<>(15L, 16L), new LayoutOptions(LayoutMode.RAW, new TextOptions(false, new Parallelism.Serial(), Unmapped.DROP, true, CharBoxes.EM_BOX, true, false, true, false, new TextClip.None(), false), null, null, true, LineEnding.CR_LF, PageBreak.NONE, new TextEncoding.Utf16Le(), true)).show());
+        shown.line(book_.layoutTextRanges(java.util.List.of(new Tuple2<>(40L, 41L), new Tuple2<>(43L, 44L)), new LayoutOptions(LayoutMode.RAW, new TextOptions(false, new Parallelism.Serial(), Unmapped.DROP, true, CharBoxes.EM_BOX, true, false, true, false, new TextClip.None(), false), null, null, true, LineEnding.CR_LF, PageBreak.NONE, new TextEncoding.Utf16Le(), true)).show());
+        shown.line(book_.outlineMatches().show());
+        shown.line(book_.textModel(new Tuple2<>(67L, 68L), new ModelOptions(new TextOptions(true, new Parallelism.Serial(), Unmapped.DROP, false, CharBoxes.EM_BOX, false, true, false, true, new TextClip.None(), true), false)).show());
+        book_.textPages(java.util.List.of(84L, 85L), new TextOptions(true, new Parallelism.Threads(89L), Unmapped.CODE, true, CharBoxes.FONT_METRICS, true, false, true, false, new TextClip.CropBox(), false), (p0, p1) -> { shown.line(Shown.signed(p0)); shown.line(Shown.option(p1, v0 -> Shown.object(297))); });
+        shown.line("none");
+        book_.withKnownFaces(java.util.List.of(metrics_, metrics_));
+        shown.line(Shown.object(17));
+        shown.line(book_.wordBoxes(new WordBoxOptions(102.75)).show());
+        shown.tries(() -> { var v = editor_.addToUnicode(new ObjRef(2L, 3), java.util.List.of(new Tuple2<>(6L, "t7\u00e9"), new Tuple2<>(9L, "t10\u00e9"))); return v.show(); }, e -> Shown.arm(306, ((ToUnicodeError) e)));
+        shown.line(Shown.option(font_.reference(), v0 -> v0.show()));
+        shown.line(Shown.arm(211, font_.kind()));
+        shown.line(Shown.text(font_.baseFont()));
+        shown.line(Shown.text(font_.nameValue()));
+        shown.line(Shown.option(font_.subsetTag(), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(font_.program(), v0 -> v0.show()));
+        shown.line(Shown.list(font_.resourceNames(), v0 -> Shown.text(v0)));
+        shown.line(Shown.bool(font_.isEmbedded()));
+        shown.tries(() -> { var v = font_.metrics(); return Shown.object(212); }, e -> ((FontMetricsError) e).show());
+        shown.line(Shown.option(font_.programBytes(), v0 -> Shown.bytes(v0)));
+        lines_.pageWithImages(new PageFrame(2L, new Tuple4<>(3.75, 4.75, 5.75, 6.75), 8), text_, java.util.List.of(new ImageBlock(new Tuple4<>(11.75, 12.75, 13.75, 14.75), java.util.List.of(16.75, 17.75, 18.75, 19.75, 20.75, 21.75), 23L, 24L), new ImageBlock(new Tuple4<>(26.75, 27.75, 28.75, 29.75), java.util.List.of(31.75, 32.75, 33.75, 34.75, 35.75, 36.75), 38L, 39L)));
+        shown.line("none");
+        shown.line(Shown.text(lines_.take()));
+        shown.line(Shown.option(metrics_.advance(1), v0 -> Shown.real(v0)));
+        shown.line(Shown.option(metrics_.advanceAt(2, 2.75), v0 -> Shown.real(v0)));
+        shown.line(Shown.list(metrics_.codePoints(), v0 -> Shown.signed(v0)));
+        shown.line(metrics_.flags().show());
+        shown.line(Shown.option(metrics_.fontBox(), v0 -> v0.show()));
+        shown.line(Shown.option(metrics_.fontBoxAt(3.75), v0 -> v0.show()));
+        shown.line(Shown.arm(210, metrics_.format()));
+        shown.line(Shown.option(metrics_.glyphBox(5), v0 -> v0.show()));
+        shown.line(Shown.option(metrics_.glyphBoxAt(6, 6.75), v0 -> v0.show()));
+        shown.line(Shown.signed(metrics_.glyphCount()));
+        shown.line(Shown.option(metrics_.glyphForName("t8\u00e9"), v0 -> Shown.signed(v0)));
+        shown.line(Shown.bool(metrics_.hasGlyph(106)));
+        shown.line(Shown.real(metrics_.unitsPerEm()));
+        shown.line(Shown.option(orders_.next(), v0 -> Shown.parts(Shown.signed(v0.v0()), v0.v1().show())));
+        shown.line(Shown.list(page_.imageBlocks(), v0 -> v0.show()));
+        shown.line(page_.inferredOrder(new InferenceOptions(false)).show());
+        shown.line(page_.inferredTables(new TableOptions(false)).show());
+        shown.line(page_.layoutText(new LayoutOptions(LayoutMode.RAW, new TextOptions(false, new Parallelism.Serial(), Unmapped.DROP, true, CharBoxes.EM_BOX, true, false, true, false, new TextClip.None(), false), null, null, true, LineEnding.CR_LF, PageBreak.NONE, new TextEncoding.Utf16Le(), true)).show());
+        shown.line(Shown.list(page_.math(new MathOptions(true)), v0 -> v0.show()));
+        shown.line(page_.regions(new InferenceOptions(true)).show());
+        shown.line(Shown.list(page_.statedTables(), v0 -> v0.show()));
+        {
+            var once = page_.textCounted(new TextOptions(true, new Parallelism.Threads(33L), Unmapped.CODE, true, CharBoxes.FONT_METRICS, true, false, true, false, new TextClip.CropBox(), false));
+            shown.line(Shown.parts(Shown.object(297), once.v1().show()));
+        }
+        shown.line(Shown.option(page_.textIn(ReadingOrder.STATED), v0 -> v0.show()));
+        shown.line(page_.textModel(new ModelOptions(new TextOptions(false, new Parallelism.Serial(), Unmapped.DROP, true, CharBoxes.EM_BOX, true, false, true, false, new TextClip.None(), false), true)).show());
+        {
+            var once = page_.userToView(57.75, 58.75, 59.75);
+            shown.line(Shown.parts(Shown.real(once.v0()), Shown.real(once.v1())));
+        }
+        {
+            var once = page_.viewToUser(60.75, 61.75, 62.75);
+            shown.line(Shown.parts(Shown.real(once.v0()), Shown.real(once.v1())));
+        }
+        shown.line(page_.wordBoxes(new WordBoxOptions(64.75)).show());
+        {
+            var once = part_.bounds();
+            shown.line(Shown.parts(Shown.real(once.v0()), Shown.real(once.v1()), Shown.real(once.v2()), Shown.real(once.v3())));
+        }
+        rows_.page(new TablePage(2L, java.util.List.of(new DocumentTable(new TableGrid.Stated(new StatedTable(null, 8L, 9L, java.util.List.of(), null, null, java.util.List.of())), 14L, java.util.List.of()), new DocumentTable(new TableGrid.Stated(new StatedTable(null, 20L, 21L, java.util.List.of(), null, null, java.util.List.of())), 26L, java.util.List.of())), java.util.List.of(new TableWarning.SpanInconsistent(30L, 31L), new TableWarning.SpanInconsistent(33L, 34L))));
+        shown.line("none");
+        shown.line(Shown.text(rows_.take()));
+        shown.line(Shown.list(text_.mcidProps(), v0 -> Shown.parts(Shown.parts(Shown.unsigned(v0.v0().v0()), Shown.signed(v0.v0().v1())), v0.v1().show())));
+        shown.line(Shown.list(text_.stated(), v0 -> Shown.text(v0)));
+        shown.line(Shown.list(text_.nested(), v0 -> Shown.parts(Shown.signed(v0.v0()), Shown.list(v0.v1(), v1 -> Shown.signed(v1)))));
+        shown.line(Shown.list(text_.warnings(), v0 -> v0.show()));
+        shown.line(Shown.list(text_.blocks(), v0 -> v0.show()));
+        shown.line(Shown.list(text_.intoBlocks(), v0 -> v0.show()));
+        shown.line(text_.plainTextWith(new PlainTextOptions(false)).show());
+        shown.line(Shown.text(text_.rectangleText(new Tuple4<>(3.75, 4.75, 5.75, 6.75))));
+        shown.line(Shown.option(text_.select(new Tuple2<>(8.75, 9.75), new Tuple2<>(11.75, 12.75), Snap.WORD), v0 -> v0.show()));
+        shown.line(Shown.option(text_.selectBetween(new TextPosition(16L, 17L, 18L), new TextPosition(20L, 21L, 22L), Snap.WORD), v0 -> v0.show()));
+        shown.line(Shown.text(text_.selectionText(new Selection(new TextPosition(26L, 27L, 28L), new TextPosition(30L, 31L, 32L), java.util.List.of(new SelectionQuad(35L, 36L, new Quad(new Tuple2<>(38.75, 39.75), new Tuple2<>(41.75, 42.75), new Tuple2<>(44.75, 45.75), new Tuple2<>(47.75, 48.75))), new SelectionQuad(51L, 52L, new Quad(new Tuple2<>(54.75, 55.75), new Tuple2<>(57.75, 58.75), new Tuple2<>(60.75, 61.75), new Tuple2<>(63.75, 64.75))))))));
+        shown.line(Shown.list(tree_.kids(), v0 -> v0.show()));
+        shown.line(Shown.bool(tree_.marked()));
+        shown.line(Shown.bool(tree_.suspects()));
+        shown.line(Shown.bool(tree_.userProperties()));
+        shown.line(Shown.list(tree_.namespaces(), v0 -> Shown.text(v0)));
+        shown.line(Shown.list(tree_.warnings(), v0 -> v0.show()));
+        shown.line(Shown.unsigned(tree_.contentCount()));
+        shown.line(Shown.option(tree_.elementById(new byte[] {1, 0, -1}), v0 -> v0.show()));
+        shown.line(Shown.list(tree_.elements(), v0 -> v0.show()));
+        shown.line(Shown.unsigned(tree_.objectCount()));
+        shown.line(tree_.textForPageWith(2L, text_, new TextOptions(false, new Parallelism.Threads(6L), Unmapped.CODE, false, CharBoxes.FONT_METRICS, false, true, false, true, new TextClip.CropBox(), true)).show());
+        for (CharFlags one_ : java.util.List.of(CharFlags.fromBits(1), CharFlags.fromBits(2))) {
+            shown.line(one_.show());
+            shown.line(Shown.signed(one_.bits()));
+            shown.line(one_.insert(CharFlags.fromBits(5)).show());
+        }
+        shown.line(CharFlags.clipped().show());
+        shown.line(CharFlags.clipUnknown().show());
+        shown.line(CharFlags.strikeOut().show());
+        shown.line(CharFlags.stroked().show());
+        shown.line(CharFlags.syntheticBold().show());
+        shown.line(CharFlags.underline().show());
+        shown.line(CharFlags.fromBits(3).show());
+        for (CorrectionOutcome one_ : java.util.List.of(new CorrectionOutcome.Stated(java.util.List.of(2L, 3L), java.util.List.of(5L, 6L)), new CorrectionOutcome.OfCollection(), new CorrectionOutcome.NotRead(), new CorrectionOutcome.TooLarge())) {
+            shown.line(one_.show());
+        }
+        for (DocumentTable one_ : java.util.List.of(new DocumentTable(new TableGrid.Stated(new StatedTable(null, 4L, 5L, java.util.List.of(), null, null, java.util.List.of())), 10L, java.util.List.of(new TablePart(13L, new Tuple2<>(15L, 16L), null, java.util.List.of(new InferredCell(20L, 21L, 22L, 23L, "t24\u00e9", java.util.List.of(), java.util.List.of(), java.util.List.of(), new Quad(new Tuple2<>(29.75, 30.75), new Tuple2<>(32.75, 33.75), new Tuple2<>(35.75, 36.75), new Tuple2<>(38.75, 39.75))), new InferredCell(42L, 43L, 44L, 45L, "t46\u00e9", java.util.List.of(), java.util.List.of(), java.util.List.of(), new Quad(new Tuple2<>(51.75, 52.75), new Tuple2<>(54.75, 55.75), new Tuple2<>(57.75, 58.75), new Tuple2<>(60.75, 61.75))))), new TablePart(64L, new Tuple2<>(66L, 67L), new Quad(new Tuple2<>(70.75, 71.75), new Tuple2<>(73.75, 74.75), new Tuple2<>(76.75, 77.75), new Tuple2<>(79.75, 80.75)), java.util.List.of(new InferredCell(84L, 85L, 86L, 87L, "t88\u00e9", java.util.List.of(), java.util.List.of(), java.util.List.of(), new Quad(new Tuple2<>(93.75, 94.75), new Tuple2<>(96.75, 97.75), new Tuple2<>(99.75, 100.75), new Tuple2<>(102.75, 103.75))), new InferredCell(106L, 107L, 108L, 109L, "t110\u00e9", java.util.List.of(), java.util.List.of(), java.util.List.of(), new Quad(new Tuple2<>(115.75, 116.75), new Tuple2<>(118.75, 119.75), new Tuple2<>(121.75, 122.75), new Tuple2<>(124.75, 125.75))))))), new DocumentTable(new TableGrid.Inferred(new InferredTable(129L, 130L, java.util.List.of(), false, new Quad(new Tuple2<>(134.75, 135.75), new Tuple2<>(137.75, 138.75), new Tuple2<>(140.75, 141.75), new Tuple2<>(143.75, 144.75)), TableEvidence.RULED, HeaderEvidence.NONE, java.util.List.of(), java.util.List.of())), 150L, java.util.List.of(new TablePart(153L, new Tuple2<>(155L, 156L), new Quad(new Tuple2<>(159.75, 160.75), new Tuple2<>(162.75, 163.75), new Tuple2<>(165.75, 166.75), new Tuple2<>(168.75, 169.75)), java.util.List.of(new InferredCell(173L, 174L, 175L, 176L, "t177\u00e9", java.util.List.of(), java.util.List.of(), java.util.List.of(), new Quad(new Tuple2<>(182.75, 183.75), new Tuple2<>(185.75, 186.75), new Tuple2<>(188.75, 189.75), new Tuple2<>(191.75, 192.75))), new InferredCell(195L, 196L, 197L, 198L, "t199\u00e9", java.util.List.of(), java.util.List.of(), java.util.List.of(), new Quad(new Tuple2<>(204.75, 205.75), new Tuple2<>(207.75, 208.75), new Tuple2<>(210.75, 211.75), new Tuple2<>(213.75, 214.75))))), new TablePart(217L, new Tuple2<>(219L, 220L), null, java.util.List.of(new InferredCell(224L, 225L, 226L, 227L, "t228\u00e9", java.util.List.of(), java.util.List.of(), java.util.List.of(), new Quad(new Tuple2<>(233.75, 234.75), new Tuple2<>(236.75, 237.75), new Tuple2<>(239.75, 240.75), new Tuple2<>(242.75, 243.75))), new InferredCell(246L, 247L, 248L, 249L, "t250\u00e9", java.util.List.of(), java.util.List.of(), java.util.List.of(), new Quad(new Tuple2<>(255.75, 256.75), new Tuple2<>(258.75, 259.75), new Tuple2<>(261.75, 262.75), new Tuple2<>(264.75, 265.75))))))))) {
+            shown.line(one_.show());
+            {
+                var once = one_.pages();
+                shown.line(Shown.parts(Shown.signed(once.v0()), Shown.signed(once.v1())));
+            }
+        }
+        for (FontFlags one_ : java.util.List.of(FontFlags.fromBits(1L), FontFlags.fromBits(2L))) {
+            shown.line(one_.show());
+            shown.line(Shown.signed(one_.bits()));
+            shown.line(Shown.bool(one_.contains(FontFlags.fromBits(4L))));
+        }
+        shown.line(FontFlags.allCap().show());
+        shown.line(FontFlags.fixedPitch().show());
+        shown.line(FontFlags.forceBold().show());
+        shown.line(FontFlags.italic().show());
+        shown.line(FontFlags.nonsymbolic().show());
+        shown.line(FontFlags.script().show());
+        shown.line(FontFlags.serif().show());
+        shown.line(FontFlags.smallCap().show());
+        shown.line(FontFlags.symbolic().show());
+        shown.line(FontFlags.fromBits(5L).show());
+        for (HyphenCounts one_ : java.util.List.of(new HyphenCounts(1L, 2L, 3L), new HyphenCounts(4L, 5L, 6L))) {
+            shown.line(one_.show());
+            shown.line(Shown.unsigned(one_.joins()));
+        }
+        for (ImageBlock one_ : java.util.List.of(new ImageBlock(new Tuple4<>(1.75, 2.75, 3.75, 4.75), java.util.List.of(6.75, 7.75, 8.75, 9.75, 10.75, 11.75), 13L, 14L), new ImageBlock(new Tuple4<>(15.75, 16.75, 17.75, 18.75), java.util.List.of(20.75, 21.75, 22.75, 23.75, 24.75, 25.75), 27L, 28L))) {
+            shown.line(one_.show());
+        }
+        shown.line(ImageBlock.placed(java.util.List.of(29.75, 30.75, 31.75, 32.75, 33.75, 34.75), 36L, 37L).show());
+        for (InferredCell one_ : java.util.List.of(new InferredCell(1L, 2L, 3L, 4L, "t5\u00e9", java.util.List.of(new TextChar("t8\u00e9", new Quad(new Tuple2<>(10.75, 11.75), new Tuple2<>(13.75, 14.75), new Tuple2<>(16.75, 17.75), new Tuple2<>(19.75, 20.75)), 21.75, new Tuple2<>(23.75, 24.75), null, 27L, null, null, false, null, false, null, CharFlags.fromBits(35), null), new TextChar("t38\u00e9", new Quad(new Tuple2<>(40.75, 41.75), new Tuple2<>(43.75, 44.75), new Tuple2<>(46.75, 47.75), new Tuple2<>(49.75, 50.75)), 51.75, new Tuple2<>(53.75, 54.75), 57L, 58L, "t60\u00e9", 62L, true, 65L, false, 68L, CharFlags.fromBits(70), "t72\u00e9")), java.util.List.of(74L, 75L), java.util.List.of(new NestedTable(new Tuple2<>(79L, 80L), new InferredTable(82L, 83L, java.util.List.of(), true, new Quad(new Tuple2<>(87.75, 88.75), new Tuple2<>(90.75, 91.75), new Tuple2<>(93.75, 94.75), new Tuple2<>(96.75, 97.75)), TableEvidence.RULED, HeaderEvidence.NONE, java.util.List.of(), java.util.List.of())), new NestedTable(new Tuple2<>(105L, 106L), new InferredTable(108L, 109L, java.util.List.of(), true, new Quad(new Tuple2<>(113.75, 114.75), new Tuple2<>(116.75, 117.75), new Tuple2<>(119.75, 120.75), new Tuple2<>(122.75, 123.75)), TableEvidence.RULED, HeaderEvidence.NONE, java.util.List.of(), java.util.List.of()))), new Quad(new Tuple2<>(130.75, 131.75), new Tuple2<>(133.75, 134.75), new Tuple2<>(136.75, 137.75), new Tuple2<>(139.75, 140.75))), new InferredCell(142L, 143L, 144L, 145L, "t146\u00e9", java.util.List.of(new TextChar("t149\u00e9", new Quad(new Tuple2<>(151.75, 152.75), new Tuple2<>(154.75, 155.75), new Tuple2<>(157.75, 158.75), new Tuple2<>(160.75, 161.75)), 162.75, new Tuple2<>(164.75, 165.75), 168L, 169L, "t171\u00e9", 173L, false, 176L, true, 179L, CharFlags.fromBits(181), "t183\u00e9"), new TextChar("t185\u00e9", new Quad(new Tuple2<>(187.75, 188.75), new Tuple2<>(190.75, 191.75), new Tuple2<>(193.75, 194.75), new Tuple2<>(196.75, 197.75)), 198.75, new Tuple2<>(200.75, 201.75), null, 204L, null, null, true, null, true, null, CharFlags.fromBits(212), null)), java.util.List.of(215L, 216L), java.util.List.of(new NestedTable(new Tuple2<>(220L, 221L), new InferredTable(223L, 224L, java.util.List.of(), false, new Quad(new Tuple2<>(228.75, 229.75), new Tuple2<>(231.75, 232.75), new Tuple2<>(234.75, 235.75), new Tuple2<>(237.75, 238.75)), TableEvidence.RULED, HeaderEvidence.NONE, java.util.List.of(), java.util.List.of())), new NestedTable(new Tuple2<>(246L, 247L), new InferredTable(249L, 250L, java.util.List.of(), false, new Quad(new Tuple2<>(254.75, 255.75), new Tuple2<>(257.75, 258.75), new Tuple2<>(260.75, 261.75), new Tuple2<>(263.75, 264.75)), TableEvidence.RULED, HeaderEvidence.NONE, java.util.List.of(), java.util.List.of()))), new Quad(new Tuple2<>(271.75, 272.75), new Tuple2<>(274.75, 275.75), new Tuple2<>(277.75, 278.75), new Tuple2<>(280.75, 281.75))))) {
+            shown.line(one_.show());
+            shown.line(Shown.text(one_.plainText()));
+        }
+        for (InferredOrder one_ : java.util.List.of(new InferredOrder(java.util.List.of(new InferredBlock(Role.BODY, 4L, null, java.util.List.of(new TextLine(java.util.List.of(), "t9\u00e9", new Quad(new Tuple2<>(11.75, 12.75), new Tuple2<>(14.75, 15.75), new Tuple2<>(17.75, 18.75), new Tuple2<>(20.75, 21.75)), WritingMode.HORIZONTAL, false, 24.75), new TextLine(java.util.List.of(), "t28\u00e9", new Quad(new Tuple2<>(30.75, 31.75), new Tuple2<>(33.75, 34.75), new Tuple2<>(36.75, 37.75), new Tuple2<>(39.75, 40.75)), WritingMode.HORIZONTAL, true, 43.75)), new Quad(new Tuple2<>(46.75, 47.75), new Tuple2<>(49.75, 50.75), new Tuple2<>(52.75, 53.75), new Tuple2<>(55.75, 56.75)), 58L), new InferredBlock(Role.BODY, 61L, 63L, java.util.List.of(new TextLine(java.util.List.of(), "t67\u00e9", new Quad(new Tuple2<>(69.75, 70.75), new Tuple2<>(72.75, 73.75), new Tuple2<>(75.75, 76.75), new Tuple2<>(78.75, 79.75)), WritingMode.HORIZONTAL, false, 82.75), new TextLine(java.util.List.of(), "t86\u00e9", new Quad(new Tuple2<>(88.75, 89.75), new Tuple2<>(91.75, 92.75), new Tuple2<>(94.75, 95.75), new Tuple2<>(97.75, 98.75)), WritingMode.HORIZONTAL, true, 101.75)), new Quad(new Tuple2<>(104.75, 105.75), new Tuple2<>(107.75, 108.75), new Tuple2<>(110.75, 111.75), new Tuple2<>(113.75, 114.75)), 116L)), 117L, java.util.List.of(119L, 120L), java.util.List.of(new InferenceWarning.ColumnsAmbiguous(122.75), new InferenceWarning.PageTooSparse(125L))), new InferredOrder(java.util.List.of(new InferredBlock(Role.BODY, 129L, 131L, java.util.List.of(new TextLine(java.util.List.of(), "t135\u00e9", new Quad(new Tuple2<>(137.75, 138.75), new Tuple2<>(140.75, 141.75), new Tuple2<>(143.75, 144.75), new Tuple2<>(146.75, 147.75)), WritingMode.HORIZONTAL, false, 150.75), new TextLine(java.util.List.of(), "t154\u00e9", new Quad(new Tuple2<>(156.75, 157.75), new Tuple2<>(159.75, 160.75), new Tuple2<>(162.75, 163.75), new Tuple2<>(165.75, 166.75)), WritingMode.HORIZONTAL, true, 169.75)), new Quad(new Tuple2<>(172.75, 173.75), new Tuple2<>(175.75, 176.75), new Tuple2<>(178.75, 179.75), new Tuple2<>(181.75, 182.75)), 184L), new InferredBlock(Role.BODY, 187L, null, java.util.List.of(new TextLine(java.util.List.of(), "t192\u00e9", new Quad(new Tuple2<>(194.75, 195.75), new Tuple2<>(197.75, 198.75), new Tuple2<>(200.75, 201.75), new Tuple2<>(203.75, 204.75)), WritingMode.HORIZONTAL, true, 207.75), new TextLine(java.util.List.of(), "t211\u00e9", new Quad(new Tuple2<>(213.75, 214.75), new Tuple2<>(216.75, 217.75), new Tuple2<>(219.75, 220.75), new Tuple2<>(222.75, 223.75)), WritingMode.HORIZONTAL, false, 226.75)), new Quad(new Tuple2<>(229.75, 230.75), new Tuple2<>(232.75, 233.75), new Tuple2<>(235.75, 236.75), new Tuple2<>(238.75, 239.75)), 241L)), 242L, java.util.List.of(244L, 245L), java.util.List.of(new InferenceWarning.PageTooSparse(248L), new InferenceWarning.RotatedText(250L))))) {
+            shown.line(one_.show());
+            shown.line(Shown.list(one_.chars(), v0 -> v0.show()));
+            shown.line(Shown.option(one_.declined(), v0 -> Shown.arm(204, v0)));
+            shown.line(Shown.unsigned(one_.moved()));
+            shown.line(Shown.text(one_.plainText()));
+        }
+        for (InferredTable one_ : java.util.List.of(new InferredTable(1L, 2L, java.util.List.of(new InferredCell(5L, 6L, 7L, 8L, "t9\u00e9", java.util.List.of(new TextChar("t12\u00e9", new Quad(new Tuple2<>(14.75, 15.75), new Tuple2<>(17.75, 18.75), new Tuple2<>(20.75, 21.75), new Tuple2<>(23.75, 24.75)), 25.75, new Tuple2<>(27.75, 28.75), null, 31L, null, null, false, null, false, null, CharFlags.fromBits(39), null), new TextChar("t42\u00e9", new Quad(new Tuple2<>(44.75, 45.75), new Tuple2<>(47.75, 48.75), new Tuple2<>(50.75, 51.75), new Tuple2<>(53.75, 54.75)), 55.75, new Tuple2<>(57.75, 58.75), null, 61L, null, null, false, null, false, null, CharFlags.fromBits(69), null)), java.util.List.of(72L, 73L), java.util.List.of(new NestedTable(new Tuple2<>(77L, 78L), new InferredTable(80L, 81L, java.util.List.of(), true, new Quad(new Tuple2<>(85.75, 86.75), new Tuple2<>(88.75, 89.75), new Tuple2<>(91.75, 92.75), new Tuple2<>(94.75, 95.75)), TableEvidence.RULED, HeaderEvidence.NONE, java.util.List.of(), java.util.List.of())), new NestedTable(new Tuple2<>(103L, 104L), new InferredTable(106L, 107L, java.util.List.of(), true, new Quad(new Tuple2<>(111.75, 112.75), new Tuple2<>(114.75, 115.75), new Tuple2<>(117.75, 118.75), new Tuple2<>(120.75, 121.75)), TableEvidence.RULED, HeaderEvidence.NONE, java.util.List.of(), java.util.List.of()))), new Quad(new Tuple2<>(128.75, 129.75), new Tuple2<>(131.75, 132.75), new Tuple2<>(134.75, 135.75), new Tuple2<>(137.75, 138.75))), new InferredCell(141L, 142L, 143L, 144L, "t145\u00e9", java.util.List.of(new TextChar("t148\u00e9", new Quad(new Tuple2<>(150.75, 151.75), new Tuple2<>(153.75, 154.75), new Tuple2<>(156.75, 157.75), new Tuple2<>(159.75, 160.75)), 161.75, new Tuple2<>(163.75, 164.75), null, 167L, null, null, false, null, false, null, CharFlags.fromBits(175), null), new TextChar("t178\u00e9", new Quad(new Tuple2<>(180.75, 181.75), new Tuple2<>(183.75, 184.75), new Tuple2<>(186.75, 187.75), new Tuple2<>(189.75, 190.75)), 191.75, new Tuple2<>(193.75, 194.75), null, 197L, null, null, false, null, false, null, CharFlags.fromBits(205), null)), java.util.List.of(208L, 209L), java.util.List.of(new NestedTable(new Tuple2<>(213L, 214L), new InferredTable(216L, 217L, java.util.List.of(), true, new Quad(new Tuple2<>(221.75, 222.75), new Tuple2<>(224.75, 225.75), new Tuple2<>(227.75, 228.75), new Tuple2<>(230.75, 231.75)), TableEvidence.RULED, HeaderEvidence.NONE, java.util.List.of(), java.util.List.of())), new NestedTable(new Tuple2<>(239L, 240L), new InferredTable(242L, 243L, java.util.List.of(), true, new Quad(new Tuple2<>(247.75, 248.75), new Tuple2<>(250.75, 251.75), new Tuple2<>(253.75, 254.75), new Tuple2<>(256.75, 257.75)), TableEvidence.RULED, HeaderEvidence.NONE, java.util.List.of(), java.util.List.of()))), new Quad(new Tuple2<>(264.75, 265.75), new Tuple2<>(267.75, 268.75), new Tuple2<>(270.75, 271.75), new Tuple2<>(273.75, 274.75)))), false, new Quad(new Tuple2<>(278.75, 279.75), new Tuple2<>(281.75, 282.75), new Tuple2<>(284.75, 285.75), new Tuple2<>(287.75, 288.75)), TableEvidence.RULED, HeaderEvidence.NONE, java.util.List.of(293L, 294L), java.util.List.of(new TableWarning.SpanInconsistent(297L, 298L), new TableWarning.RaggedRows(300L, 301L, 302L))), new InferredTable(303L, 304L, java.util.List.of(new InferredCell(307L, 308L, 309L, 310L, "t311\u00e9", java.util.List.of(new TextChar("t314\u00e9", new Quad(new Tuple2<>(316.75, 317.75), new Tuple2<>(319.75, 320.75), new Tuple2<>(322.75, 323.75), new Tuple2<>(325.75, 326.75)), 327.75, new Tuple2<>(329.75, 330.75), null, 333L, null, null, false, null, false, null, CharFlags.fromBits(341), null), new TextChar("t344\u00e9", new Quad(new Tuple2<>(346.75, 347.75), new Tuple2<>(349.75, 350.75), new Tuple2<>(352.75, 353.75), new Tuple2<>(355.75, 356.75)), 357.75, new Tuple2<>(359.75, 360.75), null, 363L, null, null, false, null, false, null, CharFlags.fromBits(371), null)), java.util.List.of(374L, 375L), java.util.List.of(new NestedTable(new Tuple2<>(379L, 380L), new InferredTable(382L, 383L, java.util.List.of(), true, new Quad(new Tuple2<>(387.75, 388.75), new Tuple2<>(390.75, 391.75), new Tuple2<>(393.75, 394.75), new Tuple2<>(396.75, 397.75)), TableEvidence.RULED, HeaderEvidence.NONE, java.util.List.of(), java.util.List.of())), new NestedTable(new Tuple2<>(405L, 406L), new InferredTable(408L, 409L, java.util.List.of(), true, new Quad(new Tuple2<>(413.75, 414.75), new Tuple2<>(416.75, 417.75), new Tuple2<>(419.75, 420.75), new Tuple2<>(422.75, 423.75)), TableEvidence.RULED, HeaderEvidence.NONE, java.util.List.of(), java.util.List.of()))), new Quad(new Tuple2<>(430.75, 431.75), new Tuple2<>(433.75, 434.75), new Tuple2<>(436.75, 437.75), new Tuple2<>(439.75, 440.75))), new InferredCell(443L, 444L, 445L, 446L, "t447\u00e9", java.util.List.of(new TextChar("t450\u00e9", new Quad(new Tuple2<>(452.75, 453.75), new Tuple2<>(455.75, 456.75), new Tuple2<>(458.75, 459.75), new Tuple2<>(461.75, 462.75)), 463.75, new Tuple2<>(465.75, 466.75), null, 469L, null, null, false, null, false, null, CharFlags.fromBits(477), null), new TextChar("t480\u00e9", new Quad(new Tuple2<>(482.75, 483.75), new Tuple2<>(485.75, 486.75), new Tuple2<>(488.75, 489.75), new Tuple2<>(491.75, 492.75)), 493.75, new Tuple2<>(495.75, 496.75), null, 499L, null, null, false, null, false, null, CharFlags.fromBits(507), null)), java.util.List.of(510L, 511L), java.util.List.of(new NestedTable(new Tuple2<>(515L, 516L), new InferredTable(518L, 519L, java.util.List.of(), true, new Quad(new Tuple2<>(523.75, 524.75), new Tuple2<>(526.75, 527.75), new Tuple2<>(529.75, 530.75), new Tuple2<>(532.75, 533.75)), TableEvidence.RULED, HeaderEvidence.NONE, java.util.List.of(), java.util.List.of())), new NestedTable(new Tuple2<>(541L, 542L), new InferredTable(544L, 545L, java.util.List.of(), true, new Quad(new Tuple2<>(549.75, 550.75), new Tuple2<>(552.75, 553.75), new Tuple2<>(555.75, 556.75), new Tuple2<>(558.75, 559.75)), TableEvidence.RULED, HeaderEvidence.NONE, java.util.List.of(), java.util.List.of()))), new Quad(new Tuple2<>(566.75, 567.75), new Tuple2<>(569.75, 570.75), new Tuple2<>(572.75, 573.75), new Tuple2<>(575.75, 576.75)))), false, new Quad(new Tuple2<>(580.75, 581.75), new Tuple2<>(583.75, 584.75), new Tuple2<>(586.75, 587.75), new Tuple2<>(589.75, 590.75)), TableEvidence.ALIGNED, HeaderEvidence.FILL_BENEATH, java.util.List.of(595L, 596L), java.util.List.of(new TableWarning.RaggedRows(599L, 600L, 601L), new TableWarning.SparseGrid(603L, 604L))))) {
+            shown.line(one_.show());
+            shown.line(Shown.text(one_.serialize(TableFormat.MARKDOWN)));
+        }
+        for (LineEnding one_ : java.util.List.of(LineEnding.LF, LineEnding.CR_LF, LineEnding.CR)) {
+            shown.line(Shown.arm(231, one_));
+            shown.line(Shown.text(one_.asStr()));
+        }
+        for (MarkedProps one_ : java.util.List.of(new MarkedProps(2L, "t4\u00e9", "t6\u00e9", "t8\u00e9", "t10\u00e9", 11L, new byte[] {13, 0, -1}), new MarkedProps(null, null, null, null, null, 19L, null))) {
+            shown.line(one_.show());
+            shown.line(Shown.bool(one_.isEmpty()));
+        }
+        for (MathZone one_ : java.util.List.of(new MathZone(true, new Quad(new Tuple2<>(3.75, 4.75), new Tuple2<>(6.75, 7.75), new Tuple2<>(9.75, 10.75), new Tuple2<>(12.75, 13.75)), java.util.List.of(new TextPosition(17L, 18L, 19L), new TextPosition(21L, 22L, 23L)), MathSource.STATED, new MathElement("t27\u00e9", java.util.List.of(new Tuple2<>("t30\u00e9", "t31\u00e9"), new Tuple2<>("t33\u00e9", "t34\u00e9")), "t35\u00e9", java.util.List.of(new MathElement("t38\u00e9", java.util.List.of(), "t40\u00e9", java.util.List.of()), new MathElement("t43\u00e9", java.util.List.of(), "t45\u00e9", java.util.List.of()))), java.util.List.of(new MathWarning.ZoneTooLarge(49L), new MathWarning.NestedTooDeep())), new MathZone(true, new Quad(new Tuple2<>(53.75, 54.75), new Tuple2<>(56.75, 57.75), new Tuple2<>(59.75, 60.75), new Tuple2<>(62.75, 63.75)), java.util.List.of(new TextPosition(67L, 68L, 69L), new TextPosition(71L, 72L, 73L)), MathSource.INFERRED, null, java.util.List.of(new MathWarning.NestedTooDeep(), new MathWarning.RulesUnread(79L))))) {
+            shown.line(one_.show());
+            shown.line(Shown.option(one_.latex(), v0 -> Shown.text(v0)));
+            shown.line(Shown.option(one_.mathml(), v0 -> Shown.text(v0)));
+        }
+        for (MultiByte one_ : java.util.List.of(MultiByte.GBK, MultiByte.GB18030, MultiByte.BIG5, MultiByte.EUC_JP, MultiByte.ISO2022_JP, MultiByte.SHIFT_JIS, MultiByte.EUC_KR)) {
+            shown.line(Shown.arm(244, one_));
+            shown.line(Shown.option(one_.decode(new byte[] {1, 0, -1}), v0 -> Shown.parts(Shown.text(v0.v0()), Shown.unsigned(v0.v1()))));
+            {
+                var once = one_.encode("t2\u00e9");
+                shown.line(Shown.parts(Shown.bytes(once.v0()), Shown.unsigned(once.v1())));
+            }
+            shown.line(Shown.bool(one_.holds(100)));
+            shown.line(Shown.text(one_.nameValue()));
+        }
+        shown.line(Shown.list(MultiByte.all(), v0 -> Shown.arm(244, v0)));
+        shown.line(Shown.option(MultiByte.named("t4\u00e9"), v0 -> Shown.arm(244, v0)));
+        for (OrderedText one_ : java.util.List.of(new OrderedText.Stream(text_), new OrderedText.Stated(new StructuredText(java.util.List.of(new StructuredNode("t5\u00e9", "t6\u00e9", 7L, "t8\u00e9", TextSource.GLYPHS, null, null, null, java.util.List.of()), new StructuredNode("t15\u00e9", "t16\u00e9", 17L, "t18\u00e9", TextSource.GLYPHS, null, null, null, java.util.List.of())), 24L, 25L, 26L, java.util.List.of(new StructureWarning.KidCycle(new ObjRef(30L, 31)), new StructureWarning.KidCycle(new ObjRef(34L, 35))))), new OrderedText.Inferred(new InferredOrder(java.util.List.of(new InferredBlock(Role.BODY, 40L, null, java.util.List.of(), new Quad(new Tuple2<>(44.75, 45.75), new Tuple2<>(47.75, 48.75), new Tuple2<>(50.75, 51.75), new Tuple2<>(53.75, 54.75)), 56L), new InferredBlock(Role.BODY, 59L, null, java.util.List.of(), new Quad(new Tuple2<>(63.75, 64.75), new Tuple2<>(66.75, 67.75), new Tuple2<>(69.75, 70.75), new Tuple2<>(72.75, 73.75)), 75L)), 76L, java.util.List.of(78L, 79L), java.util.List.of(new InferenceWarning.ColumnsAmbiguous(81.75), new InferenceWarning.ColumnsAmbiguous(83.75)))))) {
+            shown.line(one_.show());
+            shown.line(Shown.arm(255, one_.order()));
+            shown.line(Shown.text(one_.plainText()));
+        }
+        for (PageBreak one_ : java.util.List.of(PageBreak.FORM_FEED, PageBreak.NONE)) {
+            shown.line(Shown.arm(249, one_));
+            shown.line(Shown.text(one_.asStr()));
+        }
+        for (SingleByte one_ : java.util.List.of(SingleByte.IBM866, SingleByte.ISO8859_2, SingleByte.ISO8859_3, SingleByte.ISO8859_4, SingleByte.ISO8859_5, SingleByte.ISO8859_6, SingleByte.ISO8859_7, SingleByte.ISO8859_8, SingleByte.ISO8859_8_I, SingleByte.ISO8859_10, SingleByte.ISO8859_13, SingleByte.ISO8859_14, SingleByte.ISO8859_15, SingleByte.ISO8859_16, SingleByte.KOI8_R, SingleByte.KOI8_U, SingleByte.MACINTOSH, SingleByte.WINDOWS874, SingleByte.WINDOWS1250, SingleByte.WINDOWS1251, SingleByte.WINDOWS1252, SingleByte.WINDOWS1253, SingleByte.WINDOWS1254, SingleByte.WINDOWS1255, SingleByte.WINDOWS1256, SingleByte.WINDOWS1257, SingleByte.WINDOWS1258, SingleByte.X_MAC_CYRILLIC)) {
+            shown.line(Shown.arm(262, one_));
+            shown.line(Shown.option(one_.char_(1), v0 -> Shown.signed(v0)));
+            {
+                var once = one_.decode(new byte[] {2, 0, -1});
+                shown.line(Shown.parts(Shown.text(once.v0()), Shown.unsigned(once.v1())));
+            }
+            shown.line(Shown.option(one_.encode(100), v0 -> Shown.signed(v0)));
+            shown.line(Shown.text(one_.nameValue()));
+        }
+        shown.line(Shown.list(SingleByte.all(), v0 -> Shown.arm(262, v0)));
+        for (StatedCell one_ : java.util.List.of(new StatedCell(1L, 2L, 3L, 4L, true, TableScope.ROW, java.util.List.of(new byte[] {9, 0, -1}, new byte[] {10, 0, -1}), new byte[] {12, 0, -1}, "t13\u00e9", java.util.List.of(new TextChar("t16\u00e9", new Quad(new Tuple2<>(18.75, 19.75), new Tuple2<>(21.75, 22.75), new Tuple2<>(24.75, 25.75), new Tuple2<>(27.75, 28.75)), 29.75, new Tuple2<>(31.75, 32.75), null, 35L, null, null, false, null, false, null, CharFlags.fromBits(43), null), new TextChar("t46\u00e9", new Quad(new Tuple2<>(48.75, 49.75), new Tuple2<>(51.75, 52.75), new Tuple2<>(54.75, 55.75), new Tuple2<>(57.75, 58.75)), 59.75, new Tuple2<>(61.75, 62.75), 65L, 66L, "t68\u00e9", 70L, true, 73L, false, 76L, CharFlags.fromBits(78), "t80\u00e9")), java.util.List.of(82L, 83L), new Quad(new Tuple2<>(86.75, 87.75), new Tuple2<>(89.75, 90.75), new Tuple2<>(92.75, 93.75), new Tuple2<>(95.75, 96.75))), new StatedCell(98L, 99L, 100L, 101L, false, null, java.util.List.of(new byte[] {105, 0, -1}, new byte[] {106, 0, -1}), null, "t108\u00e9", java.util.List.of(new TextChar("t111\u00e9", new Quad(new Tuple2<>(113.75, 114.75), new Tuple2<>(116.75, 117.75), new Tuple2<>(119.75, 120.75), new Tuple2<>(122.75, 123.75)), 124.75, new Tuple2<>(126.75, 127.75), 130L, 131L, "t133\u00e9", 135L, false, 138L, true, 141L, CharFlags.fromBits(143), "t145\u00e9"), new TextChar("t147\u00e9", new Quad(new Tuple2<>(149.75, 150.75), new Tuple2<>(152.75, 153.75), new Tuple2<>(155.75, 156.75), new Tuple2<>(158.75, 159.75)), 160.75, new Tuple2<>(162.75, 163.75), null, 166L, null, null, true, null, true, null, CharFlags.fromBits(174), null)), java.util.List.of(177L, 178L), null))) {
+            shown.line(one_.show());
+            shown.line(Shown.text(one_.plainText()));
+        }
+        for (StatedTable one_ : java.util.List.of(new StatedTable(new ObjRef(3L, 4), 5L, 6L, java.util.List.of(new StatedCell(9L, 10L, 11L, 12L, true, null, java.util.List.of(new byte[] {16, 0, -1}, new byte[] {17, 0, -1}), null, "t19\u00e9", java.util.List.of(new TextChar("t22\u00e9", new Quad(new Tuple2<>(24.75, 25.75), new Tuple2<>(27.75, 28.75), new Tuple2<>(30.75, 31.75), new Tuple2<>(33.75, 34.75)), 35.75, new Tuple2<>(37.75, 38.75), null, 41L, null, null, false, null, false, null, CharFlags.fromBits(49), null), new TextChar("t52\u00e9", new Quad(new Tuple2<>(54.75, 55.75), new Tuple2<>(57.75, 58.75), new Tuple2<>(60.75, 61.75), new Tuple2<>(63.75, 64.75)), 65.75, new Tuple2<>(67.75, 68.75), null, 71L, null, null, false, null, false, null, CharFlags.fromBits(79), null)), java.util.List.of(82L, 83L), null), new StatedCell(86L, 87L, 88L, 89L, false, TableScope.ROW, java.util.List.of(new byte[] {94, 0, -1}, new byte[] {95, 0, -1}), new byte[] {97, 0, -1}, "t98\u00e9", java.util.List.of(new TextChar("t101\u00e9", new Quad(new Tuple2<>(103.75, 104.75), new Tuple2<>(106.75, 107.75), new Tuple2<>(109.75, 110.75), new Tuple2<>(112.75, 113.75)), 114.75, new Tuple2<>(116.75, 117.75), null, 120L, null, null, true, null, true, null, CharFlags.fromBits(128), null), new TextChar("t131\u00e9", new Quad(new Tuple2<>(133.75, 134.75), new Tuple2<>(136.75, 137.75), new Tuple2<>(139.75, 140.75), new Tuple2<>(142.75, 143.75)), 144.75, new Tuple2<>(146.75, 147.75), null, 150L, null, null, true, null, true, null, CharFlags.fromBits(158), null)), java.util.List.of(161L, 162L), new Quad(new Tuple2<>(165.75, 166.75), new Tuple2<>(168.75, 169.75), new Tuple2<>(171.75, 172.75), new Tuple2<>(174.75, 175.75)))), new Quad(new Tuple2<>(179.75, 180.75), new Tuple2<>(182.75, 183.75), new Tuple2<>(185.75, 186.75), new Tuple2<>(188.75, 189.75)), "t192\u00e9", java.util.List.of(new TableWarning.SpanInconsistent(195L, 196L), new TableWarning.RaggedRows(198L, 199L, 200L))), new StatedTable(null, 202L, 203L, java.util.List.of(new StatedCell(206L, 207L, 208L, 209L, false, TableScope.ROW, java.util.List.of(new byte[] {14, 0, -1}, new byte[] {15, 0, -1}), new byte[] {17, 0, -1}, "t218\u00e9", java.util.List.of(new TextChar("t221\u00e9", new Quad(new Tuple2<>(223.75, 224.75), new Tuple2<>(226.75, 227.75), new Tuple2<>(229.75, 230.75), new Tuple2<>(232.75, 233.75)), 234.75, new Tuple2<>(236.75, 237.75), null, 240L, null, null, true, null, true, null, CharFlags.fromBits(248), null), new TextChar("t251\u00e9", new Quad(new Tuple2<>(253.75, 254.75), new Tuple2<>(256.75, 257.75), new Tuple2<>(259.75, 260.75), new Tuple2<>(262.75, 263.75)), 264.75, new Tuple2<>(266.75, 267.75), null, 270L, null, null, true, null, true, null, CharFlags.fromBits(278), null)), java.util.List.of(281L, 282L), new Quad(new Tuple2<>(285.75, 286.75), new Tuple2<>(288.75, 289.75), new Tuple2<>(291.75, 292.75), new Tuple2<>(294.75, 295.75))), new StatedCell(298L, 299L, 300L, 301L, false, null, java.util.List.of(new byte[] {105, 0, -1}, new byte[] {106, 0, -1}), null, "t308\u00e9", java.util.List.of(new TextChar("t311\u00e9", new Quad(new Tuple2<>(313.75, 314.75), new Tuple2<>(316.75, 317.75), new Tuple2<>(319.75, 320.75), new Tuple2<>(322.75, 323.75)), 324.75, new Tuple2<>(326.75, 327.75), null, 330L, null, null, true, null, true, null, CharFlags.fromBits(338), null), new TextChar("t341\u00e9", new Quad(new Tuple2<>(343.75, 344.75), new Tuple2<>(346.75, 347.75), new Tuple2<>(349.75, 350.75), new Tuple2<>(352.75, 353.75)), 354.75, new Tuple2<>(356.75, 357.75), null, 360L, null, null, true, null, true, null, CharFlags.fromBits(368), null)), java.util.List.of(371L, 372L), null)), null, null, java.util.List.of(new TableWarning.RaggedRows(378L, 379L, 380L), new TableWarning.SparseGrid(382L, 383L))))) {
+            shown.line(one_.show());
+            shown.line(Shown.text(one_.serialize(TableFormat.MARKDOWN)));
+        }
+        for (StructuredText one_ : java.util.List.of(new StructuredText(java.util.List.of(new StructuredNode("t3\u00e9", "t4\u00e9", 5L, "t6\u00e9", TextSource.GLYPHS, null, null, null, java.util.List.of(new TextChar("t13\u00e9", new Quad(new Tuple2<>(15.75, 16.75), new Tuple2<>(18.75, 19.75), new Tuple2<>(21.75, 22.75), new Tuple2<>(24.75, 25.75)), 26.75, new Tuple2<>(28.75, 29.75), null, 32L, null, null, true, null, true, null, CharFlags.fromBits(40), null), new TextChar("t43\u00e9", new Quad(new Tuple2<>(45.75, 46.75), new Tuple2<>(48.75, 49.75), new Tuple2<>(51.75, 52.75), new Tuple2<>(54.75, 55.75)), 56.75, new Tuple2<>(58.75, 59.75), null, 62L, null, null, true, null, true, null, CharFlags.fromBits(70), null))), new StructuredNode("t73\u00e9", "t74\u00e9", 75L, "t76\u00e9", TextSource.GLYPHS, "t79\u00e9", "t81\u00e9", "t83\u00e9", java.util.List.of(new TextChar("t86\u00e9", new Quad(new Tuple2<>(88.75, 89.75), new Tuple2<>(91.75, 92.75), new Tuple2<>(94.75, 95.75), new Tuple2<>(97.75, 98.75)), 99.75, new Tuple2<>(101.75, 102.75), null, 105L, null, null, false, null, false, null, CharFlags.fromBits(113), null), new TextChar("t116\u00e9", new Quad(new Tuple2<>(118.75, 119.75), new Tuple2<>(121.75, 122.75), new Tuple2<>(124.75, 125.75), new Tuple2<>(127.75, 128.75)), 129.75, new Tuple2<>(131.75, 132.75), null, 135L, null, null, false, null, false, null, CharFlags.fromBits(143), null)))), 145L, 146L, 147L, java.util.List.of(new StructureWarning.KidCycle(new ObjRef(151L, 152)), new StructureWarning.DepthCapped(new ObjRef(155L, 156)))), new StructuredText(java.util.List.of(new StructuredNode("t159\u00e9", "t160\u00e9", 161L, "t162\u00e9", TextSource.GLYPHS, "t165\u00e9", "t167\u00e9", "t169\u00e9", java.util.List.of(new TextChar("t172\u00e9", new Quad(new Tuple2<>(174.75, 175.75), new Tuple2<>(177.75, 178.75), new Tuple2<>(180.75, 181.75), new Tuple2<>(183.75, 184.75)), 185.75, new Tuple2<>(187.75, 188.75), null, 191L, null, null, false, null, false, null, CharFlags.fromBits(199), null), new TextChar("t202\u00e9", new Quad(new Tuple2<>(204.75, 205.75), new Tuple2<>(207.75, 208.75), new Tuple2<>(210.75, 211.75), new Tuple2<>(213.75, 214.75)), 215.75, new Tuple2<>(217.75, 218.75), null, 221L, null, null, false, null, false, null, CharFlags.fromBits(229), null))), new StructuredNode("t232\u00e9", "t233\u00e9", 234L, "t235\u00e9", TextSource.GLYPHS, null, null, null, java.util.List.of(new TextChar("t242\u00e9", new Quad(new Tuple2<>(244.75, 245.75), new Tuple2<>(247.75, 248.75), new Tuple2<>(250.75, 251.75), new Tuple2<>(253.75, 254.75)), 255.75, new Tuple2<>(257.75, 258.75), null, 261L, null, null, false, null, false, null, CharFlags.fromBits(269), null), new TextChar("t272\u00e9", new Quad(new Tuple2<>(274.75, 275.75), new Tuple2<>(277.75, 278.75), new Tuple2<>(280.75, 281.75), new Tuple2<>(283.75, 284.75)), 285.75, new Tuple2<>(287.75, 288.75), null, 291L, null, null, false, null, false, null, CharFlags.fromBits(299), null)))), 301L, 302L, 303L, java.util.List.of(new StructureWarning.DepthCapped(new ObjRef(307L, 308)), new StructureWarning.ElementCapped())))) {
+            shown.line(one_.show());
+            shown.line(one_.plainTextWith(new PlainTextOptions(true)).show());
+        }
+        for (TemplateValues one_ : java.util.List.of(new TemplateValues(java.util.List.of(new TemplateValue("t3\u00e9", part_, "t5\u00e9", java.util.List.of(java.util.List.of(), java.util.List.of())), new TemplateValue("t10\u00e9", part_, "t12\u00e9", java.util.List.of(java.util.List.of(), java.util.List.of()))), java.util.List.of(new TemplateWarning.Straddles("t18\u00e9", 19L, 19.75, "t21\u00e9"), new TemplateWarning.LabelNotFound("t23\u00e9", "t24\u00e9"))), new TemplateValues(java.util.List.of(new TemplateValue("t27\u00e9", part_, "t29\u00e9", java.util.List.of(java.util.List.of(), java.util.List.of())), new TemplateValue("t34\u00e9", part_, "t36\u00e9", java.util.List.of(java.util.List.of(), java.util.List.of()))), java.util.List.of(new TemplateWarning.LabelNotFound("t42\u00e9", "t43\u00e9"), new TemplateWarning.Straddles("t45\u00e9", 46L, 46.75, "t48\u00e9"))))) {
+            shown.line(one_.show());
+            shown.line(Shown.option(one_.get("t49\u00e9"), v0 -> Shown.text(v0)));
+        }
+        for (TextEncoding one_ : java.util.List.of(new TextEncoding.Utf8(), new TextEncoding.Utf16Le(), new TextEncoding.Utf16Be(), new TextEncoding.SingleByte(SingleByte.ISO8859_4), new TextEncoding.MultiByte(MultiByte.ISO2022_JP))) {
+            shown.line(one_.show());
+            shown.line(Shown.text(one_.nameValue()));
+        }
+        shown.line(Shown.option(TextEncoding.forLabel("t3\u00e9"), v0 -> v0.show()));
+        for (TextModel one_ : java.util.List.of(new TextModel(java.util.List.of(new ModelPage(3L, new PageFrame(5L, new Tuple4<>(6.75, 7.75, 8.75, 9.75), 11), text_, java.util.List.of(new VectorBlock(new Tuple4<>(15.75, 16.75, 17.75, 18.75), VectorFlags.fromBits(21), null), new VectorBlock(new Tuple4<>(24.75, 25.75, 26.75, 27.75), VectorFlags.fromBits(30), null)), java.util.List.of(new ModelWarning.TooManyVectorBlocks(34L), new ModelWarning.TooManyVectorBlocks(36L))), new ModelPage(38L, new PageFrame(40L, new Tuple4<>(41.75, 42.75, 43.75, 44.75), 46), text_, java.util.List.of(new VectorBlock(new Tuple4<>(50.75, 51.75, 52.75, 53.75), VectorFlags.fromBits(56), null), new VectorBlock(new Tuple4<>(59.75, 60.75, 61.75, 62.75), VectorFlags.fromBits(65), null)), java.util.List.of(new ModelWarning.TooManyVectorBlocks(69L), new ModelWarning.TooManyVectorBlocks(71L)))), new ModelOptions(new TextOptions(false, new Parallelism.Serial(), Unmapped.DROP, true, CharBoxes.EM_BOX, true, false, true, false, new TextClip.None(), false), true)), new TextModel(java.util.List.of(new ModelPage(88L, new PageFrame(90L, new Tuple4<>(91.75, 92.75, 93.75, 94.75), 96), text_, java.util.List.of(new VectorBlock(new Tuple4<>(100.75, 101.75, 102.75, 103.75), VectorFlags.fromBits(106), null), new VectorBlock(new Tuple4<>(109.75, 110.75, 111.75, 112.75), VectorFlags.fromBits(115), null)), java.util.List.of(new ModelWarning.TooManyVectorBlocks(119L), new ModelWarning.TooManyVectorBlocks(121L))), new ModelPage(123L, new PageFrame(125L, new Tuple4<>(126.75, 127.75, 128.75, 129.75), 131), text_, java.util.List.of(new VectorBlock(new Tuple4<>(135.75, 136.75, 137.75, 138.75), VectorFlags.fromBits(141), null), new VectorBlock(new Tuple4<>(144.75, 145.75, 146.75, 147.75), VectorFlags.fromBits(150), null)), java.util.List.of(new ModelWarning.TooManyVectorBlocks(154L), new ModelWarning.TooManyVectorBlocks(156L)))), new ModelOptions(new TextOptions(true, new Parallelism.Serial(), Unmapped.DROP, false, CharBoxes.EM_BOX, false, true, false, true, new TextClip.None(), true), false)))) {
+            shown.line(one_.show());
+            shown.line(Shown.text(one_.write_(TextFormat.XML)));
+        }
+        for (Unmapped one_ : java.util.List.of(Unmapped.DROP, Unmapped.CODE, Unmapped.GLYPH)) {
+            shown.line(Shown.arm(307, one_));
+            shown.line(Shown.option(one_.text(1L, null), v0 -> Shown.signed(v0)));
+        }
+        for (VectorFlags one_ : java.util.List.of(VectorFlags.fromBits(1), VectorFlags.fromBits(2))) {
+            shown.line(one_.show());
+            shown.line(Shown.signed(one_.bits()));
+            shown.line(Shown.bool(one_.contains(VectorFlags.fromBits(4))));
+            shown.line(one_.insert(VectorFlags.fromBits(7)).show());
+            shown.line(one_.union(VectorFlags.fromBits(9)).show());
+        }
+        shown.line(VectorFlags.artifact().show());
+        shown.line(VectorFlags.clipUnknown().show());
+        shown.line(VectorFlags.filled().show());
+        shown.line(VectorFlags.highlight().show());
+        shown.line(VectorFlags.rectangle().show());
+        shown.line(VectorFlags.rule().show());
+        shown.line(VectorFlags.strikeOut().show());
+        shown.line(VectorFlags.stroked().show());
+        shown.line(VectorFlags.underline().show());
+        shown.line(VectorFlags.fromBits(5).show());
+        for (WordBoxOptions one_ : java.util.List.of(new WordBoxOptions(0.75), new WordBoxOptions(1.75))) {
+            shown.line(one_.show());
+        }
+        shown.line(WordBoxOptions.atDpi(2.75).show());
+        for (WordBoxes one_ : java.util.List.of(new WordBoxes(java.util.List.of(new WordPage(3L, 4L, 5L, 5.75, null, java.util.List.of(new WordBlock(new Quad(new Tuple2<>(11.75, 12.75), new Tuple2<>(14.75, 15.75), new Tuple2<>(17.75, 18.75), new Tuple2<>(20.75, 21.75)), java.util.List.of()), new WordBlock(new Quad(new Tuple2<>(26.75, 27.75), new Tuple2<>(29.75, 30.75), new Tuple2<>(32.75, 33.75), new Tuple2<>(35.75, 36.75)), java.util.List.of()))), new WordPage(40L, 41L, 42L, 42.75, "t45\u00e9", java.util.List.of(new WordBlock(new Quad(new Tuple2<>(49.75, 50.75), new Tuple2<>(52.75, 53.75), new Tuple2<>(55.75, 56.75), new Tuple2<>(58.75, 59.75)), java.util.List.of()), new WordBlock(new Quad(new Tuple2<>(64.75, 65.75), new Tuple2<>(67.75, 68.75), new Tuple2<>(70.75, 71.75), new Tuple2<>(73.75, 74.75)), java.util.List.of())))), "t78\u00e9", "t80\u00e9"), new WordBoxes(java.util.List.of(new WordPage(83L, 84L, 85L, 85.75, "t88\u00e9", java.util.List.of(new WordBlock(new Quad(new Tuple2<>(92.75, 93.75), new Tuple2<>(95.75, 96.75), new Tuple2<>(98.75, 99.75), new Tuple2<>(101.75, 102.75)), java.util.List.of()), new WordBlock(new Quad(new Tuple2<>(107.75, 108.75), new Tuple2<>(110.75, 111.75), new Tuple2<>(113.75, 114.75), new Tuple2<>(116.75, 117.75)), java.util.List.of()))), new WordPage(121L, 122L, 123L, 123.75, null, java.util.List.of(new WordBlock(new Quad(new Tuple2<>(129.75, 130.75), new Tuple2<>(132.75, 133.75), new Tuple2<>(135.75, 136.75), new Tuple2<>(138.75, 139.75)), java.util.List.of()), new WordBlock(new Quad(new Tuple2<>(144.75, 145.75), new Tuple2<>(147.75, 148.75), new Tuple2<>(150.75, 151.75), new Tuple2<>(153.75, 154.75)), java.util.List.of())))), null, null))) {
+            shown.line(one_.show());
+            shown.line(Shown.option(one_.alto(), v0 -> Shown.text(v0)));
+            shown.line(Shown.text(one_.bboxHtml()));
+            shown.line(Shown.text(one_.hocr()));
+            shown.line(Shown.list(one_.pageXml(), v0 -> Shown.text(v0)));
+            shown.line(Shown.text(one_.tsv()));
+        }
+        for (WriterOptions one_ : java.util.List.of(new WriterOptions(true, false), new WriterOptions(true, false))) {
+            shown.line(one_.show());
+        }
+        for (StructureFaultKind one_ : java.util.List.of(new StructureFaultKind.Parent(new ObjRef(3L, 4), new ObjRef(6L, 7)), new StructureFaultKind.Cycle(new ObjRef(9L, 10)), new StructureFaultKind.Repeated(new ObjRef(12L, 13)), new StructureFaultKind.Missing(new ObjRef(15L, 16)), new StructureFaultKind.RowSpan(17L, 18L), new StructureFaultKind.ColumnSpan(19L, 20L), new StructureFaultKind.ShortRow(21L, 22L), new StructureFaultKind.Attribute("t23\u00e9"), new StructureFaultKind.Header(new byte[] {24, 0, -1}))) {
+            shown.line(one_.show());
+        }
+        shown.tries(() -> { var v = FontMetrics.fromCollection(new byte[] {1, 0, -1}, 2L); return Shown.object(212); }, e -> ((FontMetricsError) e).show());
+        Template.withOptions(new TextOptions(false, new Parallelism.Threads(6L), Unmapped.CODE, false, CharBoxes.FONT_METRICS, false, true, false, true, new TextClip.CropBox(), true));
+        shown.line(Shown.object(285));
+        TextPage.default_();
+        shown.line(Shown.object(297));
+        TextPage.new_(java.util.List.of(new TextBlock(java.util.List.of(new TextLine(java.util.List.of(), "t21\u00e9", new Quad(new Tuple2<>(23.75, 24.75), new Tuple2<>(26.75, 27.75), new Tuple2<>(29.75, 30.75), new Tuple2<>(32.75, 33.75)), WritingMode.HORIZONTAL, false, 36.75), new TextLine(java.util.List.of(), "t40\u00e9", new Quad(new Tuple2<>(42.75, 43.75), new Tuple2<>(45.75, 46.75), new Tuple2<>(48.75, 49.75), new Tuple2<>(51.75, 52.75)), WritingMode.HORIZONTAL, true, 55.75)), new Quad(new Tuple2<>(58.75, 59.75), new Tuple2<>(61.75, 62.75), new Tuple2<>(64.75, 65.75), new Tuple2<>(67.75, 68.75)), Alignment.LEFT), new TextBlock(java.util.List.of(new TextLine(java.util.List.of(), "t76\u00e9", new Quad(new Tuple2<>(78.75, 79.75), new Tuple2<>(81.75, 82.75), new Tuple2<>(84.75, 85.75), new Tuple2<>(87.75, 88.75)), WritingMode.HORIZONTAL, true, 91.75), new TextLine(java.util.List.of(), "t95\u00e9", new Quad(new Tuple2<>(97.75, 98.75), new Tuple2<>(100.75, 101.75), new Tuple2<>(103.75, 104.75), new Tuple2<>(106.75, 107.75)), WritingMode.HORIZONTAL, false, 110.75)), new Quad(new Tuple2<>(113.75, 114.75), new Tuple2<>(116.75, 117.75), new Tuple2<>(119.75, 120.75), new Tuple2<>(122.75, 123.75)), null)), java.util.List.of(new Tuple2<>(new Tuple2<>(129L, 130L), new MarkedProps(null, null, null, null, null, 137L, null)), new Tuple2<>(new Tuple2<>(141L, 142L), new MarkedProps(null, null, null, null, null, 149L, null))), java.util.List.of("t152\u00e9", "t153\u00e9"), java.util.List.of(new TextWarning.UnmappedCode(156L), new TextWarning.MatchedByOutline(158L, "t159\u00e9")));
+        shown.line(Shown.object(297));
+        PdfTextWriter.withOptions(TextFormat.XML, new WriterOptions(false, true));
+        shown.line(Shown.object(304));
+        shown.line(Shown.option(MathModule.canonical("t164\u00e9"), v0 -> Shown.text(v0)));
+        shown.line(Structure.check(book_).show());
+        shown.line(Structure.repair(editor_).show());
+        shown.line(Shown.list(Facade.writeMatchedToUnicode(editor_, new OutlineMatches(java.util.List.of(new Tuple2<>(new ObjRef(169L, 170), new MatchedFont(java.util.List.of(), java.util.List.of())), new Tuple2<>(new ObjRef(176L, 177), new MatchedFont(java.util.List.of(), java.util.List.of()))), java.util.List.of("t182\u00e9", "t183\u00e9"), false)), v0 -> Shown.parts(v0.v0().show(), v0.v1().show())));
+        shown.line(Shown.unsigned(Facade.MAX_LAYOUT_COLUMNS));
+        shown.line(Shown.unsigned(Facade.MAX_LAYOUT_ROWS));
+        shown.line(Shown.unsigned(Facade.MAX_MATH_DEPTH));
+        shown.line(Shown.unsigned(Facade.MAX_MATH_GLYPHS));
+        shown.line(Shown.unsigned(Facade.MAX_VECTOR_BLOCKS));
+        shown.line(Shown.signed(Facade.TABLE_FORMAT_VERSION));
+        shown.line(Shown.signed(Facade.TEXT_FORMAT_VERSION));
+        shown.line(Shown.text(Facade.TSV_HEADER));
+        shown.line(Shown.real(ReadingOrderModule.BLOCK_GAP_LINES));
+        shown.line(Shown.real(ReadingOrderModule.BLOCK_SIZE_RATIO));
+        shown.line(Shown.real(ReadingOrderModule.COLUMN_FREE_SHARE));
+        shown.line(Shown.real(ReadingOrderModule.COLUMN_GAP_EMS));
+        shown.line(Shown.real(ReadingOrderModule.COLUMN_MIN_WIDTH_EMS));
+        shown.line(Shown.real(ReadingOrderModule.FOOTNOTE_SIZE_RATIO));
+        shown.line(Shown.real(ReadingOrderModule.MARGIN_BAND));
+        shown.line(Shown.unsigned(ReadingOrderModule.MIN_COLUMN_LINES));
+        shown.line(Shown.real(ReadingOrderModule.RAISE_EMS));
+        shown.line(Shown.real(ReadingOrderModule.ROW_TOLERANCE_EMS));
+        shown.line(Shown.unsigned(ReadingOrderModule.RUNNING_REPEATS));
+        shown.line(Shown.signed(ReadingOrderModule.RUNNING_WINDOW));
+        shown.line(Shown.real(ReadingOrderModule.SEPARATOR_SHARE));
+        shown.line(Shown.unsigned(Structure.MAX_STRUCTURE_BYTES));
+        shown.line(Shown.unsigned(Structure.MAX_STRUCTURE_VALUES));
+        shown.line(Shown.real(Tables.ALIGNED_EDGE_EMS));
+        shown.line(Shown.real(Tables.ALIGNED_GAP_EMS));
+        shown.line(Shown.unsigned(Tables.ALIGNED_REPEATS));
+        shown.line(Shown.real(Tables.ALIGNED_ROW_LINES));
+        shown.line(Shown.real(Tables.CAPTION_EMS));
+        shown.line(Shown.real(Tables.LATTICE_MERGE_EMS));
+        shown.line(Shown.unsigned(Tables.LATTICE_TEXT_SHARE));
+        shown.line(Shown.unsigned(Tables.MAX_TABLE_DEPTH));
+        shown.line(Shown.unsigned(Tables.MAX_TABLE_RULES));
+        shown.line(Shown.unsigned(Tables.MAX_TABLE_SLOTS));
+        shown.line(Shown.real(Tables.RULE_MIN_EMS));
+        shown.line(Shown.real(Tables.TABLE_FOOT));
+        shown.line(Shown.text(rows_.finish()));
+        shown.line(Shown.text(lines_.finish()));
+    }
+
+    private static void ocrLayer(Shown shown) {
+        Document doc_ = Shown.givenOpen(Shown.file("testdata/simple-text.pdf"));
+        Editor editor_ = Shown.givenEdit(doc_);
+        Imported read_ = Ocr.import_(new byte[] {60, 104, 116, 109, 108, 32, 120, 109, 108, 110, 115, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 119, 51, 46, 111, 114, 103, 47, 49, 57, 57, 57, 47, 120, 104, 116, 109, 108, 34, 62, 60, 104, 101, 97, 100, 62, 60, 116, 105, 116, 108, 101, 62, 116, 60, 47, 116, 105, 116, 108, 101, 62, 60, 109, 101, 116, 97, 32, 110, 97, 109, 101, 61, 34, 111, 99, 114, 45, 115, 121, 115, 116, 101, 109, 34, 32, 99, 111, 110, 116, 101, 110, 116, 61, 34, 104, 97, 110, 100, 34, 47, 62, 60, 47, 104, 101, 97, 100, 62, 60, 98, 111, 100, 121, 62, 60, 100, 105, 118, 32, 99, 108, 97, 115, 115, 61, 34, 111, 99, 114, 95, 112, 97, 103, 101, 34, 32, 116, 105, 116, 108, 101, 61, 34, 98, 98, 111, 120, 32, 48, 32, 48, 32, 53, 57, 53, 32, 56, 52, 50, 34, 62, 60, 115, 112, 97, 110, 32, 99, 108, 97, 115, 115, 61, 34, 111, 99, 114, 95, 108, 105, 110, 101, 34, 32, 116, 105, 116, 108, 101, 61, 34, 98, 98, 111, 120, 32, 55, 50, 32, 56, 48, 32, 51, 48, 48, 32, 49, 48, 48, 34, 62, 60, 115, 112, 97, 110, 32, 99, 108, 97, 115, 115, 61, 34, 111, 99, 114, 120, 95, 119, 111, 114, 100, 34, 32, 116, 105, 116, 108, 101, 61, 34, 98, 98, 111, 120, 32, 55, 50, 32, 56, 48, 32, 49, 51, 48, 32, 49, 48, 48, 34, 62, 84, 105, 110, 107, 101, 114, 60, 47, 115, 112, 97, 110, 62, 60, 47, 115, 112, 97, 110, 62, 60, 47, 100, 105, 118, 62, 60, 47, 98, 111, 100, 121, 62, 60, 47, 104, 116, 109, 108, 62});
+        shown.line(read_.show());
+        shown.line(Ocr.addTextLayer(editor_, 0L, read_.pages().get(0), null).show());
+        shown.fails(() -> Ocr.addTextLayer(editor_, 9L, read_.pages().get(0), null), e -> ((LayerError) e).show());
+        shown.fails(() -> Ocr.import_(new byte[] {112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 110, 101}), e -> ((OcrImportError) e).show());
+        for (Extent one_ : java.util.List.of(new Extent(0.75, 1.75, 2.75, 3.75), new Extent(4.75, 5.75, 6.75, 7.75))) {
+            shown.line(one_.show());
+            shown.line(Shown.real(one_.height()));
+            shown.line(Shown.real(one_.width()));
+        }
+        for (OcrUnit one_ : java.util.List.of(OcrUnit.PIXEL, OcrUnit.MM10, OcrUnit.INCH1200)) {
+            shown.line(Shown.arm(333, one_));
+            shown.line(Shown.option(one_.perInch(), v0 -> Shown.real(v0)));
+        }
+        shown.line(Shown.list(Ocr.ALTO_NAMESPACES, v0 -> Shown.text(v0)));
+        shown.line(Shown.unsigned(Ocr.MAX_IMPORTED_WORDS));
+        shown.line(Shown.unsigned(Ocr.MAX_LAYER_CHARACTERS));
+        shown.line(Shown.text(Ocr.PAGE_NAMESPACE_PREFIX));
+        shown.line(Shown.bytes(Shown.givenSaved(editor_)));
     }
 }

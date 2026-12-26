@@ -130,7 +130,14 @@ impl Go<'_> {
             What::Constant(constant) => {
                 let module = constant.module();
                 let name: String = module.iter().map(|segment| pascal(segment)).collect();
-                format!("{name}{}()", pascal(&constant.last().to_lowercase()))
+                let own = format!("{name}{}()", pascal(&constant.last().to_lowercase()));
+                // One that is neither a number nor text is read as a value,
+                // which may be refused.
+                match constant.is {
+                    Is::Bool | Is::Int(_) | Is::Uint(_) | Is::Size => own,
+                    Is::Real | Is::Char | Is::Text | Is::Bytes => own,
+                    _ => format!("got({own})"),
+                }
             }
             What::Given(name, args) => {
                 let args: Vec<String> = args.iter().map(|one| self.expr(one)).collect();

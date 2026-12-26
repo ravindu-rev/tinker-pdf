@@ -16,11 +16,13 @@ mod graphics_state;
 mod images;
 mod model;
 mod object_edits;
+mod ocr;
 mod page_walks;
 mod rendering;
 mod scripts;
 mod separations;
 mod sources;
+mod text;
 mod tints;
 mod warnings;
 
@@ -34,11 +36,13 @@ pub use graphics_state::*;
 pub use images::*;
 pub use model::*;
 pub use object_edits::*;
+pub use ocr::*;
 pub use page_walks::*;
 pub use rendering::*;
 pub use scripts::*;
 pub use separations::*;
 pub use sources::*;
+pub use text::*;
 pub use tints::*;
 pub use warnings::*;
 
@@ -46,45 +50,73 @@ pub use warnings::*;
 mod prelude {
     pub(super) use crate::crossing;
     pub(super) use crate::projected::{
-        TpdfArchivalRefusal, TpdfArchiveRefusal, TpdfArtworkRendering, TpdfAttachError,
-        TpdfAuthError, TpdfBilevel, TpdfBitmapSpace, TpdfBlack, TpdfBrotliLevel, TpdfBuildInfo,
-        TpdfByteSource, TpdfCMapSection, TpdfCMapWarning, TpdfCacheLimits, TpdfCalcError,
-        TpdfCalculatorLimit, TpdfCalculatorOp, TpdfCalculatorToken, TpdfCancelToken,
-        TpdfCapability, TpdfCcittParams, TpdfCharacterCollection, TpdfChunkType, TpdfCieSpace,
-        TpdfColor, TpdfCompressedImage, TpdfContentClass, TpdfContentTextError,
-        TpdfContentTextProblem, TpdfCosDocument, TpdfCosError, TpdfCosOpenError,
-        TpdfCountingSource, TpdfCryptFilterParams, TpdfCull, TpdfDateValue, TpdfDefect,
+        TpdfAlignment, TpdfArchivalRefusal, TpdfArchiveRefusal, TpdfArtworkRendering,
+        TpdfAssociatedFile, TpdfAttachError, TpdfAuthError, TpdfBilevel, TpdfBitmapSpace,
+        TpdfBlack, TpdfBrotliLevel, TpdfBuildInfo, TpdfByteSource, TpdfCMapSection,
+        TpdfCMapWarning, TpdfCacheLimits, TpdfCalcError, TpdfCalculatorLimit, TpdfCalculatorOp,
+        TpdfCalculatorToken, TpdfCancelToken, TpdfCapability, TpdfCcittParams, TpdfCharBoxes,
+        TpdfCharFlags, TpdfCharacterCollection, TpdfChunkType, TpdfCieSpace, TpdfColor,
+        TpdfCompressedImage, TpdfContentClass, TpdfContentTextError, TpdfContentTextProblem,
+        TpdfCorrectionOutcome, TpdfCosDocument, TpdfCosError, TpdfCosOpenError, TpdfCountingSource,
+        TpdfCryptFilterParams, TpdfCull, TpdfDateValue, TpdfDeclineReason, TpdfDefect,
         TpdfDefectKind, TpdfDeflateLevel, TpdfDeletedObject, TpdfDestKindValue,
         TpdfDestinationError, TpdfDestinationValue, TpdfDict, TpdfDifference, TpdfDifferenceKind,
-        TpdfDocumentError, TpdfDocumentScript, TpdfEncryptParams, TpdfEncryptionValue,
-        TpdfEntryHolder, TpdfEventVerdict, TpdfFaceDescription, TpdfFileIdentifier, TpdfFill,
-        TpdfFillError, TpdfFillRejection, TpdfFilterError, TpdfFontProvider, TpdfFontRequest,
-        TpdfForcedColours, TpdfFullOpen, TpdfFunction, TpdfGraftMap, TpdfGreyThresholds,
-        TpdfGreyness, TpdfHandlerNote, TpdfHardEdge, TpdfHinting, TpdfIccDestination, TpdfIccError,
-        TpdfImageColorSpace, TpdfImageData, TpdfImageFilter, TpdfImageOrientation, TpdfImagePages,
-        TpdfImagePagesError, TpdfImagePagesProblem, TpdfImageResolution, TpdfInflateWarning,
-        TpdfIntentProof, TpdfJbig2Image, TpdfLadderLevel, TpdfLayerOptions, TpdfLayerUser,
-        TpdfLengthUnit, TpdfLineCap, TpdfLineJoin, TpdfMarks, TpdfMetadata,
-        TpdfMultipleMasterInstance, TpdfNetpbmKind, TpdfObjRef, TpdfObjectChange,
-        TpdfObjectChangeKind, TpdfObjectPath, TpdfObjectPathError, TpdfObjectSyntax, TpdfOpenError,
-        TpdfOutlineItem, TpdfOutlineStyle, TpdfOverprint, TpdfPage, TpdfPageAnalysis,
-        TpdfPageLabelError, TpdfParallelism, TpdfPathStep, TpdfPathStyle, TpdfPdfObject,
-        TpdfPdfPath, TpdfPdfString, TpdfPermissions, TpdfPicture, TpdfPictureError,
+        TpdfDirection, TpdfDocumentError, TpdfDocumentFont, TpdfDocumentScript, TpdfDocumentTable,
+        TpdfDocumentTables, TpdfEncryptParams, TpdfEncryptionValue, TpdfEntryHolder,
+        TpdfEventVerdict, TpdfExtent, TpdfFaceDescription, TpdfFileIdentifier,
+        TpdfFileRelationship, TpdfFill, TpdfFillError, TpdfFillRejection, TpdfFilterError,
+        TpdfFontFlags, TpdfFontFormat, TpdfFontKind, TpdfFontMetrics, TpdfFontMetricsError,
+        TpdfFontProgram, TpdfFontProvider, TpdfFontRequest, TpdfForcedColours, TpdfFullOpen,
+        TpdfFunction, TpdfGraftMap, TpdfGreyThresholds, TpdfGreyness, TpdfHandlerNote,
+        TpdfHardEdge, TpdfHeaderEvidence, TpdfHinting, TpdfHyphenCounts, TpdfIccDestination,
+        TpdfIccError, TpdfImageBlock, TpdfImageColorSpace, TpdfImageData, TpdfImageFilter,
+        TpdfImageOrientation, TpdfImagePages, TpdfImagePagesError, TpdfImagePagesProblem,
+        TpdfImageResolution, TpdfImportFormat, TpdfImportWarning, TpdfImported, TpdfImportedPage,
+        TpdfInferenceOptions, TpdfInferenceWarning, TpdfInferredBlock, TpdfInferredCell,
+        TpdfInferredOrder, TpdfInferredPages, TpdfInferredTable, TpdfInferredTables,
+        TpdfInflateWarning, TpdfIntentProof, TpdfJbig2Image, TpdfLadderLevel, TpdfLayerError,
+        TpdfLayerOptions, TpdfLayerUser, TpdfLayerWarning, TpdfLayered, TpdfLayoutMode,
+        TpdfLayoutOptions, TpdfLayoutText, TpdfLayoutWarning, TpdfLengthUnit, TpdfLineCap,
+        TpdfLineDirection, TpdfLineEnding, TpdfLineJoin, TpdfLineSetting, TpdfListAttributes,
+        TpdfListNumbering, TpdfLocated, TpdfMarkedProps, TpdfMarks, TpdfMatchedFont,
+        TpdfMathElement, TpdfMathOptions, TpdfMathSource, TpdfMathWarning, TpdfMathZone,
+        TpdfMetadata, TpdfModelOptions, TpdfModelPage, TpdfModelWarning, TpdfMultiByte,
+        TpdfMultipleMasterInstance, TpdfNamespaceAttributes, TpdfNestedTable, TpdfNetpbmKind,
+        TpdfObjRef, TpdfObjectChange, TpdfObjectChangeKind, TpdfObjectPath, TpdfObjectPathError,
+        TpdfObjectSyntax, TpdfOcrImportError, TpdfOcrUnit, TpdfOpenError, TpdfOrderedText,
+        TpdfOutlineItem, TpdfOutlineMatches, TpdfOutlineStyle, TpdfOverprint, TpdfPage,
+        TpdfPageAnalysis, TpdfPageBreak, TpdfPageFrame, TpdfPageLabelError, TpdfPageRegions,
+        TpdfPageTables, TpdfParallelism, TpdfPathStep, TpdfPathStyle, TpdfPdfObject, TpdfPdfPath,
+        TpdfPdfString, TpdfPdfTextWriter, TpdfPermissions, TpdfPicture, TpdfPictureError,
         TpdfPictureFile, TpdfPictureFormat, TpdfPictureShown, TpdfPixelFormatValue,
-        TpdfPixelRegion, TpdfPlate, TpdfPlateKind, TpdfPlateUse, TpdfPngError, TpdfPngReadError,
-        TpdfProgramKey, TpdfProofDisplay, TpdfProofError, TpdfProofUnavailable, TpdfQuad, TpdfRect,
-        TpdfRemovalValue, TpdfRemovedEntry, TpdfRenderOptions, TpdfRenderWarning, TpdfReopened,
-        TpdfRevision, TpdfRevisionChanges, TpdfRevisionError, TpdfRichTextFault,
-        TpdfSanitiseReportValue, TpdfSanitiseValue, TpdfScreening, TpdfScript, TpdfScriptBudget,
-        TpdfScriptError, TpdfScriptPolicy, TpdfScriptScope, TpdfScriptSummary,
-        TpdfSeparationOptions, TpdfSeparations, TpdfShading, TpdfShadingPattern,
-        TpdfShreddedSource, TpdfSimpleFontProvider, TpdfSliceSource, TpdfSoftMaskValue,
+        TpdfPixelRegion, TpdfPlainText, TpdfPlainTextOptions, TpdfPlate, TpdfPlateKind,
+        TpdfPlateUse, TpdfPngError, TpdfPngReadError, TpdfProgramKey, TpdfProofDisplay,
+        TpdfProofError, TpdfProofUnavailable, TpdfQuad, TpdfReadingOrder, TpdfRect, TpdfRegion,
+        TpdfRegionItem, TpdfRegionRole, TpdfRemovalValue, TpdfRemovedEntry, TpdfRenderOptions,
+        TpdfRenderWarning, TpdfReopened, TpdfRevision, TpdfRevisionChanges, TpdfRevisionError,
+        TpdfRichTextFault, TpdfRole, TpdfSanitiseReportValue, TpdfSanitiseValue, TpdfScreening,
+        TpdfScript, TpdfScriptBudget, TpdfScriptError, TpdfScriptPolicy, TpdfScriptScope,
+        TpdfScriptSummary, TpdfSelection, TpdfSelectionQuad, TpdfSeparationOptions,
+        TpdfSeparations, TpdfShading, TpdfShadingPattern, TpdfShreddedSource,
+        TpdfSimpleFontProvider, TpdfSingleByte, TpdfSliceSource, TpdfSnap, TpdfSoftMaskValue,
         TpdfSoftProof, TpdfSourceMiss, TpdfSpectralRefusal, TpdfSpotColorant, TpdfSpots,
-        TpdfStateMask, TpdfStats, TpdfStreamCoding, TpdfStreamData, TpdfStreamObj, TpdfStreamRoles,
-        TpdfStroke, TpdfSubpixelOrder, TpdfTargetValue, TpdfTier, TpdfTilingPattern,
-        TpdfTooManySpots, TpdfTransparencyGroupValue, TpdfTrappedValue, TpdfTreeWriteError,
-        TpdfTrigger, TpdfWarning, TpdfWarningKind, TpdfWork, TpdfWriteOptionsValue, TpdfXrefEntry,
-        TpdfXrefTable,
+        TpdfStateMask, TpdfStatedCell, TpdfStatedTable, TpdfStats, TpdfStreamCoding,
+        TpdfStreamData, TpdfStreamObj, TpdfStreamRoles, TpdfStroke, TpdfStructElement,
+        TpdfStructKid, TpdfStructureCheck, TpdfStructureFault, TpdfStructureFaultKind,
+        TpdfStructureTree, TpdfStructureWarning, TpdfStructuredNode, TpdfStructuredText,
+        TpdfSubpixelOrder, TpdfTableAttributes, TpdfTableEvidence, TpdfTableFormat, TpdfTableGrid,
+        TpdfTableOptions, TpdfTablePage, TpdfTablePart, TpdfTableRule, TpdfTableRules,
+        TpdfTableScope, TpdfTableSource, TpdfTableWarning, TpdfTableWriter, TpdfTargetValue,
+        TpdfTemplate, TpdfTemplateValue, TpdfTemplateValues, TpdfTemplateWarning, TpdfTextBlock,
+        TpdfTextChar, TpdfTextClip, TpdfTextEncoding, TpdfTextFormat, TpdfTextLine, TpdfTextModel,
+        TpdfTextOptions, TpdfTextPage, TpdfTextPosition, TpdfTextRect, TpdfTextSource,
+        TpdfTextSpan, TpdfTextWarning, TpdfTextWord, TpdfTier, TpdfTilingPattern,
+        TpdfToUnicodeAdded, TpdfToUnicodeError, TpdfTooManySpots, TpdfTransparencyGroupValue,
+        TpdfTrappedValue, TpdfTreeWriteError, TpdfTrigger, TpdfUnmapped, TpdfVectorBlock,
+        TpdfVectorFlags, TpdfWarning, TpdfWarningKind, TpdfWordBlock, TpdfWordBox,
+        TpdfWordBoxOptions, TpdfWordBoxes, TpdfWordLine, TpdfWordPage, TpdfWordParagraph, TpdfWork,
+        TpdfWriteOptionsValue, TpdfWriterOptions, TpdfWritingMode, TpdfXmlConstruct, TpdfXmlError,
+        TpdfXrefEntry, TpdfXrefTable,
     };
     pub(super) use crate::{
         TpdfBitmap, TpdfBuilder, TpdfCheckpoint, TpdfDocument, TpdfEditor, TpdfPageBuilder,
@@ -172,6 +204,21 @@ pub(crate) fn status_of(of: u16, arm: u16) -> crate::TpdfStatus {
         (170, 3) => crate::TpdfStatus::ProofErrorDataSpace,
         (170, 4) => crate::TpdfStatus::ProofErrorClass,
         (192, 0) => crate::TpdfStatus::TooManySpots,
+        (213, 0) => crate::TpdfStatus::FontMetricsErrorNotAFont,
+        (213, 1) => crate::TpdfStatus::FontMetricsErrorNoSuchFace,
+        (213, 2) => crate::TpdfStatus::FontMetricsErrorContainer,
+        (213, 3) => crate::TpdfStatus::FontMetricsErrorNotEmbedded,
+        (213, 4) => crate::TpdfStatus::FontMetricsErrorUndecodable,
+        (306, 0) => crate::TpdfStatus::ToUnicodeErrorNotAFont,
+        (306, 1) => crate::TpdfStatus::ToUnicodeErrorEncodingUnread,
+        (306, 2) => crate::TpdfStatus::ToUnicodeErrorTooLarge,
+        (323, 0) => crate::TpdfStatus::OcrImportErrorNotRecognised,
+        (323, 1) => crate::TpdfStatus::OcrImportErrorMarkup,
+        (323, 2) => crate::TpdfStatus::OcrImportErrorPageWithoutExtent,
+        (323, 3) => crate::TpdfStatus::OcrImportErrorUnknownUnit,
+        (328, 0) => crate::TpdfStatus::LayerErrorNoSuchPage,
+        (328, 1) => crate::TpdfStatus::LayerErrorNoArea,
+        (328, 2) => crate::TpdfStatus::LayerErrorTooManyCharacters,
         _ => crate::TpdfStatus::ValueRefused,
     }
 }

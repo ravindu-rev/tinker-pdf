@@ -92,6 +92,13 @@ public sealed partial record Black(bool Text, bool Paths) : IValue
 
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 
+    /// <summary>Nothing forced.</summary>
+    public static Black None()
+    {
+        Native.Check(Native.tpdf_black_none(out var answer));
+        return Crossing.Take(answer, Codec.ReadBlack);
+    }
+
     /// <summary>
     /// Whether <c>class</c> is forced black. Only text and paths can be: a clip
     /// paints nothing, an image paints its own samples and a shading its own
@@ -189,6 +196,27 @@ public sealed partial record Color(byte R, byte G, byte B, byte A) : IValue
 {
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 
+    /// <summary>Opaque black.</summary>
+    public static Color Black()
+    {
+        Native.Check(Native.tpdf_color_black(out var answer));
+        return Crossing.Take(answer, Codec.ReadColor);
+    }
+
+    /// <summary>Nothing at all: the background a group or tile buffer starts from.</summary>
+    public static Color Transparent()
+    {
+        Native.Check(Native.tpdf_color_transparent(out var answer));
+        return Crossing.Take(answer, Codec.ReadColor);
+    }
+
+    /// <summary>Opaque white.</summary>
+    public static Color White()
+    {
+        Native.Check(Native.tpdf_color_white(out var answer));
+        return Crossing.Take(answer, Codec.ReadColor);
+    }
+
     /// <summary>The grey this colour reads as, by the usual luma weights.</summary>
     public byte Luma()
     {
@@ -256,6 +284,31 @@ public sealed partial record Cull(bool Text, bool Paths, bool Clips, bool Images
     }
 
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+
+    /// <summary>Nothing dropped.</summary>
+    public static Cull None()
+    {
+        Native.Check(Native.tpdf_cull_none(out var answer));
+        return Crossing.Take(answer, Codec.ReadCull);
+    }
+
+    /// <summary>The *no text* preset: text dropped, everything else kept.</summary>
+    public static Cull NoText()
+    {
+        Native.Check(Native.tpdf_cull_no_text(out var answer));
+        return Crossing.Take(answer, Codec.ReadCull);
+    }
+
+    /// <summary>
+    /// The *text only* preset: paths, images and shadings dropped, text and
+    /// clips kept, so text shows where the page shows it and clipped as the
+    /// page clips it.
+    /// </summary>
+    public static Cull TextOnly()
+    {
+        Native.Check(Native.tpdf_cull_text_only(out var answer));
+        return Crossing.Take(answer, Codec.ReadCull);
+    }
 
     /// <summary>Whether <c>class</c> is dropped.</summary>
     public bool Drops(ContentClass @class)
@@ -1364,6 +1417,16 @@ public sealed partial class Spots : IDisposable
         return global::TinkerPdf.Spots.Own(answer);
     }
 
+    /// <summary>
+    /// No spot channel: the four process channels and an alpha, the bytes of
+    /// a <c>PixelFormat::CmykA8</c> pixel.
+    /// </summary>
+    public static Spots None()
+    {
+        Native.Check(Native.tpdf_spots_none(out var answer));
+        return global::TinkerPdf.Spots.Own(answer);
+    }
+
     /// <summary>How many spot channels.</summary>
     public ulong Count()
     {
@@ -2281,6 +2344,9 @@ internal static partial class Native
     internal static extern int tpdf_bilevel_to_png(IntPtr bilevel, out IntPtr @out);
 
     [DllImport(Library)]
+    internal static extern int tpdf_black_none(out IntPtr @out);
+
+    [DllImport(Library)]
     internal static extern int tpdf_black_forces(IntPtr black, int @class, out int @out);
 
     [DllImport(Library)]
@@ -2299,6 +2365,15 @@ internal static partial class Native
     internal static extern int tpdf_cancel_token_new(out IntPtr @out);
 
     [DllImport(Library)]
+    internal static extern int tpdf_color_black(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_color_transparent(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_color_white(out IntPtr @out);
+
+    [DllImport(Library)]
     internal static extern int tpdf_color_luma(IntPtr color, out byte @out);
 
     [DllImport(Library)]
@@ -2306,6 +2381,15 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_color_rgb(byte r, byte g, byte b, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_cull_none(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_cull_no_text(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_cull_text_only(out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_cull_drops(IntPtr cull, int @class, out int @out);
@@ -2390,6 +2474,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_spots_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_spots_none(out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_spots_count(IntPtr spots, out ulong @out);

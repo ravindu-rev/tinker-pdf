@@ -183,6 +183,36 @@ public final class TinkerPdf {
         PROOF_ERROR_CLASS,
         /** <code>TooManySpots</code>: A plates canvas asked for with more spot channels than <code>MAX_SPOT_PLATES</code>: refused by name rather than clamped, because which spots to keep is the caller's plan and not this crate's to choose. */
         TOO_MANY_SPOTS,
+        /** <code>FontMetricsError::NotAFont</code>: No reader of this engine takes the bytes as a font program. */
+        FONT_METRICS_ERROR_NOT_A_FONT,
+        /** <code>FontMetricsError::NoSuchFace</code>: A collection has no face of the index asked for. */
+        FONT_METRICS_ERROR_NO_SUCH_FACE,
+        /** <code>FontMetricsError::Container</code>: A WOFF or WOFF 2.0 container that does not decode within its limit. */
+        FONT_METRICS_ERROR_CONTAINER,
+        /** <code>FontMetricsError::NotEmbedded</code>: The document embeds no program for the font. */
+        FONT_METRICS_ERROR_NOT_EMBEDDED,
+        /** <code>FontMetricsError::Undecodable</code>: The document's program stream does not decode. */
+        FONT_METRICS_ERROR_UNDECODABLE,
+        /** <code>ToUnicodeError::NotAFont</code>: The object is no font a content stream selects (9.5): it is no dictionary, or its <code>/Subtype</code> is not that of a simple font or of a Type 0 font. A composite font's descendant is one of these. */
+        TO_UNICODE_ERROR_NOT_A_FONT,
+        /** <code>ToUnicodeError::EncodingUnread</code>: The font is a composite one whose <code>/Encoding</code> is no CMap this build reads (9.7.5), so that which codes a string of it shows is not known, and neither is what a CMap over them would say. */
+        TO_UNICODE_ERROR_ENCODING_UNREAD,
+        /** <code>ToUnicodeError::TooLarge</code>: What the font would state is more than a <code>/ToUnicode</code> is written with: more than 65 536 codes, or a million UTF-16 units of text; or finding out what it states already is too dear. */
+        TO_UNICODE_ERROR_TOO_LARGE,
+        /** <code>ocr::ImportError::NotRecognised</code>: The file is none of hOCR, ALTO and PAGE XML. */
+        OCR_IMPORT_ERROR_NOT_RECOGNISED,
+        /** <code>ocr::ImportError::Markup</code>: Markup the reader refuses, with the reader's own refusal: an ALTO or PAGE XML file that is not well-formed, an hOCR file past the HTML parser's caps, or a document type declaration with an internal subset in a file that holds no hOCR page. */
+        OCR_IMPORT_ERROR_MARKUP,
+        /** <code>ocr::ImportError::PageWithoutExtent</code>: A page with no extent — an <code>ocr_page</code> with no <code>bbox</code>, an ALTO <code>Page</code> with no <code>WIDTH</code> or <code>HEIGHT</code>, a PAGE XML <code>Page</code> with no <code>imageWidth</code> or <code>imageHeight</code>, or one whose extent has no area — named by its position in the file: no layer can place a page it cannot measure. */
+        OCR_IMPORT_ERROR_PAGE_WITHOUT_EXTENT,
+        /** <code>ocr::ImportError::UnknownUnit</code>: An ALTO <code>MeasurementUnit</code> other than <code>pixel</code>, <code>mm10</code> and <code>inch1200</code>. */
+        OCR_IMPORT_ERROR_UNKNOWN_UNIT,
+        /** <code>ocr::LayerError::NoSuchPage</code>: The document the editor edits has no such page. */
+        LAYER_ERROR_NO_SUCH_PAGE,
+        /** <code>ocr::LayerError::NoArea</code>: The imported page's extent, the rectangle named, or the page's crop box has no area, or is not finite: nothing can be mapped onto it. */
+        LAYER_ERROR_NO_AREA,
+        /** <code>ocr::LayerError::TooManyCharacters</code>: The page's words hold more distinct characters than <code>MAX_LAYER_CHARACTERS</code>. */
+        LAYER_ERROR_TOO_MANY_CHARACTERS,
         // </projected statuses>
     }
 

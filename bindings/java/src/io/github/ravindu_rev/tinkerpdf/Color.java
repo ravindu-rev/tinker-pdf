@@ -25,6 +25,33 @@ public record Color(int r_, int g, int b, int a) implements Value {
         w.small(a);
     }
 
+    /** Opaque black. */
+    public static Color black() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRendering.tpdf_color_black, out);
+            return call.take(out, Color::read);
+        }
+    }
+
+    /** Nothing at all: the background a group or tile buffer starts from. */
+    public static Color transparent() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRendering.tpdf_color_transparent, out);
+            return call.take(out, Color::read);
+        }
+    }
+
+    /** Opaque white. */
+    public static Color white() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRendering.tpdf_color_white, out);
+            return call.take(out, Color::read);
+        }
+    }
+
     /** The grey this colour reads as, by the usual luma weights. */
     public int luma() {
         try (Crossing call = new Crossing()) {

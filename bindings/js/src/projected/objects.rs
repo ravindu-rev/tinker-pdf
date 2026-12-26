@@ -247,6 +247,72 @@ impl PdfWork {
     }
 }
 
+use crate::projected::text::PdfDocumentFont;
+
+#[wasm_bindgen]
+impl PdfDocumentFont {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 205, "documentFont")
+    }
+}
+
+use crate::projected::text::PdfFontMetrics;
+
+#[wasm_bindgen]
+impl PdfFontMetrics {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 212, "fontMetrics")
+    }
+}
+
+use crate::projected::text::PdfStructureTree;
+
+#[wasm_bindgen]
+impl PdfStructureTree {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 268, "structureTree")
+    }
+}
+
+use crate::projected::text::PdfTemplate;
+
+#[wasm_bindgen]
+impl PdfTemplate {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 285, "template")
+    }
+}
+
+use crate::projected::text::PdfTextPage;
+
+#[wasm_bindgen]
+impl PdfTextPage {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 297, "textPage")
+    }
+}
+
+use crate::projected::text::PdfTextRect;
+
+#[wasm_bindgen]
+impl PdfTextRect {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 299, "textRect")
+    }
+}
+
 /// An object of the class that holds a live object of the facade.
 pub fn holding(object: &Object) -> Result<JsValue, JsValue> {
     match object.of {
@@ -296,6 +362,29 @@ pub fn holding(object: &Object) -> Result<JsValue, JsValue> {
             crossing::holding::<crate::projected::rendering::PdfSpots>(object).map(JsValue::from)
         }
         195 => crossing::holding::<crate::projected::counted::PdfWork>(object).map(JsValue::from),
+        205 => {
+            crossing::holding::<crate::projected::text::PdfDocumentFont>(object).map(JsValue::from)
+        }
+        207 => crossing::holding::<crate::projected::text::PdfDocumentTables>(object)
+            .map(JsValue::from),
+        212 => {
+            crossing::holding::<crate::projected::text::PdfFontMetrics>(object).map(JsValue::from)
+        }
+        223 => {
+            crossing::holding::<crate::projected::text::PdfInferredPages>(object).map(JsValue::from)
+        }
+        268 => {
+            crossing::holding::<crate::projected::text::PdfStructureTree>(object).map(JsValue::from)
+        }
+        284 => {
+            crossing::holding::<crate::projected::text::PdfTableWriter>(object).map(JsValue::from)
+        }
+        285 => crossing::holding::<crate::projected::text::PdfTemplate>(object).map(JsValue::from),
+        297 => crossing::holding::<crate::projected::text::PdfTextPage>(object).map(JsValue::from),
+        299 => crossing::holding::<crate::projected::text::PdfTextRect>(object).map(JsValue::from),
+        304 => {
+            crossing::holding::<crate::projected::text::PdfTextWriter>(object).map(JsValue::from)
+        }
         _ => Err(crossing::no_class()),
     }
 }

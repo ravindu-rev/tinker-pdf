@@ -24,4 +24,13 @@ public enum BrotliLevel {
      * <code>Ratio</code>, for the smallest streams this encoder writes.
      */
     DENSE;
+
+    /** Every level, the fastest first. */
+    public static java.util.List<BrotliLevel> all() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeCounted.tpdf_brotli_level_all, out);
+            return call.take(out, r -> r.list(x0 -> r.arm(104, BrotliLevel.values())));
+        }
+    }
 }

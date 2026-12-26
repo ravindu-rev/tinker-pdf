@@ -25,6 +25,15 @@ public enum ImageOrientation {
     /** 8: to be turned a quarter anticlockwise. */
     LEFT_BOTTOM;
 
+    /** Every orientation, in the order of the tag's values from 1. */
+    public static java.util.List<ImageOrientation> all() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeImages.tpdf_image_orientation_all, out);
+            return call.take(out, r -> r.list(x0 -> r.arm(136, ImageOrientation.values())));
+        }
+    }
+
     /** The orientation the tag's <code>value</code> is, 1 to 8. */
     public static ImageOrientation fromTag(long value) {
         try (Crossing call = new Crossing()) {

@@ -837,6 +837,22 @@ pub unsafe extern "C" fn tpdf_page_user_unit(page: *const TpdfPage, out: *mut f6
     })
 }
 
+/// `PageBoundary::ALL`.
+///
+/// Every boundary, outermost first.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_page_boundary_all(out: *mut *mut TpdfValue) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, tinker_pdf::PageBoundary::ALL, cx);
+        Ok(())
+    })
+}
+
 /// `PageBoundary::from_key`.
 ///
 /// The boundary a key names, or `None` for any other name.

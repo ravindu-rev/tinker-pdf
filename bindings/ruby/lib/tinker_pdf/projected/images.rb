@@ -13,6 +13,7 @@ module TinkerPdf
     extern 'int tpdf_builder_image_matrix(void *builder, const uint8_t *resource, size_t resource_len, double x, double y, double w, double h, void **out)'
     extern 'int tpdf_builder_orient_image(void *builder, const uint8_t *resource, size_t resource_len, int orientation, int *out)'
     extern 'int tpdf_image_color_space_components(void *image_color_space, uint32_t *out)'
+    extern 'int tpdf_image_orientation_all(void **out)'
     extern 'int tpdf_image_orientation_from_tag(uint32_t value, int *has_out, int *out)'
     extern 'int tpdf_image_orientation_matrix(int image_orientation, void **out)'
     extern 'int tpdf_image_orientation_sample_at(int image_orientation, void *x_y, void *size, void **out)'
@@ -315,6 +316,13 @@ module TinkerPdf
   end
 
   module ImageOrientation
+    # Every orientation, in the order of the tag's values from 1.
+    def self.all
+      Crossing.open do |call|
+        call.answer('[#136;') { |out| Native.tpdf_image_orientation_all(out) }
+      end
+    end
+
     # The orientation the tag's `value` is, 1 to 8.
     def self.from_tag(value)
       Crossing.open do |call|

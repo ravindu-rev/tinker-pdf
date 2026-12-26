@@ -26,6 +26,8 @@ internal static class Projected
         ("separations", RunSeparations),
         ("page-walks", RunPageWalks),
         ("counted", RunCounted),
+        ("text-structure", RunTextStructure),
+        ("ocr-layer", RunOcrLayer),
     };
 
     private static void RunFirstValues(Shown shown)
@@ -59,6 +61,7 @@ internal static class Projected
         }
         shown.Line(Shown.Real(@quad.Ll.Item2));
         shown.Line(Shown.Bool(@quad.IsFinite()));
+        shown.Line(Value.Show(Rect.UsLetter()));
     }
 
     private static void RunWarningKinds(Shown shown)
@@ -114,6 +117,7 @@ internal static class Projected
         {
             shown.Line(Value.Show(@one));
         }
+        shown.Line(Value.Show(Sanitise.All()));
         foreach (var @one in new SanitiseReportValue[] { new SanitiseReportValue(new RemovedEntryValue[] { new RemovedEntryValue(new EntryHolder.Trailer(), new PathStep[] { new PathStep.Key(new byte[] { 6, 0, 255 }), new PathStep.Key(new byte[] { 8, 0, 255 }) }, new RemovalValue.JavaScript()), new RemovedEntryValue(new EntryHolder.Trailer(), new PathStep[] { new PathStep.Key(new byte[] { 14, 0, 255 }), new PathStep.Key(new byte[] { 16, 0, 255 }) }, new RemovalValue.JavaScript()) }, new DeletedObjectValue[] { new DeletedObjectValue(new ObjRef(21u, (ushort)22), new RemovalValue.JavaScript()), new DeletedObjectValue(new ObjRef(26u, (ushort)27), new RemovalValue.JavaScript()) }), new SanitiseReportValue(new RemovedEntryValue[] { new RemovedEntryValue(new EntryHolder.Trailer(), new PathStep[] { new PathStep.Key(new byte[] { 34, 0, 255 }), new PathStep.Key(new byte[] { 36, 0, 255 }) }, new RemovalValue.JavaScript()), new RemovedEntryValue(new EntryHolder.Trailer(), new PathStep[] { new PathStep.Key(new byte[] { 42, 0, 255 }), new PathStep.Key(new byte[] { 44, 0, 255 }) }, new RemovalValue.JavaScript()) }, new DeletedObjectValue[] { new DeletedObjectValue(new ObjRef(49u, (ushort)50), new RemovalValue.JavaScript()), new DeletedObjectValue(new ObjRef(54u, (ushort)55), new RemovalValue.JavaScript()) }) })
         {
             shown.Line(Value.Show(@one));
@@ -237,6 +241,7 @@ internal static class Projected
             shown.Line(Shown.Arm(35, (int)@one));
             shown.Line(Shown.Bytes(@one.Key()));
         }
+        shown.Line(Shown.List(PageBoundaryCalls.All(), v => Shown.Arm(35, (int)v)));
         shown.Line(Shown.OptionValue(PageBoundaryCalls.FromKey(new byte[] { 1, 0, 255 }), v => Shown.Arm(35, (int)v)));
         var @dated = (Metadata.Default with { CreationDate = "D:20240229134500+05'30'", ModificationDate = "D:2024", Trapped = TrappedValue.True });
         shown.Line(Shown.Option(@dated.Created(), v => Value.Show(v)));
@@ -998,6 +1003,7 @@ internal static class Projected
             shown.Line(Shown.Bool(@one.SwapsSides()));
             shown.Line(Shown.Uint(@one.Tag()));
         }
+        shown.Line(Shown.List(ImageOrientationCalls.All(), v => Shown.Arm(136, (int)v)));
         shown.Line(Shown.OptionValue(ImageOrientationCalls.FromTag(1u), v => Shown.Arm(136, (int)v)));
         foreach (var @one in new ImageResolution[] { new ImageResolution((2u, 3u), (5u, 6u), LengthUnit.Inch), new ImageResolution((9u, 10u), (12u, 13u), LengthUnit.Centimetre) })
         {
@@ -1057,12 +1063,16 @@ internal static class Projected
             shown.Line(Shown.Bool(@one.Forces(ContentClass.Paths)));
             shown.Line(Shown.Bool(@one.IsNone()));
         }
+        shown.Line(Value.Show(Black.None()));
         foreach (var @one in new Color[] { new Color((byte)1, (byte)2, (byte)3, (byte)4), new Color((byte)5, (byte)6, (byte)7, (byte)8) })
         {
             shown.Line(Value.Show(@one));
             shown.Line(Shown.Uint(@one.Luma()));
             shown.Line(Shown.Uint(@one.Luminosity()));
         }
+        shown.Line(Value.Show(Color.Black()));
+        shown.Line(Value.Show(Color.Transparent()));
+        shown.Line(Value.Show(Color.White()));
         shown.Line(Value.Show(Color.Rgb((byte)9, (byte)10, (byte)11)));
         foreach (var @one in new ContentClass[] { ContentClass.Text, ContentClass.Paths, ContentClass.Clips, ContentClass.Images, ContentClass.Shadings })
         {
@@ -1074,6 +1084,9 @@ internal static class Projected
             shown.Line(Shown.Bool(@one.Drops(ContentClass.Paths)));
             shown.Line(Shown.Bool(@one.IsNone()));
         }
+        shown.Line(Value.Show(Cull.None()));
+        shown.Line(Value.Show(Cull.NoText()));
+        shown.Line(Value.Show(Cull.TextOnly()));
         foreach (var @one in new Parallelism[] { new Parallelism.Serial(), new Parallelism.Threads(1UL) })
         {
             shown.Line(Value.Show(@one));
@@ -1099,6 +1112,8 @@ internal static class Projected
         }
         shown.Line(Value.Show(PixelRegion.New(11u, 12u, 13u, 14u)));
         _ = Spots.Default();
+        shown.Line(Shown.Object(183));
+        _ = Spots.None();
         shown.Line(Shown.Object(183));
         shown.Line(Shown.Uint(Facade.MaxSpotPlates));
     }
@@ -1203,5 +1218,428 @@ internal static class Projected
         shown.Line(Shown.Uint(@work.Stats().Work()));
         shown.Tries(() => { var v = @cos.StreamDecodedCounted(new ObjRef(2u, (ushort)3), @work); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
         shown.Tries(() => { var v = @cos.StreamImageInputCounted(new ObjRef(5u, (ushort)6), @work); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
+        foreach (var @one in new BrotliLevel[] { BrotliLevel.Fast, BrotliLevel.Ratio, BrotliLevel.Dense })
+        {
+            shown.Line(Shown.Arm(104, (int)@one));
+        }
+        shown.Line(Shown.List(BrotliLevelCalls.All(), v => Shown.Arm(104, (int)v)));
+        foreach (var @one in new StreamRoles[] { new StreamRoles(true, false, true), new StreamRoles(false, true, false) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(StreamRoles.All()));
+        shown.Line(Value.Show(StreamRoles.FontsValue()));
+        shown.Line(Value.Show(StreamRoles.ImagesValue()));
+    }
+
+    private static void RunTextStructure(Shown shown)
+    {
+        using var @book = Shown.GivenOpen(Shown.File("testdata/formats/book.epub"));
+        using var @page = @book.Page(0u)!;
+        using var @text = @page.TextWith(TextOptions.Default);
+        shown.Line(Shown.Text(@text.PlainText()));
+        shown.Line(Shown.List(@text.Lines()[0].Words(), v => Value.Show(v)));
+        shown.Line(Shown.Text(@text.Serialize(TextFormat.Html, @page.TextFrame())));
+        if (@text.Hit((80.0, 700.0)) is { } @first)
+        {
+            shown.Line(Value.Show(@first));
+        }
+        using var @tree = @book.Structure()!;
+        shown.Line(Shown.Uint(@tree.ElementCount()));
+        shown.Line(Shown.Text(@tree.TextForPage(0u, @text).PlainText()));
+        shown.Line(Shown.Text(@page.StructuredText()!.PlainText()));
+        shown.Line(Shown.Bool(CharFlags.Bold().Union(CharFlags.Filled()).Contains(CharFlags.Bold())));
+        shown.Line(Shown.List(TextSpan.Of(@text.Lines()[0], false), v => Value.Show(v)));
+        using var @builder = Shown.GivenBuild();
+        shown.Line(Shown.Uint(@builder.AddContentTextWith(new byte[] { 37, 64, 109, 101, 100, 105, 97, 32, 48, 32, 48, 32, 51, 48, 48, 32, 51, 48, 48, 10, 37, 64, 112, 97, 103, 101, 10, 37, 64, 102, 111, 110, 116, 32, 47, 70, 32, 47, 72, 101, 108, 118, 101, 116, 105, 99, 97, 10, 49, 32, 119, 32, 50, 48, 32, 50, 48, 48, 32, 50, 48, 48, 32, 54, 48, 32, 114, 101, 32, 83, 32, 50, 48, 32, 50, 51, 48, 32, 109, 32, 50, 50, 48, 32, 50, 51, 48, 32, 108, 32, 83, 32, 49, 50, 48, 32, 50, 48, 48, 32, 109, 32, 49, 50, 48, 32, 50, 54, 48, 32, 108, 32, 83, 10, 66, 84, 32, 47, 70, 32, 49, 48, 32, 84, 102, 32, 50, 53, 32, 50, 52, 48, 32, 84, 100, 32, 40, 78, 97, 109, 101, 41, 32, 84, 106, 32, 49, 48, 48, 32, 48, 32, 84, 100, 32, 40, 65, 103, 101, 41, 32, 84, 106, 32, 45, 49, 48, 48, 32, 45, 51, 48, 32, 84, 100, 32, 40, 65, 100, 97, 41, 32, 84, 106, 32, 49, 48, 48, 32, 48, 32, 84, 100, 32, 40, 51, 54, 41, 32, 84, 106, 32, 69, 84, 10 }, new (string, byte[])[] {  })));
+        using var @ruled = Shown.GivenOpen(Shown.GivenFinish(@builder));
+        using var @sheet = @ruled.Page(0u)!;
+        shown.Line(Value.Show(@sheet.TableRules()));
+        shown.Line(Value.Show(@sheet.Tables(TableSource.Inferred)));
+        using var @tables = @ruled.Tables((0u, 1u), TableOptions.Default);
+        shown.Line(Shown.Option(@tables.Next(), v => Value.Show(v)));
+        shown.Line(Shown.Option(@tables.Next(), v => Value.Show(v)));
+        using var @part = TextRect.New(0.0, 400.0, 600.0, 842.0);
+        using var @template = Template.New().Region("title", @part).Columns("rows", @part, new double[] { 200.0 }).Anchored("next", "The", @part);
+        shown.Line(Value.Show(@template.Apply(@page)));
+        using var @rows = TableWriter.New(TableFormat.Csv);
+        using var @lines = PdfTextWriter.New(TextFormat.Json);
+        @lines.Page(@page.TextFrame(), @text);
+        using var @metrics = FontMetrics.FromBytes(Shown.File("crates/tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf"));
+        shown.Line(Shown.Real(@metrics.TextLength("AVA", 12.0)));
+        shown.Line(Shown.Option(@metrics.GlyphName(@metrics.GlyphForChar(new System.Text.Rune(65))!.Value), v => Shown.Text(v)));
+        shown.Fails(() => { _ = FontMetrics.FromBytes(new byte[] { 112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 32, 102, 111, 110, 116 }); }, e => Value.Show(((FontMetricsError)e)));
+        var @fonts = @book.Fonts();
+        using var @font = @fonts[0];
+        using var @editor = Shown.GivenEdit(@book);
+        using var @orders = @book.InferredPages((0u, 2u), InferenceOptions.Default);
+        shown.Line(Shown.Option(@book.InferredOrder(1u, new InferenceOptions(true)), v => Value.Show(v)));
+        shown.Line(Shown.List(@book.InferredOrders((5u, 6u), new InferenceOptions(false)), v => Value.Show(v)));
+        {
+            var once = @book.InferredOrdersCounted((10u, 11u), new InferenceOptions(true));
+            shown.Line(Shown.Parts(Shown.List(once.Item1, v => Value.Show(v)), Value.Show(once.Item2)));
+        }
+        shown.Line(Value.Show(@book.LayoutText((15u, 16u), new LayoutOptions(LayoutMode.Raw, new TextOptions(false, new Parallelism.Serial(), Unmapped.Drop, true, CharBoxes.EmBox, true, false, true, false, new TextClip.None(), false), (double?)null, (double?)null, true, LineEnding.CrLf, PageBreak.None, new TextEncoding.Utf16Le(), true))));
+        shown.Line(Value.Show(@book.LayoutTextRanges(new (uint, uint)[] { (40u, 41u), (43u, 44u) }, new LayoutOptions(LayoutMode.Raw, new TextOptions(false, new Parallelism.Serial(), Unmapped.Drop, true, CharBoxes.EmBox, true, false, true, false, new TextClip.None(), false), (double?)null, (double?)null, true, LineEnding.CrLf, PageBreak.None, new TextEncoding.Utf16Le(), true))));
+        shown.Line(Value.Show(@book.OutlineMatches()));
+        shown.Line(Value.Show(@book.TextModel((67u, 68u), new ModelOptions(new TextOptions(true, new Parallelism.Serial(), Unmapped.Drop, false, CharBoxes.EmBox, false, true, false, true, new TextClip.None(), true), false))));
+        @book.TextPages(new uint[] { 84u, 85u }, new TextOptions(true, new Parallelism.Threads(89UL), Unmapped.Code, true, CharBoxes.FontMetrics, true, false, true, false, new TextClip.CropBox(), false), (p0, p1) => { shown.Line(Shown.Uint(p0)); shown.Line(Shown.Option(p1, v => Shown.Object(297))); });
+        shown.Line("none");
+        _ = @book.WithKnownFaces(new FontMetrics[] { @metrics, @metrics });
+        shown.Line(Shown.Object(17));
+        shown.Line(Value.Show(@book.WordBoxes(new WordBoxOptions(102.75))));
+        shown.Tries(() => { var v = @editor.AddToUnicode(new ObjRef(2u, (ushort)3), new (uint, string)[] { (6u, "t7\u00e9"), (9u, "t10\u00e9") }); return Value.Show(v); }, e => Shown.Arm(306, (int)((ToUnicodeError)e)));
+        shown.Line(Shown.Option(@font.Reference(), v => Value.Show(v)));
+        shown.Line(Shown.Arm(211, (int)@font.Kind()));
+        shown.Line(Shown.Text(@font.BaseFont()));
+        shown.Line(Shown.Text(@font.Name()));
+        shown.Line(Shown.Option(@font.SubsetTag(), v => Shown.Text(v)));
+        shown.Line(Shown.Option(@font.Program(), v => Value.Show(v)));
+        shown.Line(Shown.List(@font.ResourceNames(), v => Shown.Text(v)));
+        shown.Line(Shown.Bool(@font.IsEmbedded()));
+        shown.Tries(() => { var v = @font.Metrics(); return Shown.Object(212); }, e => Value.Show(((FontMetricsError)e)));
+        shown.Line(Shown.Option(@font.ProgramBytes(), v => Shown.Bytes(v)));
+        @lines.PageWithImages(new PageFrame(2u, (3.75, 4.75, 5.75, 6.75), (ushort)8), @text, new ImageBlock[] { new ImageBlock((11.75, 12.75, 13.75, 14.75), new double[] { 16.75, 17.75, 18.75, 19.75, 20.75, 21.75 }, 23u, 24u), new ImageBlock((26.75, 27.75, 28.75, 29.75), new double[] { 31.75, 32.75, 33.75, 34.75, 35.75, 36.75 }, 38u, 39u) });
+        shown.Line("none");
+        shown.Line(Shown.Text(@lines.Take()));
+        shown.Line(Shown.OptionValue(@metrics.Advance((ushort)1), v => Shown.Real(v)));
+        shown.Line(Shown.OptionValue(@metrics.AdvanceAt((ushort)2, 2.75), v => Shown.Real(v)));
+        shown.Line(Shown.List(@metrics.CodePoints(), v => Shown.Uint((ulong)v.Value)));
+        shown.Line(Value.Show(@metrics.Flags()));
+        shown.Line(Shown.Option(@metrics.FontBox(), v => Value.Show(v)));
+        shown.Line(Shown.Option(@metrics.FontBoxAt(3.75), v => Value.Show(v)));
+        shown.Line(Shown.Arm(210, (int)@metrics.Format()));
+        shown.Line(Shown.Option(@metrics.GlyphBox((ushort)5), v => Value.Show(v)));
+        shown.Line(Shown.Option(@metrics.GlyphBoxAt((ushort)6, 6.75), v => Value.Show(v)));
+        shown.Line(Shown.Uint(@metrics.GlyphCount()));
+        shown.Line(Shown.OptionValue(@metrics.GlyphForName("t8\u00e9"), v => Shown.Uint(v)));
+        shown.Line(Shown.Bool(@metrics.HasGlyph(new System.Text.Rune(106))));
+        shown.Line(Shown.Real(@metrics.UnitsPerEm()));
+        shown.Line(Shown.OptionValue(@orders.Next(), v => Shown.Parts(Shown.Uint(v.Item1), Value.Show(v.Item2))));
+        shown.Line(Shown.List(@page.ImageBlocks(), v => Value.Show(v)));
+        shown.Line(Value.Show(@page.InferredOrder(new InferenceOptions(false))));
+        shown.Line(Value.Show(@page.InferredTables(new TableOptions(false))));
+        shown.Line(Value.Show(@page.LayoutText(new LayoutOptions(LayoutMode.Raw, new TextOptions(false, new Parallelism.Serial(), Unmapped.Drop, true, CharBoxes.EmBox, true, false, true, false, new TextClip.None(), false), (double?)null, (double?)null, true, LineEnding.CrLf, PageBreak.None, new TextEncoding.Utf16Le(), true))));
+        shown.Line(Shown.List(@page.Math(new MathOptions(true)), v => Value.Show(v)));
+        shown.Line(Value.Show(@page.Regions(new InferenceOptions(true))));
+        shown.Line(Shown.List(@page.StatedTables(), v => Value.Show(v)));
+        {
+            var once = @page.TextCounted(new TextOptions(true, new Parallelism.Threads(33UL), Unmapped.Code, true, CharBoxes.FontMetrics, true, false, true, false, new TextClip.CropBox(), false));
+            shown.Line(Shown.Parts(Shown.Object(297), Value.Show(once.Item2)));
+        }
+        shown.Line(Shown.Option(@page.TextIn(ReadingOrder.Stated), v => Value.Show(v)));
+        shown.Line(Value.Show(@page.TextModel(new ModelOptions(new TextOptions(false, new Parallelism.Serial(), Unmapped.Drop, true, CharBoxes.EmBox, true, false, true, false, new TextClip.None(), false), true))));
+        {
+            var once = @page.UserToView(57.75, 58.75, 59.75);
+            shown.Line(Shown.Parts(Shown.Real(once.Item1), Shown.Real(once.Item2)));
+        }
+        {
+            var once = @page.ViewToUser(60.75, 61.75, 62.75);
+            shown.Line(Shown.Parts(Shown.Real(once.Item1), Shown.Real(once.Item2)));
+        }
+        shown.Line(Value.Show(@page.WordBoxes(new WordBoxOptions(64.75))));
+        {
+            var once = @part.Bounds();
+            shown.Line(Shown.Parts(Shown.Real(once.Item1), Shown.Real(once.Item2), Shown.Real(once.Item3), Shown.Real(once.Item4)));
+        }
+        @rows.Page(new TablePage(2u, new DocumentTable[] { new DocumentTable(new TableGrid.Stated(new StatedTable((ObjRef?)null, 8UL, 9UL, new StatedCell[] {  }, (Quad?)null, (string?)null, new TableWarning[] {  })), 14UL, new TablePart[] {  }), new DocumentTable(new TableGrid.Stated(new StatedTable((ObjRef?)null, 20UL, 21UL, new StatedCell[] {  }, (Quad?)null, (string?)null, new TableWarning[] {  })), 26UL, new TablePart[] {  }) }, new TableWarning[] { new TableWarning.SpanInconsistent(30UL, 31UL), new TableWarning.SpanInconsistent(33UL, 34UL) }));
+        shown.Line("none");
+        shown.Line(Shown.Text(@rows.Take()));
+        shown.Line(Shown.List(@text.McidProps(), v => Shown.Parts(Shown.Parts(Shown.Uint(v.Item1.Item1), Shown.Uint(v.Item1.Item2)), Value.Show(v.Item2))));
+        shown.Line(Shown.List(@text.Stated(), v => Shown.Text(v)));
+        shown.Line(Shown.List(@text.Nested(), v => Shown.Parts(Shown.Uint(v.Item1), Shown.List(v.Item2, v => Shown.Uint(v)))));
+        shown.Line(Shown.List(@text.Warnings(), v => Value.Show(v)));
+        shown.Line(Shown.List(@text.Blocks(), v => Value.Show(v)));
+        shown.Line(Shown.List(@text.IntoBlocks(), v => Value.Show(v)));
+        shown.Line(Value.Show(@text.PlainTextWith(new PlainTextOptions(false))));
+        shown.Line(Shown.Text(@text.RectangleText((3.75, 4.75, 5.75, 6.75))));
+        shown.Line(Shown.Option(@text.Select((8.75, 9.75), (11.75, 12.75), Snap.Word), v => Value.Show(v)));
+        shown.Line(Shown.Option(@text.SelectBetween(new TextPosition(16UL, 17UL, 18UL), new TextPosition(20UL, 21UL, 22UL), Snap.Word), v => Value.Show(v)));
+        shown.Line(Shown.Text(@text.SelectionText(new Selection(new TextPosition(26UL, 27UL, 28UL), new TextPosition(30UL, 31UL, 32UL), new SelectionQuad[] { new SelectionQuad(35UL, 36UL, new Quad((38.75, 39.75), (41.75, 42.75), (44.75, 45.75), (47.75, 48.75))), new SelectionQuad(51UL, 52UL, new Quad((54.75, 55.75), (57.75, 58.75), (60.75, 61.75), (63.75, 64.75))) }))));
+        shown.Line(Shown.List(@tree.Kids(), v => Value.Show(v)));
+        shown.Line(Shown.Bool(@tree.Marked()));
+        shown.Line(Shown.Bool(@tree.Suspects()));
+        shown.Line(Shown.Bool(@tree.UserProperties()));
+        shown.Line(Shown.List(@tree.Namespaces(), v => Shown.Text(v)));
+        shown.Line(Shown.List(@tree.Warnings(), v => Value.Show(v)));
+        shown.Line(Shown.Uint(@tree.ContentCount()));
+        shown.Line(Shown.Option(@tree.ElementById(new byte[] { 1, 0, 255 }), v => Value.Show(v)));
+        shown.Line(Shown.List(@tree.Elements(), v => Value.Show(v)));
+        shown.Line(Shown.Uint(@tree.ObjectCount()));
+        shown.Line(Value.Show(@tree.TextForPageWith(2u, @text, new TextOptions(false, new Parallelism.Threads(6UL), Unmapped.Code, false, CharBoxes.FontMetrics, false, true, false, true, new TextClip.CropBox(), true))));
+        foreach (var @one in new CharFlags[] { CharFlags.FromBits((ushort)1), CharFlags.FromBits((ushort)2) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Uint(@one.Bits()));
+            shown.Line(Value.Show(@one.Insert(CharFlags.FromBits((ushort)5))));
+        }
+        shown.Line(Value.Show(CharFlags.Clipped()));
+        shown.Line(Value.Show(CharFlags.ClipUnknown()));
+        shown.Line(Value.Show(CharFlags.StrikeOut()));
+        shown.Line(Value.Show(CharFlags.Stroked()));
+        shown.Line(Value.Show(CharFlags.SyntheticBold()));
+        shown.Line(Value.Show(CharFlags.Underline()));
+        shown.Line(Value.Show(CharFlags.FromBits((ushort)3)));
+        foreach (var @one in new CorrectionOutcome[] { new CorrectionOutcome.Stated(new uint[] { 2u, 3u }, new uint[] { 5u, 6u }), new CorrectionOutcome.OfCollection(), new CorrectionOutcome.NotRead(), new CorrectionOutcome.TooLarge() })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new DocumentTable[] { new DocumentTable(new TableGrid.Stated(new StatedTable((ObjRef?)null, 4UL, 5UL, new StatedCell[] {  }, (Quad?)null, (string?)null, new TableWarning[] {  })), 10UL, new TablePart[] { new TablePart(13u, (15UL, 16UL), (Quad?)null, new InferredCell[] { new InferredCell(20UL, 21UL, 22UL, 23UL, "t24\u00e9", new TextChar[] {  }, new ulong[] {  }, new NestedTable[] {  }, new Quad((29.75, 30.75), (32.75, 33.75), (35.75, 36.75), (38.75, 39.75))), new InferredCell(42UL, 43UL, 44UL, 45UL, "t46\u00e9", new TextChar[] {  }, new ulong[] {  }, new NestedTable[] {  }, new Quad((51.75, 52.75), (54.75, 55.75), (57.75, 58.75), (60.75, 61.75))) }), new TablePart(64u, (66UL, 67UL), new Quad((70.75, 71.75), (73.75, 74.75), (76.75, 77.75), (79.75, 80.75)), new InferredCell[] { new InferredCell(84UL, 85UL, 86UL, 87UL, "t88\u00e9", new TextChar[] {  }, new ulong[] {  }, new NestedTable[] {  }, new Quad((93.75, 94.75), (96.75, 97.75), (99.75, 100.75), (102.75, 103.75))), new InferredCell(106UL, 107UL, 108UL, 109UL, "t110\u00e9", new TextChar[] {  }, new ulong[] {  }, new NestedTable[] {  }, new Quad((115.75, 116.75), (118.75, 119.75), (121.75, 122.75), (124.75, 125.75))) }) }), new DocumentTable(new TableGrid.Inferred(new InferredTable(129UL, 130UL, new InferredCell[] {  }, false, new Quad((134.75, 135.75), (137.75, 138.75), (140.75, 141.75), (143.75, 144.75)), TableEvidence.Ruled, HeaderEvidence.None, new ulong[] {  }, new TableWarning[] {  })), 150UL, new TablePart[] { new TablePart(153u, (155UL, 156UL), new Quad((159.75, 160.75), (162.75, 163.75), (165.75, 166.75), (168.75, 169.75)), new InferredCell[] { new InferredCell(173UL, 174UL, 175UL, 176UL, "t177\u00e9", new TextChar[] {  }, new ulong[] {  }, new NestedTable[] {  }, new Quad((182.75, 183.75), (185.75, 186.75), (188.75, 189.75), (191.75, 192.75))), new InferredCell(195UL, 196UL, 197UL, 198UL, "t199\u00e9", new TextChar[] {  }, new ulong[] {  }, new NestedTable[] {  }, new Quad((204.75, 205.75), (207.75, 208.75), (210.75, 211.75), (213.75, 214.75))) }), new TablePart(217u, (219UL, 220UL), (Quad?)null, new InferredCell[] { new InferredCell(224UL, 225UL, 226UL, 227UL, "t228\u00e9", new TextChar[] {  }, new ulong[] {  }, new NestedTable[] {  }, new Quad((233.75, 234.75), (236.75, 237.75), (239.75, 240.75), (242.75, 243.75))), new InferredCell(246UL, 247UL, 248UL, 249UL, "t250\u00e9", new TextChar[] {  }, new ulong[] {  }, new NestedTable[] {  }, new Quad((255.75, 256.75), (258.75, 259.75), (261.75, 262.75), (264.75, 265.75))) }) }) })
+        {
+            shown.Line(Value.Show(@one));
+            {
+                var once = @one.Pages();
+                shown.Line(Shown.Parts(Shown.Uint(once.Item1), Shown.Uint(once.Item2)));
+            }
+        }
+        foreach (var @one in new FontFlags[] { FontFlags.FromBits(1u), FontFlags.FromBits(2u) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Uint(@one.Bits()));
+            shown.Line(Shown.Bool(@one.Contains(FontFlags.FromBits(4u))));
+        }
+        shown.Line(Value.Show(FontFlags.AllCap()));
+        shown.Line(Value.Show(FontFlags.FixedPitch()));
+        shown.Line(Value.Show(FontFlags.ForceBold()));
+        shown.Line(Value.Show(FontFlags.Italic()));
+        shown.Line(Value.Show(FontFlags.Nonsymbolic()));
+        shown.Line(Value.Show(FontFlags.Script()));
+        shown.Line(Value.Show(FontFlags.Serif()));
+        shown.Line(Value.Show(FontFlags.SmallCap()));
+        shown.Line(Value.Show(FontFlags.Symbolic()));
+        shown.Line(Value.Show(FontFlags.FromBits(5u)));
+        foreach (var @one in new HyphenCounts[] { new HyphenCounts(1UL, 2UL, 3UL), new HyphenCounts(4UL, 5UL, 6UL) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Uint(@one.Joins()));
+        }
+        foreach (var @one in new ImageBlock[] { new ImageBlock((1.75, 2.75, 3.75, 4.75), new double[] { 6.75, 7.75, 8.75, 9.75, 10.75, 11.75 }, 13u, 14u), new ImageBlock((15.75, 16.75, 17.75, 18.75), new double[] { 20.75, 21.75, 22.75, 23.75, 24.75, 25.75 }, 27u, 28u) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(ImageBlock.Placed(new double[] { 29.75, 30.75, 31.75, 32.75, 33.75, 34.75 }, 36u, 37u)));
+        foreach (var @one in new InferredCell[] { new InferredCell(1UL, 2UL, 3UL, 4UL, "t5\u00e9", new TextChar[] { new TextChar("t8\u00e9", new Quad((10.75, 11.75), (13.75, 14.75), (16.75, 17.75), (19.75, 20.75)), 21.75, (23.75, 24.75), (uint?)null, 27UL, (string?)null, (uint?)null, false, (uint?)null, false, (uint?)null, CharFlags.FromBits((ushort)35), (string?)null), new TextChar("t38\u00e9", new Quad((40.75, 41.75), (43.75, 44.75), (46.75, 47.75), (49.75, 50.75)), 51.75, (53.75, 54.75), 57u, 58UL, "t60\u00e9", 62u, true, 65u, false, 68u, CharFlags.FromBits((ushort)70), "t72\u00e9") }, new ulong[] { 74UL, 75UL }, new NestedTable[] { new NestedTable((79UL, 80UL), new InferredTable(82UL, 83UL, new InferredCell[] {  }, true, new Quad((87.75, 88.75), (90.75, 91.75), (93.75, 94.75), (96.75, 97.75)), TableEvidence.Ruled, HeaderEvidence.None, new ulong[] {  }, new TableWarning[] {  })), new NestedTable((105UL, 106UL), new InferredTable(108UL, 109UL, new InferredCell[] {  }, true, new Quad((113.75, 114.75), (116.75, 117.75), (119.75, 120.75), (122.75, 123.75)), TableEvidence.Ruled, HeaderEvidence.None, new ulong[] {  }, new TableWarning[] {  })) }, new Quad((130.75, 131.75), (133.75, 134.75), (136.75, 137.75), (139.75, 140.75))), new InferredCell(142UL, 143UL, 144UL, 145UL, "t146\u00e9", new TextChar[] { new TextChar("t149\u00e9", new Quad((151.75, 152.75), (154.75, 155.75), (157.75, 158.75), (160.75, 161.75)), 162.75, (164.75, 165.75), 168u, 169UL, "t171\u00e9", 173u, false, 176u, true, 179u, CharFlags.FromBits((ushort)181), "t183\u00e9"), new TextChar("t185\u00e9", new Quad((187.75, 188.75), (190.75, 191.75), (193.75, 194.75), (196.75, 197.75)), 198.75, (200.75, 201.75), (uint?)null, 204UL, (string?)null, (uint?)null, true, (uint?)null, true, (uint?)null, CharFlags.FromBits((ushort)212), (string?)null) }, new ulong[] { 215UL, 216UL }, new NestedTable[] { new NestedTable((220UL, 221UL), new InferredTable(223UL, 224UL, new InferredCell[] {  }, false, new Quad((228.75, 229.75), (231.75, 232.75), (234.75, 235.75), (237.75, 238.75)), TableEvidence.Ruled, HeaderEvidence.None, new ulong[] {  }, new TableWarning[] {  })), new NestedTable((246UL, 247UL), new InferredTable(249UL, 250UL, new InferredCell[] {  }, false, new Quad((254.75, 255.75), (257.75, 258.75), (260.75, 261.75), (263.75, 264.75)), TableEvidence.Ruled, HeaderEvidence.None, new ulong[] {  }, new TableWarning[] {  })) }, new Quad((271.75, 272.75), (274.75, 275.75), (277.75, 278.75), (280.75, 281.75))) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Text(@one.PlainText()));
+        }
+        foreach (var @one in new InferredOrder[] { new InferredOrder(new InferredBlock[] { new InferredBlock(Role.Body, 4UL, (ulong?)null, new TextLine[] { new TextLine(new TextChar[] {  }, "t9\u00e9", new Quad((11.75, 12.75), (14.75, 15.75), (17.75, 18.75), (20.75, 21.75)), WritingMode.Horizontal, false, 24.75), new TextLine(new TextChar[] {  }, "t28\u00e9", new Quad((30.75, 31.75), (33.75, 34.75), (36.75, 37.75), (39.75, 40.75)), WritingMode.Horizontal, true, 43.75) }, new Quad((46.75, 47.75), (49.75, 50.75), (52.75, 53.75), (55.75, 56.75)), 58UL), new InferredBlock(Role.Body, 61UL, 63UL, new TextLine[] { new TextLine(new TextChar[] {  }, "t67\u00e9", new Quad((69.75, 70.75), (72.75, 73.75), (75.75, 76.75), (78.75, 79.75)), WritingMode.Horizontal, false, 82.75), new TextLine(new TextChar[] {  }, "t86\u00e9", new Quad((88.75, 89.75), (91.75, 92.75), (94.75, 95.75), (97.75, 98.75)), WritingMode.Horizontal, true, 101.75) }, new Quad((104.75, 105.75), (107.75, 108.75), (110.75, 111.75), (113.75, 114.75)), 116UL) }, 117UL, new ulong[] { 119UL, 120UL }, new InferenceWarning[] { new InferenceWarning.ColumnsAmbiguous(122.75), new InferenceWarning.PageTooSparse(125UL) }), new InferredOrder(new InferredBlock[] { new InferredBlock(Role.Body, 129UL, 131UL, new TextLine[] { new TextLine(new TextChar[] {  }, "t135\u00e9", new Quad((137.75, 138.75), (140.75, 141.75), (143.75, 144.75), (146.75, 147.75)), WritingMode.Horizontal, false, 150.75), new TextLine(new TextChar[] {  }, "t154\u00e9", new Quad((156.75, 157.75), (159.75, 160.75), (162.75, 163.75), (165.75, 166.75)), WritingMode.Horizontal, true, 169.75) }, new Quad((172.75, 173.75), (175.75, 176.75), (178.75, 179.75), (181.75, 182.75)), 184UL), new InferredBlock(Role.Body, 187UL, (ulong?)null, new TextLine[] { new TextLine(new TextChar[] {  }, "t192\u00e9", new Quad((194.75, 195.75), (197.75, 198.75), (200.75, 201.75), (203.75, 204.75)), WritingMode.Horizontal, true, 207.75), new TextLine(new TextChar[] {  }, "t211\u00e9", new Quad((213.75, 214.75), (216.75, 217.75), (219.75, 220.75), (222.75, 223.75)), WritingMode.Horizontal, false, 226.75) }, new Quad((229.75, 230.75), (232.75, 233.75), (235.75, 236.75), (238.75, 239.75)), 241UL) }, 242UL, new ulong[] { 244UL, 245UL }, new InferenceWarning[] { new InferenceWarning.PageTooSparse(248UL), new InferenceWarning.RotatedText(250UL) }) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.List(@one.Chars(), v => Value.Show(v)));
+            shown.Line(Shown.OptionValue(@one.Declined(), v => Shown.Arm(204, (int)v)));
+            shown.Line(Shown.Uint(@one.Moved()));
+            shown.Line(Shown.Text(@one.PlainText()));
+        }
+        foreach (var @one in new InferredTable[] { new InferredTable(1UL, 2UL, new InferredCell[] { new InferredCell(5UL, 6UL, 7UL, 8UL, "t9\u00e9", new TextChar[] { new TextChar("t12\u00e9", new Quad((14.75, 15.75), (17.75, 18.75), (20.75, 21.75), (23.75, 24.75)), 25.75, (27.75, 28.75), (uint?)null, 31UL, (string?)null, (uint?)null, false, (uint?)null, false, (uint?)null, CharFlags.FromBits((ushort)39), (string?)null), new TextChar("t42\u00e9", new Quad((44.75, 45.75), (47.75, 48.75), (50.75, 51.75), (53.75, 54.75)), 55.75, (57.75, 58.75), (uint?)null, 61UL, (string?)null, (uint?)null, false, (uint?)null, false, (uint?)null, CharFlags.FromBits((ushort)69), (string?)null) }, new ulong[] { 72UL, 73UL }, new NestedTable[] { new NestedTable((77UL, 78UL), new InferredTable(80UL, 81UL, new InferredCell[] {  }, true, new Quad((85.75, 86.75), (88.75, 89.75), (91.75, 92.75), (94.75, 95.75)), TableEvidence.Ruled, HeaderEvidence.None, new ulong[] {  }, new TableWarning[] {  })), new NestedTable((103UL, 104UL), new InferredTable(106UL, 107UL, new InferredCell[] {  }, true, new Quad((111.75, 112.75), (114.75, 115.75), (117.75, 118.75), (120.75, 121.75)), TableEvidence.Ruled, HeaderEvidence.None, new ulong[] {  }, new TableWarning[] {  })) }, new Quad((128.75, 129.75), (131.75, 132.75), (134.75, 135.75), (137.75, 138.75))), new InferredCell(141UL, 142UL, 143UL, 144UL, "t145\u00e9", new TextChar[] { new TextChar("t148\u00e9", new Quad((150.75, 151.75), (153.75, 154.75), (156.75, 157.75), (159.75, 160.75)), 161.75, (163.75, 164.75), (uint?)null, 167UL, (string?)null, (uint?)null, false, (uint?)null, false, (uint?)null, CharFlags.FromBits((ushort)175), (string?)null), new TextChar("t178\u00e9", new Quad((180.75, 181.75), (183.75, 184.75), (186.75, 187.75), (189.75, 190.75)), 191.75, (193.75, 194.75), (uint?)null, 197UL, (string?)null, (uint?)null, false, (uint?)null, false, (uint?)null, CharFlags.FromBits((ushort)205), (string?)null) }, new ulong[] { 208UL, 209UL }, new NestedTable[] { new NestedTable((213UL, 214UL), new InferredTable(216UL, 217UL, new InferredCell[] {  }, true, new Quad((221.75, 222.75), (224.75, 225.75), (227.75, 228.75), (230.75, 231.75)), TableEvidence.Ruled, HeaderEvidence.None, new ulong[] {  }, new TableWarning[] {  })), new NestedTable((239UL, 240UL), new InferredTable(242UL, 243UL, new InferredCell[] {  }, true, new Quad((247.75, 248.75), (250.75, 251.75), (253.75, 254.75), (256.75, 257.75)), TableEvidence.Ruled, HeaderEvidence.None, new ulong[] {  }, new TableWarning[] {  })) }, new Quad((264.75, 265.75), (267.75, 268.75), (270.75, 271.75), (273.75, 274.75))) }, false, new Quad((278.75, 279.75), (281.75, 282.75), (284.75, 285.75), (287.75, 288.75)), TableEvidence.Ruled, HeaderEvidence.None, new ulong[] { 293UL, 294UL }, new TableWarning[] { new TableWarning.SpanInconsistent(297UL, 298UL), new TableWarning.RaggedRows(300UL, 301UL, 302UL) }), new InferredTable(303UL, 304UL, new InferredCell[] { new InferredCell(307UL, 308UL, 309UL, 310UL, "t311\u00e9", new TextChar[] { new TextChar("t314\u00e9", new Quad((316.75, 317.75), (319.75, 320.75), (322.75, 323.75), (325.75, 326.75)), 327.75, (329.75, 330.75), (uint?)null, 333UL, (string?)null, (uint?)null, false, (uint?)null, false, (uint?)null, CharFlags.FromBits((ushort)341), (string?)null), new TextChar("t344\u00e9", new Quad((346.75, 347.75), (349.75, 350.75), (352.75, 353.75), (355.75, 356.75)), 357.75, (359.75, 360.75), (uint?)null, 363UL, (string?)null, (uint?)null, false, (uint?)null, false, (uint?)null, CharFlags.FromBits((ushort)371), (string?)null) }, new ulong[] { 374UL, 375UL }, new NestedTable[] { new NestedTable((379UL, 380UL), new InferredTable(382UL, 383UL, new InferredCell[] {  }, true, new Quad((387.75, 388.75), (390.75, 391.75), (393.75, 394.75), (396.75, 397.75)), TableEvidence.Ruled, HeaderEvidence.None, new ulong[] {  }, new TableWarning[] {  })), new NestedTable((405UL, 406UL), new InferredTable(408UL, 409UL, new InferredCell[] {  }, true, new Quad((413.75, 414.75), (416.75, 417.75), (419.75, 420.75), (422.75, 423.75)), TableEvidence.Ruled, HeaderEvidence.None, new ulong[] {  }, new TableWarning[] {  })) }, new Quad((430.75, 431.75), (433.75, 434.75), (436.75, 437.75), (439.75, 440.75))), new InferredCell(443UL, 444UL, 445UL, 446UL, "t447\u00e9", new TextChar[] { new TextChar("t450\u00e9", new Quad((452.75, 453.75), (455.75, 456.75), (458.75, 459.75), (461.75, 462.75)), 463.75, (465.75, 466.75), (uint?)null, 469UL, (string?)null, (uint?)null, false, (uint?)null, false, (uint?)null, CharFlags.FromBits((ushort)477), (string?)null), new TextChar("t480\u00e9", new Quad((482.75, 483.75), (485.75, 486.75), (488.75, 489.75), (491.75, 492.75)), 493.75, (495.75, 496.75), (uint?)null, 499UL, (string?)null, (uint?)null, false, (uint?)null, false, (uint?)null, CharFlags.FromBits((ushort)507), (string?)null) }, new ulong[] { 510UL, 511UL }, new NestedTable[] { new NestedTable((515UL, 516UL), new InferredTable(518UL, 519UL, new InferredCell[] {  }, true, new Quad((523.75, 524.75), (526.75, 527.75), (529.75, 530.75), (532.75, 533.75)), TableEvidence.Ruled, HeaderEvidence.None, new ulong[] {  }, new TableWarning[] {  })), new NestedTable((541UL, 542UL), new InferredTable(544UL, 545UL, new InferredCell[] {  }, true, new Quad((549.75, 550.75), (552.75, 553.75), (555.75, 556.75), (558.75, 559.75)), TableEvidence.Ruled, HeaderEvidence.None, new ulong[] {  }, new TableWarning[] {  })) }, new Quad((566.75, 567.75), (569.75, 570.75), (572.75, 573.75), (575.75, 576.75))) }, false, new Quad((580.75, 581.75), (583.75, 584.75), (586.75, 587.75), (589.75, 590.75)), TableEvidence.Aligned, HeaderEvidence.FillBeneath, new ulong[] { 595UL, 596UL }, new TableWarning[] { new TableWarning.RaggedRows(599UL, 600UL, 601UL), new TableWarning.SparseGrid(603UL, 604UL) }) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Text(@one.Serialize(TableFormat.Markdown)));
+        }
+        foreach (var @one in new LineEnding[] { LineEnding.Lf, LineEnding.CrLf, LineEnding.Cr })
+        {
+            shown.Line(Shown.Arm(231, (int)@one));
+            shown.Line(Shown.Text(@one.AsStr()));
+        }
+        foreach (var @one in new MarkedProps[] { new MarkedProps(2u, "t4\u00e9", "t6\u00e9", "t8\u00e9", "t10\u00e9", 11UL, new byte[] { 13, 0, 255 }), new MarkedProps((uint?)null, (string?)null, (string?)null, (string?)null, (string?)null, 19UL, (byte[]?)null) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Bool(@one.IsEmpty()));
+        }
+        foreach (var @one in new MathZone[] { new MathZone(true, new Quad((3.75, 4.75), (6.75, 7.75), (9.75, 10.75), (12.75, 13.75)), new TextPosition[] { new TextPosition(17UL, 18UL, 19UL), new TextPosition(21UL, 22UL, 23UL) }, MathSource.Stated, new MathElement("t27\u00e9", new (string, string)[] { ("t30\u00e9", "t31\u00e9"), ("t33\u00e9", "t34\u00e9") }, "t35\u00e9", new MathElement[] { new MathElement("t38\u00e9", new (string, string)[] {  }, "t40\u00e9", new MathElement[] {  }), new MathElement("t43\u00e9", new (string, string)[] {  }, "t45\u00e9", new MathElement[] {  }) }), new MathWarning[] { new MathWarning.ZoneTooLarge(49UL), new MathWarning.NestedTooDeep() }), new MathZone(true, new Quad((53.75, 54.75), (56.75, 57.75), (59.75, 60.75), (62.75, 63.75)), new TextPosition[] { new TextPosition(67UL, 68UL, 69UL), new TextPosition(71UL, 72UL, 73UL) }, MathSource.Inferred, (MathElement?)null, new MathWarning[] { new MathWarning.NestedTooDeep(), new MathWarning.RulesUnread(79UL) }) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Option(@one.Latex(), v => Shown.Text(v)));
+            shown.Line(Shown.Option(@one.Mathml(), v => Shown.Text(v)));
+        }
+        foreach (var @one in new MultiByte[] { MultiByte.Gbk, MultiByte.Gb18030, MultiByte.Big5, MultiByte.EucJp, MultiByte.Iso2022Jp, MultiByte.ShiftJis, MultiByte.EucKr })
+        {
+            shown.Line(Shown.Arm(244, (int)@one));
+            shown.Line(Shown.OptionValue(@one.Decode(new byte[] { 1, 0, 255 }), v => Shown.Parts(Shown.Text(v.Item1), Shown.Uint(v.Item2))));
+            {
+                var once = @one.Encode("t2\u00e9");
+                shown.Line(Shown.Parts(Shown.Bytes(once.Item1), Shown.Uint(once.Item2)));
+            }
+            shown.Line(Shown.Bool(@one.Holds(new System.Text.Rune(100))));
+            shown.Line(Shown.Text(@one.Name()));
+        }
+        shown.Line(Shown.List(MultiByteCalls.All(), v => Shown.Arm(244, (int)v)));
+        shown.Line(Shown.OptionValue(MultiByteCalls.Named("t4\u00e9"), v => Shown.Arm(244, (int)v)));
+        foreach (var @one in new OrderedText[] { new OrderedText.Stream(@text), new OrderedText.Stated(new StructuredText(new StructuredNode[] { new StructuredNode("t5\u00e9", "t6\u00e9", 7u, "t8\u00e9", TextSource.Glyphs, (string?)null, (string?)null, (string?)null, new TextChar[] {  }), new StructuredNode("t15\u00e9", "t16\u00e9", 17u, "t18\u00e9", TextSource.Glyphs, (string?)null, (string?)null, (string?)null, new TextChar[] {  }) }, 24UL, 25UL, 26UL, new StructureWarning[] { new StructureWarning.KidCycle(new ObjRef(30u, (ushort)31)), new StructureWarning.KidCycle(new ObjRef(34u, (ushort)35)) })), new OrderedText.Inferred(new InferredOrder(new InferredBlock[] { new InferredBlock(Role.Body, 40UL, (ulong?)null, new TextLine[] {  }, new Quad((44.75, 45.75), (47.75, 48.75), (50.75, 51.75), (53.75, 54.75)), 56UL), new InferredBlock(Role.Body, 59UL, (ulong?)null, new TextLine[] {  }, new Quad((63.75, 64.75), (66.75, 67.75), (69.75, 70.75), (72.75, 73.75)), 75UL) }, 76UL, new ulong[] { 78UL, 79UL }, new InferenceWarning[] { new InferenceWarning.ColumnsAmbiguous(81.75), new InferenceWarning.ColumnsAmbiguous(83.75) })) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Arm(255, (int)@one.Order()));
+            shown.Line(Shown.Text(@one.PlainText()));
+        }
+        foreach (var @one in new PageBreak[] { PageBreak.FormFeed, PageBreak.None })
+        {
+            shown.Line(Shown.Arm(249, (int)@one));
+            shown.Line(Shown.Text(@one.AsStr()));
+        }
+        foreach (var @one in new SingleByte[] { SingleByte.Ibm866, SingleByte.Iso8859_2, SingleByte.Iso8859_3, SingleByte.Iso8859_4, SingleByte.Iso8859_5, SingleByte.Iso8859_6, SingleByte.Iso8859_7, SingleByte.Iso8859_8, SingleByte.Iso8859_8I, SingleByte.Iso8859_10, SingleByte.Iso8859_13, SingleByte.Iso8859_14, SingleByte.Iso8859_15, SingleByte.Iso8859_16, SingleByte.Koi8R, SingleByte.Koi8U, SingleByte.Macintosh, SingleByte.Windows874, SingleByte.Windows1250, SingleByte.Windows1251, SingleByte.Windows1252, SingleByte.Windows1253, SingleByte.Windows1254, SingleByte.Windows1255, SingleByte.Windows1256, SingleByte.Windows1257, SingleByte.Windows1258, SingleByte.XMacCyrillic })
+        {
+            shown.Line(Shown.Arm(262, (int)@one));
+            shown.Line(Shown.OptionValue(@one.Char((byte)1), v => Shown.Uint((ulong)v.Value)));
+            {
+                var once = @one.Decode(new byte[] { 2, 0, 255 });
+                shown.Line(Shown.Parts(Shown.Text(once.Item1), Shown.Uint(once.Item2)));
+            }
+            shown.Line(Shown.OptionValue(@one.Encode(new System.Text.Rune(100)), v => Shown.Uint(v)));
+            shown.Line(Shown.Text(@one.Name()));
+        }
+        shown.Line(Shown.List(SingleByteCalls.All(), v => Shown.Arm(262, (int)v)));
+        foreach (var @one in new StatedCell[] { new StatedCell(1UL, 2UL, 3UL, 4UL, true, TableScope.Row, new byte[][] { new byte[] { 9, 0, 255 }, new byte[] { 10, 0, 255 } }, new byte[] { 12, 0, 255 }, "t13\u00e9", new TextChar[] { new TextChar("t16\u00e9", new Quad((18.75, 19.75), (21.75, 22.75), (24.75, 25.75), (27.75, 28.75)), 29.75, (31.75, 32.75), (uint?)null, 35UL, (string?)null, (uint?)null, false, (uint?)null, false, (uint?)null, CharFlags.FromBits((ushort)43), (string?)null), new TextChar("t46\u00e9", new Quad((48.75, 49.75), (51.75, 52.75), (54.75, 55.75), (57.75, 58.75)), 59.75, (61.75, 62.75), 65u, 66UL, "t68\u00e9", 70u, true, 73u, false, 76u, CharFlags.FromBits((ushort)78), "t80\u00e9") }, new ulong[] { 82UL, 83UL }, new Quad((86.75, 87.75), (89.75, 90.75), (92.75, 93.75), (95.75, 96.75))), new StatedCell(98UL, 99UL, 100UL, 101UL, false, (TableScope?)null, new byte[][] { new byte[] { 105, 0, 255 }, new byte[] { 106, 0, 255 } }, (byte[]?)null, "t108\u00e9", new TextChar[] { new TextChar("t111\u00e9", new Quad((113.75, 114.75), (116.75, 117.75), (119.75, 120.75), (122.75, 123.75)), 124.75, (126.75, 127.75), 130u, 131UL, "t133\u00e9", 135u, false, 138u, true, 141u, CharFlags.FromBits((ushort)143), "t145\u00e9"), new TextChar("t147\u00e9", new Quad((149.75, 150.75), (152.75, 153.75), (155.75, 156.75), (158.75, 159.75)), 160.75, (162.75, 163.75), (uint?)null, 166UL, (string?)null, (uint?)null, true, (uint?)null, true, (uint?)null, CharFlags.FromBits((ushort)174), (string?)null) }, new ulong[] { 177UL, 178UL }, (Quad?)null) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Text(@one.PlainText()));
+        }
+        foreach (var @one in new StatedTable[] { new StatedTable(new ObjRef(3u, (ushort)4), 5UL, 6UL, new StatedCell[] { new StatedCell(9UL, 10UL, 11UL, 12UL, true, (TableScope?)null, new byte[][] { new byte[] { 16, 0, 255 }, new byte[] { 17, 0, 255 } }, (byte[]?)null, "t19\u00e9", new TextChar[] { new TextChar("t22\u00e9", new Quad((24.75, 25.75), (27.75, 28.75), (30.75, 31.75), (33.75, 34.75)), 35.75, (37.75, 38.75), (uint?)null, 41UL, (string?)null, (uint?)null, false, (uint?)null, false, (uint?)null, CharFlags.FromBits((ushort)49), (string?)null), new TextChar("t52\u00e9", new Quad((54.75, 55.75), (57.75, 58.75), (60.75, 61.75), (63.75, 64.75)), 65.75, (67.75, 68.75), (uint?)null, 71UL, (string?)null, (uint?)null, false, (uint?)null, false, (uint?)null, CharFlags.FromBits((ushort)79), (string?)null) }, new ulong[] { 82UL, 83UL }, (Quad?)null), new StatedCell(86UL, 87UL, 88UL, 89UL, false, TableScope.Row, new byte[][] { new byte[] { 94, 0, 255 }, new byte[] { 95, 0, 255 } }, new byte[] { 97, 0, 255 }, "t98\u00e9", new TextChar[] { new TextChar("t101\u00e9", new Quad((103.75, 104.75), (106.75, 107.75), (109.75, 110.75), (112.75, 113.75)), 114.75, (116.75, 117.75), (uint?)null, 120UL, (string?)null, (uint?)null, true, (uint?)null, true, (uint?)null, CharFlags.FromBits((ushort)128), (string?)null), new TextChar("t131\u00e9", new Quad((133.75, 134.75), (136.75, 137.75), (139.75, 140.75), (142.75, 143.75)), 144.75, (146.75, 147.75), (uint?)null, 150UL, (string?)null, (uint?)null, true, (uint?)null, true, (uint?)null, CharFlags.FromBits((ushort)158), (string?)null) }, new ulong[] { 161UL, 162UL }, new Quad((165.75, 166.75), (168.75, 169.75), (171.75, 172.75), (174.75, 175.75))) }, new Quad((179.75, 180.75), (182.75, 183.75), (185.75, 186.75), (188.75, 189.75)), "t192\u00e9", new TableWarning[] { new TableWarning.SpanInconsistent(195UL, 196UL), new TableWarning.RaggedRows(198UL, 199UL, 200UL) }), new StatedTable((ObjRef?)null, 202UL, 203UL, new StatedCell[] { new StatedCell(206UL, 207UL, 208UL, 209UL, false, TableScope.Row, new byte[][] { new byte[] { 14, 0, 255 }, new byte[] { 15, 0, 255 } }, new byte[] { 17, 0, 255 }, "t218\u00e9", new TextChar[] { new TextChar("t221\u00e9", new Quad((223.75, 224.75), (226.75, 227.75), (229.75, 230.75), (232.75, 233.75)), 234.75, (236.75, 237.75), (uint?)null, 240UL, (string?)null, (uint?)null, true, (uint?)null, true, (uint?)null, CharFlags.FromBits((ushort)248), (string?)null), new TextChar("t251\u00e9", new Quad((253.75, 254.75), (256.75, 257.75), (259.75, 260.75), (262.75, 263.75)), 264.75, (266.75, 267.75), (uint?)null, 270UL, (string?)null, (uint?)null, true, (uint?)null, true, (uint?)null, CharFlags.FromBits((ushort)278), (string?)null) }, new ulong[] { 281UL, 282UL }, new Quad((285.75, 286.75), (288.75, 289.75), (291.75, 292.75), (294.75, 295.75))), new StatedCell(298UL, 299UL, 300UL, 301UL, false, (TableScope?)null, new byte[][] { new byte[] { 105, 0, 255 }, new byte[] { 106, 0, 255 } }, (byte[]?)null, "t308\u00e9", new TextChar[] { new TextChar("t311\u00e9", new Quad((313.75, 314.75), (316.75, 317.75), (319.75, 320.75), (322.75, 323.75)), 324.75, (326.75, 327.75), (uint?)null, 330UL, (string?)null, (uint?)null, true, (uint?)null, true, (uint?)null, CharFlags.FromBits((ushort)338), (string?)null), new TextChar("t341\u00e9", new Quad((343.75, 344.75), (346.75, 347.75), (349.75, 350.75), (352.75, 353.75)), 354.75, (356.75, 357.75), (uint?)null, 360UL, (string?)null, (uint?)null, true, (uint?)null, true, (uint?)null, CharFlags.FromBits((ushort)368), (string?)null) }, new ulong[] { 371UL, 372UL }, (Quad?)null) }, (Quad?)null, (string?)null, new TableWarning[] { new TableWarning.RaggedRows(378UL, 379UL, 380UL), new TableWarning.SparseGrid(382UL, 383UL) }) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Text(@one.Serialize(TableFormat.Markdown)));
+        }
+        foreach (var @one in new StructuredText[] { new StructuredText(new StructuredNode[] { new StructuredNode("t3\u00e9", "t4\u00e9", 5u, "t6\u00e9", TextSource.Glyphs, (string?)null, (string?)null, (string?)null, new TextChar[] { new TextChar("t13\u00e9", new Quad((15.75, 16.75), (18.75, 19.75), (21.75, 22.75), (24.75, 25.75)), 26.75, (28.75, 29.75), (uint?)null, 32UL, (string?)null, (uint?)null, true, (uint?)null, true, (uint?)null, CharFlags.FromBits((ushort)40), (string?)null), new TextChar("t43\u00e9", new Quad((45.75, 46.75), (48.75, 49.75), (51.75, 52.75), (54.75, 55.75)), 56.75, (58.75, 59.75), (uint?)null, 62UL, (string?)null, (uint?)null, true, (uint?)null, true, (uint?)null, CharFlags.FromBits((ushort)70), (string?)null) }), new StructuredNode("t73\u00e9", "t74\u00e9", 75u, "t76\u00e9", TextSource.Glyphs, "t79\u00e9", "t81\u00e9", "t83\u00e9", new TextChar[] { new TextChar("t86\u00e9", new Quad((88.75, 89.75), (91.75, 92.75), (94.75, 95.75), (97.75, 98.75)), 99.75, (101.75, 102.75), (uint?)null, 105UL, (string?)null, (uint?)null, false, (uint?)null, false, (uint?)null, CharFlags.FromBits((ushort)113), (string?)null), new TextChar("t116\u00e9", new Quad((118.75, 119.75), (121.75, 122.75), (124.75, 125.75), (127.75, 128.75)), 129.75, (131.75, 132.75), (uint?)null, 135UL, (string?)null, (uint?)null, false, (uint?)null, false, (uint?)null, CharFlags.FromBits((ushort)143), (string?)null) }) }, 145UL, 146UL, 147UL, new StructureWarning[] { new StructureWarning.KidCycle(new ObjRef(151u, (ushort)152)), new StructureWarning.DepthCapped(new ObjRef(155u, (ushort)156)) }), new StructuredText(new StructuredNode[] { new StructuredNode("t159\u00e9", "t160\u00e9", 161u, "t162\u00e9", TextSource.Glyphs, "t165\u00e9", "t167\u00e9", "t169\u00e9", new TextChar[] { new TextChar("t172\u00e9", new Quad((174.75, 175.75), (177.75, 178.75), (180.75, 181.75), (183.75, 184.75)), 185.75, (187.75, 188.75), (uint?)null, 191UL, (string?)null, (uint?)null, false, (uint?)null, false, (uint?)null, CharFlags.FromBits((ushort)199), (string?)null), new TextChar("t202\u00e9", new Quad((204.75, 205.75), (207.75, 208.75), (210.75, 211.75), (213.75, 214.75)), 215.75, (217.75, 218.75), (uint?)null, 221UL, (string?)null, (uint?)null, false, (uint?)null, false, (uint?)null, CharFlags.FromBits((ushort)229), (string?)null) }), new StructuredNode("t232\u00e9", "t233\u00e9", 234u, "t235\u00e9", TextSource.Glyphs, (string?)null, (string?)null, (string?)null, new TextChar[] { new TextChar("t242\u00e9", new Quad((244.75, 245.75), (247.75, 248.75), (250.75, 251.75), (253.75, 254.75)), 255.75, (257.75, 258.75), (uint?)null, 261UL, (string?)null, (uint?)null, false, (uint?)null, false, (uint?)null, CharFlags.FromBits((ushort)269), (string?)null), new TextChar("t272\u00e9", new Quad((274.75, 275.75), (277.75, 278.75), (280.75, 281.75), (283.75, 284.75)), 285.75, (287.75, 288.75), (uint?)null, 291UL, (string?)null, (uint?)null, false, (uint?)null, false, (uint?)null, CharFlags.FromBits((ushort)299), (string?)null) }) }, 301UL, 302UL, 303UL, new StructureWarning[] { new StructureWarning.DepthCapped(new ObjRef(307u, (ushort)308)), new StructureWarning.ElementCapped() }) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Value.Show(@one.PlainTextWith(new PlainTextOptions(true))));
+        }
+        foreach (var @one in new TemplateValues[] { new TemplateValues(new TemplateValue[] { new TemplateValue("t3\u00e9", @part, "t5\u00e9", new IReadOnlyList<string>[] { new string[] {  }, new string[] {  } }), new TemplateValue("t10\u00e9", @part, "t12\u00e9", new IReadOnlyList<string>[] { new string[] {  }, new string[] {  } }) }, new TemplateWarning[] { new TemplateWarning.Straddles("t18\u00e9", 19UL, 19.75, "t21\u00e9"), new TemplateWarning.LabelNotFound("t23\u00e9", "t24\u00e9") }), new TemplateValues(new TemplateValue[] { new TemplateValue("t27\u00e9", @part, "t29\u00e9", new IReadOnlyList<string>[] { new string[] {  }, new string[] {  } }), new TemplateValue("t34\u00e9", @part, "t36\u00e9", new IReadOnlyList<string>[] { new string[] {  }, new string[] {  } }) }, new TemplateWarning[] { new TemplateWarning.LabelNotFound("t42\u00e9", "t43\u00e9"), new TemplateWarning.Straddles("t45\u00e9", 46UL, 46.75, "t48\u00e9") }) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Option(@one.Get("t49\u00e9"), v => Shown.Text(v)));
+        }
+        foreach (var @one in new TextEncoding[] { new TextEncoding.Utf8(), new TextEncoding.Utf16Le(), new TextEncoding.Utf16Be(), new TextEncoding.SingleByte(SingleByte.Iso8859_4), new TextEncoding.MultiByte(MultiByte.Iso2022Jp) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Text(@one.Name()));
+        }
+        shown.Line(Shown.Option(TextEncoding.ForLabel("t3\u00e9"), v => Value.Show(v)));
+        foreach (var @one in new TextModel[] { new TextModel(new ModelPage[] { new ModelPage(3u, new PageFrame(5u, (6.75, 7.75, 8.75, 9.75), (ushort)11), @text, new VectorBlock[] { new VectorBlock((15.75, 16.75, 17.75, 18.75), VectorFlags.FromBits((ushort)21), (ulong?)null), new VectorBlock((24.75, 25.75, 26.75, 27.75), VectorFlags.FromBits((ushort)30), (ulong?)null) }, new ModelWarning[] { new ModelWarning.TooManyVectorBlocks(34UL), new ModelWarning.TooManyVectorBlocks(36UL) }), new ModelPage(38u, new PageFrame(40u, (41.75, 42.75, 43.75, 44.75), (ushort)46), @text, new VectorBlock[] { new VectorBlock((50.75, 51.75, 52.75, 53.75), VectorFlags.FromBits((ushort)56), (ulong?)null), new VectorBlock((59.75, 60.75, 61.75, 62.75), VectorFlags.FromBits((ushort)65), (ulong?)null) }, new ModelWarning[] { new ModelWarning.TooManyVectorBlocks(69UL), new ModelWarning.TooManyVectorBlocks(71UL) }) }, new ModelOptions(new TextOptions(false, new Parallelism.Serial(), Unmapped.Drop, true, CharBoxes.EmBox, true, false, true, false, new TextClip.None(), false), true)), new TextModel(new ModelPage[] { new ModelPage(88u, new PageFrame(90u, (91.75, 92.75, 93.75, 94.75), (ushort)96), @text, new VectorBlock[] { new VectorBlock((100.75, 101.75, 102.75, 103.75), VectorFlags.FromBits((ushort)106), (ulong?)null), new VectorBlock((109.75, 110.75, 111.75, 112.75), VectorFlags.FromBits((ushort)115), (ulong?)null) }, new ModelWarning[] { new ModelWarning.TooManyVectorBlocks(119UL), new ModelWarning.TooManyVectorBlocks(121UL) }), new ModelPage(123u, new PageFrame(125u, (126.75, 127.75, 128.75, 129.75), (ushort)131), @text, new VectorBlock[] { new VectorBlock((135.75, 136.75, 137.75, 138.75), VectorFlags.FromBits((ushort)141), (ulong?)null), new VectorBlock((144.75, 145.75, 146.75, 147.75), VectorFlags.FromBits((ushort)150), (ulong?)null) }, new ModelWarning[] { new ModelWarning.TooManyVectorBlocks(154UL), new ModelWarning.TooManyVectorBlocks(156UL) }) }, new ModelOptions(new TextOptions(true, new Parallelism.Serial(), Unmapped.Drop, false, CharBoxes.EmBox, false, true, false, true, new TextClip.None(), true), false)) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Text(@one.Write(TextFormat.Xml)));
+        }
+        foreach (var @one in new Unmapped[] { Unmapped.Drop, Unmapped.Code, Unmapped.Glyph })
+        {
+            shown.Line(Shown.Arm(307, (int)@one));
+            shown.Line(Shown.OptionValue(@one.Text(1u, (ushort?)null), v => Shown.Uint((ulong)v.Value)));
+        }
+        foreach (var @one in new VectorFlags[] { VectorFlags.FromBits((ushort)1), VectorFlags.FromBits((ushort)2) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Uint(@one.Bits()));
+            shown.Line(Shown.Bool(@one.Contains(VectorFlags.FromBits((ushort)4))));
+            shown.Line(Value.Show(@one.Insert(VectorFlags.FromBits((ushort)7))));
+            shown.Line(Value.Show(@one.Union(VectorFlags.FromBits((ushort)9))));
+        }
+        shown.Line(Value.Show(VectorFlags.Artifact()));
+        shown.Line(Value.Show(VectorFlags.ClipUnknown()));
+        shown.Line(Value.Show(VectorFlags.Filled()));
+        shown.Line(Value.Show(VectorFlags.Highlight()));
+        shown.Line(Value.Show(VectorFlags.Rectangle()));
+        shown.Line(Value.Show(VectorFlags.Rule()));
+        shown.Line(Value.Show(VectorFlags.StrikeOut()));
+        shown.Line(Value.Show(VectorFlags.Stroked()));
+        shown.Line(Value.Show(VectorFlags.Underline()));
+        shown.Line(Value.Show(VectorFlags.FromBits((ushort)5)));
+        foreach (var @one in new WordBoxOptions[] { new WordBoxOptions(0.75), new WordBoxOptions(1.75) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(WordBoxOptions.AtDpi(2.75)));
+        foreach (var @one in new WordBoxes[] { new WordBoxes(new WordPage[] { new WordPage(3u, 4u, 5u, 5.75, (string?)null, new WordBlock[] { new WordBlock(new Quad((11.75, 12.75), (14.75, 15.75), (17.75, 18.75), (20.75, 21.75)), new WordParagraph[] {  }), new WordBlock(new Quad((26.75, 27.75), (29.75, 30.75), (32.75, 33.75), (35.75, 36.75)), new WordParagraph[] {  }) }), new WordPage(40u, 41u, 42u, 42.75, "t45\u00e9", new WordBlock[] { new WordBlock(new Quad((49.75, 50.75), (52.75, 53.75), (55.75, 56.75), (58.75, 59.75)), new WordParagraph[] {  }), new WordBlock(new Quad((64.75, 65.75), (67.75, 68.75), (70.75, 71.75), (73.75, 74.75)), new WordParagraph[] {  }) }) }, "t78\u00e9", "t80\u00e9"), new WordBoxes(new WordPage[] { new WordPage(83u, 84u, 85u, 85.75, "t88\u00e9", new WordBlock[] { new WordBlock(new Quad((92.75, 93.75), (95.75, 96.75), (98.75, 99.75), (101.75, 102.75)), new WordParagraph[] {  }), new WordBlock(new Quad((107.75, 108.75), (110.75, 111.75), (113.75, 114.75), (116.75, 117.75)), new WordParagraph[] {  }) }), new WordPage(121u, 122u, 123u, 123.75, (string?)null, new WordBlock[] { new WordBlock(new Quad((129.75, 130.75), (132.75, 133.75), (135.75, 136.75), (138.75, 139.75)), new WordParagraph[] {  }), new WordBlock(new Quad((144.75, 145.75), (147.75, 148.75), (150.75, 151.75), (153.75, 154.75)), new WordParagraph[] {  }) }) }, (string?)null, (string?)null) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Option(@one.Alto(), v => Shown.Text(v)));
+            shown.Line(Shown.Text(@one.BboxHtml()));
+            shown.Line(Shown.Text(@one.Hocr()));
+            shown.Line(Shown.List(@one.PageXml(), v => Shown.Text(v)));
+            shown.Line(Shown.Text(@one.Tsv()));
+        }
+        foreach (var @one in new WriterOptions[] { new WriterOptions(true, false), new WriterOptions(true, false) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new StructureFaultKind[] { new StructureFaultKind.Parent(new ObjRef(3u, (ushort)4), new ObjRef(6u, (ushort)7)), new StructureFaultKind.Cycle(new ObjRef(9u, (ushort)10)), new StructureFaultKind.Repeated(new ObjRef(12u, (ushort)13)), new StructureFaultKind.Missing(new ObjRef(15u, (ushort)16)), new StructureFaultKind.RowSpan(17u, 18u), new StructureFaultKind.ColumnSpan(19u, 20u), new StructureFaultKind.ShortRow(21u, 22u), new StructureFaultKind.Attribute("t23\u00e9"), new StructureFaultKind.Header(new byte[] { 24, 0, 255 }) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Tries(() => { var v = FontMetrics.FromCollection(new byte[] { 1, 0, 255 }, 2u); return Shown.Object(212); }, e => Value.Show(((FontMetricsError)e)));
+        _ = Template.WithOptions(new TextOptions(false, new Parallelism.Threads(6UL), Unmapped.Code, false, CharBoxes.FontMetrics, false, true, false, true, new TextClip.CropBox(), true));
+        shown.Line(Shown.Object(285));
+        _ = TextPage.Default();
+        shown.Line(Shown.Object(297));
+        _ = TextPage.New(new TextBlock[] { new TextBlock(new TextLine[] { new TextLine(new TextChar[] {  }, "t21\u00e9", new Quad((23.75, 24.75), (26.75, 27.75), (29.75, 30.75), (32.75, 33.75)), WritingMode.Horizontal, false, 36.75), new TextLine(new TextChar[] {  }, "t40\u00e9", new Quad((42.75, 43.75), (45.75, 46.75), (48.75, 49.75), (51.75, 52.75)), WritingMode.Horizontal, true, 55.75) }, new Quad((58.75, 59.75), (61.75, 62.75), (64.75, 65.75), (67.75, 68.75)), Alignment.Left), new TextBlock(new TextLine[] { new TextLine(new TextChar[] {  }, "t76\u00e9", new Quad((78.75, 79.75), (81.75, 82.75), (84.75, 85.75), (87.75, 88.75)), WritingMode.Horizontal, true, 91.75), new TextLine(new TextChar[] {  }, "t95\u00e9", new Quad((97.75, 98.75), (100.75, 101.75), (103.75, 104.75), (106.75, 107.75)), WritingMode.Horizontal, false, 110.75) }, new Quad((113.75, 114.75), (116.75, 117.75), (119.75, 120.75), (122.75, 123.75)), (Alignment?)null) }, new ((ulong, uint), MarkedProps)[] { ((129UL, 130u), new MarkedProps((uint?)null, (string?)null, (string?)null, (string?)null, (string?)null, 137UL, (byte[]?)null)), ((141UL, 142u), new MarkedProps((uint?)null, (string?)null, (string?)null, (string?)null, (string?)null, 149UL, (byte[]?)null)) }, new string[] { "t152\u00e9", "t153\u00e9" }, new TextWarning[] { new TextWarning.UnmappedCode(156u), new TextWarning.MatchedByOutline(158u, "t159\u00e9") });
+        shown.Line(Shown.Object(297));
+        _ = PdfTextWriter.WithOptions(TextFormat.Xml, new WriterOptions(false, true));
+        shown.Line(Shown.Object(304));
+        shown.Line(Shown.Option(MathModule.Canonical("t164\u00e9"), v => Shown.Text(v)));
+        shown.Line(Value.Show(Structure.Check(@book)));
+        shown.Line(Value.Show(Structure.Repair(@editor)));
+        shown.Line(Shown.List(Facade.WriteMatchedToUnicode(@editor, new OutlineMatches(new (ObjRef, MatchedFont)[] { (new ObjRef(169u, (ushort)170), new MatchedFont(new (uint, string)[] {  }, new uint[] {  })), (new ObjRef(176u, (ushort)177), new MatchedFont(new (uint, string)[] {  }, new uint[] {  })) }, new string[] { "t182\u00e9", "t183\u00e9" }, false)), v => Shown.Parts(Value.Show(v.Item1), Value.Show(v.Item2))));
+        shown.Line(Shown.Uint(Facade.MaxLayoutColumns));
+        shown.Line(Shown.Uint(Facade.MaxLayoutRows));
+        shown.Line(Shown.Uint(Facade.MaxMathDepth));
+        shown.Line(Shown.Uint(Facade.MaxMathGlyphs));
+        shown.Line(Shown.Uint(Facade.MaxVectorBlocks));
+        shown.Line(Shown.Uint(Facade.TableFormatVersion));
+        shown.Line(Shown.Uint(Facade.TextFormatVersion));
+        shown.Line(Shown.Text(Facade.TsvHeader));
+        shown.Line(Shown.Real(ReadingOrderModule.BlockGapLines));
+        shown.Line(Shown.Real(ReadingOrderModule.BlockSizeRatio));
+        shown.Line(Shown.Real(ReadingOrderModule.ColumnFreeShare));
+        shown.Line(Shown.Real(ReadingOrderModule.ColumnGapEms));
+        shown.Line(Shown.Real(ReadingOrderModule.ColumnMinWidthEms));
+        shown.Line(Shown.Real(ReadingOrderModule.FootnoteSizeRatio));
+        shown.Line(Shown.Real(ReadingOrderModule.MarginBand));
+        shown.Line(Shown.Uint(ReadingOrderModule.MinColumnLines));
+        shown.Line(Shown.Real(ReadingOrderModule.RaiseEms));
+        shown.Line(Shown.Real(ReadingOrderModule.RowToleranceEms));
+        shown.Line(Shown.Uint(ReadingOrderModule.RunningRepeats));
+        shown.Line(Shown.Uint(ReadingOrderModule.RunningWindow));
+        shown.Line(Shown.Real(ReadingOrderModule.SeparatorShare));
+        shown.Line(Shown.Uint(Structure.MaxStructureBytes));
+        shown.Line(Shown.Uint(Structure.MaxStructureValues));
+        shown.Line(Shown.Real(Tables.AlignedEdgeEms));
+        shown.Line(Shown.Real(Tables.AlignedGapEms));
+        shown.Line(Shown.Uint(Tables.AlignedRepeats));
+        shown.Line(Shown.Real(Tables.AlignedRowLines));
+        shown.Line(Shown.Real(Tables.CaptionEms));
+        shown.Line(Shown.Real(Tables.LatticeMergeEms));
+        shown.Line(Shown.Uint(Tables.LatticeTextShare));
+        shown.Line(Shown.Uint(Tables.MaxTableDepth));
+        shown.Line(Shown.Uint(Tables.MaxTableRules));
+        shown.Line(Shown.Uint(Tables.MaxTableSlots));
+        shown.Line(Shown.Real(Tables.RuleMinEms));
+        shown.Line(Shown.Real(Tables.TableFoot));
+        shown.Line(Shown.Text(@rows.Finish()));
+        shown.Line(Shown.Text(@lines.Finish()));
+    }
+
+    private static void RunOcrLayer(Shown shown)
+    {
+        using var @doc = Shown.GivenOpen(Shown.File("testdata/simple-text.pdf"));
+        using var @editor = Shown.GivenEdit(@doc);
+        var @read = Ocr.Import(new byte[] { 60, 104, 116, 109, 108, 32, 120, 109, 108, 110, 115, 61, 34, 104, 116, 116, 112, 58, 47, 47, 119, 119, 119, 46, 119, 51, 46, 111, 114, 103, 47, 49, 57, 57, 57, 47, 120, 104, 116, 109, 108, 34, 62, 60, 104, 101, 97, 100, 62, 60, 116, 105, 116, 108, 101, 62, 116, 60, 47, 116, 105, 116, 108, 101, 62, 60, 109, 101, 116, 97, 32, 110, 97, 109, 101, 61, 34, 111, 99, 114, 45, 115, 121, 115, 116, 101, 109, 34, 32, 99, 111, 110, 116, 101, 110, 116, 61, 34, 104, 97, 110, 100, 34, 47, 62, 60, 47, 104, 101, 97, 100, 62, 60, 98, 111, 100, 121, 62, 60, 100, 105, 118, 32, 99, 108, 97, 115, 115, 61, 34, 111, 99, 114, 95, 112, 97, 103, 101, 34, 32, 116, 105, 116, 108, 101, 61, 34, 98, 98, 111, 120, 32, 48, 32, 48, 32, 53, 57, 53, 32, 56, 52, 50, 34, 62, 60, 115, 112, 97, 110, 32, 99, 108, 97, 115, 115, 61, 34, 111, 99, 114, 95, 108, 105, 110, 101, 34, 32, 116, 105, 116, 108, 101, 61, 34, 98, 98, 111, 120, 32, 55, 50, 32, 56, 48, 32, 51, 48, 48, 32, 49, 48, 48, 34, 62, 60, 115, 112, 97, 110, 32, 99, 108, 97, 115, 115, 61, 34, 111, 99, 114, 120, 95, 119, 111, 114, 100, 34, 32, 116, 105, 116, 108, 101, 61, 34, 98, 98, 111, 120, 32, 55, 50, 32, 56, 48, 32, 49, 51, 48, 32, 49, 48, 48, 34, 62, 84, 105, 110, 107, 101, 114, 60, 47, 115, 112, 97, 110, 62, 60, 47, 115, 112, 97, 110, 62, 60, 47, 100, 105, 118, 62, 60, 47, 98, 111, 100, 121, 62, 60, 47, 104, 116, 109, 108, 62 });
+        shown.Line(Value.Show(@read));
+        shown.Line(Value.Show(Ocr.AddTextLayer(@editor, 0u, @read.Pages[0], (Rect?)null)));
+        shown.Fails(() => { _ = Ocr.AddTextLayer(@editor, 9u, @read.Pages[0], (Rect?)null); }, e => Value.Show(((LayerError)e)));
+        shown.Fails(() => { _ = Ocr.Import(new byte[] { 112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 110, 101 }); }, e => Value.Show(((OcrImportError)e)));
+        foreach (var @one in new Extent[] { new Extent(0.75, 1.75, 2.75, 3.75), new Extent(4.75, 5.75, 6.75, 7.75) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Real(@one.Height()));
+            shown.Line(Shown.Real(@one.Width()));
+        }
+        foreach (var @one in new OcrUnit[] { OcrUnit.Pixel, OcrUnit.Mm10, OcrUnit.Inch1200 })
+        {
+            shown.Line(Shown.Arm(333, (int)@one));
+            shown.Line(Shown.OptionValue(@one.PerInch(), v => Shown.Real(v)));
+        }
+        shown.Line(Shown.List(Ocr.AltoNamespaces, v => Shown.Text(v)));
+        shown.Line(Shown.Uint(Ocr.MaxImportedWords));
+        shown.Line(Shown.Uint(Ocr.MaxLayerCharacters));
+        shown.Line(Shown.Text(Ocr.PageNamespacePrefix));
+        shown.Line(Shown.Bytes(Shown.GivenSaved(@editor)));
     }
 }

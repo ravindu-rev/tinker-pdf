@@ -41,10 +41,10 @@
 //! compares numbers alone, their columns' and those their cells are given
 //! ([`Numbers`]).
 
-use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ops::Range;
 use std::str::Chars;
+use std::sync::OnceLock;
 
 use tinker_pdf_content::Quad;
 
@@ -552,7 +552,7 @@ struct Sheet {
     shapes: Vec<Shape>,
     fills: Vec<Fill>,
     /// Whether each table is striped, once it has been asked.
-    stripes: Vec<OnceCell<bool>>,
+    stripes: Vec<OnceLock<bool>>,
 }
 
 /// A line of text, or an image, where it stands on its page.
@@ -636,7 +636,7 @@ impl Sheet {
             foot: foot_of(frame, MARGIN_BAND),
             low: foot_of(frame, TABLE_FOOT),
             marks,
-            stripes: vec![OnceCell::new(); tables.len()],
+            stripes: vec![OnceLock::new(); tables.len()],
             tables,
             shapes,
             fills: observed.fills,

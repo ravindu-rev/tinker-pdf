@@ -6,6 +6,7 @@ module TinkerPdf
   module Native
     extern 'int tpdf_quad_bounds(void *quad, void **out)'
     extern 'int tpdf_quad_is_finite(void *quad, int *out)'
+    extern 'int tpdf_rect_us_letter(void **out)'
     extern 'int tpdf_rect_height(void *rect, double *out)'
     extern 'int tpdf_rect_intersect(void *rect, void *other, void **out)'
     extern 'int tpdf_rect_is_empty(void *rect, int *out)'
@@ -60,6 +61,13 @@ module TinkerPdf
   end
 
   class Rect
+    # US Letter, the fallback when `/MediaBox` is absent or unusable.
+    def self.us_letter
+      Crossing.open do |call|
+        call.answer('#3;') { |out| Native.tpdf_rect_us_letter(out) }
+      end
+    end
+
     # Height in PDF units.
     def height
       Crossing.open do |call|

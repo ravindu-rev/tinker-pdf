@@ -169,8 +169,9 @@ fn write_area(area: &Area, plan: &Plan) -> String {
     let mut out = Out::new(&format!("//! {GENERATED}"));
     out.line("");
     out.line("#![allow(clippy::clone_on_copy, clippy::too_many_arguments)]");
-    // A class's call that makes one answers with JavaScript's own value.
-    out.line("#![allow(clippy::new_ret_no_self, clippy::should_implement_trait)]");
+    // A class's call that makes one answers with JavaScript's own value, and one
+    // that uses up a clone takes the class as it is.
+    out.line("#![allow(clippy::new_ret_no_self, clippy::should_implement_trait, clippy::wrong_self_convention)]");
     out.line("");
     out.line("use wasm_bindgen::prelude::*;");
     out.line("#[allow(unused_imports)]");

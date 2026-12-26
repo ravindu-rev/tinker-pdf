@@ -24,6 +24,10 @@ internal static partial class Codec
         168 => Codec.ReadPngReadError(r),
         170 => Codec.ReadProofError(r),
         192 => Codec.ReadTooManySpots(r),
+        213 => Codec.ReadFontMetricsError(r),
+        306 => (ToUnicodeError)r.Arm(306),
+        323 => Codec.ReadOcrImportError(r),
+        328 => Codec.ReadLayerError(r),
         _ => null,
     };
 }

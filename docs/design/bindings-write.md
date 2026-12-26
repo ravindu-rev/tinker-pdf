@@ -471,7 +471,9 @@ what it says to a line:
 A `name` is asked for where a type is called what C# or Java has within reach
 of every file — the namespaces a new .NET project has a `using` of, and
 `java.lang` — since a host that names its own would no longer compile:
-`Object` is `PdfObject` on every surface, and `Path` is `PdfPath`.
+`Object` is `PdfObject` on every surface, `Path` is `PdfPath` and `TextWriter`
+`PdfTextWriter`. The class of a module's functions, which no spec names, is
+`Module` after the module there and where a type has its name (`MathModule`).
 
 It states nothing the sources say. An item the spec leaves to a rule that
 cannot carry it stops the generator with the item's name and the part of its
@@ -686,6 +688,11 @@ editor and the builder do.
   block has only their places, so `tpdf_value_decode` is handed the objects
   beside it and takes each. A wrapper owns every object of what it reads.
 
+**An iterator is a live object with a call `next`**, which hands out the next
+thing, or nothing when it is over. A wrapper whose language has a loop for one
+gives it that loop: `IEnumerable` in .NET, `Iterable` in Java, `each` and
+`Enumerable` in Ruby, `__iter__` and `__next__` in Python.
+
 **A page is a live object as any other.** `Page` holds a share of its document
 in Rust, so `tpdf_document_page` hands a `TpdfPage` over that outlives the
 document's handle, null past the end, and `tpdf_document_pages` a list of
@@ -803,6 +810,9 @@ A constant is a C function without arguments that hands it back: a number as
 its result, a text or bytes as a pointer that is never freed and a length. It
 is a constant in .NET, Go, Java and Ruby, read from that function, and an
 attribute of the module in Python and JavaScript.
+
+A type's own constant — a flag of `CharFlags`, a preset of `Coverage` — is a
+call of the type without arguments, on every surface.
 
 ### Carried under another name
 
@@ -933,10 +943,11 @@ out. A number takes the kind of the place it stands in.
   FNV-1a; a list is `[a, b]`, an arm of an enum its type's and its own number,
   `7.2`, a record those and its fields, `7.2{a, b}`, and a live object
   `object` and its type's number.
-- **The facade's leg is the answer.** What it writes down is recorded whole,
-  in `<name>.txt` beside the script (`cargo xtask bindings-parity --record`),
-  and `cargo xtask bindings-parity` holds each surface to that text and names
-  the first line in which one differs. A text says what a hash cannot: which
+- **The facade's leg is the answer.** What it writes down is recorded in
+  `<name>.txt` beside the script (`cargo xtask bindings-parity --record`), a
+  long line by its beginning, its length and its hash, and `cargo xtask
+  bindings-parity` holds each surface to that text and names the first line in
+  which one differs, and where in it. A text says what a hash cannot: which
   answer moved.
 - **The C ABI's leg** is a C program over the two headers, compiled as C99
   with every warning an error, so the header a host compiles against is what
@@ -982,9 +993,7 @@ prints its recorded hash on every surface in `cargo xtask bindings-parity`.
 | SU-12.19 | `to_svg`, `display_list`, recoding | retained objects; warnings; values a host builds | by its row |
 | SU-12.20 | PDF/A, PDF/UA and PDF/X verdicts | values with arms | by its row |
 | SU-12.21 | redaction and search | values; live objects (`TextIndex`, `DocumentSearch`) | by its row |
-| SU-12.22 | the structured-text writers, reading order, tables, font listing | trees; values; live objects (`TextWriter`, `TableWriter`) | by its row |
 | SU-12.23 | `render_form`, `render_annotation`, the layer listing, the subset report | errors; values | by its row |
-| SU-12.41 | text layers from an OCR engine's output | values; errors; constants | `ocr-layer` |
 | SU-12.42 | what a conversion reports | the converters' parts: values with arms; live objects; errors | `archive-report` |
 | SU-12.43 | an EPUB's container and package | the converters' parts: live objects that hold their file; values; errors; constants | `epub-package` |
 | SU-12.44 | an EPUB's markup | the converters' parts: values, plumbing hidden | `epub-markup` |

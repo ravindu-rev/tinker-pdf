@@ -91,6 +91,20 @@ impl CharFlags {
     /// Under a rule drawn through the middle of its run.
     pub const STRIKE_OUT: CharFlags = CharFlags(1 << 7);
 
+    /// The flags as one number, a bit a flag: [`CharFlags::FILLED`] is 1, and
+    /// each after it twice the one before.
+    #[must_use]
+    pub fn bits(self) -> u16 {
+        self.0
+    }
+
+    /// The flags a number that [`CharFlags::bits`] gave has. A bit that is no
+    /// flag's says nothing.
+    #[must_use]
+    pub fn from_bits(bits: u16) -> CharFlags {
+        CharFlags(bits)
+    }
+
     /// Whether every flag of `other` is set here.
     #[must_use]
     pub fn contains(self, other: CharFlags) -> bool {

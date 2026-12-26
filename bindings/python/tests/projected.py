@@ -31,6 +31,7 @@ def first_values(shown):
     shown.line(tinker_pdf.show_value(the_quad.bounds(), "(rrrr)"))
     shown.line(tinker_pdf.show_value(the_quad.ll[1], "r"))
     shown.line(tinker_pdf.show_value(the_quad.is_finite(), "b"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.Rect.us_letter(), "#3;"))
 
 
 def warning_kinds(shown):
@@ -74,6 +75,7 @@ def warning_kinds(shown):
     for the_one in [tinker_pdf.Sanitise(javascript=True, actions=False, embedded_files=True, metadata=False), tinker_pdf.Sanitise(javascript=True, actions=False, embedded_files=True, metadata=False)]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#44;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.Sanitise.all(), "#44;"))
     for the_one in [tinker_pdf.SanitiseReportValue(removed=[tinker_pdf.RemovedEntry(holder=tinker_pdf.EntryHolder("trailer"), path=[tinker_pdf.PathStep("key", value=b"\x06\x00\xff"), tinker_pdf.PathStep("key", value=b"\x08\x00\xff")], what=tinker_pdf.Removal("java_script")), tinker_pdf.RemovedEntry(holder=tinker_pdf.EntryHolder("trailer"), path=[tinker_pdf.PathStep("key", value=b"\x0e\x00\xff"), tinker_pdf.PathStep("key", value=b"\x10\x00\xff")], what=tinker_pdf.Removal("java_script"))], deleted=[tinker_pdf.DeletedObject(object=tinker_pdf.ObjRef(num=21, gen=22), what=tinker_pdf.Removal("java_script")), tinker_pdf.DeletedObject(object=tinker_pdf.ObjRef(num=26, gen=27), what=tinker_pdf.Removal("java_script"))]), tinker_pdf.SanitiseReportValue(removed=[tinker_pdf.RemovedEntry(holder=tinker_pdf.EntryHolder("trailer"), path=[tinker_pdf.PathStep("key", value=b"\x22\x00\xff"), tinker_pdf.PathStep("key", value=b"\x24\x00\xff")], what=tinker_pdf.Removal("java_script")), tinker_pdf.RemovedEntry(holder=tinker_pdf.EntryHolder("trailer"), path=[tinker_pdf.PathStep("key", value=b"\x2a\x00\xff"), tinker_pdf.PathStep("key", value=b"\x2c\x00\xff")], what=tinker_pdf.Removal("java_script"))], deleted=[tinker_pdf.DeletedObject(object=tinker_pdf.ObjRef(num=49, gen=50), what=tinker_pdf.Removal("java_script")), tinker_pdf.DeletedObject(object=tinker_pdf.ObjRef(num=54, gen=55), what=tinker_pdf.Removal("java_script"))])]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#45;"))
@@ -168,6 +170,7 @@ def documents(shown):
         pass
         shown.line(tinker_pdf.show_value(the_one, "#35;"))
         shown.line(tinker_pdf.show_value(tinker_pdf.PageBoundary.key(the_one), "y"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.PageBoundary.all(), "[#35;"))
     shown.line(tinker_pdf.show_value(tinker_pdf.PageBoundary.from_key(b"\x01\x00\xff"), "?#35;"))
     the_dated = tinker_pdf.MetadataValue(creation_date="D:20240229134500+05'30'", modification_date="D:2024", trapped="true")
     shown.line(tinker_pdf.show_value(the_dated.created(), "?#11;"))
@@ -824,6 +827,7 @@ def compressed_images(shown):
         shown.line(tinker_pdf.show_value(tinker_pdf.ImageOrientation.shown_size(the_one, (11.75, 12.75)), "(rr)"))
         shown.line(tinker_pdf.show_value(tinker_pdf.ImageOrientation.swaps_sides(the_one), "b"))
         shown.line(tinker_pdf.show_value(tinker_pdf.ImageOrientation.tag(the_one), "u16"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.ImageOrientation.all(), "[#136;"))
     shown.line(tinker_pdf.show_value(tinker_pdf.ImageOrientation.from_tag(1), "?#136;"))
     for the_one in [tinker_pdf.ImageResolution(x=(2, 3), y=(5, 6), per="inch"), tinker_pdf.ImageResolution(x=(9, 10), y=(12, 13), per="centimetre")]:
         pass
@@ -875,11 +879,15 @@ def render_options(shown):
         shown.line(tinker_pdf.show_value(the_one, "#103;"))
         shown.line(tinker_pdf.show_value(the_one.forces("paths"), "b"))
         shown.line(tinker_pdf.show_value(the_one.is_none(), "b"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.Black.none(), "#103;"))
     for the_one in [tinker_pdf.Color(r=1, g=2, b=3, a=4), tinker_pdf.Color(r=5, g=6, b=7, a=8)]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#112;"))
         shown.line(tinker_pdf.show_value(the_one.luma(), "u8"))
         shown.line(tinker_pdf.show_value(the_one.luminosity(), "u8"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.Color.black(), "#112;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.Color.transparent(), "#112;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.Color.white(), "#112;"))
     shown.line(tinker_pdf.show_value(tinker_pdf.Color.rgb(9, 10, 11), "#112;"))
     for the_one in ["text", "paths", "clips", "images", "shadings"]:
         pass
@@ -889,6 +897,9 @@ def render_options(shown):
         shown.line(tinker_pdf.show_value(the_one, "#117;"))
         shown.line(tinker_pdf.show_value(the_one.drops("paths"), "b"))
         shown.line(tinker_pdf.show_value(the_one.is_none(), "b"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.Cull.none(), "#117;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.Cull.no_text(), "#117;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.Cull.text_only(), "#117;"))
     for the_one in [tinker_pdf.Parallelism("serial"), tinker_pdf.Parallelism("threads", value=1)]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#154;"))
@@ -911,6 +922,8 @@ def render_options(shown):
         shown.line(tinker_pdf.show_value(the_one.is_empty(), "b"))
     shown.line(tinker_pdf.show_value(tinker_pdf.PixelRegion.new(11, 12, 13, 14), "#163;"))
     tinker_pdf.Spots.default()
+    shown.line("object 183")
+    tinker_pdf.Spots.none()
     shown.line("object 183")
     shown.line(tinker_pdf.show_value(tinker_pdf.MAX_SPOT_PLATES, "z"))
 
@@ -1003,6 +1016,368 @@ def counted(shown):
     shown.line(tinker_pdf.show_value(the_work.stats().work(), "u64"))
     shown.tries(lambda: the_cos.stream_decoded_counted(tinker_pdf.ObjRef(num=2, gen=3), the_work), "y", "#60;")
     shown.tries(lambda: the_cos.stream_image_input_counted(tinker_pdf.ObjRef(num=5, gen=6), the_work), "y", "#60;")
+    for the_one in ["fast", "ratio", "dense"]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#104;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.BrotliLevel.all(), "[#104;"))
+    for the_one in [tinker_pdf.StreamRoles(fonts=True, images=False, others=True), tinker_pdf.StreamRoles(fonts=False, images=True, others=False)]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#187;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.StreamRoles.all(), "#187;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.StreamRoles.fonts_value(), "#187;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.StreamRoles.images_value(), "#187;"))
+
+
+def text_structure(shown):
+    the_book = shown.given_open(shown.file("testdata/formats/book.epub"))
+    the_page = the_book.page(0)
+    the_text = the_page.text_with(tinker_pdf.TextOptions())
+    shown.line(tinker_pdf.show_value(the_text.plain_text(), "t"))
+    shown.line(tinker_pdf.show_value(the_text.lines()[0].words(), "[#303;"))
+    shown.line(tinker_pdf.show_value(the_text.serialize("html", the_page.text_frame()), "t"))
+    the_first = the_text.hit((80.0, 700.0))
+    if the_first is not None:
+        pass
+        shown.line(tinker_pdf.show_value(the_first, "#298;"))
+    the_tree = the_book.structure()
+    shown.line(tinker_pdf.show_value(the_tree.element_count(), "z"))
+    shown.line(tinker_pdf.show_value(the_tree.text_for_page(0, the_text).plain_text(), "t"))
+    shown.line(tinker_pdf.show_value(the_page.structured_text().plain_text(), "t"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.CharFlags.bold().union(tinker_pdf.CharFlags.filled()).contains(tinker_pdf.CharFlags.bold()), "b"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.TextSpan.of(the_text.lines()[0], False), "[#301;"))
+    the_builder = shown.given_build()
+    shown.line(tinker_pdf.show_value(the_builder.add_content_text_with(b"\x25\x40\x6d\x65\x64\x69\x61\x20\x30\x20\x30\x20\x33\x30\x30\x20\x33\x30\x30\x0a\x25\x40\x70\x61\x67\x65\x0a\x25\x40\x66\x6f\x6e\x74\x20\x2f\x46\x20\x2f\x48\x65\x6c\x76\x65\x74\x69\x63\x61\x0a\x31\x20\x77\x20\x32\x30\x20\x32\x30\x30\x20\x32\x30\x30\x20\x36\x30\x20\x72\x65\x20\x53\x20\x32\x30\x20\x32\x33\x30\x20\x6d\x20\x32\x32\x30\x20\x32\x33\x30\x20\x6c\x20\x53\x20\x31\x32\x30\x20\x32\x30\x30\x20\x6d\x20\x31\x32\x30\x20\x32\x36\x30\x20\x6c\x20\x53\x0a\x42\x54\x20\x2f\x46\x20\x31\x30\x20\x54\x66\x20\x32\x35\x20\x32\x34\x30\x20\x54\x64\x20\x28\x4e\x61\x6d\x65\x29\x20\x54\x6a\x20\x31\x30\x30\x20\x30\x20\x54\x64\x20\x28\x41\x67\x65\x29\x20\x54\x6a\x20\x2d\x31\x30\x30\x20\x2d\x33\x30\x20\x54\x64\x20\x28\x41\x64\x61\x29\x20\x54\x6a\x20\x31\x30\x30\x20\x30\x20\x54\x64\x20\x28\x33\x36\x29\x20\x54\x6a\x20\x45\x54\x0a", []), "z"))
+    the_ruled = shown.given_open(shown.given_finish(the_builder))
+    the_sheet = the_ruled.page(0)
+    shown.line(tinker_pdf.show_value(the_sheet.table_rules(), "#280;"))
+    shown.line(tinker_pdf.show_value(the_sheet.tables("inferred"), "#252;"))
+    the_tables = the_ruled.tables((0, 1), tinker_pdf.TableOptions())
+    shown.line(tinker_pdf.show_value(the_tables.next(), "?#277;"))
+    shown.line(tinker_pdf.show_value(the_tables.next(), "?#277;"))
+    the_part = tinker_pdf.TextRect.new(0.0, 400.0, 600.0, 842.0)
+    the_template = tinker_pdf.Template.new().region("title", the_part).columns("rows", the_part, [200.0]).anchored("next", "The", the_part)
+    shown.line(tinker_pdf.show_value(the_template.apply(the_page), "#287;"))
+    the_rows = tinker_pdf.TableWriter.new("csv")
+    the_lines = tinker_pdf.PdfTextWriter.new("json")
+    the_lines.page(the_page.text_frame(), the_text)
+    the_metrics = tinker_pdf.FontMetrics.from_bytes(shown.file("crates/tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf"))
+    shown.line(tinker_pdf.show_value(the_metrics.text_length("AVA", 12.0), "r"))
+    shown.line(tinker_pdf.show_value(the_metrics.glyph_name(the_metrics.glyph_for_char("A")), "?t"))
+    shown.fails(lambda: tinker_pdf.FontMetrics.from_bytes(b"\x70\x6c\x61\x69\x6e\x6c\x79\x20\x6e\x6f\x20\x66\x6f\x6e\x74"), "#213;")
+    the_fonts = the_book.fonts()
+    the_font = the_fonts[0]
+    the_editor = shown.given_edit(the_book)
+    the_orders = the_book.inferred_pages((0, 2), tinker_pdf.InferenceOptions())
+    shown.line(tinker_pdf.show_value(the_book.inferred_order(1, tinker_pdf.InferenceOptions(hide_structure=True)), "?#222;"))
+    shown.line(tinker_pdf.show_value(the_book.inferred_orders((5, 6), tinker_pdf.InferenceOptions(hide_structure=False)), "[#222;"))
+    shown.line(tinker_pdf.show_value(the_book.inferred_orders_counted((10, 11), tinker_pdf.InferenceOptions(hide_structure=True)), "([#222;#185;)"))
+    shown.line(tinker_pdf.show_value(the_book.layout_text((15, 16), tinker_pdf.LayoutOptions(mode="raw", text=tinker_pdf.TextOptions(content_order=False, parallelism=tinker_pdf.Parallelism("serial"), unmapped="drop", match_outlines=True, boxes="em_box", split_ligatures=True, normalize_whitespace=False, ignore_actual_text=True, insert_spaces=False, clip=tinker_pdf.TextClip("none"), indent_breaks=False), pitch=None, leading=None, drop_diagonal=True, line_ending="cr_lf", page_break="none", encoding=tinker_pdf.TextEncoding("utf16_le"), transliterate=True)), "#228;"))
+    shown.line(tinker_pdf.show_value(the_book.layout_text_ranges([(40, 41), (43, 44)], tinker_pdf.LayoutOptions(mode="raw", text=tinker_pdf.TextOptions(content_order=False, parallelism=tinker_pdf.Parallelism("serial"), unmapped="drop", match_outlines=True, boxes="em_box", split_ligatures=True, normalize_whitespace=False, ignore_actual_text=True, insert_spaces=False, clip=tinker_pdf.TextClip("none"), indent_breaks=False), pitch=None, leading=None, drop_diagonal=True, line_ending="cr_lf", page_break="none", encoding=tinker_pdf.TextEncoding("utf16_le"), transliterate=True)), "#228;"))
+    shown.line(tinker_pdf.show_value(the_book.outline_matches(), "#248;"))
+    shown.line(tinker_pdf.show_value(the_book.text_model((67, 68), tinker_pdf.ModelOptions(text=tinker_pdf.TextOptions(content_order=True, parallelism=tinker_pdf.Parallelism("serial"), unmapped="drop", match_outlines=False, boxes="em_box", split_ligatures=False, normalize_whitespace=True, ignore_actual_text=False, insert_spaces=True, clip=tinker_pdf.TextClip("none"), indent_breaks=True), unmerged_spans=False)), "#295;"))
+    shown.line(tinker_pdf.show_value(the_book.text_pages([84, 85], tinker_pdf.TextOptions(content_order=True, parallelism=tinker_pdf.Parallelism("threads", value=89), unmapped="code", match_outlines=True, boxes="font_metrics", split_ligatures=True, normalize_whitespace=False, ignore_actual_text=True, insert_spaces=False, clip=tinker_pdf.TextClip("crop_box"), indent_breaks=False), lambda p0, p1: (shown.line(tinker_pdf.show_value(p0, "u32")), shown.line(tinker_pdf.show_value(p1, "?#297;")), None)[-1]), "n"))
+    the_book.with_known_faces([the_metrics, the_metrics])
+    shown.line("object 17")
+    shown.line(tinker_pdf.show_value(the_book.word_boxes(tinker_pdf.WordBoxOptions(resolution=102.75)), "#313;"))
+    shown.tries(lambda: the_editor.add_to_unicode(tinker_pdf.ObjRef(num=2, gen=3), [(6, "t7\u00e9"), (9, "t10\u00e9")]), "#305;", "#306;")
+    shown.line(tinker_pdf.show_value(the_font.reference(), "?#31;"))
+    shown.line(tinker_pdf.show_value(the_font.kind_value(), "#211;"))
+    shown.line(tinker_pdf.show_value(the_font.base_font(), "t"))
+    shown.line(tinker_pdf.show_value(the_font.name(), "t"))
+    shown.line(tinker_pdf.show_value(the_font.subset_tag(), "?t"))
+    shown.line(tinker_pdf.show_value(the_font.program(), "?#214;"))
+    shown.line(tinker_pdf.show_value(the_font.resource_names(), "[t"))
+    shown.line(tinker_pdf.show_value(the_font.is_embedded(), "b"))
+    shown.tries(lambda: the_font.metrics(), "#212;", "#213;")
+    shown.line(tinker_pdf.show_value(the_font.program_bytes(), "?y"))
+    shown.line(tinker_pdf.show_value(the_lines.page_with_images(tinker_pdf.PageFrame(index=2, bounds=(3.75, 4.75, 5.75, 6.75), rotation=8), the_text, [tinker_pdf.ImageBlock(bbox=(11.75, 12.75, 13.75, 14.75), matrix=[16.75, 17.75, 18.75, 19.75, 20.75, 21.75], width=23, height=24), tinker_pdf.ImageBlock(bbox=(26.75, 27.75, 28.75, 29.75), matrix=[31.75, 32.75, 33.75, 34.75, 35.75, 36.75], width=38, height=39)]), "n"))
+    shown.line(tinker_pdf.show_value(the_lines.take(), "t"))
+    shown.line(tinker_pdf.show_value(the_metrics.advance(1), "?r"))
+    shown.line(tinker_pdf.show_value(the_metrics.advance_at(2, 2.75), "?r"))
+    shown.line(tinker_pdf.show_value(the_metrics.code_points(), "[c"))
+    shown.line(tinker_pdf.show_value(the_metrics.flags(), "#209;"))
+    shown.line(tinker_pdf.show_value(the_metrics.font_box(), "?#3;"))
+    shown.line(tinker_pdf.show_value(the_metrics.font_box_at(3.75), "?#3;"))
+    shown.line(tinker_pdf.show_value(the_metrics.format(), "#210;"))
+    shown.line(tinker_pdf.show_value(the_metrics.glyph_box(5), "?#3;"))
+    shown.line(tinker_pdf.show_value(the_metrics.glyph_box_at(6, 6.75), "?#3;"))
+    shown.line(tinker_pdf.show_value(the_metrics.glyph_count(), "u16"))
+    shown.line(tinker_pdf.show_value(the_metrics.glyph_for_name("t8\u00e9"), "?u16"))
+    shown.line(tinker_pdf.show_value(the_metrics.has_glyph("j"), "b"))
+    shown.line(tinker_pdf.show_value(the_metrics.units_per_em(), "r"))
+    shown.line(tinker_pdf.show_value(the_orders.next(), "?(u32#222;)"))
+    shown.line(tinker_pdf.show_value(the_page.image_blocks(), "[#217;"))
+    shown.line(tinker_pdf.show_value(the_page.inferred_order(tinker_pdf.InferenceOptions(hide_structure=False)), "#222;"))
+    shown.line(tinker_pdf.show_value(the_page.inferred_tables(tinker_pdf.TableOptions(hide_structure=False)), "#225;"))
+    shown.line(tinker_pdf.show_value(the_page.layout_text(tinker_pdf.LayoutOptions(mode="raw", text=tinker_pdf.TextOptions(content_order=False, parallelism=tinker_pdf.Parallelism("serial"), unmapped="drop", match_outlines=True, boxes="em_box", split_ligatures=True, normalize_whitespace=False, ignore_actual_text=True, insert_spaces=False, clip=tinker_pdf.TextClip("none"), indent_breaks=False), pitch=None, leading=None, drop_diagonal=True, line_ending="cr_lf", page_break="none", encoding=tinker_pdf.TextEncoding("utf16_le"), transliterate=True)), "#228;"))
+    shown.line(tinker_pdf.show_value(the_page.math(tinker_pdf.MathOptions(hide_structure=True)), "[#240;"))
+    shown.line(tinker_pdf.show_value(the_page.regions(tinker_pdf.InferenceOptions(hide_structure=True)), "#251;"))
+    shown.line(tinker_pdf.show_value(the_page.stated_tables(), "[#265;"))
+    shown.line(tinker_pdf.show_value(the_page.text_counted(tinker_pdf.TextOptions(content_order=True, parallelism=tinker_pdf.Parallelism("threads", value=33), unmapped="code", match_outlines=True, boxes="font_metrics", split_ligatures=True, normalize_whitespace=False, ignore_actual_text=True, insert_spaces=False, clip=tinker_pdf.TextClip("crop_box"), indent_breaks=False)), "(#297;#185;)"))
+    shown.line(tinker_pdf.show_value(the_page.text_in("stated"), "?#247;"))
+    shown.line(tinker_pdf.show_value(the_page.text_model(tinker_pdf.ModelOptions(text=tinker_pdf.TextOptions(content_order=False, parallelism=tinker_pdf.Parallelism("serial"), unmapped="drop", match_outlines=True, boxes="em_box", split_ligatures=True, normalize_whitespace=False, ignore_actual_text=True, insert_spaces=False, clip=tinker_pdf.TextClip("none"), indent_breaks=False), unmerged_spans=True)), "#242;"))
+    shown.line(tinker_pdf.show_value(the_page.user_to_view(57.75, 58.75, 59.75), "(rr)"))
+    shown.line(tinker_pdf.show_value(the_page.view_to_user(60.75, 61.75, 62.75), "(rr)"))
+    shown.line(tinker_pdf.show_value(the_page.word_boxes(tinker_pdf.WordBoxOptions(resolution=64.75)), "#315;"))
+    shown.line(tinker_pdf.show_value(the_part.bounds(), "(rrrr)"))
+    shown.line(tinker_pdf.show_value(the_rows.page(tinker_pdf.TablePage(index=2, tables=[tinker_pdf.DocumentTable(grid=tinker_pdf.TableGrid("stated", value=tinker_pdf.StatedTable(element=None, rows=8, columns=9, cells=[], quad=None, summary=None, warnings=[])), index=14, parts=[]), tinker_pdf.DocumentTable(grid=tinker_pdf.TableGrid("stated", value=tinker_pdf.StatedTable(element=None, rows=20, columns=21, cells=[], quad=None, summary=None, warnings=[])), index=26, parts=[])], warnings=[tinker_pdf.TableWarning("span_inconsistent", row=30, column=31), tinker_pdf.TableWarning("span_inconsistent", row=33, column=34)])), "n"))
+    shown.line(tinker_pdf.show_value(the_rows.take(), "t"))
+    shown.line(tinker_pdf.show_value(the_text.mcid_props(), "[((u64u32)#234;)"))
+    shown.line(tinker_pdf.show_value(the_text.stated(), "[t"))
+    shown.line(tinker_pdf.show_value(the_text.nested(), "[(u32[u32)"))
+    shown.line(tinker_pdf.show_value(the_text.warnings(), "[#302;"))
+    shown.line(tinker_pdf.show_value(the_text.blocks(), "[#289;"))
+    shown.line(tinker_pdf.show_value(the_text.into_blocks(), "[#289;"))
+    shown.line(tinker_pdf.show_value(the_text.plain_text_with(tinker_pdf.PlainTextOptions(rejoin_hyphens=False)), "#253;"))
+    shown.line(tinker_pdf.show_value(the_text.rectangle_text((3.75, 4.75, 5.75, 6.75)), "t"))
+    shown.line(tinker_pdf.show_value(the_text.select((8.75, 9.75), (11.75, 12.75), "word"), "?#260;"))
+    shown.line(tinker_pdf.show_value(the_text.select_between(tinker_pdf.TextPosition(block=16, line=17, char=18), tinker_pdf.TextPosition(block=20, line=21, char=22), "word"), "?#260;"))
+    shown.line(tinker_pdf.show_value(the_text.selection_text(tinker_pdf.Selection(start=tinker_pdf.TextPosition(block=26, line=27, char=28), end=tinker_pdf.TextPosition(block=30, line=31, char=32), quads=[tinker_pdf.SelectionQuad(block=35, line=36, quad=tinker_pdf.Quad(ul=(38.75, 39.75), ur=(41.75, 42.75), ll=(44.75, 45.75), lr=(47.75, 48.75))), tinker_pdf.SelectionQuad(block=51, line=52, quad=tinker_pdf.Quad(ul=(54.75, 55.75), ur=(57.75, 58.75), ll=(60.75, 61.75), lr=(63.75, 64.75)))])), "t"))
+    shown.line(tinker_pdf.show_value(the_tree.kids(), "[#267;"))
+    shown.line(tinker_pdf.show_value(the_tree.marked(), "b"))
+    shown.line(tinker_pdf.show_value(the_tree.suspects(), "b"))
+    shown.line(tinker_pdf.show_value(the_tree.user_properties(), "b"))
+    shown.line(tinker_pdf.show_value(the_tree.namespaces(), "[t"))
+    shown.line(tinker_pdf.show_value(the_tree.warnings(), "[#269;"))
+    shown.line(tinker_pdf.show_value(the_tree.content_count(), "z"))
+    shown.line(tinker_pdf.show_value(the_tree.element_by_id(b"\x01\x00\xff"), "?#266;"))
+    shown.line(tinker_pdf.show_value(the_tree.elements(), "[#266;"))
+    shown.line(tinker_pdf.show_value(the_tree.object_count(), "z"))
+    shown.line(tinker_pdf.show_value(the_tree.text_for_page_with(2, the_text, tinker_pdf.TextOptions(content_order=False, parallelism=tinker_pdf.Parallelism("threads", value=6), unmapped="code", match_outlines=False, boxes="font_metrics", split_ligatures=False, normalize_whitespace=True, ignore_actual_text=False, insert_spaces=True, clip=tinker_pdf.TextClip("crop_box"), indent_breaks=True)), "#271;"))
+    for the_one in [tinker_pdf.CharFlags.from_bits(1), tinker_pdf.CharFlags.from_bits(2)]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#202;"))
+        shown.line(tinker_pdf.show_value(the_one.bits(), "u16"))
+        shown.line(tinker_pdf.show_value(the_one.insert(tinker_pdf.CharFlags.from_bits(5)), "#202;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.CharFlags.clipped(), "#202;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.CharFlags.clip_unknown(), "#202;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.CharFlags.strike_out(), "#202;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.CharFlags.stroked(), "#202;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.CharFlags.synthetic_bold(), "#202;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.CharFlags.underline(), "#202;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.CharFlags.from_bits(3), "#202;"))
+    for the_one in [tinker_pdf.CorrectionOutcome("stated", added=[2, 3], left_out=[5, 6]), tinker_pdf.CorrectionOutcome("of_collection"), tinker_pdf.CorrectionOutcome("not_read"), tinker_pdf.CorrectionOutcome("too_large")]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#203;"))
+    for the_one in [tinker_pdf.DocumentTable(grid=tinker_pdf.TableGrid("stated", value=tinker_pdf.StatedTable(element=None, rows=4, columns=5, cells=[], quad=None, summary=None, warnings=[])), index=10, parts=[tinker_pdf.TablePart(page=13, rows=(15, 16), bounds=None, repeated=[tinker_pdf.InferredCell(row=20, column=21, row_span=22, col_span=23, text="t24\u00e9", chars=[], line_starts=[], tables=[], quad=tinker_pdf.Quad(ul=(29.75, 30.75), ur=(32.75, 33.75), ll=(35.75, 36.75), lr=(38.75, 39.75))), tinker_pdf.InferredCell(row=42, column=43, row_span=44, col_span=45, text="t46\u00e9", chars=[], line_starts=[], tables=[], quad=tinker_pdf.Quad(ul=(51.75, 52.75), ur=(54.75, 55.75), ll=(57.75, 58.75), lr=(60.75, 61.75)))]), tinker_pdf.TablePart(page=64, rows=(66, 67), bounds=tinker_pdf.Quad(ul=(70.75, 71.75), ur=(73.75, 74.75), ll=(76.75, 77.75), lr=(79.75, 80.75)), repeated=[tinker_pdf.InferredCell(row=84, column=85, row_span=86, col_span=87, text="t88\u00e9", chars=[], line_starts=[], tables=[], quad=tinker_pdf.Quad(ul=(93.75, 94.75), ur=(96.75, 97.75), ll=(99.75, 100.75), lr=(102.75, 103.75))), tinker_pdf.InferredCell(row=106, column=107, row_span=108, col_span=109, text="t110\u00e9", chars=[], line_starts=[], tables=[], quad=tinker_pdf.Quad(ul=(115.75, 116.75), ur=(118.75, 119.75), ll=(121.75, 122.75), lr=(124.75, 125.75)))])]), tinker_pdf.DocumentTable(grid=tinker_pdf.TableGrid("inferred", value=tinker_pdf.InferredTable(rows=129, columns=130, cells=[], right_to_left=False, bounds=tinker_pdf.Quad(ul=(134.75, 135.75), ur=(137.75, 138.75), ll=(140.75, 141.75), lr=(143.75, 144.75)), evidence="ruled", header="none", permutation=[], warnings=[])), index=150, parts=[tinker_pdf.TablePart(page=153, rows=(155, 156), bounds=tinker_pdf.Quad(ul=(159.75, 160.75), ur=(162.75, 163.75), ll=(165.75, 166.75), lr=(168.75, 169.75)), repeated=[tinker_pdf.InferredCell(row=173, column=174, row_span=175, col_span=176, text="t177\u00e9", chars=[], line_starts=[], tables=[], quad=tinker_pdf.Quad(ul=(182.75, 183.75), ur=(185.75, 186.75), ll=(188.75, 189.75), lr=(191.75, 192.75))), tinker_pdf.InferredCell(row=195, column=196, row_span=197, col_span=198, text="t199\u00e9", chars=[], line_starts=[], tables=[], quad=tinker_pdf.Quad(ul=(204.75, 205.75), ur=(207.75, 208.75), ll=(210.75, 211.75), lr=(213.75, 214.75)))]), tinker_pdf.TablePart(page=217, rows=(219, 220), bounds=None, repeated=[tinker_pdf.InferredCell(row=224, column=225, row_span=226, col_span=227, text="t228\u00e9", chars=[], line_starts=[], tables=[], quad=tinker_pdf.Quad(ul=(233.75, 234.75), ur=(236.75, 237.75), ll=(239.75, 240.75), lr=(242.75, 243.75))), tinker_pdf.InferredCell(row=246, column=247, row_span=248, col_span=249, text="t250\u00e9", chars=[], line_starts=[], tables=[], quad=tinker_pdf.Quad(ul=(255.75, 256.75), ur=(258.75, 259.75), ll=(261.75, 262.75), lr=(264.75, 265.75)))])])]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#206;"))
+        shown.line(tinker_pdf.show_value(the_one.pages(), "(u32u32)"))
+    for the_one in [tinker_pdf.FontFlags.from_bits(1), tinker_pdf.FontFlags.from_bits(2)]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#209;"))
+        shown.line(tinker_pdf.show_value(the_one.bits(), "u32"))
+        shown.line(tinker_pdf.show_value(the_one.contains(tinker_pdf.FontFlags.from_bits(4)), "b"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.FontFlags.all_cap(), "#209;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.FontFlags.fixed_pitch(), "#209;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.FontFlags.force_bold(), "#209;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.FontFlags.italic(), "#209;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.FontFlags.nonsymbolic(), "#209;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.FontFlags.script(), "#209;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.FontFlags.serif(), "#209;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.FontFlags.small_cap(), "#209;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.FontFlags.symbolic(), "#209;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.FontFlags.from_bits(5), "#209;"))
+    for the_one in [tinker_pdf.HyphenCounts(soft_joins=1, hard_joins=2, soft_removed=3), tinker_pdf.HyphenCounts(soft_joins=4, hard_joins=5, soft_removed=6)]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#216;"))
+        shown.line(tinker_pdf.show_value(the_one.joins(), "z"))
+    for the_one in [tinker_pdf.ImageBlock(bbox=(1.75, 2.75, 3.75, 4.75), matrix=[6.75, 7.75, 8.75, 9.75, 10.75, 11.75], width=13, height=14), tinker_pdf.ImageBlock(bbox=(15.75, 16.75, 17.75, 18.75), matrix=[20.75, 21.75, 22.75, 23.75, 24.75, 25.75], width=27, height=28)]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#217;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.ImageBlock.placed([29.75, 30.75, 31.75, 32.75, 33.75, 34.75], 36, 37), "#217;"))
+    for the_one in [tinker_pdf.InferredCell(row=1, column=2, row_span=3, col_span=4, text="t5\u00e9", chars=[tinker_pdf.TextChar(text="t8\u00e9", quad=tinker_pdf.Quad(ul=(10.75, 11.75), ur=(13.75, 14.75), ll=(16.75, 17.75), lr=(19.75, 20.75)), size=21.75, origin=(23.75, 24.75), mcid=None, stream=27, font=None, stated=None, artifact=False, glyph=None, inserted=False, show=None, flags=tinker_pdf.CharFlags.from_bits(35), lang=None), tinker_pdf.TextChar(text="t38\u00e9", quad=tinker_pdf.Quad(ul=(40.75, 41.75), ur=(43.75, 44.75), ll=(46.75, 47.75), lr=(49.75, 50.75)), size=51.75, origin=(53.75, 54.75), mcid=57, stream=58, font="t60\u00e9", stated=62, artifact=True, glyph=65, inserted=False, show=68, flags=tinker_pdf.CharFlags.from_bits(70), lang="t72\u00e9")], line_starts=[74, 75], tables=[tinker_pdf.NestedTable(chars=(79, 80), table=tinker_pdf.InferredTable(rows=82, columns=83, cells=[], right_to_left=True, bounds=tinker_pdf.Quad(ul=(87.75, 88.75), ur=(90.75, 91.75), ll=(93.75, 94.75), lr=(96.75, 97.75)), evidence="ruled", header="none", permutation=[], warnings=[])), tinker_pdf.NestedTable(chars=(105, 106), table=tinker_pdf.InferredTable(rows=108, columns=109, cells=[], right_to_left=True, bounds=tinker_pdf.Quad(ul=(113.75, 114.75), ur=(116.75, 117.75), ll=(119.75, 120.75), lr=(122.75, 123.75)), evidence="ruled", header="none", permutation=[], warnings=[]))], quad=tinker_pdf.Quad(ul=(130.75, 131.75), ur=(133.75, 134.75), ll=(136.75, 137.75), lr=(139.75, 140.75))), tinker_pdf.InferredCell(row=142, column=143, row_span=144, col_span=145, text="t146\u00e9", chars=[tinker_pdf.TextChar(text="t149\u00e9", quad=tinker_pdf.Quad(ul=(151.75, 152.75), ur=(154.75, 155.75), ll=(157.75, 158.75), lr=(160.75, 161.75)), size=162.75, origin=(164.75, 165.75), mcid=168, stream=169, font="t171\u00e9", stated=173, artifact=False, glyph=176, inserted=True, show=179, flags=tinker_pdf.CharFlags.from_bits(181), lang="t183\u00e9"), tinker_pdf.TextChar(text="t185\u00e9", quad=tinker_pdf.Quad(ul=(187.75, 188.75), ur=(190.75, 191.75), ll=(193.75, 194.75), lr=(196.75, 197.75)), size=198.75, origin=(200.75, 201.75), mcid=None, stream=204, font=None, stated=None, artifact=True, glyph=None, inserted=True, show=None, flags=tinker_pdf.CharFlags.from_bits(212), lang=None)], line_starts=[215, 216], tables=[tinker_pdf.NestedTable(chars=(220, 221), table=tinker_pdf.InferredTable(rows=223, columns=224, cells=[], right_to_left=False, bounds=tinker_pdf.Quad(ul=(228.75, 229.75), ur=(231.75, 232.75), ll=(234.75, 235.75), lr=(237.75, 238.75)), evidence="ruled", header="none", permutation=[], warnings=[])), tinker_pdf.NestedTable(chars=(246, 247), table=tinker_pdf.InferredTable(rows=249, columns=250, cells=[], right_to_left=False, bounds=tinker_pdf.Quad(ul=(254.75, 255.75), ur=(257.75, 258.75), ll=(260.75, 261.75), lr=(263.75, 264.75)), evidence="ruled", header="none", permutation=[], warnings=[]))], quad=tinker_pdf.Quad(ul=(271.75, 272.75), ur=(274.75, 275.75), ll=(277.75, 278.75), lr=(280.75, 281.75)))]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#221;"))
+        shown.line(tinker_pdf.show_value(the_one.plain_text(), "t"))
+    for the_one in [tinker_pdf.InferredOrder(blocks=[tinker_pdf.InferredBlock(role="body", section=4, column=None, lines=[tinker_pdf.TextLine(chars=[], text="t9\u00e9", quad=tinker_pdf.Quad(ul=(11.75, 12.75), ur=(14.75, 15.75), ll=(17.75, 18.75), lr=(20.75, 21.75)), wmode="horizontal", rtl=False, size=24.75), tinker_pdf.TextLine(chars=[], text="t28\u00e9", quad=tinker_pdf.Quad(ul=(30.75, 31.75), ur=(33.75, 34.75), ll=(36.75, 37.75), lr=(39.75, 40.75)), wmode="horizontal", rtl=True, size=43.75)], quad=tinker_pdf.Quad(ul=(46.75, 47.75), ur=(49.75, 50.75), ll=(52.75, 53.75), lr=(55.75, 56.75)), start=58), tinker_pdf.InferredBlock(role="body", section=61, column=63, lines=[tinker_pdf.TextLine(chars=[], text="t67\u00e9", quad=tinker_pdf.Quad(ul=(69.75, 70.75), ur=(72.75, 73.75), ll=(75.75, 76.75), lr=(78.75, 79.75)), wmode="horizontal", rtl=False, size=82.75), tinker_pdf.TextLine(chars=[], text="t86\u00e9", quad=tinker_pdf.Quad(ul=(88.75, 89.75), ur=(91.75, 92.75), ll=(94.75, 95.75), lr=(97.75, 98.75)), wmode="horizontal", rtl=True, size=101.75)], quad=tinker_pdf.Quad(ul=(104.75, 105.75), ur=(107.75, 108.75), ll=(110.75, 111.75), lr=(113.75, 114.75)), start=116)], columns=117, permutation=[119, 120], warnings=[tinker_pdf.InferenceWarning("columns_ambiguous", gap=122.75), tinker_pdf.InferenceWarning("page_too_sparse", lines=125)]), tinker_pdf.InferredOrder(blocks=[tinker_pdf.InferredBlock(role="body", section=129, column=131, lines=[tinker_pdf.TextLine(chars=[], text="t135\u00e9", quad=tinker_pdf.Quad(ul=(137.75, 138.75), ur=(140.75, 141.75), ll=(143.75, 144.75), lr=(146.75, 147.75)), wmode="horizontal", rtl=False, size=150.75), tinker_pdf.TextLine(chars=[], text="t154\u00e9", quad=tinker_pdf.Quad(ul=(156.75, 157.75), ur=(159.75, 160.75), ll=(162.75, 163.75), lr=(165.75, 166.75)), wmode="horizontal", rtl=True, size=169.75)], quad=tinker_pdf.Quad(ul=(172.75, 173.75), ur=(175.75, 176.75), ll=(178.75, 179.75), lr=(181.75, 182.75)), start=184), tinker_pdf.InferredBlock(role="body", section=187, column=None, lines=[tinker_pdf.TextLine(chars=[], text="t192\u00e9", quad=tinker_pdf.Quad(ul=(194.75, 195.75), ur=(197.75, 198.75), ll=(200.75, 201.75), lr=(203.75, 204.75)), wmode="horizontal", rtl=True, size=207.75), tinker_pdf.TextLine(chars=[], text="t211\u00e9", quad=tinker_pdf.Quad(ul=(213.75, 214.75), ur=(216.75, 217.75), ll=(219.75, 220.75), lr=(222.75, 223.75)), wmode="horizontal", rtl=False, size=226.75)], quad=tinker_pdf.Quad(ul=(229.75, 230.75), ur=(232.75, 233.75), ll=(235.75, 236.75), lr=(238.75, 239.75)), start=241)], columns=242, permutation=[244, 245], warnings=[tinker_pdf.InferenceWarning("page_too_sparse", lines=248), tinker_pdf.InferenceWarning("rotated_text", lines=250)])]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#222;"))
+        shown.line(tinker_pdf.show_value(the_one.chars(), "[#290;"))
+        shown.line(tinker_pdf.show_value(the_one.declined(), "?#204;"))
+        shown.line(tinker_pdf.show_value(the_one.moved(), "z"))
+        shown.line(tinker_pdf.show_value(the_one.plain_text(), "t"))
+    for the_one in [tinker_pdf.InferredTable(rows=1, columns=2, cells=[tinker_pdf.InferredCell(row=5, column=6, row_span=7, col_span=8, text="t9\u00e9", chars=[tinker_pdf.TextChar(text="t12\u00e9", quad=tinker_pdf.Quad(ul=(14.75, 15.75), ur=(17.75, 18.75), ll=(20.75, 21.75), lr=(23.75, 24.75)), size=25.75, origin=(27.75, 28.75), mcid=None, stream=31, font=None, stated=None, artifact=False, glyph=None, inserted=False, show=None, flags=tinker_pdf.CharFlags.from_bits(39), lang=None), tinker_pdf.TextChar(text="t42\u00e9", quad=tinker_pdf.Quad(ul=(44.75, 45.75), ur=(47.75, 48.75), ll=(50.75, 51.75), lr=(53.75, 54.75)), size=55.75, origin=(57.75, 58.75), mcid=None, stream=61, font=None, stated=None, artifact=False, glyph=None, inserted=False, show=None, flags=tinker_pdf.CharFlags.from_bits(69), lang=None)], line_starts=[72, 73], tables=[tinker_pdf.NestedTable(chars=(77, 78), table=tinker_pdf.InferredTable(rows=80, columns=81, cells=[], right_to_left=True, bounds=tinker_pdf.Quad(ul=(85.75, 86.75), ur=(88.75, 89.75), ll=(91.75, 92.75), lr=(94.75, 95.75)), evidence="ruled", header="none", permutation=[], warnings=[])), tinker_pdf.NestedTable(chars=(103, 104), table=tinker_pdf.InferredTable(rows=106, columns=107, cells=[], right_to_left=True, bounds=tinker_pdf.Quad(ul=(111.75, 112.75), ur=(114.75, 115.75), ll=(117.75, 118.75), lr=(120.75, 121.75)), evidence="ruled", header="none", permutation=[], warnings=[]))], quad=tinker_pdf.Quad(ul=(128.75, 129.75), ur=(131.75, 132.75), ll=(134.75, 135.75), lr=(137.75, 138.75))), tinker_pdf.InferredCell(row=141, column=142, row_span=143, col_span=144, text="t145\u00e9", chars=[tinker_pdf.TextChar(text="t148\u00e9", quad=tinker_pdf.Quad(ul=(150.75, 151.75), ur=(153.75, 154.75), ll=(156.75, 157.75), lr=(159.75, 160.75)), size=161.75, origin=(163.75, 164.75), mcid=None, stream=167, font=None, stated=None, artifact=False, glyph=None, inserted=False, show=None, flags=tinker_pdf.CharFlags.from_bits(175), lang=None), tinker_pdf.TextChar(text="t178\u00e9", quad=tinker_pdf.Quad(ul=(180.75, 181.75), ur=(183.75, 184.75), ll=(186.75, 187.75), lr=(189.75, 190.75)), size=191.75, origin=(193.75, 194.75), mcid=None, stream=197, font=None, stated=None, artifact=False, glyph=None, inserted=False, show=None, flags=tinker_pdf.CharFlags.from_bits(205), lang=None)], line_starts=[208, 209], tables=[tinker_pdf.NestedTable(chars=(213, 214), table=tinker_pdf.InferredTable(rows=216, columns=217, cells=[], right_to_left=True, bounds=tinker_pdf.Quad(ul=(221.75, 222.75), ur=(224.75, 225.75), ll=(227.75, 228.75), lr=(230.75, 231.75)), evidence="ruled", header="none", permutation=[], warnings=[])), tinker_pdf.NestedTable(chars=(239, 240), table=tinker_pdf.InferredTable(rows=242, columns=243, cells=[], right_to_left=True, bounds=tinker_pdf.Quad(ul=(247.75, 248.75), ur=(250.75, 251.75), ll=(253.75, 254.75), lr=(256.75, 257.75)), evidence="ruled", header="none", permutation=[], warnings=[]))], quad=tinker_pdf.Quad(ul=(264.75, 265.75), ur=(267.75, 268.75), ll=(270.75, 271.75), lr=(273.75, 274.75)))], right_to_left=False, bounds=tinker_pdf.Quad(ul=(278.75, 279.75), ur=(281.75, 282.75), ll=(284.75, 285.75), lr=(287.75, 288.75)), evidence="ruled", header="none", permutation=[293, 294], warnings=[tinker_pdf.TableWarning("span_inconsistent", row=297, column=298), tinker_pdf.TableWarning("ragged_rows", row=300, width=301, columns=302)]), tinker_pdf.InferredTable(rows=303, columns=304, cells=[tinker_pdf.InferredCell(row=307, column=308, row_span=309, col_span=310, text="t311\u00e9", chars=[tinker_pdf.TextChar(text="t314\u00e9", quad=tinker_pdf.Quad(ul=(316.75, 317.75), ur=(319.75, 320.75), ll=(322.75, 323.75), lr=(325.75, 326.75)), size=327.75, origin=(329.75, 330.75), mcid=None, stream=333, font=None, stated=None, artifact=False, glyph=None, inserted=False, show=None, flags=tinker_pdf.CharFlags.from_bits(341), lang=None), tinker_pdf.TextChar(text="t344\u00e9", quad=tinker_pdf.Quad(ul=(346.75, 347.75), ur=(349.75, 350.75), ll=(352.75, 353.75), lr=(355.75, 356.75)), size=357.75, origin=(359.75, 360.75), mcid=None, stream=363, font=None, stated=None, artifact=False, glyph=None, inserted=False, show=None, flags=tinker_pdf.CharFlags.from_bits(371), lang=None)], line_starts=[374, 375], tables=[tinker_pdf.NestedTable(chars=(379, 380), table=tinker_pdf.InferredTable(rows=382, columns=383, cells=[], right_to_left=True, bounds=tinker_pdf.Quad(ul=(387.75, 388.75), ur=(390.75, 391.75), ll=(393.75, 394.75), lr=(396.75, 397.75)), evidence="ruled", header="none", permutation=[], warnings=[])), tinker_pdf.NestedTable(chars=(405, 406), table=tinker_pdf.InferredTable(rows=408, columns=409, cells=[], right_to_left=True, bounds=tinker_pdf.Quad(ul=(413.75, 414.75), ur=(416.75, 417.75), ll=(419.75, 420.75), lr=(422.75, 423.75)), evidence="ruled", header="none", permutation=[], warnings=[]))], quad=tinker_pdf.Quad(ul=(430.75, 431.75), ur=(433.75, 434.75), ll=(436.75, 437.75), lr=(439.75, 440.75))), tinker_pdf.InferredCell(row=443, column=444, row_span=445, col_span=446, text="t447\u00e9", chars=[tinker_pdf.TextChar(text="t450\u00e9", quad=tinker_pdf.Quad(ul=(452.75, 453.75), ur=(455.75, 456.75), ll=(458.75, 459.75), lr=(461.75, 462.75)), size=463.75, origin=(465.75, 466.75), mcid=None, stream=469, font=None, stated=None, artifact=False, glyph=None, inserted=False, show=None, flags=tinker_pdf.CharFlags.from_bits(477), lang=None), tinker_pdf.TextChar(text="t480\u00e9", quad=tinker_pdf.Quad(ul=(482.75, 483.75), ur=(485.75, 486.75), ll=(488.75, 489.75), lr=(491.75, 492.75)), size=493.75, origin=(495.75, 496.75), mcid=None, stream=499, font=None, stated=None, artifact=False, glyph=None, inserted=False, show=None, flags=tinker_pdf.CharFlags.from_bits(507), lang=None)], line_starts=[510, 511], tables=[tinker_pdf.NestedTable(chars=(515, 516), table=tinker_pdf.InferredTable(rows=518, columns=519, cells=[], right_to_left=True, bounds=tinker_pdf.Quad(ul=(523.75, 524.75), ur=(526.75, 527.75), ll=(529.75, 530.75), lr=(532.75, 533.75)), evidence="ruled", header="none", permutation=[], warnings=[])), tinker_pdf.NestedTable(chars=(541, 542), table=tinker_pdf.InferredTable(rows=544, columns=545, cells=[], right_to_left=True, bounds=tinker_pdf.Quad(ul=(549.75, 550.75), ur=(552.75, 553.75), ll=(555.75, 556.75), lr=(558.75, 559.75)), evidence="ruled", header="none", permutation=[], warnings=[]))], quad=tinker_pdf.Quad(ul=(566.75, 567.75), ur=(569.75, 570.75), ll=(572.75, 573.75), lr=(575.75, 576.75)))], right_to_left=False, bounds=tinker_pdf.Quad(ul=(580.75, 581.75), ur=(583.75, 584.75), ll=(586.75, 587.75), lr=(589.75, 590.75)), evidence="aligned", header="fill_beneath", permutation=[595, 596], warnings=[tinker_pdf.TableWarning("ragged_rows", row=599, width=600, columns=601), tinker_pdf.TableWarning("sparse_grid", rows=603, columns=604)])]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#224;"))
+        shown.line(tinker_pdf.show_value(the_one.serialize("markdown"), "t"))
+    for the_one in ["lf", "cr_lf", "cr"]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#231;"))
+        shown.line(tinker_pdf.show_value(tinker_pdf.LineEnding.as_str(the_one), "t"))
+    for the_one in [tinker_pdf.MarkedProps(mcid=2, actual_text="t4\u00e9", alt="t6\u00e9", lang="t8\u00e9", expansion="t10\u00e9", stream=11, associated_files=b"\x0d\x00\xff"), tinker_pdf.MarkedProps(mcid=None, actual_text=None, alt=None, lang=None, expansion=None, stream=19, associated_files=None)]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#234;"))
+        shown.line(tinker_pdf.show_value(the_one.is_empty(), "b"))
+    for the_one in [tinker_pdf.MathZone(display=True, quad=tinker_pdf.Quad(ul=(3.75, 4.75), ur=(6.75, 7.75), ll=(9.75, 10.75), lr=(12.75, 13.75)), chars=[tinker_pdf.TextPosition(block=17, line=18, char=19), tinker_pdf.TextPosition(block=21, line=22, char=23)], source="stated", tree=tinker_pdf.MathElement(name="t27\u00e9", attributes=[("t30\u00e9", "t31\u00e9"), ("t33\u00e9", "t34\u00e9")], text="t35\u00e9", children=[tinker_pdf.MathElement(name="t38\u00e9", attributes=[], text="t40\u00e9", children=[]), tinker_pdf.MathElement(name="t43\u00e9", attributes=[], text="t45\u00e9", children=[])]), warnings=[tinker_pdf.MathWarning("zone_too_large", glyphs=49), tinker_pdf.MathWarning("nested_too_deep")]), tinker_pdf.MathZone(display=True, quad=tinker_pdf.Quad(ul=(53.75, 54.75), ur=(56.75, 57.75), ll=(59.75, 60.75), lr=(62.75, 63.75)), chars=[tinker_pdf.TextPosition(block=67, line=68, char=69), tinker_pdf.TextPosition(block=71, line=72, char=73)], source="inferred", tree=None, warnings=[tinker_pdf.MathWarning("nested_too_deep"), tinker_pdf.MathWarning("rules_unread", rules=79)])]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#240;"))
+        shown.line(tinker_pdf.show_value(the_one.latex(), "?t"))
+        shown.line(tinker_pdf.show_value(the_one.mathml(), "?t"))
+    for the_one in ["gbk", "gb18030", "big5", "euc_jp", "iso2022_jp", "shift_jis", "euc_kr"]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#244;"))
+        shown.line(tinker_pdf.show_value(tinker_pdf.MultiByte.decode(the_one, b"\x01\x00\xff"), "?(tz)"))
+        shown.line(tinker_pdf.show_value(tinker_pdf.MultiByte.encode(the_one, "t2\u00e9"), "(yz)"))
+        shown.line(tinker_pdf.show_value(tinker_pdf.MultiByte.holds(the_one, "d"), "b"))
+        shown.line(tinker_pdf.show_value(tinker_pdf.MultiByte.name(the_one), "t"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.MultiByte.all(), "[#244;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.MultiByte.named("t4\u00e9"), "?#244;"))
+    for the_one in [tinker_pdf.OrderedText("stream", value=the_text), tinker_pdf.OrderedText("stated", value=tinker_pdf.StructuredText(nodes=[tinker_pdf.StructuredNode(raw_type="t5\u00e9", standard_type="t6\u00e9", depth=7, text="t8\u00e9", source="glyphs", alt=None, lang=None, expansion=None, chars=[]), tinker_pdf.StructuredNode(raw_type="t15\u00e9", standard_type="t16\u00e9", depth=17, text="t18\u00e9", source="glyphs", alt=None, lang=None, expansion=None, chars=[])], matched=24, orphans=25, unmarked=26, warnings=[tinker_pdf.StructureWarning("kid_cycle", element=tinker_pdf.ObjRef(num=30, gen=31)), tinker_pdf.StructureWarning("kid_cycle", element=tinker_pdf.ObjRef(num=34, gen=35))])), tinker_pdf.OrderedText("inferred", value=tinker_pdf.InferredOrder(blocks=[tinker_pdf.InferredBlock(role="body", section=40, column=None, lines=[], quad=tinker_pdf.Quad(ul=(44.75, 45.75), ur=(47.75, 48.75), ll=(50.75, 51.75), lr=(53.75, 54.75)), start=56), tinker_pdf.InferredBlock(role="body", section=59, column=None, lines=[], quad=tinker_pdf.Quad(ul=(63.75, 64.75), ur=(66.75, 67.75), ll=(69.75, 70.75), lr=(72.75, 73.75)), start=75)], columns=76, permutation=[78, 79], warnings=[tinker_pdf.InferenceWarning("columns_ambiguous", gap=81.75), tinker_pdf.InferenceWarning("columns_ambiguous", gap=83.75)]))]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#247;"))
+        shown.line(tinker_pdf.show_value(the_one.order(), "#255;"))
+        shown.line(tinker_pdf.show_value(the_one.plain_text(), "t"))
+    for the_one in ["form_feed", "none"]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#249;"))
+        shown.line(tinker_pdf.show_value(tinker_pdf.PageBreak.as_str(the_one), "t"))
+    for the_one in ["ibm866", "iso8859_2", "iso8859_3", "iso8859_4", "iso8859_5", "iso8859_6", "iso8859_7", "iso8859_8", "iso8859_8_i", "iso8859_10", "iso8859_13", "iso8859_14", "iso8859_15", "iso8859_16", "koi8_r", "koi8_u", "macintosh", "windows874", "windows1250", "windows1251", "windows1252", "windows1253", "windows1254", "windows1255", "windows1256", "windows1257", "windows1258", "x_mac_cyrillic"]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#262;"))
+        shown.line(tinker_pdf.show_value(tinker_pdf.SingleByte.char(the_one, 1), "?c"))
+        shown.line(tinker_pdf.show_value(tinker_pdf.SingleByte.decode(the_one, b"\x02\x00\xff"), "(tz)"))
+        shown.line(tinker_pdf.show_value(tinker_pdf.SingleByte.encode(the_one, "d"), "?u8"))
+        shown.line(tinker_pdf.show_value(tinker_pdf.SingleByte.name(the_one), "t"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.SingleByte.all(), "[#262;"))
+    for the_one in [tinker_pdf.StatedCell(row=1, column=2, row_span=3, col_span=4, header=True, scope="row", headers=[b"\x09\x00\xff", b"\x0a\x00\xff"], id=b"\x0c\x00\xff", text="t13\u00e9", chars=[tinker_pdf.TextChar(text="t16\u00e9", quad=tinker_pdf.Quad(ul=(18.75, 19.75), ur=(21.75, 22.75), ll=(24.75, 25.75), lr=(27.75, 28.75)), size=29.75, origin=(31.75, 32.75), mcid=None, stream=35, font=None, stated=None, artifact=False, glyph=None, inserted=False, show=None, flags=tinker_pdf.CharFlags.from_bits(43), lang=None), tinker_pdf.TextChar(text="t46\u00e9", quad=tinker_pdf.Quad(ul=(48.75, 49.75), ur=(51.75, 52.75), ll=(54.75, 55.75), lr=(57.75, 58.75)), size=59.75, origin=(61.75, 62.75), mcid=65, stream=66, font="t68\u00e9", stated=70, artifact=True, glyph=73, inserted=False, show=76, flags=tinker_pdf.CharFlags.from_bits(78), lang="t80\u00e9")], line_starts=[82, 83], quad=tinker_pdf.Quad(ul=(86.75, 87.75), ur=(89.75, 90.75), ll=(92.75, 93.75), lr=(95.75, 96.75))), tinker_pdf.StatedCell(row=98, column=99, row_span=100, col_span=101, header=False, scope=None, headers=[b"\x69\x00\xff", b"\x6a\x00\xff"], id=None, text="t108\u00e9", chars=[tinker_pdf.TextChar(text="t111\u00e9", quad=tinker_pdf.Quad(ul=(113.75, 114.75), ur=(116.75, 117.75), ll=(119.75, 120.75), lr=(122.75, 123.75)), size=124.75, origin=(126.75, 127.75), mcid=130, stream=131, font="t133\u00e9", stated=135, artifact=False, glyph=138, inserted=True, show=141, flags=tinker_pdf.CharFlags.from_bits(143), lang="t145\u00e9"), tinker_pdf.TextChar(text="t147\u00e9", quad=tinker_pdf.Quad(ul=(149.75, 150.75), ur=(152.75, 153.75), ll=(155.75, 156.75), lr=(158.75, 159.75)), size=160.75, origin=(162.75, 163.75), mcid=None, stream=166, font=None, stated=None, artifact=True, glyph=None, inserted=True, show=None, flags=tinker_pdf.CharFlags.from_bits(174), lang=None)], line_starts=[177, 178], quad=None)]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#264;"))
+        shown.line(tinker_pdf.show_value(the_one.plain_text(), "t"))
+    for the_one in [tinker_pdf.StatedTable(element=tinker_pdf.ObjRef(num=3, gen=4), rows=5, columns=6, cells=[tinker_pdf.StatedCell(row=9, column=10, row_span=11, col_span=12, header=True, scope=None, headers=[b"\x10\x00\xff", b"\x11\x00\xff"], id=None, text="t19\u00e9", chars=[tinker_pdf.TextChar(text="t22\u00e9", quad=tinker_pdf.Quad(ul=(24.75, 25.75), ur=(27.75, 28.75), ll=(30.75, 31.75), lr=(33.75, 34.75)), size=35.75, origin=(37.75, 38.75), mcid=None, stream=41, font=None, stated=None, artifact=False, glyph=None, inserted=False, show=None, flags=tinker_pdf.CharFlags.from_bits(49), lang=None), tinker_pdf.TextChar(text="t52\u00e9", quad=tinker_pdf.Quad(ul=(54.75, 55.75), ur=(57.75, 58.75), ll=(60.75, 61.75), lr=(63.75, 64.75)), size=65.75, origin=(67.75, 68.75), mcid=None, stream=71, font=None, stated=None, artifact=False, glyph=None, inserted=False, show=None, flags=tinker_pdf.CharFlags.from_bits(79), lang=None)], line_starts=[82, 83], quad=None), tinker_pdf.StatedCell(row=86, column=87, row_span=88, col_span=89, header=False, scope="row", headers=[b"\x5e\x00\xff", b"\x5f\x00\xff"], id=b"\x61\x00\xff", text="t98\u00e9", chars=[tinker_pdf.TextChar(text="t101\u00e9", quad=tinker_pdf.Quad(ul=(103.75, 104.75), ur=(106.75, 107.75), ll=(109.75, 110.75), lr=(112.75, 113.75)), size=114.75, origin=(116.75, 117.75), mcid=None, stream=120, font=None, stated=None, artifact=True, glyph=None, inserted=True, show=None, flags=tinker_pdf.CharFlags.from_bits(128), lang=None), tinker_pdf.TextChar(text="t131\u00e9", quad=tinker_pdf.Quad(ul=(133.75, 134.75), ur=(136.75, 137.75), ll=(139.75, 140.75), lr=(142.75, 143.75)), size=144.75, origin=(146.75, 147.75), mcid=None, stream=150, font=None, stated=None, artifact=True, glyph=None, inserted=True, show=None, flags=tinker_pdf.CharFlags.from_bits(158), lang=None)], line_starts=[161, 162], quad=tinker_pdf.Quad(ul=(165.75, 166.75), ur=(168.75, 169.75), ll=(171.75, 172.75), lr=(174.75, 175.75)))], quad=tinker_pdf.Quad(ul=(179.75, 180.75), ur=(182.75, 183.75), ll=(185.75, 186.75), lr=(188.75, 189.75)), summary="t192\u00e9", warnings=[tinker_pdf.TableWarning("span_inconsistent", row=195, column=196), tinker_pdf.TableWarning("ragged_rows", row=198, width=199, columns=200)]), tinker_pdf.StatedTable(element=None, rows=202, columns=203, cells=[tinker_pdf.StatedCell(row=206, column=207, row_span=208, col_span=209, header=False, scope="row", headers=[b"\x0e\x00\xff", b"\x0f\x00\xff"], id=b"\x11\x00\xff", text="t218\u00e9", chars=[tinker_pdf.TextChar(text="t221\u00e9", quad=tinker_pdf.Quad(ul=(223.75, 224.75), ur=(226.75, 227.75), ll=(229.75, 230.75), lr=(232.75, 233.75)), size=234.75, origin=(236.75, 237.75), mcid=None, stream=240, font=None, stated=None, artifact=True, glyph=None, inserted=True, show=None, flags=tinker_pdf.CharFlags.from_bits(248), lang=None), tinker_pdf.TextChar(text="t251\u00e9", quad=tinker_pdf.Quad(ul=(253.75, 254.75), ur=(256.75, 257.75), ll=(259.75, 260.75), lr=(262.75, 263.75)), size=264.75, origin=(266.75, 267.75), mcid=None, stream=270, font=None, stated=None, artifact=True, glyph=None, inserted=True, show=None, flags=tinker_pdf.CharFlags.from_bits(278), lang=None)], line_starts=[281, 282], quad=tinker_pdf.Quad(ul=(285.75, 286.75), ur=(288.75, 289.75), ll=(291.75, 292.75), lr=(294.75, 295.75))), tinker_pdf.StatedCell(row=298, column=299, row_span=300, col_span=301, header=False, scope=None, headers=[b"\x69\x00\xff", b"\x6a\x00\xff"], id=None, text="t308\u00e9", chars=[tinker_pdf.TextChar(text="t311\u00e9", quad=tinker_pdf.Quad(ul=(313.75, 314.75), ur=(316.75, 317.75), ll=(319.75, 320.75), lr=(322.75, 323.75)), size=324.75, origin=(326.75, 327.75), mcid=None, stream=330, font=None, stated=None, artifact=True, glyph=None, inserted=True, show=None, flags=tinker_pdf.CharFlags.from_bits(338), lang=None), tinker_pdf.TextChar(text="t341\u00e9", quad=tinker_pdf.Quad(ul=(343.75, 344.75), ur=(346.75, 347.75), ll=(349.75, 350.75), lr=(352.75, 353.75)), size=354.75, origin=(356.75, 357.75), mcid=None, stream=360, font=None, stated=None, artifact=True, glyph=None, inserted=True, show=None, flags=tinker_pdf.CharFlags.from_bits(368), lang=None)], line_starts=[371, 372], quad=None)], quad=None, summary=None, warnings=[tinker_pdf.TableWarning("ragged_rows", row=378, width=379, columns=380), tinker_pdf.TableWarning("sparse_grid", rows=382, columns=383)])]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#265;"))
+        shown.line(tinker_pdf.show_value(the_one.serialize("markdown"), "t"))
+    for the_one in [tinker_pdf.StructuredText(nodes=[tinker_pdf.StructuredNode(raw_type="t3\u00e9", standard_type="t4\u00e9", depth=5, text="t6\u00e9", source="glyphs", alt=None, lang=None, expansion=None, chars=[tinker_pdf.TextChar(text="t13\u00e9", quad=tinker_pdf.Quad(ul=(15.75, 16.75), ur=(18.75, 19.75), ll=(21.75, 22.75), lr=(24.75, 25.75)), size=26.75, origin=(28.75, 29.75), mcid=None, stream=32, font=None, stated=None, artifact=True, glyph=None, inserted=True, show=None, flags=tinker_pdf.CharFlags.from_bits(40), lang=None), tinker_pdf.TextChar(text="t43\u00e9", quad=tinker_pdf.Quad(ul=(45.75, 46.75), ur=(48.75, 49.75), ll=(51.75, 52.75), lr=(54.75, 55.75)), size=56.75, origin=(58.75, 59.75), mcid=None, stream=62, font=None, stated=None, artifact=True, glyph=None, inserted=True, show=None, flags=tinker_pdf.CharFlags.from_bits(70), lang=None)]), tinker_pdf.StructuredNode(raw_type="t73\u00e9", standard_type="t74\u00e9", depth=75, text="t76\u00e9", source="glyphs", alt="t79\u00e9", lang="t81\u00e9", expansion="t83\u00e9", chars=[tinker_pdf.TextChar(text="t86\u00e9", quad=tinker_pdf.Quad(ul=(88.75, 89.75), ur=(91.75, 92.75), ll=(94.75, 95.75), lr=(97.75, 98.75)), size=99.75, origin=(101.75, 102.75), mcid=None, stream=105, font=None, stated=None, artifact=False, glyph=None, inserted=False, show=None, flags=tinker_pdf.CharFlags.from_bits(113), lang=None), tinker_pdf.TextChar(text="t116\u00e9", quad=tinker_pdf.Quad(ul=(118.75, 119.75), ur=(121.75, 122.75), ll=(124.75, 125.75), lr=(127.75, 128.75)), size=129.75, origin=(131.75, 132.75), mcid=None, stream=135, font=None, stated=None, artifact=False, glyph=None, inserted=False, show=None, flags=tinker_pdf.CharFlags.from_bits(143), lang=None)])], matched=145, orphans=146, unmarked=147, warnings=[tinker_pdf.StructureWarning("kid_cycle", element=tinker_pdf.ObjRef(num=151, gen=152)), tinker_pdf.StructureWarning("depth_capped", element=tinker_pdf.ObjRef(num=155, gen=156))]), tinker_pdf.StructuredText(nodes=[tinker_pdf.StructuredNode(raw_type="t159\u00e9", standard_type="t160\u00e9", depth=161, text="t162\u00e9", source="glyphs", alt="t165\u00e9", lang="t167\u00e9", expansion="t169\u00e9", chars=[tinker_pdf.TextChar(text="t172\u00e9", quad=tinker_pdf.Quad(ul=(174.75, 175.75), ur=(177.75, 178.75), ll=(180.75, 181.75), lr=(183.75, 184.75)), size=185.75, origin=(187.75, 188.75), mcid=None, stream=191, font=None, stated=None, artifact=False, glyph=None, inserted=False, show=None, flags=tinker_pdf.CharFlags.from_bits(199), lang=None), tinker_pdf.TextChar(text="t202\u00e9", quad=tinker_pdf.Quad(ul=(204.75, 205.75), ur=(207.75, 208.75), ll=(210.75, 211.75), lr=(213.75, 214.75)), size=215.75, origin=(217.75, 218.75), mcid=None, stream=221, font=None, stated=None, artifact=False, glyph=None, inserted=False, show=None, flags=tinker_pdf.CharFlags.from_bits(229), lang=None)]), tinker_pdf.StructuredNode(raw_type="t232\u00e9", standard_type="t233\u00e9", depth=234, text="t235\u00e9", source="glyphs", alt=None, lang=None, expansion=None, chars=[tinker_pdf.TextChar(text="t242\u00e9", quad=tinker_pdf.Quad(ul=(244.75, 245.75), ur=(247.75, 248.75), ll=(250.75, 251.75), lr=(253.75, 254.75)), size=255.75, origin=(257.75, 258.75), mcid=None, stream=261, font=None, stated=None, artifact=False, glyph=None, inserted=False, show=None, flags=tinker_pdf.CharFlags.from_bits(269), lang=None), tinker_pdf.TextChar(text="t272\u00e9", quad=tinker_pdf.Quad(ul=(274.75, 275.75), ur=(277.75, 278.75), ll=(280.75, 281.75), lr=(283.75, 284.75)), size=285.75, origin=(287.75, 288.75), mcid=None, stream=291, font=None, stated=None, artifact=False, glyph=None, inserted=False, show=None, flags=tinker_pdf.CharFlags.from_bits(299), lang=None)])], matched=301, orphans=302, unmarked=303, warnings=[tinker_pdf.StructureWarning("depth_capped", element=tinker_pdf.ObjRef(num=307, gen=308)), tinker_pdf.StructureWarning("element_capped")])]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#271;"))
+        shown.line(tinker_pdf.show_value(the_one.plain_text_with(tinker_pdf.PlainTextOptions(rejoin_hyphens=True)), "#253;"))
+    for the_one in [tinker_pdf.TemplateValues(values=[tinker_pdf.TemplateValue(name="t3\u00e9", region=the_part, text="t5\u00e9", rows=[[], []]), tinker_pdf.TemplateValue(name="t10\u00e9", region=the_part, text="t12\u00e9", rows=[[], []])], warnings=[tinker_pdf.TemplateWarning("straddles", field="t18\u00e9", row=19, guide=19.75, value="t21\u00e9"), tinker_pdf.TemplateWarning("label_not_found", field="t23\u00e9", label="t24\u00e9")]), tinker_pdf.TemplateValues(values=[tinker_pdf.TemplateValue(name="t27\u00e9", region=the_part, text="t29\u00e9", rows=[[], []]), tinker_pdf.TemplateValue(name="t34\u00e9", region=the_part, text="t36\u00e9", rows=[[], []])], warnings=[tinker_pdf.TemplateWarning("label_not_found", field="t42\u00e9", label="t43\u00e9"), tinker_pdf.TemplateWarning("straddles", field="t45\u00e9", row=46, guide=46.75, value="t48\u00e9")])]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#287;"))
+        shown.line(tinker_pdf.show_value(the_one.get("t49\u00e9"), "?t"))
+    for the_one in [tinker_pdf.TextEncoding("utf8"), tinker_pdf.TextEncoding("utf16_le"), tinker_pdf.TextEncoding("utf16_be"), tinker_pdf.TextEncoding("single_byte", value="iso8859_4"), tinker_pdf.TextEncoding("multi_byte", value="iso2022_jp")]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#292;"))
+        shown.line(tinker_pdf.show_value(the_one.name(), "t"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.TextEncoding.for_label("t3\u00e9"), "?#292;"))
+    for the_one in [tinker_pdf.TextModel(pages=[tinker_pdf.ModelPage(index=3, frame=tinker_pdf.PageFrame(index=5, bounds=(6.75, 7.75, 8.75, 9.75), rotation=11), text=the_text, vectors=[tinker_pdf.VectorBlock(bbox=(15.75, 16.75, 17.75, 18.75), flags=tinker_pdf.VectorFlags.from_bits(21), after=None), tinker_pdf.VectorBlock(bbox=(24.75, 25.75, 26.75, 27.75), flags=tinker_pdf.VectorFlags.from_bits(30), after=None)], warnings=[tinker_pdf.ModelWarning("too_many_vector_blocks", drawn=34), tinker_pdf.ModelWarning("too_many_vector_blocks", drawn=36)]), tinker_pdf.ModelPage(index=38, frame=tinker_pdf.PageFrame(index=40, bounds=(41.75, 42.75, 43.75, 44.75), rotation=46), text=the_text, vectors=[tinker_pdf.VectorBlock(bbox=(50.75, 51.75, 52.75, 53.75), flags=tinker_pdf.VectorFlags.from_bits(56), after=None), tinker_pdf.VectorBlock(bbox=(59.75, 60.75, 61.75, 62.75), flags=tinker_pdf.VectorFlags.from_bits(65), after=None)], warnings=[tinker_pdf.ModelWarning("too_many_vector_blocks", drawn=69), tinker_pdf.ModelWarning("too_many_vector_blocks", drawn=71)])], options=tinker_pdf.ModelOptions(text=tinker_pdf.TextOptions(content_order=False, parallelism=tinker_pdf.Parallelism("serial"), unmapped="drop", match_outlines=True, boxes="em_box", split_ligatures=True, normalize_whitespace=False, ignore_actual_text=True, insert_spaces=False, clip=tinker_pdf.TextClip("none"), indent_breaks=False), unmerged_spans=True)), tinker_pdf.TextModel(pages=[tinker_pdf.ModelPage(index=88, frame=tinker_pdf.PageFrame(index=90, bounds=(91.75, 92.75, 93.75, 94.75), rotation=96), text=the_text, vectors=[tinker_pdf.VectorBlock(bbox=(100.75, 101.75, 102.75, 103.75), flags=tinker_pdf.VectorFlags.from_bits(106), after=None), tinker_pdf.VectorBlock(bbox=(109.75, 110.75, 111.75, 112.75), flags=tinker_pdf.VectorFlags.from_bits(115), after=None)], warnings=[tinker_pdf.ModelWarning("too_many_vector_blocks", drawn=119), tinker_pdf.ModelWarning("too_many_vector_blocks", drawn=121)]), tinker_pdf.ModelPage(index=123, frame=tinker_pdf.PageFrame(index=125, bounds=(126.75, 127.75, 128.75, 129.75), rotation=131), text=the_text, vectors=[tinker_pdf.VectorBlock(bbox=(135.75, 136.75, 137.75, 138.75), flags=tinker_pdf.VectorFlags.from_bits(141), after=None), tinker_pdf.VectorBlock(bbox=(144.75, 145.75, 146.75, 147.75), flags=tinker_pdf.VectorFlags.from_bits(150), after=None)], warnings=[tinker_pdf.ModelWarning("too_many_vector_blocks", drawn=154), tinker_pdf.ModelWarning("too_many_vector_blocks", drawn=156)])], options=tinker_pdf.ModelOptions(text=tinker_pdf.TextOptions(content_order=True, parallelism=tinker_pdf.Parallelism("serial"), unmapped="drop", match_outlines=False, boxes="em_box", split_ligatures=False, normalize_whitespace=True, ignore_actual_text=False, insert_spaces=True, clip=tinker_pdf.TextClip("none"), indent_breaks=True), unmerged_spans=False))]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#295;"))
+        shown.line(tinker_pdf.show_value(the_one.write("xml"), "t"))
+    for the_one in ["drop", "code", "glyph"]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#307;"))
+        shown.line(tinker_pdf.show_value(tinker_pdf.Unmapped.text(the_one, 1, None), "?c"))
+    for the_one in [tinker_pdf.VectorFlags.from_bits(1), tinker_pdf.VectorFlags.from_bits(2)]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#309;"))
+        shown.line(tinker_pdf.show_value(the_one.bits(), "u16"))
+        shown.line(tinker_pdf.show_value(the_one.contains(tinker_pdf.VectorFlags.from_bits(4)), "b"))
+        shown.line(tinker_pdf.show_value(the_one.insert(tinker_pdf.VectorFlags.from_bits(7)), "#309;"))
+        shown.line(tinker_pdf.show_value(the_one.union(tinker_pdf.VectorFlags.from_bits(9)), "#309;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.VectorFlags.artifact(), "#309;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.VectorFlags.clip_unknown(), "#309;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.VectorFlags.filled(), "#309;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.VectorFlags.highlight(), "#309;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.VectorFlags.rectangle(), "#309;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.VectorFlags.rule(), "#309;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.VectorFlags.strike_out(), "#309;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.VectorFlags.stroked(), "#309;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.VectorFlags.underline(), "#309;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.VectorFlags.from_bits(5), "#309;"))
+    for the_one in [tinker_pdf.WordBoxOptions(resolution=0.75), tinker_pdf.WordBoxOptions(resolution=1.75)]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#312;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.WordBoxOptions.at_dpi(2.75), "#312;"))
+    for the_one in [tinker_pdf.WordBoxes(pages=[tinker_pdf.WordPage(index=3, width=4, height=5, resolution=5.75, image=None, blocks=[tinker_pdf.WordBlock(quad=tinker_pdf.Quad(ul=(11.75, 12.75), ur=(14.75, 15.75), ll=(17.75, 18.75), lr=(20.75, 21.75)), paragraphs=[]), tinker_pdf.WordBlock(quad=tinker_pdf.Quad(ul=(26.75, 27.75), ur=(29.75, 30.75), ll=(32.75, 33.75), lr=(35.75, 36.75)), paragraphs=[])]), tinker_pdf.WordPage(index=40, width=41, height=42, resolution=42.75, image="t45\u00e9", blocks=[tinker_pdf.WordBlock(quad=tinker_pdf.Quad(ul=(49.75, 50.75), ur=(52.75, 53.75), ll=(55.75, 56.75), lr=(58.75, 59.75)), paragraphs=[]), tinker_pdf.WordBlock(quad=tinker_pdf.Quad(ul=(64.75, 65.75), ur=(67.75, 68.75), ll=(70.75, 71.75), lr=(73.75, 74.75)), paragraphs=[])])], created="t78\u00e9", modified="t80\u00e9"), tinker_pdf.WordBoxes(pages=[tinker_pdf.WordPage(index=83, width=84, height=85, resolution=85.75, image="t88\u00e9", blocks=[tinker_pdf.WordBlock(quad=tinker_pdf.Quad(ul=(92.75, 93.75), ur=(95.75, 96.75), ll=(98.75, 99.75), lr=(101.75, 102.75)), paragraphs=[]), tinker_pdf.WordBlock(quad=tinker_pdf.Quad(ul=(107.75, 108.75), ur=(110.75, 111.75), ll=(113.75, 114.75), lr=(116.75, 117.75)), paragraphs=[])]), tinker_pdf.WordPage(index=121, width=122, height=123, resolution=123.75, image=None, blocks=[tinker_pdf.WordBlock(quad=tinker_pdf.Quad(ul=(129.75, 130.75), ur=(132.75, 133.75), ll=(135.75, 136.75), lr=(138.75, 139.75)), paragraphs=[]), tinker_pdf.WordBlock(quad=tinker_pdf.Quad(ul=(144.75, 145.75), ur=(147.75, 148.75), ll=(150.75, 151.75), lr=(153.75, 154.75)), paragraphs=[])])], created=None, modified=None)]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#313;"))
+        shown.line(tinker_pdf.show_value(the_one.alto(), "?t"))
+        shown.line(tinker_pdf.show_value(the_one.bbox_html(), "t"))
+        shown.line(tinker_pdf.show_value(the_one.hocr(), "t"))
+        shown.line(tinker_pdf.show_value(the_one.page_xml(), "[t"))
+        shown.line(tinker_pdf.show_value(the_one.tsv(), "t"))
+    for the_one in [tinker_pdf.WriterOptions(unmerged_spans=True, image_blocks=False), tinker_pdf.WriterOptions(unmerged_spans=True, image_blocks=False)]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#317;"))
+    for the_one in [tinker_pdf.StructureFaultKind("parent", stated=tinker_pdf.ObjRef(num=3, gen=4), **{"is": tinker_pdf.ObjRef(num=6, gen=7)}), tinker_pdf.StructureFaultKind("cycle", kid=tinker_pdf.ObjRef(num=9, gen=10)), tinker_pdf.StructureFaultKind("repeated", kid=tinker_pdf.ObjRef(num=12, gen=13)), tinker_pdf.StructureFaultKind("missing", kid=tinker_pdf.ObjRef(num=15, gen=16)), tinker_pdf.StructureFaultKind("row_span", stated=17, fits=18), tinker_pdf.StructureFaultKind("column_span", stated=19, fits=20), tinker_pdf.StructureFaultKind("short_row", filled=21, columns=22), tinker_pdf.StructureFaultKind("attribute", key="t23\u00e9"), tinker_pdf.StructureFaultKind("header", id=b"\x18\x00\xff")]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#336;"))
+    shown.tries(lambda: tinker_pdf.FontMetrics.from_collection(b"\x01\x00\xff", 2), "#212;", "#213;")
+    tinker_pdf.Template.with_options(tinker_pdf.TextOptions(content_order=False, parallelism=tinker_pdf.Parallelism("threads", value=6), unmapped="code", match_outlines=False, boxes="font_metrics", split_ligatures=False, normalize_whitespace=True, ignore_actual_text=False, insert_spaces=True, clip=tinker_pdf.TextClip("crop_box"), indent_breaks=True))
+    shown.line("object 285")
+    tinker_pdf.TextPage.default()
+    shown.line("object 297")
+    tinker_pdf.TextPage.new([tinker_pdf.TextBlock(lines=[tinker_pdf.TextLine(chars=[], text="t21\u00e9", quad=tinker_pdf.Quad(ul=(23.75, 24.75), ur=(26.75, 27.75), ll=(29.75, 30.75), lr=(32.75, 33.75)), wmode="horizontal", rtl=False, size=36.75), tinker_pdf.TextLine(chars=[], text="t40\u00e9", quad=tinker_pdf.Quad(ul=(42.75, 43.75), ur=(45.75, 46.75), ll=(48.75, 49.75), lr=(51.75, 52.75)), wmode="horizontal", rtl=True, size=55.75)], quad=tinker_pdf.Quad(ul=(58.75, 59.75), ur=(61.75, 62.75), ll=(64.75, 65.75), lr=(67.75, 68.75)), align="left"), tinker_pdf.TextBlock(lines=[tinker_pdf.TextLine(chars=[], text="t76\u00e9", quad=tinker_pdf.Quad(ul=(78.75, 79.75), ur=(81.75, 82.75), ll=(84.75, 85.75), lr=(87.75, 88.75)), wmode="horizontal", rtl=True, size=91.75), tinker_pdf.TextLine(chars=[], text="t95\u00e9", quad=tinker_pdf.Quad(ul=(97.75, 98.75), ur=(100.75, 101.75), ll=(103.75, 104.75), lr=(106.75, 107.75)), wmode="horizontal", rtl=False, size=110.75)], quad=tinker_pdf.Quad(ul=(113.75, 114.75), ur=(116.75, 117.75), ll=(119.75, 120.75), lr=(122.75, 123.75)), align=None)], [((129, 130), tinker_pdf.MarkedProps(mcid=None, actual_text=None, alt=None, lang=None, expansion=None, stream=137, associated_files=None)), ((141, 142), tinker_pdf.MarkedProps(mcid=None, actual_text=None, alt=None, lang=None, expansion=None, stream=149, associated_files=None))], ["t152\u00e9", "t153\u00e9"], [tinker_pdf.TextWarning("unmapped_code", code=156), tinker_pdf.TextWarning("matched_by_outline", code=158, text="t159\u00e9")])
+    shown.line("object 297")
+    tinker_pdf.PdfTextWriter.with_options("xml", tinker_pdf.WriterOptions(unmerged_spans=False, image_blocks=True))
+    shown.line("object 304")
+    shown.line(tinker_pdf.show_value(tinker_pdf.math.canonical("t164\u00e9"), "?t"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.structure.check(the_book), "#334;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.structure.repair(the_editor), "#334;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.write_matched_to_unicode(the_editor, tinker_pdf.OutlineMatches(fonts=[(tinker_pdf.ObjRef(num=169, gen=170), tinker_pdf.MatchedFont(texts=[], unread=[])), (tinker_pdf.ObjRef(num=176, gen=177), tinker_pdf.MatchedFont(texts=[], unread=[]))], direct=["t182\u00e9", "t183\u00e9"], whole=False)), "[(#31;#203;)"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.MAX_LAYOUT_COLUMNS, "z"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.MAX_LAYOUT_ROWS, "z"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.MAX_MATH_DEPTH, "z"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.MAX_MATH_GLYPHS, "z"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.MAX_VECTOR_BLOCKS, "z"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.TABLE_FORMAT_VERSION, "u32"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.TEXT_FORMAT_VERSION, "u32"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.TSV_HEADER, "t"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.reading_order.BLOCK_GAP_LINES, "r"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.reading_order.BLOCK_SIZE_RATIO, "r"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.reading_order.COLUMN_FREE_SHARE, "r"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.reading_order.COLUMN_GAP_EMS, "r"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.reading_order.COLUMN_MIN_WIDTH_EMS, "r"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.reading_order.FOOTNOTE_SIZE_RATIO, "r"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.reading_order.MARGIN_BAND, "r"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.reading_order.MIN_COLUMN_LINES, "z"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.reading_order.RAISE_EMS, "r"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.reading_order.ROW_TOLERANCE_EMS, "r"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.reading_order.RUNNING_REPEATS, "z"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.reading_order.RUNNING_WINDOW, "u32"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.reading_order.SEPARATOR_SHARE, "r"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.structure.MAX_STRUCTURE_BYTES, "z"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.structure.MAX_STRUCTURE_VALUES, "z"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.tables.ALIGNED_EDGE_EMS, "r"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.tables.ALIGNED_GAP_EMS, "r"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.tables.ALIGNED_REPEATS, "z"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.tables.ALIGNED_ROW_LINES, "r"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.tables.CAPTION_EMS, "r"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.tables.LATTICE_MERGE_EMS, "r"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.tables.LATTICE_TEXT_SHARE, "z"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.tables.MAX_TABLE_DEPTH, "z"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.tables.MAX_TABLE_RULES, "z"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.tables.MAX_TABLE_SLOTS, "z"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.tables.RULE_MIN_EMS, "r"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.tables.TABLE_FOOT, "r"))
+    shown.line(tinker_pdf.show_value(the_rows.finish(), "t"))
+    shown.line(tinker_pdf.show_value(the_lines.finish(), "t"))
+
+
+def ocr_layer(shown):
+    the_doc = shown.given_open(shown.file("testdata/simple-text.pdf"))
+    the_editor = shown.given_edit(the_doc)
+    the_read = tinker_pdf.ocr.import_(b"\x3c\x68\x74\x6d\x6c\x20\x78\x6d\x6c\x6e\x73\x3d\x22\x68\x74\x74\x70\x3a\x2f\x2f\x77\x77\x77\x2e\x77\x33\x2e\x6f\x72\x67\x2f\x31\x39\x39\x39\x2f\x78\x68\x74\x6d\x6c\x22\x3e\x3c\x68\x65\x61\x64\x3e\x3c\x74\x69\x74\x6c\x65\x3e\x74\x3c\x2f\x74\x69\x74\x6c\x65\x3e\x3c\x6d\x65\x74\x61\x20\x6e\x61\x6d\x65\x3d\x22\x6f\x63\x72\x2d\x73\x79\x73\x74\x65\x6d\x22\x20\x63\x6f\x6e\x74\x65\x6e\x74\x3d\x22\x68\x61\x6e\x64\x22\x2f\x3e\x3c\x2f\x68\x65\x61\x64\x3e\x3c\x62\x6f\x64\x79\x3e\x3c\x64\x69\x76\x20\x63\x6c\x61\x73\x73\x3d\x22\x6f\x63\x72\x5f\x70\x61\x67\x65\x22\x20\x74\x69\x74\x6c\x65\x3d\x22\x62\x62\x6f\x78\x20\x30\x20\x30\x20\x35\x39\x35\x20\x38\x34\x32\x22\x3e\x3c\x73\x70\x61\x6e\x20\x63\x6c\x61\x73\x73\x3d\x22\x6f\x63\x72\x5f\x6c\x69\x6e\x65\x22\x20\x74\x69\x74\x6c\x65\x3d\x22\x62\x62\x6f\x78\x20\x37\x32\x20\x38\x30\x20\x33\x30\x30\x20\x31\x30\x30\x22\x3e\x3c\x73\x70\x61\x6e\x20\x63\x6c\x61\x73\x73\x3d\x22\x6f\x63\x72\x78\x5f\x77\x6f\x72\x64\x22\x20\x74\x69\x74\x6c\x65\x3d\x22\x62\x62\x6f\x78\x20\x37\x32\x20\x38\x30\x20\x31\x33\x30\x20\x31\x30\x30\x22\x3e\x54\x69\x6e\x6b\x65\x72\x3c\x2f\x73\x70\x61\x6e\x3e\x3c\x2f\x73\x70\x61\x6e\x3e\x3c\x2f\x64\x69\x76\x3e\x3c\x2f\x62\x6f\x64\x79\x3e\x3c\x2f\x68\x74\x6d\x6c\x3e")
+    shown.line(tinker_pdf.show_value(the_read, "#326;"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.ocr.add_text_layer(the_editor, 0, the_read.pages[0], None), "#330;"))
+    shown.fails(lambda: tinker_pdf.ocr.add_text_layer(the_editor, 9, the_read.pages[0], None), "#328;")
+    shown.fails(lambda: tinker_pdf.ocr.import_(b"\x70\x6c\x61\x69\x6e\x6c\x79\x20\x6e\x6f\x6e\x65"), "#323;")
+    for the_one in [tinker_pdf.Extent(left=0.75, top=1.75, right=2.75, bottom=3.75), tinker_pdf.Extent(left=4.75, top=5.75, right=6.75, bottom=7.75)]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#322;"))
+        shown.line(tinker_pdf.show_value(the_one.height(), "r"))
+        shown.line(tinker_pdf.show_value(the_one.width(), "r"))
+    for the_one in ["pixel", "mm10", "inch1200"]:
+        pass
+        shown.line(tinker_pdf.show_value(the_one, "#333;"))
+        shown.line(tinker_pdf.show_value(tinker_pdf.OcrUnit.per_inch(the_one), "?r"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.ocr.ALTO_NAMESPACES, "[t"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.ocr.MAX_IMPORTED_WORDS, "z"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.ocr.MAX_LAYER_CHARACTERS, "z"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.ocr.PAGE_NAMESPACE_PREFIX, "t"))
+    shown.line(tinker_pdf.show_value(shown.given_saved(the_editor), "y"))
 
 
 SCRIPTS = {
@@ -1023,4 +1398,6 @@ SCRIPTS = {
     "separations": separations,
     "page-walks": page_walks,
     "counted": counted,
+    "text-structure": text_structure,
+    "ocr-layer": ocr_layer,
 }

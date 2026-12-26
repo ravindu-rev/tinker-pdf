@@ -31,3 +31,6 @@ show quad
 show quad.bounds()
 show quad.ll[1]
 show quad.is_finite()
+
+# A type's own constants.
+show Rect::US_LETTER

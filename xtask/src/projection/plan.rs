@@ -12,7 +12,7 @@ use super::hand::Hand;
 use super::instances::instantiated;
 use super::ledger::Ledger;
 use super::reach;
-use super::read::{self, Form, Kind, Receiver, Surface};
+use super::read::{self, Form, Kind, Receiver, Surface, Written};
 use super::spec::Spec;
 use super::types::{Name, Ty};
 
@@ -245,6 +245,9 @@ pub struct Call {
     /// What is written in its place, `{}` where the object stands: a public
     /// field of a live object, or the object as one of a trait it has.
     pub body: Option<String>,
+    /// Whether it is the `next` of an iterator, which a language's own loop
+    /// asks for each.
+    pub steps: bool,
     /// Whether it answers with an object of its own that a handle has a share
     /// of.
     pub wraps: bool,
@@ -268,6 +271,20 @@ pub struct Call {
 }
 
 impl Call {
+    /// Whether it is a constant of the type it is on.
+    pub fn is_constant(&self) -> bool {
+        self.receiver == Receiver::None && self.body.is_some()
+    }
+
+    /// What it hands out one after another, where it is the `next` of an
+    /// iterator.
+    pub fn each(&self) -> Option<&Is> {
+        match &self.answer {
+            Is::Option(one) if self.steps => Some(one),
+            _ => None,
+        }
+    }
+
     /// Whether it takes a function of the host's.
     pub fn calls_back(&self) -> bool {
         self.args.iter().any(|arg| arg.taken == Taken::Called)
@@ -292,6 +309,8 @@ pub struct Arg {
     /// argument itself, `{}` where the made value stands.
     pub make: String,
     pub lend: String,
+    /// How many entries each list in it has, as a field's.
+    pub counts: Vec<Option<usize>>,
 }
 
 /// How a call takes an argument.
@@ -796,6 +815,7 @@ fn made_call(ty: &Type, name: &str, receiver: Receiver, answer: Is) -> Call {
         collected: false,
         rust: format!("<{}>::{name}", ty.rust()),
         body: None,
+        steps: false,
         wraps: false,
         share: None,
         spells: false,
@@ -1407,6 +1427,7 @@ impl Planner<'_> {
             taken,
             make,
             lend: lend.to_string(),
+            counts: counts(ty),
         };
         if let Some((args, answer, lend)) = function(ty) {
             let each: Result<Vec<Is>, String> = args.iter().map(|ty| self.is(ty)).collect();
@@ -1573,6 +1594,13 @@ impl Planner<'_> {
         for (arg, of) in self.spec.tables.get(&call.path).into_iter().flatten() {
             tables.push((place(arg)?, place(of)?));
         }
+        let rust = match call.written {
+            Written::Step => {
+                let own = owner.map(Type::rust).unwrap_or_default();
+                format!("<{own} as Iterator>::next")
+            }
+            Written::Function | Written::Constant => self.path(call)?,
+        };
         let module: Vec<String> = match &call.owner {
             Some(_) => Vec::new(),
             None => {
@@ -1594,8 +1622,9 @@ impl Planner<'_> {
             error,
             lent: lent.is_some(),
             collected,
-            rust: self.path(call)?,
-            body: None,
+            body: (call.written == Written::Constant).then(|| rust.clone()),
+            rust,
+            steps: call.written == Written::Step,
             wraps,
             share: shared.map(|(ty, _)| ty.number),
             spells: matches!(inner, Ty::Path { name: Name::Facade(path), .. } if path == "Name"),

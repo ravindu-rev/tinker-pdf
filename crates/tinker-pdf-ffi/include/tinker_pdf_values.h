@@ -222,6 +222,144 @@ typedef enum TpdfTypeNumber {
   TPDF_TYPE_WRITE_MODE = 196,
   TPDF_TYPE_WRITE_OPTIONS_VALUE = 197,
   TPDF_TYPE_ARTWORK_RENDERING = 198,
+  TPDF_TYPE_ALIGNMENT = 199,
+  TPDF_TYPE_ASSOCIATED_FILE = 200,
+  TPDF_TYPE_CHAR_BOXES = 201,
+  TPDF_TYPE_CHAR_FLAGS = 202,
+  TPDF_TYPE_CORRECTION_OUTCOME = 203,
+  TPDF_TYPE_DECLINE_REASON = 204,
+  TPDF_TYPE_DOCUMENT_FONT = 205,
+  TPDF_TYPE_DOCUMENT_TABLE = 206,
+  TPDF_TYPE_DOCUMENT_TABLES = 207,
+  TPDF_TYPE_FILE_RELATIONSHIP = 208,
+  TPDF_TYPE_FONT_FLAGS = 209,
+  TPDF_TYPE_FONT_FORMAT = 210,
+  TPDF_TYPE_FONT_KIND = 211,
+  TPDF_TYPE_FONT_METRICS = 212,
+  TPDF_TYPE_FONT_METRICS_ERROR = 213,
+  TPDF_TYPE_FONT_PROGRAM = 214,
+  TPDF_TYPE_HEADER_EVIDENCE = 215,
+  TPDF_TYPE_HYPHEN_COUNTS = 216,
+  TPDF_TYPE_IMAGE_BLOCK = 217,
+  TPDF_TYPE_INFERENCE_OPTIONS = 218,
+  TPDF_TYPE_INFERENCE_WARNING = 219,
+  TPDF_TYPE_INFERRED_BLOCK = 220,
+  TPDF_TYPE_INFERRED_CELL = 221,
+  TPDF_TYPE_INFERRED_ORDER = 222,
+  TPDF_TYPE_INFERRED_PAGES = 223,
+  TPDF_TYPE_INFERRED_TABLE = 224,
+  TPDF_TYPE_INFERRED_TABLES = 225,
+  TPDF_TYPE_LAYOUT_MODE = 226,
+  TPDF_TYPE_LAYOUT_OPTIONS = 227,
+  TPDF_TYPE_LAYOUT_TEXT = 228,
+  TPDF_TYPE_LAYOUT_WARNING = 229,
+  TPDF_TYPE_LINE_DIRECTION = 230,
+  TPDF_TYPE_LINE_ENDING = 231,
+  TPDF_TYPE_LIST_ATTRIBUTES = 232,
+  TPDF_TYPE_LIST_NUMBERING = 233,
+  TPDF_TYPE_MARKED_PROPS = 234,
+  TPDF_TYPE_MATCHED_FONT = 235,
+  TPDF_TYPE_MATH_ELEMENT = 236,
+  TPDF_TYPE_MATH_OPTIONS = 237,
+  TPDF_TYPE_MATH_SOURCE = 238,
+  TPDF_TYPE_MATH_WARNING = 239,
+  TPDF_TYPE_MATH_ZONE = 240,
+  TPDF_TYPE_MODEL_OPTIONS = 241,
+  TPDF_TYPE_MODEL_PAGE = 242,
+  TPDF_TYPE_MODEL_WARNING = 243,
+  TPDF_TYPE_MULTI_BYTE = 244,
+  TPDF_TYPE_NAMESPACE_ATTRIBUTES = 245,
+  TPDF_TYPE_NESTED_TABLE = 246,
+  TPDF_TYPE_ORDERED_TEXT = 247,
+  TPDF_TYPE_OUTLINE_MATCHES = 248,
+  TPDF_TYPE_PAGE_BREAK = 249,
+  TPDF_TYPE_PAGE_FRAME = 250,
+  TPDF_TYPE_PAGE_REGIONS = 251,
+  TPDF_TYPE_PAGE_TABLES = 252,
+  TPDF_TYPE_PLAIN_TEXT = 253,
+  TPDF_TYPE_PLAIN_TEXT_OPTIONS = 254,
+  TPDF_TYPE_READING_ORDER = 255,
+  TPDF_TYPE_REGION = 256,
+  TPDF_TYPE_REGION_ITEM = 257,
+  TPDF_TYPE_REGION_ROLE = 258,
+  TPDF_TYPE_ROLE = 259,
+  TPDF_TYPE_SELECTION = 260,
+  TPDF_TYPE_SELECTION_QUAD = 261,
+  TPDF_TYPE_SINGLE_BYTE = 262,
+  TPDF_TYPE_SNAP = 263,
+  TPDF_TYPE_STATED_CELL = 264,
+  TPDF_TYPE_STATED_TABLE = 265,
+  TPDF_TYPE_STRUCT_ELEMENT = 266,
+  TPDF_TYPE_STRUCT_KID = 267,
+  TPDF_TYPE_STRUCTURE_TREE = 268,
+  TPDF_TYPE_STRUCTURE_WARNING = 269,
+  TPDF_TYPE_STRUCTURED_NODE = 270,
+  TPDF_TYPE_STRUCTURED_TEXT = 271,
+  TPDF_TYPE_TABLE_ATTRIBUTES = 272,
+  TPDF_TYPE_TABLE_EVIDENCE = 273,
+  TPDF_TYPE_TABLE_FORMAT = 274,
+  TPDF_TYPE_TABLE_GRID = 275,
+  TPDF_TYPE_TABLE_OPTIONS = 276,
+  TPDF_TYPE_TABLE_PAGE = 277,
+  TPDF_TYPE_TABLE_PART = 278,
+  TPDF_TYPE_TABLE_RULE = 279,
+  TPDF_TYPE_TABLE_RULES = 280,
+  TPDF_TYPE_TABLE_SCOPE = 281,
+  TPDF_TYPE_TABLE_SOURCE = 282,
+  TPDF_TYPE_TABLE_WARNING = 283,
+  TPDF_TYPE_TABLE_WRITER = 284,
+  TPDF_TYPE_TEMPLATE = 285,
+  TPDF_TYPE_TEMPLATE_VALUE = 286,
+  TPDF_TYPE_TEMPLATE_VALUES = 287,
+  TPDF_TYPE_TEMPLATE_WARNING = 288,
+  TPDF_TYPE_TEXT_BLOCK = 289,
+  TPDF_TYPE_TEXT_CHAR = 290,
+  TPDF_TYPE_TEXT_CLIP = 291,
+  TPDF_TYPE_TEXT_ENCODING = 292,
+  TPDF_TYPE_TEXT_FORMAT = 293,
+  TPDF_TYPE_TEXT_LINE = 294,
+  TPDF_TYPE_TEXT_MODEL = 295,
+  TPDF_TYPE_TEXT_OPTIONS = 296,
+  TPDF_TYPE_TEXT_PAGE = 297,
+  TPDF_TYPE_TEXT_POSITION = 298,
+  TPDF_TYPE_TEXT_RECT = 299,
+  TPDF_TYPE_TEXT_SOURCE = 300,
+  TPDF_TYPE_TEXT_SPAN = 301,
+  TPDF_TYPE_TEXT_WARNING = 302,
+  TPDF_TYPE_TEXT_WORD = 303,
+  TPDF_TYPE_PDF_TEXT_WRITER = 304,
+  TPDF_TYPE_TO_UNICODE_ADDED = 305,
+  TPDF_TYPE_TO_UNICODE_ERROR = 306,
+  TPDF_TYPE_UNMAPPED = 307,
+  TPDF_TYPE_VECTOR_BLOCK = 308,
+  TPDF_TYPE_VECTOR_FLAGS = 309,
+  TPDF_TYPE_WORD_BLOCK = 310,
+  TPDF_TYPE_WORD_BOX = 311,
+  TPDF_TYPE_WORD_BOX_OPTIONS = 312,
+  TPDF_TYPE_WORD_BOXES = 313,
+  TPDF_TYPE_WORD_LINE = 314,
+  TPDF_TYPE_WORD_PAGE = 315,
+  TPDF_TYPE_WORD_PARAGRAPH = 316,
+  TPDF_TYPE_WRITER_OPTIONS = 317,
+  TPDF_TYPE_WRITING_MODE = 318,
+  TPDF_TYPE_XML_CONSTRUCT = 319,
+  TPDF_TYPE_XML_ERROR = 320,
+  TPDF_TYPE_DIRECTION = 321,
+  TPDF_TYPE_EXTENT = 322,
+  TPDF_TYPE_OCR_IMPORT_ERROR = 323,
+  TPDF_TYPE_IMPORT_FORMAT = 324,
+  TPDF_TYPE_IMPORT_WARNING = 325,
+  TPDF_TYPE_IMPORTED = 326,
+  TPDF_TYPE_IMPORTED_PAGE = 327,
+  TPDF_TYPE_LAYER_ERROR = 328,
+  TPDF_TYPE_LAYER_WARNING = 329,
+  TPDF_TYPE_LAYERED = 330,
+  TPDF_TYPE_LINE_SETTING = 331,
+  TPDF_TYPE_LOCATED = 332,
+  TPDF_TYPE_OCR_UNIT = 333,
+  TPDF_TYPE_STRUCTURE_CHECK = 334,
+  TPDF_TYPE_STRUCTURE_FAULT = 335,
+  TPDF_TYPE_STRUCTURE_FAULT_KIND = 336,
 } TpdfTypeNumber;
 
 /* The types that cross inside others alone. */
@@ -279,6 +417,47 @@ typedef TpdfValue TpdfStateMask;
 typedef TpdfValue TpdfTilingPattern;
 typedef TpdfValue TpdfTooManySpots;
 typedef TpdfValue TpdfTransparencyGroupValue;
+typedef TpdfValue TpdfAssociatedFile;
+typedef TpdfValue TpdfCorrectionOutcome;
+typedef TpdfValue TpdfFontMetricsError;
+typedef TpdfValue TpdfInferenceWarning;
+typedef TpdfValue TpdfInferredBlock;
+typedef TpdfValue TpdfLayoutWarning;
+typedef TpdfValue TpdfMathWarning;
+typedef TpdfValue TpdfModelWarning;
+typedef TpdfValue TpdfNamespaceAttributes;
+typedef TpdfValue TpdfNestedTable;
+typedef TpdfValue TpdfRegion;
+typedef TpdfValue TpdfRegionItem;
+typedef TpdfValue TpdfSelectionQuad;
+typedef TpdfValue TpdfStructKid;
+typedef TpdfValue TpdfStructureWarning;
+typedef TpdfValue TpdfStructuredNode;
+typedef TpdfValue TpdfTableGrid;
+typedef TpdfValue TpdfTablePart;
+typedef TpdfValue TpdfTableRule;
+typedef TpdfValue TpdfTableWarning;
+typedef TpdfValue TpdfTemplateValue;
+typedef TpdfValue TpdfTemplateWarning;
+typedef TpdfValue TpdfTextBlock;
+typedef TpdfValue TpdfTextChar;
+typedef TpdfValue TpdfTextSpan;
+typedef TpdfValue TpdfTextWarning;
+typedef TpdfValue TpdfTextWord;
+typedef TpdfValue TpdfVectorBlock;
+typedef TpdfValue TpdfWordBlock;
+typedef TpdfValue TpdfWordBox;
+typedef TpdfValue TpdfWordLine;
+typedef TpdfValue TpdfWordParagraph;
+typedef TpdfValue TpdfXmlError;
+typedef TpdfValue TpdfOcrImportError;
+typedef TpdfValue TpdfImportWarning;
+typedef TpdfValue TpdfLayerError;
+typedef TpdfValue TpdfLayerWarning;
+typedef TpdfValue TpdfLineSetting;
+typedef TpdfValue TpdfLocated;
+typedef TpdfValue TpdfStructureFault;
+typedef TpdfValue TpdfStructureFaultKind;
 
 /* ---- BuildInfo.
  * What this build is and what it can do. */
@@ -8129,10 +8308,10 @@ static inline TpdfStreamCoding *tpdf_stream_coding_new_brotli(int value) {
  * for (`WriteOptions::roles`). */
 
 /* The programs of fonts: what font descriptors name (9.9, Table 126). */
-static inline int tpdf_stream_roles_fonts(const TpdfStreamRoles *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 0)); }
+static inline int tpdf_stream_roles_fonts_value(const TpdfStreamRoles *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 0)); }
 
 /* Images: image XObjects, the masks of others among them (8.9.5), the thumbnails of pages (12.3.4), and the segments that JBIG2 images share (7.4.7). */
-static inline int tpdf_stream_roles_images(const TpdfStreamRoles *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+static inline int tpdf_stream_roles_images_value(const TpdfStreamRoles *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
 
 /* Every other stream: content, embedded files, functions, character maps, colour profiles, metadata, and the containers a save makes of its own. */
 static inline int tpdf_stream_roles_others(const TpdfStreamRoles *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 2)); }
@@ -8382,6 +8561,4100 @@ typedef enum TpdfArtworkRenderingKind {
   /* The normal appearance, and nothing where there is none. */
   TPDF_ARTWORK_RENDERING_NEVER = 2,
 } TpdfArtworkRenderingKind;
+
+/* ---- Alignment.
+ * How a block's lines are set along its baseline
+ * (`docs/design/structured-text.md`, "Block alignment"), named as CSS Text's
+ * `text-align` names them. */
+
+typedef enum TpdfAlignmentKind {
+  /* Every row starts at the block's left edge. */
+  TPDF_ALIGNMENT_LEFT = 0,
+  /* Every row ends at the block's right edge. */
+  TPDF_ALIGNMENT_RIGHT = 1,
+  /* Every row's middle is the block's. */
+  TPDF_ALIGNMENT_CENTER = 2,
+  /* Every row but the last reaches both edges, and the last starts where the block's rows are read from. */
+  TPDF_ALIGNMENT_JUSTIFY = 3,
+} TpdfAlignmentKind;
+
+/* ---- AssociatedFile.
+ * One associated file: a file specification dictionary in an `/AF` array
+ * (14.13.1, 7.11.3). */
+
+/* The file specification dictionary, when it is an indirect object. */
+static inline const TpdfObjRef *tpdf_associated_file_specification(const TpdfAssociatedFile *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/UF`, or `/F` when there is no `/UF` (7.11.3): the name to offer when the file is saved out. */
+static inline const char *tpdf_associated_file_filename(const TpdfAssociatedFile *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* `/Desc`. */
+static inline const char *tpdf_associated_file_description(const TpdfAssociatedFile *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* `/AFRelationship`, when it is one of the values the errata and the Arlington model list. */
+static inline int tpdf_associated_file_relationship(const TpdfAssociatedFile *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 3); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
+
+/* `/AFRelationship` as written, whatever it is — an extension's name such as the Arlington model's `C2PA_Manifest` included. */
+static inline const char *tpdf_associated_file_relationship_name(const TpdfAssociatedFile *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 4), len); }
+
+/* The embedded file stream (`/EF`, `/UF` preferred over `/F`), by reference: read its bytes through `Document::embedded_file_data`. `None` for a file specification naming a file outside the document. */
+static inline const TpdfObjRef *tpdf_associated_file_stream(const TpdfAssociatedFile *of) { const TpdfValue *found = tpdf_value_at(of, 5); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The stream's `/Subtype`: the MIME type, which Table 44 requires of an embedded file stream used as an associated file. */
+static inline const char *tpdf_associated_file_mime_type(const TpdfAssociatedFile *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 6), len); }
+
+/* The stream's `/Params /Size`, when declared. Advisory — the stream is the truth. */
+static inline int tpdf_associated_file_size(const TpdfAssociatedFile *of, int64_t *out) { const TpdfValue *found = tpdf_value_at(of, 7); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int64_t)tpdf_value_int(found); return 1; }
+
+/* Whether a string or name this entry carries was left unread because the listing had spent its copy budget — `MAX_ASSOCIATED_FILE_BYTES`, or for a structure element's files the structure walk's `crate::structure::MAX_STRUCTURE_BYTES`. The fields it would have filled read `None`; the references, the relationship and `/Size` are read regardless, because none of them is a copy. */
+static inline int tpdf_associated_file_incomplete(const TpdfAssociatedFile *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 8)); }
+
+/* ---- CharBoxes.
+ * Which box a character is reported with
+ * (`docs/design/extraction-options.md`, options 6 and 7), in the glyph's own
+ * space, where an em is one unit along each axis and the glyph's transform
+ * takes it to the page. */
+
+typedef enum TpdfCharBoxesKind {
+  /* The em box: the advance wide (at least a thousandth of an em), 0.2 of an em below the baseline to 0.8 above; a vertical glyph one em wide and its advance high. */
+  TPDF_CHAR_BOXES_EM_BOX = 0,
+  /* Ascenders and side bearings: a horizontal glyph from where its outline's bounds start to where they end, or across its advance where it draws nothing, and from the font's descent to its ascent, or as the em box where the font states neither. A vertical glyph keeps the em box: ascent and descent are horizontal metrics. */
+  TPDF_CHAR_BOXES_FONT_METRICS = 1,
+  /* The outline's bounds, where the glyph draws something; the `CharBoxes::FontMetrics` box, or a vertical glyph's em box, where it draws nothing. */
+  TPDF_CHAR_BOXES_OUTLINE = 2,
+} TpdfCharBoxesKind;
+
+/* ---- CharFlags.
+ * How a character was drawn and what it reads as, a bit a flag
+ * (`docs/design/structured-text.md`, "The `TextChar` and `TextBlock`
+ * fields"). Each flag is an inference from ink, defined there with its
+ * evidence and its threshold, and a consumer may ignore any of them: the
+ * text it decorates is the same either way. */
+
+/* The number it is. */
+static inline uint16_t tpdf_char_flags_value(const TpdfCharFlags *of) { return (uint16_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+static inline TpdfCharFlags *tpdf_char_flags_new(uint16_t value) {
+  TpdfCharFlags *of = tpdf_value_new_record(202, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* ---- CorrectionOutcome.
+ * What `write_matched_to_unicode` did with one font. */
+
+typedef enum TpdfCorrectionOutcomeKind {
+  /* The font's `/ToUnicode` states the text of the codes `added`, beside all the text the font stated before. Where there are none, nothing was written. A matched code whose text the font states already keeps the text it has, and is in neither, and so is one a caller gave an empty text. */
+  TPDF_CORRECTION_OUTCOME_STATED = 0,
+  /* Nothing was written, for the document says what the font's codes are without a `/ToUnicode`: it is a composite font under a predefined CMap other than the two identity ones, or of a published character collection, whose map gives them their text (9.10.2). A reader that finds a `/ToUnicode` need not ask for that text, so one that stated the matched codes would take the others' from it. */
+  TPDF_CORRECTION_OUTCOME_OF_COLLECTION = 1,
+  /* Nothing was written, for the object is not a font the matches could have been made in: no font of the document as the editor has it, a composite one whose encoding does not read, or one that embeds no program this engine reads. */
+  TPDF_CORRECTION_OUTCOME_NOT_READ = 2,
+  /* Nothing was written, for the font would state more than one `/ToUnicode` is written with (`ToUnicodeError::TooLarge`), or finding what it states, after the fonts before it, is more than one correction does. */
+  TPDF_CORRECTION_OUTCOME_TOO_LARGE = 3,
+} TpdfCorrectionOutcomeKind;
+
+static inline TpdfCorrectionOutcomeKind tpdf_correction_outcome_kind(const TpdfCorrectionOutcome *of) { return (TpdfCorrectionOutcomeKind)tpdf_value_arm(of); }
+
+/* The codes whose text the font states now and did not before. */
+static inline const TpdfValue *tpdf_correction_outcome_stated_added(const TpdfCorrectionOutcome *of) { return (tpdf_value_arm(of) == TPDF_CORRECTION_OUTCOME_STATED ? tpdf_value_at(of, 0) : NULL); }
+
+/* The matched codes the font states no text for still: one that no string of the font can show, and one whose text would have this engine draw another glyph for it, since it may choose a simple font's glyph by its code's text. */
+static inline const TpdfValue *tpdf_correction_outcome_stated_left_out(const TpdfCorrectionOutcome *of) { return (tpdf_value_arm(of) == TPDF_CORRECTION_OUTCOME_STATED ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfCorrectionOutcome *tpdf_correction_outcome_new_stated(TpdfValue *added, TpdfValue *left_out) {
+  TpdfCorrectionOutcome *of = tpdf_value_new_record(203, 0);
+  tpdf_value_push(of, added);
+  tpdf_value_push(of, left_out);
+  return of;
+}
+
+static inline TpdfCorrectionOutcome *tpdf_correction_outcome_new_of_collection(void) {
+  TpdfCorrectionOutcome *of = tpdf_value_new_record(203, 1);
+  return of;
+}
+
+static inline TpdfCorrectionOutcome *tpdf_correction_outcome_new_not_read(void) {
+  TpdfCorrectionOutcome *of = tpdf_value_new_record(203, 2);
+  return of;
+}
+
+static inline TpdfCorrectionOutcome *tpdf_correction_outcome_new_too_large(void) {
+  TpdfCorrectionOutcome *of = tpdf_value_new_record(203, 3);
+  return of;
+}
+
+/* ---- DeclineReason.
+ * Why an inference declined to guess at all. */
+
+typedef enum TpdfDeclineReasonKind {
+  /* The document carries a structure tree, which states the order; see `InferenceOptions::hide_structure`. */
+  TPDF_DECLINE_REASON_TREE_PRESENT = 0,
+  /* Most of the page's lines are vertical, which nothing here orders. */
+  TPDF_DECLINE_REASON_VERTICAL_WRITING = 1,
+  /* Most of the page's lines run at an angle, which nothing here orders. */
+  TPDF_DECLINE_REASON_ROTATED_TEXT = 2,
+  /* Most of the page's characters are in ruled tables, whose order is the tables' — `crate::Page::inferred_tables` — and not a reading order's. */
+  TPDF_DECLINE_REASON_TABLE = 3,
+} TpdfDeclineReasonKind;
+
+/* ---- DocumentTable.
+ * A table of a document (`Document::tables`): its grid, over every page it
+ * lies on. */
+
+/* The whole grid, each part's rows after those of the part before it. A cell's rectangle and characters are its own page's, which `DocumentTable::parts` says; a stated cell that draws on two pages has the characters of both, and the rectangle of the first. The grid's own bounds are the first part's. */
+static inline const TpdfTableGrid *tpdf_document_table_grid(const TpdfDocumentTable *of) { return tpdf_value_at(of, 0); }
+
+/* Its place among all the tables of the page it begins on, from 0, as `crate::Page::tables` lists them. */
+static inline uint64_t tpdf_document_table_index(const TpdfDocumentTable *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* What each page holds of it, in page order; never empty. */
+static inline const TpdfValue *tpdf_document_table_parts(const TpdfDocumentTable *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfDocumentTable *tpdf_document_table_new(TpdfTableGrid *grid, uint64_t index, TpdfValue *parts) {
+  TpdfDocumentTable *of = tpdf_value_new_record(206, 0);
+  tpdf_value_push(of, grid);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  tpdf_value_push(of, parts);
+  return of;
+}
+static inline void tpdf_document_table_set_grid(TpdfDocumentTable *of, TpdfTableGrid *grid) { tpdf_value_set(of, 0, grid); }
+static inline void tpdf_document_table_set_index(TpdfDocumentTable *of, uint64_t index) { tpdf_value_set(of, 1, tpdf_value_new_uint(index)); }
+static inline void tpdf_document_table_set_parts(TpdfDocumentTable *of, TpdfValue *parts) { tpdf_value_set(of, 2, parts); }
+
+/* ---- FileRelationship.
+ * What an associated file is to the object it is associated with: ISO
+ * 32000-2 7.11.3's `/AFRelationship` (14.13). */
+
+typedef enum TpdfFileRelationshipKind {
+  /* `/Source`: the file the content was made from. */
+  TPDF_FILE_RELATIONSHIP_SOURCE = 0,
+  /* `/Data`: the data the content presents — a table's spreadsheet. */
+  TPDF_FILE_RELATIONSHIP_DATA = 1,
+  /* `/Alternative`: another rendition of the content. */
+  TPDF_FILE_RELATIONSHIP_ALTERNATIVE = 2,
+  /* `/Supplement`: material that adds to the content. */
+  TPDF_FILE_RELATIONSHIP_SUPPLEMENT = 3,
+  /* `/EncryptedPayload` (2.0): an encrypted payload document. Read, and never written: such a specification also needs an `/EP` dictionary this writer has no API for. */
+  TPDF_FILE_RELATIONSHIP_ENCRYPTED_PAYLOAD = 4,
+  /* `/FormData` (2.0): the data of a form. */
+  TPDF_FILE_RELATIONSHIP_FORM_DATA = 5,
+  /* `/Schema` (2.0): a schema for the content. */
+  TPDF_FILE_RELATIONSHIP_SCHEMA = 6,
+  /* `/Unspecified`: a relationship the producer does not state, and the Arlington model's default for the key. */
+  TPDF_FILE_RELATIONSHIP_UNSPECIFIED = 7,
+} TpdfFileRelationshipKind;
+
+/* ---- FontFlags.
+ * 9.8.2's font flags, Table 121's bits at their positions: bit 1 the lowest. */
+
+/* The number it is. */
+static inline uint32_t tpdf_font_flags_value(const TpdfFontFlags *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+static inline TpdfFontFlags *tpdf_font_flags_new(uint32_t value) {
+  TpdfFontFlags *of = tpdf_value_new_record(209, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* ---- FontFormat.
+ * The program's format, as `FontMetrics::format` reports it. */
+
+typedef enum TpdfFontFormatKind {
+  /* An sfnt with `glyf` outlines, or with no outline table this engine reads; a Type 42 program's face. */
+  TPDF_FONT_FORMAT_TRUE_TYPE = 0,
+  /* An sfnt with `CFF ` outlines (`OTTO`). */
+  TPDF_FONT_FORMAT_OPEN_TYPE_CFF = 1,
+  /* An sfnt with `CFF2` outlines. */
+  TPDF_FONT_FORMAT_OPEN_TYPE_CFF2 = 2,
+  /* A bare CFF whose Top DICT has no `ROS`. */
+  TPDF_FONT_FORMAT_CFF = 3,
+  /* A bare CFF whose Top DICT has `ROS` (TN #5176 Table 10). */
+  TPDF_FONT_FORMAT_CID_KEYED_CFF = 4,
+  /* A Type 1 program: PFA, PFB, or as a PDF embeds it. */
+  TPDF_FONT_FORMAT_TYPE1 = 5,
+} TpdfFontFormatKind;
+
+/* ---- FontKind.
+ * Which of 9.6/9.7's font families a dictionary belongs to. */
+
+typedef enum TpdfFontKindKind {
+  /* Type 1, including the standard 14 (9.6.2). */
+  TPDF_FONT_KIND_TYPE1 = 0,
+  /* TrueType (9.6.3). */
+  TPDF_FONT_KIND_TRUE_TYPE = 1,
+  /* Type 3, whose glyphs are content streams (9.6.5). */
+  TPDF_FONT_KIND_TYPE3 = 2,
+  /* Type 0, composite, with a descendant CIDFont (9.7). */
+  TPDF_FONT_KIND_TYPE0 = 3,
+} TpdfFontKindKind;
+
+/* ---- FontMetricsError.
+ * Why bytes were not measured. */
+
+typedef enum TpdfFontMetricsErrorKind {
+  /* No reader of this engine takes the bytes as a font program. */
+  TPDF_FONT_METRICS_ERROR_NOT_A_FONT = 0,
+  /* A collection has no face of the index asked for. */
+  TPDF_FONT_METRICS_ERROR_NO_SUCH_FACE = 1,
+  /* A WOFF or WOFF 2.0 container that does not decode within its limit. */
+  TPDF_FONT_METRICS_ERROR_CONTAINER = 2,
+  /* The document embeds no program for the font. */
+  TPDF_FONT_METRICS_ERROR_NOT_EMBEDDED = 3,
+  /* The document's program stream does not decode. */
+  TPDF_FONT_METRICS_ERROR_UNDECODABLE = 4,
+} TpdfFontMetricsErrorKind;
+
+static inline TpdfFontMetricsErrorKind tpdf_font_metrics_error_kind(const TpdfFontMetricsError *of) { return (TpdfFontMetricsErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfFontMetricsError *tpdf_font_metrics_error_new_not_a_font(void) {
+  TpdfFontMetricsError *of = tpdf_value_new_record(213, 0);
+  return of;
+}
+
+/* How many faces it has. */
+static inline uint32_t tpdf_font_metrics_error_no_such_face_faces(const TpdfFontMetricsError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_FONT_METRICS_ERROR_NO_SUCH_FACE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfFontMetricsError *tpdf_font_metrics_error_new_no_such_face(uint32_t faces) {
+  TpdfFontMetricsError *of = tpdf_value_new_record(213, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(faces));
+  return of;
+}
+
+static inline TpdfFontMetricsError *tpdf_font_metrics_error_new_container(void) {
+  TpdfFontMetricsError *of = tpdf_value_new_record(213, 2);
+  return of;
+}
+
+static inline TpdfFontMetricsError *tpdf_font_metrics_error_new_not_embedded(void) {
+  TpdfFontMetricsError *of = tpdf_value_new_record(213, 3);
+  return of;
+}
+
+static inline TpdfFontMetricsError *tpdf_font_metrics_error_new_undecodable(void) {
+  TpdfFontMetricsError *of = tpdf_value_new_record(213, 4);
+  return of;
+}
+
+/* ---- FontProgram.
+ * Where an embedded font program is, and which `/FontFile*` key named it
+ * (9.9, Table 126). */
+
+/* The stream object holding the program. */
+static inline const TpdfObjRef *tpdf_font_program_stream(const TpdfFontProgram *of) { return tpdf_value_at(of, 0); }
+
+/* Which descriptor key pointed at it. */
+static inline int tpdf_font_program_key(const TpdfFontProgram *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 1)); }
+
+static inline TpdfFontProgram *tpdf_font_program_new(TpdfObjRef *stream, int key) {
+  TpdfFontProgram *of = tpdf_value_new_record(214, 0);
+  tpdf_value_push(of, stream);
+  tpdf_value_push(of, tpdf_value_new_arm(40, (uint16_t)key));
+  return of;
+}
+static inline void tpdf_font_program_set_stream(TpdfFontProgram *of, TpdfObjRef *stream) { tpdf_value_set(of, 0, stream); }
+static inline void tpdf_font_program_set_key(TpdfFontProgram *of, int key) { tpdf_value_set(of, 1, tpdf_value_new_arm(40, (uint16_t)key)); }
+
+/* ---- HeaderEvidence.
+ * What the page shows about a table's first row — evidence, never a header. */
+
+typedef enum TpdfHeaderEvidenceKind {
+  /* The table has one row, so no row is set apart. */
+  TPDF_HEADER_EVIDENCE_NONE = 0,
+  /* Every cell of the first row is shaded and no cell of the second is. */
+  TPDF_HEADER_EVIDENCE_FILL_BENEATH = 1,
+  /* The rule under the first row is heavier than the table's other interior rules, by half again, or doubled where they are single. */
+  TPDF_HEADER_EVIDENCE_RULE_BENEATH = 2,
+  /* Nothing sets the first row apart: no evidence, and said so. */
+  TPDF_HEADER_EVIDENCE_FIRST_ROW = 3,
+} TpdfHeaderEvidenceKind;
+
+/* ---- HyphenCounts.
+ * How many hyphens assembly removed, and how many line ends it joined. */
+
+/* Line ends joined at a soft hyphen (U+00AD). Certain. */
+static inline uint64_t tpdf_hyphen_counts_soft_joins(const TpdfHyphenCounts *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Line ends joined at a hard hyphen (U+002D, U+2010) before a lower-case start. Inferred, and sometimes wrong — a compound broken at its own hyphen is joined too. */
+static inline uint64_t tpdf_hyphen_counts_hard_joins(const TpdfHyphenCounts *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Every soft hyphen removed, wherever it stood — the ones that ended a joined line included, so this is never less than `HyphenCounts::soft_joins`. */
+static inline uint64_t tpdf_hyphen_counts_soft_removed(const TpdfHyphenCounts *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+static inline TpdfHyphenCounts *tpdf_hyphen_counts_new(uint64_t soft_joins, uint64_t hard_joins, uint64_t soft_removed) {
+  TpdfHyphenCounts *of = tpdf_value_new_record(216, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(soft_joins));
+  tpdf_value_push(of, tpdf_value_new_uint(hard_joins));
+  tpdf_value_push(of, tpdf_value_new_uint(soft_removed));
+  return of;
+}
+static inline void tpdf_hyphen_counts_set_soft_joins(TpdfHyphenCounts *of, uint64_t soft_joins) { tpdf_value_set(of, 0, tpdf_value_new_uint(soft_joins)); }
+static inline void tpdf_hyphen_counts_set_hard_joins(TpdfHyphenCounts *of, uint64_t hard_joins) { tpdf_value_set(of, 1, tpdf_value_new_uint(hard_joins)); }
+static inline void tpdf_hyphen_counts_set_soft_removed(TpdfHyphenCounts *of, uint64_t soft_removed) { tpdf_value_set(of, 2, tpdf_value_new_uint(soft_removed)); }
+
+/* ---- ImageBlock.
+ * One image a page draws, as a block of the structured text
+ * (`docs/design/extraction-options.md`, option 10): plain numbers, so the
+ * writer stays free of image types. */
+
+/* The enclosing rectangle of the unit square `Self::matrix` carries the image to (8.9.5.2), `(x0, y0, x1, y1)` in default user space. */
+static inline const TpdfValue *tpdf_image_block_bbox(const TpdfImageBlock *of) { return tpdf_value_at(of, 0); }
+
+/* The placement, `[a b c d e f]`: the current transformation matrix at the `Do` or the `BI` that drew the image. */
+static inline const TpdfValue *tpdf_image_block_matrix(const TpdfImageBlock *of) { return tpdf_value_at(of, 1); }
+
+/* The image's width in samples. */
+static inline uint32_t tpdf_image_block_width(const TpdfImageBlock *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* The image's height in samples. */
+static inline uint32_t tpdf_image_block_height(const TpdfImageBlock *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+static inline TpdfImageBlock *tpdf_image_block_new(TpdfValue *bbox, TpdfValue *matrix, uint32_t width, uint32_t height) {
+  TpdfImageBlock *of = tpdf_value_new_record(217, 0);
+  tpdf_value_push(of, bbox);
+  tpdf_value_push(of, matrix);
+  tpdf_value_push(of, tpdf_value_new_uint(width));
+  tpdf_value_push(of, tpdf_value_new_uint(height));
+  return of;
+}
+static inline void tpdf_image_block_set_bbox(TpdfImageBlock *of, TpdfValue *bbox) { tpdf_value_set(of, 0, bbox); }
+static inline void tpdf_image_block_set_matrix(TpdfImageBlock *of, TpdfValue *matrix) { tpdf_value_set(of, 1, matrix); }
+static inline void tpdf_image_block_set_width(TpdfImageBlock *of, uint32_t width) { tpdf_value_set(of, 2, tpdf_value_new_uint(width)); }
+static inline void tpdf_image_block_set_height(TpdfImageBlock *of, uint32_t height) { tpdf_value_set(of, 3, tpdf_value_new_uint(height)); }
+
+/* ---- InferenceOptions.
+ * How `crate::Page::inferred_order` reads the page. */
+
+/* Infer even where the document carries a structure tree, and read the page as an untagged reader would — `/Artifact` scopes (14.8.2.2) extracted as content rather than dropped. */
+static inline int tpdf_inference_options_hide_structure(const TpdfInferenceOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 0)); }
+
+static inline TpdfInferenceOptions *tpdf_inference_options_new(int hide_structure) {
+  TpdfInferenceOptions *of = tpdf_value_new_record(218, 0);
+  tpdf_value_push(of, tpdf_value_new_bool(hide_structure));
+  return of;
+}
+static inline void tpdf_inference_options_set_hide_structure(TpdfInferenceOptions *of, int hide_structure) { tpdf_value_set(of, 0, tpdf_value_new_bool(hide_structure)); }
+
+/* ---- InferenceWarning.
+ * What an inference had to tolerate, or would not do (ruling 10). */
+
+typedef enum TpdfInferenceWarningKind {
+  /* A whitespace gap came within a factor of two of separating columns and did not: the page was read as one column. `gap` is its width, in units of default user space. */
+  TPDF_INFERENCE_WARNING_COLUMNS_AMBIGUOUS = 0,
+  /* Fewer than `MIN_COLUMN_LINES` lines of body text, so no columns were looked for. */
+  TPDF_INFERENCE_WARNING_PAGE_TOO_SPARSE = 1,
+  /* Lines that run at an angle, placed last as `Role::Unplaced`. */
+  TPDF_INFERENCE_WARNING_ROTATED_TEXT = 2,
+  /* Vertical lines, placed last as `Role::Unplaced`. */
+  TPDF_INFERENCE_WARNING_VERTICAL_WRITING = 3,
+  /* Ruled tables were found on the page — `crate::Page::inferred_tables`'s, built from its rules — and each was read as one `Role::Table` block: the sibling inference claimed its characters, and none of them was looked at for columns, running heads or footnotes. A table found from aligned text alone (`crate::TableEvidence::Aligned`) is not handed off: nothing the page drew bounds it, and its lines are read as any other lines are. */
+  TPDF_INFERENCE_WARNING_TABLE_SUSPECTED = 4,
+  /* The page has no text at all. */
+  TPDF_INFERENCE_WARNING_NO_BODY_TEXT = 5,
+  /* Fewer than `RUNNING_REPEATS` other pages with text were within `RUNNING_WINDOW` — a one-page document is the common case — so a block lying wholly in a margin band could be neither confirmed as nor ruled out from a running head or foot. Each such block is `Role::Unplaced`, where it stands, rather than guessed at either way. */
+  TPDF_INFERENCE_WARNING_NO_CROSS_PAGE_EVIDENCE = 6,
+  /* The document carries a structure tree, and this inference was asked to hide it (`InferenceOptions::hide_structure`): the answer is a measurement, not a reading. */
+  TPDF_INFERENCE_WARNING_TREE_PRESENT = 7,
+  /* The inference declined to guess; the blocks are the stream's, each `Role::Unplaced`. */
+  TPDF_INFERENCE_WARNING_DECLINED = 8,
+  /* The page drew more than `MAX_TABLE_RULES` images, the most its interpretation keeps, so `crate::Page::regions` places none of them rather than an arbitrary first part. */
+  TPDF_INFERENCE_WARNING_TOO_MANY_IMAGES = 9,
+} TpdfInferenceWarningKind;
+
+static inline TpdfInferenceWarningKind tpdf_inference_warning_kind(const TpdfInferenceWarning *of) { return (TpdfInferenceWarningKind)tpdf_value_arm(of); }
+
+/* The near miss's width, in units of default user space. */
+static inline double tpdf_inference_warning_columns_ambiguous_gap(const TpdfInferenceWarning *of) { return (double)tpdf_value_real((tpdf_value_arm(of) == TPDF_INFERENCE_WARNING_COLUMNS_AMBIGUOUS ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfInferenceWarning *tpdf_inference_warning_new_columns_ambiguous(double gap) {
+  TpdfInferenceWarning *of = tpdf_value_new_record(219, 0);
+  tpdf_value_push(of, tpdf_value_new_real(gap));
+  return of;
+}
+
+/* How many there were. */
+static inline uint64_t tpdf_inference_warning_page_too_sparse_lines(const TpdfInferenceWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_INFERENCE_WARNING_PAGE_TOO_SPARSE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfInferenceWarning *tpdf_inference_warning_new_page_too_sparse(uint64_t lines) {
+  TpdfInferenceWarning *of = tpdf_value_new_record(219, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(lines));
+  return of;
+}
+
+/* How many. */
+static inline uint64_t tpdf_inference_warning_rotated_text_lines(const TpdfInferenceWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_INFERENCE_WARNING_ROTATED_TEXT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfInferenceWarning *tpdf_inference_warning_new_rotated_text(uint64_t lines) {
+  TpdfInferenceWarning *of = tpdf_value_new_record(219, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(lines));
+  return of;
+}
+
+/* How many. */
+static inline uint64_t tpdf_inference_warning_vertical_writing_lines(const TpdfInferenceWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_INFERENCE_WARNING_VERTICAL_WRITING ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfInferenceWarning *tpdf_inference_warning_new_vertical_writing(uint64_t lines) {
+  TpdfInferenceWarning *of = tpdf_value_new_record(219, 3);
+  tpdf_value_push(of, tpdf_value_new_uint(lines));
+  return of;
+}
+
+/* How many tables. */
+static inline uint64_t tpdf_inference_warning_table_suspected_tables(const TpdfInferenceWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_INFERENCE_WARNING_TABLE_SUSPECTED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfInferenceWarning *tpdf_inference_warning_new_table_suspected(uint64_t tables) {
+  TpdfInferenceWarning *of = tpdf_value_new_record(219, 4);
+  tpdf_value_push(of, tpdf_value_new_uint(tables));
+  return of;
+}
+
+static inline TpdfInferenceWarning *tpdf_inference_warning_new_no_body_text(void) {
+  TpdfInferenceWarning *of = tpdf_value_new_record(219, 5);
+  return of;
+}
+
+/* How many other pages with text there were to compare. */
+static inline uint64_t tpdf_inference_warning_no_cross_page_evidence_pages(const TpdfInferenceWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_INFERENCE_WARNING_NO_CROSS_PAGE_EVIDENCE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* How many blocks were left unplaced for it. */
+static inline uint64_t tpdf_inference_warning_no_cross_page_evidence_blocks(const TpdfInferenceWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_INFERENCE_WARNING_NO_CROSS_PAGE_EVIDENCE ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfInferenceWarning *tpdf_inference_warning_new_no_cross_page_evidence(uint64_t pages, uint64_t blocks) {
+  TpdfInferenceWarning *of = tpdf_value_new_record(219, 6);
+  tpdf_value_push(of, tpdf_value_new_uint(pages));
+  tpdf_value_push(of, tpdf_value_new_uint(blocks));
+  return of;
+}
+
+static inline TpdfInferenceWarning *tpdf_inference_warning_new_tree_present(void) {
+  TpdfInferenceWarning *of = tpdf_value_new_record(219, 7);
+  return of;
+}
+
+/* Why. */
+static inline int tpdf_inference_warning_declined_reason(const TpdfInferenceWarning *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_INFERENCE_WARNING_DECLINED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfInferenceWarning *tpdf_inference_warning_new_declined(int reason) {
+  TpdfInferenceWarning *of = tpdf_value_new_record(219, 8);
+  tpdf_value_push(of, tpdf_value_new_arm(204, (uint16_t)reason));
+  return of;
+}
+
+/* How many it drew. */
+static inline uint64_t tpdf_inference_warning_too_many_images_images(const TpdfInferenceWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_INFERENCE_WARNING_TOO_MANY_IMAGES ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfInferenceWarning *tpdf_inference_warning_new_too_many_images(uint64_t images) {
+  TpdfInferenceWarning *of = tpdf_value_new_record(219, 9);
+  tpdf_value_push(of, tpdf_value_new_uint(images));
+  return of;
+}
+
+/* ---- InferredBlock.
+ * One block of an inferred order. */
+
+/* What the block is taken to be. */
+static inline int tpdf_inferred_block_role(const TpdfInferredBlock *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 0)); }
+
+/* Which band of the page it is in, counted from the top: a block that crosses a column boundary — a heading over two columns, a paragraph set across the page between two sets of columns — ends one band and heads the next. 0 on a page with no such block. */
+static inline uint64_t tpdf_inferred_block_section(const TpdfInferredBlock *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* The column it was assigned to within its band, counted in reading order from 0 — so on a right-to-left page column 0 is the rightmost. `None` for a block that crosses a column boundary and for one outside the body. */
+static inline int tpdf_inferred_block_column(const TpdfInferredBlock *of, uint64_t *out) { const TpdfValue *found = tpdf_value_at(of, 2); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint64_t)tpdf_value_uint(found); return 1; }
+
+/* Its lines, in the order they are read. Each holds characters of the same `TextPage` the order was inferred over, unchanged; a line of the page that ran across a column boundary is here as one line per column. */
+static inline const TpdfValue *tpdf_inferred_block_lines(const TpdfInferredBlock *of) { return tpdf_value_at(of, 3); }
+
+/* The block's bounding quad. */
+static inline const TpdfQuad *tpdf_inferred_block_quad(const TpdfInferredBlock *of) { return tpdf_value_at(of, 4); }
+
+/* Where the block's first character sits in `InferredOrder::permutation`. */
+static inline uint64_t tpdf_inferred_block_start(const TpdfInferredBlock *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 5)); }
+
+static inline TpdfInferredBlock *tpdf_inferred_block_new(int role, uint64_t section, int has_column, uint64_t column, TpdfValue *lines, TpdfQuad *quad, uint64_t start) {
+  TpdfInferredBlock *of = tpdf_value_new_record(220, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(259, (uint16_t)role));
+  tpdf_value_push(of, tpdf_value_new_uint(section));
+  tpdf_value_push(of, (has_column ? tpdf_value_new_uint(column) : NULL));
+  tpdf_value_push(of, lines);
+  tpdf_value_push(of, quad);
+  tpdf_value_push(of, tpdf_value_new_uint(start));
+  return of;
+}
+static inline void tpdf_inferred_block_set_role(TpdfInferredBlock *of, int role) { tpdf_value_set(of, 0, tpdf_value_new_arm(259, (uint16_t)role)); }
+static inline void tpdf_inferred_block_set_section(TpdfInferredBlock *of, uint64_t section) { tpdf_value_set(of, 1, tpdf_value_new_uint(section)); }
+static inline void tpdf_inferred_block_set_column(TpdfInferredBlock *of, int has_column, uint64_t column) { tpdf_value_set(of, 2, (has_column ? tpdf_value_new_uint(column) : NULL)); }
+static inline void tpdf_inferred_block_set_lines(TpdfInferredBlock *of, TpdfValue *lines) { tpdf_value_set(of, 3, lines); }
+static inline void tpdf_inferred_block_set_quad(TpdfInferredBlock *of, TpdfQuad *quad) { tpdf_value_set(of, 4, quad); }
+static inline void tpdf_inferred_block_set_start(TpdfInferredBlock *of, uint64_t start) { tpdf_value_set(of, 5, tpdf_value_new_uint(start)); }
+
+/* ---- InferredCell.
+ * One cell of an `InferredTable`. */
+
+/* The row it starts in, from the top, from 0. */
+static inline uint64_t tpdf_inferred_cell_row(const TpdfInferredCell *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* The column it starts in, in reading order, from 0. */
+static inline uint64_t tpdf_inferred_cell_column(const TpdfInferredCell *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* How many rows it spans. */
+static inline uint64_t tpdf_inferred_cell_row_span(const TpdfInferredCell *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* How many columns it spans. */
+static inline uint64_t tpdf_inferred_cell_col_span(const TpdfInferredCell *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* Its text, in the order its characters are read. */
+static inline const char *tpdf_inferred_cell_text(const TpdfInferredCell *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 4), len); }
+
+/* Its characters, taken unchanged from the page the table was inferred over, those of the tables inside it among them. */
+static inline const TpdfValue *tpdf_inferred_cell_chars(const TpdfInferredCell *of) { return tpdf_value_at(of, 5); }
+
+/* Where in `InferredCell::chars` a further line of the page begins, ascending: none for a cell whose text is on one of the page's lines. `InferredCell::plain_text` breaks the text there. */
+static inline const TpdfValue *tpdf_inferred_cell_line_starts(const TpdfInferredCell *of) { return tpdf_value_at(of, 6); }
+
+/* The tables inside it, in the order they are read. */
+static inline const TpdfValue *tpdf_inferred_cell_tables(const TpdfInferredCell *of) { return tpdf_value_at(of, 7); }
+
+/* The cell's rectangle, between the lattice lines that bound it. */
+static inline const TpdfQuad *tpdf_inferred_cell_quad(const TpdfInferredCell *of) { return tpdf_value_at(of, 8); }
+
+static inline TpdfInferredCell *tpdf_inferred_cell_new(uint64_t row, uint64_t column, uint64_t row_span, uint64_t col_span, const char *text, TpdfValue *chars, TpdfValue *line_starts, TpdfValue *tables, TpdfQuad *quad) {
+  TpdfInferredCell *of = tpdf_value_new_record(221, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(row));
+  tpdf_value_push(of, tpdf_value_new_uint(column));
+  tpdf_value_push(of, tpdf_value_new_uint(row_span));
+  tpdf_value_push(of, tpdf_value_new_uint(col_span));
+  tpdf_value_push(of, tpdf_value_new_text(text, strlen(text)));
+  tpdf_value_push(of, chars);
+  tpdf_value_push(of, line_starts);
+  tpdf_value_push(of, tables);
+  tpdf_value_push(of, quad);
+  return of;
+}
+static inline void tpdf_inferred_cell_set_row(TpdfInferredCell *of, uint64_t row) { tpdf_value_set(of, 0, tpdf_value_new_uint(row)); }
+static inline void tpdf_inferred_cell_set_column(TpdfInferredCell *of, uint64_t column) { tpdf_value_set(of, 1, tpdf_value_new_uint(column)); }
+static inline void tpdf_inferred_cell_set_row_span(TpdfInferredCell *of, uint64_t row_span) { tpdf_value_set(of, 2, tpdf_value_new_uint(row_span)); }
+static inline void tpdf_inferred_cell_set_col_span(TpdfInferredCell *of, uint64_t col_span) { tpdf_value_set(of, 3, tpdf_value_new_uint(col_span)); }
+static inline void tpdf_inferred_cell_set_text(TpdfInferredCell *of, const char *text) { tpdf_value_set(of, 4, tpdf_value_new_text(text, strlen(text))); }
+static inline void tpdf_inferred_cell_set_chars(TpdfInferredCell *of, TpdfValue *chars) { tpdf_value_set(of, 5, chars); }
+static inline void tpdf_inferred_cell_set_line_starts(TpdfInferredCell *of, TpdfValue *line_starts) { tpdf_value_set(of, 6, line_starts); }
+static inline void tpdf_inferred_cell_set_tables(TpdfInferredCell *of, TpdfValue *tables) { tpdf_value_set(of, 7, tables); }
+static inline void tpdf_inferred_cell_set_quad(TpdfInferredCell *of, TpdfQuad *quad) { tpdf_value_set(of, 8, quad); }
+
+/* ---- InferredOrder.
+ * A page's text in an order this engine **inferred** from geometry. */
+
+/* The blocks, in inferred reading order. */
+static inline const TpdfValue *tpdf_inferred_order_blocks(const TpdfInferredOrder *of) { return tpdf_value_at(of, 0); }
+
+/* How many columns the body was read as; 1 when no gap separated any. */
+static inline uint64_t tpdf_inferred_order_columns(const TpdfInferredOrder *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* For each character in inferred order, its position in the page's characters in stream order — blocks, then lines, then characters, of the page it was inferred over. A permutation of `0..n`, so the stream order is recovered by inverting it. */
+static inline const TpdfValue *tpdf_inferred_order_permutation(const TpdfInferredOrder *of) { return tpdf_value_at(of, 2); }
+
+/* What the inference had to tolerate. */
+static inline const TpdfValue *tpdf_inferred_order_warnings(const TpdfInferredOrder *of) { return tpdf_value_at(of, 3); }
+
+static inline TpdfInferredOrder *tpdf_inferred_order_new(TpdfValue *blocks, uint64_t columns, TpdfValue *permutation, TpdfValue *warnings) {
+  TpdfInferredOrder *of = tpdf_value_new_record(222, 0);
+  tpdf_value_push(of, blocks);
+  tpdf_value_push(of, tpdf_value_new_uint(columns));
+  tpdf_value_push(of, permutation);
+  tpdf_value_push(of, warnings);
+  return of;
+}
+static inline void tpdf_inferred_order_set_blocks(TpdfInferredOrder *of, TpdfValue *blocks) { tpdf_value_set(of, 0, blocks); }
+static inline void tpdf_inferred_order_set_columns(TpdfInferredOrder *of, uint64_t columns) { tpdf_value_set(of, 1, tpdf_value_new_uint(columns)); }
+static inline void tpdf_inferred_order_set_permutation(TpdfInferredOrder *of, TpdfValue *permutation) { tpdf_value_set(of, 2, permutation); }
+static inline void tpdf_inferred_order_set_warnings(TpdfInferredOrder *of, TpdfValue *warnings) { tpdf_value_set(of, 3, warnings); }
+
+/* ---- InferredTable.
+ * A table this engine **inferred** from what a page draws. */
+
+/* How many rows. */
+static inline uint64_t tpdf_inferred_table_rows(const TpdfInferredTable *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* How many columns. */
+static inline uint64_t tpdf_inferred_table_columns(const TpdfInferredTable *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* The cells, row by row in reading order. */
+static inline const TpdfValue *tpdf_inferred_table_cells(const TpdfInferredTable *of) { return tpdf_value_at(of, 2); }
+
+/* Whether its columns are counted from the right: most of its characters are on right-to-left lines. */
+static inline int tpdf_inferred_table_right_to_left(const TpdfInferredTable *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 3)); }
+
+/* The rectangle the lattice's outer lines bound. */
+static inline const TpdfQuad *tpdf_inferred_table_bounds(const TpdfInferredTable *of) { return tpdf_value_at(of, 4); }
+
+/* What the table was built from. */
+static inline int tpdf_inferred_table_evidence(const TpdfInferredTable *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 5)); }
+
+/* What the page shows about its first row. */
+static inline int tpdf_inferred_table_header(const TpdfInferredTable *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 6)); }
+
+/* For each character in the table's order, its position in the page's characters in stream order — blocks, then lines, then characters. */
+static inline const TpdfValue *tpdf_inferred_table_permutation(const TpdfInferredTable *of) { return tpdf_value_at(of, 7); }
+
+/* What building it had to tolerate. */
+static inline const TpdfValue *tpdf_inferred_table_warnings(const TpdfInferredTable *of) { return tpdf_value_at(of, 8); }
+
+static inline TpdfInferredTable *tpdf_inferred_table_new(uint64_t rows, uint64_t columns, TpdfValue *cells, int right_to_left, TpdfQuad *bounds, int evidence, int header, TpdfValue *permutation, TpdfValue *warnings) {
+  TpdfInferredTable *of = tpdf_value_new_record(224, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(rows));
+  tpdf_value_push(of, tpdf_value_new_uint(columns));
+  tpdf_value_push(of, cells);
+  tpdf_value_push(of, tpdf_value_new_bool(right_to_left));
+  tpdf_value_push(of, bounds);
+  tpdf_value_push(of, tpdf_value_new_arm(273, (uint16_t)evidence));
+  tpdf_value_push(of, tpdf_value_new_arm(215, (uint16_t)header));
+  tpdf_value_push(of, permutation);
+  tpdf_value_push(of, warnings);
+  return of;
+}
+static inline void tpdf_inferred_table_set_rows(TpdfInferredTable *of, uint64_t rows) { tpdf_value_set(of, 0, tpdf_value_new_uint(rows)); }
+static inline void tpdf_inferred_table_set_columns(TpdfInferredTable *of, uint64_t columns) { tpdf_value_set(of, 1, tpdf_value_new_uint(columns)); }
+static inline void tpdf_inferred_table_set_cells(TpdfInferredTable *of, TpdfValue *cells) { tpdf_value_set(of, 2, cells); }
+static inline void tpdf_inferred_table_set_right_to_left(TpdfInferredTable *of, int right_to_left) { tpdf_value_set(of, 3, tpdf_value_new_bool(right_to_left)); }
+static inline void tpdf_inferred_table_set_bounds(TpdfInferredTable *of, TpdfQuad *bounds) { tpdf_value_set(of, 4, bounds); }
+static inline void tpdf_inferred_table_set_evidence(TpdfInferredTable *of, int evidence) { tpdf_value_set(of, 5, tpdf_value_new_arm(273, (uint16_t)evidence)); }
+static inline void tpdf_inferred_table_set_header(TpdfInferredTable *of, int header) { tpdf_value_set(of, 6, tpdf_value_new_arm(215, (uint16_t)header)); }
+static inline void tpdf_inferred_table_set_permutation(TpdfInferredTable *of, TpdfValue *permutation) { tpdf_value_set(of, 7, permutation); }
+static inline void tpdf_inferred_table_set_warnings(TpdfInferredTable *of, TpdfValue *warnings) { tpdf_value_set(of, 8, warnings); }
+
+/* ---- InferredTables.
+ * A page's inferred tables, the rules they were built from, and what reading
+ * the page had to tolerate. */
+
+/* The tables, top to bottom. */
+static inline const TpdfValue *tpdf_inferred_tables_tables(const TpdfInferredTables *of) { return tpdf_value_at(of, 0); }
+
+/* Every rule the page draws: the evidence, whether or not a table was made of it. */
+static inline const TpdfValue *tpdf_inferred_tables_rules(const TpdfInferredTables *of) { return tpdf_value_at(of, 1); }
+
+/* Page-level warnings: the ink's (`TableWarning::TooManyRules`, `TableWarning::TooManyFills`, `TableWarning::ClipNotRectangular`), `TableWarning::LatticesCross`, `TableWarning::TreePresent`, and `TableWarning::NestedLattice` of a lattice no table is around. */
+static inline const TpdfValue *tpdf_inferred_tables_warnings(const TpdfInferredTables *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfInferredTables *tpdf_inferred_tables_new(TpdfValue *tables, TpdfValue *rules, TpdfValue *warnings) {
+  TpdfInferredTables *of = tpdf_value_new_record(225, 0);
+  tpdf_value_push(of, tables);
+  tpdf_value_push(of, rules);
+  tpdf_value_push(of, warnings);
+  return of;
+}
+static inline void tpdf_inferred_tables_set_tables(TpdfInferredTables *of, TpdfValue *tables) { tpdf_value_set(of, 0, tables); }
+static inline void tpdf_inferred_tables_set_rules(TpdfInferredTables *of, TpdfValue *rules) { tpdf_value_set(of, 1, rules); }
+static inline void tpdf_inferred_tables_set_warnings(TpdfInferredTables *of, TpdfValue *warnings) { tpdf_value_set(of, 2, warnings); }
+
+/* ---- LayoutMode.
+ * Which text `Page::layout_text` writes. */
+
+typedef enum TpdfLayoutModeKind {
+  /* The page as a grid of fixed-width cells: each line's characters in the columns their origins fall in, each line in the row its baseline falls in, the gaps spaces. */
+  TPDF_LAYOUT_MODE_GRID = 0,
+  /* The order the content stream drew: each line's text on a line of its own, in the page's line order, as `Page::text_with` with `TextOptions::content_order` reads it, with no grid. */
+  TPDF_LAYOUT_MODE_RAW = 1,
+} TpdfLayoutModeKind;
+
+/* ---- LayoutOptions.
+ * How `Page::layout_text` lays a page out (`docs/design/layout-text.md`). */
+
+/* The grid, or the stream's order. */
+static inline int tpdf_layout_options_mode(const TpdfLayoutOptions *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 0)); }
+
+/* How the page's text is read. The grid reads each character in its em box whatever `TextOptions::boxes` says, and the raw mode in the content stream's order whatever `TextOptions::content_order` says. */
+static inline const TpdfTextOptions *tpdf_layout_options_text(const TpdfLayoutOptions *of) { return tpdf_value_at(of, 1); }
+
+/* A column's width in units of the page's default user space, or `None` for the median em-box advance of the page's characters that are not white space on lines within five degrees of the page's x axis. A value that is not a finite positive number is `None`, and a pitch is at least one. */
+static inline int tpdf_layout_options_pitch(const TpdfLayoutOptions *of, double *out) { const TpdfValue *found = tpdf_value_at(of, 2); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+/* A row's height in the same units, or `None` for the median distance between consecutive baselines of one block on the x axis, or 1.2 times the median size where no block has two. A value that is not a finite positive number is `None`, and a leading is at least one. */
+static inline int tpdf_layout_options_leading(const TpdfLayoutOptions *of, double *out) { const TpdfValue *found = tpdf_value_at(of, 3); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+/* Whether a line that leans five degrees or more from both of the page's axes — a watermark at 45 degrees — is left out, in the grid and in the raw mode, rather than laid out on the axis it leans nearer to. A vertical line is no diagonal one, and is laid out either way. */
+static inline int tpdf_layout_options_drop_diagonal(const TpdfLayoutOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 4)); }
+
+/* What ends each row, a blank one included: a line feed by default. */
+static inline int tpdf_layout_options_line_ending(const TpdfLayoutOptions *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 5)); }
+
+/* What follows each page `Document::layout_text` writes: a form feed by default. `Page::layout_text` writes one page and no break. */
+static inline int tpdf_layout_options_page_break(const TpdfLayoutOptions *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 6)); }
+
+/* The bytes the text is written in: UTF-8 by default. */
+static inline const TpdfTextEncoding *tpdf_layout_options_encoding(const TpdfLayoutOptions *of) { return tpdf_value_at(of, 7); }
+
+/* Whether a character `Self::encoding` lacks is first given the replacement the transliteration tables give it, where the encoding holds every character of one, before it is written as `?`: `true` by default. */
+static inline int tpdf_layout_options_transliterate(const TpdfLayoutOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 8)); }
+
+static inline TpdfLayoutOptions *tpdf_layout_options_new(int mode, TpdfTextOptions *text, int has_pitch, double pitch, int has_leading, double leading, int drop_diagonal, int line_ending, int page_break, TpdfTextEncoding *encoding, int transliterate) {
+  TpdfLayoutOptions *of = tpdf_value_new_record(227, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(226, (uint16_t)mode));
+  tpdf_value_push(of, text);
+  tpdf_value_push(of, (has_pitch ? tpdf_value_new_real(pitch) : NULL));
+  tpdf_value_push(of, (has_leading ? tpdf_value_new_real(leading) : NULL));
+  tpdf_value_push(of, tpdf_value_new_bool(drop_diagonal));
+  tpdf_value_push(of, tpdf_value_new_arm(231, (uint16_t)line_ending));
+  tpdf_value_push(of, tpdf_value_new_arm(249, (uint16_t)page_break));
+  tpdf_value_push(of, encoding);
+  tpdf_value_push(of, tpdf_value_new_bool(transliterate));
+  return of;
+}
+static inline void tpdf_layout_options_set_mode(TpdfLayoutOptions *of, int mode) { tpdf_value_set(of, 0, tpdf_value_new_arm(226, (uint16_t)mode)); }
+static inline void tpdf_layout_options_set_text(TpdfLayoutOptions *of, TpdfTextOptions *text) { tpdf_value_set(of, 1, text); }
+static inline void tpdf_layout_options_set_pitch(TpdfLayoutOptions *of, int has_pitch, double pitch) { tpdf_value_set(of, 2, (has_pitch ? tpdf_value_new_real(pitch) : NULL)); }
+static inline void tpdf_layout_options_set_leading(TpdfLayoutOptions *of, int has_leading, double leading) { tpdf_value_set(of, 3, (has_leading ? tpdf_value_new_real(leading) : NULL)); }
+static inline void tpdf_layout_options_set_drop_diagonal(TpdfLayoutOptions *of, int drop_diagonal) { tpdf_value_set(of, 4, tpdf_value_new_bool(drop_diagonal)); }
+static inline void tpdf_layout_options_set_line_ending(TpdfLayoutOptions *of, int line_ending) { tpdf_value_set(of, 5, tpdf_value_new_arm(231, (uint16_t)line_ending)); }
+static inline void tpdf_layout_options_set_page_break(TpdfLayoutOptions *of, int page_break) { tpdf_value_set(of, 6, tpdf_value_new_arm(249, (uint16_t)page_break)); }
+static inline void tpdf_layout_options_set_encoding(TpdfLayoutOptions *of, TpdfTextEncoding *encoding) { tpdf_value_set(of, 7, encoding); }
+static inline void tpdf_layout_options_set_transliterate(TpdfLayoutOptions *of, int transliterate) { tpdf_value_set(of, 8, tpdf_value_new_bool(transliterate)); }
+
+/* ---- LayoutText.
+ * A page's or a document's layout text: its bytes and what laying it out
+ * had to do. */
+
+/* The text in `LayoutOptions::encoding`, each row ended by `LayoutOptions::line_ending`, and each page of a document's followed by its `LayoutOptions::page_break`. */
+static inline const uint8_t *tpdf_layout_text_bytes(const TpdfLayoutText *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 0), len); }
+
+/* How many characters the encoding lacks were written as the replacement the transliteration tables give them (`LayoutOptions::transliterate`). */
+static inline uint64_t tpdf_layout_text_transliterated(const TpdfLayoutText *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* How many characters the encoding lacks, each written as `?`. */
+static inline uint64_t tpdf_layout_text_unencodable(const TpdfLayoutText *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* What the layout could not write exactly. */
+static inline const TpdfValue *tpdf_layout_text_warnings(const TpdfLayoutText *of) { return tpdf_value_at(of, 3); }
+static inline void tpdf_layout_text_set_bytes(TpdfLayoutText *of, const uint8_t *bytes, size_t bytes_len) { tpdf_value_set(of, 0, tpdf_value_new_bytes(bytes, bytes_len)); }
+static inline void tpdf_layout_text_set_transliterated(TpdfLayoutText *of, uint64_t transliterated) { tpdf_value_set(of, 1, tpdf_value_new_uint(transliterated)); }
+static inline void tpdf_layout_text_set_unencodable(TpdfLayoutText *of, uint64_t unencodable) { tpdf_value_set(of, 2, tpdf_value_new_uint(unencodable)); }
+static inline void tpdf_layout_text_set_warnings(TpdfLayoutText *of, TpdfValue *warnings) { tpdf_value_set(of, 3, warnings); }
+
+/* ---- LayoutWarning.
+ * Something `Page::layout_text` could not write exactly (ruling 10). */
+
+typedef enum TpdfLayoutWarningKind {
+  /* A gap that would have carried a row past `MAX_LAYOUT_COLUMNS` columns was written as one space, or one that would have carried the page past `MAX_LAYOUT_ROWS` rows as one blank line. */
+  TPDF_LAYOUT_WARNING_COMPRESSED = 0,
+} TpdfLayoutWarningKind;
+
+static inline TpdfLayoutWarningKind tpdf_layout_warning_kind(const TpdfLayoutWarning *of) { return (TpdfLayoutWarningKind)tpdf_value_arm(of); }
+
+/* The page, from 0. */
+static inline uint32_t tpdf_layout_warning_compressed_page(const TpdfLayoutWarning *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_LAYOUT_WARNING_COMPRESSED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfLayoutWarning *tpdf_layout_warning_new_compressed(uint32_t page) {
+  TpdfLayoutWarning *of = tpdf_value_new_record(229, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  return of;
+}
+
+/* ---- LineDirection.
+ * Which way a line reads. */
+
+typedef enum TpdfLineDirectionKind {
+  /* Left to right. */
+  TPDF_LINE_DIRECTION_LEFT_TO_RIGHT = 0,
+  /* Right to left. */
+  TPDF_LINE_DIRECTION_RIGHT_TO_LEFT = 1,
+  /* Top to bottom: a vertical line. */
+  TPDF_LINE_DIRECTION_TOP_TO_BOTTOM = 2,
+} TpdfLineDirectionKind;
+
+/* ---- LineEnding.
+ * What ends each row of layout text (`docs/design/layout-text.md`, *Lines
+ * and pages*). */
+
+typedef enum TpdfLineEndingKind {
+  /* U+000A LINE FEED. */
+  TPDF_LINE_ENDING_LF = 0,
+  /* U+000D CARRIAGE RETURN, then U+000A LINE FEED. */
+  TPDF_LINE_ENDING_CR_LF = 1,
+  /* U+000D CARRIAGE RETURN. */
+  TPDF_LINE_ENDING_CR = 2,
+} TpdfLineEndingKind;
+
+/* ---- ListAttributes.
+ * What a list (`/L`) says of how its items are numbered, and an item (`/LI`)
+ * of its own number. */
+
+/* `/ListNumbering` of the `/List` owner (ISO 32000-1 14.8.5.5, Table 347): the numbering or the bullet of the list's labels. */
+static inline int tpdf_list_attributes_numbering(const TpdfListAttributes *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 0); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
+
+/* `start` of the `/HTML-4.01` owner, HTML's: the number of a numbered list's first item, 1 where it states none. */
+static inline int tpdf_list_attributes_start(const TpdfListAttributes *of, int32_t *out) { const TpdfValue *found = tpdf_value_at(of, 1); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int32_t)tpdf_value_int(found); return 1; }
+
+/* `value` of the `/HTML-4.01` owner, HTML's: the number of this item, one more than the item before it where it states none. */
+static inline int tpdf_list_attributes_value(const TpdfListAttributes *of, int32_t *out) { const TpdfValue *found = tpdf_value_at(of, 2); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int32_t)tpdf_value_int(found); return 1; }
+static inline void tpdf_list_attributes_set_numbering(TpdfListAttributes *of, int has_numbering, int numbering) { tpdf_value_set(of, 0, (has_numbering ? tpdf_value_new_arm(233, (uint16_t)numbering) : NULL)); }
+static inline void tpdf_list_attributes_set_start(TpdfListAttributes *of, int has_start, int32_t start) { tpdf_value_set(of, 1, (has_start ? tpdf_value_new_int(start) : NULL)); }
+static inline void tpdf_list_attributes_set_value(TpdfListAttributes *of, int has_value, int32_t value) { tpdf_value_set(of, 2, (has_value ? tpdf_value_new_int(value) : NULL)); }
+
+/* ---- ListNumbering.
+ * Table 347's `/ListNumbering`, and the three names ISO 32000-2 adds to it
+ * (Table 382): how the labels of a list are numbered, or that they are not. */
+
+typedef enum TpdfListNumberingKind {
+  /* `/None`: no numbering, whatever text the labels have. */
+  TPDF_LIST_NUMBERING_NONE = 0,
+  /* `/Unordered` (PDF 2.0): a bullet the list does not say. */
+  TPDF_LIST_NUMBERING_UNORDERED = 1,
+  /* `/Description` (PDF 2.0): each label a term, and its item what describes it. */
+  TPDF_LIST_NUMBERING_DESCRIPTION = 2,
+  /* `/Disc`: a solid circular bullet. */
+  TPDF_LIST_NUMBERING_DISC = 3,
+  /* `/Circle`: an open circular bullet. */
+  TPDF_LIST_NUMBERING_CIRCLE = 4,
+  /* `/Square`: a solid square bullet. */
+  TPDF_LIST_NUMBERING_SQUARE = 5,
+  /* `/Ordered` (PDF 2.0): numbered in a way the list does not say. */
+  TPDF_LIST_NUMBERING_ORDERED = 6,
+  /* `/Decimal`: 1, 2, 3. */
+  TPDF_LIST_NUMBERING_DECIMAL = 7,
+  /* `/UpperRoman`: I, II, III. */
+  TPDF_LIST_NUMBERING_UPPER_ROMAN = 8,
+  /* `/LowerRoman`: i, ii, iii. */
+  TPDF_LIST_NUMBERING_LOWER_ROMAN = 9,
+  /* `/UpperAlpha`: A, B, C. */
+  TPDF_LIST_NUMBERING_UPPER_ALPHA = 10,
+  /* `/LowerAlpha`: a, b, c. */
+  TPDF_LIST_NUMBERING_LOWER_ALPHA = 11,
+} TpdfListNumberingKind;
+
+/* ---- MarkedProps.
+ * The plain values a `BDC`'s property list carries (14.6.2, 14.9). */
+
+/* `/MCID`, the marked-content identifier (14.7.4.2). */
+static inline int tpdf_marked_props_mcid(const TpdfMarkedProps *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 0); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* `/ActualText`: what this content *is*, replacing what it draws (14.9.4). Two glyphs of a ligature spelled out, a soft hyphen removed. */
+static inline const char *tpdf_marked_props_actual_text(const TpdfMarkedProps *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* `/Alt`: a description of content that is not text (14.9.3). */
+static inline const char *tpdf_marked_props_alt(const TpdfMarkedProps *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* `/Lang`: the natural language of the content (14.9.2). */
+static inline const char *tpdf_marked_props_lang(const TpdfMarkedProps *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 3), len); }
+
+/* `/E`: what an abbreviation stands for (14.9.5). */
+static inline const char *tpdf_marked_props_expansion(const TpdfMarkedProps *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 4), len); }
+
+/* Which content stream the `BDC` that opened this sequence was written in: a form XObject's packed indirect reference, or `0` for the page's own stream. */
+static inline uint64_t tpdf_marked_props_stream(const TpdfMarkedProps *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 5)); }
+
+/* The resource name of a **named** property list that carries `/MCAF`: the files ISO 32000-2 14.13.5 associates with a sequence tagged `/AF`, in the approved errata's Table 409a. `None` for an inline list — the errata connect a sequence to files *"only if the tag is AF and the named property list is defined"* by that table — and for every list without the entry. */
+static inline const uint8_t *tpdf_marked_props_associated_files(const TpdfMarkedProps *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 6), len); }
+
+static inline TpdfMarkedProps *tpdf_marked_props_new(int has_mcid, uint32_t mcid, const char *actual_text, const char *alt, const char *lang, const char *expansion, uint64_t stream, const uint8_t *associated_files, size_t associated_files_len) {
+  TpdfMarkedProps *of = tpdf_value_new_record(234, 0);
+  tpdf_value_push(of, (has_mcid ? tpdf_value_new_uint(mcid) : NULL));
+  tpdf_value_push(of, (actual_text ? tpdf_value_new_text(actual_text, strlen(actual_text)) : NULL));
+  tpdf_value_push(of, (alt ? tpdf_value_new_text(alt, strlen(alt)) : NULL));
+  tpdf_value_push(of, (lang ? tpdf_value_new_text(lang, strlen(lang)) : NULL));
+  tpdf_value_push(of, (expansion ? tpdf_value_new_text(expansion, strlen(expansion)) : NULL));
+  tpdf_value_push(of, tpdf_value_new_uint(stream));
+  tpdf_value_push(of, (associated_files ? tpdf_value_new_bytes(associated_files, associated_files_len) : NULL));
+  return of;
+}
+static inline void tpdf_marked_props_set_mcid(TpdfMarkedProps *of, int has_mcid, uint32_t mcid) { tpdf_value_set(of, 0, (has_mcid ? tpdf_value_new_uint(mcid) : NULL)); }
+static inline void tpdf_marked_props_set_actual_text(TpdfMarkedProps *of, const char *actual_text) { tpdf_value_set(of, 1, (actual_text ? tpdf_value_new_text(actual_text, strlen(actual_text)) : NULL)); }
+static inline void tpdf_marked_props_set_alt(TpdfMarkedProps *of, const char *alt) { tpdf_value_set(of, 2, (alt ? tpdf_value_new_text(alt, strlen(alt)) : NULL)); }
+static inline void tpdf_marked_props_set_lang(TpdfMarkedProps *of, const char *lang) { tpdf_value_set(of, 3, (lang ? tpdf_value_new_text(lang, strlen(lang)) : NULL)); }
+static inline void tpdf_marked_props_set_expansion(TpdfMarkedProps *of, const char *expansion) { tpdf_value_set(of, 4, (expansion ? tpdf_value_new_text(expansion, strlen(expansion)) : NULL)); }
+static inline void tpdf_marked_props_set_stream(TpdfMarkedProps *of, uint64_t stream) { tpdf_value_set(of, 5, tpdf_value_new_uint(stream)); }
+static inline void tpdf_marked_props_set_associated_files(TpdfMarkedProps *of, const uint8_t *associated_files, size_t associated_files_len) { tpdf_value_set(of, 6, (associated_files ? tpdf_value_new_bytes(associated_files, associated_files_len) : NULL)); }
+
+/* ---- MatchedFont.
+ * What the codes a document shows of one font, and states no text for, read
+ * as by the outlines of the glyphs they select. */
+
+/* The codes whose glyph a known one draws, and the text it stands for. */
+static inline const TpdfValue *tpdf_matched_font_texts(const TpdfMatchedFont *of) { return tpdf_value_at(of, 0); }
+
+/* The codes no text was found for: those whose glyph no known one draws, or several that stand for different text do, and those that select no glyph. */
+static inline const TpdfValue *tpdf_matched_font_unread(const TpdfMatchedFont *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfMatchedFont *tpdf_matched_font_new(TpdfValue *texts, TpdfValue *unread) {
+  TpdfMatchedFont *of = tpdf_value_new_record(235, 0);
+  tpdf_value_push(of, texts);
+  tpdf_value_push(of, unread);
+  return of;
+}
+static inline void tpdf_matched_font_set_texts(TpdfMatchedFont *of, TpdfValue *texts) { tpdf_value_set(of, 0, texts); }
+static inline void tpdf_matched_font_set_unread(TpdfMatchedFont *of, TpdfValue *unread) { tpdf_value_set(of, 1, unread); }
+
+/* ---- MathElement.
+ * One element of a formula's Presentation MathML: a token, which holds text,
+ * or one that holds others. */
+
+/* Its name in the MathML namespace: `mrow`, `mi`. */
+static inline const char *tpdf_math_element_name(const TpdfMathElement *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* Its attributes, each with its value. */
+static inline const TpdfValue *tpdf_math_element_attributes(const TpdfMathElement *of) { return tpdf_value_at(of, 1); }
+
+/* What a token says; empty for any other element. */
+static inline const char *tpdf_math_element_text(const TpdfMathElement *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* What it holds; empty for a token. */
+static inline const TpdfValue *tpdf_math_element_children(const TpdfMathElement *of) { return tpdf_value_at(of, 3); }
+
+static inline TpdfMathElement *tpdf_math_element_new(const char *name, TpdfValue *attributes, const char *text, TpdfValue *children) {
+  TpdfMathElement *of = tpdf_value_new_record(236, 0);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  tpdf_value_push(of, attributes);
+  tpdf_value_push(of, tpdf_value_new_text(text, strlen(text)));
+  tpdf_value_push(of, children);
+  return of;
+}
+static inline void tpdf_math_element_set_name(TpdfMathElement *of, const char *name) { tpdf_value_set(of, 0, tpdf_value_new_text(name, strlen(name))); }
+static inline void tpdf_math_element_set_attributes(TpdfMathElement *of, TpdfValue *attributes) { tpdf_value_set(of, 1, attributes); }
+static inline void tpdf_math_element_set_text(TpdfMathElement *of, const char *text) { tpdf_value_set(of, 2, tpdf_value_new_text(text, strlen(text))); }
+static inline void tpdf_math_element_set_children(TpdfMathElement *of, TpdfValue *children) { tpdf_value_set(of, 3, children); }
+
+/* ---- MathOptions.
+ * How `crate::Page::math` reads the page. */
+
+/* Read every formula from what the page draws, the ones its structure tree states among them. */
+static inline int tpdf_math_options_hide_structure(const TpdfMathOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 0)); }
+
+static inline TpdfMathOptions *tpdf_math_options_new(int hide_structure) {
+  TpdfMathOptions *of = tpdf_value_new_record(237, 0);
+  tpdf_value_push(of, tpdf_value_new_bool(hide_structure));
+  return of;
+}
+static inline void tpdf_math_options_set_hide_structure(TpdfMathOptions *of, int hide_structure) { tpdf_value_set(of, 0, tpdf_value_new_bool(hide_structure)); }
+
+/* ---- MathSource.
+ * Where a `MathZone` comes from. */
+
+typedef enum TpdfMathSourceKind {
+  /* The page's structure tree states it: a `Formula` element holding its MathML by namespace (ISO 32000-2 14.8.6.3). A label, a caption or a note beside that in the element, as an equation's number is, is none of it. */
+  TPDF_MATH_SOURCE_STATED = 0,
+  /* This engine inferred it from the page's geometry. */
+  TPDF_MATH_SOURCE_INFERRED = 1,
+} TpdfMathSourceKind;
+
+/* ---- MathWarning.
+ * What reading a formula had to tolerate, or would not do (ruling 10). */
+
+typedef enum TpdfMathWarningKind {
+  /* The zone holds more than `MAX_MATH_GLYPHS` glyphs and bars, or stands on a page that heaps so many on one another that its zones cannot be told apart. It was not read. */
+  TPDF_MATH_WARNING_ZONE_TOO_LARGE = 0,
+  /* Some of it nests deeper than `MAX_MATH_DEPTH`, and is answered as its tokens side by side. */
+  TPDF_MATH_WARNING_NESTED_TOO_DEEP = 1,
+  /* The page draws rules that were not read: more of them than `crate::tables::MAX_TABLE_RULES`, or some under a clip that is no rectangle. A fraction whose bar is one of them reads as two lines. */
+  TPDF_MATH_WARNING_RULES_UNREAD = 2,
+} TpdfMathWarningKind;
+
+static inline TpdfMathWarningKind tpdf_math_warning_kind(const TpdfMathWarning *of) { return (TpdfMathWarningKind)tpdf_value_arm(of); }
+
+/* How many it holds. */
+static inline uint64_t tpdf_math_warning_zone_too_large_glyphs(const TpdfMathWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_MATH_WARNING_ZONE_TOO_LARGE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfMathWarning *tpdf_math_warning_new_zone_too_large(uint64_t glyphs) {
+  TpdfMathWarning *of = tpdf_value_new_record(239, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(glyphs));
+  return of;
+}
+
+static inline TpdfMathWarning *tpdf_math_warning_new_nested_too_deep(void) {
+  TpdfMathWarning *of = tpdf_value_new_record(239, 1);
+  return of;
+}
+
+/* How many. */
+static inline uint64_t tpdf_math_warning_rules_unread_rules(const TpdfMathWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_MATH_WARNING_RULES_UNREAD ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfMathWarning *tpdf_math_warning_new_rules_unread(uint64_t rules) {
+  TpdfMathWarning *of = tpdf_value_new_record(239, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(rules));
+  return of;
+}
+
+/* ---- MathZone.
+ * One formula of a page. */
+
+/* Whether it stands alone on its lines, or its `math` element says so, rather than in a line of text. */
+static inline int tpdf_math_zone_display(const TpdfMathZone *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 0)); }
+
+/* The box of everything it draws, its bars among it. */
+static inline const TpdfQuad *tpdf_math_zone_quad(const TpdfMathZone *of) { return tpdf_value_at(of, 1); }
+
+/* Its characters, by their places in `crate::Page::text`'s page, in the order the page reads them, white space aside: each with its box, its size and its baseline there. */
+static inline const TpdfValue *tpdf_math_zone_chars(const TpdfMathZone *of) { return tpdf_value_at(of, 2); }
+
+/* Where it comes from. */
+static inline int tpdf_math_zone_source(const TpdfMathZone *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 3)); }
+
+/* The formula as Presentation MathML: its `math` element. `None` where it was refused, and for one inferred that is several rows with no delimiter about them, or that holds a bar no part of it explains. */
+static inline const TpdfMathElement *tpdf_math_zone_tree(const TpdfMathZone *of) { const TpdfValue *found = tpdf_value_at(of, 4); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* What reading it had to tolerate. */
+static inline const TpdfValue *tpdf_math_zone_warnings(const TpdfMathZone *of) { return tpdf_value_at(of, 5); }
+
+static inline TpdfMathZone *tpdf_math_zone_new(int display, TpdfQuad *quad, TpdfValue *chars, int source, TpdfMathElement *tree, TpdfValue *warnings) {
+  TpdfMathZone *of = tpdf_value_new_record(240, 0);
+  tpdf_value_push(of, tpdf_value_new_bool(display));
+  tpdf_value_push(of, quad);
+  tpdf_value_push(of, chars);
+  tpdf_value_push(of, tpdf_value_new_arm(238, (uint16_t)source));
+  tpdf_value_push(of, tree);
+  tpdf_value_push(of, warnings);
+  return of;
+}
+static inline void tpdf_math_zone_set_display(TpdfMathZone *of, int display) { tpdf_value_set(of, 0, tpdf_value_new_bool(display)); }
+static inline void tpdf_math_zone_set_quad(TpdfMathZone *of, TpdfQuad *quad) { tpdf_value_set(of, 1, quad); }
+static inline void tpdf_math_zone_set_chars(TpdfMathZone *of, TpdfValue *chars) { tpdf_value_set(of, 2, chars); }
+static inline void tpdf_math_zone_set_source(TpdfMathZone *of, int source) { tpdf_value_set(of, 3, tpdf_value_new_arm(238, (uint16_t)source)); }
+static inline void tpdf_math_zone_set_tree(TpdfMathZone *of, TpdfMathElement *tree) { tpdf_value_set(of, 4, tree); }
+static inline void tpdf_math_zone_set_warnings(TpdfMathZone *of, TpdfValue *warnings) { tpdf_value_set(of, 5, warnings); }
+
+/* ---- ModelOptions.
+ * What `Page::text_model` and `Document::text_model` read, and how a
+ * walk of the model cuts its spans. */
+
+/* How the page's text is read: the model's text is `Page::text_with`'s for these options, to the character, but for the underline and strike-out flags the model's vector blocks add. */
+static inline const TpdfTextOptions *tpdf_model_options_text(const TpdfModelOptions *of) { return tpdf_value_at(of, 0); }
+
+/* Whether a walk (`TextModel::walk`) also cuts a span where the text-showing operator that drew its characters changes, so a span is what one operator drew, as `WriterOptions::unmerged_spans` cuts the writers'. `false` cuts a span at a font or a size change alone. */
+static inline int tpdf_model_options_unmerged_spans(const TpdfModelOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfModelOptions *tpdf_model_options_new(TpdfTextOptions *text, int unmerged_spans) {
+  TpdfModelOptions *of = tpdf_value_new_record(241, 0);
+  tpdf_value_push(of, text);
+  tpdf_value_push(of, tpdf_value_new_bool(unmerged_spans));
+  return of;
+}
+static inline void tpdf_model_options_set_text(TpdfModelOptions *of, TpdfTextOptions *text) { tpdf_value_set(of, 0, text); }
+static inline void tpdf_model_options_set_unmerged_spans(TpdfModelOptions *of, int unmerged_spans) { tpdf_value_set(of, 1, tpdf_value_new_bool(unmerged_spans)); }
+
+/* ---- ModelPage.
+ * One page's model (`docs/design/structured-text.md`): its text and the
+ * vector graphics it paints, as `Page::text_model` builds them. */
+
+/* The page's zero-based index in its document. */
+static inline uint32_t tpdf_model_page_index(const TpdfModelPage *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Where the page's text sits: `Page::text_frame`. */
+static inline const TpdfPageFrame *tpdf_model_page_frame(const TpdfModelPage *of) { return tpdf_value_at(of, 1); }
+
+/* The page's text, `Page::text_with`'s for the model's text options, its characters flagged `CharFlags::UNDERLINE` and `CharFlags::STRIKE_OUT` where its vector blocks decorate them. */
+static inline const TpdfValue *tpdf_model_page_text(const TpdfModelPage *of) { return tpdf_value_at(of, 2); }
+
+/* Each path the page paints, as a block, abutting rules merged, in the order painted: at most `MAX_VECTOR_BLOCKS`, and none on a page that paints more. */
+static inline const TpdfValue *tpdf_model_page_vectors(const TpdfModelPage *of) { return tpdf_value_at(of, 3); }
+
+/* What building the model had to tolerate. */
+static inline const TpdfValue *tpdf_model_page_warnings(const TpdfModelPage *of) { return tpdf_value_at(of, 4); }
+
+static inline TpdfModelPage *tpdf_model_page_new(uint32_t index, TpdfPageFrame *frame, TpdfValue *text, TpdfValue *vectors, TpdfValue *warnings) {
+  TpdfModelPage *of = tpdf_value_new_record(242, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  tpdf_value_push(of, frame);
+  tpdf_value_push(of, text);
+  tpdf_value_push(of, vectors);
+  tpdf_value_push(of, warnings);
+  return of;
+}
+static inline void tpdf_model_page_set_index(TpdfModelPage *of, uint32_t index) { tpdf_value_set(of, 0, tpdf_value_new_uint(index)); }
+static inline void tpdf_model_page_set_frame(TpdfModelPage *of, TpdfPageFrame *frame) { tpdf_value_set(of, 1, frame); }
+static inline void tpdf_model_page_set_text(TpdfModelPage *of, TpdfValue *text) { tpdf_value_set(of, 2, text); }
+static inline void tpdf_model_page_set_vectors(TpdfModelPage *of, TpdfValue *vectors) { tpdf_value_set(of, 3, vectors); }
+static inline void tpdf_model_page_set_warnings(TpdfModelPage *of, TpdfValue *warnings) { tpdf_value_set(of, 4, warnings); }
+
+/* ---- ModelWarning.
+ * Something building a page's model could not do exactly. */
+
+typedef enum TpdfModelWarningKind {
+  /* The page painted more paths than `MAX_VECTOR_BLOCKS`, so it keeps no vector block rather than a first part of them; its text is read as ever. */
+  TPDF_MODEL_WARNING_TOO_MANY_VECTOR_BLOCKS = 0,
+} TpdfModelWarningKind;
+
+static inline TpdfModelWarningKind tpdf_model_warning_kind(const TpdfModelWarning *of) { return (TpdfModelWarningKind)tpdf_value_arm(of); }
+
+/* How many it painted. */
+static inline uint64_t tpdf_model_warning_too_many_vector_blocks_drawn(const TpdfModelWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_MODEL_WARNING_TOO_MANY_VECTOR_BLOCKS ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfModelWarning *tpdf_model_warning_new_too_many_vector_blocks(uint64_t drawn) {
+  TpdfModelWarning *of = tpdf_value_new_record(243, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(drawn));
+  return of;
+}
+
+/* ---- MultiByte.
+ * One of the Encoding Standard's multi-byte encodings: `lookup` answers its
+ * labels `Label::Unsupported` with the name `MultiByte::name` gives,
+ * `MultiByte::encode` is the standard's encoder for it, and
+ * `MultiByte::decode` its decoder, of all but EUC-JP and ISO-2022-JP. */
+
+typedef enum TpdfMultiByteKind {
+  TPDF_MULTI_BYTE_GBK = 0,
+  TPDF_MULTI_BYTE_GB18030 = 1,
+  TPDF_MULTI_BYTE_BIG5 = 2,
+  TPDF_MULTI_BYTE_EUC_JP = 3,
+  TPDF_MULTI_BYTE_ISO2022_JP = 4,
+  TPDF_MULTI_BYTE_SHIFT_JIS = 5,
+  TPDF_MULTI_BYTE_EUC_KR = 6,
+} TpdfMultiByteKind;
+
+/* ---- NamespaceAttributes.
+ * One attribute object owned by a namespace (ISO 32000-2 14.7.6): the
+ * attributes a namespace defines for its own elements, as an element states
+ * them. */
+
+/* The namespace that owns them, by its URI: the namespace dictionary the attribute object's `/NS` refers to. `None` where that is missing or names no namespace. */
+static inline const char *tpdf_namespace_attributes_namespace(const TpdfNamespaceAttributes *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* Each attribute's name and value, in the file's order, the value as the text an XML attribute would hold: a string or a name as its characters, a number and a boolean as they are written. */
+static inline const TpdfValue *tpdf_namespace_attributes_entries(const TpdfNamespaceAttributes *of) { return tpdf_value_at(of, 1); }
+
+/* ---- NestedTable.
+ * A table inside a cell of another (`InferredCell::tables`). */
+
+/* Which of the cell's characters (`InferredCell::chars`) are the table's, in its own order. */
+static inline const TpdfValue *tpdf_nested_table_chars(const TpdfNestedTable *of) { return tpdf_value_at(of, 0); }
+
+/* The table. */
+static inline const TpdfInferredTable *tpdf_nested_table_table(const TpdfNestedTable *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfNestedTable *tpdf_nested_table_new(TpdfValue *chars, TpdfInferredTable *table) {
+  TpdfNestedTable *of = tpdf_value_new_record(246, 0);
+  tpdf_value_push(of, chars);
+  tpdf_value_push(of, table);
+  return of;
+}
+static inline void tpdf_nested_table_set_chars(TpdfNestedTable *of, TpdfValue *chars) { tpdf_value_set(of, 0, chars); }
+static inline void tpdf_nested_table_set_table(TpdfNestedTable *of, TpdfInferredTable *table) { tpdf_value_set(of, 1, table); }
+
+/* ---- OrderedText.
+ * A page's text in the order a caller asked for, labelled by which order it
+ * is. */
+
+typedef enum TpdfOrderedTextKind {
+  /* The content stream's order — `crate::Page::text`. */
+  TPDF_ORDERED_TEXT_STREAM = 0,
+  /* The structure tree's order — `crate::Page::structured_text`. */
+  TPDF_ORDERED_TEXT_STATED = 1,
+  /* An order inferred from geometry — `crate::Page::inferred_order`. */
+  TPDF_ORDERED_TEXT_INFERRED = 2,
+} TpdfOrderedTextKind;
+
+static inline TpdfOrderedTextKind tpdf_ordered_text_kind(const TpdfOrderedText *of) { return (TpdfOrderedTextKind)tpdf_value_arm(of); }
+
+/* The content stream's order — `crate::Page::text`. */
+static inline const TpdfValue *tpdf_ordered_text_stream_value(const TpdfOrderedText *of) { return (tpdf_value_arm(of) == TPDF_ORDERED_TEXT_STREAM ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfOrderedText *tpdf_ordered_text_new_stream(TpdfValue *value) {
+  TpdfOrderedText *of = tpdf_value_new_record(247, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The structure tree's order — `crate::Page::structured_text`. */
+static inline const TpdfStructuredText *tpdf_ordered_text_stated_value(const TpdfOrderedText *of) { return (tpdf_value_arm(of) == TPDF_ORDERED_TEXT_STATED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfOrderedText *tpdf_ordered_text_new_stated(TpdfStructuredText *value) {
+  TpdfOrderedText *of = tpdf_value_new_record(247, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* An order inferred from geometry — `crate::Page::inferred_order`. */
+static inline const TpdfInferredOrder *tpdf_ordered_text_inferred_value(const TpdfOrderedText *of) { return (tpdf_value_arm(of) == TPDF_ORDERED_TEXT_INFERRED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfOrderedText *tpdf_ordered_text_new_inferred(TpdfInferredOrder *value) {
+  TpdfOrderedText *of = tpdf_value_new_record(247, 2);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- OutlineMatches.
+ * What a document's glyphs read as by their outlines, by font:
+ * `Document::outline_matches`'s answer, for a caller to look over, and to
+ * change, before `write_matched_to_unicode` writes it. */
+
+/* Each font object a glyph of which was matched, and what its codes read as. */
+static inline const TpdfValue *tpdf_outline_matches_fonts(const TpdfOutlineMatches *of) { return tpdf_value_at(of, 0); }
+
+/* The `/BaseFont` of each font that embeds its program, shows a code the document states no text for and is written into a resource dictionary itself: no reference names it, so no correction can be written to it, and none of its glyphs is among `fonts`. */
+static inline const TpdfValue *tpdf_outline_matches_direct(const TpdfOutlineMatches *of) { return tpdf_value_at(of, 1); }
+
+/* Whether every glyph the document shows and states no text for was looked up among every known one. `false` where a bound cut the reading short, and a code may be unread, or it or its font not here, for that alone; and of a document that is locked, nothing of which reads. */
+static inline int tpdf_outline_matches_whole(const TpdfOutlineMatches *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 2)); }
+
+static inline TpdfOutlineMatches *tpdf_outline_matches_new(TpdfValue *fonts, TpdfValue *direct, int whole) {
+  TpdfOutlineMatches *of = tpdf_value_new_record(248, 0);
+  tpdf_value_push(of, fonts);
+  tpdf_value_push(of, direct);
+  tpdf_value_push(of, tpdf_value_new_bool(whole));
+  return of;
+}
+static inline void tpdf_outline_matches_set_fonts(TpdfOutlineMatches *of, TpdfValue *fonts) { tpdf_value_set(of, 0, fonts); }
+static inline void tpdf_outline_matches_set_direct(TpdfOutlineMatches *of, TpdfValue *direct) { tpdf_value_set(of, 1, direct); }
+static inline void tpdf_outline_matches_set_whole(TpdfOutlineMatches *of, int whole) { tpdf_value_set(of, 2, tpdf_value_new_bool(whole)); }
+
+/* ---- PageBreak.
+ * What follows each page of a document's layout text
+ * (`docs/design/layout-text.md`, *Lines and pages*). */
+
+typedef enum TpdfPageBreakKind {
+  /* U+000C FORM FEED after each page, the last included: the convention `tpdf text` writes, so a document's text splits back into its pages. */
+  TPDF_PAGE_BREAK_FORM_FEED = 0,
+  /* Nothing: one page's rows run straight on into the next's. */
+  TPDF_PAGE_BREAK_NONE = 1,
+} TpdfPageBreakKind;
+
+/* ---- PageFrame.
+ * Where a page's text sits: what `TextPage` does not know about the page
+ * it came from. */
+
+/* The page's zero-based index in its document. */
+static inline uint32_t tpdf_page_frame_index(const TpdfPageFrame *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* The visible box, `(x0, y0, x1, y1)` in default user space — the crop box — in the units the text's coordinates are in. */
+static inline const TpdfValue *tpdf_page_frame_bounds(const TpdfPageFrame *of) { return tpdf_value_at(of, 1); }
+
+/* `/Rotate`, which the text's coordinates do not have applied. */
+static inline uint16_t tpdf_page_frame_rotation(const TpdfPageFrame *of) { return (uint16_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+static inline TpdfPageFrame *tpdf_page_frame_new(uint32_t index, TpdfValue *bounds, uint16_t rotation) {
+  TpdfPageFrame *of = tpdf_value_new_record(250, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  tpdf_value_push(of, bounds);
+  tpdf_value_push(of, tpdf_value_new_uint(rotation));
+  return of;
+}
+static inline void tpdf_page_frame_set_index(TpdfPageFrame *of, uint32_t index) { tpdf_value_set(of, 0, tpdf_value_new_uint(index)); }
+static inline void tpdf_page_frame_set_bounds(TpdfPageFrame *of, TpdfValue *bounds) { tpdf_value_set(of, 1, bounds); }
+static inline void tpdf_page_frame_set_rotation(TpdfPageFrame *of, uint16_t rotation) { tpdf_value_set(of, 2, tpdf_value_new_uint(rotation)); }
+
+/* ---- PageRegions.
+ * A page's regions, **inferred** — derived from its `InferredOrder` and
+ * nothing else, so the regions and the order cannot disagree: a walk of
+ * `PageRegions::root`, each region's content in turn, meets every block of
+ * the order once, in its order. See `crate::Page::regions`. */
+
+/* Every region, in the order the walk first meets it. */
+static inline const TpdfValue *tpdf_page_regions_regions(const TpdfPageRegions *of) { return tpdf_value_at(of, 0); }
+
+/* The page's top level, in reading order: the head band's furniture, the bands, the notes and the foot band's furniture — or, on a page the inference declined, its blocks, each an `RegionRole::Unplaced` region of its own. */
+static inline const TpdfValue *tpdf_page_regions_root(const TpdfPageRegions *of) { return tpdf_value_at(of, 1); }
+
+/* The order the regions were read from. */
+static inline const TpdfInferredOrder *tpdf_page_regions_order(const TpdfPageRegions *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfPageRegions *tpdf_page_regions_new(TpdfValue *regions, TpdfValue *root, TpdfInferredOrder *order) {
+  TpdfPageRegions *of = tpdf_value_new_record(251, 0);
+  tpdf_value_push(of, regions);
+  tpdf_value_push(of, root);
+  tpdf_value_push(of, order);
+  return of;
+}
+static inline void tpdf_page_regions_set_regions(TpdfPageRegions *of, TpdfValue *regions) { tpdf_value_set(of, 0, regions); }
+static inline void tpdf_page_regions_set_root(TpdfPageRegions *of, TpdfValue *root) { tpdf_value_set(of, 1, root); }
+static inline void tpdf_page_regions_set_order(TpdfPageRegions *of, TpdfInferredOrder *order) { tpdf_value_set(of, 2, order); }
+
+/* ---- PageTables.
+ * A page's tables, labelled by where they came from. */
+
+typedef enum TpdfPageTablesKind {
+  /* What the structure tree states. */
+  TPDF_PAGE_TABLES_STATED = 0,
+  /* What this engine inferred from the page's geometry. */
+  TPDF_PAGE_TABLES_INFERRED = 1,
+} TpdfPageTablesKind;
+
+static inline TpdfPageTablesKind tpdf_page_tables_kind(const TpdfPageTables *of) { return (TpdfPageTablesKind)tpdf_value_arm(of); }
+
+/* What the structure tree states. */
+static inline const TpdfValue *tpdf_page_tables_stated_value(const TpdfPageTables *of) { return (tpdf_value_arm(of) == TPDF_PAGE_TABLES_STATED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPageTables *tpdf_page_tables_new_stated(TpdfValue *value) {
+  TpdfPageTables *of = tpdf_value_new_record(252, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* What this engine inferred from the page's geometry. */
+static inline const TpdfInferredTables *tpdf_page_tables_inferred_value(const TpdfPageTables *of) { return (tpdf_value_arm(of) == TPDF_PAGE_TABLES_INFERRED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfPageTables *tpdf_page_tables_new_inferred(TpdfInferredTables *value) {
+  TpdfPageTables *of = tpdf_value_new_record(252, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- PlainText.
+ * A page's plain text, and what assembling it changed. */
+
+/* The text: one line per output line, each ending in `\n`. */
+static inline const char *tpdf_plain_text_text(const TpdfPlainText *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* What `PlainTextOptions::rejoin_hyphens` did. All zero when it is off. */
+static inline const TpdfHyphenCounts *tpdf_plain_text_hyphens(const TpdfPlainText *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfPlainText *tpdf_plain_text_new(const char *text, TpdfHyphenCounts *hyphens) {
+  TpdfPlainText *of = tpdf_value_new_record(253, 0);
+  tpdf_value_push(of, tpdf_value_new_text(text, strlen(text)));
+  tpdf_value_push(of, hyphens);
+  return of;
+}
+static inline void tpdf_plain_text_set_text(TpdfPlainText *of, const char *text) { tpdf_value_set(of, 0, tpdf_value_new_text(text, strlen(text))); }
+static inline void tpdf_plain_text_set_hyphens(TpdfPlainText *of, TpdfHyphenCounts *hyphens) { tpdf_value_set(of, 1, hyphens); }
+
+/* ---- PlainTextOptions.
+ * How `crate::TextPage::plain_text_with` assembles a page's lines. */
+
+/* Remove soft hyphens and rejoin words hyphenated across a line end — see the module documentation for exactly which. */
+static inline int tpdf_plain_text_options_rejoin_hyphens(const TpdfPlainTextOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 0)); }
+
+static inline TpdfPlainTextOptions *tpdf_plain_text_options_new(int rejoin_hyphens) {
+  TpdfPlainTextOptions *of = tpdf_value_new_record(254, 0);
+  tpdf_value_push(of, tpdf_value_new_bool(rejoin_hyphens));
+  return of;
+}
+static inline void tpdf_plain_text_options_set_rejoin_hyphens(TpdfPlainTextOptions *of, int rejoin_hyphens) { tpdf_value_set(of, 0, tpdf_value_new_bool(rejoin_hyphens)); }
+
+/* ---- ReadingOrder.
+ * Which order a caller asks `crate::Page::text_in` for. */
+
+typedef enum TpdfReadingOrderKind {
+  /* The order the content stream drew the page in: `crate::Page::text`, named. The default, as it always has been. */
+  TPDF_READING_ORDER_STREAM = 0,
+  /* The order the structure tree states (14.8): `crate::Page::structured_text`. There is none for an untagged document. */
+  TPDF_READING_ORDER_STATED = 1,
+  /* An order this engine inferred from the page's geometry, labelled as such: `crate::Page::inferred_order`. */
+  TPDF_READING_ORDER_INFERRED = 2,
+} TpdfReadingOrderKind;
+
+/* ---- Region.
+ * One region of a page: a place the inferred order reads as one thing. */
+
+/* What it is. */
+static inline int tpdf_region_role(const TpdfRegion *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 0)); }
+
+/* The rectangle it covers, `(x0, y0, x1, y1)` in default user space, `y` up and `/Rotate` not applied, the space of every quad the order carries: the union of the bounds of the quads of the blocks it holds, its regions' rectangles included. A table's is its frame, the extent the column finder treats as the table's, grown only where a glyph of a cell stands past a rule, so that it holds every block it holds. */
+static inline const TpdfValue *tpdf_region_rect(const TpdfRegion *of) { return tpdf_value_at(of, 1); }
+
+/* The band it is or stands in, `InferredBlock::section`; for `RegionRole::Footnotes`, the band whose notes it holds. `None` for running furniture and for a region at the page's top level otherwise. */
+static inline int tpdf_region_section(const TpdfRegion *of, uint64_t *out) { const TpdfValue *found = tpdf_value_at(of, 2); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint64_t)tpdf_value_uint(found); return 1; }
+
+/* The column it is or stands in, in reading order; for `RegionRole::Footnotes`, the column whose notes it holds. `None` across the columns and outside them. */
+static inline int tpdf_region_column(const TpdfRegion *of, uint64_t *out) { const TpdfValue *found = tpdf_value_at(of, 3); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint64_t)tpdf_value_uint(found); return 1; }
+
+/* What it holds, in reading order. */
+static inline const TpdfValue *tpdf_region_content(const TpdfRegion *of) { return tpdf_value_at(of, 4); }
+
+static inline TpdfRegion *tpdf_region_new(int role, TpdfValue *rect, int has_section, uint64_t section, int has_column, uint64_t column, TpdfValue *content) {
+  TpdfRegion *of = tpdf_value_new_record(256, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(258, (uint16_t)role));
+  tpdf_value_push(of, rect);
+  tpdf_value_push(of, (has_section ? tpdf_value_new_uint(section) : NULL));
+  tpdf_value_push(of, (has_column ? tpdf_value_new_uint(column) : NULL));
+  tpdf_value_push(of, content);
+  return of;
+}
+static inline void tpdf_region_set_role(TpdfRegion *of, int role) { tpdf_value_set(of, 0, tpdf_value_new_arm(258, (uint16_t)role)); }
+static inline void tpdf_region_set_rect(TpdfRegion *of, TpdfValue *rect) { tpdf_value_set(of, 1, rect); }
+static inline void tpdf_region_set_section(TpdfRegion *of, int has_section, uint64_t section) { tpdf_value_set(of, 2, (has_section ? tpdf_value_new_uint(section) : NULL)); }
+static inline void tpdf_region_set_column(TpdfRegion *of, int has_column, uint64_t column) { tpdf_value_set(of, 3, (has_column ? tpdf_value_new_uint(column) : NULL)); }
+static inline void tpdf_region_set_content(TpdfRegion *of, TpdfValue *content) { tpdf_value_set(of, 4, content); }
+
+/* ---- RegionItem.
+ * What a region, or the page's top level, holds: a block of
+ * `PageRegions::order`, by its index in `InferredOrder::blocks`, or a
+ * region, by its index in `PageRegions::regions`. */
+
+typedef enum TpdfRegionItemKind {
+  /* A block of the order. */
+  TPDF_REGION_ITEM_BLOCK = 0,
+  /* A region. */
+  TPDF_REGION_ITEM_REGION = 1,
+} TpdfRegionItemKind;
+
+static inline TpdfRegionItemKind tpdf_region_item_kind(const TpdfRegionItem *of) { return (TpdfRegionItemKind)tpdf_value_arm(of); }
+
+/* A block of the order. */
+static inline uint64_t tpdf_region_item_block_value(const TpdfRegionItem *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_REGION_ITEM_BLOCK ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfRegionItem *tpdf_region_item_new_block(uint64_t value) {
+  TpdfRegionItem *of = tpdf_value_new_record(257, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* A region. */
+static inline uint64_t tpdf_region_item_region_value(const TpdfRegionItem *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_REGION_ITEM_REGION ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfRegionItem *tpdf_region_item_new_region(uint64_t value) {
+  TpdfRegionItem *of = tpdf_value_new_record(257, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* ---- RegionRole.
+ * What a region of `PageRegions` is. */
+
+typedef enum TpdfRegionRoleKind {
+  /* A band of the page, `InferredBlock::section`: what lies between two runs of blocks that cross the columns, headed by the run above it. An image that crosses a column gap of the band its height lies in is a band of its own, holding only that image, its section `None`. */
+  TPDF_REGION_ROLE_BAND = 0,
+  /* One column of a band, `InferredBlock::column`, in reading order. */
+  TPDF_REGION_ROLE_COLUMN = 1,
+  /* The blocks of a band that run across its columns and head it. */
+  TPDF_REGION_ROLE_SPANNER = 2,
+  /* Running heads in the head band, or running feet in the foot band (`Role::RunningHead`, `Role::RunningFoot`). */
+  TPDF_REGION_ROLE_RUNNING_HEAD = 3,
+  /* See `RegionRole::RunningHead`. */
+  TPDF_REGION_ROLE_RUNNING_FOOT = 4,
+  /* Page numbers in one margin band (`Role::PageNumber`). */
+  TPDF_REGION_ROLE_PAGE_NUMBER = 5,
+  /* Notes at the foot of a column, or below the columns across the page (`Role::Footnote`). */
+  TPDF_REGION_ROLE_FOOTNOTES = 6,
+  /* A ruled table (`Role::Table`), its rectangle the frame its rules bound. */
+  TPDF_REGION_ROLE_TABLE = 7,
+  /* One block the inference could not place (`Role::Unplaced`), and each block of a page it declined. */
+  TPDF_REGION_ROLE_UNPLACED = 8,
+  /* One block an `/Artifact` scope drew (`Role::Artifact`), read where its stream drew it. */
+  TPDF_REGION_ROLE_ARTIFACT = 9,
+  /* An image the page draws (8.9.5.2), its rectangle the bounds of the unit square its transform carries it to; it holds nothing. It stands in the column of the band its box lies in, by its top among what the column holds; in a `RegionRole::Band` of its own where it crosses the band's column gap; and at the page's top level, by its top, where no band's height holds it. */
+  TPDF_REGION_ROLE_IMAGE = 10,
+} TpdfRegionRoleKind;
+
+/* ---- Role.
+ * What a block of an inferred order is taken to be. */
+
+typedef enum TpdfRoleKind {
+  /* The page's body text. */
+  TPDF_ROLE_BODY = 0,
+  /* Text repeated at the top of the page across pages. */
+  TPDF_ROLE_RUNNING_HEAD = 1,
+  /* Text repeated at the foot of the page across pages. */
+  TPDF_ROLE_RUNNING_FOOT = 2,
+  /* A numeral alone at the head or foot of the page that counts across pages. */
+  TPDF_ROLE_PAGE_NUMBER = 3,
+  /* A note set below the body it annotates. */
+  TPDF_ROLE_FOOTNOTE = 4,
+  /* A ruled table — one of `crate::Page::inferred_tables`'s, built from the page's rules — read as one block where it stands among the columns: its lines row by row, each row's cells in the table's direction, each cell's lines top first. Its grid is `crate::InferredTable`'s; see `InferenceWarning::TableSuspected`. */
+  TPDF_ROLE_TABLE = 5,
+  /* Text the inference could not order: a rotated or vertical line, read where its stream drew it among the body, and the margin blocks of a page read with no other page to compare it with. */
+  TPDF_ROLE_UNPLACED = 6,
+  /* Text an `/Artifact` scope (14.8.2.2) drew, read where its stream drew it: only on a page inferred with the tree hidden (`InferenceOptions::hide_structure`), since no other reading keeps what such a scope draws, and never furniture, a table or the body. */
+  TPDF_ROLE_ARTIFACT = 7,
+} TpdfRoleKind;
+
+/* ---- Selection.
+ * The characters between two positions, snapped, and the quads that box
+ * them. */
+
+/* The earlier end, after the snap. */
+static inline const TpdfTextPosition *tpdf_selection_start(const TpdfSelection *of) { return tpdf_value_at(of, 0); }
+
+/* The later end, after the snap. */
+static inline const TpdfTextPosition *tpdf_selection_end(const TpdfSelection *of) { return tpdf_value_at(of, 1); }
+
+/* One quad for each run of selected characters contiguous along a line's baseline, line by line in reading order and within a line in order along it. */
+static inline const TpdfValue *tpdf_selection_quads(const TpdfSelection *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfSelection *tpdf_selection_new(TpdfTextPosition *start, TpdfTextPosition *end, TpdfValue *quads) {
+  TpdfSelection *of = tpdf_value_new_record(260, 0);
+  tpdf_value_push(of, start);
+  tpdf_value_push(of, end);
+  tpdf_value_push(of, quads);
+  return of;
+}
+static inline void tpdf_selection_set_start(TpdfSelection *of, TpdfTextPosition *start) { tpdf_value_set(of, 0, start); }
+static inline void tpdf_selection_set_end(TpdfSelection *of, TpdfTextPosition *end) { tpdf_value_set(of, 1, end); }
+static inline void tpdf_selection_set_quads(TpdfSelection *of, TpdfValue *quads) { tpdf_value_set(of, 2, quads); }
+
+/* ---- SelectionQuad.
+ * One quad of a `Selection`, with the line whose run it boxes. */
+
+/* The line's block. */
+static inline uint64_t tpdf_selection_quad_block(const TpdfSelectionQuad *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* The line, within the block. */
+static inline uint64_t tpdf_selection_quad_line(const TpdfSelectionQuad *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* The run's quad. */
+static inline const TpdfQuad *tpdf_selection_quad_quad(const TpdfSelectionQuad *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfSelectionQuad *tpdf_selection_quad_new(uint64_t block, uint64_t line, TpdfQuad *quad) {
+  TpdfSelectionQuad *of = tpdf_value_new_record(261, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(block));
+  tpdf_value_push(of, tpdf_value_new_uint(line));
+  tpdf_value_push(of, quad);
+  return of;
+}
+static inline void tpdf_selection_quad_set_block(TpdfSelectionQuad *of, uint64_t block) { tpdf_value_set(of, 0, tpdf_value_new_uint(block)); }
+static inline void tpdf_selection_quad_set_line(TpdfSelectionQuad *of, uint64_t line) { tpdf_value_set(of, 1, tpdf_value_new_uint(line)); }
+static inline void tpdf_selection_quad_set_quad(TpdfSelectionQuad *of, TpdfQuad *quad) { tpdf_value_set(of, 2, quad); }
+
+/* ---- SingleByte.
+ * One of the Encoding Standard's single-byte encodings. */
+
+typedef enum TpdfSingleByteKind {
+  TPDF_SINGLE_BYTE_IBM866 = 0,
+  TPDF_SINGLE_BYTE_ISO8859_2 = 1,
+  TPDF_SINGLE_BYTE_ISO8859_3 = 2,
+  TPDF_SINGLE_BYTE_ISO8859_4 = 3,
+  TPDF_SINGLE_BYTE_ISO8859_5 = 4,
+  TPDF_SINGLE_BYTE_ISO8859_6 = 5,
+  TPDF_SINGLE_BYTE_ISO8859_7 = 6,
+  TPDF_SINGLE_BYTE_ISO8859_8 = 7,
+  /* ISO-8859-8 in logical order: the same bytes to the same characters. */
+  TPDF_SINGLE_BYTE_ISO8859_8_I = 8,
+  TPDF_SINGLE_BYTE_ISO8859_10 = 9,
+  TPDF_SINGLE_BYTE_ISO8859_13 = 10,
+  TPDF_SINGLE_BYTE_ISO8859_14 = 11,
+  TPDF_SINGLE_BYTE_ISO8859_15 = 12,
+  TPDF_SINGLE_BYTE_ISO8859_16 = 13,
+  TPDF_SINGLE_BYTE_KOI8_R = 14,
+  TPDF_SINGLE_BYTE_KOI8_U = 15,
+  TPDF_SINGLE_BYTE_MACINTOSH = 16,
+  TPDF_SINGLE_BYTE_WINDOWS874 = 17,
+  TPDF_SINGLE_BYTE_WINDOWS1250 = 18,
+  TPDF_SINGLE_BYTE_WINDOWS1251 = 19,
+  /* Also what `iso-8859-1`, `latin1`, `ascii` and `us-ascii` name. */
+  TPDF_SINGLE_BYTE_WINDOWS1252 = 20,
+  TPDF_SINGLE_BYTE_WINDOWS1253 = 21,
+  TPDF_SINGLE_BYTE_WINDOWS1254 = 22,
+  TPDF_SINGLE_BYTE_WINDOWS1255 = 23,
+  TPDF_SINGLE_BYTE_WINDOWS1256 = 24,
+  TPDF_SINGLE_BYTE_WINDOWS1257 = 25,
+  TPDF_SINGLE_BYTE_WINDOWS1258 = 26,
+  TPDF_SINGLE_BYTE_X_MAC_CYRILLIC = 27,
+} TpdfSingleByteKind;
+
+/* ---- Snap.
+ * How far a selection's ends reach. */
+
+typedef enum TpdfSnapKind {
+  /* The ends are the characters the points hit. */
+  TPDF_SNAP_CHARACTER = 0,
+  /* The ends reach out to the UAX #29 segments holding them: a word, a run of spaces or a mark of punctuation. */
+  TPDF_SNAP_WORD = 1,
+  /* The ends reach out to their lines' first and last characters. */
+  TPDF_SNAP_LINE = 2,
+} TpdfSnapKind;
+
+/* ---- StatedCell.
+ * One cell of a `StatedTable`. */
+
+/* The row it starts in, from 0. */
+static inline uint64_t tpdf_stated_cell_row(const TpdfStatedCell *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* The column it starts in, from 0. */
+static inline uint64_t tpdf_stated_cell_column(const TpdfStatedCell *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* How many rows it spans: `/RowSpan`, 1 when the file states none. */
+static inline uint64_t tpdf_stated_cell_row_span(const TpdfStatedCell *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* How many columns: `/ColSpan`, 1 when the file states none. */
+static inline uint64_t tpdf_stated_cell_col_span(const TpdfStatedCell *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* Whether the element is a `TH` rather than a `TD`. */
+static inline int tpdf_stated_cell_header(const TpdfStatedCell *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 4)); }
+
+/* `/Scope` (Table 349), for a header cell that states one. */
+static inline int tpdf_stated_cell_scope(const TpdfStatedCell *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 5); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
+
+/* `/Headers`: the identifiers of the cells that head this one. */
+static inline const TpdfValue *tpdf_stated_cell_headers(const TpdfStatedCell *of) { return tpdf_value_at(of, 6); }
+
+/* `/ID`, the cell's own identifier. */
+static inline const uint8_t *tpdf_stated_cell_id(const TpdfStatedCell *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 7), len); }
+
+/* The cell's text on this page, its runs in structure order. */
+static inline const char *tpdf_stated_cell_text(const TpdfStatedCell *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 8), len); }
+
+/* The characters the cell claims on this page, which spell `StatedCell::text`. A property list's `/ActualText` keeps the characters `crate::Page::text` stands it on, each on the glyph it replaces (ruling 14), and an element's is stood on the glyphs its replaced content draws by the same rule. Empty where some stated text in the cell replaces content that draws nothing that reads — a property list's or an element's (14.9.4) — since no characters could spell it, or where the cell draws nothing here. */
+static inline const TpdfValue *tpdf_stated_cell_chars(const TpdfStatedCell *of) { return tpdf_value_at(of, 9); }
+
+/* Where in `StatedCell::chars` a further line of the page begins, as `InferredCell::line_starts` says it. */
+static inline const TpdfValue *tpdf_stated_cell_line_starts(const TpdfStatedCell *of) { return tpdf_value_at(of, 10); }
+
+/* The quad enclosing what the cell's subtree draws on this page, its characters' and those of any content a stated text replaces; `None` when it draws nothing. */
+static inline const TpdfQuad *tpdf_stated_cell_quad(const TpdfStatedCell *of) { const TpdfValue *found = tpdf_value_at(of, 11); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfStatedCell *tpdf_stated_cell_new(uint64_t row, uint64_t column, uint64_t row_span, uint64_t col_span, int header, int has_scope, int scope, TpdfValue *headers, const uint8_t *id, size_t id_len, const char *text, TpdfValue *chars, TpdfValue *line_starts, TpdfQuad *quad) {
+  TpdfStatedCell *of = tpdf_value_new_record(264, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(row));
+  tpdf_value_push(of, tpdf_value_new_uint(column));
+  tpdf_value_push(of, tpdf_value_new_uint(row_span));
+  tpdf_value_push(of, tpdf_value_new_uint(col_span));
+  tpdf_value_push(of, tpdf_value_new_bool(header));
+  tpdf_value_push(of, (has_scope ? tpdf_value_new_arm(281, (uint16_t)scope) : NULL));
+  tpdf_value_push(of, headers);
+  tpdf_value_push(of, (id ? tpdf_value_new_bytes(id, id_len) : NULL));
+  tpdf_value_push(of, tpdf_value_new_text(text, strlen(text)));
+  tpdf_value_push(of, chars);
+  tpdf_value_push(of, line_starts);
+  tpdf_value_push(of, quad);
+  return of;
+}
+static inline void tpdf_stated_cell_set_row(TpdfStatedCell *of, uint64_t row) { tpdf_value_set(of, 0, tpdf_value_new_uint(row)); }
+static inline void tpdf_stated_cell_set_column(TpdfStatedCell *of, uint64_t column) { tpdf_value_set(of, 1, tpdf_value_new_uint(column)); }
+static inline void tpdf_stated_cell_set_row_span(TpdfStatedCell *of, uint64_t row_span) { tpdf_value_set(of, 2, tpdf_value_new_uint(row_span)); }
+static inline void tpdf_stated_cell_set_col_span(TpdfStatedCell *of, uint64_t col_span) { tpdf_value_set(of, 3, tpdf_value_new_uint(col_span)); }
+static inline void tpdf_stated_cell_set_header(TpdfStatedCell *of, int header) { tpdf_value_set(of, 4, tpdf_value_new_bool(header)); }
+static inline void tpdf_stated_cell_set_scope(TpdfStatedCell *of, int has_scope, int scope) { tpdf_value_set(of, 5, (has_scope ? tpdf_value_new_arm(281, (uint16_t)scope) : NULL)); }
+static inline void tpdf_stated_cell_set_headers(TpdfStatedCell *of, TpdfValue *headers) { tpdf_value_set(of, 6, headers); }
+static inline void tpdf_stated_cell_set_id(TpdfStatedCell *of, const uint8_t *id, size_t id_len) { tpdf_value_set(of, 7, (id ? tpdf_value_new_bytes(id, id_len) : NULL)); }
+static inline void tpdf_stated_cell_set_text(TpdfStatedCell *of, const char *text) { tpdf_value_set(of, 8, tpdf_value_new_text(text, strlen(text))); }
+static inline void tpdf_stated_cell_set_chars(TpdfStatedCell *of, TpdfValue *chars) { tpdf_value_set(of, 9, chars); }
+static inline void tpdf_stated_cell_set_line_starts(TpdfStatedCell *of, TpdfValue *line_starts) { tpdf_value_set(of, 10, line_starts); }
+static inline void tpdf_stated_cell_set_quad(TpdfStatedCell *of, TpdfQuad *quad) { tpdf_value_set(of, 11, quad); }
+
+/* ---- StatedTable.
+ * One table the structure tree states, on one page. */
+
+/* The `Table` element's own reference, when it had one. */
+static inline const TpdfObjRef *tpdf_stated_table_element(const TpdfStatedTable *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* How many rows: the `TR` elements, in the tree's order. */
+static inline uint64_t tpdf_stated_table_rows(const TpdfStatedTable *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* How many columns the placed cells reach. */
+static inline uint64_t tpdf_stated_table_columns(const TpdfStatedTable *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* The cells, row by row in the tree's order. */
+static inline const TpdfValue *tpdf_stated_table_cells(const TpdfStatedTable *of) { return tpdf_value_at(of, 3); }
+
+/* The quad enclosing every character the table's cells claim on this page; `None` when they claim none here. */
+static inline const TpdfQuad *tpdf_stated_table_quad(const TpdfStatedTable *of) { const TpdfValue *found = tpdf_value_at(of, 4); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/Summary` (Table 349), what the table is for. */
+static inline const char *tpdf_stated_table_summary(const TpdfStatedTable *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 5), len); }
+
+/* What the table's arithmetic did not allow. */
+static inline const TpdfValue *tpdf_stated_table_warnings(const TpdfStatedTable *of) { return tpdf_value_at(of, 6); }
+
+static inline TpdfStatedTable *tpdf_stated_table_new(TpdfObjRef *element, uint64_t rows, uint64_t columns, TpdfValue *cells, TpdfQuad *quad, const char *summary, TpdfValue *warnings) {
+  TpdfStatedTable *of = tpdf_value_new_record(265, 0);
+  tpdf_value_push(of, element);
+  tpdf_value_push(of, tpdf_value_new_uint(rows));
+  tpdf_value_push(of, tpdf_value_new_uint(columns));
+  tpdf_value_push(of, cells);
+  tpdf_value_push(of, quad);
+  tpdf_value_push(of, (summary ? tpdf_value_new_text(summary, strlen(summary)) : NULL));
+  tpdf_value_push(of, warnings);
+  return of;
+}
+static inline void tpdf_stated_table_set_element(TpdfStatedTable *of, TpdfObjRef *element) { tpdf_value_set(of, 0, element); }
+static inline void tpdf_stated_table_set_rows(TpdfStatedTable *of, uint64_t rows) { tpdf_value_set(of, 1, tpdf_value_new_uint(rows)); }
+static inline void tpdf_stated_table_set_columns(TpdfStatedTable *of, uint64_t columns) { tpdf_value_set(of, 2, tpdf_value_new_uint(columns)); }
+static inline void tpdf_stated_table_set_cells(TpdfStatedTable *of, TpdfValue *cells) { tpdf_value_set(of, 3, cells); }
+static inline void tpdf_stated_table_set_quad(TpdfStatedTable *of, TpdfQuad *quad) { tpdf_value_set(of, 4, quad); }
+static inline void tpdf_stated_table_set_summary(TpdfStatedTable *of, const char *summary) { tpdf_value_set(of, 5, (summary ? tpdf_value_new_text(summary, strlen(summary)) : NULL)); }
+static inline void tpdf_stated_table_set_warnings(TpdfStatedTable *of, TpdfValue *warnings) { tpdf_value_set(of, 6, warnings); }
+
+/* ---- StructElement.
+ * One structure element (14.7.2). */
+
+/* The element's own indirect reference, when it had one. `None` for an element written inline in its parent's `/K`. */
+static inline const TpdfObjRef *tpdf_struct_element_reference(const TpdfStructElement *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/S` exactly as the file wrote it. */
+static inline const char *tpdf_struct_element_raw_type(const TpdfStructElement *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* `/S` after `/RoleMap` (14.7.3), or `raw_type` itself when the role map does not mention it. */
+static inline const char *tpdf_struct_element_standard_type(const TpdfStructElement *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* `/NS` (ISO 32000-2 Table 355): the URI of the namespace the element names, or `None` when it names none — which 2.0 reads as the default standard structure namespace (`PDF_1_7_NAMESPACE`) once its type is role-mapped. */
+static inline const char *tpdf_struct_element_namespace(const TpdfStructElement *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 3), len); }
+
+/* The namespace `StructElement::standard_type` is in: where the last `/RoleMapNS` entry followed led, the element's own when none applied, and `PDF_1_7_NAMESPACE` for an element naming no namespace (14.8.6.1). */
+static inline const char *tpdf_struct_element_standard_namespace(const TpdfStructElement *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 4), len); }
+
+/* `/T`, the human-readable title. */
+static inline const char *tpdf_struct_element_title(const TpdfStructElement *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 5), len); }
+
+/* `/AF` (ISO 32000-2 14.13): files associated with the element, in the array's order. Empty when it names none. */
+static inline const TpdfValue *tpdf_struct_element_associated_files(const TpdfStructElement *of) { return tpdf_value_at(of, 6); }
+
+/* `/Lang`, the natural language of this element's content (14.9.2). */
+static inline const char *tpdf_struct_element_lang(const TpdfStructElement *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 7), len); }
+
+/* `/Alt`, a description for content that is not text (14.9.3). */
+static inline const char *tpdf_struct_element_alt(const TpdfStructElement *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 8), len); }
+
+/* `/ActualText`, what the content *is* rather than what it draws (14.9.4). */
+static inline const char *tpdf_struct_element_actual_text(const TpdfStructElement *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 9), len); }
+
+/* `/E`, what an abbreviation stands for (14.9.5). */
+static inline const char *tpdf_struct_element_expansion(const TpdfStructElement *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 10), len); }
+
+/* `/ID`, the element's identifier (14.7.2 Table 323): a byte string, which is what a table cell's `/Headers` names and what `StructureTree::element_by_id` looks up. */
+static inline const uint8_t *tpdf_struct_element_id(const TpdfStructElement *of, size_t *len) { return tpdf_value_bytes(tpdf_value_at(of, 11), len); }
+
+/* The attributes of the `/Table` owner in `/A` (14.8.5.7, Table 349): `/Headers`, `/Scope`, `/Summary`, `/RowSpan`, `/ColSpan` — the type the writer takes, so a write followed by a read is an equality. `None` when `/A` holds no attribute object owned by `/Table`. */
+static inline const TpdfTableAttributes *tpdf_struct_element_table(const TpdfStructElement *of) { const TpdfValue *found = tpdf_value_at(of, 12); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* What a list or an item of one says of its numbering in `/A`: the `/ListNumbering` of the `/List` owner (14.8.5.5, Table 347, and the names ISO 32000-2 adds in Table 382), and HTML's `start` and `value` of an `/HTML-3.20`, `/HTML-4.01` or `/HTML-5.00` owner — the type the writer takes, as for `StructElement::table`. `None` when `/A` states none of them, and not read from the `/ClassMap` either. */
+static inline const TpdfListAttributes *tpdf_struct_element_list(const TpdfStructElement *of) { const TpdfValue *found = tpdf_value_at(of, 13); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The attributes in `/A` whose owner is a namespace (`/O /NSO`, ISO 32000-2 14.7.6), one entry for each attribute object, in the file's order: MathML's `stretchy` on an `mo`, its `display` on a `math`. */
+static inline const TpdfValue *tpdf_struct_element_namespace_attributes(const TpdfStructElement *of) { return tpdf_value_at(of, 14); }
+
+/* `/Pg`, resolved to a zero-based page index. */
+static inline int tpdf_struct_element_page(const TpdfStructElement *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 15); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* `/K`, in the order the file wrote it — which 14.8 makes reading order. */
+static inline const TpdfValue *tpdf_struct_element_kids(const TpdfStructElement *of) { return tpdf_value_at(of, 16); }
+
+/* ---- StructKid.
+ * One kid of a structure element — the three shapes 14.7.4 gives, never
+ * collapsed. */
+
+typedef enum TpdfStructKidKind {
+  /* A nested structure element (14.7.2). */
+  TPDF_STRUCT_KID_ELEMENT = 0,
+  /* Content in a page's stream, by its marked-content identifier (14.7.4.2) — an integer kid resolved against the element's `/Pg`, or an `/MCR` dictionary with a `/Pg` of its own. */
+  TPDF_STRUCT_KID_CONTENT = 1,
+  /* A whole object as a content item: an annotation, an XObject (14.7.4.3's `/OBJR`). */
+  TPDF_STRUCT_KID_OBJECT = 2,
+} TpdfStructKidKind;
+
+static inline TpdfStructKidKind tpdf_struct_kid_kind(const TpdfStructKid *of) { return (TpdfStructKidKind)tpdf_value_arm(of); }
+
+/* A nested structure element (14.7.2). */
+static inline const TpdfStructElement *tpdf_struct_kid_element_value(const TpdfStructKid *of) { return (tpdf_value_arm(of) == TPDF_STRUCT_KID_ELEMENT ? tpdf_value_at(of, 0) : NULL); }
+
+/* The page it is drawn on, when one could be resolved. `None` when neither the reference nor any ancestor named a `/Pg`, which leaves the identifier where the file left it rather than guessing. */
+static inline int tpdf_struct_kid_content_page(const TpdfStructKid *of, uint32_t *out) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_STRUCT_KID_CONTENT ? tpdf_value_at(of, 0) : NULL); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* The `/MCID`. */
+static inline uint32_t tpdf_struct_kid_content_mcid(const TpdfStructKid *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_STRUCT_KID_CONTENT ? tpdf_value_at(of, 1) : NULL)); }
+
+/* `/Stm`: the content stream the sequence resides in, when it is not the page's own (14.7.4.2 Table 324). */
+static inline const TpdfObjRef *tpdf_struct_kid_content_stream(const TpdfStructKid *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_STRUCT_KID_CONTENT ? tpdf_value_at(of, 2) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* `/StmOwn`: the object that owns the stream `/Stm` names — an annotation whose appearance it is, typically (14.7.4.2 Table 324). */
+static inline const TpdfObjRef *tpdf_struct_kid_content_stream_owner(const TpdfStructKid *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_STRUCT_KID_CONTENT ? tpdf_value_at(of, 3) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* A whole object as a content item: an annotation, an XObject (14.7.4.3's `/OBJR`). */
+static inline const TpdfObjRef *tpdf_struct_kid_object_value(const TpdfStructKid *of) { return (tpdf_value_arm(of) == TPDF_STRUCT_KID_OBJECT ? tpdf_value_at(of, 0) : NULL); }
+
+/* ---- StructureWarning.
+ * Something the structure walk had to tolerate (ruling 10). */
+
+typedef enum TpdfStructureWarningKind {
+  /* 14.7.2: an element's `/K` reached an element already on the path from the root. The branch was cut there. */
+  TPDF_STRUCTURE_WARNING_KID_CYCLE = 0,
+  /* 14.7.2: `MAX_STRUCTURE_DEPTH` was reached; this element's kids were not read. */
+  TPDF_STRUCTURE_WARNING_DEPTH_CAPPED = 1,
+  /* `MAX_STRUCTURE_ELEMENTS` was reached; the rest of the tree was not read. */
+  TPDF_STRUCTURE_WARNING_ELEMENT_CAPPED = 2,
+  /* 2^21 entries of elements' `/K` were read; the rest of the tree was not. */
+  TPDF_STRUCTURE_WARNING_ENTRIES_CAPPED = 3,
+  /* `MAX_STRUCTURE_VALUES` entries of elements' `/A`, `/Headers` and `/AF` arrays were read, and every entry after them was dropped. Reported once. */
+  TPDF_STRUCTURE_WARNING_VALUES_CAPPED = 4,
+  /* `MAX_STRUCTURE_BYTES` were copied out of the document, and a string or name after them was read as absent. Reported once. */
+  TPDF_STRUCTURE_WARNING_BYTES_CAPPED = 5,
+  /* `MAX_KIDS` entries of one `/K` array were read and the rest dropped. */
+  TPDF_STRUCTURE_WARNING_KIDS_CAPPED = 6,
+  /* 14.7.2: an element dictionary carries no `/S`, so it names no structure type. It is kept, with an empty type, because its kids are still content. */
+  TPDF_STRUCTURE_WARNING_UNTYPED_ELEMENT = 7,
+  /* 14.7.2: a `/K` entry was none of the shapes 14.7.4 defines — not an integer, not a structure element, not an `/MCR` or `/OBJR`. It was dropped. */
+  TPDF_STRUCTURE_WARNING_UNREADABLE_KID = 8,
+  /* 14.7.3: `/RoleMap` maps this type into a cycle. Resolution stopped at the name that closed it, and the element keeps that name as its standard type. */
+  TPDF_STRUCTURE_WARNING_ROLE_MAP_LOOP = 9,
+  /* 14.7.4.4: the `/ParentTree` and the `/K` walk disagree about how many marked-content sequences a page has. */
+  TPDF_STRUCTURE_WARNING_PARENT_TREE_DISAGREEMENT = 10,
+  /* 14.7.4.2: an `/MCR`'s `/Stm` does not name a content stream, so the reference says nothing about which stream its `/MCID` was numbered in. */
+  TPDF_STRUCTURE_WARNING_CONTENT_STREAM_NOT_A_STREAM = 11,
+  /* 14.7.4.2: an `/MCR` carries `/StmOwn` without the `/Stm` it qualifies, which Table 324 says it shall be used only with. */
+  TPDF_STRUCTURE_WARNING_STREAM_OWNER_WITHOUT_STREAM = 12,
+  /* 14.7.4.2: an `/MCR` named no `/Stm`, so it names the page's own content stream — and the page's own stream carries no such `/MCID`. Exactly one other stream drawn on the page does, and the reference was resolved against that one. */
+  TPDF_STRUCTURE_WARNING_CONTENT_STREAM_ASSUMED = 13,
+  /* 14.8.5: an attribute of a standard owner carried a value its table does not define — a `/Scope` that is not `/Row`, `/Column` or `/Both`, a span below one, a `/Headers` entry that is not a string — or one a namespace owns was an array, a dictionary or null, which no attribute of a markup language is; it was read as absent. */
+  TPDF_STRUCTURE_WARNING_ATTRIBUTE_IGNORED = 14,
+  /* ISO 32000-2 Table 355: an element's `/NS` did not name a namespace — it was not an indirect reference, or what it referred to was not a dictionary with Table 356's required `/NS` URI. */
+  TPDF_STRUCTURE_WARNING_NAMESPACE_IGNORED = 15,
+} TpdfStructureWarningKind;
+
+static inline TpdfStructureWarningKind tpdf_structure_warning_kind(const TpdfStructureWarning *of) { return (TpdfStructureWarningKind)tpdf_value_arm(of); }
+
+/* The element the cycle closed on. */
+static inline const TpdfObjRef *tpdf_structure_warning_kid_cycle_element(const TpdfStructureWarning *of) { return (tpdf_value_arm(of) == TPDF_STRUCTURE_WARNING_KID_CYCLE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfStructureWarning *tpdf_structure_warning_new_kid_cycle(TpdfObjRef *element) {
+  TpdfStructureWarning *of = tpdf_value_new_record(269, 0);
+  tpdf_value_push(of, element);
+  return of;
+}
+
+/* The element whose kids were refused. */
+static inline const TpdfObjRef *tpdf_structure_warning_depth_capped_element(const TpdfStructureWarning *of) { return (tpdf_value_arm(of) == TPDF_STRUCTURE_WARNING_DEPTH_CAPPED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfStructureWarning *tpdf_structure_warning_new_depth_capped(TpdfObjRef *element) {
+  TpdfStructureWarning *of = tpdf_value_new_record(269, 1);
+  tpdf_value_push(of, element);
+  return of;
+}
+
+static inline TpdfStructureWarning *tpdf_structure_warning_new_element_capped(void) {
+  TpdfStructureWarning *of = tpdf_value_new_record(269, 2);
+  return of;
+}
+
+static inline TpdfStructureWarning *tpdf_structure_warning_new_entries_capped(void) {
+  TpdfStructureWarning *of = tpdf_value_new_record(269, 3);
+  return of;
+}
+
+static inline TpdfStructureWarning *tpdf_structure_warning_new_values_capped(void) {
+  TpdfStructureWarning *of = tpdf_value_new_record(269, 4);
+  return of;
+}
+
+/* The element being read when the budget ran out, when it could be named: `None` for an element written inline, or for the root's `/Namespaces`. */
+static inline const TpdfObjRef *tpdf_structure_warning_bytes_capped_element(const TpdfStructureWarning *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_STRUCTURE_WARNING_BYTES_CAPPED ? tpdf_value_at(of, 0) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfStructureWarning *tpdf_structure_warning_new_bytes_capped(TpdfObjRef *element) {
+  TpdfStructureWarning *of = tpdf_value_new_record(269, 5);
+  tpdf_value_push(of, element);
+  return of;
+}
+
+/* The element whose kid list was truncated. */
+static inline const TpdfObjRef *tpdf_structure_warning_kids_capped_element(const TpdfStructureWarning *of) { return (tpdf_value_arm(of) == TPDF_STRUCTURE_WARNING_KIDS_CAPPED ? tpdf_value_at(of, 0) : NULL); }
+
+/* How many entries the array actually held. */
+static inline uint64_t tpdf_structure_warning_kids_capped_kids(const TpdfStructureWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_STRUCTURE_WARNING_KIDS_CAPPED ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfStructureWarning *tpdf_structure_warning_new_kids_capped(TpdfObjRef *element, uint64_t kids) {
+  TpdfStructureWarning *of = tpdf_value_new_record(269, 6);
+  tpdf_value_push(of, element);
+  tpdf_value_push(of, tpdf_value_new_uint(kids));
+  return of;
+}
+
+/* The element. */
+static inline const TpdfObjRef *tpdf_structure_warning_untyped_element_element(const TpdfStructureWarning *of) { return (tpdf_value_arm(of) == TPDF_STRUCTURE_WARNING_UNTYPED_ELEMENT ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfStructureWarning *tpdf_structure_warning_new_untyped_element(TpdfObjRef *element) {
+  TpdfStructureWarning *of = tpdf_value_new_record(269, 7);
+  tpdf_value_push(of, element);
+  return of;
+}
+
+/* The element whose `/K` held it, when its parent could be named. */
+static inline const TpdfObjRef *tpdf_structure_warning_unreadable_kid_element(const TpdfStructureWarning *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_STRUCTURE_WARNING_UNREADABLE_KID ? tpdf_value_at(of, 0) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfStructureWarning *tpdf_structure_warning_new_unreadable_kid(TpdfObjRef *element) {
+  TpdfStructureWarning *of = tpdf_value_new_record(269, 8);
+  tpdf_value_push(of, element);
+  return of;
+}
+
+/* The raw type the loop was entered by. */
+static inline const char *tpdf_structure_warning_role_map_loop_role(const TpdfStructureWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_STRUCTURE_WARNING_ROLE_MAP_LOOP ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfStructureWarning *tpdf_structure_warning_new_role_map_loop(const char *role) {
+  TpdfStructureWarning *of = tpdf_value_new_record(269, 9);
+  tpdf_value_push(of, tpdf_value_new_text(role, strlen(role)));
+  return of;
+}
+
+/* Zero-based page index. */
+static inline uint32_t tpdf_structure_warning_parent_tree_disagreement_page(const TpdfStructureWarning *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_STRUCTURE_WARNING_PARENT_TREE_DISAGREEMENT ? tpdf_value_at(of, 0) : NULL)); }
+
+/* How many distinct `/MCID`s the `/K` walk placed on this page. */
+static inline uint64_t tpdf_structure_warning_parent_tree_disagreement_walk(const TpdfStructureWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_STRUCTURE_WARNING_PARENT_TREE_DISAGREEMENT ? tpdf_value_at(of, 1) : NULL)); }
+
+/* How many the page's `/ParentTree` entry accounts for. */
+static inline uint64_t tpdf_structure_warning_parent_tree_disagreement_parent_tree(const TpdfStructureWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_STRUCTURE_WARNING_PARENT_TREE_DISAGREEMENT ? tpdf_value_at(of, 2) : NULL)); }
+
+static inline TpdfStructureWarning *tpdf_structure_warning_new_parent_tree_disagreement(uint32_t page, uint64_t walk, uint64_t parent_tree) {
+  TpdfStructureWarning *of = tpdf_value_new_record(269, 10);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  tpdf_value_push(of, tpdf_value_new_uint(walk));
+  tpdf_value_push(of, tpdf_value_new_uint(parent_tree));
+  return of;
+}
+
+/* The element whose `/K` held the `/MCR`, when it could be named. */
+static inline const TpdfObjRef *tpdf_structure_warning_content_stream_not_a_stream_element(const TpdfStructureWarning *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_STRUCTURE_WARNING_CONTENT_STREAM_NOT_A_STREAM ? tpdf_value_at(of, 0) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* What `/Stm` named, when it named an object at all. `None` when the value was not even a reference — a stream is always indirect (7.3.8), so a direct one names nothing. */
+static inline const TpdfObjRef *tpdf_structure_warning_content_stream_not_a_stream_stream(const TpdfStructureWarning *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_STRUCTURE_WARNING_CONTENT_STREAM_NOT_A_STREAM ? tpdf_value_at(of, 1) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfStructureWarning *tpdf_structure_warning_new_content_stream_not_a_stream(TpdfObjRef *element, TpdfObjRef *stream) {
+  TpdfStructureWarning *of = tpdf_value_new_record(269, 11);
+  tpdf_value_push(of, element);
+  tpdf_value_push(of, stream);
+  return of;
+}
+
+/* The element whose `/K` held the `/MCR`, when it could be named. */
+static inline const TpdfObjRef *tpdf_structure_warning_stream_owner_without_stream_element(const TpdfStructureWarning *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_STRUCTURE_WARNING_STREAM_OWNER_WITHOUT_STREAM ? tpdf_value_at(of, 0) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* What `/StmOwn` named. */
+static inline const TpdfObjRef *tpdf_structure_warning_stream_owner_without_stream_owner(const TpdfStructureWarning *of) { return (tpdf_value_arm(of) == TPDF_STRUCTURE_WARNING_STREAM_OWNER_WITHOUT_STREAM ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfStructureWarning *tpdf_structure_warning_new_stream_owner_without_stream(TpdfObjRef *element, TpdfObjRef *owner) {
+  TpdfStructureWarning *of = tpdf_value_new_record(269, 12);
+  tpdf_value_push(of, element);
+  tpdf_value_push(of, owner);
+  return of;
+}
+
+/* Zero-based page index. */
+static inline uint32_t tpdf_structure_warning_content_stream_assumed_page(const TpdfStructureWarning *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_STRUCTURE_WARNING_CONTENT_STREAM_ASSUMED ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The `/MCID` the reference named. */
+static inline uint32_t tpdf_structure_warning_content_stream_assumed_mcid(const TpdfStructureWarning *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_STRUCTURE_WARNING_CONTENT_STREAM_ASSUMED ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfStructureWarning *tpdf_structure_warning_new_content_stream_assumed(uint32_t page, uint32_t mcid) {
+  TpdfStructureWarning *of = tpdf_value_new_record(269, 13);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  tpdf_value_push(of, tpdf_value_new_uint(mcid));
+  return of;
+}
+
+/* The element whose `/A` held it, when it could be named. */
+static inline const TpdfObjRef *tpdf_structure_warning_attribute_ignored_element(const TpdfStructureWarning *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_STRUCTURE_WARNING_ATTRIBUTE_IGNORED ? tpdf_value_at(of, 0) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The attribute's owner, as `/O` names it. */
+static inline const char *tpdf_structure_warning_attribute_ignored_owner(const TpdfStructureWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_STRUCTURE_WARNING_ATTRIBUTE_IGNORED ? tpdf_value_at(of, 1) : NULL), len); }
+
+/* The attribute's key. */
+static inline const char *tpdf_structure_warning_attribute_ignored_key(const TpdfStructureWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_STRUCTURE_WARNING_ATTRIBUTE_IGNORED ? tpdf_value_at(of, 2) : NULL), len); }
+
+static inline TpdfStructureWarning *tpdf_structure_warning_new_attribute_ignored(TpdfObjRef *element, const char *owner, const char *key) {
+  TpdfStructureWarning *of = tpdf_value_new_record(269, 14);
+  tpdf_value_push(of, element);
+  tpdf_value_push(of, tpdf_value_new_text(owner, strlen(owner)));
+  tpdf_value_push(of, tpdf_value_new_text(key, strlen(key)));
+  return of;
+}
+
+/* The element whose `/NS` it was, when it could be named. */
+static inline const TpdfObjRef *tpdf_structure_warning_namespace_ignored_element(const TpdfStructureWarning *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_STRUCTURE_WARNING_NAMESPACE_IGNORED ? tpdf_value_at(of, 0) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+static inline TpdfStructureWarning *tpdf_structure_warning_new_namespace_ignored(TpdfObjRef *element) {
+  TpdfStructureWarning *of = tpdf_value_new_record(269, 15);
+  tpdf_value_push(of, element);
+  return of;
+}
+
+/* ---- StructuredNode.
+ * One run of content under one structure element. */
+
+/* `/S` as the file wrote it. */
+static inline const char *tpdf_structured_node_raw_type(const TpdfStructuredNode *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* `/S` after the `/RoleMap` (14.7.3). */
+static inline const char *tpdf_structured_node_standard_type(const TpdfStructuredNode *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* How deep in the tree the element sits; the root's own kids are 0. */
+static inline uint32_t tpdf_structured_node_depth(const TpdfStructuredNode *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* The run's text. */
+static inline const char *tpdf_structured_node_text(const TpdfStructuredNode *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 3), len); }
+
+/* Whether `StructuredNode::text` is glyphs or an `/ActualText`. */
+static inline int tpdf_structured_node_source(const TpdfStructuredNode *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 4)); }
+
+/* `/Alt` (14.9.3), from the element or from its property list. */
+static inline const char *tpdf_structured_node_alt(const TpdfStructuredNode *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 5), len); }
+
+/* `/Lang` (14.9.2). */
+static inline const char *tpdf_structured_node_lang(const TpdfStructuredNode *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 6), len); }
+
+/* `/E` (14.9.5). */
+static inline const char *tpdf_structured_node_expansion(const TpdfStructuredNode *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 7), len); }
+
+/* The characters this run covers, for selection and highlighting. */
+static inline const TpdfValue *tpdf_structured_node_chars(const TpdfStructuredNode *of) { return tpdf_value_at(of, 8); }
+
+static inline TpdfStructuredNode *tpdf_structured_node_new(const char *raw_type, const char *standard_type, uint32_t depth, const char *text, int source, const char *alt, const char *lang, const char *expansion, TpdfValue *chars) {
+  TpdfStructuredNode *of = tpdf_value_new_record(270, 0);
+  tpdf_value_push(of, tpdf_value_new_text(raw_type, strlen(raw_type)));
+  tpdf_value_push(of, tpdf_value_new_text(standard_type, strlen(standard_type)));
+  tpdf_value_push(of, tpdf_value_new_uint(depth));
+  tpdf_value_push(of, tpdf_value_new_text(text, strlen(text)));
+  tpdf_value_push(of, tpdf_value_new_arm(300, (uint16_t)source));
+  tpdf_value_push(of, (alt ? tpdf_value_new_text(alt, strlen(alt)) : NULL));
+  tpdf_value_push(of, (lang ? tpdf_value_new_text(lang, strlen(lang)) : NULL));
+  tpdf_value_push(of, (expansion ? tpdf_value_new_text(expansion, strlen(expansion)) : NULL));
+  tpdf_value_push(of, chars);
+  return of;
+}
+static inline void tpdf_structured_node_set_raw_type(TpdfStructuredNode *of, const char *raw_type) { tpdf_value_set(of, 0, tpdf_value_new_text(raw_type, strlen(raw_type))); }
+static inline void tpdf_structured_node_set_standard_type(TpdfStructuredNode *of, const char *standard_type) { tpdf_value_set(of, 1, tpdf_value_new_text(standard_type, strlen(standard_type))); }
+static inline void tpdf_structured_node_set_depth(TpdfStructuredNode *of, uint32_t depth) { tpdf_value_set(of, 2, tpdf_value_new_uint(depth)); }
+static inline void tpdf_structured_node_set_text(TpdfStructuredNode *of, const char *text) { tpdf_value_set(of, 3, tpdf_value_new_text(text, strlen(text))); }
+static inline void tpdf_structured_node_set_source(TpdfStructuredNode *of, int source) { tpdf_value_set(of, 4, tpdf_value_new_arm(300, (uint16_t)source)); }
+static inline void tpdf_structured_node_set_alt(TpdfStructuredNode *of, const char *alt) { tpdf_value_set(of, 5, (alt ? tpdf_value_new_text(alt, strlen(alt)) : NULL)); }
+static inline void tpdf_structured_node_set_lang(TpdfStructuredNode *of, const char *lang) { tpdf_value_set(of, 6, (lang ? tpdf_value_new_text(lang, strlen(lang)) : NULL)); }
+static inline void tpdf_structured_node_set_expansion(TpdfStructuredNode *of, const char *expansion) { tpdf_value_set(of, 7, (expansion ? tpdf_value_new_text(expansion, strlen(expansion)) : NULL)); }
+static inline void tpdf_structured_node_set_chars(TpdfStructuredNode *of, TpdfValue *chars) { tpdf_value_set(of, 8, chars); }
+
+/* ---- StructuredText.
+ * A page's text in structure order (14.8). */
+
+/* The runs of content, in the order the structure tree gives them. */
+static inline const TpdfValue *tpdf_structured_text_nodes(const TpdfStructuredText *of) { return tpdf_value_at(of, 0); }
+
+/* Characters a structure element claimed and this view emitted: the page's, and those of an annotation's appearance a reference naming the annotation as `/StmOwn` claimed (`crate::Page::structured_text`). */
+static inline uint64_t tpdf_structured_text_matched(const TpdfStructuredText *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* Characters of the page's own content carrying an `/MCID` **no** structure element on this page claimed. */
+static inline uint64_t tpdf_structured_text_orphans(const TpdfStructuredText *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* Characters of the page's own content carrying no `/MCID` at all — drawn outside every marked sequence. */
+static inline uint64_t tpdf_structured_text_unmarked(const TpdfStructuredText *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+/* What the join had to tolerate (ruling 10). */
+static inline const TpdfValue *tpdf_structured_text_warnings(const TpdfStructuredText *of) { return tpdf_value_at(of, 4); }
+
+static inline TpdfStructuredText *tpdf_structured_text_new(TpdfValue *nodes, uint64_t matched, uint64_t orphans, uint64_t unmarked, TpdfValue *warnings) {
+  TpdfStructuredText *of = tpdf_value_new_record(271, 0);
+  tpdf_value_push(of, nodes);
+  tpdf_value_push(of, tpdf_value_new_uint(matched));
+  tpdf_value_push(of, tpdf_value_new_uint(orphans));
+  tpdf_value_push(of, tpdf_value_new_uint(unmarked));
+  tpdf_value_push(of, warnings);
+  return of;
+}
+static inline void tpdf_structured_text_set_nodes(TpdfStructuredText *of, TpdfValue *nodes) { tpdf_value_set(of, 0, nodes); }
+static inline void tpdf_structured_text_set_matched(TpdfStructuredText *of, uint64_t matched) { tpdf_value_set(of, 1, tpdf_value_new_uint(matched)); }
+static inline void tpdf_structured_text_set_orphans(TpdfStructuredText *of, uint64_t orphans) { tpdf_value_set(of, 2, tpdf_value_new_uint(orphans)); }
+static inline void tpdf_structured_text_set_unmarked(TpdfStructuredText *of, uint64_t unmarked) { tpdf_value_set(of, 3, tpdf_value_new_uint(unmarked)); }
+static inline void tpdf_structured_text_set_warnings(TpdfStructuredText *of, TpdfValue *warnings) { tpdf_value_set(of, 4, warnings); }
+
+/* ---- TableAttributes.
+ * The standard attributes of a table or a table cell (ISO 32000-1 14.8.5.7,
+ * Table 349), written as an attribute object whose owner `/O` is `/Table`. */
+
+/* `/Headers` (PDF 1.5): the identifiers (`Tag::id`) of the header cells that head this one, in the order given. */
+static inline const TpdfValue *tpdf_table_attributes_headers(const TpdfTableAttributes *of) { return tpdf_value_at(of, 0); }
+
+/* `/Scope` (PDF 1.5): which cells a header cell heads. */
+static inline int tpdf_table_attributes_scope(const TpdfTableAttributes *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 1); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
+
+/* `/Summary` (PDF 1.7): what the table is for, for a reader who cannot see it. A text string. */
+static inline const char *tpdf_table_attributes_summary(const TpdfTableAttributes *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* `/RowSpan`: how many rows the cell spans. Table 349's default is one, and a span of zero is not a span: it is not written. */
+static inline int tpdf_table_attributes_row_span(const TpdfTableAttributes *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 3); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* `/ColSpan`: how many columns. */
+static inline int tpdf_table_attributes_col_span(const TpdfTableAttributes *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 4); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+static inline void tpdf_table_attributes_set_headers(TpdfTableAttributes *of, TpdfValue *headers) { tpdf_value_set(of, 0, headers); }
+static inline void tpdf_table_attributes_set_scope(TpdfTableAttributes *of, int has_scope, int scope) { tpdf_value_set(of, 1, (has_scope ? tpdf_value_new_arm(281, (uint16_t)scope) : NULL)); }
+static inline void tpdf_table_attributes_set_summary(TpdfTableAttributes *of, const char *summary) { tpdf_value_set(of, 2, (summary ? tpdf_value_new_text(summary, strlen(summary)) : NULL)); }
+static inline void tpdf_table_attributes_set_row_span(TpdfTableAttributes *of, int has_row_span, uint32_t row_span) { tpdf_value_set(of, 3, (has_row_span ? tpdf_value_new_uint(row_span) : NULL)); }
+static inline void tpdf_table_attributes_set_col_span(TpdfTableAttributes *of, int has_col_span, uint32_t col_span) { tpdf_value_set(of, 4, (has_col_span ? tpdf_value_new_uint(col_span) : NULL)); }
+
+/* ---- TableEvidence.
+ * What a table was inferred from. */
+
+typedef enum TpdfTableEvidenceKind {
+  /* A lattice of drawn rules. */
+  TPDF_TABLE_EVIDENCE_RULED = 0,
+  /* Text whose fragments start in recurring columns, where no rule was drawn: weaker evidence, and never averaged with `Self::Ruled`. */
+  TPDF_TABLE_EVIDENCE_ALIGNED = 1,
+} TpdfTableEvidenceKind;
+
+/* ---- TableFormat.
+ * The form a table is written out in (`InferredTable::serialize`,
+ * `StatedTable::serialize`), and a document's tables are (`TableWriter`). */
+
+typedef enum TpdfTableFormatKind {
+  /* Comma-separated values, as RFC 4180 has them: a record a row, ended by a carriage return and a line feed, and a field in quotes, its own quotes doubled, where it holds a quote, a comma or a line's end, or a space at either end. */
+  TPDF_TABLE_FORMAT_CSV = 0,
+  /* A pipe table, GitHub Flavored Markdown's: the first row the header row such a table must have, whatever the evidence says of it, a line of a cell ended by `<br>`, and every character Markdown would read as its own escaped. */
+  TPDF_TABLE_FORMAT_MARKDOWN = 1,
+  /* JSON (RFC 8259): an object of what the table is — stated, or inferred from which evidence — its size, direction and box, every cell with its place, its spans, its text and its box, and its warnings. The one format that says all a table holds; a table inside a cell is an object in it. */
+  TPDF_TABLE_FORMAT_JSON = 2,
+  /* An HTML `<table>`: a row a `<tr>`, a cell's spans `rowspan` and `colspan`, a line of it ended by `<br>`, and a table inside it a `<table>` where that stands. A cell is a `<th>` where the structure tree states one, and nowhere else: what sets a first row apart is `data-header-evidence`. */
+  TPDF_TABLE_FORMAT_HTML = 3,
+} TpdfTableFormatKind;
+
+/* ---- TableGrid.
+ * A table's grid, labelled by where it came from. */
+
+typedef enum TpdfTableGridKind {
+  /* What the structure tree states. */
+  TPDF_TABLE_GRID_STATED = 0,
+  /* What this engine inferred from the pages' geometry. */
+  TPDF_TABLE_GRID_INFERRED = 1,
+} TpdfTableGridKind;
+
+static inline TpdfTableGridKind tpdf_table_grid_kind(const TpdfTableGrid *of) { return (TpdfTableGridKind)tpdf_value_arm(of); }
+
+/* What the structure tree states. */
+static inline const TpdfStatedTable *tpdf_table_grid_stated_value(const TpdfTableGrid *of) { return (tpdf_value_arm(of) == TPDF_TABLE_GRID_STATED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfTableGrid *tpdf_table_grid_new_stated(TpdfStatedTable *value) {
+  TpdfTableGrid *of = tpdf_value_new_record(275, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* What this engine inferred from the pages' geometry. */
+static inline const TpdfInferredTable *tpdf_table_grid_inferred_value(const TpdfTableGrid *of) { return (tpdf_value_arm(of) == TPDF_TABLE_GRID_INFERRED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfTableGrid *tpdf_table_grid_new_inferred(TpdfInferredTable *value) {
+  TpdfTableGrid *of = tpdf_value_new_record(275, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- TableOptions.
+ * How `crate::Page::inferred_tables` reads the page. */
+
+/* Infer even on a page whose structure tree states a table. */
+static inline int tpdf_table_options_hide_structure(const TpdfTableOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 0)); }
+
+static inline TpdfTableOptions *tpdf_table_options_new(int hide_structure) {
+  TpdfTableOptions *of = tpdf_value_new_record(276, 0);
+  tpdf_value_push(of, tpdf_value_new_bool(hide_structure));
+  return of;
+}
+static inline void tpdf_table_options_set_hide_structure(TpdfTableOptions *of, int hide_structure) { tpdf_value_set(of, 0, tpdf_value_new_bool(hide_structure)); }
+
+/* ---- TablePage.
+ * One page of `Document::tables`: the tables that begin on it. */
+
+/* The page, from 0. */
+static inline uint32_t tpdf_table_page_index(const TpdfTablePage *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* The tables that begin on it, in the order `crate::Page::tables` lists them: a part of a table that began on a page before is that page's. */
+static inline const TpdfValue *tpdf_table_page_tables(const TpdfTablePage *of) { return tpdf_value_at(of, 1); }
+
+/* What reading the page had to tolerate, as `super::InferredTables::warnings` says it. */
+static inline const TpdfValue *tpdf_table_page_warnings(const TpdfTablePage *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfTablePage *tpdf_table_page_new(uint32_t index, TpdfValue *tables, TpdfValue *warnings) {
+  TpdfTablePage *of = tpdf_value_new_record(277, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  tpdf_value_push(of, tables);
+  tpdf_value_push(of, warnings);
+  return of;
+}
+static inline void tpdf_table_page_set_index(TpdfTablePage *of, uint32_t index) { tpdf_value_set(of, 0, tpdf_value_new_uint(index)); }
+static inline void tpdf_table_page_set_tables(TpdfTablePage *of, TpdfValue *tables) { tpdf_value_set(of, 1, tables); }
+static inline void tpdf_table_page_set_warnings(TpdfTablePage *of, TpdfValue *warnings) { tpdf_value_set(of, 2, warnings); }
+
+/* ---- TablePart.
+ * What one page holds of a `DocumentTable`. */
+
+/* The page, from 0. */
+static inline uint32_t tpdf_table_part_page(const TpdfTablePart *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* Which rows of the joined grid it holds: for a stated table, from the first row with a cell that has text there to the last. */
+static inline const TpdfValue *tpdf_table_part_rows(const TpdfTablePart *of) { return tpdf_value_at(of, 1); }
+
+/* Its rectangle on the page; `None` for a stated table that draws nothing there. */
+static inline const TpdfQuad *tpdf_table_part_bounds(const TpdfTablePart *of) { const TpdfValue *found = tpdf_value_at(of, 2); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The cells of the header rows it repeats, left out of the grid: their rows and columns are the part's own, from 0. */
+static inline const TpdfValue *tpdf_table_part_repeated(const TpdfTablePart *of) { return tpdf_value_at(of, 3); }
+
+static inline TpdfTablePart *tpdf_table_part_new(uint32_t page, TpdfValue *rows, TpdfQuad *bounds, TpdfValue *repeated) {
+  TpdfTablePart *of = tpdf_value_new_record(278, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  tpdf_value_push(of, rows);
+  tpdf_value_push(of, bounds);
+  tpdf_value_push(of, repeated);
+  return of;
+}
+static inline void tpdf_table_part_set_page(TpdfTablePart *of, uint32_t page) { tpdf_value_set(of, 0, tpdf_value_new_uint(page)); }
+static inline void tpdf_table_part_set_rows(TpdfTablePart *of, TpdfValue *rows) { tpdf_value_set(of, 1, rows); }
+static inline void tpdf_table_part_set_bounds(TpdfTablePart *of, TpdfQuad *bounds) { tpdf_value_set(of, 2, bounds); }
+static inline void tpdf_table_part_set_repeated(TpdfTablePart *of, TpdfValue *repeated) { tpdf_value_set(of, 3, repeated); }
+
+/* ---- TableRule.
+ * A straight, axis-aligned stretch of ink a table could be ruled with. */
+
+/* Whether it runs along `x`. */
+static inline int tpdf_table_rule_horizontal(const TpdfTableRule *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 0)); }
+
+/* Where it stands across its length: `y` for a horizontal rule, `x` for a vertical one, in default user space. */
+static inline double tpdf_table_rule_at(const TpdfTableRule *of) { return (double)tpdf_value_real(tpdf_value_at(of, 1)); }
+
+/* Where it starts along its length; never more than `to`. */
+static inline double tpdf_table_rule_from(const TpdfTableRule *of) { return (double)tpdf_value_real(tpdf_value_at(of, 2)); }
+
+/* Where it ends along its length. */
+static inline double tpdf_table_rule_to(const TpdfTableRule *of) { return (double)tpdf_value_real(tpdf_value_at(of, 3)); }
+
+/* Its weight, in the same units: a stroke's width, or a filled rectangle's thinner dimension. */
+static inline double tpdf_table_rule_width(const TpdfTableRule *of) { return (double)tpdf_value_real(tpdf_value_at(of, 4)); }
+
+static inline TpdfTableRule *tpdf_table_rule_new(int horizontal, double at, double from, double to, double width) {
+  TpdfTableRule *of = tpdf_value_new_record(279, 0);
+  tpdf_value_push(of, tpdf_value_new_bool(horizontal));
+  tpdf_value_push(of, tpdf_value_new_real(at));
+  tpdf_value_push(of, tpdf_value_new_real(from));
+  tpdf_value_push(of, tpdf_value_new_real(to));
+  tpdf_value_push(of, tpdf_value_new_real(width));
+  return of;
+}
+static inline void tpdf_table_rule_set_horizontal(TpdfTableRule *of, int horizontal) { tpdf_value_set(of, 0, tpdf_value_new_bool(horizontal)); }
+static inline void tpdf_table_rule_set_at(TpdfTableRule *of, double at) { tpdf_value_set(of, 1, tpdf_value_new_real(at)); }
+static inline void tpdf_table_rule_set_from(TpdfTableRule *of, double from) { tpdf_value_set(of, 2, tpdf_value_new_real(from)); }
+static inline void tpdf_table_rule_set_to(TpdfTableRule *of, double to) { tpdf_value_set(of, 3, tpdf_value_new_real(to)); }
+static inline void tpdf_table_rule_set_width(TpdfTableRule *of, double width) { tpdf_value_set(of, 4, tpdf_value_new_real(width)); }
+
+/* ---- TableRules.
+ * A page's rules and what reading them had to tolerate. */
+
+/* The rules, in the order the page drew them. */
+static inline const TpdfValue *tpdf_table_rules_rules(const TpdfTableRules *of) { return tpdf_value_at(of, 0); }
+
+/* `TableWarning::TooManyRules`, `TableWarning::TooManyFills` and `TableWarning::ClipNotRectangular`. */
+static inline const TpdfValue *tpdf_table_rules_warnings(const TpdfTableRules *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfTableRules *tpdf_table_rules_new(TpdfValue *rules, TpdfValue *warnings) {
+  TpdfTableRules *of = tpdf_value_new_record(280, 0);
+  tpdf_value_push(of, rules);
+  tpdf_value_push(of, warnings);
+  return of;
+}
+static inline void tpdf_table_rules_set_rules(TpdfTableRules *of, TpdfValue *rules) { tpdf_value_set(of, 0, rules); }
+static inline void tpdf_table_rules_set_warnings(TpdfTableRules *of, TpdfValue *warnings) { tpdf_value_set(of, 1, warnings); }
+
+/* ---- TableScope.
+ * Table 349's `/Scope`: whether a header cell heads its row, its column, or
+ * both. */
+
+typedef enum TpdfTableScopeKind {
+  /* `/Row`. */
+  TPDF_TABLE_SCOPE_ROW = 0,
+  /* `/Column`. */
+  TPDF_TABLE_SCOPE_COLUMN = 1,
+  /* `/Both`. */
+  TPDF_TABLE_SCOPE_BOTH = 2,
+} TpdfTableScopeKind;
+
+/* ---- TableSource.
+ * Which tables a caller asks `crate::Page::tables` for. */
+
+typedef enum TpdfTableSourceKind {
+  /* The tables the structure tree states: `crate::Page::stated_tables`. */
+  TPDF_TABLE_SOURCE_STATED = 0,
+  /* Tables inferred from what the page draws, labelled as such: `crate::Page::inferred_tables`. */
+  TPDF_TABLE_SOURCE_INFERRED = 1,
+} TpdfTableSourceKind;
+
+/* ---- TableWarning.
+ * What a table reader had to tolerate, or would not do (ruling 10). */
+
+typedef enum TpdfTableWarningKind {
+  /* A cell's `/RowSpan` or `/ColSpan` puts it over a slot another cell already holds, past the last row, or past the most columns a table of this many cells can have. The cell is reported where its row's free column put it, at the span it states. */
+  TPDF_TABLE_WARNING_SPAN_INCONSISTENT = 0,
+  /* A row whose cells, with the row spans reaching into it, fill a different number of columns from the table's. */
+  TPDF_TABLE_WARNING_RAGGED_ROWS = 1,
+  /* A stated table's grid is far larger than its cells — more than `MAX_TABLE_SLOTS` slots, and more than 64 to a cell — so a format that has no spans writes each of its rows as the row's own cells alone, with no field for a slot a span covers or no cell holds. */
+  TPDF_TABLE_WARNING_SPARSE_GRID = 2,
+  /* The page draws more than `MAX_TABLE_RULES` rules, so none were read. */
+  TPDF_TABLE_WARNING_TOO_MANY_RULES = 3,
+  /* The page fills more than `MAX_TABLE_RULES` rectangles too large to be rules, so none were read, and no table on it has `HeaderEvidence::FillBeneath` whatever its shading. */
+  TPDF_TABLE_WARNING_TOO_MANY_FILLS = 4,
+  /* Rules drawn under a clip that is not a rectangle, which were not read: whether any of one shows through is not a question a rectangle answers. */
+  TPDF_TABLE_WARNING_CLIP_NOT_RECTANGULAR = 5,
+  /* Glyphs whose boxes straddle an interior rule of the table: each was put in the cell holding its centre. */
+  TPDF_TABLE_WARNING_TEXT_CROSSES_RULE = 6,
+  /* The table ends in the page's foot band, or in the lowest `TABLE_FOOT` of the page with nothing under it but what lies in that band, so it may continue on the next page, where it is a second table; `crate::Document::tables` joins the two. */
+  TPDF_TABLE_WARNING_MAY_CONTINUE = 7,
+  /* A lattice inside this table's frame was not read: it lies in no one cell of it, across a border a rule draws in part, or in a shape of merged cells that is no rectangle; or it crosses another (`TableWarning::LatticesCross`), or has `MAX_TABLE_DEPTH` frames around it. Its characters are in the cells that hold their centres. */
+  TPDF_TABLE_WARNING_NESTED_LATTICE = 8,
+  /* The ruling of a lattice merges grid cells into a shape that is not a rectangle where a rule is missing, so no span can be read from it; the grid cells are reported as they are. For a stated table: see `TableWarning::SpanInconsistent`. */
+  TPDF_TABLE_WARNING_SPAN_NOT_RECTANGULAR = 9,
+  /* The table was inferred from aligned text, not from rules: nothing the page drew bounds its cells. */
+  TPDF_TABLE_WARNING_NO_RULES = 10,
+  /* The page's structure tree states a table, so the stated one is the answer and nothing was inferred — or, with `TableOptions::hide_structure`, the inference is a measurement. */
+  TPDF_TABLE_WARNING_TREE_PRESENT = 11,
+  /* Lattices whose frames overlap with neither inside the other: their lines pass each other without meeting, which no table draws, and which of them owns the overlap is not a question the lines answer. None of them was read. */
+  TPDF_TABLE_WARNING_LATTICES_CROSS = 12,
+} TpdfTableWarningKind;
+
+static inline TpdfTableWarningKind tpdf_table_warning_kind(const TpdfTableWarning *of) { return (TpdfTableWarningKind)tpdf_value_arm(of); }
+
+/* The row the cell starts in. */
+static inline uint64_t tpdf_table_warning_span_inconsistent_row(const TpdfTableWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TABLE_WARNING_SPAN_INCONSISTENT ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The column it starts in. */
+static inline uint64_t tpdf_table_warning_span_inconsistent_column(const TpdfTableWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TABLE_WARNING_SPAN_INCONSISTENT ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfTableWarning *tpdf_table_warning_new_span_inconsistent(uint64_t row, uint64_t column) {
+  TpdfTableWarning *of = tpdf_value_new_record(283, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(row));
+  tpdf_value_push(of, tpdf_value_new_uint(column));
+  return of;
+}
+
+/* The first such row. */
+static inline uint64_t tpdf_table_warning_ragged_rows_row(const TpdfTableWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TABLE_WARNING_RAGGED_ROWS ? tpdf_value_at(of, 0) : NULL)); }
+
+/* How many columns it fills. */
+static inline uint64_t tpdf_table_warning_ragged_rows_width(const TpdfTableWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TABLE_WARNING_RAGGED_ROWS ? tpdf_value_at(of, 1) : NULL)); }
+
+/* How many the table has. */
+static inline uint64_t tpdf_table_warning_ragged_rows_columns(const TpdfTableWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TABLE_WARNING_RAGGED_ROWS ? tpdf_value_at(of, 2) : NULL)); }
+
+static inline TpdfTableWarning *tpdf_table_warning_new_ragged_rows(uint64_t row, uint64_t width, uint64_t columns) {
+  TpdfTableWarning *of = tpdf_value_new_record(283, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(row));
+  tpdf_value_push(of, tpdf_value_new_uint(width));
+  tpdf_value_push(of, tpdf_value_new_uint(columns));
+  return of;
+}
+
+/* How many rows. */
+static inline uint64_t tpdf_table_warning_sparse_grid_rows(const TpdfTableWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TABLE_WARNING_SPARSE_GRID ? tpdf_value_at(of, 0) : NULL)); }
+
+/* How many columns. */
+static inline uint64_t tpdf_table_warning_sparse_grid_columns(const TpdfTableWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TABLE_WARNING_SPARSE_GRID ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfTableWarning *tpdf_table_warning_new_sparse_grid(uint64_t rows, uint64_t columns) {
+  TpdfTableWarning *of = tpdf_value_new_record(283, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(rows));
+  tpdf_value_push(of, tpdf_value_new_uint(columns));
+  return of;
+}
+
+/* How many it draws. */
+static inline uint64_t tpdf_table_warning_too_many_rules_drawn(const TpdfTableWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TABLE_WARNING_TOO_MANY_RULES ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfTableWarning *tpdf_table_warning_new_too_many_rules(uint64_t drawn) {
+  TpdfTableWarning *of = tpdf_value_new_record(283, 3);
+  tpdf_value_push(of, tpdf_value_new_uint(drawn));
+  return of;
+}
+
+/* How many it fills. */
+static inline uint64_t tpdf_table_warning_too_many_fills_drawn(const TpdfTableWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TABLE_WARNING_TOO_MANY_FILLS ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfTableWarning *tpdf_table_warning_new_too_many_fills(uint64_t drawn) {
+  TpdfTableWarning *of = tpdf_value_new_record(283, 4);
+  tpdf_value_push(of, tpdf_value_new_uint(drawn));
+  return of;
+}
+
+/* How many. */
+static inline uint64_t tpdf_table_warning_clip_not_rectangular_rules(const TpdfTableWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TABLE_WARNING_CLIP_NOT_RECTANGULAR ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfTableWarning *tpdf_table_warning_new_clip_not_rectangular(uint64_t rules) {
+  TpdfTableWarning *of = tpdf_value_new_record(283, 5);
+  tpdf_value_push(of, tpdf_value_new_uint(rules));
+  return of;
+}
+
+/* How many. */
+static inline uint64_t tpdf_table_warning_text_crosses_rule_chars(const TpdfTableWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TABLE_WARNING_TEXT_CROSSES_RULE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfTableWarning *tpdf_table_warning_new_text_crosses_rule(uint64_t chars) {
+  TpdfTableWarning *of = tpdf_value_new_record(283, 6);
+  tpdf_value_push(of, tpdf_value_new_uint(chars));
+  return of;
+}
+
+static inline TpdfTableWarning *tpdf_table_warning_new_may_continue(void) {
+  TpdfTableWarning *of = tpdf_value_new_record(283, 7);
+  return of;
+}
+
+static inline TpdfTableWarning *tpdf_table_warning_new_nested_lattice(void) {
+  TpdfTableWarning *of = tpdf_value_new_record(283, 8);
+  return of;
+}
+
+/* The first grid row of the shape. */
+static inline uint64_t tpdf_table_warning_span_not_rectangular_row(const TpdfTableWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TABLE_WARNING_SPAN_NOT_RECTANGULAR ? tpdf_value_at(of, 0) : NULL)); }
+
+/* Its first grid column. */
+static inline uint64_t tpdf_table_warning_span_not_rectangular_column(const TpdfTableWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TABLE_WARNING_SPAN_NOT_RECTANGULAR ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfTableWarning *tpdf_table_warning_new_span_not_rectangular(uint64_t row, uint64_t column) {
+  TpdfTableWarning *of = tpdf_value_new_record(283, 9);
+  tpdf_value_push(of, tpdf_value_new_uint(row));
+  tpdf_value_push(of, tpdf_value_new_uint(column));
+  return of;
+}
+
+static inline TpdfTableWarning *tpdf_table_warning_new_no_rules(void) {
+  TpdfTableWarning *of = tpdf_value_new_record(283, 10);
+  return of;
+}
+
+static inline TpdfTableWarning *tpdf_table_warning_new_tree_present(void) {
+  TpdfTableWarning *of = tpdf_value_new_record(283, 11);
+  return of;
+}
+
+/* How many. */
+static inline uint64_t tpdf_table_warning_lattices_cross_lattices(const TpdfTableWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TABLE_WARNING_LATTICES_CROSS ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfTableWarning *tpdf_table_warning_new_lattices_cross(uint64_t lattices) {
+  TpdfTableWarning *of = tpdf_value_new_record(283, 12);
+  tpdf_value_push(of, tpdf_value_new_uint(lattices));
+  return of;
+}
+
+/* ---- TemplateValue.
+ * One field's value, as `Template::apply` read it. */
+
+/* The field's name. */
+static inline const char *tpdf_template_value_name(const TpdfTemplateValue *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The rectangle it was read from, in default user space: for a field placed against a label, where the label put it. */
+static inline const TpdfValue *tpdf_template_value_region(const TpdfTemplateValue *of) { return tpdf_value_at(of, 1); }
+
+/* What the region holds: its rows — the lines read inside it on one baseline, each line's text with the white space at its ends left out, joined by a space — joined by line feeds, a row of nothing but white space left out. Empty where the region holds no character. */
+static inline const char *tpdf_template_value_text(const TpdfTemplateValue *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+/* The same rows, each split into one value a column of the field's guides (`Template::columns`) — a field with none has one column, a row's whole text — in the order of `TemplateValue::text`'s rows. A value is the row's characters whose word stands in its column, each line's with the white space at its ends left out, joined by a space; empty for a column the row holds nothing in. */
+static inline const TpdfValue *tpdf_template_value_rows(const TpdfTemplateValue *of) { return tpdf_value_at(of, 3); }
+
+static inline TpdfTemplateValue *tpdf_template_value_new(const char *name, TpdfValue *region, const char *text, TpdfValue *rows) {
+  TpdfTemplateValue *of = tpdf_value_new_record(286, 0);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  tpdf_value_push(of, region);
+  tpdf_value_push(of, tpdf_value_new_text(text, strlen(text)));
+  tpdf_value_push(of, rows);
+  return of;
+}
+static inline void tpdf_template_value_set_name(TpdfTemplateValue *of, const char *name) { tpdf_value_set(of, 0, tpdf_value_new_text(name, strlen(name))); }
+static inline void tpdf_template_value_set_region(TpdfTemplateValue *of, TpdfValue *region) { tpdf_value_set(of, 1, region); }
+static inline void tpdf_template_value_set_text(TpdfTemplateValue *of, const char *text) { tpdf_value_set(of, 2, tpdf_value_new_text(text, strlen(text))); }
+static inline void tpdf_template_value_set_rows(TpdfTemplateValue *of, TpdfValue *rows) { tpdf_value_set(of, 3, rows); }
+
+/* ---- TemplateValues.
+ * What a `Template` read from a page. */
+
+/* Each field's value, in the order the template's fields were added; a field placed against a label the page does not hold has none (`TemplateWarning::LabelNotFound`). */
+static inline const TpdfValue *tpdf_template_values_values(const TpdfTemplateValues *of) { return tpdf_value_at(of, 0); }
+
+/* What reading them had to report, field by field in the template's order. */
+static inline const TpdfValue *tpdf_template_values_warnings(const TpdfTemplateValues *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfTemplateValues *tpdf_template_values_new(TpdfValue *values, TpdfValue *warnings) {
+  TpdfTemplateValues *of = tpdf_value_new_record(287, 0);
+  tpdf_value_push(of, values);
+  tpdf_value_push(of, warnings);
+  return of;
+}
+static inline void tpdf_template_values_set_values(TpdfTemplateValues *of, TpdfValue *values) { tpdf_value_set(of, 0, values); }
+static inline void tpdf_template_values_set_warnings(TpdfTemplateValues *of, TpdfValue *warnings) { tpdf_value_set(of, 1, warnings); }
+
+/* ---- TemplateWarning.
+ * Something `Template::apply` reports beside the values it read. */
+
+typedef enum TpdfTemplateWarningKind {
+  /* A value a column guide passes through, read whole into the column holding the centre of its box rather than split at the guide: a word — characters of one line with no white space between them and no more than a word space apart along it — whose box starts left of the guide and ends right of it. */
+  TPDF_TEMPLATE_WARNING_STRADDLES = 0,
+  /* A field placed against a label (`Template::anchored`) whose label the page does not hold: the field reads no value. */
+  TPDF_TEMPLATE_WARNING_LABEL_NOT_FOUND = 1,
+} TpdfTemplateWarningKind;
+
+static inline TpdfTemplateWarningKind tpdf_template_warning_kind(const TpdfTemplateWarning *of) { return (TpdfTemplateWarningKind)tpdf_value_arm(of); }
+
+/* The field it was read for. */
+static inline const char *tpdf_template_warning_straddles_field(const TpdfTemplateWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_TEMPLATE_WARNING_STRADDLES ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* Its row, an index into the field's `TemplateValue::rows`. */
+static inline uint64_t tpdf_template_warning_straddles_row(const TpdfTemplateWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TEMPLATE_WARNING_STRADDLES ? tpdf_value_at(of, 1) : NULL)); }
+
+/* The guide, an `x` position in default user space. */
+static inline double tpdf_template_warning_straddles_guide(const TpdfTemplateWarning *of) { return (double)tpdf_value_real((tpdf_value_arm(of) == TPDF_TEMPLATE_WARNING_STRADDLES ? tpdf_value_at(of, 2) : NULL)); }
+
+/* The word. */
+static inline const char *tpdf_template_warning_straddles_value(const TpdfTemplateWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_TEMPLATE_WARNING_STRADDLES ? tpdf_value_at(of, 3) : NULL), len); }
+
+static inline TpdfTemplateWarning *tpdf_template_warning_new_straddles(const char *field, uint64_t row, double guide, const char *value) {
+  TpdfTemplateWarning *of = tpdf_value_new_record(288, 0);
+  tpdf_value_push(of, tpdf_value_new_text(field, strlen(field)));
+  tpdf_value_push(of, tpdf_value_new_uint(row));
+  tpdf_value_push(of, tpdf_value_new_real(guide));
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* The field. */
+static inline const char *tpdf_template_warning_label_not_found_field(const TpdfTemplateWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_TEMPLATE_WARNING_LABEL_NOT_FOUND ? tpdf_value_at(of, 0) : NULL), len); }
+
+/* The label it is placed against. */
+static inline const char *tpdf_template_warning_label_not_found_label(const TpdfTemplateWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_TEMPLATE_WARNING_LABEL_NOT_FOUND ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfTemplateWarning *tpdf_template_warning_new_label_not_found(const char *field, const char *label) {
+  TpdfTemplateWarning *of = tpdf_value_new_record(288, 1);
+  tpdf_value_push(of, tpdf_value_new_text(field, strlen(field)));
+  tpdf_value_push(of, tpdf_value_new_text(label, strlen(label)));
+  return of;
+}
+
+/* ---- TextBlock.
+ * One block of lines. */
+
+/* The lines, in reading order. */
+static inline const TpdfValue *tpdf_text_block_lines(const TpdfTextBlock *of) { return tpdf_value_at(of, 0); }
+
+/* The block's bounding quad. */
+static inline const TpdfQuad *tpdf_text_block_quad(const TpdfTextBlock *of) { return tpdf_value_at(of, 1); }
+
+/* How its lines are set along its baseline, as their edges show (`block_alignment`): `None` where they show no one setting, and for a block of one row, which is flush with itself every way. */
+static inline int tpdf_text_block_align(const TpdfTextBlock *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 2); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
+
+static inline TpdfTextBlock *tpdf_text_block_new(TpdfValue *lines, TpdfQuad *quad, int has_align, int align) {
+  TpdfTextBlock *of = tpdf_value_new_record(289, 0);
+  tpdf_value_push(of, lines);
+  tpdf_value_push(of, quad);
+  tpdf_value_push(of, (has_align ? tpdf_value_new_arm(199, (uint16_t)align) : NULL));
+  return of;
+}
+static inline void tpdf_text_block_set_lines(TpdfTextBlock *of, TpdfValue *lines) { tpdf_value_set(of, 0, lines); }
+static inline void tpdf_text_block_set_quad(TpdfTextBlock *of, TpdfQuad *quad) { tpdf_value_set(of, 1, quad); }
+static inline void tpdf_text_block_set_align(TpdfTextBlock *of, int has_align, int align) { tpdf_value_set(of, 2, (has_align ? tpdf_value_new_arm(199, (uint16_t)align) : NULL)); }
+
+/* ---- TextChar.
+ * One extracted character. */
+
+/* The text it stands for; more than one character for a ligature. Empty for a glyph whose code maps to no text, in an `/ActualText` span none of whose glyphs reads, or that states nothing (`TextChar::stated`): the span's text is what stands there (14.9.4), on such glyphs' boxes. */
+static inline const char *tpdf_text_char_text(const TpdfTextChar *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* Where it sits. */
+static inline const TpdfQuad *tpdf_text_char_quad(const TpdfTextChar *of) { return tpdf_value_at(of, 1); }
+
+/* The font size in device units. */
+static inline double tpdf_text_char_size(const TpdfTextChar *of) { return (double)tpdf_value_real(tpdf_value_at(of, 2)); }
+
+/* The origin of the glyph, which is where the next one starts from. */
+static inline const TpdfValue *tpdf_text_char_origin(const TpdfTextChar *of) { return tpdf_value_at(of, 3); }
+
+/* The innermost `/MCID` in scope when it was shown (14.7.4.2). */
+static inline int tpdf_text_char_mcid(const TpdfTextChar *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 4); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* Which content stream the sequence carrying `TextChar::mcid` was opened in: a form XObject's packed indirect reference, or `0` for the page's own stream. */
+static inline uint64_t tpdf_text_char_stream(const TpdfTextChar *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 5)); }
+
+/* The name of the font it was shown in — `/BaseFont` as the dictionary writes it, subset tag included, since two subsets of one face are two fonts to a file — or `None` where the font has no name this build could read. See `Glyph::font_name` for why it travels with the character. */
+static inline const char *tpdf_text_char_font(const TpdfTextChar *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 6), len); }
+
+/* The outermost `/ActualText` span open when it was shown (14.9.4): an index into `TextPage::stated`, or `None` outside every span. */
+static inline int tpdf_text_char_stated(const TpdfTextChar *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 7); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* Whether an `/Artifact` scope (14.8.2.2) drew it: only ever `true` on a page read by `TextDevice::keeping_artifacts`, since every other reading drops what such a scope draws. */
+static inline int tpdf_text_char_artifact(const TpdfTextChar *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 8)); }
+
+/* Which glyph drew it: the glyph's place among every glyph the content showed `TextDevice` on the page, in the content stream's order, counted from 0 — the ones it dropped among them, so a place says where in the stream the glyph was — or `None` for a character no glyph draws, an `/ActualText`'s character placed on its span's box. */
+static inline int tpdf_text_char_glyph(const TpdfTextChar *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 9); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* Whether no glyph drew it: a space `ExtractionOptions::insert_spaces` inserted where the pen moved on past a word's width with no white space drawn. `false` on every character a glyph draws. */
+static inline int tpdf_text_char_inserted(const TpdfTextChar *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 10)); }
+
+/* Which text-showing operator drew it: its glyph's `Glyph::show`, the operator's place among the `Tj`, `TJ`, `'` and `"` the page ran, counted from 0 — shared by the pieces of a split ligature — or `None` for a character no operator drew, an inserted space or an `/ActualText`'s character placed on its span's box. What a writer's unmerged spans are cut by (`crate::serialize::WriterOptions`). */
+static inline int tpdf_text_char_show(const TpdfTextChar *of, uint32_t *out) { const TpdfValue *found = tpdf_value_at(of, 11); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint32_t)tpdf_value_uint(found); return 1; }
+
+/* How its glyph was drawn and what it reads as (`docs/design/structured-text.md`): `CharFlags::FILLED` and `CharFlags::STROKED` from the render mode its glyph was shown in, `CharFlags::SYNTHETIC_BOLD` where the stroke thickens the fill, and `CharFlags::BOLD` where its font states a bold weight, and `CharFlags::CLIPPED` or `CharFlags::CLIP_UNKNOWN` as the clip in force when it was shown reads its em box (`Clip::flag`). A character no glyph draws is painted by none: an inserted space carries its font's `CharFlags::BOLD` and its own box's clip flag, and an `/ActualText`'s character its span's first glyph's flags. */
+static inline const TpdfCharFlags *tpdf_text_char_flags(const TpdfTextChar *of) { return tpdf_value_at(of, 12); }
+
+/* The natural language it is in (14.9.2), the tag as the file writes it (`docs/design/structured-text.md`, "Language"): the `/Lang` of the innermost marked-content sequence around its glyph that states one, whether or not that sequence carries an `/MCID`, as `TextDevice` reads it; where none does, the facade's reading of the structure element that claims its sequence, and then the document's. An empty tag is a statement — the language unknown — and stops the search. `None` where nothing states one. */
+static inline const char *tpdf_text_char_lang(const TpdfTextChar *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 13), len); }
+
+static inline TpdfTextChar *tpdf_text_char_new(const char *text, TpdfQuad *quad, double size, TpdfValue *origin, int has_mcid, uint32_t mcid, uint64_t stream, const char *font, int has_stated, uint32_t stated, int artifact, int has_glyph, uint32_t glyph, int inserted, int has_show, uint32_t show, TpdfCharFlags *flags, const char *lang) {
+  TpdfTextChar *of = tpdf_value_new_record(290, 0);
+  tpdf_value_push(of, tpdf_value_new_text(text, strlen(text)));
+  tpdf_value_push(of, quad);
+  tpdf_value_push(of, tpdf_value_new_real(size));
+  tpdf_value_push(of, origin);
+  tpdf_value_push(of, (has_mcid ? tpdf_value_new_uint(mcid) : NULL));
+  tpdf_value_push(of, tpdf_value_new_uint(stream));
+  tpdf_value_push(of, (font ? tpdf_value_new_text(font, strlen(font)) : NULL));
+  tpdf_value_push(of, (has_stated ? tpdf_value_new_uint(stated) : NULL));
+  tpdf_value_push(of, tpdf_value_new_bool(artifact));
+  tpdf_value_push(of, (has_glyph ? tpdf_value_new_uint(glyph) : NULL));
+  tpdf_value_push(of, tpdf_value_new_bool(inserted));
+  tpdf_value_push(of, (has_show ? tpdf_value_new_uint(show) : NULL));
+  tpdf_value_push(of, flags);
+  tpdf_value_push(of, (lang ? tpdf_value_new_text(lang, strlen(lang)) : NULL));
+  return of;
+}
+static inline void tpdf_text_char_set_text(TpdfTextChar *of, const char *text) { tpdf_value_set(of, 0, tpdf_value_new_text(text, strlen(text))); }
+static inline void tpdf_text_char_set_quad(TpdfTextChar *of, TpdfQuad *quad) { tpdf_value_set(of, 1, quad); }
+static inline void tpdf_text_char_set_size(TpdfTextChar *of, double size) { tpdf_value_set(of, 2, tpdf_value_new_real(size)); }
+static inline void tpdf_text_char_set_origin(TpdfTextChar *of, TpdfValue *origin) { tpdf_value_set(of, 3, origin); }
+static inline void tpdf_text_char_set_mcid(TpdfTextChar *of, int has_mcid, uint32_t mcid) { tpdf_value_set(of, 4, (has_mcid ? tpdf_value_new_uint(mcid) : NULL)); }
+static inline void tpdf_text_char_set_stream(TpdfTextChar *of, uint64_t stream) { tpdf_value_set(of, 5, tpdf_value_new_uint(stream)); }
+static inline void tpdf_text_char_set_font(TpdfTextChar *of, const char *font) { tpdf_value_set(of, 6, (font ? tpdf_value_new_text(font, strlen(font)) : NULL)); }
+static inline void tpdf_text_char_set_stated(TpdfTextChar *of, int has_stated, uint32_t stated) { tpdf_value_set(of, 7, (has_stated ? tpdf_value_new_uint(stated) : NULL)); }
+static inline void tpdf_text_char_set_artifact(TpdfTextChar *of, int artifact) { tpdf_value_set(of, 8, tpdf_value_new_bool(artifact)); }
+static inline void tpdf_text_char_set_glyph(TpdfTextChar *of, int has_glyph, uint32_t glyph) { tpdf_value_set(of, 9, (has_glyph ? tpdf_value_new_uint(glyph) : NULL)); }
+static inline void tpdf_text_char_set_inserted(TpdfTextChar *of, int inserted) { tpdf_value_set(of, 10, tpdf_value_new_bool(inserted)); }
+static inline void tpdf_text_char_set_show(TpdfTextChar *of, int has_show, uint32_t show) { tpdf_value_set(of, 11, (has_show ? tpdf_value_new_uint(show) : NULL)); }
+static inline void tpdf_text_char_set_flags(TpdfTextChar *of, TpdfCharFlags *flags) { tpdf_value_set(of, 12, flags); }
+static inline void tpdf_text_char_set_lang(TpdfTextChar *of, const char *lang) { tpdf_value_set(of, 13, (lang ? tpdf_value_new_text(lang, strlen(lang)) : NULL)); }
+
+/* ---- TextClip.
+ * Which characters `TextOptions::clip` keeps. */
+
+typedef enum TpdfTextClipKind {
+  /* Every one: the default. */
+  TPDF_TEXT_CLIP_NONE = 0,
+  /* Those inside the page's crop box (`crate::Page::crop_box`), the space text is reported in. */
+  TPDF_TEXT_CLIP_CROP_BOX = 1,
+  /* Those inside a rectangle in default user space. */
+  TPDF_TEXT_CLIP_RECTANGLE = 2,
+} TpdfTextClipKind;
+
+static inline TpdfTextClipKind tpdf_text_clip_kind(const TpdfTextClip *of) { return (TpdfTextClipKind)tpdf_value_arm(of); }
+
+static inline TpdfTextClip *tpdf_text_clip_new_none(void) {
+  TpdfTextClip *of = tpdf_value_new_record(291, 0);
+  return of;
+}
+
+static inline TpdfTextClip *tpdf_text_clip_new_crop_box(void) {
+  TpdfTextClip *of = tpdf_value_new_record(291, 1);
+  return of;
+}
+
+/* Those inside a rectangle in default user space. */
+static inline const TpdfValue *tpdf_text_clip_rectangle_value(const TpdfTextClip *of) { return (tpdf_value_arm(of) == TPDF_TEXT_CLIP_RECTANGLE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfTextClip *tpdf_text_clip_new_rectangle(TpdfValue *value) {
+  TpdfTextClip *of = tpdf_value_new_record(291, 2);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* ---- TextEncoding.
+ * The bytes layout text is written in (`docs/design/layout-text.md`,
+ * *Encodings*). */
+
+typedef enum TpdfTextEncodingKind {
+  /* UTF-8 (the Unicode Standard §3.9, D92), with no byte-order mark, which the standard neither requires nor recommends for UTF-8. */
+  TPDF_TEXT_ENCODING_UTF8 = 0,
+  /* UTF-16 little-endian, after the byte-order mark U+FEFF in that order (§3.9, D91, and §3.10's encoding scheme with its mark). */
+  TPDF_TEXT_ENCODING_UTF16_LE = 1,
+  /* UTF-16 big-endian, after the byte-order mark U+FEFF in that order. */
+  TPDF_TEXT_ENCODING_UTF16_BE = 2,
+  /* One of the Encoding Standard's single-byte encodings, through §9's encoder over its vendored index. */
+  TPDF_TEXT_ENCODING_SINGLE_BYTE = 3,
+  /* One of the Encoding Standard's multi-byte encodings — gb18030, GBK, Big5, EUC-JP, ISO-2022-JP, Shift_JIS and EUC-KR — through §10 to §13's encoders over their vendored indexes (`MultiByte::encode`). */
+  TPDF_TEXT_ENCODING_MULTI_BYTE = 4,
+} TpdfTextEncodingKind;
+
+static inline TpdfTextEncodingKind tpdf_text_encoding_kind(const TpdfTextEncoding *of) { return (TpdfTextEncodingKind)tpdf_value_arm(of); }
+
+static inline TpdfTextEncoding *tpdf_text_encoding_new_utf8(void) {
+  TpdfTextEncoding *of = tpdf_value_new_record(292, 0);
+  return of;
+}
+
+static inline TpdfTextEncoding *tpdf_text_encoding_new_utf16_le(void) {
+  TpdfTextEncoding *of = tpdf_value_new_record(292, 1);
+  return of;
+}
+
+static inline TpdfTextEncoding *tpdf_text_encoding_new_utf16_be(void) {
+  TpdfTextEncoding *of = tpdf_value_new_record(292, 2);
+  return of;
+}
+
+/* One of the Encoding Standard's single-byte encodings, through §9's encoder over its vendored index. */
+static inline int tpdf_text_encoding_single_byte_value(const TpdfTextEncoding *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_TEXT_ENCODING_SINGLE_BYTE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfTextEncoding *tpdf_text_encoding_new_single_byte(int value) {
+  TpdfTextEncoding *of = tpdf_value_new_record(292, 3);
+  tpdf_value_push(of, tpdf_value_new_arm(262, (uint16_t)value));
+  return of;
+}
+
+/* One of the Encoding Standard's multi-byte encodings — gb18030, GBK, Big5, EUC-JP, ISO-2022-JP, Shift_JIS and EUC-KR — through §10 to §13's encoders over their vendored indexes (`MultiByte::encode`). */
+static inline int tpdf_text_encoding_multi_byte_value(const TpdfTextEncoding *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_TEXT_ENCODING_MULTI_BYTE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfTextEncoding *tpdf_text_encoding_new_multi_byte(int value) {
+  TpdfTextEncoding *of = tpdf_value_new_record(292, 4);
+  tpdf_value_push(of, tpdf_value_new_arm(244, (uint16_t)value));
+  return of;
+}
+
+/* ---- TextFormat.
+ * Which serialisation `TextWriter` writes. */
+
+typedef enum TpdfTextFormatKind {
+  /* RFC 8259 JSON: one object, a `pages` array inside it, one page per line. */
+  TPDF_TEXT_FORMAT_JSON = 0,
+  /* XML 1.0: a `document` element, one `page` element per page. */
+  TPDF_TEXT_FORMAT_XML = 1,
+  /* An HTML document that shows each page's lines where the page puts them, with the model in `data-` attributes. */
+  TPDF_TEXT_FORMAT_HTML = 2,
+} TpdfTextFormatKind;
+
+/* ---- TextLine.
+ * One line of text. */
+
+/* The characters, in the order `TextDevice` collected them — the order the content stream showed them. */
+static inline const TpdfValue *tpdf_text_line_chars(const TpdfTextLine *of) { return tpdf_value_at(of, 0); }
+
+/* The whole line's text. */
+static inline const char *tpdf_text_line_text(const TpdfTextLine *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* The line's bounding quad. */
+static inline const TpdfQuad *tpdf_text_line_quad(const TpdfTextLine *of) { return tpdf_value_at(of, 2); }
+
+/* The font's writing mode. */
+static inline int tpdf_text_line_wmode(const TpdfTextLine *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 3)); }
+
+/* Whether the line's characters are predominantly right-to-left. */
+static inline int tpdf_text_line_rtl(const TpdfTextLine *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 4)); }
+
+/* The largest font size on the line, which is what the eye reads it as. */
+static inline double tpdf_text_line_size(const TpdfTextLine *of) { return (double)tpdf_value_real(tpdf_value_at(of, 5)); }
+
+static inline TpdfTextLine *tpdf_text_line_new(TpdfValue *chars, const char *text, TpdfQuad *quad, int wmode, int rtl, double size) {
+  TpdfTextLine *of = tpdf_value_new_record(294, 0);
+  tpdf_value_push(of, chars);
+  tpdf_value_push(of, tpdf_value_new_text(text, strlen(text)));
+  tpdf_value_push(of, quad);
+  tpdf_value_push(of, tpdf_value_new_arm(318, (uint16_t)wmode));
+  tpdf_value_push(of, tpdf_value_new_bool(rtl));
+  tpdf_value_push(of, tpdf_value_new_real(size));
+  return of;
+}
+static inline void tpdf_text_line_set_chars(TpdfTextLine *of, TpdfValue *chars) { tpdf_value_set(of, 0, chars); }
+static inline void tpdf_text_line_set_text(TpdfTextLine *of, const char *text) { tpdf_value_set(of, 1, tpdf_value_new_text(text, strlen(text))); }
+static inline void tpdf_text_line_set_quad(TpdfTextLine *of, TpdfQuad *quad) { tpdf_value_set(of, 2, quad); }
+static inline void tpdf_text_line_set_wmode(TpdfTextLine *of, int wmode) { tpdf_value_set(of, 3, tpdf_value_new_arm(318, (uint16_t)wmode)); }
+static inline void tpdf_text_line_set_rtl(TpdfTextLine *of, int rtl) { tpdf_value_set(of, 4, tpdf_value_new_bool(rtl)); }
+static inline void tpdf_text_line_set_size(TpdfTextLine *of, double size) { tpdf_value_set(of, 5, tpdf_value_new_real(size)); }
+
+/* ---- TextModel.
+ * The model of a range of a document's pages, in document order
+ * (`Document::text_model`), and what a walk of it reads
+ * (`TextModel::walk`). */
+
+/* Each page's model, `Page::text_model`'s, in document order. */
+static inline const TpdfValue *tpdf_text_model_pages(const TpdfTextModel *of) { return tpdf_value_at(of, 0); }
+
+/* What the pages were read with, and how a walk cuts their spans. */
+static inline const TpdfModelOptions *tpdf_text_model_options(const TpdfTextModel *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfTextModel *tpdf_text_model_new(TpdfValue *pages, TpdfModelOptions *options) {
+  TpdfTextModel *of = tpdf_value_new_record(295, 0);
+  tpdf_value_push(of, pages);
+  tpdf_value_push(of, options);
+  return of;
+}
+static inline void tpdf_text_model_set_pages(TpdfTextModel *of, TpdfValue *pages) { tpdf_value_set(of, 0, pages); }
+static inline void tpdf_text_model_set_options(TpdfTextModel *of, TpdfModelOptions *options) { tpdf_value_set(of, 1, options); }
+
+/* ---- TextOptions.
+ * How `crate::Page::text_with` reads a page: the order of its lines, the
+ * threads a walk of pages spends, and the extraction options
+ * (`docs/design/extraction-options.md`). */
+
+/* Report every line's characters in the order the content stream showed them, rather than in logical order (ruling 14). */
+static inline int tpdf_text_options_content_order(const TpdfTextOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 0)); }
+
+/* The threads a text extraction may spend. `Parallelism::Serial` by default. */
+static inline const TpdfParallelism *tpdf_text_options_parallelism(const TpdfTextOptions *of) { return tpdf_value_at(of, 1); }
+
+/* What a glyph whose code maps to no text becomes: dropped (`Unmapped::Drop`, the default), or kept as a character standing for its code or for the glyph its font program selects. Every such code is reported as a `TextWarning::UnmappedCode` whatever this says; one `TextOptions::match_outlines` reads has text, and is not such a code. */
+static inline int tpdf_text_options_unmapped(const TpdfTextOptions *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 2)); }
+
+/* Read a glyph whose code the document states no text for from its outline (`docs/design/glyph-matching.md`): as what the glyph with the same outline stands for in a font whose glyphs are known — the document's own that state their text, then the faces handed to `crate::Document::with_known_faces`, then those the build carries (`bundled-fonts`, `cjk-fonts`) — or, for a glyph that draws nothing and moves the pen, as a space. */
+static inline int tpdf_text_options_match_outlines(const TpdfTextOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 3)); }
+
+/* Which box each character is reported with: its em box (`CharBoxes::EmBox`, the default), the font's ascent and descent and the glyph's side bearings, or the glyph's outline. Every decision from geometry — lines, blocks, ruling 14's order — reads the em box whatever this says, so it changes the quads and nothing else. */
+static inline int tpdf_text_options_boxes(const TpdfTextOptions *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 4)); }
+
+/* Split each character whose text is several letters — a ligature its `/ToUnicode` spells out — or is a ligature presentation form into its letters, each with an equal share of the character's box along the baseline. `false`, the default, keeps ligatures as the page states them. */
+static inline int tpdf_text_options_split_ligatures(const TpdfTextOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 5)); }
+
+/* Write every `White_Space` character of the text but U+0020 SPACE — a tab, a no-break space, an ideographic space — as U+0020, one for one. `false`, the default, keeps white space as the page states it. */
+static inline int tpdf_text_options_normalize_whitespace(const TpdfTextOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 6)); }
+
+/* Read the glyphs an `/ActualText` on a marked-content property list encloses rather than its text (14.9.4): every unit is read as drawn and no stated text is placed, though each character still carries the span it is in (`TextChar::stated`) and the page its spans' texts. `false`, the default, reads what the page states. `crate::StructureTree::text_for_page_with` reads it too. */
+static inline int tpdf_text_options_ignore_actual_text(const TpdfTextOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 7)); }
+
+/* Insert a space where two glyphs on a horizontal line stand more than 0.15 of an em apart along it and no white space was drawn between them, so a producer that positions its words with `TJ` reads as words. The space spans the gap and is marked `TextChar::inserted`. `false`, the default, inserts nothing: the text is what the page draws. */
+static inline int tpdf_text_options_insert_spaces(const TpdfTextOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 8)); }
+
+/* Leave out each character outside a rectangle as it arrives: the page's crop box (`TextClip::CropBox`) or a caller's rectangle in default user space (`TextClip::Rectangle`). A character is inside where the centre of its box, the one it is reported with under `TextOptions::boxes`, is, edges included. One left out joins no line, so the lines' and blocks' boxes cover what is kept. `TextClip::None`, the default, keeps every character. */
+static inline const TpdfTextClip *tpdf_text_options_clip(const TpdfTextOptions *of) { return tpdf_value_at(of, 9); }
+
+/* Start a block at a line that opens a paragraph by its first-line indent, so paragraphs set at even leading are blocks of their own: in a block whose lines are all horizontal and upright, a line whose start — its left edge, or its right edge where it reads right to left — stands at least one em of its size in from the block's edge on that side is indented, and where the lines that are not indented outnumber the ones that are, the block is cut before each indented line below one that is not. A hanging indent and centred lines are kept whole. `false`, the default, groups lines into blocks by their vertical gap alone. */
+static inline int tpdf_text_options_indent_breaks(const TpdfTextOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 10)); }
+
+static inline TpdfTextOptions *tpdf_text_options_new(int content_order, TpdfParallelism *parallelism, int unmapped, int match_outlines, int boxes, int split_ligatures, int normalize_whitespace, int ignore_actual_text, int insert_spaces, TpdfTextClip *clip, int indent_breaks) {
+  TpdfTextOptions *of = tpdf_value_new_record(296, 0);
+  tpdf_value_push(of, tpdf_value_new_bool(content_order));
+  tpdf_value_push(of, parallelism);
+  tpdf_value_push(of, tpdf_value_new_arm(307, (uint16_t)unmapped));
+  tpdf_value_push(of, tpdf_value_new_bool(match_outlines));
+  tpdf_value_push(of, tpdf_value_new_arm(201, (uint16_t)boxes));
+  tpdf_value_push(of, tpdf_value_new_bool(split_ligatures));
+  tpdf_value_push(of, tpdf_value_new_bool(normalize_whitespace));
+  tpdf_value_push(of, tpdf_value_new_bool(ignore_actual_text));
+  tpdf_value_push(of, tpdf_value_new_bool(insert_spaces));
+  tpdf_value_push(of, clip);
+  tpdf_value_push(of, tpdf_value_new_bool(indent_breaks));
+  return of;
+}
+static inline void tpdf_text_options_set_content_order(TpdfTextOptions *of, int content_order) { tpdf_value_set(of, 0, tpdf_value_new_bool(content_order)); }
+static inline void tpdf_text_options_set_parallelism(TpdfTextOptions *of, TpdfParallelism *parallelism) { tpdf_value_set(of, 1, parallelism); }
+static inline void tpdf_text_options_set_unmapped(TpdfTextOptions *of, int unmapped) { tpdf_value_set(of, 2, tpdf_value_new_arm(307, (uint16_t)unmapped)); }
+static inline void tpdf_text_options_set_match_outlines(TpdfTextOptions *of, int match_outlines) { tpdf_value_set(of, 3, tpdf_value_new_bool(match_outlines)); }
+static inline void tpdf_text_options_set_boxes(TpdfTextOptions *of, int boxes) { tpdf_value_set(of, 4, tpdf_value_new_arm(201, (uint16_t)boxes)); }
+static inline void tpdf_text_options_set_split_ligatures(TpdfTextOptions *of, int split_ligatures) { tpdf_value_set(of, 5, tpdf_value_new_bool(split_ligatures)); }
+static inline void tpdf_text_options_set_normalize_whitespace(TpdfTextOptions *of, int normalize_whitespace) { tpdf_value_set(of, 6, tpdf_value_new_bool(normalize_whitespace)); }
+static inline void tpdf_text_options_set_ignore_actual_text(TpdfTextOptions *of, int ignore_actual_text) { tpdf_value_set(of, 7, tpdf_value_new_bool(ignore_actual_text)); }
+static inline void tpdf_text_options_set_insert_spaces(TpdfTextOptions *of, int insert_spaces) { tpdf_value_set(of, 8, tpdf_value_new_bool(insert_spaces)); }
+static inline void tpdf_text_options_set_clip(TpdfTextOptions *of, TpdfTextClip *clip) { tpdf_value_set(of, 9, clip); }
+static inline void tpdf_text_options_set_indent_breaks(TpdfTextOptions *of, int indent_breaks) { tpdf_value_set(of, 10, tpdf_value_new_bool(indent_breaks)); }
+
+/* ---- TextPosition.
+ * A character of a page, by where it is: an index into
+ * `TextPage::blocks`, into that block's `lines` and into that line's
+ * `chars`. Valid exactly for the page that handed it out. Its order is
+ * reading order. */
+
+/* The block. */
+static inline uint64_t tpdf_text_position_block(const TpdfTextPosition *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* The line, within the block. */
+static inline uint64_t tpdf_text_position_line(const TpdfTextPosition *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* The character, within the line. */
+static inline uint64_t tpdf_text_position_char(const TpdfTextPosition *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+static inline TpdfTextPosition *tpdf_text_position_new(uint64_t block, uint64_t line, uint64_t char_) {
+  TpdfTextPosition *of = tpdf_value_new_record(298, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(block));
+  tpdf_value_push(of, tpdf_value_new_uint(line));
+  tpdf_value_push(of, tpdf_value_new_uint(char_));
+  return of;
+}
+static inline void tpdf_text_position_set_block(TpdfTextPosition *of, uint64_t block) { tpdf_value_set(of, 0, tpdf_value_new_uint(block)); }
+static inline void tpdf_text_position_set_line(TpdfTextPosition *of, uint64_t line) { tpdf_value_set(of, 1, tpdf_value_new_uint(line)); }
+static inline void tpdf_text_position_set_char(TpdfTextPosition *of, uint64_t char_) { tpdf_value_set(of, 2, tpdf_value_new_uint(char_)); }
+
+/* ---- TextSource.
+ * Where a run's text came from. */
+
+typedef enum TpdfTextSourceKind {
+  /* The glyphs the page drew. */
+  TPDF_TEXT_SOURCE_GLYPHS = 0,
+  /* An `/ActualText` that replaced them (14.9.4). */
+  TPDF_TEXT_SOURCE_ACTUAL_TEXT = 1,
+} TpdfTextSourceKind;
+
+/* ---- TextSpan.
+ * A run of a line's characters sharing a font name and a size, as the
+ * writers cut a line into spans (`tinker_pdf_content::serialize::span_ranges`),
+ * handed to a `TextWalker`, and by `TextSpan::of` to whoever goes through
+ * a model in loops of its own. */
+
+/* The font its characters were shown in, `TextChar::font`. */
+static inline const char *tpdf_text_span_font(const TpdfTextSpan *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* Their size, `TextChar::size`. */
+static inline double tpdf_text_span_size(const TpdfTextSpan *of) { return (double)tpdf_value_real(tpdf_value_at(of, 1)); }
+
+/* Its characters, consecutive on their line. */
+static inline const TpdfValue *tpdf_text_span_chars(const TpdfTextSpan *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfTextSpan *tpdf_text_span_new(const char *font, double size, TpdfValue *chars) {
+  TpdfTextSpan *of = tpdf_value_new_record(301, 0);
+  tpdf_value_push(of, (font ? tpdf_value_new_text(font, strlen(font)) : NULL));
+  tpdf_value_push(of, tpdf_value_new_real(size));
+  tpdf_value_push(of, chars);
+  return of;
+}
+static inline void tpdf_text_span_set_font(TpdfTextSpan *of, const char *font) { tpdf_value_set(of, 0, (font ? tpdf_value_new_text(font, strlen(font)) : NULL)); }
+static inline void tpdf_text_span_set_size(TpdfTextSpan *of, double size) { tpdf_value_set(of, 1, tpdf_value_new_real(size)); }
+static inline void tpdf_text_span_set_chars(TpdfTextSpan *of, TpdfValue *chars) { tpdf_value_set(of, 2, chars); }
+
+/* ---- TextWarning.
+ * Something extraction could not do exactly. */
+
+typedef enum TpdfTextWarningKind {
+  /* A font resource the page named could not be resolved, so its codes were decoded by their bytes rather than by its encoding. */
+  TPDF_TEXT_WARNING_UNKNOWN_FONT = 0,
+  /* A glyph's code had no `/ToUnicode` entry and no encoding that named it, so the glyph stands for no text this build could read (9.10.2). */
+  TPDF_TEXT_WARNING_UNMAPPED_CODE = 1,
+  /* The document states no text for a glyph's code, and the glyph was read from its outline (`docs/design/glyph-matching.md`): as what the glyph of a known face with the same outline stands for, or, a glyph that draws nothing and moves the pen, as a space. Said once for each code and the text it is read as, under `ExtractionOptions::match_outlines` alone. */
+  TPDF_TEXT_WARNING_MATCHED_BY_OUTLINE = 2,
+  /* The document states no text for a glyph's code, and known glyphs that stand for different text each draw its outline, so it was read as none of them. Said once for each code, under `ExtractionOptions::match_outlines` alone. */
+  TPDF_TEXT_WARNING_OUTLINE_AMBIGUOUS = 3,
+  /* The document states no text for a glyph's code, and the search for a known glyph with its outline met a bound before it had an answer. Said once for each code, under `ExtractionOptions::match_outlines` alone. */
+  TPDF_TEXT_WARNING_OUTLINE_SEARCH_CAPPED = 4,
+} TpdfTextWarningKind;
+
+static inline TpdfTextWarningKind tpdf_text_warning_kind(const TpdfTextWarning *of) { return (TpdfTextWarningKind)tpdf_value_arm(of); }
+
+/* The resource name. */
+static inline const char *tpdf_text_warning_unknown_font_name(const TpdfTextWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_TEXT_WARNING_UNKNOWN_FONT ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfTextWarning *tpdf_text_warning_new_unknown_font(const char *name) {
+  TpdfTextWarning *of = tpdf_value_new_record(302, 0);
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  return of;
+}
+
+/* The code, as the font's encoding reads it: a simple font's byte, a composite font's CMap code. */
+static inline uint32_t tpdf_text_warning_unmapped_code_code(const TpdfTextWarning *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TEXT_WARNING_UNMAPPED_CODE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfTextWarning *tpdf_text_warning_new_unmapped_code(uint32_t code) {
+  TpdfTextWarning *of = tpdf_value_new_record(302, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(code));
+  return of;
+}
+
+/* The code, as `TextWarning::UnmappedCode` gives one. */
+static inline uint32_t tpdf_text_warning_matched_by_outline_code(const TpdfTextWarning *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TEXT_WARNING_MATCHED_BY_OUTLINE ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The text the glyph is read as. */
+static inline const char *tpdf_text_warning_matched_by_outline_text(const TpdfTextWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_TEXT_WARNING_MATCHED_BY_OUTLINE ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfTextWarning *tpdf_text_warning_new_matched_by_outline(uint32_t code, const char *text) {
+  TpdfTextWarning *of = tpdf_value_new_record(302, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(code));
+  tpdf_value_push(of, tpdf_value_new_text(text, strlen(text)));
+  return of;
+}
+
+/* The code, as `TextWarning::UnmappedCode` gives one. */
+static inline uint32_t tpdf_text_warning_outline_ambiguous_code(const TpdfTextWarning *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TEXT_WARNING_OUTLINE_AMBIGUOUS ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfTextWarning *tpdf_text_warning_new_outline_ambiguous(uint32_t code) {
+  TpdfTextWarning *of = tpdf_value_new_record(302, 3);
+  tpdf_value_push(of, tpdf_value_new_uint(code));
+  return of;
+}
+
+/* The code, as `TextWarning::UnmappedCode` gives one. */
+static inline uint32_t tpdf_text_warning_outline_search_capped_code(const TpdfTextWarning *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_TEXT_WARNING_OUTLINE_SEARCH_CAPPED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfTextWarning *tpdf_text_warning_new_outline_search_capped(uint32_t code) {
+  TpdfTextWarning *of = tpdf_value_new_record(302, 4);
+  tpdf_value_push(of, tpdf_value_new_uint(code));
+  return of;
+}
+
+/* ---- TextWord.
+ * One word of a line, with the box that covers it. */
+
+/* The word's text: exactly the slice of `TextLine::text` between two UAX #29 boundaries. */
+static inline const char *tpdf_text_word_text(const TpdfTextWord *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* The union of the quads of the characters it covers, in the frame of the line's own baseline — so a word on a rotated line gets a rotated box that fits it, and a word on an upright line the plain enclosing rectangle. */
+static inline const TpdfQuad *tpdf_text_word_quad(const TpdfTextWord *of) { return tpdf_value_at(of, 1); }
+
+/* The characters it covers, as indices into `TextLine::chars`. */
+static inline const TpdfValue *tpdf_text_word_chars(const TpdfTextWord *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfTextWord *tpdf_text_word_new(const char *text, TpdfQuad *quad, TpdfValue *chars) {
+  TpdfTextWord *of = tpdf_value_new_record(303, 0);
+  tpdf_value_push(of, tpdf_value_new_text(text, strlen(text)));
+  tpdf_value_push(of, quad);
+  tpdf_value_push(of, chars);
+  return of;
+}
+static inline void tpdf_text_word_set_text(TpdfTextWord *of, const char *text) { tpdf_value_set(of, 0, tpdf_value_new_text(text, strlen(text))); }
+static inline void tpdf_text_word_set_quad(TpdfTextWord *of, TpdfQuad *quad) { tpdf_value_set(of, 1, quad); }
+static inline void tpdf_text_word_set_chars(TpdfTextWord *of, TpdfValue *chars) { tpdf_value_set(of, 2, chars); }
+
+/* ---- ToUnicodeAdded.
+ * What `DocumentEditor::add_to_unicode` did. */
+
+/* The codes the font states a text of now and stated none of before. */
+static inline const TpdfValue *tpdf_to_unicode_added_added(const TpdfToUnicodeAdded *of) { return tpdf_value_at(of, 0); }
+
+/* The codes no codespace range of the font's encoding admits, which no entry of a CMap can name (9.7.6.2), and which are as they were. */
+static inline const TpdfValue *tpdf_to_unicode_added_undefined(const TpdfToUnicodeAdded *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfToUnicodeAdded *tpdf_to_unicode_added_new(TpdfValue *added, TpdfValue *undefined) {
+  TpdfToUnicodeAdded *of = tpdf_value_new_record(305, 0);
+  tpdf_value_push(of, added);
+  tpdf_value_push(of, undefined);
+  return of;
+}
+static inline void tpdf_to_unicode_added_set_added(TpdfToUnicodeAdded *of, TpdfValue *added) { tpdf_value_set(of, 0, added); }
+static inline void tpdf_to_unicode_added_set_undefined(TpdfToUnicodeAdded *of, TpdfValue *undefined) { tpdf_value_set(of, 1, undefined); }
+
+/* ---- ToUnicodeError.
+ * Why `DocumentEditor::add_to_unicode` wrote nothing. */
+
+typedef enum TpdfToUnicodeErrorKind {
+  /* The object is no font a content stream selects (9.5): it is no dictionary, or its `/Subtype` is not that of a simple font or of a Type 0 font. A composite font's descendant is one of these. */
+  TPDF_TO_UNICODE_ERROR_NOT_A_FONT = 0,
+  /* The font is a composite one whose `/Encoding` is no CMap this build reads (9.7.5), so that which codes a string of it shows is not known, and neither is what a CMap over them would say. */
+  TPDF_TO_UNICODE_ERROR_ENCODING_UNREAD = 1,
+  /* What the font would state is more than a `/ToUnicode` is written with: more than 65 536 codes, or a million UTF-16 units of text; or finding out what it states already is too dear. */
+  TPDF_TO_UNICODE_ERROR_TOO_LARGE = 2,
+} TpdfToUnicodeErrorKind;
+
+/* ---- Unmapped.
+ * What a glyph whose code maps to no text becomes
+ * (`docs/design/extraction-options.md`, "5. Code or glyph-id fallback"). */
+
+typedef enum TpdfUnmappedKind {
+  /* Dropped: the page's text is what its codes name, and nothing else. */
+  TPDF_UNMAPPED_DROP = 0,
+  /* Kept as one character standing for its code (`Glyph::code`): U+F0000 plus the code, in Supplementary Private Use Area-A, for a code up to 0xFFFD, and U+FFFD for a larger one. */
+  TPDF_UNMAPPED_CODE = 1,
+  /* Kept as one character standing for the glyph its font program selects for the code (`Glyph::glyph_id`): U+100000 plus the glyph index, in Supplementary Private Use Area-B, for an index up to 0xFFFD, and U+FFFD for a larger one and for a glyph whose font cannot say. */
+  TPDF_UNMAPPED_GLYPH = 2,
+} TpdfUnmappedKind;
+
+/* ---- VectorBlock.
+ * One path a page paints, or rules it paints end to end
+ * (`docs/design/structured-text.md`, "Vector blocks"). */
+
+/* The enclosing rectangle of the path's points, `(x0, y0, x1, y1)` in default user space: control points included, a stroked path's grown by half its device width on every side, and cut to the rectangular clip in force; for merged rules, the union of theirs. */
+static inline const TpdfValue *tpdf_vector_block_bbox(const TpdfVectorBlock *of) { return tpdf_value_at(of, 0); }
+
+/* What the path is and how it was painted. */
+static inline const TpdfVectorFlags *tpdf_vector_block_flags(const TpdfVectorBlock *of) { return tpdf_value_at(of, 1); }
+
+/* The text block this one stands after, an index into `TextPage::blocks` of `ModelPage::text`: the block holding the last glyph shown before the path was painted, or `None` where none was, which stands before every text block. */
+static inline int tpdf_vector_block_after(const TpdfVectorBlock *of, uint64_t *out) { const TpdfValue *found = tpdf_value_at(of, 2); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint64_t)tpdf_value_uint(found); return 1; }
+
+static inline TpdfVectorBlock *tpdf_vector_block_new(TpdfValue *bbox, TpdfVectorFlags *flags, int has_after, uint64_t after) {
+  TpdfVectorBlock *of = tpdf_value_new_record(308, 0);
+  tpdf_value_push(of, bbox);
+  tpdf_value_push(of, flags);
+  tpdf_value_push(of, (has_after ? tpdf_value_new_uint(after) : NULL));
+  return of;
+}
+static inline void tpdf_vector_block_set_bbox(TpdfVectorBlock *of, TpdfValue *bbox) { tpdf_value_set(of, 0, bbox); }
+static inline void tpdf_vector_block_set_flags(TpdfVectorBlock *of, TpdfVectorFlags *flags) { tpdf_value_set(of, 1, flags); }
+static inline void tpdf_vector_block_set_after(TpdfVectorBlock *of, int has_after, uint64_t after) { tpdf_value_set(of, 2, (has_after ? tpdf_value_new_uint(after) : NULL)); }
+
+/* ---- VectorFlags.
+ * What a vector block is and how it was painted, a bit a flag
+ * (`docs/design/structured-text.md`, "Vector blocks"). */
+
+/* The number it is. */
+static inline uint16_t tpdf_vector_flags_value(const TpdfVectorFlags *of) { return (uint16_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+static inline TpdfVectorFlags *tpdf_vector_flags_new(uint16_t value) {
+  TpdfVectorFlags *of = tpdf_value_new_record(309, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(value));
+  return of;
+}
+
+/* ---- WordBlock.
+ * A block of paragraphs. */
+
+/* The block's box, in the page's frame. */
+static inline const TpdfQuad *tpdf_word_block_quad(const TpdfWordBlock *of) { return tpdf_value_at(of, 0); }
+
+/* Its paragraphs, in reading order. A born-digital block holds one, whose box is the block's. */
+static inline const TpdfValue *tpdf_word_block_paragraphs(const TpdfWordBlock *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfWordBlock *tpdf_word_block_new(TpdfQuad *quad, TpdfValue *paragraphs) {
+  TpdfWordBlock *of = tpdf_value_new_record(310, 0);
+  tpdf_value_push(of, quad);
+  tpdf_value_push(of, paragraphs);
+  return of;
+}
+static inline void tpdf_word_block_set_quad(TpdfWordBlock *of, TpdfQuad *quad) { tpdf_value_set(of, 0, quad); }
+static inline void tpdf_word_block_set_paragraphs(TpdfWordBlock *of, TpdfValue *paragraphs) { tpdf_value_set(of, 1, paragraphs); }
+
+/* ---- WordBox.
+ * One word and its box. */
+
+/* What the word says. */
+static inline const char *tpdf_word_box_text(const TpdfWordBox *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 0), len); }
+
+/* Its box, in the page's frame, turned with a turned word. */
+static inline const TpdfQuad *tpdf_word_box_quad(const TpdfWordBox *of) { return tpdf_value_at(of, 1); }
+
+/* How sure a recogniser is of the text, a percentage from 0 to 100, or `None` for text that is no recognition result — every word of a born-digital page. A writer clamps a value outside 0 to 100 into it and writes one that is not a number as `None`. */
+static inline int tpdf_word_box_confidence(const TpdfWordBox *of, double *out) { const TpdfValue *found = tpdf_value_at(of, 2); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (double)tpdf_value_real(found); return 1; }
+
+static inline TpdfWordBox *tpdf_word_box_new(const char *text, TpdfQuad *quad, int has_confidence, double confidence) {
+  TpdfWordBox *of = tpdf_value_new_record(311, 0);
+  tpdf_value_push(of, tpdf_value_new_text(text, strlen(text)));
+  tpdf_value_push(of, quad);
+  tpdf_value_push(of, (has_confidence ? tpdf_value_new_real(confidence) : NULL));
+  return of;
+}
+static inline void tpdf_word_box_set_text(TpdfWordBox *of, const char *text) { tpdf_value_set(of, 0, tpdf_value_new_text(text, strlen(text))); }
+static inline void tpdf_word_box_set_quad(TpdfWordBox *of, TpdfQuad *quad) { tpdf_value_set(of, 1, quad); }
+static inline void tpdf_word_box_set_confidence(TpdfWordBox *of, int has_confidence, double confidence) { tpdf_value_set(of, 2, (has_confidence ? tpdf_value_new_real(confidence) : NULL)); }
+
+/* ---- WordBoxOptions.
+ * How word boxes are measured. */
+
+/* The frame's pixels per inch: the boxes are where a render at this resolution draws the words. 72 by default, which makes a pixel a point; a value that is not a finite positive number is read as 72. */
+static inline double tpdf_word_box_options_resolution(const TpdfWordBoxOptions *of) { return (double)tpdf_value_real(tpdf_value_at(of, 0)); }
+static inline void tpdf_word_box_options_set_resolution(TpdfWordBoxOptions *of, double resolution) { tpdf_value_set(of, 0, tpdf_value_new_real(resolution)); }
+
+/* ---- WordBoxes.
+ * A document's word boxes: its pages, and the two dates PAGE XML's metadata
+ * requires. */
+
+/* The pages, in document order. */
+static inline const TpdfValue *tpdf_word_boxes_pages(const TpdfWordBoxes *of) { return tpdf_value_at(of, 0); }
+
+/* When the document was made, as an XML Schema `dateTime`, or `None` where nothing says. */
+static inline const char *tpdf_word_boxes_created(const TpdfWordBoxes *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* When it last changed, likewise. */
+static inline const char *tpdf_word_boxes_modified(const TpdfWordBoxes *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 2), len); }
+
+static inline TpdfWordBoxes *tpdf_word_boxes_new(TpdfValue *pages, const char *created, const char *modified) {
+  TpdfWordBoxes *of = tpdf_value_new_record(313, 0);
+  tpdf_value_push(of, pages);
+  tpdf_value_push(of, (created ? tpdf_value_new_text(created, strlen(created)) : NULL));
+  tpdf_value_push(of, (modified ? tpdf_value_new_text(modified, strlen(modified)) : NULL));
+  return of;
+}
+static inline void tpdf_word_boxes_set_pages(TpdfWordBoxes *of, TpdfValue *pages) { tpdf_value_set(of, 0, pages); }
+static inline void tpdf_word_boxes_set_created(TpdfWordBoxes *of, const char *created) { tpdf_value_set(of, 1, (created ? tpdf_value_new_text(created, strlen(created)) : NULL)); }
+static inline void tpdf_word_boxes_set_modified(TpdfWordBoxes *of, const char *modified) { tpdf_value_set(of, 2, (modified ? tpdf_value_new_text(modified, strlen(modified)) : NULL)); }
+
+/* ---- WordLine.
+ * A line of words. */
+
+/* The line's box, in the page's frame, turned with a turned line. */
+static inline const TpdfQuad *tpdf_word_line_quad(const TpdfWordLine *of) { return tpdf_value_at(of, 0); }
+
+/* Which way the line reads. */
+static inline int tpdf_word_line_direction(const TpdfWordLine *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 1)); }
+
+/* Its words, in reading order. */
+static inline const TpdfValue *tpdf_word_line_words(const TpdfWordLine *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfWordLine *tpdf_word_line_new(TpdfQuad *quad, int direction, TpdfValue *words) {
+  TpdfWordLine *of = tpdf_value_new_record(314, 0);
+  tpdf_value_push(of, quad);
+  tpdf_value_push(of, tpdf_value_new_arm(230, (uint16_t)direction));
+  tpdf_value_push(of, words);
+  return of;
+}
+static inline void tpdf_word_line_set_quad(TpdfWordLine *of, TpdfQuad *quad) { tpdf_value_set(of, 0, quad); }
+static inline void tpdf_word_line_set_direction(TpdfWordLine *of, int direction) { tpdf_value_set(of, 1, tpdf_value_new_arm(230, (uint16_t)direction)); }
+static inline void tpdf_word_line_set_words(TpdfWordLine *of, TpdfValue *words) { tpdf_value_set(of, 2, words); }
+
+/* ---- WordPage.
+ * One page's word boxes, in the page's frame (see the module documentation). */
+
+/* The page's zero-based index in its document. */
+static inline uint32_t tpdf_word_page_index(const TpdfWordPage *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* The page's width in the frame's pixels. */
+static inline uint32_t tpdf_word_page_width(const TpdfWordPage *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* The page's height in the frame's pixels. */
+static inline uint32_t tpdf_word_page_height(const TpdfWordPage *of) { return (uint32_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* The frame's pixels per inch. */
+static inline double tpdf_word_page_resolution(const TpdfWordPage *of) { return (double)tpdf_value_real(tpdf_value_at(of, 3)); }
+
+/* The name of the image the boxes stand on, or `None` for a page that is not an image. */
+static inline const char *tpdf_word_page_image(const TpdfWordPage *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 4), len); }
+
+/* The blocks, in reading order. */
+static inline const TpdfValue *tpdf_word_page_blocks(const TpdfWordPage *of) { return tpdf_value_at(of, 5); }
+
+static inline TpdfWordPage *tpdf_word_page_new(uint32_t index, uint32_t width, uint32_t height, double resolution, const char *image, TpdfValue *blocks) {
+  TpdfWordPage *of = tpdf_value_new_record(315, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(index));
+  tpdf_value_push(of, tpdf_value_new_uint(width));
+  tpdf_value_push(of, tpdf_value_new_uint(height));
+  tpdf_value_push(of, tpdf_value_new_real(resolution));
+  tpdf_value_push(of, (image ? tpdf_value_new_text(image, strlen(image)) : NULL));
+  tpdf_value_push(of, blocks);
+  return of;
+}
+static inline void tpdf_word_page_set_index(TpdfWordPage *of, uint32_t index) { tpdf_value_set(of, 0, tpdf_value_new_uint(index)); }
+static inline void tpdf_word_page_set_width(TpdfWordPage *of, uint32_t width) { tpdf_value_set(of, 1, tpdf_value_new_uint(width)); }
+static inline void tpdf_word_page_set_height(TpdfWordPage *of, uint32_t height) { tpdf_value_set(of, 2, tpdf_value_new_uint(height)); }
+static inline void tpdf_word_page_set_resolution(TpdfWordPage *of, double resolution) { tpdf_value_set(of, 3, tpdf_value_new_real(resolution)); }
+static inline void tpdf_word_page_set_image(TpdfWordPage *of, const char *image) { tpdf_value_set(of, 4, (image ? tpdf_value_new_text(image, strlen(image)) : NULL)); }
+static inline void tpdf_word_page_set_blocks(TpdfWordPage *of, TpdfValue *blocks) { tpdf_value_set(of, 5, blocks); }
+
+/* ---- WordParagraph.
+ * A paragraph of lines. */
+
+/* The paragraph's box, in the page's frame. */
+static inline const TpdfQuad *tpdf_word_paragraph_quad(const TpdfWordParagraph *of) { return tpdf_value_at(of, 0); }
+
+/* Its lines, in reading order. */
+static inline const TpdfValue *tpdf_word_paragraph_lines(const TpdfWordParagraph *of) { return tpdf_value_at(of, 1); }
+
+static inline TpdfWordParagraph *tpdf_word_paragraph_new(TpdfQuad *quad, TpdfValue *lines) {
+  TpdfWordParagraph *of = tpdf_value_new_record(316, 0);
+  tpdf_value_push(of, quad);
+  tpdf_value_push(of, lines);
+  return of;
+}
+static inline void tpdf_word_paragraph_set_quad(TpdfWordParagraph *of, TpdfQuad *quad) { tpdf_value_set(of, 0, quad); }
+static inline void tpdf_word_paragraph_set_lines(TpdfWordParagraph *of, TpdfValue *lines) { tpdf_value_set(of, 1, lines); }
+
+/* ---- WriterOptions.
+ * How `TextWriter` writes a page (`docs/design/extraction-options.md`,
+ * the writer's options). `WriterOptions::default` writes every page as it
+ * has always been written. */
+
+/* Whether a span is also cut where the text-showing operator that drew its characters changes (`TextChar::show`), a character no operator drew continuing the span before it, so that a span is what one operator drew (option 11). `false` cuts a span at a font or a size change alone. */
+static inline int tpdf_writer_options_unmerged_spans(const TpdfWriterOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 0)); }
+
+/* Whether `TextWriter::page_with_images` writes the images it is handed as blocks of their own beside the text blocks (option 10). `false` writes text alone, the images handed over or not. */
+static inline int tpdf_writer_options_image_blocks(const TpdfWriterOptions *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+static inline TpdfWriterOptions *tpdf_writer_options_new(int unmerged_spans, int image_blocks) {
+  TpdfWriterOptions *of = tpdf_value_new_record(317, 0);
+  tpdf_value_push(of, tpdf_value_new_bool(unmerged_spans));
+  tpdf_value_push(of, tpdf_value_new_bool(image_blocks));
+  return of;
+}
+static inline void tpdf_writer_options_set_unmerged_spans(TpdfWriterOptions *of, int unmerged_spans) { tpdf_value_set(of, 0, tpdf_value_new_bool(unmerged_spans)); }
+static inline void tpdf_writer_options_set_image_blocks(TpdfWriterOptions *of, int image_blocks) { tpdf_value_set(of, 1, tpdf_value_new_bool(image_blocks)); }
+
+/* ---- WritingMode.
+ * Which way a line runs. */
+
+typedef enum TpdfWritingModeKind {
+  /* Horizontal, the default (9.7.4.3 wmode 0). */
+  TPDF_WRITING_MODE_HORIZONTAL = 0,
+  /* Vertical (wmode 1). */
+  TPDF_WRITING_MODE_VERTICAL = 1,
+} TpdfWritingModeKind;
+
+/* ---- XmlConstruct.
+ * Which construct ran off the end of the input. */
+
+typedef enum TpdfXmlConstructKind {
+  TPDF_XML_CONSTRUCT_COMMENT = 0,
+  TPDF_XML_CONSTRUCT_CDATA_SECTION = 1,
+  TPDF_XML_CONSTRUCT_INSTRUCTION = 2,
+  TPDF_XML_CONSTRUCT_DECLARATION = 3,
+  /* A start or end tag: the `>` never arrived. */
+  TPDF_XML_CONSTRUCT_TAG = 4,
+  TPDF_XML_CONSTRUCT_ATTRIBUTE_VALUE = 5,
+  /* An `&` with no `;` after it. */
+  TPDF_XML_CONSTRUCT_REFERENCE = 6,
+  /* The input ended with elements still open. */
+  TPDF_XML_CONSTRUCT_ELEMENT = 7,
+  /* A document type declaration under `Doctype::SkipExternalId`: the `>` never arrived, or a literal inside it was never closed. Under `Doctype::Refuse` a declaration cannot be unterminated, because no byte of it is ever read. */
+  TPDF_XML_CONSTRUCT_DOCTYPE = 8,
+} TpdfXmlConstructKind;
+
+/* ---- XmlError.
+ * Why the input was refused, one variant per reason. */
+
+typedef enum TpdfXmlErrorKind {
+  /* The bytes are not UTF-8, and nothing said they were anything else. */
+  TPDF_XML_ERROR_NOT_UTF8 = 0,
+  /* A byte order mark said UTF-16 and the units are not valid UTF-16: an odd length, or a lone surrogate. */
+  TPDF_XML_ERROR_NOT_UTF16 = 1,
+  /* An encoding this crate does not decode, named in the declaration or by a UTF-32 byte order mark. UTF-8 and UTF-16 are the two XML requires. */
+  TPDF_XML_ERROR_UNSUPPORTED_ENCODING = 2,
+  /* `version` in the XML declaration is not `1.0`. XML 1.1 has a different `Char` production and different line-end rules; refusing it by name is honest where reading it as 1.0 would be a guess. */
+  TPDF_XML_ERROR_UNSUPPORTED_VERSION = 3,
+  /* A character §2.2's `Char` production does not admit — a NUL, a C0 control other than tab, newline and carriage return, `U+FFFE` or `U+FFFF`. */
+  TPDF_XML_ERROR_ILLEGAL_CHARACTER = 4,
+  /* A construct began and the input ended before it did. */
+  TPDF_XML_ERROR_UNTERMINATED = 5,
+  /* **`<!DOCTYPE`.** Refused before one byte past it is read, per ECMA-388 9.3.2 [M2.71]. This is the variant billion laughs, the quadratic-blowup variant, an external entity and an internal-subset parameter entity are each refused as — none of them reaches a cap, because none of them reaches the grammar that would expand it. */
+  TPDF_XML_ERROR_DOCTYPE_UNSUPPORTED = 6,
+  /* **`[`.** A document type declaration's internal subset, under `Doctype::SkipExternalId`, refused at the bracket with nothing inside it read. */
+  TPDF_XML_ERROR_INTERNAL_SUBSET = 7,
+  /* A document type declaration under `Doctype::SkipExternalId` whose shape is not `'<!DOCTYPE' S Name (S ExternalID)? S? '>'` — an external identifier keyword that is not exactly `PUBLIC` or `SYSTEM`, a `PUBLIC` with one literal rather than two, an unquoted literal, or anything but `>` where the declaration should end. */
+  TPDF_XML_ERROR_MALFORMED_DOCTYPE = 8,
+  /* A document type declaration where §2.8's prolog has no room for one: inside the root element, after it, or a second one before it. Under `Doctype::SkipExternalId` only — `Doctype::Refuse` answers `Error::DoctypeUnsupported` in all four places, since it never asks where the declaration is. */
+  TPDF_XML_ERROR_MISPLACED_DOCTYPE = 9,
+  /* `<!ENTITY`, `<!ELEMENT`, `<!ATTLIST` or `<!NOTATION` outside a document type declaration, which is the only place any of them may appear. */
+  TPDF_XML_ERROR_MARKUP_DECLARATION = 10,
+  /* The XML declaration is not `<?xml version="1.0" …?>`: a pseudo-attribute out of order, one that is not one of the three, or a missing `?>` — or an `encoding` that is not an `EncName` (XML 1.0 [81]: a letter, then letters, digits, `.`, `_` and `-`), such as ` utf-8` with white space in it, or the Encoding Standard's `866`. */
+  TPDF_XML_ERROR_MALFORMED_DECLARATION = 11,
+  /* A processing instruction whose target is `xml` in any case, which XML reserves. */
+  TPDF_XML_ERROR_RESERVED_TARGET = 12,
+  /* Not a `Name` (§2.3), or a qualified name with an empty half or two colons. */
+  TPDF_XML_ERROR_MALFORMED_NAME = 13,
+  /* A tag whose syntax is not `<name (S attribute)* S? ('/')? >` — most often two attributes with no whitespace between them. */
+  TPDF_XML_ERROR_MALFORMED_TAG = 14,
+  /* An attribute name with no `=` after it. */
+  TPDF_XML_ERROR_EXPECTED_EQUALS = 15,
+  /* An attribute value that does not begin with `"` or `'`. */
+  TPDF_XML_ERROR_UNQUOTED_ATTRIBUTE_VALUE = 16,
+  /* A literal `<` inside an attribute value, which §3.1 forbids. Usually the real fault is a start tag whose `>` is missing. */
+  TPDF_XML_ERROR_LESS_THAN_IN_ATTRIBUTE_VALUE = 17,
+  /* `</b>` where `</a>` was owed, or an end tag with nothing open. */
+  TPDF_XML_ERROR_MISMATCHED_END_TAG = 18,
+  /* Two attributes on one element with the same name — either the same qualified name, or two different prefixes bound to the same namespace (Namespaces §5.3, which is the half a raw-name comparison misses). */
+  TPDF_XML_ERROR_DUPLICATE_ATTRIBUTE = 19,
+  /* A prefix used and never bound in scope, or one bound and then undeclared by an enclosing element's `xmlns:p=""`. */
+  TPDF_XML_ERROR_UNDECLARED_PREFIX = 20,
+  /* A declaration Namespaces reserves: `xmlns:xmlns`, `xmlns:xml` bound to anything but the XML namespace, any other prefix bound to the XML or xmlns namespace, or `xmlns` used as a prefix in a name. */
+  TPDF_XML_ERROR_RESERVED_NAMESPACE = 21,
+  /* A reference to an entity nothing declared: not one of the five predefined ones, and — in a document whose declaration names an XHTML 1.x DTD (`XHTML_PUBLIC_IDENTIFIERS`) — not one of the 253 that DTD declares either. Refused rather than guessed at, by a name that says the entity was never declared rather than that the markup is broken. */
+  TPDF_XML_ERROR_UNKNOWN_ENTITY = 22,
+  /* A numeric character reference naming a surrogate, a value past `U+10FFFF`, or a scalar §2.2 does not admit. */
+  TPDF_XML_ERROR_BAD_CHARACTER_REFERENCE = 23,
+  /* Character data before the root element, which the prolog has no room for. */
+  TPDF_XML_ERROR_TEXT_BEFORE_ROOT = 24,
+  /* Anything but whitespace, a comment or a processing instruction after the root element's end tag — a second root, most often. */
+  TPDF_XML_ERROR_CONTENT_AFTER_ROOT = 25,
+  /* The input held a prolog and no element. */
+  TPDF_XML_ERROR_NO_ROOT_ELEMENT = 26,
+  /* `Limits::max_depth`. Per part, and not the total. */
+  TPDF_XML_ERROR_DEPTH_CAP = 27,
+  /* `Limits::max_attributes`. Per element, and not the total. */
+  TPDF_XML_ERROR_ATTRIBUTE_CAP = 28,
+  /* `Limits::max_name_len`. Per name, and not the total. */
+  TPDF_XML_ERROR_NAME_CAP = 29,
+  /* `Limits::max_tokens`. **The total**, which a per-item cap is not. */
+  TPDF_XML_ERROR_TOKEN_CAP = 30,
+  /* `limits::MAX_HTML_ACTIVE_FORMATTING`: HTML's list of active formatting elements, which only `html`'s tree builder keeps. */
+  TPDF_XML_ERROR_FORMATTING_CAP = 31,
+  /* `limits::MAX_HTML_CLONE_BYTES`: the attribute bytes `html`'s tree builder copies onto clones of formatting elements. A total, per parse. */
+  TPDF_XML_ERROR_CLONE_CAP = 32,
+} TpdfXmlErrorKind;
+
+static inline TpdfXmlErrorKind tpdf_xml_error_kind(const TpdfXmlError *of) { return (TpdfXmlErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfXmlError *tpdf_xml_error_new_not_utf8(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 0);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_not_utf16(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 1);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_unsupported_encoding(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 2);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_unsupported_version(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 3);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_illegal_character(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 4);
+  return of;
+}
+
+/* A construct began and the input ended before it did. */
+static inline int tpdf_xml_error_unterminated_value(const TpdfXmlError *of) { return (int)tpdf_value_arm((tpdf_value_arm(of) == TPDF_XML_ERROR_UNTERMINATED ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfXmlError *tpdf_xml_error_new_unterminated(int value) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 5);
+  tpdf_value_push(of, tpdf_value_new_arm(319, (uint16_t)value));
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_doctype_unsupported(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 6);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_internal_subset(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 7);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_malformed_doctype(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 8);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_misplaced_doctype(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 9);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_markup_declaration(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 10);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_malformed_declaration(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 11);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_reserved_target(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 12);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_malformed_name(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 13);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_malformed_tag(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 14);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_expected_equals(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 15);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_unquoted_attribute_value(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 16);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_less_than_in_attribute_value(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 17);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_mismatched_end_tag(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 18);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_duplicate_attribute(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 19);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_undeclared_prefix(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 20);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_reserved_namespace(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 21);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_unknown_entity(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 22);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_bad_character_reference(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 23);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_text_before_root(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 24);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_content_after_root(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 25);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_no_root_element(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 26);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_depth_cap(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 27);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_attribute_cap(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 28);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_name_cap(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 29);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_token_cap(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 30);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_formatting_cap(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 31);
+  return of;
+}
+
+static inline TpdfXmlError *tpdf_xml_error_new_clone_cap(void) {
+  TpdfXmlError *of = tpdf_value_new_record(320, 32);
+  return of;
+}
+
+/* ---- ocr::Direction.
+ * The direction a file states a line's paragraph runs in. */
+
+typedef enum TpdfDirectionKind {
+  /* Left to right. */
+  TPDF_DIRECTION_LEFT_TO_RIGHT = 0,
+  /* Right to left. */
+  TPDF_DIRECTION_RIGHT_TO_LEFT = 1,
+} TpdfDirectionKind;
+
+/* ---- ocr::Extent.
+ * A rectangle in a file's frame: `y` runs down, so `top` is the smaller. */
+
+/* The left edge. */
+static inline double tpdf_extent_left(const TpdfExtent *of) { return (double)tpdf_value_real(tpdf_value_at(of, 0)); }
+
+/* The top edge. */
+static inline double tpdf_extent_top(const TpdfExtent *of) { return (double)tpdf_value_real(tpdf_value_at(of, 1)); }
+
+/* The right edge. */
+static inline double tpdf_extent_right(const TpdfExtent *of) { return (double)tpdf_value_real(tpdf_value_at(of, 2)); }
+
+/* The bottom edge. */
+static inline double tpdf_extent_bottom(const TpdfExtent *of) { return (double)tpdf_value_real(tpdf_value_at(of, 3)); }
+
+static inline TpdfExtent *tpdf_extent_new(double left, double top, double right, double bottom) {
+  TpdfExtent *of = tpdf_value_new_record(322, 0);
+  tpdf_value_push(of, tpdf_value_new_real(left));
+  tpdf_value_push(of, tpdf_value_new_real(top));
+  tpdf_value_push(of, tpdf_value_new_real(right));
+  tpdf_value_push(of, tpdf_value_new_real(bottom));
+  return of;
+}
+static inline void tpdf_extent_set_left(TpdfExtent *of, double left) { tpdf_value_set(of, 0, tpdf_value_new_real(left)); }
+static inline void tpdf_extent_set_top(TpdfExtent *of, double top) { tpdf_value_set(of, 1, tpdf_value_new_real(top)); }
+static inline void tpdf_extent_set_right(TpdfExtent *of, double right) { tpdf_value_set(of, 2, tpdf_value_new_real(right)); }
+static inline void tpdf_extent_set_bottom(TpdfExtent *of, double bottom) { tpdf_value_set(of, 3, tpdf_value_new_real(bottom)); }
+
+/* ---- ocr::ImportError.
+ * Why a file was not imported. */
+
+typedef enum TpdfOcrImportErrorKind {
+  /* The file is none of hOCR, ALTO and PAGE XML. */
+  TPDF_OCR_IMPORT_ERROR_NOT_RECOGNISED = 0,
+  /* Markup the reader refuses, with the reader's own refusal: an ALTO or PAGE XML file that is not well-formed, an hOCR file past the HTML parser's caps, or a document type declaration with an internal subset in a file that holds no hOCR page. */
+  TPDF_OCR_IMPORT_ERROR_MARKUP = 1,
+  /* A page with no extent — an `ocr_page` with no `bbox`, an ALTO `Page` with no `WIDTH` or `HEIGHT`, a PAGE XML `Page` with no `imageWidth` or `imageHeight`, or one whose extent has no area — named by its position in the file: no layer can place a page it cannot measure. */
+  TPDF_OCR_IMPORT_ERROR_PAGE_WITHOUT_EXTENT = 2,
+  /* An ALTO `MeasurementUnit` other than `pixel`, `mm10` and `inch1200`. */
+  TPDF_OCR_IMPORT_ERROR_UNKNOWN_UNIT = 3,
+} TpdfOcrImportErrorKind;
+
+static inline TpdfOcrImportErrorKind tpdf_ocr_import_error_kind(const TpdfOcrImportError *of) { return (TpdfOcrImportErrorKind)tpdf_value_arm(of); }
+
+static inline TpdfOcrImportError *tpdf_ocr_import_error_new_not_recognised(void) {
+  TpdfOcrImportError *of = tpdf_value_new_record(323, 0);
+  return of;
+}
+
+/* Markup the reader refuses, with the reader's own refusal: an ALTO or PAGE XML file that is not well-formed, an hOCR file past the HTML parser's caps, or a document type declaration with an internal subset in a file that holds no hOCR page. */
+static inline const TpdfXmlError *tpdf_ocr_import_error_markup_value(const TpdfOcrImportError *of) { return (tpdf_value_arm(of) == TPDF_OCR_IMPORT_ERROR_MARKUP ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfOcrImportError *tpdf_ocr_import_error_new_markup(TpdfXmlError *value) {
+  TpdfOcrImportError *of = tpdf_value_new_record(323, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The page's position in the file. */
+static inline uint64_t tpdf_ocr_import_error_page_without_extent_page(const TpdfOcrImportError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_OCR_IMPORT_ERROR_PAGE_WITHOUT_EXTENT ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfOcrImportError *tpdf_ocr_import_error_new_page_without_extent(uint64_t page) {
+  TpdfOcrImportError *of = tpdf_value_new_record(323, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  return of;
+}
+
+/* An ALTO `MeasurementUnit` other than `pixel`, `mm10` and `inch1200`. */
+static inline const char *tpdf_ocr_import_error_unknown_unit_value(const TpdfOcrImportError *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_OCR_IMPORT_ERROR_UNKNOWN_UNIT ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfOcrImportError *tpdf_ocr_import_error_new_unknown_unit(const char *value) {
+  TpdfOcrImportError *of = tpdf_value_new_record(323, 3);
+  tpdf_value_push(of, tpdf_value_new_text(value, strlen(value)));
+  return of;
+}
+
+/* ---- ocr::ImportFormat.
+ * Which of the three formats a file was read as. */
+
+typedef enum TpdfImportFormatKind {
+  /* hOCR 1.2, read as HTML. */
+  TPDF_IMPORT_FORMAT_HOCR = 0,
+  /* ALTO, in its v2, v3 or v4 namespace or none. */
+  TPDF_IMPORT_FORMAT_ALTO = 1,
+  /* PAGE XML, in any of its dated namespaces. */
+  TPDF_IMPORT_FORMAT_PAGE_XML = 2,
+} TpdfImportFormatKind;
+
+/* ---- ocr::ImportWarning.
+ * A leniency the import took, naming the element it took it on (ruling 10). */
+
+typedef enum TpdfImportWarningKind {
+  /* A word with no box, or a box that is not four finite numbers: skipped. */
+  TPDF_IMPORT_WARNING_WORD_WITHOUT_BOX = 0,
+  /* A word whose box's far edge is before its near one: skipped. */
+  TPDF_IMPORT_WARNING_INVERTED_BOX = 1,
+  /* A word whose text is empty once read: skipped. */
+  TPDF_IMPORT_WARNING_EMPTY_WORD = 2,
+  /* A character that is no text — a control character (Unicode's `Cc`), U+FEFF or a noncharacter — taken out of a word. */
+  TPDF_IMPORT_WARNING_NOT_TEXT = 3,
+  /* A confidence that is not a number on its format's scale: the word is kept with none. */
+  TPDF_IMPORT_WARNING_CONFIDENCE_OUT_OF_RANGE = 4,
+  /* A word whose box reaches outside its page: kept as the file states it. */
+  TPDF_IMPORT_WARNING_OUTSIDE_PAGE = 5,
+  /* A reading order naming an element the file does not hold, or naming one a second time: the name skipped. */
+  TPDF_IMPORT_WARNING_ORDER_NAMES_NOTHING = 6,
+  /* A page past `MAX_IMPORTED_WORDS`: the rest of its words dropped. */
+  TPDF_IMPORT_WARNING_TOO_MANY_WORDS = 7,
+} TpdfImportWarningKind;
+
+static inline TpdfImportWarningKind tpdf_import_warning_kind(const TpdfImportWarning *of) { return (TpdfImportWarningKind)tpdf_value_arm(of); }
+
+/* A word with no box, or a box that is not four finite numbers: skipped. */
+static inline const TpdfLocated *tpdf_import_warning_word_without_box_value(const TpdfImportWarning *of) { return (tpdf_value_arm(of) == TPDF_IMPORT_WARNING_WORD_WITHOUT_BOX ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfImportWarning *tpdf_import_warning_new_word_without_box(TpdfLocated *value) {
+  TpdfImportWarning *of = tpdf_value_new_record(325, 0);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* A word whose box's far edge is before its near one: skipped. */
+static inline const TpdfLocated *tpdf_import_warning_inverted_box_value(const TpdfImportWarning *of) { return (tpdf_value_arm(of) == TPDF_IMPORT_WARNING_INVERTED_BOX ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfImportWarning *tpdf_import_warning_new_inverted_box(TpdfLocated *value) {
+  TpdfImportWarning *of = tpdf_value_new_record(325, 1);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* A word whose text is empty once read: skipped. */
+static inline const TpdfLocated *tpdf_import_warning_empty_word_value(const TpdfImportWarning *of) { return (tpdf_value_arm(of) == TPDF_IMPORT_WARNING_EMPTY_WORD ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfImportWarning *tpdf_import_warning_new_empty_word(TpdfLocated *value) {
+  TpdfImportWarning *of = tpdf_value_new_record(325, 2);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The word. */
+static inline const TpdfLocated *tpdf_import_warning_not_text_at(const TpdfImportWarning *of) { return (tpdf_value_arm(of) == TPDF_IMPORT_WARNING_NOT_TEXT ? tpdf_value_at(of, 0) : NULL); }
+
+/* The character taken out. */
+static inline uint32_t tpdf_import_warning_not_text_character(const TpdfImportWarning *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_IMPORT_WARNING_NOT_TEXT ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfImportWarning *tpdf_import_warning_new_not_text(TpdfLocated *at, uint32_t character) {
+  TpdfImportWarning *of = tpdf_value_new_record(325, 3);
+  tpdf_value_push(of, at);
+  tpdf_value_push(of, tpdf_value_new_uint(character));
+  return of;
+}
+
+/* The word. */
+static inline const TpdfLocated *tpdf_import_warning_confidence_out_of_range_at(const TpdfImportWarning *of) { return (tpdf_value_arm(of) == TPDF_IMPORT_WARNING_CONFIDENCE_OUT_OF_RANGE ? tpdf_value_at(of, 0) : NULL); }
+
+/* What the file states. */
+static inline const char *tpdf_import_warning_confidence_out_of_range_stated(const TpdfImportWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_IMPORT_WARNING_CONFIDENCE_OUT_OF_RANGE ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfImportWarning *tpdf_import_warning_new_confidence_out_of_range(TpdfLocated *at, const char *stated) {
+  TpdfImportWarning *of = tpdf_value_new_record(325, 4);
+  tpdf_value_push(of, at);
+  tpdf_value_push(of, tpdf_value_new_text(stated, strlen(stated)));
+  return of;
+}
+
+/* A word whose box reaches outside its page: kept as the file states it. */
+static inline const TpdfLocated *tpdf_import_warning_outside_page_value(const TpdfImportWarning *of) { return (tpdf_value_arm(of) == TPDF_IMPORT_WARNING_OUTSIDE_PAGE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfImportWarning *tpdf_import_warning_new_outside_page(TpdfLocated *value) {
+  TpdfImportWarning *of = tpdf_value_new_record(325, 5);
+  tpdf_value_push(of, value);
+  return of;
+}
+
+/* The page whose order it is; `None` for ALTO's, which is the document's. */
+static inline int tpdf_import_warning_order_names_nothing_page(const TpdfImportWarning *of, uint64_t *out) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_IMPORT_WARNING_ORDER_NAMES_NOTHING ? tpdf_value_at(of, 0) : NULL); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (uint64_t)tpdf_value_uint(found); return 1; }
+
+/* The name. */
+static inline const char *tpdf_import_warning_order_names_nothing_name(const TpdfImportWarning *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_IMPORT_WARNING_ORDER_NAMES_NOTHING ? tpdf_value_at(of, 1) : NULL), len); }
+
+static inline TpdfImportWarning *tpdf_import_warning_new_order_names_nothing(int has_page, uint64_t page, const char *name) {
+  TpdfImportWarning *of = tpdf_value_new_record(325, 6);
+  tpdf_value_push(of, (has_page ? tpdf_value_new_uint(page) : NULL));
+  tpdf_value_push(of, tpdf_value_new_text(name, strlen(name)));
+  return of;
+}
+
+/* The page's position in the file. */
+static inline uint64_t tpdf_import_warning_too_many_words_page(const TpdfImportWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_IMPORT_WARNING_TOO_MANY_WORDS ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The cap. */
+static inline uint64_t tpdf_import_warning_too_many_words_limit(const TpdfImportWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_IMPORT_WARNING_TOO_MANY_WORDS ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfImportWarning *tpdf_import_warning_new_too_many_words(uint64_t page, uint64_t limit) {
+  TpdfImportWarning *of = tpdf_value_new_record(325, 7);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  tpdf_value_push(of, tpdf_value_new_uint(limit));
+  return of;
+}
+
+/* ---- ocr::Imported.
+ * A file read: its format, its pages in file order, and the warnings the
+ * read raised. */
+
+/* The format the file was read as. */
+static inline int tpdf_imported_format(const TpdfImported *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 0)); }
+
+/* The pages, in file order. */
+static inline const TpdfValue *tpdf_imported_pages(const TpdfImported *of) { return tpdf_value_at(of, 1); }
+
+/* Every leniency the read took. */
+static inline const TpdfValue *tpdf_imported_warnings(const TpdfImported *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfImported *tpdf_imported_new(int format, TpdfValue *pages, TpdfValue *warnings) {
+  TpdfImported *of = tpdf_value_new_record(326, 0);
+  tpdf_value_push(of, tpdf_value_new_arm(324, (uint16_t)format));
+  tpdf_value_push(of, pages);
+  tpdf_value_push(of, warnings);
+  return of;
+}
+static inline void tpdf_imported_set_format(TpdfImported *of, int format) { tpdf_value_set(of, 0, tpdf_value_new_arm(324, (uint16_t)format)); }
+static inline void tpdf_imported_set_pages(TpdfImported *of, TpdfValue *pages) { tpdf_value_set(of, 1, pages); }
+static inline void tpdf_imported_set_warnings(TpdfImported *of, TpdfValue *warnings) { tpdf_value_set(of, 2, warnings); }
+
+/* ---- ocr::ImportedPage.
+ * One page of an imported file. */
+
+/* The page in FT-24's model, in the file's frame and unit: every box is the rectangle the file states, its numbers unchanged. `width` and `height` are the extent's far edges rounded up to whole numbers, `resolution` the horizontal resolution the file states — or the unit's own, for ALTO's `mm10` and `inch1200` — and 72 where it states none, and `index` its `ppageno` (hOCR) or `PHYSICAL_IMG_NR` less one (ALTO), or else its position in the file. */
+static inline const TpdfWordPage *tpdf_imported_page_page(const TpdfImportedPage *of) { return tpdf_value_at(of, 0); }
+
+/* The page's extent in its frame: `ocr_page`'s `bbox`, or the origin to ALTO's `WIDTH` and `HEIGHT` or PAGE XML's `imageWidth` and `imageHeight`. */
+static inline const TpdfExtent *tpdf_imported_page_extent(const TpdfImportedPage *of) { return tpdf_value_at(of, 1); }
+
+/* The unit of every number on the page. */
+static inline int tpdf_imported_page_unit(const TpdfImportedPage *of) { return (int)tpdf_value_arm(tpdf_value_at(of, 2)); }
+
+/* The horizontal and vertical resolution the file states, in pixels an inch, where it states one. */
+static inline const TpdfValue *tpdf_imported_page_resolution(const TpdfImportedPage *of) { const TpdfValue *found = tpdf_value_at(of, 3); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* One setting a line of the model, in the model's order: block by block, paragraph by paragraph, line by line. */
+static inline const TpdfValue *tpdf_imported_page_lines(const TpdfImportedPage *of) { return tpdf_value_at(of, 4); }
+
+static inline TpdfImportedPage *tpdf_imported_page_new(TpdfWordPage *page, TpdfExtent *extent, int unit, TpdfValue *resolution, TpdfValue *lines) {
+  TpdfImportedPage *of = tpdf_value_new_record(327, 0);
+  tpdf_value_push(of, page);
+  tpdf_value_push(of, extent);
+  tpdf_value_push(of, tpdf_value_new_arm(333, (uint16_t)unit));
+  tpdf_value_push(of, resolution);
+  tpdf_value_push(of, lines);
+  return of;
+}
+static inline void tpdf_imported_page_set_page(TpdfImportedPage *of, TpdfWordPage *page) { tpdf_value_set(of, 0, page); }
+static inline void tpdf_imported_page_set_extent(TpdfImportedPage *of, TpdfExtent *extent) { tpdf_value_set(of, 1, extent); }
+static inline void tpdf_imported_page_set_unit(TpdfImportedPage *of, int unit) { tpdf_value_set(of, 2, tpdf_value_new_arm(333, (uint16_t)unit)); }
+static inline void tpdf_imported_page_set_resolution(TpdfImportedPage *of, TpdfValue *resolution) { tpdf_value_set(of, 3, resolution); }
+static inline void tpdf_imported_page_set_lines(TpdfImportedPage *of, TpdfValue *lines) { tpdf_value_set(of, 4, lines); }
+
+/* ---- ocr::LayerError.
+ * Why no layer was written. */
+
+typedef enum TpdfLayerErrorKind {
+  /* The document the editor edits has no such page. */
+  TPDF_LAYER_ERROR_NO_SUCH_PAGE = 0,
+  /* The imported page's extent, the rectangle named, or the page's crop box has no area, or is not finite: nothing can be mapped onto it. */
+  TPDF_LAYER_ERROR_NO_AREA = 1,
+  /* The page's words hold more distinct characters than `MAX_LAYER_CHARACTERS`. */
+  TPDF_LAYER_ERROR_TOO_MANY_CHARACTERS = 2,
+} TpdfLayerErrorKind;
+
+static inline TpdfLayerErrorKind tpdf_layer_error_kind(const TpdfLayerError *of) { return (TpdfLayerErrorKind)tpdf_value_arm(of); }
+
+/* The page asked for. */
+static inline uint32_t tpdf_layer_error_no_such_page_page(const TpdfLayerError *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_LAYER_ERROR_NO_SUCH_PAGE ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfLayerError *tpdf_layer_error_new_no_such_page(uint32_t page) {
+  TpdfLayerError *of = tpdf_value_new_record(328, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  return of;
+}
+
+static inline TpdfLayerError *tpdf_layer_error_new_no_area(void) {
+  TpdfLayerError *of = tpdf_value_new_record(328, 1);
+  return of;
+}
+
+/* The cap. */
+static inline uint64_t tpdf_layer_error_too_many_characters_limit(const TpdfLayerError *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_LAYER_ERROR_TOO_MANY_CHARACTERS ? tpdf_value_at(of, 0) : NULL)); }
+
+static inline TpdfLayerError *tpdf_layer_error_new_too_many_characters(uint64_t limit) {
+  TpdfLayerError *of = tpdf_value_new_record(328, 2);
+  tpdf_value_push(of, tpdf_value_new_uint(limit));
+  return of;
+}
+
+/* ---- ocr::LayerWarning.
+ * A word the layer could not draw, by its line's position among the
+ * model's lines (block by block, paragraph by paragraph) and its own in its
+ * line. */
+
+typedef enum TpdfLayerWarningKind {
+  /* A word whose box, carried onto the page, has no width or no height, or is not finite: it cannot be fitted, and is skipped. */
+  TPDF_LAYER_WARNING_WORD_WITHOUT_AREA = 0,
+  /* A word with no text: no glyph to fit, and skipped. */
+  TPDF_LAYER_WARNING_EMPTY_WORD = 1,
+} TpdfLayerWarningKind;
+
+static inline TpdfLayerWarningKind tpdf_layer_warning_kind(const TpdfLayerWarning *of) { return (TpdfLayerWarningKind)tpdf_value_arm(of); }
+
+/* The line's position among the page's lines. */
+static inline uint64_t tpdf_layer_warning_word_without_area_line(const TpdfLayerWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_LAYER_WARNING_WORD_WITHOUT_AREA ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The word's position in its line. */
+static inline uint64_t tpdf_layer_warning_word_without_area_word(const TpdfLayerWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_LAYER_WARNING_WORD_WITHOUT_AREA ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfLayerWarning *tpdf_layer_warning_new_word_without_area(uint64_t line, uint64_t word) {
+  TpdfLayerWarning *of = tpdf_value_new_record(329, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(line));
+  tpdf_value_push(of, tpdf_value_new_uint(word));
+  return of;
+}
+
+/* The line's position among the page's lines. */
+static inline uint64_t tpdf_layer_warning_empty_word_line(const TpdfLayerWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_LAYER_WARNING_EMPTY_WORD ? tpdf_value_at(of, 0) : NULL)); }
+
+/* The word's position in its line. */
+static inline uint64_t tpdf_layer_warning_empty_word_word(const TpdfLayerWarning *of) { return (uint64_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_LAYER_WARNING_EMPTY_WORD ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfLayerWarning *tpdf_layer_warning_new_empty_word(uint64_t line, uint64_t word) {
+  TpdfLayerWarning *of = tpdf_value_new_record(329, 1);
+  tpdf_value_push(of, tpdf_value_new_uint(line));
+  tpdf_value_push(of, tpdf_value_new_uint(word));
+  return of;
+}
+
+/* ---- ocr::Layered.
+ * What a layer drew. */
+
+/* The form XObject stamped over the page, or `None` where no word could be drawn and nothing was added. */
+static inline const TpdfObjRef *tpdf_layered_form(const TpdfLayered *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* How many words the layer drew. */
+static inline uint64_t tpdf_layered_drawn(const TpdfLayered *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 1)); }
+
+/* The words it could not draw, each named. */
+static inline const TpdfValue *tpdf_layered_warnings(const TpdfLayered *of) { return tpdf_value_at(of, 2); }
+
+static inline TpdfLayered *tpdf_layered_new(TpdfObjRef *form, uint64_t drawn, TpdfValue *warnings) {
+  TpdfLayered *of = tpdf_value_new_record(330, 0);
+  tpdf_value_push(of, form);
+  tpdf_value_push(of, tpdf_value_new_uint(drawn));
+  tpdf_value_push(of, warnings);
+  return of;
+}
+static inline void tpdf_layered_set_form(TpdfLayered *of, TpdfObjRef *form) { tpdf_value_set(of, 0, form); }
+static inline void tpdf_layered_set_drawn(TpdfLayered *of, uint64_t drawn) { tpdf_value_set(of, 1, tpdf_value_new_uint(drawn)); }
+static inline void tpdf_layered_set_warnings(TpdfLayered *of, TpdfValue *warnings) { tpdf_value_set(of, 2, warnings); }
+
+/* ---- ocr::LineSetting.
+ * What a layer needs of a line that the model does not hold. */
+
+/* The angle the file states the line's text is turned by, counter-clockwise as the page is seen, in degrees from 0 up to 360: hOCR's `textangle`, ALTO's `ROTATION` and PAGE XML's `orientation`, inherited from the nearest element that states one, and a quarter turn more for a line ALTO states `btt` or PAGE XML `bottom-to-top`, three quarters for one stated `ttb` or `top-to-bottom`. */
+static inline double tpdf_line_setting_turn(const TpdfLineSetting *of) { return (double)tpdf_value_real(tpdf_value_at(of, 0)); }
+
+/* The paragraph direction the file states, if it states one: hOCR's `dir`, inherited as HTML inherits it, ALTO's `BASEDIRECTION` and PAGE XML's `readingDirection`. */
+static inline int tpdf_line_setting_direction(const TpdfLineSetting *of, int *out) { const TpdfValue *found = tpdf_value_at(of, 1); if (tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING) return 0; *out = (int)tpdf_value_arm(found); return 1; }
+
+static inline TpdfLineSetting *tpdf_line_setting_new(double turn, int has_direction, int direction) {
+  TpdfLineSetting *of = tpdf_value_new_record(331, 0);
+  tpdf_value_push(of, tpdf_value_new_real(turn));
+  tpdf_value_push(of, (has_direction ? tpdf_value_new_arm(321, (uint16_t)direction) : NULL));
+  return of;
+}
+static inline void tpdf_line_setting_set_turn(TpdfLineSetting *of, double turn) { tpdf_value_set(of, 0, tpdf_value_new_real(turn)); }
+static inline void tpdf_line_setting_set_direction(TpdfLineSetting *of, int has_direction, int direction) { tpdf_value_set(of, 1, (has_direction ? tpdf_value_new_arm(321, (uint16_t)direction) : NULL)); }
+
+/* ---- ocr::Located.
+ * Which element of a file a warning is about: its page's position in the
+ * file, the `id` or `ID` it carries where it has one, and the line's
+ * position on the page and the word's in its line, each in document order
+ * and counted from 0. */
+
+/* The page's position in the file. */
+static inline uint64_t tpdf_located_page(const TpdfLocated *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 0)); }
+
+/* The element's `id` (hOCR, PAGE XML) or `ID` (ALTO). */
+static inline const char *tpdf_located_id(const TpdfLocated *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* The line's position among the page's lines. */
+static inline uint64_t tpdf_located_line(const TpdfLocated *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 2)); }
+
+/* The word's position among its line's words. */
+static inline uint64_t tpdf_located_word(const TpdfLocated *of) { return (uint64_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
+
+static inline TpdfLocated *tpdf_located_new(uint64_t page, const char *id, uint64_t line, uint64_t word) {
+  TpdfLocated *of = tpdf_value_new_record(332, 0);
+  tpdf_value_push(of, tpdf_value_new_uint(page));
+  tpdf_value_push(of, (id ? tpdf_value_new_text(id, strlen(id)) : NULL));
+  tpdf_value_push(of, tpdf_value_new_uint(line));
+  tpdf_value_push(of, tpdf_value_new_uint(word));
+  return of;
+}
+static inline void tpdf_located_set_page(TpdfLocated *of, uint64_t page) { tpdf_value_set(of, 0, tpdf_value_new_uint(page)); }
+static inline void tpdf_located_set_id(TpdfLocated *of, const char *id) { tpdf_value_set(of, 1, (id ? tpdf_value_new_text(id, strlen(id)) : NULL)); }
+static inline void tpdf_located_set_line(TpdfLocated *of, uint64_t line) { tpdf_value_set(of, 2, tpdf_value_new_uint(line)); }
+static inline void tpdf_located_set_word(TpdfLocated *of, uint64_t word) { tpdf_value_set(of, 3, tpdf_value_new_uint(word)); }
+
+/* ---- ocr::Unit.
+ * The unit a file's numbers are in. */
+
+typedef enum TpdfOcrUnitKind {
+  /* Pixels of the page image: hOCR and PAGE XML always, and ALTO's `pixel`. */
+  TPDF_OCR_UNIT_PIXEL = 0,
+  /* ALTO's `mm10`: tenths of a millimetre, 254 an inch. */
+  TPDF_OCR_UNIT_MM10 = 1,
+  /* ALTO's `inch1200`: 1 200 an inch. */
+  TPDF_OCR_UNIT_INCH1200 = 2,
+} TpdfOcrUnitKind;
+
+/* ---- structure::StructureCheck.
+ * What is wrong with a structure tree (`check`), or was and is mended (`repair`). */
+
+/* Each thing, in the order the elements are read, and what is wrong with the rows and the columns of tables after the rest. */
+static inline const TpdfValue *tpdf_structure_check_faults(const TpdfStructureCheck *of) { return tpdf_value_at(of, 0); }
+
+/* Whether all of the tree was gone through. Of one that has more elements or nests deeper than `Document::structure` reads, the part that was read is held to what is asked of the elements, and its tables are not. */
+static inline int tpdf_structure_check_is_whole(const TpdfStructureCheck *of) { return (int)tpdf_value_bool(tpdf_value_at(of, 1)); }
+
+/* ---- structure::StructureFault.
+ * One thing that is wrong with an element of a structure tree. */
+
+/* The element: `None` for one that is written inside the one it is in, and for what is no element. */
+static inline const TpdfObjRef *tpdf_structure_fault_element(const TpdfStructureFault *of) { const TpdfValue *found = tpdf_value_at(of, 0); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* Its type, as `StructElement::standard_type` has it; `StructTreeRoot` for the root of the tree, and the name of the class for a class of attributes. */
+static inline const char *tpdf_structure_fault_name(const TpdfStructureFault *of, size_t *len) { return tpdf_value_text(tpdf_value_at(of, 1), len); }
+
+/* What is wrong. */
+static inline const TpdfStructureFaultKind *tpdf_structure_fault_kind(const TpdfStructureFault *of) { return tpdf_value_at(of, 2); }
+
+/* ---- structure::StructureFaultKind.
+ * What can be wrong with an element of a structure tree. */
+
+typedef enum TpdfStructureFaultKindKind {
+  /* 14.7.2: its `/P` is not the element that has it among its kids. It is made to say that one. */
+  TPDF_STRUCTURE_FAULT_KIND_PARENT = 0,
+  /* 14.7.2: it has among its kids one that it is in itself, or itself. It has it no longer. */
+  TPDF_STRUCTURE_FAULT_KIND_CYCLE = 1,
+  /* 14.7.2: it has among its kids one that is in another place of the tree, too. The kid stays in one: that of the element its `/P` says where that has it, and otherwise the first. */
+  TPDF_STRUCTURE_FAULT_KIND_REPEATED = 2,
+  /* 14.7.2: it has among its kids an object that the document does not have, or that is null. It has it no longer. */
+  TPDF_STRUCTURE_FAULT_KIND_MISSING = 3,
+  /* 14.8.5.7: the cell goes down past the last row of its table. It ends there. */
+  TPDF_STRUCTURE_FAULT_KIND_ROW_SPAN = 4,
+  /* 14.8.5.7: the cell goes over one that comes down from a row above it, past the last column of its table, or so far that a cell after it has no column. It ends before that. */
+  TPDF_STRUCTURE_FAULT_KIND_COLUMN_SPAN = 5,
+  /* The cells of the row leave columns of its table empty. It gets a `TD` with nothing in it for each. */
+  TPDF_STRUCTURE_FAULT_KIND_SHORT_ROW = 6,
+  /* 14.8.5.7: what it says for this attribute of a table is no value of it. The one that it can only mean takes its place, `Row` that of `row` and 2 that of 2.0, and where there is none the attribute goes. */
+  TPDF_STRUCTURE_FAULT_KIND_ATTRIBUTE = 7,
+  /* 14.8.5.7: the cell says that it is under the header cell of this identifier, which no header cell of the document has. It says so no longer. */
+  TPDF_STRUCTURE_FAULT_KIND_HEADER = 8,
+} TpdfStructureFaultKindKind;
+
+static inline TpdfStructureFaultKindKind tpdf_structure_fault_kind_kind(const TpdfStructureFaultKind *of) { return (TpdfStructureFaultKindKind)tpdf_value_arm(of); }
+
+/* What it says, where it says anything. */
+static inline const TpdfObjRef *tpdf_structure_fault_kind_parent_stated(const TpdfStructureFaultKind *of) { const TpdfValue *found = (tpdf_value_arm(of) == TPDF_STRUCTURE_FAULT_KIND_PARENT ? tpdf_value_at(of, 0) : NULL); return tpdf_value_kind(found) == TPDF_VALUE_KIND_NOTHING ? NULL : found; }
+
+/* The one that has it. */
+static inline const TpdfObjRef *tpdf_structure_fault_kind_parent_is(const TpdfStructureFaultKind *of) { return (tpdf_value_arm(of) == TPDF_STRUCTURE_FAULT_KIND_PARENT ? tpdf_value_at(of, 1) : NULL); }
+
+static inline TpdfStructureFaultKind *tpdf_structure_fault_kind_new_parent(TpdfObjRef *stated, TpdfObjRef *is) {
+  TpdfStructureFaultKind *of = tpdf_value_new_record(336, 0);
+  tpdf_value_push(of, stated);
+  tpdf_value_push(of, is);
+  return of;
+}
+
+/* The kid. */
+static inline const TpdfObjRef *tpdf_structure_fault_kind_cycle_kid(const TpdfStructureFaultKind *of) { return (tpdf_value_arm(of) == TPDF_STRUCTURE_FAULT_KIND_CYCLE ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfStructureFaultKind *tpdf_structure_fault_kind_new_cycle(TpdfObjRef *kid) {
+  TpdfStructureFaultKind *of = tpdf_value_new_record(336, 1);
+  tpdf_value_push(of, kid);
+  return of;
+}
+
+/* The kid. */
+static inline const TpdfObjRef *tpdf_structure_fault_kind_repeated_kid(const TpdfStructureFaultKind *of) { return (tpdf_value_arm(of) == TPDF_STRUCTURE_FAULT_KIND_REPEATED ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfStructureFaultKind *tpdf_structure_fault_kind_new_repeated(TpdfObjRef *kid) {
+  TpdfStructureFaultKind *of = tpdf_value_new_record(336, 2);
+  tpdf_value_push(of, kid);
+  return of;
+}
+
+/* What it names. */
+static inline const TpdfObjRef *tpdf_structure_fault_kind_missing_kid(const TpdfStructureFaultKind *of) { return (tpdf_value_arm(of) == TPDF_STRUCTURE_FAULT_KIND_MISSING ? tpdf_value_at(of, 0) : NULL); }
+
+static inline TpdfStructureFaultKind *tpdf_structure_fault_kind_new_missing(TpdfObjRef *kid) {
+  TpdfStructureFaultKind *of = tpdf_value_new_record(336, 3);
+  tpdf_value_push(of, kid);
+  return of;
+}
+
+/* How many rows it says that it spans. */
+static inline uint32_t tpdf_structure_fault_kind_row_span_stated(const TpdfStructureFaultKind *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_STRUCTURE_FAULT_KIND_ROW_SPAN ? tpdf_value_at(of, 0) : NULL)); }
+
+/* How many there are for it. */
+static inline uint32_t tpdf_structure_fault_kind_row_span_fits(const TpdfStructureFaultKind *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_STRUCTURE_FAULT_KIND_ROW_SPAN ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfStructureFaultKind *tpdf_structure_fault_kind_new_row_span(uint32_t stated, uint32_t fits) {
+  TpdfStructureFaultKind *of = tpdf_value_new_record(336, 4);
+  tpdf_value_push(of, tpdf_value_new_uint(stated));
+  tpdf_value_push(of, tpdf_value_new_uint(fits));
+  return of;
+}
+
+/* How many columns it says that it spans. */
+static inline uint32_t tpdf_structure_fault_kind_column_span_stated(const TpdfStructureFaultKind *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_STRUCTURE_FAULT_KIND_COLUMN_SPAN ? tpdf_value_at(of, 0) : NULL)); }
+
+/* How many there are for it. */
+static inline uint32_t tpdf_structure_fault_kind_column_span_fits(const TpdfStructureFaultKind *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_STRUCTURE_FAULT_KIND_COLUMN_SPAN ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfStructureFaultKind *tpdf_structure_fault_kind_new_column_span(uint32_t stated, uint32_t fits) {
+  TpdfStructureFaultKind *of = tpdf_value_new_record(336, 5);
+  tpdf_value_push(of, tpdf_value_new_uint(stated));
+  tpdf_value_push(of, tpdf_value_new_uint(fits));
+  return of;
+}
+
+/* How many columns are filled. */
+static inline uint32_t tpdf_structure_fault_kind_short_row_filled(const TpdfStructureFaultKind *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_STRUCTURE_FAULT_KIND_SHORT_ROW ? tpdf_value_at(of, 0) : NULL)); }
+
+/* How many the table has. */
+static inline uint32_t tpdf_structure_fault_kind_short_row_columns(const TpdfStructureFaultKind *of) { return (uint32_t)tpdf_value_uint((tpdf_value_arm(of) == TPDF_STRUCTURE_FAULT_KIND_SHORT_ROW ? tpdf_value_at(of, 1) : NULL)); }
+
+static inline TpdfStructureFaultKind *tpdf_structure_fault_kind_new_short_row(uint32_t filled, uint32_t columns) {
+  TpdfStructureFaultKind *of = tpdf_value_new_record(336, 6);
+  tpdf_value_push(of, tpdf_value_new_uint(filled));
+  tpdf_value_push(of, tpdf_value_new_uint(columns));
+  return of;
+}
+
+/* Its key. */
+static inline const char *tpdf_structure_fault_kind_attribute_key(const TpdfStructureFaultKind *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_STRUCTURE_FAULT_KIND_ATTRIBUTE ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfStructureFaultKind *tpdf_structure_fault_kind_new_attribute(const char *key) {
+  TpdfStructureFaultKind *of = tpdf_value_new_record(336, 7);
+  tpdf_value_push(of, tpdf_value_new_text(key, strlen(key)));
+  return of;
+}
+
+/* The identifier. */
+static inline const uint8_t *tpdf_structure_fault_kind_header_id(const TpdfStructureFaultKind *of, size_t *len) { return tpdf_value_bytes((tpdf_value_arm(of) == TPDF_STRUCTURE_FAULT_KIND_HEADER ? tpdf_value_at(of, 0) : NULL), len); }
+
+static inline TpdfStructureFaultKind *tpdf_structure_fault_kind_new_header(const uint8_t *id, size_t id_len) {
+  TpdfStructureFaultKind *of = tpdf_value_new_record(336, 8);
+  tpdf_value_push(of, tpdf_value_new_bytes(id, id_len));
+  return of;
+}
 
 #ifdef __cplusplus
 }  /* extern "C" */

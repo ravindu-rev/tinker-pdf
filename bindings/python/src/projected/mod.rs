@@ -13,11 +13,13 @@ pub mod images;
 pub mod model;
 pub mod object_edits;
 pub mod objects;
+pub mod ocr;
 pub mod page_walks;
 pub mod rendering;
 pub mod scripts;
 pub mod separations;
 pub mod sources;
+pub mod text;
 pub mod tints;
 pub mod warnings;
 
@@ -40,5 +42,7 @@ pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     separations::register(module)?;
     page_walks::register(module)?;
     counted::register(module)?;
+    text::register(module)?;
+    ocr::register(module)?;
     Ok(())
 }

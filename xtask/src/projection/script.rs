@@ -807,6 +807,14 @@ impl<'a> Reader<'a> {
                 });
             }
         }
+        // A constant of a type is a call that is written without its `()`.
+        let of_type = self.call(&path).filter(|call| call.is_constant());
+        if let Some(call) = of_type {
+            return Ok(Expr {
+                is: call.answer.clone(),
+                what: What::Call(call, None, Vec::new()),
+            });
+        }
         let mut constants = self.plan.areas.iter().flat_map(|area| &area.constants);
         if let Some(constant) = constants.find(|constant| constant.path == path) {
             return Ok(Expr {
@@ -948,7 +956,7 @@ impl<'a> Reader<'a> {
                 });
             }
             if matches!(arg.taken, Taken::Made | Taken::Changed) {
-                return samples.one(&arg.is, &[], 1, 1).ok();
+                return samples.one(&arg.is, &arg.counts, 1, 1).ok();
             }
             // A live object is one the script has, and none where it may be.
             let (is, optional) = match &arg.is {

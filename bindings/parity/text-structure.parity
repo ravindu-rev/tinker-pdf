@@ -1,0 +1,51 @@
+# Text out of a tagged document: a page's characters in their blocks, what its
+# tags say of them, and both written out.
+let book = open(@testdata/formats/book.epub)
+let page = book.page(0)!
+let text = page.text_with(TextOptions::default())
+show text.plain_text()
+show text.lines()[0].words()
+show text.serialize(TextFormat::Html, page.text_frame())
+with first = text.hit((80, 700)) {
+    show first
+}
+let tree = book.structure()!
+show tree.element_count()
+show tree.text_for_page(0, text).plain_text()
+show page.structured_text()!.plain_text()
+show CharFlags::BOLD.union(CharFlags::FILLED).contains(CharFlags::BOLD)
+show TextSpan::of(text.lines()[0], false)
+
+# A table that nothing states but its rules.
+let builder = build()
+show builder.add_content_text_with(b"%@media 0 0 300 300\n%@page\n%@font /F /Helvetica\n1 w 20 200 200 60 re S 20 230 m 220 230 l S 120 200 m 120 260 l S\nBT /F 10 Tf 25 240 Td (Name) Tj 100 0 Td (Age) Tj -100 -30 Td (Ada) Tj 100 0 Td (36) Tj ET\n", [])
+let ruled = open(finish(builder))
+let sheet = ruled.page(0)!
+show sheet.table_rules()
+show sheet.tables(TableSource::Inferred)
+let tables = ruled.tables((0, 1), TableOptions::default())
+show tables.next()
+show tables.next()
+
+# The same values out of every page of a family.
+let part = TextRect::new(0, 400, 600, 842)
+let template = Template::new().region("title", part).columns("rows", part, [200]).anchored("next", "The", part)
+show template.apply(page)
+
+# Two writers, a page at a time.
+let rows = TableWriter::new(TableFormat::Csv)
+let lines = TextWriter::new(TextFormat::Json)
+do lines.page(page.text_frame(), text)
+
+# What a font file measures.
+let metrics = FontMetrics::from_bytes(@crates/tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf)
+show metrics.text_length("AVA", 12)
+show metrics.glyph_name(metrics.glyph_for_char('A')!)
+fails FontMetrics::from_bytes(b"plainly no font")
+let fonts = book.fonts()
+let font = fonts[0]
+let editor = edit(book)
+let orders = book.inferred_pages((0, 2), InferenceOptions::default())
+rest
+show rows.finish()
+show lines.finish()

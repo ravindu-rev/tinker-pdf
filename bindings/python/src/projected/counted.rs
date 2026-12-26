@@ -43,6 +43,14 @@ fn bitmap_to_png_counted(
     )
 }
 
+/// Every level, the fastest first.
+#[pyfunction]
+#[pyo3(name = "all", signature = ())]
+fn brotli_level_all(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    crossing::give(py, tinker_pdf::BrotliLevel::ALL, "[#104;", &cx)
+}
+
 /// `CosDocument::get`, counting what the read parsed into `work`: the
 /// tokens lexed and the objects parsed, an object stream's prologue and
 /// the member read out of it, and a repair scan the read had to build. A
@@ -384,6 +392,30 @@ fn stats_work(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
     crossing::give(py, tinker_pdf::Stats::work(&this), "u64", &cx)
 }
 
+/// Every stream.
+#[pyfunction]
+#[pyo3(name = "all", signature = ())]
+fn stream_roles_all(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    crossing::give(py, tinker_pdf::StreamRoles::ALL, "#187;", &cx)
+}
+
+/// The programs of fonts alone.
+#[pyfunction]
+#[pyo3(name = "fonts_value", signature = ())]
+fn stream_roles_fonts_value(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    crossing::give(py, tinker_pdf::StreamRoles::FONTS, "#187;", &cx)
+}
+
+/// Images alone.
+#[pyfunction]
+#[pyo3(name = "images_value", signature = ())]
+fn stream_roles_images_value(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    crossing::give(py, tinker_pdf::StreamRoles::IMAGES, "#187;", &cx)
+}
+
 /// A tally that has counted nothing.
 #[pyfunction]
 #[pyo3(name = "new", signature = ())]
@@ -423,6 +455,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "Bitmap",
         "to_png_counted",
         wrap_pyfunction!(bitmap_to_png_counted, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "BrotliLevel",
+        "all",
+        wrap_pyfunction!(brotli_level_all, module)?.into_any(),
     )?;
     method(
         module,
@@ -501,6 +539,24 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "Stats",
         "work",
         wrap_pyfunction!(stats_work, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "StreamRoles",
+        "all",
+        wrap_pyfunction!(stream_roles_all, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "StreamRoles",
+        "fonts_value",
+        wrap_pyfunction!(stream_roles_fonts_value, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "StreamRoles",
+        "images_value",
+        wrap_pyfunction!(stream_roles_images_value, module)?.into_any(),
     )?;
     static_method(
         module,

@@ -322,6 +322,22 @@ pub unsafe extern "C" fn tpdf_image_color_space_components(
     })
 }
 
+/// `ImageOrientation::ALL`.
+///
+/// Every orientation, in the order of the tag's values from 1.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_image_orientation_all(out: *mut *mut TpdfValue) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, tinker_pdf::ImageOrientation::ALL, cx);
+        Ok(())
+    })
+}
+
 /// `ImageOrientation::from_tag`.
 ///
 /// The orientation the tag's `value` is, 1 to 8.

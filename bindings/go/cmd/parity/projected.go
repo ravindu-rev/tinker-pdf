@@ -26,6 +26,8 @@ var projected = []struct {
 	{"separations", separations},
 	{"page-walks", pageWalks},
 	{"counted", counted},
+	{"text-structure", textStructure},
+	{"ocr-layer", ocrLayer},
 }
 
 func firstValues(out *shown) {
@@ -114,6 +116,10 @@ func firstValues(out *shown) {
 	{
 		v := got(quad_.IsFinite())
 		out.line(showBool(v))
+	}
+	{
+		v := got(RectUsLetter())
+		out.line(got(ShowValue(v)))
 	}
 }
 
@@ -222,6 +228,10 @@ func warningKinds(out *shown) {
 			v := one_
 			out.line(got(ShowValue(v)))
 		}
+	}
+	{
+		v := got(SanitiseValueAll())
+		out.line(got(ShowValue(v)))
 	}
 	for _, one_ := range []SanitiseReportValue{SanitiseReportValue{Removed: []RemovedEntryValue{RemovedEntryValue{Holder: EntryHolderTrailer{}, Path: []PathStepValue{PathStepValueKey{Value: []byte("\x06\x00\xff")}, PathStepValueKey{Value: []byte("\x08\x00\xff")}}, What: RemovalValueJavaScript{}}, RemovedEntryValue{Holder: EntryHolderTrailer{}, Path: []PathStepValue{PathStepValueKey{Value: []byte("\x0e\x00\xff")}, PathStepValueKey{Value: []byte("\x10\x00\xff")}}, What: RemovalValueJavaScript{}}}, Deleted: []DeletedObjectValue{DeletedObjectValue{Object: ObjRef{Num: uint32(21), Gen: uint16(22)}, What: RemovalValueJavaScript{}}, DeletedObjectValue{Object: ObjRef{Num: uint32(26), Gen: uint16(27)}, What: RemovalValueJavaScript{}}}}, SanitiseReportValue{Removed: []RemovedEntryValue{RemovedEntryValue{Holder: EntryHolderTrailer{}, Path: []PathStepValue{PathStepValueKey{Value: []byte("\x22\x00\xff")}, PathStepValueKey{Value: []byte("\x24\x00\xff")}}, What: RemovalValueJavaScript{}}, RemovedEntryValue{Holder: EntryHolderTrailer{}, Path: []PathStepValue{PathStepValueKey{Value: []byte("\x2a\x00\xff")}, PathStepValueKey{Value: []byte("\x2c\x00\xff")}}, What: RemovalValueJavaScript{}}}, Deleted: []DeletedObjectValue{DeletedObjectValue{Object: ObjRef{Num: uint32(49), Gen: uint16(50)}, What: RemovalValueJavaScript{}}, DeletedObjectValue{Object: ObjRef{Num: uint32(54), Gen: uint16(55)}, What: RemovalValueJavaScript{}}}}} {
 		_ = one_
@@ -496,6 +506,10 @@ func documents(out *shown) {
 			v := got(one_.Key())
 			out.line(showBytes(v))
 		}
+	}
+	{
+		v := got(PageBoundaryAll())
+		out.line(showList(v, func(v PageBoundary) string { return showArm(35, int(v)) }))
 	}
 	{
 		v := got(PageBoundaryFromKey([]byte("\x01\x00\xff")))
@@ -2616,6 +2630,10 @@ func compressedImages(out *shown) {
 		}
 	}
 	{
+		v := got(ImageOrientationAll())
+		out.line(showList(v, func(v ImageOrientation) string { return showArm(136, int(v)) }))
+	}
+	{
 		v := got(ImageOrientationFromTag(uint32(1)))
 		out.line(showOption(v, func(v ImageOrientation) string { return showArm(136, int(v)) }))
 	}
@@ -2775,6 +2793,10 @@ func renderOptions(out *shown) {
 			out.line(showBool(v))
 		}
 	}
+	{
+		v := got(BlackNone())
+		out.line(got(ShowValue(v)))
+	}
 	for _, one_ := range []Color{Color{R: uint8(1), G: uint8(2), B: uint8(3), A: uint8(4)}, Color{R: uint8(5), G: uint8(6), B: uint8(7), A: uint8(8)}} {
 		_ = one_
 		{
@@ -2789,6 +2811,18 @@ func renderOptions(out *shown) {
 			v := got(one_.Luminosity())
 			out.line(showUint(v))
 		}
+	}
+	{
+		v := got(ColorBlack())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(ColorTransparent())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(ColorWhite())
+		out.line(got(ShowValue(v)))
 	}
 	{
 		v := got(ColorRgb(uint8(9), uint8(10), uint8(11)))
@@ -2815,6 +2849,18 @@ func renderOptions(out *shown) {
 			v := got(one_.IsNone())
 			out.line(showBool(v))
 		}
+	}
+	{
+		v := got(CullNone())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(CullNoText())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(CullTextOnly())
+		out.line(got(ShowValue(v)))
 	}
 	for _, one_ := range []Parallelism{ParallelismSerial{}, ParallelismThreads{Value: uint64(1)}} {
 		_ = one_
@@ -2886,6 +2932,8 @@ func renderOptions(out *shown) {
 		out.line(got(ShowValue(v)))
 	}
 	_ = got(SpotsDefault())
+	out.line(showObject(183))
+	_ = got(SpotsNone())
 	out.line(showObject(183))
 	{
 		v := MaxSpotPlates()
@@ -3167,4 +3215,1223 @@ func counted(out *shown) {
 		}
 		return showBytes(v), nil
 	}, func(v any) string { return got(ShowValue(v.(CosError))) })
+	for _, one_ := range []BrotliLevel{BrotliLevelFast, BrotliLevelRatio, BrotliLevelDense} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(104, int(v)))
+		}
+	}
+	{
+		v := got(BrotliLevelAll())
+		out.line(showList(v, func(v BrotliLevel) string { return showArm(104, int(v)) }))
+	}
+	for _, one_ := range []StreamRoles{StreamRoles{Fonts: true, Images: false, Others: true}, StreamRoles{Fonts: false, Images: true, Others: false}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(StreamRolesAll())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(StreamRolesFonts())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(StreamRolesImages())
+		out.line(got(ShowValue(v)))
+	}
+}
+
+func textStructure(out *shown) {
+	book_ := givenOpen(file("testdata/formats/book.epub"))
+	_ = book_
+	defer book_.Close()
+	page_ := got(book_.Page(uint32(0)))
+	_ = page_
+	defer page_.Close()
+	text_ := got(page_.TextWith(got(DefaultTextOptions())))
+	_ = text_
+	defer text_.Close()
+	{
+		v := got(text_.PlainText())
+		out.line(showText(v))
+	}
+	{
+		v := got(got(text_.Lines())[0].Words())
+		out.line(showList(v, func(v TextWord) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(text_.Serialize(TextFormatHtml, got(page_.TextFrame())))
+		out.line(showText(v))
+	}
+	if v := got(text_.Hit([2]float64{float64(80.0), float64(700.0)})); v != nil {
+		first_ := *v
+		_ = first_
+		{
+			v := first_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	tree_ := got(book_.Structure())
+	_ = tree_
+	defer tree_.Close()
+	{
+		v := got(tree_.ElementCount())
+		out.line(showUint(v))
+	}
+	{
+		v := got(got(tree_.TextForPage(uint32(0), text_)).PlainText())
+		out.line(showText(v))
+	}
+	{
+		v := got((*got(page_.StructuredText())).PlainText())
+		out.line(showText(v))
+	}
+	{
+		v := got(got(got(CharFlagsBold()).Union(got(CharFlagsFilled()))).Contains(got(CharFlagsBold())))
+		out.line(showBool(v))
+	}
+	{
+		v := got(TextSpanOf(got(text_.Lines())[0], false))
+		out.line(showList(v, func(v TextSpan) string { return got(ShowValue(v)) }))
+	}
+	builder_ := givenBuild()
+	_ = builder_
+	defer builder_.Close()
+	{
+		v := got(builder_.AddContentTextWith([]byte("\x25\x40\x6d\x65\x64\x69\x61\x20\x30\x20\x30\x20\x33\x30\x30\x20\x33\x30\x30\x0a\x25\x40\x70\x61\x67\x65\x0a\x25\x40\x66\x6f\x6e\x74\x20\x2f\x46\x20\x2f\x48\x65\x6c\x76\x65\x74\x69\x63\x61\x0a\x31\x20\x77\x20\x32\x30\x20\x32\x30\x30\x20\x32\x30\x30\x20\x36\x30\x20\x72\x65\x20\x53\x20\x32\x30\x20\x32\x33\x30\x20\x6d\x20\x32\x32\x30\x20\x32\x33\x30\x20\x6c\x20\x53\x20\x31\x32\x30\x20\x32\x30\x30\x20\x6d\x20\x31\x32\x30\x20\x32\x36\x30\x20\x6c\x20\x53\x0a\x42\x54\x20\x2f\x46\x20\x31\x30\x20\x54\x66\x20\x32\x35\x20\x32\x34\x30\x20\x54\x64\x20\x28\x4e\x61\x6d\x65\x29\x20\x54\x6a\x20\x31\x30\x30\x20\x30\x20\x54\x64\x20\x28\x41\x67\x65\x29\x20\x54\x6a\x20\x2d\x31\x30\x30\x20\x2d\x33\x30\x20\x54\x64\x20\x28\x41\x64\x61\x29\x20\x54\x6a\x20\x31\x30\x30\x20\x30\x20\x54\x64\x20\x28\x33\x36\x29\x20\x54\x6a\x20\x45\x54\x0a"), []Tuple2[string, []byte]{}))
+		out.line(showUint(v))
+	}
+	ruled_ := givenOpen(givenFinish(builder_))
+	_ = ruled_
+	defer ruled_.Close()
+	sheet_ := got(ruled_.Page(uint32(0)))
+	_ = sheet_
+	defer sheet_.Close()
+	{
+		v := got(sheet_.TableRules())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(sheet_.Tables(TableSourceInferred))
+		out.line(got(ShowValue(v)))
+	}
+	tables_ := got(ruled_.Tables([2]uint32{uint32(0), uint32(1)}, got(DefaultTableOptions())))
+	_ = tables_
+	defer tables_.Close()
+	{
+		v := got(tables_.Next())
+		out.line(showOption(v, func(v TablePage) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(tables_.Next())
+		out.line(showOption(v, func(v TablePage) string { return got(ShowValue(v)) }))
+	}
+	part_ := got(TextRectNew(float64(0.0), float64(400.0), float64(600.0), float64(842.0)))
+	_ = part_
+	defer part_.Close()
+	template_ := got(got(got(got(TemplateNew()).Region("title", part_)).Columns("rows", part_, []float64{float64(200.0)})).Anchored("next", "The", part_))
+	_ = template_
+	defer template_.Close()
+	{
+		v := got(template_.Apply(page_))
+		out.line(got(ShowValue(v)))
+	}
+	rows_ := got(TableWriterNew(TableFormatCsv))
+	_ = rows_
+	defer rows_.Close()
+	lines_ := got(PdfTextWriterNew(TextFormatJson))
+	_ = lines_
+	defer lines_.Close()
+	done(lines_.Page(got(page_.TextFrame()), text_))
+	metrics_ := got(FontMetricsFromBytes(file("crates/tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf")))
+	_ = metrics_
+	defer metrics_.Close()
+	{
+		v := got(metrics_.TextLength("AVA", float64(12.0)))
+		out.line(showReal(v))
+	}
+	{
+		v := got(metrics_.GlyphName((*got(metrics_.GlyphForChar(rune(65))))))
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	out.fails(func() error {
+		_, err := FontMetricsFromBytes([]byte("\x70\x6c\x61\x69\x6e\x6c\x79\x20\x6e\x6f\x20\x66\x6f\x6e\x74"))
+		return err
+	}, func(v any) string { return got(ShowValue(v.(FontMetricsError))) })
+	fonts_ := got(book_.Fonts())
+	_ = fonts_
+	font_ := fonts_[0]
+	_ = font_
+	defer font_.Close()
+	editor_ := givenEdit(book_)
+	_ = editor_
+	defer editor_.Close()
+	orders_ := got(book_.InferredPages([2]uint32{uint32(0), uint32(2)}, got(DefaultInferenceOptions())))
+	_ = orders_
+	defer orders_.Close()
+	{
+		v := got(book_.InferredOrder(uint32(1), InferenceOptions{HideStructure: true}))
+		out.line(showOption(v, func(v InferredOrder) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(book_.InferredOrders([2]uint32{uint32(5), uint32(6)}, InferenceOptions{HideStructure: false}))
+		out.line(showList(v, func(v InferredOrder) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(book_.InferredOrdersCounted([2]uint32{uint32(10), uint32(11)}, InferenceOptions{HideStructure: true}))
+		out.line(showParts(showList(v.V0, func(v InferredOrder) string { return got(ShowValue(v)) }), got(ShowValue(v.V1))))
+	}
+	{
+		v := got(book_.LayoutText([2]uint32{uint32(15), uint32(16)}, LayoutOptions{Mode: LayoutModeRaw, Text: TextOptions{ContentOrder: false, Parallelism: ParallelismSerial{}, Unmapped: UnmappedDrop, MatchOutlines: true, Boxes: CharBoxesEmBox, SplitLigatures: true, NormalizeWhitespace: false, IgnoreActualText: true, InsertSpaces: false, Clip: TextClipNone{}, IndentBreaks: false}, Pitch: nil, Leading: nil, DropDiagonal: true, LineEnding: LineEndingCrLf, PageBreak: PageBreakNone, Encoding: TextEncodingUtf16Le{}, Transliterate: true}))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(book_.LayoutTextRanges([][2]uint32{[2]uint32{uint32(40), uint32(41)}, [2]uint32{uint32(43), uint32(44)}}, LayoutOptions{Mode: LayoutModeRaw, Text: TextOptions{ContentOrder: false, Parallelism: ParallelismSerial{}, Unmapped: UnmappedDrop, MatchOutlines: true, Boxes: CharBoxesEmBox, SplitLigatures: true, NormalizeWhitespace: false, IgnoreActualText: true, InsertSpaces: false, Clip: TextClipNone{}, IndentBreaks: false}, Pitch: nil, Leading: nil, DropDiagonal: true, LineEnding: LineEndingCrLf, PageBreak: PageBreakNone, Encoding: TextEncodingUtf16Le{}, Transliterate: true}))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(book_.OutlineMatches())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(book_.TextModel([2]uint32{uint32(67), uint32(68)}, ModelOptions{Text: TextOptions{ContentOrder: true, Parallelism: ParallelismSerial{}, Unmapped: UnmappedDrop, MatchOutlines: false, Boxes: CharBoxesEmBox, SplitLigatures: false, NormalizeWhitespace: true, IgnoreActualText: false, InsertSpaces: true, Clip: TextClipNone{}, IndentBreaks: true}, UnmergedSpans: false}))
+		out.line(got(ShowValue(v)))
+	}
+	done(book_.TextPages([]uint32{uint32(84), uint32(85)}, TextOptions{ContentOrder: true, Parallelism: ParallelismThreads{Value: uint64(89)}, Unmapped: UnmappedCode, MatchOutlines: true, Boxes: CharBoxesFontMetrics, SplitLigatures: true, NormalizeWhitespace: false, IgnoreActualText: true, InsertSpaces: false, Clip: TextClipCropBox{}, IndentBreaks: false}, func(p0 uint32, p1 *TextPage) {
+		out.line(showUint(p0))
+		out.line(showNilable(p1, p1 == nil, func(v *TextPage) string { return showObject(297) }))
+	}))
+	out.line("none")
+	_ = got(book_.WithKnownFaces([]*FontMetrics{metrics_, metrics_}))
+	out.line(showObject(17))
+	{
+		v := got(book_.WordBoxes(WordBoxOptions{Resolution: float64(102.75)}))
+		out.line(got(ShowValue(v)))
+	}
+	out.tries(func() (string, error) {
+		v, err := editor_.AddToUnicode(ObjRef{Num: uint32(2), Gen: uint16(3)}, []Tuple2[uint32, string]{Tuple2[uint32, string]{V0: uint32(6), V1: "t7\u00e9"}, Tuple2[uint32, string]{V0: uint32(9), V1: "t10\u00e9"}})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return got(ShowValue(v)), nil
+	}, func(v any) string { return showArm(306, int(v.(ToUnicodeError))) })
+	{
+		v := got(font_.Reference())
+		out.line(showOption(v, func(v ObjRef) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(font_.Kind())
+		out.line(showArm(211, int(v)))
+	}
+	{
+		v := got(font_.BaseFont())
+		out.line(showText(v))
+	}
+	{
+		v := got(font_.Name())
+		out.line(showText(v))
+	}
+	{
+		v := got(font_.SubsetTag())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(font_.Program())
+		out.line(showOption(v, func(v FontProgram) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(font_.ResourceNames())
+		out.line(showList(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(font_.IsEmbedded())
+		out.line(showBool(v))
+	}
+	out.tries(func() (string, error) {
+		v, err := font_.Metrics()
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showObject(212), nil
+	}, func(v any) string { return got(ShowValue(v.(FontMetricsError))) })
+	{
+		v := got(font_.ProgramBytes())
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	done(lines_.PageWithImages(PageFrame{Index: uint32(2), Bounds: [4]float64{float64(3.75), float64(4.75), float64(5.75), float64(6.75)}, Rotation: uint16(8)}, text_, []ImageBlock{ImageBlock{Bbox: [4]float64{float64(11.75), float64(12.75), float64(13.75), float64(14.75)}, Matrix: []float64{float64(16.75), float64(17.75), float64(18.75), float64(19.75), float64(20.75), float64(21.75)}, Width: uint32(23), Height: uint32(24)}, ImageBlock{Bbox: [4]float64{float64(26.75), float64(27.75), float64(28.75), float64(29.75)}, Matrix: []float64{float64(31.75), float64(32.75), float64(33.75), float64(34.75), float64(35.75), float64(36.75)}, Width: uint32(38), Height: uint32(39)}}))
+	out.line("none")
+	{
+		v := got(lines_.Take())
+		out.line(showText(v))
+	}
+	{
+		v := got(metrics_.Advance(uint16(1)))
+		out.line(showOption(v, func(v float64) string { return showReal(v) }))
+	}
+	{
+		v := got(metrics_.AdvanceAt(uint16(2), float64(2.75)))
+		out.line(showOption(v, func(v float64) string { return showReal(v) }))
+	}
+	{
+		v := got(metrics_.CodePoints())
+		out.line(showList(v, func(v rune) string { return showUint(uint32(v)) }))
+	}
+	{
+		v := got(metrics_.Flags())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(metrics_.FontBox())
+		out.line(showOption(v, func(v Rect) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(metrics_.FontBoxAt(float64(3.75)))
+		out.line(showOption(v, func(v Rect) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(metrics_.Format())
+		out.line(showArm(210, int(v)))
+	}
+	{
+		v := got(metrics_.GlyphBox(uint16(5)))
+		out.line(showOption(v, func(v Rect) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(metrics_.GlyphBoxAt(uint16(6), float64(6.75)))
+		out.line(showOption(v, func(v Rect) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(metrics_.GlyphCount())
+		out.line(showUint(v))
+	}
+	{
+		v := got(metrics_.GlyphForName("t8\u00e9"))
+		out.line(showOption(v, func(v uint16) string { return showUint(v) }))
+	}
+	{
+		v := got(metrics_.HasGlyph(rune(106)))
+		out.line(showBool(v))
+	}
+	{
+		v := got(metrics_.UnitsPerEm())
+		out.line(showReal(v))
+	}
+	{
+		v := got(orders_.Next())
+		out.line(showOption(v, func(v Tuple2[uint32, InferredOrder]) string { return showParts(showUint(v.V0), got(ShowValue(v.V1))) }))
+	}
+	{
+		v := got(page_.ImageBlocks())
+		out.line(showList(v, func(v ImageBlock) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(page_.InferredOrder(InferenceOptions{HideStructure: false}))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(page_.InferredTables(TableOptions{HideStructure: false}))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(page_.LayoutText(LayoutOptions{Mode: LayoutModeRaw, Text: TextOptions{ContentOrder: false, Parallelism: ParallelismSerial{}, Unmapped: UnmappedDrop, MatchOutlines: true, Boxes: CharBoxesEmBox, SplitLigatures: true, NormalizeWhitespace: false, IgnoreActualText: true, InsertSpaces: false, Clip: TextClipNone{}, IndentBreaks: false}, Pitch: nil, Leading: nil, DropDiagonal: true, LineEnding: LineEndingCrLf, PageBreak: PageBreakNone, Encoding: TextEncodingUtf16Le{}, Transliterate: true}))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(page_.Math(MathOptions{HideStructure: true}))
+		out.line(showList(v, func(v MathZone) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(page_.Regions(InferenceOptions{HideStructure: true}))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(page_.StatedTables())
+		out.line(showList(v, func(v StatedTable) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(page_.TextCounted(TextOptions{ContentOrder: true, Parallelism: ParallelismThreads{Value: uint64(33)}, Unmapped: UnmappedCode, MatchOutlines: true, Boxes: CharBoxesFontMetrics, SplitLigatures: true, NormalizeWhitespace: false, IgnoreActualText: true, InsertSpaces: false, Clip: TextClipCropBox{}, IndentBreaks: false}))
+		out.line(showParts(showObject(297), got(ShowValue(v.V1))))
+	}
+	{
+		v := got(page_.TextIn(ReadingOrderStated))
+		out.line(showNilable(v, v == nil, func(v OrderedText) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(page_.TextModel(ModelOptions{Text: TextOptions{ContentOrder: false, Parallelism: ParallelismSerial{}, Unmapped: UnmappedDrop, MatchOutlines: true, Boxes: CharBoxesEmBox, SplitLigatures: true, NormalizeWhitespace: false, IgnoreActualText: true, InsertSpaces: false, Clip: TextClipNone{}, IndentBreaks: false}, UnmergedSpans: true}))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(page_.UserToView(float64(57.75), float64(58.75), float64(59.75)))
+		out.line(showParts(showReal(v[0]), showReal(v[1])))
+	}
+	{
+		v := got(page_.ViewToUser(float64(60.75), float64(61.75), float64(62.75)))
+		out.line(showParts(showReal(v[0]), showReal(v[1])))
+	}
+	{
+		v := got(page_.WordBoxes(WordBoxOptions{Resolution: float64(64.75)}))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(part_.Bounds())
+		out.line(showParts(showReal(v[0]), showReal(v[1]), showReal(v[2]), showReal(v[3])))
+	}
+	done(rows_.Page(TablePage{Index: uint32(2), Tables: []DocumentTable{DocumentTable{Grid: TableGridStated{Value: StatedTable{Element: nil, Rows: uint64(8), Columns: uint64(9), Cells: []StatedCell{}, Quad: nil, Summary: nil, Warnings: []TableWarning{}}}, Index: uint64(14), Parts: []TablePart{}}, DocumentTable{Grid: TableGridStated{Value: StatedTable{Element: nil, Rows: uint64(20), Columns: uint64(21), Cells: []StatedCell{}, Quad: nil, Summary: nil, Warnings: []TableWarning{}}}, Index: uint64(26), Parts: []TablePart{}}}, Warnings: []TableWarning{TableWarningSpanInconsistent{Row: uint64(30), Column: uint64(31)}, TableWarningSpanInconsistent{Row: uint64(33), Column: uint64(34)}}}))
+	out.line("none")
+	{
+		v := got(rows_.Take())
+		out.line(showText(v))
+	}
+	{
+		v := got(text_.McidProps())
+		out.line(showList(v, func(v Tuple2[Tuple2[uint64, uint32], MarkedProps]) string {
+			return showParts(showParts(showUint(v.V0.V0), showUint(v.V0.V1)), got(ShowValue(v.V1)))
+		}))
+	}
+	{
+		v := got(text_.Stated())
+		out.line(showList(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(text_.Nested())
+		out.line(showList(v, func(v Tuple2[uint32, []uint32]) string {
+			return showParts(showUint(v.V0), showList(v.V1, func(v uint32) string { return showUint(v) }))
+		}))
+	}
+	{
+		v := got(text_.Warnings())
+		out.line(showList(v, func(v TextWarning) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(text_.Blocks())
+		out.line(showList(v, func(v TextBlock) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(text_.IntoBlocks())
+		out.line(showList(v, func(v TextBlock) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(text_.PlainTextWith(PlainTextOptions{RejoinHyphens: false}))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(text_.RectangleText([4]float64{float64(3.75), float64(4.75), float64(5.75), float64(6.75)}))
+		out.line(showText(v))
+	}
+	{
+		v := got(text_.Select([2]float64{float64(8.75), float64(9.75)}, [2]float64{float64(11.75), float64(12.75)}, SnapWord))
+		out.line(showOption(v, func(v Selection) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(text_.SelectBetween(TextPosition{Block: uint64(16), Line: uint64(17), Char: uint64(18)}, TextPosition{Block: uint64(20), Line: uint64(21), Char: uint64(22)}, SnapWord))
+		out.line(showOption(v, func(v Selection) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(text_.SelectionText(Selection{Start: TextPosition{Block: uint64(26), Line: uint64(27), Char: uint64(28)}, End: TextPosition{Block: uint64(30), Line: uint64(31), Char: uint64(32)}, Quads: []SelectionQuad{SelectionQuad{Block: uint64(35), Line: uint64(36), Quad: Quad{Ul: [2]float64{float64(38.75), float64(39.75)}, Ur: [2]float64{float64(41.75), float64(42.75)}, Ll: [2]float64{float64(44.75), float64(45.75)}, Lr: [2]float64{float64(47.75), float64(48.75)}}}, SelectionQuad{Block: uint64(51), Line: uint64(52), Quad: Quad{Ul: [2]float64{float64(54.75), float64(55.75)}, Ur: [2]float64{float64(57.75), float64(58.75)}, Ll: [2]float64{float64(60.75), float64(61.75)}, Lr: [2]float64{float64(63.75), float64(64.75)}}}}}))
+		out.line(showText(v))
+	}
+	{
+		v := got(tree_.Kids())
+		out.line(showList(v, func(v StructKid) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(tree_.Marked())
+		out.line(showBool(v))
+	}
+	{
+		v := got(tree_.Suspects())
+		out.line(showBool(v))
+	}
+	{
+		v := got(tree_.UserProperties())
+		out.line(showBool(v))
+	}
+	{
+		v := got(tree_.Namespaces())
+		out.line(showList(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(tree_.Warnings())
+		out.line(showList(v, func(v StructureWarning) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(tree_.ContentCount())
+		out.line(showUint(v))
+	}
+	{
+		v := got(tree_.ElementById([]byte("\x01\x00\xff")))
+		out.line(showOption(v, func(v StructElement) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(tree_.Elements())
+		out.line(showList(v, func(v StructElement) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(tree_.ObjectCount())
+		out.line(showUint(v))
+	}
+	{
+		v := got(tree_.TextForPageWith(uint32(2), text_, TextOptions{ContentOrder: false, Parallelism: ParallelismThreads{Value: uint64(6)}, Unmapped: UnmappedCode, MatchOutlines: false, Boxes: CharBoxesFontMetrics, SplitLigatures: false, NormalizeWhitespace: true, IgnoreActualText: false, InsertSpaces: true, Clip: TextClipCropBox{}, IndentBreaks: true}))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []CharFlags{got(CharFlagsFromBits(uint16(1))), got(CharFlagsFromBits(uint16(2)))} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Bits())
+			out.line(showUint(v))
+		}
+		{
+			v := got(one_.Insert(got(CharFlagsFromBits(uint16(5)))))
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(CharFlagsClipped())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(CharFlagsClipUnknown())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(CharFlagsStrikeOut())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(CharFlagsStroked())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(CharFlagsSyntheticBold())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(CharFlagsUnderline())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(CharFlagsFromBits(uint16(3)))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []CorrectionOutcome{CorrectionOutcomeStated{Added: []uint32{uint32(2), uint32(3)}, LeftOut: []uint32{uint32(5), uint32(6)}}, CorrectionOutcomeOfCollection{}, CorrectionOutcomeNotRead{}, CorrectionOutcomeTooLarge{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []DocumentTable{DocumentTable{Grid: TableGridStated{Value: StatedTable{Element: nil, Rows: uint64(4), Columns: uint64(5), Cells: []StatedCell{}, Quad: nil, Summary: nil, Warnings: []TableWarning{}}}, Index: uint64(10), Parts: []TablePart{TablePart{Page: uint32(13), Rows: [2]uint64{uint64(15), uint64(16)}, Bounds: nil, Repeated: []InferredCell{InferredCell{Row: uint64(20), Column: uint64(21), RowSpan: uint64(22), ColSpan: uint64(23), Text: "t24\u00e9", Chars: []TextChar{}, LineStarts: []uint64{}, Tables: []NestedTable{}, Quad: Quad{Ul: [2]float64{float64(29.75), float64(30.75)}, Ur: [2]float64{float64(32.75), float64(33.75)}, Ll: [2]float64{float64(35.75), float64(36.75)}, Lr: [2]float64{float64(38.75), float64(39.75)}}}, InferredCell{Row: uint64(42), Column: uint64(43), RowSpan: uint64(44), ColSpan: uint64(45), Text: "t46\u00e9", Chars: []TextChar{}, LineStarts: []uint64{}, Tables: []NestedTable{}, Quad: Quad{Ul: [2]float64{float64(51.75), float64(52.75)}, Ur: [2]float64{float64(54.75), float64(55.75)}, Ll: [2]float64{float64(57.75), float64(58.75)}, Lr: [2]float64{float64(60.75), float64(61.75)}}}}}, TablePart{Page: uint32(64), Rows: [2]uint64{uint64(66), uint64(67)}, Bounds: ptr(Quad{Ul: [2]float64{float64(70.75), float64(71.75)}, Ur: [2]float64{float64(73.75), float64(74.75)}, Ll: [2]float64{float64(76.75), float64(77.75)}, Lr: [2]float64{float64(79.75), float64(80.75)}}), Repeated: []InferredCell{InferredCell{Row: uint64(84), Column: uint64(85), RowSpan: uint64(86), ColSpan: uint64(87), Text: "t88\u00e9", Chars: []TextChar{}, LineStarts: []uint64{}, Tables: []NestedTable{}, Quad: Quad{Ul: [2]float64{float64(93.75), float64(94.75)}, Ur: [2]float64{float64(96.75), float64(97.75)}, Ll: [2]float64{float64(99.75), float64(100.75)}, Lr: [2]float64{float64(102.75), float64(103.75)}}}, InferredCell{Row: uint64(106), Column: uint64(107), RowSpan: uint64(108), ColSpan: uint64(109), Text: "t110\u00e9", Chars: []TextChar{}, LineStarts: []uint64{}, Tables: []NestedTable{}, Quad: Quad{Ul: [2]float64{float64(115.75), float64(116.75)}, Ur: [2]float64{float64(118.75), float64(119.75)}, Ll: [2]float64{float64(121.75), float64(122.75)}, Lr: [2]float64{float64(124.75), float64(125.75)}}}}}}}, DocumentTable{Grid: TableGridInferred{Value: InferredTable{Rows: uint64(129), Columns: uint64(130), Cells: []InferredCell{}, RightToLeft: false, Bounds: Quad{Ul: [2]float64{float64(134.75), float64(135.75)}, Ur: [2]float64{float64(137.75), float64(138.75)}, Ll: [2]float64{float64(140.75), float64(141.75)}, Lr: [2]float64{float64(143.75), float64(144.75)}}, Evidence: TableEvidenceRuled, Header: HeaderEvidenceNone, Permutation: []uint64{}, Warnings: []TableWarning{}}}, Index: uint64(150), Parts: []TablePart{TablePart{Page: uint32(153), Rows: [2]uint64{uint64(155), uint64(156)}, Bounds: ptr(Quad{Ul: [2]float64{float64(159.75), float64(160.75)}, Ur: [2]float64{float64(162.75), float64(163.75)}, Ll: [2]float64{float64(165.75), float64(166.75)}, Lr: [2]float64{float64(168.75), float64(169.75)}}), Repeated: []InferredCell{InferredCell{Row: uint64(173), Column: uint64(174), RowSpan: uint64(175), ColSpan: uint64(176), Text: "t177\u00e9", Chars: []TextChar{}, LineStarts: []uint64{}, Tables: []NestedTable{}, Quad: Quad{Ul: [2]float64{float64(182.75), float64(183.75)}, Ur: [2]float64{float64(185.75), float64(186.75)}, Ll: [2]float64{float64(188.75), float64(189.75)}, Lr: [2]float64{float64(191.75), float64(192.75)}}}, InferredCell{Row: uint64(195), Column: uint64(196), RowSpan: uint64(197), ColSpan: uint64(198), Text: "t199\u00e9", Chars: []TextChar{}, LineStarts: []uint64{}, Tables: []NestedTable{}, Quad: Quad{Ul: [2]float64{float64(204.75), float64(205.75)}, Ur: [2]float64{float64(207.75), float64(208.75)}, Ll: [2]float64{float64(210.75), float64(211.75)}, Lr: [2]float64{float64(213.75), float64(214.75)}}}}}, TablePart{Page: uint32(217), Rows: [2]uint64{uint64(219), uint64(220)}, Bounds: nil, Repeated: []InferredCell{InferredCell{Row: uint64(224), Column: uint64(225), RowSpan: uint64(226), ColSpan: uint64(227), Text: "t228\u00e9", Chars: []TextChar{}, LineStarts: []uint64{}, Tables: []NestedTable{}, Quad: Quad{Ul: [2]float64{float64(233.75), float64(234.75)}, Ur: [2]float64{float64(236.75), float64(237.75)}, Ll: [2]float64{float64(239.75), float64(240.75)}, Lr: [2]float64{float64(242.75), float64(243.75)}}}, InferredCell{Row: uint64(246), Column: uint64(247), RowSpan: uint64(248), ColSpan: uint64(249), Text: "t250\u00e9", Chars: []TextChar{}, LineStarts: []uint64{}, Tables: []NestedTable{}, Quad: Quad{Ul: [2]float64{float64(255.75), float64(256.75)}, Ur: [2]float64{float64(258.75), float64(259.75)}, Ll: [2]float64{float64(261.75), float64(262.75)}, Lr: [2]float64{float64(264.75), float64(265.75)}}}}}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Pages())
+			out.line(showParts(showUint(v[0]), showUint(v[1])))
+		}
+	}
+	for _, one_ := range []FontFlags{got(FontFlagsFromBits(uint32(1))), got(FontFlagsFromBits(uint32(2)))} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Bits())
+			out.line(showUint(v))
+		}
+		{
+			v := got(one_.Contains(got(FontFlagsFromBits(uint32(4)))))
+			out.line(showBool(v))
+		}
+	}
+	{
+		v := got(FontFlagsAllCap())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(FontFlagsFixedPitch())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(FontFlagsForceBold())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(FontFlagsItalic())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(FontFlagsNonsymbolic())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(FontFlagsScript())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(FontFlagsSerif())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(FontFlagsSmallCap())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(FontFlagsSymbolic())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(FontFlagsFromBits(uint32(5)))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []HyphenCounts{HyphenCounts{SoftJoins: uint64(1), HardJoins: uint64(2), SoftRemoved: uint64(3)}, HyphenCounts{SoftJoins: uint64(4), HardJoins: uint64(5), SoftRemoved: uint64(6)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Joins())
+			out.line(showUint(v))
+		}
+	}
+	for _, one_ := range []ImageBlock{ImageBlock{Bbox: [4]float64{float64(1.75), float64(2.75), float64(3.75), float64(4.75)}, Matrix: []float64{float64(6.75), float64(7.75), float64(8.75), float64(9.75), float64(10.75), float64(11.75)}, Width: uint32(13), Height: uint32(14)}, ImageBlock{Bbox: [4]float64{float64(15.75), float64(16.75), float64(17.75), float64(18.75)}, Matrix: []float64{float64(20.75), float64(21.75), float64(22.75), float64(23.75), float64(24.75), float64(25.75)}, Width: uint32(27), Height: uint32(28)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(ImageBlockPlaced([]float64{float64(29.75), float64(30.75), float64(31.75), float64(32.75), float64(33.75), float64(34.75)}, uint32(36), uint32(37)))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []InferredCell{InferredCell{Row: uint64(1), Column: uint64(2), RowSpan: uint64(3), ColSpan: uint64(4), Text: "t5\u00e9", Chars: []TextChar{TextChar{Text: "t8\u00e9", Quad: Quad{Ul: [2]float64{float64(10.75), float64(11.75)}, Ur: [2]float64{float64(13.75), float64(14.75)}, Ll: [2]float64{float64(16.75), float64(17.75)}, Lr: [2]float64{float64(19.75), float64(20.75)}}, Size: float64(21.75), Origin: [2]float64{float64(23.75), float64(24.75)}, Mcid: nil, Stream: uint64(27), Font: nil, Stated: nil, Artifact: false, Glyph: nil, Inserted: false, Show: nil, Flags: got(CharFlagsFromBits(uint16(35))), Lang: nil}, TextChar{Text: "t38\u00e9", Quad: Quad{Ul: [2]float64{float64(40.75), float64(41.75)}, Ur: [2]float64{float64(43.75), float64(44.75)}, Ll: [2]float64{float64(46.75), float64(47.75)}, Lr: [2]float64{float64(49.75), float64(50.75)}}, Size: float64(51.75), Origin: [2]float64{float64(53.75), float64(54.75)}, Mcid: ptr(uint32(57)), Stream: uint64(58), Font: ptr("t60\u00e9"), Stated: ptr(uint32(62)), Artifact: true, Glyph: ptr(uint32(65)), Inserted: false, Show: ptr(uint32(68)), Flags: got(CharFlagsFromBits(uint16(70))), Lang: ptr("t72\u00e9")}}, LineStarts: []uint64{uint64(74), uint64(75)}, Tables: []NestedTable{NestedTable{Chars: [2]uint64{uint64(79), uint64(80)}, Table: InferredTable{Rows: uint64(82), Columns: uint64(83), Cells: []InferredCell{}, RightToLeft: true, Bounds: Quad{Ul: [2]float64{float64(87.75), float64(88.75)}, Ur: [2]float64{float64(90.75), float64(91.75)}, Ll: [2]float64{float64(93.75), float64(94.75)}, Lr: [2]float64{float64(96.75), float64(97.75)}}, Evidence: TableEvidenceRuled, Header: HeaderEvidenceNone, Permutation: []uint64{}, Warnings: []TableWarning{}}}, NestedTable{Chars: [2]uint64{uint64(105), uint64(106)}, Table: InferredTable{Rows: uint64(108), Columns: uint64(109), Cells: []InferredCell{}, RightToLeft: true, Bounds: Quad{Ul: [2]float64{float64(113.75), float64(114.75)}, Ur: [2]float64{float64(116.75), float64(117.75)}, Ll: [2]float64{float64(119.75), float64(120.75)}, Lr: [2]float64{float64(122.75), float64(123.75)}}, Evidence: TableEvidenceRuled, Header: HeaderEvidenceNone, Permutation: []uint64{}, Warnings: []TableWarning{}}}}, Quad: Quad{Ul: [2]float64{float64(130.75), float64(131.75)}, Ur: [2]float64{float64(133.75), float64(134.75)}, Ll: [2]float64{float64(136.75), float64(137.75)}, Lr: [2]float64{float64(139.75), float64(140.75)}}}, InferredCell{Row: uint64(142), Column: uint64(143), RowSpan: uint64(144), ColSpan: uint64(145), Text: "t146\u00e9", Chars: []TextChar{TextChar{Text: "t149\u00e9", Quad: Quad{Ul: [2]float64{float64(151.75), float64(152.75)}, Ur: [2]float64{float64(154.75), float64(155.75)}, Ll: [2]float64{float64(157.75), float64(158.75)}, Lr: [2]float64{float64(160.75), float64(161.75)}}, Size: float64(162.75), Origin: [2]float64{float64(164.75), float64(165.75)}, Mcid: ptr(uint32(168)), Stream: uint64(169), Font: ptr("t171\u00e9"), Stated: ptr(uint32(173)), Artifact: false, Glyph: ptr(uint32(176)), Inserted: true, Show: ptr(uint32(179)), Flags: got(CharFlagsFromBits(uint16(181))), Lang: ptr("t183\u00e9")}, TextChar{Text: "t185\u00e9", Quad: Quad{Ul: [2]float64{float64(187.75), float64(188.75)}, Ur: [2]float64{float64(190.75), float64(191.75)}, Ll: [2]float64{float64(193.75), float64(194.75)}, Lr: [2]float64{float64(196.75), float64(197.75)}}, Size: float64(198.75), Origin: [2]float64{float64(200.75), float64(201.75)}, Mcid: nil, Stream: uint64(204), Font: nil, Stated: nil, Artifact: true, Glyph: nil, Inserted: true, Show: nil, Flags: got(CharFlagsFromBits(uint16(212))), Lang: nil}}, LineStarts: []uint64{uint64(215), uint64(216)}, Tables: []NestedTable{NestedTable{Chars: [2]uint64{uint64(220), uint64(221)}, Table: InferredTable{Rows: uint64(223), Columns: uint64(224), Cells: []InferredCell{}, RightToLeft: false, Bounds: Quad{Ul: [2]float64{float64(228.75), float64(229.75)}, Ur: [2]float64{float64(231.75), float64(232.75)}, Ll: [2]float64{float64(234.75), float64(235.75)}, Lr: [2]float64{float64(237.75), float64(238.75)}}, Evidence: TableEvidenceRuled, Header: HeaderEvidenceNone, Permutation: []uint64{}, Warnings: []TableWarning{}}}, NestedTable{Chars: [2]uint64{uint64(246), uint64(247)}, Table: InferredTable{Rows: uint64(249), Columns: uint64(250), Cells: []InferredCell{}, RightToLeft: false, Bounds: Quad{Ul: [2]float64{float64(254.75), float64(255.75)}, Ur: [2]float64{float64(257.75), float64(258.75)}, Ll: [2]float64{float64(260.75), float64(261.75)}, Lr: [2]float64{float64(263.75), float64(264.75)}}, Evidence: TableEvidenceRuled, Header: HeaderEvidenceNone, Permutation: []uint64{}, Warnings: []TableWarning{}}}}, Quad: Quad{Ul: [2]float64{float64(271.75), float64(272.75)}, Ur: [2]float64{float64(274.75), float64(275.75)}, Ll: [2]float64{float64(277.75), float64(278.75)}, Lr: [2]float64{float64(280.75), float64(281.75)}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.PlainText())
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []InferredOrder{InferredOrder{Blocks: []InferredBlock{InferredBlock{Role: RoleBody, Section: uint64(4), Column: nil, Lines: []TextLine{TextLine{Chars: []TextChar{}, Text: "t9\u00e9", Quad: Quad{Ul: [2]float64{float64(11.75), float64(12.75)}, Ur: [2]float64{float64(14.75), float64(15.75)}, Ll: [2]float64{float64(17.75), float64(18.75)}, Lr: [2]float64{float64(20.75), float64(21.75)}}, Wmode: WritingModeHorizontal, Rtl: false, Size: float64(24.75)}, TextLine{Chars: []TextChar{}, Text: "t28\u00e9", Quad: Quad{Ul: [2]float64{float64(30.75), float64(31.75)}, Ur: [2]float64{float64(33.75), float64(34.75)}, Ll: [2]float64{float64(36.75), float64(37.75)}, Lr: [2]float64{float64(39.75), float64(40.75)}}, Wmode: WritingModeHorizontal, Rtl: true, Size: float64(43.75)}}, Quad: Quad{Ul: [2]float64{float64(46.75), float64(47.75)}, Ur: [2]float64{float64(49.75), float64(50.75)}, Ll: [2]float64{float64(52.75), float64(53.75)}, Lr: [2]float64{float64(55.75), float64(56.75)}}, Start: uint64(58)}, InferredBlock{Role: RoleBody, Section: uint64(61), Column: ptr(uint64(63)), Lines: []TextLine{TextLine{Chars: []TextChar{}, Text: "t67\u00e9", Quad: Quad{Ul: [2]float64{float64(69.75), float64(70.75)}, Ur: [2]float64{float64(72.75), float64(73.75)}, Ll: [2]float64{float64(75.75), float64(76.75)}, Lr: [2]float64{float64(78.75), float64(79.75)}}, Wmode: WritingModeHorizontal, Rtl: false, Size: float64(82.75)}, TextLine{Chars: []TextChar{}, Text: "t86\u00e9", Quad: Quad{Ul: [2]float64{float64(88.75), float64(89.75)}, Ur: [2]float64{float64(91.75), float64(92.75)}, Ll: [2]float64{float64(94.75), float64(95.75)}, Lr: [2]float64{float64(97.75), float64(98.75)}}, Wmode: WritingModeHorizontal, Rtl: true, Size: float64(101.75)}}, Quad: Quad{Ul: [2]float64{float64(104.75), float64(105.75)}, Ur: [2]float64{float64(107.75), float64(108.75)}, Ll: [2]float64{float64(110.75), float64(111.75)}, Lr: [2]float64{float64(113.75), float64(114.75)}}, Start: uint64(116)}}, Columns: uint64(117), Permutation: []uint64{uint64(119), uint64(120)}, Warnings: []InferenceWarning{InferenceWarningColumnsAmbiguous{Gap: float64(122.75)}, InferenceWarningPageTooSparse{Lines: uint64(125)}}}, InferredOrder{Blocks: []InferredBlock{InferredBlock{Role: RoleBody, Section: uint64(129), Column: ptr(uint64(131)), Lines: []TextLine{TextLine{Chars: []TextChar{}, Text: "t135\u00e9", Quad: Quad{Ul: [2]float64{float64(137.75), float64(138.75)}, Ur: [2]float64{float64(140.75), float64(141.75)}, Ll: [2]float64{float64(143.75), float64(144.75)}, Lr: [2]float64{float64(146.75), float64(147.75)}}, Wmode: WritingModeHorizontal, Rtl: false, Size: float64(150.75)}, TextLine{Chars: []TextChar{}, Text: "t154\u00e9", Quad: Quad{Ul: [2]float64{float64(156.75), float64(157.75)}, Ur: [2]float64{float64(159.75), float64(160.75)}, Ll: [2]float64{float64(162.75), float64(163.75)}, Lr: [2]float64{float64(165.75), float64(166.75)}}, Wmode: WritingModeHorizontal, Rtl: true, Size: float64(169.75)}}, Quad: Quad{Ul: [2]float64{float64(172.75), float64(173.75)}, Ur: [2]float64{float64(175.75), float64(176.75)}, Ll: [2]float64{float64(178.75), float64(179.75)}, Lr: [2]float64{float64(181.75), float64(182.75)}}, Start: uint64(184)}, InferredBlock{Role: RoleBody, Section: uint64(187), Column: nil, Lines: []TextLine{TextLine{Chars: []TextChar{}, Text: "t192\u00e9", Quad: Quad{Ul: [2]float64{float64(194.75), float64(195.75)}, Ur: [2]float64{float64(197.75), float64(198.75)}, Ll: [2]float64{float64(200.75), float64(201.75)}, Lr: [2]float64{float64(203.75), float64(204.75)}}, Wmode: WritingModeHorizontal, Rtl: true, Size: float64(207.75)}, TextLine{Chars: []TextChar{}, Text: "t211\u00e9", Quad: Quad{Ul: [2]float64{float64(213.75), float64(214.75)}, Ur: [2]float64{float64(216.75), float64(217.75)}, Ll: [2]float64{float64(219.75), float64(220.75)}, Lr: [2]float64{float64(222.75), float64(223.75)}}, Wmode: WritingModeHorizontal, Rtl: false, Size: float64(226.75)}}, Quad: Quad{Ul: [2]float64{float64(229.75), float64(230.75)}, Ur: [2]float64{float64(232.75), float64(233.75)}, Ll: [2]float64{float64(235.75), float64(236.75)}, Lr: [2]float64{float64(238.75), float64(239.75)}}, Start: uint64(241)}}, Columns: uint64(242), Permutation: []uint64{uint64(244), uint64(245)}, Warnings: []InferenceWarning{InferenceWarningPageTooSparse{Lines: uint64(248)}, InferenceWarningRotatedText{Lines: uint64(250)}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Chars())
+			out.line(showList(v, func(v TextChar) string { return got(ShowValue(v)) }))
+		}
+		{
+			v := got(one_.Declined())
+			out.line(showOption(v, func(v DeclineReason) string { return showArm(204, int(v)) }))
+		}
+		{
+			v := got(one_.Moved())
+			out.line(showUint(v))
+		}
+		{
+			v := got(one_.PlainText())
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []InferredTable{InferredTable{Rows: uint64(1), Columns: uint64(2), Cells: []InferredCell{InferredCell{Row: uint64(5), Column: uint64(6), RowSpan: uint64(7), ColSpan: uint64(8), Text: "t9\u00e9", Chars: []TextChar{TextChar{Text: "t12\u00e9", Quad: Quad{Ul: [2]float64{float64(14.75), float64(15.75)}, Ur: [2]float64{float64(17.75), float64(18.75)}, Ll: [2]float64{float64(20.75), float64(21.75)}, Lr: [2]float64{float64(23.75), float64(24.75)}}, Size: float64(25.75), Origin: [2]float64{float64(27.75), float64(28.75)}, Mcid: nil, Stream: uint64(31), Font: nil, Stated: nil, Artifact: false, Glyph: nil, Inserted: false, Show: nil, Flags: got(CharFlagsFromBits(uint16(39))), Lang: nil}, TextChar{Text: "t42\u00e9", Quad: Quad{Ul: [2]float64{float64(44.75), float64(45.75)}, Ur: [2]float64{float64(47.75), float64(48.75)}, Ll: [2]float64{float64(50.75), float64(51.75)}, Lr: [2]float64{float64(53.75), float64(54.75)}}, Size: float64(55.75), Origin: [2]float64{float64(57.75), float64(58.75)}, Mcid: nil, Stream: uint64(61), Font: nil, Stated: nil, Artifact: false, Glyph: nil, Inserted: false, Show: nil, Flags: got(CharFlagsFromBits(uint16(69))), Lang: nil}}, LineStarts: []uint64{uint64(72), uint64(73)}, Tables: []NestedTable{NestedTable{Chars: [2]uint64{uint64(77), uint64(78)}, Table: InferredTable{Rows: uint64(80), Columns: uint64(81), Cells: []InferredCell{}, RightToLeft: true, Bounds: Quad{Ul: [2]float64{float64(85.75), float64(86.75)}, Ur: [2]float64{float64(88.75), float64(89.75)}, Ll: [2]float64{float64(91.75), float64(92.75)}, Lr: [2]float64{float64(94.75), float64(95.75)}}, Evidence: TableEvidenceRuled, Header: HeaderEvidenceNone, Permutation: []uint64{}, Warnings: []TableWarning{}}}, NestedTable{Chars: [2]uint64{uint64(103), uint64(104)}, Table: InferredTable{Rows: uint64(106), Columns: uint64(107), Cells: []InferredCell{}, RightToLeft: true, Bounds: Quad{Ul: [2]float64{float64(111.75), float64(112.75)}, Ur: [2]float64{float64(114.75), float64(115.75)}, Ll: [2]float64{float64(117.75), float64(118.75)}, Lr: [2]float64{float64(120.75), float64(121.75)}}, Evidence: TableEvidenceRuled, Header: HeaderEvidenceNone, Permutation: []uint64{}, Warnings: []TableWarning{}}}}, Quad: Quad{Ul: [2]float64{float64(128.75), float64(129.75)}, Ur: [2]float64{float64(131.75), float64(132.75)}, Ll: [2]float64{float64(134.75), float64(135.75)}, Lr: [2]float64{float64(137.75), float64(138.75)}}}, InferredCell{Row: uint64(141), Column: uint64(142), RowSpan: uint64(143), ColSpan: uint64(144), Text: "t145\u00e9", Chars: []TextChar{TextChar{Text: "t148\u00e9", Quad: Quad{Ul: [2]float64{float64(150.75), float64(151.75)}, Ur: [2]float64{float64(153.75), float64(154.75)}, Ll: [2]float64{float64(156.75), float64(157.75)}, Lr: [2]float64{float64(159.75), float64(160.75)}}, Size: float64(161.75), Origin: [2]float64{float64(163.75), float64(164.75)}, Mcid: nil, Stream: uint64(167), Font: nil, Stated: nil, Artifact: false, Glyph: nil, Inserted: false, Show: nil, Flags: got(CharFlagsFromBits(uint16(175))), Lang: nil}, TextChar{Text: "t178\u00e9", Quad: Quad{Ul: [2]float64{float64(180.75), float64(181.75)}, Ur: [2]float64{float64(183.75), float64(184.75)}, Ll: [2]float64{float64(186.75), float64(187.75)}, Lr: [2]float64{float64(189.75), float64(190.75)}}, Size: float64(191.75), Origin: [2]float64{float64(193.75), float64(194.75)}, Mcid: nil, Stream: uint64(197), Font: nil, Stated: nil, Artifact: false, Glyph: nil, Inserted: false, Show: nil, Flags: got(CharFlagsFromBits(uint16(205))), Lang: nil}}, LineStarts: []uint64{uint64(208), uint64(209)}, Tables: []NestedTable{NestedTable{Chars: [2]uint64{uint64(213), uint64(214)}, Table: InferredTable{Rows: uint64(216), Columns: uint64(217), Cells: []InferredCell{}, RightToLeft: true, Bounds: Quad{Ul: [2]float64{float64(221.75), float64(222.75)}, Ur: [2]float64{float64(224.75), float64(225.75)}, Ll: [2]float64{float64(227.75), float64(228.75)}, Lr: [2]float64{float64(230.75), float64(231.75)}}, Evidence: TableEvidenceRuled, Header: HeaderEvidenceNone, Permutation: []uint64{}, Warnings: []TableWarning{}}}, NestedTable{Chars: [2]uint64{uint64(239), uint64(240)}, Table: InferredTable{Rows: uint64(242), Columns: uint64(243), Cells: []InferredCell{}, RightToLeft: true, Bounds: Quad{Ul: [2]float64{float64(247.75), float64(248.75)}, Ur: [2]float64{float64(250.75), float64(251.75)}, Ll: [2]float64{float64(253.75), float64(254.75)}, Lr: [2]float64{float64(256.75), float64(257.75)}}, Evidence: TableEvidenceRuled, Header: HeaderEvidenceNone, Permutation: []uint64{}, Warnings: []TableWarning{}}}}, Quad: Quad{Ul: [2]float64{float64(264.75), float64(265.75)}, Ur: [2]float64{float64(267.75), float64(268.75)}, Ll: [2]float64{float64(270.75), float64(271.75)}, Lr: [2]float64{float64(273.75), float64(274.75)}}}}, RightToLeft: false, Bounds: Quad{Ul: [2]float64{float64(278.75), float64(279.75)}, Ur: [2]float64{float64(281.75), float64(282.75)}, Ll: [2]float64{float64(284.75), float64(285.75)}, Lr: [2]float64{float64(287.75), float64(288.75)}}, Evidence: TableEvidenceRuled, Header: HeaderEvidenceNone, Permutation: []uint64{uint64(293), uint64(294)}, Warnings: []TableWarning{TableWarningSpanInconsistent{Row: uint64(297), Column: uint64(298)}, TableWarningRaggedRows{Row: uint64(300), Width: uint64(301), Columns: uint64(302)}}}, InferredTable{Rows: uint64(303), Columns: uint64(304), Cells: []InferredCell{InferredCell{Row: uint64(307), Column: uint64(308), RowSpan: uint64(309), ColSpan: uint64(310), Text: "t311\u00e9", Chars: []TextChar{TextChar{Text: "t314\u00e9", Quad: Quad{Ul: [2]float64{float64(316.75), float64(317.75)}, Ur: [2]float64{float64(319.75), float64(320.75)}, Ll: [2]float64{float64(322.75), float64(323.75)}, Lr: [2]float64{float64(325.75), float64(326.75)}}, Size: float64(327.75), Origin: [2]float64{float64(329.75), float64(330.75)}, Mcid: nil, Stream: uint64(333), Font: nil, Stated: nil, Artifact: false, Glyph: nil, Inserted: false, Show: nil, Flags: got(CharFlagsFromBits(uint16(341))), Lang: nil}, TextChar{Text: "t344\u00e9", Quad: Quad{Ul: [2]float64{float64(346.75), float64(347.75)}, Ur: [2]float64{float64(349.75), float64(350.75)}, Ll: [2]float64{float64(352.75), float64(353.75)}, Lr: [2]float64{float64(355.75), float64(356.75)}}, Size: float64(357.75), Origin: [2]float64{float64(359.75), float64(360.75)}, Mcid: nil, Stream: uint64(363), Font: nil, Stated: nil, Artifact: false, Glyph: nil, Inserted: false, Show: nil, Flags: got(CharFlagsFromBits(uint16(371))), Lang: nil}}, LineStarts: []uint64{uint64(374), uint64(375)}, Tables: []NestedTable{NestedTable{Chars: [2]uint64{uint64(379), uint64(380)}, Table: InferredTable{Rows: uint64(382), Columns: uint64(383), Cells: []InferredCell{}, RightToLeft: true, Bounds: Quad{Ul: [2]float64{float64(387.75), float64(388.75)}, Ur: [2]float64{float64(390.75), float64(391.75)}, Ll: [2]float64{float64(393.75), float64(394.75)}, Lr: [2]float64{float64(396.75), float64(397.75)}}, Evidence: TableEvidenceRuled, Header: HeaderEvidenceNone, Permutation: []uint64{}, Warnings: []TableWarning{}}}, NestedTable{Chars: [2]uint64{uint64(405), uint64(406)}, Table: InferredTable{Rows: uint64(408), Columns: uint64(409), Cells: []InferredCell{}, RightToLeft: true, Bounds: Quad{Ul: [2]float64{float64(413.75), float64(414.75)}, Ur: [2]float64{float64(416.75), float64(417.75)}, Ll: [2]float64{float64(419.75), float64(420.75)}, Lr: [2]float64{float64(422.75), float64(423.75)}}, Evidence: TableEvidenceRuled, Header: HeaderEvidenceNone, Permutation: []uint64{}, Warnings: []TableWarning{}}}}, Quad: Quad{Ul: [2]float64{float64(430.75), float64(431.75)}, Ur: [2]float64{float64(433.75), float64(434.75)}, Ll: [2]float64{float64(436.75), float64(437.75)}, Lr: [2]float64{float64(439.75), float64(440.75)}}}, InferredCell{Row: uint64(443), Column: uint64(444), RowSpan: uint64(445), ColSpan: uint64(446), Text: "t447\u00e9", Chars: []TextChar{TextChar{Text: "t450\u00e9", Quad: Quad{Ul: [2]float64{float64(452.75), float64(453.75)}, Ur: [2]float64{float64(455.75), float64(456.75)}, Ll: [2]float64{float64(458.75), float64(459.75)}, Lr: [2]float64{float64(461.75), float64(462.75)}}, Size: float64(463.75), Origin: [2]float64{float64(465.75), float64(466.75)}, Mcid: nil, Stream: uint64(469), Font: nil, Stated: nil, Artifact: false, Glyph: nil, Inserted: false, Show: nil, Flags: got(CharFlagsFromBits(uint16(477))), Lang: nil}, TextChar{Text: "t480\u00e9", Quad: Quad{Ul: [2]float64{float64(482.75), float64(483.75)}, Ur: [2]float64{float64(485.75), float64(486.75)}, Ll: [2]float64{float64(488.75), float64(489.75)}, Lr: [2]float64{float64(491.75), float64(492.75)}}, Size: float64(493.75), Origin: [2]float64{float64(495.75), float64(496.75)}, Mcid: nil, Stream: uint64(499), Font: nil, Stated: nil, Artifact: false, Glyph: nil, Inserted: false, Show: nil, Flags: got(CharFlagsFromBits(uint16(507))), Lang: nil}}, LineStarts: []uint64{uint64(510), uint64(511)}, Tables: []NestedTable{NestedTable{Chars: [2]uint64{uint64(515), uint64(516)}, Table: InferredTable{Rows: uint64(518), Columns: uint64(519), Cells: []InferredCell{}, RightToLeft: true, Bounds: Quad{Ul: [2]float64{float64(523.75), float64(524.75)}, Ur: [2]float64{float64(526.75), float64(527.75)}, Ll: [2]float64{float64(529.75), float64(530.75)}, Lr: [2]float64{float64(532.75), float64(533.75)}}, Evidence: TableEvidenceRuled, Header: HeaderEvidenceNone, Permutation: []uint64{}, Warnings: []TableWarning{}}}, NestedTable{Chars: [2]uint64{uint64(541), uint64(542)}, Table: InferredTable{Rows: uint64(544), Columns: uint64(545), Cells: []InferredCell{}, RightToLeft: true, Bounds: Quad{Ul: [2]float64{float64(549.75), float64(550.75)}, Ur: [2]float64{float64(552.75), float64(553.75)}, Ll: [2]float64{float64(555.75), float64(556.75)}, Lr: [2]float64{float64(558.75), float64(559.75)}}, Evidence: TableEvidenceRuled, Header: HeaderEvidenceNone, Permutation: []uint64{}, Warnings: []TableWarning{}}}}, Quad: Quad{Ul: [2]float64{float64(566.75), float64(567.75)}, Ur: [2]float64{float64(569.75), float64(570.75)}, Ll: [2]float64{float64(572.75), float64(573.75)}, Lr: [2]float64{float64(575.75), float64(576.75)}}}}, RightToLeft: false, Bounds: Quad{Ul: [2]float64{float64(580.75), float64(581.75)}, Ur: [2]float64{float64(583.75), float64(584.75)}, Ll: [2]float64{float64(586.75), float64(587.75)}, Lr: [2]float64{float64(589.75), float64(590.75)}}, Evidence: TableEvidenceAligned, Header: HeaderEvidenceFillBeneath, Permutation: []uint64{uint64(595), uint64(596)}, Warnings: []TableWarning{TableWarningRaggedRows{Row: uint64(599), Width: uint64(600), Columns: uint64(601)}, TableWarningSparseGrid{Rows: uint64(603), Columns: uint64(604)}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Serialize(TableFormatMarkdown))
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []LineEnding{LineEndingLf, LineEndingCrLf, LineEndingCr} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(231, int(v)))
+		}
+		{
+			v := got(one_.AsStr())
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []MarkedProps{MarkedProps{Mcid: ptr(uint32(2)), ActualText: ptr("t4\u00e9"), Alt: ptr("t6\u00e9"), Lang: ptr("t8\u00e9"), Expansion: ptr("t10\u00e9"), Stream: uint64(11), AssociatedFiles: []byte("\x0d\x00\xff")}, MarkedProps{Mcid: nil, ActualText: nil, Alt: nil, Lang: nil, Expansion: nil, Stream: uint64(19), AssociatedFiles: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.IsEmpty())
+			out.line(showBool(v))
+		}
+	}
+	for _, one_ := range []MathZone{MathZone{Display: true, Quad: Quad{Ul: [2]float64{float64(3.75), float64(4.75)}, Ur: [2]float64{float64(6.75), float64(7.75)}, Ll: [2]float64{float64(9.75), float64(10.75)}, Lr: [2]float64{float64(12.75), float64(13.75)}}, Chars: []TextPosition{TextPosition{Block: uint64(17), Line: uint64(18), Char: uint64(19)}, TextPosition{Block: uint64(21), Line: uint64(22), Char: uint64(23)}}, Source: MathSourceStated, Tree: ptr(MathElement{Name: "t27\u00e9", Attributes: [][2]string{[2]string{"t30\u00e9", "t31\u00e9"}, [2]string{"t33\u00e9", "t34\u00e9"}}, Text: "t35\u00e9", Children: []MathElement{MathElement{Name: "t38\u00e9", Attributes: [][2]string{}, Text: "t40\u00e9", Children: []MathElement{}}, MathElement{Name: "t43\u00e9", Attributes: [][2]string{}, Text: "t45\u00e9", Children: []MathElement{}}}}), Warnings: []MathWarning{MathWarningZoneTooLarge{Glyphs: uint64(49)}, MathWarningNestedTooDeep{}}}, MathZone{Display: true, Quad: Quad{Ul: [2]float64{float64(53.75), float64(54.75)}, Ur: [2]float64{float64(56.75), float64(57.75)}, Ll: [2]float64{float64(59.75), float64(60.75)}, Lr: [2]float64{float64(62.75), float64(63.75)}}, Chars: []TextPosition{TextPosition{Block: uint64(67), Line: uint64(68), Char: uint64(69)}, TextPosition{Block: uint64(71), Line: uint64(72), Char: uint64(73)}}, Source: MathSourceInferred, Tree: nil, Warnings: []MathWarning{MathWarningNestedTooDeep{}, MathWarningRulesUnread{Rules: uint64(79)}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Latex())
+			out.line(showOption(v, func(v string) string { return showText(v) }))
+		}
+		{
+			v := got(one_.Mathml())
+			out.line(showOption(v, func(v string) string { return showText(v) }))
+		}
+	}
+	for _, one_ := range []MultiByte{MultiByteGbk, MultiByteGb18030, MultiByteBig5, MultiByteEucJp, MultiByteIso2022Jp, MultiByteShiftJis, MultiByteEucKr} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(244, int(v)))
+		}
+		{
+			v := got(one_.Decode([]byte("\x01\x00\xff")))
+			out.line(showOption(v, func(v Tuple2[string, uint64]) string { return showParts(showText(v.V0), showUint(v.V1)) }))
+		}
+		{
+			v := got(one_.Encode("t2\u00e9"))
+			out.line(showParts(showBytes(v.V0), showUint(v.V1)))
+		}
+		{
+			v := got(one_.Holds(rune(100)))
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Name())
+			out.line(showText(v))
+		}
+	}
+	{
+		v := got(MultiByteAll())
+		out.line(showList(v, func(v MultiByte) string { return showArm(244, int(v)) }))
+	}
+	{
+		v := got(MultiByteNamed("t4\u00e9"))
+		out.line(showOption(v, func(v MultiByte) string { return showArm(244, int(v)) }))
+	}
+	for _, one_ := range []OrderedText{OrderedTextStream{Value: text_}, OrderedTextStated{Value: StructuredText{Nodes: []StructuredNode{StructuredNode{RawType: "t5\u00e9", StandardType: "t6\u00e9", Depth: uint32(7), Text: "t8\u00e9", Source: TextSourceGlyphs, Alt: nil, Lang: nil, Expansion: nil, Chars: []TextChar{}}, StructuredNode{RawType: "t15\u00e9", StandardType: "t16\u00e9", Depth: uint32(17), Text: "t18\u00e9", Source: TextSourceGlyphs, Alt: nil, Lang: nil, Expansion: nil, Chars: []TextChar{}}}, Matched: uint64(24), Orphans: uint64(25), Unmarked: uint64(26), Warnings: []StructureWarning{StructureWarningKidCycle{Element: ObjRef{Num: uint32(30), Gen: uint16(31)}}, StructureWarningKidCycle{Element: ObjRef{Num: uint32(34), Gen: uint16(35)}}}}}, OrderedTextInferred{Value: InferredOrder{Blocks: []InferredBlock{InferredBlock{Role: RoleBody, Section: uint64(40), Column: nil, Lines: []TextLine{}, Quad: Quad{Ul: [2]float64{float64(44.75), float64(45.75)}, Ur: [2]float64{float64(47.75), float64(48.75)}, Ll: [2]float64{float64(50.75), float64(51.75)}, Lr: [2]float64{float64(53.75), float64(54.75)}}, Start: uint64(56)}, InferredBlock{Role: RoleBody, Section: uint64(59), Column: nil, Lines: []TextLine{}, Quad: Quad{Ul: [2]float64{float64(63.75), float64(64.75)}, Ur: [2]float64{float64(66.75), float64(67.75)}, Ll: [2]float64{float64(69.75), float64(70.75)}, Lr: [2]float64{float64(72.75), float64(73.75)}}, Start: uint64(75)}}, Columns: uint64(76), Permutation: []uint64{uint64(78), uint64(79)}, Warnings: []InferenceWarning{InferenceWarningColumnsAmbiguous{Gap: float64(81.75)}, InferenceWarningColumnsAmbiguous{Gap: float64(83.75)}}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(OrderedTextOrder(one_))
+			out.line(showArm(255, int(v)))
+		}
+		{
+			v := got(OrderedTextPlainText(one_))
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []PageBreak{PageBreakFormFeed, PageBreakNone} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(249, int(v)))
+		}
+		{
+			v := got(one_.AsStr())
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []SingleByte{SingleByteIbm866, SingleByteIso8859_2, SingleByteIso8859_3, SingleByteIso8859_4, SingleByteIso8859_5, SingleByteIso8859_6, SingleByteIso8859_7, SingleByteIso8859_8, SingleByteIso8859_8I, SingleByteIso8859_10, SingleByteIso8859_13, SingleByteIso8859_14, SingleByteIso8859_15, SingleByteIso8859_16, SingleByteKoi8R, SingleByteKoi8U, SingleByteMacintosh, SingleByteWindows874, SingleByteWindows1250, SingleByteWindows1251, SingleByteWindows1252, SingleByteWindows1253, SingleByteWindows1254, SingleByteWindows1255, SingleByteWindows1256, SingleByteWindows1257, SingleByteWindows1258, SingleByteXMacCyrillic} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(262, int(v)))
+		}
+		{
+			v := got(one_.Char(uint8(1)))
+			out.line(showOption(v, func(v rune) string { return showUint(uint32(v)) }))
+		}
+		{
+			v := got(one_.Decode([]byte("\x02\x00\xff")))
+			out.line(showParts(showText(v.V0), showUint(v.V1)))
+		}
+		{
+			v := got(one_.Encode(rune(100)))
+			out.line(showOption(v, func(v uint8) string { return showUint(v) }))
+		}
+		{
+			v := got(one_.Name())
+			out.line(showText(v))
+		}
+	}
+	{
+		v := got(SingleByteAll())
+		out.line(showList(v, func(v SingleByte) string { return showArm(262, int(v)) }))
+	}
+	for _, one_ := range []StatedCell{StatedCell{Row: uint64(1), Column: uint64(2), RowSpan: uint64(3), ColSpan: uint64(4), Header: true, Scope: ptr(TableScopeRow), Headers: [][]byte{[]byte("\x09\x00\xff"), []byte("\x0a\x00\xff")}, Id: []byte("\x0c\x00\xff"), Text: "t13\u00e9", Chars: []TextChar{TextChar{Text: "t16\u00e9", Quad: Quad{Ul: [2]float64{float64(18.75), float64(19.75)}, Ur: [2]float64{float64(21.75), float64(22.75)}, Ll: [2]float64{float64(24.75), float64(25.75)}, Lr: [2]float64{float64(27.75), float64(28.75)}}, Size: float64(29.75), Origin: [2]float64{float64(31.75), float64(32.75)}, Mcid: nil, Stream: uint64(35), Font: nil, Stated: nil, Artifact: false, Glyph: nil, Inserted: false, Show: nil, Flags: got(CharFlagsFromBits(uint16(43))), Lang: nil}, TextChar{Text: "t46\u00e9", Quad: Quad{Ul: [2]float64{float64(48.75), float64(49.75)}, Ur: [2]float64{float64(51.75), float64(52.75)}, Ll: [2]float64{float64(54.75), float64(55.75)}, Lr: [2]float64{float64(57.75), float64(58.75)}}, Size: float64(59.75), Origin: [2]float64{float64(61.75), float64(62.75)}, Mcid: ptr(uint32(65)), Stream: uint64(66), Font: ptr("t68\u00e9"), Stated: ptr(uint32(70)), Artifact: true, Glyph: ptr(uint32(73)), Inserted: false, Show: ptr(uint32(76)), Flags: got(CharFlagsFromBits(uint16(78))), Lang: ptr("t80\u00e9")}}, LineStarts: []uint64{uint64(82), uint64(83)}, Quad: ptr(Quad{Ul: [2]float64{float64(86.75), float64(87.75)}, Ur: [2]float64{float64(89.75), float64(90.75)}, Ll: [2]float64{float64(92.75), float64(93.75)}, Lr: [2]float64{float64(95.75), float64(96.75)}})}, StatedCell{Row: uint64(98), Column: uint64(99), RowSpan: uint64(100), ColSpan: uint64(101), Header: false, Scope: nil, Headers: [][]byte{[]byte("\x69\x00\xff"), []byte("\x6a\x00\xff")}, Id: nil, Text: "t108\u00e9", Chars: []TextChar{TextChar{Text: "t111\u00e9", Quad: Quad{Ul: [2]float64{float64(113.75), float64(114.75)}, Ur: [2]float64{float64(116.75), float64(117.75)}, Ll: [2]float64{float64(119.75), float64(120.75)}, Lr: [2]float64{float64(122.75), float64(123.75)}}, Size: float64(124.75), Origin: [2]float64{float64(126.75), float64(127.75)}, Mcid: ptr(uint32(130)), Stream: uint64(131), Font: ptr("t133\u00e9"), Stated: ptr(uint32(135)), Artifact: false, Glyph: ptr(uint32(138)), Inserted: true, Show: ptr(uint32(141)), Flags: got(CharFlagsFromBits(uint16(143))), Lang: ptr("t145\u00e9")}, TextChar{Text: "t147\u00e9", Quad: Quad{Ul: [2]float64{float64(149.75), float64(150.75)}, Ur: [2]float64{float64(152.75), float64(153.75)}, Ll: [2]float64{float64(155.75), float64(156.75)}, Lr: [2]float64{float64(158.75), float64(159.75)}}, Size: float64(160.75), Origin: [2]float64{float64(162.75), float64(163.75)}, Mcid: nil, Stream: uint64(166), Font: nil, Stated: nil, Artifact: true, Glyph: nil, Inserted: true, Show: nil, Flags: got(CharFlagsFromBits(uint16(174))), Lang: nil}}, LineStarts: []uint64{uint64(177), uint64(178)}, Quad: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.PlainText())
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []StatedTable{StatedTable{Element: ptr(ObjRef{Num: uint32(3), Gen: uint16(4)}), Rows: uint64(5), Columns: uint64(6), Cells: []StatedCell{StatedCell{Row: uint64(9), Column: uint64(10), RowSpan: uint64(11), ColSpan: uint64(12), Header: true, Scope: nil, Headers: [][]byte{[]byte("\x10\x00\xff"), []byte("\x11\x00\xff")}, Id: nil, Text: "t19\u00e9", Chars: []TextChar{TextChar{Text: "t22\u00e9", Quad: Quad{Ul: [2]float64{float64(24.75), float64(25.75)}, Ur: [2]float64{float64(27.75), float64(28.75)}, Ll: [2]float64{float64(30.75), float64(31.75)}, Lr: [2]float64{float64(33.75), float64(34.75)}}, Size: float64(35.75), Origin: [2]float64{float64(37.75), float64(38.75)}, Mcid: nil, Stream: uint64(41), Font: nil, Stated: nil, Artifact: false, Glyph: nil, Inserted: false, Show: nil, Flags: got(CharFlagsFromBits(uint16(49))), Lang: nil}, TextChar{Text: "t52\u00e9", Quad: Quad{Ul: [2]float64{float64(54.75), float64(55.75)}, Ur: [2]float64{float64(57.75), float64(58.75)}, Ll: [2]float64{float64(60.75), float64(61.75)}, Lr: [2]float64{float64(63.75), float64(64.75)}}, Size: float64(65.75), Origin: [2]float64{float64(67.75), float64(68.75)}, Mcid: nil, Stream: uint64(71), Font: nil, Stated: nil, Artifact: false, Glyph: nil, Inserted: false, Show: nil, Flags: got(CharFlagsFromBits(uint16(79))), Lang: nil}}, LineStarts: []uint64{uint64(82), uint64(83)}, Quad: nil}, StatedCell{Row: uint64(86), Column: uint64(87), RowSpan: uint64(88), ColSpan: uint64(89), Header: false, Scope: ptr(TableScopeRow), Headers: [][]byte{[]byte("\x5e\x00\xff"), []byte("\x5f\x00\xff")}, Id: []byte("\x61\x00\xff"), Text: "t98\u00e9", Chars: []TextChar{TextChar{Text: "t101\u00e9", Quad: Quad{Ul: [2]float64{float64(103.75), float64(104.75)}, Ur: [2]float64{float64(106.75), float64(107.75)}, Ll: [2]float64{float64(109.75), float64(110.75)}, Lr: [2]float64{float64(112.75), float64(113.75)}}, Size: float64(114.75), Origin: [2]float64{float64(116.75), float64(117.75)}, Mcid: nil, Stream: uint64(120), Font: nil, Stated: nil, Artifact: true, Glyph: nil, Inserted: true, Show: nil, Flags: got(CharFlagsFromBits(uint16(128))), Lang: nil}, TextChar{Text: "t131\u00e9", Quad: Quad{Ul: [2]float64{float64(133.75), float64(134.75)}, Ur: [2]float64{float64(136.75), float64(137.75)}, Ll: [2]float64{float64(139.75), float64(140.75)}, Lr: [2]float64{float64(142.75), float64(143.75)}}, Size: float64(144.75), Origin: [2]float64{float64(146.75), float64(147.75)}, Mcid: nil, Stream: uint64(150), Font: nil, Stated: nil, Artifact: true, Glyph: nil, Inserted: true, Show: nil, Flags: got(CharFlagsFromBits(uint16(158))), Lang: nil}}, LineStarts: []uint64{uint64(161), uint64(162)}, Quad: ptr(Quad{Ul: [2]float64{float64(165.75), float64(166.75)}, Ur: [2]float64{float64(168.75), float64(169.75)}, Ll: [2]float64{float64(171.75), float64(172.75)}, Lr: [2]float64{float64(174.75), float64(175.75)}})}}, Quad: ptr(Quad{Ul: [2]float64{float64(179.75), float64(180.75)}, Ur: [2]float64{float64(182.75), float64(183.75)}, Ll: [2]float64{float64(185.75), float64(186.75)}, Lr: [2]float64{float64(188.75), float64(189.75)}}), Summary: ptr("t192\u00e9"), Warnings: []TableWarning{TableWarningSpanInconsistent{Row: uint64(195), Column: uint64(196)}, TableWarningRaggedRows{Row: uint64(198), Width: uint64(199), Columns: uint64(200)}}}, StatedTable{Element: nil, Rows: uint64(202), Columns: uint64(203), Cells: []StatedCell{StatedCell{Row: uint64(206), Column: uint64(207), RowSpan: uint64(208), ColSpan: uint64(209), Header: false, Scope: ptr(TableScopeRow), Headers: [][]byte{[]byte("\x0e\x00\xff"), []byte("\x0f\x00\xff")}, Id: []byte("\x11\x00\xff"), Text: "t218\u00e9", Chars: []TextChar{TextChar{Text: "t221\u00e9", Quad: Quad{Ul: [2]float64{float64(223.75), float64(224.75)}, Ur: [2]float64{float64(226.75), float64(227.75)}, Ll: [2]float64{float64(229.75), float64(230.75)}, Lr: [2]float64{float64(232.75), float64(233.75)}}, Size: float64(234.75), Origin: [2]float64{float64(236.75), float64(237.75)}, Mcid: nil, Stream: uint64(240), Font: nil, Stated: nil, Artifact: true, Glyph: nil, Inserted: true, Show: nil, Flags: got(CharFlagsFromBits(uint16(248))), Lang: nil}, TextChar{Text: "t251\u00e9", Quad: Quad{Ul: [2]float64{float64(253.75), float64(254.75)}, Ur: [2]float64{float64(256.75), float64(257.75)}, Ll: [2]float64{float64(259.75), float64(260.75)}, Lr: [2]float64{float64(262.75), float64(263.75)}}, Size: float64(264.75), Origin: [2]float64{float64(266.75), float64(267.75)}, Mcid: nil, Stream: uint64(270), Font: nil, Stated: nil, Artifact: true, Glyph: nil, Inserted: true, Show: nil, Flags: got(CharFlagsFromBits(uint16(278))), Lang: nil}}, LineStarts: []uint64{uint64(281), uint64(282)}, Quad: ptr(Quad{Ul: [2]float64{float64(285.75), float64(286.75)}, Ur: [2]float64{float64(288.75), float64(289.75)}, Ll: [2]float64{float64(291.75), float64(292.75)}, Lr: [2]float64{float64(294.75), float64(295.75)}})}, StatedCell{Row: uint64(298), Column: uint64(299), RowSpan: uint64(300), ColSpan: uint64(301), Header: false, Scope: nil, Headers: [][]byte{[]byte("\x69\x00\xff"), []byte("\x6a\x00\xff")}, Id: nil, Text: "t308\u00e9", Chars: []TextChar{TextChar{Text: "t311\u00e9", Quad: Quad{Ul: [2]float64{float64(313.75), float64(314.75)}, Ur: [2]float64{float64(316.75), float64(317.75)}, Ll: [2]float64{float64(319.75), float64(320.75)}, Lr: [2]float64{float64(322.75), float64(323.75)}}, Size: float64(324.75), Origin: [2]float64{float64(326.75), float64(327.75)}, Mcid: nil, Stream: uint64(330), Font: nil, Stated: nil, Artifact: true, Glyph: nil, Inserted: true, Show: nil, Flags: got(CharFlagsFromBits(uint16(338))), Lang: nil}, TextChar{Text: "t341\u00e9", Quad: Quad{Ul: [2]float64{float64(343.75), float64(344.75)}, Ur: [2]float64{float64(346.75), float64(347.75)}, Ll: [2]float64{float64(349.75), float64(350.75)}, Lr: [2]float64{float64(352.75), float64(353.75)}}, Size: float64(354.75), Origin: [2]float64{float64(356.75), float64(357.75)}, Mcid: nil, Stream: uint64(360), Font: nil, Stated: nil, Artifact: true, Glyph: nil, Inserted: true, Show: nil, Flags: got(CharFlagsFromBits(uint16(368))), Lang: nil}}, LineStarts: []uint64{uint64(371), uint64(372)}, Quad: nil}}, Quad: nil, Summary: nil, Warnings: []TableWarning{TableWarningRaggedRows{Row: uint64(378), Width: uint64(379), Columns: uint64(380)}, TableWarningSparseGrid{Rows: uint64(382), Columns: uint64(383)}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Serialize(TableFormatMarkdown))
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []StructuredText{StructuredText{Nodes: []StructuredNode{StructuredNode{RawType: "t3\u00e9", StandardType: "t4\u00e9", Depth: uint32(5), Text: "t6\u00e9", Source: TextSourceGlyphs, Alt: nil, Lang: nil, Expansion: nil, Chars: []TextChar{TextChar{Text: "t13\u00e9", Quad: Quad{Ul: [2]float64{float64(15.75), float64(16.75)}, Ur: [2]float64{float64(18.75), float64(19.75)}, Ll: [2]float64{float64(21.75), float64(22.75)}, Lr: [2]float64{float64(24.75), float64(25.75)}}, Size: float64(26.75), Origin: [2]float64{float64(28.75), float64(29.75)}, Mcid: nil, Stream: uint64(32), Font: nil, Stated: nil, Artifact: true, Glyph: nil, Inserted: true, Show: nil, Flags: got(CharFlagsFromBits(uint16(40))), Lang: nil}, TextChar{Text: "t43\u00e9", Quad: Quad{Ul: [2]float64{float64(45.75), float64(46.75)}, Ur: [2]float64{float64(48.75), float64(49.75)}, Ll: [2]float64{float64(51.75), float64(52.75)}, Lr: [2]float64{float64(54.75), float64(55.75)}}, Size: float64(56.75), Origin: [2]float64{float64(58.75), float64(59.75)}, Mcid: nil, Stream: uint64(62), Font: nil, Stated: nil, Artifact: true, Glyph: nil, Inserted: true, Show: nil, Flags: got(CharFlagsFromBits(uint16(70))), Lang: nil}}}, StructuredNode{RawType: "t73\u00e9", StandardType: "t74\u00e9", Depth: uint32(75), Text: "t76\u00e9", Source: TextSourceGlyphs, Alt: ptr("t79\u00e9"), Lang: ptr("t81\u00e9"), Expansion: ptr("t83\u00e9"), Chars: []TextChar{TextChar{Text: "t86\u00e9", Quad: Quad{Ul: [2]float64{float64(88.75), float64(89.75)}, Ur: [2]float64{float64(91.75), float64(92.75)}, Ll: [2]float64{float64(94.75), float64(95.75)}, Lr: [2]float64{float64(97.75), float64(98.75)}}, Size: float64(99.75), Origin: [2]float64{float64(101.75), float64(102.75)}, Mcid: nil, Stream: uint64(105), Font: nil, Stated: nil, Artifact: false, Glyph: nil, Inserted: false, Show: nil, Flags: got(CharFlagsFromBits(uint16(113))), Lang: nil}, TextChar{Text: "t116\u00e9", Quad: Quad{Ul: [2]float64{float64(118.75), float64(119.75)}, Ur: [2]float64{float64(121.75), float64(122.75)}, Ll: [2]float64{float64(124.75), float64(125.75)}, Lr: [2]float64{float64(127.75), float64(128.75)}}, Size: float64(129.75), Origin: [2]float64{float64(131.75), float64(132.75)}, Mcid: nil, Stream: uint64(135), Font: nil, Stated: nil, Artifact: false, Glyph: nil, Inserted: false, Show: nil, Flags: got(CharFlagsFromBits(uint16(143))), Lang: nil}}}}, Matched: uint64(145), Orphans: uint64(146), Unmarked: uint64(147), Warnings: []StructureWarning{StructureWarningKidCycle{Element: ObjRef{Num: uint32(151), Gen: uint16(152)}}, StructureWarningDepthCapped{Element: ObjRef{Num: uint32(155), Gen: uint16(156)}}}}, StructuredText{Nodes: []StructuredNode{StructuredNode{RawType: "t159\u00e9", StandardType: "t160\u00e9", Depth: uint32(161), Text: "t162\u00e9", Source: TextSourceGlyphs, Alt: ptr("t165\u00e9"), Lang: ptr("t167\u00e9"), Expansion: ptr("t169\u00e9"), Chars: []TextChar{TextChar{Text: "t172\u00e9", Quad: Quad{Ul: [2]float64{float64(174.75), float64(175.75)}, Ur: [2]float64{float64(177.75), float64(178.75)}, Ll: [2]float64{float64(180.75), float64(181.75)}, Lr: [2]float64{float64(183.75), float64(184.75)}}, Size: float64(185.75), Origin: [2]float64{float64(187.75), float64(188.75)}, Mcid: nil, Stream: uint64(191), Font: nil, Stated: nil, Artifact: false, Glyph: nil, Inserted: false, Show: nil, Flags: got(CharFlagsFromBits(uint16(199))), Lang: nil}, TextChar{Text: "t202\u00e9", Quad: Quad{Ul: [2]float64{float64(204.75), float64(205.75)}, Ur: [2]float64{float64(207.75), float64(208.75)}, Ll: [2]float64{float64(210.75), float64(211.75)}, Lr: [2]float64{float64(213.75), float64(214.75)}}, Size: float64(215.75), Origin: [2]float64{float64(217.75), float64(218.75)}, Mcid: nil, Stream: uint64(221), Font: nil, Stated: nil, Artifact: false, Glyph: nil, Inserted: false, Show: nil, Flags: got(CharFlagsFromBits(uint16(229))), Lang: nil}}}, StructuredNode{RawType: "t232\u00e9", StandardType: "t233\u00e9", Depth: uint32(234), Text: "t235\u00e9", Source: TextSourceGlyphs, Alt: nil, Lang: nil, Expansion: nil, Chars: []TextChar{TextChar{Text: "t242\u00e9", Quad: Quad{Ul: [2]float64{float64(244.75), float64(245.75)}, Ur: [2]float64{float64(247.75), float64(248.75)}, Ll: [2]float64{float64(250.75), float64(251.75)}, Lr: [2]float64{float64(253.75), float64(254.75)}}, Size: float64(255.75), Origin: [2]float64{float64(257.75), float64(258.75)}, Mcid: nil, Stream: uint64(261), Font: nil, Stated: nil, Artifact: false, Glyph: nil, Inserted: false, Show: nil, Flags: got(CharFlagsFromBits(uint16(269))), Lang: nil}, TextChar{Text: "t272\u00e9", Quad: Quad{Ul: [2]float64{float64(274.75), float64(275.75)}, Ur: [2]float64{float64(277.75), float64(278.75)}, Ll: [2]float64{float64(280.75), float64(281.75)}, Lr: [2]float64{float64(283.75), float64(284.75)}}, Size: float64(285.75), Origin: [2]float64{float64(287.75), float64(288.75)}, Mcid: nil, Stream: uint64(291), Font: nil, Stated: nil, Artifact: false, Glyph: nil, Inserted: false, Show: nil, Flags: got(CharFlagsFromBits(uint16(299))), Lang: nil}}}}, Matched: uint64(301), Orphans: uint64(302), Unmarked: uint64(303), Warnings: []StructureWarning{StructureWarningDepthCapped{Element: ObjRef{Num: uint32(307), Gen: uint16(308)}}, StructureWarningElementCapped{}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.PlainTextWith(PlainTextOptions{RejoinHyphens: true}))
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []TemplateValues{TemplateValues{Values: []TemplateValue{TemplateValue{Name: "t3\u00e9", Region: part_, Text: "t5\u00e9", Rows: [][]string{[]string{}, []string{}}}, TemplateValue{Name: "t10\u00e9", Region: part_, Text: "t12\u00e9", Rows: [][]string{[]string{}, []string{}}}}, Warnings: []TemplateWarning{TemplateWarningStraddles{Field: "t18\u00e9", Row: uint64(19), Guide: float64(19.75), Value: "t21\u00e9"}, TemplateWarningLabelNotFound{Field: "t23\u00e9", Label: "t24\u00e9"}}}, TemplateValues{Values: []TemplateValue{TemplateValue{Name: "t27\u00e9", Region: part_, Text: "t29\u00e9", Rows: [][]string{[]string{}, []string{}}}, TemplateValue{Name: "t34\u00e9", Region: part_, Text: "t36\u00e9", Rows: [][]string{[]string{}, []string{}}}}, Warnings: []TemplateWarning{TemplateWarningLabelNotFound{Field: "t42\u00e9", Label: "t43\u00e9"}, TemplateWarningStraddles{Field: "t45\u00e9", Row: uint64(46), Guide: float64(46.75), Value: "t48\u00e9"}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Get("t49\u00e9"))
+			out.line(showOption(v, func(v string) string { return showText(v) }))
+		}
+	}
+	for _, one_ := range []TextEncoding{TextEncodingUtf8{}, TextEncodingUtf16Le{}, TextEncodingUtf16Be{}, TextEncodingSingleByte{Value: SingleByteIso8859_4}, TextEncodingMultiByte{Value: MultiByteIso2022Jp}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(TextEncodingName(one_))
+			out.line(showText(v))
+		}
+	}
+	{
+		v := got(TextEncodingForLabel("t3\u00e9"))
+		out.line(showNilable(v, v == nil, func(v TextEncoding) string { return got(ShowValue(v)) }))
+	}
+	for _, one_ := range []TextModel{TextModel{Pages: []ModelPage{ModelPage{Index: uint32(3), Frame: PageFrame{Index: uint32(5), Bounds: [4]float64{float64(6.75), float64(7.75), float64(8.75), float64(9.75)}, Rotation: uint16(11)}, Text: text_, Vectors: []VectorBlock{VectorBlock{Bbox: [4]float64{float64(15.75), float64(16.75), float64(17.75), float64(18.75)}, Flags: got(VectorFlagsFromBits(uint16(21))), After: nil}, VectorBlock{Bbox: [4]float64{float64(24.75), float64(25.75), float64(26.75), float64(27.75)}, Flags: got(VectorFlagsFromBits(uint16(30))), After: nil}}, Warnings: []ModelWarning{ModelWarningTooManyVectorBlocks{Drawn: uint64(34)}, ModelWarningTooManyVectorBlocks{Drawn: uint64(36)}}}, ModelPage{Index: uint32(38), Frame: PageFrame{Index: uint32(40), Bounds: [4]float64{float64(41.75), float64(42.75), float64(43.75), float64(44.75)}, Rotation: uint16(46)}, Text: text_, Vectors: []VectorBlock{VectorBlock{Bbox: [4]float64{float64(50.75), float64(51.75), float64(52.75), float64(53.75)}, Flags: got(VectorFlagsFromBits(uint16(56))), After: nil}, VectorBlock{Bbox: [4]float64{float64(59.75), float64(60.75), float64(61.75), float64(62.75)}, Flags: got(VectorFlagsFromBits(uint16(65))), After: nil}}, Warnings: []ModelWarning{ModelWarningTooManyVectorBlocks{Drawn: uint64(69)}, ModelWarningTooManyVectorBlocks{Drawn: uint64(71)}}}}, Options: ModelOptions{Text: TextOptions{ContentOrder: false, Parallelism: ParallelismSerial{}, Unmapped: UnmappedDrop, MatchOutlines: true, Boxes: CharBoxesEmBox, SplitLigatures: true, NormalizeWhitespace: false, IgnoreActualText: true, InsertSpaces: false, Clip: TextClipNone{}, IndentBreaks: false}, UnmergedSpans: true}}, TextModel{Pages: []ModelPage{ModelPage{Index: uint32(88), Frame: PageFrame{Index: uint32(90), Bounds: [4]float64{float64(91.75), float64(92.75), float64(93.75), float64(94.75)}, Rotation: uint16(96)}, Text: text_, Vectors: []VectorBlock{VectorBlock{Bbox: [4]float64{float64(100.75), float64(101.75), float64(102.75), float64(103.75)}, Flags: got(VectorFlagsFromBits(uint16(106))), After: nil}, VectorBlock{Bbox: [4]float64{float64(109.75), float64(110.75), float64(111.75), float64(112.75)}, Flags: got(VectorFlagsFromBits(uint16(115))), After: nil}}, Warnings: []ModelWarning{ModelWarningTooManyVectorBlocks{Drawn: uint64(119)}, ModelWarningTooManyVectorBlocks{Drawn: uint64(121)}}}, ModelPage{Index: uint32(123), Frame: PageFrame{Index: uint32(125), Bounds: [4]float64{float64(126.75), float64(127.75), float64(128.75), float64(129.75)}, Rotation: uint16(131)}, Text: text_, Vectors: []VectorBlock{VectorBlock{Bbox: [4]float64{float64(135.75), float64(136.75), float64(137.75), float64(138.75)}, Flags: got(VectorFlagsFromBits(uint16(141))), After: nil}, VectorBlock{Bbox: [4]float64{float64(144.75), float64(145.75), float64(146.75), float64(147.75)}, Flags: got(VectorFlagsFromBits(uint16(150))), After: nil}}, Warnings: []ModelWarning{ModelWarningTooManyVectorBlocks{Drawn: uint64(154)}, ModelWarningTooManyVectorBlocks{Drawn: uint64(156)}}}}, Options: ModelOptions{Text: TextOptions{ContentOrder: true, Parallelism: ParallelismSerial{}, Unmapped: UnmappedDrop, MatchOutlines: false, Boxes: CharBoxesEmBox, SplitLigatures: false, NormalizeWhitespace: true, IgnoreActualText: false, InsertSpaces: true, Clip: TextClipNone{}, IndentBreaks: true}, UnmergedSpans: false}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Write(TextFormatXml))
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []Unmapped{UnmappedDrop, UnmappedCode, UnmappedGlyph} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(307, int(v)))
+		}
+		{
+			v := got(one_.Text(uint32(1), nil))
+			out.line(showOption(v, func(v rune) string { return showUint(uint32(v)) }))
+		}
+	}
+	for _, one_ := range []VectorFlags{got(VectorFlagsFromBits(uint16(1))), got(VectorFlagsFromBits(uint16(2)))} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Bits())
+			out.line(showUint(v))
+		}
+		{
+			v := got(one_.Contains(got(VectorFlagsFromBits(uint16(4)))))
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Insert(got(VectorFlagsFromBits(uint16(7)))))
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Union(got(VectorFlagsFromBits(uint16(9)))))
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(VectorFlagsArtifact())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(VectorFlagsClipUnknown())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(VectorFlagsFilled())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(VectorFlagsHighlight())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(VectorFlagsRectangle())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(VectorFlagsRule())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(VectorFlagsStrikeOut())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(VectorFlagsStroked())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(VectorFlagsUnderline())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(VectorFlagsFromBits(uint16(5)))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []WordBoxOptions{WordBoxOptions{Resolution: float64(0.75)}, WordBoxOptions{Resolution: float64(1.75)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(WordBoxOptionsAtDpi(float64(2.75)))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []WordBoxes{WordBoxes{Pages: []WordPage{WordPage{Index: uint32(3), Width: uint32(4), Height: uint32(5), Resolution: float64(5.75), Image: nil, Blocks: []WordBlock{WordBlock{Quad: Quad{Ul: [2]float64{float64(11.75), float64(12.75)}, Ur: [2]float64{float64(14.75), float64(15.75)}, Ll: [2]float64{float64(17.75), float64(18.75)}, Lr: [2]float64{float64(20.75), float64(21.75)}}, Paragraphs: []WordParagraph{}}, WordBlock{Quad: Quad{Ul: [2]float64{float64(26.75), float64(27.75)}, Ur: [2]float64{float64(29.75), float64(30.75)}, Ll: [2]float64{float64(32.75), float64(33.75)}, Lr: [2]float64{float64(35.75), float64(36.75)}}, Paragraphs: []WordParagraph{}}}}, WordPage{Index: uint32(40), Width: uint32(41), Height: uint32(42), Resolution: float64(42.75), Image: ptr("t45\u00e9"), Blocks: []WordBlock{WordBlock{Quad: Quad{Ul: [2]float64{float64(49.75), float64(50.75)}, Ur: [2]float64{float64(52.75), float64(53.75)}, Ll: [2]float64{float64(55.75), float64(56.75)}, Lr: [2]float64{float64(58.75), float64(59.75)}}, Paragraphs: []WordParagraph{}}, WordBlock{Quad: Quad{Ul: [2]float64{float64(64.75), float64(65.75)}, Ur: [2]float64{float64(67.75), float64(68.75)}, Ll: [2]float64{float64(70.75), float64(71.75)}, Lr: [2]float64{float64(73.75), float64(74.75)}}, Paragraphs: []WordParagraph{}}}}}, Created: ptr("t78\u00e9"), Modified: ptr("t80\u00e9")}, WordBoxes{Pages: []WordPage{WordPage{Index: uint32(83), Width: uint32(84), Height: uint32(85), Resolution: float64(85.75), Image: ptr("t88\u00e9"), Blocks: []WordBlock{WordBlock{Quad: Quad{Ul: [2]float64{float64(92.75), float64(93.75)}, Ur: [2]float64{float64(95.75), float64(96.75)}, Ll: [2]float64{float64(98.75), float64(99.75)}, Lr: [2]float64{float64(101.75), float64(102.75)}}, Paragraphs: []WordParagraph{}}, WordBlock{Quad: Quad{Ul: [2]float64{float64(107.75), float64(108.75)}, Ur: [2]float64{float64(110.75), float64(111.75)}, Ll: [2]float64{float64(113.75), float64(114.75)}, Lr: [2]float64{float64(116.75), float64(117.75)}}, Paragraphs: []WordParagraph{}}}}, WordPage{Index: uint32(121), Width: uint32(122), Height: uint32(123), Resolution: float64(123.75), Image: nil, Blocks: []WordBlock{WordBlock{Quad: Quad{Ul: [2]float64{float64(129.75), float64(130.75)}, Ur: [2]float64{float64(132.75), float64(133.75)}, Ll: [2]float64{float64(135.75), float64(136.75)}, Lr: [2]float64{float64(138.75), float64(139.75)}}, Paragraphs: []WordParagraph{}}, WordBlock{Quad: Quad{Ul: [2]float64{float64(144.75), float64(145.75)}, Ur: [2]float64{float64(147.75), float64(148.75)}, Ll: [2]float64{float64(150.75), float64(151.75)}, Lr: [2]float64{float64(153.75), float64(154.75)}}, Paragraphs: []WordParagraph{}}}}}, Created: nil, Modified: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Alto())
+			out.line(showOption(v, func(v string) string { return showText(v) }))
+		}
+		{
+			v := got(one_.BboxHtml())
+			out.line(showText(v))
+		}
+		{
+			v := got(one_.Hocr())
+			out.line(showText(v))
+		}
+		{
+			v := got(one_.PageXml())
+			out.line(showList(v, func(v string) string { return showText(v) }))
+		}
+		{
+			v := got(one_.Tsv())
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []WriterOptions{WriterOptions{UnmergedSpans: true, ImageBlocks: false}, WriterOptions{UnmergedSpans: true, ImageBlocks: false}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []StructureFaultKind{StructureFaultKindParent{Stated: ptr(ObjRef{Num: uint32(3), Gen: uint16(4)}), Is: ObjRef{Num: uint32(6), Gen: uint16(7)}}, StructureFaultKindCycle{Kid: ObjRef{Num: uint32(9), Gen: uint16(10)}}, StructureFaultKindRepeated{Kid: ObjRef{Num: uint32(12), Gen: uint16(13)}}, StructureFaultKindMissing{Kid: ObjRef{Num: uint32(15), Gen: uint16(16)}}, StructureFaultKindRowSpan{Stated: uint32(17), Fits: uint32(18)}, StructureFaultKindColumnSpan{Stated: uint32(19), Fits: uint32(20)}, StructureFaultKindShortRow{Filled: uint32(21), Columns: uint32(22)}, StructureFaultKindAttribute{Key: "t23\u00e9"}, StructureFaultKindHeader{Id: []byte("\x18\x00\xff")}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	out.tries(func() (string, error) {
+		v, err := FontMetricsFromCollection([]byte("\x01\x00\xff"), uint32(2))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showObject(212), nil
+	}, func(v any) string { return got(ShowValue(v.(FontMetricsError))) })
+	_ = got(TemplateWithOptions(TextOptions{ContentOrder: false, Parallelism: ParallelismThreads{Value: uint64(6)}, Unmapped: UnmappedCode, MatchOutlines: false, Boxes: CharBoxesFontMetrics, SplitLigatures: false, NormalizeWhitespace: true, IgnoreActualText: false, InsertSpaces: true, Clip: TextClipCropBox{}, IndentBreaks: true}))
+	out.line(showObject(285))
+	_ = got(TextPageDefault())
+	out.line(showObject(297))
+	_ = got(TextPageNew([]TextBlock{TextBlock{Lines: []TextLine{TextLine{Chars: []TextChar{}, Text: "t21\u00e9", Quad: Quad{Ul: [2]float64{float64(23.75), float64(24.75)}, Ur: [2]float64{float64(26.75), float64(27.75)}, Ll: [2]float64{float64(29.75), float64(30.75)}, Lr: [2]float64{float64(32.75), float64(33.75)}}, Wmode: WritingModeHorizontal, Rtl: false, Size: float64(36.75)}, TextLine{Chars: []TextChar{}, Text: "t40\u00e9", Quad: Quad{Ul: [2]float64{float64(42.75), float64(43.75)}, Ur: [2]float64{float64(45.75), float64(46.75)}, Ll: [2]float64{float64(48.75), float64(49.75)}, Lr: [2]float64{float64(51.75), float64(52.75)}}, Wmode: WritingModeHorizontal, Rtl: true, Size: float64(55.75)}}, Quad: Quad{Ul: [2]float64{float64(58.75), float64(59.75)}, Ur: [2]float64{float64(61.75), float64(62.75)}, Ll: [2]float64{float64(64.75), float64(65.75)}, Lr: [2]float64{float64(67.75), float64(68.75)}}, Align: ptr(AlignmentLeft)}, TextBlock{Lines: []TextLine{TextLine{Chars: []TextChar{}, Text: "t76\u00e9", Quad: Quad{Ul: [2]float64{float64(78.75), float64(79.75)}, Ur: [2]float64{float64(81.75), float64(82.75)}, Ll: [2]float64{float64(84.75), float64(85.75)}, Lr: [2]float64{float64(87.75), float64(88.75)}}, Wmode: WritingModeHorizontal, Rtl: true, Size: float64(91.75)}, TextLine{Chars: []TextChar{}, Text: "t95\u00e9", Quad: Quad{Ul: [2]float64{float64(97.75), float64(98.75)}, Ur: [2]float64{float64(100.75), float64(101.75)}, Ll: [2]float64{float64(103.75), float64(104.75)}, Lr: [2]float64{float64(106.75), float64(107.75)}}, Wmode: WritingModeHorizontal, Rtl: false, Size: float64(110.75)}}, Quad: Quad{Ul: [2]float64{float64(113.75), float64(114.75)}, Ur: [2]float64{float64(116.75), float64(117.75)}, Ll: [2]float64{float64(119.75), float64(120.75)}, Lr: [2]float64{float64(122.75), float64(123.75)}}, Align: nil}}, []Tuple2[Tuple2[uint64, uint32], MarkedProps]{Tuple2[Tuple2[uint64, uint32], MarkedProps]{V0: Tuple2[uint64, uint32]{V0: uint64(129), V1: uint32(130)}, V1: MarkedProps{Mcid: nil, ActualText: nil, Alt: nil, Lang: nil, Expansion: nil, Stream: uint64(137), AssociatedFiles: nil}}, Tuple2[Tuple2[uint64, uint32], MarkedProps]{V0: Tuple2[uint64, uint32]{V0: uint64(141), V1: uint32(142)}, V1: MarkedProps{Mcid: nil, ActualText: nil, Alt: nil, Lang: nil, Expansion: nil, Stream: uint64(149), AssociatedFiles: nil}}}, []string{"t152\u00e9", "t153\u00e9"}, []TextWarning{TextWarningUnmappedCode{Code: uint32(156)}, TextWarningMatchedByOutline{Code: uint32(158), Text: "t159\u00e9"}}))
+	out.line(showObject(297))
+	_ = got(PdfTextWriterWithOptions(TextFormatXml, WriterOptions{UnmergedSpans: false, ImageBlocks: true}))
+	out.line(showObject(304))
+	{
+		v := got(MathCanonical("t164\u00e9"))
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(GetStructureCheck(book_))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(StructureRepair(editor_))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(WriteMatchedToUnicode(editor_, OutlineMatches{Fonts: []Tuple2[ObjRef, MatchedFont]{Tuple2[ObjRef, MatchedFont]{V0: ObjRef{Num: uint32(169), Gen: uint16(170)}, V1: MatchedFont{Texts: []Tuple2[uint32, string]{}, Unread: []uint32{}}}, Tuple2[ObjRef, MatchedFont]{V0: ObjRef{Num: uint32(176), Gen: uint16(177)}, V1: MatchedFont{Texts: []Tuple2[uint32, string]{}, Unread: []uint32{}}}}, Direct: []string{"t182\u00e9", "t183\u00e9"}, Whole: false}))
+		out.line(showList(v, func(v Tuple2[ObjRef, CorrectionOutcome]) string {
+			return showParts(got(ShowValue(v.V0)), got(ShowValue(v.V1)))
+		}))
+	}
+	{
+		v := MaxLayoutColumns()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxLayoutRows()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxMathDepth()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxMathGlyphs()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxVectorBlocks()
+		out.line(showUint(v))
+	}
+	{
+		v := TableFormatVersion()
+		out.line(showUint(v))
+	}
+	{
+		v := TextFormatVersion()
+		out.line(showUint(v))
+	}
+	{
+		v := TsvHeader()
+		out.line(showText(v))
+	}
+	{
+		v := ReadingOrderBlockGapLines()
+		out.line(showReal(v))
+	}
+	{
+		v := ReadingOrderBlockSizeRatio()
+		out.line(showReal(v))
+	}
+	{
+		v := ReadingOrderColumnFreeShare()
+		out.line(showReal(v))
+	}
+	{
+		v := ReadingOrderColumnGapEms()
+		out.line(showReal(v))
+	}
+	{
+		v := ReadingOrderColumnMinWidthEms()
+		out.line(showReal(v))
+	}
+	{
+		v := ReadingOrderFootnoteSizeRatio()
+		out.line(showReal(v))
+	}
+	{
+		v := ReadingOrderMarginBand()
+		out.line(showReal(v))
+	}
+	{
+		v := ReadingOrderMinColumnLines()
+		out.line(showUint(v))
+	}
+	{
+		v := ReadingOrderRaiseEms()
+		out.line(showReal(v))
+	}
+	{
+		v := ReadingOrderRowToleranceEms()
+		out.line(showReal(v))
+	}
+	{
+		v := ReadingOrderRunningRepeats()
+		out.line(showUint(v))
+	}
+	{
+		v := ReadingOrderRunningWindow()
+		out.line(showUint(v))
+	}
+	{
+		v := ReadingOrderSeparatorShare()
+		out.line(showReal(v))
+	}
+	{
+		v := StructureMaxStructureBytes()
+		out.line(showUint(v))
+	}
+	{
+		v := StructureMaxStructureValues()
+		out.line(showUint(v))
+	}
+	{
+		v := TablesAlignedEdgeEms()
+		out.line(showReal(v))
+	}
+	{
+		v := TablesAlignedGapEms()
+		out.line(showReal(v))
+	}
+	{
+		v := TablesAlignedRepeats()
+		out.line(showUint(v))
+	}
+	{
+		v := TablesAlignedRowLines()
+		out.line(showReal(v))
+	}
+	{
+		v := TablesCaptionEms()
+		out.line(showReal(v))
+	}
+	{
+		v := TablesLatticeMergeEms()
+		out.line(showReal(v))
+	}
+	{
+		v := TablesLatticeTextShare()
+		out.line(showUint(v))
+	}
+	{
+		v := TablesMaxTableDepth()
+		out.line(showUint(v))
+	}
+	{
+		v := TablesMaxTableRules()
+		out.line(showUint(v))
+	}
+	{
+		v := TablesMaxTableSlots()
+		out.line(showUint(v))
+	}
+	{
+		v := TablesRuleMinEms()
+		out.line(showReal(v))
+	}
+	{
+		v := TablesTableFoot()
+		out.line(showReal(v))
+	}
+	{
+		v := got(rows_.Finish())
+		out.line(showText(v))
+	}
+	{
+		v := got(lines_.Finish())
+		out.line(showText(v))
+	}
+}
+
+func ocrLayer(out *shown) {
+	doc_ := givenOpen(file("testdata/simple-text.pdf"))
+	_ = doc_
+	defer doc_.Close()
+	editor_ := givenEdit(doc_)
+	_ = editor_
+	defer editor_.Close()
+	read_ := got(OcrImport([]byte("\x3c\x68\x74\x6d\x6c\x20\x78\x6d\x6c\x6e\x73\x3d\x22\x68\x74\x74\x70\x3a\x2f\x2f\x77\x77\x77\x2e\x77\x33\x2e\x6f\x72\x67\x2f\x31\x39\x39\x39\x2f\x78\x68\x74\x6d\x6c\x22\x3e\x3c\x68\x65\x61\x64\x3e\x3c\x74\x69\x74\x6c\x65\x3e\x74\x3c\x2f\x74\x69\x74\x6c\x65\x3e\x3c\x6d\x65\x74\x61\x20\x6e\x61\x6d\x65\x3d\x22\x6f\x63\x72\x2d\x73\x79\x73\x74\x65\x6d\x22\x20\x63\x6f\x6e\x74\x65\x6e\x74\x3d\x22\x68\x61\x6e\x64\x22\x2f\x3e\x3c\x2f\x68\x65\x61\x64\x3e\x3c\x62\x6f\x64\x79\x3e\x3c\x64\x69\x76\x20\x63\x6c\x61\x73\x73\x3d\x22\x6f\x63\x72\x5f\x70\x61\x67\x65\x22\x20\x74\x69\x74\x6c\x65\x3d\x22\x62\x62\x6f\x78\x20\x30\x20\x30\x20\x35\x39\x35\x20\x38\x34\x32\x22\x3e\x3c\x73\x70\x61\x6e\x20\x63\x6c\x61\x73\x73\x3d\x22\x6f\x63\x72\x5f\x6c\x69\x6e\x65\x22\x20\x74\x69\x74\x6c\x65\x3d\x22\x62\x62\x6f\x78\x20\x37\x32\x20\x38\x30\x20\x33\x30\x30\x20\x31\x30\x30\x22\x3e\x3c\x73\x70\x61\x6e\x20\x63\x6c\x61\x73\x73\x3d\x22\x6f\x63\x72\x78\x5f\x77\x6f\x72\x64\x22\x20\x74\x69\x74\x6c\x65\x3d\x22\x62\x62\x6f\x78\x20\x37\x32\x20\x38\x30\x20\x31\x33\x30\x20\x31\x30\x30\x22\x3e\x54\x69\x6e\x6b\x65\x72\x3c\x2f\x73\x70\x61\x6e\x3e\x3c\x2f\x73\x70\x61\x6e\x3e\x3c\x2f\x64\x69\x76\x3e\x3c\x2f\x62\x6f\x64\x79\x3e\x3c\x2f\x68\x74\x6d\x6c\x3e")))
+	_ = read_
+	{
+		v := read_
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(OcrAddTextLayer(editor_, uint32(0), read_.Pages[0], nil))
+		out.line(got(ShowValue(v)))
+	}
+	out.fails(func() error { _, err := OcrAddTextLayer(editor_, uint32(9), read_.Pages[0], nil); return err }, func(v any) string { return got(ShowValue(v.(LayerError))) })
+	out.fails(func() error {
+		_, err := OcrImport([]byte("\x70\x6c\x61\x69\x6e\x6c\x79\x20\x6e\x6f\x6e\x65"))
+		return err
+	}, func(v any) string { return got(ShowValue(v.(OcrImportError))) })
+	for _, one_ := range []Extent{Extent{Left: float64(0.75), Top: float64(1.75), Right: float64(2.75), Bottom: float64(3.75)}, Extent{Left: float64(4.75), Top: float64(5.75), Right: float64(6.75), Bottom: float64(7.75)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Height())
+			out.line(showReal(v))
+		}
+		{
+			v := got(one_.Width())
+			out.line(showReal(v))
+		}
+	}
+	for _, one_ := range []OcrUnit{OcrUnitPixel, OcrUnitMm10, OcrUnitInch1200} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(333, int(v)))
+		}
+		{
+			v := got(one_.PerInch())
+			out.line(showOption(v, func(v float64) string { return showReal(v) }))
+		}
+	}
+	{
+		v := got(OcrAltoNamespaces())
+		out.line(showList(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := OcrMaxImportedWords()
+		out.line(showUint(v))
+	}
+	{
+		v := OcrMaxLayerCharacters()
+		out.line(showUint(v))
+	}
+	{
+		v := OcrPageNamespacePrefix()
+		out.line(showText(v))
+	}
+	{
+		v := givenSaved(editor_)
+		out.line(showBytes(v))
+	}
 }

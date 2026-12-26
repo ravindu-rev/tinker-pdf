@@ -2575,6 +2575,15 @@ func (v Bilevel) ToPng() (answer []byte, err error) {
 	return takeBuffer(out), nil
 }
 
+// BlackNone: Nothing forced.
+func BlackNone() (answer Black, err error) {
+	var out *C.TpdfBlack
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_black_none(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readBlack)
+}
+
 // Forces: Whether `class` is forced black. Only text and paths can be: a clip
 // paints nothing, an image paints its own samples and a shading its own
 // colours.
@@ -2635,6 +2644,33 @@ func CancelTokenNew() (answer *CancelToken, err error) {
 	return ownCancelToken(out), nil
 }
 
+// ColorBlack: Opaque black.
+func ColorBlack() (answer Color, err error) {
+	var out *C.TpdfColor
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_color_black(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readColor)
+}
+
+// ColorTransparent: Nothing at all: the background a group or tile buffer starts from.
+func ColorTransparent() (answer Color, err error) {
+	var out *C.TpdfColor
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_color_transparent(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readColor)
+}
+
+// ColorWhite: Opaque white.
+func ColorWhite() (answer Color, err error) {
+	var out *C.TpdfColor
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_color_white(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readColor)
+}
+
 // Luma: The grey this colour reads as, by the usual luma weights.
 func (v Color) Luma() (answer uint8, err error) {
 	c := new(crossing)
@@ -2666,6 +2702,35 @@ func ColorRgb(r_ uint8, g uint8, b uint8) (answer Color, err error) {
 		return
 	}
 	return takeValue(out, readColor)
+}
+
+// CullNone: Nothing dropped.
+func CullNone() (answer Cull, err error) {
+	var out *C.TpdfCull
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_cull_none(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readCull)
+}
+
+// CullNoText: The *no text* preset: text dropped, everything else kept.
+func CullNoText() (answer Cull, err error) {
+	var out *C.TpdfCull
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_cull_no_text(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readCull)
+}
+
+// CullTextOnly: The *text only* preset: paths, images and shadings dropped, text and
+// clips kept, so text shows where the page shows it and clipped as the
+// page clips it.
+func CullTextOnly() (answer Cull, err error) {
+	var out *C.TpdfCull
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_cull_text_only(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readCull)
 }
 
 // Drops: Whether `class` is dropped.
@@ -3003,6 +3068,16 @@ func SoftProofNew(profile []byte, display ProofDisplay) (answer *SoftProof, err 
 func SpotsDefault() (answer *Spots, err error) {
 	var out *C.TpdfSpots
 	if err = call(func() C.enum_TpdfStatus { return C.tpdf_spots_default(&out) }); err != nil {
+		return
+	}
+	return ownSpots(out), nil
+}
+
+// SpotsNone: No spot channel: the four process channels and an alpha, the bytes of
+// a `PixelFormat::CmykA8` pixel.
+func SpotsNone() (answer *Spots, err error) {
+	var out *C.TpdfSpots
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_spots_none(&out) }); err != nil {
 		return
 	}
 	return ownSpots(out), nil

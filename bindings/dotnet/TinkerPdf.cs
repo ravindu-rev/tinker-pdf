@@ -617,6 +617,80 @@ public enum Status
     /// spots to keep is the caller's plan and not this crate's to choose.
     /// </summary>
     TooManySpots = 90,
+    /// <summary>
+    /// <c>FontMetricsError::NotAFont</c>: No reader of this engine takes the bytes as a font program.
+    /// </summary>
+    FontMetricsErrorNotAFont = 91,
+    /// <summary>
+    /// <c>FontMetricsError::NoSuchFace</c>: A collection has no face of the index asked for.
+    /// </summary>
+    FontMetricsErrorNoSuchFace = 92,
+    /// <summary>
+    /// <c>FontMetricsError::Container</c>: A WOFF or WOFF 2.0 container that does not decode within its limit.
+    /// </summary>
+    FontMetricsErrorContainer = 93,
+    /// <summary>
+    /// <c>FontMetricsError::NotEmbedded</c>: The document embeds no program for the font.
+    /// </summary>
+    FontMetricsErrorNotEmbedded = 94,
+    /// <summary>
+    /// <c>FontMetricsError::Undecodable</c>: The document's program stream does not decode.
+    /// </summary>
+    FontMetricsErrorUndecodable = 95,
+    /// <summary>
+    /// <c>ToUnicodeError::NotAFont</c>: The object is no font a content stream selects (9.5): it is no
+    /// dictionary, or its <c>/Subtype</c> is not that of a simple font or of a
+    /// Type 0 font. A composite font's descendant is one of these.
+    /// </summary>
+    ToUnicodeErrorNotAFont = 96,
+    /// <summary>
+    /// <c>ToUnicodeError::EncodingUnread</c>: The font is a composite one whose <c>/Encoding</c> is no CMap this build
+    /// reads (9.7.5), so that which codes a string of it shows is not known,
+    /// and neither is what a CMap over them would say.
+    /// </summary>
+    ToUnicodeErrorEncodingUnread = 97,
+    /// <summary>
+    /// <c>ToUnicodeError::TooLarge</c>: What the font would state is more than a <c>/ToUnicode</c> is written with:
+    /// more than 65 536 codes, or a million UTF-16 units of text; or finding
+    /// out what it states already is too dear.
+    /// </summary>
+    ToUnicodeErrorTooLarge = 98,
+    /// <summary>
+    /// <c>ocr::ImportError::NotRecognised</c>: The file is none of hOCR, ALTO and PAGE XML.
+    /// </summary>
+    OcrImportErrorNotRecognised = 99,
+    /// <summary>
+    /// <c>ocr::ImportError::Markup</c>: Markup the reader refuses, with the reader's own refusal: an ALTO or
+    /// PAGE XML file that is not well-formed, an hOCR file past the HTML
+    /// parser's caps, or a document type declaration with an internal subset
+    /// in a file that holds no hOCR page.
+    /// </summary>
+    OcrImportErrorMarkup = 100,
+    /// <summary>
+    /// <c>ocr::ImportError::PageWithoutExtent</c>: A page with no extent — an <c>ocr_page</c> with no <c>bbox</c>, an ALTO <c>Page</c>
+    /// with no <c>WIDTH</c> or <c>HEIGHT</c>, a PAGE XML <c>Page</c> with no <c>imageWidth</c> or
+    /// <c>imageHeight</c>, or one whose extent has no area — named by its position
+    /// in the file: no layer can place a page it cannot measure.
+    /// </summary>
+    OcrImportErrorPageWithoutExtent = 101,
+    /// <summary>
+    /// <c>ocr::ImportError::UnknownUnit</c>: An ALTO <c>MeasurementUnit</c> other than <c>pixel</c>, <c>mm10</c> and <c>inch1200</c>.
+    /// </summary>
+    OcrImportErrorUnknownUnit = 102,
+    /// <summary>
+    /// <c>ocr::LayerError::NoSuchPage</c>: The document the editor edits has no such page.
+    /// </summary>
+    LayerErrorNoSuchPage = 103,
+    /// <summary>
+    /// <c>ocr::LayerError::NoArea</c>: The imported page's extent, the rectangle named, or the page's crop
+    /// box has no area, or is not finite: nothing can be mapped onto it.
+    /// </summary>
+    LayerErrorNoArea = 104,
+    /// <summary>
+    /// <c>ocr::LayerError::TooManyCharacters</c>: The page's words hold more distinct characters than
+    /// <c>MAX_LAYER_CHARACTERS</c>.
+    /// </summary>
+    LayerErrorTooManyCharacters = 105,
     // </projected statuses>
 }
 

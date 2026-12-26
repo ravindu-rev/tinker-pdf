@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::super::plan::{pascal, Arm, Call, Constant, Field, Is, Plan, Shape, Side, Type};
 use super::super::read::Receiver;
-use super::{c, named, said, Out, GENERATED};
+use super::{c, holder, named, said, Out, GENERATED};
 
 /// Where the files are.
 const DIR: &str = "bindings/dotnet/Projected";
@@ -402,7 +402,12 @@ fn declare(ty: &Type, calls: &[&Call], plan: &Plan, out: &mut Out) {
     match &ty.shape {
         Shape::Object => {
             let native = c::prefix(ty);
-            out.line(&format!("public sealed partial class {own} : IDisposable"));
+            let each = calls.iter().find_map(|call| call.each());
+            let each =
+                each.map_or_else(String::new, |is| format!(", IEnumerable<{}>", of(is, plan)));
+            out.line(&format!(
+                "public sealed partial class {own} : IDisposable{each}"
+            ));
             out.line("{");
             out.line(&format!(
                 "    private {own}(IntPtr raw) => Handle = new LiveHandle(raw, Native.tpdf_{native}_free);"
@@ -561,7 +566,7 @@ fn modules(area: &super::super::plan::Area, plan: &Plan, out: &mut Out) {
             out.line(&format!(
                 "/// <summary>The facade's <c>{path}</c>.</summary>"
             ));
-            module.iter().map(|segment| pascal(segment)).collect()
+            holder(&module, plan)
         };
         out.line(&format!("public static partial class {own}"));
         out.line("{");
@@ -743,6 +748,25 @@ fn method_after(call: &Call, owner: Option<&Type>, blank: bool, plan: &Plan, out
         out.line(&format!("        return {result};"));
     }
     out.line("    }");
+    if let Some(is) = call.each() {
+        out.line("");
+        out.line("    /// <summary>What is left of it, one after another.</summary>");
+        out.line(&format!(
+            "    public IEnumerator<{}> GetEnumerator()",
+            of(is, plan)
+        ));
+        out.line("    {");
+        out.line(&format!(
+            "        while ({}() is {{ }} one)",
+            pascal(&call.name)
+        ));
+        out.line("        {");
+        out.line("            yield return one;");
+        out.line("        }");
+        out.line("    }");
+        out.line("");
+        out.line("    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();");
+    }
 }
 
 /// The out parameters an answer is written to, and what makes it of them.

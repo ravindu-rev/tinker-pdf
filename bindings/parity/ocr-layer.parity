@@ -1,0 +1,10 @@
+# What a recogniser read of a page, laid over it.
+let doc = open(@testdata/simple-text.pdf)
+let editor = edit(doc)
+let read = ocr::import(b"<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title><meta name=\"ocr-system\" content=\"hand\"/></head><body><div class=\"ocr_page\" title=\"bbox 0 0 595 842\"><span class=\"ocr_line\" title=\"bbox 72 80 300 100\"><span class=\"ocrx_word\" title=\"bbox 72 80 130 100\">Tinker</span></span></div></body></html>")
+show read
+show ocr::add_text_layer(editor, 0, read.pages[0], none)
+fails ocr::add_text_layer(editor, 9, read.pages[0], none)
+fails ocr::import(b"plainly none")
+rest
+show saved(editor)

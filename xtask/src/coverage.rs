@@ -11,9 +11,10 @@
 //! # The items
 //!
 //! An item is a public type (struct, enum, union, trait or alias), a public
-//! function, a public constant or static, or a public inherent method of a
-//! public struct, enum or union, each named by its path from the facade's
-//! root: `Document`, `Document::open`, `pdfa::Profile`. They are found by
+//! function, a public constant or static, or a public inherent method or
+//! constant of a public struct, enum or union, and the `next` of one that is an
+//! iterator, each named by its path from the facade's root: `Document`,
+//! `Document::open`, `pdfa::Profile`, `CharFlags::BOLD`. They are found by
 //! walking `crates/tinker-pdf/src/lib.rs` and its public modules: a definition
 //! is an item where it stands, and a `pub use` is followed — into the facade's
 //! own modules and into the engine crates it re-exports from, through their
@@ -55,7 +56,8 @@
 //! snake case, its whole path's where another type shares its name, or a
 //! prefix the table gives the type (`DocumentEditor` crosses as `TpdfEditor`,
 //! so its methods as `tpdf_editor_*`); a function `m::f` is `tpdf_m_f` or
-//! `tpdf_f`; a constant is a function of its path in lower case; a type is its
+//! `tpdf_f`; a constant is a function of its path in lower case, a type's own a
+//! method of it without arguments; a type is its
 //! `Tpdf` type or any of its methods. A wrapper over the C ABI has an item when
 //! it calls every function the C ABI crosses it by, or, for an item the C ABI
 //! crosses as a type alone, a function whose declaration names that type, or
@@ -688,15 +690,22 @@ impl<'a> Facade<'a> {
                             }
                         }
                         "impl" => {
-                            let (Some(body), Some(owner)) = (item.body, impl_self(src, item.head))
-                            else {
+                            let Some(body) = item.body else { continue };
+                            let steps = iterator_of(src, item.head);
+                            let Some(owner) = impl_self(src, item.head).or(steps) else {
                                 continue;
+                            };
+                            let is_own = |inner: &RawItem| match steps {
+                                Some(_) => inner.name.as_deref() == Some("next"),
+                                None => {
+                                    matches!(inner.keyword.as_str(), "fn" | "const")
+                                        && inner.public
+                                        && !inner.hidden(src)
+                                }
                             };
                             let methods: BTreeSet<String> = items(src, body.0, body.1)
                                 .into_iter()
-                                .filter(|inner| {
-                                    inner.keyword == "fn" && inner.public && !inner.hidden(src)
-                                })
+                                .filter(is_own)
                                 .filter_map(|inner| inner.name)
                                 .collect();
                             index
@@ -889,9 +898,10 @@ impl<'a> Facade<'a> {
             .unwrap_or_default()
     }
 
-    /// The public inherent methods of `def`, from the `impl` blocks of its
-    /// crate: those in its own file where the crate defines its name more
-    /// than once, all of them otherwise.
+    /// The public inherent methods and constants of `def`, from the `impl`
+    /// blocks of its crate, and the `next` of an iterator: those in its own
+    /// file where the crate defines its name more than once, all of them
+    /// otherwise.
     fn methods(&mut self, def: &Def) -> BTreeSet<String> {
         let index = self.index(&def.krate);
         let defined = index.defs.get(&def.name).map_or(0, Vec::len);
@@ -965,6 +975,24 @@ pub(crate) fn module_items(src: &Source) -> Vec<(RawItem, Vec<String>)> {
         }
     }
     out
+}
+
+/// The type an `impl Iterator for Type` is of, or `None` for any other block.
+pub(crate) fn iterator_of(src: &Source, (from, to): (usize, usize)) -> Option<&str> {
+    let words = [src.ident(from)?, src.ident(from + 1)?];
+    let name = (words == ["Iterator", "for"]).then(|| src.ident(from + 2))?;
+    // A type's own path or parameters are none of the facade's iterators'.
+    name.filter(|_| from + 3 == to)
+}
+
+/// What the surfaces call a method or a constant of a type: a constant is a
+/// call without arguments, in lower case.
+pub(crate) fn spoken(name: &str) -> String {
+    if name.chars().any(|letter| letter.is_ascii_lowercase()) {
+        name.to_string()
+    } else {
+        name.to_lowercase()
+    }
 }
 
 /// The type an inherent `impl` block's head names, or `None` for a trait's
@@ -1136,7 +1164,7 @@ pub fn facade(tree: &Tree) -> Items {
                     Item {
                         path: method_path,
                         kind: Kind::Method,
-                        name: method,
+                        name: spoken(&method),
                         owner: Some(def.name.clone()),
                     },
                 );
@@ -1282,6 +1310,11 @@ fn value_types(header: &str) -> BTreeSet<String> {
         Some(own.or_else(arms)?.to_string())
     });
     each.collect()
+}
+
+/// What Python calls an item whose name is a word it keeps for itself.
+fn kept(name: &str) -> String {
+    format!("{name}_")
 }
 
 /// The names an item may have where another of a surface's own has its first:
@@ -2258,7 +2291,7 @@ fn binding_projection(
             let classes = classes(owner, owner_path(item));
             let on_class = classes.iter().find_map(|class| {
                 let methods = binding.classes.get(class)?;
-                let names = [beside(&item.name), item.name.clone()];
+                let names = [beside(&item.name), item.name.clone(), kept(&item.name)];
                 let found = names.into_iter().find(|name| methods.contains(name));
                 found.map(|name| vec![format!("{class}.{name}")])
             });
@@ -2277,6 +2310,7 @@ fn binding_projection(
                 item.path.replace("::", "_"),
                 format!("call_{}", item.name),
                 item.name.clone(),
+                kept(&item.path.replace("::", ".")),
             ];
             let found = names
                 .into_iter()

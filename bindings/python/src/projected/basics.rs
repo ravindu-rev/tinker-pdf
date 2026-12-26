@@ -29,6 +29,14 @@ fn quad_is_finite(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>
     crossing::give(py, tinker_pdf::Quad::is_finite(&this), "b", &cx)
 }
 
+/// US Letter, the fallback when `/MediaBox` is absent or unusable.
+#[pyfunction]
+#[pyo3(name = "us_letter", signature = ())]
+fn rect_us_letter(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    crossing::give(py, tinker_pdf::Rect::US_LETTER, "#3;", &cx)
+}
+
 /// Height in PDF units.
 #[pyfunction]
 #[pyo3(name = "height", signature = (this))]
@@ -106,6 +114,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "Quad",
         "is_finite",
         wrap_pyfunction!(quad_is_finite, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "Rect",
+        "us_letter",
+        wrap_pyfunction!(rect_us_letter, module)?.into_any(),
     )?;
     method(
         module,

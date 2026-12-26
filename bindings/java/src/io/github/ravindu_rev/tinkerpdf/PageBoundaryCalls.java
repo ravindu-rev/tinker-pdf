@@ -6,6 +6,15 @@ package io.github.ravindu_rev.tinkerpdf;
 public final class PageBoundaryCalls {
     private PageBoundaryCalls() {}
 
+    /** Every boundary, outermost first. */
+    public static java.util.List<TinkerPdf.PageBoundary> all() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeDocuments.tpdf_page_boundary_all, out);
+            return call.take(out, r -> r.list(x0 -> r.arm(35, TinkerPdf.PageBoundary.values())));
+        }
+    }
+
     /** The boundary a key names, or <code>None</code> for any other name. */
     public static TinkerPdf.PageBoundary fromKey(byte[] bytes) {
         try (Crossing call = new Crossing()) {

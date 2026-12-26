@@ -27,6 +27,14 @@ const RESERVED: &[&str] = &[
     "final", "override", "virtual", "abstract", "do", "priv", "typeof", "unsized",
 ];
 
+/// The words Python keeps for itself, which no attribute can be asked for by.
+const KEYWORDS: &[&str] = &[
+    "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue",
+    "def", "del", "elif", "else", "except", "finally", "for", "from", "global", "if", "import",
+    "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try", "while",
+    "with", "yield",
+];
+
 /// Every file of the module the plan writes, by its path.
 pub fn files(plan: &Plan) -> BTreeMap<String, String> {
     let mut files = BTreeMap::new();
@@ -125,6 +133,11 @@ pub fn word(name: &str) -> String {
     super::safe(name, RESERVED)
 }
 
+/// What a call is asked for by from Python.
+pub fn called(call: &Call) -> String {
+    super::safe(&call.on(Side::Python), KEYWORDS)
+}
+
 /// The Rust function a call is.
 fn function(call: &Call, plan: &Plan) -> String {
     let before = match &call.owner {
@@ -163,6 +176,25 @@ fn write_area(area: &Area, plan: &Plan) -> String {
         out.line(&format!("pub struct {class} {{ held: Held<{rust}> }}"));
         out.line("");
         out.line(&format!("tinker_pdf_values::holds!({class}, {rust});"));
+        let mut calls = area.calls.iter();
+        let step = calls.find(|call| call.steps && call.owner.as_ref() == Some(&ty.path));
+        if let Some(step) = step {
+            out.line("");
+            out.line("#[pymethods]");
+            out.line(&format!("impl {class} {{"));
+            out.line("fn __iter__(own: PyRef<'_, Self>) -> PyRef<'_, Self> {");
+            out.line("own");
+            out.line("}");
+            out.line("");
+            out.line("fn __next__(own: &Bound<'_, Self>) -> PyResult<Option<Py<PyAny>>> {");
+            out.line(&format!(
+                "let one = {}(own.py(), own)?;",
+                function(step, plan)
+            ));
+            out.line("Ok((!one.is_none(own.py())).then_some(one))");
+            out.line("}");
+            out.line("}");
+        }
     }
     for call in &area.calls {
         write_call(call, plan, &mut out);
@@ -186,13 +218,13 @@ fn write_area(area: &Area, plan: &Plan) -> String {
                 };
                 out.line(&format!(
                     "{door}(module, \"{class}\", \"{}\", {wrapped})?;",
-                    call.on(Side::Python)
+                    called(call)
                 ));
             }
             None => out.line(&format!(
                 "add(module, \"{}\", \"{}\", {wrapped})?;",
                 call.module.join("."),
-                call.on(Side::Python)
+                called(call)
             )),
         }
     }
@@ -313,10 +345,8 @@ fn write_call(call: &Call, plan: &Plan, out: &mut Out) {
     let mut lent = Vec::new();
     let mut changed = Vec::new();
     let by = match &call.owner {
-        Some(owner) => format!("{}.{}", class(plan.of(owner)), call.on(Side::Python)),
-        None => [&call.module[..], &[call.on(Side::Python)]]
-            .concat()
-            .join("."),
+        Some(owner) => format!("{}.{}", class(plan.of(owner)), called(call)),
+        None => [&call.module[..], &[called(call)]].concat().join("."),
     };
     if let Some((name, is, how)) = receiver(call, plan) {
         let make = match &is {
@@ -377,7 +407,7 @@ fn write_call(call: &Call, plan: &Plan, out: &mut Out) {
     out.line("#[pyfunction]");
     out.line(&format!(
         "#[pyo3(name = \"{}\", signature = ({}))]",
-        call.on(Side::Python),
+        called(call),
         signature.join(", ")
     ));
     out.line(&format!(

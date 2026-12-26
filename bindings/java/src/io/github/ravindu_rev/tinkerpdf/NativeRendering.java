@@ -72,6 +72,9 @@ final class NativeRendering {
     static final Native.Function tpdf_bilevel_to_png =
             Native.lazy("tpdf_bilevel_to_png", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_black_none =
+            Native.lazy("tpdf_black_none", Native.INT, Native.ADDRESS);
+
     static final Native.Function tpdf_black_forces =
             Native.lazy("tpdf_black_forces", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS);
 
@@ -90,6 +93,15 @@ final class NativeRendering {
     static final Native.Function tpdf_cancel_token_new =
             Native.lazy("tpdf_cancel_token_new", Native.INT, Native.ADDRESS);
 
+    static final Native.Function tpdf_color_black =
+            Native.lazy("tpdf_color_black", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_color_transparent =
+            Native.lazy("tpdf_color_transparent", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_color_white =
+            Native.lazy("tpdf_color_white", Native.INT, Native.ADDRESS);
+
     static final Native.Function tpdf_color_luma =
             Native.lazy("tpdf_color_luma", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
@@ -98,6 +110,15 @@ final class NativeRendering {
 
     static final Native.Function tpdf_color_rgb =
             Native.lazy("tpdf_color_rgb", Native.INT, Native.BYTE, Native.BYTE, Native.BYTE, Native.ADDRESS);
+
+    static final Native.Function tpdf_cull_none =
+            Native.lazy("tpdf_cull_none", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_cull_no_text =
+            Native.lazy("tpdf_cull_no_text", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_cull_text_only =
+            Native.lazy("tpdf_cull_text_only", Native.INT, Native.ADDRESS);
 
     static final Native.Function tpdf_cull_drops =
             Native.lazy("tpdf_cull_drops", Native.INT, Native.ADDRESS, Native.INT, Native.ADDRESS);
@@ -182,6 +203,9 @@ final class NativeRendering {
 
     static final Native.Function tpdf_spots_default =
             Native.lazy("tpdf_spots_default", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_spots_none =
+            Native.lazy("tpdf_spots_none", Native.INT, Native.ADDRESS);
 
     static final Native.Function tpdf_spots_count =
             Native.lazy("tpdf_spots_count", Native.INT, Native.ADDRESS, Native.ADDRESS);

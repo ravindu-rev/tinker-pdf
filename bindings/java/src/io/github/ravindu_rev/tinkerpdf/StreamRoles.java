@@ -47,4 +47,31 @@ public record StreamRoles(boolean fonts, boolean images, boolean others) impleme
     public StreamRoles withOthers(boolean others) {
         return new StreamRoles(fonts, images, others);
     }
+
+    /** Every stream. */
+    public static StreamRoles all() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeCounted.tpdf_stream_roles_all, out);
+            return call.take(out, StreamRoles::read);
+        }
+    }
+
+    /** The programs of fonts alone. */
+    public static StreamRoles fontsValue() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeCounted.tpdf_stream_roles_fonts, out);
+            return call.take(out, StreamRoles::read);
+        }
+    }
+
+    /** Images alone. */
+    public static StreamRoles imagesValue() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeCounted.tpdf_stream_roles_images, out);
+            return call.take(out, StreamRoles::read);
+        }
+    }
 }

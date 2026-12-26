@@ -448,6 +448,14 @@ fn page_user_unit(
     )
 }
 
+/// Every boundary, outermost first.
+#[pyfunction]
+#[pyo3(name = "all", signature = ())]
+fn page_boundary_all(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    crossing::give(py, tinker_pdf::PageBoundary::ALL, "[#35;", &cx)
+}
+
 /// The boundary a key names, or `None` for any other name.
 #[pyfunction]
 #[pyo3(name = "from_key", signature = (bytes))]
@@ -786,6 +794,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "Page",
         "user_unit",
         wrap_pyfunction!(page_user_unit, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "PageBoundary",
+        "all",
+        wrap_pyfunction!(page_boundary_all, module)?.into_any(),
     )?;
     static_method(
         module,

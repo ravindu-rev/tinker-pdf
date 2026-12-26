@@ -10,6 +10,7 @@ module TinkerPdf
     extern 'int tpdf_c_map_warning_as_str(void *c_map_warning, void **out)'
     extern 'int tpdf_calculator_token_as_str(int calculator_token, void **out)'
     extern 'int tpdf_multiple_master_instance_as_str(int multiple_master_instance, void **out)'
+    extern 'int tpdf_sanitise_value_all(void **out)'
     extern 'int tpdf_sanitise_report_value_is_empty(void *sanitise_report_value, int *out)'
     extern 'int tpdf_warning_kind_as_str(void *warning_kind, void **out)'
     extern 'int tpdf_warning_kind_is_a_repair(void *warning_kind, int *out)'
@@ -591,6 +592,13 @@ module TinkerPdf
     # The facade's default, to set the fields of.
     def self.default
       Crossing.open { |call| call.answer('#44;') { |out| Native.tpdf_sanitise_value_default(out) } }
+    end
+
+    # All four.
+    def self.all
+      Crossing.open do |call|
+        call.answer('#44;') { |out| Native.tpdf_sanitise_value_all(out) }
+      end
     end
   end
 

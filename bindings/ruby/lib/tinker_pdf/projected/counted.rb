@@ -10,6 +10,7 @@ module TinkerPdf
     extern 'void tpdf_work_free(void *work)'
     extern 'int tpdf_write_options_value_default(void **out)'
     extern 'int tpdf_bitmap_to_png_counted(void *bitmap, void **out)'
+    extern 'int tpdf_brotli_level_all(void **out)'
     extern 'int tpdf_cos_document_get_counted(void *cos_document, void *r, void *work, void **out)'
     extern 'int tpdf_cos_document_open_counted(const uint8_t *bytes, size_t bytes_len, void *work, void **out)'
     extern 'int tpdf_cos_document_reopen_counted(void *base, const uint8_t *update, size_t update_len, void *work, void **out)'
@@ -23,6 +24,9 @@ module TinkerPdf
     extern 'int tpdf_editor_view_counted(void *editor, void *work, void **out)'
     extern 'int tpdf_editor_work(void *editor, void **out)'
     extern 'int tpdf_stats_work(void *stats, uint64_t *out)'
+    extern 'int tpdf_stream_roles_all(void **out)'
+    extern 'int tpdf_stream_roles_fonts(void **out)'
+    extern 'int tpdf_stream_roles_images(void **out)'
     extern 'int tpdf_work_new(void **out)'
     extern 'int tpdf_work_stats(void *work, void **out)'
   end
@@ -231,6 +235,15 @@ module TinkerPdf
     end
   end
 
+  module BrotliLevel
+    # Every level, the fastest first.
+    def self.all
+      Crossing.open do |call|
+        call.answer('[#104;') { |out| Native.tpdf_brotli_level_all(out) }
+      end
+    end
+  end
+
   class CosDocument
     # `CosDocument::get`, counting what the read parsed into `work`: the
     # tokens lexed and the objects parsed, an object stream's prologue and
@@ -387,6 +400,27 @@ module TinkerPdf
     # The facade's default, to set the fields of.
     def self.default
       Crossing.open { |call| call.answer('#187;') { |out| Native.tpdf_stream_roles_default(out) } }
+    end
+
+    # Every stream.
+    def self.all
+      Crossing.open do |call|
+        call.answer('#187;') { |out| Native.tpdf_stream_roles_all(out) }
+      end
+    end
+
+    # The programs of fonts alone.
+    def self.fonts
+      Crossing.open do |call|
+        call.answer('#187;') { |out| Native.tpdf_stream_roles_fonts(out) }
+      end
+    end
+
+    # Images alone.
+    def self.images
+      Crossing.open do |call|
+        call.answer('#187;') { |out| Native.tpdf_stream_roles_images(out) }
+      end
     end
   end
 

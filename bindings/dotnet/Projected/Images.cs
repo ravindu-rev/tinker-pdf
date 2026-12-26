@@ -233,6 +233,13 @@ public enum ImageOrientation
 /// <summary>The calls of <see cref="ImageOrientation"/>.</summary>
 public static partial class ImageOrientationCalls
 {
+    /// <summary>Every orientation, in the order of the tag's values from 1.</summary>
+    public static IReadOnlyList<ImageOrientation> All()
+    {
+        Native.Check(Native.tpdf_image_orientation_all(out var answer));
+        return Crossing.Take(answer, r => r.List(r => (ImageOrientation)r.Arm(136)));
+    }
+
     /// <summary>The orientation the tag's <c>value</c> is, 1 to 8.</summary>
     public static ImageOrientation? FromTag(uint value)
     {
@@ -1038,6 +1045,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_image_color_space_components(IntPtr imageColorSpace, out uint @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_image_orientation_all(out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_image_orientation_from_tag(uint value, out int hasOut, out int @out);

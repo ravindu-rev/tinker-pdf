@@ -419,4 +419,16 @@ abstract class EditorCalls extends Held {
             return Native.isNull(out.get(Native.ADDRESS, 0)) ? null : Work.own(out.get(Native.ADDRESS, 0));
         }
     }
+
+    /**
+     * Has the font <code>font</code> state the text of the codes of <code>texts</code> it states
+     * none of, in its <code>/ToUnicode</code> (9.10.3).
+     */
+    public ToUnicodeAdded addToUnicode(ObjRef font, java.util.List<Tuple2<Long, String>> texts) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_editor_add_to_unicode, call.lend(this), call.value(font::write), call.value(w -> { w.list(texts, (x0, v0) -> { w.parts(2); w.small(v0.v0()); w.text(v0.v1()); }); }), out);
+            return call.take(out, ToUnicodeAdded::read);
+        }
+    }
 }

@@ -435,6 +435,50 @@ pub enum TpdfStatus {
     /// `MAX_SPOT_PLATES`: refused by name rather than clamped, because which
     /// spots to keep is the caller's plan and not this crate's to choose.
     TooManySpots = 90,
+    /// `FontMetricsError::NotAFont`: No reader of this engine takes the bytes as a font program.
+    FontMetricsErrorNotAFont = 91,
+    /// `FontMetricsError::NoSuchFace`: A collection has no face of the index asked for.
+    FontMetricsErrorNoSuchFace = 92,
+    /// `FontMetricsError::Container`: A WOFF or WOFF 2.0 container that does not decode within its limit.
+    FontMetricsErrorContainer = 93,
+    /// `FontMetricsError::NotEmbedded`: The document embeds no program for the font.
+    FontMetricsErrorNotEmbedded = 94,
+    /// `FontMetricsError::Undecodable`: The document's program stream does not decode.
+    FontMetricsErrorUndecodable = 95,
+    /// `ToUnicodeError::NotAFont`: The object is no font a content stream selects (9.5): it is no
+    /// dictionary, or its `/Subtype` is not that of a simple font or of a
+    /// Type 0 font. A composite font's descendant is one of these.
+    ToUnicodeErrorNotAFont = 96,
+    /// `ToUnicodeError::EncodingUnread`: The font is a composite one whose `/Encoding` is no CMap this build
+    /// reads (9.7.5), so that which codes a string of it shows is not known,
+    /// and neither is what a CMap over them would say.
+    ToUnicodeErrorEncodingUnread = 97,
+    /// `ToUnicodeError::TooLarge`: What the font would state is more than a `/ToUnicode` is written with:
+    /// more than 65 536 codes, or a million UTF-16 units of text; or finding
+    /// out what it states already is too dear.
+    ToUnicodeErrorTooLarge = 98,
+    /// `ocr::ImportError::NotRecognised`: The file is none of hOCR, ALTO and PAGE XML.
+    OcrImportErrorNotRecognised = 99,
+    /// `ocr::ImportError::Markup`: Markup the reader refuses, with the reader's own refusal: an ALTO or
+    /// PAGE XML file that is not well-formed, an hOCR file past the HTML
+    /// parser's caps, or a document type declaration with an internal subset
+    /// in a file that holds no hOCR page.
+    OcrImportErrorMarkup = 100,
+    /// `ocr::ImportError::PageWithoutExtent`: A page with no extent — an `ocr_page` with no `bbox`, an ALTO `Page`
+    /// with no `WIDTH` or `HEIGHT`, a PAGE XML `Page` with no `imageWidth` or
+    /// `imageHeight`, or one whose extent has no area — named by its position
+    /// in the file: no layer can place a page it cannot measure.
+    OcrImportErrorPageWithoutExtent = 101,
+    /// `ocr::ImportError::UnknownUnit`: An ALTO `MeasurementUnit` other than `pixel`, `mm10` and `inch1200`.
+    OcrImportErrorUnknownUnit = 102,
+    /// `ocr::LayerError::NoSuchPage`: The document the editor edits has no such page.
+    LayerErrorNoSuchPage = 103,
+    /// `ocr::LayerError::NoArea`: The imported page's extent, the rectangle named, or the page's crop
+    /// box has no area, or is not finite: nothing can be mapped onto it.
+    LayerErrorNoArea = 104,
+    /// `ocr::LayerError::TooManyCharacters`: The page's words hold more distinct characters than
+    /// `MAX_LAYER_CHARACTERS`.
+    LayerErrorTooManyCharacters = 105,
     // </projected statuses>
 }
 

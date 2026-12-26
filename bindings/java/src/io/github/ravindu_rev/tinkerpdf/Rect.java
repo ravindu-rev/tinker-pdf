@@ -25,6 +25,15 @@ public record Rect(double x0, double y0, double x1, double y1) implements Value 
         w.real(y1);
     }
 
+    /** US Letter, the fallback when <code>/MediaBox</code> is absent or unusable. */
+    public static Rect usLetter() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeBasics.tpdf_rect_us_letter, out);
+            return call.take(out, Rect::read);
+        }
+    }
+
     /** Height in PDF units. */
     public double height() {
         try (Crossing call = new Crossing()) {

@@ -114,6 +114,15 @@ func (v Quad) IsFinite() (answer bool, err error) {
 	return out != 0, nil
 }
 
+// RectUsLetter: US Letter, the fallback when `/MediaBox` is absent or unusable.
+func RectUsLetter() (answer Rect, err error) {
+	var out *C.TpdfRect
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_rect_us_letter(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readRect)
+}
+
 // Height: Height in PDF units.
 func (v Rect) Height() (answer float64, err error) {
 	c := new(crossing)

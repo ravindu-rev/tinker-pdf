@@ -5,11 +5,14 @@ import io.github.ravindu_rev.tinkerpdf.Checkpoint;
 import io.github.ravindu_rev.tinkerpdf.CommandStream;
 import io.github.ravindu_rev.tinkerpdf.CountingSource;
 import io.github.ravindu_rev.tinkerpdf.Document;
+import io.github.ravindu_rev.tinkerpdf.DocumentTables;
 import io.github.ravindu_rev.tinkerpdf.Editor;
 import io.github.ravindu_rev.tinkerpdf.PageBuilder;
 import io.github.ravindu_rev.tinkerpdf.Parallelism;
 import io.github.ravindu_rev.tinkerpdf.RenderOptions;
 import io.github.ravindu_rev.tinkerpdf.Source;
+import io.github.ravindu_rev.tinkerpdf.TableOptions;
+import io.github.ravindu_rev.tinkerpdf.TablePage;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdf;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdf.Command;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdf.CommandBudgets;
@@ -22,6 +25,7 @@ import io.github.ravindu_rev.tinkerpdf.TinkerPdf.CommandRecord;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdf.ImageAnswer;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdf.Usage;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdfException;
+import io.github.ravindu_rev.tinkerpdf.Tuple2;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Graphics2D;
@@ -209,6 +213,15 @@ public final class Smoke {
                 check(false, "what a function throws comes out of the call");
             } catch (IllegalStateException thrown) {
                 check(thrown.getMessage().equals("not page 0") && calls[0] == 1, "what it throws, once: " + thrown);
+            }
+
+            // What hands out one page after another is gone over by a loop, once.
+            try (DocumentTables tables = document.tables(new Tuple2<>(0L, 3L), TableOptions.defaults())) {
+                List<Long> pages = new ArrayList<>();
+                for (TablePage page : tables) {
+                    pages.add(page.index());
+                }
+                check(pages.equals(List.of(0L, 1L, 2L)) && tables.next() == null, "a loop goes over each: " + pages);
             }
         }
         System.out.println("a caller's functions: called in order, and what they throw comes out");

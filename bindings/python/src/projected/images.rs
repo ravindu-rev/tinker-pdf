@@ -136,6 +136,14 @@ fn image_color_space_components_value(
     )
 }
 
+/// Every orientation, in the order of the tag's values from 1.
+#[pyfunction]
+#[pyo3(name = "all", signature = ())]
+fn image_orientation_all(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    crossing::give(py, tinker_pdf::ImageOrientation::ALL, "[#136;", &cx)
+}
+
 /// The orientation the tag's `value` is, 1 to 8.
 #[pyfunction]
 #[pyo3(name = "from_tag", signature = (value))]
@@ -518,6 +526,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "ImageColorSpace",
         "components_value",
         wrap_pyfunction!(image_color_space_components_value, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "ImageOrientation",
+        "all",
+        wrap_pyfunction!(image_orientation_all, module)?.into_any(),
     )?;
     static_method(
         module,

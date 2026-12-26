@@ -26,6 +26,10 @@ final class FacadeErrors {
             case 168 -> PngReadError.read(r);
             case 170 -> ProofError.read(r);
             case 192 -> TooManySpots.read(r);
+            case 213 -> FontMetricsError.read(r);
+            case 306 -> r.arm(306, ToUnicodeError.values());
+            case 323 -> OcrImportError.read(r);
+            case 328 -> LayerError.read(r);
             default -> null;
         };
     }

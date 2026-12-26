@@ -55,6 +55,14 @@ fn multiple_master_instance_as_str(py: Python<'_>, this: &Bound<'_, PyAny>) -> P
     )
 }
 
+/// All four.
+#[pyfunction]
+#[pyo3(name = "all", signature = ())]
+fn sanitise_all(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    crossing::give(py, tinker_pdf::Sanitise::ALL, "#44;", &cx)
+}
+
 /// Whether the pass found nothing to take out.
 #[pyfunction]
 #[pyo3(name = "is_empty", signature = (this))]
@@ -124,6 +132,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "MultipleMasterInstance",
         "as_str",
         wrap_pyfunction!(multiple_master_instance_as_str, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "Sanitise",
+        "all",
+        wrap_pyfunction!(sanitise_all, module)?.into_any(),
     )?;
     method(
         module,

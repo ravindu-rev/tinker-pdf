@@ -259,6 +259,10 @@ def host_functions(pdf):
         assert "work" in str(refused), refused
     else:
         raise AssertionError("an answer of another kind is refused")
+    # What hands out one page after another is gone over by a loop, once.
+    tables = document.tables((0, 3), tinker_pdf.TableOptions())
+    assert [page.index for page in tables] == [0, 1, 2]
+    assert list(tables) == []
     print("host functions: called in order, and what they raise comes out")
 
 

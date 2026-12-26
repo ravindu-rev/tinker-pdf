@@ -62,6 +62,22 @@ pub unsafe extern "C" fn tpdf_quad_is_finite(quad: *const TpdfQuad, out: *mut c_
     })
 }
 
+/// `Rect::US_LETTER`.
+///
+/// US Letter, the fallback when `/MediaBox` is absent or unusable.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_rect_us_letter(out: *mut *mut TpdfRect) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, tinker_pdf::Rect::US_LETTER, cx);
+        Ok(())
+    })
+}
+
 /// `Rect::height`.
 ///
 /// Height in PDF units.

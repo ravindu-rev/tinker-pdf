@@ -3,12 +3,10 @@
 
 use std::collections::BTreeMap;
 
-use super::super::plan::{
-    pascal, snake, Area, Call, Constant, Field, Is, Plan, Shape, Side, Taken, Type,
-};
+use super::super::plan::{snake, Area, Call, Constant, Field, Is, Plan, Shape, Side, Taken, Type};
 use super::super::read::Receiver;
 use super::values::letters;
-use super::{c, said, Out, GENERATED};
+use super::{c, holder, said, Out, GENERATED};
 
 /// Where the files are.
 const DIR: &str = "bindings/ruby/lib/tinker_pdf/projected";
@@ -204,9 +202,7 @@ type Holder<'a> = (Option<&'a Type>, Vec<&'a Constant>, Vec<&'a Call>);
 /// in their module.
 fn calls(area: &Area, plan: &Plan, out: &mut Out) {
     let mut holders: BTreeMap<String, Holder<'_>> = BTreeMap::new();
-    let module = |segments: &[String]| -> String {
-        segments.iter().map(|segment| pascal(segment)).collect()
-    };
+    let module = |segments: &[String]| holder(segments, plan);
     for ty in area.types.iter().map(|path| plan.of(path)) {
         if ty.default && ty.made && !matches!(ty.shape, Shape::Plain(_) | Shape::Object) {
             holders
@@ -450,6 +446,25 @@ fn method(before: &str, call: &Call, owner: Option<&Type>, plan: &Plan, out: &mu
     ));
     out.line(&format!("{before}  end"));
     out.line(&format!("{before}end"));
+    if call.steps {
+        let lines = [
+            "",
+            "include Enumerable",
+            "",
+            "# What is left of it, one after another.",
+            "def each",
+            "  return to_enum unless block_given?",
+            "",
+            "  until (one = self.next).nil?",
+            "    yield one",
+            "  end",
+            "  self",
+            "end",
+        ];
+        for line in lines {
+            out.line(format!("{before}{line}").trim_end());
+        }
+    }
 }
 
 /// Parameters with a default only where nothing without one follows.

@@ -40,6 +40,14 @@ func readError(r *blockReader) any {
 		return readProofError(r)
 	case 192:
 		return readTooManySpots(r)
+	case 213:
+		return readFontMetricsError(r)
+	case 306:
+		return readArm[ToUnicodeError](r, 306)
+	case 323:
+		return readOcrImportError(r)
+	case 328:
+		return readLayerError(r)
 	}
 	return nil
 }

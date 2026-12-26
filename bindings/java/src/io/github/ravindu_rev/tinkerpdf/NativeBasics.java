@@ -12,6 +12,9 @@ final class NativeBasics {
     static final Native.Function tpdf_quad_is_finite =
             Native.lazy("tpdf_quad_is_finite", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_rect_us_letter =
+            Native.lazy("tpdf_rect_us_letter", Native.INT, Native.ADDRESS);
+
     static final Native.Function tpdf_rect_height =
             Native.lazy("tpdf_rect_height", Native.INT, Native.ADDRESS, Native.ADDRESS);
 

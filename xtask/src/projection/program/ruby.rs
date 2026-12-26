@@ -3,8 +3,8 @@
 use super::{function, object, quoted, real, speak, Speaks};
 use crate::projection::emit::ruby::{constant, name as type_of};
 use crate::projection::emit::values::letters;
-use crate::projection::emit::{Out, GENERATED};
-use crate::projection::plan::{pascal, Is, Plan, Shape, Side};
+use crate::projection::emit::{self, Out, GENERATED};
+use crate::projection::plan::{Is, Plan, Shape, Side};
 use crate::projection::script::{Expr, Script, What};
 
 pub const FILE: &str = "bindings/ruby/test/projected.rb";
@@ -113,7 +113,7 @@ impl Ruby<'_> {
             What::Constant(constant) => {
                 format!(
                     "{}::{}",
-                    holder(&constant.module()),
+                    holder(&constant.module(), self.plan),
                     constant.last().to_uppercase()
                 )
             }
@@ -135,7 +135,7 @@ impl Ruby<'_> {
                     }
                     (Some(on), _) => self.expr(on),
                     (None, Some(ty)) => format!("TinkerPdf::{}", type_of(ty)),
-                    (None, None) => holder(&call.module),
+                    (None, None) => holder(&call.module, self.plan),
                 };
                 let args = if args.is_empty() {
                     String::new()
@@ -162,12 +162,11 @@ impl Ruby<'_> {
 }
 
 /// The module of a module's functions.
-fn holder(module: &[String]) -> String {
-    let own: String = module.iter().map(|segment| pascal(segment)).collect();
-    if own.is_empty() {
+fn holder(module: &[String], plan: &Plan) -> String {
+    if module.is_empty() {
         "TinkerPdf".to_string()
     } else {
-        format!("TinkerPdf::{own}")
+        format!("TinkerPdf::{}", emit::holder(module, plan))
     }
 }
 

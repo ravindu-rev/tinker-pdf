@@ -24,6 +24,9 @@ final class NativeWarnings {
     static final Native.Function tpdf_multiple_master_instance_as_str =
             Native.lazy("tpdf_multiple_master_instance_as_str", Native.INT, Native.INT, Native.ADDRESS);
 
+    static final Native.Function tpdf_sanitise_value_all =
+            Native.lazy("tpdf_sanitise_value_all", Native.INT, Native.ADDRESS);
+
     static final Native.Function tpdf_sanitise_report_value_is_empty =
             Native.lazy("tpdf_sanitise_report_value_is_empty", Native.INT, Native.ADDRESS, Native.ADDRESS);
 

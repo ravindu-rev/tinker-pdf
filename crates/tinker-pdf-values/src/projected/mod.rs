@@ -11,11 +11,13 @@ mod graphics_state;
 mod images;
 mod model;
 mod object_edits;
+mod ocr;
 mod rendering;
 mod scripts;
 mod separations;
 mod sources;
 mod table;
+mod text;
 mod tints;
 mod warnings;
 
@@ -65,6 +67,36 @@ pub fn default_of(of: u16, cx: &crate::Cx) -> Option<crate::Node> {
         187 => <tinker_pdf::StreamRoles>::default().take(cx),
         188 => <tinker_pdf::Stroke>::default().take(cx),
         197 => <tinker_pdf::WriteOptions>::default().take(cx),
+        202 => <tinker_pdf::CharFlags>::default().take(cx),
+        209 => <tinker_pdf::FontFlags>::default().take(cx),
+        216 => <tinker_pdf::HyphenCounts>::default().take(cx),
+        218 => <tinker_pdf::InferenceOptions>::default().take(cx),
+        222 => <tinker_pdf::InferredOrder>::default().take(cx),
+        225 => <tinker_pdf::InferredTables>::default().take(cx),
+        227 => <tinker_pdf::LayoutOptions>::default().take(cx),
+        228 => <tinker_pdf::LayoutText>::default().take(cx),
+        232 => <tinker_pdf::ListAttributes>::default().take(cx),
+        234 => <tinker_pdf::MarkedProps>::default().take(cx),
+        235 => <tinker_pdf::MatchedFont>::default().take(cx),
+        236 => <tinker_pdf::MathElement>::default().take(cx),
+        237 => <tinker_pdf::MathOptions>::default().take(cx),
+        241 => <tinker_pdf::ModelOptions>::default().take(cx),
+        248 => <tinker_pdf::OutlineMatches>::default().take(cx),
+        253 => <tinker_pdf::PlainText>::default().take(cx),
+        254 => <tinker_pdf::PlainTextOptions>::default().take(cx),
+        272 => <tinker_pdf::TableAttributes>::default().take(cx),
+        276 => <tinker_pdf::TableOptions>::default().take(cx),
+        280 => <tinker_pdf::TableRules>::default().take(cx),
+        287 => <tinker_pdf::TemplateValues>::default().take(cx),
+        291 => <tinker_pdf::TextClip>::default().take(cx),
+        292 => <tinker_pdf::TextEncoding>::default().take(cx),
+        295 => <tinker_pdf::TextModel>::default().take(cx),
+        296 => <tinker_pdf::TextOptions>::default().take(cx),
+        305 => <tinker_pdf::ToUnicodeAdded>::default().take(cx),
+        309 => <tinker_pdf::VectorFlags>::default().take(cx),
+        312 => <tinker_pdf::WordBoxOptions>::default().take(cx),
+        313 => <tinker_pdf::WordBoxes>::default().take(cx),
+        317 => <tinker_pdf::WriterOptions>::default().take(cx),
         _ => return None,
     })
 }

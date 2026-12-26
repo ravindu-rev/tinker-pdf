@@ -2,7 +2,7 @@
 
 use super::{function, object, quoted, real, speak, utf16, Speaks};
 use crate::projection::emit::dotnet::{arm_name, member, name as type_of, of, scalar};
-use crate::projection::emit::{Out, GENERATED};
+use crate::projection::emit::{self, Out, GENERATED};
 use crate::projection::plan::{pascal, Is, Plan, Shape, Side};
 use crate::projection::read::Receiver;
 use crate::projection::script::{Expr, Script, What};
@@ -121,7 +121,7 @@ impl CSharp<'_> {
             },
             What::Constant(constant) => format!(
                 "{}.{}",
-                holder(&constant.module()),
+                holder(&constant.module(), self.plan),
                 pascal(&constant.last().to_lowercase())
             ),
             What::Given(name, args) => {
@@ -138,7 +138,7 @@ impl CSharp<'_> {
                         format!("{}Calls", type_of(ty))
                     }
                     (None, Some(ty)) => type_of(ty),
-                    (None, None) => holder(&call.module),
+                    (None, None) => holder(&call.module, self.plan),
                 };
                 debug_assert!(on.is_some() || call.receiver == Receiver::None);
                 format!(
@@ -227,11 +227,11 @@ impl CSharp<'_> {
 }
 
 /// The static class of a module's functions.
-fn holder(module: &[String]) -> String {
+fn holder(module: &[String], plan: &Plan) -> String {
     if module.is_empty() {
         return "Facade".to_string();
     }
-    module.iter().map(|segment| pascal(segment)).collect()
+    emit::holder(module, plan)
 }
 
 fn odd(one: f64) -> String {

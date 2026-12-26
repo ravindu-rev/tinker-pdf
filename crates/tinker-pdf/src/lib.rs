@@ -420,6 +420,7 @@ pub use tinker_pdf_cos::{FontKind, ProgramKey};
 /// may refuse.
 pub use tinker_pdf_cos::{ObjectChange, ObjectChangeKind, RevisionChanges, RevisionError};
 pub use tinker_pdf_xml::encoding::{MultiByte, SingleByte};
+pub use tinker_pdf_xml::{Construct as XmlConstruct, Error as XmlError};
 pub use word_boxes::WordBoxOptions;
 
 /// The engine's own sRGB ICC profile (`docs/design/icc.md`, "A first-party

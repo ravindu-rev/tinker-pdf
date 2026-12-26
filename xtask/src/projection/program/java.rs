@@ -2,7 +2,7 @@
 
 use super::{function, object, quoted, real, speak, utf16, Speaks};
 use crate::projection::emit::java::{arm_name, constant, name as type_of, of, word as member};
-use crate::projection::emit::{Out, GENERATED};
+use crate::projection::emit::{self, Out, GENERATED};
 use crate::projection::plan::{camel, pascal, Is, Plan, Shape, Side};
 use crate::projection::read::Receiver;
 use crate::projection::script::{Expr, Script, What};
@@ -108,7 +108,7 @@ impl Java<'_> {
             },
             What::Constant(constant) => format!(
                 "{}.{}",
-                holder(&constant.module()),
+                holder(&constant.module(), self.plan),
                 constant.last().to_uppercase()
             ),
             What::Given(name, args) => {
@@ -131,7 +131,7 @@ impl Java<'_> {
                 let before = match (on, owner) {
                     (Some(on), _) => self.expr(on),
                     (None, Some(ty)) => type_of(ty),
-                    (None, None) => holder(&call.module),
+                    (None, None) => holder(&call.module, self.plan),
                 };
                 format!("{before}.{}({})", member(&call.on(Side::Java)), all(args))
             }
@@ -203,11 +203,11 @@ impl Java<'_> {
 }
 
 /// The class of a module's functions.
-fn holder(module: &[String]) -> String {
+fn holder(module: &[String], plan: &Plan) -> String {
     if module.is_empty() {
         return "Facade".to_string();
     }
-    module.iter().map(|segment| pascal(segment)).collect()
+    emit::holder(module, plan)
 }
 
 fn odd(one: f64) -> String {

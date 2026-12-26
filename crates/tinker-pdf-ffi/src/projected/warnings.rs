@@ -236,6 +236,22 @@ pub unsafe extern "C" fn tpdf_multiple_master_instance_as_str(
     })
 }
 
+/// `Sanitise::ALL`.
+///
+/// All four.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_sanitise_value_all(out: *mut *mut TpdfSanitiseValue) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, tinker_pdf::Sanitise::ALL, cx);
+        Ok(())
+    })
+}
+
 /// `SanitiseReport::is_empty`.
 ///
 /// Whether the pass found nothing to take out.

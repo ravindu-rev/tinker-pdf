@@ -75,6 +75,14 @@ fn bilevel_to_png(py: Python<'_>, this: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>
     crossing::give(py, tinker_pdf::Bilevel::to_png(&this), "?y", &cx)
 }
 
+/// Nothing forced.
+#[pyfunction]
+#[pyo3(name = "none", signature = ())]
+fn black_none(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    crossing::give(py, tinker_pdf::Black::NONE, "#103;", &cx)
+}
+
 /// Whether `class` is forced black. Only text and paths can be: a clip
 /// paints nothing, an image paints its own samples and a shading its own
 /// colours.
@@ -153,6 +161,30 @@ fn cancel_token_new(py: Python<'_>) -> PyResult<Py<PyAny>> {
     crossing::give(py, py.detach(tinker_pdf::CancelToken::new), "#108;", &cx)
 }
 
+/// Opaque black.
+#[pyfunction]
+#[pyo3(name = "black", signature = ())]
+fn color_black(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    crossing::give(py, tinker_pdf::Color::BLACK, "#112;", &cx)
+}
+
+/// Nothing at all: the background a group or tile buffer starts from.
+#[pyfunction]
+#[pyo3(name = "transparent", signature = ())]
+fn color_transparent(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    crossing::give(py, tinker_pdf::Color::TRANSPARENT, "#112;", &cx)
+}
+
+/// Opaque white.
+#[pyfunction]
+#[pyo3(name = "white", signature = ())]
+fn color_white(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    crossing::give(py, tinker_pdf::Color::WHITE, "#112;", &cx)
+}
+
 /// The grey this colour reads as, by the usual luma weights.
 #[pyfunction]
 #[pyo3(name = "luma", signature = (this))]
@@ -190,6 +222,32 @@ fn color_rgb(
     let b = crossing::node(b, "u8", "b")?;
     let b: u8 = crossing::made(&b, "b", &cx)?;
     crossing::give(py, tinker_pdf::Color::rgb(r, g, b), "#112;", &cx)
+}
+
+/// Nothing dropped.
+#[pyfunction]
+#[pyo3(name = "none", signature = ())]
+fn cull_none(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    crossing::give(py, tinker_pdf::Cull::NONE, "#117;", &cx)
+}
+
+/// The *no text* preset: text dropped, everything else kept.
+#[pyfunction]
+#[pyo3(name = "no_text", signature = ())]
+fn cull_no_text(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    crossing::give(py, tinker_pdf::Cull::NO_TEXT, "#117;", &cx)
+}
+
+/// The *text only* preset: paths, images and shadings dropped, text and
+/// clips kept, so text shows where the page shows it and clipped as the
+/// page clips it.
+#[pyfunction]
+#[pyo3(name = "text_only", signature = ())]
+fn cull_text_only(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    crossing::give(py, tinker_pdf::Cull::TEXT_ONLY, "#117;", &cx)
 }
 
 /// Whether `class` is dropped.
@@ -645,6 +703,15 @@ fn spots_default(py: Python<'_>) -> PyResult<Py<PyAny>> {
     crossing::give(py, py.detach(<tinker_pdf::Spots>::default), "#183;", &cx)
 }
 
+/// No spot channel: the four process channels and an alpha, the bytes of
+/// a `PixelFormat::CmykA8` pixel.
+#[pyfunction]
+#[pyo3(name = "none", signature = ())]
+fn spots_none(py: Python<'_>) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    crossing::give(py, tinker_pdf::Spots::NONE, "#183;", &cx)
+}
+
 /// How many spot channels.
 #[pyfunction]
 #[pyo3(name = "count", signature = (this))]
@@ -692,6 +759,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "to_png",
         wrap_pyfunction!(bilevel_to_png, module)?.into_any(),
     )?;
+    static_method(
+        module,
+        "Black",
+        "none",
+        wrap_pyfunction!(black_none, module)?.into_any(),
+    )?;
     method(
         module,
         "Black",
@@ -728,6 +801,24 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "new",
         wrap_pyfunction!(cancel_token_new, module)?.into_any(),
     )?;
+    static_method(
+        module,
+        "Color",
+        "black",
+        wrap_pyfunction!(color_black, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "Color",
+        "transparent",
+        wrap_pyfunction!(color_transparent, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "Color",
+        "white",
+        wrap_pyfunction!(color_white, module)?.into_any(),
+    )?;
     method(
         module,
         "Color",
@@ -745,6 +836,24 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "Color",
         "rgb",
         wrap_pyfunction!(color_rgb, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "Cull",
+        "none",
+        wrap_pyfunction!(cull_none, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "Cull",
+        "no_text",
+        wrap_pyfunction!(cull_no_text, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "Cull",
+        "text_only",
+        wrap_pyfunction!(cull_text_only, module)?.into_any(),
     )?;
     method(
         module,
@@ -913,6 +1022,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "Spots",
         "default",
         wrap_pyfunction!(spots_default, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "Spots",
+        "none",
+        wrap_pyfunction!(spots_none, module)?.into_any(),
     )?;
     method(
         module,

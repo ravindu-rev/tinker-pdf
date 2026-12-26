@@ -190,4 +190,236 @@ public final class Page extends Live {
             return call.take(out, r -> r.list(SpotColorant::read));
         }
     }
+
+    /**
+     * The images this page draws as blocks of its structured text
+     * (<code>docs/design/extraction-options.md</code>, option 10), for
+     * <code>crate::TextWriter::page_with_images</code>: one for each placement of
+     * each image <code>Page::images</code> lists, in that list's order and each
+     * image's placements in content order, each the image's size in samples
+     * and the box of the unit square its placement carries it to (8.9.5.2).
+     * Read from the walk <code>Page::images</code> makes, with no image's samples
+     * decoded.
+     */
+    public java.util.List<ImageBlock> imageBlocks() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_page_image_blocks, call.lend(this), out);
+            return call.take(out, r -> r.list(ImageBlock::read));
+        }
+    }
+
+    /** The page's text in an order inferred from its geometry. */
+    public InferredOrder inferredOrder(InferenceOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_page_inferred_order, call.lend(this), call.value(options::write), out);
+            return call.take(out, InferredOrder::read);
+        }
+    }
+
+    /** Tables inferred from what this page draws, labelled as such. */
+    public InferredTables inferredTables(TableOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_page_inferred_tables, call.lend(this), call.value(options::write), out);
+            return call.take(out, InferredTables::read);
+        }
+    }
+
+    /**
+     * The page's text laid out as <code>options</code> asks (<code>docs/design/layout-text.md</code>):
+     * by default a grid of fixed-width cells whose columns and tables line up
+     * again in a monospace face, each row ended by
+     * <code>LayoutOptions::line_ending</code>, or the order the content stream drew
+     * (<code>LayoutMode::Raw</code>). One page writes no page break; that is
+     * <code>Document::layout_text</code>'s.
+     */
+    public LayoutText layoutText(LayoutOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_page_layout_text, call.lend(this), call.value(options::write), out);
+            return call.take(out, LayoutText::read);
+        }
+    }
+
+    /** The formulas of this page, in the order the page reads them. */
+    public java.util.List<MathZone> math(MathOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_page_math, call.lend(this), call.value(options::write), out);
+            return call.take(out, r -> r.list(MathZone::read));
+        }
+    }
+
+    /**
+     * The page's regions, **inferred** from its geometry: its bands and the
+     * columns in each, its running heads, running feet and page numbers, its
+     * footnotes, each ruled table's frame, and each block the inference
+     * could not place, every one a rectangle with its role and what it
+     * holds, in reading order (<code>docs/design/reading-order.md</code>, "Region
+     * segmentation").
+     */
+    public PageRegions regions(InferenceOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_page_regions, call.lend(this), call.value(options::write), out);
+            return call.take(out, PageRegions::read);
+        }
+    }
+
+    /**
+     * The tables this page's structure tree states, in tree order: every
+     * <code>Table</code> element with a cell that claims text on this page, or whose
+     * <code>/Pg</code> is this page.
+     */
+    public java.util.List<StatedTable> statedTables() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_page_stated_tables, call.lend(this), out);
+            return call.take(out, r -> r.list(StatedTable::read));
+        }
+    }
+
+    /**
+     * The page's text in **structure order**, joined with the document's
+     * structure tree (14.7.4, 14.8).
+     */
+    public StructuredText structuredText() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_page_structured_text, call.lend(this), out);
+            return call.takeOptional(out, StructuredText::read);
+        }
+    }
+
+    /**
+     * The rules this page draws: the evidence an inferred table is built
+     * on, read on its own. See the module documentation.
+     */
+    public TableRules tableRules() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_page_table_rules, call.lend(this), out);
+            return call.take(out, TableRules::read);
+        }
+    }
+
+    /** The page's tables from <code>source</code>, labelled by where they came from. */
+    public PageTables tables(TableSource source) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_page_tables, call.lend(this), source.ordinal(), out);
+            return call.take(out, PageTables::read);
+        }
+    }
+
+    /**
+     * <code>Page::text_with</code>, counting: the page's text, and what extracting it
+     * did (<code>Stats</code>) — the font dictionaries the page's scope resolved, the
+     * lookup of its font's dictionary each glyph made, and each form's scope
+     * asked for.
+     */
+    public Tuple2<TextPage, Stats> textCounted(TextOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_page_text_counted, call.lend(this), call.value(options::write), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(TextPage.own(r.object(NativeText.tpdf_text_page_take)), Stats.read(r))));
+        }
+    }
+
+    /**
+     * What a serialisation of <code>Page::text</code> needs to know about the page:
+     * its index, its crop box — the space the text's coordinates are in —
+     * and its <code>/Rotate</code>, which those coordinates do not have applied.
+     */
+    public PageFrame textFrame() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_page_text_frame, call.lend(this), out);
+            return call.take(out, PageFrame::read);
+        }
+    }
+
+    /**
+     * The page's text in the order <code>order</code> names, labelled by the order it
+     * is.
+     */
+    public OrderedText textIn(ReadingOrder order) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_page_text_in, call.lend(this), order.ordinal(), out);
+            return call.takeOptional(out, OrderedText::read);
+        }
+    }
+
+    /**
+     * The page's model (<code>docs/design/structured-text.md</code>): its text, read as
+     * <code>Page::text_with</code> reads it with <code>options.text</code>, and each path it
+     * paints as a <code>VectorBlock</code>, abutting rules merged, each standing
+     * after the text block holding the last glyph shown before it, and
+     * classified against the text it meets: an underline or a strike-out
+     * flags the characters it decorates, in the model's text alone.
+     */
+    public ModelPage textModel(ModelOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_page_text_model, call.lend(this), call.value(options::write), out);
+            return call.take(out, ModelPage::read);
+        }
+    }
+
+    /** The page's text, read as <code>options</code> asks. */
+    public TextPage textWith(TextOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_page_text_with, call.lend(this), call.value(options::write), out);
+            return TextPage.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * A point of default user space carried onto a picture of the page at
+     * <code>resolution</code> pixels an inch: where <code>Page::render</code> draws it, and
+     * <code>Page::view_to_user</code>'s inverse. A quad's corners are carried out
+     * one at a time.
+     */
+    public Tuple2<Double, Double> userToView(double x, double y, double resolution) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_page_user_to_view, call.lend(this), x, y, resolution, out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(r.real(), r.real())));
+        }
+    }
+
+    /**
+     * A point on a picture of the page carried back into default user
+     * space, the space a <code>TextPage</code>'s quads are in and a selection's
+     * points and a copied rectangle are given in (<code>docs/design/selection.md</code>,
+     * *The frame*): <code>(x, y)</code> in the pixels of a render at <code>resolution</code>
+     * pixels an inch, <code>y</code> down from the picture's top-left corner, taken
+     * through the inverse of the transform <code>Page::render</code> and
+     * <code>Page::word_boxes</code> place the page with — <code>/Rotate</code>, the crop box's
+     * origin and the render's clamp for an enormous page included. A
+     * resolution that is not a finite positive number is 72.
+     */
+    public Tuple2<Double, Double> viewToUser(double x, double y, double resolution) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_page_view_to_user, call.lend(this), x, y, resolution, out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(r.real(), r.real())));
+        }
+    }
+
+    /**
+     * The page's words with their boxes, in the frame of a render at
+     * <code>options.resolution</code> (see the module documentation of <code>word_boxes</code>).
+     */
+    public WordPage wordBoxes(WordBoxOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_page_word_boxes, call.lend(this), call.value(options::write), out);
+            return call.take(out, WordPage::read);
+        }
+    }
 }

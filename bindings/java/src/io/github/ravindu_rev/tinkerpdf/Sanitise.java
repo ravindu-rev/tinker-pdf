@@ -54,4 +54,13 @@ public record Sanitise(boolean javascript, boolean actions, boolean embeddedFile
     public Sanitise withMetadata(boolean metadata) {
         return new Sanitise(javascript, actions, embeddedFiles, metadata);
     }
+
+    /** All four. */
+    public static Sanitise all() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeWarnings.tpdf_sanitise_value_all, out);
+            return call.take(out, Sanitise::read);
+        }
+    }
 }

@@ -34,6 +34,16 @@ pub fn holding(py: Python<'_>, object: &Object) -> PyResult<Py<PyAny>> {
         180 => crossing::holding::<crate::projected::rendering::PySoftProof>(py, object),
         183 => crossing::holding::<crate::projected::rendering::PySpots>(py, object),
         195 => crossing::holding::<crate::projected::counted::PyWork>(py, object),
+        205 => crossing::holding::<crate::projected::text::PyDocumentFont>(py, object),
+        207 => crossing::holding::<crate::projected::text::PyDocumentTables>(py, object),
+        212 => crossing::holding::<crate::projected::text::PyFontMetrics>(py, object),
+        223 => crossing::holding::<crate::projected::text::PyInferredPages>(py, object),
+        268 => crossing::holding::<crate::projected::text::PyStructureTree>(py, object),
+        284 => crossing::holding::<crate::projected::text::PyTableWriter>(py, object),
+        285 => crossing::holding::<crate::projected::text::PyTemplate>(py, object),
+        297 => crossing::holding::<crate::projected::text::PyTextPage>(py, object),
+        299 => crossing::holding::<crate::projected::text::PyTextRect>(py, object),
+        304 => crossing::holding::<crate::projected::text::PyPdfTextWriter>(py, object),
         _ => {
             let _ = py;
             Err(crossing::no_class())
@@ -58,6 +68,12 @@ pub fn lent(value: &Bound<'_, PyAny>, of: u16) -> Result<Object, Refused> {
         ),
         180 => crossing::cloned::<crate::projected::rendering::PySoftProof>(value, of, "SoftProof"),
         183 => crossing::cloned::<crate::projected::rendering::PySpots>(value, of, "Spots"),
+        205 => {
+            crossing::cloned::<crate::projected::text::PyDocumentFont>(value, of, "DocumentFont")
+        }
+        212 => crossing::cloned::<crate::projected::text::PyFontMetrics>(value, of, "FontMetrics"),
+        297 => crossing::cloned::<crate::projected::text::PyTextPage>(value, of, "TextPage"),
+        299 => crossing::cloned::<crate::projected::text::PyTextRect>(value, of, "TextRect"),
         _ => {
             let _ = value;
             Err(crossing::no_class().into())

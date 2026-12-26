@@ -6,7 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::types::{Name, Reader, Ty};
 use crate::coverage::{
-    impl_self, items, module_items, use_leaves, walk, Def, Facade, RawItem, Source, Tree,
+    impl_self, items, iterator_of, module_items, spoken, use_leaves, walk, Def, Facade, RawItem,
+    Source, Tree,
 };
 
 /// A field of a struct or of an arm.
@@ -84,7 +85,19 @@ pub enum Receiver {
     Consume,
 }
 
-/// A public function, or a public method of a public type.
+/// How Rust writes a call.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Written {
+    /// As a function, by its path and what it is called with.
+    Function,
+    /// As a constant of a type, by its path alone.
+    Constant,
+    /// As the `next` of an iterator.
+    Step,
+}
+
+/// A public function, a public method or constant of a public type, or the
+/// `next` of one that is an iterator.
 #[derive(Clone, Debug)]
 pub struct Call {
     pub path: String,
@@ -99,7 +112,28 @@ pub struct Call {
     pub answer: Ty,
     /// Its generic parameters and their bounds.
     pub parameters: Vec<(String, Vec<Ty>)>,
+    pub written: Written,
     pub doc: Vec<String>,
+}
+
+impl Call {
+    /// One of the type at `path` that takes nothing and answers nothing.
+    fn of(path: &str, name: &str) -> Call {
+        let full = format!("{path}::{name}");
+        Call {
+            path: full.clone(),
+            base: full,
+            generics: Vec::new(),
+            name: name.to_string(),
+            owner: Some(path.to_string()),
+            receiver: Receiver::None,
+            args: Vec::new(),
+            answer: Ty::unit(),
+            parameters: Vec::new(),
+            written: Written::Function,
+            doc: Vec::new(),
+        }
+    }
 }
 
 /// A public constant.
@@ -411,19 +445,36 @@ impl<'a> Walker<'a> {
                 if block.keyword != "impl" || block.hidden(src) {
                     continue;
                 }
-                let own = impl_self(src, block.head) == Some(def.name.as_str());
-                let (Some(body), true) = (block.body, own) else {
+                let own = Some(def.name.as_str());
+                let steps = iterator_of(src, block.head) == own;
+                let is_own = steps || impl_self(src, block.head) == own;
+                let (Some(body), true) = (block.body, is_own) else {
                     continue;
                 };
                 let mut reader = Reader::new(src, block.head.0, block.head.1);
                 let generic = generics(&mut reader);
-                for method in items(src, body.0, body.1) {
-                    if method.keyword == "fn" && method.public && !method.hidden(src) {
-                        found.push((method, inner.clone(), generic.clone()));
+                let inside = items(src, body.0, body.1);
+                if steps {
+                    // `Option<Self::Item>` is of the type beside it.
+                    let item = inside.iter().find(|item| item.keyword == "type");
+                    let item = item.and_then(|item| {
+                        let mut reader = Reader::new(src, item.head.0 + 1, item.head.1);
+                        reader.eat('=').then(|| reader.ty())?
+                    });
+                    let next = inside.into_iter().find(|item| item.keyword == "fn");
+                    if let (Some(item), Some(next)) = (item, next) {
+                        found.push((next, inner.clone(), generic, Some(item)));
+                    }
+                    continue;
+                }
+                for method in inside {
+                    let is_call = matches!(method.keyword.as_str(), "fn" | "const");
+                    if is_call && method.public && !method.hidden(src) {
+                        found.push((method, inner.clone(), generic.clone(), None));
                     }
                 }
             }
-            for (method, inner, (_, bounds)) in found {
+            for (method, inner, (_, bounds), item) in found {
                 let mut module = module_of(&file);
                 module.extend(inner);
                 let place = Place {
@@ -432,8 +483,32 @@ impl<'a> Walker<'a> {
                 };
                 let name = method.name.clone().unwrap_or_default();
                 let full = format!("{path}::{name}");
-                let call = self.call(&file, &method, &place, &full, Some(path), (true, &bounds));
-                out.extend(call);
+                if let Some(item) = item {
+                    let item = self.named(&item, &place, path, &[]);
+                    out.push(Call {
+                        receiver: Receiver::Change,
+                        answer: Ty::option(item),
+                        written: Written::Step,
+                        doc: self.doc(&file, method.from),
+                        ..Call::of(path, &name)
+                    });
+                } else if method.keyword == "const" {
+                    let ty = self.typed(&file, &method);
+                    let Some(ty) = ty else { continue };
+                    let answer = self.named(&ty, &place, path, &[]);
+                    out.push(Call {
+                        path: full.clone(),
+                        base: full,
+                        answer,
+                        written: Written::Constant,
+                        doc: self.doc(&file, method.from),
+                        ..Call::of(path, &spoken(&name))
+                    });
+                } else {
+                    let call =
+                        self.call(&file, &method, &place, &full, Some(path), (true, &bounds));
+                    out.extend(call);
+                }
             }
         }
         out
@@ -538,20 +613,23 @@ impl<'a> Walker<'a> {
             args: resolved,
             answer,
             parameters: held,
+            written: Written::Function,
             doc: self.doc(file, item.from),
         })
     }
 
-    fn constant(&mut self, def: &Def, path: &str) -> Option<Constant> {
-        let (item, place) = self.raw(def)?;
-        let src = self.facade.source(&def.file)?;
+    /// The type a constant is written with.
+    fn typed(&mut self, file: &str, item: &RawItem) -> Option<Ty> {
+        let src = self.facade.source(file)?;
         let mut reader = Reader::new(src, item.head.0, item.head.1);
         reader.eat_word("mut");
         reader.at += 1;
-        if !reader.eat(':') {
-            return None;
-        }
-        let ty = reader.ty()?;
+        reader.eat(':').then(|| reader.ty())?
+    }
+
+    fn constant(&mut self, def: &Def, path: &str) -> Option<Constant> {
+        let (item, place) = self.raw(def)?;
+        let ty = self.typed(&def.file, &item)?;
         Some(Constant {
             path: path.to_string(),
             ty: self.named(&ty, &place, "", &[]),

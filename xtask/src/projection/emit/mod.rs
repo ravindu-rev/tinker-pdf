@@ -74,7 +74,8 @@ impl Out {
     }
 }
 
-use super::plan::{Call, Is, Taken, Type};
+use super::plan::{pascal, Call, Is, Plan, Taken, Type};
+use super::reach;
 use super::read::Receiver;
 
 /// What a generated file begins by saying.
@@ -211,6 +212,18 @@ pub fn answered(
             vec![format!("{made};")],
             format!("({})", changed.join(", ")),
         )
+    }
+}
+
+/// What a language that has one calls the class of a module's functions and
+/// constants: the module's path, with `Module` after it where a type has that
+/// name or a language has one of its own.
+pub fn holder(module: &[String], plan: &Plan) -> String {
+    let own: String = module.iter().map(|segment| pascal(segment)).collect();
+    if reach::of(&own).is_some() || plan.types.values().any(|ty| ty.name == own) {
+        format!("{own}Module")
+    } else {
+        own
     }
 }
 

@@ -278,4 +278,195 @@ abstract class DocumentCalls extends Held {
             return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(r.option(x1 -> Page.own(r.object(NativeDocuments.tpdf_page_take))), Stats.read(r))));
         }
     }
+
+    /** Every font the document's pages can reach (9.5 to 9.9). */
+    public java.util.List<DocumentFont> fonts() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_document_fonts, call.lend(this), out);
+            return call.take(out, r -> r.list(x0 -> DocumentFont.own(r.object(NativeText.tpdf_document_font_take))));
+        }
+    }
+
+    /**
+     * Page <code>index</code>'s text in an order inferred from its geometry —
+     * <code>Page::inferred_order</code>, for a page of this document.
+     */
+    public InferredOrder inferredOrder(long index, InferenceOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_document_inferred_order, call.lend(this), (int) Crossing.unsigned("index", index, 0xFFFFFFFFL), call.value(options::write), out);
+            return call.takeOptional(out, InferredOrder::read);
+        }
+    }
+
+    /**
+     * The inferred order of every page in <code>pages</code> that exists, in page
+     * order — <code>Page::inferred_order</code> for each, with each page interpreted
+     * once for its own order and for its neighbours' margin bands
+     * (<code>Document::inferred_pages</code>, collected).
+     */
+    public java.util.List<InferredOrder> inferredOrders(Tuple2<Long, Long> pages, InferenceOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_document_inferred_orders, call.lend(this), call.value(w -> { w.parts(2); w.small(pages.v0()); w.small(pages.v1()); }), call.value(options::write), out);
+            return call.take(out, r -> r.list(InferredOrder::read));
+        }
+    }
+
+    /**
+     * <code>Document::inferred_orders</code>, counting: the orders, and what
+     * inferring them did (<code>Stats</code>) — each page interpreted
+     * (<code>Stats::pages_interpreted</code>), one a page of the range and of the
+     * neighbours around it, and what each interpretation read and decoded,
+     * and every page lookup.
+     */
+    public Tuple2<java.util.List<InferredOrder>, Stats> inferredOrdersCounted(Tuple2<Long, Long> pages, InferenceOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_document_inferred_orders_counted, call.lend(this), call.value(w -> { w.parts(2); w.small(pages.v0()); w.small(pages.v1()); }), call.value(options::write), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(r.list(InferredOrder::read), Stats.read(r))));
+        }
+    }
+
+    /**
+     * The inferred order of every page in <code>pages</code> that exists, a page at a
+     * time and in page order, each with its index: what
+     * <code>Document::inferred_orders</code> lists, for a caller that writes each
+     * page out before it reads the next.
+     */
+    public InferredPages inferredPages(Tuple2<Long, Long> pages, InferenceOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_document_inferred_pages, call.lend(this), call.value(w -> { w.parts(2); w.small(pages.v0()); w.small(pages.v1()); }), call.value(options::write), out);
+            return InferredPages.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * The layout text of the pages <code>pages</code> names (<code>docs/design/layout-text.md</code>,
+     * *Lines and pages*): each page's <code>Page::layout_text</code> under <code>options</code>,
+     * in document order, each followed by <code>LayoutOptions::page_break</code> — the
+     * last included. A range past the last page is cut to it; a page with no
+     * text, or one that does not open, writes no row, and its break. The
+     * whole is written in <code>LayoutOptions::encoding</code>, a UTF-16 byte-order
+     * mark once at its start. The warnings are each page's, in the pages'
+     * order.
+     */
+    public LayoutText layoutText(Tuple2<Long, Long> pages, LayoutOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_document_layout_text, call.lend(this), call.value(w -> { w.parts(2); w.small(pages.v0()); w.small(pages.v1()); }), call.value(options::write), out);
+            return call.take(out, LayoutText::read);
+        }
+    }
+
+    /**
+     * <code>Document::layout_text</code> over several ranges of pages, one after
+     * another in the order given, as one text: each range cut to the last
+     * page, each page followed by its break, and the whole written in
+     * <code>LayoutOptions::encoding</code> — so a UTF-16 byte-order mark stands once,
+     * at the start, however many ranges there are. A list of one range is
+     * <code>layout_text</code> of it.
+     */
+    public LayoutText layoutTextRanges(java.util.List<Tuple2<Long, Long>> ranges, LayoutOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_document_layout_text_ranges, call.lend(this), call.value(w -> { w.list(ranges, (x0, v0) -> { w.parts(2); w.small(v0.v0()); w.small(v0.v1()); }); }), call.value(options::write), out);
+            return call.take(out, LayoutText::read);
+        }
+    }
+
+    /**
+     * What the glyphs this document shows and states no text for read as by
+     * their outlines, by font, for <code>write_matched_to_unicode</code> to have the
+     * fonts state: every code shown on any page, whatever the page shows it
+     * with — a form, a pattern's cell, a soft mask, any appearance of an
+     * annotation, text drawn invisible — looked up once, among the glyphs
+     * <code>TextOptions::match_outlines</code> has a page's text look it up among.
+     */
+    public OutlineMatches outlineMatches() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_document_outline_matches, call.lend(this), out);
+            return call.take(out, OutlineMatches::read);
+        }
+    }
+
+    /** The document's logical structure tree (14.7.2). */
+    public StructureTree structure() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_document_structure, call.lend(this), out);
+            return Native.isNull(out.get(Native.ADDRESS, 0)) ? null : StructureTree.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * The tables of <code>pages</code>, a page at a time and in page order: what
+     * <code>crate::Page::tables</code> answers for each — the ones its structure tree
+     * states, or else the ones inferred from what it draws — with a table a
+     * page break cut joined to its parts on the pages after it.
+     */
+    public DocumentTables tables(Tuple2<Long, Long> pages, TableOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_document_tables, call.lend(this), call.value(w -> { w.parts(2); w.small(pages.v0()); w.small(pages.v1()); }), call.value(options::write), out);
+            return DocumentTables.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * The model of each page of <code>pages</code> that exists, in document order, as
+     * <code>Page::text_model</code> builds it with <code>options</code>: one value
+     * (<code>docs/design/structured-text.md</code>, "The model and its walker").
+     */
+    public TextModel textModel(Tuple2<Long, Long> pages, ModelOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_document_text_model, call.lend(this), call.value(w -> { w.parts(2); w.small(pages.v0()); w.small(pages.v1()); }), call.value(options::write), out);
+            return call.take(out, TextModel::read);
+        }
+    }
+
+    /**
+     * Each of <code>pages</code>' text, as <code>Page::text_with</code> reads it with <code>options</code>,
+     * on the threads <code>TextOptions::parallelism</code> names, handed to <code>each</code> in
+     * the order <code>pages</code> names them, on this thread; a page the tree will not
+     * hand back is <code>None</code>.
+     */
+    public void textPages(java.util.List<Long> pages, TextOptions options, java.util.function.BiConsumer<Long, TextPage> each) {
+        try (Crossing call = new Crossing()) {
+            call.check(NativeText.tpdf_document_text_pages, call.lend(this), call.value(w -> { w.list(pages, (x0, v0) -> w.small(v0)); }), call.value(options::write), HostCall.FUNCTION, call.host(r -> r.parts(2, x0 -> { each.accept(r.unsigned(), r.option(x1 -> TextPage.own(r.object(NativeText.tpdf_text_page_take)))); return null; })));
+        }
+    }
+
+    /**
+     * This document, a glyph whose code it states no text for looked up
+     * among the glyphs of <code>faces</code>, where a text extraction reads glyphs by
+     * their outlines (<code>TextOptions::match_outlines</code>): in the order given,
+     * after the document's own fonts and before the faces the build carries,
+     * and in place of any faces handed in before.
+     */
+    public Document withKnownFaces(java.util.List<FontMetrics> faces) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_document_with_known_faces, call.lend(this), call.value(w -> { w.list(faces, (x0, v0) -> w.object(v0, NativeText.tpdf_font_metrics_value)); }), out);
+            return Document.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * Every page's words with their boxes, as <code>Page::word_boxes</code> measures
+     * them, and the document's dates for PAGE XML's metadata: the
+     * information dictionary's <code>/CreationDate</code> and <code>/ModDate</code> (14.3.3), each
+     * standing for the other where only one reads as a date.
+     */
+    public WordBoxes wordBoxes(WordBoxOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_document_word_boxes, call.lend(this), call.value(options::write), out);
+            return call.take(out, WordBoxes::read);
+        }
+    }
 }

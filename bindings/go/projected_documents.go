@@ -2734,6 +2734,17 @@ func (v *Page) UserUnit() (answer float64, err error) {
 	return float64(out), nil
 }
 
+// PageBoundaryAll: Every boundary, outermost first.
+func PageBoundaryAll() (answer []PageBoundary, err error) {
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_page_boundary_all(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []PageBoundary {
+		return readList(r, func(r *blockReader) PageBoundary { return readArm[PageBoundary](r, 35) })
+	})
+}
+
 // PageBoundaryFromKey: The boundary a key names, or `None` for any other name.
 func PageBoundaryFromKey(bytes []byte) (answer *PageBoundary, err error) {
 	c_bytes, c_bytes_len := bytesArg(bytes)

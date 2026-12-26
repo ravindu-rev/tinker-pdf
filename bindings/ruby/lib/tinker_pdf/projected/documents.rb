@@ -37,6 +37,7 @@ module TinkerPdf
     extern 'int tpdf_page_rotation(void *page, uint16_t *out)'
     extern 'int tpdf_page_trim_box(void *page, void **out)'
     extern 'int tpdf_page_user_unit(void *page, double *out)'
+    extern 'int tpdf_page_boundary_all(void **out)'
     extern 'int tpdf_page_boundary_from_key(const uint8_t *bytes, size_t bytes_len, int *has_out, int *out)'
     extern 'int tpdf_page_boundary_key(int page_boundary, void **out)'
     extern 'int tpdf_permissions_accessibility(void *permissions, int *out)'
@@ -765,6 +766,13 @@ module TinkerPdf
   end
 
   module PageBoundary
+    # Every boundary, outermost first.
+    def self.all
+      Crossing.open do |call|
+        call.answer('[#35;') { |out| Native.tpdf_page_boundary_all(out) }
+      end
+    end
+
     # The boundary a key names, or `None` for any other name.
     def self.from_key(bytes)
       Crossing.open do |call|

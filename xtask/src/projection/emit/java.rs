@@ -7,7 +7,7 @@ use super::super::plan::{
     camel, pascal, snake, Arm, Call, Constant, Field, Is, Plan, Shape, Side, Type,
 };
 use super::super::read::Receiver;
-use super::{c, named, said, Out, GENERATED};
+use super::{c, holder, named, said, Out, GENERATED};
 
 /// Where the files are.
 const DIR: &str = "bindings/java/src/io/github/ravindu_rev/tinkerpdf";
@@ -145,9 +145,8 @@ pub fn files(plan: &Plan) -> BTreeMap<String, String> {
                 "What the facade has beside its types.".to_string(),
             )
         } else {
-            let name: String = module.iter().map(|segment| pascal(segment)).collect();
             (
-                name,
+                holder(&module, plan),
                 format!("The facade's {{@code {}}}.", module.join("::")),
             )
         };
@@ -492,7 +491,11 @@ fn declare(ty: &Type, calls: &[(&Call, String)], native: &str, plan: &Plan) -> O
     match &ty.shape {
         Shape::Object => {
             comment("", &ty.doc, &otherwise, &[], &mut out);
-            out.line(&format!("public final class {own} extends Live {{"));
+            let each = calls.iter().find_map(|(call, _)| call.each());
+            let each = each.map_or_else(String::new, |is| {
+                format!(" implements Iterable<{}>", of(is, plan, true))
+            });
+            out.line(&format!("public final class {own} extends Live{each} {{"));
             out.line(&format!(
                 "    private {own}(java.lang.foreign.MemorySegment pointer) {{"
             ));
@@ -873,6 +876,20 @@ fn method(call: &Call, owner: Option<&Type>, native: &str, plan: &Plan, out: &mu
     }
     out.line("        }");
     out.line("    }");
+    if let Some(is) = call.each() {
+        out.line("");
+        out.line("    /** What is left of it, one after another. */");
+        out.line("    @Override");
+        out.line(&format!(
+            "    public java.util.Iterator<{}> iterator() {{",
+            of(is, plan, true)
+        ));
+        out.line(&format!(
+            "        return new Steps<>(this::{});",
+            word(&call.on(Side::Java))
+        ));
+        out.line("    }");
+    }
 }
 
 /// The layout of a number in memory.

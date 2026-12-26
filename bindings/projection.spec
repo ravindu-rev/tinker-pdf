@@ -207,5 +207,52 @@ cross DocumentEditor::count_work DocumentEditor::work DocumentEditor::save_count
 cross DocumentEditor::stream_bytes_counted DocumentEditor::view_counted CosDocument::open_counted
 cross CosDocument::reopen_counted CosDocument::get_counted CosDocument::stream_decoded_counted
 cross CosDocument::stream_image_input_counted
-cross WriteOptions WriteMode Encryption BrotliLevel DeflateLevel FileIdentifier ObjectSyntax StreamCoding StreamRoles
+cross WriteOptions WriteMode Encryption BrotliLevel::* DeflateLevel::* FileIdentifier ObjectSyntax StreamCoding StreamRoles::*
 script counted
+
+number CharFlags bits from_bits
+number VectorFlags bits from_bits
+number FontFlags bits from_bits
+name TextWriter PdfTextWriter
+
+area text
+step SU-12.22
+cross StructureTree::* StructElement::* StructuredText::* StructuredNode::* ReadingOrder::* InferredOrder::*
+cross InferredPages::* PageTables::* InferredTables::* TextFormat::* TextWriter::* Document::fonts
+cross DocumentFont::* Unmapped CharBoxes FontMetrics::* FontFormat::* FontFlags::* FontMetricsError::*
+cross DeclineReason Document::inferred_order Document::inferred_orders Document::inferred_pages
+cross Document::structure Document::text_pages Document::word_boxes FontKind FontProgram HeaderEvidence
+cross HyphenCounts::* InferenceOptions InferenceWarning InferredBlock InferredCell InferredTable LineDirection
+cross MarkedProps::* OrderedText::* Page::inferred_order Page::inferred_tables Page::stated_tables
+cross Page::structured_text Page::table_rules Page::tables Page::text_frame Page::text_in Page::text_with
+cross Page::word_boxes PageFrame PlainText PlainTextOptions Role StatedCell StatedTable StructKid
+cross StructureWarning TEXT_FORMAT_VERSION TSV_HEADER TableEvidence TableOptions TableRule TableRules
+cross TableSource TableWarning TextBlock Alignment::* TextChar TextLine TextLine::words TextOptions TextClip
+cross TextRect::* TextPage TextPage::blocks TextPage::into_blocks TextPage::lines TextPage::new
+cross TextPage::plain_text TextPage::plain_text_with TextPage::serialize TextSource TextWarning TextWord
+cross Unmapped::text WordBlock WordBox WordBoxOptions::* WordBoxes::* WordLine WordPage WordParagraph
+cross WritingMode reading_order::* structure::* tables::* Page::text_counted Document::inferred_orders_counted
+cross Page::layout_text LayoutOptions LayoutMode LayoutText LayoutWarning MAX_LAYOUT_COLUMNS MAX_LAYOUT_ROWS
+cross TextPage::hit TextPage::select TextPage::select_between Selection::* SelectionQuad::* Snap
+cross TextPosition::* Page::regions PageRegions::* Region::* RegionItem::* RegionRole::* Document::layout_text
+cross LineEnding::* PageBreak::* Document::layout_text_ranges TextEncoding::* SingleByte::* MultiByte::*
+cross TextPage::selection_text TextPage::rectangle_text Page::view_to_user Page::user_to_view CharFlags::*
+cross TableFormat InferredTable::serialize StatedTable::serialize InferredCell::plain_text
+cross StatedCell::plain_text TableWriter::* TABLE_FORMAT_VERSION NestedTable Document::with_known_faces
+cross Document::outline_matches OutlineMatches::* MatchedFont::* write_matched_to_unicode CorrectionOutcome::*
+cross DocumentEditor::add_to_unicode ToUnicodeAdded::* ToUnicodeError::* Document::tables DocumentTables::*
+cross TablePage::* DocumentTable::* TablePart::* TableGrid WriterOptions::* ImageBlock::* Page::image_blocks
+cross Template::* TemplateValues::* TemplateValue::* TemplateWarning::* Page::text_model ModelOptions
+cross ModelPage ModelWarning VectorBlock VectorFlags::* MAX_VECTOR_BLOCKS Document::text_model TextModel::*
+cross TextSpan::* Page::math MathOptions MathZone::* MathElement MathSource MathWarning MAX_MATH_GLYPHS
+cross MAX_MATH_DEPTH math::canonical
+leave TextModel::walk refused
+# What those say with.
+cross AssociatedFile FileRelationship ListAttributes ListNumbering NamespaceAttributes TableAttributes
+cross TableScope
+script text-structure
+
+area ocr
+step SU-12.41
+cross ocr::* XmlConstruct XmlError
+script ocr-layer

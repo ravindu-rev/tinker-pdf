@@ -49,6 +49,13 @@ public sealed partial record Rect(double X0, double Y0, double X1, double Y1) : 
 {
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 
+    /// <summary>US Letter, the fallback when <c>/MediaBox</c> is absent or unusable.</summary>
+    public static Rect UsLetter()
+    {
+        Native.Check(Native.tpdf_rect_us_letter(out var answer));
+        return Crossing.Take(answer, Codec.ReadRect);
+    }
+
     /// <summary>Height in PDF units.</summary>
     public double Height()
     {
@@ -145,6 +152,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_quad_is_finite(IntPtr quad, out int @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_rect_us_letter(out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_rect_height(IntPtr rect, out double @out);

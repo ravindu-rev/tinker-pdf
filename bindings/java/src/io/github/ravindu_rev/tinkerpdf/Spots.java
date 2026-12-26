@@ -25,6 +25,18 @@ public final class Spots extends Live {
         }
     }
 
+    /**
+     * No spot channel: the four process channels and an alpha, the bytes of
+     * a <code>PixelFormat::CmykA8</code> pixel.
+     */
+    public static Spots none() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRendering.tpdf_spots_none, out);
+            return Spots.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
     /** How many spot channels. */
     public long count() {
         try (Crossing call = new Crossing()) {

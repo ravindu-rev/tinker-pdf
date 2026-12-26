@@ -56,8 +56,9 @@ Glyph List specification's algorithmic names.
 - **Shaping.** A text's length is one glyph a character with no substitution
   or positioning; a shaped run's advances are `tinker-pdf-shape`'s, which the
   facade's shaping writes from (*Text length*).
-- **Binding projections**, which follow the facade (ruling 11): the C ABI and
-  the bindings owe the type to SU-12.22, beside the font listing.
+- **Binding projections**, which follow the facade (ruling 11) and are
+  generated ([bindings-write](bindings-write.md), *The projection is
+  generated*).
 
 ## Design
 

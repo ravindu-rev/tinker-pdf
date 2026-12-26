@@ -48,6 +48,46 @@ public final class Facade {
      */
     public static final long MAX_PLATE_BYTES = Native.callLong(NativeSeparations.tpdf_max_plate_bytes);
 
+    /**
+     * The most columns a gap may carry a row to: 2^12. A gap past it is one
+     * space.
+     */
+    public static final long MAX_LAYOUT_COLUMNS = Native.callLong(NativeText.tpdf_max_layout_columns);
+
+    /**
+     * The most rows a gap may carry a page to: 2^14. A gap past it is one blank
+     * row.
+     */
+    public static final long MAX_LAYOUT_ROWS = Native.callLong(NativeText.tpdf_max_layout_rows);
+
+    /** The deepest a formula's elements nest, its <code>math</code> element the first of them. */
+    public static final long MAX_MATH_DEPTH = Native.callLong(NativeText.tpdf_max_math_depth);
+
+    /** The most glyphs, bars among them, a formula is read from. */
+    public static final long MAX_MATH_GLYPHS = Native.callLong(NativeText.tpdf_max_math_glyphs);
+
+    /**
+     * How many vector blocks one page keeps (<code>docs/design/structured-text.md</code>,
+     * "Vector blocks").
+     */
+    public static final long MAX_VECTOR_BLOCKS = Native.callLong(NativeText.tpdf_max_vector_blocks);
+
+    /**
+     * The version of the JSON object and the HTML document a <code>TableWriter</code>
+     * writes. It changes when a key changes meaning or goes away; a new key does
+     * not change it.
+     */
+    public static final long TABLE_FORMAT_VERSION = Integer.toUnsignedLong(Native.callInt(NativeText.tpdf_table_format_version));
+
+    /**
+     * The version of the model above. It changes when a field changes meaning or
+     * goes away; a new field does not change it.
+     */
+    public static final long TEXT_FORMAT_VERSION = Integer.toUnsignedLong(Native.callInt(NativeText.tpdf_text_format_version));
+
+    /** TSV's header line: its twelve field names, a tab between each two. */
+    public static final String TSV_HEADER = Crossing.lentText(NativeText.tpdf_tsv_header);
+
     /** Describes this build. */
     public static BuildInfo buildInfo() {
         try (Crossing call = new Crossing()) {
@@ -116,6 +156,21 @@ public final class Facade {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
             Native.check(NativeImages.tpdf_picture_shown_value, call.bytes(bytes), Crossing.length(bytes), out);
             return call.take(out, PictureShown::read);
+        }
+    }
+
+    /**
+     * Writes what <code>matches</code> reads into the fonts of the document <code>editor</code>
+     * edits, so that a reader of the file it saves reads the text with no
+     * matching: each font's <code>/ToUnicode</code> (9.10.3) states the text of the codes
+     * it had none for (<code>DocumentEditor::add_to_unicode</code>). Says what became of
+     * each font.
+     */
+    public static java.util.List<Tuple2<ObjRef, CorrectionOutcome>> writeMatchedToUnicode(Editor editor, OutlineMatches matches) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_write_matched_to_unicode, call.lend(editor), call.value(matches::write), out);
+            return call.take(out, r -> r.list(x0 -> r.parts(2, x1 -> new Tuple2<>(ObjRef.read(r), CorrectionOutcome.read(r)))));
         }
     }
 }

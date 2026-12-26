@@ -852,6 +852,13 @@ public sealed partial class Page : IDisposable
 /// <summary>The calls of <see cref="PageBoundary"/>.</summary>
 public static partial class PageBoundaryCalls
 {
+    /// <summary>Every boundary, outermost first.</summary>
+    public static IReadOnlyList<PageBoundary> All()
+    {
+        Native.Check(Native.tpdf_page_boundary_all(out var answer));
+        return Crossing.Take(answer, r => r.List(r => (PageBoundary)r.Arm(35)));
+    }
+
     /// <summary>The boundary a key names, or <c>None</c> for any other name.</summary>
     public static PageBoundary? FromKey(byte[] bytes)
     {
@@ -2187,6 +2194,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_page_user_unit(IntPtr page, out double @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_page_boundary_all(out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_page_boundary_from_key(byte[]? bytes, nuint bytesLen, out int hasOut, out int @out);

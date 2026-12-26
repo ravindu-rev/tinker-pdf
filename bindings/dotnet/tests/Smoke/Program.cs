@@ -373,6 +373,17 @@ static void HostFunctions(byte[] pdf)
     catch (KeyNotFoundException thrown) when (thrown.Message == "not page 0" && calls == 1)
     {
     }
+    // What hands out one page after another is gone over by a loop, once.
+    using var tables = document.Tables((0, 3), TableOptions.Default);
+    var pages = 0U;
+    foreach (var page in tables)
+    {
+        pages += page.Index == pages ? 1U : 10U;
+    }
+    if (pages != 3 || tables.Next() is not null)
+    {
+        throw new Exception($"a loop goes over each page's tables: {pages}");
+    }
     Console.WriteLine("a host's functions: called in order, and what they throw comes out");
 }
 

@@ -1,7 +1,7 @@
 //! Python's leg, beside `write_parity.py`.
 
 use super::{function, object, quoted, real, speak, Speaks};
-use crate::projection::emit::python::word as argument;
+use crate::projection::emit::python::{called, word as argument};
 use crate::projection::emit::values::letters;
 use crate::projection::emit::{beside_kind, Out, GENERATED};
 use crate::projection::plan::{snake, Is, Plan, Shape, Side};
@@ -111,11 +111,7 @@ impl Python<'_> {
                     (None, Some(ty)) => format!("tinker_pdf.{}", ty.on(Side::Python)),
                     (None, None) => holder(&call.module),
                 };
-                format!(
-                    "{before}.{}({})",
-                    argument(&call.on(Side::Python)),
-                    args.join(", ")
-                )
+                format!("{before}.{}({})", called(call), args.join(", "))
             }
             What::Field(one, field) => match field.name.as_str() {
                 name if argument(name) == name => format!("{}.{name}", self.expr(one)),

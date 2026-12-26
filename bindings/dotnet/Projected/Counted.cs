@@ -31,6 +31,17 @@ public enum BrotliLevel
     Dense = 2,
 }
 
+/// <summary>The calls of <see cref="BrotliLevel"/>.</summary>
+public static partial class BrotliLevelCalls
+{
+    /// <summary>Every level, the fastest first.</summary>
+    public static IReadOnlyList<BrotliLevel> All()
+    {
+        Native.Check(Native.tpdf_brotli_level_all(out var answer));
+        return Crossing.Take(answer, r => r.List(r => (BrotliLevel)r.Arm(104)));
+    }
+}
+
 /// <summary>
 /// How hard a <c>Deflater</c> looks for matches (<c>docs/design/performance.md</c>,
 /// P-04, "The levels"). Every level is the same hash-chain LZ77 over the same
@@ -264,6 +275,27 @@ public sealed partial record StreamRoles(bool Fonts, bool Images, bool Others) :
     }
 
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+
+    /// <summary>Every stream.</summary>
+    public static StreamRoles All()
+    {
+        Native.Check(Native.tpdf_stream_roles_all(out var answer));
+        return Crossing.Take(answer, Codec.ReadStreamRoles);
+    }
+
+    /// <summary>The programs of fonts alone.</summary>
+    public static StreamRoles FontsValue()
+    {
+        Native.Check(Native.tpdf_stream_roles_fonts(out var answer));
+        return Crossing.Take(answer, Codec.ReadStreamRoles);
+    }
+
+    /// <summary>Images alone.</summary>
+    public static StreamRoles ImagesValue()
+    {
+        Native.Check(Native.tpdf_stream_roles_images(out var answer));
+        return Crossing.Take(answer, Codec.ReadStreamRoles);
+    }
 }
 
 /// <summary>
@@ -702,6 +734,9 @@ internal static partial class Native
     internal static extern int tpdf_bitmap_to_png_counted(IntPtr bitmap, out IntPtr @out);
 
     [DllImport(Library)]
+    internal static extern int tpdf_brotli_level_all(out IntPtr @out);
+
+    [DllImport(Library)]
     internal static extern int tpdf_cos_document_get_counted(IntPtr cosDocument, IntPtr r, IntPtr work, out IntPtr @out);
 
     [DllImport(Library)]
@@ -739,6 +774,15 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_stats_work(IntPtr stats, out ulong @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_stream_roles_all(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_stream_roles_fonts(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_stream_roles_images(out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_work_new(out IntPtr @out);

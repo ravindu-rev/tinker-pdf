@@ -441,8 +441,9 @@ fn live_objects_and_errors_cross_and_what_is_by_hand_stays() {
 /// A facade of what the spec has a word for: an object several parts of it
 /// have, one of any type with a trait, a value behind calls that is no number,
 /// generic types and calls, structs no host can write out, an argument whose
-/// names are another object's, functions a call calls, and an enum whose arms
-/// hold what its own calls and other arms are called.
+/// names are another object's, functions a call calls, an enum whose arms hold
+/// what its own calls and other arms are called, an iterator, a type's own
+/// constant, and a module named as what every language has.
 const WORDS: &str = r#"//! A facade.
 use std::sync::Arc;
 
@@ -472,6 +473,22 @@ impl Folder {
     pub fn walk<T: Send>(&self, work: impl Fn(u32, Option<Slice>) -> T + Sync, mut each: impl FnMut(u32, T)) {}
     pub fn each_title(&self, run: impl FnMut(&str)) -> usize { 0 }
     pub fn since(&self, base: Option<&Folder>) -> u32 { 0 }
+    pub fn pieces(&self) -> Pieces { Pieces(0) }
+}
+
+/// What a folder is made of, one after another.
+pub struct Pieces(u32);
+
+impl Iterator for Pieces {
+    type Item = Piece;
+    /// The one after, or none.
+    fn next(&mut self) -> Option<Self::Item> { None }
+}
+
+/// What has to do with numbers.
+pub mod math {
+    pub fn half(one: f64) -> f64 { one / 2.0 }
+    pub fn import(text: &str) -> f64 { 0.0 }
 }
 
 /// What it is made of.
@@ -528,6 +545,8 @@ pub struct Stamp {
 }
 
 impl Stamp {
+    /// The one before any.
+    pub const FIRST: Self = todo!();
     pub fn new(at: u32) -> Stamp { todo!() }
 }
 
@@ -559,7 +578,7 @@ const WORDS_SPEC: &str = "interns Folder\n\
      made Note at number words\n\
      area words\n\
      step SU-1\n\
-     cross Entries Entries::of Folder::* Source Slice::* Counting::* Switch switches longest Stamp Note keep Piece::*\n\
+     cross Entries Entries::of Folder::* Source Slice::* Counting::* Switch switches longest Stamp Stamp::FIRST Note keep Piece::* Pieces::* math::*\n\
      wraps Entries pairs of\n\
      script words\n";
 
@@ -579,6 +598,11 @@ do folder.walk(shown(7), shown)
 show Piece::Part { folder: "a" }.parts()
 rest but Folder::since
 show folder.since(older)
+show Stamp::FIRST
+let pieces = folder.pieces()
+show pieces.next()
+show math::half(3)
+show math::import("3")
 "#;
 
 /// What is written for each of the spec's words.
@@ -624,6 +648,9 @@ const WORDS_WRITTEN: &[(&str, &[&str])] = &[
             "let work = crossing::host(work, work_ctx, \"work\")?;",
             "tinker_pdf::Folder::walk::<u64>(folder, |p0, p1| work.ask(|all| vec![Take::take(p0, all), Take::take(p1, all)]), ",
             "work.done()?;\neach.done()?;\nOk(())",
+            // A constant is written by its path, and an iterator is asked.
+            "crossing::hand(out, tinker_pdf::Stamp::FIRST, cx);",
+            "<tinker_pdf::Pieces as Iterator>::next(pieces)",
         ],
     ),
     (
@@ -637,7 +664,23 @@ const WORDS_WRITTEN: &[(&str, &[&str])] = &[
             // are members beside the enum's calls.
             "    public sealed record Part(string FolderValue) : Piece;\n",
             "    public ulong PartsValue()\n",
+            "    public static Stamp First()\n",
+            "public sealed partial class Pieces : IDisposable, IEnumerable<Piece>\n",
+            "    public IEnumerator<Piece> GetEnumerator()\n    {\n        while (Next() is { } one)\n",
+            // C# and Java have a `Math` in every file.
+            "public static partial class MathModule\n",
         ],
+    ),
+    (
+        "bindings/java/src/io/github/ravindu_rev/tinkerpdf/Pieces.java",
+        &[
+            "public final class Pieces extends Live implements Iterable<Piece> {",
+            "        return new Steps<>(this::next);\n",
+        ],
+    ),
+    (
+        "bindings/java/src/io/github/ravindu_rev/tinkerpdf/MathModule.java",
+        &["    public static double half(double one) {"],
     ),
     (
         "bindings/go/projected_words.go",
@@ -662,6 +705,9 @@ const WORDS_WRITTEN: &[(&str, &[&str])] = &[
             "    def walk(work, each = nil, &block)\n      each ||= block\n",
             "call.host(work, '(u32?#",
             "    def parts_value\n",
+            "    include Enumerable\n",
+            "      until (one = self.next).nil?\n        yield one\n",
+            "  module MathModule\n    # The facade's math::half.\n    def self.half(one)\n",
         ],
     ),
     (
@@ -683,6 +729,10 @@ const WORDS_WRITTEN: &[(&str, &[&str])] = &[
             "let answer = py.detach(|| tinker_pdf::Folder::each_title(this, |p0| run.ask(|all| vec![Take::take(p0, all)])));\nrun.done()?;",
             "let base = base.map(|own| own.try_borrow()).transpose()?;",
             "tinker_pdf::Folder::since(this, base.map(|own| &**own))",
+            "fn __next__(own: &Bound<'_, Self>) -> PyResult<Option<Py<PyAny>>> {\nlet one = pieces_next(own.py(), own)?;",
+            "add(module, \"math\", \"half\"",
+            // Python has no attribute called by a word it keeps for itself.
+            "add(module, \"math\", \"import_\"",
         ],
     ),
     (

@@ -33,6 +33,9 @@ final class NativeImages {
     static final Native.Function tpdf_image_color_space_components =
             Native.lazy("tpdf_image_color_space_components", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_image_orientation_all =
+            Native.lazy("tpdf_image_orientation_all", Native.INT, Native.ADDRESS);
+
     static final Native.Function tpdf_image_orientation_from_tag =
             Native.lazy("tpdf_image_orientation_from_tag", Native.INT, Native.INT, Native.ADDRESS, Native.ADDRESS);
 

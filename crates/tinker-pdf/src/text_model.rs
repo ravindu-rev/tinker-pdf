@@ -288,7 +288,8 @@ pub enum Walk {
 
 /// A run of a line's characters sharing a font name and a size, as the
 /// writers cut a line into spans ([`tinker_pdf_content::serialize::span_ranges`]),
-/// handed to a [`TextWalker`].
+/// handed to a [`TextWalker`], and by [`TextSpan::of`] to whoever goes through
+/// a model in loops of its own.
 #[derive(Clone, Copy, Debug)]
 pub struct TextSpan<'a> {
     /// The font its characters were shown in, [`TextChar::font`].
@@ -297,6 +298,32 @@ pub struct TextSpan<'a> {
     pub size: f64,
     /// Its characters, consecutive on their line.
     pub chars: &'a [TextChar],
+}
+
+impl<'a> TextSpan<'a> {
+    /// The spans of a line, in order, `unmerged` as
+    /// [`ModelOptions::unmerged_spans`]: what a walk hands its walker.
+    #[must_use]
+    pub fn of(line: &'a TextLine, unmerged: bool) -> Vec<TextSpan<'a>> {
+        let spans = WriterOptions {
+            unmerged_spans: unmerged,
+            ..WriterOptions::default()
+        };
+        spans_of(line, &spans).collect()
+    }
+}
+
+fn spans_of<'a>(line: &'a TextLine, options: &WriterOptions) -> impl Iterator<Item = TextSpan<'a>> {
+    let ranges = span_ranges(line, options).into_iter();
+    ranges.filter_map(|range| {
+        let chars = line.chars.get(range)?;
+        let first = chars.first()?;
+        Some(TextSpan {
+            font: first.font.as_ref(),
+            size: first.size,
+            chars,
+        })
+    })
 }
 
 /// A visitor of a [`TextModel`] ([`TextModel::walk`]): told of each page,
@@ -442,6 +469,20 @@ impl VectorFlags {
     /// Painted under a clip that is no rectangle, which this reading does not
     /// intersect: kept whole, whether all of it shows not known.
     pub const CLIP_UNKNOWN: VectorFlags = VectorFlags(1 << 8);
+
+    /// The flags as one number, a bit a flag: [`VectorFlags::FILLED`] is 1,
+    /// and each after it twice the one before.
+    #[must_use]
+    pub fn bits(self) -> u16 {
+        self.0
+    }
+
+    /// The flags a number that [`VectorFlags::bits`] gave has. A bit that is
+    /// no flag's says nothing.
+    #[must_use]
+    pub fn from_bits(bits: u16) -> VectorFlags {
+        VectorFlags(bits)
+    }
 
     /// Whether every flag of `other` is set here.
     #[must_use]
@@ -780,18 +821,7 @@ fn walk_line<W: TextWalker + ?Sized>(
         walker,
         |walker| walker.begin_line(line),
         |walker| {
-            for range in span_ranges(line, spans) {
-                let Some(chars) = line.chars.get(range) else {
-                    continue;
-                };
-                let Some(first) = chars.first() else {
-                    continue;
-                };
-                let span = TextSpan {
-                    font: first.font.as_ref(),
-                    size: first.size,
-                    chars,
-                };
+            for span in spans_of(line, spans) {
                 if walk_span(walker, &span) == Flow::Stopped {
                     return Flow::Stopped;
                 }
@@ -2291,6 +2321,53 @@ mod tests {
         // The page, the rule painted first begun and ended, the block, the
         // line, the span and the character.
         assert_eq!(stopped, 1 + 2 + 4);
+
+        // The spans of each line are those the walk hands over.
+        let mut spans = Spans::default();
+        model.walk(&mut spans);
+        assert!(spans.walked.iter().any(|spans| spans.len() > 1));
+        assert_eq!(spans.walked, spans.asked);
+    }
+
+    /// Each line's spans as a walk hands them over, and as
+    /// [`TextSpan::of`] says them: a font, a size and a text each.
+    #[derive(Default)]
+    struct Spans {
+        walked: Vec<Vec<(Option<String>, f64, String)>>,
+        asked: Vec<Vec<(Option<String>, f64, String)>>,
+    }
+
+    fn told(span: &TextSpan<'_>) -> (Option<String>, f64, String) {
+        let text = span.chars.iter().map(|one| one.text.as_str()).collect();
+        (span.font.map(|font| font.to_string()), span.size, text)
+    }
+
+    impl TextWalker for Spans {
+        fn begin_line(&mut self, line: &TextLine) -> Walk {
+            self.walked.push(Vec::new());
+            let spans = TextSpan::of(line, false);
+            self.asked.push(spans.iter().map(told).collect());
+            Walk::Continue
+        }
+
+        fn begin_span(&mut self, span: &TextSpan<'_>) -> Walk {
+            let line = self.walked.last_mut().expect("a line has begun");
+            line.push(told(span));
+            Walk::SkipChildren
+        }
+    }
+
+    /// The bits of a set of flags are the set, one bit a flag.
+    #[test]
+    fn a_set_of_flags_is_its_bits() {
+        let rule = VectorFlags::RULE.union(VectorFlags::STROKED);
+        assert_eq!(rule.bits(), 0b1010);
+        assert_eq!(VectorFlags::from_bits(rule.bits()), rule);
+        let bold = CharFlags::BOLD.union(CharFlags::FILLED);
+        assert_eq!(bold.bits(), 0b101);
+        assert_eq!(CharFlags::from_bits(bold.bits()), bold);
+        let fixed = crate::FontFlags::FIXED_PITCH;
+        assert_eq!(crate::FontFlags::from_bits(fixed.bits()), fixed);
     }
 
     /// Which rules merge does not depend on the order they were drawn in:

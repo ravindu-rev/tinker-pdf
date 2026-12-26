@@ -1,7 +1,7 @@
 //! Putting a value of the facade together from nodes a host built.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
@@ -289,6 +289,12 @@ impl<'a, T: Make<'a>, const N: usize> Make<'a> for [T; N] {
             wanted: format!("{N} of them").into(),
             found: len.to_string().into(),
         })
+    }
+}
+
+impl<'a, T: Make<'a> + Ord> Make<'a> for BTreeSet<T> {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<BTreeSet<T>, Mistake> {
+        T::make_all(node, cx).map(|all| all.into_iter().collect())
     }
 }
 

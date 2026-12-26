@@ -105,6 +105,9 @@ final class NativeDocuments {
     static final Native.Function tpdf_page_user_unit =
             Native.lazy("tpdf_page_user_unit", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_page_boundary_all =
+            Native.lazy("tpdf_page_boundary_all", Native.INT, Native.ADDRESS);
+
     static final Native.Function tpdf_page_boundary_from_key =
             Native.lazy("tpdf_page_boundary_from_key", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS, Native.ADDRESS);
 

@@ -14,3 +14,12 @@ none
 207
 ["2 3 R is not a stream", 60.0{31.0{2, 3}}]
 ["5 6 R is not a stream", 60.0{31.0{5, 6}}]
+104.0
+104.1
+104.2
+[104.0, 104.1, 104.2]
+187.0{true, false, true}
+187.0{false, true, false}
+187.0{true, true, true}
+187.0{true, false, false}
+187.0{false, true, false}

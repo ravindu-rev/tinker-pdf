@@ -24,6 +24,9 @@ final class NativeCounted {
     static final Native.Function tpdf_bitmap_to_png_counted =
             Native.lazy("tpdf_bitmap_to_png_counted", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_brotli_level_all =
+            Native.lazy("tpdf_brotli_level_all", Native.INT, Native.ADDRESS);
+
     static final Native.Function tpdf_cos_document_get_counted =
             Native.lazy("tpdf_cos_document_get_counted", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
@@ -62,6 +65,15 @@ final class NativeCounted {
 
     static final Native.Function tpdf_stats_work =
             Native.lazy("tpdf_stats_work", Native.INT, Native.ADDRESS, Native.ADDRESS);
+
+    static final Native.Function tpdf_stream_roles_all =
+            Native.lazy("tpdf_stream_roles_all", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_stream_roles_fonts =
+            Native.lazy("tpdf_stream_roles_fonts", Native.INT, Native.ADDRESS);
+
+    static final Native.Function tpdf_stream_roles_images =
+            Native.lazy("tpdf_stream_roles_images", Native.INT, Native.ADDRESS);
 
     static final Native.Function tpdf_work_new =
             Native.lazy("tpdf_work_new", Native.INT, Native.ADDRESS);

@@ -1084,6 +1084,17 @@ func ImageColorSpaceComponents(v ImageColorSpace) (answer uint32, err error) {
 	return uint32(out), nil
 }
 
+// ImageOrientationAll: Every orientation, in the order of the tag's values from 1.
+func ImageOrientationAll() (answer []ImageOrientation, err error) {
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_image_orientation_all(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []ImageOrientation {
+		return readList(r, func(r *blockReader) ImageOrientation { return readArm[ImageOrientation](r, 136) })
+	})
+}
+
 // ImageOrientationFromTag: The orientation the tag's `value` is, 1 to 8.
 func ImageOrientationFromTag(value uint32) (answer *ImageOrientation, err error) {
 	var has C.int

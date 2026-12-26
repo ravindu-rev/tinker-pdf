@@ -692,6 +692,9 @@ def host_functions(pdf)
   rescue TypeError, ArgumentError, TinkerPdf::Error => e
     check!(e.message.include?('work'), "what it says: #{e.message}")
   end
+  # What hands out one page after another is gone over by a block, once.
+  tables = document.tables([0, 3], TinkerPdf::TableOptions.default)
+  check!(tables.map(&:index) == [0, 1, 2] && tables.next.nil?, "a block goes over each page's tables")
   document.close
   puts 'host functions: called in order, and what they raise comes out'
 end

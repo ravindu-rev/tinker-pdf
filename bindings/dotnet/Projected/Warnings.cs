@@ -363,6 +363,13 @@ public sealed partial record Sanitise(bool Javascript, bool Actions, bool Embedd
     }
 
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
+
+    /// <summary>All four.</summary>
+    public static Sanitise All()
+    {
+        Native.Check(Native.tpdf_sanitise_value_all(out var answer));
+        return Crossing.Take(answer, Codec.ReadSanitise);
+    }
 }
 
 /// <summary>Everything <c>DocumentEditor::sanitise</c> took out, in object order.</summary>
@@ -1936,6 +1943,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_multiple_master_instance_as_str(int multipleMasterInstance, out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_sanitise_value_all(out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_sanitise_report_value_is_empty(IntPtr sanitiseReportValue, out int @out);

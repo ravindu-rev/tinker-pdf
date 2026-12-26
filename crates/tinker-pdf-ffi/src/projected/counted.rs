@@ -175,6 +175,22 @@ pub unsafe extern "C" fn tpdf_bitmap_to_png_counted(
     })
 }
 
+/// `BrotliLevel::ALL`.
+///
+/// Every level, the fastest first.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_brotli_level_all(out: *mut *mut TpdfValue) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, tinker_pdf::BrotliLevel::ALL, cx);
+        Ok(())
+    })
+}
+
 /// `CosDocument::get_counted`.
 ///
 /// `CosDocument::get`, counting what the read parsed into `work`: the
@@ -561,6 +577,54 @@ pub unsafe extern "C" fn tpdf_stats_work(stats: *const TpdfStats, out: *mut u64)
         let stats: tinker_pdf::Stats =
             crossing::made(crossing::given(stats, "stats")?, "stats", cx)?;
         *out = crossing::plain(tinker_pdf::Stats::work(&stats));
+        Ok(())
+    })
+}
+
+/// `StreamRoles::ALL`.
+///
+/// Every stream.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_stream_roles_all(out: *mut *mut TpdfStreamRoles) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, tinker_pdf::StreamRoles::ALL, cx);
+        Ok(())
+    })
+}
+
+/// `StreamRoles::FONTS`.
+///
+/// The programs of fonts alone.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_stream_roles_fonts(out: *mut *mut TpdfStreamRoles) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, tinker_pdf::StreamRoles::FONTS, cx);
+        Ok(())
+    })
+}
+
+/// `StreamRoles::IMAGES`.
+///
+/// Images alone.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_stream_roles_images(out: *mut *mut TpdfStreamRoles) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, tinker_pdf::StreamRoles::IMAGES, cx);
         Ok(())
     })
 }

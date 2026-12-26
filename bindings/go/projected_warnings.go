@@ -2420,6 +2420,15 @@ func (v MultipleMasterInstance) AsStr() (answer string, err error) {
 	return *takeString(out), nil
 }
 
+// SanitiseValueAll: All four.
+func SanitiseValueAll() (answer SanitiseValue, err error) {
+	var out *C.TpdfSanitiseValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_sanitise_value_all(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readSanitiseValue)
+}
+
 // IsEmpty: Whether the pass found nothing to take out.
 func (v SanitiseReportValue) IsEmpty() (answer bool, err error) {
 	c := new(crossing)

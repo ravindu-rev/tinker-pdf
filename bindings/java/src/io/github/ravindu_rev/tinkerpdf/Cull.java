@@ -61,6 +61,37 @@ public record Cull(boolean text, boolean paths, boolean clips, boolean images, b
         return new Cull(text, paths, clips, images, shadings);
     }
 
+    /** Nothing dropped. */
+    public static Cull none() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRendering.tpdf_cull_none, out);
+            return call.take(out, Cull::read);
+        }
+    }
+
+    /** The *no text* preset: text dropped, everything else kept. */
+    public static Cull noText() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRendering.tpdf_cull_no_text, out);
+            return call.take(out, Cull::read);
+        }
+    }
+
+    /**
+     * The *text only* preset: paths, images and shadings dropped, text and
+     * clips kept, so text shows where the page shows it and clipped as the
+     * page clips it.
+     */
+    public static Cull textOnly() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRendering.tpdf_cull_text_only, out);
+            return call.take(out, Cull::read);
+        }
+    }
+
     /** Whether <code>class</code> is dropped. */
     public boolean drops(ContentClass class_) {
         try (Crossing call = new Crossing()) {

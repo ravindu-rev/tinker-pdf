@@ -26,15 +26,22 @@ module TinkerPdf
     extern 'int tpdf_spots_value(void *spots, void **out)'
     extern 'int tpdf_bilevel_to_pbm(void *bilevel, void **out)'
     extern 'int tpdf_bilevel_to_png(void *bilevel, void **out)'
+    extern 'int tpdf_black_none(void **out)'
     extern 'int tpdf_black_forces(void *black, int class_, int *out)'
     extern 'int tpdf_black_is_none(void *black, int *out)'
     extern 'int tpdf_cache_limits_new(uint64_t bytes, void **out)'
     extern 'int tpdf_cancel_token_cancel(void *cancel_token)'
     extern 'int tpdf_cancel_token_is_cancelled(void *cancel_token, int *out)'
     extern 'int tpdf_cancel_token_new(void **out)'
+    extern 'int tpdf_color_black(void **out)'
+    extern 'int tpdf_color_transparent(void **out)'
+    extern 'int tpdf_color_white(void **out)'
     extern 'int tpdf_color_luma(void *color, uint8_t *out)'
     extern 'int tpdf_color_luminosity(void *color, uint8_t *out)'
     extern 'int tpdf_color_rgb(uint8_t r, uint8_t g, uint8_t b, void **out)'
+    extern 'int tpdf_cull_none(void **out)'
+    extern 'int tpdf_cull_no_text(void **out)'
+    extern 'int tpdf_cull_text_only(void **out)'
     extern 'int tpdf_cull_drops(void *cull, int class_, int *out)'
     extern 'int tpdf_cull_is_none(void *cull, int *out)'
     extern 'int tpdf_document_cache_limits(void *document, void **out)'
@@ -63,6 +70,7 @@ module TinkerPdf
     extern 'int tpdf_soft_proof_display(void *soft_proof, int *out)'
     extern 'int tpdf_soft_proof_new(const uint8_t *profile, size_t profile_len, int display, void **out)'
     extern 'int tpdf_spots_default(void **out)'
+    extern 'int tpdf_spots_none(void **out)'
     extern 'int tpdf_spots_count(void *spots, uint64_t *out)'
     extern 'int tpdf_spots_new(uint64_t count, void **out)'
     extern 'uint64_t tpdf_max_spot_plates(void)'
@@ -589,6 +597,13 @@ module TinkerPdf
       Crossing.open { |call| call.answer('#103;') { |out| Native.tpdf_black_default(out) } }
     end
 
+    # Nothing forced.
+    def self.none
+      Crossing.open do |call|
+        call.answer('#103;') { |out| Native.tpdf_black_none(out) }
+      end
+    end
+
     # Whether `class` is forced black. Only text and paths can be: a clip
     # paints nothing, an image paints its own samples and a shading its own
     # colours.
@@ -639,6 +654,27 @@ module TinkerPdf
   end
 
   class Color
+    # Opaque black.
+    def self.black
+      Crossing.open do |call|
+        call.answer('#112;') { |out| Native.tpdf_color_black(out) }
+      end
+    end
+
+    # Nothing at all: the background a group or tile buffer starts from.
+    def self.transparent
+      Crossing.open do |call|
+        call.answer('#112;') { |out| Native.tpdf_color_transparent(out) }
+      end
+    end
+
+    # Opaque white.
+    def self.white
+      Crossing.open do |call|
+        call.answer('#112;') { |out| Native.tpdf_color_white(out) }
+      end
+    end
+
     # The grey this colour reads as, by the usual luma weights.
     def luma
       Crossing.open do |call|
@@ -665,6 +701,29 @@ module TinkerPdf
     # The facade's default, to set the fields of.
     def self.default
       Crossing.open { |call| call.answer('#117;') { |out| Native.tpdf_cull_default(out) } }
+    end
+
+    # Nothing dropped.
+    def self.none
+      Crossing.open do |call|
+        call.answer('#117;') { |out| Native.tpdf_cull_none(out) }
+      end
+    end
+
+    # The *no text* preset: text dropped, everything else kept.
+    def self.no_text
+      Crossing.open do |call|
+        call.answer('#117;') { |out| Native.tpdf_cull_no_text(out) }
+      end
+    end
+
+    # The *text only* preset: paths, images and shadings dropped, text and
+    # clips kept, so text shows where the page shows it and clipped as the
+    # page clips it.
+    def self.text_only
+      Crossing.open do |call|
+        call.answer('#117;') { |out| Native.tpdf_cull_text_only(out) }
+      end
     end
 
     # Whether `class` is dropped.
@@ -935,6 +994,14 @@ module TinkerPdf
     def self.default
       Crossing.open do |call|
         call.answer('#183;') { |out| Native.tpdf_spots_default(out) }
+      end
+    end
+
+    # No spot channel: the four process channels and an alpha, the bytes of
+    # a `PixelFormat::CmykA8` pixel.
+    def self.none
+      Crossing.open do |call|
+        call.answer('#183;') { |out| Native.tpdf_spots_none(out) }
       end
     end
 

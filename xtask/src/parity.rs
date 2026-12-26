@@ -17,8 +17,9 @@
 //! Beside those, each surface runs the scripts of `bindings/parity`, which
 //! `cargo xtask bindings-project` makes a program of on every one
 //! (`docs/design/bindings-write.md`, *Parity scripts*). What a script writes
-//! down is recorded whole, in `<script>.txt` beside it, and a surface that
-//! differs is told by the first line it differs in. The C ABI runs those from
+//! down is recorded in `<script>.txt` beside it, a line longer than
+//! [`LONGEST`] by its beginning, its length and its hash, and a surface that
+//! differs is told by the first line it differs in and where. The C ABI runs those from
 //! a C program over the two headers, and JavaScript from the build that has
 //! the whole surface.
 //!
@@ -250,26 +251,72 @@ fn directory(root: &Path, surface: &str) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-/// What the texts in `dir` have against those recorded.
-fn differences(dir: &Path, recorded: &[Recorded]) -> Vec<String> {
+/// The longest line that is recorded as it is written, in bytes.
+const LONGEST: usize = 512;
+
+/// A line as the recording has it: itself, or, of one longer than [`LONGEST`],
+/// its beginning, its length and the 64 bits of FNV-1a over it.
+fn kept(line: &str) -> String {
+    let head = line.get(..LONGEST).filter(|_| line.len() > LONGEST);
+    head.map_or_else(
+        || line.to_string(),
+        |head| {
+            let step =
+                |hash: u64, byte: u8| (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3);
+            let hash = line.bytes().fold(0xcbf2_9ce4_8422_2325, step);
+            format!("{head}... <{}:{hash:016x}>", line.len())
+        },
+    )
+}
+
+/// What the texts in `dir` have against those recorded, and beside those the
+/// facade's own of this run in `whole`, where it has run.
+fn differences(dir: &Path, whole: &Path, recorded: &[Recorded]) -> Vec<String> {
     let mut problems = Vec::new();
     for (name, expected) in recorded {
-        let Ok(text) = std::fs::read_to_string(dir.join(format!("{name}.txt"))) else {
+        let file = format!("{name}.txt");
+        let Ok(text) = std::fs::read_to_string(dir.join(&file)) else {
             problems.push(format!("wrote nothing down for {name}"));
             continue;
         };
-        problems.extend(difference(expected, &text).map(|why| format!("{name}: {why}")));
+        let whole = std::fs::read_to_string(whole.join(&file)).unwrap_or_default();
+        let found = difference(expected, &text, &whole);
+        problems.extend(found.map(|why| format!("{name}: {why}")));
     }
     problems
 }
 
-/// The first line two texts differ in.
-fn difference(expected: &str, found: &str) -> Option<String> {
+/// What stands in `line` about the byte `at`.
+fn about(line: &str, at: usize) -> &str {
+    let (from, to) = (at.saturating_sub(80), line.len().min(at + 80));
+    line.get(from..to).unwrap_or(line)
+}
+
+/// The first line two texts differ in, `whole` what the recorded one was
+/// recorded of.
+fn difference(expected: &str, found: &str, whole: &str) -> Option<String> {
     let mut lines = expected.lines().zip(found.lines()).enumerate();
-    if let Some((at, (expected, found))) = lines.find(|(_, (expected, found))| expected != found) {
+    let differ = lines.find(|(_, (expected, found))| *expected != kept(found));
+    if let Some((at, (expected, found))) = differ {
+        let line = at + 1;
+        // Where a long line was recorded of one that is at hand, the place in
+        // it is told.
+        let whole = whole
+            .lines()
+            .nth(at)
+            .filter(|whole| kept(whole) == expected);
+        if let Some(whole) = whole.filter(|whole| whole.len() > LONGEST) {
+            let same = whole.bytes().zip(found.bytes());
+            let place = same.take_while(|(one, other)| one == other).count();
+            return Some(format!(
+                "line {line} has, at byte {place}, `{}`, and the recorded answer `{}`",
+                about(found, place),
+                about(whole, place)
+            ));
+        }
         return Some(format!(
-            "line {} is `{found}`, and the recorded answer is `{expected}`",
-            at + 1
+            "line {line} is `{}`, and the recorded answer is `{expected}`",
+            kept(found)
         ));
     }
     let (expected, found) = (expected.lines().count(), found.lines().count());
@@ -444,8 +491,9 @@ fn record_texts(root: &Path) -> Result<(), String> {
     }
     for name in script_names(root)? {
         let file = text_file(root, &name);
-        let text = std::fs::read(to.join(format!("{name}.txt")))
+        let text = std::fs::read_to_string(to.join(format!("{name}.txt")))
             .map_err(|error| format!("{name}: {error}"))?;
+        let text: String = text.lines().map(|line| kept(line) + "\n").collect();
         std::fs::write(&file, text).map_err(|error| format!("{}: {error}", file.display()))?;
         println!("bindings-parity: recorded {}", file.display());
     }
@@ -537,7 +585,8 @@ fn evaluate(root: &Path, surface: Surface, recorded: &[Recorded]) -> (&'static s
         }
     }
     if surface.runs != Runs::Hashed {
-        problems.extend(differences(&dir, recorded));
+        let whole = root.join("target/parity/facade");
+        problems.extend(differences(&dir, &whole, recorded));
     }
 
     if problems.is_empty() {
@@ -1101,11 +1150,22 @@ GO-PARITY: READ sha256=cccc surface=go script=read-surface bytes=30
     #[test]
     fn a_text_that_differs_is_told_by_its_first_line() {
         let expected = "a\nb\nc\n";
-        assert_eq!(difference(expected, expected), None);
-        let differs = difference(expected, "a\nx\ny\n").expect("line 2 differs");
+        assert_eq!(difference(expected, expected, ""), None);
+        let differs = difference(expected, "a\nx\ny\n", "").expect("line 2 differs");
         assert_eq!(differs, "line 2 is `x`, and the recorded answer is `b`");
-        let short = difference(expected, "a\nb\n").expect("a line is missing");
+        let short = difference(expected, "a\nb\n", "").expect("a line is missing");
         assert_eq!(short, "it has 2 lines, and the recorded answer 3");
+        // A long line is recorded by its beginning and its hash, and one that
+        // differs is told by the place where the facade's own is at hand.
+        let long = "ab".repeat(LONGEST);
+        let other = format!("{}cb{}", &long[..600], &long[602..]);
+        let recorded = kept(&long);
+        assert!(recorded.starts_with(&long[..LONGEST]) && recorded.len() < 550);
+        assert_eq!(difference(&recorded, &long, ""), None);
+        let told = difference(&recorded, &other, &long).expect("they differ");
+        assert!(told.starts_with("line 1 has, at byte 600, `"), "{told}");
+        let told = difference(&recorded, &other, "").expect("they differ");
+        assert!(told.contains(&kept(&other)), "{told}");
     }
 
     /// The two scripts are named once and the names are what every surface

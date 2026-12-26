@@ -64,7 +64,17 @@ fn facade_tree() -> Tree {
             "crates/tinker-pdf/src/pdfa.rs",
             "pub use crate::annotations::Annotation;\n\
              pub struct Profile;\n\
-             impl Profile { pub fn name(&self) -> &'static str { \"a-2b\" } }\n",
+             impl Profile {\n    \
+                 pub const B2: Profile = Profile;\n    \
+                 const OWN: Profile = Profile;\n    \
+                 pub const fn name(&self) -> &'static str { \"a-2b\" }\n\
+             }\n\
+             pub struct Steps(u8);\n\
+             impl Iterator for Steps {\n    \
+                 type Item = u8;\n    \
+                 fn next(&mut self) -> Option<u8> { None }\n    \
+                 fn size_hint(&self) -> (usize, Option<usize>) { (0, None) }\n\
+             }\n",
         ),
         (
             "crates/tinker-pdf-cos/src/lib.rs",
@@ -123,7 +133,10 @@ fn the_walk_finds_every_public_item_and_only_those() {
             "PageTree",
             "PageTree::count",
             "pdfa::Profile",
+            "pdfa::Profile::B2",
             "pdfa::Profile::name",
+            "pdfa::Steps",
+            "pdfa::Steps::next",
             "sniff",
         ]
     );
@@ -136,6 +149,9 @@ fn the_walk_finds_every_public_item_and_only_those() {
     assert_eq!(found.items["sniff"].kind, Kind::Function);
     assert_eq!(found.items["MAX"].kind, Kind::Constant);
     assert_eq!(found.items["AnnotationKind"].name, "Kind");
+    // A type's constant is a call of it, in lower case.
+    assert_eq!(found.items["pdfa::Profile::B2"].kind, Kind::Method);
+    assert_eq!(found.items["pdfa::Profile::B2"].name, "b2");
     let parts: Vec<&str> = found.parts.iter().map(String::as_str).collect();
     assert_eq!(
         parts,

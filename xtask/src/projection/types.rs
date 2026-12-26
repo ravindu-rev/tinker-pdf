@@ -49,6 +49,14 @@ impl Ty {
         Ty::Tuple(Vec::new())
     }
 
+    /// `Option<of>`.
+    pub fn option(of: Ty) -> Ty {
+        Ty::Path {
+            name: Name::Std("Option".to_string()),
+            args: vec![of],
+        }
+    }
+
     /// A type of the standard library and its arguments, if this is one.
     pub fn std(&self) -> Option<(&str, &[Ty])> {
         match self {

@@ -828,6 +828,17 @@ func (v *Bitmap) ToPngCounted() (answer Tuple2[[]byte, Stats], err error) {
 	})
 }
 
+// BrotliLevelAll: Every level, the fastest first.
+func BrotliLevelAll() (answer []BrotliLevel, err error) {
+	var out *C.TpdfValue
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_brotli_level_all(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, func(r *blockReader) []BrotliLevel {
+		return readList(r, func(r *blockReader) BrotliLevel { return readArm[BrotliLevel](r, 104) })
+	})
+}
+
 // GetCounted: `CosDocument::get`, counting what the read parsed into `work`: the
 // tokens lexed and the objects parsed, an object stream's prologue and
 // the member read out of it, and a repair scan the read had to build. A
@@ -1033,6 +1044,33 @@ func (v Stats) Work() (answer uint64, err error) {
 		return
 	}
 	return uint64(out), nil
+}
+
+// StreamRolesAll: Every stream.
+func StreamRolesAll() (answer StreamRoles, err error) {
+	var out *C.TpdfStreamRoles
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_stream_roles_all(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readStreamRoles)
+}
+
+// StreamRolesFonts: The programs of fonts alone.
+func StreamRolesFonts() (answer StreamRoles, err error) {
+	var out *C.TpdfStreamRoles
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_stream_roles_fonts(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readStreamRoles)
+}
+
+// StreamRolesImages: Images alone.
+func StreamRolesImages() (answer StreamRoles, err error) {
+	var out *C.TpdfStreamRoles
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_stream_roles_images(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readStreamRoles)
 }
 
 // WorkNew: A tally that has counted nothing.

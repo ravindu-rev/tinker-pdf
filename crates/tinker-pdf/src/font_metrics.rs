@@ -146,6 +146,12 @@ impl FontFlags {
         self.0
     }
 
+    /// The flags a descriptor's `/Flags` integer has.
+    #[must_use]
+    pub fn from_bits(bits: u32) -> FontFlags {
+        FontFlags(bits)
+    }
+
     /// Whether every flag of `other` is set here.
     #[must_use]
     pub fn contains(self, other: FontFlags) -> bool {

@@ -621,6 +621,22 @@ pub unsafe extern "C" fn tpdf_bilevel_to_png(
     })
 }
 
+/// `Black::NONE`.
+///
+/// Nothing forced.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_black_none(out: *mut *mut TpdfBlack) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, tinker_pdf::Black::NONE, cx);
+        Ok(())
+    })
+}
+
 /// `Black::forces`.
 ///
 /// Whether `class` is forced black. Only text and paths can be: a clip
@@ -743,6 +759,54 @@ pub unsafe extern "C" fn tpdf_cancel_token_new(out: *mut *mut TpdfCancelToken) -
     })
 }
 
+/// `Color::BLACK`.
+///
+/// Opaque black.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_color_black(out: *mut *mut TpdfColor) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, tinker_pdf::Color::BLACK, cx);
+        Ok(())
+    })
+}
+
+/// `Color::TRANSPARENT`.
+///
+/// Nothing at all: the background a group or tile buffer starts from.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_color_transparent(out: *mut *mut TpdfColor) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, tinker_pdf::Color::TRANSPARENT, cx);
+        Ok(())
+    })
+}
+
+/// `Color::WHITE`.
+///
+/// Opaque white.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_color_white(out: *mut *mut TpdfColor) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, tinker_pdf::Color::WHITE, cx);
+        Ok(())
+    })
+}
+
 /// `Color::luma`.
 ///
 /// The grey this colour reads as, by the usual luma weights.
@@ -805,6 +869,56 @@ pub unsafe extern "C" fn tpdf_color_rgb(
         let b = Node::Uint(u64::from(b));
         let b: u8 = crossing::made(&b, "b", cx)?;
         crossing::hand(out, tinker_pdf::Color::rgb(r, g, b), cx);
+        Ok(())
+    })
+}
+
+/// `Cull::NONE`.
+///
+/// Nothing dropped.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_cull_none(out: *mut *mut TpdfCull) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, tinker_pdf::Cull::NONE, cx);
+        Ok(())
+    })
+}
+
+/// `Cull::NO_TEXT`.
+///
+/// The *no text* preset: text dropped, everything else kept.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_cull_no_text(out: *mut *mut TpdfCull) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, tinker_pdf::Cull::NO_TEXT, cx);
+        Ok(())
+    })
+}
+
+/// `Cull::TEXT_ONLY`.
+///
+/// The *text only* preset: paths, images and shadings dropped, text and
+/// clips kept, so text shows where the page shows it and clipped as the
+/// page clips it.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_cull_text_only(out: *mut *mut TpdfCull) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, tinker_pdf::Cull::TEXT_ONLY, cx);
         Ok(())
     })
 }
@@ -1497,6 +1611,23 @@ pub unsafe extern "C" fn tpdf_spots_default(out: *mut *mut TpdfSpots) -> TpdfSta
     crossing::call(|_| {
         crossing::ready(out)?;
         crossing::hand_object(out, Some(<tinker_pdf::Spots>::default()));
+        Ok(())
+    })
+}
+
+/// `Spots::NONE`.
+///
+/// No spot channel: the four process channels and an alpha, the bytes of
+/// a `PixelFormat::CmykA8` pixel.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_spots_none(out: *mut *mut TpdfSpots) -> TpdfStatus {
+    crossing::call(|_| {
+        crossing::ready(out)?;
+        crossing::hand_object(out, Some(tinker_pdf::Spots::NONE));
         Ok(())
     })
 }
