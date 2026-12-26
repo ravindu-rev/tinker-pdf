@@ -315,8 +315,15 @@ fn decode_with(bytes: &[u8], limits: &Limits, steps: &mut u64) -> Result<GifImag
                     if let (Some(&flags), Some(&index)) = (data.first(), data.get(3)) {
                         transparent = (flags & 1 != 0).then_some(index);
                     }
-                } else if !r.skip_sub_blocks() {
-                    return Err(GifError::NoImage);
+                } else {
+                    // §25's plain text is a graphic too, and is what the
+                    // extension before it is of.
+                    if label == 0x01 {
+                        transparent = None;
+                    }
+                    if !r.skip_sub_blocks() {
+                        return Err(GifError::NoImage);
+                    }
                 }
             }
             // §20, image separator.

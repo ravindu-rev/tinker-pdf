@@ -253,6 +253,20 @@ fn a_transparent_index_stays_an_index() {
     assert_eq!(img.pixels.rgba_at(1), Some([255, 0, 0, 255]));
 }
 
+/// A graphic control extension is of "the graphic rendering block that follows
+/// it" (§23), which a plain text extension (§25) is and a comment (§24) is not.
+#[test]
+fn a_control_is_of_the_graphic_after_it_and_no_other() {
+    let text = [&[0x21, 0x01, 12][..], &[0; 12], b"\x02hi\0"].concat();
+    let comment = b"\x21\xFE\x02hi\0".to_vec();
+    for (between, transparent) in [(vec![], Some(2)), (comment, Some(2)), (text, None)] {
+        let own = image(0, 0, 2, 1, None, false, 2, &[2, 1]);
+        let file = gif((2, 1), Some(&FOUR), 0, &[control(Some(2)), between, own]);
+        let img = gif_decode(&file, &CAP).expect("decodes");
+        assert_eq!(indexed(&img).2, transparent);
+    }
+}
+
 #[test]
 fn a_local_table_is_the_one_the_image_uses() {
     let local = [[9, 9, 9], [8, 8, 8]];
