@@ -307,13 +307,21 @@ transformed pixels or a VP8 key frame, so those pages are decoded
 stays `/Indexed` over its own palette — one byte a pixel held rather than
 three — a direct one is `/DeviceRGB`, or `/DeviceCMYK` where a bitmap's samples
 are ink, an alpha channel becomes an `/SMask`,
-and a GIF's transparent index becomes a colour-key `/Mask`. A GIF page is its
-**first image**, and an animated WebP its first frame; later frames are not
-drawn. A lossy WebP's colour is converted from VP8's planes the way libwebp
-converts it, and its `ALPH` chunk is an `/SMask`. This is the one image route
-here whose cost is the picture's pixels rather than the entry's bytes, and the
-ceiling it decodes under is the PNG and TIFF decoded routes' — the largest
-entry this build will read out of an archive.
+and a GIF's transparent index becomes a colour-key `/Mask`. In an archive a GIF
+page is its **first image**, and an animated WebP's its first frame: an entry is
+a page of the comic, and the frames of one are not. By itself, opened as a
+document, an animated picture is **a page a frame**, each as the animation shows
+it (`gif_frames`, `webp_frames`), and its first page is the one that it has in
+an archive. A frame that cannot be decoded keeps its page as a placeholder, and
+one that lacks something of an earlier one's says so as any degraded image does.
+The frames past a bound — `MAX_CBZ_PAGES`, `MAX_SYNTHESISED_PDF`,
+`MAX_ANIMATION_SAMPLES`, which is on the frames of one animation together, or
+the cap on one picture, where the canvas they are put on is past it — are on no
+page, and `ArchiveWarning::FramesLeftOut` has how many. A lossy WebP's colour is
+converted from VP8's planes the way libwebp converts it, and its `ALPH` chunk is
+an `/SMask`. This is the one image route here whose cost is the picture's pixels
+rather than the entry's bytes, and the ceiling it decodes under is the PNG and
+TIFF decoded routes' — the largest entry this build will read out of an archive.
 
 **Order and geometry.** Pages come in natural order over the full stored path
 — `page2` before `page10` — in byte arithmetic with no locale anywhere, so the
@@ -505,6 +513,7 @@ let bitmap = doc.page(0).expect("a page").render(&RenderOptions::default());
 | AVIF entries | `PageDefect::UnsupportedFormat(ImageFormat)` | recognised and named; a placeholder page rather than a dropped one | — |
 | A picture wider or taller than Annex C.2's 14 400 units | none: **not clamped, and owed** | a page is its picture at one pixel to one point, so a hundred-byte JPEG frame header declaring 65 535 × 65 535 is a 65 535-point page, in a comic and opened bare alike. Annex C is advisory and the page opens, but drawing it at a fixed scale costs a raster of that size — 6 554 × 6 554 at 0.1 — which is why `fuzz/fuzz_targets/standalone.rs` opens a bare picture and does not draw it. A `/UserUnit` (PDF 1.6) or a scaled placement would keep the page inside 14 400 and give up one pixel to one point; neither is written | `crates/tinker-pdf/src/cbz.rs` |
 | A JPEG, PNG, TIFF, JPEG 2000, BMP, GIF or WebP file that will not decode | `PageDefect::Undecodable` | an unreadable header, a colour type outside the table, a `Compression` or `PhotometricInterpretation` refused by name, a JPEG 2000 header the decoder refuses or a channel count other than 1, 3 or 4, a `biCompression` or `biBitCount` refused by name, a raster past the ceiling | [filters](filters.md) |
+| The frames of an animated GIF or WebP, opened by itself, past a bound on a document's pages, on its size, or on the samples of an animation or of its canvas | `ArchiveWarning::FramesLeftOut { frames }` | the pages before the bound are all there, so the document is one that stops short, where a comic past the same bounds is refused: its first page is what it would be without the rest | — |
 | A `ComicInfo.xml` that will not read | `ArchiveWarning::ComicInfo(ComicInfoDefect)` | past 64 KiB, an entry the archive refused, markup that is not well formed, or a root that is not `ComicInfo`; the pages are unaffected | — |
 
 ## Verified
@@ -545,6 +554,12 @@ let bitmap = doc.page(0).expect("a page").render(&RenderOptions::default());
   picture of the same bytes unaltered over an `/SMask` of exactly the
   recipe's alpha — the decoder itself being held to the VP8 test vectors and
   to BT.601 in `tinker-pdf-filters`, and never to libwebp's output.
+- `crates/tinker-pdf/tests/multi_image.rs` — animated GIFs and WebPs opened by
+  themselves. The files are written in the test, and what each page shows is
+  composited there from the same clauses of GIF89a and RFC 9649 by code of its
+  own: every disposal and both blending methods, transparent and translucent
+  pixels, local tables, images off the edge of the screen, and each kind of
+  background. A page's samples, its alpha and its render are held to that.
 - `crates/tinker-pdf/tests/cbz_validated.rs` — the synthesised document and
   the same document saved back are both held to the strict validator, and the
   pages are read out of the catalog's own `/Kids` rather than through the

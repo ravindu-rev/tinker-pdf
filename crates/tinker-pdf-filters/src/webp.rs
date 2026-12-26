@@ -15,11 +15,18 @@
 //!
 //! # The decisions a WebP forces, each taken once
 //!
-//! - **The first frame of an animation is the picture**, for `gif.rs`'s
-//!   reason, with [`Warning::WebpFramesIgnored`] when there are more. It is
-//!   placed at its own offset on the `VP8X` canvas, and the canvas around it
-//!   is transparent: §2.7.1.1 makes the `ANIM` background colour "a hint"
-//!   that viewers "are not required to use", and a hint is not a picture.
+//! - **The first frame of an animation is the picture**, to [`webp_decode`], for
+//!   `gif.rs`'s reason, with [`Warning::WebpFramesIgnored`] when there are
+//!   more. It is placed at its own offset on the `VP8X` canvas, and the canvas
+//!   around it is transparent: §2.7.1.1 makes the `ANIM` background colour "a
+//!   hint" that viewers "are not required to use", and a hint is not a picture.
+//! - **[`webp_frames`] has every one of them**, as the canvas is with it: the
+//!   rectangle of the frame before it cleared, where that frame's disposal
+//!   method says so, to the same transparent background, and its own pixels
+//!   over what that left or in its place, by its blending method. Blending is
+//!   done "in linear color space" as §2.7.1.1 says it should be, a profile in
+//!   the file being read no more than it is for a still picture: sRGB, which is
+//!   what the section assumes without one.
 //! - **An image whose every alpha is 255 comes back RGB**, not RGBA. VP8L
 //!   carries an alpha channel always and its `alpha_is_used` bit "SHOULD NOT
 //!   impact decoding" (§3.4), so opacity is read from the samples rather than
@@ -44,8 +51,9 @@
 //!   transform, a prefix code) is a [`WebpError`], because nothing after it
 //!   can be read.
 
+use crate::animation::{Canvas, Light, Spent};
 use crate::raster::ImagePixels;
-use crate::{Limits, Warning, Warnings};
+use crate::{Limits, Warning, Warnings, MAX_ANIMATION_SAMPLES};
 
 mod vp8;
 mod vp8l;
@@ -92,7 +100,8 @@ pub enum WebpError {
     /// A zero dimension in a VP8 header (the other headers store a
     /// dimension less one, and cannot say zero).
     BadDimensions { width: u32, height: u32 },
-    /// [`MAX_WEBP_SAMPLES`] would be spent. Refused before any buffer exists.
+    /// [`MAX_WEBP_SAMPLES`] would be spent, or [`MAX_ANIMATION_SAMPLES`] by the
+    /// frames so far and one more. Refused before any buffer exists.
     TooManySamples { samples: u64, max: u64 },
     /// The raster would be larger than the caller's own
     /// [`Limits::max_output`].
@@ -124,14 +133,16 @@ impl std::error::Error for WebpError {}
 
 // --- what comes out -----------------------------------------------------
 
-/// A decoded WebP (its first frame, for an animation).
+/// A decoded WebP: its picture, the first frame of an animation, or the canvas
+/// as it is with one of the later ones.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WebpImage {
     pub width: u32,
     pub height: u32,
     /// RGB when every sample is opaque, RGBA otherwise; never indexed.
     pub pixels: ImagePixels,
-    /// False when the pixel data ended or broke before the image did.
+    /// False when the pixel data ended or broke before the image did, and for a
+    /// frame of [`webp_frames`] when that of any that is still to be seen did.
     pub complete: bool,
     /// Typed leniency records (ruling 10), deduplicated.
     pub warnings: Vec<Warning>,
@@ -221,11 +232,164 @@ pub fn webp_decode_counted(bytes: &[u8], limits: &Limits) -> (Result<WebpImage, 
     (image, steps)
 }
 
-fn decode_with(bytes: &[u8], limits: &Limits, steps: &mut u64) -> Result<WebpImage, WebpError> {
+/// Every frame of an animated WebP, as the canvas is with it: composited on the
+/// ones before it by RFC 9649 §2.7's rules, one at a time and in the file's
+/// order. A file that is no animation has none.
+///
+/// Of a whole file the first is the picture that [`webp_decode`] gives. A frame
+/// that cannot be decoded is its [`WebpError`], and the ones after it go on
+/// without it; past [`MAX_ANIMATION_SAMPLES`] the error is
+/// [`WebpError::TooManySamples`] with that bound, and nothing comes after it.
+///
+/// # Errors
+/// [`WebpError::NotWebp`], [`WebpError::Truncated`] for a canvas whose size is
+/// cut short, and those of one that is too large.
+pub fn webp_frames<'a>(bytes: &'a [u8], limits: &Limits) -> Result<WebpFrames<'a>, WebpError> {
+    let list = container(bytes, &mut Warnings::default())?;
+    let (mut frames, mut size) = (Vec::new(), (0, 0));
+    if let Some((first, rest)) = list.split_first().filter(|(c, _)| &c.kind == b"VP8X") {
+        frames = frames_of(rest).map(|chunk| chunk.data).collect();
+        let (width, height) = canvas_of(first.data)?;
+        if !frames.is_empty() {
+            charge(width, height, limits)?;
+            size = (width as usize, height as usize);
+        }
+    }
+    Ok(WebpFrames {
+        frames: frames.into_iter(),
+        canvas: Canvas::new(size.0, size.1, [0; 4]),
+        limits: *limits,
+        spent: Spent::default(),
+        light: Light::new(),
+    })
+}
+
+/// How many frames a WebP's animation has, whether or not any of them can be
+/// decoded: what [`webp_frames`] goes through. Nought for a still picture and
+/// for what is no WebP.
+#[must_use]
+pub fn webp_frame_count(bytes: &[u8]) -> usize {
+    match container(bytes, &mut Warnings::default()).as_deref() {
+        Ok([first, rest @ ..]) if &first.kind == b"VP8X" => frames_of(rest).count(),
+        _ => 0,
+    }
+}
+
+/// The frames of a WebP's animation, each composited on the ones before it
+/// ([`webp_frames`]).
+pub struct WebpFrames<'a> {
+    /// What is left of the `ANMF` chunks.
+    frames: std::vec::IntoIter<&'a [u8]>,
+    canvas: Canvas,
+    limits: Limits,
+    spent: Spent,
+    light: Light,
+}
+
+impl Iterator for WebpFrames<'_> {
+    type Item = Result<WebpImage, WebpError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let chunk = self.frames.next()?;
+        let drawn = self.draw(chunk);
+        if let Err(WebpError::TooManySamples { max, .. }) = drawn {
+            if max == MAX_ANIMATION_SAMPLES {
+                self.frames = Vec::new().into_iter();
+            }
+        }
+        Some(drawn)
+    }
+}
+
+impl WebpFrames<'_> {
+    /// One `ANMF` chunk (§2.7.1.1), drawn.
+    fn draw(&mut self, anmf: &[u8]) -> Result<WebpImage, WebpError> {
+        let canvas = &mut self.canvas;
+        canvas.dispose();
+        // What is refused from here on is not drawn, and is missed.
+        canvas.drawn(canvas.rect((0, 0), (0, 0)), false, false);
+        let field = |at| Ok(u24(anmf, at).ok_or(WebpError::Truncated)? as usize);
+        let (x, y) = (2 * field(0)?, 2 * field(3)?);
+        let rect = canvas.rect((x, y), (field(6)? + 1, field(9)? + 1));
+        // After twenty-four bits of the frame's duration: six reserved, the
+        // blending method, and the disposal method.
+        let methods = *anmf.get(15).ok_or(WebpError::Truncated)?;
+        let (overwrites, clears) = (methods & 0x02 != 0, methods & 0x01 != 0);
+        if clears {
+            canvas.fill_after(rect, [0; 4]);
+        }
+
+        let mut w = Warnings::default();
+        let inner = chunks(anmf.get(16..).unwrap_or(&[]), &mut w);
+        let (alpha, bitstream) = frame_chunks(&inner)?;
+        let (width, height) = canvas.size();
+        let (limits, spent) = (&self.limits, &mut self.spent);
+        let check = |own_width: usize, own_height: usize| {
+            let (own_width, own_height) = (own_width as u64, own_height as u64);
+            charge(own_width, own_height, limits)?;
+            let own = own_width.saturating_mul(own_height);
+            let samples = spent.frame((width as u64).saturating_mul(height as u64), own);
+            samples.map_err(|samples| WebpError::TooManySamples {
+                samples,
+                max: MAX_ANIMATION_SAMPLES,
+            })
+        };
+        let frame = decode_frame(alpha, bitstream, check, &mut w)?;
+
+        let mut covering = canvas.rect((x, y), (frame.width, frame.height)) == rect;
+        for (at, argb) in frame.argb.iter().enumerate() {
+            let Some(pixel) = canvas.pixel(x + at % frame.width, y + at / frame.width) else {
+                continue;
+            };
+            let [a, r, g, b] = argb.to_be_bytes();
+            *pixel = match overwrites {
+                true => [r, g, b, a],
+                false => over([r, g, b, a], *pixel, &self.light),
+            };
+            covering &= overwrites || a == 255;
+        }
+        canvas.drawn(rect, frame.complete, covering);
+        Ok(WebpImage {
+            width: width as u32,
+            height: height as u32,
+            pixels: canvas.picture(),
+            complete: canvas.whole(),
+            warnings: w.into_vec(),
+        })
+    }
+}
+
+/// §2.7.1.1's blend of one pixel over another, neither of them premultiplied:
+///
+/// ```text
+/// blend.A = src.A + dst.A * (1 - src.A / 255)
+/// blend.RGB = (src.RGB * src.A + dst.RGB * dst.A * (1 - src.A / 255)) / blend.A
+/// ```
+///
+/// with the colours in light, and nought for one that is nowhere.
+fn over(src: [u8; 4], dst: [u8; 4], light: &Light) -> [u8; 4] {
+    match (src[3], dst[3]) {
+        (255, _) => return src,
+        (0, _) => return dst,
+        (_, 0) => return src,
+        _ => {}
+    }
+    // Both weights, and their sum, are 255 times what the formula has.
+    let above = u32::from(src[3]) * 255;
+    let below = u32::from(dst[3]) * (255 - u32::from(src[3]));
+    let sum = above + below;
+    let mixed = |c: usize| {
+        let light_of = light.of(src[c]) * f64::from(above) + light.of(dst[c]) * f64::from(below);
+        light.byte(light_of / f64::from(sum))
+    };
+    [mixed(0), mixed(1), mixed(2), ((sum + 127) / 255) as u8]
+}
+
+/// §2.3's RIFF file header, and the chunks after it.
+fn container<'a>(bytes: &'a [u8], w: &mut Warnings) -> Result<Vec<Chunk<'a>>, WebpError> {
     if !(bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP".as_slice())) {
         return Err(WebpError::NotWebp);
     }
-    let mut w = Warnings::default();
     let declared = u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]) as usize;
     // §2.3: the RIFF size counts from after itself, so the file is it plus 8.
     let end = declared.saturating_add(8).min(bytes.len());
@@ -233,7 +397,12 @@ fn decode_with(bytes: &[u8], limits: &Limits, steps: &mut u64) -> Result<WebpIma
         w.push(Warning::TruncatedInput);
     }
     let body = bytes.get(12..end).unwrap_or(&[]);
-    let list = chunks(body, &mut w);
+    Ok(chunks(body, w))
+}
+
+fn decode_with(bytes: &[u8], limits: &Limits, steps: &mut u64) -> Result<WebpImage, WebpError> {
+    let mut w = Warnings::default();
+    let list = container(bytes, &mut w)?;
     let first = list.first().ok_or(WebpError::NoImage)?;
 
     let Frame {
@@ -242,7 +411,7 @@ fn decode_with(bytes: &[u8], limits: &Limits, steps: &mut u64) -> Result<WebpIma
         argb,
         complete,
     } = match &first.kind {
-        b"VP8L" | b"VP8 " => decode_frame(None, *first, limits, &mut w)?,
+        b"VP8L" | b"VP8 " => decode_frame(None, *first, within(limits), &mut w)?,
         b"VP8X" => extended(first.data, &list[1..], limits, &mut w)?,
         _ => return Err(WebpError::NoImage),
     };
@@ -280,10 +449,9 @@ fn extended(
     limits: &Limits,
     w: &mut Warnings,
 ) -> Result<Frame, WebpError> {
-    let canvas_w = u64::from(u24(header, 4).ok_or(WebpError::Truncated)?) + 1;
-    let canvas_h = u64::from(u24(header, 7).ok_or(WebpError::Truncated)?) + 1;
+    let (canvas_w, canvas_h) = canvas_of(header)?;
 
-    let frames: Vec<&Chunk<'_>> = rest.iter().filter(|c| &c.kind == b"ANMF").collect();
+    let frames: Vec<&Chunk<'_>> = frames_of(rest).collect();
     if let Some(anmf) = frames.first() {
         if frames.len() > 1 {
             w.push(Warning::WebpFramesIgnored);
@@ -295,7 +463,7 @@ fn extended(
         let y = u24(d, 3).ok_or(WebpError::Truncated)? as usize * 2;
         let inner = chunks(d.get(16..).unwrap_or(&[]), w);
         let (alpha, bitstream) = frame_chunks(&inner)?;
-        let frame = decode_frame(alpha, bitstream, limits, w)?;
+        let frame = decode_frame(alpha, bitstream, within(limits), w)?;
         // §2.7.2: the first frame over a cleared canvas — which blending or
         // not leaves as the frame's own pixels — clipped to the canvas.
         let mut canvas = vec![0u32; cw * ch];
@@ -320,7 +488,23 @@ fn extended(
         });
     }
     let (alpha, bitstream) = frame_chunks(rest)?;
-    decode_frame(alpha, bitstream, limits, w)
+    decode_frame(alpha, bitstream, within(limits), w)
+}
+
+/// §2.7's canvas: the two 24-bit fields of a `VP8X` header, each less one.
+fn canvas_of(header: &[u8]) -> Result<(u64, u64), WebpError> {
+    let field = |at| Ok(u64::from(u24(header, at).ok_or(WebpError::Truncated)?) + 1);
+    Ok((field(4)?, field(7)?))
+}
+
+/// The frames of an animation, among the chunks after the `VP8X` one.
+fn frames_of<'c, 'a>(rest: &'c [Chunk<'a>]) -> impl Iterator<Item = &'c Chunk<'a>> {
+    rest.iter().filter(|chunk| &chunk.kind == b"ANMF")
+}
+
+/// [`charge`], of a picture whose size its own bitstream has.
+fn within(limits: &Limits) -> impl Fn(usize, usize) -> Result<(), WebpError> + '_ {
+    |width, height| charge(width as u64, height as u64, limits)
 }
 
 /// The optional `ALPH` chunk and the bitstream chunk of one frame.
@@ -334,18 +518,18 @@ fn frame_chunks<'a>(list: &[Chunk<'a>]) -> Result<(Option<&'a [u8]>, Chunk<'a>),
     Ok((alpha, bitstream))
 }
 
-/// One frame's bitstream, and its `ALPH` when it is lossy.
+/// One frame's bitstream, and its `ALPH` when it is lossy. `check` charges the
+/// picture before any buffer exists.
 fn decode_frame(
     alpha: Option<&[u8]>,
     bitstream: Chunk<'_>,
-    limits: &Limits,
+    check: impl FnOnce(usize, usize) -> Result<(), WebpError>,
     w: &mut Warnings,
 ) -> Result<Frame, WebpError> {
-    let charge = |wd: usize, ht: usize| charge(wd as u64, ht as u64, limits);
     if &bitstream.kind == b"VP8L" {
         // §2.7.1.2: "A frame containing a 'VP8L' Chunk SHOULD NOT contain"
         // an `ALPH` — its alpha is its own — so one that does is ignored.
-        let (width, height, argb, complete) = vp8l::decode(bitstream.data, w, charge)?;
+        let (width, height, argb, complete) = vp8l::decode(bitstream.data, w, check)?;
         return Ok(Frame {
             width,
             height,
@@ -353,7 +537,7 @@ fn decode_frame(
             complete,
         });
     }
-    let picture = vp8::decode(bitstream.data, w, charge)?;
+    let picture = vp8::decode(bitstream.data, w, check)?;
     let plane = alpha.and_then(|data| {
         let plane = alpha_plane(data, picture.width, picture.height, w);
         if plane.is_none() {

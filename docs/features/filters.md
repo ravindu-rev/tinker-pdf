@@ -1313,6 +1313,20 @@ colour-key `/Mask` expresses exactly — except in one shape: a first image
 that brings its own local table and does not cover its screen puts two index
 spaces on one canvas, and that picture is expanded to RGBA.
 
+`gif_frames` has **every image**, one at a time, as the screen is with it (§23).
+The one before it is disposed of first — left as it is, its area filled with the
+background, or what was there before it put back — and its own pixels go over
+what that left, but for those at its transparent index, which leave what is
+there. The first is the picture that `gif_decode` hands back, and the background
+is one thing in both: an area "restored to background color" becomes what the
+still picture has beside an image that is smaller than its screen, which is
+§18's background colour, or nothing where there is no global table or that index
+is the one that the first image does not draw. An image that cannot be decoded
+is its own error, and the ones after it are drawn without it, each incomplete
+for as long as any of what is missing would still be seen. They come back RGB,
+or RGBA where any of the screen is nothing's. `gif_frame_count` counts them and
+decodes none.
+
 **WebP** is the fifth: RFC 9649's RIFF container in all three layouts — simple lossy, simple lossless, and extended (`VP8X`) with its
 `ALPH`, `ANIM` and `ANMF` chunks — and §3's **lossless** bitstream (VP8L):
 the four transforms (predictor, colour, subtract-green, colour-indexing with
@@ -1334,6 +1348,15 @@ background colour "a hint" viewers "are not required to use" — and
 when every alpha is 255 and RGBA otherwise: VP8L always carries alpha, and
 its `alpha_is_used` bit "SHOULD NOT impact decoding" (§3.4), so opacity is
 read from the samples and an opaque picture needs no soft mask.
+
+`webp_frames` has **every frame** in the same way, as the canvas is with it: over
+what is there, by the formula §2.7.1.1 prints, or in the place of it, as the
+frame's blending method says, and its rectangle cleared before the next where
+its disposal method says that, to nothing, as the canvas is around the first.
+Colours are mixed "in linear color space", which the section says they should be,
+and as sRGB, which it assumes where there is no profile and this decoder reads
+none; the transfer function is worked out in arithmetic that every target rounds
+alike (ruling 4). A still picture has no frames, by `webp_frame_count` either.
 
 **The lossy bitstream** is RFC 6386's VP8 key frame, in `webp/vp8.rs`: the
 boolean entropy decoder (§7), the frame header with its segmentation, loop
@@ -1577,7 +1600,8 @@ half is `png_decode`, `png_scan`, `tiff_decode`, `tiff_scan`, `packbits_decode`,
 `GzipMember` or the file's data, or a `GzipError`) with `is_gzip`, `xxh64`, `picture_shown`
 (returns a `PictureShown`), `jxr_decode`
 (returns `JxrImage`), `bmp_decode`
-(returns `BmpImage`, whose pixels are an `ImagePixels`) with `is_bmp`, `gif_decode`
+(returns `BmpImage`, whose pixels are an `ImagePixels`) with `is_bmp`, `gif_frames`
+and `webp_frames` (iterators over an animation's), `gif_decode`
 (returns `GifImage`, the same pixels), `webp_decode` (returns `WebpImage`,
 the same pixels, never indexed) and `netpbm_decode` (returns `NetpbmImage`, an
 interleaved raster at eight or sixteen bits).
@@ -1697,6 +1721,7 @@ applied, so it keeps the empty dependency row it has.
 | A GIF LZW minimum code size outside 1 to 8 | `GifError::BadCodeSize` | The roots are the indices, and an index is a byte | — |
 | A GIF with no image before its trailer | `GifError::NoImage` | There is no picture, as distinct from a damaged one | — |
 | GIF past `MAX_GIF_SAMPLES` or the caller's ceiling | `GifError::TooManySamples`, `ExceedsOutputLimit` | Two buffers, each charged before it exists (ruling 1). The canvas, at one component indexed or four expanded: thirteen bytes declare a 65 535-square logical screen, and a screen left at zero is the image's own extent, up to 131 070 a side. And the first image's indices, one byte each: its descriptor's 16-bit size is not bounded by the screen, so thirty-five bytes ask for a 65 535 x 4 096 image on a one-pixel screen | [rulings](../rulings.md) |
+| The frames of an animated GIF or WebP past `MAX_ANIMATION_SAMPLES` together | `GifError::TooManySamples`, `WebpError::TooManySamples`, with that bound; the frames end there | A frame costs a file a few tens of bytes and its canvas costs what the file says it does, so the cap on one picture is none on a thousand. Four samples for each pixel of the canvas and one for each of the frame's own, charged before it is decoded | [rulings](../rulings.md) |
 | A VP8 frame that is not a shown key frame — an inter frame, a hidden key frame — a version past 3, or no start code | `WebpError::Lossy(&str)`, named | A still WebP is one key frame; an inter frame predicts from a picture the file does not have | — |
 | A VP8 header with a zero dimension | `WebpError::BadDimensions` | The only WebP header that stores a dimension as itself rather than less one, so the only one that can say zero | — |
 | A VP8L stream that breaks a rule of RFC 9649 §3: no `0x2f` signature, a version other than 0, a transform used twice, a colour cache outside 1 to 11 bits, a prefix code that is empty, over-subscribed or incomplete, a `max_symbol` or a repeated length past the alphabet | `WebpError::Lossless(&str)`, the rule named | §3.7.2.1: "The described tree must be a complete binary tree"; a stream that says how to read its pixels wrongly has no pixels to read | — |
@@ -2018,7 +2043,10 @@ wants the reason to survive it.
   palette, for two- and four-bit roots and for a first image smaller than its
   screen, on the global table and on a local one. Each test reads the
   descriptor byte that proves its fixture exercises what it claims — the
-  interlace flag, the local-table flag, the code size.
+  interlace flag, the local-table flag, the code size. Of the animated files each
+  frame is held to the picture that the encoder was given for it, the second of
+  the GIF's being the pixels that change with a transparent index for the rest,
+  and the first frame of every file to `gif_decode`'s and `webp_decode`'s.
   `src/gif/tests.rs` builds Appendix F's KwKwK code, every root size from 1 to
   8, and one file per `GifError`. **Lossless WebP** is held to libwebp through
   two bindings: Pillow for RGB, RGBA with `exact=True` (which keeps the colour

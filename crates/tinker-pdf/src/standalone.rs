@@ -12,7 +12,9 @@
 //! code that builds the larger document so the two cannot disagree. For a bare
 //! image that is literal: it is paged by `cbz`'s own body, with no archive
 //! around its one entry, and `tests/standalone.rs` holds it equal to a
-//! one-entry CBZ in every format the comic path reads.
+//! one-entry CBZ in every format the comic path reads. Only an animated picture
+//! is more than that entry, whose page is its first frame: opened by itself it
+//! has a page for each.
 //!
 //! # The sniff, and why a PDF always wins it
 //!
@@ -66,9 +68,10 @@
 //!   [`crate::cbz`]'s own body (`cbz::pages_from_picture`) and not by a copy of
 //!   it: one image pixel to one point (8.9.5.2), a JPEG, PNG, TIFF, JPEG 2000,
 //!   GIF, WebP or BMP drawn, a multi-page TIFF one page per directory that is a page,
-//!   and a format recognised and not decoded — AVIF — or bytes that will not
-//!   decode one placeholder page naming why, exactly as a one-entry comic
-//!   archive holding it.
+//!   an animated GIF or WebP one page per frame, as the animation shows it, and
+//!   a format recognised and not decoded — AVIF — or bytes that will not decode
+//!   one placeholder page naming why, exactly as a one-entry comic archive
+//!   holding it.
 //! - **An FB2** — a root named `FictionBook`, since tier 5's FB2 row — is
 //!   translated by [`crate::fb2`] into an XHTML document and laid out as a
 //!   loose XHTML file is, with [`crate::fb2::STYLESHEET`] ahead of the book's

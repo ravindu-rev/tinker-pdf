@@ -167,7 +167,7 @@ it.
 
 ## FI-06 — Multi-image inputs
 
-**Multi-image inputs**: multi-image Netpbm, BMP sub-images, stand-alone JBIG2 files, every frame of animated GIF and WebP as pages
+**Multi-image inputs**: multi-image Netpbm, BMP sub-images and stand-alone JBIG2 files as pages
 
 **Exit criterion.** each frame equals its frame decoded in the test; frame counts match the containers
 
@@ -175,7 +175,6 @@ it.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FI-06.1 | build | Every frame of an animated GIF and WebP as a page, composited with each frame's disposal and blending. | `crates/tinker-pdf-filters/src/gif.rs`, `crates/tinker-pdf-filters/src/webp.rs`, `crates/tinker-pdf/src/standalone.rs`, `crates/tinker-pdf/tests/multi_image.rs` (new), `docs/features/filters.md` | `multi_image.rs` (new): each page equals its frame composited in the test; page counts match the containers' frame counts. | — |
 | FI-06.2 | build | Multi-image Netpbm, BMP sub-images and stand-alone JBIG2 files as pages. | `crates/tinker-pdf-filters/src/netpbm.rs` (new), `crates/tinker-pdf-filters/src/bmp.rs`, `crates/tinker-pdf-filters/src/jbig2.rs`, `crates/tinker-pdf/tests/multi_image.rs` (new) | Each page equals its image decoded in the test; counts match the files'. | FI-06.1, FI-05 |
 
 ## FI-07a — JPEG XL, milestone 1

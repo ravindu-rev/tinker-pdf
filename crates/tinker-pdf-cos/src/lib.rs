@@ -198,7 +198,7 @@ pub use form::{
     document_scripts_within, field_value, fields, fields_within, script_summary, DocumentScript,
     Field, FieldKind, FieldScripts, FieldValue, Script, ScriptBudget, ScriptSummary,
 };
-pub use gif_embed::gif_image;
+pub use gif_embed::{gif_image, gif_later_images};
 pub use jbig2_embed::{jbig2_image, Jbig2ImageData, Jbig2ImageError, Jbig2PageData};
 pub use jpeg_embed::{jpeg_image, JpegImageData, JpegRoute};
 pub use jpx_embed::{jpx_image, JpxImageData, JpxImageError, JpxRoute};
@@ -261,7 +261,7 @@ pub use viewer::{
     ReadingDirection, ViewerPreferences,
 };
 pub use warn::{CalculatorToken, MultipleMasterInstance, Warning, WarningKind, WarningSink};
-pub use webp_embed::webp_image;
+pub use webp_embed::{webp_image, webp_later_images};
 pub use work::{Counter, Stats, Work};
 #[doc(hidden)]
 pub use write::{Coder, KeptFilters};

@@ -868,9 +868,9 @@ use tinker_pdf_crypto::dsa::MAX_DSA_PRIME_BITS;
 use tinker_pdf_crypto::rsa::MAX_RSA_MODULUS_BITS;
 use tinker_pdf_css::limits as css_limits;
 use tinker_pdf_filters::{
-    MAX_BMP_SAMPLES, MAX_GIF_SAMPLES, MAX_JBIG2_SYMBOLS, MAX_JBIG2_SYMBOL_PAGE_MULTIPLE,
-    MAX_JBIG2_SYMBOL_PIXELS, MAX_JBIG2_TEXT_INSTANCES, MAX_JBIG2_WORK_MULTIPLE, MAX_NETPBM_SAMPLES,
-    MAX_PNG_SAMPLES, MAX_WEBP_SAMPLES,
+    MAX_ANIMATION_SAMPLES, MAX_BMP_SAMPLES, MAX_GIF_SAMPLES, MAX_JBIG2_SYMBOLS,
+    MAX_JBIG2_SYMBOL_PAGE_MULTIPLE, MAX_JBIG2_SYMBOL_PIXELS, MAX_JBIG2_TEXT_INSTANCES,
+    MAX_JBIG2_WORK_MULTIPLE, MAX_NETPBM_SAMPLES, MAX_PNG_SAMPLES, MAX_WEBP_SAMPLES,
 };
 use tinker_pdf_layout::limits as layout_limits;
 use tinker_pdf_xml::limits as xml_limits;
@@ -938,6 +938,9 @@ const GIF: &str = include_str!("../../tinker-pdf-filters/src/gif.rs");
 const GIF_TESTS: &str = include_str!("../../tinker-pdf-filters/src/gif/tests.rs");
 const WEBP: &str = include_str!("../../tinker-pdf-filters/src/webp.rs");
 const WEBP_TESTS: &str = include_str!("../../tinker-pdf-filters/src/webp/tests.rs");
+/// The canvas those two put an animation's frames on, which keeps the cap on all
+/// of them together and the test that fires it.
+const ANIMATION: &str = include_str!("../../tinker-pdf-filters/src/animation.rs");
 /// The formats-in tier's Netpbm decoder, which keeps its cap beside it too.
 const NETPBM: &str = include_str!("../../tinker-pdf-filters/src/netpbm.rs");
 const NETPBM_TESTS: &str = include_str!("../../tinker-pdf-filters/src/netpbm/tests.rs");
@@ -2763,6 +2766,34 @@ fn ledger() -> Vec<Bound> {
             ),
         },
         Bound {
+            name: "MAX_ANIMATION_SAMPLES",
+            cap: MAX_ANIMATION_SAMPLES as u128,
+            published: "1 073 741 824",
+            // The test that fires it is charged for fifteen canvases of 4096 by
+            // 4096 and a pixel each, and decodes nothing onto any of them. The
+            // most that is decoded is Pillow's two frames of 61 x 45.
+            fixtures: 15 * (4096 * 4096 * 4 + 1),
+            // Zero, measured rather than absent: an entry of a comic that is an
+            // animated picture is one page, its first frame, which
+            // `MAX_GIF_SAMPLES` and `MAX_WEBP_SAMPLES` bound.
+            comic: 0,
+            // Zero: ECMA-388 admits neither format as an image part.
+            document: 0,
+            // Zero again: an `<img>` draws the first frame.
+            book: 0,
+            // As many frames as the file has room for, at twelve bytes a GIF's:
+            // the widest screen that one picture may have, for each in a megabyte
+            // of them.
+            reachable: (MAX_GIF_SAMPLES as u128 + 1) * ((1 << 20) / 12),
+            reachable_because: "a megabyte of images of twelve bytes, each on the \
+                                largest screen that one of them is admitted on",
+            declared_in: ANIMATION,
+            fires_in: (
+                "the_frames_of_an_animation_are_bounded_together",
+                ANIMATION,
+            ),
+        },
+        Bound {
             name: "MAX_NETPBM_SAMPLES",
             cap: MAX_NETPBM_SAMPLES as u128,
             published: "67 108 864",
@@ -4289,9 +4320,10 @@ fn segment_size() -> u128 {
 /// and the sniff of a one-file document adds `MAX_PROLOG_BYTES`; and a
 /// document in a gzip file `MAX_GUNZIPPED_BYTES` and `MAX_GZIP_NESTING`; and
 /// and the widest RSA key adds `MAX_RSA_MODULUS_BITS`; and a plain text
-/// `MAX_TEXT_CHARACTERS`, and a mail `MAX_MAIL_NESTING` and `MAX_MAIL_PARTS`.
-/// All **one hundred and fourteen** are here, and a bound added without a row
-/// fails this.
+/// `MAX_TEXT_CHARACTERS`, and a mail `MAX_MAIL_NESTING` and `MAX_MAIL_PARTS`;
+/// and and the frames of an animated picture add `MAX_ANIMATION_SAMPLES`. All
+/// **one hundred and fifteen** are here, and a bound added without a row fails
+/// this. fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
     let names: Vec<&str> = ledger().iter().map(|b| b.name).collect();
@@ -4349,6 +4381,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_BMP_SAMPLES",
             "MAX_GIF_SAMPLES",
             "MAX_WEBP_SAMPLES",
+            "MAX_ANIMATION_SAMPLES",
             "MAX_NETPBM_SAMPLES",
             "MAX_SVG_BYTES",
             "MAX_DISPLAY_LIST_BYTES",
@@ -4517,7 +4550,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 114, "the ledger is one hundred and fourteen rows");
+    assert_eq!(measured, 115, "the ledger is one hundred and fifteen rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -4551,8 +4584,8 @@ fn no_bound_refuses_a_real_book() {
     // A sweep that found nothing to sweep is a sweep that does not run.
     assert_eq!(
         ledger().len(),
-        114,
-        "the ledger is one hundred and fourteen rows"
+        115,
+        "the ledger is one hundred and fifteen rows"
     );
 }
 
@@ -5608,13 +5641,22 @@ fn fuzz_paths() -> Vec<FuzzPath> {
         ),
         written(
             "gif",
-            vec![buffer(
-                Value(1 << 22),
-                1,
-                2,
-                "the picture, and the roomier ceiling's decode of the same picture",
-            )],
-            vec![(FUZZ_GIF, "_ => 1 << 22")],
+            vec![
+                buffer(
+                    Value(1 << 22),
+                    1,
+                    2,
+                    "the picture, and the roomier ceiling's decode of the same picture",
+                ),
+                buffer(
+                    Value(1 << 16),
+                    1,
+                    4,
+                    "an animation's screen, what an image of it is taken back to, that image's \
+                     indices and the screen handed back",
+                ),
+            ],
+            vec![(FUZZ_GIF, "_ => 1 << 22"), (FUZZ_GIF, ".min(1 << 16)")],
         ),
         written(
             "glyf_outlines",
@@ -6727,14 +6769,23 @@ fn fuzz_paths() -> Vec<FuzzPath> {
         ),
         written(
             "webp",
-            vec![buffer(
-                Value(1 << 22),
-                3,
-                2,
-                "the RGBA output, the decoder's 32-bit pixels and its prediction rows, \
-                 and the roomier ceiling's copy",
-            )],
-            vec![(FUZZ_WEBP, "_ => 1 << 22")],
+            vec![
+                buffer(
+                    Value(1 << 22),
+                    3,
+                    2,
+                    "the RGBA output, the decoder's 32-bit pixels and its prediction rows, \
+                     and the roomier ceiling's copy",
+                ),
+                buffer(
+                    Value(1 << 16),
+                    3,
+                    2,
+                    "an animation's canvas, a frame's 32-bit pixels and its prediction rows, and \
+                     the canvas handed back",
+                ),
+            ],
+            vec![(FUZZ_WEBP, "_ => 1 << 22"), (FUZZ_WEBP, ".min(1 << 16)")],
         ),
         written(
             "woff",

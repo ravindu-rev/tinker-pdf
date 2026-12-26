@@ -27,6 +27,9 @@
 //! - **The ceiling is charged at four samples a pixel**, the RGBA every WebP
 //!   decodes to before an opaque one is narrowed.
 //! - **A lower ceiling never turns a refusal into a different picture.**
+//! - **Every frame of an animation is a canvas of one size**, held to the first
+//!   three of these, and there are no more of them than the file has; and the
+//!   first of them is the picture.
 //!
 //! # What this target cannot find, and what covers it instead
 //!
@@ -40,7 +43,9 @@
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 
-use tinker_pdf_filters::{webp_decode, ImagePixels, Limits, WebpError};
+use tinker_pdf_filters::{
+    webp_decode, webp_frame_count, webp_frames, ImagePixels, Limits, WebpError,
+};
 
 fuzz_target!(|data: &[u8]| {
     let (control, body) = data.split_at(data.len().min(1));
@@ -86,4 +91,36 @@ fuzz_target!(|data: &[u8]| {
         }
         Err(_) => {}
     }
+
+    // A canvas is made for every frame, so they are smaller than the picture may
+    // be, and there are at most sixty-four.
+    let small = Limits::new(limits.max_output.min(1 << 16));
+    let Ok(frames) = webp_frames(body, &small) else {
+        return;
+    };
+    let shown = |pixels: &ImagePixels, at: usize| match pixels.rgba_at(at) {
+        Some([_, _, _, 0]) => [0; 4],
+        Some(pixel) => pixel,
+        None => panic!("a canvas short of a pixel"),
+    };
+    let (mut seen, mut size) = (0, None);
+    for frame in frames.take(64) {
+        seen += 1;
+        let Ok(frame) = frame else { continue };
+        let own = (frame.width as usize, frame.height as usize);
+        assert_eq!(*size.get_or_insert(own), own, "the canvas changed its size");
+        let pixels = own.0 * own.1;
+        assert!(4 * pixels <= small.max_output, "the ceiling was exceeded");
+        let bytes = pixels * frame.pixels.bytes_per_pixel();
+        assert_eq!(frame.pixels.data().len(), bytes, "raster size");
+        let opaque = (0..pixels).all(|at| shown(&frame.pixels, at)[3] == 255);
+        let direct = matches!(frame.pixels, ImagePixels::Rgb(_));
+        assert_eq!(direct, opaque, "RGBA only when some pixel is less than opaque");
+        if seen == 1 && frame.complete {
+            let still = webp_decode(body, &small).expect("the first of its frames decoded");
+            let same = |at| shown(&frame.pixels, at) == shown(&still.pixels, at);
+            assert!((0..pixels).all(same), "the first canvas is not the picture");
+        }
+    }
+    assert!(seen <= webp_frame_count(body), "a frame that is not there");
 });

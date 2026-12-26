@@ -667,3 +667,55 @@ fn the_metadata_entry_is_read_and_is_still_not_a_page() {
     assert!(!extension_claims_image("ComicInfo.xml"));
     assert_eq!(image_format(b"<?xml version=\"1.0\"?><ComicInfo/>"), None);
 }
+
+// ---- An animated picture -------------------------------------------------
+
+/// **An animated picture stops at a bound where a comic is refused**: the pages
+/// before it are the document, and the report counts the frames that are on none.
+/// A document of no page at all is refused as every other is.
+#[test]
+fn an_animated_picture_stops_at_a_bound_and_counts_what_is_past_it() {
+    // The `gif` fuzz target's seed behind its first byte: six images on a screen
+    // of four pixels.
+    let seed: &[u8] = include_bytes!("../../../../fuzz/corpus/gif/every-disposal");
+    let gif = &seed[1..];
+    let pages = |limits: &Limits| {
+        let (pdf, report) = pages_from_picture(gif, limits).expect("a document");
+        let document = tinker_pdf_cos::CosDocument::open(pdf).expect("it opens");
+        let count = tinker_pdf_cos::pages::collect(&document).len();
+        assert_eq!(count, report.pages().len());
+        (count, report.warnings().to_vec())
+    };
+    let left = |frames| vec![ArchiveWarning::FramesLeftOut { frames }];
+    let own = Limits::DEFAULT;
+    assert_eq!(pages(&own), (6, vec![]));
+    for most in 1..6 {
+        let limits = Limits {
+            max_pages: most,
+            ..own
+        };
+        assert_eq!(pages(&limits), (most, left(6 - most)));
+    }
+    // Room for what three pages undertake, their few bytes of samples included,
+    // and not for a fourth.
+    let limits = Limits {
+        max_synthesised: DOCUMENT_OVERHEAD + 3 * PAGE_OVERHEAD + PAGE_OVERHEAD / 2,
+        ..own
+    };
+    assert_eq!(pages(&limits), (3, left(3)));
+    // The first image is a sample a pixel, and a screen to put others on is four.
+    let limits = Limits {
+        zip: ZipLimits {
+            max_entry_bytes: 15,
+            ..own.zip
+        },
+        ..own
+    };
+    assert_eq!(pages(&limits), (1, left(5)));
+    let limits = Limits {
+        max_pages: 0,
+        ..own
+    };
+    let refused = pages_from_picture(gif, &limits).err();
+    assert_eq!(refused, Some(ArchiveRefusal::TooLarge));
+}

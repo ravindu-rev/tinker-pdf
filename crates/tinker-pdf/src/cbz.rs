@@ -87,13 +87,13 @@ use std::cmp::Ordering;
 
 use tinker_pdf_archive::{rar, sevenz, tar};
 use tinker_pdf_cos::{
-    bmp_image, gif_image, png_image, tiff_image_directory, tiff_pages, webp_image, CompressedImage,
-    DocumentBuilder, ImageColorSpace, ImageData, ImageFilter, PngImageData, RasterImageData,
-    TiffImageData,
+    bmp_image, gif_image, gif_later_images, png_image, tiff_image_directory, tiff_pages,
+    webp_image, webp_later_images, CompressedImage, DocumentBuilder, ImageColorSpace, ImageData,
+    ImageFilter, PngImageData, RasterImageData, TiffImageData,
 };
 use tinker_pdf_filters::{
-    picture_shown, ImageOrientation, ImageResolution, JpxHeader, Limits as FilterLimits,
-    PictureShown,
+    gif_frame_count, picture_shown, webp_frame_count, ImageOrientation, ImageResolution, JpxHeader,
+    Limits as FilterLimits, PictureShown,
 };
 use tinker_pdf_zip::{Archive, ArchiveError};
 
@@ -559,11 +559,13 @@ pub enum ImageFormat {
     Png,
     /// GIF, 87a or 89a. Read — see `tinker_pdf_cos::gif_image`: the first
     /// image, decoded, because a GIF's LZW is not `/LZWDecode`'s, and kept
-    /// `/Indexed` with its transparent index as a colour-key mask.
+    /// `/Indexed` with its transparent index as a colour-key mask. A file that
+    /// is opened by itself has a page for every image.
     Gif,
     /// WebP. Read — see `tinker_pdf_cos::webp_image`: RFC 9649's lossless
     /// bitstream or RFC 6386's lossy one with its `ALPH`, decoded, and the
-    /// first frame of an animation.
+    /// first frame of an animation, or in a file that is opened by itself a page
+    /// for each.
     WebP,
     /// Windows bitmap. Read — see [`bmp_image`]: decoded, because no
     /// `/Filter` reads a bottom-up, four-byte-padded pixel array or either of
@@ -708,6 +710,17 @@ pub enum ArchiveWarning {
     DegradedImage {
         /// Zero-based page index.
         page: u32,
+    },
+    /// An animated GIF or WebP that was opened by itself, of which each frame is
+    /// a page, has more frames than there are pages. A bound came first: on the
+    /// pages of a document ([`MAX_CBZ_PAGES`]), on its size
+    /// ([`MAX_SYNTHESISED_PDF`]), on the samples of an animation's frames together
+    /// ([`tinker_pdf_filters::MAX_ANIMATION_SAMPLES`]), or on those of one picture,
+    /// where the canvas that the frames are put on is past it. The pages before
+    /// the bound are all there, so the document is one that stops short.
+    FramesLeftOut {
+        /// How many frames are on no page.
+        frames: usize,
     },
     /// A `ComicInfo.xml` is present and did not become the document's `/Info`
     /// (tier 4, W-ARCHIVE milestone 1).
@@ -2139,9 +2152,11 @@ pub fn pages_from_archive(
 /// entry (tier 5's formats row): what [`crate::Document::open`] does with a
 /// bare image.
 ///
-/// The same body as every container's, so a bare GIF, WebP or multi-page TIFF
-/// is exactly the document a one-entry CBZ holding it is — the same pages,
-/// sizes, pixels and warnings — and the two cannot drift apart.
+/// The same body as every container's, so a bare picture or multi-page TIFF is
+/// exactly the document a one-entry CBZ holding it is — the same pages, sizes,
+/// pixels and warnings — and the two cannot drift apart. An animated GIF or
+/// WebP is where they differ: in a comic it is one page, its first frame, as
+/// every entry that is one picture is one, and by itself it is a page a frame.
 ///
 /// # Errors
 /// [`ArchiveRefusal::NoImages`] for bytes [`image_format`] does not
@@ -2173,6 +2188,7 @@ fn pages_from_reader(
     // refusal below (`NoImages`, a bound) means there is no document for a
     // title to be on. Nothing here can refuse the archive.
     let (info, info_defect) = read_comic_info(&mut archive, &listing, limits);
+    let mut left_out = 0;
 
     for position in order {
         let Some(entry) = listing.get(position).cloned() else {
@@ -2197,7 +2213,7 @@ fn pages_from_reader(
         // directories are handed over one at a time for that reason: planned
         // all at once and charged after, sixty-four directories over one
         // 16 MiB strip held a gigabyte before the 512 MiB cap was asked.
-        plan_entry(&mut archive, position, &entry.name, limits, &mut |plan| {
+        left_out += plan_entry(&mut archive, position, &entry.name, limits, &mut |plan| {
             if plans.len() >= limits.max_pages {
                 return Err(ArchiveRefusal::TooLarge);
             }
@@ -2300,6 +2316,9 @@ fn pages_from_reader(
         });
     }
 
+    if left_out > 0 {
+        warnings.push(ArchiveWarning::FramesLeftOut { frames: left_out });
+    }
     // Taken after every read, because reading is what most of them come from.
     warnings.extend(archive.warnings());
 
@@ -2360,45 +2379,83 @@ const IMAGE_RESOURCE: &[u8] = b"Im";
 type Admit<'p, 'a> = dyn FnMut(Plan<'a>) -> Result<(), ArchiveRefusal> + 'p;
 
 /// Decides what one entry becomes — no page (it is not an image), one page, or
-/// for a TIFF of several directories one page per directory that is one — and
-/// hands each to `admit` as it is made.
+/// for a TIFF of several directories one page per directory that is one, and for
+/// an animated picture that is the whole of the document one per frame — and
+/// hands each to `admit` as it is made. How many frames are on no page.
 ///
 /// # Errors
-/// Whatever `admit` refuses, at the first page it refuses.
+/// Whatever `admit` refuses, at the first page it refuses; but not of a frame
+/// after the first, where the pages stop.
 fn plan_entry<'a>(
     archive: &mut Reader<'a>,
     index: usize,
     name: &str,
     limits: &Limits,
     admit: &mut Admit<'_, 'a>,
-) -> Result<(), ArchiveRefusal> {
+) -> Result<usize, ArchiveRefusal> {
     let data = match archive.read(index) {
         Ok(data) => data,
         Err(defect) => {
             // No bytes, so no magic. See `extension_claims_image` for why the
             // name is allowed to decide this one case and nothing else.
-            return if extension_claims_image(name) {
-                admit(placeholder_plan(name, defect))
-            } else {
-                Ok(())
-            };
+            if extension_claims_image(name) {
+                admit(placeholder_plan(name, defect))?;
+            }
+            return Ok(0);
         }
     };
     match image_format(&data) {
-        None => Ok(()),
+        None => {}
         Some(ImageFormat::Tiff) => tiff_plans(
             &data,
             |directory| tiff_page(name, &data, directory, limits),
             admit,
-        ),
+        )?,
         Some(format) => {
             let shown = picture_shown(&data);
-            match plan_image(format, data, name, limits) {
-                Some(plan) => admit(plan.shown_as(shown)),
-                None => Ok(()),
+            if let Some(plan) = plan_image(format, data, name, limits) {
+                admit(plan.shown_as(shown))?;
+            }
+            if let Reader::Picture(bytes) = archive {
+                let mut page = |frame| admit(raster_plan(name, frame).shown_as(shown));
+                return Ok(later_frames(format, bytes, limits, &mut page));
             }
         }
     }
+    Ok(0)
+}
+
+/// Hands `page` the frames of an animated picture after its first, which is
+/// what its page shows as every picture's does, until one is refused. How many
+/// are past that, or past the bound on an animation.
+///
+/// Each is decoded when the one before it has been charged, for
+/// [`tiff_plans`]'s reason.
+fn later_frames(
+    format: ImageFormat,
+    bytes: &[u8],
+    limits: &Limits,
+    page: &mut dyn FnMut(Option<RasterImageData>) -> Result<(), ArchiveRefusal>,
+) -> usize {
+    let ceiling = FilterLimits::new(limits.zip.max_entry_bytes);
+    let count = match format {
+        ImageFormat::Gif => gif_frame_count(bytes),
+        ImageFormat::WebP => webp_frame_count(bytes),
+        _ => 0,
+    };
+    let left = count.saturating_sub(1);
+    let taken = match format {
+        _ if left == 0 => 0,
+        ImageFormat::Gif => {
+            let frames = gif_later_images(bytes, &ceiling);
+            frames.map_while(|frame| page(frame).ok()).count()
+        }
+        _ => {
+            let frames = webp_later_images(bytes, &ceiling);
+            frames.map_while(|frame| page(frame).ok()).count()
+        }
+    };
+    left.saturating_sub(taken)
 }
 
 /// A page of the book's size carrying the neutral grey, and why.

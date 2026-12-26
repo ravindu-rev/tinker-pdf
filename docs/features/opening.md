@@ -91,7 +91,8 @@ one pixel to one point and the way up its Exif or its tags say
 directory. `tests/standalone.rs` holds that as equalities — the same XHTML
 bytes render to the same pixels alone and as an EPUB's one chapter, and a bare
 PNG, JPEG, TIFF, GIF, WebP and three-page TIFF to the same pages, pixels and
-warnings as a one-entry CBZ.
+warnings as a one-entry CBZ. An animated GIF or WebP is more than that: it has a
+page for each of its frames, of which the comic's page is the first.
 Nothing on these paths refuses a document the sniff recognised: an SVG the
 reader will not take and an undecodable picture are each a page saying so in
 the report (ruling 2).

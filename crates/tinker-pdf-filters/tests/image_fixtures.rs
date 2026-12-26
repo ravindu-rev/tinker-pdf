@@ -25,9 +25,10 @@
 use std::path::{Path, PathBuf};
 
 use tinker_pdf_filters::{
-    bmp_decode, gif_decode, tiff_decode, tiff_scan, tiff_scan_directory, webp_decode, BmpError,
-    BmpImage, GifError, GifImage, ImagePixels, Limits, TiffColour, TiffCompression, TiffImage,
-    TiffLayout, TiffPhotometric, TiffSampleFormat, Warning, WebpError, WebpImage,
+    bmp_decode, gif_decode, gif_frame_count, gif_frames, tiff_decode, tiff_scan,
+    tiff_scan_directory, webp_decode, webp_frame_count, webp_frames, BmpError, BmpImage, GifError,
+    GifImage, ImagePixels, Limits, TiffColour, TiffCompression, TiffImage, TiffLayout,
+    TiffPhotometric, TiffSampleFormat, Warning, WebpError, WebpImage,
 };
 
 const CAP: Limits = Limits::new(1 << 24);
@@ -493,6 +494,121 @@ fn an_animated_gif_is_its_first_frame() {
     let img = gif("pillow-animated-13x7.gif");
     assert!(img.warnings.contains(&Warning::GifFramesIgnored));
     assert_picture("first frame", 13, 7, &img.pixels, recipe_colour);
+}
+
+/// **Each frame of an animation is the picture its encoder was given**, the
+/// recipe and then its mirror: the second as Pillow writes it into a GIF, the
+/// pixels that change in a table of their own and a transparent index for the
+/// rest, and into a WebP, without loss and within the lossy file's own bound.
+#[test]
+fn every_frame_of_an_animation_is_the_picture_it_was_made_from() {
+    let bytes = read("gif", "pillow-animated-13x7.gif");
+    let frames: Vec<_> = gif_frames(&bytes, &CAP)
+        .expect("a GIF")
+        .map(|frame| frame.expect("decodes"))
+        .collect();
+    assert_eq!((frames.len(), gif_frame_count(&bytes)), (2, 2));
+    assert!(frames.iter().all(|frame| frame.complete));
+    assert_picture("first", 13, 7, &frames[0].pixels, recipe_colour);
+    let mirrored = |x: u32, y: u32| recipe_colour(12 - x, y);
+    assert_picture("second", 13, 7, &frames[1].pixels, mirrored);
+
+    let bytes = read("webp", "pillow-animated-lossless-13x7.webp");
+    let frames: Vec<_> = webp_frames(&bytes, &CAP)
+        .expect("a WebP")
+        .map(|frame| frame.expect("decodes"))
+        .collect();
+    assert_eq!((frames.len(), webp_frame_count(&bytes)), (2, 2));
+    let opaque = |[r, g, b]: [u8; 3]| [r, g, b, 255];
+    assert_picture("first", 13, 7, &frames[0].pixels, |x, y| {
+        opaque(recipe::rgb(x, y))
+    });
+    assert_picture("second", 13, 7, &frames[1].pixels, |x, y| {
+        opaque(recipe::rgb(12 - x, y))
+    });
+
+    let name = "pillow-animated-lossy-61x45";
+    let bytes = read("webp", &format!("{name}.webp"));
+    let frames: Vec<_> = webp_frames(&bytes, &CAP)
+        .expect("a WebP")
+        .map(|frame| frame.expect("decodes"))
+        .collect();
+    assert_eq!((frames.len(), webp_frame_count(&bytes)), (2, 2));
+    // The mirror is coded apart from the picture, and has a bound of its own; and
+    // it is the picture of its bitstream by itself, which covers the canvas.
+    let (recipe, _) = lossy_bound(name);
+    let error = colour_error(&frames[1], |x, y| recipe(60 - x, y));
+    assert!(error <= 25.0, "second: error {error:.1}");
+    let second = bytes.windows(4).rposition(|kind| kind == b"VP8 ");
+    let chunk = &bytes[second.expect("a lossy frame")..];
+    let size = 8 + u32::from_le_bytes(chunk[4..8].try_into().expect("four bytes")) as usize;
+    let riff = (4 + size as u32).to_le_bytes();
+    let alone = [&b"RIFF"[..], &riff, b"WEBP", &chunk[..size]].concat();
+    let alone = webp_decode(&alone, &CAP).expect("decodes");
+    assert_eq!(frames[1].pixels, alone.pixels);
+}
+
+/// **The first frame is the picture**: of every GIF and WebP here, the first
+/// screen or canvas is what the decoder of one picture hands back, pixel for
+/// pixel, and a WebP that is no animation has no frames.
+#[test]
+fn the_first_frame_of_every_file_is_its_picture() {
+    let names = |kind: &str| {
+        let entries = std::fs::read_dir(dir(kind)).expect("the images");
+        let names = entries.map(|entry| entry.expect("a file").file_name());
+        let mut names: Vec<_> = names
+            .map(|name| name.into_string().expect("a name"))
+            .collect();
+        names.sort();
+        names
+    };
+    // A pixel of no alpha is one that nothing shows the colour of.
+    let same = |name: &str, size: (u32, u32), still: &ImagePixels, first: &ImagePixels| {
+        for at in 0..(size.0 * size.1) as usize {
+            let shown = |pixels: &ImagePixels| {
+                let pixel = pixels.rgba_at(at).expect("a pixel");
+                if pixel[3] == 0 {
+                    [0; 4]
+                } else {
+                    pixel
+                }
+            };
+            assert_eq!(shown(first), shown(still), "{name}: pixel {at}");
+        }
+    };
+    let mut animations = 0;
+    for name in names("gif") {
+        let bytes = read("gif", &name);
+        let still = gif(&name);
+        let first = gif_frames(&bytes, &CAP).expect("a GIF").next();
+        let first = first.expect("an image").expect("decodes");
+        assert_eq!((first.width, first.height), (still.width, still.height));
+        same(
+            &name,
+            (still.width, still.height),
+            &still.pixels,
+            &first.pixels,
+        );
+        animations += usize::from(gif_frame_count(&bytes) > 1);
+    }
+    for name in names("webp") {
+        let bytes = read("webp", &name);
+        let mut frames = webp_frames(&bytes, &CAP).expect("a WebP");
+        let Some(first) = frames.next() else {
+            assert_eq!(webp_frame_count(&bytes), 0, "{name}");
+            continue;
+        };
+        let (still, first) = (webp(&name), first.expect("decodes"));
+        assert_eq!((first.width, first.height), (still.width, still.height));
+        same(
+            &name,
+            (still.width, still.height),
+            &still.pixels,
+            &first.pixels,
+        );
+        animations += 1;
+    }
+    assert_eq!(animations, 3);
 }
 
 /// omggif sizes the LZW root set from the palette: two bits for four colours,

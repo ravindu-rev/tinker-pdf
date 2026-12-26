@@ -117,14 +117,20 @@ fn vp8x(flags: u8, width: u32, height: u32) -> Vec<u8> {
     chunk(b"VP8X", &data)
 }
 
-/// An `ANMF` frame at `(x, y)` — each even — holding `inner`.
+/// An `ANMF` frame at `(x, y)` — each even — holding `inner`, blended and left.
 fn anmf(x: u32, y: u32, width: u32, height: u32, inner: &[u8]) -> Vec<u8> {
+    anmf_by(0, (x, y), (width, height), inner)
+}
+
+/// [`anmf`] by the methods in the last byte of its header: 2 to overwrite its
+/// rectangle, and 1 to clear it before the next.
+fn anmf_by(methods: u8, (x, y): (u32, u32), (width, height): (u32, u32), inner: &[u8]) -> Vec<u8> {
     let mut data = Vec::new();
     data.extend_from_slice(&(x / 2).to_le_bytes()[..3]);
     data.extend_from_slice(&(y / 2).to_le_bytes()[..3]);
     data.extend_from_slice(&(width - 1).to_le_bytes()[..3]);
     data.extend_from_slice(&(height - 1).to_le_bytes()[..3]);
-    data.extend_from_slice(&[0, 0, 0, 0]); // duration, flags
+    data.extend_from_slice(&[0, 0, 0, methods]); // no duration, and the methods
     data.extend_from_slice(inner);
     chunk(b"ANMF", &data)
 }
@@ -262,6 +268,202 @@ fn a_first_frame_is_placed_at_its_offset_on_a_transparent_canvas() {
     assert_eq!(
         rgba(&img.pixels),
         &[0, 0, 0, 0, 0, 0, 0, 0, 10, 255, 30, 255, 0, 0, 0, 0]
+    );
+}
+
+/// The green and the alpha of each pixel of each frame, every one of which has
+/// the red and the blue of [`two_greens`] or nothing at all; and whether the
+/// frame is whole.
+type Shown = Result<(Vec<(u8, u8)>, bool), WebpError>;
+
+fn frames_of_greens(file: &[u8]) -> Vec<Shown> {
+    let pixel = |[r, g, b, a]: [u8; 4]| match a {
+        0 => (0, 0),
+        _ => {
+            assert_eq!((r, b), (10, 30), "what is mixed with itself is itself");
+            (g, a)
+        }
+    };
+    let shown = |image: WebpImage| {
+        let pixels = (0..(image.width * image.height) as usize)
+            .map(|at| pixel(image.pixels.rgba_at(at).expect("a pixel")));
+        (pixels.collect(), image.complete)
+    };
+    let frames = webp_frames(file, &CAP).expect("a WebP");
+    frames.map(|frame| frame.map(shown)).collect()
+}
+
+/// **A frame is drawn by its own methods over what the one before it left**
+/// (§2.7.1.1): blended, which a pixel of no alpha takes no part in and one of
+/// some is mixed in light for, or in the place of what was there; and its
+/// rectangle cleared before the next, or left. The background of the `ANIM`
+/// chunk is a hint, and is not taken.
+#[test]
+fn each_frame_is_drawn_by_its_own_methods() {
+    let file = every_method();
+    // Light of 127/255 or 128/255, as sRGB has it: 187 and 188 of 255.
+    let (low, high) = (187, 188);
+    let nothing = (0, 0);
+    let expect = [
+        vec![(255, 255), (0, 255), (255, 255), nothing],
+        vec![(255, 255), (0, 255), (low, 255), (255, 128)],
+        vec![nothing, (0, 255), nothing, nothing],
+        vec![(255, 128), (high, 255), (0, 128), nothing],
+        vec![(255, 128), (high, 255), (255, 128), (255, 128)],
+        vec![(255, 128), (high, 255), nothing, nothing],
+    ];
+    assert_eq!(
+        frames_of_greens(&file),
+        expect.map(|frame| Ok((frame, true)))
+    );
+    assert_eq!(webp_frame_count(&file), 6);
+    let still = webp_decode(&file, &CAP).expect("decodes");
+    assert_eq!(still.pixels.rgba_at(1), Some([10, 0, 30, 255]));
+
+    // The `webp` target's seed, behind the byte that is its ceiling.
+    let seed = [&[3], &file[..]].concat();
+    assert_eq!(std::fs::read(SEED).ok(), Some(seed), "run the writer below");
+}
+
+const SEED: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../fuzz/corpus/webp/every-method"
+);
+
+#[test]
+#[ignore = "writes a file of fuzz/corpus/webp, which is committed"]
+fn write_the_animated_seed() {
+    std::fs::write(SEED, [&[3], &every_method()[..]].concat()).expect("a seed is written");
+}
+
+/// Six frames on a canvas of four pixels, by every method there is.
+fn every_method() -> Vec<u8> {
+    let frame = |methods, x, alpha, greens: &[bool]| {
+        let stream = chunk(b"VP8L", &two_greens(greens.len() as u32, alpha, greens));
+        anmf_by(methods, (x, 0), (greens.len() as u32, 1), &stream)
+    };
+    riff(&[
+        vp8x(0x12, 4, 1),
+        chunk(b"ANIM", &[0xff; 6]),
+        frame(0, 0, 255, &[true, false, true]),
+        frame(1, 2, 128, &[false, true]),
+        frame(2, 0, 0, &[true]),
+        frame(0, 0, 128, &[true, true, false]),
+        frame(3, 2, 128, &[true, true]),
+        frame(0, 2, 0, &[true, true]),
+    ])
+}
+
+/// The formula as §2.7.1.1 prints it, over every alpha of the two pixels and
+/// colours at both ends and between, its light by the standard's own `powf`.
+#[test]
+fn a_blend_is_the_formula_the_section_prints() {
+    let light = |byte: u8| {
+        let value = f64::from(byte) / 255.0;
+        match value <= 0.040_45 {
+            true => value / 12.92,
+            false => ((value + 0.055) / 1.055).powf(2.4),
+        }
+    };
+    let tables = Light::new();
+    for (src_a, dst_a) in (0..=255u8).flat_map(|a| (0..=255u8).map(move |b| (a, b))) {
+        let (src, dst) = ([0, 200, 255, src_a], [255, 90, 3, dst_a]);
+        let got = over(src, dst, &tables);
+        let (src_a, dst_a) = (f64::from(src_a), f64::from(dst_a));
+        let blend_a = src_a + dst_a * (1.0 - src_a / 255.0);
+        let what = format!("{src:?} over {dst:?}: {got:?}");
+        assert!((f64::from(got[3]) - blend_a).abs() <= 0.5 + 1e-9, "{what}");
+        if blend_a == 0.0 {
+            continue; // of nothing, there is no colour
+        }
+        for c in 0..3 {
+            let mixed = light(src[c]) * src_a + light(dst[c]) * dst_a * (1.0 - src_a / 255.0);
+            let mixed = mixed / blend_a;
+            // The byte is the one whose half steps the light is between.
+            let above = |byte: f64| match byte <= 0.040_45 * 255.0 {
+                true => byte / 255.0 / 12.92,
+                false => ((byte / 255.0 + 0.055) / 1.055).powf(2.4),
+            };
+            let own = f64::from(got[c]);
+            assert!(mixed <= above(own + 0.5) + 1e-12, "{what}");
+            assert!(mixed >= above((own - 0.5).max(0.0)) - 1e-12, "{what}");
+        }
+    }
+}
+
+/// A frame that cannot be decoded is its error, and the ones after it are drawn
+/// without it and say that they are not whole; so do a frame whose pixels stop
+/// short and what it is still under.
+#[test]
+fn a_frame_that_cannot_be_decoded_is_missed_until_it_is_covered() {
+    let green = |greens: &[bool]| {
+        let stream = two_greens(greens.len() as u32, 255, greens);
+        chunk(b"VP8L", &stream)
+    };
+    let mut broken = green(&[true, true]);
+    broken[8] = 0x2e;
+    let mut cut = two_greens(40, 255, &[true; 40]);
+    cut.truncate(cut.len() - 2);
+    let file = riff(&[
+        vp8x(0x02, 40, 1),
+        anmf(0, 0, 40, 1, &green(&[true; 40])),
+        anmf(0, 0, 2, 1, &broken),
+        anmf(2, 0, 1, 1, &green(&[false])),
+        anmf(0, 0, 40, 1, &green(&[false; 40])),
+        anmf(0, 0, 40, 1, &chunk(b"VP8L", &cut)),
+        anmf(0, 0, 1, 1, &[]),
+        chunk(b"ANMF", &[0; 15]),
+        anmf_by(2, (0, 0), (40, 1), &green(&[true; 40])),
+    ]);
+    let shown: Vec<_> = frames_of_greens(&file)
+        .into_iter()
+        .map(|frame| frame.map(|(_, whole)| whole))
+        .collect();
+    let signature = Err(WebpError::Lossless("no 0x2f signature"));
+    let expect = [
+        Ok(true),
+        signature,
+        Ok(false),
+        Ok(true),
+        Ok(false),
+        Err(WebpError::NoImage),
+        Err(WebpError::Truncated),
+        Ok(true),
+    ];
+    assert_eq!(shown, expect);
+    assert_eq!(webp_frame_count(&file), 8);
+}
+
+/// What is no animation has no frames, whichever of the layouts it is in, and
+/// what is no WebP is refused; a canvas past the caller's ceiling is too, before
+/// any frame is decoded.
+#[test]
+fn what_is_no_animation_has_no_frames() {
+    let still = chunk(b"VP8L", &two_greens(1, 255, &[true]));
+    for file in [
+        riff(core::slice::from_ref(&still)),
+        riff(&[vp8x(0, 1, 1), still.clone()]),
+        riff(&[still.clone(), anmf(0, 0, 1, 1, &still)]),
+        riff(&[]),
+    ] {
+        assert_eq!(webp_frames(&file, &CAP).expect("a WebP").count(), 0);
+        assert_eq!(webp_frame_count(&file), 0);
+    }
+    assert_eq!(webp_frame_count(b"GIF89a"), 0);
+    assert_eq!(webp_frames(b"GIF89a", &CAP).err(), Some(WebpError::NotWebp));
+    let short = riff(&[chunk(b"VP8X", &[0; 9]), anmf(0, 0, 1, 1, &still)]);
+    assert_eq!(webp_frames(&short, &CAP).err(), Some(WebpError::Truncated));
+    let file = riff(&[vp8x(0x02, 2, 2), anmf(0, 0, 1, 1, &still)]);
+    let past = WebpError::ExceedsOutputLimit {
+        bytes: 16,
+        limit: 15,
+    };
+    assert_eq!(webp_frames(&file, &Limits::new(15)).err(), Some(past));
+    assert_eq!(
+        webp_frames(&file, &Limits::new(16))
+            .expect("it fits")
+            .count(),
+        1
     );
 }
 

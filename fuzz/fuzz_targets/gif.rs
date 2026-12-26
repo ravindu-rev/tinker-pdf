@@ -19,6 +19,9 @@
 //! - **An indexed raster never indexes past its palette**, which `gif.rs`
 //!   pads to 256 entries so that this holds.
 //! - **A lower ceiling never turns a refusal into a different picture.**
+//! - **Every image of an animation is a screen of one size**, in three samples a
+//!   pixel or four, inside the ceiling, and there are no more of them than the
+//!   file has; and the first of them is the picture.
 //!
 //! # What this target cannot find, and what covers it instead
 //!
@@ -28,7 +31,9 @@
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 
-use tinker_pdf_filters::{gif_decode, GifError, ImagePixels, Limits};
+use tinker_pdf_filters::{
+    gif_decode, gif_frame_count, gif_frames, GifError, ImagePixels, Limits,
+};
 
 fuzz_target!(|data: &[u8]| {
     let (control, body) = data.split_at(data.len().min(1));
@@ -72,4 +77,35 @@ fuzz_target!(|data: &[u8]| {
         }
         Err(_) => {}
     }
+
+    // A screen is decoded for every image, so they are smaller than the picture
+    // may be, and there are at most sixty-four.
+    let small = Limits::new(limits.max_output.min(1 << 16));
+    let Ok(frames) = gif_frames(body, &small) else {
+        return;
+    };
+    let shown = |pixels: &ImagePixels, at: usize| match pixels.rgba_at(at) {
+        Some([_, _, _, 0]) => [0; 4],
+        Some(pixel) => pixel,
+        None => panic!("a screen short of a pixel"),
+    };
+    let (mut seen, mut size) = (0, None);
+    for frame in frames.take(64) {
+        seen += 1;
+        let Ok(frame) = frame else { continue };
+        let own = (frame.width as usize, frame.height as usize);
+        assert_eq!(*size.get_or_insert(own), own, "the screen changed its size");
+        let pixels = own.0 * own.1;
+        assert!(4 * pixels <= small.max_output, "the ceiling was exceeded");
+        let direct = matches!(frame.pixels, ImagePixels::Rgb(_) | ImagePixels::Rgba(_));
+        assert!(direct, "a screen of several tables is in none of them");
+        let bytes = pixels * frame.pixels.bytes_per_pixel();
+        assert_eq!(frame.pixels.data().len(), bytes, "raster size");
+        if seen == 1 && frame.complete {
+            let still = gif_decode(body, &small).expect("the first of its images decoded");
+            let same = |at| shown(&frame.pixels, at) == shown(&still.pixels, at);
+            assert!((0..pixels).all(same), "the first screen is not the picture");
+        }
+    }
+    assert!(seen <= gif_frame_count(body), "an image that is not there");
 });

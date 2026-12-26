@@ -53,6 +53,7 @@
 
 #![forbid(unsafe_code)]
 
+mod animation;
 mod ascii;
 mod bmp;
 mod brotli;
@@ -84,6 +85,7 @@ mod xxhash;
 
 use core::fmt;
 
+pub use animation::MAX_ANIMATION_SAMPLES;
 pub use bmp::{bmp_decode, bmp_decode_counted, is_bmp, BmpError, BmpImage, MAX_BMP_SAMPLES};
 pub use brotli::{brotli_decode, brotli_decode_counted, BrotliError};
 pub use brotli_encode::{brotli_compress, BrotliLevel};
@@ -96,7 +98,10 @@ pub use deflate::{
     deflate, deflate_at, zlib_compress, zlib_compress_at, DeflateLevel, Deflater, ZlibDeflater,
 };
 pub use exif::{picture_shown, ImageOrientation, ImageResolution, LengthUnit, PictureShown};
-pub use gif::{gif_decode, gif_decode_counted, GifError, GifImage, MAX_GIF_SAMPLES};
+pub use gif::{
+    gif_decode, gif_decode_counted, gif_frame_count, gif_frames, GifError, GifFrames, GifImage,
+    MAX_GIF_SAMPLES,
+};
 pub use gzip::{gzip_decode, gzip_member, is_gzip, GzipError, GzipHeader, GzipMember};
 pub use inflate::{inflate_raw, RawInflated};
 pub use jbig2::{
@@ -151,7 +156,10 @@ pub use tiff::{
     TiffPhotometric, TiffPlanar, TiffResolution, TiffSampleFormat, TiffSampleRange, TiffScan,
     TiffYcbcr, MAX_TIFF_SAMPLES,
 };
-pub use webp::{webp_decode, webp_decode_counted, WebpError, WebpImage, MAX_WEBP_SAMPLES};
+pub use webp::{
+    webp_decode, webp_decode_counted, webp_frame_count, webp_frames, WebpError, WebpFrames,
+    WebpImage, MAX_WEBP_SAMPLES,
+};
 pub use xxhash::xxh64;
 
 /// Resource ceilings. Mandatory: a 1 KB flate stream can legally expand to

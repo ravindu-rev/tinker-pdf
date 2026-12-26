@@ -24,12 +24,17 @@
 //!
 //! # The decisions a GIF forces, each taken once
 //!
-//! - **The first frame is the picture.** A GIF may hold any number of images
-//!   and a Netscape looping extension that animates them; a page is one
-//!   picture and the first image is the one every viewer shows before any
-//!   timer runs. Later images are not decoded, and
+//! - **The first frame is the picture**, to [`gif_decode`]. A GIF may hold any
+//!   number of images and a Netscape looping extension that animates them; a
+//!   page is one picture and the first image is the one every viewer shows
+//!   before any timer runs. Later images are not decoded there, and
 //!   [`Warning::GifFramesIgnored`] says there were some — `tiff.rs`'s
-//!   `TiffExtraPagesIgnored` for the same reason.
+//!   `TiffExtraPagesIgnored` for the same reason. [`gif_frames`] has every one
+//!   of them, as the screen is with it: §23's disposal of the image before it
+//!   done, and its own pixels over what that left, but for those at its
+//!   transparent index, where "the corresponding pixel of the display device is
+//!   not modified". An area restored "to background color" is what the still
+//!   picture has beside its image ([`Screen::uncovered`]).
 //! - **Interlaced rows are put back in order** (§20.c's four passes, every
 //!   8th row from 0, every 8th from 4, every 4th from 2, every 2nd from 1).
 //! - **The canvas is the logical screen** (§18), and a first image smaller
@@ -49,8 +54,9 @@
 //!   [`Warning::GifPaletteIndexOutOfRange`]; the table is padded to 256
 //!   entries so the index addresses something (`png.rs`'s bargain).
 
+use crate::animation::{Canvas, Spent};
 use crate::raster::ImagePixels;
-use crate::{Limits, Warning, Warnings};
+use crate::{Limits, Warning, Warnings, MAX_ANIMATION_SAMPLES};
 
 // --- the budget ---------------------------------------------------------
 
@@ -111,7 +117,8 @@ pub enum GifError {
     /// an index is a byte.
     BadCodeSize(u8),
     /// [`MAX_GIF_SAMPLES`] would be spent by the canvas or by the image's own
-    /// indices. Refused before any buffer exists.
+    /// indices, or [`MAX_ANIMATION_SAMPLES`] by the frames so far and one more.
+    /// Refused before any buffer exists.
     TooManySamples { samples: u64, max: u64 },
     /// The canvas, or the image's own indices, would be larger than the
     /// caller's own [`Limits::max_output`].
@@ -143,22 +150,78 @@ impl std::error::Error for GifError {}
 
 // --- what comes out -----------------------------------------------------
 
-/// The first image of a GIF, on its logical screen.
+/// The first image of a GIF on its logical screen, or the screen as it is with
+/// one of its later ones.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GifImage {
     pub width: u32,
     pub height: u32,
     /// Indexed with the transparent index the graphic control extension named,
     /// or RGBA when a local table and an uncovered background could not share
-    /// one index space.
+    /// one index space. A frame of [`gif_frames`] is RGB, or RGBA where any
+    /// pixel of the screen is still nothing's.
     pub pixels: ImagePixels,
-    /// False when the image data ended before the image did.
+    /// False when the image data ended before the image did, and for a frame
+    /// when any that is still to be seen on the screen did.
     pub complete: bool,
     /// Typed leniency records (ruling 10), deduplicated.
     pub warnings: Vec<Warning>,
 }
 
-/// The first image descriptor and everything it needs.
+/// What an image may count on before it: §18's logical screen descriptor, and
+/// §19's global table.
+#[derive(Clone, Copy)]
+struct Screen<'a> {
+    width: usize,
+    height: usize,
+    background: u8,
+    global: Option<&'a [u8]>,
+}
+
+impl Screen<'_> {
+    /// The canvas: the logical screen, or — for a writer that left it at zero —
+    /// the image's own extent.
+    fn canvas(&self, frame: &Frame<'_>) -> (usize, usize) {
+        if self.width == 0 || self.height == 0 {
+            (frame.left + frame.width, frame.top + frame.height)
+        } else {
+            (self.width, self.height)
+        }
+    }
+
+    /// What a pixel of the screen is that no image covers, `frame` being the
+    /// file's first: beside it in the still picture, and in the area of any image
+    /// once it is "restored to background color" (§23), which is one background.
+    ///
+    /// §18 has it be the background colour, which is an index into the global
+    /// table: without that table it is meaningless, and the pixel is nothing. An
+    /// image in the global table shares its indices with the background, which
+    /// is nothing too where its index is the one that is not drawn, and black
+    /// where it is past the end of the table. An image in a table of its own
+    /// shares none, and a background past the end is no colour.
+    fn uncovered(&self, control: Control, frame: &Frame<'_>) -> [u8; 4] {
+        let at = usize::from(self.background) * 3;
+        let colour = self.global.map(|global| global.get(at..at + 3));
+        match (colour, frame.local) {
+            (None, _) | (Some(None), Some(_)) => [0; 4],
+            (_, None) if control.transparent == Some(self.background) => [0; 4],
+            (Some(Some(&[r, g, b])), _) => [r, g, b, 255],
+            _ => [0, 0, 0, 255],
+        }
+    }
+}
+
+/// §23: what the graphic control extension before an image says of it.
+#[derive(Clone, Copy, Default)]
+struct Control {
+    transparent: Option<u8>,
+    /// What is done with the image before the next is drawn: 2 to restore its
+    /// area to the background colour, 3 to what was there before it, and for any
+    /// other to leave it, 4 to 7 being "to be defined".
+    disposal: u8,
+}
+
+/// An image descriptor and everything it needs.
 struct Frame<'a> {
     left: usize,
     top: usize,
@@ -281,12 +344,168 @@ pub fn gif_decode_counted(bytes: &[u8], limits: &Limits) -> (Result<GifImage, Gi
     (image, steps)
 }
 
-fn decode_with(bytes: &[u8], limits: &Limits, steps: &mut u64) -> Result<GifImage, GifError> {
+/// Every image of a GIF, as the screen is with it: composited on the ones
+/// before it by §23's rules, one at a time and in the file's order.
+///
+/// Of a whole file the first is the picture that [`gif_decode`] gives. An image
+/// that cannot be decoded is its [`GifError`], and the ones after it go on
+/// without it; past [`MAX_ANIMATION_SAMPLES`] the error is
+/// [`GifError::TooManySamples`] with that bound, and nothing comes after it.
+///
+/// # Errors
+/// [`GifError::NotGif`] and [`GifError::TruncatedHeader`], and those of a screen
+/// too large to composite on.
+pub fn gif_frames<'a>(bytes: &'a [u8], limits: &Limits) -> Result<GifFrames<'a>, GifError> {
+    let (reader, screen) = open(bytes)?;
+    charge(area(screen.width, screen.height).saturating_mul(4), limits)?;
+    Ok(GifFrames {
+        reader,
+        screen,
+        limits: *limits,
+        canvas: None,
+        background: [0; 4],
+        spent: Spent::default(),
+    })
+}
+
+/// How many images a GIF has, whether or not any of them can be decoded: the
+/// descriptors that [`gif_frames`] goes through. Nought for what is no GIF.
+#[must_use]
+pub fn gif_frame_count(bytes: &[u8]) -> usize {
+    let Ok((mut reader, _)) = open(bytes) else {
+        return 0;
+    };
+    core::iter::from_fn(|| next_image(&mut reader)).count()
+}
+
+/// The images of a GIF, each composited on the ones before it ([`gif_frames`]).
+pub struct GifFrames<'a> {
+    reader: Reader<'a>,
+    screen: Screen<'a>,
+    limits: Limits,
+    /// Made with the first image that has a size, which decides the background.
+    canvas: Option<Canvas>,
+    background: [u8; 4],
+    spent: Spent,
+}
+
+impl Iterator for GifFrames<'_> {
+    type Item = Result<GifImage, GifError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let drawn = match next_image(&mut self.reader)? {
+            Ok((control, frame)) => self.draw(control, &frame),
+            Err(error) => Err(error),
+        };
+        if let Err(GifError::TooManySamples { max, .. }) = drawn {
+            if max == MAX_ANIMATION_SAMPLES {
+                self.reader.at = self.reader.bytes.len();
+            }
+        }
+        Some(drawn)
+    }
+}
+
+impl GifFrames<'_> {
+    fn draw(&mut self, control: Control, frame: &Frame<'_>) -> Result<GifImage, GifError> {
+        let (width, height) = self.screen.canvas(frame);
+        if let Some(canvas) = &mut self.canvas {
+            canvas.dispose();
+        }
+        if frame.width == 0 || frame.height == 0 || width == 0 || height == 0 {
+            return Err(GifError::BadDimensions {
+                width: frame.width as u16,
+                height: frame.height as u16,
+            });
+        }
+        let own = area(frame.width, frame.height);
+        let first = self.canvas.is_none();
+        let canvas = match &mut self.canvas {
+            Some(canvas) => canvas,
+            None => {
+                charge(area(width, height).saturating_mul(4), &self.limits)?;
+                self.background = self.screen.uncovered(control, frame);
+                self.canvas
+                    .insert(Canvas::new(width, height, self.background))
+            }
+        };
+        let (width, height) = canvas.size();
+        self.spent
+            .frame(area(width, height), own)
+            .map_err(|samples| GifError::TooManySamples {
+                samples,
+                max: MAX_ANIMATION_SAMPLES,
+            })?;
+
+        let rect = canvas.rect((frame.left, frame.top), (frame.width, frame.height));
+        match control.disposal {
+            2 => canvas.fill_after(rect, self.background),
+            3 => canvas.restore_after(rect),
+            _ => {}
+        }
+        // What is refused from here on is not drawn, and is missed.
+        canvas.drawn(rect, false, false);
+        let table = frame.local.or(self.screen.global);
+        let table = table.ok_or(GifError::NoColourTable)?;
+        charge(own, &self.limits)?;
+        if !(1..=8).contains(&frame.code_size) {
+            return Err(GifError::BadCodeSize(frame.code_size));
+        }
+        let mut w = Warnings::default();
+        if frame.left + frame.width > width || frame.top + frame.height > height {
+            w.push(Warning::GifFrameOutsideScreen);
+        }
+        let (indices, produced) = indices_of(frame, table.len() / 3, &mut w);
+        let rows = row_order(frame.height, frame.interlaced);
+        if first {
+            // The background is beside the still picture and not under it: what
+            // its image does not draw, nothing does.
+            canvas.fill(rect, [0; 4]);
+        }
+        let mut covering = true;
+        for (n, &index) in indices.iter().take(produced).enumerate() {
+            if control.transparent == Some(index) {
+                covering = false;
+                continue;
+            }
+            let x = frame.left + n % frame.width;
+            let y = frame.top.saturating_add(rows_at(&rows, n / frame.width));
+            if let Some(pixel) = canvas.pixel(x, y) {
+                let [r, g, b] = colour(table, index);
+                *pixel = [r, g, b, 255];
+            }
+        }
+        canvas.drawn(rect, produced >= indices.len(), covering);
+        Ok(GifImage {
+            width: width as u32,
+            height: height as u32,
+            pixels: canvas.picture(),
+            complete: canvas.whole(),
+            warnings: w.into_vec(),
+        })
+    }
+}
+
+fn area(width: usize, height: usize) -> u64 {
+    (width as u64).saturating_mul(height as u64)
+}
+
+/// An entry of a colour table, black for one past its end.
+fn colour(table: &[u8], index: u8) -> [u8; 3] {
+    let at = usize::from(index) * 3;
+    match table.get(at..at + 3) {
+        Some(&[r, g, b]) => [r, g, b],
+        _ => [0; 3],
+    }
+}
+
+/// The signature, the logical screen and the global table (§17 to §19), and the
+/// file from there on.
+fn open(bytes: &[u8]) -> Result<(Reader<'_>, Screen<'_>), GifError> {
     if !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
         return Err(GifError::NotGif);
     }
     let mut r = Reader { bytes, at: 6 };
-    let mut w = Warnings::default();
 
     // §18, the logical screen descriptor.
     let screen_w = r.u16().ok_or(GifError::TruncatedHeader)?;
@@ -299,39 +518,68 @@ fn decode_with(bytes: &[u8], limits: &Limits, steps: &mut u64) -> Result<GifImag
     } else {
         None
     };
+    let screen = Screen {
+        width: usize::from(screen_w),
+        height: usize::from(screen_h),
+        background,
+        global,
+    };
+    Ok((r, screen))
+}
 
-    // Blocks until the first image descriptor. A graphic control extension
-    // applies to the next image only (§23), so only the last one before it
-    // counts.
-    let mut transparent: Option<u8> = None;
-    let frame = loop {
-        match r.u8() {
+/// The next image of the file with what is said of it, or `None` where the
+/// trailer (§27), anything that is no block, or the end of the file comes first.
+fn next_image<'a>(r: &mut Reader<'a>) -> Option<Result<(Control, Frame<'a>), GifError>> {
+    // A graphic control extension applies to the next image only (§23), so only
+    // the last one before it counts.
+    let mut control = Control::default();
+    loop {
+        match r.u8()? {
             // §24, extension introducer.
-            Some(0x21) => {
-                let label = r.u8().ok_or(GifError::NoImage)?;
-                if label == 0xF9 {
+            0x21 => match r.u8()? {
+                0xF9 => {
                     // §23: a four-byte block — packed fields, delay, index.
                     let (data, _) = r.sub_blocks();
                     if let (Some(&flags), Some(&index)) = (data.first(), data.get(3)) {
-                        transparent = (flags & 1 != 0).then_some(index);
+                        control = Control {
+                            transparent: (flags & 1 != 0).then_some(index),
+                            disposal: (flags >> 2) & 0x07,
+                        };
                     }
-                } else {
+                }
+                label => {
                     // §25's plain text is a graphic too, and is what the
                     // extension before it is of.
                     if label == 0x01 {
-                        transparent = None;
+                        control = Control::default();
                     }
                     if !r.skip_sub_blocks() {
-                        return Err(GifError::NoImage);
+                        return None;
                     }
                 }
-            }
+            },
             // §20, image separator.
-            Some(0x2C) => break read_frame(&mut r)?,
-            // §27, the trailer, anything else, or the end: no image came.
-            _ => return Err(GifError::NoImage),
+            0x2C => {
+                return match read_frame(r) {
+                    Ok(frame) => Some(Ok((control, frame))),
+                    // The descriptor itself is cut short.
+                    Err(GifError::NoImage) => None,
+                    Err(error) => Some(Err(error)),
+                };
+            }
+            _ => return None,
         }
-    };
+    }
+}
+
+fn decode_with(bytes: &[u8], limits: &Limits, steps: &mut u64) -> Result<GifImage, GifError> {
+    let (mut r, screen) = open(bytes)?;
+    let mut w = Warnings::default();
+    let (control, frame) = next_image(&mut r).ok_or(GifError::NoImage)??;
+    let Control { transparent, .. } = control;
+    let Screen {
+        background, global, ..
+    } = screen;
 
     // Is there another image after this one? Walked rather than decoded, and
     // only to say that the file is an animation this build draws the first
@@ -340,13 +588,7 @@ fn decode_with(bytes: &[u8], limits: &Limits, steps: &mut u64) -> Result<GifImag
         w.push(Warning::GifFramesIgnored);
     }
 
-    // The canvas: §18's logical screen, or — for a writer that left it at
-    // zero — the first image's own extent.
-    let (canvas_w, canvas_h) = if screen_w == 0 || screen_h == 0 {
-        (frame.left + frame.width, frame.top + frame.height)
-    } else {
-        (usize::from(screen_w), usize::from(screen_h))
-    };
+    let (canvas_w, canvas_h) = screen.canvas(&frame);
     if frame.width == 0 || frame.height == 0 || canvas_w == 0 || canvas_h == 0 {
         return Err(GifError::BadDimensions {
             width: frame.width as u16,
@@ -382,37 +624,17 @@ fn decode_with(bytes: &[u8], limits: &Limits, steps: &mut u64) -> Result<GifImag
         return Err(GifError::BadCodeSize(frame.code_size));
     }
 
-    // The image's own indices, in row order.
-    let total = frame.width * frame.height;
-    let mut decoded = vec![0u8; total];
-    let produced = lzw(&frame.data, frame.code_size, &mut decoded, &mut w);
-    let complete = produced >= total;
-    if !complete {
-        w.push(Warning::TruncatedInput);
-    }
-    if !frame.whole && complete {
-        // Every pixel arrived and the sub-block chain did not close: the file
-        // ends where its image did, which a truncated trailer looks like.
-        w.push(Warning::EarlyEod);
-    }
+    let entries = active.len() / 3;
+    let (decoded, produced) = indices_of(&frame, entries, &mut w);
+    let complete = produced >= decoded.len();
     let rows = row_order(frame.height, frame.interlaced);
 
-    let entries = active.len() / 3;
-    if decoded.iter().any(|&i| usize::from(i) >= entries) {
-        w.push(Warning::GifPaletteIndexOutOfRange);
-    }
-
     let pixels = if expand {
-        // §18: uncovered pixels are the global background colour, or
-        // transparent when there is no global table to take it from.
-        let back = global.and_then(|g| {
-            let at = usize::from(background) * 3;
-            g.get(at..at + 3)
-        });
+        let back = screen.uncovered(control, &frame);
         let mut out = vec![0u8; canvas_w * canvas_h * 4];
-        if let Some(&[r_, g_, b_]) = back {
+        if back != [0; 4] {
             for px in out.chunks_exact_mut(4) {
-                px.copy_from_slice(&[r_, g_, b_, 255]);
+                px.copy_from_slice(&back);
             }
         }
         for (i, &index) in decoded.iter().enumerate() {
@@ -472,8 +694,40 @@ fn decode_with(bytes: &[u8], limits: &Limits, steps: &mut u64) -> Result<GifImag
     })
 }
 
+/// The image's own indices in the order the file has its rows, zero for any it
+/// does not come to, and how many it does.
+///
+/// Its caller has charged them, and holds the code size inside §22's range.
+fn indices_of(frame: &Frame<'_>, entries: usize, w: &mut Warnings) -> (Vec<u8>, usize) {
+    let mut indices = vec![0u8; frame.width * frame.height];
+    let produced = lzw(&frame.data, frame.code_size, &mut indices, w);
+    if produced < indices.len() {
+        w.push(Warning::TruncatedInput);
+    } else if !frame.whole {
+        // Every pixel arrived and the sub-block chain did not close: the file
+        // ends where its image did, which a truncated trailer looks like.
+        w.push(Warning::EarlyEod);
+    }
+    if indices.iter().any(|&i| usize::from(i) >= entries) {
+        w.push(Warning::GifPaletteIndexOutOfRange);
+    }
+    (indices, produced)
+}
+
 /// §20: the image descriptor, its local table, and its data.
+///
+/// [`GifError::NoImage`] for a descriptor cut short, which is of no image yet.
+/// After any error the reader is at the end of the file, since nothing says
+/// where the next block would be.
 fn read_frame<'a>(r: &mut Reader<'a>) -> Result<Frame<'a>, GifError> {
+    let frame = image_block(r);
+    if frame.is_err() {
+        r.at = r.bytes.len();
+    }
+    frame
+}
+
+fn image_block<'a>(r: &mut Reader<'a>) -> Result<Frame<'a>, GifError> {
     let left = r.u16().ok_or(GifError::NoImage)?;
     let top = r.u16().ok_or(GifError::NoImage)?;
     let width = r.u16().ok_or(GifError::NoImage)?;
