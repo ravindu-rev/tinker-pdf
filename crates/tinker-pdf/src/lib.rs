@@ -91,6 +91,7 @@ mod html_tree;
 mod icc_destination;
 mod images;
 pub mod impose;
+pub mod inspect;
 mod json;
 mod kept;
 pub mod layers;

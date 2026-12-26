@@ -1584,6 +1584,13 @@ const SPAWNERS: &[(&str, &str)] = &[
          the test knows what it damaged",
     ),
     (
+        "tools/tpdf/tests/show.rs",
+        "PERMANENT: runs this revision's own `tpdf` binary, which cargo builds \
+         for the test, over the documents of `testdata/`, to hold what \
+         `tpdf show` prints to what the engine finds at the same paths. It \
+         hosts this repository's own code and adjudicates nothing",
+    ),
+    (
         "tools/tpdf/tests/text_tables.rs",
         "PERMANENT: runs this revision's own `tpdf` binary, which cargo builds \
          for the test, over a document the test wrote, to hold what it prints \

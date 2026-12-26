@@ -48,7 +48,7 @@ use tinker_pdf::thumbnails::{self, ThumbnailOptions};
 use tinker_pdf::typeset::{TextFont, TextStyle};
 use tinker_pdf::write::{ContentPolicy, Standard14Programs};
 use tinker_pdf::{
-    annotate, clean, field_flags, impose, outline_text, redact, structure, trim, write,
+    annotate, clean, field_flags, impose, inspect, outline_text, redact, structure, trim, write,
     AnnotationKind, ArchivalLevel, ArchivalPart, ArchivalProfile, BilevelCodec, Bitmap,
     CacheLimits, ContinuousCodec, Date, Dict, Document, DocumentEditor, ExportOptions, Field,
     FieldKind, FlattenPolicy, HostResources, HtmlBox, ImagePolicy, ImageRecoding, InferenceOptions,
@@ -245,6 +245,20 @@ fn readings(document: &Document) -> Readings {
     say("templates", told(&document.page_templates()));
     say("review", told(&review::of(document)));
     say("renditions", told(&document.renditions()));
+    // Of what has nothing in it, which would be a reference to it in the twin.
+    for path in [
+        "Root/Pages/Count",
+        "pages/*/MediaBox/2",
+        "pages/*/Resources/Font/*/BaseFont",
+        "pages/*/Annots/*/Subtype",
+    ] {
+        let found = inspect::find(document, path).map(|findings| {
+            let found = findings.found.into_iter();
+            let found = found.map(|at| (at.label, inspect::spelled(document, &at.value)));
+            (found.collect::<Vec<_>>(), findings.is_cut)
+        });
+        say("at a path", told(&found));
+    }
     let editor = document.editor();
     let elsewhere = editor.external_streams(true).into_iter();
     let elsewhere = elsewhere.map(|stream| editor.check_internalise(stream));

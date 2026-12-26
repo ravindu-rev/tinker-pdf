@@ -637,6 +637,17 @@ pub fn write_object(out: &mut Vec<u8>, object: &Object, names: &NameTable) {
     Speller::plain(names).object(out, object);
 }
 
+/// Writes one object on a line and in ASCII, with nothing of it lost ([`ObjectSyntax::Line`]):
+/// a string that is no text is written by its digits.
+///
+/// Plumbing, for what shows an object to a person.
+#[doc(hidden)]
+pub fn write_object_line(out: &mut Vec<u8>, object: &Object, names: &NameTable) {
+    let mut speller = Speller::plain(names).with_syntax(ObjectSyntax::Line);
+    speller.spelling.ascii = true;
+    speller.object(out, object);
+}
+
 impl Speller<'_> {
     fn object_at(self, out: &mut Vec<u8>, object: &Object, depth: u32) {
         if depth > crate::limits::MAX_NEST_DEPTH {
@@ -800,6 +811,32 @@ mod tests {
         let speller = Speller::plain(names).with_syntax(syntax);
         speller.object(&mut out, object);
         out
+    }
+
+    /// The line of an object that a person is shown is in ASCII, and nothing of it is lost: a
+    /// string that is no text is in its digits, and a real is told from a whole number.
+    #[test]
+    fn a_line_to_be_shown_is_in_ascii() {
+        let names = names();
+        let text = b"<</Caf\xC3\xA9[(\\377a)<FE>(a\\)b)1.0 .1 1 12 0 R true null]>>";
+        let object = parsed(text, &names);
+        let mut out = Vec::new();
+        write_object_line(&mut out, &object, &names);
+        assert_eq!(
+            String::from_utf8_lossy(&out),
+            "<< /Caf#C3#A9 [<FF61> <FE> (a\\)b) 1.0 0.1 1 12 0 R true null] >>"
+        );
+        let again = parsed(&out, &names);
+        let bytes = |object: &Object| -> Vec<Vec<u8>> {
+            let (_, list) = object
+                .as_dict()
+                .and_then(|dict| dict.iter().next())
+                .unwrap();
+            let strings = list.as_array().unwrap_or_default().iter();
+            let strings = strings.filter_map(Object::as_string);
+            strings.map(|string| string.bytes.clone()).collect()
+        };
+        assert_eq!(bytes(&again), bytes(&object));
     }
 
     /// The four of them.

@@ -59,6 +59,7 @@ macro_rules! say {
 }
 
 use tinker_pdf::clean::CleanOptions;
+use tinker_pdf::inspect;
 use tinker_pdf::page_ranges::{PageNumber, PageRangeProblem, PageRanges};
 use tinker_pdf::recolour::DeviceSpace;
 use tinker_pdf::trim::{TrimArea, TrimMargins};
@@ -374,6 +375,17 @@ tpdf objects <file.pdf> [--object N [--stream [--raw]]] [--password P]
 ",
         )],
         run: Run::EachWhole(objects),
+    },
+    Verb {
+        name: "show",
+        row: "SU-05",
+        usage: &[(
+            Part::Reading,
+            "\
+tpdf show    <path> <file.pdf>... [--password P]
+",
+        )],
+        run: Run::All(show),
     },
     Verb {
         name: "revisions",
@@ -1815,6 +1827,20 @@ Of a collection of layers of which one at most is shown at a time, showing one
 hides the others, which are printed too. `layers choose` writes it to open in
 another configuration, whose place the one it opened in takes. What a layer hides
 is still in the file.
+",
+    },
+    Note {
+        of: &["show"],
+        text: "\
+`show` prints what stands at a path of a file, a line for each place: its path, the
+object that it is where it is one of its own, and its value as a file spells it, a
+stream being its dictionary. A path goes from the trailer by the keys of dictionaries
+and the positions of arrays, counted from 0: `Root/Pages/Kids/0`. Or it goes from an
+object, `12 0 R/Resources`, or from a page, counted from 1: `pages/1/MediaBox`. A `*`
+is every key or position there is, so that `pages/*/Resources/Font/*/BaseFont` is the
+name of each font of each page. What a step names is followed where it is a reference,
+and a character of a key that means something else is written by its code, `#2F` for
+a `/`.
 ",
     },
     Note {
@@ -3824,9 +3850,19 @@ fn run_reading(
     reads: Reads,
     each: fn(&Options, &str, &Document) -> Result<(), String>,
 ) -> Result<(), String> {
+    run_over(options, &options.files, reads, &each)
+}
+
+/// [`run_reading`] over `files`, for a command that is given something before them.
+fn run_over(
+    options: &Options,
+    files: &[String],
+    reads: Reads,
+    each: &dyn Fn(&Options, &str, &Document) -> Result<(), String>,
+) -> Result<(), String> {
     let fonts = options.font_provider()?;
     let mut failed = 0usize;
-    for path in &options.files {
+    for path in files {
         let outcome = open(
             path,
             reads,
@@ -4839,6 +4875,39 @@ fn objects(options: &Options, path: &str, doc: &Document) -> Result<(), String> 
         println!("{line}");
     }
     Ok(())
+}
+
+/// What stands at each place that a path leads to in each file, a line for each.
+fn show(options: &Options) -> Result<(), String> {
+    let given = options.files.split_first();
+    let Some((path, files)) = given.filter(|(_, files)| !files.is_empty()) else {
+        return Err("show needs a path and at least one file".to_string());
+    };
+    let is_one = files.len() == 1;
+    run_over(options, files, Reads::OnDemand, &|_, file, doc| {
+        let findings = inspect::find(doc, path);
+        // What could not be read looks as if it were not there.
+        sound()?;
+        let findings = findings.map_err(|why| format!("{file}: {why}"))?;
+        if findings.found.is_empty() {
+            return Err(format!("{file}: nothing at {path}"));
+        }
+        if !is_one {
+            println!("{file}");
+        }
+        for found in &findings.found {
+            let object = found.object.map(|object| object.to_string());
+            // One that the path begins with has been told already.
+            let object = object.filter(|object| *object != found.label);
+            let object = object.map_or(String::new(), |object| format!("  {object}"));
+            let value = inspect::spelled(doc, &found.value);
+            println!("{}{object}  {value}", found.label);
+        }
+        if findings.is_cut {
+            println!("and more, which are not shown");
+        }
+        Ok(())
+    })
 }
 
 /// The summary listing, built rather than printed so it can be asserted on.

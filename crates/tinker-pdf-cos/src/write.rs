@@ -56,6 +56,8 @@ pub use roles::StreamRoles;
 pub(crate) use sealing::{build_sealing, Sealing, StreamCipher};
 pub use sealing::{InheritedCipher, ObjectCipher};
 pub use sink::{SinkRefusal, SinkWriter};
+#[doc(hidden)]
+pub use syntax::write_object_line;
 pub(crate) use syntax::{
     long_reals, round_reals, write_own_real, write_real, written_matrix, written_real, Speller,
     Spelling,

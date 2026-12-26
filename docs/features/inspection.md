@@ -1,9 +1,45 @@
 # Inspection
 
-Whether a file is laid out as ISO 32000 has it, and where it is not, part by part,
-with an exit status for each that a script can rely on.
+What a document is made of, for whoever looks at it: what stands at a path into it,
+and the way to each of its objects. And whether its file is laid out as ISO 32000 has
+it, part by part, with an exit status for each that a script can rely on.
 
 ## What it does
+
+**What stands at a path.** `inspect::find` follows a path into a document and answers
+each place that it leads to: its label, the object it is where it is one of its own,
+and its value, a stream being its dictionary and where its data is. A path is the
+editor's ([editing](editing.md)), from the trailer by the keys of dictionaries and the
+positions of arrays, `/Root/Pages/Kids/0`, or from an object, `12 0 R/Resources`; each
+reference on the way is followed (7.3.10). Three things make it one for looking at a
+document:
+
+- `*` is every key or position there is, null entries left out (7.3.7), in the order
+  that the dictionary lists them: `/Root/Names/*`.
+- `pages` is the document's pages, by their numbers from 1 as a reader counts them or
+  all of them, so that `pages/*/Resources/Font/*/BaseFont` is the name of each font of
+  each page. A page has the four entries that it inherits from the page tree as well as
+  its own (7.7.3.4), and the place says which node it has one from.
+- The `/` before the first step may be left out: `Root/Pages/Count`.
+
+A path without a `*` is of one place, and where nothing stands there the error says how
+far it goes. One with a `*` finds what there is, which may be nothing. A document may
+lead round and a `*` is as many ways as there are entries, so a path is followed to
+65 536 places, past a million entries and to four million values at the most, and
+`Findings::is_cut` says where there are more
+(`a_path_of_too_many_places_is_cut`).
+
+`inspect::spelled` gives a value as a file spells it, in ASCII and on one line, with
+nothing of it lost: a real reads back as the very one, and a string that is no text is in
+its digits.
+
+**The way to an object.** `inspect::Labels` goes over a document once and has the way
+from the trailer to each object that it leads to, one that passes the fewest references:
+`/Root/Pages/Kids/0/Contents` says what `12 0 R` is there for. An object without one is
+used by nothing, or is what other objects are stored in (7.5.7, 7.5.8).
+
+**`tpdf show <path> <file.pdf>`** prints a line for each place, its label, its object and
+its value, and exits with 1 where there is none.
 
 **The check.** `Document::validate` reads a file again with the leniency ladder off
 and says what is wrong with it: each finding a `Defect`, with the object and the byte
@@ -43,9 +79,22 @@ category that has a defect is named with their count, and at the end those of al
 ## API
 
 ```rust
+use tinker_pdf::inspect::{find, spelled, Labels};
 use tinker_pdf::{category_counts, DefectCategory, Document};
 
-let defects = Document::open(bytes)?.validate();
+let document = Document::open(bytes)?;
+for font in find(&document, "pages/*/Resources/Font/*")?.found {
+    // `font.path` is a path of the editor's, `font.object` its object.
+    println!("{}  {}", font.label, spelled(&document, &font.value));
+}
+let labels = Labels::of(&document);
+for object in labels.objects() {
+    if let Some(path) = labels.path(object) {
+        println!("{object}  {path}");
+    }
+}
+
+let defects = document.validate();
 let of = category_counts(&defects);             // each of them, those with none too
 let holds = of[&DefectCategory::CrossReference] == 0;
 for defect in &defects {
@@ -53,7 +102,20 @@ for defect in &defects {
 }
 ```
 
+## Refused by name
+
+| What | Typed variant | Why (one line) | See |
+| --- | --- | --- | --- |
+| A path that is none | `ObjectPathError::Malformed`, with the byte it stops being one at | a step is a name as 7.3.5 spells it, a position or a `*`, and a page is a number from 1 | 7.3.5 |
+| A path without a `*` to a place that is not there | `ObjectPathError::Missing`, with the part of it that is not | a null entry and a reference to nothing are no place (7.3.7, 7.3.10) | 7.3.10 |
+| A step into a value that has none | `ObjectPathError::NothingInside` | a number, a string and a name hold nothing, and an array has no keys | 7.3 |
+
 ## Verified
+
+`crates/tinker-pdf/tests/inspection.rs` walks every committed document by itself and
+holds each path to what stands there, to the editor's reading of the same path, and each
+label to the fewest references; and a document made for it to what none of those has.
+`tools/tpdf/tests/show.rs` holds the command to the engine over `testdata/`.
 
 `tools/tpdf/tests/check.rs` damages each part of a file that this engine wrote, by as
 many bytes as there were, and holds the command to the one category it names and to its
