@@ -460,7 +460,7 @@ decoded to `MAX_DECODED_STREAM` bytes at the most, or to what `within(most)` say
 | A file | What a document holds |
 | --- | --- |
 | JPEG, Huffman-coded, sequential or progressive, of 8 bits a component | the file (7.4.8) |
-| JPEG, arithmetic-coded or of 12 bits, which `/DCTDecode` does not read | its samples, 12 bits in 16 as their own bits and then their high four again |
+| JPEG, arithmetic-coded, lossless (SOF3) or of 12 bits, which `/DCTDecode` does not read | its samples, of fewer than 8 bits scaled to 8 and of more to 16, each to the nearest there is |
 | JPEG 2000 file (T.800 Annex I) | the file (7.4.9) |
 | JPEG 2000 codestream of one unsigned component, or three | the codestream in the smallest file there is, as grey or sRGB: 7.4.9 has the filter read a file |
 | JPEG 2000, any other codestream, and a JPX file with more in it than one picture | its samples |
@@ -478,7 +478,8 @@ range of them that nothing shows, which is a colour key (8.9.6.4) — and a JPEG
 2000 file's too, since whoever draws the image passes over the one inside it
 (Table 89, `/SMaskInData`). A picture that is damaged is refused, a document
 that held it would say nothing of what is missing, and so is one no document
-holds: a lossless or a hierarchical JPEG, one of two components, JPEG 2000 whose
+holds: a hierarchical JPEG or a lossless one other than SOF3's, one of two
+components, JPEG 2000 whose
 colours are multiplied by its opacity or are stated in no space that a reader of
 `/JPXDecode` has to know (7.4.9), or which is written as its samples while its
 file says they are of no device, sYCC for one, and a JBIG2 page with something

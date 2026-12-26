@@ -123,8 +123,9 @@
 //!   colour its file specifies and no device space is; one of no `/ColorSpace`
 //!   in a document that defines a default for the device space it is in
 //!   (8.6.5.6), which remaps a space an image names and not one it leaves out;
-//!   a JPEG of twelve bits, and a JPEG 2000 image of sixteen in DeviceGray or
-//!   DeviceRGB, whose bytes on a page are not the ones a stream's would be;
+//!   a JPEG of more than eight bits, and a JPEG 2000 image of sixteen in
+//!   DeviceGray or DeviceRGB, whose bytes on a page are not the ones a stream's
+//!   would be;
 //!   and a JPEG 2000 image under a colour-key `/Mask`, whose ranges are of the
 //!   depth its codestream was coded in, which its samples are scaled from.
 //! - **A colour-key `/Mask`** (8.9.6.4) under a lossy coding or a resample:
@@ -480,8 +481,8 @@ pub enum UntouchedImageReason {
     /// `/Indexed`: palette indices, which no quantiser or mean applies to.
     Indexed,
     /// A depth the coding or the resample cannot carry, or no stream says as
-    /// its codec did: a JPEG of twelve bits, and a JPEG 2000 image of sixteen
-    /// in DeviceGray or DeviceRGB.
+    /// its codec did: a JPEG of more than eight bits, and a JPEG 2000 image of
+    /// sixteen in DeviceGray or DeviceRGB.
     Depth {
         /// Bits a sample has: `/BitsPerComponent`, or the codec's own.
         bits: u8,
@@ -1906,7 +1907,8 @@ fn held_by_its_codec(
         SampleCodec::Jpx if layout.colour_key => {
             return Err(UntouchedImageReason::ColourKeyMask);
         }
-        // 8.9.5.1 has no depth of twelve bits.
+        // 8.9.5.1 has no depth of twelve bits, and a lossless frame's sixteen are
+        // drawn by their high byte.
         SampleCodec::Dct if layout.bits != 8 => {
             return Err(UntouchedImageReason::Depth {
                 bits: layout.precision,

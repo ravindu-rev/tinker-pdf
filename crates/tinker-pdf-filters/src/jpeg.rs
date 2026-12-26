@@ -2,9 +2,10 @@
 //!
 //! Baseline, extended sequential and **progressive**, each with either entropy
 //! coder — Annex C's Huffman codes or Annex D's arithmetic ones — at 8 or 12
-//! bits. That is SOF0, SOF1, SOF2, SOF9 and SOF10. The lossless frames of
-//! Annex H and the differential frames of Annex J are reported rather than
-//! half-decoded, each by the annex it needs.
+//! bits. That is SOF0, SOF1, SOF2, SOF9 and SOF10. And the **lossless** process
+//! of Annex H, Huffman-coded, at 2 to 16 bits: SOF3, in [`lossless`]. The
+//! arithmetic lossless frame and the differential frames of Annexes H and J are
+//! reported rather than half-decoded, each by the annex it needs.
 //!
 //! # The arithmetic frames, and what stands behind them
 //!
@@ -53,7 +54,9 @@
 //! replicated, for every frame type, both coders and both precisions. A block
 //! whose kept coefficients have no AC term, and every block at 1/8, takes the
 //! full transform's DC level ([`dc_level`]), so a flat block is the same level
-//! at every scale. [`decode`] is the full-size decode.
+//! at every scale. A lossless frame has samples in place of coefficients, and
+//! each sample of its reduced image is the mean of those it covers. [`decode`]
+//! is the full-size decode.
 //!
 //! The IDCT is the integer separable transform. That means output can differ
 //! from libjpeg's by a least-significant bit on some coefficients — there is no
@@ -68,6 +71,7 @@ mod arith;
 #[cfg(test)]
 mod direct;
 mod encode;
+mod lossless;
 #[cfg(test)]
 mod streams;
 
@@ -141,13 +145,16 @@ pub struct JpegImage {
     pub color: JpegColor,
     /// Interleaved samples, one byte each.
     ///
-    /// **Eight bits whatever the frame's precision was.** A 12-bit frame is
-    /// decoded at twelve and narrowed here, `>> (P − 8)`; the narrowing is
-    /// reported as [`Warning::JpegPrecisionNarrowed`] and
-    /// [`JpegImage::precision`] says what it came from. [`decode_wide`] hands
-    /// the frame back unnarrowed, for a page of sixteen bits a component.
+    /// **Eight bits whatever the frame's precision was.** A frame of more, 12
+    /// bits or the 9 to 16 a lossless one may have, is decoded at its own and
+    /// narrowed here, `>> (P − 8)`; the narrowing is reported as
+    /// [`Warning::JpegPrecisionNarrowed`] and [`JpegImage::precision`] says
+    /// what it came from. [`decode_wide`] hands the frame back unnarrowed, for
+    /// a page of sixteen bits a component. A lossless frame of 2 to 7 bits is
+    /// widened, `round(255 · s / (2^P − 1))`, which loses nothing.
     pub data: Vec<u8>,
-    /// T.81 B.2.2's `P`: the frame's sample precision, 8 or 12.
+    /// T.81 B.2.2's `P`: the frame's sample precision, 8 or 12, or 2 to 16 in
+    /// a lossless frame.
     pub precision: u8,
     /// What the decoder tolerated.
     pub warnings: Vec<Warning>,
@@ -172,7 +179,8 @@ impl JpegColor {
 /// At `N/8` each block's top-left `N × N` coefficients are transformed into
 /// `N × N` samples, so a `W × H` frame gives a `⌈W·N/8⌉ × ⌈H·N/8⌉` image whose
 /// sample `X` covers the frame's columns `8X/N` up to `8(X+1)/N`, the last cut
-/// where the frame ends.
+/// where the frame ends. A lossless frame has no coefficients, and each sample
+/// of its reduced image is the mean of the ones it covers.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum JpegScale {
     /// Every sample: `N` is 8.
@@ -227,8 +235,9 @@ pub struct JpegLayout {
     pub height: u32,
     /// What the components mean.
     pub color: JpegColor,
-    /// T.81 B.2.2's `P`: the frame's sample precision, 8 or 12. The samples
-    /// are eight bits whatever it was, as [`JpegImage::data`]'s are.
+    /// T.81 B.2.2's `P`: the frame's sample precision, 8 or 12, or 2 to 16 in
+    /// a lossless frame. The samples are eight bits whatever it was, as
+    /// [`JpegImage::data`]'s are.
     pub precision: u8,
     /// The scale the image is decoded at.
     pub scale: JpegScale,
@@ -258,7 +267,8 @@ pub trait JpegSink {
 pub struct JpegHeld {
     /// Coefficients: the whole image's, or one MCU row's for a frame that
     /// streams — a sequential frame whose components all arrive in its one
-    /// scan.
+    /// scan. A lossless frame's samples stand here in their place, the whole
+    /// image's or one strip's and the line above it.
     pub coefficients: usize,
     /// Component samples: the block rows of each component one strip reads,
     /// replicated across the image's width.
@@ -288,6 +298,7 @@ pub struct JpegFrame {
     pub held: JpegHeld,
     /// Samples the inverse transforms output, every component's: `N × N` for
     /// each block transformed at the scale's `N`, before any is replicated.
+    /// None for a lossless frame, which is coded without a transform.
     pub transformed: u64,
 }
 
@@ -296,35 +307,24 @@ pub struct JpegFrame {
 pub enum JpegError {
     /// The bytes do not begin like a JPEG.
     NotJpeg,
-    /// A lossless frame: SOF3, SOF7, SOF11 or SOF15.
+    /// A lossless frame this build does not decode: SOF7 and SOF15, which code
+    /// a difference from an earlier frame, and SOF11, whose samples Annex D
+    /// codes by the two-dimensional model of H.1.2.3 — or an SOF3 frame with a
+    /// scan that names no predictor of Table H.1 or a point transform that
+    /// leaves no bit of a sample, or one that stands beside another frame.
     ///
-    /// Annex H's predictive coder, which shares nothing with the DCT path
-    /// below -- no quantisation tables, no blocks, no transform. Both entropy
-    /// coders are here because the predictor is what is missing either way:
-    /// SOF3 and SOF7 are Huffman-coded and SOF11 and SOF15 arithmetic, and
-    /// `crate::qm` decodes the latter's decisions perfectly well with nothing
-    /// to hand them to.
-    ///
-    /// SOF3 and SOF7 were once **skipped rather than refused** -- the marker
-    /// fell through to the unknown-segment arm, no frame was ever found, and
-    /// the failure surfaced as `Truncated`, so a lossless JPEG looked like a
-    /// damaged file.
+    /// SOF3 decodes ([`lossless`]).
     Lossless,
     /// A differential frame: SOF5, SOF6, SOF13 or SOF14.
     ///
     /// The hierarchical progression of Annex J, where a frame codes the
-    /// difference from an upsampled earlier one. Same shape as
-    /// [`JpegError::Lossless`]: the entropy coder is not the gap, so the
-    /// Huffman pair and the arithmetic pair report together.
-    ///
-    /// **There was a third variant here, `Arithmetic`, and it is gone.** It
-    /// refused SOF9, SOF10, SOF11, SOF13, SOF14 and SOF15 together on the
-    /// grounds that Annex D's coder was not built. It is built (`crate::qm`),
-    /// SOF9 and SOF10 decode, and the remaining four are refused by the annex
-    /// they actually need rather than by the coder they happen to use -- which
-    /// is what this enum was always for.
+    /// difference from an upsampled earlier one. The entropy coder is not the
+    /// gap, so the Huffman pair and the arithmetic pair report together, by the
+    /// annex they need.
     Differential,
-    /// A sample precision T.81 B.2.2 does not allow: anything but 8 or 12.
+    /// A sample precision T.81 B.2.2 does not allow the frame: anything but 8
+    /// in a baseline one, 8 or 12 in another DCT-based one and 2 to 16 in a
+    /// lossless one.
     UnsupportedPrecision,
     /// The file ended before the image did, past any hope of recovery.
     Truncated,
@@ -338,9 +338,11 @@ impl core::fmt::Display for JpegError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.write_str(match self {
             JpegError::NotJpeg => "the bytes do not begin as a JPEG's do",
-            JpegError::Lossless => "it is coded by the lossless process",
+            JpegError::Lossless => "it is coded by a lossless process this build does not read",
             JpegError::Differential => "it is coded by the hierarchical process",
-            JpegError::UnsupportedPrecision => "its samples are neither of 8 bits nor of 12",
+            JpegError::UnsupportedPrecision => {
+                "its samples have more bits or fewer than its process codes"
+            }
             JpegError::Truncated => "the file ends before its picture does",
             JpegError::ExceedsOutputLimit => "its samples are more than the caller allows",
             JpegError::UnsupportedComponents => "no colour model has as many components",
@@ -383,6 +385,8 @@ struct Component {
     /// is the range a coefficient occupies. The buffer covers the whole image,
     /// or, for a frame that streams, the one MCU row being decoded.
     coeffs: Vec<i16>,
+    /// A lossless frame's samples, which it holds in place of coefficients.
+    lines: lossless::Lines,
     /// The first block row `coeffs` holds, and how many it holds: zero and
     /// `blocks_y` for a whole image, `V` rows from the MCU row being decoded
     /// for a frame that streams.
@@ -428,10 +432,19 @@ impl Component {
         self.coeffs.get_mut(at..at + 64)
     }
 
-    /// Clears a streaming frame's coefficients for the next MCU row.
+    /// Clears a streaming frame's coefficients for the next MCU row, or moves a
+    /// lossless one's samples on to the next strip.
     fn next_row(&mut self) {
         self.coeffs.fill(0);
+        self.lines.next_strip();
         self.row_base += self.rows_held;
+    }
+
+    /// The bytes of the frame it holds: coefficients, or a lossless frame's
+    /// samples.
+    fn held(&self) -> usize {
+        let coefficients = self.coeffs.len().saturating_mul(2);
+        coefficients.saturating_add(self.lines.held())
     }
 }
 
@@ -1042,12 +1055,14 @@ pub struct JpegWide {
     pub height: u32,
     /// What the components mean.
     pub color: JpegColor,
-    /// T.81 B.2.2's `P`, 8 or 12: each sample is in `0..2^P`.
+    /// T.81 B.2.2's `P`, 8 or 12, or 2 to 16 in a lossless frame: each sample
+    /// is in `0..2^P`.
     pub precision: u8,
     /// Interleaved samples, as [`JpegImage::data`] interleaves its bytes. A
-    /// sample narrowed as [`decode`] narrows, `>> (P − 8)`, is the byte it
-    /// hands out wherever no conversion between components stands between
-    /// the transform and the image: every sample of a grey frame.
+    /// sample narrowed as [`decode`] narrows, `>> (P − 8)`, or widened as it
+    /// widens one of fewer than eight bits, is the byte it hands out wherever
+    /// no conversion between components stands between the decode and the
+    /// image: every sample of a grey frame.
     pub samples: Vec<u16>,
     /// What the decoder tolerated; never [`Warning::JpegPrecisionNarrowed`],
     /// since nothing was narrowed.
@@ -1055,13 +1070,14 @@ pub struct JpegWide {
 }
 
 /// Decodes a JPEG at full size and at its frame's own precision: a B.2.2
-/// twelve-bit frame's samples unnarrowed, which [`decode`] narrows to eight
-/// bits and reports ([`Warning::JpegPrecisionNarrowed`]). Each sample is the
-/// transform's own level, each component's replicated over the image columns
-/// and rows it covers as [`decode`]'s are, and YCbCr converted to RGB by the
-/// same expressions about the frame's own level shift `2^(P−1)` and ceiling
-/// `2^P − 1` (`docs/design/sixteen-bit.md`, "Images and image runs"), where
-/// the stream's marker or `transform` has it coded so.
+/// twelve-bit frame's samples unnarrowed, or a lossless one's of up to
+/// sixteen, which [`decode`] narrows to eight bits and reports
+/// ([`Warning::JpegPrecisionNarrowed`]). Each sample is the transform's own
+/// level, or the sample a lossless frame codes, each component's replicated
+/// over the image columns and rows it covers as [`decode`]'s are, and YCbCr
+/// converted to RGB by the same expressions about the frame's own level shift
+/// `2^(P−1)` and ceiling `2^P − 1` (`docs/design/sixteen-bit.md`, "Images and
+/// image runs"), where the stream's marker or `transform` has it coded so.
 pub fn decode_wide(
     data: &[u8],
     max_output: usize,
@@ -1083,6 +1099,7 @@ fn finish_wide(scanned: Scanned, max_output: usize) -> Result<JpegWide, JpegErro
         height,
         adobe,
         precision,
+        lossless,
         warnings,
         ..
     } = scanned;
@@ -1108,6 +1125,9 @@ fn finish_wide(scanned: Scanned, max_output: usize) -> Result<JpegWide, JpegErro
     let planes: Vec<Vec<u16>> = components
         .iter()
         .map(|component| {
+            if lossless {
+                return lossless::plane(component, (width, height), (h_max, v_max), half);
+            }
             let mut plane = vec![half; width * height];
             let (sx, sy) = (h_max / component.h.max(1), v_max / component.v.max(1));
             let table = quant.get(component.quant).copied().unwrap_or([1; 64]);
@@ -1142,19 +1162,6 @@ fn finish_wide(scanned: Scanned, max_output: usize) -> Result<JpegWide, JpegErro
         })
         .collect();
 
-    let ceiling = f32::from(((1u32 << precision) - 1) as u16);
-    let middle = f32::from(half);
-    let ycc = |y: u16, cb: u16, cr: u16| -> [u16; 3] {
-        let y = f32::from(y);
-        let cb = f32::from(cb) - middle;
-        let cr = f32::from(cr) - middle;
-        [
-            (y + 1.402 * cr).clamp(0.0, ceiling) as u16,
-            (y - 0.344_136 * cb - 0.714_136 * cr).clamp(0.0, ceiling) as u16,
-            (y + 1.772 * cb).clamp(0.0, ceiling) as u16,
-        ]
-    };
-    let top = ((1u32 << precision) - 1) as u16;
     let at = |plane: usize, i: usize| {
         planes
             .get(plane)
@@ -1165,20 +1172,8 @@ fn finish_wide(scanned: Scanned, max_output: usize) -> Result<JpegWide, JpegErro
     let mut samples = Vec::with_capacity(width * height * color.components());
     for i in 0..width * height {
         let coded = [at(0, i), at(1, i), at(2, i), at(3, i)];
-        let [first, second, third, fourth] = coded;
-        match (color, converts) {
-            (JpegColor::Gray, _) => samples.push(first),
-            (JpegColor::Rgb, false) => samples.extend_from_slice(&[first, second, third]),
-            (JpegColor::Rgb, true) => samples.extend_from_slice(&ycc(first, second, third)),
-            (JpegColor::Cmyk | JpegColor::CmykInverted, false) => {
-                samples.extend_from_slice(&coded);
-            }
-            // [`convert`]'s reading of YCCK, about this frame's ceiling.
-            (JpegColor::Cmyk | JpegColor::CmykInverted, true) => {
-                let [r, g, b] = ycc(first, second, third);
-                samples.extend_from_slice(&[top - r, top - g, top - b, fourth]);
-            }
-        }
+        let pixel = converted(color, converts, coded, precision);
+        samples.extend(pixel.iter().take(color.components()));
     }
     Ok(JpegWide {
         width: width as u32,
@@ -1190,15 +1185,44 @@ fn finish_wide(scanned: Scanned, max_output: usize) -> Result<JpegWide, JpegErro
     })
 }
 
+/// One pixel of a frame of `precision` bits whose components are `coded`, as
+/// [`convert`] converts eight-bit ones: YCbCr into RGB, and YCCK's first three
+/// into the complements of it, about the frame's own level shift `2^(P−1)` and
+/// ceiling `2^P − 1`, where `converts` says it is a luminance coding. A colour
+/// of fewer than four components has the first of the four.
+fn converted(color: JpegColor, converts: bool, coded: [u16; 4], precision: u8) -> [u16; 4] {
+    if !converts || color == JpegColor::Gray {
+        return coded;
+    }
+    let top = ((1u32 << precision) - 1) as u16;
+    let ceiling = f32::from(top);
+    let middle = f32::from(1u16 << (precision - 1));
+    let [y, cb, cr, fourth] = coded;
+    let y = f32::from(y);
+    let cb = f32::from(cb) - middle;
+    let cr = f32::from(cr) - middle;
+    let [r, g, b] = [
+        (y + 1.402 * cr).clamp(0.0, ceiling) as u16,
+        (y - 0.344_136 * cb - 0.714_136 * cr).clamp(0.0, ceiling) as u16,
+        (y + 1.772 * cb).clamp(0.0, ceiling) as u16,
+    ];
+    match color {
+        JpegColor::Cmyk | JpegColor::CmykInverted => [top - r, top - g, top - b, fourth],
+        JpegColor::Gray | JpegColor::Rgb => [r, g, b, fourth],
+    }
+}
+
 /// [`decode`], and the steps it took (`docs/design/resource-exhaustion.md`,
 /// "The counters"): each byte or segment the marker walk and its searches
 /// examined, each Huffman table entry built, each Huffman symbol, field and
-/// bit read, each arithmetic decision decoded, each block decoded, each
-/// sample the inverse transforms output and each byte of the image returned.
+/// bit read, each arithmetic decision decoded, each block decoded — each
+/// sample, in a lossless frame, whose data unit is one — each sample the
+/// inverse transforms output and each byte of the image returned.
 ///
 /// A scan visits every block it names whatever its bytes say, so a frame of
 /// many scans over a large image costs blocks times scans: the block count is
-/// where that repeats, and it is counted there.
+/// where that repeats, and it is counted there. A lossless scan ends where its
+/// data does, so it visits no more samples than that has bits.
 pub fn decode_counted(data: &[u8], max_output: usize) -> (Result<JpegImage, JpegError>, u64) {
     decode_counted_as(data, max_output, JpegTransform::Unstated)
 }
@@ -1311,6 +1335,9 @@ struct Scanned {
     transform: JpegTransform,
     /// T.81 B.2.2's `P`.
     precision: u8,
+    /// Whether the components hold a lossless frame's samples rather than
+    /// coefficients.
+    lossless: bool,
     /// The scale the image is painted at.
     scale: JpegScale,
     /// What the scans tolerated.
@@ -1397,6 +1424,7 @@ fn scan_frame_counted(
     let mut adobe: Option<u8> = None;
     let mut progressive = false;
     let mut arithmetic = false;
+    let mut lossless = false;
     let mut conditioning = arith::Conditioning::default();
     let mut arith_stats = arith::Stats::new();
     let mut sample_precision = 8u8;
@@ -1444,22 +1472,35 @@ fn scan_frame_counted(
         };
 
         match marker {
-            // SOF0 baseline, SOF1 extended sequential, SOF2 progressive, and
-            // SOF9 and SOF10, which are the same two DCT processes with
-            // Annex D's entropy coder in place of Annex C's.
-            0xC0..=0xC2 | 0xC9 | 0xCA => {
+            // SOF0 baseline, SOF1 extended sequential, SOF2 progressive, SOF3
+            // lossless, and SOF9 and SOF10, which are the two DCT processes
+            // before them with Annex D's entropy coder in place of Annex C's.
+            0xC0..=0xC3 | 0xC9 | 0xCA => {
+                // B.2.1: an image has one frame. The buffers of one process are
+                // not the other's, so a lossless frame beside another is
+                // refused rather than decoded into them.
+                if allocated && (lossless || marker == 0xC3) {
+                    return Err(JpegError::Lossless);
+                }
                 progressive = matches!(marker, 0xC2 | 0xCA);
                 arithmetic = matches!(marker, 0xC9 | 0xCA);
+                lossless = marker == 0xC3;
 
                 let (Some(&precision), Some(h), Some(w)) =
                     (segment.first(), segment.get(1..3), segment.get(3..5))
                 else {
                     return Err(JpegError::Truncated);
                 };
-                // B.2.2: `P` is 8 for a baseline frame and 8 or 12 for an
-                // extended sequential or progressive one. Anything else is a
-                // header this build will not guess at.
-                if precision != 8 && !(precision == 12 && marker != 0xC0) {
+                // B.2.2, Table B.2: `P` is 8 for a baseline frame, 8 or 12 for
+                // an extended sequential or progressive one and 2 to 16 for a
+                // lossless one. Anything else is a header this build will not
+                // guess at.
+                let allowed = match marker {
+                    0xC0 => precision == 8,
+                    0xC3 => (2..=16).contains(&precision),
+                    _ => matches!(precision, 8 | 12),
+                };
+                if !allowed {
                     return Err(JpegError::UnsupportedPrecision);
                 }
                 sample_precision = precision;
@@ -1487,13 +1528,13 @@ fn scan_frame_counted(
                     });
                 }
             }
-            // Every other SOF marker, refused by the annex it needs rather
-            // than by the entropy coder it uses: SOF3 and SOF11 are Annex H
-            // lossless, SOF7 and SOF15 differential lossless, SOF5, SOF6,
-            // SOF13 and SOF14 Annex J's hierarchical progression. 0xC4 is DHT
-            // and 0xCC is DAC, which are tables rather than frames and have
-            // their own arms below.
-            0xC3 | 0xC7 | 0xCB | 0xCF => return Err(JpegError::Lossless),
+            // Every other SOF marker, refused by the annex it needs: SOF11 is
+            // Annex H's lossless process under its two-dimensional arithmetic
+            // model, SOF7 and SOF15 differential lossless, SOF5, SOF6, SOF13
+            // and SOF14 Annex J's hierarchical progression. 0xC4 is DHT and
+            // 0xCC is DAC, which are tables rather than frames and have their
+            // own arms below.
+            0xC7 | 0xCB | 0xCF => return Err(JpegError::Lossless),
             0xC5 | 0xC6 | 0xCD | 0xCE => return Err(JpegError::Differential),
 
             // DQT
@@ -1614,6 +1655,16 @@ fn scan_frame_counted(
                 let se = usize::from(segment.get(base + 1).copied().unwrap_or(63)).min(63);
                 let a = segment.get(base + 2).copied().unwrap_or(0);
                 let (ah, al) = (u32::from(a >> 4), u32::from(a & 0x0F));
+                // In a lossless scan the same bytes are the predictor and the
+                // point transform (B.2.3).
+                let selection = match lossless {
+                    true => Some(lossless::Selection::of(
+                        segment.get(base).copied(),
+                        al,
+                        sample_precision,
+                    )?),
+                    false => None,
+                };
 
                 if !allocated {
                     // B.2.2's `X` and `Y` are sixteen bits.
@@ -1624,8 +1675,17 @@ fn scan_frame_counted(
                     let streams = stream.is_some()
                         && streamable(&components, &parts, progressive, width, height)
                         && the_rest_is_inert(data, next_marker(data, segment_end, steps), steps);
-                    let Some(grid) = allocate(&mut components, width, height, max_output, streams)
-                    else {
+                    let grid = match lossless {
+                        true => lossless::allocate(
+                            &mut components,
+                            (width, height),
+                            max_output,
+                            streams,
+                            sample_precision,
+                        ),
+                        false => allocate(&mut components, width, height, max_output, streams),
+                    };
+                    let Some(grid) = grid else {
                         warnings.push(Warning::OutputCapHit);
                         return Err(JpegError::ExceedsOutputLimit);
                     };
@@ -1638,7 +1698,7 @@ fn scan_frame_counted(
                         let layout = layout_at(width, height, colour, sample_precision, scale);
                         target.begin(layout);
                         let converts = transform.converts(components.len(), adobe);
-                        let painter = Painter::new(&components, layout, converts);
+                        let painter = Painter::new(&components, layout, converts, lossless);
                         painting = Some((painter, layout));
                     }
                 }
@@ -1652,6 +1712,37 @@ fn scan_frame_counted(
                     stats: &mut arith_stats,
                 };
                 let band = (ss, se.max(ss));
+                let decode = |components: &mut [Component],
+                              row_done: Option<RowDone<'_>>,
+                              steps: &mut u64| match selection {
+                    Some(selection) => lossless::decode_scan(
+                        &lossless::Scan {
+                            data: scan,
+                            parts: &parts,
+                            tables: &dc_tables,
+                            restart_interval,
+                            selection,
+                            precision: sample_precision,
+                            mcus,
+                        },
+                        components,
+                        row_done,
+                        steps,
+                    ),
+                    None => decode_scan(
+                        scan,
+                        components,
+                        &parts,
+                        entropy,
+                        restart_interval,
+                        progressive,
+                        band,
+                        (ah, al),
+                        mcus,
+                        row_done,
+                        steps,
+                    ),
+                };
                 let complete = match (painting.as_mut(), stream.as_deref_mut()) {
                     (Some((painter, _)), Some(target)) => {
                         // One MCU row of coefficients at a time: a row is
@@ -1664,36 +1755,27 @@ fn scan_frame_counted(
                             _ => mcus.1,
                         };
                         let v = components.first().map_or(1, |c| c.v.max(1));
+                        // The rows of units a strip has: an MCU row's blocks, or
+                        // eight MCU rows of a lossless frame's, whose data unit
+                        // is a sample.
+                        let rows = match (alone, lossless) {
+                            (false, false) => 1,
+                            (true, false) => v,
+                            (false, true) => 8,
+                            (true, true) => 8 * v,
+                        };
                         let mut next = 0usize;
                         let complete = {
                             let quant = &quant;
                             let mut row = |uy: usize, components: &mut [Component]| {
-                                let done = if !alone {
-                                    Some(uy)
-                                } else if (uy + 1) % v == 0 || uy + 1 == units_y {
-                                    Some(uy / v)
-                                } else {
-                                    None
-                                };
-                                if let Some(strip) = done {
+                                if (uy + 1) % rows == 0 || uy + 1 == units_y {
+                                    let strip = uy / rows;
                                     painter.paint(strip, components, quant, &mut *target);
                                     components.iter_mut().for_each(Component::next_row);
                                     next = strip + 1;
                                 }
                             };
-                            decode_scan(
-                                scan,
-                                &mut components,
-                                &parts,
-                                entropy,
-                                restart_interval,
-                                progressive,
-                                band,
-                                (ah, al),
-                                mcus,
-                                Some(&mut row),
-                                steps,
-                            )
+                            decode(&mut components, Some(&mut row), steps)
                         };
                         for strip in next..painter.strips() {
                             painter.paint(strip, &components, &quant, &mut *target);
@@ -1701,19 +1783,7 @@ fn scan_frame_counted(
                         }
                         complete
                     }
-                    _ => decode_scan(
-                        scan,
-                        &mut components,
-                        &parts,
-                        entropy,
-                        restart_interval,
-                        progressive,
-                        band,
-                        (ah, al),
-                        mcus,
-                        None,
-                        steps,
-                    ),
+                    _ => decode(&mut components, None, steps),
                 };
                 truncated |= !complete;
                 // A sequential scan has every coefficient whole, and the first of
@@ -1756,7 +1826,7 @@ fn scan_frame_counted(
         (Some((painter, layout)), Some(target)) => {
             let coefficients = components
                 .iter()
-                .map(|component| component.coeffs.len().saturating_mul(2))
+                .map(Component::held)
                 .fold(0, usize::saturating_add);
             let held = JpegHeld {
                 coefficients,
@@ -1780,6 +1850,7 @@ fn scan_frame_counted(
         adobe,
         transform,
         precision: sample_precision,
+        lossless,
         scale,
         warnings,
         streamed,
@@ -2412,6 +2483,7 @@ fn finish(
         height,
         adobe,
         precision,
+        lossless,
         scale,
         mut warnings,
         streamed,
@@ -2458,14 +2530,14 @@ fn finish(
 
     let layout = layout_at(width, height, color, precision, scale);
     target.begin(layout);
-    let mut painter = Painter::new(&components, layout, converts);
+    let mut painter = Painter::new(&components, layout, converts, lossless);
     for strip in 0..painter.strips() {
         painter.paint(strip, &components, &quant, target);
     }
 
     let coefficients = components
         .iter()
-        .map(|component| component.coeffs.len().saturating_mul(2))
+        .map(Component::held)
         .fold(0, usize::saturating_add);
     Ok(JpegFrame {
         layout,
@@ -2479,13 +2551,44 @@ fn finish(
     })
 }
 
+/// Which of a component's columns an image column reads, or its rows an image
+/// row: `own` of the component's to `most` of the image's, at every scale.
+#[derive(Clone, Copy)]
+struct Ratio {
+    own: usize,
+    most: usize,
+}
+
+impl Ratio {
+    /// The ratio of a component whose sampling factor is `own` of a frame whose
+    /// largest is `most` (T.81 A.1.1).
+    ///
+    /// A DCT-based frame's is one of its samples to `most / own` of the image's,
+    /// rounded down as a ratio that does not divide leaves it, so that a block
+    /// covers whole columns; a lossless frame's is the two factors themselves.
+    fn new(own: usize, most: usize, lossless: bool) -> Ratio {
+        let own = own.max(1);
+        match lossless {
+            true => Ratio { own, most },
+            false => Ratio {
+                own: 1,
+                most: most / own,
+            },
+        }
+    }
+
+    /// The component's column or row that the image's `at` reads.
+    fn of(self, at: usize) -> usize {
+        at * self.own / self.most
+    }
+}
+
 /// One component's samples for the strip being painted.
 struct Plane {
-    /// Image columns one of this component's samples covers, and image rows:
-    /// T.81 A.1.1's `Hmax / H` and `Vmax / V`, rounded down as a ratio that
-    /// does not divide leaves them, at every scale.
-    sx: usize,
-    sy: usize,
+    /// Which of this component's samples an image column reads, and which of its
+    /// rows an image row.
+    across: Ratio,
+    down: Ratio,
     /// The component's blocks a row, and its block rows.
     blocks_x: usize,
     blocks_y: usize,
@@ -2498,7 +2601,11 @@ struct Plane {
     /// Lines of the image's width, `N` a block row the plane has room for,
     /// each sample replicated across the image columns it covers as it is
     /// written. A column no block covers — only a ratio that does not divide
-    /// leaves one — keeps the 128 the plane was filled with.
+    /// leaves one — keeps the middle level the plane was filled with.
+    ///
+    /// A sample is eight bits, narrowed as it is written, or a lossless frame's
+    /// own fewer, which [`lossless::convert_narrow`] widens once the colour is
+    /// converted.
     samples: Vec<u8>,
 }
 
@@ -2506,7 +2613,7 @@ impl Plane {
     /// The line image row `y` reads, or `None` when no block row of this
     /// component covers it.
     fn line(&self, y: usize, width: usize) -> Option<&[u8]> {
-        let row = y / self.sy;
+        let row = self.down.of(y);
         let block_row = row / self.n;
         if block_row < self.first || block_row >= self.first + self.held {
             return None;
@@ -2523,7 +2630,7 @@ fn block_rows(
     strip: usize,
     strip_rows: usize,
     height: usize,
-    sy: usize,
+    down: Ratio,
     n: usize,
     blocks_y: usize,
 ) -> (usize, usize) {
@@ -2532,8 +2639,8 @@ fn block_rows(
     if top >= bottom {
         return (0, 0);
     }
-    let first = top / sy / n;
-    let last = ((bottom - 1) / sy / n + 1).min(blocks_y);
+    let first = down.of(top) / n;
+    let last = (down.of(bottom - 1) / n + 1).min(blocks_y);
     (first, last.max(first))
 }
 
@@ -2549,6 +2656,8 @@ struct Painter {
     /// Whether the components are converted from a luminance coding.
     converts: bool,
     precision: u8,
+    /// Whether the components hold samples rather than coefficients.
+    lossless: bool,
     /// The scale the blocks are transformed at.
     scale: JpegScale,
     /// The zig-zag positions a block's top-left `N × N` coefficients reach.
@@ -2556,8 +2665,8 @@ struct Painter {
     /// Image rows a strip has: one MCU row, `N · Vmax`.
     strip_rows: usize,
     planes: Vec<Plane>,
-    /// A line of 128s, for an image row no block row of a component covers,
-    /// which only a ratio that does not divide leaves.
+    /// A line of the middle level, for an image row no block row of a component
+    /// covers, which only a ratio that does not divide leaves.
     grey: Vec<u8>,
     /// Samples the inverse transforms have output, every component's.
     transformed: u64,
@@ -2565,37 +2674,47 @@ struct Painter {
 
 impl Painter {
     /// The painter of `layout`'s image from `components`, which `converts`
-    /// says are converted from a luminance coding.
-    fn new(components: &[Component], layout: JpegLayout, converts: bool) -> Painter {
+    /// says are converted from a luminance coding and `lossless` hold samples.
+    fn new(
+        components: &[Component],
+        layout: JpegLayout,
+        converts: bool,
+        lossless: bool,
+    ) -> Painter {
         let (width, height) = (layout.width as usize, layout.height as usize);
         let n = layout.scale.block_samples() as usize;
         let h_max = components.iter().map(|c| c.h).max().unwrap_or(1).max(1);
         let v_max = components.iter().map(|c| c.v).max().unwrap_or(1).max(1);
         let strip_rows = n * v_max;
         let strips = height.div_ceil(strip_rows);
+        let middle = match layout.precision {
+            fewer @ 1..=7 => 1u8 << (fewer - 1),
+            _ => 128,
+        };
         let mut uncovered = false;
         let planes = components
             .iter()
             .map(|component| {
-                let sy = v_max / component.v.max(1);
+                let down = Ratio::new(component.v, v_max, lossless);
                 let most = (0..strips)
                     .map(|strip| {
                         let (first, last) =
-                            block_rows(strip, strip_rows, height, sy, n, component.blocks_y);
+                            block_rows(strip, strip_rows, height, down, n, component.blocks_y);
                         last - first
                     })
                     .max()
                     .unwrap_or(0);
-                uncovered |= component.blocks_y.saturating_mul(n).saturating_mul(sy) < height;
+                let lines = component.blocks_y.saturating_mul(n);
+                uncovered |= down.of(height.saturating_sub(1)) >= lines;
                 Plane {
-                    sx: h_max / component.h.max(1),
-                    sy,
+                    across: Ratio::new(component.h, h_max, lossless),
+                    down,
                     blocks_x: component.blocks_x,
                     blocks_y: component.blocks_y,
                     n,
                     first: 0,
                     held: 0,
-                    samples: vec![128u8; most.saturating_mul(n).saturating_mul(width)],
+                    samples: vec![middle; most.saturating_mul(n).saturating_mul(width)],
                 }
             })
             .collect();
@@ -2605,12 +2724,13 @@ impl Painter {
             color: layout.color,
             converts,
             precision: layout.precision,
+            lossless,
             scale: layout.scale,
             span: kept_span(n),
             strip_rows,
             planes,
             grey: if uncovered {
-                vec![128u8; width]
+                vec![middle; width]
             } else {
                 Vec::new()
             },
@@ -2647,8 +2767,14 @@ impl Painter {
         let (width, height, strip_rows) = (self.width, self.height, self.strip_rows);
         let (precision, scale, span) = (self.precision, self.scale, self.span);
         for (plane, component) in self.planes.iter_mut().zip(components) {
-            let (first, last) =
-                block_rows(strip, strip_rows, height, plane.sy, plane.n, plane.blocks_y);
+            let (first, last) = block_rows(
+                strip,
+                strip_rows,
+                height,
+                plane.down,
+                plane.n,
+                plane.blocks_y,
+            );
             plane.first = first;
             plane.held = last - first;
             let table = quant.get(component.quant).copied().unwrap_or([1; 64]);
@@ -2662,6 +2788,10 @@ impl Painter {
                     precision,
                 };
                 self.transformed += match scale {
+                    _ if self.lossless => {
+                        lossless::paint_lines(row);
+                        0
+                    }
                     JpegScale::Full => transform_row(row),
                     JpegScale::Half => transform_row_reduced(row, span, &REDUCED.four),
                     JpegScale::Quarter => transform_row_reduced(row, span, &REDUCED.two),
@@ -2680,7 +2810,12 @@ impl Painter {
             for (slot, plane) in lines.iter_mut().zip(&self.planes) {
                 *slot = plane.line(y, width).unwrap_or(self.grey.as_slice());
             }
-            convert(self.color, self.converts, &lines, line);
+            match precision {
+                1..=7 => {
+                    lossless::convert_narrow(self.color, self.converts, precision, &lines, line);
+                }
+                _ => convert(self.color, self.converts, &lines, line),
+            }
         }
         target.painted(top, rows, row_bytes);
     }
@@ -2712,7 +2847,7 @@ struct BlockRow<'r> {
     by: usize,
     /// The image's width.
     width: usize,
-    /// The frame's precision, 8 or 12.
+    /// The frame's precision.
     precision: u8,
 }
 
@@ -2732,7 +2867,7 @@ fn transform_row(row: BlockRow<'_>) -> u64 {
     let mut pixels = [0u8; 64];
     let mut transformed = 0u64;
     for bx in 0..plane.blocks_x {
-        let origin = bx * 8 * plane.sx;
+        let origin = bx * 8 * plane.across.most;
         if origin >= width {
             // Every block further right is past the image too.
             break;
@@ -2750,7 +2885,7 @@ fn transform_row(row: BlockRow<'_>) -> u64 {
         for (py, samples) in pixels.chunks_exact(8).enumerate() {
             let at = (base + py) * width;
             if let Some(line) = plane.samples.get_mut(at..at + width) {
-                replicate(line, samples, origin, plane.sx);
+                replicate(line, samples, origin, plane.across.most);
             }
         }
     }
@@ -2777,7 +2912,7 @@ fn transform_row_reduced<const N: usize>(
     let base = (by - plane.first) * N;
     let mut transformed = 0u64;
     for bx in 0..plane.blocks_x {
-        let origin = bx * N * plane.sx;
+        let origin = bx * N * plane.across.most;
         if origin >= width {
             // Every block further right is past the image too.
             break;
@@ -2794,7 +2929,7 @@ fn transform_row_reduced<const N: usize>(
         for (py, line_samples) in samples.iter().enumerate() {
             let at = (base + py) * width;
             if let Some(line) = plane.samples.get_mut(at..at + width) {
-                replicate(line, line_samples, origin, plane.sx);
+                replicate(line, line_samples, origin, plane.across.most);
             }
         }
     }
@@ -3814,25 +3949,19 @@ mod tests {
     }
 
     /// **Every frame type this build does not decode refuses by its own
-    /// name**, rather than being skipped.
+    /// name**, rather than being skipped: stepped over as though it were a
+    /// comment, a lossless JPEG is reported as a damaged file.
     ///
-    /// Once only SOF9, SOF10 and SOF11 were named. SOF3, SOF5, SOF6, SOF7,
-    /// SOF13, SOF14 and SOF15 fell through to the unknown-segment arm, were
-    /// stepped over as though they were a comment, and the decode then failed
-    /// as `Truncated` -- a lossless JPEG reported as a damaged file.
-    ///
-    /// **The four arithmetic refusals moved in September 2026**, when SOF9 and
-    /// SOF10 started decoding. They are refused by the annex they need rather
-    /// than by the entropy coder they use: SOF11 and SOF15 need Annex H's
-    /// predictor and SOF13 and SOF14 Annex J's hierarchical progression, and
-    /// `crate::qm` decodes all four of their decision streams perfectly well
-    /// with nothing to hand them to. The two that decode are listed here too,
-    /// so the boundary is one table rather than two.
+    /// Each is refused by the annex it needs rather than by the entropy coder
+    /// it uses: SOF11 needs Annex H's two-dimensional model, SOF7 and SOF15 a
+    /// frame to differ from, SOF5, SOF6, SOF13 and SOF14 Annex J's hierarchical
+    /// progression. The three that decode are listed too, so the boundary is
+    /// one table rather than two; what SOF3 decodes to is
+    /// `jpeg/lossless/tests.rs`'s.
     #[test]
     fn every_frame_type_this_build_declines_refuses_by_its_own_name() {
         for (marker, expected) in [
-            (0xC3u8, JpegError::Lossless),
-            (0xC5, JpegError::Differential),
+            (0xC5u8, JpegError::Differential),
             (0xC6, JpegError::Differential),
             (0xC7, JpegError::Lossless),
             (0xCB, JpegError::Lossless),
@@ -3847,9 +3976,9 @@ mod tests {
             );
         }
 
-        // SOF9 and SOF10 are frames now. `tiny_gray` carries a Huffman-coded
-        // scan, so relabelling its SOF does not make a decodable file -- what
-        // is asserted is only that neither marker is refused for its coder.
+        // `tiny_gray` carries a Huffman-coded DCT scan, so relabelling its SOF
+        // does not make a decodable file -- what is asserted is only that
+        // neither marker is refused for its coder.
         for marker in [0xC9u8, 0xCA] {
             assert!(
                 !matches!(
@@ -3859,6 +3988,15 @@ mod tests {
                 "SOF marker {marker:#04x} is a frame this build decodes"
             );
         }
+
+        // And SOF3 is one, of the first of Table H.1's predictors where its
+        // scan's header names that; the 0 a DCT scan has there names none.
+        let mut lossless = tiny_gray_at(0xC3, 8);
+        assert_eq!(decode(&lossless, 1 << 20).err(), Some(JpegError::Lossless));
+        let scan = lossless.windows(2).position(|pair| pair == [0xFF, 0xDA]);
+        lossless[scan.expect("the fixture has a scan") + 7] = 1;
+        let image = decode(&lossless, 1 << 20).expect("a lossless frame decodes");
+        assert_eq!((image.data, image.precision), (vec![128], 8));
     }
 
     #[test]
@@ -5699,7 +5837,7 @@ mod tests {
             assert!(steps > 0, "a decode that ran counted nothing");
         }
         // A refusal is the same refusal through both doors.
-        let refused = [0xFF, 0xD8, 0xFF, 0xC3, 0x00, 0x02];
+        let refused = [0xFF, 0xD8, 0xFF, 0xCB, 0x00, 0x02];
         assert_eq!(
             decode_counted(&refused, 1 << 20).0.err(),
             Some(JpegError::Lossless)

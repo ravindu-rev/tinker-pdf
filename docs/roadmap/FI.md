@@ -266,7 +266,7 @@ it.
 
 ## FI-10 — JPEG lossless and hierarchical processes
 
-**JPEG lossless and hierarchical processes** (SOF3, SOF7, SOF11, SOF15; SOF5, SOF6, SOF13, SOF14)
+**JPEG lossless and hierarchical processes** (SOF7, SOF11, SOF15; SOF5, SOF6, SOF13, SOF14)
 
 **Exit criterion.** decoded samples equal T.81 Annex H's predictors and Annex J's differential reconstruction recomputed in the test over streams built from the annexes' tables
 
@@ -274,8 +274,7 @@ it.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FI-10.1 | build | The Huffman lossless process (SOF3): Annex H's predictors and point transform, retiring `JpegError::Lossless` for it. | `crates/tinker-pdf-filters/src/jpeg.rs`, `crates/tinker-pdf-filters/src/jpeg/lossless.rs` (new) | Unit tests: decoded samples equal Annex H's predictors recomputed in the test over streams built from the annex's tables. | — |
-| FI-10.2 | build | The arithmetic lossless process (SOF11) and the differential lossless frames (SOF7, SOF15). | `crates/tinker-pdf-filters/src/jpeg/lossless.rs` (new) | Unit tests: decoded samples equal the annexes' computation. | FI-10.1 |
+| FI-10.2 | build | The arithmetic lossless process (SOF11) and the differential lossless frames (SOF7, SOF15). | `crates/tinker-pdf-filters/src/jpeg/lossless.rs` | Unit tests: decoded samples equal the annexes' computation. | — |
 | FI-10.3 | build | The hierarchical DCT processes (SOF5, SOF6, SOF13, SOF14): Annex J's differential reconstruction, retiring `JpegError::Differential`. | `crates/tinker-pdf-filters/src/jpeg/hierarchical.rs` (new), `docs/features/filters.md` | Unit tests: decoded samples equal Annex J's reconstruction recomputed in the test. | FI-10.2 |
 
 ## FI-11 — Image-container refusals

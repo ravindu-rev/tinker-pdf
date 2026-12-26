@@ -1,6 +1,7 @@
 //! Images in the codecs' own formats, made byte by byte for the tests that
 //! read them out of a PDF: a JPEG frame of any number of components at either
-//! precision, and the JP2 boxes that say what a codestream's channels are.
+//! precision, a lossless one of any samples, and the JP2 boxes that say what a
+//! codestream's channels are.
 
 #![allow(dead_code)]
 
@@ -58,6 +59,85 @@ pub fn flat_jpeg(dcs: &[i32], precision: u8, flag: Option<u8>) -> Vec<u8> {
             format!("{size:04b}{}0", field.collect::<String>())
         })
         .collect();
+    while bits.len() % 8 != 0 {
+        bits.push('1');
+    }
+    for byte in bits.as_bytes().chunks(8) {
+        let byte = byte.iter().fold(0u8, |v, b| (v << 1) | (b - b'0'));
+        out.push(byte);
+        if byte == 0xFF {
+            out.push(0);
+        }
+    }
+    out.extend_from_slice(&[0xFF, 0xD9]);
+    out
+}
+
+/// A `width` by `height` frame of the lossless process (T.81 Annex H, SOF3) of
+/// `precision` bits, its samples `samples`, interleaved and as many a pixel as it
+/// has components, under Adobe's marker with the flag `flag` where it has one: one
+/// scan, each sample predicted from the one to its left and the first of a line
+/// from the one above it.
+pub fn lossless_jpeg(
+    (width, height): (usize, usize),
+    precision: u8,
+    samples: &[u16],
+    flag: Option<u8>,
+) -> Vec<u8> {
+    let components = samples.len() / (width * height);
+    let segment = |out: &mut Vec<u8>, code: u8, body: &[u8]| {
+        out.extend_from_slice(&[0xFF, code]);
+        out.extend_from_slice(&((body.len() + 2) as u16).to_be_bytes());
+        out.extend_from_slice(body);
+    };
+    let mut out = vec![0xFF, 0xD8];
+    if let Some(flag) = flag {
+        segment(&mut out, 0xEE, &adobe(flag));
+    }
+    let [[tall, high], [wide, low]] = [height, width].map(|size| (size as u16).to_be_bytes());
+    let mut header = vec![precision, tall, high, wide, low, components as u8];
+    let mut scan = vec![components as u8];
+    for id in 1..=components as u8 {
+        header.extend_from_slice(&[id, 0x11, 0]);
+        scan.extend_from_slice(&[id, 0x00]);
+    }
+    segment(&mut out, 0xC3, &header);
+    // Every category of Table H.2 in five bits.
+    let mut counts = [0u8; 16];
+    counts[4] = 17;
+    let categories: Vec<u8> = (0..17).collect();
+    segment(
+        &mut out,
+        0xC4,
+        &[&[0x00], &counts[..], &categories].concat(),
+    );
+    scan.extend_from_slice(&[1, 0, 0]);
+    segment(&mut out, 0xDA, &scan);
+
+    let mut bits = String::new();
+    for (at, &sample) in samples.iter().enumerate() {
+        let line = width * components;
+        let predicted = match (at / line, at % line < components) {
+            (0, true) => 1 << (precision - 1),
+            (_, true) => i64::from(samples[at - line]),
+            _ => i64::from(samples[at - components]),
+        };
+        // Modulo 2^16, in -32 767..=32 768.
+        let difference = match (i64::from(sample) - predicted).rem_euclid(1 << 16) {
+            past @ 32_769.. => past - (1 << 16),
+            difference => difference,
+        };
+        let size = 64 - difference.unsigned_abs().leading_zeros();
+        bits += &format!("{size:05b}");
+        if (1..16).contains(&size) {
+            let low = difference - i64::from(difference < 0);
+            bits.extend(
+                (0..size)
+                    .rev()
+                    .map(|bit| if low >> bit & 1 == 1 { '1' } else { '0' }),
+            );
+        }
+    }
     while bits.len() % 8 != 0 {
         bits.push('1');
     }

@@ -1084,8 +1084,9 @@ draws (`ImageSource::wide`):
   or DeviceRGB, its own colour's or its dictionary's, the samples themselves,
   whose high byte is what an 8-bit render keeps; in any other space, DeviceCMYK
   among them, through that space as a stream's samples are;
-- a JPEG frame of twelve bits decoded at full size, decoded again whole at
-  its own precision (`jpeg_decode_wide`): each sample read over 4 095 in the
+- a JPEG frame of more than eight bits decoded at full size, decoded again whole
+  at its own precision (`jpeg_decode_wide`): each sample read over the largest of
+  those, 4 095 for twelve bits, in the
   space its strips were drawn in, under `/Decode`, or in its own colour's
   device space, a reversing `/Decode` turning the light negative as it turns
   the bytes, and held to the byte the narrowed decode gives.

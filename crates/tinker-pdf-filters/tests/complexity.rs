@@ -982,6 +982,38 @@ fn arithmetic_frame(n: u16) -> Vec<u8> {
     out
 }
 
+/// A lossless grey frame 64 samples across and `rows` down, a restart interval a
+/// row (T.81 Annex H, B.2.4.4): the first of each is 20 from the first
+/// prediction, category 5, and every other sample of it one more than the last,
+/// category 1. The two codes are `0` and `10`.
+fn lossless(rows: u16) -> Vec<u8> {
+    let mut out = vec![0xFF, 0xD8];
+    segment(&mut out, 0xDD, &64u16.to_be_bytes());
+    let mut sof = vec![8];
+    sof.extend_from_slice(&rows.to_be_bytes());
+    sof.extend_from_slice(&[0, 64, 1, 1, 0x11, 0]);
+    segment(&mut out, 0xC3, &sof);
+    let mut table = vec![0x00, 1, 1];
+    table.extend_from_slice(&[0; 14]);
+    table.extend_from_slice(&[1, 5]);
+    segment(&mut out, 0xC4, &table);
+    segment(&mut out, 0xDA, &[1, 1, 0x00, 7, 0, 0]);
+    for row in 0..rows {
+        if row > 0 {
+            out.extend_from_slice(&[0xFF, 0xD0 + ((row - 1) % 8) as u8]);
+        }
+        let mut bits = ScanBits::new();
+        bits.put(0b10, 2);
+        bits.put(20, 5);
+        for _ in 1..64 {
+            bits.put(0b01, 2);
+        }
+        out.extend_from_slice(&bits.finish());
+    }
+    out.extend_from_slice(&[0xFF, 0xD9]);
+    out
+}
+
 #[test]
 fn jpeg_costs_work_linear_in_its_mcus_and_restart_intervals() {
     let baseline_at = |n: u32| {
@@ -1032,6 +1064,16 @@ fn jpeg_costs_work_linear_in_its_mcus_and_restart_intervals() {
         arithmetic_at(64),
         arithmetic_at(256),
     );
+
+    let lossless_at = |rows: u16| {
+        let (image, steps) = jpeg_decoded(&lossless(rows));
+        assert_eq!((image.width, image.height), (64, u32::from(rows)));
+        for row in image.data.chunks(64) {
+            assert!(row.iter().copied().eq(148..212), "one more a sample");
+        }
+        steps
+    };
+    holds_the_law("JPEG lossless rows", lossless_at(64), lossless_at(256));
 }
 
 // ---------------------------------------------------------------------------
@@ -1394,7 +1436,12 @@ fn cuts(file: &[u8]) -> Vec<&[u8]> {
 /// the same picture, through each of the four.
 #[test]
 fn every_transform_codec_door_answers_as_its_uncounted_sibling_on_damage() {
-    for file in [baseline(4), progressive(4), arithmetic_frame(4)] {
+    for file in [
+        baseline(4),
+        progressive(4),
+        arithmetic_frame(4),
+        lossless(4),
+    ] {
         for cut in cuts(&file) {
             let (counted, _) = jpeg_decode_counted(cut, 1 << 26);
             let plain = jpeg_decode(cut, 1 << 26);

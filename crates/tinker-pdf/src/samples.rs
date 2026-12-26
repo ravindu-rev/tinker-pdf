@@ -56,8 +56,9 @@ pub struct ImageSamples {
     pub bits_per_component: u8,
     /// Bits of precision a value has: the largest is `2^precision − 1`. It is
     /// `bits_per_component` but where a value is kept as it was coded in more
-    /// bits than it needs: a JPEG's of twelve bits in sixteen, and a JPEG 2000
-    /// image's indices of a few bits in eight.
+    /// bits than it needs: a JPEG's of twelve bits in sixteen, or of any between
+    /// eight and sixteen where it is lossless, and a JPEG 2000 image's indices of
+    /// a few bits in eight.
     pub precision: u8,
     /// The values as 8.9.3 lays them out: rows from the top, each padded to a
     /// byte, a pixel's components together, sixteen-bit values high byte

@@ -11,12 +11,13 @@
 //! | --- | --- |
 //! | Huffman-coded, sequential or progressive, of 8 bits and of one, three or four components | **pass through** |
 //! | arithmetic-coded (SOF9, SOF10) | decode |
+//! | lossless and Huffman-coded (SOF3), of 2 to 16 bits a component | decode, to 8 or to 16 |
 //! | of 12 bits a component | decode, to 16 |
-//! | lossless (Annex H) or hierarchical (Annex J), of two components or more than four | refused |
+//! | another lossless process of Annex H or a hierarchical one of Annex J, of two components or more than four | refused |
 //!
 //! What is decoded is written deflated, and nothing of it is lost: a sample of
-//! 12 bits is written in 16 as its own bits and then its high four again, which
-//! is that sample scaled to the width and read back from it by a shift.
+//! more bits than eight is written in 16, and one of fewer in 8, scaled to that
+//! width, to the nearest there is, and is read back from it by a shift.
 
 use tinker_pdf_filters::{
     jpeg_decode_strips, jpeg_decode_wide, zlib_compress, JpegColor, JpegError, JpegLayout,
@@ -174,7 +175,7 @@ fn whole(bytes: &[u8], components: u8, warnings: &[FilterWarning]) -> bool {
             [0xD9, ..] => return true,
             [0xDA, _, _, held, ..] if sequential && *held == components => return true,
             [kind, high, low, ..] => {
-                sequential |= matches!(kind, 0xC0 | 0xC1 | 0xC9);
+                sequential |= matches!(kind, 0xC0 | 0xC1 | 0xC3 | 0xC9);
                 at += marker + 2 + usize::from(u16::from_be_bytes([*high, *low])).max(2);
             }
             _ => break,
@@ -187,26 +188,20 @@ fn whole(bytes: &[u8], components: u8, warnings: &[FilterWarning]) -> bool {
 fn decoded(bytes: &[u8], components: u8, limits: &Limits) -> Result<JpegImageData, JpegError> {
     let wide = jpeg_decode_wide(bytes, limits.max_output, JpegTransform::Unstated)?;
     let complement = wide.color == JpegColor::CmykInverted;
-    let top = u32::from(u16::MAX) >> (16 - u32::from(wide.precision.clamp(8, 16)));
-    let sample = |held: u16| {
+    // The largest sample there is, and the largest of the width it is written in.
+    let top = u32::from(u16::MAX) >> (16 - u32::from(wide.precision.clamp(1, 16)));
+    let (bits_per_component, full) = if top <= 0xFF { (8, 0xFF) } else { (16, 0xFFFF) };
+    let sample = |held: &u16| {
         // An Adobe file of four components holds the complement of its ink, and
         // `/DeviceCMYK` holds the ink.
-        let held = u32::from(held).min(top);
-        if complement {
-            top - held
-        } else {
-            held
-        }
+        let held = u32::from(*held).min(top);
+        let held = if complement { top - held } else { held };
+        ((held * full + top / 2) / top) as u16
     };
-    let (bits_per_component, samples) = if wide.precision == 8 {
-        (8, wide.samples.iter().map(|s| sample(*s) as u8).collect())
-    } else {
-        // Twelve bits, and the high four again.
-        let widened = wide.samples.iter().flat_map(|held| {
-            let held = sample(*held);
-            ((held << 4 | held >> 8) as u16).to_be_bytes()
-        });
-        (16, widened.collect::<Vec<u8>>())
+    let samples = wide.samples.iter().map(sample);
+    let samples: Vec<u8> = match bits_per_component {
+        8 => samples.map(|sample| sample as u8).collect(),
+        _ => samples.flat_map(u16::to_be_bytes).collect(),
     };
     Ok(JpegImageData {
         width: wide.width,
@@ -373,8 +368,8 @@ mod tests {
     }
 
     /// **One that it does not read is decoded, and no sample of it changes**: an
-    /// arithmetic-coded file, sequential and progressive, and one of 12 bits a
-    /// component, whose complement of its ink is turned.
+    /// arithmetic-coded file, sequential and progressive, lossless ones, and one
+    /// of 12 bits a component, whose complement of its ink is turned.
     #[test]
     fn a_jpeg_the_filter_does_not_read_is_decoded() {
         for file in [
@@ -389,6 +384,48 @@ mod tests {
             let direct = jpeg_decode(file, 1 << 20).expect("it decodes");
             assert_eq!(samples.data, direct.data);
             assert!(!direct.data.is_empty());
+        }
+
+        // Lossless, of eight bits, of sixteen and of twelve, the last with each
+        // component in a scan of its own; and cut in the first of those.
+        for (file, bits) in [
+            (
+                &include_bytes!("../../../fuzz/corpus/jpeg/lossless-rgb-restarts.jpg")[..],
+                8,
+            ),
+            (
+                include_bytes!("../../../fuzz/corpus/jpeg/lossless-grey16.jpg"),
+                16,
+            ),
+            (
+                include_bytes!("../../../fuzz/corpus/jpeg/lossless-scans-apart.jpg"),
+                12,
+            ),
+        ] {
+            let jpeg = jpeg_image(file, &CAP).expect("it reads");
+            assert_eq!(jpeg.route(), JpegRoute::Decoded);
+            assert!(jpeg.complete(), "{bits}");
+            let direct = jpeg_decode_wide(file, 1 << 20, JpegTransform::Unstated);
+            let direct = direct.expect("it decodes");
+            assert_eq!(direct.precision, bits);
+            let (_, data) = held(&jpeg);
+            let samples = flate_decode(&data, &CAP, None).expect("it inflates");
+            let read: Vec<u16> = match bits {
+                8 => samples.data.iter().map(|byte| u16::from(*byte)).collect(),
+                _ => {
+                    let pairs = samples.data.chunks(2);
+                    let read = pairs.map(|pair| u16::from_be_bytes([pair[0], pair[1]]));
+                    read.map(|sample| sample >> (16 - bits)).collect()
+                }
+            };
+            assert_eq!(read, direct.samples, "{bits}");
+
+            let scan = file.windows(2).position(|marker| marker == [0xFF, 0xDA]);
+            let cut = &file[..scan.expect("a scan") + 20];
+            assert!(!jpeg_image(cut, &CAP).expect("a header").complete());
+            // The one scan that has every component is all there is of a file.
+            let unended = jpeg_image(&file[..file.len() - 2], &CAP).expect("a header");
+            assert_eq!(unended.complete(), bits != 12, "{bits}");
         }
 
         for (components, adobe, space) in [
@@ -433,8 +470,9 @@ mod tests {
         }
     }
 
-    /// A lossless and a hierarchical one, one of two components, and what is no
-    /// JPEG or has no picture are refused by name.
+    /// A lossless process other than SOF3's, a scan of that which names no
+    /// predictor, a hierarchical one, one of two components, and what is no JPEG
+    /// or has no picture are refused by name.
     #[test]
     fn a_jpeg_no_document_holds_is_refused_by_name() {
         let file = coded(JpegSourceColour::Gray, JpegProcess::Baseline);
@@ -445,6 +483,7 @@ mod tests {
             other[frame + 1] = marker;
             jpeg_image(&other, &CAP).err()
         };
+        assert_eq!(of(0xCB), Some(JpegError::Lossless));
         assert_eq!(of(0xC3), Some(JpegError::Lossless));
         assert_eq!(of(0xC5), Some(JpegError::Differential));
         assert_eq!(

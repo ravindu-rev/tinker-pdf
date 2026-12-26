@@ -2402,6 +2402,65 @@ fn a_jpeg_strip_that_carries_its_own_tables_needs_no_splice() {
     assert!(img.data.iter().all(|&b| b == img.data[0]), "one flat block");
 }
 
+/// **A JPEG strip is read at the depth the directory says of it**, which
+/// Technical Note 2 has be its frame's own precision, 2 to 16 bits in a lossless
+/// one: of more than eight bits each sample comes out in sixteen, scaled to
+/// nearest, and of eight as it is. The strips are the lossless seeds of the
+/// `jpeg` fuzz target, held to Annex H where they are written.
+#[test]
+fn a_lossless_jpeg_strip_keeps_the_depth_its_frame_has() {
+    let grey: &[u8] = include_bytes!("../../../../fuzz/corpus/jpeg/lossless-grey16.jpg");
+    let apart: &[u8] = include_bytes!("../../../../fuzz/corpus/jpeg/lossless-scans-apart.jpg");
+    for (strip, size, depth, samples, photometric) in
+        [(grey, (9, 7), 16u16, 1u16, 1u16), (apart, (9, 6), 12, 3, 6)]
+    {
+        let direct = crate::jpeg_decode_wide(strip, 1 << 20, crate::JpegTransform::Unstated);
+        let direct = direct.expect("the strip is a JPEG");
+        assert_eq!(u16::from(direct.precision), depth);
+        let top = (1u32 << depth) - 1;
+        let expect: Vec<u8> = direct
+            .samples
+            .iter()
+            .flat_map(|&s| (((u32::from(s) * 65_535 + top / 2) / top) as u16).to_be_bytes())
+            .collect();
+        for little in [false, true] {
+            let shape = Simple {
+                little,
+                width: size.0,
+                height: size.1,
+                depth,
+                samples,
+                photometric,
+                compression: 7,
+            };
+            let img = tiff_decode(&image(shape, strip.to_vec()), &CAP).expect("decodes");
+            assert_eq!(img.bits_per_component, 16, "{depth} bits");
+            assert_eq!(img.data, expect, "{depth} bits");
+            assert!(img.complete && img.warnings.is_empty(), "{depth} bits");
+        }
+    }
+
+    let rgb: &[u8] = include_bytes!("../../../../fuzz/corpus/jpeg/lossless-rgb-restarts.jpg");
+    let shape = Simple {
+        little: true,
+        width: 10,
+        height: 9,
+        depth: 8,
+        samples: 3,
+        photometric: 2,
+        compression: 7,
+    };
+    let img = tiff_decode(&image(shape, rgb.to_vec()), &CAP).expect("decodes");
+    let direct = crate::jpeg_decode(rgb, 1 << 20).expect("the strip is a JPEG");
+    assert_eq!((img.bits_per_component, &img.data), (8, &direct.data));
+
+    for depth in [1, 17, 32] {
+        let file = image(Simple { depth, ..shape }, rgb.to_vec());
+        let refused = TiffError::UnsupportedBitDepth(depth);
+        assert_eq!(tiff_decode(&file, &CAP).unwrap_err(), refused);
+    }
+}
+
 // ---- strips, tiles and planes ------------------------------------------
 
 #[test]

@@ -8,14 +8,15 @@
 //! Adobe's marker holds the complement of its ink (ISO/IEC 10918-6, 6.5.3) —
 //! so a file placed as an image takes the `/Decode` that says so.
 //!
-//! Every frame here is made byte by byte, flat in each component, and every
-//! page is held to its twin: the same samples, written as a plain stream in
-//! the same space under the same `/Decode`.
+//! Every frame here is made byte by byte, flat in each component but for the
+//! lossless ones, whose samples are told apart, and every page is held to its
+//! twin: the same samples, written as a plain stream in the same space under the
+//! same `/Decode`; or to the samples themselves.
 
 mod codec_support;
 mod written_support;
 
-use codec_support::flat_jpeg;
+use codec_support::{flat_jpeg, lossless_jpeg};
 use tinker_pdf::{Bitmap, Document, NotCarried, PixelFormat, RenderOptions, SampleCodec};
 use tinker_pdf_cos::{DocumentBuilder, ImageData};
 use tinker_pdf_filters::{jpeg_decode_as, JpegTransform};
@@ -306,6 +307,60 @@ fn a_sample_that_rounds_to_another_byte_keeps_its_low_bits() {
             kept += usize::from(nearest != byte && whole >> 8 == byte);
         }
         assert!(kept > 5, "{space}: {kept}");
+    }
+}
+
+/// **A lossless frame draws the samples it codes** (T.81 Annex H): of eight bits, in
+/// grey and in the colour its marker says, each as it is; of fewer, the nearest of the
+/// 256 levels there are; and of sixteen, its high byte on an 8-bit page and all of it
+/// on a 16-bit one.
+#[test]
+fn a_lossless_frame_draws_the_samples_it_codes() {
+    // Both ends of the range, and all over it between them.
+    let samples = |precision: u8, components: usize| -> Vec<u16> {
+        let top = (1u32 << precision) - 1;
+        let spread = (1..).map(|at: u32| (at * 40_503 % (top + 1)) as u16);
+        [0, top as u16]
+            .into_iter()
+            .chain(spread)
+            .take(64 * components)
+            .collect()
+    };
+    let drawn = |space: &str, jpeg: &[u8], format| {
+        let bitmap = render(&page(&format!("{space} /Filter /DCTDecode"), jpeg), format);
+        assert_eq!((bitmap.width, bitmap.height), (8, 8));
+        bitmap.data
+    };
+    let narrow = PixelFormat::Rgb8;
+    for (precision, components, flag, space) in [
+        (8, 1, None, "/ColorSpace /DeviceGray"),
+        (8, 3, Some(0), "/ColorSpace /DeviceRGB"),
+        (3, 1, None, "/ColorSpace /DeviceGray"),
+        (16, 1, None, "/ColorSpace /DeviceGray"),
+        (16, 3, Some(0), "/ColorSpace /DeviceRGB"),
+    ] {
+        let coded = samples(precision, components);
+        let jpeg = lossless_jpeg((8, 8), precision, &coded, flag);
+        let what = format!("{precision} bits, {components}");
+        let light = |of: &dyn Fn(u16) -> Vec<u8>| -> Vec<u8> {
+            let pixels = coded.chunks_exact(components);
+            let channels = pixels.flat_map(|pixel| (0..3).map(|c| pixel[c % components]));
+            channels.flat_map(of).collect()
+        };
+        let top = (1u32 << precision) - 1;
+        let byte = |sample: u16| match precision {
+            16 => (sample >> 8) as u8,
+            _ => ((u32::from(sample) * 255 + top / 2) / top) as u8,
+        };
+        assert_eq!(
+            drawn(space, &jpeg, narrow),
+            light(&|sample| vec![byte(sample)]),
+            "{what}"
+        );
+        if precision == 16 {
+            let whole = light(&|sample| sample.to_be_bytes().to_vec());
+            assert_eq!(drawn(space, &jpeg, PixelFormat::Rgb16), whole, "{what}");
+        }
     }
 }
 

@@ -309,8 +309,8 @@ tolerated for an image — a fax row replicated from the one above, a JBIG2
 segment skipped, a JPEG or a JPEG 2000 codestream cut short, a Flate stream
 before its samples or its codec cut short — is on that image's `warnings`,
 named as the render's `RenderWarning::DamagedImage` names it (ruling 10), so a
-damaged image is not listed as a clean one. A twelve-bit JPEG's samples
-narrowed to eight are no damage and are not named.
+damaged image is not listed as a clean one. The samples of a JPEG of more than
+eight bits narrowed to eight are no damage and are not named.
 
 **One image's samples, for a writer.** `Document::image_samples` reads one
 image XObject by its reference, whether or not a page draws it, and hands back
@@ -321,8 +321,8 @@ the listing and the renderer read by; the geometry, components and depth the
 codec's own where it has them; the space each value is in, and whether the
 dictionary stated it or it is the device space of the codec's own colour;
 `/Decode` where it applies, not applied; whether it is a stencil; a JPEG 2000
-image's own opacity; and what the decoder tolerated. A twelve-bit JPEG is read
-at its own precision, twelve bits in sixteen. What a writer would have to guess
+image's own opacity; and what the decoder tolerated. A JPEG of more than eight
+bits is read at its own precision, in sixteen. What a writer would have to guess
 at is refused, by reason (`SampleRefusal`): an object that is no image, a
 geometry no samples have, a filter that gives none here, a codec's refusal in
 its own words, fewer samples than the geometry asks for, a space whose

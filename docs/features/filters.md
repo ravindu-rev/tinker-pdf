@@ -161,7 +161,8 @@ decodes narrow the samples to eight on the way out, `>> (P − 8)`, with
 `JpegPrecisionNarrowed` recorded, and `JpegImage::precision` says what the
 frame declared. **`jpeg_decode_wide` keeps them**: the frame at full size and
 at its own precision, `u16` samples in `0..2^P` with nothing narrowed or
-reported narrowed — each component's transform level replicated over the
+reported narrowed — each component's transform level, or the sample a lossless
+frame codes, replicated over the
 columns and rows it covers, YCbCr and YCCK converted by the eight-bit
 expressions about the frame's own level shift and ceiling `2^P − 1`, Adobe's
 inverted CMYK turned against that ceiling — so a grey frame's sample narrowed
@@ -186,6 +187,27 @@ every block whose coefficients are within its bound and in `i64` past it; both
 give the bytes the direct forms give, which the test build keeps to hold them
 to.
 
+**The lossless process** (Annex H), Huffman-coded, is **SOF3**, at every
+precision from 2 to 16 bits (`jpeg/lossless.rs`). There are no blocks and no
+transform: each sample is predicted by one of Table H.1's seven predictors, which
+the scan names, and the difference, modulo 2^16, is coded in Table H.2's
+categories. The first line of a scan and of each restart interval is predicted
+from the left and starts at `2^(P − Pt − 1)`, every other starts from the sample
+above it, and the samples are multiplied back by the `2^Pt` that the scan's point
+transform divided them by (H.1.2.1, A.4). Its components come interleaved, by
+their sampling factors, or each in a scan of its own, and the samples that filled
+up an MCU are dropped (A.2.4). Samples of more than eight bits are handed out by
+the twelve-bit frames' rule, their top eight with `JpegPrecisionNarrowed`
+recorded, or all of them by `jpeg_decode_wide`; samples of fewer than eight are
+widened to the nearest of 256 levels, which loses nothing. A colour is converted
+as any frame's is, by the marker or the carrier — of eight bits or more after the
+narrowing, and of fewer at the frame's own precision, where the middle level is
+the one without colour. A frame of one scan streams, a strip of `8·Vmax` rows at
+a time; a file cut inside its scan keeps what was decoded, the rest the middle
+level, and says so; and a sample that comes out past its precision, which no
+encoder's does, is held at the largest there is and the file reported as damaged,
+`TruncatedInput` both.
+
 **The strip decode takes a scale** (`JpegScale`): full size, or 1/2, 1/4 and
 1/8 in the DCT domain, for every frame type, both coders and both precisions.
 At `N/8` each block's top-left `N × N` coefficients are transformed into
@@ -197,10 +219,11 @@ replicated, so a `W × H` frame gives a `⌈W·N/8⌉ × ⌈H·N/8⌉` image who
 are `N · Vmax` rows. A block whose kept coefficients have no AC term, and every
 block at 1/8, takes the full transform's DC level, so a flat block is the same
 level at every scale exactly; any other reduced sample is within one level of
-the definition evaluated in `f64`, which the tests hold. `max_output` bounds
+the definition evaluated in `f64`, which the tests hold. A lossless frame's
+reduced sample is the mean of the ones it covers. `max_output` bounds
 the frame's own samples at every scale, since the coefficients a decode holds
-are the frame's, and a twelve-bit frame is narrowed, and says so, at every
-scale. `jpeg_decode_strips_sized` is the same decode at the scale a chooser
+are the frame's, and a frame of more than eight bits is narrowed, and says so, at
+every scale. `jpeg_decode_strips_sized` is the same decode at the scale a chooser
 picks from the frame's own width and height, asked once, when the marker walk
 reaches the frame's first scan — the decode a renderer makes that sizes the
 image by the bytes rather than by what its dictionary says
@@ -1068,7 +1091,9 @@ directory with a cycle guard on the `NextIFD` chain, strips and tiles
 (including edge tiles stored full size and padded), `PlanarConfiguration` 2,
 `PhotometricInterpretation` 0 through 3 with the inversion 0 asks for, and a
 `ColorMap` transposed out of p.23's three consecutive arrays into the RGB
-triples every other palette in this engine is.
+triples every other palette in this engine is. A JPEG strip is read at its
+frame's own precision, which Technical Note 2 has `BitsPerSample` say, 2 to 16
+bits: of more than eight its samples leave at sixteen, scaled to nearest.
 
 **Beyond that baseline**, each addition is its own decision in `tiff.rs`'s
 module note. `PhotometricInterpretation` 5 with
@@ -1565,9 +1590,10 @@ applied, so it keeps the empty dependency row it has.
 | JPX component precision above 16 bits | `Warning::JpxPrecisionUnsupported` | **A limit, not a gap.** T.800 Table A.11 allows 38; E.1's irreversible path clamps a coefficient to `2^(R_b + 2)` sample units and a coefficient plane is a Q12 `i32`, so 17 bits is where the plane format runs out — and ISO 32000-1 Table 89 has no `/BitsPerComponent` above 16 to hand a widened sample to. Argued in ROADMAP's Named non-goals | [ROADMAP](../ROADMAP.md) Named non-goals |
 | JPX tile-parts out of order, or a codestream with no complete tile | `Warning::JpxStructureInvalid` | Out of order is a codestream contradicting itself, and reassembling in stream order would produce a picture wrong in a way that looks like compression. A tile *short* of its declared parts is a different failure — a file that stopped — so it is left blank and reported as `JpxTruncated` wherever any tile survives, which is `JxrWarning::TileDroppedAsZero`'s bargain; only a codestream with no whole tile at all is refused | [ROADMAP](../ROADMAP.md) |
 | JPX work/sample/code-block budgets spent | `Warning::JpxBudgetSpent` | The budgets are totals, never refunded — a per-item cap is not a work cap once the structure branches (ruling 1) | [rulings](../rulings.md) |
-| JPEG lossless frames: SOF3, SOF7, SOF11, SOF15 | `JpegError::Lossless` | Annex H's predictive coder shares nothing with the DCT path — no quantisation, no blocks, no transform. Both entropy coders are on this row because the predictor is what is missing either way: `qm.rs` decodes SOF11's and SOF15's decisions perfectly well with nothing to hand them to | [ROADMAP](../ROADMAP.md) |
+| JPEG lossless frames other than SOF3's: SOF11, SOF7, SOF15 | `JpegError::Lossless` | SOF11 codes Annex H's differences by the two-dimensional model of H.1.2.3, whose contexts nothing here has; SOF7 and SOF15 code the difference from an earlier frame | [ROADMAP](../ROADMAP.md) |
+| JPEG SOF3 frame with a scan that names none of Table H.1's predictors or whose point transform leaves no bit of a sample, or that stands beside another frame | `JpegError::Lossless` | The predictor 0 is a differential frame's (H.1.2.1), and an image has one frame (B.2.1): there are no samples to work out | — |
 | JPEG differential frames: SOF5, SOF6, SOF13, SOF14 | `JpegError::Differential` | Annex J's hierarchical progression, where a frame codes the difference from an upsampled earlier one. Same shape as the row above: the entropy coder is not the gap | [ROADMAP](../ROADMAP.md) |
-| JPEG precision other than 8 or 12 bits | `JpegError::UnsupportedPrecision` | B.2.2 allows 8 in a baseline frame and 8 or 12 elsewhere; anything else is a header this build will not guess at | [ROADMAP](../ROADMAP.md) |
+| JPEG precision its process does not have | `JpegError::UnsupportedPrecision` | B.2.2 allows 8 bits in a baseline frame, 8 or 12 in the other DCT-based ones and 2 to 16 in a lossless one; anything else is a header this build will not guess at | — |
 | TIFF `PhotometricInterpretation` 4 (transparency mask) — **permanent** | `TiffError::UnsupportedPhotometric` | p.37: the image "is used to define an irregularly shaped region of another image in the same TIFF file". It is not a picture; drawn alone it is a black-and-white stencil of one. The comic path skips such a directory rather than paging it | — |
 | TIFF `PhotometricInterpretation` 32803 (colour filter array) — **permanent** | `TiffError::UnsupportedPhotometric` | TIFF/EP's raw sensor mosaic. Turning it into a picture is demosaicing, which is an algorithm chosen, not a format read, and no data adjudicates one choice over another | — |
 | TIFF `PhotometricInterpretation` 6 outside compression 7 | `TiffError::UnsupportedPhotometric` | YCbCr is read only where a JPEG has already undone it: §21's subsampling and `ReferenceBlackWhite` are not decoded here | — |
@@ -1575,7 +1601,7 @@ applied, so it keeps the empty dependency row it has.
 | TIFF `PhotometricInterpretation` 5 with `InkSet` other than 1 | `TiffError::UnsupportedInkSet` | §16: separated inks that are not CMYK, which no device space names | — |
 | TIFF `Compression` 6 (old-style JPEG), and the rest | `TiffError::UnsupportedCompression` | Technical Note 2 replaced compression 6 with 7 because TIFF 6.0 §22's tag-by-tag description of a JPEG could not be implemented consistently, and a file that carries only those tags leaves its tables and its stream boundaries to a reader's guess. **Not every such file does**: one whose `JPEGInterchangeFormat` (tag 513) points at a complete interchange-format stream needs no guess, and the existing JPEG decoder could read it as it stands. So it is owed on the ROADMAP rather than refused for good (ruling 3). The rest are named by code, so a refusal says which | [ROADMAP](../ROADMAP.md) |
 | TIFF `SampleFormat` outside 1–4, two formats in one image, or signed/float on a palette or a JPEG, JPEG 2000 or fax coding | `TiffError::UnsupportedSampleFormat` | Nothing in the sample path carries two number lines at once, and a coder's output is unsigned whatever the tag says | — |
-| TIFF `Predictor` 3 on non-float samples or 2 on float ones, `PlanarConfiguration` past 2, a `BitsPerSample` its `SampleFormat` cannot carry, two depths in one image | `TiffError::UnsupportedPredictor`, `UnsupportedPlanarConfiguration`, `UnsupportedBitDepth`, `UnequalBitDepths` | Technical Note 3's predictor is defined for floating point only; nothing in the sample path carries two depths at once | — |
+| TIFF `Predictor` 3 on non-float samples or 2 on float ones, `PlanarConfiguration` past 2, a `BitsPerSample` its `SampleFormat` cannot carry or, under a JPEG coding, no frame has, two depths in one image | `TiffError::UnsupportedPredictor`, `UnsupportedPlanarConfiguration`, `UnsupportedBitDepth`, `UnequalBitDepths` | Technical Note 3's predictor is defined for floating point only; nothing in the sample path carries two depths at once | — |
 | A magic-43 header whose offset size is not 8 | `TiffError::BigTiff` | BigTIFF is read; a header claiming it with any other offset width is not one | — |
 | TIFF past `MAX_TIFF_SAMPLES`, `MAX_TIFF_SEGMENTS` or the caller's ceiling | `TiffError::TooManySamples`, `TooManySegments`, `ExceedsOutputLimit` | Width, height and `StripOffsets`'s count are attacker-controlled 32-bit values; refused before allocation (ruling 1) | [rulings](../rulings.md) |
 | BMP `BI_JPEG` (4) and `BI_PNG` (5), the `BI_CMYK` family (11 to 13), and OS/2 2.x's Huffman 1D and RLE24 under its own numbers 3 and 4 | `BmpError::UnsupportedCompression` | Named by the number the file used. The first two are a whole JPEG or PNG inside the bitmap, which the documentation restricts to printer device contexts; the CMYK family is a print-spooler format; OS/2's two have no writer on any machine this repository has seen | — |
@@ -1656,7 +1682,8 @@ wants the reason to survive it.
   baseline 4:2:0 JPEG from `jpeg_encode` and of a progressive one in four
   scans written from T.81 G.1, and the restart intervals of an arithmetic one
   repeating the interval `tests/complexity/arithmetic.rs` commits, which
-  `jpeg.rs`'s unit test holds to the QM encoder that wrote it; the tiles of a
+  `jpeg.rs`'s unit test holds to the QM encoder that wrote it, and the rows of a
+  lossless one; the tiles of a
   JPEG 2000 codestream written from T.800 Annexes A and B around a code-block
   the MQ encoder codes, and one of as many tiles as the format allows; the
   pixels of a lossless WebP and the macroblocks of a
@@ -1690,6 +1717,15 @@ wants the reason to survive it.
   coefficients and samples, and each scan of an optimised one has K.2's tables
   for its own symbols. Each preset's tables are the ones listed above, and the
   ones its frame defines.
+- `src/jpeg/lossless/tests.rs` — the lossless process held to Annex H by a writer
+  of its own, which codes samples by the annex's text and shares nothing with the
+  decoder: every predictor at every precision with every point transform gives
+  back the samples; components interleaved, apart and split, alike or subsampled,
+  in ratios that do not divide too, with restart intervals and without; the
+  colour at eight bits, above and below; every reduced sample the mean worked out
+  in the test; and one frame worked out by hand, code by code. A frame that
+  streams gives what the whole image does and holds a strip's lines; a cut scan
+  keeps what it had; and each refusal is reached by its name.
 - `src/brotli_encode/tests.rs` — the Brotli encoder at every level: text,
   operators, records, noise, single bytes and repeats at distances and lengths
   the test draws, read back by the decoder; each part read back alone — prefix

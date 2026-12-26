@@ -10057,9 +10057,9 @@ impl PageResources {
     }
 
     /// Names what a JPEG's decoder tolerated as the damage of the image `name`
-    /// names, as the other codecs' is. A frame of twelve bits narrowed to the
-    /// eight an image's bytes hold is none: a stream of sixteen bits a
-    /// component is narrowed the same.
+    /// names, as the other codecs' is. A frame of more bits narrowed to the eight
+    /// an image's bytes hold is none: a stream of sixteen bits a component is
+    /// narrowed the same.
     fn report_damaged_jpeg(&self, name: &[u8], warnings: &[FilterWarning]) {
         for warning in warnings {
             if !matches!(warning, FilterWarning::JpegPrecisionNarrowed) {
@@ -11956,7 +11956,8 @@ impl PageResources {
         let (size, count, bits) = match codec {
             SampleCodec::Dct => {
                 let (across, down, count) = tinker_pdf_cos::jpeg_shape(&input)?;
-                let bits = tinker_pdf_cos::jpeg_precision(&input)?;
+                // The filter hands out eight bits, and more of a frame that has more.
+                let bits = tinker_pdf_cos::jpeg_precision(&input)?.max(8);
                 // T.81 B.2.5: a frame of no lines says how many in a DNL segment.
                 let down = if down == 0 { height } else { down };
                 ((across, down), Some(count), u32::from(bits))
@@ -11986,7 +11987,7 @@ impl PageResources {
         let FileColour { space, decode, .. } = colour;
         let is_depth = matches!(
             (codec, bits),
-            (_, 1 | 2 | 4 | 8 | 16) | (SampleCodec::Dct, 12)
+            (_, 1 | 2 | 4 | 8 | 16) | (SampleCodec::Dct, 9..=16)
         );
         if !is_depth || size.0 == 0 || size.1 == 0 {
             return None;
@@ -12842,7 +12843,7 @@ impl PageResources {
                 image.height = jpeg.height;
                 image.components = jpeg_components(jpeg.color);
                 image.samples = jpeg.data;
-                // A frame of twelve bits, read again as it was coded.
+                // A frame of more than eight bits, read again as it was coded.
                 if jpeg
                     .warnings
                     .contains(&FilterWarning::JpegPrecisionNarrowed)

@@ -114,6 +114,7 @@
 
 use crate::exif::{ImageOrientation, ImageResolution, LengthUnit, PictureShown};
 use crate::jpx;
+use crate::raster::scale_to_16;
 use crate::{
     ccitt, inflate, jpeg, lzw, packbits, predictors, CcittParams, Limits, PredictorParams, Tail,
     Warning, Warnings,
@@ -275,7 +276,8 @@ pub enum TiffError {
     /// space names.
     UnsupportedInkSet(u16),
     /// A `BitsPerSample` its `SampleFormat` cannot carry: unsigned outside
-    /// {1, 2, 4, 8, 16, 32}, signed outside {8, 16, 32}, floating point
+    /// {1, 2, 4, 8, 16, 32} — or under `Compression` 7 outside 2 to 16, the
+    /// precisions a JPEG frame has — signed outside {8, 16, 32}, floating point
     /// outside {16, 32, 64}, or a palette index past sixteen bits.
     UnsupportedBitDepth(u16),
     /// `BitsPerSample` gave different depths for different samples. TIFF 6.0
@@ -995,13 +997,23 @@ impl TiffScan<'_> {
         }
     }
 
+    /// Bits a sample of a decompressed segment has: `BitsPerSample`, but for a
+    /// JPEG, whose decoder hands out eight or, of a frame of more, sixteen.
+    fn segment_depth(&self) -> u16 {
+        match (self.compression, self.bits_per_sample) {
+            (TiffCompression::Jpeg, 0..=8) => 8,
+            (TiffCompression::Jpeg, _) => 16,
+            (_, bits) => bits,
+        }
+    }
+
     /// Bytes one stored row of a segment occupies, rounded up (p.39: "each row
     /// begins on a byte boundary").
     fn segment_row_bytes(&self, place: &Placement) -> usize {
         let bits = place
             .stored_width
             .saturating_mul(self.segment_samples())
-            .saturating_mul(usize::from(self.bits_per_sample));
+            .saturating_mul(usize::from(self.segment_depth()));
         bits.div_ceil(8)
     }
 
@@ -1196,10 +1208,13 @@ impl TiffScan<'_> {
     /// `Compression` 7: the strip is an abbreviated JPEG datastream and
     /// `JPEGTables` holds the tables it names.
     ///
-    /// Returns the interleaved eight-bit samples and how many components they
-    /// carry, which is the JPEG's own count rather than `SamplesPerPixel` —
-    /// they agree in every file worth decoding and a disagreement is the
-    /// JPEG's to win, since it is the thing that produced the bytes.
+    /// Returns the interleaved samples and how many components they carry, which
+    /// is the JPEG's own count rather than `SamplesPerPixel` — they agree in
+    /// every file worth decoding and a disagreement is the JPEG's to win, since
+    /// it is the thing that produced the bytes. A sample is eight bits, or
+    /// sixteen, scaled to nearest, where `BitsPerSample` is more than eight: the
+    /// Note has that be the frame's own precision, twelve in an extended frame
+    /// and up to sixteen in a lossless one.
     fn jpeg_segment(
         &self,
         coded: &[u8],
@@ -1223,20 +1238,27 @@ impl TiffScan<'_> {
             }
             _ => coded,
         };
-        match jpeg::decode(stream, expected.max(1).saturating_mul(4)) {
-            Ok(image) => {
-                let components = match image.color {
-                    jpeg::JpegColor::Gray => 1usize,
-                    jpeg::JpegColor::Rgb => 3,
-                    jpeg::JpegColor::Cmyk | jpeg::JpegColor::CmykInverted => 4,
-                };
-                for warning in image.warnings {
+        let ceiling = expected.max(1).saturating_mul(4);
+        let decoded = if self.segment_depth() == 16 {
+            let unstated = jpeg::JpegTransform::Unstated;
+            jpeg::decode_wide(stream, ceiling, unstated).map(|image| {
+                let top = (1u32 << image.precision.min(16)) - 1;
+                let samples = image.samples.iter();
+                let samples = samples.flat_map(|&s| scale_to_16(u32::from(s), top).to_be_bytes());
+                (samples.collect(), image.color, image.warnings)
+            })
+        } else {
+            jpeg::decode(stream, ceiling).map(|image| (image.data, image.color, image.warnings))
+        };
+        match decoded {
+            Ok((data, colour, warnings)) => {
+                for warning in warnings {
                     w.push(warning);
                 }
                 // A separated TIFF's samples are the ink itself (§16), and a
                 // four-component frame's are handed out as they are coded,
                 // Adobe's marker or none.
-                Some((image.data, components))
+                Some((data, colour.components()))
             }
             Err(_) => {
                 w.push(Warning::TiffSegmentUndecodable);
@@ -1291,7 +1313,7 @@ impl TiffScan<'_> {
         row_bytes: usize,
         samples_here: usize,
     ) {
-        let depth = self.bits_per_sample;
+        let depth = self.segment_depth();
         let colour_channels = self.photometric.colour_channels() as usize;
         let alpha = self.alpha_sample();
         let out_components = raster.components;
@@ -1379,7 +1401,7 @@ impl TiffScan<'_> {
     /// [`TiffSampleRange`], the mapping the module note argues for.
     fn intensity(&self, raw: u64, channel: usize, unit: usize, invert: bool) -> u32 {
         let max = if unit == 2 { 0xFFFFu32 } else { 0xFFu32 };
-        let scaled = match (self.sample_format, self.bits_per_sample) {
+        let scaled = match (self.sample_format, self.segment_depth()) {
             (TiffSampleFormat::Unsigned, bits) if bits <= 16 => {
                 // At most sixteen bits wide, so the sample fits a `u32`.
                 let raw = raw as u32;
@@ -2107,6 +2129,11 @@ fn build_scan<'a>(
     // "a reader would typically treat ... as if the field were not present".
     let sample_format = sample_format(fields, file, samples_per_pixel)?;
     let depth_ok = match sample_format {
+        // Technical Note 2: a JPEG frame's precision "shall agree with the TIFF
+        // BitsPerSample field", which is T.81 Table B.2's.
+        TiffSampleFormat::Unsigned if compression == TiffCompression::Jpeg => {
+            matches!(bits_per_sample, 2..=16)
+        }
         TiffSampleFormat::Unsigned => matches!(bits_per_sample, 1 | 2 | 4 | 8 | 16 | 32),
         TiffSampleFormat::Signed => matches!(bits_per_sample, 8 | 16 | 32),
         TiffSampleFormat::Float => matches!(bits_per_sample, 16 | 32 | 64),

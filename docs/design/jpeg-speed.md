@@ -39,8 +39,8 @@ rule, guard A7's JPEG half, and the memory plan for 1.3 times the output.
 
 ## Non-goals
 
-- **The lossless and differential frames.** SOF3, SOF7, SOF11 and SOF15 stay
-  refused as `JpegError::Lossless`, and SOF5, SOF6, SOF13 and SOF14 as
+- **The arithmetic lossless and the differential frames.** SOF7, SOF11 and
+  SOF15 are refused as `JpegError::Lossless`, and SOF5, SOF6, SOF13 and SOF14 as
   `JpegError::Differential`.
 - **A 16-bit strip decode.** The strip decodes narrow a twelve-bit frame to
   eight bits and say so (`Warning::JpegPrecisionNarrowed`), at every scale;
@@ -291,6 +291,25 @@ target decodes each input at the scale its length selects — the length modulo
 four, 0 for full size, then 1/2, 1/4 and 1/8 — so every seed reaches a scale
 and a mutation that adds or drops a byte reaches another;
 `the_jpeg_seeds_reach_the_decoder` restates that call.
+
+### A lossless frame's scales
+
+**No transform, so no reduced one.** A lossless frame (T.81 Annex H) codes its
+samples and has no coefficients to leave out. Its reduced image has the geometry
+above, and each sample of it is the mean of the samples it covers, `8/N` by `8/N`
+of the component's own, the last cut where the component ends: their exact sum
+over their count, rounded to nearest at the frame's own precision, and then
+narrowed or widened to eight bits as a full-size sample is. A subsampled
+component is reduced by the same factor before it is replicated, as a block grid
+is, so a flat image is the same level at every scale and a sample at 1/8 is what
+a DCT-based frame's DC level is, the mean of a block.
+
+**It streams as a sequential frame does**, a strip at a time: eight rows of MCUs,
+which are `8·Vmax` rows of the image where the data unit is one sample, painted
+as one row of blocks is. What it holds is those lines of each component, at two
+bytes a sample, and the line above them, which the next strip's first is
+predicted from. `JpegHeld::coefficients` counts them, and
+`JpegFrame::transformed` is zero: nothing was transformed, at any scale.
 
 ### The drawn-size request (P-09.8)
 

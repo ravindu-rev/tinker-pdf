@@ -393,14 +393,14 @@ pub enum Warning {
     JpxCoefficientClamped,
 
     // ---- JPEG ------------------------------------------------------------
-    /// JPEG: the frame's sample precision was twelve bits (T.81 B.2.2) and the
-    /// samples handed out are eight.
+    /// JPEG: the frame's sample precision was more than eight bits (T.81
+    /// B.2.2) — twelve, or the nine to sixteen a lossless frame may have — and
+    /// the samples handed out are eight.
     ///
-    /// The decode itself is at twelve; the narrowing is A.3.1's level shift
-    /// followed by a four-bit shift right, which is where the information
-    /// goes. Every `PixelFormat` this engine rasters into is eight bits deep,
-    /// so a wider `JpegImage` would be a change to the raster rather than to
-    /// the codec — `JpegImage::precision` records what it came from.
+    /// The decode itself is at the frame's own precision; the narrowing is a
+    /// shift right of what there is past eight bits, which is where the
+    /// information goes. `JpegImage::precision` records what it came from, and
+    /// `jpeg_decode_wide` hands out the samples whole.
     JpegPrecisionNarrowed,
 
     // ---- TIFF 6.0 --------------------------------------------------------
@@ -644,7 +644,7 @@ impl fmt::Display for Warning {
             Self::JpxSegmentationSymbol => "JPX segmentation symbol was not 1010",
             Self::JpxBudgetSpent => "JPX decode budget spent",
             Self::JpxCoefficientClamped => "JPX coefficient clamped to E.1's dynamic range",
-            Self::JpegPrecisionNarrowed => "JPEG twelve-bit samples narrowed to eight",
+            Self::JpegPrecisionNarrowed => "JPEG samples of more than eight bits narrowed to eight",
             Self::PngChunkCrcMismatch => "PNG ancillary chunk CRC-32 mismatch, chunk dropped",
             Self::PngChunkDropped => "PNG chunk dropped as misplaced or malformed",
             Self::PngPaletteIndexOutOfRange => "PNG sample indexed past the end of PLTE",
