@@ -10,7 +10,7 @@ later revisions changed measured against the signature's own `/DocMDP`.
 the private key held by a caller-supplied callback so key material never
 enters the engine. One layer down, `tinker-pdf-crypto` signs with a key the
 caller does hand it: `RsaPrivateKey`, RSASSA-PKCS1-v1_5 and RSASSA-PSS over
-any SHA-2 digest the caller names, on a constant-time path
+any digest but SHA-1 the caller names, on a constant-time path
 (`docs/design/signing.md`), and `tinker-pdf-pki` writes the
 `RSASSA-PSS-params` a PSS signature is read by (`pss::encode`); no
 `SignedData` is built around them yet.
@@ -59,6 +59,16 @@ digesting) lives in one function and is **adjudicated by data**: the CMS
 census (`crates/tinker-pdf/tests/cms_census.rs`) verifies real signatures from
 several producers with the substitution and asserts that none verifies
 without it.
+
+**The digests** a document, a signature or a timestamp may be over are SHA-1,
+reported as weak, the whole of SHA-2 — SHA-224, SHA-256, SHA-384, SHA-512,
+SHA-512/224 and SHA-512/256 — and ISO/TS 32001's: SHA3-256, SHA3-384, SHA3-512
+and SHAKE256 with 64 octets of output. Each is read under the identifiers its
+RFC gives it for the digest alone and together with RSASSA-PKCS1-v1_5 and ECDSA
+(RFC 5754, 5758, 9688 and 8702), and RSASSA-PSS names it in its parameters, but
+for SHAKE256, whose identifier says the digest, the mask generation function,
+which is SHAKE256 itself, and the salt. `DigestAlgorithm` has them all, so a
+caller can ask `Signature::digest` for any, and a `Signer` can be handed any.
 
 `SignedData` is read as BER, which RFC 5652 §5.1 permits and real producers
 write — Acrobat Distiller, Adobe LiveCycle and LibreOffice all emit indefinite
@@ -309,6 +319,7 @@ let crl = document.cos().stream_decoded(store.crls[0]);
 | CRL and OCSP fetching | embedded revocation data surfaced, not evaluated | the engine performs no I/O, so fetching stays the host's; parsing and evaluating what the host supplies is a roadmap row | [ROADMAP](../ROADMAP.md) SG-10 |
 | An elliptic curve that is not P-256 or P-384 | `Unchecked::UnsupportedKey`, naming the curve's OID | each curve needs its own constants and its own vectors; P-521, the Brainpool curves and EdDSA are roadmap rows | RFC 5480 §2.1.1; [ROADMAP](../ROADMAP.md) SG-02…SG-04 |
 | An RSA modulus wider than 16 384 bits | `Unchecked::UnsupportedKey`, naming the limit | a verification costs with the square of a number the document chose, so the widest key's cost is a stated bound, and a wider key is refused before any arithmetic. Beside a modulus of more than 4 096 bits a public exponent has at most 256 (FIPS 186-4 B.3.1), or the cost would grow with the cube | `MAX_RSA_MODULUS_BITS`, `crates/tinker-pdf-crypto/src/rsa.rs` |
+| RSASSA-PKCS1-v1_5 over SHAKE256 | `Unchecked::UnsupportedAlgorithm` | no standard gives SHAKE256 a `DigestInfo`; it signs by RSASSA-PSS and ECDSA | RFC 8702 §3.2 |
 | A compressed elliptic-curve point | `Unchecked::UnsupportedKey`, naming the form octet | recovering `y` means a square root in the field and guessing its sign, which would produce a different key half the time | SEC 1 §2.3.3; [ROADMAP](../ROADMAP.md) SG-02 |
 | What the signatures of a document say past 256 MiB: the gaps their `/ByteRange`s leave, their texts and names, and the fields they lock | `CoverageDefect::Unread`, and no contents to verify | any number of signatures may state one gap or name one text, and each has a copy | [rulings](../rulings.md) ruling 1 |
 | What a security store lists past 256 MiB of references | read as empty; `SecurityStoreWarning::Truncated` | any number of `/VRI` entries may name one array of streams, and each has a copy | [rulings](../rulings.md) ruling 1 |
@@ -327,7 +338,10 @@ and RFC 6979's. Moduli of up to 16 384 bits verify too, held to Wycheproof's
 vectors for an 8 192-bit key and to signatures OpenSSL made under keys of
 4 097, 8 192 and 16 384 bits (`tinker-pdf-crypto/tests/rsa_wide.rs`). CAVP's exponents are all large, so it never tests the
 low-exponent forgery; hand-built negatives cover it by choosing a modulus that
-makes the verifier recover any chosen block without a private key. Four more
+makes the verifier recover any chosen block without a private key. Signatures
+over SHA-3 and SHAKE256 are held to Wycheproof's vectors, for RSASSA-PKCS1-v1_5
+and RSASSA-PSS (`tinker-pdf-crypto/tests/sha3.rs`) and for ECDSA through the DER
+a signature arrives in (`tinker-pdf-pki/tests/wycheproof.rs`). Four more
 PSS signatures, which no published set has, are OpenSSL's: an MGF1 hash other
 than the message hash — SHA-256 under MGF1-SHA-1 among them — each verified
 under its own parameters and refused when unmasked with the message hash
@@ -366,7 +380,11 @@ the test and never by a writer, with the CMS OpenSSL made over its bytes
 (`tests/signature_support/algorithms/`). Each verifies and anchors to its root,
 and is not trusted with a byte of the page changed, a bit of the signature
 flipped, or another root. An RSA signer of 16 384 bits under an issuer of 8 192
-is one, and the same signer with a wider modulus is named and never used.
+is one, and the same signer with a wider modulus is named and never used. Six
+more are over SHA3-256, SHA3-384, SHAKE256 and SHA-512/256, by
+RSASSA-PKCS1-v1_5, RSASSA-PSS and ECDSA, under roots that sign with SHA-3 and
+with SHA-224; four of the six have a `SignedData` the script wrote round
+OpenSSL's signature, because OpenSSL 3.0.13 has no identifier to write there.
 
 **ECDSA** is wired against published vectors — the curve arithmetic is NIST
 CAVP's — and two committed fixtures (`tests/signature_support/ecdsa-p256.pdf`
@@ -477,8 +495,8 @@ nothing twice; a store built malformed by hand is read leniently with each
 skip named; and the strict validator finds nothing the update added.
 
 Fixtures cover what the corpus cannot: a signature over a revision, a merged
-field dictionary, both `/Contents` gap conventions, all four digest
-algorithms, an oversized CMS refused rather than truncated, a signer that
+field dictionary, both `/Contents` gap conventions, every digest
+algorithm, an oversized CMS refused rather than truncated, a signer that
 declines, and — the shape the whole design exists for — one byte flipped
 inside a signed range, which turns the document digest to `Differs` and leaves
 the signature `Verified`. Signatures that share one gap, and `/VRI` entries that

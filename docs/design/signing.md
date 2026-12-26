@@ -36,8 +36,8 @@ callback that returns finished CMS bytes. That callback stays, beside the
   theorem with blinding, a fault check before a signature leaves, fixed-window
   Montgomery exponentiation on the constant-time path, and RSASSA-PKCS1-v1_5
   and RSASSA-PSS signature generation over SHA-256, SHA-384, SHA-512,
-  SHA-512/256 and, with SG-04, SHA3-256, SHA3-384 and SHA3-512, the digest the
-  caller's choice.
+  SHA-512/256, SHA3-256, SHA3-384 and SHA3-512, the digest the caller's
+  choice.
 - **The frame the later rows extend**: ECDSA, EdDSA, key import, CMS
   `SignedData` and PAdES, each named with the milestones it adds.
 
@@ -211,8 +211,8 @@ verifier compares whole. `RsaPrivateKey::sign_pss` is RSASSA-PSS-SIGN
 (§8.1.1): EMSA-PSS-ENCODE (§9.1.1) with MGF1 (B.2.1) over the message digest
 and the salt the caller passes — its length is the PSS salt length, and a
 salt the encoding has no room for is refused. The digests are SHA-256,
-SHA-384, SHA-512 and SHA-512/256, and SHA3-256, SHA3-384 and SHA3-512 when
-SG-04's Keccak lands; the caller names one, and nothing picks it for them.
+SHA-384, SHA-512 and SHA-512/256, and SHA3-256, SHA3-384 and SHA3-512; the
+caller names one, and nothing picks it for them.
 
 **What holds them** is published data, never the engine agreeing with
 itself (ruling 13): NIST CAVP's signature-generation files for PKCS#1 v1.5
@@ -277,7 +277,7 @@ entropy seam and `Secret` above.
    `cavp_pss_generation_vectors_pass_with_their_salts`, for every SHA-2
    digest the files cover.
 6. **SG-01.7, SHA-3.** Exit: `rsa_sign.rs` `the_sha3_pairs_pass`, for both
-   schemes, once SG-04.1 lands.
+   schemes.
 7. **SG-02's section**, by SG-02.1: ECDSA as above. Its exits are SG-02.2 to
    SG-02.7's: field and scalar operation counts independent of operands,
    RFC 6979 A.2.5 to A.2.7 reproduced byte for byte, CAVP's and Wycheproof's

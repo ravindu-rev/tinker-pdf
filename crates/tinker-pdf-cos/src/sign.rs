@@ -31,7 +31,7 @@
 
 use std::ops::Range;
 
-use tinker_pdf_crypto::{sha1, sha2};
+use tinker_pdf_crypto::sha1;
 
 use crate::edit::pdf_date;
 use crate::object::{ObjRef, Object};
@@ -40,9 +40,8 @@ use crate::write::{ObjectCipher, Speller};
 
 /// Which digest reduces a signature's covered bytes.
 ///
-/// The set is what the corpus asks for: of the seventeen CMS blobs in the
-/// fetched corpora, twelve sign with SHA-1, eleven with SHA-256 and one each
-/// with SHA-384 and SHA-512.
+/// Every one that a signature read here can name: SHA-1 and the SHA-2 family,
+/// and ISO/TS 32001's SHA-3 and SHAKE256.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DigestAlgorithm {
     /// SHA-1 (FIPS 180-4). Read because real documents use it, and reported as
@@ -54,17 +53,67 @@ pub enum DigestAlgorithm {
     Sha384,
     /// SHA-512.
     Sha512,
+    /// SHA-224.
+    Sha224,
+    /// SHA-512/224.
+    Sha512_224,
+    /// SHA-512/256.
+    Sha512_256,
+    /// SHA3-256 (FIPS 202).
+    Sha3_256,
+    /// SHA3-384.
+    Sha3_384,
+    /// SHA3-512.
+    Sha3_512,
+    /// SHAKE256 with 64 bytes of output, which is what a signature takes of it
+    /// (RFC 8702 §3.1).
+    Shake256,
 }
 
 impl DigestAlgorithm {
     /// How many bytes the digest occupies.
     #[must_use]
     pub fn length(self) -> usize {
-        match self {
-            DigestAlgorithm::Sha1 => 20,
-            DigestAlgorithm::Sha256 => 32,
-            DigestAlgorithm::Sha384 => 48,
-            DigestAlgorithm::Sha512 => 64,
+        tinker_pdf_crypto::DigestAlgorithm::from(self).output_len()
+    }
+}
+
+/// The object model's selector and the arithmetic's name the same functions.
+/// They are two types because this one is what a host is handed and hands back
+/// ([`Signer::digest_algorithm`]), and the other is a leaf crate's own.
+impl From<DigestAlgorithm> for tinker_pdf_crypto::DigestAlgorithm {
+    fn from(digest: DigestAlgorithm) -> Self {
+        match digest {
+            DigestAlgorithm::Sha1 => Self::Sha1,
+            DigestAlgorithm::Sha224 => Self::Sha224,
+            DigestAlgorithm::Sha256 => Self::Sha256,
+            DigestAlgorithm::Sha384 => Self::Sha384,
+            DigestAlgorithm::Sha512 => Self::Sha512,
+            DigestAlgorithm::Sha512_224 => Self::Sha512_224,
+            DigestAlgorithm::Sha512_256 => Self::Sha512_256,
+            DigestAlgorithm::Sha3_256 => Self::Sha3_256,
+            DigestAlgorithm::Sha3_384 => Self::Sha3_384,
+            DigestAlgorithm::Sha3_512 => Self::Sha3_512,
+            DigestAlgorithm::Shake256 => Self::Shake256,
+        }
+    }
+}
+
+impl From<tinker_pdf_crypto::DigestAlgorithm> for DigestAlgorithm {
+    fn from(digest: tinker_pdf_crypto::DigestAlgorithm) -> Self {
+        use tinker_pdf_crypto::DigestAlgorithm as Computed;
+        match digest {
+            Computed::Sha1 => Self::Sha1,
+            Computed::Sha224 => Self::Sha224,
+            Computed::Sha256 => Self::Sha256,
+            Computed::Sha384 => Self::Sha384,
+            Computed::Sha512 => Self::Sha512,
+            Computed::Sha512_224 => Self::Sha512_224,
+            Computed::Sha512_256 => Self::Sha512_256,
+            Computed::Sha3_256 => Self::Sha3_256,
+            Computed::Sha3_384 => Self::Sha3_384,
+            Computed::Sha3_512 => Self::Sha3_512,
+            Computed::Shake256 => Self::Shake256,
         }
     }
 }
@@ -92,36 +141,8 @@ pub fn digest_spans(
         pieces.push(bytes.get(start..end)?);
     }
 
-    Some(match algorithm {
-        DigestAlgorithm::Sha1 => {
-            let mut hasher = sha1::Sha1::new();
-            for piece in pieces {
-                hasher.update(piece);
-            }
-            hasher.finish().to_vec()
-        }
-        DigestAlgorithm::Sha256 => {
-            let mut hasher = sha2::Sha256::new();
-            for piece in pieces {
-                hasher.update(piece);
-            }
-            hasher.finish().to_vec()
-        }
-        DigestAlgorithm::Sha384 => {
-            let mut hasher = sha2::Sha512::new_384();
-            for piece in pieces {
-                hasher.update(piece);
-            }
-            hasher.finish()[..48].to_vec()
-        }
-        DigestAlgorithm::Sha512 => {
-            let mut hasher = sha2::Sha512::new();
-            for piece in pieces {
-                hasher.update(piece);
-            }
-            hasher.finish().to_vec()
-        }
-    })
+    let digest = tinker_pdf_crypto::DigestAlgorithm::from(algorithm).digest_parts(&pieces);
+    Some(digest.as_bytes().to_vec())
 }
 
 /// Why a [`Signer`] declined to sign.
@@ -966,16 +987,30 @@ mod tests {
 
     #[test]
     fn every_algorithm_produces_its_declared_length() {
-        for algorithm in [
-            DigestAlgorithm::Sha1,
-            DigestAlgorithm::Sha256,
-            DigestAlgorithm::Sha384,
-            DigestAlgorithm::Sha512,
+        for (algorithm, length) in [
+            (DigestAlgorithm::Sha1, 20),
+            (DigestAlgorithm::Sha224, 28),
+            (DigestAlgorithm::Sha256, 32),
+            (DigestAlgorithm::Sha384, 48),
+            (DigestAlgorithm::Sha512, 64),
+            (DigestAlgorithm::Sha512_224, 28),
+            (DigestAlgorithm::Sha512_256, 32),
+            (DigestAlgorithm::Sha3_256, 32),
+            (DigestAlgorithm::Sha3_384, 48),
+            (DigestAlgorithm::Sha3_512, 64),
+            (DigestAlgorithm::Shake256, 64),
         ] {
             let whole = 0u64..8;
             let digest =
                 digest_spans(b"whatever", std::slice::from_ref(&whole), algorithm).unwrap();
-            assert_eq!(digest.len(), algorithm.length(), "{algorithm:?}");
+            assert_eq!(algorithm.length(), length, "{algorithm:?}");
+            assert_eq!(digest.len(), length, "{algorithm:?}");
+            let split = digest_spans(b"whatever", &[0..3, 3..8], algorithm).unwrap();
+            assert_eq!(split, digest, "{algorithm:?} over two spans");
+            // The two selectors are one list: there and back is where it was.
+            let computed = tinker_pdf_crypto::DigestAlgorithm::from(algorithm);
+            assert_eq!(DigestAlgorithm::from(computed), algorithm);
+            assert_eq!(computed.digest(b"whatever").as_bytes(), digest);
         }
     }
 

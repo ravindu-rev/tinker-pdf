@@ -26,13 +26,23 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 COMMIT = "cb2308fa39a7451e03405ef4796d62dc9924d82d"
 
 RSA_GROUP = ["type", "keySize", "sha"]
+RSA_KEY = ["modulus", "publicExponent"]
+EC_GROUP = ["type", "sha"]
+EC_KEY = ["curve", "uncompressed"]
 TEST = ["tcId", "comment", "flags", "msg", "sig", "result"]
 
 # name: (tests of each combination, the fields kept of a group, of its key and
 # of a test)
 SELECTED = {
-    "rsa_signature_8192_sha256_test": (
-        3, RSA_GROUP, ["modulus", "publicExponent"], TEST),
+    "rsa_signature_8192_sha256_test": (3, RSA_GROUP, RSA_KEY, TEST),
+    "rsa_signature_2048_sha3_256_test": (2, RSA_GROUP, RSA_KEY, TEST),
+    "rsa_signature_3072_sha3_384_test": (2, RSA_GROUP, RSA_KEY, TEST),
+    "rsa_signature_3072_sha3_512_test": (2, RSA_GROUP, RSA_KEY, TEST),
+    "rsa_pss_2048_shake256_test": (3, RSA_GROUP + ["mgf", "sLen"], RSA_KEY, TEST),
+    "ecdsa_secp256r1_sha3_256_test": (1, EC_GROUP, EC_KEY, TEST),
+    "ecdsa_secp384r1_sha3_384_test": (1, EC_GROUP, EC_KEY, TEST),
+    "ecdsa_secp384r1_sha3_512_test": (1, EC_GROUP, EC_KEY, TEST),
+    "ecdsa_secp384r1_shake256_test": (1, EC_GROUP, EC_KEY, TEST),
 }
 
 

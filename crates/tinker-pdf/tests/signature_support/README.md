@@ -305,6 +305,12 @@ signature algorithm the fetched corpora have no document of. For each it wrote
 `<name>.cms`, the detached `SignedData`, and `<name>-root.der`, the self-signed
 root its signer's certificate is issued by, and nothing re-runs it.
 
+Where OpenSSL can write the `SignedData` it did. It has no identifier to write
+for some algorithms it can compute, and for those the script wrote the
+structure, marked below: the keys, the certificates and the signature values
+are OpenSSL's all the same, and the identifiers are one author's reading of the
+RFC that gives them, on both sides.
+
 The document is not a file. `tests/signed_support/mod.rs` lays it out — one page,
 one invisible signature field, one `adbe.pkcs7.detached` signature with 12 KiB
 of `/Contents` — and puts a CMS into it, so there is one layout for all of them
@@ -324,3 +330,9 @@ its own `signingTime`.
 | Name | The signer | Its root |
 | --- | --- | --- |
 | `rsa-16384` | RSA, 16 384 bits, RSASSA-PKCS1-v1_5 with SHA-256 | RSA, 8 192 bits |
+| `rsa-sha3-256` | RSA, RSASSA-PKCS1-v1_5 with SHA3-256 | RSA with SHA3-512 |
+| `rsa-sha512-256` | RSA, RSASSA-PKCS1-v1_5 with SHA-512/256 | RSA with SHA-224 |
+| `rsa-pss-sha3-384` | RSA, RSASSA-PSS with SHA3-384 and a 48-octet salt; structure by the script | RSA with SHA3-256 |
+| `rsa-pss-shake256` | RSA, RSASSA-PSS under SHAKE256; structure by the script, and the block OpenSSL applied the private key to | RSA with SHA-256 |
+| `ecdsa-sha3-256` | ECDSA on P-256 with SHA3-256; structure by the script | ECDSA on P-384 with SHA3-384 |
+| `ecdsa-shake256` | ECDSA on P-384 with SHAKE256; structure by the script, and the digest OpenSSL signed | ECDSA on P-256 with SHA3-512 |

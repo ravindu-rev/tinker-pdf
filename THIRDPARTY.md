@@ -2410,20 +2410,25 @@ repository's own; see [`testdata/README.md`](testdata/README.md). They are
 inputs to tests and are not redistributed in any built artefact.
 
 `crates/tinker-pdf-crypto/tests/data/cavp/` holds NIST CAVP known-answer
-vectors for RSA and ECDSA signature verification, for RSA signature
-generation, for Triple DES, for AES-128 and AES-256 in CBC mode, and for
-SHA-224, SHA-256, SHA-512/224 and SHA-512/256, from the DSS, block-cipher and
-secure-hashing test-vector archives at csrc.nist.gov (the AES files are
-AESAVS's, from `aes/KAT_AES.zip`, `aes/aesmmt.zip` and `aes/aesmct.zip`; the
-hashing ones are from `shs/shabytetestvectors.zip`, its byte-oriented SHAVS
-files). NIST publications are works of the United States Government and carry
-no copyright, so there is no licence to reproduce. Each file's own header
-comment records the archive it came from, the date it was fetched, the
-SHA-256 of that archive, the SHA-256 of the file inside it, and what was
-taken — for the two ECDSA files, which curve groups were dropped and why; for
-the seven Triple DES files, the twelve AES files, the twelve SHA-2 files and
-the four signature-generation files, that nothing was dropped at all. They
-are `cargo test` inputs, compiled in only under `#[cfg(test)]` or into
+vectors for RSA and ECDSA signature verification, for RSA signature generation,
+for Triple DES, for AES-128 and AES-256 in CBC mode, for SHA-224, SHA-256,
+SHA-512/224 and SHA-512/256, and for SHA3-256, SHA3-384, SHA3-512 and SHAKE256,
+from the DSS, block-cipher and secure-hashing test-vector archives at
+csrc.nist.gov (the AES files are AESAVS's, from `aes/KAT_AES.zip`,
+`aes/aesmmt.zip` and `aes/aesmct.zip`; the hashing ones are from
+`shs/shabytetestvectors.zip`, its byte-oriented SHAVS files, and from
+`sha3/sha-3bytetestvectors.zip` and `sha3/shakebytetestvectors.zip`, the
+byte-oriented SHA3VS ones). NIST publications are works of the United States
+Government and carry no copyright, so there is no licence to reproduce. Each
+file's own header comment records the archive it came from, the date it was
+fetched, the SHA-256 of that archive, the SHA-256 of the file inside it, and
+what was taken — for the two ECDSA files, which curve groups were dropped and
+why; for the seven Triple DES files, the twelve AES files, the twelve SHA-2
+files and the four signature-generation files, that nothing was dropped at all;
+and of the thirteen SHA-3 files, that eight are whole, that the four of long
+messages keep the shortest eight of a hundred, and that SHAKE256's variable
+outputs keep one record in twenty-five, which is one for every fifth length.
+They are `cargo test` inputs, compiled in only under `#[cfg(test)]` or into
 `tests/`, and are not in any built artefact.
 
 The four signature-generation files — `rsa_siggen15.rsp`,
@@ -2482,6 +2487,14 @@ how many tests it had and how many of each combination were taken:
 | Selection | Of each combination | SHA-256 of the file it is of |
 | --- | --- | --- |
 | `rsa_signature_8192_sha256.selection.json` | 3 | `86df4075b4ce5954726abfa00cc19ebe8b608d6d99094d5e123d6a3a86568bd9` |
+| `rsa_signature_2048_sha3_256.selection.json` | 2 | `1f9598c12de63d235788a46f518ccc6c7f7e76329d17e2d6813a86dd126b16f8` |
+| `rsa_signature_3072_sha3_384.selection.json` | 2 | `508c37189e9d6204a0d457f5e6d612093207b1e9f5f49dd3858d5b8488c7bccd` |
+| `rsa_signature_3072_sha3_512.selection.json` | 2 | `e8b1a2d2914c9f5475b1c15cc90f6a49ccff708de8645626f49c941de77f66f9` |
+| `rsa_pss_2048_shake256.selection.json` | 3 | `6c94843f5ffd957c793a163c3e795d5ee3d3a280b64aa6656253faca53b1e931` |
+| `ecdsa_secp256r1_sha3_256.selection.json` | 1 | `8e88fe7c0c33d103392e0cdadb928b9299393e3262d324d185c79a4682dfe289` |
+| `ecdsa_secp384r1_sha3_384.selection.json` | 1 | `4f0de3f8591ca70913996585f4699e96b909ab69f50cb6af70c20697ce4f8e64` |
+| `ecdsa_secp384r1_sha3_512.selection.json` | 1 | `52ed6a0138408346a5886fe9135700d3e76407308fa9ef685fa4e28d1c343446` |
+| `ecdsa_secp384r1_shake256.selection.json` | 1 | `72b780ca3cef8985c25cd7c5ccffcdb1d6f5b2ee12cb9374362ee41a2a4057ac` |
 
 `crates/tinker-pdf-crypto/tests/data/pkcs1/pss-vect.txt` is RSA Laboratories'
 PKCS #1 v2.1 RSASSA-PSS test vectors (`pkcs-1v2-1d2-vec.zip`), which RSA no

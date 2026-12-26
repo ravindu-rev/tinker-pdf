@@ -1,0 +1,46 @@
+{
+"selection": "A selection of testvectors_v1/ecdsa_secp256r1_sha3_256_test.json, by Project Wycheproof (https://github.com/C2SP/wycheproof), commit cb2308fa39a7451e03405ef4796d62dc9924d82d, SHA-256 8e88fe7c0c33d103392e0cdadb928b9299393e3262d324d185c79a4682dfe289, made by select.py beside this file. CHANGED from the published file: of its 482 tests, the first 1 of each combination of result and flags; of each group, key and test, the fields the crate's tests read; and the layout.",
+"license": "Apache-2.0",
+"algorithm": "ECDSA",
+"numberOfTests": 20,
+"testGroups": [
+{"type": "EcdsaVerify", "sha": "SHA3-256", "publicKey": {"curve": "secp256r1", "uncompressed": "0404aaec73635726f213fb8a9e64da3b8632e41495a944d0045b522eba7240fad587d9315798aaa3a5ba01775787ced05eaaf7b4e09fc81d6d1aa546e8365d525d"}, "tests": [
+{"tcId": 1, "comment": "pseudorandom signature", "flags": ["ValidSignature"], "msg": "", "sig": "3044022063f01899b4b0bfe9dc9929fd4526919b981acda781044ee3d2c337bf5fc748300220591381bdf1b1a9b01020b87314a128d06e4833342bf232779f61480739613927", "result": "valid"}
+]},
+{"type": "EcdsaVerify", "sha": "SHA3-256", "publicKey": {"curve": "secp256r1", "uncompressed": "042927b10512bae3eddcfe467828128bad2903269919f7086069c8c4df6c732838c7787964eaac00e5921fb1498a60f4606766b3d9685001558d1a974e7341513e"}, "tests": [
+{"tcId": 6, "comment": "Legacy: ASN encoding of r misses leading 0", "flags": ["MissingZero"], "msg": "313233343030", "sig": "304402208ab9effd6738803fd19b92d2e9fdea1293056b793e29542b3b224af53e10c36e02206c9b8ba495d2960ed7c96702041184ebdec63e19c8677b7a58c60d231e72e150", "result": "invalid"},
+{"tcId": 8, "comment": "length of sequence [r, s] uses long form encoding", "flags": ["BerEncodedSignature"], "msg": "313233343030", "sig": "3081450221008ab9effd6738803fd19b92d2e9fdea1293056b793e29542b3b224af53e10c36e02206c9b8ba495d2960ed7c96702041184ebdec63e19c8677b7a58c60d231e72e150", "result": "invalid"},
+{"tcId": 10, "comment": "length of sequence [r, s] uses 70 instead of 69", "flags": ["InvalidEncoding"], "msg": "313233343030", "sig": "30460221008ab9effd6738803fd19b92d2e9fdea1293056b793e29542b3b224af53e10c36e02206c9b8ba495d2960ed7c96702041184ebdec63e19c8677b7a58c60d231e72e150", "result": "invalid"},
+{"tcId": 23, "comment": "appending 0's to sequence [r, s]", "flags": ["ModifiedSignature"], "msg": "313233343030", "sig": "30470221008ab9effd6738803fd19b92d2e9fdea1293056b793e29542b3b224af53e10c36e02206c9b8ba495d2960ed7c96702041184ebdec63e19c8677b7a58c60d231e72e1500000", "result": "invalid"},
+{"tcId": 152, "comment": "replaced r by r + n", "flags": ["RangeCheck"], "msg": "313233343030", "sig": "30450221018ab9effc67388040d19b92d2e9fdea124fec6626e540f2b02edc15b83a73e8bf02206c9b8ba495d2960ed7c96702041184ebdec63e19c8677b7a58c60d231e72e150", "result": "invalid"},
+{"tcId": 155, "comment": "replaced r by -r", "flags": ["ModifiedInteger"], "msg": "313233343030", "sig": "30450221ff7546100298c77fc02e646d2d160215ed6cfa9486c1d6abd4c4ddb50ac1ef3c9202206c9b8ba495d2960ed7c96702041184ebdec63e19c8677b7a58c60d231e72e150", "result": "invalid"},
+{"tcId": 158, "comment": "replaced r by r + 2**256", "flags": ["IntegerOverflow"], "msg": "313233343030", "sig": "30450221018ab9effd6738803fd19b92d2e9fdea1293056b793e29542b3b224af53e10c36e02206c9b8ba495d2960ed7c96702041184ebdec63e19c8677b7a58c60d231e72e150", "result": "invalid"},
+{"tcId": 168, "comment": "Signature with special case values r=0 and s=0", "flags": ["InvalidSignature"], "msg": "313233343030", "sig": "3006020100020100", "result": "invalid"},
+{"tcId": 232, "comment": "Signature encoding contains incorrect types: r=0, s=0.25", "flags": ["InvalidTypesInSignature"], "msg": "313233343030", "sig": "3008020100090380fe01", "result": "invalid"},
+{"tcId": 295, "comment": "Edge case for Shamir multiplication", "flags": ["EdgeCaseShamirMultiplication"], "msg": "313733323231", "sig": "3044022064a1aab5000d0e804f3e2fc02bdee9be8ff312334e2ba16d11547c97711c898e0220404a1a6da158ae1473fce08d338b8d6410a6a5903358b23fdd3a54fee2c2742b", "result": "valid"},
+{"tcId": 296, "comment": "special case hash", "flags": ["SpecialCaseHash"], "msg": "33313930393433323838", "sig": "3045022100a9edb87925684bcc5b92d0f7455123656e3498a0d182be63e2e6077c2b43bc6e02202c729ea1b01d14ee8fe702096cddd9394e351d801411ec8eac6b758475ea0070", "result": "valid"}
+]},
+{"type": "EcdsaVerify", "sha": "SHA3-256", "publicKey": {"curve": "secp256r1", "uncompressed": "0458e71ffbfd2eabf4e4a465f68100f3d23d4702537dfcca5ee89d18a75ad7f75616535d3b19f050e443bf5dc38f7f7cda9df3798d4a2f65a413a9af5df002828c"}, "tests": [
+{"tcId": 358, "comment": "k*G has a large x-coordinate", "flags": ["ArithmeticError"], "msg": "313233343030", "sig": "303502104319055358e8617b0c46353d039cdaab022100ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63254e", "result": "valid"},
+{"tcId": 359, "comment": "r too large", "flags": ["ArithmeticError"], "msg": "313233343030", "sig": "3046022100ffffffff00000001000000000000000000000000fffffffffffffffffffffffc022100ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63254e", "result": "invalid"}
+]},
+{"type": "EcdsaVerify", "sha": "SHA3-256", "publicKey": {"curve": "secp256r1", "uncompressed": "046226bb83d3cef01ae27b7d04a905397682d5e4a5964b5160dba8a055a2e2aeca7a3630d49d999d0e85e59fe762c9c567cb767ca2a0a7a7756ac917e6085b18e1"}, "tests": [
+{"tcId": 363, "comment": "small r and s", "flags": ["SmallRandS", "ArithmeticError"], "msg": "313233343030", "sig": "3006020105020101", "result": "valid"}
+]},
+{"type": "EcdsaVerify", "sha": "SHA3-256", "publicKey": {"curve": "secp256r1", "uncompressed": "041f8988dacc3cad2c1b0c8ffd0a658aea1a3087fc17ff0e6b8c18460d27b85c51ff457f9c9d0f0ec9a600f80fffdd61ef4796393412e7a20fde0681d3cf459207"}, "tests": [
+{"tcId": 385, "comment": "edge case modular inverse", "flags": ["ModularInverse", "ArithmeticError"], "msg": "313233343030", "sig": "30440220555555550000000055555555555555553ef7a8e48d07df81a693439654210c70022002f676969f451a8ccafa4c4f09791810e6d632dbd60b1d5540f3284fbe1889b0", "result": "valid"}
+]},
+{"type": "EcdsaVerify", "sha": "SHA3-256", "publicKey": {"curve": "secp256r1", "uncompressed": "04fc13b37baba182ba13dfc8ca74f5896483378aa9bd6f0aa931877ddc5e77262f1bf8b9cfdcbbe0d62eed81e5874310bd51178d1c6d01b6929a345d94190fdf3b"}, "tests": [
+{"tcId": 400, "comment": "point at infinity during verify", "flags": ["PointDuplication", "ArithmeticError"], "msg": "313233343030", "sig": "304402207fffffff800000007fffffffffffffffde737d56d38bcf4279dce5617e3192a80220555555550000000055555555555555553ef7a8e48d07df81a693439654210c70", "result": "invalid"}
+]},
+{"type": "EcdsaVerify", "sha": "SHA3-256", "publicKey": {"curve": "secp256r1", "uncompressed": "049c8ef36f19815572db154e8f47a8dc5cc807d551a7141fed8a2c15460fe7ee10660b936644e1ccad24578811dd45a325214e28a78e99a0ed2df7354fe9bca0ad"}, "tests": [
+{"tcId": 435, "comment": "point duplication during verification", "flags": ["PointDuplication"], "msg": "313233343030", "sig": "304402206f2347cab7dd76858fe0555ac3bc99048c4aacafdfb6bcbe05ea6c42c4934569022056be8aaebb8627ef5e37057feb3448f726fb605312992466ee8d9ed7cd43c1b1", "result": "valid"}
+]},
+{"type": "EcdsaVerify", "sha": "SHA3-256", "publicKey": {"curve": "secp256r1", "uncompressed": "049c8ef36f19815572db154e8f47a8dc5cc807d551a7141fed8a2c15460fe7ee1099f46c98bb1e3353dba877ee22ba5cdadeb1d75971665f12d208cab016435f52"}, "tests": [
+{"tcId": 436, "comment": "duplication bug", "flags": ["PointDuplication"], "msg": "313233343030", "sig": "304402206f2347cab7dd76858fe0555ac3bc99048c4aacafdfb6bcbe05ea6c42c4934569022056be8aaebb8627ef5e37057feb3448f726fb605312992466ee8d9ed7cd43c1b1", "result": "invalid"}
+]},
+{"type": "EcdsaVerify", "sha": "SHA3-256", "publicKey": {"curve": "secp256r1", "uncompressed": "044f337ccfd67726a805e4f1600ae2849df3807eca117380239fbd816900000000ed9dea124cc8c396416411e988c30f427eb504af43a3146cd5df7ea60666d685"}, "tests": [
+{"tcId": 456, "comment": "x-coordinate of the public key has many trailing 0's", "flags": ["EdgeCasePublicKey"], "msg": "4d657373616765", "sig": "30440220207db605e42c96035d54352c5bc55cf27d5ded42cb6b42bdaee499ea64784db602207f83c09192aa04ce038e861699a0f27ca55bf32741dbc95bbf997dee57f538fc", "result": "valid"}
+]}
+]
+}

@@ -18,6 +18,10 @@
 //! field has a default, so an empty `SEQUENCE` is a complete and legal
 //! instruction: SHA-1, MGF1 over SHA-1, a 20-octet salt.
 //!
+//! One other identifier is RSASSA-PSS too, and needs none of that:
+//! `id-RSASSA-PSS-SHAKE256` (RFC 8702 §3.2.1) *is* the instruction — SHAKE256
+//! for the message and for the mask, a 64-octet salt — and has no parameters.
+//!
 //! # What is refused, and why each is a refusal rather than a guess
 //!
 //! - **Absent parameters.** RFC 4055 §3.1: "the parameters MUST be present
@@ -29,9 +33,12 @@
 //!   no other has ever been registered for this structure; its OID is named
 //!   in the refusal so a caller can say which.
 //! - **A digest the CMS reader does not name** ([`digest_algorithm`]), in
-//!   either slot. SHA-224 is the one a real signer might choose; it is
-//!   refused by OID, though the arithmetic computes it, because a document
-//!   digest the object model cannot take would be a verdict half checked.
+//!   either slot, **and SHAKE256 in either**. RFC 8702 gives SHAKE256 an
+//!   identifier of its own, under which the mask is SHAKE256's own output; a
+//!   structure that put it into MGF1 would be asking for another mask, and no
+//!   specification says that it may.
+//! - **Parameters where there may be none**, beside
+//!   `id-RSASSA-PSS-SHAKE256`.
 //! - **A trailer field that is not 1.** `trailerFieldBC(1)` is the only value
 //!   RFC 4055 defines, and it is what puts `0xbc` at the end of the encoded
 //!   message. Any other number describes an encoding this verifier would not
@@ -54,13 +61,15 @@
 //! DER: every field equal to its default left out (X.690 §11.5) — so the
 //! defaults alone are the empty `SEQUENCE` — the trailer field never written,
 //! `trailerFieldBC` being the only one, and each hash identifier with the
-//! `NULL` parameters RFC 4055 §2.1 gives `sha256Identifier` and its siblings.
-//! It writes the digests [`parameters`] reads and no other: anything it
-//! wrote, this module reads back as the same three choices.
+//! `NULL` parameters RFC 4055 §2.1 gives `sha256Identifier` and its siblings,
+//! or for SHA-3 with none (RFC 9688 §2). SHAKE256 for both and a salt of 64 is
+//! written as `id-RSASSA-PSS-SHAKE256`. It writes what [`parameters`] reads
+//! and nothing else: anything it wrote, this module reads back as the same
+//! three choices.
 
 use tinker_pdf_crypto::rsa::PssParameters;
 
-use crate::cms::{digest_algorithm, DigestAlgorithm};
+use crate::cms::{digest_algorithm, digest_identifier, DigestAlgorithm};
 use crate::der::{tlv, Budget, DerError, Limits, Tag, Tlv};
 use crate::oid;
 use crate::x509::AlgorithmIdentifier;
@@ -70,11 +79,14 @@ use crate::x509::AlgorithmIdentifier;
 pub enum PssError {
     /// The encoding itself.
     Der(DerError),
-    /// The algorithm identifier is not `id-RSASSA-PSS`, named by its dotted
-    /// OID.
+    /// The algorithm identifier is not one of RSASSA-PSS's two, named by its
+    /// dotted OID.
     NotPss { oid: String },
     /// No parameters, which RFC 4055 §3.1 forbids beside a signature value.
     ParametersAbsent,
+    /// Parameters beside `id-RSASSA-PSS-SHAKE256`, which RFC 8702 §3.2.1
+    /// forbids: whatever they say, the identifier has said it already.
+    ParametersPresent,
     /// A hash the CMS reader does not name, in `hashAlgorithm` or inside the
     /// mask generation function.
     UnknownHash { oid: String },
@@ -101,6 +113,10 @@ impl core::fmt::Display for PssError {
                 f,
                 "RSASSA-PSS with no parameters, which RFC 4055 §3.1 forbids beside a signature"
             ),
+            Self::ParametersPresent => write!(
+                f,
+                "parameters beside id-RSASSA-PSS-SHAKE256, which RFC 8702 §3.2.1 forbids"
+            ),
             Self::UnknownHash { oid } => write!(f, "RSASSA-PSS hash algorithm {oid}"),
             Self::UnknownMaskGeneration { oid } => {
                 write!(f, "RSASSA-PSS mask generation function {oid}")
@@ -118,7 +134,14 @@ impl std::error::Error for PssError {}
 /// Ceilings for a structure of at most a dozen nodes four levels deep.
 const LIMITS: Limits = Limits::new(8, 64);
 
-/// Reads the parameters of an `id-RSASSA-PSS` algorithm identifier — a
+/// What `id-RSASSA-PSS-SHAKE256` stands for (RFC 8702 §3.2.1).
+const SHAKE256: PssParameters = PssParameters {
+    hash: DigestAlgorithm::Shake256,
+    mask_hash: DigestAlgorithm::Shake256,
+    salt_length: 64,
+};
+
+/// Reads the parameters of an RSASSA-PSS algorithm identifier — a
 /// `SignerInfo`'s `signatureAlgorithm` or a certificate's — into the three
 /// choices [`tinker_pdf_crypto::RsaPublicKey::verify_pss`] takes, which are
 /// the three [`tinker_pdf_crypto::RsaPrivateKey::sign_pss`] signs under.
@@ -127,6 +150,12 @@ const LIMITS: Limits = Limits::new(8, 64);
 ///
 /// [`PssError`], one variant per refusal this module's header lists.
 pub fn parameters(identifier: &AlgorithmIdentifier<'_>) -> Result<PssParameters, PssError> {
+    if identifier.oid() == oid::RSASSA_PSS_SHAKE256 {
+        return match identifier.parameters() {
+            None => Ok(SHAKE256),
+            Some(_) => Err(PssError::ParametersPresent),
+        };
+    }
     if identifier.oid() != oid::RSASSA_PSS {
         return Err(PssError::NotPss {
             oid: identifier.oid().to_dotted(),
@@ -185,15 +214,18 @@ pub fn parameters(identifier: &AlgorithmIdentifier<'_>) -> Result<PssParameters,
 
 /// Writes the `AlgorithmIdentifier` a signer puts beside an RSASSA-PSS
 /// signature made under `parameters`: `id-RSASSA-PSS` and an
-/// `RSASSA-PSS-params` in DER, which [`parameters`] reads back as the same
-/// three choices.
+/// `RSASSA-PSS-params` in DER, or `id-RSASSA-PSS-SHAKE256`, which
+/// [`parameters`] reads back as the same three choices.
 ///
 /// # Errors
 ///
-/// [`PssError::UnknownHash`], naming its OID, for a digest the CMS reader
-/// does not name — SHA-224, SHA-512/224 or SHA-512/256 — in either slot:
-/// written, it would be an identifier this crate refuses to read back.
+/// [`PssError::UnknownHash`], naming its OID, for SHAKE256 in one slot, or in
+/// both with a salt that is not 64 octets: written, it would be an identifier
+/// this crate refuses to read back.
 pub fn encode(parameters: &PssParameters) -> Result<Vec<u8>, PssError> {
+    if *parameters == SHAKE256 {
+        return Ok(tlv(0x30, &tlv(0x06, oid::RSASSA_PSS_SHAKE256.as_bytes())));
+    }
     let mut fields = Vec::new();
     if parameters.hash != DigestAlgorithm::Sha1 {
         fields.extend(tlv(0xa0, &hash_identifier(parameters.hash)?));
@@ -212,27 +244,22 @@ pub fn encode(parameters: &PssParameters) -> Result<Vec<u8>, PssError> {
 }
 
 /// A `HashAlgorithm` as RFC 4055 §2.1 writes one beside PSS: the digest's
-/// OID and `NULL`.
+/// OID and `NULL` — or for SHA-3 the OID alone, whose parameters "MUST be
+/// absent, not NULL but absent" (RFC 9688 §2).
 fn hash_identifier(digest: DigestAlgorithm) -> Result<Vec<u8>, PssError> {
-    let identifier = match digest {
-        DigestAlgorithm::Sha1 => oid::ID_SHA1,
-        DigestAlgorithm::Sha256 => oid::ID_SHA256,
-        DigestAlgorithm::Sha384 => oid::ID_SHA384,
-        DigestAlgorithm::Sha512 => oid::ID_SHA512,
-        // NIST's hashAlgs arcs 4 to 6, which the reader does not name.
-        DigestAlgorithm::Sha224 => return Err(unnamed("2.16.840.1.101.3.4.2.4")),
-        DigestAlgorithm::Sha512_224 => return Err(unnamed("2.16.840.1.101.3.4.2.5")),
-        DigestAlgorithm::Sha512_256 => return Err(unnamed("2.16.840.1.101.3.4.2.6")),
-    };
+    let identifier = digest_identifier(digest)
+        .filter(|_| digest != DigestAlgorithm::Shake256)
+        .ok_or_else(|| PssError::UnknownHash {
+            oid: oid::ID_SHAKE256.to_dotted(),
+        })?;
     let mut content = tlv(0x06, identifier.as_bytes());
-    content.extend(tlv(0x05, &[]));
-    Ok(tlv(0x30, &content))
-}
-
-fn unnamed(dotted: &str) -> PssError {
-    PssError::UnknownHash {
-        oid: dotted.to_string(),
+    if !matches!(
+        digest,
+        DigestAlgorithm::Sha3_256 | DigestAlgorithm::Sha3_384 | DigestAlgorithm::Sha3_512
+    ) {
+        content.extend(tlv(0x05, &[]));
     }
+    Ok(tlv(0x30, &content))
 }
 
 /// A non-negative `INTEGER` in DER: its minimal octets, with a zero in front
@@ -261,9 +288,11 @@ fn hash(node: &Tlv<'_>, budget: &Budget) -> Result<DigestAlgorithm, PssError> {
     if let Some(parameters) = identifier.parameters() {
         parameters.as_null()?;
     }
-    digest_algorithm(identifier.oid()).ok_or_else(|| PssError::UnknownHash {
-        oid: identifier.oid().to_dotted(),
-    })
+    digest_algorithm(identifier.oid())
+        .filter(|&digest| digest != DigestAlgorithm::Shake256)
+        .ok_or_else(|| PssError::UnknownHash {
+            oid: identifier.oid().to_dotted(),
+        })
 }
 
 #[cfg(test)]
@@ -390,14 +419,27 @@ mod tests {
         let pkcs1 = unhex("30 0D 06 09 2A 86 48 86 F7 0D 01 01 0B 05 00");
         assert!(matches!(read(&pkcs1), Err(PssError::NotPss { .. })));
 
-        // SHA-224, which the CMS reader does not name.
-        let sha224 = identifier("A0 0D 30 0B 06 09 60 86 48 01 65 03 04 02 04");
+        // SHA3-224, which the CMS reader does not name.
+        let sha3_224 = identifier("A0 0D 30 0B 06 09 60 86 48 01 65 03 04 02 07");
         assert_eq!(
-            read(&sha224),
+            read(&sha3_224),
             Err(PssError::UnknownHash {
-                oid: "2.16.840.1.101.3.4.2.4".into()
+                oid: "2.16.840.1.101.3.4.2.7".into()
             })
         );
+
+        // SHAKE256, which it does, in either slot: this structure is not how
+        // RSASSA-PSS under SHAKE256 is named.
+        let shake = PssError::UnknownHash {
+            oid: "2.16.840.1.101.3.4.2.12".into(),
+        };
+        let digest = identifier("A0 0D 30 0B 06 09 60 86 48 01 65 03 04 02 0C");
+        assert_eq!(read(&digest), Err(shake.clone()));
+        let mask = identifier(
+            "A1 1A 30 18 06 09 2A 86 48 86 F7 0D 01 01 08
+                30 0B 06 09 60 86 48 01 65 03 04 02 0C",
+        );
+        assert_eq!(read(&mask), Err(shake));
 
         // A mask generation function that is not MGF1 (`.1.1.9`).
         let mgf = identifier(
@@ -478,16 +520,34 @@ mod tests {
         );
     }
 
-    /// Whatever is written reads back as written: every pair of the four
-    /// digests the reader names, under salts across the INTEGER's sign and
-    /// length boundaries.
+    /// The identifier that is a whole instruction: read with no parameters
+    /// and refused with any, and written for exactly what it stands for.
+    #[test]
+    fn rsassa_pss_under_shake256_has_an_identifier_of_its_own() {
+        let bare = unhex("30 0A 06 08 2B 06 01 05 05 07 06 1F");
+        let stands_for = pss(DigestAlgorithm::Shake256, DigestAlgorithm::Shake256, 64);
+        assert_eq!(read(&bare), Ok(stands_for));
+        assert_eq!(encode(&stands_for), Ok(bare));
+        let null = unhex("30 0C 06 08 2B 06 01 05 05 07 06 1F 05 00");
+        assert_eq!(read(&null), Err(PssError::ParametersPresent));
+    }
+
+    /// Whatever is written reads back as written: every pair of the digests
+    /// the reader names, under salts across the INTEGER's sign and length
+    /// boundaries.
     #[test]
     fn every_parameter_set_reads_back_as_written() {
         let digests = [
             DigestAlgorithm::Sha1,
+            DigestAlgorithm::Sha224,
             DigestAlgorithm::Sha256,
             DigestAlgorithm::Sha384,
             DigestAlgorithm::Sha512,
+            DigestAlgorithm::Sha512_224,
+            DigestAlgorithm::Sha512_256,
+            DigestAlgorithm::Sha3_256,
+            DigestAlgorithm::Sha3_384,
+            DigestAlgorithm::Sha3_512,
         ];
         let mut read_back = 0usize;
         for hash in digests {
@@ -500,29 +560,45 @@ mod tests {
                 }
             }
         }
-        assert_eq!(read_back, 4 * 4 * 11);
+        assert_eq!(read_back, 10 * 10 * 11);
     }
 
-    /// A digest the reader would refuse is not written, in either slot, and
-    /// the refusal is the reader's own, naming the OID.
+    /// What the reader would refuse is not written, and the refusal is the
+    /// reader's own, naming the OID: SHAKE256 beside another digest, in either
+    /// slot, or with a salt its identifier does not stand for.
     #[test]
     fn a_digest_the_reader_does_not_name_is_not_written() {
-        for (digest, dotted) in [
-            (DigestAlgorithm::Sha224, "2.16.840.1.101.3.4.2.4"),
-            (DigestAlgorithm::Sha512_224, "2.16.840.1.101.3.4.2.5"),
-            (DigestAlgorithm::Sha512_256, "2.16.840.1.101.3.4.2.6"),
+        let shake = DigestAlgorithm::Shake256;
+        let refused = PssError::UnknownHash {
+            oid: "2.16.840.1.101.3.4.2.12".into(),
+        };
+        for parameters in [
+            pss(shake, DigestAlgorithm::Sha256, 32),
+            pss(DigestAlgorithm::Sha256, shake, 32),
+            pss(shake, shake, 32),
         ] {
-            let refused = Err(PssError::UnknownHash { oid: dotted.into() });
-            assert_eq!(encode(&pss(digest, DigestAlgorithm::Sha256, 32)), refused);
-            assert_eq!(encode(&pss(DigestAlgorithm::Sha256, digest, 32)), refused);
+            assert_eq!(encode(&parameters), Err(refused.clone()), "{parameters:?}");
         }
-        // And the reader refuses the first of them by the same OID.
-        let sha224 = identifier("A0 0D 30 0B 06 09 60 86 48 01 65 03 04 02 04");
+        // And the reader refuses it by the same OID.
+        let read_back = identifier("A0 0D 30 0B 06 09 60 86 48 01 65 03 04 02 0C");
+        assert_eq!(read(&read_back), Err(refused));
+    }
+
+    /// SHA-3's identifiers are written without the `NULL` SHA-2's have.
+    #[test]
+    fn a_sha3_identifier_is_written_with_no_parameters() {
         assert_eq!(
-            read(&sha224),
-            Err(PssError::UnknownHash {
-                oid: "2.16.840.1.101.3.4.2.4".into()
-            })
+            encode(&pss(
+                DigestAlgorithm::Sha3_256,
+                DigestAlgorithm::Sha3_512,
+                32
+            )),
+            Ok(identifier(
+                "A0 0D 30 0B 06 09 60 86 48 01 65 03 04 02 08
+                 A1 1A 30 18 06 09 2A 86 48 86 F7 0D 01 01 08
+                    30 0B 06 09 60 86 48 01 65 03 04 02 0A
+                 A2 03 02 01 20"
+            ))
         );
     }
 

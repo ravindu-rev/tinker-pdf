@@ -4,13 +4,12 @@
 //! # Which link is held by what
 //!
 //! **The arithmetic** is `tinker-pdf-crypto`'s, held there to published
-//! vectors. **The CMS, the certificates and the signature values are
+//! vectors. **The keys, the certificates and the signature values are
 //! OpenSSL's**, made once by `signature_support/algorithms/make.py` over the
-//! bytes `signed_support` lays out, and committed; so what a signer names its
-//! algorithm by, what its key's parameters are and which octets were signed are
-//! a second implementation's reading of the same documents. **The document
-//! round them is this repository's on both sides**, which `ecdsa_verdict.rs`
-//! says what is worth.
+//! bytes `signed_support` lays out, and committed, and so is the CMS wherever
+//! OpenSSL has an identifier to write; where it has none the script writes the
+//! structure, and says for which. **The document round them is this
+//! repository's on both sides**, which `ecdsa_verdict.rs` says what is worth.
 //!
 //! A verdict that accepts is half of each test. The other half is that nothing
 //! spoiled is accepted: a changed byte of the document, a changed bit of the
@@ -20,11 +19,12 @@ mod signed_support;
 mod written_support;
 
 use signed_support::{
-    certificate_named, covered, key_info, positive, replaced, sequence, signed, tlv, verdict_of, AT,
+    certificate_named, children, covered, element, key_info, positive, replaced, sequence, signed,
+    tlv, verdict_of, AT,
 };
 use tinker_pdf::{
-    Chain, CmsState, Coverage, Document, DocumentDigest, SignatureCheck, TrustAnchors, Unchecked,
-    Weakness,
+    Chain, CmsState, Coverage, DigestAlgorithm, Document, DocumentDigest, SignatureCheck,
+    TrustAnchors, Unchecked, Weakness,
 };
 
 /// A signature OpenSSL made and the root its chain ends at.
@@ -128,19 +128,13 @@ fn a_document_signed_by_a_16384_bit_rsa_key_verifies() {
 
 /// An `rsaEncryption` key with a modulus of `octets` octets, every bit set.
 fn rsa_key_of(octets: usize) -> Vec<u8> {
-    let algorithm = tlv(
-        0x30,
-        &[
-            0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00,
-        ],
-    );
     let key = sequence(&[
         &positive(&vec![0xff; octets]),
         &positive(&[0x01, 0x00, 0x01]),
     ]);
     let mut bits = vec![0u8];
     bits.extend_from_slice(&key);
-    sequence(&[&algorithm, &tlv(0x03, &bits)])
+    sequence(&[RSA_ENCRYPTION, &tlv(0x03, &bits)])
 }
 
 /// A key past the limit is not an RSA key that failed to verify, nor a key
@@ -180,11 +174,128 @@ fn a_modulus_past_the_limit_is_named_and_never_used() {
     assert!(!verdict.is_trusted());
 }
 
+// ---- SHA-3, SHAKE256 and the shorter members of SHA-2 ------------------------
+
+const RSA_SHA3_256: Made = made!("rsa-sha3-256");
+const RSA_PSS_SHA3_384: Made = made!("rsa-pss-sha3-384");
+const RSA_PSS_SHAKE256: Made = made!("rsa-pss-shake256");
+const ECDSA_SHA3_256: Made = made!("ecdsa-sha3-256");
+const ECDSA_SHAKE256: Made = made!("ecdsa-shake256");
+const RSA_SHA512_256: Made = made!("rsa-sha512-256");
+
+/// SG-04.1 on whole documents: ISO/TS 32001's digests, each under the
+/// identifiers its RFC gives it — SHA3-256 by RSASSA-PKCS1-v1_5 and by ECDSA
+/// (RFC 9688), SHA3-384 by RSASSA-PSS, and SHAKE256 by ECDSA and by RSASSA-PSS
+/// with SHAKE256 for its mask (RFC 8702) — under roots that sign certificates
+/// with SHA3-256, SHA3-384 and SHA3-512.
+#[test]
+fn documents_signed_over_sha3_and_shake256_verify() {
+    verifies("rsa-sha3-256", &RSA_SHA3_256, &[]);
+    verifies("rsa-pss-sha3-384", &RSA_PSS_SHA3_384, &[]);
+    verifies("rsa-pss-shake256", &RSA_PSS_SHAKE256, &[]);
+    verifies("ecdsa-sha3-256", &ECDSA_SHA3_256, &[]);
+    verifies("ecdsa-shake256", &ECDSA_SHAKE256, &[]);
+}
+
+/// SHA-512/256 for the document, and SHA-224 under the certificate's
+/// signature.
+#[test]
+fn a_document_digested_by_a_shorter_member_of_sha_2_verifies() {
+    verifies("rsa-sha512-256", &RSA_SHA512_256, &[]);
+}
+
+/// What a caller asks for by name is what the signer named by identifier: the
+/// covered bytes' digest under each algorithm is the `messageDigest` OpenSSL
+/// or the script took of them.
+#[test]
+fn a_callers_digest_is_the_signers() {
+    for (made, algorithm) in [
+        (&RSA_SHA3_256, DigestAlgorithm::Sha3_256),
+        (&RSA_PSS_SHA3_384, DigestAlgorithm::Sha3_384),
+        (&RSA_PSS_SHAKE256, DigestAlgorithm::Shake256),
+        (&RSA_SHA512_256, DigestAlgorithm::Sha512_256),
+        (&RSA_16384, DigestAlgorithm::Sha256),
+    ] {
+        let document = Document::open(signed(made.cms)).expect("opens");
+        let signature = document.signatures().remove(0);
+        let digest = signature.digest(&document, algorithm).expect("in the file");
+        assert_eq!(digest.len(), algorithm.length());
+        let content = tinker_pdf_pki::ContentInfo::parse(signature.cms()).expect("parses");
+        let signer = &content.signed_data().signer_infos()[0];
+        assert_eq!(signer.message_digest(), Some(&digest[..]), "{algorithm:?}");
+        assert_eq!(signer.digest_algorithm(), Ok(algorithm.into()));
+    }
+}
+
+/// `id-RSASSA-PSS-SHAKE256`, which has no parameters.
+const RSASSA_PSS_SHAKE256: &[u8] = &[
+    0x30, 0x0a, 0x06, 0x08, 0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x1f,
+];
+/// `rsaEncryption` and its `NULL`.
+const RSA_ENCRYPTION: &[u8] = &[
+    0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00,
+];
+
+/// RSASSA-PKCS1-v1_5 has no encoding of a SHAKE256 digest, so a signer that
+/// names the two together is one nothing was checked for, and not one whose
+/// signature failed.
+#[test]
+fn pkcs1_v15_over_shake256_is_named_and_not_failed() {
+    let (cms, count) = replaced(RSA_PSS_SHAKE256.cms, RSASSA_PSS_SHAKE256, RSA_ENCRYPTION);
+    assert_eq!(count, 1, "the signer's own identifier");
+    let verdict = verdict_of(&signed(&cms), &[RSA_PSS_SHAKE256.root]);
+    assert_eq!(verdict.document_digest, DocumentDigest::Matches);
+    match &verdict.signature {
+        SignatureCheck::NotChecked(Unchecked::UnsupportedAlgorithm(why)) => {
+            assert!(why.contains("SHAKE256"), "{why}");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// RFC 8692 §4: a key published under `id-RSASSA-PSS-SHAKE256` signs by that
+/// scheme and by no other. The arithmetic would accept each of these; the
+/// identifier the key is published under does not.
+#[test]
+fn a_key_restricted_to_pss_under_shake256_signs_nothing_else() {
+    let restricted = |made: &Made| {
+        let certificate = certificate_named(made.cms, "Signer");
+        let info = key_info(&certificate);
+        let (_, header, contents) = element(&info);
+        assert_eq!(header, 4);
+        let parts = children(contents);
+        assert_eq!(parts[0], RSA_ENCRYPTION);
+        let other = sequence(&[RSASSA_PSS_SHAKE256, parts[1]]);
+        let (other, count) = replaced(&certificate, &info, &other);
+        assert_eq!(count, 1);
+        let (cms, count) = replaced(made.cms, &certificate, &other);
+        assert_eq!(count, 1);
+        verdict_of(&signed(&cms), &[made.root])
+    };
+    assert_eq!(
+        restricted(&RSA_PSS_SHAKE256).signature,
+        SignatureCheck::Verified
+    );
+    assert_eq!(
+        restricted(&RSA_PSS_SHA3_384).signature,
+        SignatureCheck::Failed
+    );
+    assert_eq!(restricted(&RSA_SHA3_256).signature, SignatureCheck::Failed);
+}
+
 /// The instant the verdicts are asked at is one every certificate is valid at,
 /// so none of them is judged on a window by accident.
 #[test]
 fn every_certificate_is_valid_when_it_is_asked() {
-    for made in [&RSA_16384] {
+    for made in [
+        &RSA_16384,
+        &RSA_SHA3_256,
+        &RSA_PSS_SHA3_384,
+        &RSA_PSS_SHAKE256,
+        &ECDSA_SHA3_256,
+        &ECDSA_SHAKE256,
+        &RSA_SHA512_256,
+    ] {
         let document = Document::open(signed(made.cms)).expect("opens");
         let mut anchors = TrustAnchors::new();
         anchors.add(made.root.to_vec()).expect("parses");

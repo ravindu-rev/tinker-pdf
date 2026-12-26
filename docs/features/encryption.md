@@ -365,6 +365,15 @@ one — to each chain sealed alone, and
 and the words those run; `handler.rs`'s
 `streams_sealed_together_are_each_sealed_alone` holds a file key's streams to
 the same, side by side under `/AESV3` and an object at a time otherwise.
+**SHA-3**, which no encryption uses and signatures do ([signatures](signatures.md)),
+is held to NIST's SHA3VS files in `tests/sha3.rs`: for SHA3-256, SHA3-384 and
+SHA3-512 a message of every length to a block, messages of several blocks, and
+the Monte Carlo chain of a hundred thousand digests; for SHAKE256 the same to
+two blocks, and outputs of every fifth length to 250 octets, short of a block
+and past one, each message also fed in pieces round a lane and a block. The
+round constants and rotations are held to FIPS 202's own procedures for them by
+a `const` item, so a wrong one fails the build.
+
 `handler.rs` pins constant-time comparison, Algorithm 2.B termination and one
 expansion of an
 `/AESV3` file key a file (`the_aesv3_key_is_expanded_once_per_file`), and
@@ -429,7 +438,8 @@ Laboratories' sixty, on the odd-length keys where `emBits` leaves EM short of
 `k`; every signature it makes verifies under its own parameters and no
 other, a drawn salt is the source's first bytes, and every refusal is named. The
 verifier's `SigVer15` and `SigVerPSS` runs take every digest group,
-SHA-224's among them, `DigestAlgorithm` naming the whole SHA-2 family.
+SHA-224's among them, `DigestAlgorithm` naming the whole SHA-2 family and
+SHA-3.
 
 `crates/tinker-pdf-cos/tests/encryption.rs` decrypts real encrypted
 fixtures: user and owner passwords told apart, a wrong password refused,

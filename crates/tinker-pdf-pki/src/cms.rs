@@ -131,7 +131,7 @@
 
 /// The digest a CMS structure names, which is `tinker-pdf-crypto`'s own enum.
 ///
-/// Re-exported rather than redeclared. A second enum with the same four
+/// Re-exported rather than redeclared. A second enum with the same
 /// members would exist only to be converted back at the one place it is used
 /// — the verifier — and a conversion table between two identical enums is a
 /// place for a typo that maps SHA-384 to SHA-512 and is caught by nothing.
@@ -251,74 +251,100 @@ pub enum SignatureAlgorithm {
     /// RSASSA-PKCS1-v1_5 (RFC 8017 §8.2). `digest` is `None` for bare
     /// `rsaEncryption`, where [`SignerInfo::digest_algorithm`] is the answer.
     RsaPkcs1v15 { digest: Option<DigestAlgorithm> },
-    /// ECDSA with the digest the OID names (RFC 5758 §3.2).
+    /// ECDSA with the digest the OID names (RFC 5758 §3.2, RFC 9688 §3.2,
+    /// RFC 8702 §3.2.2).
     Ecdsa { digest: DigestAlgorithm },
     /// RSASSA-PSS. The salt length, the mask generation function and the
     /// digest live in an `RSASSA-PSS-params` structure rather than in the
-    /// OID, and [`crate::pss::parameters`] reads them out of the algorithm
+    /// OID — or, for `id-RSASSA-PSS-SHAKE256`, are fixed by it — and
+    /// [`crate::pss::parameters`] reads them out of the algorithm
     /// identifier — [`SignerInfo::signature_algorithm_id`] for a signer,
     /// [`crate::x509::Certificate::signature_algorithm`] for a certificate.
     RsaPss,
 }
 
+/// Every digest a structure can name, by its identifier: RFC 5754's, and for
+/// SHA-3 and SHAKE256 RFC 9688's and RFC 8702's.
+const DIGESTS: &[(Oid<'static>, DigestAlgorithm)] = &[
+    (oid::ID_SHA1, DigestAlgorithm::Sha1),
+    (oid::ID_SHA224, DigestAlgorithm::Sha224),
+    (oid::ID_SHA256, DigestAlgorithm::Sha256),
+    (oid::ID_SHA384, DigestAlgorithm::Sha384),
+    (oid::ID_SHA512, DigestAlgorithm::Sha512),
+    (oid::ID_SHA512_224, DigestAlgorithm::Sha512_224),
+    (oid::ID_SHA512_256, DigestAlgorithm::Sha512_256),
+    (oid::ID_SHA3_256, DigestAlgorithm::Sha3_256),
+    (oid::ID_SHA3_384, DigestAlgorithm::Sha3_384),
+    (oid::ID_SHA3_512, DigestAlgorithm::Sha3_512),
+    (oid::ID_SHAKE256, DigestAlgorithm::Shake256),
+];
+
+/// The identifiers that name RSASSA-PKCS1-v1_5 and its digest at once.
+const RSA_WITH: &[(Oid<'static>, DigestAlgorithm)] = &[
+    (oid::SHA1_WITH_RSA, DigestAlgorithm::Sha1),
+    (oid::SHA224_WITH_RSA, DigestAlgorithm::Sha224),
+    (oid::SHA256_WITH_RSA, DigestAlgorithm::Sha256),
+    (oid::SHA384_WITH_RSA, DigestAlgorithm::Sha384),
+    (oid::SHA512_WITH_RSA, DigestAlgorithm::Sha512),
+    (oid::SHA512_224_WITH_RSA, DigestAlgorithm::Sha512_224),
+    (oid::SHA512_256_WITH_RSA, DigestAlgorithm::Sha512_256),
+    (oid::SHA3_256_WITH_RSA, DigestAlgorithm::Sha3_256),
+    (oid::SHA3_384_WITH_RSA, DigestAlgorithm::Sha3_384),
+    (oid::SHA3_512_WITH_RSA, DigestAlgorithm::Sha3_512),
+];
+
+/// The identifiers that name ECDSA and its digest at once, which every one of
+/// them does.
+const ECDSA_WITH: &[(Oid<'static>, DigestAlgorithm)] = &[
+    (oid::ECDSA_WITH_SHA1, DigestAlgorithm::Sha1),
+    (oid::ECDSA_WITH_SHA224, DigestAlgorithm::Sha224),
+    (oid::ECDSA_WITH_SHA256, DigestAlgorithm::Sha256),
+    (oid::ECDSA_WITH_SHA384, DigestAlgorithm::Sha384),
+    (oid::ECDSA_WITH_SHA512, DigestAlgorithm::Sha512),
+    (oid::ECDSA_WITH_SHA3_256, DigestAlgorithm::Sha3_256),
+    (oid::ECDSA_WITH_SHA3_384, DigestAlgorithm::Sha3_384),
+    (oid::ECDSA_WITH_SHA3_512, DigestAlgorithm::Sha3_512),
+    (oid::ECDSA_WITH_SHAKE256, DigestAlgorithm::Shake256),
+];
+
+/// The digest `algorithm` has in one of the tables above.
+fn named(table: &[(Oid<'static>, DigestAlgorithm)], algorithm: Oid<'_>) -> Option<DigestAlgorithm> {
+    table
+        .iter()
+        .find(|(oid, _)| *oid == algorithm)
+        .map(|&(_, digest)| digest)
+}
+
 /// The digest [`oid`] names, where this crate has one.
 #[must_use]
 pub fn digest_algorithm(algorithm: Oid<'_>) -> Option<DigestAlgorithm> {
-    if algorithm == oid::ID_SHA1 {
-        Some(DigestAlgorithm::Sha1)
-    } else if algorithm == oid::ID_SHA256 {
-        Some(DigestAlgorithm::Sha256)
-    } else if algorithm == oid::ID_SHA384 {
-        Some(DigestAlgorithm::Sha384)
-    } else if algorithm == oid::ID_SHA512 {
-        Some(DigestAlgorithm::Sha512)
-    } else {
-        None
-    }
+    named(DIGESTS, algorithm)
+}
+
+/// The identifier that names `digest`: [`digest_algorithm`]'s other way.
+#[must_use]
+pub fn digest_identifier(digest: DigestAlgorithm) -> Option<Oid<'static>> {
+    DIGESTS
+        .iter()
+        .find(|&&(_, named)| named == digest)
+        .map(|&(oid, _)| oid)
 }
 
 /// The signature algorithm [`oid`] names, where this crate has one.
 #[must_use]
 pub fn signature_algorithm(algorithm: Oid<'_>) -> Option<SignatureAlgorithm> {
     if algorithm == oid::RSA_ENCRYPTION {
-        Some(SignatureAlgorithm::RsaPkcs1v15 { digest: None })
-    } else if algorithm == oid::SHA1_WITH_RSA {
-        Some(SignatureAlgorithm::RsaPkcs1v15 {
-            digest: Some(DigestAlgorithm::Sha1),
-        })
-    } else if algorithm == oid::SHA256_WITH_RSA {
-        Some(SignatureAlgorithm::RsaPkcs1v15 {
-            digest: Some(DigestAlgorithm::Sha256),
-        })
-    } else if algorithm == oid::SHA384_WITH_RSA {
-        Some(SignatureAlgorithm::RsaPkcs1v15 {
-            digest: Some(DigestAlgorithm::Sha384),
-        })
-    } else if algorithm == oid::SHA512_WITH_RSA {
-        Some(SignatureAlgorithm::RsaPkcs1v15 {
-            digest: Some(DigestAlgorithm::Sha512),
-        })
-    } else if algorithm == oid::RSASSA_PSS {
-        Some(SignatureAlgorithm::RsaPss)
-    } else if algorithm == oid::ECDSA_WITH_SHA1 {
-        Some(SignatureAlgorithm::Ecdsa {
-            digest: DigestAlgorithm::Sha1,
-        })
-    } else if algorithm == oid::ECDSA_WITH_SHA256 {
-        Some(SignatureAlgorithm::Ecdsa {
-            digest: DigestAlgorithm::Sha256,
-        })
-    } else if algorithm == oid::ECDSA_WITH_SHA384 {
-        Some(SignatureAlgorithm::Ecdsa {
-            digest: DigestAlgorithm::Sha384,
-        })
-    } else if algorithm == oid::ECDSA_WITH_SHA512 {
-        Some(SignatureAlgorithm::Ecdsa {
-            digest: DigestAlgorithm::Sha512,
-        })
-    } else {
-        None
+        return Some(SignatureAlgorithm::RsaPkcs1v15 { digest: None });
     }
+    if algorithm == oid::RSASSA_PSS || algorithm == oid::RSASSA_PSS_SHAKE256 {
+        return Some(SignatureAlgorithm::RsaPss);
+    }
+    if let Some(digest) = named(RSA_WITH, algorithm) {
+        return Some(SignatureAlgorithm::RsaPkcs1v15 {
+            digest: Some(digest),
+        });
+    }
+    named(ECDSA_WITH, algorithm).map(|digest| SignatureAlgorithm::Ecdsa { digest })
 }
 
 /// Splits an ECDSA signature value into `r` and `s` (RFC 3279 §2.2.3).
@@ -1985,9 +2011,9 @@ mod tests {
 
     #[test]
     fn an_unknown_digest_algorithm_is_refused_by_name_and_the_rest_still_reads() {
-        // `id-sha3-256` (2.16.840.1.101.3.4.2.8): real, current, and not
+        // `id-sha3-224` (2.16.840.1.101.3.4.2.7): real, current, and not
         // something this crate has a digest for.
-        let sha3 = Oid::from_content(&[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x08]);
+        let sha3 = Oid::from_content(&[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x07]);
         let der = Build {
             digest_algorithm: sha3,
             ..Build::default()
@@ -1998,7 +2024,7 @@ mod tests {
         assert_eq!(
             signer.digest_algorithm(),
             Err(CmsError::UnknownDigestAlgorithm {
-                oid: "2.16.840.1.101.3.4.2.8".to_string()
+                oid: "2.16.840.1.101.3.4.2.7".to_string()
             })
         );
         // The refusal is at the accessor, so everything else is still
@@ -2006,7 +2032,7 @@ mod tests {
         assert_eq!(signer.message_digest(), Some(&[0xABu8; 32][..]));
         assert_eq!(
             signer.digest_algorithm_id().oid().to_dotted(),
-            "2.16.840.1.101.3.4.2.8"
+            "2.16.840.1.101.3.4.2.7"
         );
     }
 
@@ -2050,14 +2076,24 @@ mod tests {
         assert_eq!(signer.effective_digest(), Ok(DigestAlgorithm::Sha256));
     }
 
+    /// Every digest is in the table once, and reads back from the identifier
+    /// it is written by.
+    #[test]
+    fn every_digest_has_one_identifier() {
+        for &(oid, digest) in DIGESTS {
+            assert_eq!(digest_algorithm(oid), Some(digest));
+            assert_eq!(digest_identifier(digest), Some(oid), "{digest:?}");
+        }
+    }
+
     #[test]
     fn the_sha_with_rsa_oids_name_their_own_digest() {
-        for (algorithm, expected) in [
-            (oid::SHA1_WITH_RSA, DigestAlgorithm::Sha1),
-            (oid::SHA256_WITH_RSA, DigestAlgorithm::Sha256),
-            (oid::SHA384_WITH_RSA, DigestAlgorithm::Sha384),
-            (oid::SHA512_WITH_RSA, DigestAlgorithm::Sha512),
-        ] {
+        assert_eq!(RSA_WITH.len(), DIGESTS.len() - 1, "all but SHAKE256");
+        assert_eq!(
+            RSA_WITH.first(),
+            Some(&(oid::SHA1_WITH_RSA, DigestAlgorithm::Sha1))
+        );
+        for &(algorithm, expected) in RSA_WITH {
             let der = Build {
                 signature_algorithm: algorithm,
                 // Deliberately disagreeing with the OID above, so that the

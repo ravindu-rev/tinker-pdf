@@ -40,8 +40,8 @@ that is a very interesting report.
 
 This project implements MD5, RC4, SHA-2, AES-CBC and DES-EDE3-CBC itself, along
 with the PDF standard security handler and — for signature verification —
-big-integer modular arithmetic, RSASSA-PKCS1-v1_5 and ECDSA over P-256 and
-P-384, because
+SHA-3, big-integer modular arithmetic, RSASSA-PKCS1-v1_5, RSASSA-PSS and ECDSA
+over P-256 and P-384, because
 the project's design mandate is that no third-party crate implements engine
 functionality. That is an unusual choice and it deserves an unusual amount of
 scrutiny, so here is the honest framing:
@@ -57,9 +57,9 @@ scrutiny, so here is the honest framing:
   with a factor drawn from the caller's entropy (refreshed every thirty-two
   operations and squared between), and checked with the public exponent
   before a result leaves, so a miscomputed half is refused rather than
-  returned; RSASSA-PKCS1-v1_5 and RSASSA-PSS signing over any SHA-2 digest
-  the caller names (never SHA-1) are built on it, a PSS salt passed by the
-  caller or drawn from the caller's source. Every secret operand — the
+  returned; RSASSA-PKCS1-v1_5 and RSASSA-PSS signing over any SHA-2 or SHA-3
+  digest the caller names (never SHA-1) are built on it, a PSS salt passed by
+  the caller or drawn from the caller's source. Every secret operand — the
   primes, the exponents, the blinding factor — takes `bignum`'s second path:
   a fixed-window exponentiation that reads the whole window table every
   window and reduces without a branch,
@@ -75,8 +75,8 @@ scrutiny, so here is the honest framing:
   rows SG-01 to SG-09, on that path.
 - **Correctness is checked against published vectors** — RFC 1321 for MD5,
   RFC 6229 for RC4, worked examples for SHA-256, SHA-384 and SHA-512, NIST
-  CAVP's SHAVS files for SHA-224, SHA-512/224 and SHA-512/256, and
-  known-answer tests for AES.
+  CAVP's SHAVS files for SHA-224, SHA-512/224 and SHA-512/256 and its SHA3VS
+  files for SHA-3 and SHAKE256, and known-answer tests for AES.
 
   Stated precisely: for *most* of the cipher and hash primitives the full
   NIST CAVP suites are **not** wired in, and there is no CBC-AES-256 vector

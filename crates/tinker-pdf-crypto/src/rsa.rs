@@ -7,8 +7,8 @@
 //! encrypted document seals its file key to a recipient's certificate, which
 //! is the same public key used the other way round. `tinker-pdf-pki` does the
 //! DER; this module takes `(n, e)` as big-endian integers, and a digest that
-//! [`crate::sha1`] or [`crate::sha2`] already computed or a message and the
-//! caller's padding. There is no key generation and no key-file parsing: a
+//! [`crate::sha1`], [`crate::sha2`] or [`crate::sha3`] already computed or a
+//! message and the caller's padding. There is no key generation and no key-file parsing: a
 //! private key arrives as its numbers ([`RsaPrivateComponents`]).
 //!
 //! # The private key
@@ -50,7 +50,7 @@
 //! the caller passes, or [`RsaPrivateKey::sign_pss_drawing_salt`] with one
 //! drawn from the caller's source, laid out exactly as the verifier reads it
 //! back, `emBits` one less than the modulus's bit length. The digest is the
-//! caller's choice — any SHA-2 member, never SHA-1 — and a signature is a
+//! caller's choice — any but SHA-1 — and a signature is a
 //! function of the key, the digest and, for PSS, the salt, so blinding moves
 //! nothing and the same request signs to the same bytes on every target.
 //!
@@ -80,14 +80,14 @@
 //!
 //! A digest algorithm [`DigestAlgorithm`] has no member for cannot be
 //! verified or signed: the `DigestInfo` prefix is a constant per algorithm
-//! and a guessed one would accept the wrong thing. SHA-1 and the whole SHA-2
+//! and a guessed one would accept the wrong thing. SHA-1, the whole SHA-2
 //! family — SHA-224, SHA-256, SHA-384, SHA-512, SHA-512/224 and SHA-512/256,
-//! every digest [`crate::sha2`] computes — are offered; MD2 and MD5 are not,
-//! even though RFC 8017 lists them, because no signature worth checking uses
-//! them and a verifier that accepts MD5 is a verifier that accepts a
-//! chosen-prefix collision. SHA-1 is verified and never signed with. The CMS
-//! reader in `tinker-pdf-pki`, which resolves a digest OID to this selector,
-//! names SHA-1, SHA-256, SHA-384 and SHA-512 only.
+//! every digest [`crate::sha2`] computes — and what [`crate::sha3`] has of
+//! SHA-3 are offered; MD2 and MD5 are not, even though RFC 8017 lists them,
+//! because no signature worth checking uses them and a verifier that accepts
+//! MD5 is a verifier that accepts a chosen-prefix collision. SHA-1 is verified
+//! and never signed with. SHAKE256 is a digest of RSASSA-PSS and not of
+//! RSASSA-PKCS1-v1_5, which no standard gives a `DigestInfo` for it.
 //!
 //! # How wide a key may be
 //!
@@ -105,7 +105,8 @@
 //! # RSASSA-PSS
 //!
 //! [`RsaPublicKey::verify_pss`] is RFC 8017 §8.1.2 with EMSA-PSS-VERIFY
-//! (§9.1.2) and MGF1 (B.2.1). PSS cannot be checked the way PKCS#1 v1.5 is —
+//! (§9.1.2) and MGF1 (B.2.1), or, under SHAKE256, SHAKE256 itself for a mask
+//! generation function, which is how RFC 8702 §3.2.1 defines that pair. PSS cannot be checked the way PKCS#1 v1.5 is —
 //! the salt is random, so there is no expected encoding to build and compare —
 //! and the encoding is instead *unmasked and read*. That is the part that has
 //! to be exact, so every step that reads a length or an offset reads it from
@@ -135,7 +136,7 @@ use crate::bignum::{
 };
 use crate::handler::constant_time_eq;
 use crate::EntropySource;
-use crate::{sha1::sha1, sha2};
+use crate::{sha1::Sha1, sha2, sha3};
 
 /// Limbs behind a private key's numbers, and behind those of a public key whose
 /// modulus they hold: 4 096 bits, the constant-time path's width.
@@ -213,6 +214,15 @@ pub enum DigestAlgorithm {
     /// SHA-512/256: SHA-512's computation from its own initial value, cut to
     /// 256 bits.
     Sha512_256,
+    /// SHA3-256.
+    Sha3_256,
+    /// SHA3-384.
+    Sha3_384,
+    /// SHA3-512.
+    Sha3_512,
+    /// SHAKE256 with sixty-four octets of output, which is what CMS takes for
+    /// a digest of it (RFC 8702 §3.1).
+    Shake256,
 }
 
 impl DigestAlgorithm {
@@ -222,14 +232,16 @@ impl DigestAlgorithm {
         match self {
             Self::Sha1 => 20,
             Self::Sha224 | Self::Sha512_224 => 28,
-            Self::Sha256 | Self::Sha512_256 => 32,
-            Self::Sha384 => 48,
-            Self::Sha512 => 64,
+            Self::Sha256 | Self::Sha512_256 | Self::Sha3_256 => 32,
+            Self::Sha384 | Self::Sha3_384 => 48,
+            Self::Sha512 | Self::Sha3_512 | Self::Shake256 => 64,
         }
     }
 
     /// The DER encoding of `DigestInfo` with an empty digest, which RFC 8017
-    /// §9.2 note 1 lists byte for byte for each hash function.
+    /// §9.2 note 1 lists byte for byte for each hash function; a SHA-3 one is
+    /// the same under NIST's OID for it. SHAKE256 has none, and what is
+    /// returned for it is empty: no standard defines RSASSA-PKCS1-v1_5 over it.
     ///
     /// These are constants rather than a DER encoder because the standard
     /// prints them as constants, and because an encoder able to produce them
@@ -267,24 +279,58 @@ impl DigestAlgorithm {
                 0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02,
                 0x06, 0x05, 0x00, 0x04, 0x20,
             ],
+            Self::Sha3_256 => &[
+                0x30, 0x31, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02,
+                0x08, 0x05, 0x00, 0x04, 0x20,
+            ],
+            Self::Sha3_384 => &[
+                0x30, 0x41, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02,
+                0x09, 0x05, 0x00, 0x04, 0x30,
+            ],
+            Self::Sha3_512 => &[
+                0x30, 0x51, 0x30, 0x0d, 0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02,
+                0x0a, 0x05, 0x00, 0x04, 0x40,
+            ],
+            Self::Shake256 => &[],
         }
     }
 
     /// Digests `data` with this algorithm, into a stack buffer.
     #[must_use]
     pub fn digest(self, data: &[u8]) -> DigestValue {
+        self.digest_parts(&[data])
+    }
+
+    /// Digests `parts`, one after another, as the one message they are.
+    #[must_use]
+    pub fn digest_parts(self, parts: &[&[u8]]) -> DigestValue {
         let mut value = DigestValue {
             bytes: [0u8; 64],
             len: self.output_len(),
         };
+        // Every hasher is fed alike; they share no trait, being three
+        // constructions with three shapes of result.
+        macro_rules! over {
+            ($hasher:expr) => {{
+                let mut hasher = $hasher;
+                for part in parts {
+                    hasher.update(part);
+                }
+                hasher
+            }};
+        }
         match self {
-            Self::Sha1 => value.fill(&sha1(data)),
-            Self::Sha224 => value.fill(&sha2::sha224(data)),
-            Self::Sha256 => value.fill(&sha2::sha256(data)),
-            Self::Sha384 => value.fill(&sha2::sha384(data)),
-            Self::Sha512 => value.fill(&sha2::sha512(data)),
-            Self::Sha512_224 => value.fill(&sha2::sha512_224(data)),
-            Self::Sha512_256 => value.fill(&sha2::sha512_256(data)),
+            Self::Sha1 => value.fill(&over!(Sha1::new()).finish()),
+            Self::Sha224 => value.fill(&over!(sha2::Sha256::new_224()).finish()),
+            Self::Sha256 => value.fill(&over!(sha2::Sha256::new()).finish()),
+            Self::Sha384 => value.fill(&over!(sha2::Sha512::new_384()).finish()),
+            Self::Sha512 => value.fill(&over!(sha2::Sha512::new()).finish()),
+            Self::Sha512_224 => value.fill(&over!(sha2::Sha512::new_512_224()).finish()),
+            Self::Sha512_256 => value.fill(&over!(sha2::Sha512::new_512_256()).finish()),
+            Self::Sha3_256 => value.fill(&over!(sha3::Sha3::<32>::new()).finish()),
+            Self::Sha3_384 => value.fill(&over!(sha3::Sha3::<48>::new()).finish()),
+            Self::Sha3_512 => value.fill(&over!(sha3::Sha3::<64>::new()).finish()),
+            Self::Shake256 => over!(sha3::Shake256::new()).finish(&mut value.bytes),
         }
         value
     }
@@ -310,9 +356,12 @@ pub struct DigestValue {
 }
 
 impl DigestValue {
+    /// Takes the digest off the front of a final hash value, which for a
+    /// truncated member of SHA-2 is longer than it (FIPS 180-4 6.3, 6.5 to
+    /// 6.7).
     fn fill(&mut self, source: &[u8]) {
-        if let Some(slot) = self.bytes.get_mut(..source.len()) {
-            slot.copy_from_slice(source);
+        for (slot, byte) in self.bytes.iter_mut().zip(source).take(self.len) {
+            *slot = *byte;
         }
     }
 
@@ -406,6 +455,9 @@ pub enum RsaRefusal {
     /// A digest that is verified and never signed with: SHA-1
     /// ([`DigestAlgorithm::signs`]).
     DigestNotForSigning,
+    /// RSASSA-PKCS1-v1_5 under a digest no standard gives a `DigestInfo` for:
+    /// SHAKE256 ([`DigestAlgorithm::digest_info_prefix`]).
+    NoDigestInfo,
     /// An RSASSA-PSS salt that is not the length its parameters declare —
     /// the length a verifier reads it by.
     SaltLength {
@@ -447,7 +499,9 @@ pub struct PssParameters {
     /// The digest of the message, and of `M'` in EMSA-PSS step 13.
     pub hash: DigestAlgorithm,
     /// The digest MGF1 is computed with. Equal to `hash` in every signature
-    /// either published vector set carries, and not required to be.
+    /// either published vector set carries, and not required to be. SHAKE256
+    /// here is the mask generation function itself, not one MGF1 is built on
+    /// (RFC 8702 §3.2.1).
     pub mask_hash: DigestAlgorithm,
     /// The salt length in octets.
     pub salt_length: usize,
@@ -1393,13 +1447,26 @@ mod fault {
 /// four-octet counter.
 const MGF_SEED_MAX: usize = 64 + 4;
 
-/// MGF1 (RFC 8017 B.2.1), XORed into `out` in place.
+/// The mask over `seed`, XORed into `out` in place: MGF1 (RFC 8017 B.2.1), or
+/// SHAKE256 where that is the mask generation function.
 ///
-/// `T = Hash(seed || C(0)) || Hash(seed || C(1)) || …`, cut to `out.len()`
-/// octets, where `C(i)` is the counter as four big-endian octets. XORed rather
-/// than returned, because the one caller wants `maskedDB ⊕ dbMask` and
-/// building the mask separately would be a second 512-octet buffer.
-fn mgf1_xor(hash: DigestAlgorithm, seed: &[u8], out: &mut [u8]) {
+/// MGF1 is `T = Hash(seed || C(0)) || Hash(seed || C(1)) || …`, cut to
+/// `out.len()` octets, where `C(i)` is the counter as four big-endian octets.
+/// SHAKE256 gives an output of any length by itself, and RFC 8702 §3.2.1 has
+/// it used so, "natively", with the seed for its message and no counter. XORed
+/// rather than returned, because the one caller wants `maskedDB ⊕ dbMask`.
+fn mask_xor(hash: DigestAlgorithm, seed: &[u8], out: &mut [u8]) {
+    if hash == DigestAlgorithm::Shake256 {
+        let mut mask = [0u8; MAX_RSA_BYTES];
+        let Some(mask) = mask.get_mut(..out.len()) else {
+            return;
+        };
+        sha3::shake256(seed, mask);
+        for (byte, mask) in out.iter_mut().zip(mask) {
+            *byte ^= *mask;
+        }
+        return;
+    }
     let mut input = [0u8; MGF_SEED_MAX];
     let Some(prefix) = input.get_mut(..seed.len()) else {
         return;
@@ -1470,7 +1537,7 @@ fn emsa_pss_encode(
 
     // Steps 9 and 10: maskedDB = DB ⊕ MGF(H, emLen - hLen - 1).
     if let Some(db) = em.get_mut(..db_len) {
-        mgf1_xor(parameters.mask_hash, h.as_bytes(), db);
+        mask_xor(parameters.mask_hash, h.as_bytes(), db);
     }
 
     // Step 11: the leftmost 8·emLen - emBits bits of maskedDB cleared.
@@ -1541,7 +1608,7 @@ fn emsa_pss_verify(
         return Err(RsaRefusal::ModulusTooWide);
     };
     db.copy_from_slice(masked_db);
-    mgf1_xor(parameters.mask_hash, h, db);
+    mask_xor(parameters.mask_hash, h, db);
     if let Some(lead) = db.first_mut() {
         *lead &= keep;
     }
@@ -1594,6 +1661,9 @@ fn encode(
         return Err(RsaRefusal::ModulusTooWide);
     }
     let prefix = algorithm.digest_info_prefix();
+    if prefix.is_empty() {
+        return Err(RsaRefusal::NoDigestInfo);
+    }
     let t_len = prefix.len() + digest.len();
     if em_len < t_len + 11 {
         return Err(RsaRefusal::ModulusTooShort);
@@ -1698,6 +1768,10 @@ mod tests {
         for algorithm in EVERY_DIGEST {
             let prefix = algorithm.digest_info_prefix();
             let len = algorithm.output_len();
+            if algorithm == DigestAlgorithm::Shake256 {
+                assert!(prefix.is_empty(), "no standard gives it one");
+                continue;
+            }
             assert_eq!(prefix.first().copied(), Some(0x30), "DigestInfo SEQUENCE");
             assert_eq!(
                 prefix.get(1).copied().map(usize::from),
@@ -1722,9 +1796,10 @@ mod tests {
                 "the OCTET STRING holds exactly the digest"
             );
         }
-        // And the one byte that distinguishes the SHA-2 family members, which
-        // a structural check cannot catch: the last arc of the OID, NIST's
-        // hashAlgs arc 1 to 6 (RFC 8017 appendix A.2.4).
+        // And the one byte that distinguishes the members of the two
+        // families, which a structural check cannot catch: the last arc of the
+        // OID, NIST's hashAlgs arc 1 to 6 (RFC 8017 appendix A.2.4) and 8 to 10
+        // (RFC 9688 §2).
         for (algorithm, arc) in [
             (DigestAlgorithm::Sha256, 0x01),
             (DigestAlgorithm::Sha384, 0x02),
@@ -1732,6 +1807,9 @@ mod tests {
             (DigestAlgorithm::Sha224, 0x04),
             (DigestAlgorithm::Sha512_224, 0x05),
             (DigestAlgorithm::Sha512_256, 0x06),
+            (DigestAlgorithm::Sha3_256, 0x08),
+            (DigestAlgorithm::Sha3_384, 0x09),
+            (DigestAlgorithm::Sha3_512, 0x0a),
         ] {
             assert_eq!(
                 algorithm.digest_info_prefix().get(14),
@@ -1752,7 +1830,7 @@ mod tests {
         }
     }
 
-    const EVERY_DIGEST: [DigestAlgorithm; 7] = [
+    const EVERY_DIGEST: [DigestAlgorithm; 11] = [
         DigestAlgorithm::Sha1,
         DigestAlgorithm::Sha224,
         DigestAlgorithm::Sha256,
@@ -1760,7 +1838,75 @@ mod tests {
         DigestAlgorithm::Sha512,
         DigestAlgorithm::Sha512_224,
         DigestAlgorithm::Sha512_256,
+        DigestAlgorithm::Sha3_256,
+        DigestAlgorithm::Sha3_384,
+        DigestAlgorithm::Sha3_512,
+        DigestAlgorithm::Shake256,
     ];
+
+    /// The selector's digests are their modules' own, whole and in parts: a
+    /// member wired to its neighbour's function would verify nothing, and only
+    /// where a vector file happens to name it.
+    #[test]
+    fn each_digest_is_its_own_functions() {
+        let message = b"tinker-pdf: which bytes a signature covers";
+        let mut shake = [0u8; 64];
+        sha3::shake256(message, &mut shake);
+        let expected: [(DigestAlgorithm, Vec<u8>); 11] = [
+            (DigestAlgorithm::Sha1, crate::sha1::sha1(message).to_vec()),
+            (DigestAlgorithm::Sha224, sha2::sha224(message).to_vec()),
+            (DigestAlgorithm::Sha256, sha2::sha256(message).to_vec()),
+            (DigestAlgorithm::Sha384, sha2::sha384(message).to_vec()),
+            (DigestAlgorithm::Sha512, sha2::sha512(message).to_vec()),
+            (
+                DigestAlgorithm::Sha512_224,
+                sha2::sha512_224(message).to_vec(),
+            ),
+            (
+                DigestAlgorithm::Sha512_256,
+                sha2::sha512_256(message).to_vec(),
+            ),
+            (DigestAlgorithm::Sha3_256, sha3::sha3_256(message).to_vec()),
+            (DigestAlgorithm::Sha3_384, sha3::sha3_384(message).to_vec()),
+            (DigestAlgorithm::Sha3_512, sha3::sha3_512(message).to_vec()),
+            (DigestAlgorithm::Shake256, shake.to_vec()),
+        ];
+        assert_eq!(expected.len(), EVERY_DIGEST.len());
+        for (algorithm, digest) in expected {
+            assert_eq!(
+                algorithm.digest(message).as_bytes(),
+                digest,
+                "{algorithm:?}"
+            );
+            let (one, two) = message.split_at(17);
+            assert_eq!(
+                algorithm.digest_parts(&[one, &[], two]).as_bytes(),
+                digest,
+                "{algorithm:?} in parts"
+            );
+        }
+    }
+
+    /// RSASSA-PKCS1-v1_5 over SHAKE256 is no scheme there is: refused by name,
+    /// signing and verifying, before a private operation runs.
+    #[test]
+    fn shake256_has_no_pkcs1_v15_encoding() {
+        let vector = pss_vector_keys().remove(9);
+        let key = vector.key();
+        let digest = DigestAlgorithm::Shake256.digest(b"tinker-pdf");
+        assert_eq!(
+            key.sign_pkcs1_v15(DigestAlgorithm::Shake256, digest.as_bytes(), &mut Exhausted),
+            Err(RsaRefusal::NoDigestInfo)
+        );
+        assert_eq!(
+            key.public_key().verify_pkcs1_v15(
+                DigestAlgorithm::Shake256,
+                digest.as_bytes(),
+                &vector.signatures[0]
+            ),
+            Err(RsaRefusal::NoDigestInfo)
+        );
+    }
 
     #[test]
     fn the_encoding_has_the_shape_rfc_8017_section_9_2_describes() {
@@ -2461,14 +2607,21 @@ mod tests {
     fn mgf1_is_the_counter_mode_hash_b_2_1_describes() {
         let seed = b"tinker-pdf";
         let mut mask = [0u8; 50];
-        mgf1_xor(DigestAlgorithm::Sha1, seed, &mut mask);
+        mask_xor(DigestAlgorithm::Sha1, seed, &mut mask);
         let mut expected = Vec::new();
         for counter in 0u8..3 {
             let mut block = seed.to_vec();
             block.extend_from_slice(&[0, 0, 0, counter]);
-            expected.extend_from_slice(&sha1(&block));
+            expected.extend_from_slice(&crate::sha1::sha1(&block));
         }
         assert_eq!(&mask[..], &expected[..50]);
+
+        // SHAKE256 is asked once, for as much as the mask is long.
+        let mut mask = [0u8; 300];
+        mask_xor(DigestAlgorithm::Shake256, seed, &mut mask);
+        let mut expected = [0u8; 300];
+        sha3::shake256(seed, &mut expected);
+        assert_eq!(mask, expected);
     }
 
     /// Two checks of RFC 8017 §9.1.2 that no published vector reaches: step 6,
@@ -3413,10 +3566,10 @@ mod tests {
         // No digest's encoding fits two octets.
         for algorithm in EVERY_DIGEST {
             let digest = algorithm.digest(b"abc");
-            let expected = if algorithm.signs() {
-                RsaRefusal::ModulusTooShort
-            } else {
-                RsaRefusal::DigestNotForSigning
+            let expected = match algorithm {
+                DigestAlgorithm::Sha1 => RsaRefusal::DigestNotForSigning,
+                DigestAlgorithm::Shake256 => RsaRefusal::NoDigestInfo,
+                _ => RsaRefusal::ModulusTooShort,
             };
             assert_eq!(
                 key.sign_pkcs1_v15(algorithm, digest.as_bytes(), &mut entropy),
@@ -3426,8 +3579,8 @@ mod tests {
         }
     }
 
-    /// Every SHA-2 digest signs; SHA-1, the one this module verifies and
-    /// never signs with, is refused whichever entry point it comes through
+    /// Every SHA-2 and SHA-3 digest signs; SHA-1, the one this module verifies
+    /// and never signs with, is refused whichever entry point it comes through
     /// and whatever else is wrong with the request; a digest of the wrong
     /// length is refused by name.
     #[test]
@@ -3437,11 +3590,14 @@ mod tests {
         assert_eq!(key.modulus_bits(), 2048);
         let mut entropy = Stream::new(1);
         for algorithm in EVERY_DIGEST {
+            if algorithm.digest_info_prefix().is_empty() {
+                continue;
+            }
             let digest = algorithm.digest(b"tinker-pdf");
             let signed = key.sign_pkcs1_v15(algorithm, digest.as_bytes(), &mut entropy);
             let from_message = key.sign_pkcs1_v15_message(algorithm, b"tinker-pdf", &mut entropy);
             if algorithm.signs() {
-                let signature = signed.expect("a SHA-2 digest signs");
+                let signature = signed.expect("the digest signs");
                 assert_eq!(signature.len(), 256, "k octets");
                 assert_eq!(from_message.as_ref(), Ok(&signature));
                 assert_eq!(
@@ -3609,7 +3765,7 @@ mod tests {
     }
 
     /// The encoder lays a block out as the verifier reads it back, for every
-    /// SHA-2 digest under the message-hash and two other mask hashes, salts
+    /// digest it signs with under the message-hash and three other masks, salts
     /// from empty to the longest the key has room for, and keys whose
     /// `emBits` is one short of an octet and a whole octet over one: each
     /// signature verifies under its own parameters, and is refused under a
@@ -3624,7 +3780,12 @@ mod tests {
             for hash in EVERY_DIGEST.into_iter().filter(|digest| digest.signs()) {
                 let h_len = hash.output_len();
                 let longest = em_len - h_len - 2;
-                for mask_hash in [hash, DigestAlgorithm::Sha256, DigestAlgorithm::Sha1] {
+                for mask_hash in [
+                    hash,
+                    DigestAlgorithm::Sha256,
+                    DigestAlgorithm::Sha1,
+                    DigestAlgorithm::Shake256,
+                ] {
                     for salt_length in [0, 1, h_len.min(longest), longest] {
                         let parameters = PssParameters {
                             hash,

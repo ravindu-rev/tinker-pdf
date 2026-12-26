@@ -252,9 +252,16 @@ fn what_a_signer_says_is_read_back_and_sealed_with_the_rest() {
 fn the_digest_the_signer_saw_is_the_digest_the_reader_recomputes() {
     for algorithm in [
         DigestAlgorithm::Sha1,
+        DigestAlgorithm::Sha224,
         DigestAlgorithm::Sha256,
         DigestAlgorithm::Sha384,
         DigestAlgorithm::Sha512,
+        DigestAlgorithm::Sha512_224,
+        DigestAlgorithm::Sha512_256,
+        DigestAlgorithm::Sha3_256,
+        DigestAlgorithm::Sha3_384,
+        DigestAlgorithm::Sha3_512,
+        DigestAlgorithm::Shake256,
     ] {
         let signer = Recorder::new(algorithm, 300);
         let signed = Document::open(fixture())

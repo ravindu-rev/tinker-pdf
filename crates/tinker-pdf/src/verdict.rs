@@ -60,12 +60,9 @@
 //! whose arithmetic is CAVP's and RSA Laboratories'.
 
 use tinker_pdf_crypto::rsa::MAX_RSA_MODULUS_BITS;
-use tinker_pdf_crypto::{
-    Curve, DigestAlgorithm as CryptoDigest, EcPublicKey, RsaPublicKey, RsaRefusal,
-};
+use tinker_pdf_crypto::{Curve, DigestAlgorithm, EcPublicKey, RsaPublicKey, RsaRefusal};
 use tinker_pdf_pki::{
-    oid, pss, Certificate, ContentInfo, DigestAlgorithm as CmsDigest, PublicKey,
-    SignatureAlgorithm, SignerInfo, TimeStampToken,
+    oid, pss, Certificate, ContentInfo, PublicKey, SignatureAlgorithm, SignerInfo, TimeStampToken,
 };
 
 use crate::signature::{Coverage, Signature, SubFilter};
@@ -583,10 +580,7 @@ fn document_timestamp(
     let (stamp, authority) = timestamp(
         blob,
         Stamped::Document,
-        &|algorithm| {
-            cos_digest(cms_digest(algorithm))
-                .and_then(|algorithm| signature.digest(document, algorithm))
-        },
+        &|algorithm| signature.digest(document, algorithm.into()),
         anchors,
     );
     verdict.cms = stamp.token.clone();
@@ -609,7 +603,7 @@ fn document_timestamp(
 fn timestamp(
     der: &[u8],
     stamps: Stamped,
-    imprinted: &dyn Fn(CryptoDigest) -> Option<Vec<u8>>,
+    imprinted: &dyn Fn(DigestAlgorithm) -> Option<Vec<u8>>,
     anchors: &TrustAnchors,
 ) -> (TimestampVerdict, Option<SignerDescription>) {
     let mut verdict = TimestampVerdict::new(stamps);
@@ -631,10 +625,10 @@ fn timestamp(
     verdict.time = Some(info.time());
     verdict.imprint = match info.imprint_digest() {
         Ok(algorithm) => {
-            if algorithm == CmsDigest::Sha1 {
+            if algorithm == DigestAlgorithm::Sha1 {
                 verdict.weaknesses.push(Weakness::Sha1Digest);
             }
-            match imprinted(crypto_digest(algorithm)) {
+            match imprinted(algorithm) {
                 Some(expected) if expected == info.imprint() => DocumentDigest::Matches,
                 Some(_) => DocumentDigest::Differs,
                 None => DocumentDigest::NotChecked(Unchecked::CoverageUnusable),
@@ -678,7 +672,7 @@ fn timestamp(
         (None, _) if signer.signed_attrs().is_some() => None,
         (None, _) => Some(true),
         (Some(expected), Ok(algorithm)) => {
-            Some(crypto_digest(algorithm).digest(info.der()).as_bytes() == expected)
+            Some(algorithm.digest(info.der()).as_bytes() == expected)
         }
         (Some(_), Err(_)) => Some(false),
     };
@@ -738,11 +732,7 @@ fn authority_certificate(
     let Ok(algorithm) = first.digest() else {
         return AuthorityCertificate::NotBound;
     };
-    if crypto_digest(algorithm)
-        .digest(certificate.der())
-        .as_bytes()
-        != first.hash()
-    {
+    if algorithm.digest(certificate.der()).as_bytes() != first.hash() {
         return AuthorityCertificate::NotBound;
     }
     match first.issuer_serial_decoded() {
@@ -799,15 +789,14 @@ impl<'a> Signed<'a> {
     ///
     /// `None` only for [`Signed::Covered`] whose spans do not fit the file —
     /// a digest over less than the signature covers is not one.
-    fn digest(&self, algorithm: CryptoDigest) -> Option<Vec<u8>> {
+    fn digest(&self, algorithm: DigestAlgorithm) -> Option<Vec<u8>> {
         match self {
             Signed::Attributes(bytes) => Some(algorithm.digest(bytes).as_bytes().to_vec()),
             Signed::Content(bytes) => Some(algorithm.digest(bytes).as_bytes().to_vec()),
             Signed::Covered {
                 document,
                 signature,
-            } => cos_digest(cms_digest(algorithm))
-                .and_then(|algorithm| signature.digest(document, algorithm)),
+            } => signature.digest(document, algorithm.into()),
         }
     }
 }
@@ -833,7 +822,7 @@ fn check_document_digest(
         // directly and question 3 answers this one too (see `verdict`). The
         // digest it is over is still a document digest, and still worth
         // calling weak.
-        if signer.effective_digest() == Ok(CmsDigest::Sha1) {
+        if signer.effective_digest() == Ok(DigestAlgorithm::Sha1) {
             weaknesses.push(Weakness::Sha1Digest);
         }
         return DocumentDigest::NotChecked(Unchecked::NoSignedAttributes);
@@ -846,15 +835,10 @@ fn check_document_digest(
             )))
         }
     };
-    if algorithm == CmsDigest::Sha1 {
+    if algorithm == DigestAlgorithm::Sha1 {
         weaknesses.push(Weakness::Sha1Digest);
     }
-    let Some(covered) = cos_digest(algorithm) else {
-        return DocumentDigest::NotChecked(Unchecked::UnsupportedAlgorithm(format!(
-            "{algorithm:?}"
-        )));
-    };
-    let Some(actual) = signature.digest(document, covered) else {
+    let Some(actual) = signature.digest(document, algorithm.into()) else {
         return DocumentDigest::NotChecked(Unchecked::CoverageUnusable);
     };
     // Not a constant-time comparison, and deliberately: both values are public
@@ -916,7 +900,7 @@ fn check_encapsulated_sha1(
             )))
         }
     };
-    if crypto_digest(algorithm).digest(content).as_bytes() == expected {
+    if algorithm.digest(content).as_bytes() == expected {
         DocumentDigest::Matches
     } else {
         DocumentDigest::Differs
@@ -958,7 +942,7 @@ fn check_signature(
     // call into `tinker-pdf-crypto` or in a refusal, and there is no `_ =>`.
     match algorithm {
         SignatureAlgorithm::RsaPkcs1v15 { .. } => {
-            if digest == CmsDigest::Sha1 {
+            if digest == DigestAlgorithm::Sha1 {
                 weaknesses.push(Weakness::Sha1Signature);
             }
             let key = match rsa_key(certificate) {
@@ -970,6 +954,13 @@ fn check_signature(
                     bits: key.modulus_bits(),
                 });
             }
+            if digest == DigestAlgorithm::Shake256 {
+                // RFC 8702 gives SHAKE256 to RSASSA-PSS and to ECDSA; no
+                // standard says how PKCS#1 v1.5 would wrap one.
+                return SignatureCheck::NotChecked(Unchecked::UnsupportedAlgorithm(
+                    "RSASSA-PKCS1-v1_5 over SHAKE256, which has no DigestInfo".to_string(),
+                ));
+            }
             if !key_permits_pkcs1_v15(certificate) {
                 // RFC 4055 §1.2: the key's owner restricted it to RSASSA-PSS,
                 // so it made no PKCS#1 v1.5 signature, whatever the arithmetic
@@ -977,10 +968,10 @@ fn check_signature(
                 // restriction the parameters break.
                 return SignatureCheck::Failed;
             }
-            let Some(digest_value) = message.digest(crypto_digest(digest)) else {
+            let Some(digest_value) = message.digest(digest) else {
                 return SignatureCheck::NotChecked(Unchecked::CoverageUnusable);
             };
-            match key.verify_pkcs1_v15(crypto_digest(digest), &digest_value, signer.signature()) {
+            match key.verify_pkcs1_v15(digest, &digest_value, signer.signature()) {
                 Ok(()) => SignatureCheck::Verified,
                 Err(_) => SignatureCheck::Failed,
             }
@@ -990,7 +981,7 @@ fn check_signature(
         // from the signature, which is what stops a signer choosing the group
         // its own signature is checked in.
         SignatureAlgorithm::Ecdsa { .. } => {
-            if digest == CmsDigest::Sha1 {
+            if digest == DigestAlgorithm::Sha1 {
                 weaknesses.push(Weakness::Sha1Signature);
             }
             let key = match ec_key(certificate) {
@@ -1005,7 +996,7 @@ fn check_signature(
                     )))
                 }
             };
-            let Some(digest_value) = message.digest(crypto_digest(digest)) else {
+            let Some(digest_value) = message.digest(digest) else {
                 return SignatureCheck::NotChecked(Unchecked::CoverageUnusable);
             };
             match key.verify(&digest_value, r, s) {
@@ -1028,7 +1019,7 @@ fn check_signature(
                     )))
                 }
             };
-            if parameters.hash == CryptoDigest::Sha1 {
+            if parameters.hash == DigestAlgorithm::Sha1 {
                 weaknesses.push(Weakness::Sha1Signature);
             }
             let key = match rsa_key(certificate) {
@@ -1062,11 +1053,12 @@ fn check_signature(
 /// signature at all.
 ///
 /// RFC 4055 §1.2: `rsaEncryption` leaves a key unrestricted, and a key
-/// published under `id-RSASSA-PSS` is one its owner limited to RSASSA-PSS. The
+/// published under `id-RSASSA-PSS` — or RFC 8692 §4's
+/// `id-RSASSA-PSS-SHAKE256` — is one its owner limited to RSASSA-PSS. The
 /// `RSAPublicKey` is the same either way, so the arithmetic cannot tell them
 /// apart and only the OID can.
 fn key_permits_pkcs1_v15(certificate: &Certificate<'_>) -> bool {
-    certificate.subject_public_key_info().algorithm().oid() != oid::RSASSA_PSS
+    certificate.subject_public_key_info().algorithm().oid() == oid::RSA_ENCRYPTION
 }
 
 /// RFC 4056 §3's four checks, where the key's own `SubjectPublicKeyInfo` is
@@ -1074,15 +1066,18 @@ fn key_permits_pkcs1_v15(certificate: &Certificate<'_>) -> bool {
 /// a salt at least as long as the key's, and the same trailer.
 ///
 /// A key under `rsaEncryption`, or under `id-RSASSA-PSS` with no parameters,
-/// restricts nothing (RFC 4055 §3.3, cases 1 and 2). Parameters the key
-/// carries and this build cannot read are a refusal, not a pass — a
-/// restriction nobody read is not one anybody honoured.
+/// restricts nothing (RFC 4055 §3.3, cases 1 and 2), and one under
+/// `id-RSASSA-PSS-SHAKE256` restricts by its identifier alone (RFC 8692 §4).
+/// Parameters the key carries and this build cannot read are a refusal, not a
+/// pass — a restriction nobody read is not one anybody honoured.
 fn key_permits_pss(
     certificate: &Certificate<'_>,
     signature: tinker_pdf_crypto::PssParameters,
 ) -> bool {
     let algorithm = certificate.subject_public_key_info().algorithm();
-    if algorithm.oid() != oid::RSASSA_PSS || algorithm.parameters().is_none() {
+    if algorithm.oid() == oid::RSA_ENCRYPTION
+        || (algorithm.oid() == oid::RSASSA_PSS && algorithm.parameters().is_none())
+    {
         return true;
     }
     let Ok(key) = pss::parameters(&algorithm) else {
@@ -1210,7 +1205,7 @@ fn verifies(child: &Certificate<'_>, issuer: &Certificate<'_>) -> bool {
             };
             key_permits_pkcs1_v15(issuer)
                 && key
-                    .verify_pkcs1_v15_message(crypto_digest(digest), child.tbs(), signature)
+                    .verify_pkcs1_v15_message(digest, child.tbs(), signature)
                     .is_ok()
         }
         Some(SignatureAlgorithm::Ecdsa { digest }) => {
@@ -1220,8 +1215,7 @@ fn verifies(child: &Certificate<'_>, issuer: &Certificate<'_>) -> bool {
             let Ok((r, s)) = tinker_pdf_pki::cms::ecdsa_signature_value(signature) else {
                 return false;
             };
-            key.verify_message(crypto_digest(digest), child.tbs(), r, s)
-                .is_ok()
+            key.verify_message(digest, child.tbs(), r, s).is_ok()
         }
         // RFC 4055 §3.2: a certificate's PSS signature is the same octet
         // string a CMS one is, carried in a BIT STRING; its parameters are the
@@ -1246,9 +1240,9 @@ fn verifies(child: &Certificate<'_>, issuer: &Certificate<'_>) -> bool {
     }
 }
 
-/// The certificate's RSA key, published under either `rsaEncryption` or
-/// `id-RSASSA-PSS`, or why it is not one to verify with. Which signatures that
-/// OID lets it have made is [`key_permits_pkcs1_v15`]'s and
+/// The certificate's RSA key, published under `rsaEncryption` or under either
+/// of RSASSA-PSS's identifiers, or why it is not one to verify with. Which
+/// signatures that OID lets it have made is [`key_permits_pkcs1_v15`]'s and
 /// [`key_permits_pss`]'s to say, at every call site.
 ///
 /// A key wider than this build verifies with is a key, and what is said of it
@@ -1322,58 +1316,6 @@ fn ec_key(certificate: &Certificate<'_>) -> Result<EcPublicKey, String> {
     }
     let (x, y) = coordinates.split_at(width);
     EcPublicKey::new(curve, x, y).map_err(|refusal| format!("the point was refused: {refusal:?}"))
-}
-
-/// The crypto crate's digest selector for the CMS crate's.
-///
-/// Two enums for one concept, and they are deliberately not unified: the CMS
-/// one is what an OID resolved to and the crypto one is what the arithmetic
-/// takes. A `From` impl would put the mapping out of sight; here it is one
-/// `match` that the compiler makes exhaustive.
-fn crypto_digest(digest: CmsDigest) -> CryptoDigest {
-    match digest {
-        CmsDigest::Sha1 => CryptoDigest::Sha1,
-        CmsDigest::Sha224 => CryptoDigest::Sha224,
-        CmsDigest::Sha256 => CryptoDigest::Sha256,
-        CmsDigest::Sha384 => CryptoDigest::Sha384,
-        CmsDigest::Sha512 => CryptoDigest::Sha512,
-        CmsDigest::Sha512_224 => CryptoDigest::Sha512_224,
-        CmsDigest::Sha512_256 => CryptoDigest::Sha512_256,
-    }
-}
-
-/// The other direction, for the one place a digest the arithmetic chose —
-/// RSASSA-PSS's, from its parameters — has to be taken over the covered bytes.
-fn cms_digest(digest: CryptoDigest) -> CmsDigest {
-    match digest {
-        CryptoDigest::Sha1 => CmsDigest::Sha1,
-        CryptoDigest::Sha224 => CmsDigest::Sha224,
-        CryptoDigest::Sha256 => CmsDigest::Sha256,
-        CryptoDigest::Sha384 => CmsDigest::Sha384,
-        CryptoDigest::Sha512 => CmsDigest::Sha512,
-        CryptoDigest::Sha512_224 => CmsDigest::Sha512_224,
-        CryptoDigest::Sha512_256 => CmsDigest::Sha512_256,
-    }
-}
-
-/// And the same for the object model's, which is what `Signature::digest`
-/// takes because the writer and the reader of a `/ByteRange` share it.
-///
-/// Three enums for one concept is a smell, and it is the right smell: each
-/// belongs to a crate that must not depend on the others, and collapsing them
-/// would be an edge in the dependency graph bought to save two `match`es.
-/// The object model digests the four hashes the CMS reader names; the
-/// arithmetic's other three — SHA-224, SHA-512/224 and SHA-512/256, which the
-/// reader never resolves an OID to — have no `/ByteRange` digest, and a
-/// signature naming one is reported unchecked rather than digested wrongly.
-fn cos_digest(digest: CmsDigest) -> Option<tinker_pdf_cos::DigestAlgorithm> {
-    match digest {
-        CmsDigest::Sha1 => Some(tinker_pdf_cos::DigestAlgorithm::Sha1),
-        CmsDigest::Sha256 => Some(tinker_pdf_cos::DigestAlgorithm::Sha256),
-        CmsDigest::Sha384 => Some(tinker_pdf_cos::DigestAlgorithm::Sha384),
-        CmsDigest::Sha512 => Some(tinker_pdf_cos::DigestAlgorithm::Sha512),
-        CmsDigest::Sha224 | CmsDigest::Sha512_224 | CmsDigest::Sha512_256 => None,
-    }
 }
 
 /// The signer's own certificate, found by whichever identifier it used.

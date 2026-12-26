@@ -9,16 +9,16 @@
 //!
 //! # On trusting this
 //!
-//! Implementing MD5, RC4, SHA-2, AES, DES, RSA and ECDSA verification and the
-//! RSA private operation by hand is unusual and deserves the scrutiny it
+//! Implementing MD5, RC4, SHA-2, SHA-3, AES, DES, RSA and ECDSA verification and
+//! the RSA private operation by hand is unusual and deserves the scrutiny it
 //! invites. The honest framing, also recorded in `SECURITY.md`: the scope is
 //! document decryption, encryption-on-save (to a password or to a recipient's
 //! public key), signature verification and RSA signing with a key the
 //! caller hands over, not a protocol;
 //! correctness is gated on published vectors (FIPS 197, FIPS 180-4, FIPS 46-3,
 //! RFC 6229, RFC 1321, and NIST CAVP for Triple DES, for SHA-224, SHA-512/224
-//! and SHA-512/256, and for the two signature schemes) as merge requirements
-//! rather than aspirations; password comparison is constant-time.
+//! and SHA-512/256, for SHA-3, and for the two signature schemes) as merge
+//! requirements rather than aspirations; password comparison is constant-time.
 //! PDF's own older revisions are weak by design — RC4 at 40 bits protects
 //! nothing — and its permission flags are advisory: a document saying
 //! "printing denied" is asking, not enforcing. Nothing here changes that, and
@@ -43,7 +43,7 @@
 //! checked with the public exponent before a result leaves, on [`bignum`]'s
 //! second, constant-time path ([`bignum::Modulus::pow_secret`]), its secrets
 //! in [`bignum::Secret`]s wiped when it drops (`docs/design/signing.md`). It
-//! signs RSASSA-PKCS1-v1_5 and RSASSA-PSS over any SHA-2 digest the caller
+//! signs RSASSA-PKCS1-v1_5 and RSASSA-PSS over any digest but SHA-1 the caller
 //! names, a PSS salt the caller's, held to NIST CAVP's and Wycheproof's
 //! signature-generation vectors. There is no key generation and no key-file
 //! parsing: a key arrives as its numbers.
@@ -60,6 +60,7 @@ pub mod rc4;
 pub mod rsa;
 pub mod sha1;
 pub mod sha2;
+pub mod sha3;
 
 pub use ecdsa::{Curve, EcPublicKey, EcdsaRefusal};
 pub use handler::{authenticate, AuthOutcome, CryptMethod, FileKey, HandlerNote, HandlerParams};
