@@ -244,6 +244,40 @@ below it**, broken at a space, and inside a word that is longer than a line; not
 cut, and nothing stands past the margin (`a_long_line_goes_on_below`). `open` itself
 answers `NotAPdf` for a text. The host is asked for nothing.
 
+**A mail opens by name, and its files are the document's.** `Document::open_mail(bytes,
+&OpenOptions)` reads an Internet Message (RFC 5322, an `.eml` file) with the parts that
+MIME gives it (RFC 2045, RFC 2046) and prints it as a mail program does
+(`tinker_pdf::mail`). **A message begins a page**, with who wrote it, to whom, when and
+of what, and the names of its files, their encoded words decoded (RFC 2047); and so does
+a message that is in it. Below stands its body: a text as `open_text` sets one, or in
+paragraphs that go over the page where it says that its lines are the reader's (RFC
+3676), with a bar beside what is quoted; markup as a loose HTML file is laid out; a
+picture that is there to be seen. Of alternatives the last that can be shown is, and one
+that cannot, an entry for a calendar, is a file. **Each document of markup keeps its own
+sheet and pages**: what stands around it in the message is put into its `<body>`, set by
+rules that its sheet does not reach (`a_sheet_sets_only_its_own_markup`), and a second
+one begins a page. All of them are the chapters of one book, laid out out of one budget.
+
+**Nothing of a mail is fetched.** A `cid:` in its markup is given the part of the message
+that it names (RFC 2392), and every other address is missing and named so, as it is for a
+document with no host. The host is not asked either: a picture on a server is how whoever
+sent a message is told that it was read (`nothing_is_fetched`).
+
+**Every part that is a file is an attachment of the document** (ISO 32000-2 7.11.4), what
+`Document::attachments` lists: its bytes as they were before they were written in base64
+or quoted-printable, its media type, what it is described as, and when it was made and
+changed. A picture that the markup shows is none, unless the message says that it is
+attached. **A file's name is a name and no path**: the last of the names that its message
+calls it by, in one piece or in many and in whichever encoding (RFC 2231), without
+characters that steer a machine or have what follows them read backwards; two files of a
+name are filed as `a.txt` and `a (2).txt`, each with its own name to be saved by
+(`an_attachment_has_a_name_and_no_path`). `/Title` is the subject and `/Author` whoever
+the message is from. **What is out of order is read as far as it can be**: a boundary that
+is not said is told from the lines, a header without a body or a body without its header's
+end is one, a text in no named encoding is read as a plain text is, and one in a
+multi-byte encoding by the decoder that there is for it. Only bytes that begin with no
+field are refused, as no mail.
+
 **A format of the host's opens too.** `OpenOptions::handlers` (`with_handler`) is a
 list of `DocumentHandler`s, each the reader of a format that this engine has none for:
 it is asked whether a file may be its own by the first 4 096 bytes, and then, with all
@@ -674,6 +708,8 @@ out of their definitions). What a translation had to do is
 pictures), `STYLESHEET` and `FB2_NAMESPACE`; `Standalone::Fb2` is the sniff's
 answer. `Document::open_text(bytes, &OpenOptions)` is plain text's door, and
 `MAX_TEXT_CHARACTERS` how many characters of one are set.
+`Document::open_mail(bytes, &OpenOptions)` is a mail's, and `MAX_MAIL_PARTS` and
+`MAX_MAIL_NESTING` how many of its parts are read and how deep.
 
 `tinker_pdf::DocumentHandler` is the trait a host implements for a format of its own,
 `document(&[u8]) -> Option<Vec<u8>>`, a PDF, and, where it can tell its files by how
@@ -760,6 +796,12 @@ exceed it routinely — declared in one place,
 | Markdown containers past 100 deep, inlines nested past the 202 elements that bounds a document to, references past their copy budget | `TranslationDefect::{NestingTooDeep, ReferenceBudgetSpent}` | read as the text they then are — a too-deep emphasis or link keeps its text and loses its element, and a formula is set as its source, so the XML reader's depth cap is never what stops a document and nothing after a deep nest is lost; the two caps are `bounds_ledger.rs` rows. A reference is the one construct whose output is not bounded by its input, so its copies are held to 100 KiB or the document's own length, cmark's rule | `crates/tinker-pdf/src/markdown.rs` |
 | A plain text of more than 16 000 000 characters, a tab as many as it is wide, or of more than 65 536 pages | `OpenError::UnsupportedArchive(ArchiveRefusal::TooLarge)` | every page of it would be laid out, and a file is as long as what wrote it was left running; refused, never cut | `crates/tinker-pdf/src/plain_text.rs` |
 | A plain text in an encoding that nothing in it tells: an 8-bit one other than windows-1252, or a multi-byte one | `TranslationDefect::EncodingGuessed`, with how many bytes are guessed at | read as windows-1252; which encoding a text's bytes are most like is a guess about its language, which `open_text` does not make | `crates/tinker-pdf/src/plain_text.rs` |
+| Bytes opened as a mail that do not begin with a field of a header | `OpenError::UnsupportedArchive(ArchiveRefusal::NotAMail)` | a name and a colon are all that tells a message from another file, and whatever else is wrong with one has it be read | `crates/tinker-pdf/src/mail/message.rs` |
+| A mail's parts past 1 000, or in more than 32 others | `TranslationDefect::PartsLeftOut`, with how many; `TranslationDefect::NestingTooDeep`, the part attached as the file it is | each is a block of a page or a file of the document, and each depth a call | `crates/tinker-pdf/src/mail/message.rs` |
+| What a mail's text or markup is in that is not read here: UTF-7, ISO-2022-JP, EUC-JP or no encoding at all | `TranslationDefect::CharsetNotDecoded` | read as UTF-8 where it is that, and else as windows-1252 | `crates/tinker-pdf/src/mail/coding.rs` |
+| A mail's part in a transfer encoding that RFC 2045 does not have, or in base64 or quoted-printable that is neither | `TranslationDefect::{TransferCodingUnknown, TransferCodingDamaged}` | the bytes it came in, or as much of it as decodes | `crates/tinker-pdf/src/mail/coding.rs` |
+| A mail that is encrypted, or is one signed whole | its CMS or OpenPGP message is attached, and nothing of it shown | the keys are the reader's own program's | `crates/tinker-pdf/src/mail/message.rs` |
+| A mail to `Document::open` | `OpenError::NotAPdf` | nothing sniffs one: a text whose first word has a colon behind it begins as one does | `crates/tinker-pdf/src/mail.rs` |
 | An FB2 in a multi-byte legacy encoding — GBK, gb18030, Big5, EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR | one empty page and `ArchiveWarning::Markup(Truncated)` | `tinker-pdf-xml` decodes UTF-8, UTF-16 and the Encoding Standard's single-byte encodings and refuses the rest by name, and a book set in the wrong letters would be worse than one not set. What is left of the FB2 row is to read one by the decoder that `tinker_pdf_xml::encoding` has for its encoding, and to write the two that are not there, EUC-JP's and ISO-2022-JP's | [ROADMAP](../ROADMAP.md) |
 | A byte an FB2's declared single-byte encoding leaves unmapped | `ArchiveWarning::Translation { defect: TranslationDefect::UnmappedByte, count }` | U+FFFD, the Encoding Standard's own *replacement* error mode; windows-1253's 0xAA is one | `crates/tinker-pdf/src/fb2.rs` |
 | An FB2 element the schema does not define; a `<binary>` that is not base64 | `TranslationDefect::{UnknownElement, BinaryUnreadable}`, and `ImageNotDrawn` for the picture | the unknown element's text is kept and its structure is not; the picture has nothing to draw | `crates/tinker-pdf/src/fb2.rs` |
@@ -958,6 +1000,16 @@ The tests that cover opening ([verification](../verification.md)):
   made of, and the pixels of all the box characters, the same in both builds; and the cap.
   `hostile_input.rs` opens damaged ones, and `fuzz/fuzz_targets/plain_text.rs` is the
   deep version.
+- **`crates/tinker-pdf/tests/mail.rs`** — messages the test writes: every part of one
+  on its pages or attached, each file byte for byte with its name, type, dates and
+  description, and the picture its markup asks for drawn as large as it says; one body in
+  each transfer encoding the same document, and in each character set the same words; a
+  host that is asked for nothing; names that are paths; two documents of markup, each by
+  its own sheet, and one whose sheet would hide and shrink all there is around it; and a
+  message cut off at each of its bytes. `crates/tinker-pdf/src/mail/tests.rs` holds the
+  reader to the examples of RFC 2045, 2046, 2047, 2049, 2231, 3676 and 5322.
+  `hostile_input.rs` opens damaged ones, and `fuzz/fuzz_targets/mail.rs` is the deep
+  version.
 - **`crates/tinker-pdf/tests/fb2.rs`** — an FB2 written from FictionBook
   2.1's schema: its words on its pages and its description off them, its
   title and author as document information, set by the format's sheet (a

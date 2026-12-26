@@ -274,6 +274,10 @@ const UNSIGNED: &[(&str, &str)] = &[
     ),
     ("lzw", "a raw LZW stream begins with a code, not a magic"),
     (
+        "mail",
+        "a mail begins with any field of its header, and what the control byte puts before it",
+    ),
+    (
         "markdown",
         "Markdown is text with no header and no control byte",
     ),

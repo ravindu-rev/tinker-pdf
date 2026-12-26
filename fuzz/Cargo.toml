@@ -385,6 +385,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "mail"
+path = "fuzz_targets/mail.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "markdown"
 path = "fuzz_targets/markdown.rs"
 test = false

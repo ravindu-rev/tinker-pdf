@@ -1664,11 +1664,24 @@ pub(crate) fn lay_out_one<R: read::Resources + ?Sized>(
     compose(resources, name, content, sheet, limits).write(resources, builder, limits)
 }
 
+/// Content documents as the chapters of one book, each on pages of its own, by its
+/// name: [`lay_out_one`] of them all, by one sheet and out of one budget.
+pub(crate) fn lay_out_all<R: read::Resources + ?Sized>(
+    resources: &mut R,
+    builder: &mut DocumentBuilder,
+    contents: Vec<(String, Loose<'_>)>,
+    sheet: &Sheet<'_>,
+    limits: &Limits,
+) -> Laid {
+    compose_all(resources, contents, sheet, limits).write(resources, builder, limits)
+}
+
 /// One content document read and laid out, and written nowhere yet.
 pub(crate) struct Composed {
     /// Everything tolerated so far.
     warnings: Vec<ArchiveWarning>,
-    /// The document, as the one chapter of a book.
+    /// The document, as the one chapter of a book, or the documents as its
+    /// chapters.
     chapters: Vec<Chapter>,
     faces: FaceSet,
     census: read::Census,
@@ -1680,9 +1693,10 @@ pub(crate) struct Composed {
 }
 
 impl Composed {
-    /// Why the document is a placeholder page rather than itself, if it is.
+    /// Why the document is a placeholder page rather than itself, if it is; the
+    /// first of them that is one, of several.
     pub(crate) fn defect(&self) -> Option<SpineDefect> {
-        self.chapters.first().and_then(|chapter| chapter.defect)
+        self.chapters.iter().find_map(|chapter| chapter.defect)
     }
 
     /// How far what is in a box that is not cut into pages
@@ -1848,14 +1862,29 @@ pub(crate) fn compose<R: read::Resources + ?Sized>(
     sheet: &Sheet<'_>,
     limits: &Limits,
 ) -> Composed {
+    compose_all(resources, vec![(name.to_owned(), content)], sheet, limits)
+}
+
+/// [`compose`] of content documents that are the chapters of one book, each by its
+/// name.
+fn compose_all<R: read::Resources + ?Sized>(
+    resources: &mut R,
+    contents: Vec<(String, Loose<'_>)>,
+    sheet: &Sheet<'_>,
+    limits: &Limits,
+) -> Composed {
     let Sheet {
         layout, paginated, ..
     } = *sheet;
     let mut warnings: Vec<ArchiveWarning> = Vec::new();
     let mut layout_budget = LayoutBudget::new(&limits.layout);
-    let base = match &content {
-        Loose::Markup(dom) => dom.base(),
+    let base_of = |content: &Loose<'_>| match content {
+        Loose::Markup(dom) => dom.base().map(str::to_owned),
         Loose::Svg(_) => None,
+    };
+    let (name, base) = match contents.first() {
+        Some((name, content)) => (name.clone(), base_of(content)),
+        None => Default::default(),
     };
     let Setting {
         frame: reflowable,
@@ -1865,7 +1894,7 @@ pub(crate) fn compose<R: read::Resources + ?Sized>(
         given,
         initial,
         mut css_budget,
-    } = Setting::of(resources, name, base, sheet, limits);
+    } = Setting::of(resources, &name, base.as_deref(), sheet, limits);
     let sheet_refused = given.is_none();
     let given: Vec<Stylesheet> = given.into_iter().collect();
     let context = read::Context {
@@ -1880,66 +1909,75 @@ pub(crate) fn compose<R: read::Resources + ?Sized>(
 
     let mut census = read::Census::default();
     let mut declared: Vec<FontFace> = Vec::new();
-    let svg_bytes = match &content {
-        Loose::Svg(bytes) => Some(*bytes),
-        Loose::Markup(_) => None,
-    };
-    let (fixed, reading, scene, defect) = match content {
-        Loose::Svg(bytes) => match read_svg(
-            resources,
-            name,
-            bytes,
-            layout.page,
-            name,
-            limits,
-            &mut declared,
-            &mut warnings,
-        ) {
-            Ok(scene) => (true, None, Some(scene), None),
-            Err(why) => (true, None, None, Some(why)),
-        },
-        Loose::Markup(_) if sheet_refused => (false, None, None, Some(SpineDefect::NotStyled)),
-        Loose::Markup(dom) => {
-            let mut pass = PassOne {
-                css_budget: &mut css_budget,
-                census: &mut census,
-                declared: &mut declared,
-                warnings: &mut warnings,
-            };
-            let scaled = scaled_for_formulas(&initial, &dom);
-            let context = read::Context {
-                initial: scaled.as_ref().unwrap_or(&initial),
-                ..context
-            };
-            match read_markup(resources, name, name, dom, &context, &mut pass) {
-                Ok(reading) => (false, Some(reading), None, None),
-                Err(why) => (false, None, None, Some(why)),
-            }
+    let mut chapters = Vec::with_capacity(contents.len());
+    // What each that is an SVG is read out of.
+    let mut svgs = Vec::with_capacity(contents.len());
+    for (name, content) in contents {
+        // The first one's has been told, before the sheet was read.
+        if !chapters.is_empty() {
+            resources.rebase(base_of(&content).as_deref(), limits);
         }
-    };
-    let frame = chapter_frame(
-        reflowable,
-        fixed,
-        scene.as_ref(),
-        reading.as_ref(),
-        defect.is_none().then_some(name),
-        &mut warnings,
-    );
-    let mut chapters = vec![Chapter {
-        frame,
-        fixed,
-        paginated: paginated && !fixed,
-        name: name.to_owned(),
-        path: Some(name.to_owned()),
-        defect,
-        reading,
-        svg: scene,
-        pages: Vec::new(),
-        bases: BTreeMap::new(),
-        first_page: 0,
-        first_pages: OnceCell::new(),
-        part: None,
-    }];
+        svgs.push(match &content {
+            Loose::Svg(bytes) => Some(*bytes),
+            Loose::Markup(_) => None,
+        });
+        let (fixed, reading, scene, defect) = match content {
+            Loose::Svg(bytes) => match read_svg(
+                resources,
+                &name,
+                bytes,
+                layout.page,
+                &name,
+                limits,
+                &mut declared,
+                &mut warnings,
+            ) {
+                Ok(scene) => (true, None, Some(scene), None),
+                Err(why) => (true, None, None, Some(why)),
+            },
+            Loose::Markup(_) if sheet_refused => (false, None, None, Some(SpineDefect::NotStyled)),
+            Loose::Markup(dom) => {
+                let mut pass = PassOne {
+                    css_budget: &mut css_budget,
+                    census: &mut census,
+                    declared: &mut declared,
+                    warnings: &mut warnings,
+                };
+                let scaled = scaled_for_formulas(&initial, &dom);
+                let context = read::Context {
+                    initial: scaled.as_ref().unwrap_or(&initial),
+                    ..context
+                };
+                match read_markup(resources, &name, &name, dom, &context, &mut pass) {
+                    Ok(reading) => (false, Some(reading), None, None),
+                    Err(why) => (false, None, None, Some(why)),
+                }
+            }
+        };
+        let frame = chapter_frame(
+            reflowable,
+            fixed,
+            scene.as_ref(),
+            reading.as_ref(),
+            defect.is_none().then_some(name.as_str()),
+            &mut warnings,
+        );
+        chapters.push(Chapter {
+            frame,
+            fixed,
+            paginated: paginated && !fixed,
+            path: Some(name.clone()),
+            name,
+            defect,
+            reading,
+            svg: scene,
+            pages: Vec::new(),
+            bases: BTreeMap::new(),
+            first_page: 0,
+            first_pages: OnceCell::new(),
+            part: None,
+        });
+    }
 
     // A loose document has no package, so no `unique-identifier` to derive an
     // obfuscation key from and no `encryption.xml` to name what is obfuscated.
@@ -1959,27 +1997,25 @@ pub(crate) fn compose<R: read::Resources + ?Sized>(
     }
     scale_formulas(resources, &mut chapters, &faces, &context, &mut css_budget);
     // `synthesise`'s second read of an SVG, for the same reason.
-    if let (Some(bytes), Some(scene)) = (
-        svg_bytes,
-        chapters
-            .first_mut()
-            .and_then(|chapter| chapter.svg.as_mut())
-            .filter(|scene| svg::unmeasured(scene)),
-    ) {
-        measure_svg(
-            resources,
-            name,
-            bytes,
-            layout.page,
-            name,
-            limits,
-            &BookMetrics::with(&faces),
-            scene,
-            &mut warnings,
-        );
+    for (chapter, bytes) in chapters.iter_mut().zip(svgs) {
+        let unmeasured = chapter.svg.as_mut().filter(|scene| svg::unmeasured(scene));
+        if let (Some(bytes), Some(scene)) = (bytes, unmeasured) {
+            measure_svg(
+                resources,
+                &chapter.name,
+                bytes,
+                layout.page,
+                &chapter.name,
+                limits,
+                &BookMetrics::with(&faces),
+                scene,
+                &mut warnings,
+            );
+        }
     }
 
     let passed = lay_chapters(&mut chapters, &faces, &options, limits, &mut layout_budget);
+    let spine_items = chapters.len();
     Composed {
         warnings,
         chapters,
@@ -1989,7 +2025,7 @@ pub(crate) fn compose<R: read::Resources + ?Sized>(
         page: layout.page,
         cost: BookCost {
             manifest_items: 0,
-            spine_items: 1,
+            spine_items,
             css_tokens: css_budget.tokens(),
             css_rules: css_budget.rules(),
             css_declarations: css_budget.declarations(),

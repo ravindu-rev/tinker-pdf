@@ -1,0 +1,20 @@
+
+one
+--b 
+Content-Disposition: attachment; filename="C:\a\b.txt"
+
+two
+--b
+Content-Type: text/plain; name=b.txt
+Content-Disposition: inline
+
+three
+--b
+Content-Type: multipart/digest; boundary=c
+
+--c
+
+Subject: d
+
+four
+--b--

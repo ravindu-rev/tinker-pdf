@@ -98,6 +98,7 @@ pub mod layers;
 pub mod layout_api;
 mod layout_text;
 mod links;
+mod mail;
 pub mod markdown;
 mod marks;
 mod matching;
@@ -559,6 +560,8 @@ pub use images::{
     ImageFile, ImageFileKind, ImageFileRefusal, ImageMask, ImageOpacity, ImagePath, ImageSpace,
     NotCarried, PageImage, SampleCodec,
 };
+/// How deep and how many of the parts of a mail [`Document::open_mail`] reads.
+pub use mail::{MAX_MAIL_NESTING, MAX_MAIL_PARTS};
 /// Documents put into one, each whole: [`Merge`], which holds the editor of the
 /// document they are put into (`docs/design/merge.md`).
 pub use merge::{
@@ -3519,15 +3522,55 @@ impl Document {
         bytes: impl Into<Arc<[u8]>>,
         options: &OpenOptions,
     ) -> Result<Document, OpenError> {
-        let (bytes, gzip_layers) = Unwrapping::new()
-            .innermost(bytes.into())
-            .map_err(OpenError::Gzip)?;
+        Document::open_named(bytes.into(), options, standalone::text)
+    }
+
+    /// Opens a **mail** by name, an Internet Message (RFC 5322, an `.eml` file) with the
+    /// parts that MIME gives it, laid out into `options`' page.
+    ///
+    /// The pages are what a mail program prints: the fields that say who wrote it, to
+    /// whom, when and of what, and below them its text, or its markup laid out as a
+    /// loose HTML file is with the pictures it has for itself; and a message in it on
+    /// pages of its own. **Every part that is a file is an attachment** of the document
+    /// ([`Document::attachments`]), its bytes as they were before they were coded to be
+    /// sent, by the last of the names that its own is a path of. `/Title` is its subject
+    /// and `/Author` whoever it is from. What did not arrive as itself is named by
+    /// [`Document::archive`]'s report, under [`standalone::TranslationDefect`].
+    ///
+    /// **Nothing is fetched**, by the host either: a picture that is on a server is how
+    /// whoever sent a message is told that it was read, and it is reported as missing. A
+    /// gzip file is read as the mail it wraps.
+    ///
+    /// # Errors
+    /// [`OpenError::Empty`] for no bytes,
+    /// [`OpenError::UnsupportedArchive`]`(`[`ArchiveRefusal::NotAMail`]`)` for bytes that
+    /// do not begin with a field of a message's header, and with
+    /// [`ArchiveRefusal::TooLarge`] for one with more text than [`MAX_TEXT_CHARACTERS`] or
+    /// past the synthesised-document ceiling, and [`OpenError::Gzip`] for a gzip file
+    /// that does not read. Nothing else refuses: a message that is damaged is read as far
+    /// as it can be.
+    pub fn open_mail(
+        bytes: impl Into<Arc<[u8]>>,
+        options: &OpenOptions,
+    ) -> Result<Document, OpenError> {
+        Document::open_named(bytes.into(), options, standalone::mail)
+    }
+
+    /// Opens what a host names the format of, which is translated by `translate` and asks
+    /// the host for nothing: in a gzip file or not, for `options`' page.
+    fn open_named(
+        bytes: Arc<[u8]>,
+        options: &OpenOptions,
+        translate: fn(&[u8], &epub::BookLayout) -> Result<standalone::Made, ArchiveRefusal>,
+    ) -> Result<Document, OpenError> {
+        let unwrapped = Unwrapping::new().innermost(bytes);
+        let (bytes, gzip_layers) = unwrapped.map_err(OpenError::Gzip)?;
         if bytes.is_empty() {
             return Err(OpenError::Empty);
         }
         let (layout, unusable) = epub::BookLayout::sanitised(options.page, options.font_size);
-        let (pdf, mut report) =
-            standalone::text(&bytes, &layout).map_err(OpenError::UnsupportedArchive)?;
+        let translated = translate(&bytes, &layout);
+        let (pdf, mut report) = translated.map_err(OpenError::UnsupportedArchive)?;
         for defect in unusable {
             report.warn(ArchiveWarning::UnusableOption(defect));
         }

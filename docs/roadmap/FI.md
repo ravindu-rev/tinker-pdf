@@ -497,7 +497,6 @@ it.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FI-21.2 | build | EML messages: headers, MIME parts with their transfer encodings and charsets, the body laid out by the HTML path and attachments carried as PDF attachments. | `crates/tinker-pdf/src/mail.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/mail.rs` (new) | `mail.rs` (new): generated messages open with every part; each attachment is a PDF attachment byte for byte; in the default and `bundled-fonts` builds. | — |
 | FI-21.3 | build | MSG messages from their compound file's properties, opened the same way. | `crates/tinker-pdf/src/mail.rs` (new), `crates/tinker-pdf/tests/mail.rs` (new) | Generated MSG files open with every part and attachment. | FI-21.1, FI-21.2 |
 | FI-21.4 | build | MHTML and WARC pages through the HTML path with their resources from the archive. | `crates/tinker-pdf/src/mail.rs` (new), `crates/tinker-pdf/tests/mail.rs` (new) | Generated pages open with every resource drawn. | FI-21.2 |
 | FI-21.5 | build | CHM help files: the container and its LZX compression, pages through the HTML path. | `crates/tinker-pdf-archive/src/chm.rs` (new), `crates/tinker-pdf-archive/src/lzx.rs` (new), `crates/tinker-pdf/tests/mail.rs` (new) | Generated help files open with every page; LZX holds to its published description. | FI-21.4 |

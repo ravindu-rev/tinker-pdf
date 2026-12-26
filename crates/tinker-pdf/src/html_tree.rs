@@ -472,6 +472,36 @@ impl HtmlTree {
         Ok(())
     }
 
+    /// Makes an element of a name and attributes that this crate states, with this text
+    /// in it, or none, and puts it in `parent` before what is `place`th in it.
+    pub(crate) fn put_element(
+        &mut self,
+        parent: HtmlNode,
+        place: usize,
+        name: &str,
+        attributes: &[(&str, &str)],
+        text: Option<&str>,
+    ) -> HtmlNode {
+        let stated = |(name, value): &(&str, &str)| ((*name).to_owned(), (*value).to_owned());
+        let node = self.add(What::Element(Element {
+            name: name.to_owned(),
+            namespace: None,
+            attributes: attributes.iter().map(stated).collect(),
+            children: Vec::new(),
+        }));
+        self.put(parent.0, place, node.0);
+        if let Some(text) = text {
+            self.put_text(node, text);
+        }
+        node
+    }
+
+    /// Puts a text behind what is in `parent`.
+    pub(crate) fn put_text(&mut self, parent: HtmlNode, text: &str) {
+        let text = self.create_text(text);
+        self.put(parent.0, usize::MAX, text.0);
+    }
+
     /// The document as the reader of markup has one, for it to be laid out.
     pub(crate) fn dom(&self) -> Dom {
         let limits: XmlLimits = Limits::DEFAULT.xml;

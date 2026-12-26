@@ -216,6 +216,11 @@ pub const WRITERS: &[Writer] = &[
         beside: &[],
     },
     Writer {
+        entry: "Document::open_mail",
+        needle: "open_mail(",
+        beside: &[],
+    },
+    Writer {
         entry: "Document::open_text",
         needle: "open_text(",
         beside: &[],
@@ -1277,6 +1282,7 @@ mod tests {
                 "markdown",
                 "fn t() { let _ = Document::open_markdown(b, &o); }\n",
             ),
+            ("mail", "fn t() { let _ = Document::open_mail(b, &o); }\n"),
             (
                 "plain text",
                 "fn t() { let _ = Document::open_text(b, &o); }\n",

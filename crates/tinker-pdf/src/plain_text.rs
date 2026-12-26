@@ -63,7 +63,8 @@ use crate::epub::{BookLayout, Limits, PAGE_MARGIN};
 use crate::standalone::{lossy_utf8, TranslationDefect};
 
 /// The most characters of one text that are set, the end of each line one of them
-/// and a tab as many as it is wide.
+/// and a tab as many as it is wide; and of one mail, all its texts together and what
+/// stands at the head of its messages.
 ///
 /// | | Characters |
 /// | --- | --- |
@@ -139,6 +140,12 @@ impl Resources for Face {
     }
 }
 
+/// The face of the boxes for a sheet that sets text in the cell that is this module's,
+/// and what it is asked for by.
+pub(crate) fn boxes() -> (&'static str, Vec<u8>) {
+    (BOXES, box_drawing::face(CELL))
+}
+
 /// Reads `bytes` as a text and sets it for pages of `layout`.
 ///
 /// # Errors
@@ -146,8 +153,7 @@ impl Resources for Face {
 pub(crate) fn set(bytes: &[u8], layout: &BookLayout) -> Result<Set, ArchiveRefusal> {
     let (text, defect) = decoded(bytes);
     let mut defects = Vec::from_iter(defect);
-    let mut typed = Typed::default();
-    typed.read(&text)?;
+    let typed = Typed::of(&text)?;
     if typed.dropped > 0 {
         defects.push((TranslationDefect::ControlDropped, typed.dropped));
     }
@@ -279,7 +285,7 @@ fn replaced(chars: impl Iterator<Item = Option<char>>, over: usize) -> (String, 
 
 /// A text as it is typed, a character at a time.
 #[derive(Default)]
-struct Typed {
+pub(crate) struct Typed {
     /// The pages that are done.
     pages: Vec<TextPage>,
     /// The one that is being typed.
@@ -331,6 +337,41 @@ impl TextPage {
 }
 
 impl Typed {
+    /// A text, typed to its end.
+    ///
+    /// # Errors
+    /// [`ArchiveRefusal::TooLarge`] past [`MAX_TEXT_CHARACTERS`].
+    pub(crate) fn of(text: &str) -> Result<Typed, ArchiveRefusal> {
+        let mut typed = Typed::default();
+        typed.read(text)?;
+        Ok(typed)
+    }
+
+    /// Its pages, each its lines, some of them in each of its blocks.
+    pub(crate) fn pages(&self) -> impl Iterator<Item = &[String]> {
+        self.pages.iter().map(|page| page.blocks.as_slice())
+    }
+
+    /// How many blank lines it ends in, which take no room on its pages.
+    pub(crate) fn blank(&self) -> usize {
+        self.pages.last().map_or(0, |page| page.blank)
+    }
+
+    /// How many characters all its lines have, their ends among them.
+    pub(crate) fn characters(&self) -> usize {
+        self.characters
+    }
+
+    /// How many control characters of it nothing was done for.
+    pub(crate) fn dropped(&self) -> usize {
+        self.dropped
+    }
+
+    /// Whether it has a character of the face of the boxes.
+    pub(crate) fn has_boxes(&self) -> bool {
+        self.has_boxes
+    }
+
     fn read(&mut self, text: &str) -> Result<(), ArchiveRefusal> {
         let mut chars = text.chars();
         while let Some(c) = chars.next() {
@@ -426,7 +467,7 @@ impl Typed {
 
     /// The size the text is set at, in points: the one asked for, or as small as has
     /// more of its lines keep to one line and more of its pages to one page.
-    fn size(&self, layout: &BookLayout) -> f64 {
+    pub(crate) fn size(&self, layout: &BookLayout) -> f64 {
         let asked = layout.font_size;
         let (width, height) = layout.page;
         let across = (width - 2.0 * PAGE_MARGIN).max(0.0) / (f64::from(CELL.width) / 1_000.0);
@@ -559,8 +600,7 @@ mod tests {
     #[test]
     fn a_long_page_is_in_blocks() {
         let lines: Vec<String> = (0..1_000).map(|at| format!("{at}\n\n")).collect();
-        let mut typed = Typed::default();
-        typed.read(&lines.concat()).expect("inside the cap");
+        let typed = Typed::of(&lines.concat()).expect("inside the cap");
         let [page] = &typed.pages[..] else {
             panic!("{} pages", typed.pages.len());
         };

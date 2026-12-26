@@ -2003,3 +2003,118 @@ fn damaged_plain_texts_open_and_never_panic() {
         hold(&format!("plain text case {case}"), mutated, options);
     }
 }
+
+/// A mail (`mail.rs`) is read as far as it can be: messages whose header, boundaries,
+/// codings and names were damaged open as documents that hold, or are no mail, and those
+/// that lean on one thing its reader does cost no more than they are long.
+#[test]
+fn damaged_mails_open_or_are_none() {
+    use tinker_pdf::{ArchiveRefusal, OpenError, OpenOptions};
+    struct Guard<'a>(&'a str);
+    impl Drop for Guard<'_> {
+        fn drop(&mut self) {
+            if std::thread::panicking() {
+                eprintln!("the mail of {}", self.0);
+            }
+        }
+    }
+    let none = OpenError::UnsupportedArchive(ArchiveRefusal::NotAMail);
+    let hold = |label: &str, bytes: Vec<u8>| {
+        let _guard = Guard(label);
+        let document = match Document::open_mail(bytes, &OpenOptions::default()) {
+            Ok(document) => synthesised(label, document),
+            Err(refused) => {
+                assert_eq!(refused, none);
+                return false;
+            }
+        };
+        let page = document.page(0).expect("a page");
+        let _ = page.text();
+        let _ = page.render(&RenderOptions {
+            scale: 0.25,
+            ..RenderOptions::default()
+        });
+        for file in document.attachments() {
+            let stream = file.stream.expect("its bytes are in the document");
+            assert!(document.embedded_file_data(stream).is_ok(), "{label}");
+            assert!(!file.filename.contains(['/', '\\', '\0']), "{label}");
+        }
+        true
+    };
+
+    let n = 20_000;
+    for (name, mail) in [
+        ("fields", "To: a\n".repeat(n / 6)),
+        ("folded lines", "To: a\n".to_owned() + &" b\n".repeat(n / 3)),
+        (
+            "words that begin",
+            "To: ".to_owned() + &"=?a?b? ".repeat(n / 7) + "?=",
+        ),
+        (
+            "words that end",
+            "To: ".to_owned() + &"=?utf-8?q?a?= ".repeat(n / 14),
+        ),
+        (
+            "words of no text",
+            "To: ".to_owned() + &"=?a?q??=".repeat(n / 8),
+        ),
+        ("quotes", "To: ".to_owned() + &"\"\\\"".repeat(n / 3)),
+        ("comments", "Content-Type: ".to_owned() + &"(".repeat(n)),
+        (
+            "parameters",
+            "Content-Type: a/b; ".to_owned() + &"name*9=x;".repeat(n / 9),
+        ),
+        (
+            "pieces",
+            "Content-Type: a/b".to_owned()
+                + &(0..n / 12)
+                    .map(|at| format!("; name*{at}*=%41"))
+                    .collect::<String>(),
+        ),
+        (
+            "boundaries",
+            "Content-Type: multipart/x; boundary=b\n\n".to_owned() + &"--b\n".repeat(n / 4),
+        ),
+        (
+            "parts in parts",
+            "Content-Type: multipart/x; boundary=b\n\n--b\n".repeat(n / 45),
+        ),
+        (
+            "messages in messages",
+            "Content-Type: message/rfc822\n\n".repeat(n / 30) + "a: b\n\nc",
+        ),
+        (
+            "quotations",
+            "Content-Type: text/plain; format=flowed\n\n".to_owned() + &">a\n>>b\n".repeat(n / 7),
+        ),
+        (
+            "escapes",
+            "Content-Transfer-Encoding: quoted-printable\n\n".to_owned() + &"=\n=4".repeat(n / 4),
+        ),
+        (
+            "parts that are asked for",
+            "Content-Type: text/html\n\n".to_owned() + &"<img src=cid:a>".repeat(n / 60),
+        ),
+    ] {
+        assert!(hold(name, mail.into_bytes()), "{name}");
+    }
+
+    let mail = b"From: =?utf-8?Q?A=C3=A9?= <a@example.org>\r\nTo: \"b, c\" <b@example.org>\r\n\
+          Subject: =?iso-8859-1?B?6WE=?= x\r\nContent-Type: multipart/mixed; boundary=\"=_b\"\r\n\r\n\
+          --=_b\r\nContent-Type: multipart/alternative; boundary=c\r\n\r\n--c\r\n\r\nplain\r\n--c\r\n\
+          Content-Type: text/html; charset=windows-1252\r\n\
+          Content-Transfer-Encoding: quoted-printable\r\n\r\n\
+          <style>p=7Bmargin:1em}</style><p>caf=E9<img src=3D\"cid:a@b\">=\r\n\r\n--c--\r\n--=_b\r\n\
+          Content-Type: image/gif; name=a.gif\r\nContent-ID: <a@b>\r\n\
+          Content-Transfer-Encoding: base64\r\n\r\n\
+          R0lGODlhAQABAIAAAP8AAAAAACwAAAAAAQABAAACAkQBADs=\r\n--=_b\r\n\
+          Content-Disposition: attachment; filename*0*=utf-8''%C3%A9%2F;\r\n filename*1=\"b.txt\"\r\n\
+          \r\n\x00\xFFbytes\r\n--=_b\r\nContent-Type: message/rfc822\r\n\r\nSubject: d\r\n\
+          Content-Type: text/plain; format=flowed\r\n\r\n> one \r\n> two\r\n--=_b--\r\n";
+    let mut rng = Rng(0x4D41_494C_5F46_5A5A);
+    let (mut opened, count) = (0, sweep(800));
+    for case in 0..count {
+        opened += usize::from(hold(&format!("mail case {case}"), mutate(mail, &mut rng)));
+    }
+    assert!(2 * opened > count, "{opened} of {count} opened");
+}

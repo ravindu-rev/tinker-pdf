@@ -31,9 +31,9 @@ These are given; this document states each boundary, not the argument.
   conformance is [ROADMAP](ROADMAP.md) row SD-18.
 - **Formats: PDF, and documents that open as one.** CBZ and the other comic
   archives, XPS, EPUB, and one-file SVG, HTML, FB2 and image documents open
-  as a `Document` by synthesizing a real PDF at `open`, and Markdown and plain
-  text through `Document::open_markdown` and `Document::open_text`, so every
-  downstream capability applies to all of them ([cbz](features/cbz.md), [xps](features/xps.md),
+  as a `Document` by synthesizing a real PDF at `open`, and Markdown, plain text
+  and mail through `Document::open_markdown`, `Document::open_text` and
+  `Document::open_mail`, so every downstream capability applies to all of them ([cbz](features/cbz.md), [xps](features/xps.md),
   [epub](features/epub.md), [opening](features/opening.md)). Every further
   input format is a row of the [ROADMAP](ROADMAP.md)'s formats-in tier (FI).
 - **API stability:** everything is 0.x; the facade freezes at 0.1.0.

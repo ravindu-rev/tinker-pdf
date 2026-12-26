@@ -494,6 +494,13 @@ pub enum ArchiveRefusal {
     /// count, gets 0 and has no error to show has been handed a failure dressed
     /// as a success.
     EmptySpine,
+    /// Bytes opened as a mail that are none: what they begin with is no field of a
+    /// message's header (RFC 5322 2.2), a name and a colon.
+    ///
+    /// One is asked for by name ([`crate::Document::open_mail`]), and whatever else is
+    /// wrong with a message has it be read as far as it can be, so that this is all that
+    /// tells one from a file that is something else.
+    NotAMail,
 }
 
 impl core::fmt::Display for ArchiveRefusal {
@@ -505,6 +512,9 @@ impl core::fmt::Display for ArchiveRefusal {
             ArchiveRefusal::MultiDisk => "a spanned or multi-disk archive",
             ArchiveRefusal::Zip64OutOfBounds => "a Zip64 value the archive cannot contain",
             ArchiveRefusal::NoImages => "a valid archive with no image entries",
+            ArchiveRefusal::NotAMail => {
+                "no message: the bytes do not begin with a field of a header"
+            }
             ArchiveRefusal::TooLarge => "the archive is past a bound this build enforces",
             ArchiveRefusal::UnreadablePackage => {
                 "an XPS package whose own structure could not be read"

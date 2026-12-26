@@ -79,6 +79,9 @@
 //!   in a text says which of the two it is or that it is either:
 //!   [`crate::Document::open_text`] and [`crate::Document::open_markdown`] are their
 //!   doors, and each is translated into a tree and laid out as a loose XHTML file is.
+//!   So is **a mail**, whose door is [`crate::Document::open_mail`]: each message of it
+//!   and each document of markup in it a chapter, and its files the PDF's
+//!   ([`crate::mail`]).
 //!
 //! # References, and what answers for them
 //!
@@ -92,13 +95,18 @@
 //! missing by the warning that is there for it.
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
+use tinker_pdf_cos::{CosDocument, DocumentEditor, EmbeddedFile, WriteOptions};
 use tinker_pdf_filters::is_bmp;
 
 use crate::cbz::{image_format, ArchiveRefusal, ArchiveReport, ArchiveWarning, ImageFormat};
 use crate::epub::read::{Resources, Unavailable};
 use crate::epub::{self, BookLayout, Loose};
 use crate::host_resources::HostResources;
+
+/// The PDF that a document was made into, and the report of what that took.
+pub(crate) type Made = (Vec<u8>, ArchiveReport);
 
 /// How many bytes of a file say what it is before the PDF parser is asked.
 ///
@@ -172,7 +180,8 @@ pub enum TranslationDefect {
     /// past the 202 elements that cap bounds a document to, set without the
     /// element and with its text, or a formula that would have, set as its
     /// source, so that the XML reader is never stopped by depth and nothing
-    /// after the nest is lost.
+    /// after the nest is lost. Of a mail, a part that has parts or is a message
+    /// past [`crate::MAX_MAIL_NESTING`], attached as the file it is.
     NestingTooDeep,
     /// A Markdown reference link read as the text it is written as, because
     /// the document's references had already copied
@@ -186,15 +195,16 @@ pub enum TranslationDefect {
     /// An FB2 `<binary>` whose base64 would not decode, so the picture that
     /// names it is not drawn.
     BinaryUnreadable,
-    /// Bytes of an FB2 the single-byte encoding its declaration names leaves
-    /// unmapped, each read as U+FFFD — the Encoding Standard's own
+    /// Bytes of an FB2, or of a mail's text, that the single-byte encoding it
+    /// names leaves unmapped, each read as U+FFFD — the Encoding Standard's own
     /// *replacement* error mode. Counted per byte.
     UnmappedByte,
-    /// Bytes of a plain text that are no character of the encoding it is in, by its
-    /// byte-order mark or by all the rest of it: each such sequence read as U+FFFD.
+    /// Bytes of a plain text, or of a mail's, that are no character of the encoding it
+    /// is in, by its byte-order mark, by what the mail says or by all the rest of it:
+    /// each such sequence read as U+FFFD.
     MalformedText,
-    /// A plain text that neither has a byte-order mark nor is UTF-8, read as
-    /// windows-1252, which has a character for each byte: a guess. Counted per byte
+    /// A plain text, or a mail's that names no encoding, that neither has a byte-order
+    /// mark nor is UTF-8, read as windows-1252, which has a character for each byte: a guess. Counted per byte
     /// past ASCII, any of which may be another character in the encoding the text was
     /// written in.
     EncodingGuessed,
@@ -202,6 +212,21 @@ pub enum TranslationDefect {
     /// and code points that are no character: left out. A terminal's control sequence
     /// is counted once.
     ControlDropped,
+    /// Parts of a mail whose *Content-Transfer-Encoding* is none that RFC 2045 has:
+    /// each taken as the bytes it came in.
+    TransferCodingUnknown,
+    /// What of a mail's base64 or quoted-printable is neither: a character that is not
+    /// in the alphabet, which is passed over, and an escape that is none, which stands
+    /// as it is written.
+    TransferCodingDamaged,
+    /// Texts of a mail in an encoding that is not read here, or that has no such name:
+    /// each read as UTF-8 where it is that, and else as windows-1252.
+    CharsetNotDecoded,
+    /// Parts of a mail that are said to have parts and have none that a boundary tells:
+    /// each read by the boundary that its lines show, or else as a text.
+    PartsNotFound,
+    /// Parts of a mail past [`crate::MAX_MAIL_PARTS`], left out.
+    PartsLeftOut,
 }
 
 /// What a one-file document turned out to be.
@@ -499,7 +524,7 @@ pub(crate) fn synthesise(
     bytes: &[u8],
     layout: &BookLayout,
     host: Option<HostResources>,
-) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
+) -> Result<Made, ArchiveRefusal> {
     let limits = epub::Limits::DEFAULT;
     match kind {
         // The comic path's own body, with no archive around its one entry. Its
@@ -507,7 +532,7 @@ pub(crate) fn synthesise(
         // `image_format` does not recognise, and the sniff said it did.
         Standalone::Image(_) => crate::cbz::pages_from_picture(bytes, &crate::cbz::Limits::DEFAULT),
         Standalone::Svg => laid_out(
-            Loose::Svg(bytes),
+            vec![(String::new(), Loose::Svg(bytes))],
             Vec::new(),
             None,
             host,
@@ -515,7 +540,10 @@ pub(crate) fn synthesise(
         ),
         Standalone::Fb2 => fb2(bytes, layout, host),
         Standalone::Html => laid_out(
-            Loose::Markup(epub::xhtml::read_markup_or_html(bytes, &limits.xml)),
+            vec![(
+                String::new(),
+                Loose::Markup(epub::xhtml::read_markup_or_html(bytes, &limits.xml)),
+            )],
             Vec::new(),
             None,
             host,
@@ -534,27 +562,15 @@ pub(crate) fn markdown(
     bytes: &[u8],
     layout: &BookLayout,
     host: Option<HostResources>,
-) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
+) -> Result<Made, ArchiveRefusal> {
     let limits = epub::Limits::DEFAULT;
     let (text, malformed) = lossy_utf8(bytes);
     let (xhtml, defects) = crate::markdown::to_xhtml(&text);
-    let mut before = Vec::new();
-    if malformed > 0 {
-        before.push(ArchiveWarning::Translation {
-            item: String::new(),
-            defect: TranslationDefect::NotUtf8,
-            count: malformed,
-        });
-    }
-    for (defect, count) in defects {
-        before.push(ArchiveWarning::Translation {
-            item: String::new(),
-            defect,
-            count,
-        });
-    }
+    let not_utf_8 = (malformed > 0).then_some((TranslationDefect::NotUtf8, malformed));
+    let before = translated(not_utf_8.into_iter().chain(defects));
+    let dom = epub::read::markup(xhtml.as_bytes(), &limits.xml);
     laid_out(
-        Loose::Markup(epub::read::markup(xhtml.as_bytes(), &limits.xml)),
+        vec![(String::new(), Loose::Markup(dom))],
         before,
         None,
         host,
@@ -569,32 +585,60 @@ pub(crate) fn markdown(
 /// # Errors
 /// [`synthesise`]'s, and [`ArchiveRefusal::TooLarge`] for a text past
 /// [`crate::MAX_TEXT_CHARACTERS`] or of more pages than one layout has.
-pub(crate) fn text(
-    bytes: &[u8],
-    layout: &BookLayout,
-) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
+pub(crate) fn text(bytes: &[u8], layout: &BookLayout) -> Result<Made, ArchiveRefusal> {
     let set = crate::plain_text::set(bytes, layout)?;
-    let defects = set.defects.into_iter();
-    let before = defects.map(|(defect, count)| ArchiveWarning::Translation {
-        item: String::new(),
-        defect,
-        count,
-    });
     laid_out(
-        Loose::Markup(set.tree),
-        before.collect(),
+        vec![(String::new(), Loose::Markup(set.tree))],
+        translated(set.defects),
         set.face.map(|face| Box::new(face) as Box<dyn Resources>),
         None,
         Page {
-            layout,
             sheet: &set.sheet,
-            author: None,
             limits: set.limits,
             // Nothing in a text is wrong that it could be a page about: a layout ends
             // where there is too much of one.
             refuses: true,
+            ..Page::plain(layout)
         },
     )
+}
+
+/// A mail as a synthesised PDF: read and made into trees by [`crate::mail`], laid out as
+/// the chapters of a book are, and given its files.
+///
+/// # Errors
+/// [`synthesise`]'s, and those of [`crate::mail::made`].
+pub(crate) fn mail(bytes: &[u8], layout: &BookLayout) -> Result<Made, ArchiveRefusal> {
+    let made = crate::mail::made(bytes, layout)?;
+    let chapters = made.chapters.into_iter();
+    laid_out(
+        chapters
+            .map(|(name, tree)| (name, Loose::Markup(tree)))
+            .collect(),
+        translated(made.defects),
+        Some(Box::new(made.parts)),
+        None,
+        Page {
+            sheet: &made.sheet,
+            title: made.title.as_deref(),
+            author: made.author.as_deref(),
+            limits: made.limits,
+            files: made.files,
+            ..Page::plain(layout)
+        },
+    )
+}
+
+/// The warnings of what a translation had to do, over all of a document.
+fn translated(
+    defects: impl IntoIterator<Item = (TranslationDefect, usize)>,
+) -> Vec<ArchiveWarning> {
+    let of = |(defect, count)| ArchiveWarning::Translation {
+        item: String::new(),
+        defect,
+        count,
+    };
+    defects.into_iter().map(of).collect()
 }
 
 /// A FictionBook 2 document as a synthesised PDF (tier 5's FB2 row):
@@ -605,7 +649,7 @@ fn fb2(
     bytes: &[u8],
     layout: &BookLayout,
     host: Option<HostResources>,
-) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
+) -> Result<Made, ArchiveRefusal> {
     let limits = epub::Limits::DEFAULT;
     let mut before = Vec::new();
     let translated = match crate::fb2::translate(bytes, &limits.xml) {
@@ -630,32 +674,25 @@ fn fb2(
     };
     let Some(translated) = translated else {
         return laid_out(
-            Loose::Markup(epub::xhtml::Dom::default()),
+            vec![(String::new(), Loose::Markup(epub::xhtml::Dom::default()))],
             before,
             None,
             host,
             Page::plain(layout),
         );
     };
-    for (defect, count) in &translated.defects {
-        before.push(ArchiveWarning::Translation {
-            item: String::new(),
-            defect: *defect,
-            count: *count,
-        });
-    }
+    before.extend(self::translated(translated.defects.iter().copied()));
     let dom = epub::read::markup(translated.xhtml.as_bytes(), &limits.xml);
     laid_out(
-        Loose::Markup(dom),
+        vec![(String::new(), Loose::Markup(dom))],
         before,
         Some(Box::new(translated.binaries)),
         host,
         Page {
-            layout,
             sheet: crate::fb2::STYLESHEET,
             author: translated.author.as_deref(),
             limits,
-            refuses: false,
+            ..Page::plain(layout)
         },
     )
 }
@@ -676,19 +713,22 @@ pub(crate) fn lossy_utf8(bytes: &[u8]) -> (String, usize) {
 }
 
 /// What a loose document is laid out with besides its own markup.
-#[derive(Clone, Copy)]
 struct Page<'a> {
     /// The page box and base font size.
     layout: &'a BookLayout,
     /// A reading system's sheet for the format, ahead of the document's own.
     sheet: &'a str,
-    /// `/Author`, where the format names one outside its markup.
+    /// `/Title`, where the format names one outside its markup.
+    title: Option<&'a str>,
+    /// `/Author`, likewise.
     author: Option<&'a str>,
     /// What it may cost.
     limits: epub::Limits,
     /// Whether a document that the layout refuses is refused, and is not a page that
     /// says so.
     refuses: bool,
+    /// The files that it has.
+    files: Vec<EmbeddedFile>,
 }
 
 impl<'a> Page<'a> {
@@ -696,9 +736,11 @@ impl<'a> Page<'a> {
         Page {
             layout,
             sheet: "",
+            title: None,
             author: None,
             limits: epub::Limits::DEFAULT,
             refuses: false,
+            files: Vec::new(),
         }
     }
 }
@@ -730,41 +772,44 @@ impl Resources for HeldOrHost {
     }
 }
 
-/// One loose content document laid out as a book of one chapter, written and
-/// reported; `before` is what was tolerated on the way to the tree, and `held`
-/// and `host` are what [`HeldOrHost`] says.
+/// Loose content documents laid out as a book, each a chapter of it by its name,
+/// written and reported; `before` is what was tolerated on the way to the trees, and
+/// `held` and `host` are what [`HeldOrHost`] says.
 fn laid_out(
-    content: Loose<'_>,
+    contents: Vec<(String, Loose<'_>)>,
     before: Vec<ArchiveWarning>,
     held: Option<Box<dyn Resources>>,
     host: Option<HostResources>,
     page: Page<'_>,
-) -> Result<(Vec<u8>, ArchiveReport), ArchiveRefusal> {
+) -> Result<Made, ArchiveRefusal> {
     let Page {
         layout,
         sheet,
+        title,
         author,
         limits,
         refuses,
+        files,
     } = page;
-    let mut builder = epub::builder_for(match &content {
-        Loose::Markup(dom) => Some(dom),
-        Loose::Svg(_) => None,
-    });
-    if let Loose::Markup(dom) = &content {
-        if let Some(title) = dom.title() {
-            builder.set_info(b"Title", &title);
-        }
+    let doms = || {
+        contents.iter().filter_map(|(_, content)| match content {
+            Loose::Markup(dom) => Some(dom),
+            Loose::Svg(_) => None,
+        })
+    };
+    let mut builder = epub::builder_for(doms());
+    let own = || doms().next().and_then(epub::xhtml::Dom::title);
+    if let Some(title) = title.map(str::to_owned).or_else(own) {
+        builder.set_info(b"Title", &title);
     }
     if let Some(author) = author {
         builder.set_info(b"Author", author);
     }
     let mut resources = DataUrls(HeldOrHost { held, host });
-    let laid = epub::lay_out_one(
+    let laid = epub::lay_out_all(
         &mut resources,
         &mut builder,
-        "",
-        content,
+        contents,
         &epub::Sheet {
             author: sheet,
             layout: *layout,
@@ -780,6 +825,7 @@ fn laid_out(
     if pdf.len() > limits.max_synthesised {
         return Err(ArchiveRefusal::TooLarge);
     }
+    let pdf = with_files(pdf, files)?;
     let synthesised_bytes = pdf.len();
     let mut warnings = before;
     warnings.extend(laid.warnings);
@@ -789,6 +835,26 @@ fn laid_out(
         report.answered_by(host);
     }
     Ok((pdf, report))
+}
+
+/// `pdf`, a document that was just written, with these files attached to it (ISO 32000-2
+/// 7.11.4). They are not of what [`epub::Limits::max_synthesised`] bounds: none of them
+/// is made here, so all of them together are no longer than what was opened.
+fn with_files(pdf: Vec<u8>, files: Vec<EmbeddedFile>) -> Result<Vec<u8>, ArchiveRefusal> {
+    if files.is_empty() {
+        return Ok(pdf);
+    }
+    let document = CosDocument::open(pdf).map_err(|_| ArchiveRefusal::Damaged)?;
+    let version = document.declared_version();
+    let mut editor = DocumentEditor::new(Arc::new(document));
+    for file in &files {
+        let attached = editor.attach_file(file);
+        attached.map_err(|_| ArchiveRefusal::Damaged)?;
+    }
+    Ok(editor.save(&WriteOptions {
+        version,
+        ..WriteOptions::default()
+    }))
 }
 
 // ---- data: URLs --------------------------------------------------------------

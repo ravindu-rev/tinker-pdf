@@ -1,5 +1,13 @@
 //! Gap 29's seven bounds, gap 30's and gap 31's, swept in one place.
 //!
+//! *Amended, a mail as a document (FI-21.2).* **Two more rows, how many parts of one are
+//! read and how deep.** `MAX_MAIL_PARTS` counts those of every depth, each a block on a
+//! page or a file in a tree that is written again for each; past it they are left out and
+//! counted. `MAX_MAIL_NESTING` is how many of them may be in one another, a call to each;
+//! past it a part is attached as the file it is. Both fire in the module's tests, which go
+//! to each and past it. The yardstick of every format is its document sent by mail: a
+//! message of a text and a file.
+//!
 //! *Amended, a plain text as a document (FI-03.1).* **One more row,
 //! `MAX_TEXT_CHARACTERS`, how much of one is set.** A page costs what is on it, and a
 //! text is as long as whatever wrote it was left running. Past the cap it is refused by
@@ -841,7 +849,9 @@ use tinker_pdf::MAX_VECTOR_BLOCKS;
 use tinker_pdf::MAX_VECTOR_BYTES;
 use tinker_pdf::{MAX_ANNOTATION_BYTES, MAX_ASSOCIATED_FILE_BYTES, MAX_OUTPUT_INTENT_BYTES};
 use tinker_pdf::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_DEPTH, MAX_SEARCHED_ATTACHMENTS};
-use tinker_pdf::{MAX_GUNZIPPED_BYTES, MAX_GZIP_NESTING, MAX_TEXT_CHARACTERS};
+use tinker_pdf::{
+    MAX_GUNZIPPED_BYTES, MAX_GZIP_NESTING, MAX_MAIL_NESTING, MAX_MAIL_PARTS, MAX_TEXT_CHARACTERS,
+};
 use tinker_pdf::{
     MAX_PATTERN_BYTES, MAX_PATTERN_NESTING, MAX_PATTERN_REPETITION, MAX_PATTERN_STATES,
 };
@@ -965,6 +975,10 @@ const GZIP_DOCUMENTS_TESTS: &str = include_str!("gzip_documents.rs");
 /// it, and fired by its suite.
 const PLAIN_TEXT: &str = include_str!("../src/plain_text.rs");
 const PLAIN_TEXT_TESTS: &str = include_str!("plain_text_documents.rs");
+/// A mail as a document: how much of one is read, declared beside what reads it, and
+/// fired by the module's tests.
+const MAIL_MESSAGE: &str = include_str!("../src/mail/message.rs");
+const MAIL_TESTS: &str = include_str!("../src/mail/tests.rs");
 const MARKDOWN: &str = include_str!("../src/markdown.rs");
 const MARKDOWN_TESTS: &str = include_str!("markdown.rs");
 /// The OCR import seam: the word cap, declared beside the import, and fired
@@ -4114,6 +4128,36 @@ fn ledger() -> Vec<Bound> {
             declared_in: PLAIN_TEXT,
             fires_in: ("a_text_past_the_cap_is_refused", PLAIN_TEXT_TESTS),
         },
+        Bound {
+            name: "MAX_MAIL_NESTING",
+            cap: MAX_MAIL_NESTING as u128,
+            published: "32",
+            fixtures: MAX_MAIL_NESTING as u128,
+            // A message that has parts, and a file among them.
+            comic: 1,
+            document: 1,
+            book: 1,
+            // `Content-Type: multipart/x; boundary=b`, a blank line and the boundary.
+            reachable: ARCHIVE_CEILING / 43,
+            reachable_because: "a part in a part is 43 bytes longer, in 4 GiB",
+            declared_in: MAIL_MESSAGE,
+            fires_in: ("a_part_that_is_too_deep_is_a_file", MAIL_TESTS),
+        },
+        Bound {
+            name: "MAX_MAIL_PARTS",
+            cap: MAX_MAIL_PARTS as u128,
+            published: "1 000",
+            fixtures: MAX_MAIL_PARTS as u128,
+            // The text, the file, and the one that they are parts of.
+            comic: 3,
+            document: 3,
+            book: 3,
+            reachable: ARCHIVE_CEILING / 5,
+            reachable_because: "a part that is nothing is a boundary of one letter and the \
+                                line it is on, 5 bytes, in 4 GiB",
+            declared_in: MAIL_MESSAGE,
+            fires_in: ("parts_past_the_cap_are_counted", MAIL_TESTS),
+        },
     ]
 }
 
@@ -4245,8 +4289,9 @@ fn segment_size() -> u128 {
 /// and the sniff of a one-file document adds `MAX_PROLOG_BYTES`; and a
 /// document in a gzip file `MAX_GUNZIPPED_BYTES` and `MAX_GZIP_NESTING`; and
 /// and the widest RSA key adds `MAX_RSA_MODULUS_BITS`; and a plain text
-/// `MAX_TEXT_CHARACTERS`. All **one hundred and twelve** are here, and a bound
-/// added without a row fails this.
+/// `MAX_TEXT_CHARACTERS`, and a mail `MAX_MAIL_NESTING` and `MAX_MAIL_PARTS`.
+/// All **one hundred and fourteen** are here, and a bound added without a row
+/// fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
     let names: Vec<&str> = ledger().iter().map(|b| b.name).collect();
@@ -4365,6 +4410,8 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_RSA_MODULUS_BITS",
             "MAX_DSA_PRIME_BITS",
             "MAX_TEXT_CHARACTERS",
+            "MAX_MAIL_NESTING",
+            "MAX_MAIL_PARTS",
         ],
         "a bound was added or renamed without a row in this sweep"
     );
@@ -4470,7 +4517,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 112, "the ledger is one hundred and twelve rows");
+    assert_eq!(measured, 114, "the ledger is one hundred and fourteen rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -4504,8 +4551,8 @@ fn no_bound_refuses_a_real_book() {
     // A sweep that found nothing to sweep is a sweep that does not run.
     assert_eq!(
         ledger().len(),
-        112,
-        "the ledger is one hundred and twelve rows"
+        114,
+        "the ledger is one hundred and fourteen rows"
     );
 }
 
@@ -4841,6 +4888,7 @@ fn every_bound_names_a_test_that_exists() {
         GZIP_DOCUMENTS_TESTS,
         CRYPTO_RSA_WIDE_TESTS,
         PLAIN_TEXT_TESTS,
+        MAIL_TESTS,
     ] {
         assert!(
             !source.contains("Instant::now"),
@@ -5840,6 +5888,31 @@ fn fuzz_paths() -> Vec<FuzzPath> {
                 "each decode's output, one after another",
             )],
             vec![(FUZZ_LZW, "Limits::new(1 << 20)")],
+        ),
+        path(
+            "mail",
+            vec![
+                buffer(Input, 1, 2, "the message, for each of the two opens"),
+                buffer(
+                    Input,
+                    MAX_MAIL_NESTING as u128 + 1,
+                    4,
+                    "its files, at each depth that one may be in another: as each open reads \
+                     them, and in the document it attaches them to",
+                ),
+                buffer(
+                    Input,
+                    PARSED,
+                    2,
+                    "the trees of its markup and the runs of its pages, of each open",
+                ),
+                buffer(
+                    Row("MAX_SYNTHESISED_PDF"),
+                    1,
+                    2,
+                    "the PDF each open synthesises",
+                ),
+            ],
         ),
         path(
             "markdown",
