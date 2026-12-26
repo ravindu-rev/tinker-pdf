@@ -282,6 +282,11 @@ const UNSIGNED: &[(&str, &str)] = &[
         "Markdown is text with no header and no control byte",
     ),
     (
+        "mobi",
+        "a Palm database's type and creator stand at 60, in a whole file and not in the records \
+         that a set control bit has the target put into one",
+    ),
+    (
         "ocr_import",
         "hOCR, ALTO and PAGE XML are markup text, which has no header to look for",
     ),

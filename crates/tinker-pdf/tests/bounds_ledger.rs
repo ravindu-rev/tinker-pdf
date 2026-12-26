@@ -5934,6 +5934,30 @@ fn fuzz_paths() -> Vec<FuzzPath> {
             ],
         ),
         path(
+            "mobi",
+            vec![
+                buffer(
+                    Input,
+                    1,
+                    3,
+                    "the file, and the book of each of the two reads",
+                ),
+                buffer(
+                    Input,
+                    PARSED,
+                    2,
+                    "the list of the records and the metadata, of each",
+                ),
+                buffer(
+                    Input,
+                    5,
+                    3,
+                    "the text, ten bytes to a pair of two: a record of it, and all of them \
+                     twice",
+                ),
+            ],
+        ),
+        path(
             "ocr_import",
             vec![
                 buffer(

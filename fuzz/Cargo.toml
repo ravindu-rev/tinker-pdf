@@ -397,6 +397,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "mobi"
+path = "fuzz_targets/mobi.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "plain_text"
 path = "fuzz_targets/plain_text.rs"
 test = false

@@ -1415,6 +1415,25 @@ holds: every non-whitespace character of every content document in the spine
 appears exactly once in the paginated output, in document order — recomputed
 per book by `epub_conservation.rs`.
 
+**What a Mobipocket file holds.** The books of Mobipocket and of the readers that came
+after it, `.mobi`, `.prc`, `.azw` and the plain `.pdb` of PalmDOC, are read as far as
+their text, and none opens as a `Document`. `tinker_pdf::mobi` reads three things out of
+one, each by itself, from the format's published descriptions. `PalmDatabase::read` is
+the container: its name, its times, its type and its creator, and the records, each with
+what the list says of it. `MobiBook::read` is the database of a book, by its type and
+creator, with the headers of its first record: a `TextHeader`, which says how the text is
+compressed, in how many records it is and by what it is encrypted, and, but in a PalmDOC,
+a `MobiHeader`, whose known fields are named and any other of which `word` hands over by
+its place. From them `title` is the book's whole name, which the database has room for 31
+characters of, `encoding` what its text is in, and `metadata` its `ExthRecord`s, an
+author's, a subject's, a cover's, each a number for its kind and its bytes.
+`MobiBook::text_record` is one record of the text, and `text` all of them: without the
+entries that a header says stand behind it, which are an index's, a break's, or the rest
+of a character that is cut in two, and as it was before it was compressed, by PalmDOC's
+pairs or not at all. A record that is not as the description has it is a `MobiError`
+that says which and why, **where it is asked for**, so that a book whose title is out of
+its place still has its text (`what_cannot_be_read_says_why`).
+
 ## API
 
 ```rust
@@ -1438,7 +1457,9 @@ let pdf = doc.editor().save(&Default::default());
 `DEFAULT_PAGE`, `DEFAULT_FONT_SIZE`, `PAGE_MARGIN`, `MAX_PAGE_SIDE`, `Limits`,
 `BookLayout`, `BookCost`, `BookOptionDefect`, `SpineDefect` and the `ocf`,
 `package`, `nav`, `xhtml`, `read`, `typeface`, `paint` and `obfuscation`
-modules.
+modules. `tinker_pdf::mobi` has `PalmDatabase` with its `PalmRecord`s, `MobiBook` with
+its `TextHeader`, `MobiHeader` and `ExthRecord`s, `TextCompression`, `TextEncoding` and
+`MobiError`.
 
 **Where a content document's references are read from** is a trait:
 `read::Resources` resolves and reads a `<link href>`, an `@import`, an
@@ -1618,6 +1639,9 @@ inside its `Link` element, with no `/Contents` and no `/Alt`, on a page with no
 
 | What | Typed variant | Why | See |
 | --- | --- | --- | --- |
+| A Mobipocket file, to `Document::open` | `OpenError::NotAPdf` | its records and its headers are read (`tinker_pdf::mobi`), and its text is not laid out | [ROADMAP](../ROADMAP.md) FI-01 |
+| A Mobipocket book whose text is compressed by HUFF/CDIC | `MobiError::HuffmanCompressed`, for its text | its codes are a table's, in records of their own, which are not read; its headers, its title and its metadata are | [ROADMAP](../ROADMAP.md) FI-01 |
+| A Mobipocket book that is encrypted | `MobiError::Encrypted`, with the scheme's number, for its text | its key is its reader's | `crates/tinker-pdf/src/mobi.rs` |
 | A document type declaration with an **internal subset** | `tinker_pdf_xml::Error::InternalSubset`, reaching the page as `ArchiveWarning::Markup` | **permanent, not a debt.** The subset is where every entity bomb lives — billion laughs, quadratic blowup, an external entity and a parameter entity are all declarations inside `[ … ]` — and EPUB 3.3 §3.9 forbids one in a content document in as many words. Reading it would need a declaration grammar and an expander this parser is built not to have; it is refused at the `[` with nothing inside read, under an XHTML declaration as under any other (`an_xhtml_declaration_does_not_open_the_internal_subset`) | `crates/tinker-pdf-xml/tests/bombs.rs` |
 | A named character reference nothing declared: any name but XML's five in a document whose declaration names no XHTML 1.x DTD, or a name outside XHTML 1.0's 253 in one that does | `tinker_pdf_xml::Error::UnknownEntity`, as `ArchiveWarning::Markup` | XML 1.0's *Entity Declared* constraint; the chapter keeps what came before the reference. **Permanent**: the HTML standard's larger list is not what an XHTML DTD declares, and it has names that expand to two code points | [THIRDPARTY.md](../../THIRDPARTY.md) |
 | An external identifier outside EPUB 3.3 Appendix B's three (SVG 1.1, MathML 3.0, NCX) | `tinker_pdf_xml::Warning::ExternalIdentifierNotAllowed` | a warning, not a refusal, and **not a debt**: the three are the specification's closed list, and XHTML 1.1's identifier is outside it because EPUB 3 bans it — so an EPUB 2 book warns, reads, and still gets its named references | — |
@@ -1766,6 +1790,15 @@ rather than zero.
 
 ## Verified
 
+- `crates/tinker-pdf/tests/mobi.rs` — Mobipocket files the test builds field by field from
+  the format's published descriptions: a database's header, its list and its records, and
+  its times by which of their two beginnings each counts from; every code of PalmDOC's
+  compression, and a record that ends inside one or copies from before its beginning; a
+  PalmDOC's text; a book's name, metadata, encoding, language and the places of its
+  records; what stands behind the text of a record left out, an entry to each bit; each
+  thing that is malformed refused by its own name while the rest still reads, a header cut
+  at each of its bytes among them; and a book with any one of its bytes changed.
+  `fuzz/fuzz_targets/mobi.rs` is the deep version.
 - `crates/tinker-pdf-css/src/tests/defaulting.rs` — **§7.1's five keywords,
   arranged around the two pairs that are easy to collapse into one.** `unset`
   against `inherit` and `initial`, asserted on an inherited and a

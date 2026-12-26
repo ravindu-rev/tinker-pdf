@@ -108,6 +108,7 @@ pub mod measure;
 pub mod media;
 mod merge;
 mod minify;
+pub mod mobi;
 mod nested;
 mod netpbm;
 mod observe;

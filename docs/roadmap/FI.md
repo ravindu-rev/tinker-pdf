@@ -17,7 +17,6 @@ it.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FI-01.1 | build | PDB containers and MOBI and EXTH headers read, with PalmDOC-compressed and uncompressed text records. | `crates/tinker-pdf/src/mobi.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/mobi.rs` (new) | `mobi.rs` (new): records built from the format description decode as it states; malformed records are typed errors. | — |
 | FI-01.2 | build | HUFF/CDIC records decompressed. | `crates/tinker-pdf/src/mobi.rs` (new), `crates/tinker-pdf/tests/mobi.rs` (new) | Records built from the published description decode as it states. | FI-01.1 |
 | FI-01.3 | build | MOBI 6 markup turned into XHTML (`filepos` anchors, image records) and laid out by the EPUB path; a book with DRM refused by name. | `crates/tinker-pdf/src/mobi.rs` (new), `crates/tinker-pdf/tests/mobi.rs` (new), `docs/features/epub.md` | Books generated once by a producer (dated, bytes only, provenance recorded) open and draw as their XHTML twins pixel for pixel. | FI-01.2, H-106 |
 | FI-01.4 | build | KF8 (AZW3): the KF8 boundary, skeleton and fragment reassembly, fonts, CSS and images, and the NCX as the outline. | `crates/tinker-pdf/src/mobi.rs` (new), `crates/tinker-pdf/tests/mobi.rs` (new) | KF8 books generated once by a producer draw as their XHTML twins pixel for pixel; the outline matches the NCX. | FI-01.3 |
