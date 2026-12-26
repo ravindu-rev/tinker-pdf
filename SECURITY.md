@@ -38,8 +38,8 @@ that is a very interesting report.
 
 ## The hand-rolled crypto, stated plainly
 
-This project implements MD5, RC4, SHA-2, AES-CBC and DES-EDE3-CBC itself, along
-with the PDF standard security handler and — for signature verification —
+This project implements MD5, RC4, SHA-2, AES in CBC and GCM, and DES-EDE3-CBC
+itself, along with the PDF standard security handler and — for signature verification —
 SHA-3, big-integer modular arithmetic, RSASSA-PKCS1-v1_5, RSASSA-PSS, ECDSA
 over P-256, P-384 and three Brainpool curves, and DSA, because
 the project's design mandate is that no third-party crate implements engine

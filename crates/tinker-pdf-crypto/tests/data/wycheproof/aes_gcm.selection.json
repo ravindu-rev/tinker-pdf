@@ -1,0 +1,82 @@
+{
+"selection": "A selection of testvectors_v1/aes_gcm_test.json, by Project Wycheproof (https://github.com/C2SP/wycheproof), commit cb2308fa39a7451e03405ef4796d62dc9924d82d, SHA-256 985e5ecc172e181eaf49e89508b9470dcf478002eb7e8559c707eb42dc97dfe7, made by select.py beside this file. CHANGED from the published file: of its 316 tests, the first 6 of each combination of result and flags in the groups whose keySize is 128 or 256; of each group, key and test, the fields the crate's tests read; and the layout.",
+"license": "Apache-2.0",
+"algorithm": "AES-GCM",
+"numberOfTests": 46,
+"testGroups": [
+{"type": "AeadTest", "ivSize": 96, "keySize": 128, "tagSize": 128, "tests": [
+{"tcId": 1, "comment": "", "flags": ["Ktv"], "key": "5b9604fe14eadba931b0ccf34843dab9", "iv": "028318abc1824029138141a2", "aad": "", "msg": "001d0c231287c1182784554ca3a21908", "ct": "26073cc1d851beff176384dc9896d5ff", "tag": "0a3ea7a5487cb5f7d70fb6c58d038554", "result": "valid"},
+{"tcId": 2, "comment": "", "flags": ["Ktv"], "key": "5b9604fe14eadba931b0ccf34843dab9", "iv": "921d2507fa8007b7bd067d34", "aad": "00112233445566778899aabbccddeeff", "msg": "001d0c231287c1182784554ca3a21908", "ct": "49d8b9783e911913d87094d1f63cc765", "tag": "1e348ba07cca2cf04c618cb4d43a5b92", "result": "valid"},
+{"tcId": 3, "comment": "", "flags": ["Ktv"], "key": "aa023d0478dcb2b2312498293d9a9129", "iv": "0432bc49ac34412081288127", "aad": "aac39231129872a2", "msg": "2035af313d1346ab00154fea78322105", "ct": "eea945f3d0f98cc0fbab472a0cf24e87", "tag": "4bb9b4812519dadf9e1232016d068133", "result": "valid"},
+{"tcId": 4, "comment": "", "flags": ["Pseudorandom"], "key": "bedcfb5a011ebc84600fcb296c15af0d", "iv": "438a547a94ea88dce46c6c85", "aad": "", "msg": "", "ct": "", "tag": "960247ba5cde02e41a313c4c0136edc3", "result": "valid"},
+{"tcId": 5, "comment": "", "flags": ["Pseudorandom"], "key": "384ea416ac3c2f51a76e7d8226346d4e", "iv": "b30c084727ad1c592ac21d12", "aad": "", "msg": "35", "ct": "54", "tag": "7c1e4ae88bb27e5638343cb9fd3f6337", "result": "valid"},
+{"tcId": 6, "comment": "", "flags": ["Pseudorandom"], "key": "cae31cd9f55526eb038241fc44cac1e5", "iv": "b5e006ded553110e6dc56529", "aad": "", "msg": "d10989f2c52e94ad", "ct": "a036ead03193903f", "tag": "3b626940e0e9f0cbea8e18c437fd6011", "result": "valid"},
+{"tcId": 7, "comment": "", "flags": ["Pseudorandom"], "key": "dd6197cd63c963919cf0c273ef6b28bf", "iv": "ecb0c42f7000ef0e6f95f24d", "aad": "", "msg": "4dcc1485365866e25ac3f2ca6aba97", "ct": "8a9992388e735f80ee18f4a63c10ad", "tag": "1486a91cccf92c9a5b00f7b0e034891c", "result": "valid"},
+{"tcId": 8, "comment": "", "flags": ["Pseudorandom"], "key": "ffdf4228361ea1f8165852136b3480f7", "iv": "0e1666f2dc652f7708fb8f0d", "aad": "", "msg": "25b12e28ac0ef6ead0226a3b2288c800", "ct": "f7bd379d130477176b8bb3cb23dbbbaa", "tag": "1ee6513ce30c7873f59dd4350a588f42", "result": "valid"},
+{"tcId": 9, "comment": "", "flags": ["Pseudorandom"], "key": "c15ed227dd2e237ecd087eaaaad19ea4", "iv": "965ff6643116ac1443a2dec7", "aad": "", "msg": "fee62fde973fe025ad6b322dcdf3c63fc7", "ct": "0de51fe4f7f2d1f0f917569f5c6d1b009c", "tag": "6cd8521422c0177e83ef1b7a845d97db", "result": "valid"},
+{"tcId": 39, "comment": "special case", "flags": ["SpecialCase"], "key": "00112233445566778899aabbccddeeff", "iv": "000000000000000000000000", "aad": "", "msg": "ebd4a3e10cf6d41c50aeae007563b072", "ct": "f62d84d649e56bc8cfedc5d74a51e2f7", "tag": "ffffffffffffffffffffffffffffffff", "result": "valid"},
+{"tcId": 40, "comment": "special case", "flags": ["SpecialCase"], "key": "00112233445566778899aabbccddeeff", "iv": "ffffffffffffffffffffffff", "aad": "", "msg": "d593c4d8224f1b100c35e4f6c4006543", "ct": "431f31e6840931fd95f94bf88296ff69", "tag": "00000000000000000000000000000000", "result": "valid"},
+{"tcId": 41, "comment": "Flipped bit 0 in tag", "flags": ["ModifiedTag"], "key": "000102030405060708090a0b0c0d0e0f", "iv": "505152535455565758595a5b", "aad": "", "msg": "202122232425262728292a2b2c2d2e2f", "ct": "eb156d081ed6b6b55f4612f021d87b39", "tag": "d9847dbc326a06e988c77ad3863e6083", "result": "invalid"},
+{"tcId": 42, "comment": "Flipped bit 1 in tag", "flags": ["ModifiedTag"], "key": "000102030405060708090a0b0c0d0e0f", "iv": "505152535455565758595a5b", "aad": "", "msg": "202122232425262728292a2b2c2d2e2f", "ct": "eb156d081ed6b6b55f4612f021d87b39", "tag": "da847dbc326a06e988c77ad3863e6083", "result": "invalid"},
+{"tcId": 43, "comment": "Flipped bit 7 in tag", "flags": ["ModifiedTag"], "key": "000102030405060708090a0b0c0d0e0f", "iv": "505152535455565758595a5b", "aad": "", "msg": "202122232425262728292a2b2c2d2e2f", "ct": "eb156d081ed6b6b55f4612f021d87b39", "tag": "58847dbc326a06e988c77ad3863e6083", "result": "invalid"},
+{"tcId": 44, "comment": "Flipped bit 8 in tag", "flags": ["ModifiedTag"], "key": "000102030405060708090a0b0c0d0e0f", "iv": "505152535455565758595a5b", "aad": "", "msg": "202122232425262728292a2b2c2d2e2f", "ct": "eb156d081ed6b6b55f4612f021d87b39", "tag": "d8857dbc326a06e988c77ad3863e6083", "result": "invalid"},
+{"tcId": 45, "comment": "Flipped bit 31 in tag", "flags": ["ModifiedTag"], "key": "000102030405060708090a0b0c0d0e0f", "iv": "505152535455565758595a5b", "aad": "", "msg": "202122232425262728292a2b2c2d2e2f", "ct": "eb156d081ed6b6b55f4612f021d87b39", "tag": "d8847d3c326a06e988c77ad3863e6083", "result": "invalid"},
+{"tcId": 46, "comment": "Flipped bit 32 in tag", "flags": ["ModifiedTag"], "key": "000102030405060708090a0b0c0d0e0f", "iv": "505152535455565758595a5b", "aad": "", "msg": "202122232425262728292a2b2c2d2e2f", "ct": "eb156d081ed6b6b55f4612f021d87b39", "tag": "d8847dbc336a06e988c77ad3863e6083", "result": "invalid"}
+]},
+{"type": "AeadTest", "ivSize": 64, "keySize": 128, "tagSize": 128, "tests": [
+{"tcId": 68, "comment": "", "flags": ["Ktv"], "key": "aa023d0478dcb2b2312498293d9a9129", "iv": "0432bc49ac344120", "aad": "aac39231129872a2", "msg": "2035af313d1346ab00154fea78322105", "ct": "64c36bb3b732034e3a7d04efc5197785", "tag": "b7d0dd70b00d65b97cfd080ff4b819d1", "result": "valid"},
+{"tcId": 69, "comment": "small IV sizes", "flags": ["SmallIv"], "key": "f3434725c82a7f8bb07df1f8122fb6c9", "iv": "28e9b7851724bae3", "aad": "", "msg": "", "ct": "", "tag": "44aca00f42e4199b829a55e69b073d9e", "result": "valid"},
+{"tcId": 70, "comment": "small IV sizes", "flags": ["SmallIv"], "key": "deb62233559b57476602b5adac57c77f", "iv": "d084547de55bbc15", "aad": "", "msg": "d8986df0241ed3297582c0c239c724cb", "ct": "03e1a168a7e377a913879b296a1b5f9c", "tag": "3290aa95af505a742f517fabcc9b2094", "result": "valid"}
+]},
+{"type": "AeadTest", "ivSize": 128, "keySize": 128, "tagSize": 128, "tests": [
+{"tcId": 71, "comment": "", "flags": ["Ktv"], "key": "2034a82547276c83dd3212a813572bce", "iv": "3254202d854734812398127a3d134421", "aad": "1a0293d8f90219058902139013908190bc490890d3ff12a3", "msg": "02efd2e5782312827ed5d230189a2a342b277ce048462193", "ct": "64069c2d58690561f27ee199e6b479b6369eec688672bde9", "tag": "9b7abadd6e69c1d9ec925786534f5075", "result": "valid"},
+{"tcId": 77, "comment": "J0:000102030405060708090a0b0c0d0e0f", "flags": ["CounterWrap"], "key": "00112233445566778899aabbccddeeff", "iv": "f95fde4a751913202aeeee32a0b55753", "aad": "", "msg": "00000000000000000000000000000000000000000000000000000000000000000000000000000000", "ct": "00078d109d92143fcd5df56721b884fac64ac7762cc09eea2a3c68e92a17bdb575f87bda18be564e", "tag": "152a65045fe674f97627427af5be22da", "result": "valid"},
+{"tcId": 78, "comment": "J0:00000000000000000000000000000000", "flags": ["CounterWrap"], "key": "00112233445566778899aabbccddeeff", "iv": "7b95b8c356810a84711d68150a1b7750", "aad": "", "msg": "00000000000000000000000000000000000000000000000000000000000000000000000000000000", "ct": "84d4c9c08b4f482861e3a9c6c35bc4d91df927374513bfd49f436bd73f325285daef4ff7e13d46a6", "tag": "213a3cb93855d18e69337eee66aeec07", "result": "valid"},
+{"tcId": 79, "comment": "J0:ffffffffffffffffffffffffffffffff", "flags": ["CounterWrap"], "key": "00112233445566778899aabbccddeeff", "iv": "1a552e67cdc4dc1a33b824874ebf0bed", "aad": "", "msg": "00000000000000000000000000000000000000000000000000000000000000000000000000000000", "ct": "948ca37a8e6649e88aeffb1c598f3607007702417ea0e0bc3c60ad5a949886de968cf53ea6462aed", "tag": "99b381bfa2af9751c39d1b6e86d1be6a", "result": "valid"},
+{"tcId": 80, "comment": "J0:fffffffffffffffffffffffffffffffe", "flags": ["CounterWrap"], "key": "00112233445566778899aabbccddeeff", "iv": "dd9d0b4a0c3d681524bffca31d907661", "aad": "", "msg": "00000000000000000000000000000000000000000000000000000000000000000000000000000000", "ct": "64b19314c31af45accdf7e3c4db79f0d948ca37a8e6649e88aeffb1c598f3607007702417ea0e0bc", "tag": "5281efc7f13ac8e14ccf5dca7bfbfdd1", "result": "valid"},
+{"tcId": 81, "comment": "J0:fffffffffffffffffffffffffffffffd", "flags": ["CounterWrap"], "key": "00112233445566778899aabbccddeeff", "iv": "57c5643c4e37b4041db794cfe8e1f0f4", "aad": "", "msg": "00000000000000000000000000000000000000000000000000000000000000000000000000000000", "ct": "2bb69c3e5d1f91815c6b87a0d5bbea7164b19314c31af45accdf7e3c4db79f0d948ca37a8e6649e8", "tag": "a3ea2c09ee4f8c8a12f45cddf9aeff81", "result": "valid"},
+{"tcId": 82, "comment": "J0:000102030405060708090a0bffffffff", "flags": ["CounterWrap"], "key": "00112233445566778899aabbccddeeff", "iv": "99821c2dd5daecded07300f577f7aff1", "aad": "", "msg": "00000000000000000000000000000000000000000000000000000000000000000000000000000000", "ct": "127af9b39ecdfc57bb11a2847c7c2d3d8f938f40f877e0c4af37d0fe9af033052bd537c4ae978f60", "tag": "07eb2fe4a958f8434d40684899507c7c", "result": "valid"},
+{"tcId": 89, "comment": "special case", "flags": ["SpecialCase"], "key": "00112233445566778899aabbccddeeff", "iv": "00000000000000000000000000000000", "aad": "", "msg": "bec6fa05c1718b9b84c47345bbed7dcb", "ct": "45a3f89d02918bfd0c8161658ccc9795", "tag": "00000000000000000000000000000000", "result": "valid"},
+{"tcId": 90, "comment": "special case", "flags": ["SpecialCase"], "key": "00112233445566778899aabbccddeeff", "iv": "ffffffffffffffffffffffffffffffff", "aad": "", "msg": "4d82639c39d3f3490ee903dd0be7afcf", "ct": "1cd5a06214235ceb044d4bad7b047312", "tag": "ffffffffffffffffffffffffffffffff", "result": "valid"}
+]},
+{"type": "AeadTest", "ivSize": 96, "keySize": 256, "tagSize": 128, "tests": [
+{"tcId": 91, "comment": "", "flags": ["Ktv"], "key": "92ace3e348cd821092cd921aa3546374299ab46209691bc28b8752d17f123c20", "iv": "00112233445566778899aabb", "aad": "00000000ffffffff", "msg": "00010203040506070809", "ct": "e27abdd2d2a53d2f136b", "tag": "9a4a2579529301bcfb71c78d4060f52c", "result": "valid"},
+{"tcId": 128, "comment": "special case", "flags": ["SpecialCase"], "key": "00112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f", "iv": "000000000000000000000000", "aad": "", "msg": "561008fa07a68f5c61285cd013464eaf", "ct": "23293e9b07ca7d1b0cae7cc489a973b3", "tag": "ffffffffffffffffffffffffffffffff", "result": "valid"},
+{"tcId": 129, "comment": "special case", "flags": ["SpecialCase"], "key": "00112233445566778899aabbccddeeff102132435465768798a9bacbdcedfe0f", "iv": "ffffffffffffffffffffffff", "aad": "", "msg": "c6152244cea1978d3e0bc274cf8c0b3b", "ct": "7cb6fc7c6abc009efe9551a99f36a421", "tag": "00000000000000000000000000000000", "result": "valid"}
+]},
+{"type": "AeadTest", "ivSize": 120, "keySize": 128, "tagSize": 128, "tests": [
+{"tcId": 259, "comment": "unusual IV size", "flags": ["LongIv"], "key": "34c74e28182948e03af02a01f46eb4f7", "iv": "b0a73119a97d623806b49d45ddf4c7", "aad": "", "msg": "fe82ba66cf2e265741f2c86c", "ct": "2bc3ef8e7402b4631f48e9be", "tag": "4b6f6f5be291a90b9e93a8a82ddbc8d8", "result": "valid"}
+]},
+{"type": "AeadTest", "ivSize": 160, "keySize": 128, "tagSize": 128, "tests": [
+{"tcId": 260, "comment": "unusual IV size", "flags": ["LongIv"], "key": "55cb7cac77efe18a1ea3b30c65f3f346", "iv": "e22b6b144ab26b5781316e7a42a76202ac4b2278", "aad": "", "msg": "2f3d11ea32bf5bc72cbe2b8d", "ct": "4fe13ef29f118f85a63188f8", "tag": "05975b175316df8045889f43e0c857e0", "result": "valid"}
+]},
+{"type": "AeadTest", "ivSize": 120, "keySize": 256, "tagSize": 128, "tests": [
+{"tcId": 263, "comment": "unusual IV size", "flags": ["LongIv"], "key": "e98b0669a645eb14cd06df6968fc5f10edc9f54feed264e3d410cdc61b72ef51", "iv": "17ca250fb733877556263223eadde1", "aad": "", "msg": "f384b3ed7b274641f5db60cf", "ct": "fc213602aa423b87d7c2a874", "tag": "36b15bab6923b17218fe1c24048e2391", "result": "valid"}
+]},
+{"type": "AeadTest", "ivSize": 160, "keySize": 256, "tagSize": 128, "tests": [
+{"tcId": 264, "comment": "unusual IV size", "flags": ["LongIv"], "key": "849b3e6b8cdd85bdcfb8eb701aa5522ae2340fbe5214e389622cef76979225c4", "iv": "0f9d6ed7eef362dfa4a7dfa5c0f74c5b27bd4ebf", "aad": "", "msg": "8c5564e53051c0de273199b4", "ct": "c1d76233e8c5042e92bf8d32", "tag": "7cf036d235d3b2dd349a8c804b65144a", "result": "valid"}
+]},
+{"type": "AeadTest", "ivSize": 256, "keySize": 128, "tagSize": 128, "tests": [
+{"tcId": 265, "comment": "long IV size", "flags": ["LongIv"], "key": "5927bae748bb69d81b5a724e0a165652", "iv": "365e0b96932b13306f92e9bb23847165bcbf5d35e45a83d75c86ecca70131f4c", "aad": "", "msg": "316bf99bfafc76f1bfc0b03c", "ct": "5348af57fafe2485b43f2bc4", "tag": "019a96c5373c031626b6c0300d4cf78b", "result": "valid"}
+]},
+{"type": "AeadTest", "ivSize": 512, "keySize": 128, "tagSize": 128, "tests": [
+{"tcId": 266, "comment": "long IV size", "flags": ["LongIv"], "key": "dbd3676f293409273f27b375e03793a3", "iv": "967fa7c990eb2becbd450835e28ea3a9000c7216285cfa7696e8c3dac3ce952a1fe638d7c8c73e1d708dce01b5a20fcc9aa011949d2a835f777423c172fa3aa0", "aad": "", "msg": "625efedb8b7f1aa62238a8f2", "ct": "f559b70fe1149cb34406a2c7", "tag": "94180ddb7bb1995abe0219eab5ce232f", "result": "valid"}
+]},
+{"type": "AeadTest", "ivSize": 8, "keySize": 128, "tagSize": 128, "tests": [
+{"tcId": 277, "comment": "small IV sizes", "flags": ["SmallIv"], "key": "59a284f50aedd8d3e2a91637d3815579", "iv": "80", "aad": "", "msg": "", "ct": "", "tag": "af498f701d2470695f6e7c8327a2398b", "result": "valid"},
+{"tcId": 278, "comment": "small IV sizes", "flags": ["SmallIv"], "key": "fec58aa8cf06bfe05de829f27ec77693", "iv": "9d", "aad": "", "msg": "f2d99a9f893378e0757d27c2e3a3101b", "ct": "0a24612a9d1cbe967dbfe804bf8440e5", "tag": "96e6fd2cdc707e3ee0a1c90d34c9c36c", "result": "valid"}
+]},
+{"type": "AeadTest", "ivSize": 16, "keySize": 128, "tagSize": 128, "tests": [
+{"tcId": 279, "comment": "small IV sizes", "flags": ["SmallIv"], "key": "88a972cce9eaf5a7813ce8149d0c1d0e", "iv": "0f2f", "aad": "", "msg": "", "ct": "", "tag": "4ccf1efb4da05b4ae4452aea42f5424b", "result": "valid"},
+{"tcId": 280, "comment": "small IV sizes", "flags": ["SmallIv"], "key": "b43967ee933e4632bd6562ba1201bf83", "iv": "8760", "aad": "", "msg": "5a6ad6db70591d1e520b0122f05021a0", "ct": "ba3e7f8b2999995c7fc4006ca4f475ff", "tag": "98f47a5279cebbcac214515710f6cd8a", "result": "valid"}
+]},
+{"type": "AeadTest", "ivSize": 0, "keySize": 128, "tagSize": 128, "tests": [
+{"tcId": 311, "comment": "0 size IV is not valid", "flags": ["ZeroLengthIv"], "key": "8f3f52e3c75c58f5cb261f518f4ad30a", "iv": "", "aad": "", "msg": "", "ct": "", "tag": "cf71978ffcc778f3c85ac9c31b6fe191", "result": "invalid"},
+{"tcId": 312, "comment": "0 size IV is not valid", "flags": ["ZeroLengthIv"], "key": "2a4bf90e56b70fdd8649d775c089de3b", "iv": "", "aad": "", "msg": "324ced6cd15ecc5b3741541e22c18ad9", "ct": "00a29f0a5e2e7490279d1faf8b881c7b", "tag": "a2c7e8d7a19b884f742dfec3e76c75ee", "result": "invalid"}
+]},
+{"type": "AeadTest", "ivSize": 0, "keySize": 256, "tagSize": 128, "tests": [
+{"tcId": 315, "comment": "0 size IV is not valid", "flags": ["ZeroLengthIv"], "key": "3f8ca47b9a940582644e8ecf9c2d44e8138377a8379c5c11aafe7fec19856cf1", "iv": "", "aad": "", "msg": "", "ct": "", "tag": "1726aa695fbaa21a1db88455c670a4b0", "result": "invalid"},
+{"tcId": 316, "comment": "0 size IV is not valid", "flags": ["ZeroLengthIv"], "key": "7660d10966c6503903a552dde2a809ede9da490e5e5cc3e349da999671809883", "iv": "", "aad": "", "msg": "c314235341debfafa1526bb61044a7f1", "ct": "7772ea358901f571d3d35c19497639d9", "tag": "8fe0520ad744a11f0ccfd228454363fa", "result": "invalid"}
+]}
+]
+}

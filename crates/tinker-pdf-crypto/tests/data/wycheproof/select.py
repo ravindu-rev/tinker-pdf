@@ -7,8 +7,9 @@ tests of each combination of `result` and `flags` -- a flag names what a test
 is there to catch, so every kind of trap the file sets is in its selection --
 and of each group and each test only the fields the crate's tests read. Nothing
 that is kept is altered. How many are "the first few" is SELECTED's to say, and
-each file says for itself what it was taken from, by which rule, and how many
-tests there were.
+which groups are left out whole, where the crate has no use for what they are
+of; each file says for itself what it was taken from, by which rule, and how
+many tests there were.
 
 Run over files fetched from the commit below; the output is committed and
 nothing re-runs this. The licence is the project's own, LICENSE beside this
@@ -33,8 +34,12 @@ DSA_KEY = ["p", "q", "g", "y"]
 TEST = ["tcId", "comment", "flags", "msg", "sig", "result"]
 
 # name: (tests of each combination, the fields kept of a group, of its key and
-# of a test)
+# of a test[, what a group must have to be there at all])
 SELECTED = {
+    "aes_gcm_test": (
+        6, ["type", "ivSize", "keySize", "tagSize"], [],
+        ["tcId", "comment", "flags", "key", "iv", "aad", "msg", "ct", "tag", "result"],
+        ("keySize", [128, 256])),
     "rsa_signature_8192_sha256_test": (3, RSA_GROUP, RSA_KEY, TEST),
     "rsa_signature_2048_sha3_256_test": (2, RSA_GROUP, RSA_KEY, TEST),
     "rsa_signature_3072_sha3_384_test": (2, RSA_GROUP, RSA_KEY, TEST),
@@ -58,13 +63,15 @@ def line(value):
 
 
 def select(directory, name):
-    each, group_fields, key_fields, test_fields = SELECTED[name]
+    each, group_fields, key_fields, test_fields, *only = SELECTED[name]
     with open(os.path.join(directory, name + ".json"), "rb") as f:
         fetched = f.read()
     document = json.loads(fetched)
     taken = {}
     groups = []
     for group in document["testGroups"]:
+        if any(group[field] not in values for field, values in only):
+            continue
         tests = []
         for test in group["tests"]:
             kind = (test["result"], tuple(test["flags"]))
@@ -81,9 +88,11 @@ def select(directory, name):
         "A selection of testvectors_v1/%s.json, by Project Wycheproof "
         "(https://github.com/C2SP/wycheproof), commit %s, SHA-256 %s, made by select.py "
         "beside this file. CHANGED from the published file: of its %d tests, the first %d "
-        "of each combination of result and flags; of each group, key and test, the fields "
+        "of each combination of result and flags%s; of each group, key and test, the fields "
         "the crate's tests read; and the layout." % (
-            name, COMMIT, hashlib.sha256(fetched).hexdigest(), document["numberOfTests"], each)
+            name, COMMIT, hashlib.sha256(fetched).hexdigest(), document["numberOfTests"], each,
+            "".join(" in the groups whose %s is %s" % (field, " or ".join(map(str, values)))
+                    for field, values in only))
     )
     count = sum(len(tests) for _, tests in groups)
     out = ["{"]

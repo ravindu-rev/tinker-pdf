@@ -1326,6 +1326,21 @@ impl Aes {
         out
     }
 
+    /// The first `filled` of `blocks` through the cipher, each by itself: in a
+    /// pass of one word where they are four or fewer, and of two otherwise. The
+    /// rest come back as nothing in particular.
+    pub(crate) fn encrypt_abreast(
+        &self,
+        blocks: &[[u8; 16]; BATCH],
+        filled: usize,
+    ) -> [[u8; 16]; BATCH] {
+        if filled <= LANES {
+            self.encrypt_lanes::<1>(blocks)
+        } else {
+            self.encrypt_lanes::<BATCH_WORDS>(blocks)
+        }
+    }
+
     /// Several CBC chains with PKCS#7 padding, each with its IV prefixed,
     /// sealed side by side: each chain's bytes are what
     /// [`Aes::cbc_encrypt_with_iv_prefix`] writes for its IV and plaintext,
@@ -1378,11 +1393,7 @@ impl Aes {
             {
                 (*block, *end) = chain.next_block();
             }
-            let out = if carried <= LANES {
-                self.encrypt_lanes::<1>(&blocks)
-            } else {
-                self.encrypt_lanes::<BATCH_WORDS>(&blocks)
-            };
+            let out = self.encrypt_abreast(&blocks, carried);
             passes += 1;
             for ((block, end), lane) in out
                 .iter()

@@ -32,7 +32,6 @@ reconstruction — each a typed report before it is a removal.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| SE-02.1 | build | GCM in the crypto crate: GHASH constant-time with no table indexed by a secret. | `crates/tinker-pdf-crypto/src/gcm.rs` (new), `crates/tinker-pdf-crypto/src/lib.rs`, `crates/tinker-pdf-crypto/tests/gcm.rs` (new) | `gcm.rs` (new): NIST's GCM vectors pass; an operation-count test shows GHASH's counts independent of the key and data. | — |
 | SE-02.2 | build | AES-256-GCM crypt filters read as ISO/TS 32003 defines them, each object's nonce and tag checked. | `crates/tinker-pdf-cos/src/decrypt.rs`, `crates/tinker-pdf/tests/gcm_encryption.rs` (new), `docs/features/encryption.md` | `gcm_encryption.rs` (new): fixtures decrypt; a changed tag is a typed error. | SE-02.1 |
 | SE-02.3 | build | AES-256-GCM crypt filters written with TS 32003's nonce rule. | `crates/tinker-pdf-cos/src/security.rs`, `crates/tinker-pdf/tests/gcm_encryption.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | Outputs reopen through SE-02.2; no two objects share a nonce; a written document's bytes are fingerprinted on every K-07 target. | SE-02.2, K-07 |
 

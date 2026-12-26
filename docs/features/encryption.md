@@ -57,6 +57,19 @@ its round keys wiped when it is dropped and never printed, and a `FileKey`
 expands an `/AESV3` file key once, as it is made, for every string and stream
 of the file; `/AESV2` expands its per-object key an object.
 
+**AES in Galois/Counter Mode** (`gcm.rs`, NIST SP 800-38D), ISO/TS 32003's
+cipher, stands beside CBC in the crypto crate, for keys of 16 and 32 bytes; no
+crypt filter is read or written with it. `AesGcm::seal` gives the ciphertext and
+a tag of 16 bytes over it and over data left in clear, and `open` compares the
+tag in constant time before it decrypts anything, so a changed message gives a
+typed refusal and no plaintext. The counter blocks go through the same sliced
+core, eight a pass. GHASH, which makes the tag, multiplies in GF(2¹²⁸) by a
+number that comes from the key, and does it with no table: a carry-less product
+is 32 integer products of numbers whose bits stand four apart, and the reduction
+is shifts and XORs, so nothing is read at an index, and nothing branched on, that
+the key or the data choose. The number is wiped when the key is dropped. That no
+nonce is used twice under a key is the caller's to see to.
+
 Ciphers are resolved through `/CF`, `/StmF` and `/StrF` (7.6.5 Tables 24
 and 25): `V2` is RC4, `AESV2` is AES-128-CBC with an IV prefix, `AESV3` is
 AES-256-CBC keyed by the file key itself. Before `/V 4` everything is RC4.
@@ -365,6 +378,17 @@ one — to each chain sealed alone, and
 and the words those run; `handler.rs`'s
 `streams_sealed_together_are_each_sealed_alone` holds a file key's streams to
 the same, side by side under `/AESV3` and an object at a time otherwise.
+**AES-GCM** is held in `tests/gcm.rs` to NIST CAVP's decryption files for 128-
+and 256-bit keys — every combination they have of a nonce of 1, 12 and 128
+bytes, five lengths of plaintext and five of additional data, one ciphertext
+that opens and one that does not of each, those that open sealed again to the
+same bytes — and to Wycheproof's vectors, a counter that comes round past 2³²
+and an empty nonce among them. In `gcm.rs` GHASH is held to SP 800-38D's own
+bit-by-bit algorithms, counter mode to a block at a time at every length to two
+passes, and `ghash_counts_alike_over_every_key_and_message` counts every
+multiplication over random keys and messages and over the extreme ones: 96 a
+block, whatever is in it.
+
 **SHA-3**, which no encryption uses and signatures do ([signatures](signatures.md)),
 is held to NIST's SHA3VS files in `tests/sha3.rs`: for SHA3-256, SHA3-384 and
 SHA3-512 a message of every length to a block, messages of several blocks, and

@@ -16,8 +16,9 @@
 //! public key), signature verification and RSA signing with a key the
 //! caller hands over, not a protocol;
 //! correctness is gated on published vectors (FIPS 197, FIPS 180-4, FIPS 46-3,
-//! RFC 6229, RFC 1321, and NIST CAVP for Triple DES, for SHA-224, SHA-512/224
-//! and SHA-512/256, for SHA-3, and for the three signature schemes) as merge
+//! RFC 6229, RFC 1321, and NIST CAVP for Triple DES, for AES in CBC and in GCM,
+//! for SHA-224, SHA-512/224 and SHA-512/256, for SHA-3, and for the three
+//! signature schemes) as merge
 //! requirements rather than aspirations; password comparison is constant-time.
 //! PDF's own older revisions are weak by design — RC4 at 40 bits protects
 //! nothing — and its permission flags are advisory: a document saying
@@ -55,6 +56,7 @@ pub mod bignum;
 pub mod des;
 pub mod dsa;
 pub mod ecdsa;
+pub mod gcm;
 pub mod handler;
 pub mod md5;
 pub mod rc4;
