@@ -74,32 +74,26 @@ scrutiny, so here is the honest framing:
   documents with a private key in the engine is [ROADMAP](docs/ROADMAP.md)
   rows SG-01 to SG-09, on that path.
 - **Correctness is checked against published vectors** — RFC 1321 for MD5,
-  RFC 6229 for RC4, worked examples for SHA-256, SHA-384 and SHA-512, NIST
-  CAVP's SHAVS files for SHA-224, SHA-512/224 and SHA-512/256 and its SHA3VS
-  files for SHA-3 and SHAKE256, and known-answer tests for AES.
+  RFC 6229 for RC4, FIPS 180-4's worked examples for SHA-1, SHA-384 and
+  SHA-512, and NIST CAVP's files for everything else that hashes or encrypts:
+  SHAVS for SHA-224, SHA-256, SHA-512/224 and SHA-512/256, SHA3VS for SHA-3 and
+  SHAKE256, AESAVS for AES in CBC mode and the GCM ones for that mode, each
+  under keys of 128 and 256 bits, and the Triple DES ones, whose tables are read
+  twice from FIPS 46-3 besides. Vectors do not say that the pieces are put
+  together right: for that, documents another program encrypted with AES-256
+  (R6) are decrypted end to end.
 
-  Stated precisely: for *most* of the cipher and hash primitives the full
-  NIST CAVP suites are **not** wired in, and there is no CBC-AES-256 vector
-  even though that is the mode the fixtures use. AES-256 in CBC is exercised
-  end to end by decrypting a mutool-written R6 fixture, which is real
-  evidence and is not the same thing as CAVP. Committing the AES and SHA-256
-  suites is [ROADMAP](docs/ROADMAP.md) row P-13.
-
-  **Triple DES is the one cipher that is gated on CAVP**: its known answers
-  are committed files, and the FIPS 46-3 tables are read twice.
-
-  The *signature* primitives are the other exception, and they are gated on
-  CAVP itself: `SigVer15` vectors for RSA (moduli of 1024 to 4096 bits
-  crossed with SHA-1/224/256/384/512, valid ones and ones that must be
-  refused, forged paddings among them; past 4096 bits, Wycheproof's for an
-  8192-bit key and signatures OpenSSL made under keys of up to 16 384), `SigGen15` and `SigGenPSS` vectors
-  for RSA signing (every SHA-2 digest, reproduced octet for octet, PSS with
-  the salts the files print) beside Wycheproof's generation vectors,
-  `SigVer` vectors and `PKV` points for ECDSA, `SigVer` vectors for DSA, and
-  RFC 6979's appendix A.2 signatures; the Brainpool curves, which CAVP has no
-  vectors for, on Wycheproof's. The vector files are committed under
-  `crates/tinker-pdf-crypto/tests/data/` with their provenance in each CAVP
-  file's header and in `THIRDPARTY.md`.
+  The *signature* primitives are held to CAVP too: `SigVer15` vectors for RSA
+  (moduli of 1024 to 4096 bits crossed with SHA-1/224/256/384/512, valid ones
+  and ones that must be refused, forged paddings among them; past 4096 bits,
+  Wycheproof's for an 8192-bit key and signatures OpenSSL made under keys of up
+  to 16 384), `SigGen15` and `SigGenPSS` vectors for RSA signing (every SHA-2
+  digest, reproduced octet for octet, PSS with the salts the files print) beside
+  Wycheproof's generation vectors, `SigVer` vectors and `PKV` points for ECDSA,
+  `SigVer` vectors for DSA, and RFC 6979's appendix A.2 signatures; the
+  Brainpool curves, which CAVP has no vectors for, on Wycheproof's. The vector
+  files are committed under `crates/tinker-pdf-crypto/tests/data/` with their
+  provenance in each CAVP file's header and in `THIRDPARTY.md`.
 - **Password comparison is constant-time.**
 
   Decrypt paths **are** fuzzed: `crypt` drives the security handler and
