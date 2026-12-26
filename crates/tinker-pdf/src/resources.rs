@@ -2785,8 +2785,10 @@ fn light16(
 /// "Images and image runs"): `raw` reads the image's `i`th component, of
 /// which `max` is the depth's largest value; each pixel's components are
 /// read as the sample loop reads them ([`component`]) and converted by
-/// [`ColorSpace::to_rgb16_in`] as `conversion` says, each channel held to
-/// the byte `rgb`, the image's light, holds for it.
+/// [`ColorSpace::to_unrounded_light_in`] as `conversion` says, each channel held to
+/// the byte `rgb`, the image's light, holds for it — and to that alone: a
+/// codec's byte is its sample's top one, where the sample rounds to the next
+/// as often as not.
 fn light_of(
     space: &ColorSpace,
     pixels: usize,
@@ -2803,10 +2805,10 @@ fn light_of(
         for c in 0..n {
             components.push(component(space, decode, c, raw(pixel * n + c), max));
         }
-        let wide = space.to_rgb16_in(&components, conversion);
-        for (channel, value) in wide.into_iter().enumerate() {
+        let light = space.to_unrounded_light_in(&components, conversion);
+        for (channel, value) in light.into_iter().enumerate() {
             let byte = rgb.get(pixel * 3 + channel).copied().unwrap_or(0);
-            out.push(held_wide(value, byte));
+            out.push(held_wide((value * 65_535.0).round() as u16, byte));
         }
     }
     out

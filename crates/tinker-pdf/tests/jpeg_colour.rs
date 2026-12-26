@@ -224,8 +224,7 @@ fn a_decode_reads_a_jpeg_in_its_own_colour_as_it_reads_samples() {
                 // The same frame at twelve bits, its sixteen-bit light worked
                 // here from its own samples by 8.6.4's device conversions and
                 // held as `docs/design/sixteen-bit.md` holds it: to the byte
-                // it rounds to, then to the byte an 8-bit render draws, which
-                // is the narrowed sample's.
+                // an 8-bit render draws, which is the narrowed sample's.
                 let deep = flat_jpeg(&dcs.map(|dc| dc * 16)[..n], 12, flag);
                 let wide =
                     tinker_pdf_filters::jpeg_decode_wide(&deep, 1 << 20, JpegTransform::Unstated)
@@ -247,19 +246,66 @@ fn a_decode_reads_a_jpeg_in_its_own_colour_as_it_reads_samples() {
                     let sample = drawn.data[at + 2 * c..at + 2 * c + 2].to_vec();
                     let sample = u32::from(u16::from_be_bytes([sample[0], sample[1]]));
                     let byte = u32::from(middle(&narrow)[c]);
-                    let hold = |value: u32, byte: u32| value.clamp(byte << 8, (byte << 8) | 0xFF);
-                    let own = hold(
-                        (light * 65_535.0).round() as u32,
-                        (light * 255.0).round() as u32,
-                    );
+                    let own = (light * 65_535.0).round() as u32;
                     assert_eq!(
                         sample,
-                        hold(own, byte),
+                        own.clamp(byte << 8, (byte << 8) | 0xFF),
                         "{what}, channel {c} at twelve bits"
                     );
                 }
             }
         }
+    }
+}
+
+/// **A deep frame's samples keep their low bits on a 16-bit page wherever they
+/// round to another byte than the one an 8-bit page draws**, in a device space and in a
+/// CIE-based one: a sample of twelve bits is drawn there by its top eight, so 206 of
+/// 4 095 is the byte 12 and 12.8 of 255, and at sixteen bits it is
+/// `round(65 535 · 206 / 4 095)`, one of the 256 values that byte's own are.
+#[test]
+fn a_sample_that_rounds_to_another_byte_keeps_its_low_bits() {
+    // A `/CalGray` of no gamma has its component be the light (8.6.5.2), and IEC
+    // 61966-2-1 encodes that; its white reaches sRGB's through matrices whose numbers
+    // are rounded, so its samples are held to within a few of 65 535.
+    let encoded = |light: f64| match light <= 0.003_130_8 {
+        true => 12.92 * light,
+        false => 1.055 * light.powf(1.0 / 2.4) - 0.055,
+    };
+    let device = |level: f64| level;
+    let spaces: [(&str, &dyn Fn(f64) -> f64, u16); 2] = [
+        ("/DeviceGray", &device, 0),
+        (
+            "[/CalGray << /WhitePoint [0.9642 1 0.8249] >>]",
+            &encoded,
+            4,
+        ),
+    ];
+    for (space, light, apart) in spaces {
+        let mut kept = 0;
+        for dc in (-1000..=1000).step_by(23) {
+            let jpeg = flat_jpeg(&[dc], 12, None);
+            let wide =
+                tinker_pdf_filters::jpeg_decode_wide(&jpeg, 1 << 20, JpegTransform::Unstated);
+            let level = f64::from(wide.expect("it decodes").samples[0]) / 4095.0;
+            let file = page(&format!("/ColorSpace {space} /Filter /DCTDecode"), &jpeg);
+            let (deep, narrow) = (
+                render(&file, PixelFormat::Rgb16),
+                render(&file, PixelFormat::Rgb8),
+            );
+            let at = 4 * deep.stride + 4 * deep.format.pixel_bytes();
+            let sample = u16::from_be_bytes([deep.data[at], deep.data[at + 1]]);
+            let byte = u16::from(middle(&narrow)[0]);
+            let whole = (light(level) * 65_535.0).round() as u16;
+            let own = whole.clamp(byte << 8, (byte << 8) | 0xFF);
+            assert!(
+                sample.abs_diff(own) <= apart,
+                "{space}, a DC of {dc}: {sample} for {own}"
+            );
+            let nearest = (light(level) * 255.0).round() as u16;
+            kept += usize::from(nearest != byte && whole >> 8 == byte);
+        }
+        assert!(kept > 5, "{space}: {kept}");
     }
 }
 
