@@ -20,4 +20,14 @@ public record DeletedObject(ObjRef object, Removal what) implements Value {
         w.value(object);
         w.value(what);
     }
+
+    /** The same with another {@link #object}. */
+    public DeletedObject withObject(ObjRef object) {
+        return new DeletedObject(object, what);
+    }
+
+    /** The same with another {@link #what}. */
+    public DeletedObject withWhat(Removal what) {
+        return new DeletedObject(object, what);
+    }
 }

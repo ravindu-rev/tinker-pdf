@@ -56,6 +56,17 @@ final class Projected {
         each.accept("spelling", Projected::spellingScript);
         each.accept("media", Projected::mediaScript);
         each.accept("commands", Projected::commandsScript);
+        each.accept("associated-files", Projected::associatedFilesScript);
+        each.accept("finishing", Projected::finishingScript);
+        each.accept("stamping", Projected::stampingScript);
+        each.accept("tagged-writing", Projected::taggedWritingScript);
+        each.accept("signature-reading", Projected::signatureReadingScript);
+        each.accept("outputs", Projected::outputsScript);
+        each.accept("validation", Projected::validationScript);
+        each.accept("search", Projected::searchScript);
+        each.accept("redaction", Projected::redactionScript);
+        each.accept("render-parts", Projected::renderPartsScript);
+        each.accept("barcodes", Projected::barcodesScript);
     }
 
     private static void firstValuesScript(Shown shown) {
@@ -4008,5 +4019,853 @@ final class Projected {
         }
         shown.line(Shown.list(CommandKindCalls.all(), v0 -> Shown.arm(863, v0)));
         shown.line(Shown.option(CommandKindCalls.fromNumber(1L), v0 -> Shown.arm(863, v0)));
+    }
+
+    private static void associatedFilesScript(Shown shown) {
+        NewAssociatedFile note_ = NewAssociatedFile.new_("note.txt", "text/plain", FileRelationship.SUPPLEMENT, new byte[] {97, 32, 110, 111, 116, 101}).description("What it says");
+        NewAssociatedFile data_ = NewAssociatedFile.new_("data.csv", "text/csv", FileRelationship.DATA, new byte[] {49, 44, 50});
+        shown.line(Shown.bool(note_.isWritable()));
+        Builder builder_ = Shown.givenBuild20();
+        shown.line(Shown.bool(builder_.associateFile(note_)));
+        shown.line(Shown.bool(builder_.associateFileWithStructure(data_)));
+        shown.line(Shown.bool(builder_.addFormWithFiles(new byte[] {70, 109}, new FormXObject(java.util.List.of(0.0, 0.0, 20.0, 20.0), null, null, new byte[] {48, 32, 48, 32, 50, 48, 32, 50, 48, 32, 114, 101, 32, 102}), java.util.List.of(data_))));
+        DeveloperExtension ours_ = DeveloperExtension.new_("ADBE", new Tuple2<>(1, 7), 3L).withUrl("https://example.com/").withRevision(":2022");
+        shown.line(Shown.bool(builder_.declareExtension(ours_)));
+        shown.line(Shown.bool(builder_.declareExtension(DeveloperExtension.namespaceInclusion())));
+        PageBuilder page_ = Shown.givenBegin(builder_, 200.0, 200.0);
+        shown.line(Shown.bool(page_.associateFile(data_)));
+        Shown.givenOpened(page_, Shown.givenTag(new byte[] {70, 105, 103, 117, 114, 101}).alt("A square"));
+        shown.line(Shown.bool(page_.beginAssociatedFiles(java.util.List.of(note_))));
+        shown.line(Shown.bool(page_.draw(PdfPath.new_().rectangle(10.0, 10.0, 30.0, 30.0), PathStyle.filled(Fill.ofColor(java.util.List.of(1.0, 0.0, 0.0))))));
+        shown.line(Shown.bool(page_.endAssociatedFiles()));
+        Shown.givenClosed(page_);
+        shown.line(Shown.bool(page_.endAssociatedFiles()));
+        Target target_ = new Target.Uri("https://example.com/");
+        shown.line(Shown.bool(page_.linkValue(10.0, 10.0, 50.0, 30.0, target_)));
+        shown.line(Shown.bool(page_.linkFor(7L, 10.0, 40.0, 50.0, 60.0, target_)));
+        shown.line(Shown.bool(page_.associateFileWithLink(0L, note_)));
+        NewOutputIntent intent_ = NewOutputIntent.new_(new byte[] {71, 84, 83, 95, 80, 68, 70, 88}, "FOGRA39").condition("Coated").registry("http://www.color.org").info("ISO Coated").profile(Facade.SRGB_PROFILE, TinkerPdf.DeviceSpace.RGB);
+        shown.line(intent_.show());
+        shown.line(Shown.bool(page_.outputIntent(intent_)));
+        Shown.givenPush(builder_, page_);
+        Document made_ = Shown.givenOpen(Shown.givenFinish(builder_));
+        shown.line(Shown.list(made_.associatedFiles(), v0 -> v0.show()));
+        shown.line(Shown.list(made_.structureAssociatedFiles(), v0 -> v0.show()));
+        shown.line(Shown.list(made_.extensions(), v0 -> v0.show()));
+        shown.line(Shown.list(made_.outputIntents(), v0 -> v0.show()));
+        Page first_ = made_.page(0L);
+        shown.line(Shown.list(first_.associatedFiles(), v0 -> v0.show()));
+        shown.line(Shown.list(first_.annotationAssociatedFiles(), v0 -> Shown.list(v0, v1 -> v1.show())));
+        shown.line(first_.markedContentAssociatedFiles().show());
+        shown.line(Shown.list(first_.outputIntents(), v0 -> v0.show()));
+        shown.line(Shown.list(made_.associatedFilesOf(new ObjRef(1L, 0)), v0 -> v0.show()));
+        Editor editor_ = Shown.givenEdit(made_);
+        shown.line(Shown.bool(editor_.declareExtension(DeveloperExtension.new_("ISO_", new Tuple2<>(2, 0), 24064L))));
+        shown.line(Shown.list(Shown.givenOpen(Shown.givenSaved(editor_)).extensions(), v0 -> v0.show()));
+        for (FileRelationship one_ : java.util.List.of(FileRelationship.SOURCE, FileRelationship.DATA, FileRelationship.ALTERNATIVE, FileRelationship.SUPPLEMENT, FileRelationship.ENCRYPTED_PAYLOAD, FileRelationship.FORM_DATA, FileRelationship.SCHEMA, FileRelationship.UNSPECIFIED)) {
+            shown.line(Shown.arm(208, one_));
+            shown.line(Shown.bytes(one_.nameValue()));
+        }
+        shown.line(Shown.list(FileRelationship.all(), v0 -> Shown.arm(208, v0)));
+        shown.line(Shown.option(FileRelationship.fromName(new byte[] {1, 0, -1}), v0 -> Shown.arm(208, v0)));
+        shown.line(Shown.unsigned(Facade.MAX_ASSOCIATED_FILE_BYTES));
+        shown.line(Shown.unsigned(Facade.MAX_OUTPUT_INTENT_BYTES));
+    }
+
+    private static void finishingScript(Shown shown) {
+        ArchivalProfile profile_ = new ArchivalProfile(ArchivalPart.TWO, ArchivalLevel.B, Facade.SRGB_PROFILE, TinkerPdf.DeviceSpace.RGB, "sRGB", null);
+        Builder archival_ = Builder.archival(profile_);
+        shown.line(Shown.option(archival_.profile(), v0 -> v0.show()));
+        Shown.givenPush(archival_, Shown.givenBegin(archival_, 100.0, 100.0));
+        shown.line(Shown.list(archival_.refusals(), v0 -> v0.show()));
+        shown.line(Shown.option(archival_.archivalRefusal(), v0 -> v0.show()));
+        shown.line(Shown.bytes(archival_.finishArchival()));
+        Builder refused_ = Builder.archival(profile_.withLevel(ArchivalLevel.A));
+        Shown.givenPush(refused_, Shown.givenBegin(refused_, 100.0, 100.0));
+        shown.line(Shown.option(refused_.archivalRefusal(), v0 -> v0.show()));
+        shown.fails(() -> refused_.finishArchival(), e -> ((ArchivalRefusal) e).show());
+        Builder builder_ = Shown.givenBuild();
+        PageBuilder page_ = Shown.givenBegin(builder_, 100.0, 100.0);
+        shown.line(Shown.bool(page_.linkValue(0.0, 0.0, 10.0, 10.0, new Target.Named(new byte[] {110, 111, 119, 104, 101, 114, 101}))));
+        Shown.givenPush(builder_, page_);
+        shown.line(Shown.list(builder_.danglingDestinations(), v0 -> Shown.bytes(v0)));
+        {
+            var once = builder_.finishReporting();
+            shown.line(Shown.parts(Shown.bytes(once.v0()), Shown.list(once.v1(), v0 -> v0.show())));
+        }
+        WriteOptions whole_ = WriteOptions.defaults().withLinearize(true);
+        shown.line(Shown.option(SinkRefusal.of(whole_), v0 -> Shown.arm(1312, v0)));
+        Builder parts_ = Shown.givenBuild();
+        shown.fails(() -> parts_.streamByParts(whole_), e -> Shown.arm(1312, ((SinkRefusal) e)));
+        shown.line(Shown.bytes(parts_.takeWritten()));
+        parts_.streamByParts(WriteOptions.defaults());
+        Shown.givenPush(parts_, Shown.givenBegin(parts_, 100.0, 100.0));
+        shown.line(Shown.bytes(parts_.takeWritten()));
+        shown.line(Shown.bytes(parts_.takeWritten()));
+        shown.fails(() -> parts_.streamByParts(WriteOptions.defaults()), e -> Shown.arm(1312, ((SinkRefusal) e)));
+        Shown.givenPush(parts_, Shown.givenBegin(parts_, 200.0, 100.0));
+        shown.line(Shown.bytes(Shown.givenFinish(parts_)));
+        for (ArchivalPart one_ : java.util.List.of(ArchivalPart.ONE, ArchivalPart.TWO, ArchivalPart.THREE, ArchivalPart.FOUR)) {
+            shown.line(Shown.arm(1209, one_));
+            shown.line(Shown.bool(one_.allows(ArchivalLevel.B)));
+            shown.line(Shown.signed(one_.number()));
+        }
+        for (ArchivalLevel one_ : java.util.List.of(ArchivalLevel.A, ArchivalLevel.B, ArchivalLevel.U, ArchivalLevel.E, ArchivalLevel.F)) {
+            shown.line(Shown.arm(1208, one_));
+            shown.line(Shown.text(one_.letter()));
+        }
+        for (ArchivalRefusal one_ : java.util.List.of(new ArchivalRefusal.UnembeddedFont(new byte[] {1, 0, -1}), new ArchivalRefusal.Transparency("t2\u00e9"), new ArchivalRefusal.DeviceColour(TinkerPdf.DeviceSpace.CMYK), new ArchivalRefusal.InfoEntry(new byte[] {4, 0, -1}), new ArchivalRefusal.LevelNotInPart(), new ArchivalRefusal.LevelMissing(), new ArchivalRefusal.UntaggedPage(5L), new ArchivalRefusal.LanguageMissing(), new ArchivalRefusal.DestinationProfileMissing(), new ArchivalRefusal.OptionalContent(), new ArchivalRefusal.LayerConfigurationName("t6\u00e9"), new ArchivalRefusal.LayerOrder(null), new ArchivalRefusal.UndescribedColorant(new byte[] {8, 0, -1}), new ArchivalRefusal.InconsistentSeparation(new byte[] {9, 0, -1}), new ArchivalRefusal.AssociatedFile(), new ArchivalRefusal.SampleDepth(10), new ArchivalRefusal.ImageColour())) {
+            shown.line(one_.show());
+            shown.line(Shown.text(one_.clause()));
+        }
+        for (SinkRefusal one_ : java.util.List.of(SinkRefusal.UPDATE, SinkRefusal.LINEARIZED, SinkRefusal.OBJECT_STREAMS, SinkRefusal.GARBAGE_COLLECTION, SinkRefusal.DEDUPLICATION, SinkRefusal.ROLES, SinkRefusal.BROTLI, SinkRefusal.UNDONE_FILTERS, SinkRefusal.VERBATIM_METADATA, SinkRefusal.STREAMED)) {
+            shown.line(Shown.arm(1312, one_));
+        }
+        shown.line(Shown.option(SinkRefusal.of(new WriteOptions(TinkerPdf.WriteMode.INCREMENTAL, true, new Tuple2<>(5, 6), true, false, new StreamCoding.Brotli(BrotliLevel.FAST), DeflateLevel.RATIO, false, new StreamRoles(false, true, false), ObjectSyntax.PRETTY, false, true, FileIdentifier.KEPT, null, false, true, new Parallelism.Threads(25L))), v0 -> Shown.arm(1312, v0)));
+        for (SubsetRefusal one_ : java.util.List.of(SubsetRefusal.NO_GLYPH_RESOLVED, SubsetRefusal.PROGRAM_NOT_REBUILDABLE, SubsetRefusal.SUBSET_NOT_SMALLER)) {
+            shown.line(Shown.arm(1317, one_));
+        }
+        for (EmbeddedWhole one_ : java.util.List.of(new EmbeddedWhole(new byte[] {1, 0, -1}, new byte[] {2, 0, -1}, 3L, SubsetRefusal.NO_GLYPH_RESOLVED), new EmbeddedWhole(new byte[] {5, 0, -1}, new byte[] {6, 0, -1}, 7L, SubsetRefusal.PROGRAM_NOT_REBUILDABLE))) {
+            shown.line(one_.show());
+        }
+    }
+
+    private static void stampingScript(Shown shown) {
+        Document doc_ = Shown.givenOpen(Shown.file("testdata/simple-text.pdf"));
+        Editor editor_ = Shown.givenEdit(doc_);
+        FormXObject red_ = new FormXObject(java.util.List.of(0.0, 0.0, 60.0, 20.0), null, null, new byte[] {48, 46, 56, 32, 48, 32, 48, 32, 114, 103, 32, 48, 32, 48, 32, 54, 48, 32, 50, 48, 32, 114, 101, 32, 102});
+        ObjRef form_ = editor_.addForm(red_, Dict.fromEntries(java.util.List.of()));
+        byte[] name_ = editor_.stamp(0L, form_, StampPlacement.OVER);
+        shown.line(Shown.bytes(name_));
+        shown.line(Shown.list(editor_.pageForms(0L), v0 -> Shown.parts(Shown.bytes(v0.v0()), v0.v1().show())));
+        ObjRef small_ = editor_.addForm(red_.withMatrix(java.util.List.of(0.5, 0.0, 0.0, 0.5, 5.0, 5.0)), Dict.fromEntries(java.util.List.of()));
+        shown.line(Shown.option(editor_.restamp(0L, name_, small_, null), v0 -> Shown.list(v0, v1 -> v1.show())));
+        Dict artifact_ = Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {84, 121, 112, 101}, new PdfObject.Name(new byte[] {80, 97, 103, 105, 110, 97, 116, 105, 111, 110}))));
+        shown.line(Shown.option(editor_.stampMarked(1L, form_, StampPlacement.UNDER, new Tuple2<>(new byte[] {65, 114, 116, 105, 102, 97, 99, 116}, artifact_)), v0 -> Shown.bytes(v0)));
+        shown.line(Shown.option(editor_.unstamp(0L, name_), v0 -> Shown.list(v0, v1 -> v1.show())));
+        shown.line(Shown.unsigned(editor_.deleteUnreached(java.util.List.of(small_))));
+        shown.line(Shown.option(editor_.addResource(0L, new byte[] {69, 120, 116, 71, 83, 116, 97, 116, 101}, new byte[] {71, 115}, new PdfObject.Dict(Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {99, 97}, new PdfObject.Real(0.5)))))), v0 -> Shown.bytes(v0)));
+        shown.line(Shown.option(editor_.addImage(new ImageData.Rgb8(1L, 1L, new byte[] {97, 98, 99})), v0 -> v0.show()));
+        CosDocument source_ = Shown.givenOpen(Shown.file("testdata/annotations.pdf")).sharedCos();
+        shown.line(Shown.option(editor_.importPageAsForm(source_, 0L, null), v0 -> v0.show()));
+        shown.line(Shown.option(editor_.importPagesAsForms(source_, java.util.List.of(PageForm.defaults().withPage(1L), PageForm.defaults().withPage(0L).withMatrix(java.util.List.of(0.5, 0.0, 0.0, 0.5, 0.0, 0.0)))), v0 -> Shown.list(v0, v1 -> v1.show())));
+        shown.line(Shown.option(editor_.importShownPages(source_, java.util.List.of(1L)), v0 -> Shown.list(v0, v1 -> v1.show())));
+        Stamps sizes_ = Stamps.new_(editor_);
+        shown.line(Shown.option(sizes_.pageSize(0L), v0 -> Shown.parts(Shown.real(v0.v0()), Shown.real(v0.v1()))));
+        shown.line(Shown.option(sizes_.pageSize(9L), v0 -> Shown.parts(Shown.real(v0.v0()), Shown.real(v0.v1()))));
+        Builder drawing_ = Stamps.builderFor(editor_);
+        PageBuilder square_ = Shown.givenBegin(drawing_, 595.0, 842.0);
+        shown.line(Shown.bool(square_.draw(PdfPath.new_().rectangle(10.0, 10.0, 30.0, 30.0), PathStyle.filled(Fill.ofColor(java.util.List.of(0.0, 0.0, 1.0))))));
+        Shown.givenPush(drawing_, square_);
+        Stamps stamps_ = Stamps.ofBuilder(editor_, drawing_, java.util.List.of(new Tuple2<>(0L, StampPlacement.OVER)));
+        shown.line(Shown.bool(stamps_.apply(editor_)));
+        shown.line(Shown.option(Stamps.ofBuilder(editor_, Shown.givenBuild(), java.util.List.of(new Tuple2<>(0L, StampPlacement.OVER))), v0 -> Shown.object(1315)));
+        shown.line(Shown.bytes(Shown.givenSaved(editor_)));
+        Builder builder_ = Shown.givenBuild();
+        shown.line(Shown.option(builder_.addPlacedPage(new byte[] {80, 108, 97, 99, 101, 100}, source_, 0L), v0 -> Shown.parts(Shown.real(v0.v0()), Shown.real(v0.v1()))));
+        builder_.clearPlacedPages();
+        Document picture_ = Document.openWith(Shown.file("testdata/formats/picture.png"), OpenOptions.defaults());
+        Page sheet_ = picture_.page(0L);
+        PageImage image_ = sheet_.images().get(0);
+        shown.line(Shown.option(image_.reference(), v0 -> v0.show()));
+        shown.line(Shown.bytes(image_.nameValue()));
+        shown.line(Shown.signed(image_.width()));
+        shown.line(Shown.signed(image_.height()));
+        shown.line(Shown.signed(image_.bitsPerComponent()));
+        shown.line(Shown.signed(image_.components()));
+        shown.line(Shown.option(image_.colorSpace(), v0 -> v0.show()));
+        shown.line(Shown.option(image_.substitutedSpace(), v0 -> v0.show()));
+        shown.line(Shown.list(image_.decode(), v0 -> Shown.parts(Shown.real(v0.v0()), Shown.real(v0.v1()))));
+        shown.line(Shown.bool(image_.stencil()));
+        shown.line(Shown.bytes(image_.samples()));
+        shown.line(Shown.arm(545, image_.codec()));
+        shown.line(Shown.option(image_.mask(), v0 -> v0.show()));
+        shown.line(Shown.option(image_.softMask(), v0 -> Shown.object(1273)));
+        shown.line(Shown.option(image_.opacity(), v0 -> v0.show()));
+        shown.line(Shown.list(image_.placements(), v0 -> Shown.list(v0, v1 -> Shown.real(v1))));
+        shown.line(Shown.list(image_.paths(), v0 -> v0.show()));
+        shown.line(Shown.list(image_.sequences(), v0 -> Shown.option(v0, v1 -> Shown.parts(Shown.unsigned(v1.v0()), Shown.signed(v1.v1())))));
+        shown.line(Shown.list(image_.artifacts(), v0 -> Shown.bool(v0)));
+        shown.line(Shown.list(image_.resolutions(), v0 -> Shown.option(v0, v1 -> Shown.parts(Shown.real(v1.v0()), Shown.real(v1.v1())))));
+        shown.line(image_.stated().show());
+        shown.line(Shown.option(image_.refused(), v0 -> Shown.text(v0)));
+        shown.line(Shown.list(image_.warnings(), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(image_.sampleSpace(), v0 -> v0.show()));
+        shown.line(Shown.list(sheet_.imageFiles(), v0 -> Shown.result(v0, v1 -> v1.show(), v1 -> v1.show())));
+        shown.line(sheet_.imageFile(0L).show());
+        shown.fails(() -> sheet_.imageFile(9L), e -> ((ImageFileRefusal) e).show());
+        shown.line(picture_.imageSamples(image_.reference()).show());
+        shown.fails(() -> picture_.imageSamples(new ObjRef(1L, 0)), e -> ((SampleRefusal) e).show());
+        for (StampPlacement one_ : java.util.List.of(StampPlacement.OVER, StampPlacement.UNDER)) {
+            shown.line(Shown.arm(551, one_));
+        }
+        for (ImageFileRefusal one_ : java.util.List.of(new ImageFileRefusal.NoSuchImage(1L, 2L), new ImageFileRefusal.Undecoded("t3\u00e9"), new ImageFileRefusal.Fax("t4\u00e9"), new ImageFileRefusal.Jbig2("t5\u00e9"), new ImageFileRefusal.Space("t6\u00e9"), new ImageFileRefusal.Png("t7\u00e9"))) {
+            shown.line(one_.show());
+        }
+        for (NotCarried one_ : java.util.List.of(NotCarried.DECODE, NotCarried.COLOR_SPACE, NotCarried.CALIBRATION, NotCarried.MASK, NotCarried.SOFT_MASK, NotCarried.MATTE, NotCarried.COLOR_TRANSFORM, NotCarried.S_MASK_IN_DATA, NotCarried.STENCIL_PAINT)) {
+            shown.line(Shown.arm(1268, one_));
+        }
+        for (ImageSpace one_ : java.util.List.of(new ImageSpace.DeviceGray(), new ImageSpace.DeviceRgb(), new ImageSpace.DeviceCmyk(), new ImageSpace.CalGray(java.util.List.of(1.75, 2.75, 3.75), 4.75), new ImageSpace.CalRgb(java.util.List.of(6.75, 7.75, 8.75), java.util.List.of(10.75, 11.75, 12.75), java.util.List.of(14.75, 15.75, 16.75, 17.75, 18.75, 19.75, 20.75, 21.75, 22.75)), new ImageSpace.Lab(java.util.List.of(24.75, 25.75, 26.75), java.util.List.of(28.75, 29.75, 30.75, 31.75)), new ImageSpace.Icc(33, new byte[] {34, 0, -1}, new ImageSpace.Icc(37, new byte[] {38, 0, -1}, null)), new ImageSpace.Indexed(new ImageSpace.Indexed(new ImageSpace.Indexed(new ImageSpace.DeviceGray(), 43, new byte[] {44, 0, -1}), 45, new byte[] {46, 0, -1}), 47, new byte[] {48, 0, -1}), new ImageSpace.Separation(new byte[] {49, 0, -1}, new ImageSpace.Separation(new byte[] {51, 0, -1}, new ImageSpace.Separation(new byte[] {53, 0, -1}, new ImageSpace.DeviceGray()))), new ImageSpace.DeviceN(java.util.List.of(new byte[] {56, 0, -1}, new byte[] {57, 0, -1}), new ImageSpace.DeviceN(java.util.List.of(new byte[] {60, 0, -1}, new byte[] {61, 0, -1}), new ImageSpace.DeviceN(java.util.List.of(), new ImageSpace.DeviceGray()))), new ImageSpace.Unreadable(new byte[] {65, 0, -1}))) {
+            shown.line(one_.show());
+            shown.line(Shown.option(one_.componentsValue(), v0 -> Shown.signed(v0)));
+        }
+        {
+            var once = sheet_.imagesCounted();
+            shown.line(Shown.parts(Shown.list(once.v0(), v0 -> Shown.object(1273)), once.v1().show()));
+        }
+        for (ImageFileKind one_ : java.util.List.of(ImageFileKind.JPEG, ImageFileKind.JP2, ImageFileKind.JPF, ImageFileKind.J2C, ImageFileKind.TIFF, ImageFileKind.JBIG2, ImageFileKind.PNG)) {
+            shown.line(Shown.arm(1242, one_));
+            shown.line(Shown.text(one_.extension()));
+        }
+    }
+
+    private static void taggedWritingScript(Shown shown) {
+        Builder builder_ = Shown.givenBuild20();
+        NamespaceId ours_ = builder_.addNamespace("https://example.com/ns");
+        NamespaceId standard_ = builder_.addNamespace(Facade.PDF_2_0_NAMESPACE);
+        shown.line(Shown.bool(builder_.mapRoleIn(ours_, new byte[] {82, 101, 99, 105, 112, 101}, new byte[] {83, 101, 99, 116}, standard_)));
+        PageBuilder page_ = Shown.givenBegin(builder_, 200.0, 200.0);
+        Tag section_ = Shown.givenTag(new byte[] {82, 101, 99, 105, 112, 101}).namespace(ours_).title("A recipe").lang("en").id(new byte[] {111, 110, 101}).keyed(1L, 0L).namespaceAttribute("serves", "4");
+        shown.line(Shown.bytes(section_.kind()));
+        Shown.givenOpened(page_, section_);
+        Tag table_ = Shown.givenTag(new byte[] {84, 97, 98, 108, 101}).table(new TableAttributes(java.util.List.of(new byte[] {97}), TableScope.ROW, "Two rows", 1L, 2L)).keepEmptyValue();
+        Shown.givenOpened(page_, table_);
+        Shown.givenClosed(page_);
+        Tag list_ = Shown.givenTag(new byte[] {76}).list(new ListAttributes(ListNumbering.DECIMAL, 3, null)).writingMode(LayoutWritingMode.RL_TB);
+        Shown.givenOpened(page_, list_);
+        Shown.givenOpened(page_, Shown.givenTag(new byte[] {76, 73}).alt("An item").actualText("First").expansion("The first").associatedFile(NewAssociatedFile.new_("a.txt", "text/plain", FileRelationship.DATA, new byte[] {97})));
+        shown.line(Shown.bool(page_.beginStated("said")));
+        shown.line(Shown.bool(page_.endStated()));
+        shown.line(Shown.bool(page_.endStated()));
+        Shown.givenClosed(page_);
+        Shown.givenClosed(page_);
+        Shown.givenClosed(page_);
+        shown.line(Shown.bool(page_.continueAt(5L)));
+        Shown.givenPush(builder_, page_);
+        PageBuilder next_ = Shown.givenBegin(builder_, 200.0, 200.0);
+        Shown.givenOpened(next_, section_);
+        Shown.givenOpened(next_, Shown.givenTag(new byte[] {76, 105, 110, 107}).unlinked(new byte[] {83, 112, 97, 110}).keepEmptyValue());
+        Shown.givenClosed(next_);
+        Shown.givenClosed(next_);
+        Shown.givenPush(builder_, next_);
+        shown.line(Shown.list(builder_.duplicateElementIds(), v0 -> Shown.bytes(v0)));
+        builder_.endElements(new Tuple2<>(1L, 1L));
+        Document made_ = Shown.givenOpen(Shown.givenFinish(builder_));
+        StructureTree tree_ = made_.structure();
+        shown.line(Shown.unsigned(tree_.elementCount()));
+        shown.line(Shown.list(tree_.elements(), v0 -> v0.show()));
+        shown.line(Shown.bool(Facade.isLanguageTag("en-GB")));
+        shown.line(Shown.bool(Facade.isLanguageTag("no tag")));
+        shown.line(Shown.bool(Facade.isStandardNamespace(Facade.PDF_1_7_NAMESPACE)));
+        shown.line(Shown.bool(Facade.isStandardNamespace("https://example.com/ns")));
+        for (TableAttributes one_ : java.util.List.of(new TableAttributes(java.util.List.of(new byte[] {2, 0, -1}, new byte[] {3, 0, -1}), TableScope.ROW, "t7\u00e9", 9L, 11L), new TableAttributes(java.util.List.of(new byte[] {13, 0, -1}, new byte[] {14, 0, -1}), null, null, null, null))) {
+            shown.line(one_.show());
+            shown.line(Shown.bool(one_.isEmpty()));
+        }
+        for (TableScope one_ : java.util.List.of(TableScope.ROW, TableScope.COLUMN, TableScope.BOTH)) {
+            shown.line(Shown.arm(281, one_));
+            shown.line(Shown.bytes(one_.nameValue()));
+        }
+        shown.line(Shown.option(TableScope.fromName(new byte[] {1, 0, -1}), v0 -> Shown.arm(281, v0)));
+        for (ListAttributes one_ : java.util.List.of(new ListAttributes(ListNumbering.NONE, -4, -6), new ListAttributes(null, null, null))) {
+            shown.line(one_.show());
+            shown.line(Shown.bool(one_.isEmpty()));
+        }
+        for (ListNumbering one_ : java.util.List.of(ListNumbering.NONE, ListNumbering.UNORDERED, ListNumbering.DESCRIPTION, ListNumbering.DISC, ListNumbering.CIRCLE, ListNumbering.SQUARE, ListNumbering.ORDERED, ListNumbering.DECIMAL, ListNumbering.UPPER_ROMAN, ListNumbering.LOWER_ROMAN, ListNumbering.UPPER_ALPHA, ListNumbering.LOWER_ALPHA)) {
+            shown.line(Shown.arm(233, one_));
+            shown.line(Shown.bool(one_.isOrdered()));
+            shown.line(Shown.bytes(one_.nameValue()));
+        }
+        shown.line(Shown.list(ListNumbering.all(), v0 -> Shown.arm(233, v0)));
+        shown.line(Shown.option(ListNumbering.fromName(new byte[] {1, 0, -1}), v0 -> Shown.arm(233, v0)));
+        for (LayoutWritingMode one_ : java.util.List.of(LayoutWritingMode.LR_TB, LayoutWritingMode.RL_TB)) {
+            shown.line(Shown.arm(1258, one_));
+            shown.line(Shown.bytes(one_.nameValue()));
+        }
+        for (NamespaceAttributes one_ : java.util.List.of(new NamespaceAttributes("t2\u00e9", java.util.List.of(new Tuple2<>("t5\u00e9", "t6\u00e9"), new Tuple2<>("t8\u00e9", "t9\u00e9"))), new NamespaceAttributes(null, java.util.List.of(new Tuple2<>("t13\u00e9", "t14\u00e9"), new Tuple2<>("t16\u00e9", "t17\u00e9"))))) {
+            shown.line(one_.show());
+            shown.line(Shown.option(one_.get("t18\u00e9"), v0 -> Shown.text(v0)));
+        }
+        shown.line(Shown.text(Facade.MATHML_NAMESPACE));
+    }
+
+    private static void signatureReadingScript(Shown shown) {
+        Document doc_ = Shown.givenOpen(Shown.file("crates/tinker-pdf/tests/signature_support/ecdsa-p256.pdf"));
+        TrustAnchors roots_ = Shown.givenTrusting(Shown.file("crates/tinker-pdf/tests/signature_support/ecdsa-p256-root.der"));
+        shown.line(Shown.unsigned(roots_.len()));
+        shown.line(Shown.bool(roots_.isEmpty()));
+        Signature signed_ = doc_.signaturesValue().get(0);
+        shown.line(Shown.bytes(signed_.cms()));
+        shown.line(Shown.option(signed_.digest(doc_, DigestAlgorithm.SHA256), v0 -> Shown.bytes(v0)));
+        Modifications unchanged_ = signed_.modifications(doc_);
+        shown.line(unchanged_.show());
+        shown.line(Shown.bool(unchanged_.isUnmodified()));
+        shown.line(Shown.bytes(signed_.cms()));
+        shown.line(Shown.option(signed_.digest(doc_, DigestAlgorithm.SHA256), v0 -> Shown.bytes(v0)));
+        shown.line(signed_.modifications(doc_).show());
+        Verdict verdict_ = doc_.verifySignaturesValue(roots_, 1700000000L).get(0);
+        shown.line(verdict_.show());
+        shown.line(Shown.bool(verdict_.isTrusted()));
+        shown.line(Shown.option(doc_.certification(), v0 -> Shown.arm(1214, v0)));
+        Editor editor_ = Shown.givenEdit(doc_);
+        editor_.setInfoValue(new byte[] {84, 105, 116, 108, 101}, "Later");
+        Document later_ = Shown.givenOpen(editor_.saveCounted(WriteOptions.defaults().withMode(TinkerPdf.WriteMode.INCREMENTAL), Work.new_()));
+        Modifications after_ = later_.signaturesValue().get(0).modifications(later_);
+        shown.line(after_.show());
+        shown.line(Shown.list(after_.disallowed(), v0 -> v0.show()));
+        Document stamped_ = Shown.givenOpen(Shown.file("crates/tinker-pdf/tests/signature_support/signature-timestamp.pdf"));
+        shown.line(Shown.list(stamped_.verifySignaturesValue(Shown.givenTrusting(Shown.file("crates/tinker-pdf/tests/signature_support/signature-timestamp-root.der")), null), v0 -> v0.show()));
+        Document sealed_ = Shown.givenOpen(Shown.file("crates/tinker-pdf/tests/signature_support/document-timestamp.pdf"));
+        shown.line(Shown.list(sealed_.verifySignaturesValue(Shown.givenTrusting(Shown.file("crates/tinker-pdf/tests/signature_support/document-timestamp-tsa-root.der")), null), v0 -> v0.show()));
+        for (Certification one_ : java.util.List.of(Certification.NO_CHANGES, Certification.FORM_FILL_AND_SIGNING, Certification.FORM_FILL_SIGNING_AND_ANNOTATIONS)) {
+            shown.line(Shown.arm(1214, one_));
+            shown.line(Shown.signed(one_.level()));
+        }
+        shown.line(Shown.option(Certification.fromLevel(-1L), v0 -> Shown.arm(1214, v0)));
+        for (DigestAlgorithm one_ : java.util.List.of(DigestAlgorithm.SHA1, DigestAlgorithm.SHA256, DigestAlgorithm.SHA384, DigestAlgorithm.SHA512)) {
+            shown.line(Shown.arm(1226, one_));
+            shown.line(Shown.unsigned(one_.length()));
+        }
+        for (FieldLock one_ : java.util.List.of(new FieldLock.All(), new FieldLock.Include(java.util.List.of("t2\u00e9", "t3\u00e9")), new FieldLock.Exclude(java.util.List.of("t5\u00e9", "t6\u00e9")))) {
+            shown.line(one_.show());
+            shown.line(Shown.bool(one_.locks("t7\u00e9")));
+        }
+        for (SubFilter one_ : java.util.List.of(SubFilter.PKCS7_DETACHED, SubFilter.PKCS7_SHA1, SubFilter.X509_RSA_SHA1, SubFilter.ETSI_CADES_DETACHED, SubFilter.ETSI_RFC3161)) {
+            shown.line(Shown.arm(1316, one_));
+            shown.line(Shown.text(one_.nameValue()));
+        }
+        for (SignatureWarning one_ : java.util.List.of(new SignatureWarning.ValueNotADictionary(), new SignatureWarning.ContentsMissing(), new SignatureWarning.ContentsNotHexadecimal(), new SignatureWarning.ContentsOddDigitCount(), new SignatureWarning.ContentsGapExcludesDelimiters(), new SignatureWarning.SubFilterUnknown("t1\u00e9"), new SignatureWarning.SubFilterMissing())) {
+            shown.line(one_.show());
+        }
+    }
+
+    private static void outputsScript(Shown shown) {
+        Document doc_ = Shown.givenOpen(Shown.file("testdata/annotations.pdf"));
+        Page page_ = doc_.page(0L);
+        shown.line(page_.toSvg(SvgOptions.defaults()).show());
+        DisplayList list_ = page_.displayListWith(TinkerPdf.Usage.PRINT, LayerOptions.defaults());
+        shown.line(Shown.option(list_.usage(), v0 -> Shown.arm(194, v0)));
+        shown.line(list_.layers().show());
+        shown.line(Shown.list(list_.toSvg(SvgOptions.defaults().withAnnotations(false)).warnings(), v0 -> v0.show()));
+        RenderOptions small_ = RenderOptions.defaults().withScale(0.25);
+        shown.line(Shown.option(list_.render(small_).toPng(), v0 -> Shown.bytes(v0)));
+        shown.line(list_.renderBilevel(small_, Screening.ORDERED_DITHER).show());
+        shown.line(list_.analysis(small_).show());
+        shown.line(Shown.option(list_.greyness(small_, GreyThresholds.defaults()), v0 -> v0.show()));
+        shown.line(Shown.unsigned(page_.displayListFor(TinkerPdf.Usage.VIEW).len()));
+        ProgressiveRender steps_ = page_.renderProgressively(small_);
+        shown.line(steps_.step(1L).show());
+        shown.line(steps_.progress().show());
+        shown.line(Shown.bool(steps_.isFinished()));
+        shown.line(Shown.option(steps_.partial().toPng(), v0 -> Shown.bytes(v0)));
+        shown.line(Shown.option(steps_.finish().toPng(), v0 -> Shown.bytes(v0)));
+        VectorPage vectors_ = page_.vectorData(new VectorOptions(true, 1000000L));
+        shown.line(vectors_.show());
+        shown.line(list_.vectorData(VectorOptions.defaults()).show());
+        ImageRecoding recoding_ = ImageRecoding.new_(new ContinuousCodec.Jpeg(JpegTables.preset(JpegPreset.ANNEX_K_HALVED)), BilevelCodec.CCITT_G4).withMaxPpi(150.0).withThresholdPpi(200.0).withResampling(Resampling.BICUBIC).withMeasuredAt(MeasuredAt.LARGEST).withJpegProcess(JpegProcess.PROGRESSIVE).withJpegHuffman(JpegHuffman.OPTIMISED);
+        shown.line(recoding_.show());
+        for (SvgWarning one_ : java.util.List.of(new SvgWarning.Rasterised(Rasterised.SHADING, "t2\u00e9"), new SvgWarning.SoftMaskRefused(null), new SvgWarning.BlendModeRefused("t4\u00e9"), new SvgWarning.KnockoutRefused("t5\u00e9"), new SvgWarning.AppearanceKnockoutRefused(6L), new SvgWarning.Truncated(7L), new SvgWarning.Render(new RenderWarning.EmptyTextClip()))) {
+            shown.line(one_.show());
+        }
+        for (VectorWarning one_ : java.util.List.of(new VectorWarning.Truncated(1L, 2L))) {
+            shown.line(one_.show());
+        }
+        for (ImageOutcome one_ : java.util.List.of(new ImageOutcome.Kept(), new ImageOutcome.Recoded(new ImageReport(java.util.List.of(new Recoded(new ObjRef(5L, 6), ImageCoding.FLATE, new Tuple2<>(9L, 10L), new Tuple2<>(12L, 13L), 14L, 15L, null, null, null), new Recoded(new ObjRef(21L, 22), ImageCoding.FLATE, new Tuple2<>(25L, 26L), new Tuple2<>(28L, 29L), 30L, 31L, null, null, null)), java.util.List.of(new UntouchedImage(new ObjRef(38L, 39), 40L, new UntouchedImageReason.NotAsked()), new UntouchedImage(new ObjRef(44L, 45), 46L, new UntouchedImageReason.NotAsked())))), new ImageOutcome.RecodedButTheOriginalsRemain(new ImageReport(java.util.List.of(new Recoded(new ObjRef(52L, 53), ImageCoding.FLATE, new Tuple2<>(56L, 57L), new Tuple2<>(59L, 60L), 61L, 62L, null, null, null), new Recoded(new ObjRef(68L, 69), ImageCoding.FLATE, new Tuple2<>(72L, 73L), new Tuple2<>(75L, 76L), 77L, 78L, null, null, null)), java.util.List.of(new UntouchedImage(new ObjRef(85L, 86), 87L, new UntouchedImageReason.NotAsked()), new UntouchedImage(new ObjRef(91L, 92), 93L, new UntouchedImageReason.NotAsked())))))) {
+            shown.line(one_.show());
+            shown.line(Shown.option(one_.report(), v0 -> v0.show()));
+        }
+        for (ImageReport one_ : java.util.List.of(new ImageReport(java.util.List.of(new Recoded(new ObjRef(4L, 5), ImageCoding.FLATE, new Tuple2<>(8L, 9L), new Tuple2<>(11L, 12L), 13L, 14L, null, null, null), new Recoded(new ObjRef(20L, 21), ImageCoding.FLATE, new Tuple2<>(24L, 25L), new Tuple2<>(27L, 28L), 29L, 30L, new UntouchedImageReason.NotAsked(), new ObjRef(35L, 36), new ObjRef(39L, 40))), java.util.List.of(new UntouchedImage(new ObjRef(44L, 45), 46L, new UntouchedImageReason.NotAsked()), new UntouchedImage(new ObjRef(50L, 51), 52L, new UntouchedImageReason.NotAsked()))), new ImageReport(java.util.List.of(new Recoded(new ObjRef(57L, 58), ImageCoding.FLATE, new Tuple2<>(61L, 62L), new Tuple2<>(64L, 65L), 66L, 67L, new UntouchedImageReason.NotAsked(), new ObjRef(72L, 73), new ObjRef(76L, 77)), new Recoded(new ObjRef(80L, 81), ImageCoding.FLATE, new Tuple2<>(84L, 85L), new Tuple2<>(87L, 88L), 89L, 90L, null, null, null)), java.util.List.of(new UntouchedImage(new ObjRef(97L, 98), 99L, new UntouchedImageReason.NotAsked()), new UntouchedImage(new ObjRef(103L, 104), 105L, new UntouchedImageReason.NotAsked()))))) {
+            shown.line(one_.show());
+            shown.line(Shown.unsigned(one_.bytesAfter()));
+            shown.line(Shown.unsigned(one_.bytesBefore()));
+        }
+        for (JpegPreset one_ : java.util.List.of(JpegPreset.ANNEX_K_QUARTERED, JpegPreset.ANNEX_K_HALVED, JpegPreset.ANNEX_K, JpegPreset.ANNEX_K_DOUBLED)) {
+            shown.line(Shown.arm(1254, one_));
+            shown.line(Shown.text(one_.nameValue()));
+            {
+                var once = one_.scaling();
+                shown.line(Shown.parts(Shown.signed(once.v0()), Shown.signed(once.v1())));
+            }
+            {
+                var once = one_.tables();
+                shown.line(Shown.parts(Shown.bytes(once.v0()), Shown.bytes(once.v1())));
+            }
+        }
+        shown.line(Shown.list(JpegPreset.all(), v0 -> Shown.arm(1254, v0)));
+        shown.line(Shown.option(JpegPreset.named("t1\u00e9"), v0 -> Shown.arm(1254, v0)));
+        for (LineCap one_ : java.util.List.of(LineCap.BUTT, LineCap.ROUND, LineCap.SQUARE)) {
+            shown.line(Shown.arm(146, one_));
+        }
+        shown.line(Shown.arm(146, LineCap.fromOperand(0.75)));
+        for (LineJoin one_ : java.util.List.of(LineJoin.MITER, LineJoin.ROUND, LineJoin.BEVEL)) {
+            shown.line(Shown.arm(147, one_));
+        }
+        shown.line(Shown.arm(147, LineJoin.fromOperand(0.75)));
+        for (ColorFamily one_ : java.util.List.of(ColorFamily.GRAY, ColorFamily.RGB, ColorFamily.CMYK, ColorFamily.OTHER)) {
+            shown.line(Shown.arm(462, one_));
+        }
+        shown.line(Shown.arm(462, ColorFamily.byCount(1L)));
+        shown.line(Shown.arm(462, ColorFamily.ofDeviceName(new byte[] {2, 0, -1})));
+        for (GroupSpace one_ : java.util.List.of(GroupSpace.GRAY, GroupSpace.RGB, GroupSpace.CMYK, GroupSpace.LAB)) {
+            shown.line(Shown.arm(1238, one_));
+            shown.line(Shown.bool(one_.blendsAsRgb()));
+            shown.line(Shown.text(one_.nameValue()));
+        }
+        shown.line(Shown.bytes(list_.commandStream()));
+        shown.line(Shown.bool(list_.isEmpty()));
+        shown.line(Shown.bool(list_.isRetained()));
+        shown.line(Shown.signed(list_.pageIndex()));
+        list_.renderProgressively(new RenderOptions(1.75, 2.75, new PixelFormat.GrayA8(), null, false, true, false, true, ArtworkRendering.ALWAYS, null, false, true, null, null, null, true, 18, 19, HardEdge.CENTRE, null, null, 23, false, Hinting.FONT, false, true, false, null, new LayerOptions(null, java.util.List.of(), null, new LayerUser(null, null, null)), new Parallelism.Threads(39L), null, new Cull(false, true, false, true, false), new Black(false, true), false, true, null, true));
+        shown.line(Shown.object(1297));
+        for (PathItem one_ : java.util.List.of(new PathItem(ItemKind.FILL, java.util.List.of(new PathSegment.MoveTo(3.75, 4.75), new PathSegment.LineTo(6.75, 7.75)), true, new Paint(new byte[] {12, 0, -1}, java.util.List.of(14, 15, 16), null, ColorFamily.GRAY, null, null, 20.75), new Paint(new byte[] {24, 0, -1}, java.util.List.of(26, 27, 28), null, ColorFamily.GRAY, null, null, 32.75), new LineState(35.75, LineCap.BUTT, LineJoin.MITER, 38.75, java.util.List.of(40.75, 41.75), 42.75), java.util.List.of(44.75, 45.75, 46.75, 47.75, 48.75, 49.75), TinkerPdf.BlendMode.NORMAL, false, 54L, java.util.List.of(56L, 57L), java.util.List.of(59L, 60L), true, new Tuple4<>(63.75, 64.75, 65.75, 66.75), new Tuple4<>(69.75, 70.75, 71.75, 72.75)), new PathItem(ItemKind.STROKE, java.util.List.of(new PathSegment.LineTo(76.75, 77.75), new PathSegment.CurveTo(79.75, 80.75, 81.75, 82.75, 83.75, 84.75)), false, null, null, null, java.util.List.of(90.75, 91.75, 92.75, 93.75, 94.75, 95.75), TinkerPdf.BlendMode.MULTIPLY, false, null, java.util.List.of(101L, 102L), java.util.List.of(104L, 105L), false, null, null))) {
+            shown.line(one_.show());
+            shown.line(Shown.option(one_.pageWidth(), v0 -> Shown.real(v0)));
+        }
+        shown.line(Shown.real(Facade.DRAWING_PADDING));
+        shown.line(Shown.real(Facade.FRAME_SHARE));
+        shown.line(Shown.unsigned(Facade.MAX_SVG_BYTES));
+        shown.line(Shown.unsigned(Facade.MAX_VECTOR_BYTES));
+    }
+
+    private static void validationScript(Shown shown) {
+        Document doc_ = Shown.givenOpen(Shown.file("testdata/annotations.pdf"));
+        PdfAVerdict archive_ = doc_.validatePdfa();
+        shown.line(archive_.show());
+        shown.line(Shown.bool(archive_.foundNothing()));
+        shown.line(doc_.validatePdfaWith(PdfACoverage.metadataValue()).show());
+        shown.line(doc_.validatePdfaCounted(PdfACoverage.syntaxValue()).v0().coverage().show());
+        PdfUaVerdict accessible_ = doc_.validatePdfua();
+        shown.line(accessible_.show());
+        shown.line(Shown.bool(accessible_.foundNothing()));
+        shown.line(doc_.validatePdfuaWith(PdfUaCoverage.structureValue()).show());
+        shown.line(doc_.validatePdfuaCounted(PdfUaCoverage.fontsValue()).v0().coverage().show());
+        PdfXVerdict printed_ = doc_.validatePdfx();
+        shown.line(printed_.show());
+        shown.line(Shown.bool(printed_.foundNothing()));
+        shown.line(doc_.validatePdfxWith(PdfXCoverage.printValue()).show());
+        shown.line(doc_.validatePdfxCounted(PdfXCoverage.fontsValue()).v0().coverage().show());
+        Builder kept_ = Builder.archival(new ArchivalProfile(ArchivalPart.TWO, ArchivalLevel.B, Facade.SRGB_PROFILE, TinkerPdf.DeviceSpace.RGB, "sRGB", null));
+        Shown.givenPush(kept_, Shown.givenBegin(kept_, 100.0, 100.0));
+        shown.line(Shown.givenOpen(kept_.finishArchival()).validatePdfa().show());
+        for (Level one_ : java.util.List.of(Level.A, Level.B, Level.U, Level.E, Level.F)) {
+            shown.line(Shown.arm(1259, one_));
+            shown.line(Shown.signed(one_.letter()));
+        }
+        for (Part one_ : java.util.List.of(Part.ONE, Part.TWO, Part.THREE, Part.FOUR)) {
+            shown.line(Shown.arm(1275, one_));
+            shown.line(Shown.bool(one_.allows(Level.B)));
+            shown.line(Shown.bool(one_.levelOptional()));
+            shown.line(Shown.signed(one_.number()));
+        }
+        for (PdfUaPart one_ : java.util.List.of(PdfUaPart.ONE, PdfUaPart.TWO)) {
+            shown.line(Shown.arm(1286, one_));
+            shown.line(Shown.signed(one_.number()));
+        }
+        for (PdfXFlavour one_ : java.util.List.of(PdfXFlavour.X1_2001, PdfXFlavour.X1A2001, PdfXFlavour.X3_2002, PdfXFlavour.X1A2003, PdfXFlavour.X3_2003, PdfXFlavour.X4)) {
+            shown.line(Shown.arm(1292, one_));
+            shown.line(Shown.bool(one_.isValidated()));
+            shown.line(Shown.text(one_.nameValue()));
+            shown.line(Shown.text(one_.standard()));
+        }
+        shown.line(Shown.list(PdfXFlavour.all(), v0 -> Shown.arm(1292, v0)));
+        for (PdfUaAbstentionClass one_ : java.util.List.of(PdfUaAbstentionClass.STAGED, PdfUaAbstentionClass.UNDECIDABLE)) {
+            shown.line(Shown.arm(1283, one_));
+            shown.line(Shown.text(one_.word()));
+        }
+        for (PdfXAbstentionClass one_ : java.util.List.of(PdfXAbstentionClass.STAGED, PdfXAbstentionClass.UNREAD)) {
+            shown.line(Shown.arm(1289, one_));
+            shown.line(Shown.text(one_.word()));
+        }
+        for (FindingKind one_ : java.util.List.of(new FindingKind.MetadataMissing(), new FindingKind.NoFlavourClaimed(), new FindingKind.PartUnknown("t1\u00e9"), new FindingKind.LevelUnknown("t2\u00e9"), new FindingKind.LevelMissing(), new FindingKind.RevisionMissing(), new FindingKind.RevisionMalformed("t3\u00e9"), new FindingKind.LevelNotInPart("t4\u00e9"), new FindingKind.MetadataUnreadable(), new FindingKind.XmpValueTypeMismatch("t5\u00e9", "t6\u00e9", "t7\u00e9"), new FindingKind.XmpValueNotOfDeclaredType("t8\u00e9", "t9\u00e9", "t10\u00e9"), new FindingKind.XmpPropertyUndescribed("t11\u00e9"), new FindingKind.XmpExtensionPrefix("t12\u00e9", "t13\u00e9"), new FindingKind.XmpExtensionEntryMissing("t14\u00e9"), new FindingKind.AnnotationTypeNonStandard("t15\u00e9"), new FindingKind.AnnotationTypeForbidden("t16\u00e9"), new FindingKind.ThreeDArtworkFormat("t17\u00e9"), new FindingKind.AnnotationFlagsMissing(), new FindingKind.AnnotationFlag("t18\u00e9", true), new FindingKind.AnnotationNotOpaque(), new FindingKind.AnnotationAppearanceMissing(), new FindingKind.AnnotationAppearanceExtraState("t20\u00e9"), new FindingKind.AnnotationAppearanceNotAStream(), new FindingKind.AnnotationAppearanceNotStates(), new FindingKind.BlendingSpaceMissing(), new FindingKind.BlendingSpaceWithoutOutputIntent("t21\u00e9"), new FindingKind.BlendingSpaceNotInOutputIntent("t22\u00e9", "t23\u00e9"), new FindingKind.ExternalContentForbidden("t24\u00e9"), new FindingKind.PostScriptXObjectForbidden(), new FindingKind.ImageInterpolated(), new FindingKind.TransferFunctionForbidden("t25\u00e9"), new FindingKind.LimitExceeded("t26\u00e9", 27L), new FindingKind.Encrypted(), new FindingKind.HeaderMissing(), new FindingKind.HeaderNotAtStart(28L), new FindingKind.HeaderVersionNotInPart("t29\u00e9"), new FindingKind.HeaderNotFollowedBySingleEol(), new FindingKind.HeaderCommentMissing(), new FindingKind.HeaderCommentNotBinary(), new FindingKind.FileIdentifierMissing(), new FindingKind.FileIdentifierMalformed(), new FindingKind.ExternalStream("t30\u00e9"), new FindingKind.FilterForbidden("t31\u00e9"), new FindingKind.FilterNotStandard("t32\u00e9"), new FindingKind.CryptFilterNotIdentity(), new FindingKind.ActionForbidden("t33\u00e9"), new FindingKind.NamedActionForbidden("t34\u00e9"), new FindingKind.TriggerEventsForbidden(), new FindingKind.EmbeddedFileForbidden(), new FindingKind.EmbeddedFileKeyMissing("t35\u00e9"), new FindingKind.PermissionsEntryForbidden("t36\u00e9"), new FindingKind.OptionalContentForbidden(), new FindingKind.XfaForbidden(), new FindingKind.NeedsRenderingForbidden(), new FindingKind.InfoDictionaryForbidden(), new FindingKind.InfoEntryForbidden("t37\u00e9"), new FindingKind.CatalogVersionMalformed("t38\u00e9"), new FindingKind.InfoXmpMismatch("t39\u00e9"), new FindingKind.FontNotEmbedded("t40\u00e9"), new FindingKind.FontProgramSubtypeMismatch("t41\u00e9", "t42\u00e9"), new FindingKind.FontProgramUnreadable("t43\u00e9"), new FindingKind.SubsetTagMalformed("t44\u00e9"), new FindingKind.ToUnicodeMissing(), new FindingKind.SymbolicFontHasEncoding(), new FindingKind.EncodingNotStandard("t45\u00e9"), new FindingKind.EncodingDifferencesForbidden(), new FindingKind.CidSystemInfoIncomplete("t46\u00e9"), new FindingKind.CidToGidMapMalformed("t47\u00e9"), new FindingKind.Structural(new DefectKind.StreamDoesNotDecode()), new FindingKind.MarkInfoMissing(), new FindingKind.NotMarkedAsTagged(), new FindingKind.StructureTreeMissing(), new FindingKind.StructureTypeNotStandard("t49\u00e9", "t50\u00e9"), new FindingKind.GlyphWidthInconsistent(51L, -52L, -53L), new FindingKind.SeparationsDisagree("t54\u00e9"), new FindingKind.ColorantUndescribed("t55\u00e9"), new FindingKind.IccProfileHeader("t56\u00e9", "t57\u00e9"), new FindingKind.OperatorUndefined("t58\u00e9"), new FindingKind.MetadataStreamFiltered(), new FindingKind.XmpPacketHeaderAttribute("t59\u00e9"), new FindingKind.LanguageMalformed("t60\u00e9"), new FindingKind.OutputIntentMalformed("t61\u00e9"), new FindingKind.DestOutputProfileMissing(), new FindingKind.OutputIntentsDisagree(), new FindingKind.DeviceColourWithoutOutputIntent("t62\u00e9"), new FindingKind.DeviceColourNotInOutputIntent("t63\u00e9", "t64\u00e9"), new FindingKind.IccStreamMalformed("t65\u00e9"), new FindingKind.RenderingIntentUnknown("t66\u00e9"), new FindingKind.TransparencyForbidden("t67\u00e9"), new FindingKind.PdfUaIdentifierMissing(), new FindingKind.PdfUaPartUnknown("t68\u00e9"), new FindingKind.PdfUaRevisionMissing(), new FindingKind.PdfUaRevisionMalformed("t69\u00e9"), new FindingKind.PdfUaIdentifierPrefix("t70\u00e9", "t71\u00e9"), new FindingKind.MarkedSuspects(), new FindingKind.AlternativeDescriptionMissing("t72\u00e9"), new FindingKind.HeadingLevelSkipped(73, 74), new FindingKind.NaturalLanguageMissing(), new FindingKind.StructureTreeUnwalkable(), new FindingKind.StandardTypeRemapped("t75\u00e9", "t76\u00e9"), new FindingKind.StructureParentMissing(), new FindingKind.DocumentTitleMissing(), new FindingKind.DisplayDocTitleNotSet(), new FindingKind.MetadataStreamMalformed("t77\u00e9"), new FindingKind.CatalogLanguageMissing(), new FindingKind.OptionalContentConfigUnnamed(), new FindingKind.OptionalContentConfigAutoState(), new FindingKind.ReferenceXObjectForbidden(), new FindingKind.AccessibilityPermissionWithheld(-79L), new FindingKind.CMapNotEmbedded("t80\u00e9"), new FindingKind.CMapWritingModeMismatch(-81L, -82L), new FindingKind.CMapReferenceNotStandard("t83\u00e9"), new FindingKind.CidSystemInfoMismatch("t84\u00e9"), new FindingKind.ToUnicodeValueForbidden(85L, 86L), new FindingKind.StructureParentNotAdmitted("t87\u00e9", "t88\u00e9"), new FindingKind.StructureKidNotAdmitted("t89\u00e9", "t90\u00e9"), new FindingKind.StructureKidRepeated("t91\u00e9", "t92\u00e9", 93L), new FindingKind.CaptionMisplaced("t94\u00e9"), new FindingKind.TableBodyMissing("t95\u00e9"), new FindingKind.HeadingKindsMixed(), new FindingKind.NoteIdMissing(), new FindingKind.NoteIdDuplicate("t96\u00e9"), new FindingKind.AnnotationNotEnclosed("t97\u00e9", "t98\u00e9", "t100\u00e9"), new FindingKind.AnnotationDescriptionMissing("t101\u00e9"), new FindingKind.AnnotationForbidden("t102\u00e9"), new FindingKind.TabOrderNotStructure(null), new FindingKind.LinkContentsMissing(), new FindingKind.PrinterMarkInStructure(), new FindingKind.TrappedMissing(), new FindingKind.TrappedInvalid("t104\u00e9"), new FindingKind.PageBoxMissing("t105\u00e9"), new FindingKind.TrimOrArtBoxMissing(), new FindingKind.TrimAndArtBox(), new FindingKind.PageBoxOutside("t106\u00e9", "t107\u00e9"), new FindingKind.AnnotationInsideBox("t108\u00e9", "t109\u00e9"), new FindingKind.PostScriptOperatorForbidden(), new FindingKind.OutputIntentMissing("t110\u00e9"), new FindingKind.InfoValueNotText("t111\u00e9"))) {
+            shown.line(one_.show());
+        }
+        for (Flavour one_ : java.util.List.of(new Flavour(Part.ONE, Level.A), new Flavour(Part.TWO, null))) {
+            shown.line(one_.show());
+        }
+        for (PdfACoverage one_ : java.util.List.of(new PdfACoverage(true, false, true, false, true), new PdfACoverage(false, true, false, true, false))) {
+            shown.line(one_.show());
+            shown.line(Shown.bool(one_.isComplete()));
+        }
+        shown.line(PdfACoverage.fontsValue().show());
+        shown.line(PdfACoverage.implemented().show());
+        shown.line(PdfACoverage.structureValue().show());
+        for (PdfARuleGroup one_ : java.util.List.of(PdfARuleGroup.METADATA, PdfARuleGroup.SYNTAX, PdfARuleGroup.STRUCTURE, PdfARuleGroup.FONTS, PdfARuleGroup.COLOUR)) {
+            shown.line(Shown.arm(1280, one_));
+        }
+        for (PdfUaCoverage one_ : java.util.List.of(new PdfUaCoverage(true, false, true, false), new PdfUaCoverage(true, false, true, false))) {
+            shown.line(one_.show());
+            shown.line(Shown.bool(one_.isComplete()));
+        }
+        shown.line(PdfUaCoverage.implemented().show());
+        shown.line(PdfUaCoverage.metadataValue().show());
+        shown.line(PdfUaCoverage.syntaxValue().show());
+        for (PdfXCoverage one_ : java.util.List.of(new PdfXCoverage(true, false, true), new PdfXCoverage(false, true, false))) {
+            shown.line(one_.show());
+            shown.line(Shown.bool(one_.isComplete()));
+        }
+        shown.line(PdfXCoverage.implemented().show());
+        shown.line(PdfXCoverage.syntaxValue().show());
+        for (StagedRule one_ : java.util.List.of(new StagedRule("t1\u00e9", "t2\u00e9", "t3\u00e9"), new StagedRule("t4\u00e9", "t5\u00e9", "t6\u00e9"))) {
+            shown.line(one_.show());
+        }
+        shown.line(Shown.list(Facade.PDFA_STAGED, v0 -> v0.show()));
+        shown.line(Shown.list(Facade.PDFUA_STAGED, v0 -> v0.show()));
+        shown.line(Shown.list(Facade.PDFUA_UNDECIDABLE, v0 -> v0.show()));
+        shown.line(Shown.list(Facade.PDFX_STAGED, v0 -> v0.show()));
+        shown.line(Shown.list(Facade.PDFX_UNREAD, v0 -> v0.show()));
+    }
+
+    private static void searchScript(Shown shown) {
+        Document doc_ = Shown.givenOpen(Shown.file("testdata/outline-3level.pdf"));
+        TextPage text_ = doc_.page(0L).textWith(TextOptions.defaults());
+        shown.line(Shown.text(text_.plainText()));
+        shown.line(Shown.list(text_.search("page"), v0 -> v0.show()));
+        SearchOptions exact_ = new SearchOptions(true, true, false);
+        shown.line(Shown.list(text_.searchWith("page", exact_), v0 -> v0.show()));
+        shown.line(Shown.list(text_.searchCounted("page", exact_).v0(), v0 -> v0.show()));
+        shown.line(Shown.text(exact_.fold("P\u00e1gina")));
+        shown.line(Shown.list(text_.foldedPieces(exact_).get(0), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(text_.lines().get(0).spanQuad(0L, 1L), v0 -> v0.show()));
+        SearchPattern pattern_ = SearchPattern.parse("[A-Z][a-z]+ (?:one|two|[0-9]+)");
+        shown.line(pattern_.syntax().show());
+        shown.line(Shown.unsigned(pattern_.states()));
+        shown.line(Shown.list(pattern_.matches("Page 12 and Page two"), v0 -> Shown.parts(Shown.unsigned(v0.v0()), Shown.unsigned(v0.v1()))));
+        shown.line(Shown.list(pattern_.matchesCounted("Page 12").v0(), v0 -> Shown.parts(Shown.unsigned(v0.v0()), Shown.unsigned(v0.v1()))));
+        shown.line(Shown.list(text_.searchPattern(pattern_, SearchOptions.defaults()), v0 -> v0.show()));
+        shown.line(Shown.list(text_.searchPatternCounted(pattern_, SearchOptions.defaults()).v0(), v0 -> v0.show()));
+        shown.fails(() -> SearchPattern.parse("("), e -> ((PatternError) e).show());
+        DocumentSearch search_ = doc_.search("page", DocumentSearchOptions.defaults().withSources(SearchSources.all()));
+        SearchHit hit_ = search_.next();
+        shown.line(Shown.object(1302));
+        hit_.start();
+        shown.line(Shown.object(1305));
+        hit_.end();
+        shown.line(Shown.object(1305));
+        search_.seek(SearchPosition.page(1L));
+        search_.position();
+        shown.line(Shown.object(1305));
+        shown.line(Shown.option(search_.next(), v0 -> Shown.object(1302)));
+        shown.line(Shown.option(search_.previous(), v0 -> Shown.object(1302)));
+        shown.line(Shown.list(search_.unsearched(), v0 -> v0.show()));
+        TextIndex index_ = TextIndex.new_(IndexOptions.defaults());
+        DocumentId first_ = index_.add(doc_);
+        shown.line(Shown.result(index_.addCounted(Shown.givenOpen(Shown.file("testdata/simple-text.pdf"))).v0(), v0 -> v0.show(), v0 -> v0.show()));
+        shown.line(Shown.signed(index_.documents()));
+        shown.line(Shown.list(index_.terms(), v0 -> Shown.text(v0)));
+        shown.line(Shown.option(index_.wordCount(first_), v0 -> Shown.signed(v0)));
+        shown.line(Shown.option(index_.word(first_, 0L), v0 -> v0.show()));
+        shown.line(Shown.list(index_.postings("page"), v0 -> v0.show()));
+        shown.line(Shown.list(index_.query(new Query.Term("page")), v0 -> v0.show()));
+        shown.line(Shown.result(index_.queryCounted(new Query.And(java.util.List.of(new Query.Term("page"), new Query.Not(new Query.Fuzzy("pafe", 1), new Query.Term("nowhere"))))).v0(), v0 -> Shown.list(v0, v1 -> v1.show()), v0 -> v0.show()));
+        shown.fails(() -> index_.query(new Query.Or(java.util.List.of())), e -> ((QueryError) e).show());
+        shown.line(index_.options().show());
+        shown.line(IndexOptions.defaults().searchOptions().show());
+        Builder builder_ = Shown.givenBuild();
+        PageBuilder plain_ = Shown.givenBegin(builder_, 300.0, 100.0);
+        Shown.givenPush(builder_, plain_);
+        Document linked_ = Shown.givenOpen(Shown.givenFinish(builder_));
+        shown.line(Shown.list(linked_.page(0L).detectedLinks(), v0 -> v0.show()));
+        Editor editor_ = Shown.givenEdit(doc_);
+        shown.line(Shown.option(Facade.createLinks(editor_, 0L, java.util.List.of()), v0 -> Shown.list(v0, v1 -> v1.show())));
+        for (DetectedLink one_ : java.util.List.of(new DetectedLink(DetectedLinkKind.URL, "t2\u00e9", "t3\u00e9", java.util.List.of(new Quad(new Tuple2<>(6.75, 7.75), new Tuple2<>(9.75, 10.75), new Tuple2<>(12.75, 13.75), new Tuple2<>(15.75, 16.75)), new Quad(new Tuple2<>(19.75, 20.75), new Tuple2<>(22.75, 23.75), new Tuple2<>(25.75, 26.75), new Tuple2<>(28.75, 29.75)))), new DetectedLink(DetectedLinkKind.WWW, "t32\u00e9", "t33\u00e9", java.util.List.of(new Quad(new Tuple2<>(36.75, 37.75), new Tuple2<>(39.75, 40.75), new Tuple2<>(42.75, 43.75), new Tuple2<>(45.75, 46.75)), new Quad(new Tuple2<>(49.75, 50.75), new Tuple2<>(52.75, 53.75), new Tuple2<>(55.75, 56.75), new Tuple2<>(58.75, 59.75)))))) {
+            shown.line(one_.show());
+        }
+        for (LinkOutcome one_ : java.util.List.of(new LinkOutcome.Created(new ObjRef(2L, 3)), new LinkOutcome.Covered(), new LinkOutcome.NotAscii(), new LinkOutcome.NoArea())) {
+            shown.line(one_.show());
+        }
+        for (Unsearched one_ : java.util.List.of(new Unsearched(java.util.List.of("t2\u00e9", "t3\u00e9"), new UnsearchedReason.PasswordRequired()), new Unsearched(java.util.List.of("t6\u00e9", "t7\u00e9"), new UnsearchedReason.UnsupportedEncryption()))) {
+            shown.line(one_.show());
+        }
+        for (HitPlace one_ : java.util.List.of(new HitPlace.Pages(java.util.List.of(new PageQuads(3L, java.util.List.of(new Quad(new Tuple2<>(6.75, 7.75), new Tuple2<>(9.75, 10.75), new Tuple2<>(12.75, 13.75), new Tuple2<>(15.75, 16.75)), new Quad(new Tuple2<>(19.75, 20.75), new Tuple2<>(22.75, 23.75), new Tuple2<>(25.75, 26.75), new Tuple2<>(28.75, 29.75)))), new PageQuads(32L, java.util.List.of(new Quad(new Tuple2<>(35.75, 36.75), new Tuple2<>(38.75, 39.75), new Tuple2<>(41.75, 42.75), new Tuple2<>(44.75, 45.75)), new Quad(new Tuple2<>(48.75, 49.75), new Tuple2<>(51.75, 52.75), new Tuple2<>(54.75, 55.75), new Tuple2<>(57.75, 58.75)))))), new HitPlace.Annotation(60L, 61L, new Tuple4<>(62.75, 63.75, 64.75, 65.75), AnnotationText.RICH_TEXT, new Tuple2<>(69L, 70L)), new HitPlace.FormField("t71\u00e9", java.util.List.of(new ObjRef(74L, 75), new ObjRef(77L, 78)), 79L, new Tuple2<>(81L, 82L)), new HitPlace.Outline(java.util.List.of(84L, 85L), java.util.List.of("t87\u00e9", "t88\u00e9"), new Tuple2<>(90L, 91L)), new HitPlace.Attachment("t92\u00e9", AttachmentText.FILE_NAME, new Tuple2<>(95L, 96L)))) {
+            shown.line(one_.show());
+        }
+        shown.line(hit_.place().show());
+        shown.line(Shown.text(hit_.text()));
+        shown.line(Shown.text(hit_.before()));
+        shown.line(Shown.text(hit_.after()));
+        shown.line(Shown.list(hit_.attachmentPath(), v0 -> Shown.text(v0)));
+        for (SearchSources one_ : java.util.List.of(new SearchSources(true, false, true, false, true, false), new SearchSources(true, false, true, false, true, false))) {
+            shown.line(one_.show());
+        }
+        shown.line(SearchSources.pagesValue().show());
+        for (FlattenError one_ : java.util.List.of(new FlattenError.NoSuchPage(1L, 2L), new FlattenError.NoResolution(), new FlattenError.Unreadable(new CosOpenError.NoObjects()))) {
+            shown.line(one_.show());
+        }
+        for (FlattenedPage one_ : java.util.List.of(new FlattenedPage(1L, new ObjRef(3L, 4), 5L, 6L, java.util.List.of(new RenderWarning.ApproximatedGroupBlend(), new RenderWarning.UnsupportedImage("t10\u00e9"))), new FlattenedPage(11L, new ObjRef(13L, 14), 15L, 16L, java.util.List.of(new RenderWarning.UnsupportedImage("t19\u00e9"), new RenderWarning.DamagedImage("t21\u00e9", "t22\u00e9"))))) {
+            shown.line(one_.show());
+        }
+        for (ImageMode one_ : java.util.List.of(ImageMode.KEEP, ImageMode.BLANK, ImageMode.REMOVE, ImageMode.REMOVE_UNLESS_INVISIBLE)) {
+            shown.line(Shown.arm(1352, one_));
+        }
+        for (LineArtMode one_ : java.util.List.of(LineArtMode.KEEP, LineArtMode.COVERED, LineArtMode.TOUCHED)) {
+            shown.line(Shown.arm(1353, one_));
+        }
+        for (Redaction one_ : java.util.List.of(new Redaction(new Rect(1.75, 2.75, 3.75, 4.75), false), new Redaction(new Rect(7.75, 8.75, 9.75, 10.75), false))) {
+            shown.line(one_.show());
+        }
+        shown.line(Redaction.everywhere().show());
+        shown.line(Shown.list(Redaction.over(java.util.List.of(java.util.List.of(14.75, 15.75, 16.75, 17.75, 18.75, 19.75, 20.75, 21.75), java.util.List.of(23.75, 24.75, 25.75, 26.75, 27.75, 28.75, 29.75, 30.75)), false), v0 -> v0.show()));
+        for (RedactionOptions one_ : java.util.List.of(new RedactionOptions(TextMode.KEEP, ImageMode.KEEP, LineArtMode.KEEP, new Residue(true, false, true, false, true, false, true, false, true, false)), new RedactionOptions(TextMode.INVISIBLE, ImageMode.BLANK, LineArtMode.COVERED, new Residue(true, false, true, false, true, false, true, false, true, false)))) {
+            shown.line(one_.show());
+        }
+        for (RedactionReport one_ : java.util.List.of(new RedactionReport(1L, 2L, 3L, 4L, 5L, new Scrubbed(7L, 8L, 9L, 10L, 11L, 12L, 13L, 14L, 15L, 16L, 17L), 18L, java.util.List.of(new RedactionWarning.UnknownFont(new byte[] {21, 0, -1}, 22L), new RedactionWarning.UnmeasurableFrame(new byte[] {24, 0, -1}, 25L))), new RedactionReport(26L, 27L, 28L, 29L, 30L, new Scrubbed(32L, 33L, 34L, 35L, 36L, 37L, 38L, 39L, 40L, 41L, 42L), 43L, java.util.List.of(new RedactionWarning.UnmeasurableFrame(new byte[] {46, 0, -1}, 47L), new RedactionWarning.RepeatedForm(new byte[] {49, 0, -1}, 50L))))) {
+            shown.line(one_.show());
+        }
+        for (RedactionWarning one_ : java.util.List.of(new RedactionWarning.UnknownFont(new byte[] {1, 0, -1}, 2L), new RedactionWarning.UnmeasurableFrame(new byte[] {3, 0, -1}, 4L), new RedactionWarning.RepeatedForm(new byte[] {5, 0, -1}, 6L), new RedactionWarning.TooManyXObjects(7L), new RedactionWarning.PatternOrMask(new byte[] {8, 0, -1}), new RedactionWarning.UnboundedProcedure(new byte[] {9, 0, -1}, 10L), new RedactionWarning.UnmeasuredPaths(11L), new RedactionWarning.LostGlyph(new byte[] {12, 0, -1}), new RedactionWarning.WholeImage(new byte[] {13, 0, -1}, 14L), new RedactionWarning.UnreadFile("t15\u00e9"), new RedactionWarning.UnplacedMark(16L), new RedactionWarning.UndrawnOverlay(17L), new RedactionWarning.JoinedRegions(18L))) {
+            shown.line(one_.show());
+            shown.line(Shown.unsigned(one_.bytesValue()));
+            shown.line(Shown.bytes(one_.fontValue()));
+            shown.line(Shown.unsigned(one_.placementsValue()));
+            shown.line(Shown.bytes(one_.resourceValue()));
+        }
+        for (Residue one_ : java.util.List.of(new Residue(true, false, true, false, true, false, true, false, true, false), new Residue(true, false, true, false, true, false, true, false, true, false))) {
+            shown.line(one_.show());
+        }
+        shown.line(Residue.all().show());
+        shown.line(Residue.none().show());
+        for (Scrubbed one_ : java.util.List.of(new Scrubbed(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L), new Scrubbed(12L, 13L, 14L, 15L, 16L, 17L, 18L, 19L, 20L, 21L, 22L))) {
+            shown.line(one_.show());
+        }
+        for (TextMode one_ : java.util.List.of(TextMode.KEEP, TextMode.INVISIBLE, TextMode.REMOVE)) {
+            shown.line(Shown.arm(1360, one_));
+        }
+        SearchPosition.end();
+        shown.line(Shown.object(1305));
+        SearchPosition.start();
+        shown.line(Shown.object(1305));
+        shown.line(Shown.option(Redact.apply(editor_, 1L, java.util.List.of(new Redaction(new Rect(4.75, 5.75, 6.75, 7.75), true), new Redaction(new Rect(11.75, 12.75, 13.75, 14.75), false))), v0 -> v0.show()));
+        shown.line(Shown.option(Redact.applyMarks(editor_, 17L, new RedactionOptions(TextMode.INVISIBLE, ImageMode.BLANK, LineArtMode.COVERED, new Residue(true, false, true, false, true, false, true, false, true, false))), v0 -> v0.show()));
+        shown.line(Shown.option(Redact.applyWith(editor_, 33L, java.util.List.of(new Redaction(new Rect(36.75, 37.75, 38.75, 39.75), true), new Redaction(new Rect(43.75, 44.75, 45.75, 46.75), false)), new RedactionOptions(TextMode.INVISIBLE, ImageMode.BLANK, LineArtMode.COVERED, new Residue(false, true, false, true, false, true, false, true, false, true))), v0 -> v0.show()));
+        shown.tries(() -> { var v = Redact.flattenToImage(doc_, editor_, java.util.List.of(65L, 66L), 66.75); return Shown.list(v, v0 -> v0.show()); }, e -> ((FlattenError) e).show());
+        shown.line(Shown.option(Redact.marks(editor_, 68L), v0 -> Shown.list(v0, v1 -> v1.show())));
+        shown.line(Shown.unsigned(Facade.HIT_CONTEXT));
+        shown.line(Shown.unsigned(Facade.MAX_ATTACHMENT_BYTES));
+        shown.line(Shown.unsigned(Facade.MAX_ATTACHMENT_DEPTH));
+        shown.line(Shown.unsigned(Facade.MAX_DOCUMENT_WORDS));
+        shown.line(Shown.signed(Facade.MAX_EDIT_DISTANCE));
+        shown.line(Shown.unsigned(Facade.MAX_PATTERN_BYTES));
+        shown.line(Shown.unsigned(Facade.MAX_PATTERN_NESTING));
+        shown.line(Shown.signed(Facade.MAX_PATTERN_REPETITION));
+        shown.line(Shown.unsigned(Facade.MAX_PATTERN_STATES));
+        shown.line(Shown.signed(Facade.MAX_PROXIMITY));
+        shown.line(Shown.unsigned(Facade.MAX_SEARCHED_ATTACHMENTS));
+        shown.line(Shown.list(Redact.FOIA_CODES, v0 -> Shown.text(v0)));
+        shown.line(Shown.unsigned(Redact.MAX_FORM_COPY_BYTES));
+        shown.line(Shown.unsigned(Redact.MAX_PLACEMENTS));
+        shown.line(Shown.list(Redact.PRIVACY_ACT_CODES, v0 -> Shown.text(v0)));
+    }
+
+    private static void redactionScript(Shown shown) {
+        Document doc_ = Shown.givenOpen(Shown.file("testdata/simple-text.pdf"));
+        Editor editor_ = Shown.givenEdit(doc_);
+        Redaction area_ = new Redaction(new Rect(0.0, 700.0, 300.0, 842.0), true);
+        RedactionReport report_ = Redact.apply(editor_, 0L, java.util.List.of(area_));
+        shown.line(report_.show());
+        RedactionOptions options_ = RedactionOptions.defaults().withLeave(Residue.none().withOutline(true));
+        shown.line(Shown.option(Redact.applyWith(editor_, 1L, java.util.List.of(Redaction.everywhere()), options_), v0 -> v0.show()));
+        shown.line(Shown.option(Redact.apply(editor_, 99L, java.util.List.of(area_)), v0 -> v0.show()));
+        shown.line(Shown.list(Redaction.over(java.util.List.of(java.util.List.of(0.0, 10.0, 10.0, 10.0, 0.0, 0.0, 10.0, 0.0)), false), v0 -> v0.show()));
+        shown.line(Shown.option(Redact.marks(editor_, 2L), v0 -> Shown.list(v0, v1 -> v1.show())));
+        shown.line(Shown.option(Redact.applyMarks(editor_, 2L, RedactionOptions.defaults()), v0 -> v0.show()));
+        shown.line(Shown.list(Redact.flattenToImage(doc_, editor_, java.util.List.of(2L), 36.0), v0 -> v0.show()));
+        shown.fails(() -> Redact.flattenToImage(doc_, editor_, java.util.List.of(99L), 36.0), e -> ((FlattenError) e).show());
+        shown.line(Shown.text(Shown.givenOpen(Shown.givenSaved(editor_)).page(0L).textWith(TextOptions.defaults()).plainText()));
+        for (RedactionWarning one_ : java.util.List.of(new RedactionWarning.UnknownFont(new byte[] {1, 0, -1}, 2L), new RedactionWarning.UnmeasurableFrame(new byte[] {3, 0, -1}, 4L), new RedactionWarning.RepeatedForm(new byte[] {5, 0, -1}, 6L), new RedactionWarning.TooManyXObjects(7L), new RedactionWarning.PatternOrMask(new byte[] {8, 0, -1}), new RedactionWarning.UnboundedProcedure(new byte[] {9, 0, -1}, 10L), new RedactionWarning.UnmeasuredPaths(11L), new RedactionWarning.LostGlyph(new byte[] {12, 0, -1}), new RedactionWarning.WholeImage(new byte[] {13, 0, -1}, 14L), new RedactionWarning.UnreadFile("t15\u00e9"), new RedactionWarning.UnplacedMark(16L), new RedactionWarning.UndrawnOverlay(17L), new RedactionWarning.JoinedRegions(18L))) {
+            shown.line(one_.show());
+            shown.line(Shown.unsigned(one_.bytesValue()));
+            shown.line(Shown.bytes(one_.fontValue()));
+            shown.line(Shown.unsigned(one_.placementsValue()));
+            shown.line(Shown.bytes(one_.resourceValue()));
+        }
+        for (Residue one_ : java.util.List.of(new Residue(true, false, true, false, true, false, true, false, true, false), new Residue(true, false, true, false, true, false, true, false, true, false))) {
+            shown.line(one_.show());
+        }
+        shown.line(Residue.all().show());
+        shown.line(Residue.none().show());
+        doc_.search("t1\u00e9", new DocumentSearchOptions(new SearchOptions(false, true, false), true, false, true, new SearchSources(true, false, true, false, true, false)));
+        shown.line(Shown.object(1229));
+        for (Assertion one_ : java.util.List.of(Assertion.LINE_START, Assertion.LINE_END, Assertion.WORD_BOUNDARY, Assertion.NOT_WORD_BOUNDARY)) {
+            shown.line(Shown.arm(1211, one_));
+        }
+        for (AttachmentText one_ : java.util.List.of(AttachmentText.NAME, AttachmentText.FILE_NAME, AttachmentText.DESCRIPTION)) {
+            shown.line(Shown.arm(1212, one_));
+        }
+        for (ClassMember one_ : java.util.List.of(new ClassMember.Char(98), new ClassMember.Range(99, 100), new ClassMember.Shorthand(Shorthand.WORD))) {
+            shown.line(one_.show());
+        }
+        for (DetectedLink one_ : java.util.List.of(new DetectedLink(DetectedLinkKind.URL, "t2\u00e9", "t3\u00e9", java.util.List.of(new Quad(new Tuple2<>(6.75, 7.75), new Tuple2<>(9.75, 10.75), new Tuple2<>(12.75, 13.75), new Tuple2<>(15.75, 16.75)), new Quad(new Tuple2<>(19.75, 20.75), new Tuple2<>(22.75, 23.75), new Tuple2<>(25.75, 26.75), new Tuple2<>(28.75, 29.75)))), new DetectedLink(DetectedLinkKind.WWW, "t32\u00e9", "t33\u00e9", java.util.List.of(new Quad(new Tuple2<>(36.75, 37.75), new Tuple2<>(39.75, 40.75), new Tuple2<>(42.75, 43.75), new Tuple2<>(45.75, 46.75)), new Quad(new Tuple2<>(49.75, 50.75), new Tuple2<>(52.75, 53.75), new Tuple2<>(55.75, 56.75), new Tuple2<>(58.75, 59.75)))))) {
+            shown.line(one_.show());
+        }
+        for (DetectedLinkKind one_ : java.util.List.of(DetectedLinkKind.URL, DetectedLinkKind.WWW, DetectedLinkKind.EMAIL)) {
+            shown.line(Shown.arm(1224, one_));
+        }
+        for (DocumentId one_ : java.util.List.of(new DocumentId(1L), new DocumentId(2L))) {
+            shown.line(one_.show());
+        }
+        for (HitPlace one_ : java.util.List.of(new HitPlace.Pages(java.util.List.of(new PageQuads(3L, java.util.List.of(new Quad(new Tuple2<>(6.75, 7.75), new Tuple2<>(9.75, 10.75), new Tuple2<>(12.75, 13.75), new Tuple2<>(15.75, 16.75)), new Quad(new Tuple2<>(19.75, 20.75), new Tuple2<>(22.75, 23.75), new Tuple2<>(25.75, 26.75), new Tuple2<>(28.75, 29.75)))), new PageQuads(32L, java.util.List.of(new Quad(new Tuple2<>(35.75, 36.75), new Tuple2<>(38.75, 39.75), new Tuple2<>(41.75, 42.75), new Tuple2<>(44.75, 45.75)), new Quad(new Tuple2<>(48.75, 49.75), new Tuple2<>(51.75, 52.75), new Tuple2<>(54.75, 55.75), new Tuple2<>(57.75, 58.75)))))), new HitPlace.Annotation(60L, 61L, new Tuple4<>(62.75, 63.75, 64.75, 65.75), AnnotationText.RICH_TEXT, new Tuple2<>(69L, 70L)), new HitPlace.FormField("t71\u00e9", java.util.List.of(new ObjRef(74L, 75), new ObjRef(77L, 78)), 79L, new Tuple2<>(81L, 82L)), new HitPlace.Outline(java.util.List.of(84L, 85L), java.util.List.of("t87\u00e9", "t88\u00e9"), new Tuple2<>(90L, 91L)), new HitPlace.Attachment("t92\u00e9", AttachmentText.FILE_NAME, new Tuple2<>(95L, 96L)))) {
+            shown.line(one_.show());
+        }
+        for (HitWord one_ : java.util.List.of(new HitWord(1L, 2L, "t3\u00e9", java.util.List.of(new PageQuads(6L, java.util.List.of(new Quad(new Tuple2<>(9.75, 10.75), new Tuple2<>(12.75, 13.75), new Tuple2<>(15.75, 16.75), new Tuple2<>(18.75, 19.75)), new Quad(new Tuple2<>(22.75, 23.75), new Tuple2<>(25.75, 26.75), new Tuple2<>(28.75, 29.75), new Tuple2<>(31.75, 32.75)))), new PageQuads(35L, java.util.List.of(new Quad(new Tuple2<>(38.75, 39.75), new Tuple2<>(41.75, 42.75), new Tuple2<>(44.75, 45.75), new Tuple2<>(47.75, 48.75)), new Quad(new Tuple2<>(51.75, 52.75), new Tuple2<>(54.75, 55.75), new Tuple2<>(57.75, 58.75), new Tuple2<>(60.75, 61.75)))))), new HitWord(63L, 64L, "t65\u00e9", java.util.List.of(new PageQuads(68L, java.util.List.of(new Quad(new Tuple2<>(71.75, 72.75), new Tuple2<>(74.75, 75.75), new Tuple2<>(77.75, 78.75), new Tuple2<>(80.75, 81.75)), new Quad(new Tuple2<>(84.75, 85.75), new Tuple2<>(87.75, 88.75), new Tuple2<>(90.75, 91.75), new Tuple2<>(93.75, 94.75)))), new PageQuads(97L, java.util.List.of(new Quad(new Tuple2<>(100.75, 101.75), new Tuple2<>(103.75, 104.75), new Tuple2<>(106.75, 107.75), new Tuple2<>(109.75, 110.75)), new Quad(new Tuple2<>(113.75, 114.75), new Tuple2<>(116.75, 117.75), new Tuple2<>(119.75, 120.75), new Tuple2<>(122.75, 123.75)))))))) {
+            shown.line(one_.show());
+        }
+        for (IndexError one_ : java.util.List.of(new IndexError.Unreadable(new UnsearchedReason.PasswordRequired()), new IndexError.TooManyWords())) {
+            shown.line(one_.show());
+        }
+        for (IndexHit one_ : java.util.List.of(new IndexHit(new DocumentId(2L), 3L, java.util.List.of(new HitWord(6L, 7L, "t8\u00e9", java.util.List.of(new PageQuads(11L, java.util.List.of()), new PageQuads(14L, java.util.List.of()))), new HitWord(17L, 18L, "t19\u00e9", java.util.List.of(new PageQuads(22L, java.util.List.of()), new PageQuads(25L, java.util.List.of()))))), new IndexHit(new DocumentId(28L), 29L, java.util.List.of(new HitWord(32L, 33L, "t34\u00e9", java.util.List.of(new PageQuads(37L, java.util.List.of()), new PageQuads(40L, java.util.List.of()))), new HitWord(43L, 44L, "t45\u00e9", java.util.List.of(new PageQuads(48L, java.util.List.of()), new PageQuads(51L, java.util.List.of()))))))) {
+            shown.line(one_.show());
+        }
+        for (IndexOptions one_ : java.util.List.of(new IndexOptions(new SearchOptions(false, true, false), true, false, true), new IndexOptions(new SearchOptions(true, false, true), false, true, false))) {
+            shown.line(one_.show());
+            shown.line(one_.searchOptions().show());
+        }
+        for (IndexedWord one_ : java.util.List.of(new IndexedWord(1L, 2L, 3L, "t4\u00e9", java.util.List.of(new PageQuads(7L, java.util.List.of(new Quad(new Tuple2<>(10.75, 11.75), new Tuple2<>(13.75, 14.75), new Tuple2<>(16.75, 17.75), new Tuple2<>(19.75, 20.75)), new Quad(new Tuple2<>(23.75, 24.75), new Tuple2<>(26.75, 27.75), new Tuple2<>(29.75, 30.75), new Tuple2<>(32.75, 33.75)))), new PageQuads(36L, java.util.List.of(new Quad(new Tuple2<>(39.75, 40.75), new Tuple2<>(42.75, 43.75), new Tuple2<>(45.75, 46.75), new Tuple2<>(48.75, 49.75)), new Quad(new Tuple2<>(52.75, 53.75), new Tuple2<>(55.75, 56.75), new Tuple2<>(58.75, 59.75), new Tuple2<>(61.75, 62.75)))))), new IndexedWord(64L, 65L, 66L, "t67\u00e9", java.util.List.of(new PageQuads(70L, java.util.List.of(new Quad(new Tuple2<>(73.75, 74.75), new Tuple2<>(76.75, 77.75), new Tuple2<>(79.75, 80.75), new Tuple2<>(82.75, 83.75)), new Quad(new Tuple2<>(86.75, 87.75), new Tuple2<>(89.75, 90.75), new Tuple2<>(92.75, 93.75), new Tuple2<>(95.75, 96.75)))), new PageQuads(99L, java.util.List.of(new Quad(new Tuple2<>(102.75, 103.75), new Tuple2<>(105.75, 106.75), new Tuple2<>(108.75, 109.75), new Tuple2<>(111.75, 112.75)), new Quad(new Tuple2<>(115.75, 116.75), new Tuple2<>(118.75, 119.75), new Tuple2<>(121.75, 122.75), new Tuple2<>(124.75, 125.75)))))))) {
+            shown.line(one_.show());
+        }
+        for (LinkOutcome one_ : java.util.List.of(new LinkOutcome.Created(new ObjRef(2L, 3)), new LinkOutcome.Covered(), new LinkOutcome.NotAscii(), new LinkOutcome.NoArea())) {
+            shown.line(one_.show());
+        }
+        for (PageQuads one_ : java.util.List.of(new PageQuads(1L, java.util.List.of(new Quad(new Tuple2<>(4.75, 5.75), new Tuple2<>(7.75, 8.75), new Tuple2<>(10.75, 11.75), new Tuple2<>(13.75, 14.75)), new Quad(new Tuple2<>(17.75, 18.75), new Tuple2<>(20.75, 21.75), new Tuple2<>(23.75, 24.75), new Tuple2<>(26.75, 27.75)))), new PageQuads(29L, java.util.List.of(new Quad(new Tuple2<>(32.75, 33.75), new Tuple2<>(35.75, 36.75), new Tuple2<>(38.75, 39.75), new Tuple2<>(41.75, 42.75)), new Quad(new Tuple2<>(45.75, 46.75), new Tuple2<>(48.75, 49.75), new Tuple2<>(51.75, 52.75), new Tuple2<>(54.75, 55.75)))))) {
+            shown.line(one_.show());
+        }
+        for (PatternError one_ : java.util.List.of(new PatternError(1L, PatternErrorKind.TOO_LONG), new PatternError(3L, PatternErrorKind.TOO_DEEP))) {
+            shown.line(one_.show());
+        }
+        for (PatternErrorKind one_ : java.util.List.of(PatternErrorKind.TOO_LONG, PatternErrorKind.TOO_DEEP, PatternErrorKind.UNCLOSED_GROUP, PatternErrorKind.UNCLOSED_CLASS, PatternErrorKind.UNESCAPED, PatternErrorKind.CLASS_SYNTAX, PatternErrorKind.REVERSED_RANGE, PatternErrorKind.NOTHING_TO_REPEAT, PatternErrorKind.REVERSED_REPETITION, PatternErrorKind.REPETITION_TOO_LARGE, PatternErrorKind.UNKNOWN_ESCAPE, PatternErrorKind.CODE_POINT, PatternErrorKind.BACKREFERENCE, PatternErrorKind.LOOK_AROUND, PatternErrorKind.GROUP_SYNTAX, PatternErrorKind.PROGRAM_TOO_LARGE)) {
+            shown.line(Shown.arm(1278, one_));
+        }
+        for (Posting one_ : java.util.List.of(new Posting(new DocumentId(2L), 3L, 4L), new Posting(new DocumentId(6L), 7L, 8L))) {
+            shown.line(one_.show());
+        }
+        for (Query one_ : java.util.List.of(new Query.Term("t1\u00e9"), new Query.Phrase(java.util.List.of("t3\u00e9", "t4\u00e9")), new Query.Fuzzy("t5\u00e9", 6), new Query.And(java.util.List.of(new Query.And(java.util.List.of(new Query.Term("t11\u00e9"), new Query.Term("t13\u00e9"))), new Query.Or(java.util.List.of(new Query.Term("t17\u00e9"), new Query.Term("t19\u00e9"))))), new Query.Or(java.util.List.of(new Query.Or(java.util.List.of(new Query.Term("t24\u00e9"), new Query.Term("t26\u00e9"))), new Query.Not(new Query.Term("t29\u00e9"), new Query.Term("t31\u00e9")))), new Query.Not(new Query.Not(new Query.Not(new Query.Term("t35\u00e9"), new Query.Term("t37\u00e9")), new Query.Not(new Query.Term("t40\u00e9"), new Query.Term("t42\u00e9"))), new Query.Not(new Query.Not(new Query.Term("t46\u00e9"), new Query.Term("t48\u00e9")), new Query.Not(new Query.Term("t51\u00e9"), new Query.Term("t53\u00e9")))), new Query.Near(new Query.Near(new Query.Near(new Query.Term("t57\u00e9"), new Query.Term("t59\u00e9"), 60L), new Query.Near(new Query.Term("t63\u00e9"), new Query.Term("t65\u00e9"), 66L), 67L), new Query.Near(new Query.Near(new Query.Term("t71\u00e9"), new Query.Term("t73\u00e9"), 74L), new Query.Near(new Query.Term("t77\u00e9"), new Query.Term("t79\u00e9"), 80L), 81L), 82L))) {
+            shown.line(one_.show());
+        }
+        for (QueryError one_ : java.util.List.of(new QueryError.NotOneWord("t1\u00e9"), new QueryError.OverCap(2L, 3L), new QueryError.Empty())) {
+            shown.line(one_.show());
+        }
+        for (SearchOptions one_ : java.util.List.of(new SearchOptions(true, false, true), new SearchOptions(false, true, false))) {
+            shown.line(one_.show());
+            shown.line(Shown.text(one_.fold("t7\u00e9")));
+        }
+        for (SearchSources one_ : java.util.List.of(new SearchSources(true, false, true, false, true, false), new SearchSources(true, false, true, false, true, false))) {
+            shown.line(one_.show());
+        }
+        shown.line(SearchSources.all().show());
+        shown.line(SearchSources.pagesValue().show());
+        for (Shorthand one_ : java.util.List.of(Shorthand.DIGIT, Shorthand.NOT_DIGIT, Shorthand.WORD, Shorthand.NOT_WORD, Shorthand.SPACE, Shorthand.NOT_SPACE)) {
+            shown.line(Shown.arm(1307, one_));
+        }
+        for (Syntax one_ : java.util.List.of(new Syntax.Empty(), new Syntax.Char(98), new Syntax.Any(), new Syntax.Class(false, java.util.List.of(new ClassMember.Char(102), new ClassMember.Range(104, 105))), new Syntax.Assert(Assertion.LINE_START), new Syntax.Concat(java.util.List.of(new Syntax.Concat(java.util.List.of(new Syntax.Empty(), new Syntax.Empty())), new Syntax.Alternate(java.util.List.of(new Syntax.Empty(), new Syntax.Empty())))), new Syntax.Alternate(java.util.List.of(new Syntax.Alternate(java.util.List.of(new Syntax.Empty(), new Syntax.Empty())), new Syntax.Repeat(new Syntax.Empty(), 26L, 28L, true))), new Syntax.Repeat(new Syntax.Repeat(new Syntax.Repeat(new Syntax.Empty(), 33L, null, true), 36L, null, false), 39L, null, true), new Syntax.Group(new Syntax.Group(new Syntax.Group(new Syntax.Empty()))))) {
+            shown.line(one_.show());
+        }
+        for (Unsearched one_ : java.util.List.of(new Unsearched(java.util.List.of("t2\u00e9", "t3\u00e9"), new UnsearchedReason.PasswordRequired()), new Unsearched(java.util.List.of("t6\u00e9", "t7\u00e9"), new UnsearchedReason.UnsupportedEncryption()))) {
+            shown.line(one_.show());
+        }
+        for (UnsearchedReason one_ : java.util.List.of(new UnsearchedReason.PasswordRequired(), new UnsearchedReason.UnsupportedEncryption(), new UnsearchedReason.TooDeep(), new UnsearchedReason.TooLarge(), new UnsearchedReason.TooMany(), new UnsearchedReason.Unreadable(), new UnsearchedReason.Annotations(1L))) {
+            shown.line(one_.show());
+        }
+        shown.tries(() -> { var v = SearchPattern.parse("t1\u00e9"); return Shown.object(1304); }, e -> ((PatternError) e).show());
+        SearchPosition.end();
+        shown.line(Shown.object(1305));
+        SearchPosition.page(2L);
+        shown.line(Shown.object(1305));
+        SearchPosition.start();
+        shown.line(Shown.object(1305));
+        TextIndex.new_(new IndexOptions(new SearchOptions(true, false, true), false, true, false));
+        shown.line(Shown.object(1323));
+        shown.line(Shown.option(Facade.createLinks(editor_, 11L, java.util.List.of(new DetectedLink(DetectedLinkKind.URL, "t15\u00e9", "t16\u00e9", java.util.List.of(new Quad(new Tuple2<>(19.75, 20.75), new Tuple2<>(22.75, 23.75), new Tuple2<>(25.75, 26.75), new Tuple2<>(28.75, 29.75)), new Quad(new Tuple2<>(32.75, 33.75), new Tuple2<>(35.75, 36.75), new Tuple2<>(38.75, 39.75), new Tuple2<>(41.75, 42.75)))), new DetectedLink(DetectedLinkKind.URL, "t46\u00e9", "t47\u00e9", java.util.List.of(new Quad(new Tuple2<>(50.75, 51.75), new Tuple2<>(53.75, 54.75), new Tuple2<>(56.75, 57.75), new Tuple2<>(59.75, 60.75)), new Quad(new Tuple2<>(63.75, 64.75), new Tuple2<>(66.75, 67.75), new Tuple2<>(69.75, 70.75), new Tuple2<>(72.75, 73.75)))))), v0 -> Shown.list(v0, v1 -> v1.show())));
+        shown.line(Shown.unsigned(Facade.HIT_CONTEXT));
+        shown.line(Shown.unsigned(Facade.MAX_ATTACHMENT_BYTES));
+        shown.line(Shown.unsigned(Facade.MAX_ATTACHMENT_DEPTH));
+        shown.line(Shown.unsigned(Facade.MAX_DOCUMENT_WORDS));
+        shown.line(Shown.signed(Facade.MAX_EDIT_DISTANCE));
+        shown.line(Shown.unsigned(Facade.MAX_PATTERN_BYTES));
+        shown.line(Shown.unsigned(Facade.MAX_PATTERN_NESTING));
+        shown.line(Shown.signed(Facade.MAX_PATTERN_REPETITION));
+        shown.line(Shown.unsigned(Facade.MAX_PATTERN_STATES));
+        shown.line(Shown.signed(Facade.MAX_PROXIMITY));
+        shown.line(Shown.unsigned(Facade.MAX_SEARCHED_ATTACHMENTS));
+        shown.line(Shown.list(Redact.FOIA_CODES, v0 -> Shown.text(v0)));
+        shown.line(Shown.unsigned(Redact.MAX_FORM_COPY_BYTES));
+        shown.line(Shown.unsigned(Redact.MAX_PLACEMENTS));
+        shown.line(Shown.list(Redact.PRIVACY_ACT_CODES, v0 -> Shown.text(v0)));
+    }
+
+    private static void renderPartsScript(Shown shown) {
+        Document doc_ = Shown.givenOpen(Shown.file("testdata/annotations.pdf"));
+        Page page_ = doc_.page(0L);
+        RenderOptions options_ = RenderOptions.defaults().withScale(0.5);
+        shown.tries(() -> { var v = page_.renderAnnotation(0L, options_); return Shown.object(101); }, e -> ((RenderPartError) e).show());
+        shown.tries(() -> { var v = page_.annotationText(0L); return Shown.object(297); }, e -> ((RenderPartError) e).show());
+        shown.fails(() -> page_.renderAnnotation(99L, options_), e -> ((RenderPartError) e).show());
+        shown.fails(() -> page_.renderAnnotationAppearance(99L, AppearanceKind.DOWN, options_), e -> ((RenderPartError) e).show());
+        shown.fails(() -> page_.annotationText(99L), e -> ((RenderPartError) e).show());
+        shown.fails(() -> page_.renderForm(new byte[] {110, 111, 119, 104, 101, 114, 101}, options_), e -> ((RenderPartError) e).show());
+        Editor noted_ = Shown.givenEdit(Shown.givenOpen(Shown.file("testdata/simple-text.pdf")));
+        shown.line(Annotate.add(noted_, 0L, Annotation.freeText(new Tuple4<>(100.0, 100.0, 200.0, 130.0), "Words", "/Helv 12 Tf 0 g")).show());
+        Page words_ = Shown.givenOpen(Shown.givenSaved(noted_)).page(0L);
+        shown.line(Shown.option(words_.renderAnnotation(0L, options_).toPng(), v0 -> Shown.bytes(v0)));
+        shown.line(Shown.option(words_.renderAnnotationAppearance(0L, AppearanceKind.NORMAL, options_).toPng(), v0 -> Shown.bytes(v0)));
+        shown.line(Shown.text(words_.annotationText(0L).plainText()));
+        Builder builder_ = Shown.givenBuild();
+        LayerId one_ = builder_.addLayer("One", true);
+        LayerId two_ = builder_.addLayer("Two", false);
+        shown.line(Shown.option(builder_.addLayerConfiguration(new NewLayerConfiguration("Print", "a script", LayerBase.OFF, java.util.List.of(one_), java.util.List.of(), java.util.List.of(new LayerEntry.Label("Both", java.util.List.of(new LayerEntry.Layer(one_, java.util.List.of(new LayerEntry.Layer(two_, java.util.List.of())))))), java.util.List.of(java.util.List.of(one_, two_)), java.util.List.of(two_))), v0 -> Shown.unsigned(v0)));
+        shown.line(Shown.bool(builder_.addFormWithFiles(new byte[] {70, 109}, new FormXObject(java.util.List.of(0.0, 0.0, 20.0, 20.0), null, null, new byte[] {48, 32, 48, 32, 50, 48, 32, 50, 48, 32, 114, 101, 32, 102}), java.util.List.of())));
+        Shown.givenPush(builder_, Shown.givenBegin(builder_, 100.0, 100.0));
+        Document made_ = Shown.givenOpen(Shown.givenFinish(builder_));
+        shown.line(Shown.list(made_.layers(), v0 -> v0.show()));
+        shown.line(Shown.list(made_.layersIn(0L), v0 -> v0.show()));
+        shown.line(Shown.list(made_.layerConfigurations(), v0 -> Shown.option(v0, v1 -> v1.show())));
+        shown.line(made_.layerTree(null).show());
+        shown.line(made_.layerTree(0L).show());
+        Editor editor_ = Shown.givenEdit(Shown.givenOpen(Shown.file("testdata/simple-text.pdf")));
+        SubsetReport cut_ = Subset.apply(editor_);
+        shown.line(cut_.show());
+        shown.line(Shown.unsigned(cut_.bytesBefore()));
+        shown.line(Shown.unsigned(cut_.bytesAfter()));
+        shown.fails(() -> Subset.extend(editor_, new ObjRef(1L, 0), new byte[] {110, 111, 32, 102, 111, 110, 116}, java.util.List.of(1)), e -> ((ExtendError) e).show());
+        for (NotDrawn one2_ : java.util.List.of(NotDrawn.NOT_A_DICTIONARY, NotDrawn.HIDDEN, NotDrawn.INVISIBLE, NotDrawn.NO_VIEW, NotDrawn.NOT_PRINTED, NotDrawn.OPTIONAL_CONTENT_OFF, NotDrawn.POPUP, NotDrawn.REPLY, NotDrawn.NO_RECT, NotDrawn.NO_APPEARANCE, NotDrawn.UNREADABLE_APPEARANCE, NotDrawn.DEGENERATE, NotDrawn.UNDRAWN_ARTWORK, NotDrawn.VIEW_NOT_SHOWN)) {
+            shown.line(Shown.arm(1269, one2_));
+        }
+        for (ExtendError one2_ : java.util.List.of(new ExtendError.NoProgram(), new ExtendError.Unreadable(), new ExtendError.Refused(ExtendRefusal.NO_SUCH_GLYPH))) {
+            shown.line(one2_.show());
+        }
+        for (LayerNode one2_ : java.util.List.of(new LayerNode.Group(new ObjRef(2L, 3), "t4\u00e9", true, java.util.List.of(new LayerNode.Group(new ObjRef(9L, 10), "t11\u00e9", false, java.util.List.of(new LayerNode.Group(new ObjRef(16L, 17), "t18\u00e9", true, java.util.List.of()), new LayerNode.Label("t22\u00e9", java.util.List.of()))), new LayerNode.Label("t25\u00e9", java.util.List.of(new LayerNode.Label("t28\u00e9", java.util.List.of()), new LayerNode.Nested(java.util.List.of()))))), new LayerNode.Label("t32\u00e9", java.util.List.of(new LayerNode.Label("t35\u00e9", java.util.List.of(new LayerNode.Label("t38\u00e9", java.util.List.of()), new LayerNode.Nested(java.util.List.of()))), new LayerNode.Nested(java.util.List.of(new LayerNode.Nested(java.util.List.of()), new LayerNode.Group(new ObjRef(48L, 49), "t50\u00e9", true, java.util.List.of()))))), new LayerNode.Nested(java.util.List.of(new LayerNode.Nested(java.util.List.of(new LayerNode.Nested(java.util.List.of()), new LayerNode.Group(new ObjRef(60L, 61), "t62\u00e9", true, java.util.List.of()))), new LayerNode.Group(new ObjRef(67L, 68), "t69\u00e9", false, java.util.List.of(new LayerNode.Group(new ObjRef(74L, 75), "t76\u00e9", true, java.util.List.of()), new LayerNode.Label("t80\u00e9", java.util.List.of()))))))) {
+            shown.line(one2_.show());
+        }
+    }
+
+    private static void barcodesScript(Shown shown) {
+        Symbol mail_ = Barcode.intelligentMail("01234567094987654321", "01234567891");
+        shown.line(mail_.show());
+        {
+            var once = mail_.modules().size();
+            shown.line(Shown.parts(Shown.signed(once.v0()), Shown.signed(once.v1())));
+        }
+        shown.line(Shown.list(mail_.modules().rectangles(), v0 -> v0.show()));
+        SymbolStyle style_ = new SymbolStyle(1.5, null, 8.0, SymbolInk.BLACK);
+        {
+            var once = Barcode.extent(mail_, style_);
+            shown.line(Shown.parts(Shown.real(once.v0()), Shown.real(once.v1())));
+        }
+        Builder builder_ = Shown.givenBuild();
+        PageBuilder page_ = Shown.givenBegin(builder_, 300.0, 100.0);
+        shown.line(Shown.bool(Barcode.draw(page_, mail_, 20.0, 40.0, style_)));
+        shown.line(Shown.bool(Barcode.draw(page_, Barcode.japanPost("154-0023", "1-3-2-801"), 20.0, 10.0, style_)));
+        Shown.givenPush(builder_, page_);
+        shown.line(Shown.bytes(Shown.givenFinish(builder_)));
+        shown.line(Barcode.australiaPost("12345678", new CustomerInformation.Digits("1234"), null).show());
+        shown.line(Barcode.australiaPost("12345678", new CustomerInformation.Bars(java.util.List.of(Bar.FULL, Bar.TRACKER)), AustraliaPostFormat.CUSTOMER2).show());
+        shown.fails(() -> Barcode.intelligentMail("no number", ""), e -> ((BarcodeError) e).show());
+        shown.fails(() -> Barcode.japanPost("1", ""), e -> ((BarcodeError) e).show());
+        for (BarcodeError one_ : java.util.List.of(new BarcodeError.Character("t1\u00e9", 2L, 100), new BarcodeError.Length("t4\u00e9", 5L, "t6\u00e9"), new BarcodeError.TooLong("t7\u00e9", 8L, 9L), new BarcodeError.Code(new CodeError.NotAnElement(11, 12L)))) {
+            shown.line(one_.show());
+        }
+        for (CustomerInformation one_ : java.util.List.of(new CustomerInformation.None(), new CustomerInformation.Digits("t1\u00e9"), new CustomerInformation.Characters("t2\u00e9"), new CustomerInformation.Bars(java.util.List.of(Bar.FULL, Bar.TRACKER)))) {
+            shown.line(one_.show());
+        }
+        for (Bar one_ : java.util.List.of(Bar.TRACKER, Bar.ASCENDER, Bar.DESCENDER, Bar.FULL)) {
+            shown.line(Shown.arm(1337, one_));
+        }
     }
 }

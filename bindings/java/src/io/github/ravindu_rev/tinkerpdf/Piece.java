@@ -21,6 +21,16 @@ public record Piece(String name, java.util.List<Long> pages) implements Value {
         w.list(pages, (x0, v0) -> w.small(v0));
     }
 
+    /** The same with another {@link #name}. */
+    public Piece withName(String name) {
+        return new Piece(name, pages);
+    }
+
+    /** The same with another {@link #pages}. */
+    public Piece withPages(java.util.List<Long> pages) {
+        return new Piece(name, pages);
+    }
+
     /**
      * The piece as a document of its own, not yet written: <code>document</code> with
      * these pages, in this order, and what belongs to them alone. A page named

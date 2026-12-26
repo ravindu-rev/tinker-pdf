@@ -293,6 +293,8 @@ pub(super) struct Stream {
     /// value is, and a sink need not be.
     out: Mutex<Out>,
     pub(super) pages: Pages,
+    /// What was written and not taken, where the caller takes it.
+    parts: Option<Arc<Mutex<Option<Vec<u8>>>>>,
     /// How many objects the builder held as each page ended.
     #[cfg(test)]
     held: Vec<usize>,
@@ -330,6 +332,15 @@ impl Stream {
             (None, None) => Err(is_elsewhere()),
         }
     }
+}
+
+/// What is in `parts`, which is empty then.
+fn written(parts: &Arc<Mutex<Option<Vec<u8>>>>) -> Vec<u8> {
+    parts
+        .lock_safe()
+        .as_mut()
+        .map(std::mem::take)
+        .unwrap_or_default()
 }
 
 /// What a call finds that has the sink of a builder without the builder.
@@ -462,6 +473,63 @@ impl DocumentBuilder {
         sink: W,
         options: &WriteOptions,
     ) -> Result<StreamedBuilder<W>, SinkRefusal> {
+        let sink = self.begin_stream(sink, options)?;
+        Ok(StreamedBuilder {
+            builder: self,
+            sink,
+        })
+    }
+
+    /// Writes the document as it is built, as [`DocumentBuilder::stream_to`] does, for a caller
+    /// that takes what is written as it comes ([`DocumentBuilder::take_written`]) and has no
+    /// sink to give: the builder goes on being the one there is, and
+    /// [`DocumentBuilder::finish`] has the rest of the file.
+    ///
+    /// ```
+    /// use tinker_pdf_cos::write::WriteOptions;
+    /// use tinker_pdf_cos::{pages, CosDocument, DocumentBuilder};
+    ///
+    /// let mut builder = DocumentBuilder::new();
+    /// builder.stream_by_parts(&WriteOptions::default())?;
+    /// let mut file = Vec::new();
+    /// for _ in 1..=40 {
+    ///     builder.add_page(200.0, 100.0, |page| page.raw(b"0 0 100 50 re f"));
+    ///     // To where the file goes, for one.
+    ///     file.extend(builder.take_written());
+    /// }
+    /// file.extend(builder.finish());
+    /// assert_eq!(pages::count(&CosDocument::open(file)?), 40);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    /// [`DocumentBuilder::stream_to`]'s, and the document goes on as it was.
+    pub fn stream_by_parts(&mut self, options: &WriteOptions) -> Result<(), SinkRefusal> {
+        let parts = self.begin_stream(Vec::new(), options)?;
+        if let Some(stream) = &mut self.stream {
+            stream.parts = Some(parts);
+        }
+        Ok(())
+    }
+
+    /// What of a document that is written by parts ([`DocumentBuilder::stream_by_parts`]) was
+    /// written since this was last asked: the next bytes of the file, which are here no more.
+    /// Nothing of any other.
+    #[must_use = "the bytes are part of the file, and here no more"]
+    pub fn take_written(&mut self) -> Vec<u8> {
+        let parts = self
+            .stream
+            .as_ref()
+            .and_then(|stream| stream.parts.as_ref());
+        parts.map_or_else(Vec::new, written)
+    }
+
+    /// Has the document go to `sink` from here on, with the pages there are.
+    fn begin_stream<W: Write + Send + 'static>(
+        &mut self,
+        sink: W,
+        options: &WriteOptions,
+    ) -> Result<Arc<Mutex<Option<W>>>, SinkRefusal> {
         if self.stream.is_some() {
             return Err(SinkRefusal::Streamed);
         }
@@ -478,6 +546,7 @@ impl DocumentBuilder {
                 error: None,
             }),
             pages: Pages::default(),
+            parts: None,
             #[cfg(test)]
             held: Vec::new(),
         }));
@@ -487,10 +556,16 @@ impl DocumentBuilder {
         let pages = std::mem::take(&mut self.pages);
         self.stream_pages(pages);
         self.flush();
-        Ok(StreamedBuilder {
-            builder: self,
-            sink,
-        })
+        Ok(sink)
+    }
+
+    /// Ends a document that is streamed, and has the rest of the bytes of one whose caller
+    /// takes them.
+    pub(super) fn rest_of_stream(&mut self) -> Vec<u8> {
+        let parts = self.stream.as_mut().and_then(|stream| stream.parts.take());
+        // What a sink answers is for whoever has it to ask, and memory answers nothing.
+        let _ = self.end_stream();
+        parts.as_ref().map_or_else(Vec::new, written)
     }
 
     /// How the sink of a document that goes to one failed, where it did

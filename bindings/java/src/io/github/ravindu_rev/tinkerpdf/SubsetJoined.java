@@ -26,4 +26,24 @@ public record SubsetJoined(ObjRef program, ObjRef into, String baseFont, long by
         w.text(baseFont);
         w.unsigned(bytes);
     }
+
+    /** The same with another {@link #program}. */
+    public SubsetJoined withProgram(ObjRef program) {
+        return new SubsetJoined(program, into, baseFont, bytes);
+    }
+
+    /** The same with another {@link #into}. */
+    public SubsetJoined withInto(ObjRef into) {
+        return new SubsetJoined(program, into, baseFont, bytes);
+    }
+
+    /** The same with another {@link #baseFont}. */
+    public SubsetJoined withBaseFont(String baseFont) {
+        return new SubsetJoined(program, into, baseFont, bytes);
+    }
+
+    /** The same with another {@link #bytes}. */
+    public SubsetJoined withBytes(long bytes) {
+        return new SubsetJoined(program, into, baseFont, bytes);
+    }
 }

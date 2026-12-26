@@ -24,4 +24,24 @@ public record Fog(FogCurve curve, java.util.List<Double> colour, double near, do
         w.real(near);
         w.real(far);
     }
+
+    /** The same with another {@link #curve}. */
+    public Fog withCurve(FogCurve curve) {
+        return new Fog(curve, colour, near, far);
+    }
+
+    /** The same with another {@link #colour}. */
+    public Fog withColour(java.util.List<Double> colour) {
+        return new Fog(curve, colour, near, far);
+    }
+
+    /** The same with another {@link #near}. */
+    public Fog withNear(double near) {
+        return new Fog(curve, colour, near, far);
+    }
+
+    /** The same with another {@link #far}. */
+    public Fog withFar(double far) {
+        return new Fog(curve, colour, near, far);
+    }
 }

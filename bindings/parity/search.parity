@@ -1,0 +1,55 @@
+# Words looked for on a page, by a pattern, in a whole document hit by hit, and
+# in an index of several; and the links that a page's text has.
+let doc = open(@testdata/outline-3level.pdf)
+let text = doc.page(0)!.text_with(TextOptions::default())
+show text.plain_text()
+show text.search("page")
+let exact = SearchOptions { case_sensitive: true, whole_word: true, diacritic_insensitive: false }
+show text.search_with("page", exact)
+show text.search_counted("page", exact)[0]
+show exact.fold("Página")
+show text.folded_pieces(exact)[0]
+show text.lines()[0].span_quad(0, 1)
+let pattern = SearchPattern::parse("[A-Z][a-z]+ (?:one|two|[0-9]+)")
+show pattern.syntax()
+show pattern.states()
+show pattern.matches("Page 12 and Page two")
+show pattern.matches_counted("Page 12")[0]
+show text.search_pattern(pattern, SearchOptions::default())
+show text.search_pattern_counted(pattern, SearchOptions::default())[0]
+fails SearchPattern::parse("(")
+
+let search = doc.search("page", DocumentSearchOptions { sources: SearchSources::ALL, .. })
+let hit = search.next()!
+show hit
+show hit.start()
+show hit.end()
+do search.seek(SearchPosition::page(1))
+show search.position()
+show search.next()
+show search.previous()
+show search.unsearched()
+
+let index = TextIndex::new(IndexOptions::default())
+let first = index.add(doc)
+show index.add_counted(open(@testdata/simple-text.pdf))[0]
+show index.documents()
+show index.terms()
+show index.word_count(first)
+show index.word(first, 0)
+show index.postings("page")
+show index.query(Query::Term("page"))
+show index.query_counted(Query::And([Query::Term("page"), Query::Not { include: Query::Fuzzy { term: "pafe", distance: 1 }, exclude: Query::Term("nowhere") }]))[0]
+fails index.query(Query::Or([]))
+show index.options()
+show IndexOptions::default().search_options()
+
+let builder = build()
+let plain = begin(builder, 300, 100)
+do push(builder, plain)
+let linked = open(finish(builder))
+show linked.page(0)!.detected_links()
+let editor = edit(doc)
+show create_links(editor, 0, [])
+every DetectedLink LinkOutcome Unsearched HitPlace
+rest

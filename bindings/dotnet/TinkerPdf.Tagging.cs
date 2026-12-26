@@ -60,7 +60,7 @@ internal static partial class Native
 }
 
 /// <summary>A structure element to open (14.7.2): its type and properties.</summary>
-public sealed class Tag : IDisposable
+public sealed partial class Tag : IDisposable
 {
     private readonly ReadHandle _handle;
 

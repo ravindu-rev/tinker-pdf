@@ -20,4 +20,14 @@ public record Track(ThreeDSceneName name, java.util.List<KeyFrame> frames) imple
         w.value(name);
         w.list(frames, (x0, v0) -> w.value(v0));
     }
+
+    /** The same with another {@link #name}. */
+    public Track withName(ThreeDSceneName name) {
+        return new Track(name, frames);
+    }
+
+    /** The same with another {@link #frames}. */
+    public Track withFrames(java.util.List<KeyFrame> frames) {
+        return new Track(name, frames);
+    }
 }

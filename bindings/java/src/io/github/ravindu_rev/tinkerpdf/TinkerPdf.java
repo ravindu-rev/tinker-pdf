@@ -1063,6 +1063,114 @@ public final class TinkerPdf {
         INTERNALISE_ERROR_NOT_EXTERNAL,
         /** <code>write::InternaliseError::Encrypted</code>: Its <code>/FFilter</code> has a <code>/Crypt</code> filter other than <code>/Identity</code> (7.4.10): the file is ciphertext under one of the document's crypt filters, which what is written here need not be. */
         INTERNALISE_ERROR_ENCRYPTED,
+        /** <code>ArchivalRefusal::UnembeddedFont</code>: A font with no embedded program: the standard 14, or a named-encoding font over one. */
+        ARCHIVAL_REFUSAL_UNEMBEDDED_FONT,
+        /** <code>ArchivalRefusal::Transparency</code>: Transparency in a part 1 document, which forbids it outright. */
+        ARCHIVAL_REFUSAL_TRANSPARENCY,
+        /** <code>ArchivalRefusal::DeviceColour</code>: A device colour space the destination profile does not admit. */
+        ARCHIVAL_REFUSAL_DEVICE_COLOUR,
+        /** <code>ArchivalRefusal::InfoEntry</code>: An <code>/Info</code> entry part 4 does not admit. */
+        ARCHIVAL_REFUSAL_INFO_ENTRY,
+        /** <code>ArchivalRefusal::LevelNotInPart</code>: A conformance level the part does not define. */
+        ARCHIVAL_REFUSAL_LEVEL_NOT_IN_PART,
+        /** <code>ArchivalRefusal::LevelMissing</code>: A part 1-to-3 profile with no conformance level. */
+        ARCHIVAL_REFUSAL_LEVEL_MISSING,
+        /** <code>ArchivalRefusal::UntaggedPage</code>: Level A with a page that tagged nothing. */
+        ARCHIVAL_REFUSAL_UNTAGGED_PAGE,
+        /** <code>ArchivalRefusal::LanguageMissing</code>: Level A with no natural language. */
+        ARCHIVAL_REFUSAL_LANGUAGE_MISSING,
+        /** <code>ArchivalRefusal::DestinationProfileMissing</code>: A profile with no destination profile bytes. */
+        ARCHIVAL_REFUSAL_DESTINATION_PROFILE_MISSING,
+        /** <code>ArchivalRefusal::OptionalContent</code>: Optional content in a part 1 document, which forbids it outright: the catalog of such a file may not carry <code>/OCProperties</code>. */
+        ARCHIVAL_REFUSAL_OPTIONAL_CONTENT,
+        /** <code>ArchivalRefusal::LayerConfigurationName</code>: A way of showing the document's layers that is to have the name of another (<code>DocumentBuilder::add_layer_configuration</code>), under parts 2 to 4: ISO 19005-2 6.9 requires each to have one that no other has. */
+        ARCHIVAL_REFUSAL_LAYER_CONFIGURATION_NAME,
+        /** <code>ArchivalRefusal::LayerOrder</code>: An order of the document's layers that leaves one of them out (<code>DocumentBuilder::set_layer_order</code>), under parts 2 to 4: ISO 19005-2 6.9 requires one that is there to name every layer. */
+        ARCHIVAL_REFUSAL_LAYER_ORDER,
+        /** <code>ArchivalRefusal::UndescribedColorant</code>: A <code>/DeviceN</code> naming a spot colour its <code>/Colorants</code> does not describe, under parts 2 to 4: ISO 19005-2 6.2.4.4 requires an entry for every spot colour a <code>/DeviceN</code> uses. */
+        ARCHIVAL_REFUSAL_UNDESCRIBED_COLORANT,
+        /** <code>ArchivalRefusal::InconsistentSeparation</code>: A <code>/Separation</code> for a colorant an earlier one already names, with a different alternate or tint transform, under parts 2 to 4: ISO 19005-2 6.2.4.4 requires every <code>/Separation</code> array of one name in a file to agree on both. */
+        ARCHIVAL_REFUSAL_INCONSISTENT_SEPARATION,
+        /** <code>ArchivalRefusal::AssociatedFile</code>: An associated file (ISO 32000-2 14.13) under a part that admits no embedded file this writer can vouch for. Part 1 forbids embedded files outright; part 2, and part 4 without level F, require the embedded file itself to conform (veraPDF's published rules 6.8-5 and 6.9-3), which nothing here can check of a caller's bytes; and part 4 level F requires an <code>/EmbeddedFiles</code> name tree (6.9-5) this writer does not keep. Part 3 admits them, and they are written. */
+        ARCHIVAL_REFUSAL_ASSOCIATED_FILE,
+        /** <code>ArchivalRefusal::SampleDepth</code>: An image of more than eight bits a sample in a part 1 document: its <code>/BitsPerComponent</code> may be 1, 2, 4 or 8 (ISO 19005-1 6.2.4), PDF 1.4 having no other. */
+        ARCHIVAL_REFUSAL_SAMPLE_DEPTH,
+        /** <code>ArchivalRefusal::ImageColour</code>: A JPEG 2000 image whose colours its own file alone can state, where the part does not take the file: one that has to go in by its samples, which the file says are luminance and colour differences (sYCC), say, and one of another number of colours than one, three or four (ISO 19005-2 6.2.8.3). */
+        ARCHIVAL_REFUSAL_IMAGE_COLOUR,
+        /** <code>ImageFileRefusal::NoSuchImage</code>: There is no image at this position of <code>Page::images</code>'s list. */
+        IMAGE_FILE_REFUSAL_NO_SUCH_IMAGE,
+        /** <code>ImageFileRefusal::Undecoded</code>: The listing could not decode the image: <code>PageImage::refused</code>'s reason. */
+        IMAGE_FILE_REFUSAL_UNDECODED,
+        /** <code>ImageFileRefusal::Fax</code>: A fax whose <code>/DecodeParms</code> a TIFF's directory cannot state: why. */
+        IMAGE_FILE_REFUSAL_FAX,
+        /** <code>ImageFileRefusal::Jbig2</code>: A JBIG2 stream and its globals that no file in Annex D's organisation frames: why. */
+        IMAGE_FILE_REFUSAL_JBIG2,
+        /** <code>ImageFileRefusal::Space</code>: An image no codec coded in a space a PNG cannot carry unconverted — <code>DeviceCMYK</code>, <code>Lab</code>, an <code>ICCBased</code> space of neither one nor three components, <code>Separation</code>, <code>DeviceN</code>, an <code>/Indexed</code> space over one of them, or one the listing could not read: the family's name. */
+        IMAGE_FILE_REFUSAL_SPACE,
+        /** <code>ImageFileRefusal::Png</code>: An image no codec coded whose samples no PNG describes: the encoder's reason, such as samples fewer than the geometry asks for, which the listing keeps as the stream gave them. */
+        IMAGE_FILE_REFUSAL_PNG,
+        /** <code>IndexError::Unreadable</code>: It cannot be read, for the reason a document search names: no password has opened it, or its encryption is a handler this build does not implement. */
+        INDEX_ERROR_UNREADABLE,
+        /** <code>IndexError::TooManyWords</code>: It holds more than <code>MAX_DOCUMENT_WORDS</code> words. */
+        INDEX_ERROR_TOO_MANY_WORDS,
+        /** <code>PatternError</code>: Why a pattern is refused, and where. */
+        PATTERN_ERROR,
+        /** <code>QueryError::NotOneWord</code>: A string the query holds folds to no word or to more than one: the string as the query gives it. */
+        QUERY_ERROR_NOT_ONE_WORD,
+        /** <code>QueryError::OverCap</code>: A number the query states is past its cap: a <code>Near</code>'s <code>within</code> past <code>MAX_PROXIMITY</code>, or a <code>Fuzzy</code> term's distance past <code>MAX_EDIT_DISTANCE</code>. */
+        QUERY_ERROR_OVER_CAP,
+        /** <code>QueryError::Empty</code>: An <code>And</code>, an <code>Or</code> or a <code>Phrase</code> holds nothing. */
+        QUERY_ERROR_EMPTY,
+        /** <code>RenderPartError::NoSuchXObject</code>: The page's <code>/Resources</code> have no <code>/XObject</code> of this name. */
+        RENDER_PART_ERROR_NO_SUCH_X_OBJECT,
+        /** <code>RenderPartError::NotAForm</code>: The XObject is not a form: an image, a PostScript XObject, or a stream with no <code>/Subtype</code> (8.8, Table 87). */
+        RENDER_PART_ERROR_NOT_A_FORM,
+        /** <code>RenderPartError::UnreadableForm</code>: A form whose stream could not be read. */
+        RENDER_PART_ERROR_UNREADABLE_FORM,
+        /** <code>RenderPartError::NoSuchAnnotation</code>: There is no entry at this index of <code>/Annots</code>. */
+        RENDER_PART_ERROR_NO_SUCH_ANNOTATION,
+        /** <code>RenderPartError::AnnotationNotDrawn</code>: The annotation exists and has nothing to draw. */
+        RENDER_PART_ERROR_ANNOTATION_NOT_DRAWN,
+        /** <code>SinkRefusal::Update</code>: <code>WriteMode::Incremental</code>: an update follows the file it is of. */
+        SINK_REFUSAL_UPDATE,
+        /** <code>SinkRefusal::Linearized</code>: <code>WriteOptions::linearize</code>: the first page, and where every other one is, stand before the rest of the file. */
+        SINK_REFUSAL_LINEARIZED,
+        /** <code>SinkRefusal::ObjectStreams</code>: <code>WriteOptions::object_streams</code>: every object that is no stream would be held until the last is there to pack it with. */
+        SINK_REFUSAL_OBJECT_STREAMS,
+        /** <code>SinkRefusal::GarbageCollection</code>: <code>WriteOptions::garbage_collect</code>: the last object may refer to the first. */
+        SINK_REFUSAL_GARBAGE_COLLECTION,
+        /** <code>SinkRefusal::Deduplication</code>: <code>WriteOptions::deduplicate_streams</code>: what refers to a stream is written before one like it comes. */
+        SINK_REFUSAL_DEDUPLICATION,
+        /** <code>SinkRefusal::Roles</code>: <code>WriteOptions::roles</code>: what refers to a stream says what it is for. */
+        SINK_REFUSAL_ROLES,
+        /** <code>SinkRefusal::Brotli</code>: <code>StreamCoding::Brotli</code>: a file with a stream of it says so in its header, which is written before any stream is coded. */
+        SINK_REFUSAL_BROTLI,
+        /** <code>SinkRefusal::UndoneFilters</code>: <code>WriteOptions::undo_filters</code>: what is built has the filters it is given. */
+        SINK_REFUSAL_UNDONE_FILTERS,
+        /** <code>SinkRefusal::VerbatimMetadata</code>: <code>WriteOptions::verbatim_metadata</code>: what is built came from no file. */
+        SINK_REFUSAL_VERBATIM_METADATA,
+        /** <code>SinkRefusal::Streamed</code>: Another sink has the document already (<code>crate::DocumentBuilder::stream_to</code>). */
+        SINK_REFUSAL_STREAMED,
+        /** <code>barcode::BarcodeError::Character</code>: A character its field cannot hold there, <code>position</code> characters in. */
+        BARCODE_ERROR_CHARACTER,
+        /** <code>barcode::BarcodeError::Length</code>: A field of a length it does not take. */
+        BARCODE_ERROR_LENGTH,
+        /** <code>barcode::BarcodeError::TooLong</code>: A field that comes to more bars than the format has for it. */
+        BARCODE_ERROR_TOO_LONG,
+        /** <code>barcode::BarcodeError::Code</code>: Words the error-correction code refused. */
+        BARCODE_ERROR_CODE,
+        /** <code>redact::FlattenError::NoSuchPage</code>: A page was asked for that the document does not have. */
+        FLATTEN_ERROR_NO_SUCH_PAGE,
+        /** <code>redact::FlattenError::NoResolution</code>: The resolution is no number above zero. */
+        FLATTEN_ERROR_NO_RESOLUTION,
+        /** <code>redact::FlattenError::Unreadable</code>: The document as it is edited does not open, or something of the pages, or of what the document says of them, has not arrived (<code>OpenError::SourceUnavailable</code>). */
+        FLATTEN_ERROR_UNREADABLE,
+        /** <code>subset::ExtendError::NoProgram</code>: The object is no font dictionary whose descriptor — its descendant's, for a composite font — embeds a program. */
+        EXTEND_ERROR_NO_PROGRAM,
+        /** <code>subset::ExtendError::Unreadable</code>: The program's stream does not decode. */
+        EXTEND_ERROR_UNREADABLE,
+        /** <code>subset::ExtendError::Refused</code>: <code>tinker_pdf_font::extend_subset</code> refused, by name: most often the face is not the one the subset was cut from. */
+        EXTEND_ERROR_REFUSED,
         // </projected statuses>
     }
 

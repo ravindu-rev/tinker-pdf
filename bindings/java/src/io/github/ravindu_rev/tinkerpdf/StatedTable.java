@@ -31,6 +31,41 @@ public record StatedTable(ObjRef element, long rows, long columns, java.util.Lis
         w.list(warnings, (x0, v0) -> w.value(v0));
     }
 
+    /** The same with another {@link #element}. */
+    public StatedTable withElement(ObjRef element) {
+        return new StatedTable(element, rows, columns, cells, quad, summary, warnings);
+    }
+
+    /** The same with another {@link #rows}. */
+    public StatedTable withRows(long rows) {
+        return new StatedTable(element, rows, columns, cells, quad, summary, warnings);
+    }
+
+    /** The same with another {@link #columns}. */
+    public StatedTable withColumns(long columns) {
+        return new StatedTable(element, rows, columns, cells, quad, summary, warnings);
+    }
+
+    /** The same with another {@link #cells}. */
+    public StatedTable withCells(java.util.List<StatedCell> cells) {
+        return new StatedTable(element, rows, columns, cells, quad, summary, warnings);
+    }
+
+    /** The same with another {@link #quad}. */
+    public StatedTable withQuad(Quad quad) {
+        return new StatedTable(element, rows, columns, cells, quad, summary, warnings);
+    }
+
+    /** The same with another {@link #summary}. */
+    public StatedTable withSummary(String summary) {
+        return new StatedTable(element, rows, columns, cells, quad, summary, warnings);
+    }
+
+    /** The same with another {@link #warnings}. */
+    public StatedTable withWarnings(java.util.List<TableWarning> warnings) {
+        return new StatedTable(element, rows, columns, cells, quad, summary, warnings);
+    }
+
     /**
      * This table alone, written out in <code>format</code>. One that is a
      * <code>TableWarning::SparseGrid</code> has each row's own

@@ -26,4 +26,29 @@ public record ThreeDSceneShading(boolean mesh, boolean lines, boolean points, bo
         w.bool(glyphs);
         w.list(parts, (x0, v0) -> w.list(v0, (x1, v1) -> w.value(v1)));
     }
+
+    /** The same with another {@link #mesh}. */
+    public ThreeDSceneShading withMesh(boolean mesh) {
+        return new ThreeDSceneShading(mesh, lines, points, glyphs, parts);
+    }
+
+    /** The same with another {@link #lines}. */
+    public ThreeDSceneShading withLines(boolean lines) {
+        return new ThreeDSceneShading(mesh, lines, points, glyphs, parts);
+    }
+
+    /** The same with another {@link #points}. */
+    public ThreeDSceneShading withPoints(boolean points) {
+        return new ThreeDSceneShading(mesh, lines, points, glyphs, parts);
+    }
+
+    /** The same with another {@link #glyphs}. */
+    public ThreeDSceneShading withGlyphs(boolean glyphs) {
+        return new ThreeDSceneShading(mesh, lines, points, glyphs, parts);
+    }
+
+    /** The same with another {@link #parts}. */
+    public ThreeDSceneShading withParts(java.util.List<java.util.List<ThreeDSceneName>> parts) {
+        return new ThreeDSceneShading(mesh, lines, points, glyphs, parts);
+    }
 }

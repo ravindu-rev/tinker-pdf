@@ -25,6 +25,26 @@ public record Rect(double x0, double y0, double x1, double y1) implements Value 
         w.real(y1);
     }
 
+    /** The same with another {@link #x0}. */
+    public Rect withX0(double x0) {
+        return new Rect(x0, y0, x1, y1);
+    }
+
+    /** The same with another {@link #y0}. */
+    public Rect withY0(double y0) {
+        return new Rect(x0, y0, x1, y1);
+    }
+
+    /** The same with another {@link #x1}. */
+    public Rect withX1(double x1) {
+        return new Rect(x0, y0, x1, y1);
+    }
+
+    /** The same with another {@link #y1}. */
+    public Rect withY1(double y1) {
+        return new Rect(x0, y0, x1, y1);
+    }
+
     /** US Letter, the fallback when <code>/MediaBox</code> is absent or unusable. */
     public static Rect usLetter() {
         try (Crossing call = new Crossing()) {

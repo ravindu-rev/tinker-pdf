@@ -24,4 +24,24 @@ public record Placed(ThreeDSceneName node, ThreeDSceneShown shown, java.util.Lis
         w.list(toWorld, (x0, v0) -> w.real(v0));
         w.result(mesh, (x0, v0) -> w.object(v0, NativeArtwork.tpdf_mesh_value), (x0, v0) -> w.arm(799, v0));
     }
+
+    /** The same with another {@link #node}. */
+    public Placed withNode(ThreeDSceneName node) {
+        return new Placed(node, shown, toWorld, mesh);
+    }
+
+    /** The same with another {@link #shown}. */
+    public Placed withShown(ThreeDSceneShown shown) {
+        return new Placed(node, shown, toWorld, mesh);
+    }
+
+    /** The same with another {@link #toWorld}. */
+    public Placed withToWorld(java.util.List<Double> toWorld) {
+        return new Placed(node, shown, toWorld, mesh);
+    }
+
+    /** The same with another {@link #mesh}. */
+    public Placed withMesh(Result<Mesh, Refused> mesh) {
+        return new Placed(node, shown, toWorld, mesh);
+    }
 }

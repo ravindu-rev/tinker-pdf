@@ -165,6 +165,37 @@ impl Lasting for &'static str {
     }
 }
 
+/// How many values a host's may have kept for ever: far more than the facade
+/// has lists of its own to be entries of.
+const MOST_LASTING_VALUES: usize = 1 << 12;
+
+/// What was kept of any type, each value once.
+static LASTING_VALUES: Mutex<Vec<&'static (dyn Any + Send + Sync)>> = Mutex::new(Vec::new());
+
+/// An entry of a list the facade has for ever, a rule that a validator leaves
+/// out for one, which is kept as such a text is.
+impl<T> Lasting for &'static T
+where
+    T: for<'a> Make<'a> + PartialEq + Send + Sync + 'static,
+{
+    fn lasting(node: &Node) -> Result<&'static T, Mistake> {
+        let own = T::make(node, &Cx::new())?;
+        let mut kept = LASTING_VALUES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut known = kept.iter().filter_map(|one| one.downcast_ref::<T>());
+        if let Some(known) = known.find(|known| **known == own) {
+            return Ok(known);
+        }
+        if kept.len() >= MOST_LASTING_VALUES {
+            return Err(Mistake::of(node, "a value of the facade's own"));
+        }
+        let own: &'static T = Box::leak(Box::new(own));
+        kept.push(own);
+        Ok(own)
+    }
+}
+
 impl<T: Lasting> Lasting for Option<T> {
     fn lasting(node: &Node) -> Result<Option<T>, Mistake> {
         match node {
@@ -230,5 +261,26 @@ mod tests {
         let long = node(&"x".repeat(MOST_LASTING + 1));
         assert!(<&'static str>::lasting(&long).is_err());
         assert!(<&'static str>::lasting(&node("another")).is_ok());
+    }
+
+    #[test]
+    fn a_value_that_lasts_is_kept_once() {
+        let first = <&'static (u32, u32)>::lasting(&pair(1, 2)).expect("it is kept");
+        let again = <&'static (u32, u32)>::lasting(&pair(1, 2)).expect("it is known");
+        assert!(std::ptr::eq(first, again));
+        // The same numbers of another type are another value.
+        let other = <&'static (u64, u64)>::lasting(&pair(1, 2)).expect("it is kept");
+        assert_eq!(*other, (1, 2));
+        assert!(<&'static (u32, u32)>::lasting(&Node::Nothing).is_err());
+        let is_kept = |one: u64| <&'static (u32, u32)>::lasting(&pair(one, 0)).is_ok();
+        assert!(
+            !(0..=MOST_LASTING_VALUES as u64).all(is_kept),
+            "no more than a host can waste"
+        );
+        assert!(<&'static (u32, u32)>::lasting(&pair(1, 2)).is_ok());
+    }
+
+    fn pair(one: u64, other: u64) -> Node {
+        Node::List(vec![Node::Uint(one), Node::Uint(other)])
     }
 }

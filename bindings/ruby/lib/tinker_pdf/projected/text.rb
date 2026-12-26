@@ -26,6 +26,7 @@ module TinkerPdf
     extern 'int tpdf_math_element_default(void **out)'
     extern 'int tpdf_math_options_default(void **out)'
     extern 'int tpdf_model_options_default(void **out)'
+    extern 'int tpdf_namespace_attributes_default(void **out)'
     extern 'int tpdf_outline_matches_default(void **out)'
     extern 'int tpdf_plain_text_default(void **out)'
     extern 'int tpdf_plain_text_options_default(void **out)'
@@ -2570,6 +2571,13 @@ module TinkerPdf
       Crossing.open do |call|
         call.answer('?#244;') { |has, out| Native.tpdf_multi_byte_named(call.text(name, 'name'), has, out) }
       end
+    end
+  end
+
+  class NamespaceAttributes
+    # The facade's default, to set the fields of.
+    def self.default
+      Crossing.open { |call| call.answer('#245;') { |out| Native.tpdf_namespace_attributes_default(out) } }
     end
   end
 

@@ -1847,6 +1847,15 @@ func readNamespaceAttributes(r *blockReader) NamespaceAttributes {
 	return v
 }
 
+// DefaultNamespaceAttributes is the facade's default NamespaceAttributes, to set the fields of.
+func DefaultNamespaceAttributes() (answer NamespaceAttributes, err error) {
+	var out *C.TpdfNamespaceAttributes
+	if err = call(func() C.enum_TpdfStatus { return C.tpdf_namespace_attributes_default(&out) }); err != nil {
+		return
+	}
+	return takeValue(out, readNamespaceAttributes)
+}
+
 // NestedTable: A table inside a cell of another (`InferredCell::tables`).
 type NestedTable struct {
 	// Chars: Which of the cell's characters (`InferredCell::chars`) are the

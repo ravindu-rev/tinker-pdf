@@ -21,6 +21,16 @@ public record RecolourOptions(RecolourDeviceSpace to, boolean removeOutputIntent
         w.bool(removeOutputIntents);
     }
 
+    /** The same with another {@link #to}. */
+    public RecolourOptions withTo(RecolourDeviceSpace to) {
+        return new RecolourOptions(to, removeOutputIntents);
+    }
+
+    /** The same with another {@link #removeOutputIntents}. */
+    public RecolourOptions withRemoveOutputIntents(boolean removeOutputIntents) {
+        return new RecolourOptions(to, removeOutputIntents);
+    }
+
     /** A recolouring to <code>space</code>, which leaves the output intents. */
     public static RecolourOptions to(RecolourDeviceSpace space) {
         try (Crossing call = new Crossing()) {

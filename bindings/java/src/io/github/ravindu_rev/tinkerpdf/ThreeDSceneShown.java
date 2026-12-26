@@ -27,6 +27,31 @@ public record ThreeDSceneShown(ThreeDSceneName name, Model model, Sides sides, l
         w.value(shading);
     }
 
+    /** The same with another {@link #name}. */
+    public ThreeDSceneShown withName(ThreeDSceneName name) {
+        return new ThreeDSceneShown(name, model, sides, resolution, shading);
+    }
+
+    /** The same with another {@link #model}. */
+    public ThreeDSceneShown withModel(Model model) {
+        return new ThreeDSceneShown(name, model, sides, resolution, shading);
+    }
+
+    /** The same with another {@link #sides}. */
+    public ThreeDSceneShown withSides(Sides sides) {
+        return new ThreeDSceneShown(name, model, sides, resolution, shading);
+    }
+
+    /** The same with another {@link #resolution}. */
+    public ThreeDSceneShown withResolution(long resolution) {
+        return new ThreeDSceneShown(name, model, sides, resolution, shading);
+    }
+
+    /** The same with another {@link #shading}. */
+    public ThreeDSceneShown withShading(ThreeDSceneShading shading) {
+        return new ThreeDSceneShown(name, model, sides, resolution, shading);
+    }
+
     /**
      * The names of the shaders that draw a part of the model, one after
      * another, by the part's number: the default one alone where the file has

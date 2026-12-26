@@ -61,3 +61,27 @@ impl<'a> Make<'a> for tinker_pdf::PageBuilder {
         object_out(node, 36, "a PageBuilder")
     }
 }
+
+impl Take for tinker_pdf::Tag {
+    fn take(self, _: &Cx) -> Node {
+        Node::Object(Object::cloneable(1322, self))
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::Tag {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        object(node, 1322, "a Tag")
+    }
+}
+
+impl Take for tinker_pdf::TrustAnchors {
+    fn take(self, _: &Cx) -> Node {
+        Node::Object(Object::cloneable(1326, self))
+    }
+}
+
+impl<'a> Make<'a> for tinker_pdf::TrustAnchors {
+    fn make(node: &'a Node, _: &'a Cx) -> Result<Self, Mistake> {
+        object(node, 1326, "a TrustAnchors")
+    }
+}

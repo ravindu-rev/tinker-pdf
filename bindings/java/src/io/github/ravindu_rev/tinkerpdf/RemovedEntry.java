@@ -22,4 +22,19 @@ public record RemovedEntry(EntryHolder holder, java.util.List<PathStep> path, Re
         w.list(path, (x0, v0) -> w.value(v0));
         w.value(what);
     }
+
+    /** The same with another {@link #holder}. */
+    public RemovedEntry withHolder(EntryHolder holder) {
+        return new RemovedEntry(holder, path, what);
+    }
+
+    /** The same with another {@link #path}. */
+    public RemovedEntry withPath(java.util.List<PathStep> path) {
+        return new RemovedEntry(holder, path, what);
+    }
+
+    /** The same with another {@link #what}. */
+    public RemovedEntry withWhat(Removal what) {
+        return new RemovedEntry(holder, path, what);
+    }
 }

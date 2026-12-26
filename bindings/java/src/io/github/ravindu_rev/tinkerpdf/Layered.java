@@ -22,4 +22,19 @@ public record Layered(ObjRef form, long drawn, java.util.List<LayerWarning> warn
         w.unsigned(drawn);
         w.list(warnings, (x0, v0) -> w.value(v0));
     }
+
+    /** The same with another {@link #form}. */
+    public Layered withForm(ObjRef form) {
+        return new Layered(form, drawn, warnings);
+    }
+
+    /** The same with another {@link #drawn}. */
+    public Layered withDrawn(long drawn) {
+        return new Layered(form, drawn, warnings);
+    }
+
+    /** The same with another {@link #warnings}. */
+    public Layered withWarnings(java.util.List<LayerWarning> warnings) {
+        return new Layered(form, drawn, warnings);
+    }
 }

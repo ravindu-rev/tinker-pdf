@@ -22,4 +22,19 @@ public record TextBlock(java.util.List<TextLine> lines, Quad quad, Alignment ali
         w.value(quad);
         w.arm(199, align);
     }
+
+    /** The same with another {@link #lines}. */
+    public TextBlock withLines(java.util.List<TextLine> lines) {
+        return new TextBlock(lines, quad, align);
+    }
+
+    /** The same with another {@link #quad}. */
+    public TextBlock withQuad(Quad quad) {
+        return new TextBlock(lines, quad, align);
+    }
+
+    /** The same with another {@link #align}. */
+    public TextBlock withAlign(Alignment align) {
+        return new TextBlock(lines, quad, align);
+    }
 }

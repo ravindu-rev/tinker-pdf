@@ -23,6 +23,21 @@ public record StreamObj(Dict dict, long dataStart, Long lenHint) implements Valu
         w.option(lenHint, (x0, v0) -> w.unsigned(v0));
     }
 
+    /** The same with another {@link #dict}. */
+    public StreamObj withDict(Dict dict) {
+        return new StreamObj(dict, dataStart, lenHint);
+    }
+
+    /** The same with another {@link #dataStart}. */
+    public StreamObj withDataStart(long dataStart) {
+        return new StreamObj(dict, dataStart, lenHint);
+    }
+
+    /** The same with another {@link #lenHint}. */
+    public StreamObj withLenHint(Long lenHint) {
+        return new StreamObj(dict, dataStart, lenHint);
+    }
+
     /**
      * The claimed data range. Empty when the length is still unresolved, so
      * no caller can mistake "unknown" for "reaches to end of buffer".

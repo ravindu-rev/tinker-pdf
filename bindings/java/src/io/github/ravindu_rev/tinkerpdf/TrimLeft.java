@@ -20,4 +20,14 @@ public record TrimLeft(ObjRef within, TrimWhyLeft why) implements Value {
         w.value(within);
         w.arm(1189, why);
     }
+
+    /** The same with another {@link #within}. */
+    public TrimLeft withWithin(ObjRef within) {
+        return new TrimLeft(within, why);
+    }
+
+    /** The same with another {@link #why}. */
+    public TrimLeft withWhy(TrimWhyLeft why) {
+        return new TrimLeft(within, why);
+    }
 }

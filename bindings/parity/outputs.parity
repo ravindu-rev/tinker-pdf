@@ -1,0 +1,28 @@
+# A page as SVG and as its vectors, its display list kept and drawn again, a
+# render a step at a time, and how images are recoded.
+let doc = open(@testdata/annotations.pdf)
+let page = doc.page(0)!
+show page.to_svg(SvgOptions::default())
+let list = page.display_list_with(Usage::Print, LayerOptions::default())
+show list.usage()
+show list.layers()
+show list.to_svg(SvgOptions { annotations: false, .. }).warnings
+let small = RenderOptions { scale: 0.25, .. }
+show list.render(small).to_png()
+show list.render_bilevel(small, Screening::OrderedDither)
+show list.analysis(small)
+show list.greyness(small, GreyThresholds::default())
+show page.display_list_for(Usage::View).len()
+let steps = page.render_progressively(small)
+show steps.step(1)
+show steps.progress()
+show steps.is_finished()
+show steps.partial().to_png()
+show steps.finish().to_png()
+let vectors = page.vector_data(VectorOptions { annotations: true, max_bytes: 1000000 })
+show vectors
+show list.vector_data(VectorOptions::default())
+let recoding = ImageRecoding::new(ContinuousCodec::Jpeg(JpegTables::preset(JpegPreset::AnnexKHalved)), BilevelCodec::CcittG4).with_max_ppi(150).with_threshold_ppi(200).with_resampling(Resampling::Bicubic).with_measured_at(MeasuredAt::Largest).with_jpeg_process(JpegProcess::Progressive).with_jpeg_huffman(JpegHuffman::Optimised)
+show recoding
+every SvgWarning VectorWarning ImageOutcome ImageReport JpegPreset LineCap LineJoin ColorFamily GroupSpace
+rest

@@ -21,6 +21,16 @@ public record ChoiceOption(String text, String export) implements Value {
         w.text(export);
     }
 
+    /** The same with another {@link #text}. */
+    public ChoiceOption withText(String text) {
+        return new ChoiceOption(text, export);
+    }
+
+    /** The same with another {@link #export}. */
+    public ChoiceOption withExport(String export) {
+        return new ChoiceOption(text, export);
+    }
+
     /** The same option, with the export value <code>export</code>. */
     public ChoiceOption exportedAs(String export) {
         try (Crossing call = new Crossing()) {

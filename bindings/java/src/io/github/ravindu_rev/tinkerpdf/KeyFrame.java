@@ -24,4 +24,24 @@ public record KeyFrame(double time, java.util.List<Double> displacement, java.ut
         w.list(rotation, (x0, v0) -> w.real(v0));
         w.list(scale, (x0, v0) -> w.real(v0));
     }
+
+    /** The same with another {@link #time}. */
+    public KeyFrame withTime(double time) {
+        return new KeyFrame(time, displacement, rotation, scale);
+    }
+
+    /** The same with another {@link #displacement}. */
+    public KeyFrame withDisplacement(java.util.List<Double> displacement) {
+        return new KeyFrame(time, displacement, rotation, scale);
+    }
+
+    /** The same with another {@link #rotation}. */
+    public KeyFrame withRotation(java.util.List<Double> rotation) {
+        return new KeyFrame(time, displacement, rotation, scale);
+    }
+
+    /** The same with another {@link #scale}. */
+    public KeyFrame withScale(java.util.List<Double> scale) {
+        return new KeyFrame(time, displacement, rotation, scale);
+    }
 }

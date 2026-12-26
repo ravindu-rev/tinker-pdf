@@ -20,4 +20,14 @@ public record AskedTexts(LanguageTexts value, boolean must) implements Value {
         w.value(value);
         w.bool(must);
     }
+
+    /** The same with another {@link #value}. */
+    public AskedTexts withValue(LanguageTexts value) {
+        return new AskedTexts(value, must);
+    }
+
+    /** The same with another {@link #must}. */
+    public AskedTexts withMust(boolean must) {
+        return new AskedTexts(value, must);
+    }
 }

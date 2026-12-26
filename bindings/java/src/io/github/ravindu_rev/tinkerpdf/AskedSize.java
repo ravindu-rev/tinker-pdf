@@ -20,4 +20,14 @@ public record AskedSize(java.util.List<Long> value, boolean must) implements Val
         w.list(value, (x0, v0) -> w.signed(v0));
         w.bool(must);
     }
+
+    /** The same with another {@link #value}. */
+    public AskedSize withValue(java.util.List<Long> value) {
+        return new AskedSize(value, must);
+    }
+
+    /** The same with another {@link #must}. */
+    public AskedSize withMust(boolean must) {
+        return new AskedSize(value, must);
+    }
 }

@@ -23,4 +23,19 @@ public record Imported(ImportFormat format, java.util.List<ImportedPage> pages, 
         w.list(pages, (x0, v0) -> w.value(v0));
         w.list(warnings, (x0, v0) -> w.value(v0));
     }
+
+    /** The same with another {@link #format}. */
+    public Imported withFormat(ImportFormat format) {
+        return new Imported(format, pages, warnings);
+    }
+
+    /** The same with another {@link #pages}. */
+    public Imported withPages(java.util.List<ImportedPage> pages) {
+        return new Imported(format, pages, warnings);
+    }
+
+    /** The same with another {@link #warnings}. */
+    public Imported withWarnings(java.util.List<ImportWarning> warnings) {
+        return new Imported(format, pages, warnings);
+    }
 }

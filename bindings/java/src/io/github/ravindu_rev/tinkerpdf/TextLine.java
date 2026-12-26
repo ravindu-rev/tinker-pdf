@@ -29,6 +29,36 @@ public record TextLine(java.util.List<TextChar> chars, String text, Quad quad, W
         w.real(size);
     }
 
+    /** The same with another {@link #chars}. */
+    public TextLine withChars(java.util.List<TextChar> chars) {
+        return new TextLine(chars, text, quad, wmode, rtl, size);
+    }
+
+    /** The same with another {@link #text}. */
+    public TextLine withText(String text) {
+        return new TextLine(chars, text, quad, wmode, rtl, size);
+    }
+
+    /** The same with another {@link #quad}. */
+    public TextLine withQuad(Quad quad) {
+        return new TextLine(chars, text, quad, wmode, rtl, size);
+    }
+
+    /** The same with another {@link #wmode}. */
+    public TextLine withWmode(WritingMode wmode) {
+        return new TextLine(chars, text, quad, wmode, rtl, size);
+    }
+
+    /** The same with another {@link #rtl}. */
+    public TextLine withRtl(boolean rtl) {
+        return new TextLine(chars, text, quad, wmode, rtl, size);
+    }
+
+    /** The same with another {@link #size}. */
+    public TextLine withSize(double size) {
+        return new TextLine(chars, text, quad, wmode, rtl, size);
+    }
+
     /**
      * The line's words, on UAX #29 default word boundaries, each with its
      * box.
@@ -38,6 +68,20 @@ public record TextLine(java.util.List<TextChar> chars, String text, Quad quad, W
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
             Native.check(NativeText.tpdf_text_line_words, call.value(this::write), out);
             return call.take(out, r -> r.list(TextWord::read));
+        }
+    }
+
+    /**
+     * The quad covering glyphs <code>first..=last</code> of the line, the one a page's
+     * search reports for a hit over them, so a search across lines and
+     * pages (<code>docs/design/document-search.md</code>) boxes what it finds as one
+     * page's search does; <code>None</code> where either is not a glyph of the line.
+     */
+    public Quad spanQuad(long first, long last) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSearch.tpdf_text_line_span_quad, call.value(this::write), first, last, out);
+            return call.takeOptional(out, Quad::read);
         }
     }
 }

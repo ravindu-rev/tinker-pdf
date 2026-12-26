@@ -613,4 +613,240 @@ public final class Page extends Live {
             return call.take(out, r -> r.list(MediaAnnotation::read));
         }
     }
+
+    /**
+     * The files each of this page's annotations is associated with: its
+     * <code>/AF</code>, one list per <code>/Annots</code> entry in the array's order — so the
+     * list at <code>i</code> belongs to <code>Page::annotation_list</code>'s annotation at <code>i</code>,
+     * inline annotations included, and is empty for one with no <code>/AF</code>.
+     */
+    public java.util.List<java.util.List<AssociatedFile>> annotationAssociatedFiles() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAssociatedFiles.tpdf_page_annotation_associated_files, call.lend(this), out);
+            return call.take(out, r -> r.list(x0 -> r.list(AssociatedFile::read)));
+        }
+    }
+
+    /**
+     * This page's <code>/AF</code>: files associated with the page, in the array's
+     * order. Read from the page itself; the Arlington model does not make
+     * the entry inheritable.
+     */
+    public java.util.List<AssociatedFile> associatedFiles() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAssociatedFiles.tpdf_page_associated_files, call.lend(this), out);
+            return call.take(out, r -> r.list(AssociatedFile::read));
+        }
+    }
+
+    /**
+     * The marked-content sequences this page draws under the <code>/AF</code> tag whose
+     * named property list carries <code>/MCAF</code>, each with the files it lists —
+     * ISO 32000-2 14.13.5 as the approved errata amend it: *"The
+     * marked-content is connected with associated files only if the tag is
+     * AF and the named property list is defined according to Table 409a"*.
+     */
+    public MarkedContentFileList markedContentAssociatedFiles() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAssociatedFiles.tpdf_page_marked_content_associated_files, call.lend(this), out);
+            return call.take(out, MarkedContentFileList::read);
+        }
+    }
+
+    /** This page's own <code>/OutputIntents</code> (PDF 2.0), in the array's order. */
+    public java.util.List<OutputIntent> outputIntents() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAssociatedFiles.tpdf_page_output_intents, call.lend(this), out);
+            return call.take(out, r -> r.list(OutputIntent::read));
+        }
+    }
+
+    /**
+     * The image at <code>position</code> of <code>Page::images</code>'s list, handed back as a
+     * file a reader opens (<code>docs/design/image-files.md</code>), or why it is not.
+     */
+    public ImageFile imageFile(long position) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeStamping.tpdf_page_image_file, call.lend(this), position, out);
+            return call.take(out, ImageFile::read);
+        }
+    }
+
+    /**
+     * Every image of <code>Page::images</code>'s list as <code>Page::image_file</code> hands
+     * it back, in the list's order, from one walk of the page.
+     */
+    public java.util.List<Result<ImageFile, ImageFileRefusal>> imageFiles() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeStamping.tpdf_page_image_files, call.lend(this), out);
+            return call.take(out, r -> r.list(x0 -> r.result(ImageFile::read, ImageFileRefusal::read)));
+        }
+    }
+
+    /**
+     * The images this page draws, in the order it first draws them, each
+     * with its samples as decoded and the colour space they are in.
+     */
+    public java.util.List<PageImage> images() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeStamping.tpdf_page_images, call.lend(this), out);
+            return call.take(out, r -> r.list(x0 -> PageImage.own(r.object(NativeStamping.tpdf_page_image_take))));
+        }
+    }
+
+    /**
+     * <code>Page::images</code>, counting: the page's images, and what extracting
+     * them did (<code>Stats</code>) — an image decoder run for each entry listed and
+     * for each inline image, the font dictionaries the page's scope
+     * resolved, and each form's scope asked for.
+     */
+    public Tuple2<java.util.List<PageImage>, Stats> imagesCounted() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeStamping.tpdf_page_images_counted, call.lend(this), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(r.list(x1 -> PageImage.own(r.object(NativeStamping.tpdf_page_image_take))), Stats.read(r))));
+        }
+    }
+
+    /**
+     * <code>Page::display_list</code>, recorded for <code>usage</code>: the calls carry the
+     * optional-content states that usage gives (ISO 32000-2 8.11.4.4), so
+     * the list replays a render naming <code>usage</code> and draws one naming any
+     * other the direct way. <code>Page::to_svg</code>'s states are no usage's, so a
+     * list recorded for one writes SVG by interpreting the page again.
+     */
+    public DisplayList displayListFor(TinkerPdf.Usage usage) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOutputs.tpdf_page_display_list_for, call.lend(this), Native.flag(usage != null), (usage == null ? 0 : usage.ordinal()), out);
+            return DisplayList.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * <code>Page::display_list_for</code>, recorded under the layer options <code>layers</code>
+     * names (8.11.4.3, <code>docs/design/optional-content-config.md</code>): the calls
+     * carry the states its configuration and its overrides give for
+     * <code>usage</code>, so a viewer that keeps one set of layers keeps replaying. A render naming <code>usage</code> replays the
+     * list where the states its own layer options give are the list's —
+     * those options themselves, or another configuration that comes to the
+     * same states — and draws the direct way otherwise; <code>Page::to_svg</code>
+     * draws <code>/D</code>'s, so a list recorded under another writes SVG by
+     * interpreting the page again.
+     */
+    public DisplayList displayListWith(TinkerPdf.Usage usage, LayerOptions layers) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOutputs.tpdf_page_display_list_with, call.lend(this), Native.flag(usage != null), (usage == null ? 0 : usage.ordinal()), call.value(layers::write), out);
+            return DisplayList.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * Records the page's display list as <code>Page::render</code> would draw it with
+     * <code>options</code> and starts a progressive render of it
+     * (<code>DisplayList::render_progressively</code>): the same render.
+     */
+    public ProgressiveRender renderProgressively(RenderOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOutputs.tpdf_page_render_progressively, call.lend(this), call.value(options::write), out);
+            return ProgressiveRender.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * The page as SVG 1.1. See the module documentation of <code>svg_out</code> for
+     * every decision the output makes, and <code>SvgWarning</code> for what it says
+     * when it cannot.
+     */
+    public Svg toSvg(SvgOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOutputs.tpdf_page_to_svg, call.lend(this), call.value(options::write), out);
+            return call.take(out, Svg::read);
+        }
+    }
+
+    /**
+     * The page's fills, strokes and clips as data
+     * (<code>docs/design/vector-data.md</code>): its display list's
+     * (<code>DisplayList::vector_data</code>), recorded for no usage.
+     */
+    public VectorPage vectorData(VectorOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOutputs.tpdf_page_vector_data, call.lend(this), call.value(options::write), out);
+            return call.take(out, VectorPage::read);
+        }
+    }
+
+    /**
+     * The URLs and e-mail addresses the page's text writes, in reading
+     * order, each with its target and its quads (see the module
+     * documentation of <code>links</code>).
+     */
+    public java.util.List<DetectedLink> detectedLinks() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSearch.tpdf_page_detected_links, call.lend(this), out);
+            return call.take(out, r -> r.list(DetectedLink::read));
+        }
+    }
+
+    /**
+     * The text one of the page's annotations draws, read as
+     * <code>Page::text</code> reads the page's own.
+     */
+    public TextPage annotationText(long index) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRenderParts.tpdf_page_annotation_text, call.lend(this), index, out);
+            return TextPage.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * One of the page's annotations, rendered on its own over the page's
+     * white.
+     */
+    public Bitmap renderAnnotation(long index, RenderOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRenderParts.tpdf_page_render_annotation, call.lend(this), index, call.value(options::write), out);
+            return Bitmap.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * <code>Page::render_annotation</code>, with the annotation shown by its appearance of
+     * <code>kind</code> (12.5.5): the rollover one, for while the pointer is over it, or the down
+     * one, for while it is pressed.
+     */
+    public Bitmap renderAnnotationAppearance(long index, AppearanceKind kind, RenderOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRenderParts.tpdf_page_render_annotation_appearance, call.lend(this), index, kind.ordinal(), call.value(options::write), out);
+            return Bitmap.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * One form XObject the page names, rendered on its own, where the page
+     * places it.
+     */
+    public Bitmap renderForm(byte[] name, RenderOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRenderParts.tpdf_page_render_form, call.lend(this), call.bytes(name), Crossing.length(name), call.value(options::write), out);
+            return Bitmap.own(out.get(Native.ADDRESS, 0));
+        }
+    }
 }

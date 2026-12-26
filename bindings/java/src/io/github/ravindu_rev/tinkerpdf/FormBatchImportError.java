@@ -21,4 +21,14 @@ public record FormBatchImportError(long line, FormBatchImportDefect defect) impl
         w.small(line);
         w.value(defect);
     }
+
+    /** The same with another {@link #line}. */
+    public FormBatchImportError withLine(long line) {
+        return new FormBatchImportError(line, defect);
+    }
+
+    /** The same with another {@link #defect}. */
+    public FormBatchImportError withDefect(FormBatchImportDefect defect) {
+        return new FormBatchImportError(line, defect);
+    }
 }

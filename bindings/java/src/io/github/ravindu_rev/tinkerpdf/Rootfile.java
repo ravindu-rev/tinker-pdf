@@ -24,4 +24,24 @@ public record Rootfile(String declared, String path, String mediaType, long inde
         w.text(mediaType);
         w.unsigned(index);
     }
+
+    /** The same with another {@link #declared}. */
+    public Rootfile withDeclared(String declared) {
+        return new Rootfile(declared, path, mediaType, index);
+    }
+
+    /** The same with another {@link #path}. */
+    public Rootfile withPath(String path) {
+        return new Rootfile(declared, path, mediaType, index);
+    }
+
+    /** The same with another {@link #mediaType}. */
+    public Rootfile withMediaType(String mediaType) {
+        return new Rootfile(declared, path, mediaType, index);
+    }
+
+    /** The same with another {@link #index}. */
+    public Rootfile withIndex(long index) {
+        return new Rootfile(declared, path, mediaType, index);
+    }
 }

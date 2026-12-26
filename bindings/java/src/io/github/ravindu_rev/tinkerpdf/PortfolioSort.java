@@ -20,4 +20,14 @@ public record PortfolioSort(String field, boolean ascending) implements Value {
         w.text(field);
         w.bool(ascending);
     }
+
+    /** The same with another {@link #field}. */
+    public PortfolioSort withField(String field) {
+        return new PortfolioSort(field, ascending);
+    }
+
+    /** The same with another {@link #ascending}. */
+    public PortfolioSort withAscending(boolean ascending) {
+        return new PortfolioSort(field, ascending);
+    }
 }

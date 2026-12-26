@@ -26,4 +26,14 @@ public record StatedGlyphs(Tuple2<Long, Long> glyphs, String text) implements Va
         w.unsigned(glyphs.v1());
         w.text(text);
     }
+
+    /** The same with another {@link #glyphs}. */
+    public StatedGlyphs withGlyphs(Tuple2<Long, Long> glyphs) {
+        return new StatedGlyphs(glyphs, text);
+    }
+
+    /** The same with another {@link #text}. */
+    public StatedGlyphs withText(String text) {
+        return new StatedGlyphs(glyphs, text);
+    }
 }

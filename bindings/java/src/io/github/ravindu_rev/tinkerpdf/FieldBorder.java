@@ -23,6 +23,21 @@ public record FieldBorder(java.util.List<Double> colour, double width, FieldBord
         w.value(style);
     }
 
+    /** The same with another {@link #colour}. */
+    public FieldBorder withColour(java.util.List<Double> colour) {
+        return new FieldBorder(colour, width, style);
+    }
+
+    /** The same with another {@link #width}. */
+    public FieldBorder withWidth(double width) {
+        return new FieldBorder(colour, width, style);
+    }
+
+    /** The same with another {@link #style}. */
+    public FieldBorder withStyle(FieldBorderStyle style) {
+        return new FieldBorder(colour, width, style);
+    }
+
     /** A solid one of <code>colour</code>, one unit wide, which is Table 166's default. */
     public static FieldBorder new_(java.util.List<Double> colour) {
         try (Crossing call = new Crossing()) {

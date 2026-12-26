@@ -62,6 +62,7 @@
 //! is named beside it ([`NotCarried`]), never dropped in silence.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::sync::Arc;
 
 use tinker_pdf_content::{
@@ -1177,6 +1178,28 @@ pub enum ImageFileRefusal {
     /// listing keeps as the stream gave them.
     Png(String),
 }
+
+impl fmt::Display for ImageFileRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ImageFileRefusal::NoSuchImage { position, count } => {
+                write!(
+                    f,
+                    "there is no image {position} on the page, which has {count}"
+                )
+            }
+            ImageFileRefusal::Undecoded(why) => write!(f, "the image cannot be decoded: {why}"),
+            ImageFileRefusal::Fax(why) => write!(f, "no TIFF states how the fax is coded: {why}"),
+            ImageFileRefusal::Jbig2(why) => write!(f, "no file frames the JBIG2 stream: {why}"),
+            ImageFileRefusal::Space(space) => {
+                write!(f, "no PNG has colours of the space {space} as they are")
+            }
+            ImageFileRefusal::Png(why) => write!(f, "no PNG describes the samples: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for ImageFileRefusal {}
 
 /// The walk behind [`Page::images`] and its files.
 struct Listing<'p> {

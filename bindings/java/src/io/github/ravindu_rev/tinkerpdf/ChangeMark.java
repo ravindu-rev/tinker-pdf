@@ -22,4 +22,19 @@ public record ChangeMark(long change, long page, ObjRef annotation) implements V
         w.small(page);
         w.value(annotation);
     }
+
+    /** The same with another {@link #change}. */
+    public ChangeMark withChange(long change) {
+        return new ChangeMark(change, page, annotation);
+    }
+
+    /** The same with another {@link #page}. */
+    public ChangeMark withPage(long page) {
+        return new ChangeMark(change, page, annotation);
+    }
+
+    /** The same with another {@link #annotation}. */
+    public ChangeMark withAnnotation(ObjRef annotation) {
+        return new ChangeMark(change, page, annotation);
+    }
 }

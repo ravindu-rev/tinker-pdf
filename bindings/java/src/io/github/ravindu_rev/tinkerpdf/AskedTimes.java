@@ -20,4 +20,14 @@ public record AskedTimes(Double value, boolean must) implements Value {
         w.option(value, (x0, v0) -> w.real(v0));
         w.bool(must);
     }
+
+    /** The same with another {@link #value}. */
+    public AskedTimes withValue(Double value) {
+        return new AskedTimes(value, must);
+    }
+
+    /** The same with another {@link #must}. */
+    public AskedTimes withMust(boolean must) {
+        return new AskedTimes(value, must);
+    }
 }

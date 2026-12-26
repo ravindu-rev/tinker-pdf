@@ -23,4 +23,19 @@ public record PlacedGlyph(Glyph glyph, double x, double rise) implements Value {
         w.real(x);
         w.real(rise);
     }
+
+    /** The same with another {@link #glyph}. */
+    public PlacedGlyph withGlyph(Glyph glyph) {
+        return new PlacedGlyph(glyph, x, rise);
+    }
+
+    /** The same with another {@link #x}. */
+    public PlacedGlyph withX(double x) {
+        return new PlacedGlyph(glyph, x, rise);
+    }
+
+    /** The same with another {@link #rise}. */
+    public PlacedGlyph withRise(double rise) {
+        return new PlacedGlyph(glyph, x, rise);
+    }
 }

@@ -24,4 +24,24 @@ public record Untouched(ObjRef program, String baseFont, long bytes, UntouchedRe
         w.unsigned(bytes);
         w.arm(564, reason);
     }
+
+    /** The same with another {@link #program}. */
+    public Untouched withProgram(ObjRef program) {
+        return new Untouched(program, baseFont, bytes, reason);
+    }
+
+    /** The same with another {@link #baseFont}. */
+    public Untouched withBaseFont(String baseFont) {
+        return new Untouched(program, baseFont, bytes, reason);
+    }
+
+    /** The same with another {@link #bytes}. */
+    public Untouched withBytes(long bytes) {
+        return new Untouched(program, baseFont, bytes, reason);
+    }
+
+    /** The same with another {@link #reason}. */
+    public Untouched withReason(UntouchedReason reason) {
+        return new Untouched(program, baseFont, bytes, reason);
+    }
 }

@@ -26,6 +26,26 @@ public record Renamed(long document, NameKind kind, byte[] old, byte[] new_) imp
         w.data(new_);
     }
 
+    /** The same with another {@link #document}. */
+    public Renamed withDocument(long document) {
+        return new Renamed(document, kind, old, new_);
+    }
+
+    /** The same with another {@link #kind}. */
+    public Renamed withKind(NameKind kind) {
+        return new Renamed(document, kind, old, new_);
+    }
+
+    /** The same with another {@link #old}. */
+    public Renamed withOld(byte[] old) {
+        return new Renamed(document, kind, old, new_);
+    }
+
+    /** The same with another {@link #new_}. */
+    public Renamed withNew(byte[] new_) {
+        return new Renamed(document, kind, old, new_);
+    }
+
     /** The name in the joined document, as text. */
     public String newText() {
         try (Crossing call = new Crossing()) {

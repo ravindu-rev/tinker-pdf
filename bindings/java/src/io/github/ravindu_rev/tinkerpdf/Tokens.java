@@ -28,6 +28,31 @@ public record Tokens(PageSet pages, Long start, Date date, String file, BatesCou
         w.value(bates);
     }
 
+    /** The same with another {@link #pages}. */
+    public Tokens withPages(PageSet pages) {
+        return new Tokens(pages, start, date, file, bates);
+    }
+
+    /** The same with another {@link #start}. */
+    public Tokens withStart(Long start) {
+        return new Tokens(pages, start, date, file, bates);
+    }
+
+    /** The same with another {@link #date}. */
+    public Tokens withDate(Date date) {
+        return new Tokens(pages, start, date, file, bates);
+    }
+
+    /** The same with another {@link #file}. */
+    public Tokens withFile(String file) {
+        return new Tokens(pages, start, date, file, bates);
+    }
+
+    /** The same with another {@link #bates}. */
+    public Tokens withBates(BatesCounter bates) {
+        return new Tokens(pages, start, date, file, bates);
+    }
+
     /**
      * What <code>text</code> says on the page at <code>index</code> of a document of <code>count</code> pages
      * whose labels are <code>labels</code>, as <code>crate::Document::page_labels</code> has

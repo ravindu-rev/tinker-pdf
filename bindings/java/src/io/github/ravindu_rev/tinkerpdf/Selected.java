@@ -20,4 +20,14 @@ public record Selected(java.util.List<Boolean> fields, java.util.List<ActionTarg
         w.list(fields, (x0, v0) -> w.bool(v0));
         w.list(missing, (x0, v0) -> w.value(v0));
     }
+
+    /** The same with another {@link #fields}. */
+    public Selected withFields(java.util.List<Boolean> fields) {
+        return new Selected(fields, missing);
+    }
+
+    /** The same with another {@link #missing}. */
+    public Selected withMissing(java.util.List<ActionTarget> missing) {
+        return new Selected(fields, missing);
+    }
 }

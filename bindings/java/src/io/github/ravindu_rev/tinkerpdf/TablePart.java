@@ -26,4 +26,24 @@ public record TablePart(long page, Tuple2<Long, Long> rows, Quad bounds, java.ut
         w.value(bounds);
         w.list(repeated, (x0, v0) -> w.value(v0));
     }
+
+    /** The same with another {@link #page}. */
+    public TablePart withPage(long page) {
+        return new TablePart(page, rows, bounds, repeated);
+    }
+
+    /** The same with another {@link #rows}. */
+    public TablePart withRows(Tuple2<Long, Long> rows) {
+        return new TablePart(page, rows, bounds, repeated);
+    }
+
+    /** The same with another {@link #bounds}. */
+    public TablePart withBounds(Quad bounds) {
+        return new TablePart(page, rows, bounds, repeated);
+    }
+
+    /** The same with another {@link #repeated}. */
+    public TablePart withRepeated(java.util.List<InferredCell> repeated) {
+        return new TablePart(page, rows, bounds, repeated);
+    }
 }

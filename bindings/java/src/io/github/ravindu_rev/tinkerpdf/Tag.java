@@ -5,7 +5,7 @@ import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
 
 /** A structure element to open (14.7.2): its type and properties. The page holds its own copy. */
-public final class Tag implements AutoCloseable {
+public final class Tag extends TagCalls implements AutoCloseable {
     private MemorySegment pointer;
 
     /** An element of structure type {@code kind}. */
@@ -16,6 +16,15 @@ public final class Tag implements AutoCloseable {
         }
     }
 
+    private Tag(MemorySegment pointer) {
+        this.pointer = pointer;
+    }
+
+    static Tag own(MemorySegment pointer) {
+        return new Tag(pointer);
+    }
+
+    @Override
     MemorySegment pointer() {
         return pointer;
     }

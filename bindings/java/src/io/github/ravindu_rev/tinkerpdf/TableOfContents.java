@@ -31,6 +31,41 @@ public record TableOfContents(java.util.List<TextStyle> styles, Tuple2<String, T
         w.real(spacing);
     }
 
+    /** The same with another {@link #styles}. */
+    public TableOfContents withStyles(java.util.List<TextStyle> styles) {
+        return new TableOfContents(styles, heading, size, margins, indent, levels, spacing);
+    }
+
+    /** The same with another {@link #heading}. */
+    public TableOfContents withHeading(Tuple2<String, TextStyle> heading) {
+        return new TableOfContents(styles, heading, size, margins, indent, levels, spacing);
+    }
+
+    /** The same with another {@link #size}. */
+    public TableOfContents withSize(Tuple2<Double, Double> size) {
+        return new TableOfContents(styles, heading, size, margins, indent, levels, spacing);
+    }
+
+    /** The same with another {@link #margins}. */
+    public TableOfContents withMargins(java.util.List<Double> margins) {
+        return new TableOfContents(styles, heading, size, margins, indent, levels, spacing);
+    }
+
+    /** The same with another {@link #indent}. */
+    public TableOfContents withIndent(double indent) {
+        return new TableOfContents(styles, heading, size, margins, indent, levels, spacing);
+    }
+
+    /** The same with another {@link #levels}. */
+    public TableOfContents withLevels(Long levels) {
+        return new TableOfContents(styles, heading, size, margins, indent, levels, spacing);
+    }
+
+    /** The same with another {@link #spacing}. */
+    public TableOfContents withSpacing(double spacing) {
+        return new TableOfContents(styles, heading, size, margins, indent, levels, spacing);
+    }
+
     /**
      * Sets the outline <code>editor</code>'s document has now on new pages, and puts
      * them before page <code>index</code>, or after the last page where <code>index</code> is how

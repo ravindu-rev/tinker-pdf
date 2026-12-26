@@ -77,6 +77,10 @@ class Shown:
         return tinker_pdf.DocumentBuilder()
 
     @staticmethod
+    def given_build20():
+        return tinker_pdf.DocumentBuilder.with_version(2, 0)
+
+    @staticmethod
     def given_begin(builder, width, height):
         return builder.begin_page(width, height)
 
@@ -87,6 +91,24 @@ class Shown:
     @staticmethod
     def given_finish(builder):
         return builder.finish()
+
+    @staticmethod
+    def given_tag(kind):
+        return tinker_pdf.Tag(kind)
+
+    @staticmethod
+    def given_opened(page, tag):
+        page.open_tag(tag)
+
+    @staticmethod
+    def given_closed(page):
+        page.close_tag()
+
+    @staticmethod
+    def given_trusting(certificate):
+        anchors = tinker_pdf.TrustAnchors()
+        anchors.add(certificate)
+        return anchors
 
 
 def run_all(to):

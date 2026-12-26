@@ -27,4 +27,19 @@ public record PageFrame(long index, Tuple4<Double, Double, Double, Double> bound
         w.real(bounds.v3());
         w.small(rotation);
     }
+
+    /** The same with another {@link #index}. */
+    public PageFrame withIndex(long index) {
+        return new PageFrame(index, bounds, rotation);
+    }
+
+    /** The same with another {@link #bounds}. */
+    public PageFrame withBounds(Tuple4<Double, Double, Double, Double> bounds) {
+        return new PageFrame(index, bounds, rotation);
+    }
+
+    /** The same with another {@link #rotation}. */
+    public PageFrame withRotation(int rotation) {
+        return new PageFrame(index, bounds, rotation);
+    }
 }

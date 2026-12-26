@@ -24,4 +24,19 @@ public record Unconverted(ObjRef program, String baseFont, UnconvertedReason rea
         w.text(baseFont);
         w.value(reason);
     }
+
+    /** The same with another {@link #program}. */
+    public Unconverted withProgram(ObjRef program) {
+        return new Unconverted(program, baseFont, reason);
+    }
+
+    /** The same with another {@link #baseFont}. */
+    public Unconverted withBaseFont(String baseFont) {
+        return new Unconverted(program, baseFont, reason);
+    }
+
+    /** The same with another {@link #reason}. */
+    public Unconverted withReason(UnconvertedReason reason) {
+        return new Unconverted(program, baseFont, reason);
+    }
 }

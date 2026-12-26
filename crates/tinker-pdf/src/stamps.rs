@@ -168,6 +168,55 @@ impl Stamps {
         true
     }
 
+    /// A builder for the pages of `editor`'s document, that
+    /// [`Stamps::of_builder`] takes: one that refuses what the document's
+    /// claims forbid (`tinker_pdf::Stamps`' *What the document says of itself
+    /// stays true*).
+    ///
+    /// # Errors
+    ///
+    /// [`Stamps::new`]'s.
+    pub fn builder_for(editor: &DocumentEditor) -> Result<DocumentBuilder, OpenError> {
+        Ok(builder_for(&editor.view()?))
+    }
+
+    /// What `builder` has on its pages, each of them drawn on the page of
+    /// `editor`'s document that `places` says, over what that draws or under
+    /// it: [`Stamps::draw`] for a caller that has pages in hand and no function
+    /// to draw them by.
+    ///
+    /// A page of the builder is as large as the one it is for is shown
+    /// ([`Stamps::page_size`]), its origin at the corner shown at the lower
+    /// left.
+    ///
+    /// `None` where there are not as many places as pages, and where one is
+    /// past the last page of the document.
+    ///
+    /// # Errors
+    ///
+    /// [`Stamps::new`]'s.
+    pub fn of_builder(
+        editor: &DocumentEditor,
+        builder: DocumentBuilder,
+        places: &[(u32, StampPlacement)],
+    ) -> Result<Option<Stamps>, OpenError> {
+        let mut stamps = Stamps::new(editor)?;
+        let drawn = places.iter().map(|(index, placement)| {
+            let page = pages::at(&stamps.view, *index)?;
+            Some(Drawn {
+                index: *index,
+                matrix: as_shown(&page),
+                placement: *placement,
+            })
+        });
+        let drawn: Option<Vec<Drawn>> = drawn.collect();
+        let Some(drawn) = drawn.filter(|drawn| drawn.len() == builder.pages_there()) else {
+            return Ok(None);
+        };
+        (stamps.builder, stamps.drawn) = (builder, drawn);
+        Ok(Some(stamps))
+    }
+
     /// Puts everything drawn on the pages of `editor`, the editor this was
     /// made for: each on the page it was drawn on, wherever in the document
     /// that page is by now, and at that place alone where the document has the

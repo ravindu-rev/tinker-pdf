@@ -22,4 +22,19 @@ public record ImagePlacement(long page, long image, long placement) implements V
         w.unsigned(image);
         w.unsigned(placement);
     }
+
+    /** The same with another {@link #page}. */
+    public ImagePlacement withPage(long page) {
+        return new ImagePlacement(page, image, placement);
+    }
+
+    /** The same with another {@link #image}. */
+    public ImagePlacement withImage(long image) {
+        return new ImagePlacement(page, image, placement);
+    }
+
+    /** The same with another {@link #placement}. */
+    public ImagePlacement withPlacement(long placement) {
+        return new ImagePlacement(page, image, placement);
+    }
 }

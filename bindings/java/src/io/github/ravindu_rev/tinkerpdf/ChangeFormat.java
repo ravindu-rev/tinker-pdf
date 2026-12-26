@@ -22,4 +22,19 @@ public record ChangeFormat(String font, double size, byte[] color) implements Va
         w.real(size);
         w.data(color);
     }
+
+    /** The same with another {@link #font}. */
+    public ChangeFormat withFont(String font) {
+        return new ChangeFormat(font, size, color);
+    }
+
+    /** The same with another {@link #size}. */
+    public ChangeFormat withSize(double size) {
+        return new ChangeFormat(font, size, color);
+    }
+
+    /** The same with another {@link #color}. */
+    public ChangeFormat withColor(byte[] color) {
+        return new ChangeFormat(font, size, color);
+    }
 }

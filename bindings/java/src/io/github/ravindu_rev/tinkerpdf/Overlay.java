@@ -29,6 +29,36 @@ public record Overlay(PageMap map, StampPlacement placement, ImposeScale scale, 
         w.text(layer);
     }
 
+    /** The same with another {@link #map}. */
+    public Overlay withMap(PageMap map) {
+        return new Overlay(map, placement, scale, at, offset, layer);
+    }
+
+    /** The same with another {@link #placement}. */
+    public Overlay withPlacement(StampPlacement placement) {
+        return new Overlay(map, placement, scale, at, offset, layer);
+    }
+
+    /** The same with another {@link #scale}. */
+    public Overlay withScale(ImposeScale scale) {
+        return new Overlay(map, placement, scale, at, offset, layer);
+    }
+
+    /** The same with another {@link #at}. */
+    public Overlay withAt(java.util.List<Double> at) {
+        return new Overlay(map, placement, scale, at, offset, layer);
+    }
+
+    /** The same with another {@link #offset}. */
+    public Overlay withOffset(java.util.List<Double> offset) {
+        return new Overlay(map, placement, scale, at, offset, layer);
+    }
+
+    /** The same with another {@link #layer}. */
+    public Overlay withLayer(String layer) {
+        return new Overlay(map, placement, scale, at, offset, layer);
+    }
+
     /** Lays pages of <code>source</code> on the pages of <code>editor</code>'s document. */
     public java.util.List<Long> lay(Editor editor, Document source) {
         try (Crossing call = new Crossing()) {

@@ -34,4 +34,49 @@ public record Saved(byte[] bytes, ExternalReport external, ContentOutcome conten
         w.value(filters);
         w.value(stats);
     }
+
+    /** The same with another {@link #bytes}. */
+    public Saved withBytes(byte[] bytes) {
+        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats);
+    }
+
+    /** The same with another {@link #external}. */
+    public Saved withExternal(ExternalReport external) {
+        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats);
+    }
+
+    /** The same with another {@link #content}. */
+    public Saved withContent(ContentOutcome content) {
+        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats);
+    }
+
+    /** The same with another {@link #fonts}. */
+    public Saved withFonts(SubsetOutcome fonts) {
+        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats);
+    }
+
+    /** The same with another {@link #standard14}. */
+    public Saved withStandard14(Standard14Outcome standard14) {
+        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats);
+    }
+
+    /** The same with another {@link #images}. */
+    public Saved withImages(ImageOutcome images) {
+        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats);
+    }
+
+    /** The same with another {@link #embedded}. */
+    public Saved withEmbedded(EmbedReport embedded) {
+        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats);
+    }
+
+    /** The same with another {@link #filters}. */
+    public Saved withFilters(FilterReport filters) {
+        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats);
+    }
+
+    /** The same with another {@link #stats}. */
+    public Saved withStats(Stats stats) {
+        return new Saved(bytes, external, content, fonts, standard14, images, embedded, filters, stats);
+    }
 }

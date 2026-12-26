@@ -1437,4 +1437,155 @@ const (
 	// file is ciphertext under one of the document's crypt filters, which what is
 	// written here need not be.
 	StatusInternaliseErrorEncrypted Status = C.TPDF_STATUS_INTERNALISE_ERROR_ENCRYPTED
+	// StatusArchivalRefusalUnembeddedFont: `ArchivalRefusal::UnembeddedFont`: A font with no embedded program: the standard 14, or a named-encoding
+	// font over one.
+	StatusArchivalRefusalUnembeddedFont Status = C.TPDF_STATUS_ARCHIVAL_REFUSAL_UNEMBEDDED_FONT
+	// StatusArchivalRefusalTransparency: `ArchivalRefusal::Transparency`: Transparency in a part 1 document, which forbids it outright.
+	StatusArchivalRefusalTransparency Status = C.TPDF_STATUS_ARCHIVAL_REFUSAL_TRANSPARENCY
+	// StatusArchivalRefusalDeviceColour: `ArchivalRefusal::DeviceColour`: A device colour space the destination profile does not admit.
+	StatusArchivalRefusalDeviceColour Status = C.TPDF_STATUS_ARCHIVAL_REFUSAL_DEVICE_COLOUR
+	// StatusArchivalRefusalInfoEntry: `ArchivalRefusal::InfoEntry`: An `/Info` entry part 4 does not admit.
+	StatusArchivalRefusalInfoEntry Status = C.TPDF_STATUS_ARCHIVAL_REFUSAL_INFO_ENTRY
+	// StatusArchivalRefusalLevelNotInPart: `ArchivalRefusal::LevelNotInPart`: A conformance level the part does not define.
+	StatusArchivalRefusalLevelNotInPart Status = C.TPDF_STATUS_ARCHIVAL_REFUSAL_LEVEL_NOT_IN_PART
+	// StatusArchivalRefusalLevelMissing: `ArchivalRefusal::LevelMissing`: A part 1-to-3 profile with no conformance level.
+	StatusArchivalRefusalLevelMissing Status = C.TPDF_STATUS_ARCHIVAL_REFUSAL_LEVEL_MISSING
+	// StatusArchivalRefusalUntaggedPage: `ArchivalRefusal::UntaggedPage`: Level A with a page that tagged nothing.
+	StatusArchivalRefusalUntaggedPage Status = C.TPDF_STATUS_ARCHIVAL_REFUSAL_UNTAGGED_PAGE
+	// StatusArchivalRefusalLanguageMissing: `ArchivalRefusal::LanguageMissing`: Level A with no natural language.
+	StatusArchivalRefusalLanguageMissing Status = C.TPDF_STATUS_ARCHIVAL_REFUSAL_LANGUAGE_MISSING
+	// StatusArchivalRefusalDestinationProfileMissing: `ArchivalRefusal::DestinationProfileMissing`: A profile with no destination profile bytes.
+	StatusArchivalRefusalDestinationProfileMissing Status = C.TPDF_STATUS_ARCHIVAL_REFUSAL_DESTINATION_PROFILE_MISSING
+	// StatusArchivalRefusalOptionalContent: `ArchivalRefusal::OptionalContent`: Optional content in a part 1 document, which forbids it outright: the
+	// catalog of such a file may not carry `/OCProperties`.
+	StatusArchivalRefusalOptionalContent Status = C.TPDF_STATUS_ARCHIVAL_REFUSAL_OPTIONAL_CONTENT
+	// StatusArchivalRefusalLayerConfigurationName: `ArchivalRefusal::LayerConfigurationName`: A way of showing the document's layers that is to have the name of
+	// another (`DocumentBuilder::add_layer_configuration`), under parts 2
+	// to 4: ISO 19005-2 6.9 requires each to have one that no other has.
+	StatusArchivalRefusalLayerConfigurationName Status = C.TPDF_STATUS_ARCHIVAL_REFUSAL_LAYER_CONFIGURATION_NAME
+	// StatusArchivalRefusalLayerOrder: `ArchivalRefusal::LayerOrder`: An order of the document's layers that leaves one of them out
+	// (`DocumentBuilder::set_layer_order`), under parts 2 to 4: ISO
+	// 19005-2 6.9 requires one that is there to name every layer.
+	StatusArchivalRefusalLayerOrder Status = C.TPDF_STATUS_ARCHIVAL_REFUSAL_LAYER_ORDER
+	// StatusArchivalRefusalUndescribedColorant: `ArchivalRefusal::UndescribedColorant`: A `/DeviceN` naming a spot colour its `/Colorants` does not describe,
+	// under parts 2 to 4: ISO 19005-2 6.2.4.4 requires an entry for every
+	// spot colour a `/DeviceN` uses.
+	StatusArchivalRefusalUndescribedColorant Status = C.TPDF_STATUS_ARCHIVAL_REFUSAL_UNDESCRIBED_COLORANT
+	// StatusArchivalRefusalInconsistentSeparation: `ArchivalRefusal::InconsistentSeparation`: A `/Separation` for a colorant an earlier one already names, with a
+	// different alternate or tint transform, under parts 2 to 4: ISO
+	// 19005-2 6.2.4.4 requires every `/Separation` array of one name in a
+	// file to agree on both.
+	StatusArchivalRefusalInconsistentSeparation Status = C.TPDF_STATUS_ARCHIVAL_REFUSAL_INCONSISTENT_SEPARATION
+	// StatusArchivalRefusalAssociatedFile: `ArchivalRefusal::AssociatedFile`: An associated file (ISO 32000-2 14.13) under a part that admits no
+	// embedded file this writer can vouch for. Part 1 forbids embedded files
+	// outright; part 2, and part 4 without level F, require the embedded
+	// file itself to conform (veraPDF's published rules 6.8-5 and 6.9-3),
+	// which nothing here can check of a caller's bytes; and part 4 level F
+	// requires an `/EmbeddedFiles` name tree (6.9-5) this writer does not
+	// keep. Part 3 admits them, and they are written.
+	StatusArchivalRefusalAssociatedFile Status = C.TPDF_STATUS_ARCHIVAL_REFUSAL_ASSOCIATED_FILE
+	// StatusArchivalRefusalSampleDepth: `ArchivalRefusal::SampleDepth`: An image of more than eight bits a sample in a part 1 document: its
+	// `/BitsPerComponent` may be 1, 2, 4 or 8 (ISO 19005-1 6.2.4), PDF 1.4
+	// having no other.
+	StatusArchivalRefusalSampleDepth Status = C.TPDF_STATUS_ARCHIVAL_REFUSAL_SAMPLE_DEPTH
+	// StatusArchivalRefusalImageColour: `ArchivalRefusal::ImageColour`: A JPEG 2000 image whose colours its own file alone can state, where the part
+	// does not take the file: one that has to go in by its samples, which the file
+	// says are luminance and colour differences (sYCC), say, and one of another
+	// number of colours than one, three or four (ISO 19005-2 6.2.8.3).
+	StatusArchivalRefusalImageColour Status = C.TPDF_STATUS_ARCHIVAL_REFUSAL_IMAGE_COLOUR
+	// StatusImageFileRefusalNoSuchImage: `ImageFileRefusal::NoSuchImage`: There is no image at this position of `Page::images`'s list.
+	StatusImageFileRefusalNoSuchImage Status = C.TPDF_STATUS_IMAGE_FILE_REFUSAL_NO_SUCH_IMAGE
+	// StatusImageFileRefusalUndecoded: `ImageFileRefusal::Undecoded`: The listing could not decode the image: `PageImage::refused`'s
+	// reason.
+	StatusImageFileRefusalUndecoded Status = C.TPDF_STATUS_IMAGE_FILE_REFUSAL_UNDECODED
+	// StatusImageFileRefusalFax: `ImageFileRefusal::Fax`: A fax whose `/DecodeParms` a TIFF's directory cannot state: why.
+	StatusImageFileRefusalFax Status = C.TPDF_STATUS_IMAGE_FILE_REFUSAL_FAX
+	// StatusImageFileRefusalJbig2: `ImageFileRefusal::Jbig2`: A JBIG2 stream and its globals that no file in Annex D's organisation
+	// frames: why.
+	StatusImageFileRefusalJbig2 Status = C.TPDF_STATUS_IMAGE_FILE_REFUSAL_JBIG2
+	// StatusImageFileRefusalSpace: `ImageFileRefusal::Space`: An image no codec coded in a space a PNG cannot carry unconverted —
+	// `DeviceCMYK`, `Lab`, an `ICCBased` space of neither one nor three
+	// components, `Separation`, `DeviceN`, an `/Indexed` space over one of
+	// them, or one the listing could not read: the family's name.
+	StatusImageFileRefusalSpace Status = C.TPDF_STATUS_IMAGE_FILE_REFUSAL_SPACE
+	// StatusImageFileRefusalPng: `ImageFileRefusal::Png`: An image no codec coded whose samples no PNG describes: the encoder's
+	// reason, such as samples fewer than the geometry asks for, which the
+	// listing keeps as the stream gave them.
+	StatusImageFileRefusalPng Status = C.TPDF_STATUS_IMAGE_FILE_REFUSAL_PNG
+	// StatusIndexErrorUnreadable: `IndexError::Unreadable`: It cannot be read, for the reason a document search names: no
+	// password has opened it, or its encryption is a handler this build does
+	// not implement.
+	StatusIndexErrorUnreadable Status = C.TPDF_STATUS_INDEX_ERROR_UNREADABLE
+	// StatusIndexErrorTooManyWords: `IndexError::TooManyWords`: It holds more than `MAX_DOCUMENT_WORDS` words.
+	StatusIndexErrorTooManyWords Status = C.TPDF_STATUS_INDEX_ERROR_TOO_MANY_WORDS
+	// StatusPatternError: `PatternError`: Why a pattern is refused, and where.
+	StatusPatternError Status = C.TPDF_STATUS_PATTERN_ERROR
+	// StatusQueryErrorNotOneWord: `QueryError::NotOneWord`: A string the query holds folds to no word or to more than one: the
+	// string as the query gives it.
+	StatusQueryErrorNotOneWord Status = C.TPDF_STATUS_QUERY_ERROR_NOT_ONE_WORD
+	// StatusQueryErrorOverCap: `QueryError::OverCap`: A number the query states is past its cap: a `Near`'s `within` past
+	// `MAX_PROXIMITY`, or a `Fuzzy` term's distance past
+	// `MAX_EDIT_DISTANCE`.
+	StatusQueryErrorOverCap Status = C.TPDF_STATUS_QUERY_ERROR_OVER_CAP
+	// StatusQueryErrorEmpty: `QueryError::Empty`: An `And`, an `Or` or a `Phrase` holds nothing.
+	StatusQueryErrorEmpty Status = C.TPDF_STATUS_QUERY_ERROR_EMPTY
+	// StatusRenderPartErrorNoSuchXObject: `RenderPartError::NoSuchXObject`: The page's `/Resources` have no `/XObject` of this name.
+	StatusRenderPartErrorNoSuchXObject Status = C.TPDF_STATUS_RENDER_PART_ERROR_NO_SUCH_X_OBJECT
+	// StatusRenderPartErrorNotAForm: `RenderPartError::NotAForm`: The XObject is not a form: an image, a PostScript XObject, or a stream
+	// with no `/Subtype` (8.8, Table 87).
+	StatusRenderPartErrorNotAForm Status = C.TPDF_STATUS_RENDER_PART_ERROR_NOT_A_FORM
+	// StatusRenderPartErrorUnreadableForm: `RenderPartError::UnreadableForm`: A form whose stream could not be read.
+	StatusRenderPartErrorUnreadableForm Status = C.TPDF_STATUS_RENDER_PART_ERROR_UNREADABLE_FORM
+	// StatusRenderPartErrorNoSuchAnnotation: `RenderPartError::NoSuchAnnotation`: There is no entry at this index of `/Annots`.
+	StatusRenderPartErrorNoSuchAnnotation Status = C.TPDF_STATUS_RENDER_PART_ERROR_NO_SUCH_ANNOTATION
+	// StatusRenderPartErrorAnnotationNotDrawn: `RenderPartError::AnnotationNotDrawn`: The annotation exists and has nothing to draw.
+	StatusRenderPartErrorAnnotationNotDrawn Status = C.TPDF_STATUS_RENDER_PART_ERROR_ANNOTATION_NOT_DRAWN
+	// StatusSinkRefusalUpdate: `SinkRefusal::Update`: `WriteMode::Incremental`: an update follows the file it is of.
+	StatusSinkRefusalUpdate Status = C.TPDF_STATUS_SINK_REFUSAL_UPDATE
+	// StatusSinkRefusalLinearized: `SinkRefusal::Linearized`: `WriteOptions::linearize`: the first page, and where every other one is, stand
+	// before the rest of the file.
+	StatusSinkRefusalLinearized Status = C.TPDF_STATUS_SINK_REFUSAL_LINEARIZED
+	// StatusSinkRefusalObjectStreams: `SinkRefusal::ObjectStreams`: `WriteOptions::object_streams`: every object that is no stream would be held until
+	// the last is there to pack it with.
+	StatusSinkRefusalObjectStreams Status = C.TPDF_STATUS_SINK_REFUSAL_OBJECT_STREAMS
+	// StatusSinkRefusalGarbageCollection: `SinkRefusal::GarbageCollection`: `WriteOptions::garbage_collect`: the last object may refer to the first.
+	StatusSinkRefusalGarbageCollection Status = C.TPDF_STATUS_SINK_REFUSAL_GARBAGE_COLLECTION
+	// StatusSinkRefusalDeduplication: `SinkRefusal::Deduplication`: `WriteOptions::deduplicate_streams`: what refers to a stream is written before one
+	// like it comes.
+	StatusSinkRefusalDeduplication Status = C.TPDF_STATUS_SINK_REFUSAL_DEDUPLICATION
+	// StatusSinkRefusalRoles: `SinkRefusal::Roles`: `WriteOptions::roles`: what refers to a stream says what it is for.
+	StatusSinkRefusalRoles Status = C.TPDF_STATUS_SINK_REFUSAL_ROLES
+	// StatusSinkRefusalBrotli: `SinkRefusal::Brotli`: `StreamCoding::Brotli`: a file with a stream of it says so in its header, which is
+	// written before any stream is coded.
+	StatusSinkRefusalBrotli Status = C.TPDF_STATUS_SINK_REFUSAL_BROTLI
+	// StatusSinkRefusalUndoneFilters: `SinkRefusal::UndoneFilters`: `WriteOptions::undo_filters`: what is built has the filters it is given.
+	StatusSinkRefusalUndoneFilters Status = C.TPDF_STATUS_SINK_REFUSAL_UNDONE_FILTERS
+	// StatusSinkRefusalVerbatimMetadata: `SinkRefusal::VerbatimMetadata`: `WriteOptions::verbatim_metadata`: what is built came from no file.
+	StatusSinkRefusalVerbatimMetadata Status = C.TPDF_STATUS_SINK_REFUSAL_VERBATIM_METADATA
+	// StatusSinkRefusalStreamed: `SinkRefusal::Streamed`: Another sink has the document already
+	// (`crate::DocumentBuilder::stream_to`).
+	StatusSinkRefusalStreamed Status = C.TPDF_STATUS_SINK_REFUSAL_STREAMED
+	// StatusBarcodeErrorCharacter: `barcode::BarcodeError::Character`: A character its field cannot hold there, `position` characters in.
+	StatusBarcodeErrorCharacter Status = C.TPDF_STATUS_BARCODE_ERROR_CHARACTER
+	// StatusBarcodeErrorLength: `barcode::BarcodeError::Length`: A field of a length it does not take.
+	StatusBarcodeErrorLength Status = C.TPDF_STATUS_BARCODE_ERROR_LENGTH
+	// StatusBarcodeErrorTooLong: `barcode::BarcodeError::TooLong`: A field that comes to more bars than the format has for it.
+	StatusBarcodeErrorTooLong Status = C.TPDF_STATUS_BARCODE_ERROR_TOO_LONG
+	// StatusBarcodeErrorCode: `barcode::BarcodeError::Code`: Words the error-correction code refused.
+	StatusBarcodeErrorCode Status = C.TPDF_STATUS_BARCODE_ERROR_CODE
+	// StatusFlattenErrorNoSuchPage: `redact::FlattenError::NoSuchPage`: A page was asked for that the document does not have.
+	StatusFlattenErrorNoSuchPage Status = C.TPDF_STATUS_FLATTEN_ERROR_NO_SUCH_PAGE
+	// StatusFlattenErrorNoResolution: `redact::FlattenError::NoResolution`: The resolution is no number above zero.
+	StatusFlattenErrorNoResolution Status = C.TPDF_STATUS_FLATTEN_ERROR_NO_RESOLUTION
+	// StatusFlattenErrorUnreadable: `redact::FlattenError::Unreadable`: The document as it is edited does not open, or something of the pages, or of what the
+	// document says of them, has not arrived (`OpenError::SourceUnavailable`).
+	StatusFlattenErrorUnreadable Status = C.TPDF_STATUS_FLATTEN_ERROR_UNREADABLE
+	// StatusExtendErrorNoProgram: `subset::ExtendError::NoProgram`: The object is no font dictionary whose descriptor — its descendant's,
+	// for a composite font — embeds a program.
+	StatusExtendErrorNoProgram Status = C.TPDF_STATUS_EXTEND_ERROR_NO_PROGRAM
+	// StatusExtendErrorUnreadable: `subset::ExtendError::Unreadable`: The program's stream does not decode.
+	StatusExtendErrorUnreadable Status = C.TPDF_STATUS_EXTEND_ERROR_UNREADABLE
+	// StatusExtendErrorRefused: `subset::ExtendError::Refused`: `tinker_pdf_font::extend_subset` refused, by name: most often the
+	// face is not the one the subset was cut from.
+	StatusExtendErrorRefused Status = C.TPDF_STATUS_EXTEND_ERROR_REFUSED
 )

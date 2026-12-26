@@ -22,4 +22,33 @@ public record NamespaceAttributes(String namespace, java.util.List<Tuple2<String
         w.text(namespace);
         w.list(entries, (x0, v0) -> { w.parts(2); w.text(v0.v0()); w.text(v0.v1()); });
     }
+
+    /** The facade's default, to set the fields of. */
+    public static NamespaceAttributes defaults() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeText.tpdf_namespace_attributes_default, out);
+            return call.take(out, NamespaceAttributes::read);
+        }
+    }
+
+    /** The same with another {@link #namespace}. */
+    public NamespaceAttributes withNamespace(String namespace) {
+        return new NamespaceAttributes(namespace, entries);
+    }
+
+    /** The same with another {@link #entries}. */
+    public NamespaceAttributes withEntries(java.util.List<Tuple2<String, String>> entries) {
+        return new NamespaceAttributes(namespace, entries);
+    }
+
+    /** The value of the attribute <code>name</code>, where this states it. */
+    public String get(String name) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeTaggedWriting.tpdf_namespace_attributes_get, call.value(this::write), call.text("name", name), out, outLength);
+            return Native.takeText(out, outLength);
+        }
+    }
 }

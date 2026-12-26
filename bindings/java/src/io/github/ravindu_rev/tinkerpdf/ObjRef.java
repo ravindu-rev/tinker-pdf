@@ -21,6 +21,16 @@ public record ObjRef(long num, int gen) implements Value {
         w.small(gen);
     }
 
+    /** The same with another {@link #num}. */
+    public ObjRef withNum(long num) {
+        return new ObjRef(num, gen);
+    }
+
+    /** The same with another {@link #gen}. */
+    public ObjRef withGen(int gen) {
+        return new ObjRef(num, gen);
+    }
+
     /** The reference <code>num gen R</code>. */
     public static ObjRef new_(long num, int gen) {
         try (Crossing call = new Crossing()) {

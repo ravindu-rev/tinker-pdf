@@ -194,4 +194,135 @@ abstract class PageBuilderCalls extends Held {
             return out.get(Native.INT, 0) != 0;
         }
     }
+
+    /**
+     * Associates <code>file</code> with this page: the page's <code>/AF</code> (ISO 32000-2
+     * 14.13; the Arlington model lists the page among <code>/AF</code>'s holders).
+     */
+    public boolean associateFile(NewAssociatedFile file) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAssociatedFiles.tpdf_page_builder_associate_file, call.lend(this), call.value(file::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Associates <code>file</code> with one of this page's link annotations: the
+     * annotation's <code>/AF</code> (ISO 32000-2 14.13; the Arlington model lists every
+     * annotation subtype among <code>/AF</code>'s holders). <code>link</code> counts the links
+     * <code>PageBuilder::link</code> and <code>PageBuilder::link_for</code> accepted on this
+     * page, from zero, in the order they were added — the order they reach
+     * <code>/Annots</code>.
+     */
+    public boolean associateFileWithLink(long link, NewAssociatedFile file) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAssociatedFiles.tpdf_page_builder_associate_file_with_link, call.lend(this), link, call.value(file::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Begins a marked-content sequence associated with <code>files</code>, until
+     * <code>PageBuilder::end_associated_files</code>: the explicit form of
+     * <code>PageBuilder::with_associated_files</code>, and a scope as
+     * <code>PageBuilder::begin_optional</code>'s is.
+     */
+    public boolean beginAssociatedFiles(java.util.List<NewAssociatedFile> files) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAssociatedFiles.tpdf_page_builder_begin_associated_files, call.lend(this), call.value(w -> { w.list(files, (x0, v0) -> w.value(v0)); }), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Ends the sequence <code>PageBuilder::begin_associated_files</code> began last,
+     * as <code>PageBuilder::end_optional</code> ends a layer.
+     */
+    public boolean endAssociatedFiles() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAssociatedFiles.tpdf_page_builder_end_associated_files, call.lend(this), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /** Adds a link annotation over a rectangle (12.5.6.5). */
+    public boolean linkValue(double x0, double y0, double x1, double y1, Target target) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAssociatedFiles.tpdf_page_builder_link_value, call.lend(this), x0, y0, x1, y1, call.value(target::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * A link annotation that belongs to the structure element named <code>key</code>
+     * — one opened with <code>PageBuilder::tagged_keyed</code> or <code>Tag::keyed</code> —
+     * on this page or any other, whether or not it is open now.
+     */
+    public boolean linkFor(long key, double x0, double y0, double x1, double y1, Target target) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAssociatedFiles.tpdf_page_builder_link_for, call.lend(this), key, x0, y0, x1, y1, call.value(target::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Gives this page an output intent of its own — the page's
+     * <code>/OutputIntents</code> (ISO 32000-2's PageObject entry, per the Arlington
+     * model), which a reader takes over the catalog's for this page.
+     */
+    public boolean outputIntent(NewOutputIntent intent) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAssociatedFiles.tpdf_page_builder_output_intent, call.lend(this), call.value(intent::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Begins a marked-content sequence that states <code>text</code> as what everything
+     * drawn in it stands for, <code>/Span &lt;&lt; /ActualText … &gt;&gt; BDC</code> (14.9.4): a
+     * reader reads <code>text</code> in place of the glyphs, so a line whose glyphs
+     * read otherwise by where they stand reads as <code>text</code>. Ended by
+     * <code>PageBuilder::end_stated</code>.
+     */
+    public boolean beginStated(String text) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeTaggedWriting.tpdf_page_builder_begin_stated, call.lend(this), call.text("text", text), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Continues the innermost open element in a **fresh** marked-content
+     * sequence that reads at <code>order</code>.
+     */
+    public boolean continueAt(long order) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeTaggedWriting.tpdf_page_builder_continue_at, call.lend(this), order, out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Ends the innermost span <code>PageBuilder::begin_stated</code> began, closing
+     * the sequence open inside it and continuing it after. Returns false,
+     * writing nothing, where no span is open or the one open was refused, and
+     * in a layer or a sequence of associated files for one begun outside it,
+     * which is open still when that ends.
+     */
+    public boolean endStated() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeTaggedWriting.tpdf_page_builder_end_stated, call.lend(this), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
 }

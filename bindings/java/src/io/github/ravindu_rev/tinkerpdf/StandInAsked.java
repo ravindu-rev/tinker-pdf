@@ -37,4 +37,54 @@ public record StandInAsked(String drawn, String text, long at, String language, 
         w.bool(bold);
         w.bool(italic);
     }
+
+    /** The same with another {@link #drawn}. */
+    public StandInAsked withDrawn(String drawn) {
+        return new StandInAsked(drawn, text, at, language, collection, baseFont, serif, fixedPitch, bold, italic);
+    }
+
+    /** The same with another {@link #text}. */
+    public StandInAsked withText(String text) {
+        return new StandInAsked(drawn, text, at, language, collection, baseFont, serif, fixedPitch, bold, italic);
+    }
+
+    /** The same with another {@link #at}. */
+    public StandInAsked withAt(long at) {
+        return new StandInAsked(drawn, text, at, language, collection, baseFont, serif, fixedPitch, bold, italic);
+    }
+
+    /** The same with another {@link #language}. */
+    public StandInAsked withLanguage(String language) {
+        return new StandInAsked(drawn, text, at, language, collection, baseFont, serif, fixedPitch, bold, italic);
+    }
+
+    /** The same with another {@link #collection}. */
+    public StandInAsked withCollection(Tuple2<String, String> collection) {
+        return new StandInAsked(drawn, text, at, language, collection, baseFont, serif, fixedPitch, bold, italic);
+    }
+
+    /** The same with another {@link #baseFont}. */
+    public StandInAsked withBaseFont(String baseFont) {
+        return new StandInAsked(drawn, text, at, language, collection, baseFont, serif, fixedPitch, bold, italic);
+    }
+
+    /** The same with another {@link #serif}. */
+    public StandInAsked withSerif(boolean serif) {
+        return new StandInAsked(drawn, text, at, language, collection, baseFont, serif, fixedPitch, bold, italic);
+    }
+
+    /** The same with another {@link #fixedPitch}. */
+    public StandInAsked withFixedPitch(boolean fixedPitch) {
+        return new StandInAsked(drawn, text, at, language, collection, baseFont, serif, fixedPitch, bold, italic);
+    }
+
+    /** The same with another {@link #bold}. */
+    public StandInAsked withBold(boolean bold) {
+        return new StandInAsked(drawn, text, at, language, collection, baseFont, serif, fixedPitch, bold, italic);
+    }
+
+    /** The same with another {@link #italic}. */
+    public StandInAsked withItalic(boolean italic) {
+        return new StandInAsked(drawn, text, at, language, collection, baseFont, serif, fixedPitch, bold, italic);
+    }
 }

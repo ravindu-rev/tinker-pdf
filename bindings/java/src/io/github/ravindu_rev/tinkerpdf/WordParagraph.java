@@ -20,4 +20,14 @@ public record WordParagraph(Quad quad, java.util.List<WordLine> lines) implement
         w.value(quad);
         w.list(lines, (x0, v0) -> w.value(v0));
     }
+
+    /** The same with another {@link #quad}. */
+    public WordParagraph withQuad(Quad quad) {
+        return new WordParagraph(quad, lines);
+    }
+
+    /** The same with another {@link #lines}. */
+    public WordParagraph withLines(java.util.List<WordLine> lines) {
+        return new WordParagraph(quad, lines);
+    }
 }

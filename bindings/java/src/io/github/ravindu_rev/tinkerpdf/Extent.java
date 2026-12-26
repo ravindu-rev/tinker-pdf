@@ -25,6 +25,26 @@ public record Extent(double left, double top, double right, double bottom) imple
         w.real(bottom);
     }
 
+    /** The same with another {@link #left}. */
+    public Extent withLeft(double left) {
+        return new Extent(left, top, right, bottom);
+    }
+
+    /** The same with another {@link #top}. */
+    public Extent withTop(double top) {
+        return new Extent(left, top, right, bottom);
+    }
+
+    /** The same with another {@link #right}. */
+    public Extent withRight(double right) {
+        return new Extent(left, top, right, bottom);
+    }
+
+    /** The same with another {@link #bottom}. */
+    public Extent withBottom(double bottom) {
+        return new Extent(left, top, right, bottom);
+    }
+
     /** The rectangle's height. */
     public double height() {
         try (Crossing call = new Crossing()) {

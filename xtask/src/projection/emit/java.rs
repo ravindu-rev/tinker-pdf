@@ -549,8 +549,9 @@ fn declare(ty: &Type, calls: &[(&Call, String)], native: &str, plan: &Plan) -> O
             if ty.default && ty.made {
                 default(ty, native, &mut out);
             }
-            // One that starts as a call of the facade's has its fields set after.
-            if ty.made && (ty.default || ty.maker.is_some()) {
+            // A record is changed by a copy: what a host has of one, by the facade's
+            // default, by a call or by itself, is another of the same.
+            if ty.made && (ty.default || ty.maker.is_some() || fields.len() > 1) {
                 let taken = calls.iter().map(|(call, _)| camel(&call.name));
                 changes(ty, fields, &taken.collect(), plan, &mut out);
             }

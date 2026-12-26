@@ -23,6 +23,21 @@ public record PageTemplate(byte[] name, ObjRef reference, Long page) implements 
         w.option(page, (x0, v0) -> w.small(v0));
     }
 
+    /** The same with another {@link #name}. */
+    public PageTemplate withName(byte[] name) {
+        return new PageTemplate(name, reference, page);
+    }
+
+    /** The same with another {@link #reference}. */
+    public PageTemplate withReference(ObjRef reference) {
+        return new PageTemplate(name, reference, page);
+    }
+
+    /** The same with another {@link #page}. */
+    public PageTemplate withPage(Long page) {
+        return new PageTemplate(name, reference, page);
+    }
+
     /** Whether it is hidden. */
     public boolean isHidden() {
         try (Crossing call = new Crossing()) {

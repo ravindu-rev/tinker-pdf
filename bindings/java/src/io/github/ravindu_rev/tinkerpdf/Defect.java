@@ -22,4 +22,19 @@ public record Defect(ObjRef object, Long offset, DefectKind kind) implements Val
         w.option(offset, (x0, v0) -> w.unsigned(v0));
         w.value(kind);
     }
+
+    /** The same with another {@link #object}. */
+    public Defect withObject(ObjRef object) {
+        return new Defect(object, offset, kind);
+    }
+
+    /** The same with another {@link #offset}. */
+    public Defect withOffset(Long offset) {
+        return new Defect(object, offset, kind);
+    }
+
+    /** The same with another {@link #kind}. */
+    public Defect withKind(DefectKind kind) {
+        return new Defect(object, offset, kind);
+    }
 }

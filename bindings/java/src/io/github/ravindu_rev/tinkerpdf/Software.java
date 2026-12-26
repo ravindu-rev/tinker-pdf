@@ -22,4 +22,19 @@ public record Software(String name, java.util.List<Long> version, String system)
         w.list(version, (x0, v0) -> w.small(v0));
         w.text(system);
     }
+
+    /** The same with another {@link #name}. */
+    public Software withName(String name) {
+        return new Software(name, version, system);
+    }
+
+    /** The same with another {@link #version}. */
+    public Software withVersion(java.util.List<Long> version) {
+        return new Software(name, version, system);
+    }
+
+    /** The same with another {@link #system}. */
+    public Software withSystem(String system) {
+        return new Software(name, version, system);
+    }
 }

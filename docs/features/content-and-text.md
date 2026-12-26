@@ -2002,8 +2002,9 @@ for hit in doc.search("quarterly results", &options) {
 ```
 
 The content crate's doors it reads are each usable alone:
-`SearchOptions::fold`, `TextPage::folded_lines`, `Needle`,
-`TextLine::span_quad` and `plain::hyphen_join`.
+`SearchOptions::fold`, `TextPage::folded_lines` and `folded_pieces`, which is the
+same with nothing lent of the page, `Needle`, `TextLine::span_quad` and
+`plain::hyphen_join`.
 
 `tpdf grep <needle> <file.pdf>...` runs the search from the command line, a
 wrapper over `Document::search` (ruling 11): `--case-sensitive`,

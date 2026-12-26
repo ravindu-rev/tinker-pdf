@@ -24,6 +24,21 @@ public record LayerMembership(java.util.List<LayerId> layers, LayerPolicy policy
         w.value(expression);
     }
 
+    /** The same with another {@link #layers}. */
+    public LayerMembership withLayers(java.util.List<LayerId> layers) {
+        return new LayerMembership(layers, policy, expression);
+    }
+
+    /** The same with another {@link #policy}. */
+    public LayerMembership withPolicy(LayerPolicy policy) {
+        return new LayerMembership(layers, policy, expression);
+    }
+
+    /** The same with another {@link #expression}. */
+    public LayerMembership withExpression(LayerExpression expression) {
+        return new LayerMembership(layers, policy, expression);
+    }
+
     /** Content that is seen as <code>policy</code> has it of <code>layers</code>. */
     public static LayerMembership new_(LayerPolicy policy, java.util.List<LayerId> layers) {
         try (Crossing call = new Crossing()) {

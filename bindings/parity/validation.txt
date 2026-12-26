@@ -1,0 +1,248 @@
+1281.0{none, [1220.0{1218.0{"6.7.2"}, none, 1234.0{}}, 1220.0{1218.0{"6.3.4"}, 31.0{6, 0}, 1234.58{"Type1"}}, 1220.0{1218.0{"6.2.3.3"}, none, 1234.84{"DeviceGray"}}, 1220.0{1218.0{"6.2.3.3"}, none, 1234.84{"DeviceRGB"}}], 1279.0{true, true, true, true, true}}
+false
+1281.0{none, [1220.0{1218.0{"6.7.2"}, none, 1234.0{}}], 1279.0{true, false, false, false, false}}
+1279.0{false, true, false, false, false}
+1287.0{none, [1220.0{1218.0{"5"}, none, 1234.89{}}, 1220.0{1218.0{"7.1"}, none, 1234.0{}}, 1220.0{1218.0{"7.1"}, none, 1234.102{}}, 1220.0{1218.0{"7.1"}, none, 1234.71{}}, 1220.0{1218.0{"7.18.3"}, 31.0{3, 0}, 1234.125{none}}, 1220.0{1218.0{"7.18.1"}, 31.0{9, 0}, 1234.123{"Link"}}, 1220.0{1218.0{"7.18.5"}, 31.0{9, 0}, 1234.126{}}, 1220.0{1218.0{"7.18.1"}, 31.0{16, 0}, 1234.123{"Stamp"}}, 1220.0{1218.0{"7.18.1"}, 31.0{18, 0}, 1234.123{"Square"}}, 1220.0{1218.0{"7.18.1"}, 31.0{20, 0}, 1234.123{"Circle"}}, 1220... <5524:69483b489ddcd06a>
+false
+1287.0{none, [1220.0{1218.0{"7.1"}, none, 1234.71{}}, 1220.0{1218.0{"7.18.3"}, 31.0{3, 0}, 1234.125{none}}, 1220.0{1218.0{"7.18.1"}, 31.0{9, 0}, 1234.123{"Link"}}, 1220.0{1218.0{"7.18.5"}, 31.0{9, 0}, 1234.126{}}, 1220.0{1218.0{"7.18.1"}, 31.0{16, 0}, 1234.123{"Stamp"}}, 1220.0{1218.0{"7.18.1"}, 31.0{18, 0}, 1234.123{"Square"}}, 1220.0{1218.0{"7.18.1"}, 31.0{20, 0}, 1234.123{"Circle"}}, 1220.0{1218.0{"7.18.1"}, 31.0{3, 0}, 1234.123{"Underline"}}, 1220.0{1218.0{"7.18.3"}, 31.0{4, 0}, 1234.125{none}}, 1220.0{... <5351:63da34f7c7510687>
+1284.0{false, false, false, true}
+1294.0{none, none, [], 1291.0{false, false, false}, []}
+true
+1294.0{none, none, [], 1291.0{false, false, false}, []}
+1291.0{false, false, false}
+1281.0{1235.0{1275.1, 1259.1}, [], 1279.0{true, true, true, true, true}}
+1259.0
+65
+1259.1
+66
+1259.2
+85
+1259.3
+69
+1259.4
+70
+1275.0
+true
+false
+1
+1275.1
+true
+false
+2
+1275.2
+true
+false
+3
+1275.3
+false
+true
+4
+1286.0
+1
+1286.1
+2
+1292.0
+false
+"PDF/X-1:2001"
+"ISO 15930-1:2001"
+1292.1
+false
+"PDF/X-1a:2001"
+"ISO 15930-1:2001"
+1292.2
+false
+"PDF/X-3:2002"
+"ISO 15930-3:2002"
+1292.3
+true
+"PDF/X-1a:2003"
+"ISO 15930-4:2003"
+1292.4
+true
+"PDF/X-3:2003"
+"ISO 15930-6:2003"
+1292.5
+false
+"PDF/X-4"
+"ISO 15930-7:2010"
+[1292.0, 1292.1, 1292.2, 1292.3, 1292.4, 1292.5]
+1283.0
+"staged"
+1283.1
+"undecidable"
+1289.0
+"staged"
+1289.1
+"unread"
+1234.0{}
+1234.1{}
+1234.2{"t1\xc3\xa9"}
+1234.3{"t2\xc3\xa9"}
+1234.4{}
+1234.5{}
+1234.6{"t3\xc3\xa9"}
+1234.7{"t4\xc3\xa9"}
+1234.8{}
+1234.9{"t5\xc3\xa9", "t6\xc3\xa9", "t7\xc3\xa9"}
+1234.10{"t8\xc3\xa9", "t9\xc3\xa9", "t10\xc3\xa9"}
+1234.11{"t11\xc3\xa9"}
+1234.12{"t12\xc3\xa9", "t13\xc3\xa9"}
+1234.13{"t14\xc3\xa9"}
+1234.14{"t15\xc3\xa9"}
+1234.15{"t16\xc3\xa9"}
+1234.16{"t17\xc3\xa9"}
+1234.17{}
+1234.18{"t18\xc3\xa9", true}
+1234.19{}
+1234.20{}
+1234.21{"t20\xc3\xa9"}
+1234.22{}
+1234.23{}
+1234.24{}
+1234.25{"t21\xc3\xa9"}
+1234.26{"t22\xc3\xa9", "t23\xc3\xa9"}
+1234.27{"t24\xc3\xa9"}
+1234.28{}
+1234.29{}
+1234.30{"t25\xc3\xa9"}
+1234.31{"t26\xc3\xa9", 27}
+1234.32{}
+1234.33{}
+1234.34{28}
+1234.35{"t29\xc3\xa9"}
+1234.36{}
+1234.37{}
+1234.38{}
+1234.39{}
+1234.40{}
+1234.41{"t30\xc3\xa9"}
+1234.42{"t31\xc3\xa9"}
+1234.43{"t32\xc3\xa9"}
+1234.44{}
+1234.45{"t33\xc3\xa9"}
+1234.46{"t34\xc3\xa9"}
+1234.47{}
+1234.48{}
+1234.49{"t35\xc3\xa9"}
+1234.50{"t36\xc3\xa9"}
+1234.51{}
+1234.52{}
+1234.53{}
+1234.54{}
+1234.55{"t37\xc3\xa9"}
+1234.56{"t38\xc3\xa9"}
+1234.57{"t39\xc3\xa9"}
+1234.58{"t40\xc3\xa9"}
+1234.59{"t41\xc3\xa9", "t42\xc3\xa9"}
+1234.60{"t43\xc3\xa9"}
+1234.61{"t44\xc3\xa9"}
+1234.62{}
+1234.63{}
+1234.64{"t45\xc3\xa9"}
+1234.65{}
+1234.66{"t46\xc3\xa9"}
+1234.67{"t47\xc3\xa9"}
+1234.68{13.68{}}
+1234.69{}
+1234.70{}
+1234.71{}
+1234.72{"t49\xc3\xa9", "t50\xc3\xa9"}
+1234.73{51, -52, -53}
+1234.74{"t54\xc3\xa9"}
+1234.75{"t55\xc3\xa9"}
+1234.76{"t56\xc3\xa9", "t57\xc3\xa9"}
+1234.77{"t58\xc3\xa9"}
+1234.78{}
+1234.79{"t59\xc3\xa9"}
+1234.80{"t60\xc3\xa9"}
+1234.81{"t61\xc3\xa9"}
+1234.82{}
+1234.83{}
+1234.84{"t62\xc3\xa9"}
+1234.85{"t63\xc3\xa9", "t64\xc3\xa9"}
+1234.86{"t65\xc3\xa9"}
+1234.87{"t66\xc3\xa9"}
+1234.88{"t67\xc3\xa9"}
+1234.89{}
+1234.90{"t68\xc3\xa9"}
+1234.91{}
+1234.92{"t69\xc3\xa9"}
+1234.93{"t70\xc3\xa9", "t71\xc3\xa9"}
+1234.94{}
+1234.95{"t72\xc3\xa9"}
+1234.96{73, 74}
+1234.97{}
+1234.98{}
+1234.99{"t75\xc3\xa9", "t76\xc3\xa9"}
+1234.100{}
+1234.101{}
+1234.102{}
+1234.103{"t77\xc3\xa9"}
+1234.104{}
+1234.105{}
+1234.106{}
+1234.107{}
+1234.108{-79}
+1234.109{"t80\xc3\xa9"}
+1234.110{-81, -82}
+1234.111{"t83\xc3\xa9"}
+1234.112{"t84\xc3\xa9"}
+1234.113{85, 86}
+1234.114{"t87\xc3\xa9", "t88\xc3\xa9"}
+1234.115{"t89\xc3\xa9", "t90\xc3\xa9"}
+1234.116{"t91\xc3\xa9", "t92\xc3\xa9", 93}
+1234.117{"t94\xc3\xa9"}
+1234.118{"t95\xc3\xa9"}
+1234.119{}
+1234.120{}
+1234.121{"t96\xc3\xa9"}
+1234.122{"t97\xc3\xa9", "t98\xc3\xa9", "t100\xc3\xa9"}
+1234.123{"t101\xc3\xa9"}
+1234.124{"t102\xc3\xa9"}
+1234.125{none}
+1234.126{}
+1234.127{}
+1234.128{}
+1234.129{"t104\xc3\xa9"}
+1234.130{"t105\xc3\xa9"}
+1234.131{}
+1234.132{}
+1234.133{"t106\xc3\xa9", "t107\xc3\xa9"}
+1234.134{"t108\xc3\xa9", "t109\xc3\xa9"}
+1234.135{}
+1234.136{"t110\xc3\xa9"}
+1234.137{"t111\xc3\xa9"}
+1235.0{1275.0, 1259.0}
+1235.0{1275.1, none}
+1279.0{true, false, true, false, true}
+false
+1279.0{false, true, false, true, false}
+false
+1279.0{false, false, false, true, false}
+1279.0{true, true, true, true, true}
+1279.0{false, false, true, false, false}
+1280.0
+1280.1
+1280.2
+1280.3
+1280.4
+1284.0{true, false, true, false}
+false
+1284.0{true, false, true, false}
+false
+1284.0{true, true, true, true}
+1284.0{false, true, false, false}
+1284.0{true, false, false, false}
+1291.0{true, false, true}
+false
+1291.0{false, true, false}
+false
+1291.0{true, true, true}
+1291.0{true, false, false}
+1313.0{"t1\xc3\xa9", "t2\xc3\xa9", "t3\xc3\xa9"}
+1313.0{"t4\xc3\xa9", "t5\xc3\xa9", "t6\xc3\xa9"}
+[1313.0{"6.6.2.3", "the predefined schemas' value types that have no published grammar, or that have one and no fixture: Rational, URI, URL, GPSCoordinate, XPath, Locale, MIMEType, ProperName, AgentName, RenditionClass, and a structure's own fields", "the shape of the serialisation is read against `Shape`, and the text of a value is read against `Item` for the four types the corpus exercises - Integer, Real, Boolean, Date, each against the grammar the XMP specification prints. The types above are not read: ... <17540:4950ceb579d84708>
+[1285.0{1286.0, "7.1", "content is either an /Artifact or tagged real content, and neither nests inside the other", "it is a question about every operator a page draws and the marked-content scopes open at it, which is the real-content group over the recording device (design/pdfua.md milestone 5); a walk over dictionaries cannot answer it"}, 1285.0{1286.0, "7.2", "table regularity: cells that intersect, and rows and columns that disagree across /RowSpan and /ColSpan (veraPDF's 7.2-15 and 7.2-41 to 7.2-43)",... <4657:35165dd6a46ad132>
+[1285.0{1286.0, "7.1", "that the tagging is correct: the content is tagged in the order a person reads it, each element's type is the one its content is, and nothing relies on colour or contrast alone", "whether the reading order is the author's, and whether a /P is a paragraph, is visible only to a person reading the page"}, 1285.0{1286.0, "7.2", "that the natural language stated is the language the text is in", "a reader can tell a language tag is well formed and cannot tell it is the right one"}, 1285.0{... <1576:264e54b36edd654a>
+[1293.0{1292.3, "6.5", "LZW or JBIG2 inside an inline image's own dictionary", "an inline image lives inside a content stream, and the content walk this build shares with PDF/A steps over it at the byte level; the rule covers every stream the cross-reference table reaches and nothing else - the same gap PDFA_STAGED names for ISO 19005"}, 1293.0{1292.4, "AN 2.8", "LZW or JBIG2 inside an inline image's own dictionary", "as under PDF/X-1a:2003"}, 1293.0{1292.3, "6.2", "DeviceRGB under a CMYK intent where the w... <2105:5801274f704fc791>
+[1293.0{1292.3, "6.1", "data structure", "a clause title in 15930-4's contents with no restatement in the application notes as the design quotes them"}, 1293.0{1292.3, "6.4", "file specifications", "a clause title with no restatement in the notes as quoted"}, 1293.0{1292.3, "6.7", "file identification, past the version string: whatever else the clause asks of /Info or the trailer", "the notes' 2.3 restates one sentence of it - GTS_PDFXVersion in /Info equal to (PDF/X-1a:2003) - and that sentence is how the ... <11198:1242a36fbd531a16>

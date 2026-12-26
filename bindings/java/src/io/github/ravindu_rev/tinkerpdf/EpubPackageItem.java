@@ -31,6 +31,41 @@ public record EpubPackageItem(String id, String href, String path, String mediaT
         w.text(fallback);
     }
 
+    /** The same with another {@link #id}. */
+    public EpubPackageItem withId(String id) {
+        return new EpubPackageItem(id, href, path, mediaType, core, properties, fallback);
+    }
+
+    /** The same with another {@link #href}. */
+    public EpubPackageItem withHref(String href) {
+        return new EpubPackageItem(id, href, path, mediaType, core, properties, fallback);
+    }
+
+    /** The same with another {@link #path}. */
+    public EpubPackageItem withPath(String path) {
+        return new EpubPackageItem(id, href, path, mediaType, core, properties, fallback);
+    }
+
+    /** The same with another {@link #mediaType}. */
+    public EpubPackageItem withMediaType(String mediaType) {
+        return new EpubPackageItem(id, href, path, mediaType, core, properties, fallback);
+    }
+
+    /** The same with another {@link #core}. */
+    public EpubPackageItem withCore(CoreMediaType core) {
+        return new EpubPackageItem(id, href, path, mediaType, core, properties, fallback);
+    }
+
+    /** The same with another {@link #properties}. */
+    public EpubPackageItem withProperties(java.util.List<String> properties) {
+        return new EpubPackageItem(id, href, path, mediaType, core, properties, fallback);
+    }
+
+    /** The same with another {@link #fallback}. */
+    public EpubPackageItem withFallback(String fallback) {
+        return new EpubPackageItem(id, href, path, mediaType, core, properties, fallback);
+    }
+
     /** Whether this item carries a §5.6.2 property. */
     public boolean has_(Property property) {
         try (Crossing call = new Crossing()) {

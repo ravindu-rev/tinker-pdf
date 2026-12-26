@@ -1,0 +1,75 @@
+true
+<6:543e1dbd7cdb1fef>
+true
+true
+false
+false
+[]
+6
+[266.0{31.0{8, 0}, "Document", "Document", none, "http://iso.org/pdf/ssn", none, [], none, none, none, none, none, none, none, [], none, [267.0{266.0{31.0{11, 0}, "Recipe", "Sect", "https://example.com/ns", "http://iso.org/pdf2/ssn", "A recipe", [], "en", none, none, none, <3:1a08aa1921ca5caf>, none, none, [245.0{"https://example.com/ns", [["serves", "4"]]}], none, [267.0{266.0{31.0{12, 0}, "Table", "Table", none, "http://iso.org/pdf/ssn", none, [], none, none, none, none, none, 272.0{[<1:af63dc4c8601ec8c>]... <2972:54f8c092cd36ade4>
+true
+false
+true
+false
+272.0{[<3:eaa0891875e00840>, <3:e1f7601870f894eb>], 281.0, "t7\xc3\xa9", 9, 11}
+false
+272.0{[<3:f349b2187ac77b95>, <3:0d452d18897dd594>], none, none, none, none}
+false
+281.0
+<3:a013e119fec906fb>
+281.1
+<6:9e40e59654c8ad67>
+281.2
+<4:f7a5f7a7c80c3082>
+none
+232.0{233.0, -4, -6}
+false
+232.0{none, none, none}
+true
+233.0
+false
+<4:669b18c6d2d9c95b>
+233.1
+false
+<9:b09243870e74e003>
+233.2
+false
+<11:63d894b1ddb06289>
+233.3
+false
+<4:f4d19c7358fe3dcc>
+233.4
+false
+<6:14c54ca33d0f3ea9>
+233.5
+false
+<6:6641c258b0b51b26>
+233.6
+true
+<7:0374065b06dc9016>
+233.7
+true
+<7:ff65309aa41b72ac>
+233.8
+true
+<10:ac443362cf85db64>
+233.9
+true
+<10:fe4d0766191bec9f>
+233.10
+true
+<10:fe3c86c73c9f7cd9>
+233.11
+true
+<10:938f90103105b2c2>
+[233.0, 233.1, 233.2, 233.3, 233.4, 233.5, 233.6, 233.7, 233.8, 233.9, 233.10, 233.11]
+none
+1258.0
+<4:046f5cb4f0e8f48d>
+1258.1
+<4:c3f6f72bec3b154d>
+245.0{"t2\xc3\xa9", [["t5\xc3\xa9", "t6\xc3\xa9"], ["t8\xc3\xa9", "t9\xc3\xa9"]]}
+none
+245.0{none, [["t13\xc3\xa9", "t14\xc3\xa9"], ["t16\xc3\xa9", "t17\xc3\xa9"]]}
+none
+"http://www.w3.org/1998/Math/MathML"

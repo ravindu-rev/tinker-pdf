@@ -25,4 +25,14 @@ public record IgnoredRegion(Long page, Tuple4<Double, Double, Double, Double> re
         w.real(rect.v2());
         w.real(rect.v3());
     }
+
+    /** The same with another {@link #page}. */
+    public IgnoredRegion withPage(Long page) {
+        return new IgnoredRegion(page, rect);
+    }
+
+    /** The same with another {@link #rect}. */
+    public IgnoredRegion withRect(Tuple4<Double, Double, Double, Double> rect) {
+        return new IgnoredRegion(page, rect);
+    }
 }

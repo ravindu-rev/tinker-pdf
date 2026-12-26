@@ -84,6 +84,10 @@ impl Rust<'_> {
     /// An expression that is a `Node`.
     fn own(&self, expr: &Expr<'_>) -> String {
         match &expr.what {
+            // What a call has just answered with is nobody else's.
+            What::Held(of) if matches!(of.what, What::Call(..) | What::Given(..)) => {
+                format!("held_out({})", self.own(of))
+            }
             What::Var(_) | What::Field(..) | What::Part(..) | What::Held(_) => {
                 format!("copy({})", self.lent(expr))
             }

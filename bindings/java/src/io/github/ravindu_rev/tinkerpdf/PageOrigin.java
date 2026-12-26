@@ -24,4 +24,24 @@ public record PageOrigin(String name, PageDefect defect, ImageOrientation orient
         w.arm(136, orientation);
         w.value(resolution);
     }
+
+    /** The same with another {@link #name}. */
+    public PageOrigin withName(String name) {
+        return new PageOrigin(name, defect, orientation, resolution);
+    }
+
+    /** The same with another {@link #defect}. */
+    public PageOrigin withDefect(PageDefect defect) {
+        return new PageOrigin(name, defect, orientation, resolution);
+    }
+
+    /** The same with another {@link #orientation}. */
+    public PageOrigin withOrientation(ImageOrientation orientation) {
+        return new PageOrigin(name, defect, orientation, resolution);
+    }
+
+    /** The same with another {@link #resolution}. */
+    public PageOrigin withResolution(ImageResolution resolution) {
+        return new PageOrigin(name, defect, orientation, resolution);
+    }
 }

@@ -20,4 +20,14 @@ public record AskedText(String value, boolean must) implements Value {
         w.text(value);
         w.bool(must);
     }
+
+    /** The same with another {@link #value}. */
+    public AskedText withValue(String value) {
+        return new AskedText(value, must);
+    }
+
+    /** The same with another {@link #must}. */
+    public AskedText withMust(boolean must) {
+        return new AskedText(value, must);
+    }
 }

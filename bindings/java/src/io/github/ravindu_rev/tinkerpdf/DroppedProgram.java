@@ -22,4 +22,19 @@ public record DroppedProgram(ObjRef program, String baseFont, long bytes) implem
         w.text(baseFont);
         w.unsigned(bytes);
     }
+
+    /** The same with another {@link #program}. */
+    public DroppedProgram withProgram(ObjRef program) {
+        return new DroppedProgram(program, baseFont, bytes);
+    }
+
+    /** The same with another {@link #baseFont}. */
+    public DroppedProgram withBaseFont(String baseFont) {
+        return new DroppedProgram(program, baseFont, bytes);
+    }
+
+    /** The same with another {@link #bytes}. */
+    public DroppedProgram withBytes(long bytes) {
+        return new DroppedProgram(program, baseFont, bytes);
+    }
 }

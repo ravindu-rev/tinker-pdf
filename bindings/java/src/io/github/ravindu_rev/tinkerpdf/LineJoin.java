@@ -10,4 +10,13 @@ public enum LineJoin {
     ROUND,
     /** 2: cut off square. */
     BEVEL;
+
+    /** Reads the operand of <code>j</code>. Anything else is the default (8.4.3.4). */
+    public static LineJoin fromOperand(double value) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeOutputs.tpdf_line_join_from_operand, value, out);
+            return LineJoin.values()[out.get(Native.INT, 0)];
+        }
+    }
 }

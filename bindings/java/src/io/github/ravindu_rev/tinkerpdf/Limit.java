@@ -24,4 +24,24 @@ public record Limit(boolean active, boolean limited, double greatest, double lea
         w.real(greatest);
         w.real(least);
     }
+
+    /** The same with another {@link #active}. */
+    public Limit withActive(boolean active) {
+        return new Limit(active, limited, greatest, least);
+    }
+
+    /** The same with another {@link #limited}. */
+    public Limit withLimited(boolean limited) {
+        return new Limit(active, limited, greatest, least);
+    }
+
+    /** The same with another {@link #greatest}. */
+    public Limit withGreatest(double greatest) {
+        return new Limit(active, limited, greatest, least);
+    }
+
+    /** The same with another {@link #least}. */
+    public Limit withLeast(double least) {
+        return new Limit(active, limited, greatest, least);
+    }
 }

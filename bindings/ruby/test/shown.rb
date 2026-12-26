@@ -35,9 +35,14 @@ class Shown
     def given_edit(doc) = doc.editor
     def given_saved(editor) = editor.save
     def given_build = TinkerPdf::Builder.new
+    def given_build20 = TinkerPdf::Builder.with_version(2, 0)
     def given_begin(builder, width, height) = builder.begin_page(width, height)
     def given_push(builder, page) = builder.push_page(page)
     def given_finish(builder) = builder.finish
+    def given_tag(kind) = TinkerPdf::Tag.new(kind)
+    def given_opened(page, tag) = page.open_tag(tag)
+    def given_closed(page) = page.close_tag
+    def given_trusting(certificate) = TinkerPdf::TrustAnchors.new.tap { |own| own.add(certificate) }
   end
 
   def initialize

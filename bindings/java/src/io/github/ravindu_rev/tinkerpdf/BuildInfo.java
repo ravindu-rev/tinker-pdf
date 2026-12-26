@@ -20,4 +20,14 @@ public record BuildInfo(String version, String spec) implements Value {
         w.text(version);
         w.text(spec);
     }
+
+    /** The same with another {@link #version}. */
+    public BuildInfo withVersion(String version) {
+        return new BuildInfo(version, spec);
+    }
+
+    /** The same with another {@link #spec}. */
+    public BuildInfo withSpec(String spec) {
+        return new BuildInfo(version, spec);
+    }
 }

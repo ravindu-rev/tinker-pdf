@@ -27,6 +27,31 @@ public record NewField(String name, NewFieldKind kind, long flags, double fontSi
         w.value(look);
     }
 
+    /** The same with another {@link #name}. */
+    public NewField withName(String name) {
+        return new NewField(name, kind, flags, fontSize, look);
+    }
+
+    /** The same with another {@link #kind}. */
+    public NewField withKind(NewFieldKind kind) {
+        return new NewField(name, kind, flags, fontSize, look);
+    }
+
+    /** The same with another {@link #flags}. */
+    public NewField withFlags(long flags) {
+        return new NewField(name, kind, flags, fontSize, look);
+    }
+
+    /** The same with another {@link #fontSize}. */
+    public NewField withFontSize(double fontSize) {
+        return new NewField(name, kind, flags, fontSize, look);
+    }
+
+    /** The same with another {@link #look}. */
+    public NewField withLook(FieldLook look) {
+        return new NewField(name, kind, flags, fontSize, look);
+    }
+
     /**
      * A field of <code>kind</code> named <code>name</code>, with no flags of the caller's, an
      * auto-sized font and the look a field has that says nothing of one.

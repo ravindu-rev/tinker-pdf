@@ -65,9 +65,18 @@ pub const GIVEN: &[(&str, &[&str], &str)] = &[
     ("saved", &["DocumentEditor"], "bytes"),
     // A document built: a page begun on it, pushed, and all of it finished.
     ("build", &[], "DocumentBuilder"),
+    // One of PDF 2.0.
+    ("build20", &[], "DocumentBuilder"),
     ("begin", &["DocumentBuilder", "real", "real"], "PageBuilder"),
     ("push", &["DocumentBuilder", "PageBuilder"], "nothing"),
     ("finish", &["DocumentBuilder"], "bytes"),
+    // An element of the structure of a type, which a page has from `opened` to
+    // the `closed` that is its own.
+    ("tag", &["bytes"], "Tag"),
+    ("opened", &["PageBuilder", "Tag"], "nothing"),
+    ("closed", &["PageBuilder"], "nothing"),
+    // A certificate that is trusted, and no other.
+    ("trusting", &["bytes"], "TrustAnchors"),
 ];
 
 #[derive(Clone, Debug)]

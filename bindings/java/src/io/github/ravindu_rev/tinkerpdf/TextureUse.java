@@ -38,4 +38,59 @@ public record TextureUse(int layer, ThreeDSceneName texture, boolean alpha, doub
         w.list(wrap, (x0, v0) -> w.real(v0));
         w.list(repeated, (x0, v0) -> w.bool(v0));
     }
+
+    /** The same with another {@link #layer}. */
+    public TextureUse withLayer(int layer) {
+        return new TextureUse(layer, texture, alpha, intensity, blend, byConstant, constant, mapping, matrix, wrap, repeated);
+    }
+
+    /** The same with another {@link #texture}. */
+    public TextureUse withTexture(ThreeDSceneName texture) {
+        return new TextureUse(layer, texture, alpha, intensity, blend, byConstant, constant, mapping, matrix, wrap, repeated);
+    }
+
+    /** The same with another {@link #alpha}. */
+    public TextureUse withAlpha(boolean alpha) {
+        return new TextureUse(layer, texture, alpha, intensity, blend, byConstant, constant, mapping, matrix, wrap, repeated);
+    }
+
+    /** The same with another {@link #intensity}. */
+    public TextureUse withIntensity(double intensity) {
+        return new TextureUse(layer, texture, alpha, intensity, blend, byConstant, constant, mapping, matrix, wrap, repeated);
+    }
+
+    /** The same with another {@link #blend}. */
+    public TextureUse withBlend(TextureBlend blend) {
+        return new TextureUse(layer, texture, alpha, intensity, blend, byConstant, constant, mapping, matrix, wrap, repeated);
+    }
+
+    /** The same with another {@link #byConstant}. */
+    public TextureUse withByConstant(boolean byConstant) {
+        return new TextureUse(layer, texture, alpha, intensity, blend, byConstant, constant, mapping, matrix, wrap, repeated);
+    }
+
+    /** The same with another {@link #constant}. */
+    public TextureUse withConstant(double constant) {
+        return new TextureUse(layer, texture, alpha, intensity, blend, byConstant, constant, mapping, matrix, wrap, repeated);
+    }
+
+    /** The same with another {@link #mapping}. */
+    public TextureUse withMapping(TextureMapping mapping) {
+        return new TextureUse(layer, texture, alpha, intensity, blend, byConstant, constant, mapping, matrix, wrap, repeated);
+    }
+
+    /** The same with another {@link #matrix}. */
+    public TextureUse withMatrix(java.util.List<Double> matrix) {
+        return new TextureUse(layer, texture, alpha, intensity, blend, byConstant, constant, mapping, matrix, wrap, repeated);
+    }
+
+    /** The same with another {@link #wrap}. */
+    public TextureUse withWrap(java.util.List<Double> wrap) {
+        return new TextureUse(layer, texture, alpha, intensity, blend, byConstant, constant, mapping, matrix, wrap, repeated);
+    }
+
+    /** The same with another {@link #repeated}. */
+    public TextureUse withRepeated(java.util.List<Boolean> repeated) {
+        return new TextureUse(layer, texture, alpha, intensity, blend, byConstant, constant, mapping, matrix, wrap, repeated);
+    }
 }

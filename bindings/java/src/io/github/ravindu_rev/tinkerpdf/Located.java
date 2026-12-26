@@ -27,4 +27,24 @@ public record Located(long page, String id, long line, long word) implements Val
         w.unsigned(line);
         w.unsigned(word);
     }
+
+    /** The same with another {@link #page}. */
+    public Located withPage(long page) {
+        return new Located(page, id, line, word);
+    }
+
+    /** The same with another {@link #id}. */
+    public Located withId(String id) {
+        return new Located(page, id, line, word);
+    }
+
+    /** The same with another {@link #line}. */
+    public Located withLine(long line) {
+        return new Located(page, id, line, word);
+    }
+
+    /** The same with another {@link #word}. */
+    public Located withWord(long word) {
+        return new Located(page, id, line, word);
+    }
 }

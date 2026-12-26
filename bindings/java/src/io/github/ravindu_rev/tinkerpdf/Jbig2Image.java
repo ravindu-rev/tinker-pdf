@@ -27,4 +27,24 @@ public record Jbig2Image(long width, long height, byte[] data, byte[] globals) i
         w.data(data);
         w.data(globals);
     }
+
+    /** The same with another {@link #width}. */
+    public Jbig2Image withWidth(long width) {
+        return new Jbig2Image(width, height, data, globals);
+    }
+
+    /** The same with another {@link #height}. */
+    public Jbig2Image withHeight(long height) {
+        return new Jbig2Image(width, height, data, globals);
+    }
+
+    /** The same with another {@link #data}. */
+    public Jbig2Image withData(byte[] data) {
+        return new Jbig2Image(width, height, data, globals);
+    }
+
+    /** The same with another {@link #globals}. */
+    public Jbig2Image withGlobals(byte[] globals) {
+        return new Jbig2Image(width, height, data, globals);
+    }
 }

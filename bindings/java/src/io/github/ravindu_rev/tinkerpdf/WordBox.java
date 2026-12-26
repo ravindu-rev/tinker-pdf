@@ -22,4 +22,19 @@ public record WordBox(String text, Quad quad, Double confidence) implements Valu
         w.value(quad);
         w.option(confidence, (x0, v0) -> w.real(v0));
     }
+
+    /** The same with another {@link #text}. */
+    public WordBox withText(String text) {
+        return new WordBox(text, quad, confidence);
+    }
+
+    /** The same with another {@link #quad}. */
+    public WordBox withQuad(Quad quad) {
+        return new WordBox(text, quad, confidence);
+    }
+
+    /** The same with another {@link #confidence}. */
+    public WordBox withConfidence(Double confidence) {
+        return new WordBox(text, quad, confidence);
+    }
 }

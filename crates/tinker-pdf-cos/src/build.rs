@@ -10635,14 +10635,15 @@ impl DocumentBuilder {
     /// "it wrote" and "it wrote a small file" distinguishable without
     /// measuring the output and guessing.
     ///
-    /// Of a builder that a [`StreamedBuilder`] stood for and was replaced in,
-    /// the bytes are empty: the document goes to its sink, and is ended there.
+    /// Of a builder whose document is written by parts
+    /// ([`DocumentBuilder::stream_by_parts`]) the bytes are those that were not
+    /// taken; and of one that a [`StreamedBuilder`] stood for and was replaced
+    /// in they are empty: the document goes to its sink, and is ended there.
     #[must_use]
     pub fn finish_reporting(mut self) -> (Vec<u8>, Vec<EmbeddedWhole>) {
         if self.stream.is_some() {
-            // What the sink answers is for whoever has it to ask.
-            let _ = self.end_stream();
-            return (Vec::new(), std::mem::take(&mut self.embedded_whole));
+            let rest = self.rest_of_stream();
+            return (rest, std::mem::take(&mut self.embedded_whole));
         }
         let pages = std::mem::take(&mut self.pages);
         let mut to = Pages::whole();

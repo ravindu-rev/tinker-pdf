@@ -20,4 +20,14 @@ public record AddFieldRejection(String field, AddFieldError reason) implements V
         w.text(field);
         w.value(reason);
     }
+
+    /** The same with another {@link #field}. */
+    public AddFieldRejection withField(String field) {
+        return new AddFieldRejection(field, reason);
+    }
+
+    /** The same with another {@link #reason}. */
+    public AddFieldRejection withReason(AddFieldError reason) {
+        return new AddFieldRejection(field, reason);
+    }
 }

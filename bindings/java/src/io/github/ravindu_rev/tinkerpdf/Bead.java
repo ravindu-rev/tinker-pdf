@@ -20,4 +20,14 @@ public record Bead(long page, Rect rect) implements Value {
         w.small(page);
         w.value(rect);
     }
+
+    /** The same with another {@link #page}. */
+    public Bead withPage(long page) {
+        return new Bead(page, rect);
+    }
+
+    /** The same with another {@link #rect}. */
+    public Bead withRect(Rect rect) {
+        return new Bead(page, rect);
+    }
 }

@@ -20,4 +20,14 @@ public record FillRejection(String field, FillError reason) implements Value {
         w.text(field);
         w.arm(24, reason);
     }
+
+    /** The same with another {@link #field}. */
+    public FillRejection withField(String field) {
+        return new FillRejection(field, reason);
+    }
+
+    /** The same with another {@link #reason}. */
+    public FillRejection withReason(FillError reason) {
+        return new FillRejection(field, reason);
+    }
 }

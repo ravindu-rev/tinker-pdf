@@ -20,4 +20,14 @@ public record AskedOffscreen(Offscreen value, boolean must) implements Value {
         w.arm(1104, value);
         w.bool(must);
     }
+
+    /** The same with another {@link #value}. */
+    public AskedOffscreen withValue(Offscreen value) {
+        return new AskedOffscreen(value, must);
+    }
+
+    /** The same with another {@link #must}. */
+    public AskedOffscreen withMust(boolean must) {
+        return new AskedOffscreen(value, must);
+    }
 }

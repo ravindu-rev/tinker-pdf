@@ -25,6 +25,26 @@ public record TrimOptions(TrimArea area, boolean excludes, FontProvider fonts, b
         w.bool(metricMatching);
     }
 
+    /** The same with another {@link #area}. */
+    public TrimOptions withArea(TrimArea area) {
+        return new TrimOptions(area, excludes, fonts, metricMatching);
+    }
+
+    /** The same with another {@link #excludes}. */
+    public TrimOptions withExcludes(boolean excludes) {
+        return new TrimOptions(area, excludes, fonts, metricMatching);
+    }
+
+    /** The same with another {@link #fonts}. */
+    public TrimOptions withFonts(FontProvider fonts) {
+        return new TrimOptions(area, excludes, fonts, metricMatching);
+    }
+
+    /** The same with another {@link #metricMatching}. */
+    public TrimOptions withMetricMatching(boolean metricMatching) {
+        return new TrimOptions(area, excludes, fonts, metricMatching);
+    }
+
     /** Those that keep <code>area</code>, with no faces for text without a program. */
     public static TrimOptions to(TrimArea area) {
         try (Crossing call = new Crossing()) {

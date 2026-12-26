@@ -680,9 +680,10 @@ frees or drops its own whenever it likes.
 - **An enum** is made of an arm and that arm's fields; one the facade has a
   default of is that where nothing is said (`tinker_pdf.FontInstance()`,
   `{}` in JavaScript, `FontInstance.defaults()` in Java).
-- **Text the facade has for ever** — a `&'static str` field, the name of a
-  rule — is kept when a host hands one back, once however often it comes and
-  up to a cap far above every name the facade has.
+- **What the facade has for ever** — a `&'static str` field, the name of a rule,
+  or an entry of a list of its own, the rule a validator leaves out (`XGap`) — is
+  kept when a host hands one back, once however often it comes and up to a cap far
+  above every one the facade has.
 - **A mistake is refused before the facade is called**: a value of another
   shape than the type is `BadArgument`, naming the argument, the field and
   what stands there.
@@ -865,6 +866,11 @@ instead, which the facade grows first where it has none:
   a value and takes its edits back as a list, for every page and stream it is given.
 - **A `TableStream`** borrows its builder for as long as its rows come:
   `HeldTableStream` has it, and gives it back.
+- **`Stamps::draw`** hands a function a builder of its own and a page of it:
+  `builder_for` hands that builder over, and `of_builder` takes it with its pages
+  drawn and says which page of the document each is for.
+- **`DocumentBuilder::stream_to`** writes to a sink in the middle of its calls:
+  `stream_by_parts` keeps what is written until `take_written` asks for it.
 - **`LaidHtml::elements`** is `placed`, the elements as a list; and a **`Sender`**,
   whose reader is a closure in a struct, is `submission_by`, which takes what it
   has as arguments.
@@ -1075,14 +1081,5 @@ prints its recorded hash on every surface in `cargo xtask bindings-parity`.
 
 | Step | What it projects | The rules it applies | Its scripts |
 | --- | --- | --- | --- |
-| SU-12.5 | associated files and their readers, page output intents, links | values; values a host builds | by its row |
-| SU-12.6 | the reporting finish and the archival builder | values; errors (`ArchivalRefusal`); closures (the streamed document's sink) | by its row |
-| SU-12.12 | stamping, form XObjects, `Page::images` | values (the samples as bytes); live objects (`Stamps`, `Artwork`) | by its row |
-| SU-12.13 | tagged writing's tables, namespaces and identifiers | values a host builds | by its row |
-| SU-12.14 | a signature's `/Contents`, `/M`, `/ContactInfo`, `/Filter`, warnings and `modifications` | borrowed data; warnings; values | by its row |
 | SU-12.15 | timestamps and validation data | values (`TimestampVerdict`); warnings; a callback on SG-09.4's machinery | by its row |
 | SU-12.16 | public-key opening and sealing | the recipient callback | by its row |
-| SU-12.19 | `to_svg`, `display_list`, recoding | retained objects; warnings; values a host builds | by its row |
-| SU-12.20 | PDF/A, PDF/UA and PDF/X verdicts | values with arms | by its row |
-| SU-12.21 | redaction and search | values; live objects (`TextIndex`, `DocumentSearch`) | by its row |
-| SU-12.23 | `render_form`, `render_annotation`, the layer listing, the subset report | errors; values | by its row |

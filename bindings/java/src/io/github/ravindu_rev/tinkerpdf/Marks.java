@@ -24,4 +24,14 @@ public record Marks(Tuple4<Double, Double, Double, Double> points, PixelRegion p
         w.real(points.v3());
         w.value(pixels);
     }
+
+    /** The same with another {@link #points}. */
+    public Marks withPoints(Tuple4<Double, Double, Double, Double> points) {
+        return new Marks(points, pixels);
+    }
+
+    /** The same with another {@link #pixels}. */
+    public Marks withPixels(PixelRegion pixels) {
+        return new Marks(points, pixels);
+    }
 }

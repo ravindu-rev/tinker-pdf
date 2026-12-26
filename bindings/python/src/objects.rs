@@ -8,15 +8,17 @@ use std::sync::Arc;
 use pyo3::prelude::*;
 use tinker_pdf::{
     Bitmap, ByteSource, Document, DocumentBuilder, DocumentEditor, EditCheckpoint, PageBuilder,
-    SourceMiss,
+    SourceMiss, Tag, TrustAnchors,
 };
 use tinker_pdf_values::{Holds, Spent};
 
 use crate::projected::sources::PyByteSource;
 use crate::values::static_method;
 
+pub use crate::signatures::PyTrustAnchors;
 pub use crate::{
     PyBitmap, PyBuilder as PyDocumentBuilder, PyCheckpoint, PyDocument, PyEditor, PyPageBuilder,
+    PyTag,
 };
 
 /// A class whose object no call uses up: `struct $class { inner: $of }`.
@@ -79,6 +81,8 @@ fn spent(name: &str) -> Spent {
 
 kept!(PyDocument, Document);
 kept!(PyCheckpoint, EditCheckpoint);
+kept!(PyTag, Tag);
+kept!(PyTrustAnchors, TrustAnchors);
 kept!(PyBitmap, Bitmap);
 consumed!(PyEditor, DocumentEditor);
 consumed!(PyDocumentBuilder, DocumentBuilder);

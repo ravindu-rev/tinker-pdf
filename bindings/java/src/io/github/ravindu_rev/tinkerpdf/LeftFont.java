@@ -22,4 +22,19 @@ public record LeftFont(ObjRef font, String baseFont, LeftReason reason) implemen
         w.text(baseFont);
         w.value(reason);
     }
+
+    /** The same with another {@link #font}. */
+    public LeftFont withFont(ObjRef font) {
+        return new LeftFont(font, baseFont, reason);
+    }
+
+    /** The same with another {@link #baseFont}. */
+    public LeftFont withBaseFont(String baseFont) {
+        return new LeftFont(font, baseFont, reason);
+    }
+
+    /** The same with another {@link #reason}. */
+    public LeftFont withReason(LeftReason reason) {
+        return new LeftFont(font, baseFont, reason);
+    }
 }

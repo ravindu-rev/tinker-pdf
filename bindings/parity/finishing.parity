@@ -1,0 +1,34 @@
+# A document that keeps to a profile and one that does not, a link that leads
+# nowhere, the fonts embedded whole, and a file that is taken as it is written.
+let profile = ArchivalProfile { part: ArchivalPart::Two, level: ArchivalLevel::B, destination_profile: SRGB_PROFILE, destination_space: DeviceSpace::Rgb, output_condition: "sRGB", language: none }
+let archival = DocumentBuilder::archival(profile)
+show archival.profile()
+do push(archival, begin(archival, 100, 100))
+show archival.refusals()
+show archival.archival_refusal()
+show archival.finish_archival()
+let refused = DocumentBuilder::archival(ArchivalProfile { level: ArchivalLevel::A, ..profile })
+do push(refused, begin(refused, 100, 100))
+show refused.archival_refusal()
+fails refused.finish_archival()
+let builder = build()
+let page = begin(builder, 100, 100)
+show page.link(0, 0, 10, 10, Target::Named(b"nowhere"))
+do push(builder, page)
+show builder.dangling_destinations()
+show builder.finish_reporting()
+
+let whole = WriteOptions { linearize: true, .. }
+show SinkRefusal::of(whole)
+let parts = build()
+fails parts.stream_by_parts(whole)
+show parts.take_written()
+do parts.stream_by_parts(WriteOptions::default())
+do push(parts, begin(parts, 100, 100))
+show parts.take_written()
+show parts.take_written()
+fails parts.stream_by_parts(WriteOptions::default())
+do push(parts, begin(parts, 200, 100))
+show finish(parts)
+every ArchivalPart ArchivalLevel ArchivalRefusal SinkRefusal SubsetRefusal EmbeddedWhole
+rest

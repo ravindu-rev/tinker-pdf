@@ -26,4 +26,29 @@ public record Submission(String url, SubmitMethod method, String contentType, by
         w.data(body);
         w.list(missing, (x0, v0) -> w.value(v0));
     }
+
+    /** The same with another {@link #url}. */
+    public Submission withUrl(String url) {
+        return new Submission(url, method, contentType, body, missing);
+    }
+
+    /** The same with another {@link #method}. */
+    public Submission withMethod(SubmitMethod method) {
+        return new Submission(url, method, contentType, body, missing);
+    }
+
+    /** The same with another {@link #contentType}. */
+    public Submission withContentType(String contentType) {
+        return new Submission(url, method, contentType, body, missing);
+    }
+
+    /** The same with another {@link #body}. */
+    public Submission withBody(byte[] body) {
+        return new Submission(url, method, contentType, body, missing);
+    }
+
+    /** The same with another {@link #missing}. */
+    public Submission withMissing(java.util.List<ActionTarget> missing) {
+        return new Submission(url, method, contentType, body, missing);
+    }
 }

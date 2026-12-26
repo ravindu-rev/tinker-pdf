@@ -295,7 +295,7 @@ impl PdfSignature {
 /// trusts nothing; there is no default root store.
 #[wasm_bindgen]
 pub struct PdfTrustAnchors {
-    inner: tinker_pdf::TrustAnchors,
+    pub(crate) inner: tinker_pdf::TrustAnchors,
 }
 
 #[wasm_bindgen]

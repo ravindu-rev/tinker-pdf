@@ -24,4 +24,24 @@ public record ThreeDSceneImage(long width, long height, TextureChannels channels
         w.arm(816, channels);
         w.data(samples);
     }
+
+    /** The same with another {@link #width}. */
+    public ThreeDSceneImage withWidth(long width) {
+        return new ThreeDSceneImage(width, height, channels, samples);
+    }
+
+    /** The same with another {@link #height}. */
+    public ThreeDSceneImage withHeight(long height) {
+        return new ThreeDSceneImage(width, height, channels, samples);
+    }
+
+    /** The same with another {@link #channels}. */
+    public ThreeDSceneImage withChannels(TextureChannels channels) {
+        return new ThreeDSceneImage(width, height, channels, samples);
+    }
+
+    /** The same with another {@link #samples}. */
+    public ThreeDSceneImage withSamples(byte[] samples) {
+        return new ThreeDSceneImage(width, height, channels, samples);
+    }
 }

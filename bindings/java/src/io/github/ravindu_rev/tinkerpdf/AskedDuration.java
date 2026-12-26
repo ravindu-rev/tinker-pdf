@@ -20,4 +20,14 @@ public record AskedDuration(PlayDuration value, boolean must) implements Value {
         w.value(value);
         w.bool(must);
     }
+
+    /** The same with another {@link #value}. */
+    public AskedDuration withValue(PlayDuration value) {
+        return new AskedDuration(value, must);
+    }
+
+    /** The same with another {@link #must}. */
+    public AskedDuration withMust(boolean must) {
+        return new AskedDuration(value, must);
+    }
 }

@@ -23,4 +23,19 @@ public record ThreeDSceneMetadata(long attributes, ThreeDSceneName key, byte[] v
         w.value(key);
         w.data(value);
     }
+
+    /** The same with another {@link #attributes}. */
+    public ThreeDSceneMetadata withAttributes(long attributes) {
+        return new ThreeDSceneMetadata(attributes, key, value);
+    }
+
+    /** The same with another {@link #key}. */
+    public ThreeDSceneMetadata withKey(ThreeDSceneName key) {
+        return new ThreeDSceneMetadata(attributes, key, value);
+    }
+
+    /** The same with another {@link #value}. */
+    public ThreeDSceneMetadata withValue(byte[] value) {
+        return new ThreeDSceneMetadata(attributes, key, value);
+    }
 }

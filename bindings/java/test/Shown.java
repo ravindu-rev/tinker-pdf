@@ -3,8 +3,10 @@ import io.github.ravindu_rev.tinkerpdf.Document;
 import io.github.ravindu_rev.tinkerpdf.Editor;
 import io.github.ravindu_rev.tinkerpdf.PageBuilder;
 import io.github.ravindu_rev.tinkerpdf.Result;
+import io.github.ravindu_rev.tinkerpdf.Tag;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdf;
 import io.github.ravindu_rev.tinkerpdf.TinkerPdfException;
+import io.github.ravindu_rev.tinkerpdf.TrustAnchors;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
@@ -98,6 +100,10 @@ final class Shown {
         return new Builder();
     }
 
+    static Builder givenBuild20() {
+        return Builder.withVersion(2, 0);
+    }
+
     static PageBuilder givenBegin(Builder builder, double width, double height) {
         return builder.beginPage(width, height);
     }
@@ -108,6 +114,24 @@ final class Shown {
 
     static byte[] givenFinish(Builder builder) {
         return builder.finish();
+    }
+
+    static Tag givenTag(byte[] kind) {
+        return new Tag(new String(kind, StandardCharsets.UTF_8));
+    }
+
+    static void givenOpened(PageBuilder page, Tag tag) {
+        page.openTag(tag);
+    }
+
+    static void givenClosed(PageBuilder page) {
+        page.closeTag();
+    }
+
+    static TrustAnchors givenTrusting(byte[] certificate) {
+        TrustAnchors anchors = new TrustAnchors();
+        anchors.add(certificate);
+        return anchors;
     }
 
     /** A file of the checkout. */

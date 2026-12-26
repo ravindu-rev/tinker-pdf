@@ -3,7 +3,9 @@
 mod actions;
 mod annotations;
 mod artwork;
+mod associated_files;
 mod attachments;
+mod barcodes;
 mod basics;
 mod bitmaps;
 mod builder_text;
@@ -18,6 +20,7 @@ mod epub_faces;
 mod epub_markup;
 mod epub_package;
 mod export;
+mod finishing;
 mod font_seam;
 mod forms;
 mod graphics_state;
@@ -31,22 +34,29 @@ mod model;
 mod object_edits;
 mod ocr;
 mod openers;
+mod outputs;
 mod page_assembly;
 mod page_marks;
 mod page_objects;
+mod render_parts;
 mod rendering;
 mod reports;
 mod review;
 mod revisions;
 mod save_options;
 mod scripts;
+mod search;
 mod separations;
 mod settings;
+mod signatures;
 mod sources;
 mod spelling;
+mod stamping;
 mod table;
+mod tagged_writing;
 mod text;
 mod tints;
+mod validation;
 mod warnings;
 mod xps_package;
 
@@ -116,6 +126,7 @@ pub fn default_of(of: u16, cx: &crate::Cx) -> Option<crate::Node> {
         236 => <tinker_pdf::MathElement>::default().take(cx),
         237 => <tinker_pdf::MathOptions>::default().take(cx),
         241 => <tinker_pdf::ModelOptions>::default().take(cx),
+        245 => <tinker_pdf::NamespaceAttributes>::default().take(cx),
         248 => <tinker_pdf::OutlineMatches>::default().take(cx),
         253 => <tinker_pdf::PlainText>::default().take(cx),
         254 => <tinker_pdf::PlainTextOptions>::default().take(cx),
@@ -276,6 +287,25 @@ pub fn default_of(of: u16, cx: &crate::Cx) -> Option<crate::Node> {
         1186 => <tinker_pdf::trim::TrimMargins>::default().take(cx),
         1188 => <tinker_pdf::trim::TrimReport>::default().take(cx),
         1204 => <tinker_pdf::watermark::Watermarked>::default().take(cx),
+        1230 => <tinker_pdf::DocumentSearchOptions>::default().take(cx),
+        1231 => <tinker_pdf::Drawing>::default().take(cx),
+        1251 => <tinker_pdf::IndexOptions>::default().take(cx),
+        1257 => <tinker_pdf::LayerTree>::default().take(cx),
+        1272 => <tinker_pdf::PageForm>::default().take(cx),
+        1279 => <tinker_pdf::PdfACoverage>::default().take(cx),
+        1284 => <tinker_pdf::PdfUaCoverage>::default().take(cx),
+        1291 => <tinker_pdf::PdfXCoverage>::default().take(cx),
+        1296 => <tinker_pdf::Progress>::default().take(cx),
+        1303 => <tinker_pdf::SearchOptions>::default().take(cx),
+        1306 => <tinker_pdf::SearchSources>::default().take(cx),
+        1319 => <tinker_pdf::SvgOptions>::default().take(cx),
+        1330 => <tinker_pdf::VectorOptions>::default().take(cx),
+        1331 => <tinker_pdf::VectorPage>::default().take(cx),
+        1348 => <tinker_pdf::barcode::SymbolStyle<'_>>::default().take(cx),
+        1355 => <tinker_pdf::redact::RedactionOptions>::default().take(cx),
+        1356 => <tinker_pdf::redact::RedactionReport>::default().take(cx),
+        1358 => <tinker_pdf::redact::Residue>::default().take(cx),
+        1359 => <tinker_pdf::redact::Scrubbed>::default().take(cx),
         _ => return None,
     })
 }

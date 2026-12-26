@@ -22,4 +22,19 @@ public record KeptProgram(ObjRef program, String baseFont, KeptReason reason) im
         w.text(baseFont);
         w.value(reason);
     }
+
+    /** The same with another {@link #program}. */
+    public KeptProgram withProgram(ObjRef program) {
+        return new KeptProgram(program, baseFont, reason);
+    }
+
+    /** The same with another {@link #baseFont}. */
+    public KeptProgram withBaseFont(String baseFont) {
+        return new KeptProgram(program, baseFont, reason);
+    }
+
+    /** The same with another {@link #reason}. */
+    public KeptProgram withReason(KeptReason reason) {
+        return new KeptProgram(program, baseFont, reason);
+    }
 }

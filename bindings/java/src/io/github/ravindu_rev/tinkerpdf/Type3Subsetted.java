@@ -28,4 +28,34 @@ public record Type3Subsetted(ObjRef font, String baseFont, long before, long aft
         w.unsigned(kept);
         w.unsigned(emptied);
     }
+
+    /** The same with another {@link #font}. */
+    public Type3Subsetted withFont(ObjRef font) {
+        return new Type3Subsetted(font, baseFont, before, after, kept, emptied);
+    }
+
+    /** The same with another {@link #baseFont}. */
+    public Type3Subsetted withBaseFont(String baseFont) {
+        return new Type3Subsetted(font, baseFont, before, after, kept, emptied);
+    }
+
+    /** The same with another {@link #before}. */
+    public Type3Subsetted withBefore(long before) {
+        return new Type3Subsetted(font, baseFont, before, after, kept, emptied);
+    }
+
+    /** The same with another {@link #after}. */
+    public Type3Subsetted withAfter(long after) {
+        return new Type3Subsetted(font, baseFont, before, after, kept, emptied);
+    }
+
+    /** The same with another {@link #kept}. */
+    public Type3Subsetted withKept(long kept) {
+        return new Type3Subsetted(font, baseFont, before, after, kept, emptied);
+    }
+
+    /** The same with another {@link #emptied}. */
+    public Type3Subsetted withEmptied(long emptied) {
+        return new Type3Subsetted(font, baseFont, before, after, kept, emptied);
+    }
 }

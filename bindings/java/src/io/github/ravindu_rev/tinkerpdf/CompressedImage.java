@@ -32,4 +32,44 @@ public record CompressedImage(long width, long height, int bitsPerComponent, Ima
         w.list(colorKeyMask, (x0, v0) -> { w.parts(2); w.small(v0.v0()); w.small(v0.v1()); });
         w.value(softMask);
     }
+
+    /** The same with another {@link #width}. */
+    public CompressedImage withWidth(long width) {
+        return new CompressedImage(width, height, bitsPerComponent, colorSpace, filter, data, colorKeyMask, softMask);
+    }
+
+    /** The same with another {@link #height}. */
+    public CompressedImage withHeight(long height) {
+        return new CompressedImage(width, height, bitsPerComponent, colorSpace, filter, data, colorKeyMask, softMask);
+    }
+
+    /** The same with another {@link #bitsPerComponent}. */
+    public CompressedImage withBitsPerComponent(int bitsPerComponent) {
+        return new CompressedImage(width, height, bitsPerComponent, colorSpace, filter, data, colorKeyMask, softMask);
+    }
+
+    /** The same with another {@link #colorSpace}. */
+    public CompressedImage withColorSpace(ImageColorSpace colorSpace) {
+        return new CompressedImage(width, height, bitsPerComponent, colorSpace, filter, data, colorKeyMask, softMask);
+    }
+
+    /** The same with another {@link #filter}. */
+    public CompressedImage withFilter(ImageFilter filter) {
+        return new CompressedImage(width, height, bitsPerComponent, colorSpace, filter, data, colorKeyMask, softMask);
+    }
+
+    /** The same with another {@link #data}. */
+    public CompressedImage withData(byte[] data) {
+        return new CompressedImage(width, height, bitsPerComponent, colorSpace, filter, data, colorKeyMask, softMask);
+    }
+
+    /** The same with another {@link #colorKeyMask}. */
+    public CompressedImage withColorKeyMask(java.util.List<Tuple2<Long, Long>> colorKeyMask) {
+        return new CompressedImage(width, height, bitsPerComponent, colorSpace, filter, data, colorKeyMask, softMask);
+    }
+
+    /** The same with another {@link #softMask}. */
+    public CompressedImage withSoftMask(SoftMask softMask) {
+        return new CompressedImage(width, height, bitsPerComponent, colorSpace, filter, data, colorKeyMask, softMask);
+    }
 }

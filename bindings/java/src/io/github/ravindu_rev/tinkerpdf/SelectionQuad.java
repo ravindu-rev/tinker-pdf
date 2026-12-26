@@ -22,4 +22,19 @@ public record SelectionQuad(long block, long line, Quad quad) implements Value {
         w.unsigned(line);
         w.value(quad);
     }
+
+    /** The same with another {@link #block}. */
+    public SelectionQuad withBlock(long block) {
+        return new SelectionQuad(block, line, quad);
+    }
+
+    /** The same with another {@link #line}. */
+    public SelectionQuad withLine(long line) {
+        return new SelectionQuad(block, line, quad);
+    }
+
+    /** The same with another {@link #quad}. */
+    public SelectionQuad withQuad(Quad quad) {
+        return new SelectionQuad(block, line, quad);
+    }
 }

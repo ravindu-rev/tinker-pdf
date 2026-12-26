@@ -1,0 +1,41 @@
+["annotation 0 draws nothing: it has no normal appearance", 1301.4{0, 1269.9}]
+["annotation 0 draws nothing: it has no normal appearance", 1301.4{0, 1269.9}]
+["no annotation at index 99: the page has 10", 1301.3{99, 10}]
+["no annotation at index 99: the page has 10", 1301.3{99, 10}]
+["no annotation at index 99: the page has 10", 1301.3{99, 10}]
+["the page has no XObject named /nowhere", 1301.0{"nowhere"}]
+31.0{14, 0}
+<130:fced79edb4e813f1>
+<130:fced79edb4e813f1>
+"Words\x0a"
+0
+true
+[1270.0{31.0{3, 0}, "One", true, false}, 1270.0{31.0{4, 0}, "Two", false, false}]
+[1270.0{31.0{3, 0}, "One", true, false}, 1270.0{31.0{4, 0}, "Two", false, true}]
+[1255.0{"Print", "a script"}]
+1257.0{[1256.0{31.0{3, 0}, "One", true, []}, 1256.0{31.0{4, 0}, "Two", false, []}], false}
+1257.0{[1256.1{"Both", [1256.0{31.0{3, 0}, "One", true, [1256.0{31.0{4, 0}, "Two", false, []}]}]}], false}
+553.0{[], [], [], [], [], [], []}
+0
+0
+["the object is no font that embeds a program", 1361.0{}]
+1269.0
+1269.1
+1269.2
+1269.3
+1269.4
+1269.5
+1269.6
+1269.7
+1269.8
+1269.9
+1269.10
+1269.11
+1269.12
+1269.13
+1361.0{}
+1361.1{}
+1361.2{1362.2}
+1256.0{31.0{2, 3}, "t4\xc3\xa9", true, [1256.0{31.0{9, 10}, "t11\xc3\xa9", false, [1256.0{31.0{16, 17}, "t18\xc3\xa9", true, []}, 1256.1{"t22\xc3\xa9", []}]}, 1256.1{"t25\xc3\xa9", [1256.1{"t28\xc3\xa9", []}, 1256.2{[]}]}]}
+1256.1{"t32\xc3\xa9", [1256.1{"t35\xc3\xa9", [1256.1{"t38\xc3\xa9", []}, 1256.2{[]}]}, 1256.2{[1256.2{[]}, 1256.0{31.0{48, 49}, "t50\xc3\xa9", true, []}]}]}
+1256.2{[1256.2{[1256.2{[]}, 1256.0{31.0{60, 61}, "t62\xc3\xa9", true, []}]}, 1256.0{31.0{67, 68}, "t69\xc3\xa9", false, [1256.0{31.0{74, 75}, "t76\xc3\xa9", true, []}, 1256.1{"t80\xc3\xa9", []}]}]}

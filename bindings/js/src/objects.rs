@@ -4,13 +4,18 @@
 
 use std::sync::Arc;
 
-use tinker_pdf::{Bitmap, Document, DocumentBuilder, DocumentEditor, EditCheckpoint, PageBuilder};
+use tinker_pdf::{
+    Bitmap, Document, DocumentBuilder, DocumentEditor, EditCheckpoint, PageBuilder, Tag,
+    TrustAnchors,
+};
 use tinker_pdf_values::{Holds, Spent};
 use wasm_bindgen::prelude::*;
 
 use crate::projected::sources::PdfByteSource;
 use crate::PdfSource;
 
+pub use crate::signatures::PdfTrustAnchors;
+pub use crate::tagging::PdfTag;
 pub use crate::{PdfBitmap, PdfBuilder, PdfCheckpoint, PdfDocument, PdfEditor, PdfPageBuilder};
 
 /// A class whose object no call uses up: `struct $class { inner: $of }`.
@@ -73,6 +78,8 @@ fn spent(name: &str) -> Spent {
 
 kept!(PdfDocument, Document);
 kept!(PdfCheckpoint, EditCheckpoint);
+kept!(PdfTag, Tag);
+kept!(PdfTrustAnchors, TrustAnchors);
 kept!(PdfBitmap, Bitmap);
 consumed!(PdfEditor, DocumentEditor);
 consumed!(PdfBuilder, DocumentBuilder);

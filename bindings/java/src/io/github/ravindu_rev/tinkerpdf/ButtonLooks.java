@@ -22,4 +22,19 @@ public record ButtonLooks(FdfObject normal, FdfObject rollover, FdfObject down) 
         w.object(rollover, NativeForms.tpdf_fdf_object_value);
         w.object(down, NativeForms.tpdf_fdf_object_value);
     }
+
+    /** The same with another {@link #normal}. */
+    public ButtonLooks withNormal(FdfObject normal) {
+        return new ButtonLooks(normal, rollover, down);
+    }
+
+    /** The same with another {@link #rollover}. */
+    public ButtonLooks withRollover(FdfObject rollover) {
+        return new ButtonLooks(normal, rollover, down);
+    }
+
+    /** The same with another {@link #down}. */
+    public ButtonLooks withDown(FdfObject down) {
+        return new ButtonLooks(normal, rollover, down);
+    }
 }

@@ -21,4 +21,14 @@ public record ContentTextError(long line, ContentTextProblem problem) implements
         w.unsigned(line);
         w.value(problem);
     }
+
+    /** The same with another {@link #line}. */
+    public ContentTextError withLine(long line) {
+        return new ContentTextError(line, problem);
+    }
+
+    /** The same with another {@link #problem}. */
+    public ContentTextError withProblem(ContentTextProblem problem) {
+        return new ContentTextError(line, problem);
+    }
 }

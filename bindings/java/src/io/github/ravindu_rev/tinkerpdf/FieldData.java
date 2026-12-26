@@ -20,4 +20,14 @@ public record FieldData(String name, FieldValue value) implements Value {
         w.text(name);
         w.value(value);
     }
+
+    /** The same with another {@link #name}. */
+    public FieldData withName(String name) {
+        return new FieldData(name, value);
+    }
+
+    /** The same with another {@link #value}. */
+    public FieldData withValue(FieldValue value) {
+        return new FieldData(name, value);
+    }
 }

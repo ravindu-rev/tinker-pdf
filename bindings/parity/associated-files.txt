@@ -1,0 +1,47 @@
+true
+true
+true
+true
+true
+true
+true
+true
+true
+true
+false
+true
+true
+true
+1267.0{<8:6d60f7f9684838e2>, "FOGRA39", "Coated", "http://www.color.org", "ISO Coated", [<2624:bcb6edcbb6ade395>, 121.1]}
+true
+[200.0{31.0{19, 0}, "note.txt", "What it says", 208.3, "Supplement", 31.0{18, 0}, "text/plain", 6, false}]
+[200.0{31.0{24, 0}, "data.csv", none, 208.1, "Data", 31.0{23, 0}, "text/csv", 3, false}]
+[1225.0{"ADBE", [1, 7], 3, "https://example.com/", ":2022"}, 1225.0{"ISO_", [2, 0], 32005, "https://www.iso.org/standard/45878.html", ":2023"}]
+[]
+[200.0{31.0{13, 0}, "data.csv", none, 208.1, "Data", 31.0{12, 0}, "text/csv", 3, false}]
+[[200.0{31.0{15, 0}, "note.txt", "What it says", 208.3, "Supplement", 31.0{14, 0}, "text/plain", 6, false}], []]
+1261.0{[1262.0{<3:fa221b19a068666a>, none, [200.0{31.0{10, 0}, "note.txt", "What it says", 208.3, "Supplement", 31.0{9, 0}, "text/plain", 6, false}], false}], 0}
+[1271.0{"GTS_PDFX", "FOGRA39", "Coated", "http://www.color.org", "ISO Coated", 31.0{11, 0}, 3, false}]
+[200.0{31.0{19, 0}, "note.txt", "What it says", 208.3, "Supplement", 31.0{18, 0}, "text/plain", 6, false}]
+true
+[1225.0{"ADBE", [1, 7], 3, "https://example.com/", ":2022"}, 1225.0{"ISO_", [2, 0], 32005, "https://www.iso.org/standard/45878.html", ":2023"}, 1225.0{"ISO_", [2, 0], 24064, none, none}]
+208.0
+<6:5f43af3669b1e098>
+208.1
+<4:ac8256732f2ee1e5>
+208.2
+<11:09baab5c9c3e25c8>
+208.3
+<10:dd4f23f9adbe9042>
+208.4
+<16:90ee96ca78c92ac3>
+208.5
+<8:c17b91391eb5d04f>
+208.6
+<6:5df4eb1350801a96>
+208.7
+<11:ee7e5431ccf76ccc>
+[208.0, 208.1, 208.2, 208.3, 208.4, 208.5, 208.6, 208.7]
+none
+67108864
+67108864

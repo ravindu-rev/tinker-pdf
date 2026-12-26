@@ -26,4 +26,29 @@ public record MotionUse(ThreeDSceneName motion, boolean repeated, boolean synchr
         w.real(offset);
         w.real(timeScale);
     }
+
+    /** The same with another {@link #motion}. */
+    public MotionUse withMotion(ThreeDSceneName motion) {
+        return new MotionUse(motion, repeated, synchronised, offset, timeScale);
+    }
+
+    /** The same with another {@link #repeated}. */
+    public MotionUse withRepeated(boolean repeated) {
+        return new MotionUse(motion, repeated, synchronised, offset, timeScale);
+    }
+
+    /** The same with another {@link #synchronised}. */
+    public MotionUse withSynchronised(boolean synchronised) {
+        return new MotionUse(motion, repeated, synchronised, offset, timeScale);
+    }
+
+    /** The same with another {@link #offset}. */
+    public MotionUse withOffset(double offset) {
+        return new MotionUse(motion, repeated, synchronised, offset, timeScale);
+    }
+
+    /** The same with another {@link #timeScale}. */
+    public MotionUse withTimeScale(double timeScale) {
+        return new MotionUse(motion, repeated, synchronised, offset, timeScale);
+    }
 }

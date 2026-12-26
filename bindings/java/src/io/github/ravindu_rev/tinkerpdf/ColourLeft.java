@@ -20,4 +20,14 @@ public record ColourLeft(ObjRef within, RecolourWhyLeft why) implements Value {
         w.value(within);
         w.arm(1151, why);
     }
+
+    /** The same with another {@link #within}. */
+    public ColourLeft withWithin(ObjRef within) {
+        return new ColourLeft(within, why);
+    }
+
+    /** The same with another {@link #why}. */
+    public ColourLeft withWhy(RecolourWhyLeft why) {
+        return new ColourLeft(within, why);
+    }
 }

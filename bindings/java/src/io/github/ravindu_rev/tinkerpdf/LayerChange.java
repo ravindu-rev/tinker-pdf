@@ -21,4 +21,14 @@ public record LayerChange(ObjRef layer, LayerState to) implements Value {
         w.value(layer);
         w.arm(961, to);
     }
+
+    /** The same with another {@link #layer}. */
+    public LayerChange withLayer(ObjRef layer) {
+        return new LayerChange(layer, to);
+    }
+
+    /** The same with another {@link #to}. */
+    public LayerChange withTo(LayerState to) {
+        return new LayerChange(layer, to);
+    }
 }

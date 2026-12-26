@@ -30,4 +30,29 @@ public record Region(RegionRole role, Tuple4<Double, Double, Double, Double> rec
         w.option(column, (x0, v0) -> w.unsigned(v0));
         w.list(content, (x0, v0) -> w.value(v0));
     }
+
+    /** The same with another {@link #role}. */
+    public Region withRole(RegionRole role) {
+        return new Region(role, rect, section, column, content);
+    }
+
+    /** The same with another {@link #rect}. */
+    public Region withRect(Tuple4<Double, Double, Double, Double> rect) {
+        return new Region(role, rect, section, column, content);
+    }
+
+    /** The same with another {@link #section}. */
+    public Region withSection(Long section) {
+        return new Region(role, rect, section, column, content);
+    }
+
+    /** The same with another {@link #column}. */
+    public Region withColumn(Long column) {
+        return new Region(role, rect, section, column, content);
+    }
+
+    /** The same with another {@link #content}. */
+    public Region withContent(java.util.List<RegionItem> content) {
+        return new Region(role, rect, section, column, content);
+    }
 }

@@ -20,4 +20,14 @@ public record Parent(ThreeDSceneName name, java.util.List<Double> matrix) implem
         w.value(name);
         w.list(matrix, (x0, v0) -> w.real(v0));
     }
+
+    /** The same with another {@link #name}. */
+    public Parent withName(ThreeDSceneName name) {
+        return new Parent(name, matrix);
+    }
+
+    /** The same with another {@link #matrix}. */
+    public Parent withMatrix(java.util.List<Double> matrix) {
+        return new Parent(name, matrix);
+    }
 }

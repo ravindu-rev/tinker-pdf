@@ -24,4 +24,24 @@ public record TemplateValue(String name, TextRect region, String text, java.util
         w.text(text);
         w.list(rows, (x0, v0) -> w.list(v0, (x1, v1) -> w.text(v1)));
     }
+
+    /** The same with another {@link #name}. */
+    public TemplateValue withName(String name) {
+        return new TemplateValue(name, region, text, rows);
+    }
+
+    /** The same with another {@link #region}. */
+    public TemplateValue withRegion(TextRect region) {
+        return new TemplateValue(name, region, text, rows);
+    }
+
+    /** The same with another {@link #text}. */
+    public TemplateValue withText(String text) {
+        return new TemplateValue(name, region, text, rows);
+    }
+
+    /** The same with another {@link #rows}. */
+    public TemplateValue withRows(java.util.List<java.util.List<String>> rows) {
+        return new TemplateValue(name, region, text, rows);
+    }
 }

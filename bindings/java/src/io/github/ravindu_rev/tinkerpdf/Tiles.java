@@ -26,6 +26,26 @@ public record Tiles(long columns, long rows, Order order, boolean rightToLeft) i
         w.bool(rightToLeft);
     }
 
+    /** The same with another {@link #columns}. */
+    public Tiles withColumns(long columns) {
+        return new Tiles(columns, rows, order, rightToLeft);
+    }
+
+    /** The same with another {@link #rows}. */
+    public Tiles withRows(long rows) {
+        return new Tiles(columns, rows, order, rightToLeft);
+    }
+
+    /** The same with another {@link #order}. */
+    public Tiles withOrder(Order order) {
+        return new Tiles(columns, rows, order, rightToLeft);
+    }
+
+    /** The same with another {@link #rightToLeft}. */
+    public Tiles withRightToLeft(boolean rightToLeft) {
+        return new Tiles(columns, rows, order, rightToLeft);
+    }
+
     /**
      * So many pieces side by side and one above the other, a row of them after
      * the one above it, each from the left to the right.

@@ -34,6 +34,46 @@ public record NewLayerConfiguration(String name, String creator, LayerBase base,
         w.list(locked, (x0, v0) -> w.object(v0, NativeLayers.tpdf_layer_id_value));
     }
 
+    /** The same with another {@link #name}. */
+    public NewLayerConfiguration withName(String name) {
+        return new NewLayerConfiguration(name, creator, base, on, off, order, radioGroups, locked);
+    }
+
+    /** The same with another {@link #creator}. */
+    public NewLayerConfiguration withCreator(String creator) {
+        return new NewLayerConfiguration(name, creator, base, on, off, order, radioGroups, locked);
+    }
+
+    /** The same with another {@link #base}. */
+    public NewLayerConfiguration withBase(LayerBase base) {
+        return new NewLayerConfiguration(name, creator, base, on, off, order, radioGroups, locked);
+    }
+
+    /** The same with another {@link #on}. */
+    public NewLayerConfiguration withOn(java.util.List<LayerId> on) {
+        return new NewLayerConfiguration(name, creator, base, on, off, order, radioGroups, locked);
+    }
+
+    /** The same with another {@link #off}. */
+    public NewLayerConfiguration withOff(java.util.List<LayerId> off) {
+        return new NewLayerConfiguration(name, creator, base, on, off, order, radioGroups, locked);
+    }
+
+    /** The same with another {@link #order}. */
+    public NewLayerConfiguration withOrder(java.util.List<LayerEntry> order) {
+        return new NewLayerConfiguration(name, creator, base, on, off, order, radioGroups, locked);
+    }
+
+    /** The same with another {@link #radioGroups}. */
+    public NewLayerConfiguration withRadioGroups(java.util.List<java.util.List<LayerId>> radioGroups) {
+        return new NewLayerConfiguration(name, creator, base, on, off, order, radioGroups, locked);
+    }
+
+    /** The same with another {@link #locked}. */
+    public NewLayerConfiguration withLocked(java.util.List<LayerId> locked) {
+        return new NewLayerConfiguration(name, creator, base, on, off, order, radioGroups, locked);
+    }
+
     /** One that a reader calls <code>name</code>, in which every layer is on. */
     public static NewLayerConfiguration new_(String name) {
         try (Crossing call = new Crossing()) {

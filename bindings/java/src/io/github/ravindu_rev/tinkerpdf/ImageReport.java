@@ -39,4 +39,22 @@ public record ImageReport(java.util.List<Recoded> recoded, java.util.List<Untouc
     public ImageReport withUntouched(java.util.List<UntouchedImage> untouched) {
         return new ImageReport(recoded, untouched);
     }
+
+    /** And after. */
+    public long bytesAfter() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.LONG);
+            Native.check(NativeOutputs.tpdf_image_report_bytes_after, call.value(this::write), out);
+            return out.get(Native.LONG, 0);
+        }
+    }
+
+    /** The image streams' stored bytes before the pass. */
+    public long bytesBefore() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.LONG);
+            Native.check(NativeOutputs.tpdf_image_report_bytes_before, call.value(this::write), out);
+            return out.get(Native.LONG, 0);
+        }
+    }
 }

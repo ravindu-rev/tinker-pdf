@@ -4024,7 +4024,7 @@ page's list and starts it from that. The `ProgressiveRender` owns what it
 draws through — the list's calls, behind `Arc`s it shares with the list,
 resources of its own over the list's, the page, and a renderer over them
 (`Renderer::new_owned`, which shares its scope as a pushed scope is shared) —
-so it borrows nothing. `step` walks at most a budget of events through the
+so it borrows nothing, and each step may be made on another thread. `step` walks at most a budget of events through the
 replay cursor (`tinker_pdf_content::Cursor`) — the content's calls, then each
 annotation's in its scope, through the render controls' filter where the
 options set one, its place kept between steps (`Culled::pause`,

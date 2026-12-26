@@ -34,6 +34,46 @@ public record EditorLayerConfiguration(String name, String creator, LayerBase ba
         w.list(locked, (x0, v0) -> w.value(v0));
     }
 
+    /** The same with another {@link #name}. */
+    public EditorLayerConfiguration withName(String name) {
+        return new EditorLayerConfiguration(name, creator, base, on, off, order, radioGroups, locked);
+    }
+
+    /** The same with another {@link #creator}. */
+    public EditorLayerConfiguration withCreator(String creator) {
+        return new EditorLayerConfiguration(name, creator, base, on, off, order, radioGroups, locked);
+    }
+
+    /** The same with another {@link #base}. */
+    public EditorLayerConfiguration withBase(LayerBase base) {
+        return new EditorLayerConfiguration(name, creator, base, on, off, order, radioGroups, locked);
+    }
+
+    /** The same with another {@link #on}. */
+    public EditorLayerConfiguration withOn(java.util.List<ObjRef> on) {
+        return new EditorLayerConfiguration(name, creator, base, on, off, order, radioGroups, locked);
+    }
+
+    /** The same with another {@link #off}. */
+    public EditorLayerConfiguration withOff(java.util.List<ObjRef> off) {
+        return new EditorLayerConfiguration(name, creator, base, on, off, order, radioGroups, locked);
+    }
+
+    /** The same with another {@link #order}. */
+    public EditorLayerConfiguration withOrder(java.util.List<EditorLayerEntry> order) {
+        return new EditorLayerConfiguration(name, creator, base, on, off, order, radioGroups, locked);
+    }
+
+    /** The same with another {@link #radioGroups}. */
+    public EditorLayerConfiguration withRadioGroups(java.util.List<java.util.List<ObjRef>> radioGroups) {
+        return new EditorLayerConfiguration(name, creator, base, on, off, order, radioGroups, locked);
+    }
+
+    /** The same with another {@link #locked}. */
+    public EditorLayerConfiguration withLocked(java.util.List<ObjRef> locked) {
+        return new EditorLayerConfiguration(name, creator, base, on, off, order, radioGroups, locked);
+    }
+
     /** One that a reader calls <code>name</code>, in which every layer is on. */
     public static EditorLayerConfiguration new_(String name) {
         try (Crossing call = new Crossing()) {

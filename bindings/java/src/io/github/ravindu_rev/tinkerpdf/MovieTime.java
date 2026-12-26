@@ -20,4 +20,14 @@ public record MovieTime(long units, Long scale) implements Value {
         w.signed(units);
         w.option(scale, (x0, v0) -> w.signed(v0));
     }
+
+    /** The same with another {@link #units}. */
+    public MovieTime withUnits(long units) {
+        return new MovieTime(units, scale);
+    }
+
+    /** The same with another {@link #scale}. */
+    public MovieTime withScale(Long scale) {
+        return new MovieTime(units, scale);
+    }
 }

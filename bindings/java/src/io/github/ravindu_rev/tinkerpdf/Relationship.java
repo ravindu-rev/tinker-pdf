@@ -24,4 +24,24 @@ public record Relationship(String id, String kind, String target, boolean extern
         w.text(target);
         w.bool(external);
     }
+
+    /** The same with another {@link #id}. */
+    public Relationship withId(String id) {
+        return new Relationship(id, kind, target, external);
+    }
+
+    /** The same with another {@link #kind}. */
+    public Relationship withKind(String kind) {
+        return new Relationship(id, kind, target, external);
+    }
+
+    /** The same with another {@link #target}. */
+    public Relationship withTarget(String target) {
+        return new Relationship(id, kind, target, external);
+    }
+
+    /** The same with another {@link #external}. */
+    public Relationship withExternal(boolean external) {
+        return new Relationship(id, kind, target, external);
+    }
 }

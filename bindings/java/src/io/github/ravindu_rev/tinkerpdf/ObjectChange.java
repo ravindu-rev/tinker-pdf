@@ -20,4 +20,14 @@ public record ObjectChange(ObjRef object, ObjectChangeKind kind) implements Valu
         w.value(object);
         w.value(kind);
     }
+
+    /** The same with another {@link #object}. */
+    public ObjectChange withObject(ObjRef object) {
+        return new ObjectChange(object, kind);
+    }
+
+    /** The same with another {@link #kind}. */
+    public ObjectChange withKind(ObjectChangeKind kind) {
+        return new ObjectChange(object, kind);
+    }
 }

@@ -32,4 +32,44 @@ public record Bone(ThreeDSceneName name, ThreeDSceneName parent, double length, 
         w.list(joints, (x0, v0) -> w.list(v0, (x1, v1) -> w.real(v1)));
         w.list(limits, (x0, v0) -> w.value(v0));
     }
+
+    /** The same with another {@link #name}. */
+    public Bone withName(ThreeDSceneName name) {
+        return new Bone(name, parent, length, displacement, orientation, links, joints, limits);
+    }
+
+    /** The same with another {@link #parent}. */
+    public Bone withParent(ThreeDSceneName parent) {
+        return new Bone(name, parent, length, displacement, orientation, links, joints, limits);
+    }
+
+    /** The same with another {@link #length}. */
+    public Bone withLength(double length) {
+        return new Bone(name, parent, length, displacement, orientation, links, joints, limits);
+    }
+
+    /** The same with another {@link #displacement}. */
+    public Bone withDisplacement(java.util.List<Double> displacement) {
+        return new Bone(name, parent, length, displacement, orientation, links, joints, limits);
+    }
+
+    /** The same with another {@link #orientation}. */
+    public Bone withOrientation(java.util.List<Double> orientation) {
+        return new Bone(name, parent, length, displacement, orientation, links, joints, limits);
+    }
+
+    /** The same with another {@link #links}. */
+    public Bone withLinks(Tuple2<Long, Double> links) {
+        return new Bone(name, parent, length, displacement, orientation, links, joints, limits);
+    }
+
+    /** The same with another {@link #joints}. */
+    public Bone withJoints(java.util.List<java.util.List<Double>> joints) {
+        return new Bone(name, parent, length, displacement, orientation, links, joints, limits);
+    }
+
+    /** The same with another {@link #limits}. */
+    public Bone withLimits(java.util.List<Limit> limits) {
+        return new Bone(name, parent, length, displacement, orientation, links, joints, limits);
+    }
 }

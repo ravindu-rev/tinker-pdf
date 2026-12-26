@@ -34,4 +34,44 @@ public enum ListNumbering {
     UPPER_ALPHA,
     /** <code>/LowerAlpha</code>: a, b, c. */
     LOWER_ALPHA;
+
+    /** Every value. */
+    public static java.util.List<ListNumbering> all() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeTaggedWriting.tpdf_list_numbering_all, out);
+            return call.take(out, r -> r.list(x0 -> r.arm(233, ListNumbering.values())));
+        }
+    }
+
+    /** The numbering a name spells, if it is one of the two tables'. */
+    public static ListNumbering fromName(byte[] name) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment has = call.out(Native.INT);
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeTaggedWriting.tpdf_list_numbering_from_name, call.bytes(name), Crossing.length(name), has, out);
+            return has.get(Native.INT, 0) == 0 ? null : ListNumbering.values()[out.get(Native.INT, 0)];
+        }
+    }
+
+    /**
+     * Whether the items follow one another by number: every numbering, and
+     * no bullet, no description and not <code>ListNumbering::None</code>.
+     */
+    public boolean isOrdered() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeTaggedWriting.tpdf_list_numbering_is_ordered, ordinal(), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /** The name Table 347 or Table 382 spells it with. */
+    public byte[] nameValue() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeTaggedWriting.tpdf_list_numbering_name, ordinal(), out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
 }

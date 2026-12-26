@@ -382,7 +382,7 @@ pub enum StructKid {
 /// One attribute object owned by a namespace (ISO 32000-2 14.7.6): the
 /// attributes a namespace defines for its own elements, as an element states
 /// them.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct NamespaceAttributes {
     /// The namespace that owns them, by its URI: the namespace dictionary the

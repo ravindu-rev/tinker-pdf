@@ -20,4 +20,14 @@ public record DocumentScript(String name, Script script) implements Value {
         w.text(name);
         w.value(script);
     }
+
+    /** The same with another {@link #name}. */
+    public DocumentScript withName(String name) {
+        return new DocumentScript(name, script);
+    }
+
+    /** The same with another {@link #script}. */
+    public DocumentScript withScript(Script script) {
+        return new DocumentScript(name, script);
+    }
 }

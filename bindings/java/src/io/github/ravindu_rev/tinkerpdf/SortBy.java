@@ -21,6 +21,16 @@ public record SortBy(SortKey key, boolean descending) implements Value {
         w.bool(descending);
     }
 
+    /** The same with another {@link #key}. */
+    public SortBy withKey(SortKey key) {
+        return new SortBy(key, descending);
+    }
+
+    /** The same with another {@link #descending}. */
+    public SortBy withDescending(boolean descending) {
+        return new SortBy(key, descending);
+    }
+
     /** By <code>key</code>, the first page, name, date or state first. */
     public static SortBy ascending(SortKey key) {
         try (Crossing call = new Crossing()) {

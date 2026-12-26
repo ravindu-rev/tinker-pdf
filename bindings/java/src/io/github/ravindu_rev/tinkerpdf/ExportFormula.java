@@ -20,4 +20,14 @@ public record ExportFormula(long page, MathZone zone) implements Value {
         w.small(page);
         w.value(zone);
     }
+
+    /** The same with another {@link #page}. */
+    public ExportFormula withPage(long page) {
+        return new ExportFormula(page, zone);
+    }
+
+    /** The same with another {@link #zone}. */
+    public ExportFormula withZone(MathZone zone) {
+        return new ExportFormula(page, zone);
+    }
 }

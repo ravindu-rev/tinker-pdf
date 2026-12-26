@@ -28,4 +28,34 @@ public record Subsetted(ObjRef program, String baseFont, long before, long after
         w.unsigned(glyphs);
         w.bool(converted);
     }
+
+    /** The same with another {@link #program}. */
+    public Subsetted withProgram(ObjRef program) {
+        return new Subsetted(program, baseFont, before, after, glyphs, converted);
+    }
+
+    /** The same with another {@link #baseFont}. */
+    public Subsetted withBaseFont(String baseFont) {
+        return new Subsetted(program, baseFont, before, after, glyphs, converted);
+    }
+
+    /** The same with another {@link #before}. */
+    public Subsetted withBefore(long before) {
+        return new Subsetted(program, baseFont, before, after, glyphs, converted);
+    }
+
+    /** The same with another {@link #after}. */
+    public Subsetted withAfter(long after) {
+        return new Subsetted(program, baseFont, before, after, glyphs, converted);
+    }
+
+    /** The same with another {@link #glyphs}. */
+    public Subsetted withGlyphs(long glyphs) {
+        return new Subsetted(program, baseFont, before, after, glyphs, converted);
+    }
+
+    /** The same with another {@link #converted}. */
+    public Subsetted withConverted(boolean converted) {
+        return new Subsetted(program, baseFont, before, after, glyphs, converted);
+    }
 }

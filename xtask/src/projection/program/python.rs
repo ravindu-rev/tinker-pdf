@@ -1,6 +1,6 @@
 //! Python's leg, beside `write_parity.py`.
 
-use super::{function, object, quoted, real, speak, Speaks};
+use super::{function, object, perhaps_object, quoted, real, speak, Speaks};
 use crate::projection::emit::python::{called, word as argument};
 use crate::projection::emit::values::letters;
 use crate::projection::emit::{beside_kind, Out, GENERATED};
@@ -199,6 +199,12 @@ impl Speaks for Python<'_> {
         if let Some(number) = object(expr, self.plan) {
             self.line(&own);
             self.line(&format!("shown.line(\"object {number}\")"));
+            return;
+        }
+        if let Some(number) = perhaps_object(expr, self.plan) {
+            self.line(&format!(
+                "shown.line(\"none\" if {own} is None else \"object {number}\")"
+            ));
             return;
         }
         let letters = letters(&expr.is, self.plan);

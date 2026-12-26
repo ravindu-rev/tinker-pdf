@@ -58,6 +58,17 @@ internal static class Projected
         ("spelling", RunSpellingScript),
         ("media", RunMediaScript),
         ("commands", RunCommandsScript),
+        ("associated-files", RunAssociatedFilesScript),
+        ("finishing", RunFinishingScript),
+        ("stamping", RunStampingScript),
+        ("tagged-writing", RunTaggedWritingScript),
+        ("signature-reading", RunSignatureReadingScript),
+        ("outputs", RunOutputsScript),
+        ("validation", RunValidationScript),
+        ("search", RunSearchScript),
+        ("redaction", RunRedactionScript),
+        ("render-parts", RunRenderPartsScript),
+        ("barcodes", RunBarcodesScript),
     };
 
     private static void RunFirstValuesScript(Shown shown)
@@ -4358,5 +4369,960 @@ internal static class Projected
         }
         shown.Line(Shown.List(CommandKindCalls.All(), v => Shown.Arm(863, (int)v)));
         shown.Line(Shown.OptionValue(CommandKindCalls.FromNumber(1u), v => Shown.Arm(863, (int)v)));
+    }
+
+    private static void RunAssociatedFilesScript(Shown shown)
+    {
+        var @note = NewAssociatedFile.New("note.txt", "text/plain", FileRelationship.Supplement, new byte[] { 97, 32, 110, 111, 116, 101 }).DescriptionValue("What it says");
+        var @data = NewAssociatedFile.New("data.csv", "text/csv", FileRelationship.Data, new byte[] { 49, 44, 50 });
+        shown.Line(Shown.Bool(@note.IsWritable()));
+        using var @builder = Shown.GivenBuild20();
+        shown.Line(Shown.Bool(@builder.AssociateFile(@note)));
+        shown.Line(Shown.Bool(@builder.AssociateFileWithStructure(@data)));
+        shown.Line(Shown.Bool(@builder.AddFormWithFiles(new byte[] { 70, 109 }, new FormXObject(new double[] { 0.0, 0.0, 20.0, 20.0 }, (IReadOnlyList<double>?)null, (TransparencyGroupValue?)null, new byte[] { 48, 32, 48, 32, 50, 48, 32, 50, 48, 32, 114, 101, 32, 102 }), new NewAssociatedFile[] { @data })));
+        var @ours = DeveloperExtension.New("ADBE", ((byte)1, (byte)7), 3L).WithUrl("https://example.com/").WithRevision(":2022");
+        shown.Line(Shown.Bool(@builder.DeclareExtension(@ours)));
+        shown.Line(Shown.Bool(@builder.DeclareExtension(DeveloperExtension.NamespaceInclusion())));
+        using var @page = Shown.GivenBegin(@builder, 200.0, 200.0);
+        shown.Line(Shown.Bool(@page.AssociateFile(@data)));
+        Shown.GivenOpened(@page, Shown.GivenTag(new byte[] { 70, 105, 103, 117, 114, 101 }).Alt("A square"));
+        shown.Line(Shown.Bool(@page.BeginAssociatedFiles(new NewAssociatedFile[] { @note })));
+        shown.Line(Shown.Bool(@page.Draw(PdfPath.New().Rectangle(10.0, 10.0, 30.0, 30.0), PathStyle.Filled(Fill.OfColor(new double[] { 1.0, 0.0, 0.0 })))));
+        shown.Line(Shown.Bool(@page.EndAssociatedFiles()));
+        Shown.GivenClosed(@page);
+        shown.Line(Shown.Bool(@page.EndAssociatedFiles()));
+        var @target = new Target.Uri("https://example.com/");
+        shown.Line(Shown.Bool(@page.Link(10.0, 10.0, 50.0, 30.0, @target)));
+        shown.Line(Shown.Bool(@page.LinkFor(7UL, 10.0, 40.0, 50.0, 60.0, @target)));
+        shown.Line(Shown.Bool(@page.AssociateFileWithLink(0UL, @note)));
+        var @intent = NewOutputIntent.New(new byte[] { 71, 84, 83, 95, 80, 68, 70, 88 }, "FOGRA39").Condition("Coated").Registry("http://www.color.org").InfoValue("ISO Coated").Profile(Facade.SrgbProfile, DeviceSpace.Rgb);
+        shown.Line(Value.Show(@intent));
+        shown.Line(Shown.Bool(@page.OutputIntent(@intent)));
+        Shown.GivenPush(@builder, @page);
+        using var @made = Shown.GivenOpen(Shown.GivenFinish(@builder));
+        shown.Line(Shown.List(@made.AssociatedFiles(), v => Value.Show(v)));
+        shown.Line(Shown.List(@made.StructureAssociatedFiles(), v => Value.Show(v)));
+        shown.Line(Shown.List(@made.Extensions(), v => Value.Show(v)));
+        shown.Line(Shown.List(@made.OutputIntents(), v => Value.Show(v)));
+        using var @first = @made.Page(0u)!;
+        shown.Line(Shown.List(@first.AssociatedFiles(), v => Value.Show(v)));
+        shown.Line(Shown.List(@first.AnnotationAssociatedFiles(), v => Shown.List(v, v => Value.Show(v))));
+        shown.Line(Value.Show(@first.MarkedContentAssociatedFiles()));
+        shown.Line(Shown.List(@first.OutputIntents(), v => Value.Show(v)));
+        shown.Line(Shown.List(@made.AssociatedFilesOf(new ObjRef(1u, (ushort)0)), v => Value.Show(v)));
+        using var @editor = Shown.GivenEdit(@made);
+        shown.Line(Shown.Bool(@editor.DeclareExtension(DeveloperExtension.New("ISO_", ((byte)2, (byte)0), 24064L))));
+        shown.Line(Shown.List(Shown.GivenOpen(Shown.GivenSaved(@editor)).Extensions(), v => Value.Show(v)));
+        foreach (var @one in new FileRelationship[] { FileRelationship.Source, FileRelationship.Data, FileRelationship.Alternative, FileRelationship.Supplement, FileRelationship.EncryptedPayload, FileRelationship.FormData, FileRelationship.Schema, FileRelationship.Unspecified })
+        {
+            shown.Line(Shown.Arm(208, (int)@one));
+            shown.Line(Shown.Bytes(@one.Name()));
+        }
+        shown.Line(Shown.List(FileRelationshipCalls.All(), v => Shown.Arm(208, (int)v)));
+        shown.Line(Shown.OptionValue(FileRelationshipCalls.FromName(new byte[] { 1, 0, 255 }), v => Shown.Arm(208, (int)v)));
+        shown.Line(Shown.Uint(Facade.MaxAssociatedFileBytes));
+        shown.Line(Shown.Uint(Facade.MaxOutputIntentBytes));
+    }
+
+    private static void RunFinishingScript(Shown shown)
+    {
+        var @profile = new ArchivalProfile(ArchivalPart.Two, ArchivalLevel.B, Facade.SrgbProfile, DeviceSpace.Rgb, "sRGB", (string?)null);
+        using var @archival = DocumentBuilder.Archival(@profile);
+        shown.Line(Shown.Option(@archival.Profile(), v => Value.Show(v)));
+        Shown.GivenPush(@archival, Shown.GivenBegin(@archival, 100.0, 100.0));
+        shown.Line(Shown.List(@archival.Refusals(), v => Value.Show(v)));
+        shown.Line(Shown.Option(@archival.ArchivalRefusal(), v => Value.Show(v)));
+        shown.Line(Shown.Bytes(@archival.FinishArchival()));
+        using var @refused = DocumentBuilder.Archival((@profile with { Level = ArchivalLevel.A }));
+        Shown.GivenPush(@refused, Shown.GivenBegin(@refused, 100.0, 100.0));
+        shown.Line(Shown.Option(@refused.ArchivalRefusal(), v => Value.Show(v)));
+        shown.Fails(() => { _ = @refused.FinishArchival(); }, e => Value.Show(((ArchivalRefusal)e)));
+        using var @builder = Shown.GivenBuild();
+        using var @page = Shown.GivenBegin(@builder, 100.0, 100.0);
+        shown.Line(Shown.Bool(@page.Link(0.0, 0.0, 10.0, 10.0, new Target.Named(new byte[] { 110, 111, 119, 104, 101, 114, 101 }))));
+        Shown.GivenPush(@builder, @page);
+        shown.Line(Shown.List(@builder.DanglingDestinations(), v => Shown.Bytes(v)));
+        {
+            var once = @builder.FinishReporting();
+            shown.Line(Shown.Parts(Shown.Bytes(once.Item1), Shown.List(once.Item2, v => Value.Show(v))));
+        }
+        var @whole = (WriteOptionsValue.Default with { Linearize = true });
+        shown.Line(Shown.OptionValue(SinkRefusalCalls.Of(@whole), v => Shown.Arm(1312, (int)v)));
+        using var @parts = Shown.GivenBuild();
+        shown.Fails(() => { @parts.StreamByParts(@whole); }, e => Shown.Arm(1312, (int)((SinkRefusal)e)));
+        shown.Line(Shown.Bytes(@parts.TakeWritten()));
+        @parts.StreamByParts(WriteOptionsValue.Default);
+        Shown.GivenPush(@parts, Shown.GivenBegin(@parts, 100.0, 100.0));
+        shown.Line(Shown.Bytes(@parts.TakeWritten()));
+        shown.Line(Shown.Bytes(@parts.TakeWritten()));
+        shown.Fails(() => { @parts.StreamByParts(WriteOptionsValue.Default); }, e => Shown.Arm(1312, (int)((SinkRefusal)e)));
+        Shown.GivenPush(@parts, Shown.GivenBegin(@parts, 200.0, 100.0));
+        shown.Line(Shown.Bytes(Shown.GivenFinish(@parts)));
+        foreach (var @one in new ArchivalPart[] { ArchivalPart.One, ArchivalPart.Two, ArchivalPart.Three, ArchivalPart.Four })
+        {
+            shown.Line(Shown.Arm(1209, (int)@one));
+            shown.Line(Shown.Bool(@one.Allows(ArchivalLevel.B)));
+            shown.Line(Shown.Uint(@one.Number()));
+        }
+        foreach (var @one in new ArchivalLevel[] { ArchivalLevel.A, ArchivalLevel.B, ArchivalLevel.U, ArchivalLevel.E, ArchivalLevel.F })
+        {
+            shown.Line(Shown.Arm(1208, (int)@one));
+            shown.Line(Shown.Text(@one.Letter()));
+        }
+        foreach (var @one in new ArchivalRefusal[] { new ArchivalRefusal.UnembeddedFont(new byte[] { 1, 0, 255 }), new ArchivalRefusal.Transparency("t2\u00e9"), new ArchivalRefusal.DeviceColour(DeviceSpace.Cmyk), new ArchivalRefusal.InfoEntry(new byte[] { 4, 0, 255 }), new ArchivalRefusal.LevelNotInPart(), new ArchivalRefusal.LevelMissing(), new ArchivalRefusal.UntaggedPage(5UL), new ArchivalRefusal.LanguageMissing(), new ArchivalRefusal.DestinationProfileMissing(), new ArchivalRefusal.OptionalContent(), new ArchivalRefusal.LayerConfigurationName("t6\u00e9"), new ArchivalRefusal.LayerOrder((ulong?)null), new ArchivalRefusal.UndescribedColorant(new byte[] { 8, 0, 255 }), new ArchivalRefusal.InconsistentSeparation(new byte[] { 9, 0, 255 }), new ArchivalRefusal.AssociatedFile(), new ArchivalRefusal.SampleDepth((byte)10), new ArchivalRefusal.ImageColour() })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Text(@one.Clause()));
+        }
+        foreach (var @one in new SinkRefusal[] { SinkRefusal.Update, SinkRefusal.Linearized, SinkRefusal.ObjectStreams, SinkRefusal.GarbageCollection, SinkRefusal.Deduplication, SinkRefusal.Roles, SinkRefusal.Brotli, SinkRefusal.UndoneFilters, SinkRefusal.VerbatimMetadata, SinkRefusal.Streamed })
+        {
+            shown.Line(Shown.Arm(1312, (int)@one));
+        }
+        shown.Line(Shown.OptionValue(SinkRefusalCalls.Of(new WriteOptionsValue(WriteMode.Incremental, true, ((byte)5, (byte)6), true, false, new StreamCoding.Brotli(BrotliLevel.Fast), DeflateLevel.Ratio, false, new StreamRoles(false, true, false), ObjectSyntax.Pretty, false, true, FileIdentifier.Kept, (EncryptionValue?)null, false, true, new Parallelism.Threads(25UL))), v => Shown.Arm(1312, (int)v)));
+        foreach (var @one in new SubsetRefusal[] { SubsetRefusal.NoGlyphResolved, SubsetRefusal.ProgramNotRebuildable, SubsetRefusal.SubsetNotSmaller })
+        {
+            shown.Line(Shown.Arm(1317, (int)@one));
+        }
+        foreach (var @one in new EmbeddedWhole[] { new EmbeddedWhole(new byte[] { 1, 0, 255 }, new byte[] { 2, 0, 255 }, 3UL, SubsetRefusal.NoGlyphResolved), new EmbeddedWhole(new byte[] { 5, 0, 255 }, new byte[] { 6, 0, 255 }, 7UL, SubsetRefusal.ProgramNotRebuildable) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+    }
+
+    private static void RunStampingScript(Shown shown)
+    {
+        using var @doc = Shown.GivenOpen(Shown.File("testdata/simple-text.pdf"));
+        using var @editor = Shown.GivenEdit(@doc);
+        var @red = new FormXObject(new double[] { 0.0, 0.0, 60.0, 20.0 }, (IReadOnlyList<double>?)null, (TransparencyGroupValue?)null, new byte[] { 48, 46, 56, 32, 48, 32, 48, 32, 114, 103, 32, 48, 32, 48, 32, 54, 48, 32, 50, 48, 32, 114, 101, 32, 102 });
+        var @form = @editor.AddForm(@red, Dict.FromEntries(new (byte[], PdfObject)[] {  }))!;
+        var @name = @editor.Stamp(0u, @form, StampPlacement.Over)!;
+        shown.Line(Shown.Bytes(@name));
+        shown.Line(Shown.List(@editor.PageForms(0u), v => Shown.Parts(Shown.Bytes(v.Item1), Value.Show(v.Item2))));
+        var @small = @editor.AddForm((@red with { Matrix = new double[] { 0.5, 0.0, 0.0, 0.5, 5.0, 5.0 } }), Dict.FromEntries(new (byte[], PdfObject)[] {  }))!;
+        shown.Line(Shown.Option(@editor.Restamp(0u, @name, @small, ((byte[], Dict)?)null), v => Shown.List(v, v => Value.Show(v))));
+        var @artifact = Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 84, 121, 112, 101 }, new PdfObject.Name(new byte[] { 80, 97, 103, 105, 110, 97, 116, 105, 111, 110 })) });
+        shown.Line(Shown.Option(@editor.StampMarked(1u, @form, StampPlacement.Under, (new byte[] { 65, 114, 116, 105, 102, 97, 99, 116 }, @artifact)), v => Shown.Bytes(v)));
+        shown.Line(Shown.Option(@editor.Unstamp(0u, @name), v => Shown.List(v, v => Value.Show(v))));
+        shown.Line(Shown.Uint(@editor.DeleteUnreached(new ObjRef[] { @small })));
+        shown.Line(Shown.Option(@editor.AddResource(0u, new byte[] { 69, 120, 116, 71, 83, 116, 97, 116, 101 }, new byte[] { 71, 115 }, new PdfObject.Dict(Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 99, 97 }, new PdfObject.Real(0.5)) }))), v => Shown.Bytes(v)));
+        shown.Line(Shown.Option(@editor.AddImage(new ImageData.Rgb8(1u, 1u, new byte[] { 97, 98, 99 })), v => Value.Show(v)));
+        using var @source = Shown.GivenOpen(Shown.File("testdata/annotations.pdf")).SharedCos();
+        shown.Line(Shown.Option(@editor.ImportPageAsForm(@source, 0u, (IReadOnlyList<double>?)null), v => Value.Show(v)));
+        shown.Line(Shown.Option(@editor.ImportPagesAsForms(@source, new PageForm[] { (PageForm.Default with { Page = 1u }), (PageForm.Default with { Page = 0u, Matrix = new double[] { 0.5, 0.0, 0.0, 0.5, 0.0, 0.0 } }) }), v => Shown.List(v, v => Value.Show(v))));
+        shown.Line(Shown.Option(@editor.ImportShownPages(@source, new uint[] { 1u }), v => Shown.List(v, v => Value.Show(v))));
+        using var @sizes = Stamps.New(@editor);
+        shown.Line(Shown.OptionValue(@sizes.PageSize(0u), v => Shown.Parts(Shown.Real(v.Item1), Shown.Real(v.Item2))));
+        shown.Line(Shown.OptionValue(@sizes.PageSize(9u), v => Shown.Parts(Shown.Real(v.Item1), Shown.Real(v.Item2))));
+        using var @drawing = Stamps.BuilderFor(@editor);
+        using var @square = Shown.GivenBegin(@drawing, 595.0, 842.0);
+        shown.Line(Shown.Bool(@square.Draw(PdfPath.New().Rectangle(10.0, 10.0, 30.0, 30.0), PathStyle.Filled(Fill.OfColor(new double[] { 0.0, 0.0, 1.0 })))));
+        Shown.GivenPush(@drawing, @square);
+        using var @stamps = Stamps.OfBuilder(@editor, @drawing, new (uint, StampPlacement)[] { (0u, StampPlacement.Over) })!;
+        shown.Line(Shown.Bool(@stamps.Apply(@editor)));
+        shown.Line(Shown.Option(Stamps.OfBuilder(@editor, Shown.GivenBuild(), new (uint, StampPlacement)[] { (0u, StampPlacement.Over) }), v => Shown.Object(1315)));
+        shown.Line(Shown.Bytes(Shown.GivenSaved(@editor)));
+        using var @builder = Shown.GivenBuild();
+        shown.Line(Shown.OptionValue(@builder.AddPlacedPage(new byte[] { 80, 108, 97, 99, 101, 100 }, @source, 0u), v => Shown.Parts(Shown.Real(v.Item1), Shown.Real(v.Item2))));
+        @builder.ClearPlacedPages();
+        using var @picture = Document.OpenWith(Shown.File("testdata/formats/picture.png"), OpenOptions.Default);
+        using var @sheet = @picture.Page(0u)!;
+        using var @image = @sheet.Images()[0];
+        shown.Line(Shown.Option(@image.Reference(), v => Value.Show(v)));
+        shown.Line(Shown.Bytes(@image.Name()));
+        shown.Line(Shown.Uint(@image.Width()));
+        shown.Line(Shown.Uint(@image.Height()));
+        shown.Line(Shown.Uint(@image.BitsPerComponent()));
+        shown.Line(Shown.Uint(@image.Components()));
+        shown.Line(Shown.Option(@image.ColorSpace(), v => Value.Show(v)));
+        shown.Line(Shown.Option(@image.SubstitutedSpace(), v => Value.Show(v)));
+        shown.Line(Shown.List(@image.Decode(), v => Shown.Parts(Shown.Real(v.Item1), Shown.Real(v.Item2))));
+        shown.Line(Shown.Bool(@image.Stencil()));
+        shown.Line(Shown.Bytes(@image.Samples()));
+        shown.Line(Shown.Arm(545, (int)@image.Codec()));
+        shown.Line(Shown.Option(@image.Mask(), v => Value.Show(v)));
+        shown.Line(Shown.Option(@image.SoftMask(), v => Shown.Object(1273)));
+        shown.Line(Shown.Option(@image.Opacity(), v => Value.Show(v)));
+        shown.Line(Shown.List(@image.Placements(), v => Shown.List(v, v => Shown.Real(v))));
+        shown.Line(Shown.List(@image.Paths(), v => Value.Show(v)));
+        shown.Line(Shown.List(@image.Sequences(), v => Shown.OptionValue(v, v => Shown.Parts(Shown.Uint(v.Item1), Shown.Uint(v.Item2)))));
+        shown.Line(Shown.List(@image.Artifacts(), v => Shown.Bool(v)));
+        shown.Line(Shown.List(@image.Resolutions(), v => Shown.OptionValue(v, v => Shown.Parts(Shown.Real(v.Item1), Shown.Real(v.Item2)))));
+        shown.Line(Value.Show(@image.Stated()));
+        shown.Line(Shown.Option(@image.Refused(), v => Shown.Text(v)));
+        shown.Line(Shown.List(@image.Warnings(), v => Shown.Text(v)));
+        shown.Line(Shown.Option(@image.SampleSpace(), v => Value.Show(v)));
+        shown.Line(Shown.List(@sheet.ImageFiles(), v => Shown.Result(v, v => Value.Show(v), v => Value.Show(v))));
+        shown.Line(Value.Show(@sheet.ImageFile(0UL)));
+        shown.Fails(() => { _ = @sheet.ImageFile(9UL); }, e => Value.Show(((ImageFileRefusal)e)));
+        shown.Line(Value.Show(@picture.ImageSamples(@image.Reference()!)));
+        shown.Fails(() => { _ = @picture.ImageSamples(new ObjRef(1u, (ushort)0)); }, e => Value.Show(((SampleRefusal)e)));
+        foreach (var @one in new StampPlacement[] { StampPlacement.Over, StampPlacement.Under })
+        {
+            shown.Line(Shown.Arm(551, (int)@one));
+        }
+        foreach (var @one in new ImageFileRefusal[] { new ImageFileRefusal.NoSuchImage(1UL, 2UL), new ImageFileRefusal.Undecoded("t3\u00e9"), new ImageFileRefusal.Fax("t4\u00e9"), new ImageFileRefusal.Jbig2("t5\u00e9"), new ImageFileRefusal.Space("t6\u00e9"), new ImageFileRefusal.Png("t7\u00e9") })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new NotCarried[] { NotCarried.Decode, NotCarried.ColorSpace, NotCarried.Calibration, NotCarried.Mask, NotCarried.SoftMask, NotCarried.Matte, NotCarried.ColorTransform, NotCarried.SMaskInData, NotCarried.StencilPaint })
+        {
+            shown.Line(Shown.Arm(1268, (int)@one));
+        }
+        foreach (var @one in new ImageSpace[] { new ImageSpace.DeviceGray(), new ImageSpace.DeviceRgb(), new ImageSpace.DeviceCmyk(), new ImageSpace.CalGray(new double[] { 1.75, 2.75, 3.75 }, 4.75), new ImageSpace.CalRgb(new double[] { 6.75, 7.75, 8.75 }, new double[] { 10.75, 11.75, 12.75 }, new double[] { 14.75, 15.75, 16.75, 17.75, 18.75, 19.75, 20.75, 21.75, 22.75 }), new ImageSpace.Lab(new double[] { 24.75, 25.75, 26.75 }, new double[] { 28.75, 29.75, 30.75, 31.75 }), new ImageSpace.Icc((byte)33, new byte[] { 34, 0, 255 }, new ImageSpace.Icc((byte)37, new byte[] { 38, 0, 255 }, (ImageSpace?)null)), new ImageSpace.Indexed(new ImageSpace.Indexed(new ImageSpace.Indexed(new ImageSpace.DeviceGray(), (byte)43, new byte[] { 44, 0, 255 }), (byte)45, new byte[] { 46, 0, 255 }), (byte)47, new byte[] { 48, 0, 255 }), new ImageSpace.Separation(new byte[] { 49, 0, 255 }, new ImageSpace.Separation(new byte[] { 51, 0, 255 }, new ImageSpace.Separation(new byte[] { 53, 0, 255 }, new ImageSpace.DeviceGray()))), new ImageSpace.DeviceN(new byte[][] { new byte[] { 56, 0, 255 }, new byte[] { 57, 0, 255 } }, new ImageSpace.DeviceN(new byte[][] { new byte[] { 60, 0, 255 }, new byte[] { 61, 0, 255 } }, new ImageSpace.DeviceN(new byte[][] {  }, new ImageSpace.DeviceGray()))), new ImageSpace.Unreadable(new byte[] { 65, 0, 255 }) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.OptionValue(@one.GetComponents(), v => Shown.Uint(v)));
+        }
+        {
+            var once = @sheet.ImagesCounted();
+            shown.Line(Shown.Parts(Shown.List(once.Item1, v => Shown.Object(1273)), Value.Show(once.Item2)));
+        }
+        foreach (var @one in new ImageFileKind[] { ImageFileKind.Jpeg, ImageFileKind.Jp2, ImageFileKind.Jpf, ImageFileKind.J2c, ImageFileKind.Tiff, ImageFileKind.Jbig2, ImageFileKind.Png })
+        {
+            shown.Line(Shown.Arm(1242, (int)@one));
+            shown.Line(Shown.Text(@one.Extension()));
+        }
+    }
+
+    private static void RunTaggedWritingScript(Shown shown)
+    {
+        using var @builder = Shown.GivenBuild20();
+        using var @ours = @builder.AddNamespace("https://example.com/ns")!;
+        using var @standard = @builder.AddNamespace(Facade.Pdf20Namespace)!;
+        shown.Line(Shown.Bool(@builder.MapRoleIn(@ours, new byte[] { 82, 101, 99, 105, 112, 101 }, new byte[] { 83, 101, 99, 116 }, @standard)));
+        using var @page = Shown.GivenBegin(@builder, 200.0, 200.0);
+        using var @section = Shown.GivenTag(new byte[] { 82, 101, 99, 105, 112, 101 }).Namespace(@ours).Title("A recipe").Lang("en").Id(new byte[] { 111, 110, 101 }).Keyed(1UL, 0UL).NamespaceAttribute("serves", "4");
+        shown.Line(Shown.Bytes(@section.Kind()));
+        Shown.GivenOpened(@page, @section);
+        using var @table = Shown.GivenTag(new byte[] { 84, 97, 98, 108, 101 }).Table(new TableAttributes(new byte[][] { new byte[] { 97 } }, TableScope.Row, "Two rows", 1u, 2u)).GetKeepEmpty();
+        Shown.GivenOpened(@page, @table);
+        Shown.GivenClosed(@page);
+        using var @list = Shown.GivenTag(new byte[] { 76 }).List(new ListAttributes(ListNumbering.Decimal, 3, (int?)null)).WritingMode(LayoutWritingMode.RlTb);
+        Shown.GivenOpened(@page, @list);
+        Shown.GivenOpened(@page, Shown.GivenTag(new byte[] { 76, 73 }).Alt("An item").ActualText("First").Expansion("The first").AssociatedFile(NewAssociatedFile.New("a.txt", "text/plain", FileRelationship.Data, new byte[] { 97 })));
+        shown.Line(Shown.Bool(@page.BeginStated("said")));
+        shown.Line(Shown.Bool(@page.EndStated()));
+        shown.Line(Shown.Bool(@page.EndStated()));
+        Shown.GivenClosed(@page);
+        Shown.GivenClosed(@page);
+        Shown.GivenClosed(@page);
+        shown.Line(Shown.Bool(@page.ContinueAt(5UL)));
+        Shown.GivenPush(@builder, @page);
+        using var @next = Shown.GivenBegin(@builder, 200.0, 200.0);
+        Shown.GivenOpened(@next, @section);
+        Shown.GivenOpened(@next, Shown.GivenTag(new byte[] { 76, 105, 110, 107 }).Unlinked(new byte[] { 83, 112, 97, 110 }).GetKeepEmpty());
+        Shown.GivenClosed(@next);
+        Shown.GivenClosed(@next);
+        Shown.GivenPush(@builder, @next);
+        shown.Line(Shown.List(@builder.DuplicateElementIds(), v => Shown.Bytes(v)));
+        @builder.EndElements((1UL, 1UL));
+        using var @made = Shown.GivenOpen(Shown.GivenFinish(@builder));
+        using var @tree = @made.Structure()!;
+        shown.Line(Shown.Uint(@tree.ElementCount()));
+        shown.Line(Shown.List(@tree.Elements(), v => Value.Show(v)));
+        shown.Line(Shown.Bool(Facade.IsLanguageTag("en-GB")));
+        shown.Line(Shown.Bool(Facade.IsLanguageTag("no tag")));
+        shown.Line(Shown.Bool(Facade.IsStandardNamespace(Facade.Pdf17Namespace)));
+        shown.Line(Shown.Bool(Facade.IsStandardNamespace("https://example.com/ns")));
+        foreach (var @one in new TableAttributes[] { new TableAttributes(new byte[][] { new byte[] { 2, 0, 255 }, new byte[] { 3, 0, 255 } }, TableScope.Row, "t7\u00e9", 9u, 11u), new TableAttributes(new byte[][] { new byte[] { 13, 0, 255 }, new byte[] { 14, 0, 255 } }, (TableScope?)null, (string?)null, (uint?)null, (uint?)null) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Bool(@one.IsEmpty()));
+        }
+        foreach (var @one in new TableScope[] { TableScope.Row, TableScope.Column, TableScope.Both })
+        {
+            shown.Line(Shown.Arm(281, (int)@one));
+            shown.Line(Shown.Bytes(@one.Name()));
+        }
+        shown.Line(Shown.OptionValue(TableScopeCalls.FromName(new byte[] { 1, 0, 255 }), v => Shown.Arm(281, (int)v)));
+        foreach (var @one in new ListAttributes[] { new ListAttributes(ListNumbering.None, -4, -6), new ListAttributes((ListNumbering?)null, (int?)null, (int?)null) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Bool(@one.IsEmpty()));
+        }
+        foreach (var @one in new ListNumbering[] { ListNumbering.None, ListNumbering.Unordered, ListNumbering.Description, ListNumbering.Disc, ListNumbering.Circle, ListNumbering.Square, ListNumbering.Ordered, ListNumbering.Decimal, ListNumbering.UpperRoman, ListNumbering.LowerRoman, ListNumbering.UpperAlpha, ListNumbering.LowerAlpha })
+        {
+            shown.Line(Shown.Arm(233, (int)@one));
+            shown.Line(Shown.Bool(@one.IsOrdered()));
+            shown.Line(Shown.Bytes(@one.Name()));
+        }
+        shown.Line(Shown.List(ListNumberingCalls.All(), v => Shown.Arm(233, (int)v)));
+        shown.Line(Shown.OptionValue(ListNumberingCalls.FromName(new byte[] { 1, 0, 255 }), v => Shown.Arm(233, (int)v)));
+        foreach (var @one in new LayoutWritingMode[] { LayoutWritingMode.LrTb, LayoutWritingMode.RlTb })
+        {
+            shown.Line(Shown.Arm(1258, (int)@one));
+            shown.Line(Shown.Bytes(@one.Name()));
+        }
+        foreach (var @one in new NamespaceAttributes[] { new NamespaceAttributes("t2\u00e9", new (string, string)[] { ("t5\u00e9", "t6\u00e9"), ("t8\u00e9", "t9\u00e9") }), new NamespaceAttributes((string?)null, new (string, string)[] { ("t13\u00e9", "t14\u00e9"), ("t16\u00e9", "t17\u00e9") }) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Option(@one.Get("t18\u00e9"), v => Shown.Text(v)));
+        }
+        shown.Line(Shown.Text(Facade.MathmlNamespace));
+    }
+
+    private static void RunSignatureReadingScript(Shown shown)
+    {
+        using var @doc = Shown.GivenOpen(Shown.File("crates/tinker-pdf/tests/signature_support/ecdsa-p256.pdf"));
+        using var @roots = Shown.GivenTrusting(Shown.File("crates/tinker-pdf/tests/signature_support/ecdsa-p256-root.der"));
+        shown.Line(Shown.Uint(@roots.Len()));
+        shown.Line(Shown.Bool(@roots.IsEmpty()));
+        var @signed = @doc.Signatures()[0];
+        shown.Line(Shown.Bytes(@signed.Cms()));
+        shown.Line(Shown.Option(@signed.Digest(@doc, DigestAlgorithm.Sha256), v => Shown.Bytes(v)));
+        var @unchanged = @signed.Modifications(@doc);
+        shown.Line(Value.Show(@unchanged));
+        shown.Line(Shown.Bool(@unchanged.IsUnmodified()));
+        shown.Line(Shown.Bytes(@signed.Cms()));
+        shown.Line(Shown.Option(@signed.Digest(@doc, DigestAlgorithm.Sha256), v => Shown.Bytes(v)));
+        shown.Line(Value.Show(@signed.Modifications(@doc)));
+        var @verdict = @doc.VerifySignaturesValue(@roots, 1700000000L)[0];
+        shown.Line(Value.Show(@verdict));
+        shown.Line(Shown.Bool(@verdict.IsTrusted()));
+        shown.Line(Shown.OptionValue(@doc.Certification(), v => Shown.Arm(1214, (int)v)));
+        using var @editor = Shown.GivenEdit(@doc);
+        @editor.SetInfoValue(new byte[] { 84, 105, 116, 108, 101 }, "Later");
+        using var @later = Shown.GivenOpen(@editor.SaveCounted((WriteOptionsValue.Default with { Mode = WriteMode.Incremental }), Work.New()));
+        var @after = @later.Signatures()[0].Modifications(@later);
+        shown.Line(Value.Show(@after));
+        shown.Line(Shown.List(@after.Disallowed(), v => Value.Show(v)));
+        using var @stamped = Shown.GivenOpen(Shown.File("crates/tinker-pdf/tests/signature_support/signature-timestamp.pdf"));
+        shown.Line(Shown.List(@stamped.VerifySignaturesValue(Shown.GivenTrusting(Shown.File("crates/tinker-pdf/tests/signature_support/signature-timestamp-root.der")), (long?)null), v => Value.Show(v)));
+        using var @sealed = Shown.GivenOpen(Shown.File("crates/tinker-pdf/tests/signature_support/document-timestamp.pdf"));
+        shown.Line(Shown.List(@sealed.VerifySignaturesValue(Shown.GivenTrusting(Shown.File("crates/tinker-pdf/tests/signature_support/document-timestamp-tsa-root.der")), (long?)null), v => Value.Show(v)));
+        foreach (var @one in new Certification[] { Certification.NoChanges, Certification.FormFillAndSigning, Certification.FormFillSigningAndAnnotations })
+        {
+            shown.Line(Shown.Arm(1214, (int)@one));
+            shown.Line(Shown.Uint(@one.Level()));
+        }
+        shown.Line(Shown.OptionValue(CertificationCalls.FromLevel(-1L), v => Shown.Arm(1214, (int)v)));
+        foreach (var @one in new DigestAlgorithm[] { DigestAlgorithm.Sha1, DigestAlgorithm.Sha256, DigestAlgorithm.Sha384, DigestAlgorithm.Sha512 })
+        {
+            shown.Line(Shown.Arm(1226, (int)@one));
+            shown.Line(Shown.Uint(@one.Length()));
+        }
+        foreach (var @one in new FieldLock[] { new FieldLock.All(), new FieldLock.Include(new string[] { "t2\u00e9", "t3\u00e9" }), new FieldLock.Exclude(new string[] { "t5\u00e9", "t6\u00e9" }) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Bool(@one.Locks("t7\u00e9")));
+        }
+        foreach (var @one in new SubFilter[] { SubFilter.Pkcs7Detached, SubFilter.Pkcs7Sha1, SubFilter.X509RsaSha1, SubFilter.EtsiCadesDetached, SubFilter.EtsiRfc3161 })
+        {
+            shown.Line(Shown.Arm(1316, (int)@one));
+            shown.Line(Shown.Text(@one.Name()));
+        }
+        foreach (var @one in new SignatureWarning[] { new SignatureWarning.ValueNotADictionary(), new SignatureWarning.ContentsMissing(), new SignatureWarning.ContentsNotHexadecimal(), new SignatureWarning.ContentsOddDigitCount(), new SignatureWarning.ContentsGapExcludesDelimiters(), new SignatureWarning.SubFilterUnknown("t1\u00e9"), new SignatureWarning.SubFilterMissing() })
+        {
+            shown.Line(Value.Show(@one));
+        }
+    }
+
+    private static void RunOutputsScript(Shown shown)
+    {
+        using var @doc = Shown.GivenOpen(Shown.File("testdata/annotations.pdf"));
+        using var @page = @doc.Page(0u)!;
+        shown.Line(Value.Show(@page.ToSvg(SvgOptions.Default)));
+        using var @list = @page.DisplayListWith(Usage.Print, LayerOptions.Default);
+        shown.Line(Shown.OptionValue(@list.Usage(), v => Shown.Arm(194, (int)v)));
+        shown.Line(Value.Show(@list.Layers()));
+        shown.Line(Shown.List(@list.ToSvg((SvgOptions.Default with { Annotations = false })).Warnings, v => Value.Show(v)));
+        var @small = (RenderOptions.Default with { Scale = 0.25 });
+        shown.Line(Shown.Option(@list.Render(@small).ToPng(), v => Shown.Bytes(v)));
+        shown.Line(Value.Show(@list.RenderBilevel(@small, Screening.OrderedDither)));
+        shown.Line(Value.Show(@list.Analysis(@small)));
+        shown.Line(Shown.Option(@list.Greyness(@small, GreyThresholds.Default), v => Value.Show(v)));
+        shown.Line(Shown.Uint(@page.DisplayListFor(Usage.View).Len()));
+        using var @steps = @page.RenderProgressively(@small);
+        shown.Line(Value.Show(@steps.Step(1UL)));
+        shown.Line(Value.Show(@steps.Progress()));
+        shown.Line(Shown.Bool(@steps.IsFinished()));
+        shown.Line(Shown.Option(@steps.Partial().ToPng(), v => Shown.Bytes(v)));
+        shown.Line(Shown.Option(@steps.Finish().ToPng(), v => Shown.Bytes(v)));
+        var @vectors = @page.VectorData(new VectorOptions(true, 1000000UL));
+        shown.Line(Value.Show(@vectors));
+        shown.Line(Value.Show(@list.VectorData(VectorOptions.Default)));
+        var @recoding = ImageRecoding.New(new ContinuousCodec.Jpeg(JpegTables.Preset(JpegPreset.AnnexKHalved)), BilevelCodec.CcittG4).WithMaxPpi(150.0).WithThresholdPpi(200.0).WithResampling(Resampling.Bicubic).WithMeasuredAt(MeasuredAt.Largest).WithJpegProcess(JpegProcess.Progressive).WithJpegHuffman(JpegHuffman.Optimised);
+        shown.Line(Value.Show(@recoding));
+        foreach (var @one in new SvgWarning[] { new SvgWarning.Rasterised(Rasterised.Shading, "t2\u00e9"), new SvgWarning.SoftMaskRefused((ObjRef?)null), new SvgWarning.BlendModeRefused("t4\u00e9"), new SvgWarning.KnockoutRefused("t5\u00e9"), new SvgWarning.AppearanceKnockoutRefused(6UL), new SvgWarning.Truncated(7UL), new SvgWarning.Render(new RenderWarning.EmptyTextClip()) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new VectorWarning[] { new VectorWarning.Truncated(1UL, 2UL) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new ImageOutcome[] { new ImageOutcome.Kept(), new ImageOutcome.Recoded(new ImageReport(new Recoded[] { new Recoded(new ObjRef(5u, (ushort)6), ImageCoding.Flate, (9u, 10u), (12u, 13u), 14UL, 15UL, (UntouchedImageReason?)null, (ObjRef?)null, (ObjRef?)null), new Recoded(new ObjRef(21u, (ushort)22), ImageCoding.Flate, (25u, 26u), (28u, 29u), 30UL, 31UL, (UntouchedImageReason?)null, (ObjRef?)null, (ObjRef?)null) }, new UntouchedImage[] { new UntouchedImage(new ObjRef(38u, (ushort)39), 40UL, new UntouchedImageReason.NotAsked()), new UntouchedImage(new ObjRef(44u, (ushort)45), 46UL, new UntouchedImageReason.NotAsked()) })), new ImageOutcome.RecodedButTheOriginalsRemain(new ImageReport(new Recoded[] { new Recoded(new ObjRef(52u, (ushort)53), ImageCoding.Flate, (56u, 57u), (59u, 60u), 61UL, 62UL, (UntouchedImageReason?)null, (ObjRef?)null, (ObjRef?)null), new Recoded(new ObjRef(68u, (ushort)69), ImageCoding.Flate, (72u, 73u), (75u, 76u), 77UL, 78UL, (UntouchedImageReason?)null, (ObjRef?)null, (ObjRef?)null) }, new UntouchedImage[] { new UntouchedImage(new ObjRef(85u, (ushort)86), 87UL, new UntouchedImageReason.NotAsked()), new UntouchedImage(new ObjRef(91u, (ushort)92), 93UL, new UntouchedImageReason.NotAsked()) })) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Option(@one.Report(), v => Value.Show(v)));
+        }
+        foreach (var @one in new ImageReport[] { new ImageReport(new Recoded[] { new Recoded(new ObjRef(4u, (ushort)5), ImageCoding.Flate, (8u, 9u), (11u, 12u), 13UL, 14UL, (UntouchedImageReason?)null, (ObjRef?)null, (ObjRef?)null), new Recoded(new ObjRef(20u, (ushort)21), ImageCoding.Flate, (24u, 25u), (27u, 28u), 29UL, 30UL, new UntouchedImageReason.NotAsked(), new ObjRef(35u, (ushort)36), new ObjRef(39u, (ushort)40)) }, new UntouchedImage[] { new UntouchedImage(new ObjRef(44u, (ushort)45), 46UL, new UntouchedImageReason.NotAsked()), new UntouchedImage(new ObjRef(50u, (ushort)51), 52UL, new UntouchedImageReason.NotAsked()) }), new ImageReport(new Recoded[] { new Recoded(new ObjRef(57u, (ushort)58), ImageCoding.Flate, (61u, 62u), (64u, 65u), 66UL, 67UL, new UntouchedImageReason.NotAsked(), new ObjRef(72u, (ushort)73), new ObjRef(76u, (ushort)77)), new Recoded(new ObjRef(80u, (ushort)81), ImageCoding.Flate, (84u, 85u), (87u, 88u), 89UL, 90UL, (UntouchedImageReason?)null, (ObjRef?)null, (ObjRef?)null) }, new UntouchedImage[] { new UntouchedImage(new ObjRef(97u, (ushort)98), 99UL, new UntouchedImageReason.NotAsked()), new UntouchedImage(new ObjRef(103u, (ushort)104), 105UL, new UntouchedImageReason.NotAsked()) }) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Uint(@one.BytesAfter()));
+            shown.Line(Shown.Uint(@one.BytesBefore()));
+        }
+        foreach (var @one in new JpegPreset[] { JpegPreset.AnnexKQuartered, JpegPreset.AnnexKHalved, JpegPreset.AnnexK, JpegPreset.AnnexKDoubled })
+        {
+            shown.Line(Shown.Arm(1254, (int)@one));
+            shown.Line(Shown.Text(@one.Name()));
+            {
+                var once = @one.Scaling();
+                shown.Line(Shown.Parts(Shown.Uint(once.Item1), Shown.Uint(once.Item2)));
+            }
+            {
+                var once = @one.Tables();
+                shown.Line(Shown.Parts(Shown.Bytes(once.Item1), Shown.Bytes(once.Item2)));
+            }
+        }
+        shown.Line(Shown.List(JpegPresetCalls.All(), v => Shown.Arm(1254, (int)v)));
+        shown.Line(Shown.OptionValue(JpegPresetCalls.Named("t1\u00e9"), v => Shown.Arm(1254, (int)v)));
+        foreach (var @one in new LineCap[] { LineCap.Butt, LineCap.Round, LineCap.Square })
+        {
+            shown.Line(Shown.Arm(146, (int)@one));
+        }
+        shown.Line(Shown.Arm(146, (int)LineCapCalls.FromOperand(0.75)));
+        foreach (var @one in new LineJoin[] { LineJoin.Miter, LineJoin.Round, LineJoin.Bevel })
+        {
+            shown.Line(Shown.Arm(147, (int)@one));
+        }
+        shown.Line(Shown.Arm(147, (int)LineJoinCalls.FromOperand(0.75)));
+        foreach (var @one in new ColorFamily[] { ColorFamily.Gray, ColorFamily.Rgb, ColorFamily.Cmyk, ColorFamily.Other })
+        {
+            shown.Line(Shown.Arm(462, (int)@one));
+        }
+        shown.Line(Shown.Arm(462, (int)ColorFamilyCalls.ByCount(1UL)));
+        shown.Line(Shown.Arm(462, (int)ColorFamilyCalls.OfDeviceName(new byte[] { 2, 0, 255 })));
+        foreach (var @one in new GroupSpace[] { GroupSpace.Gray, GroupSpace.Rgb, GroupSpace.Cmyk, GroupSpace.Lab })
+        {
+            shown.Line(Shown.Arm(1238, (int)@one));
+            shown.Line(Shown.Bool(@one.BlendsAsRgb()));
+            shown.Line(Shown.Text(@one.Name()));
+        }
+        shown.Line(Shown.Bytes(@list.CommandStream()));
+        shown.Line(Shown.Bool(@list.IsEmpty()));
+        shown.Line(Shown.Bool(@list.IsRetained()));
+        shown.Line(Shown.Uint(@list.PageIndex()));
+        _ = @list.RenderProgressively(new RenderOptions(1.75, 2.75, new PixelFormatValue.GrayA8(), (CancelToken?)null, false, true, false, true, ArtworkRendering.Always, (PixelRegion?)null, false, true, (SoftProof?)null, (IntentProof?)null, (IccDestination?)null, true, (byte)18, (byte)19, HardEdge.Centre, (double?)null, (SubpixelOrder?)null, (byte)23, false, Hinting.Font, false, true, false, (Usage?)null, new LayerOptions((ulong?)null, new (ObjRef, bool)[] {  }, (string?)null, new LayerUser((string?)null, (string?)null, (string?)null)), new Parallelism.Threads(39UL), (ForcedColours?)null, new Cull(false, true, false, true, false), new Black(false, true), false, true, (IReadOnlyList<PixelRegion>?)null, true));
+        shown.Line(Shown.Object(1297));
+        foreach (var @one in new PathItem[] { new PathItem(ItemKind.Fill, new PathSegment[] { new PathSegment.MoveTo(3.75, 4.75), new PathSegment.LineTo(6.75, 7.75) }, true, new Paint(new byte[] { 12, 0, 255 }, new ushort[] { (ushort)14, (ushort)15, (ushort)16 }, (byte[]?)null, ColorFamily.Gray, (byte[]?)null, (byte[]?)null, 20.75), new Paint(new byte[] { 24, 0, 255 }, new ushort[] { (ushort)26, (ushort)27, (ushort)28 }, (byte[]?)null, ColorFamily.Gray, (byte[]?)null, (byte[]?)null, 32.75), new LineState(35.75, LineCap.Butt, LineJoin.Miter, 38.75, new double[] { 40.75, 41.75 }, 42.75), new double[] { 44.75, 45.75, 46.75, 47.75, 48.75, 49.75 }, BlendMode.Normal, false, 54UL, new ulong[] { 56UL, 57UL }, new ulong[] { 59UL, 60UL }, true, (63.75, 64.75, 65.75, 66.75), (69.75, 70.75, 71.75, 72.75)), new PathItem(ItemKind.Stroke, new PathSegment[] { new PathSegment.LineTo(76.75, 77.75), new PathSegment.CurveTo(79.75, 80.75, 81.75, 82.75, 83.75, 84.75) }, false, (Paint?)null, (Paint?)null, (LineState?)null, new double[] { 90.75, 91.75, 92.75, 93.75, 94.75, 95.75 }, BlendMode.Multiply, false, (ulong?)null, new ulong[] { 101UL, 102UL }, new ulong[] { 104UL, 105UL }, false, ((double, double, double, double)?)null, ((double, double, double, double)?)null) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.OptionValue(@one.PageWidth(), v => Shown.Real(v)));
+        }
+        shown.Line(Shown.Real(Facade.DrawingPadding));
+        shown.Line(Shown.Real(Facade.FrameShare));
+        shown.Line(Shown.Uint(Facade.MaxSvgBytes));
+        shown.Line(Shown.Uint(Facade.MaxVectorBytes));
+    }
+
+    private static void RunValidationScript(Shown shown)
+    {
+        using var @doc = Shown.GivenOpen(Shown.File("testdata/annotations.pdf"));
+        var @archive = @doc.ValidatePdfa();
+        shown.Line(Value.Show(@archive));
+        shown.Line(Shown.Bool(@archive.FoundNothing()));
+        shown.Line(Value.Show(@doc.ValidatePdfaWith(PdfACoverage.MetadataValue())));
+        shown.Line(Value.Show(@doc.ValidatePdfaCounted(PdfACoverage.SyntaxValue()).Item1.Coverage));
+        var @accessible = @doc.ValidatePdfua();
+        shown.Line(Value.Show(@accessible));
+        shown.Line(Shown.Bool(@accessible.FoundNothing()));
+        shown.Line(Value.Show(@doc.ValidatePdfuaWith(PdfUaCoverage.StructureValue())));
+        shown.Line(Value.Show(@doc.ValidatePdfuaCounted(PdfUaCoverage.FontsValue()).Item1.Coverage));
+        var @printed = @doc.ValidatePdfx();
+        shown.Line(Value.Show(@printed));
+        shown.Line(Shown.Bool(@printed.FoundNothing()));
+        shown.Line(Value.Show(@doc.ValidatePdfxWith(PdfXCoverage.PrintValue())));
+        shown.Line(Value.Show(@doc.ValidatePdfxCounted(PdfXCoverage.FontsValue()).Item1.Coverage));
+        using var @kept = DocumentBuilder.Archival(new ArchivalProfile(ArchivalPart.Two, ArchivalLevel.B, Facade.SrgbProfile, DeviceSpace.Rgb, "sRGB", (string?)null));
+        Shown.GivenPush(@kept, Shown.GivenBegin(@kept, 100.0, 100.0));
+        shown.Line(Value.Show(Shown.GivenOpen(@kept.FinishArchival()).ValidatePdfa()));
+        foreach (var @one in new Level[] { Level.A, Level.B, Level.U, Level.E, Level.F })
+        {
+            shown.Line(Shown.Arm(1259, (int)@one));
+            shown.Line(Shown.Uint((ulong)@one.Letter().Value));
+        }
+        foreach (var @one in new Part[] { Part.One, Part.Two, Part.Three, Part.Four })
+        {
+            shown.Line(Shown.Arm(1275, (int)@one));
+            shown.Line(Shown.Bool(@one.Allows(Level.B)));
+            shown.Line(Shown.Bool(@one.LevelOptional()));
+            shown.Line(Shown.Uint(@one.Number()));
+        }
+        foreach (var @one in new PdfUaPart[] { PdfUaPart.One, PdfUaPart.Two })
+        {
+            shown.Line(Shown.Arm(1286, (int)@one));
+            shown.Line(Shown.Uint(@one.Number()));
+        }
+        foreach (var @one in new PdfXFlavour[] { PdfXFlavour.X1_2001, PdfXFlavour.X1a2001, PdfXFlavour.X3_2002, PdfXFlavour.X1a2003, PdfXFlavour.X3_2003, PdfXFlavour.X4 })
+        {
+            shown.Line(Shown.Arm(1292, (int)@one));
+            shown.Line(Shown.Bool(@one.IsValidated()));
+            shown.Line(Shown.Text(@one.Name()));
+            shown.Line(Shown.Text(@one.Standard()));
+        }
+        shown.Line(Shown.List(PdfXFlavourCalls.All(), v => Shown.Arm(1292, (int)v)));
+        foreach (var @one in new PdfUaAbstentionClass[] { PdfUaAbstentionClass.Staged, PdfUaAbstentionClass.Undecidable })
+        {
+            shown.Line(Shown.Arm(1283, (int)@one));
+            shown.Line(Shown.Text(@one.Word()));
+        }
+        foreach (var @one in new PdfXAbstentionClass[] { PdfXAbstentionClass.Staged, PdfXAbstentionClass.Unread })
+        {
+            shown.Line(Shown.Arm(1289, (int)@one));
+            shown.Line(Shown.Text(@one.Word()));
+        }
+        foreach (var @one in new FindingKind[] { new FindingKind.MetadataMissing(), new FindingKind.NoFlavourClaimed(), new FindingKind.PartUnknown("t1\u00e9"), new FindingKind.LevelUnknown("t2\u00e9"), new FindingKind.LevelMissing(), new FindingKind.RevisionMissing(), new FindingKind.RevisionMalformed("t3\u00e9"), new FindingKind.LevelNotInPart("t4\u00e9"), new FindingKind.MetadataUnreadable(), new FindingKind.XmpValueTypeMismatch("t5\u00e9", "t6\u00e9", "t7\u00e9"), new FindingKind.XmpValueNotOfDeclaredType("t8\u00e9", "t9\u00e9", "t10\u00e9"), new FindingKind.XmpPropertyUndescribed("t11\u00e9"), new FindingKind.XmpExtensionPrefix("t12\u00e9", "t13\u00e9"), new FindingKind.XmpExtensionEntryMissing("t14\u00e9"), new FindingKind.AnnotationTypeNonStandard("t15\u00e9"), new FindingKind.AnnotationTypeForbidden("t16\u00e9"), new FindingKind.ThreeDArtworkFormat("t17\u00e9"), new FindingKind.AnnotationFlagsMissing(), new FindingKind.AnnotationFlag("t18\u00e9", true), new FindingKind.AnnotationNotOpaque(), new FindingKind.AnnotationAppearanceMissing(), new FindingKind.AnnotationAppearanceExtraState("t20\u00e9"), new FindingKind.AnnotationAppearanceNotAStream(), new FindingKind.AnnotationAppearanceNotStates(), new FindingKind.BlendingSpaceMissing(), new FindingKind.BlendingSpaceWithoutOutputIntent("t21\u00e9"), new FindingKind.BlendingSpaceNotInOutputIntent("t22\u00e9", "t23\u00e9"), new FindingKind.ExternalContentForbidden("t24\u00e9"), new FindingKind.PostScriptXObjectForbidden(), new FindingKind.ImageInterpolated(), new FindingKind.TransferFunctionForbidden("t25\u00e9"), new FindingKind.LimitExceeded("t26\u00e9", 27UL), new FindingKind.Encrypted(), new FindingKind.HeaderMissing(), new FindingKind.HeaderNotAtStart(28UL), new FindingKind.HeaderVersionNotInPart("t29\u00e9"), new FindingKind.HeaderNotFollowedBySingleEol(), new FindingKind.HeaderCommentMissing(), new FindingKind.HeaderCommentNotBinary(), new FindingKind.FileIdentifierMissing(), new FindingKind.FileIdentifierMalformed(), new FindingKind.ExternalStream("t30\u00e9"), new FindingKind.FilterForbidden("t31\u00e9"), new FindingKind.FilterNotStandard("t32\u00e9"), new FindingKind.CryptFilterNotIdentity(), new FindingKind.ActionForbidden("t33\u00e9"), new FindingKind.NamedActionForbidden("t34\u00e9"), new FindingKind.TriggerEventsForbidden(), new FindingKind.EmbeddedFileForbidden(), new FindingKind.EmbeddedFileKeyMissing("t35\u00e9"), new FindingKind.PermissionsEntryForbidden("t36\u00e9"), new FindingKind.OptionalContentForbidden(), new FindingKind.XfaForbidden(), new FindingKind.NeedsRenderingForbidden(), new FindingKind.InfoDictionaryForbidden(), new FindingKind.InfoEntryForbidden("t37\u00e9"), new FindingKind.CatalogVersionMalformed("t38\u00e9"), new FindingKind.InfoXmpMismatch("t39\u00e9"), new FindingKind.FontNotEmbedded("t40\u00e9"), new FindingKind.FontProgramSubtypeMismatch("t41\u00e9", "t42\u00e9"), new FindingKind.FontProgramUnreadable("t43\u00e9"), new FindingKind.SubsetTagMalformed("t44\u00e9"), new FindingKind.ToUnicodeMissing(), new FindingKind.SymbolicFontHasEncoding(), new FindingKind.EncodingNotStandard("t45\u00e9"), new FindingKind.EncodingDifferencesForbidden(), new FindingKind.CidSystemInfoIncomplete("t46\u00e9"), new FindingKind.CidToGidMapMalformed("t47\u00e9"), new FindingKind.Structural(new DefectKind.StreamDoesNotDecode()), new FindingKind.MarkInfoMissing(), new FindingKind.NotMarkedAsTagged(), new FindingKind.StructureTreeMissing(), new FindingKind.StructureTypeNotStandard("t49\u00e9", "t50\u00e9"), new FindingKind.GlyphWidthInconsistent(51u, -52L, -53L), new FindingKind.SeparationsDisagree("t54\u00e9"), new FindingKind.ColorantUndescribed("t55\u00e9"), new FindingKind.IccProfileHeader("t56\u00e9", "t57\u00e9"), new FindingKind.OperatorUndefined("t58\u00e9"), new FindingKind.MetadataStreamFiltered(), new FindingKind.XmpPacketHeaderAttribute("t59\u00e9"), new FindingKind.LanguageMalformed("t60\u00e9"), new FindingKind.OutputIntentMalformed("t61\u00e9"), new FindingKind.DestOutputProfileMissing(), new FindingKind.OutputIntentsDisagree(), new FindingKind.DeviceColourWithoutOutputIntent("t62\u00e9"), new FindingKind.DeviceColourNotInOutputIntent("t63\u00e9", "t64\u00e9"), new FindingKind.IccStreamMalformed("t65\u00e9"), new FindingKind.RenderingIntentUnknown("t66\u00e9"), new FindingKind.TransparencyForbidden("t67\u00e9"), new FindingKind.PdfUaIdentifierMissing(), new FindingKind.PdfUaPartUnknown("t68\u00e9"), new FindingKind.PdfUaRevisionMissing(), new FindingKind.PdfUaRevisionMalformed("t69\u00e9"), new FindingKind.PdfUaIdentifierPrefix("t70\u00e9", "t71\u00e9"), new FindingKind.MarkedSuspects(), new FindingKind.AlternativeDescriptionMissing("t72\u00e9"), new FindingKind.HeadingLevelSkipped((byte)73, (byte)74), new FindingKind.NaturalLanguageMissing(), new FindingKind.StructureTreeUnwalkable(), new FindingKind.StandardTypeRemapped("t75\u00e9", "t76\u00e9"), new FindingKind.StructureParentMissing(), new FindingKind.DocumentTitleMissing(), new FindingKind.DisplayDocTitleNotSet(), new FindingKind.MetadataStreamMalformed("t77\u00e9"), new FindingKind.CatalogLanguageMissing(), new FindingKind.OptionalContentConfigUnnamed(), new FindingKind.OptionalContentConfigAutoState(), new FindingKind.ReferenceXObjectForbidden(), new FindingKind.AccessibilityPermissionWithheld(-79L), new FindingKind.CMapNotEmbedded("t80\u00e9"), new FindingKind.CMapWritingModeMismatch(-81L, -82L), new FindingKind.CMapReferenceNotStandard("t83\u00e9"), new FindingKind.CidSystemInfoMismatch("t84\u00e9"), new FindingKind.ToUnicodeValueForbidden(85u, 86u), new FindingKind.StructureParentNotAdmitted("t87\u00e9", "t88\u00e9"), new FindingKind.StructureKidNotAdmitted("t89\u00e9", "t90\u00e9"), new FindingKind.StructureKidRepeated("t91\u00e9", "t92\u00e9", 93u), new FindingKind.CaptionMisplaced("t94\u00e9"), new FindingKind.TableBodyMissing("t95\u00e9"), new FindingKind.HeadingKindsMixed(), new FindingKind.NoteIdMissing(), new FindingKind.NoteIdDuplicate("t96\u00e9"), new FindingKind.AnnotationNotEnclosed("t97\u00e9", "t98\u00e9", "t100\u00e9"), new FindingKind.AnnotationDescriptionMissing("t101\u00e9"), new FindingKind.AnnotationForbidden("t102\u00e9"), new FindingKind.TabOrderNotStructure((string?)null), new FindingKind.LinkContentsMissing(), new FindingKind.PrinterMarkInStructure(), new FindingKind.TrappedMissing(), new FindingKind.TrappedInvalid("t104\u00e9"), new FindingKind.PageBoxMissing("t105\u00e9"), new FindingKind.TrimOrArtBoxMissing(), new FindingKind.TrimAndArtBox(), new FindingKind.PageBoxOutside("t106\u00e9", "t107\u00e9"), new FindingKind.AnnotationInsideBox("t108\u00e9", "t109\u00e9"), new FindingKind.PostScriptOperatorForbidden(), new FindingKind.OutputIntentMissing("t110\u00e9"), new FindingKind.InfoValueNotText("t111\u00e9") })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new Flavour[] { new Flavour(Part.One, Level.A), new Flavour(Part.Two, (Level?)null) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new PdfACoverage[] { new PdfACoverage(true, false, true, false, true), new PdfACoverage(false, true, false, true, false) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Bool(@one.IsComplete()));
+        }
+        shown.Line(Value.Show(PdfACoverage.FontsValue()));
+        shown.Line(Value.Show(PdfACoverage.Implemented()));
+        shown.Line(Value.Show(PdfACoverage.StructureValue()));
+        foreach (var @one in new PdfARuleGroup[] { PdfARuleGroup.Metadata, PdfARuleGroup.Syntax, PdfARuleGroup.Structure, PdfARuleGroup.Fonts, PdfARuleGroup.Colour })
+        {
+            shown.Line(Shown.Arm(1280, (int)@one));
+        }
+        foreach (var @one in new PdfUaCoverage[] { new PdfUaCoverage(true, false, true, false), new PdfUaCoverage(true, false, true, false) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Bool(@one.IsComplete()));
+        }
+        shown.Line(Value.Show(PdfUaCoverage.Implemented()));
+        shown.Line(Value.Show(PdfUaCoverage.MetadataValue()));
+        shown.Line(Value.Show(PdfUaCoverage.SyntaxValue()));
+        foreach (var @one in new PdfXCoverage[] { new PdfXCoverage(true, false, true), new PdfXCoverage(false, true, false) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Bool(@one.IsComplete()));
+        }
+        shown.Line(Value.Show(PdfXCoverage.Implemented()));
+        shown.Line(Value.Show(PdfXCoverage.SyntaxValue()));
+        foreach (var @one in new StagedRule[] { new StagedRule("t1\u00e9", "t2\u00e9", "t3\u00e9"), new StagedRule("t4\u00e9", "t5\u00e9", "t6\u00e9") })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Shown.List(Facade.PdfaStaged, v => Value.Show(v)));
+        shown.Line(Shown.List(Facade.PdfuaStaged, v => Value.Show(v)));
+        shown.Line(Shown.List(Facade.PdfuaUndecidable, v => Value.Show(v)));
+        shown.Line(Shown.List(Facade.PdfxStaged, v => Value.Show(v)));
+        shown.Line(Shown.List(Facade.PdfxUnread, v => Value.Show(v)));
+    }
+
+    private static void RunSearchScript(Shown shown)
+    {
+        using var @doc = Shown.GivenOpen(Shown.File("testdata/outline-3level.pdf"));
+        using var @text = @doc.Page(0u)!.TextWith(TextOptions.Default);
+        shown.Line(Shown.Text(@text.PlainText()));
+        shown.Line(Shown.List(@text.Search("page"), v => Value.Show(v)));
+        var @exact = new SearchOptions(true, true, false);
+        shown.Line(Shown.List(@text.SearchWith("page", @exact), v => Value.Show(v)));
+        shown.Line(Shown.List(@text.SearchCounted("page", @exact).Item1, v => Value.Show(v)));
+        shown.Line(Shown.Text(@exact.Fold("P\u00e1gina")));
+        shown.Line(Shown.List(@text.FoldedPieces(@exact)[0], v => Shown.Text(v)));
+        shown.Line(Shown.Option(@text.Lines()[0].SpanQuad(0UL, 1UL), v => Value.Show(v)));
+        using var @pattern = SearchPattern.Parse("[A-Z][a-z]+ (?:one|two|[0-9]+)");
+        shown.Line(Value.Show(@pattern.Syntax()));
+        shown.Line(Shown.Uint(@pattern.States()));
+        shown.Line(Shown.List(@pattern.Matches("Page 12 and Page two"), v => Shown.Parts(Shown.Uint(v.Item1), Shown.Uint(v.Item2))));
+        shown.Line(Shown.List(@pattern.MatchesCounted("Page 12").Item1, v => Shown.Parts(Shown.Uint(v.Item1), Shown.Uint(v.Item2))));
+        shown.Line(Shown.List(@text.SearchPattern(@pattern, SearchOptions.Default), v => Value.Show(v)));
+        shown.Line(Shown.List(@text.SearchPatternCounted(@pattern, SearchOptions.Default).Item1, v => Value.Show(v)));
+        shown.Fails(() => { _ = SearchPattern.Parse("("); }, e => Value.Show(((PatternError)e)));
+        using var @search = @doc.Search("page", (DocumentSearchOptions.Default with { Sources = SearchSources.All() }));
+        using var @hit = @search.Next()!;
+        _ = @hit;
+        shown.Line(Shown.Object(1302));
+        _ = @hit.Start();
+        shown.Line(Shown.Object(1305));
+        _ = @hit.End();
+        shown.Line(Shown.Object(1305));
+        @search.Seek(SearchPosition.Page(1u));
+        _ = @search.Position();
+        shown.Line(Shown.Object(1305));
+        shown.Line(Shown.Option(@search.Next(), v => Shown.Object(1302)));
+        shown.Line(Shown.Option(@search.Previous(), v => Shown.Object(1302)));
+        shown.Line(Shown.List(@search.Unsearched(), v => Value.Show(v)));
+        using var @index = TextIndex.New(IndexOptions.Default);
+        var @first = @index.Add(@doc);
+        shown.Line(Shown.Result(@index.AddCounted(Shown.GivenOpen(Shown.File("testdata/simple-text.pdf"))).Item1, v => Value.Show(v), v => Value.Show(v)));
+        shown.Line(Shown.Uint(@index.Documents()));
+        shown.Line(Shown.List(@index.Terms(), v => Shown.Text(v)));
+        shown.Line(Shown.OptionValue(@index.WordCount(@first), v => Shown.Uint(v)));
+        shown.Line(Shown.Option(@index.Word(@first, 0u), v => Value.Show(v)));
+        shown.Line(Shown.List(@index.Postings("page"), v => Value.Show(v)));
+        shown.Line(Shown.List(@index.Query(new Query.Term("page")), v => Value.Show(v)));
+        shown.Line(Shown.Result(@index.QueryCounted(new Query.And(new Query[] { new Query.Term("page"), new Query.Not(new Query.Fuzzy("pafe", (byte)1), new Query.Term("nowhere")) })).Item1, v => Shown.List(v, v => Value.Show(v)), v => Value.Show(v)));
+        shown.Fails(() => { _ = @index.Query(new Query.Or(new Query[] {  })); }, e => Value.Show(((QueryError)e)));
+        shown.Line(Value.Show(@index.Options()));
+        shown.Line(Value.Show(IndexOptions.Default.SearchOptions()));
+        using var @builder = Shown.GivenBuild();
+        using var @plain = Shown.GivenBegin(@builder, 300.0, 100.0);
+        Shown.GivenPush(@builder, @plain);
+        using var @linked = Shown.GivenOpen(Shown.GivenFinish(@builder));
+        shown.Line(Shown.List(@linked.Page(0u)!.DetectedLinks(), v => Value.Show(v)));
+        using var @editor = Shown.GivenEdit(@doc);
+        shown.Line(Shown.Option(Facade.CreateLinks(@editor, 0u, new DetectedLink[] {  }), v => Shown.List(v, v => Value.Show(v))));
+        foreach (var @one in new DetectedLink[] { new DetectedLink(DetectedLinkKind.Url, "t2\u00e9", "t3\u00e9", new Quad[] { new Quad((6.75, 7.75), (9.75, 10.75), (12.75, 13.75), (15.75, 16.75)), new Quad((19.75, 20.75), (22.75, 23.75), (25.75, 26.75), (28.75, 29.75)) }), new DetectedLink(DetectedLinkKind.Www, "t32\u00e9", "t33\u00e9", new Quad[] { new Quad((36.75, 37.75), (39.75, 40.75), (42.75, 43.75), (45.75, 46.75)), new Quad((49.75, 50.75), (52.75, 53.75), (55.75, 56.75), (58.75, 59.75)) }) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new LinkOutcome[] { new LinkOutcome.Created(new ObjRef(2u, (ushort)3)), new LinkOutcome.Covered(), new LinkOutcome.NotAscii(), new LinkOutcome.NoArea() })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new Unsearched[] { new Unsearched(new string[] { "t2\u00e9", "t3\u00e9" }, new UnsearchedReason.PasswordRequired()), new Unsearched(new string[] { "t6\u00e9", "t7\u00e9" }, new UnsearchedReason.UnsupportedEncryption()) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new HitPlace[] { new HitPlace.Pages(new PageQuads[] { new PageQuads(3u, new Quad[] { new Quad((6.75, 7.75), (9.75, 10.75), (12.75, 13.75), (15.75, 16.75)), new Quad((19.75, 20.75), (22.75, 23.75), (25.75, 26.75), (28.75, 29.75)) }), new PageQuads(32u, new Quad[] { new Quad((35.75, 36.75), (38.75, 39.75), (41.75, 42.75), (44.75, 45.75)), new Quad((48.75, 49.75), (51.75, 52.75), (54.75, 55.75), (57.75, 58.75)) }) }), new HitPlace.Annotation(60u, 61UL, (62.75, 63.75, 64.75, 65.75), AnnotationText.RichText, (69UL, 70UL)), new HitPlace.FormField("t71\u00e9", new ObjRef[] { new ObjRef(74u, (ushort)75), new ObjRef(77u, (ushort)78) }, 79UL, (81UL, 82UL)), new HitPlace.Outline(new ulong[] { 84UL, 85UL }, new string[] { "t87\u00e9", "t88\u00e9" }, (90UL, 91UL)), new HitPlace.Attachment("t92\u00e9", AttachmentText.FileName, (95UL, 96UL)) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(@hit.Place()));
+        shown.Line(Shown.Text(@hit.Text()));
+        shown.Line(Shown.Text(@hit.Before()));
+        shown.Line(Shown.Text(@hit.After()));
+        shown.Line(Shown.List(@hit.AttachmentPath(), v => Shown.Text(v)));
+        foreach (var @one in new SearchSources[] { new SearchSources(true, false, true, false, true, false), new SearchSources(true, false, true, false, true, false) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(SearchSources.PagesValue()));
+        foreach (var @one in new FlattenError[] { new FlattenError.NoSuchPage(1u, 2u), new FlattenError.NoResolution(), new FlattenError.Unreadable(new CosOpenError.NoObjects()) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new FlattenedPage[] { new FlattenedPage(1u, new ObjRef(3u, (ushort)4), 5u, 6u, new RenderWarning[] { new RenderWarning.ApproximatedGroupBlend(), new RenderWarning.UnsupportedImage("t10\u00e9") }), new FlattenedPage(11u, new ObjRef(13u, (ushort)14), 15u, 16u, new RenderWarning[] { new RenderWarning.UnsupportedImage("t19\u00e9"), new RenderWarning.DamagedImage("t21\u00e9", "t22\u00e9") }) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new ImageMode[] { ImageMode.Keep, ImageMode.Blank, ImageMode.Remove, ImageMode.RemoveUnlessInvisible })
+        {
+            shown.Line(Shown.Arm(1352, (int)@one));
+        }
+        foreach (var @one in new LineArtMode[] { LineArtMode.Keep, LineArtMode.Covered, LineArtMode.Touched })
+        {
+            shown.Line(Shown.Arm(1353, (int)@one));
+        }
+        foreach (var @one in new Redaction[] { new Redaction(new Rect(1.75, 2.75, 3.75, 4.75), false), new Redaction(new Rect(7.75, 8.75, 9.75, 10.75), false) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(Redaction.Everywhere()));
+        shown.Line(Shown.List(Redaction.Over(new IReadOnlyList<double>[] { new double[] { 14.75, 15.75, 16.75, 17.75, 18.75, 19.75, 20.75, 21.75 }, new double[] { 23.75, 24.75, 25.75, 26.75, 27.75, 28.75, 29.75, 30.75 } }, false), v => Value.Show(v)));
+        foreach (var @one in new RedactionOptions[] { new RedactionOptions(TextMode.Keep, ImageMode.Keep, LineArtMode.Keep, new Residue(true, false, true, false, true, false, true, false, true, false)), new RedactionOptions(TextMode.Invisible, ImageMode.Blank, LineArtMode.Covered, new Residue(true, false, true, false, true, false, true, false, true, false)) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new RedactionReport[] { new RedactionReport(1UL, 2UL, 3UL, 4UL, 5UL, new Scrubbed(7UL, 8UL, 9UL, 10UL, 11UL, 12UL, 13UL, 14UL, 15UL, 16UL, 17UL), 18UL, new RedactionWarning[] { new RedactionWarning.UnknownFont(new byte[] { 21, 0, 255 }, 22UL), new RedactionWarning.UnmeasurableFrame(new byte[] { 24, 0, 255 }, 25UL) }), new RedactionReport(26UL, 27UL, 28UL, 29UL, 30UL, new Scrubbed(32UL, 33UL, 34UL, 35UL, 36UL, 37UL, 38UL, 39UL, 40UL, 41UL, 42UL), 43UL, new RedactionWarning[] { new RedactionWarning.UnmeasurableFrame(new byte[] { 46, 0, 255 }, 47UL), new RedactionWarning.RepeatedForm(new byte[] { 49, 0, 255 }, 50UL) }) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new RedactionWarning[] { new RedactionWarning.UnknownFont(new byte[] { 1, 0, 255 }, 2UL), new RedactionWarning.UnmeasurableFrame(new byte[] { 3, 0, 255 }, 4UL), new RedactionWarning.RepeatedForm(new byte[] { 5, 0, 255 }, 6UL), new RedactionWarning.TooManyXObjects(7UL), new RedactionWarning.PatternOrMask(new byte[] { 8, 0, 255 }), new RedactionWarning.UnboundedProcedure(new byte[] { 9, 0, 255 }, 10UL), new RedactionWarning.UnmeasuredPaths(11UL), new RedactionWarning.LostGlyph(new byte[] { 12, 0, 255 }), new RedactionWarning.WholeImage(new byte[] { 13, 0, 255 }, 14UL), new RedactionWarning.UnreadFile("t15\u00e9"), new RedactionWarning.UnplacedMark(16UL), new RedactionWarning.UndrawnOverlay(17UL), new RedactionWarning.JoinedRegions(18UL) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Uint(@one.GetBytes()));
+            shown.Line(Shown.Bytes(@one.GetFont()));
+            shown.Line(Shown.Uint(@one.GetPlacements()));
+            shown.Line(Shown.Bytes(@one.GetResource()));
+        }
+        foreach (var @one in new Residue[] { new Residue(true, false, true, false, true, false, true, false, true, false), new Residue(true, false, true, false, true, false, true, false, true, false) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(Residue.All()));
+        shown.Line(Value.Show(Residue.None()));
+        foreach (var @one in new Scrubbed[] { new Scrubbed(1UL, 2UL, 3UL, 4UL, 5UL, 6UL, 7UL, 8UL, 9UL, 10UL, 11UL), new Scrubbed(12UL, 13UL, 14UL, 15UL, 16UL, 17UL, 18UL, 19UL, 20UL, 21UL, 22UL) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new TextMode[] { TextMode.Keep, TextMode.Invisible, TextMode.Remove })
+        {
+            shown.Line(Shown.Arm(1360, (int)@one));
+        }
+        _ = SearchPosition.End();
+        shown.Line(Shown.Object(1305));
+        _ = SearchPosition.Start();
+        shown.Line(Shown.Object(1305));
+        shown.Line(Shown.Option(Redact.Apply(@editor, 1u, new Redaction[] { new Redaction(new Rect(4.75, 5.75, 6.75, 7.75), true), new Redaction(new Rect(11.75, 12.75, 13.75, 14.75), false) }), v => Value.Show(v)));
+        shown.Line(Shown.Option(Redact.ApplyMarks(@editor, 17u, new RedactionOptions(TextMode.Invisible, ImageMode.Blank, LineArtMode.Covered, new Residue(true, false, true, false, true, false, true, false, true, false))), v => Value.Show(v)));
+        shown.Line(Shown.Option(Redact.ApplyWith(@editor, 33u, new Redaction[] { new Redaction(new Rect(36.75, 37.75, 38.75, 39.75), true), new Redaction(new Rect(43.75, 44.75, 45.75, 46.75), false) }, new RedactionOptions(TextMode.Invisible, ImageMode.Blank, LineArtMode.Covered, new Residue(false, true, false, true, false, true, false, true, false, true))), v => Value.Show(v)));
+        shown.Tries(() => { var v = Redact.FlattenToImage(@doc, @editor, new uint[] { 65u, 66u }, 66.75); return Shown.List(v, v => Value.Show(v)); }, e => Value.Show(((FlattenError)e)));
+        shown.Line(Shown.Option(Redact.Marks(@editor, 68u), v => Shown.List(v, v => Value.Show(v))));
+        shown.Line(Shown.Uint(Facade.HitContext));
+        shown.Line(Shown.Uint(Facade.MaxAttachmentBytes));
+        shown.Line(Shown.Uint(Facade.MaxAttachmentDepth));
+        shown.Line(Shown.Uint(Facade.MaxDocumentWords));
+        shown.Line(Shown.Uint(Facade.MaxEditDistance));
+        shown.Line(Shown.Uint(Facade.MaxPatternBytes));
+        shown.Line(Shown.Uint(Facade.MaxPatternNesting));
+        shown.Line(Shown.Uint(Facade.MaxPatternRepetition));
+        shown.Line(Shown.Uint(Facade.MaxPatternStates));
+        shown.Line(Shown.Uint(Facade.MaxProximity));
+        shown.Line(Shown.Uint(Facade.MaxSearchedAttachments));
+        shown.Line(Shown.List(Redact.FoiaCodes, v => Shown.Text(v)));
+        shown.Line(Shown.Uint(Redact.MaxFormCopyBytes));
+        shown.Line(Shown.Uint(Redact.MaxPlacements));
+        shown.Line(Shown.List(Redact.PrivacyActCodes, v => Shown.Text(v)));
+    }
+
+    private static void RunRedactionScript(Shown shown)
+    {
+        using var @doc = Shown.GivenOpen(Shown.File("testdata/simple-text.pdf"));
+        using var @editor = Shown.GivenEdit(@doc);
+        var @area = new Redaction(new Rect(0.0, 700.0, 300.0, 842.0), true);
+        var @report = Redact.Apply(@editor, 0u, new Redaction[] { @area })!;
+        shown.Line(Value.Show(@report));
+        var @options = (RedactionOptions.Default with { Leave = (Residue.None() with { Outline = true }) });
+        shown.Line(Shown.Option(Redact.ApplyWith(@editor, 1u, new Redaction[] { Redaction.Everywhere() }, @options), v => Value.Show(v)));
+        shown.Line(Shown.Option(Redact.Apply(@editor, 99u, new Redaction[] { @area }), v => Value.Show(v)));
+        shown.Line(Shown.List(Redaction.Over(new IReadOnlyList<double>[] { new double[] { 0.0, 10.0, 10.0, 10.0, 0.0, 0.0, 10.0, 0.0 } }, false), v => Value.Show(v)));
+        shown.Line(Shown.Option(Redact.Marks(@editor, 2u), v => Shown.List(v, v => Value.Show(v))));
+        shown.Line(Shown.Option(Redact.ApplyMarks(@editor, 2u, RedactionOptions.Default), v => Value.Show(v)));
+        shown.Line(Shown.List(Redact.FlattenToImage(@doc, @editor, new uint[] { 2u }, 36.0), v => Value.Show(v)));
+        shown.Fails(() => { _ = Redact.FlattenToImage(@doc, @editor, new uint[] { 99u }, 36.0); }, e => Value.Show(((FlattenError)e)));
+        shown.Line(Shown.Text(Shown.GivenOpen(Shown.GivenSaved(@editor)).Page(0u)!.TextWith(TextOptions.Default).PlainText()));
+        foreach (var @one in new RedactionWarning[] { new RedactionWarning.UnknownFont(new byte[] { 1, 0, 255 }, 2UL), new RedactionWarning.UnmeasurableFrame(new byte[] { 3, 0, 255 }, 4UL), new RedactionWarning.RepeatedForm(new byte[] { 5, 0, 255 }, 6UL), new RedactionWarning.TooManyXObjects(7UL), new RedactionWarning.PatternOrMask(new byte[] { 8, 0, 255 }), new RedactionWarning.UnboundedProcedure(new byte[] { 9, 0, 255 }, 10UL), new RedactionWarning.UnmeasuredPaths(11UL), new RedactionWarning.LostGlyph(new byte[] { 12, 0, 255 }), new RedactionWarning.WholeImage(new byte[] { 13, 0, 255 }, 14UL), new RedactionWarning.UnreadFile("t15\u00e9"), new RedactionWarning.UnplacedMark(16UL), new RedactionWarning.UndrawnOverlay(17UL), new RedactionWarning.JoinedRegions(18UL) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Uint(@one.GetBytes()));
+            shown.Line(Shown.Bytes(@one.GetFont()));
+            shown.Line(Shown.Uint(@one.GetPlacements()));
+            shown.Line(Shown.Bytes(@one.GetResource()));
+        }
+        foreach (var @one in new Residue[] { new Residue(true, false, true, false, true, false, true, false, true, false), new Residue(true, false, true, false, true, false, true, false, true, false) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(Residue.All()));
+        shown.Line(Value.Show(Residue.None()));
+        _ = @doc.Search("t1\u00e9", new DocumentSearchOptions(new SearchOptions(false, true, false), true, false, true, new SearchSources(true, false, true, false, true, false)));
+        shown.Line(Shown.Object(1229));
+        foreach (var @one in new Assertion[] { Assertion.LineStart, Assertion.LineEnd, Assertion.WordBoundary, Assertion.NotWordBoundary })
+        {
+            shown.Line(Shown.Arm(1211, (int)@one));
+        }
+        foreach (var @one in new AttachmentText[] { AttachmentText.Name, AttachmentText.FileName, AttachmentText.Description })
+        {
+            shown.Line(Shown.Arm(1212, (int)@one));
+        }
+        foreach (var @one in new ClassMember[] { new ClassMember.Char(new System.Text.Rune(98)), new ClassMember.Range(new System.Text.Rune(99), new System.Text.Rune(100)), new ClassMember.Shorthand(Shorthand.Word) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new DetectedLink[] { new DetectedLink(DetectedLinkKind.Url, "t2\u00e9", "t3\u00e9", new Quad[] { new Quad((6.75, 7.75), (9.75, 10.75), (12.75, 13.75), (15.75, 16.75)), new Quad((19.75, 20.75), (22.75, 23.75), (25.75, 26.75), (28.75, 29.75)) }), new DetectedLink(DetectedLinkKind.Www, "t32\u00e9", "t33\u00e9", new Quad[] { new Quad((36.75, 37.75), (39.75, 40.75), (42.75, 43.75), (45.75, 46.75)), new Quad((49.75, 50.75), (52.75, 53.75), (55.75, 56.75), (58.75, 59.75)) }) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new DetectedLinkKind[] { DetectedLinkKind.Url, DetectedLinkKind.Www, DetectedLinkKind.Email })
+        {
+            shown.Line(Shown.Arm(1224, (int)@one));
+        }
+        foreach (var @one in new DocumentId[] { new DocumentId(1u), new DocumentId(2u) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new HitPlace[] { new HitPlace.Pages(new PageQuads[] { new PageQuads(3u, new Quad[] { new Quad((6.75, 7.75), (9.75, 10.75), (12.75, 13.75), (15.75, 16.75)), new Quad((19.75, 20.75), (22.75, 23.75), (25.75, 26.75), (28.75, 29.75)) }), new PageQuads(32u, new Quad[] { new Quad((35.75, 36.75), (38.75, 39.75), (41.75, 42.75), (44.75, 45.75)), new Quad((48.75, 49.75), (51.75, 52.75), (54.75, 55.75), (57.75, 58.75)) }) }), new HitPlace.Annotation(60u, 61UL, (62.75, 63.75, 64.75, 65.75), AnnotationText.RichText, (69UL, 70UL)), new HitPlace.FormField("t71\u00e9", new ObjRef[] { new ObjRef(74u, (ushort)75), new ObjRef(77u, (ushort)78) }, 79UL, (81UL, 82UL)), new HitPlace.Outline(new ulong[] { 84UL, 85UL }, new string[] { "t87\u00e9", "t88\u00e9" }, (90UL, 91UL)), new HitPlace.Attachment("t92\u00e9", AttachmentText.FileName, (95UL, 96UL)) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new HitWord[] { new HitWord(1u, 2u, "t3\u00e9", new PageQuads[] { new PageQuads(6u, new Quad[] { new Quad((9.75, 10.75), (12.75, 13.75), (15.75, 16.75), (18.75, 19.75)), new Quad((22.75, 23.75), (25.75, 26.75), (28.75, 29.75), (31.75, 32.75)) }), new PageQuads(35u, new Quad[] { new Quad((38.75, 39.75), (41.75, 42.75), (44.75, 45.75), (47.75, 48.75)), new Quad((51.75, 52.75), (54.75, 55.75), (57.75, 58.75), (60.75, 61.75)) }) }), new HitWord(63u, 64u, "t65\u00e9", new PageQuads[] { new PageQuads(68u, new Quad[] { new Quad((71.75, 72.75), (74.75, 75.75), (77.75, 78.75), (80.75, 81.75)), new Quad((84.75, 85.75), (87.75, 88.75), (90.75, 91.75), (93.75, 94.75)) }), new PageQuads(97u, new Quad[] { new Quad((100.75, 101.75), (103.75, 104.75), (106.75, 107.75), (109.75, 110.75)), new Quad((113.75, 114.75), (116.75, 117.75), (119.75, 120.75), (122.75, 123.75)) }) }) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new IndexError[] { new IndexError.Unreadable(new UnsearchedReason.PasswordRequired()), new IndexError.TooManyWords() })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new IndexHit[] { new IndexHit(new DocumentId(2u), 3u, new HitWord[] { new HitWord(6u, 7u, "t8\u00e9", new PageQuads[] { new PageQuads(11u, new Quad[] {  }), new PageQuads(14u, new Quad[] {  }) }), new HitWord(17u, 18u, "t19\u00e9", new PageQuads[] { new PageQuads(22u, new Quad[] {  }), new PageQuads(25u, new Quad[] {  }) }) }), new IndexHit(new DocumentId(28u), 29u, new HitWord[] { new HitWord(32u, 33u, "t34\u00e9", new PageQuads[] { new PageQuads(37u, new Quad[] {  }), new PageQuads(40u, new Quad[] {  }) }), new HitWord(43u, 44u, "t45\u00e9", new PageQuads[] { new PageQuads(48u, new Quad[] {  }), new PageQuads(51u, new Quad[] {  }) }) }) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new IndexOptions[] { new IndexOptions(new SearchOptions(false, true, false), true, false, true), new IndexOptions(new SearchOptions(true, false, true), false, true, false) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Value.Show(@one.SearchOptions()));
+        }
+        foreach (var @one in new IndexedWord[] { new IndexedWord(1u, 2u, 3u, "t4\u00e9", new PageQuads[] { new PageQuads(7u, new Quad[] { new Quad((10.75, 11.75), (13.75, 14.75), (16.75, 17.75), (19.75, 20.75)), new Quad((23.75, 24.75), (26.75, 27.75), (29.75, 30.75), (32.75, 33.75)) }), new PageQuads(36u, new Quad[] { new Quad((39.75, 40.75), (42.75, 43.75), (45.75, 46.75), (48.75, 49.75)), new Quad((52.75, 53.75), (55.75, 56.75), (58.75, 59.75), (61.75, 62.75)) }) }), new IndexedWord(64u, 65u, 66u, "t67\u00e9", new PageQuads[] { new PageQuads(70u, new Quad[] { new Quad((73.75, 74.75), (76.75, 77.75), (79.75, 80.75), (82.75, 83.75)), new Quad((86.75, 87.75), (89.75, 90.75), (92.75, 93.75), (95.75, 96.75)) }), new PageQuads(99u, new Quad[] { new Quad((102.75, 103.75), (105.75, 106.75), (108.75, 109.75), (111.75, 112.75)), new Quad((115.75, 116.75), (118.75, 119.75), (121.75, 122.75), (124.75, 125.75)) }) }) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new LinkOutcome[] { new LinkOutcome.Created(new ObjRef(2u, (ushort)3)), new LinkOutcome.Covered(), new LinkOutcome.NotAscii(), new LinkOutcome.NoArea() })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new PageQuads[] { new PageQuads(1u, new Quad[] { new Quad((4.75, 5.75), (7.75, 8.75), (10.75, 11.75), (13.75, 14.75)), new Quad((17.75, 18.75), (20.75, 21.75), (23.75, 24.75), (26.75, 27.75)) }), new PageQuads(29u, new Quad[] { new Quad((32.75, 33.75), (35.75, 36.75), (38.75, 39.75), (41.75, 42.75)), new Quad((45.75, 46.75), (48.75, 49.75), (51.75, 52.75), (54.75, 55.75)) }) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new PatternError[] { new PatternError(1UL, PatternErrorKind.TooLong), new PatternError(3UL, PatternErrorKind.TooDeep) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new PatternErrorKind[] { PatternErrorKind.TooLong, PatternErrorKind.TooDeep, PatternErrorKind.UnclosedGroup, PatternErrorKind.UnclosedClass, PatternErrorKind.Unescaped, PatternErrorKind.ClassSyntax, PatternErrorKind.ReversedRange, PatternErrorKind.NothingToRepeat, PatternErrorKind.ReversedRepetition, PatternErrorKind.RepetitionTooLarge, PatternErrorKind.UnknownEscape, PatternErrorKind.CodePoint, PatternErrorKind.Backreference, PatternErrorKind.LookAround, PatternErrorKind.GroupSyntax, PatternErrorKind.ProgramTooLarge })
+        {
+            shown.Line(Shown.Arm(1278, (int)@one));
+        }
+        foreach (var @one in new Posting[] { new Posting(new DocumentId(2u), 3u, 4u), new Posting(new DocumentId(6u), 7u, 8u) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new Query[] { new Query.Term("t1\u00e9"), new Query.Phrase(new string[] { "t3\u00e9", "t4\u00e9" }), new Query.Fuzzy("t5\u00e9", (byte)6), new Query.And(new Query[] { new Query.And(new Query[] { new Query.Term("t11\u00e9"), new Query.Term("t13\u00e9") }), new Query.Or(new Query[] { new Query.Term("t17\u00e9"), new Query.Term("t19\u00e9") }) }), new Query.Or(new Query[] { new Query.Or(new Query[] { new Query.Term("t24\u00e9"), new Query.Term("t26\u00e9") }), new Query.Not(new Query.Term("t29\u00e9"), new Query.Term("t31\u00e9")) }), new Query.Not(new Query.Not(new Query.Not(new Query.Term("t35\u00e9"), new Query.Term("t37\u00e9")), new Query.Not(new Query.Term("t40\u00e9"), new Query.Term("t42\u00e9"))), new Query.Not(new Query.Not(new Query.Term("t46\u00e9"), new Query.Term("t48\u00e9")), new Query.Not(new Query.Term("t51\u00e9"), new Query.Term("t53\u00e9")))), new Query.Near(new Query.Near(new Query.Near(new Query.Term("t57\u00e9"), new Query.Term("t59\u00e9"), 60u), new Query.Near(new Query.Term("t63\u00e9"), new Query.Term("t65\u00e9"), 66u), 67u), new Query.Near(new Query.Near(new Query.Term("t71\u00e9"), new Query.Term("t73\u00e9"), 74u), new Query.Near(new Query.Term("t77\u00e9"), new Query.Term("t79\u00e9"), 80u), 81u), 82u) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new QueryError[] { new QueryError.NotOneWord("t1\u00e9"), new QueryError.OverCap(2u, 3u), new QueryError.Empty() })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new SearchOptions[] { new SearchOptions(true, false, true), new SearchOptions(false, true, false) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Text(@one.Fold("t7\u00e9")));
+        }
+        foreach (var @one in new SearchSources[] { new SearchSources(true, false, true, false, true, false), new SearchSources(true, false, true, false, true, false) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(SearchSources.All()));
+        shown.Line(Value.Show(SearchSources.PagesValue()));
+        foreach (var @one in new Shorthand[] { Shorthand.Digit, Shorthand.NotDigit, Shorthand.Word, Shorthand.NotWord, Shorthand.Space, Shorthand.NotSpace })
+        {
+            shown.Line(Shown.Arm(1307, (int)@one));
+        }
+        foreach (var @one in new Syntax[] { new Syntax.Empty(), new Syntax.Char(new System.Text.Rune(98)), new Syntax.Any(), new Syntax.Class(false, new ClassMember[] { new ClassMember.Char(new System.Text.Rune(102)), new ClassMember.Range(new System.Text.Rune(104), new System.Text.Rune(105)) }), new Syntax.Assert(Assertion.LineStart), new Syntax.Concat(new Syntax[] { new Syntax.Concat(new Syntax[] { new Syntax.Empty(), new Syntax.Empty() }), new Syntax.Alternate(new Syntax[] { new Syntax.Empty(), new Syntax.Empty() }) }), new Syntax.Alternate(new Syntax[] { new Syntax.Alternate(new Syntax[] { new Syntax.Empty(), new Syntax.Empty() }), new Syntax.Repeat(new Syntax.Empty(), 26u, 28u, true) }), new Syntax.Repeat(new Syntax.Repeat(new Syntax.Repeat(new Syntax.Empty(), 33u, (uint?)null, true), 36u, (uint?)null, false), 39u, (uint?)null, true), new Syntax.Group(new Syntax.Group(new Syntax.Group(new Syntax.Empty()))) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new Unsearched[] { new Unsearched(new string[] { "t2\u00e9", "t3\u00e9" }, new UnsearchedReason.PasswordRequired()), new Unsearched(new string[] { "t6\u00e9", "t7\u00e9" }, new UnsearchedReason.UnsupportedEncryption()) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new UnsearchedReason[] { new UnsearchedReason.PasswordRequired(), new UnsearchedReason.UnsupportedEncryption(), new UnsearchedReason.TooDeep(), new UnsearchedReason.TooLarge(), new UnsearchedReason.TooMany(), new UnsearchedReason.Unreadable(), new UnsearchedReason.Annotations(1u) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Tries(() => { var v = SearchPattern.Parse("t1\u00e9"); return Shown.Object(1304); }, e => Value.Show(((PatternError)e)));
+        _ = SearchPosition.End();
+        shown.Line(Shown.Object(1305));
+        _ = SearchPosition.Page(2u);
+        shown.Line(Shown.Object(1305));
+        _ = SearchPosition.Start();
+        shown.Line(Shown.Object(1305));
+        _ = TextIndex.New(new IndexOptions(new SearchOptions(true, false, true), false, true, false));
+        shown.Line(Shown.Object(1323));
+        shown.Line(Shown.Option(Facade.CreateLinks(@editor, 11u, new DetectedLink[] { new DetectedLink(DetectedLinkKind.Url, "t15\u00e9", "t16\u00e9", new Quad[] { new Quad((19.75, 20.75), (22.75, 23.75), (25.75, 26.75), (28.75, 29.75)), new Quad((32.75, 33.75), (35.75, 36.75), (38.75, 39.75), (41.75, 42.75)) }), new DetectedLink(DetectedLinkKind.Url, "t46\u00e9", "t47\u00e9", new Quad[] { new Quad((50.75, 51.75), (53.75, 54.75), (56.75, 57.75), (59.75, 60.75)), new Quad((63.75, 64.75), (66.75, 67.75), (69.75, 70.75), (72.75, 73.75)) }) }), v => Shown.List(v, v => Value.Show(v))));
+        shown.Line(Shown.Uint(Facade.HitContext));
+        shown.Line(Shown.Uint(Facade.MaxAttachmentBytes));
+        shown.Line(Shown.Uint(Facade.MaxAttachmentDepth));
+        shown.Line(Shown.Uint(Facade.MaxDocumentWords));
+        shown.Line(Shown.Uint(Facade.MaxEditDistance));
+        shown.Line(Shown.Uint(Facade.MaxPatternBytes));
+        shown.Line(Shown.Uint(Facade.MaxPatternNesting));
+        shown.Line(Shown.Uint(Facade.MaxPatternRepetition));
+        shown.Line(Shown.Uint(Facade.MaxPatternStates));
+        shown.Line(Shown.Uint(Facade.MaxProximity));
+        shown.Line(Shown.Uint(Facade.MaxSearchedAttachments));
+        shown.Line(Shown.List(Redact.FoiaCodes, v => Shown.Text(v)));
+        shown.Line(Shown.Uint(Redact.MaxFormCopyBytes));
+        shown.Line(Shown.Uint(Redact.MaxPlacements));
+        shown.Line(Shown.List(Redact.PrivacyActCodes, v => Shown.Text(v)));
+    }
+
+    private static void RunRenderPartsScript(Shown shown)
+    {
+        using var @doc = Shown.GivenOpen(Shown.File("testdata/annotations.pdf"));
+        using var @page = @doc.Page(0u)!;
+        var @options = (RenderOptions.Default with { Scale = 0.5 });
+        shown.Tries(() => { var v = @page.RenderAnnotation(0UL, @options); return Shown.Object(101); }, e => Value.Show(((RenderPartError)e)));
+        shown.Tries(() => { var v = @page.AnnotationText(0UL); return Shown.Object(297); }, e => Value.Show(((RenderPartError)e)));
+        shown.Fails(() => { _ = @page.RenderAnnotation(99UL, @options); }, e => Value.Show(((RenderPartError)e)));
+        shown.Fails(() => { _ = @page.RenderAnnotationAppearance(99UL, AppearanceKind.Down, @options); }, e => Value.Show(((RenderPartError)e)));
+        shown.Fails(() => { _ = @page.AnnotationText(99UL); }, e => Value.Show(((RenderPartError)e)));
+        shown.Fails(() => { _ = @page.RenderForm(new byte[] { 110, 111, 119, 104, 101, 114, 101 }, @options); }, e => Value.Show(((RenderPartError)e)));
+        using var @noted = Shown.GivenEdit(Shown.GivenOpen(Shown.File("testdata/simple-text.pdf")));
+        shown.Line(Value.Show(Annotate.Add(@noted, 0u, Annotation.FreeText((100.0, 100.0, 200.0, 130.0), "Words", "/Helv 12 Tf 0 g"))));
+        using var @words = Shown.GivenOpen(Shown.GivenSaved(@noted)).Page(0u)!;
+        shown.Line(Shown.Option(@words.RenderAnnotation(0UL, @options).ToPng(), v => Shown.Bytes(v)));
+        shown.Line(Shown.Option(@words.RenderAnnotationAppearance(0UL, AppearanceKind.Normal, @options).ToPng(), v => Shown.Bytes(v)));
+        shown.Line(Shown.Text(@words.AnnotationText(0UL).PlainText()));
+        using var @builder = Shown.GivenBuild();
+        using var @one = @builder.AddLayer("One", true)!;
+        using var @two = @builder.AddLayer("Two", false)!;
+        shown.Line(Shown.OptionValue(@builder.AddLayerConfiguration(new NewLayerConfiguration("Print", "a script", LayerBase.Off, new LayerId[] { @one }, new LayerId[] {  }, new LayerEntry[] { new LayerEntry.Label("Both", new LayerEntry[] { new LayerEntry.Layer(@one, new LayerEntry[] { new LayerEntry.Layer(@two, new LayerEntry[] {  }) }) }) }, new IReadOnlyList<LayerId>[] { new LayerId[] { @one, @two } }, new LayerId[] { @two })), v => Shown.Uint(v)));
+        shown.Line(Shown.Bool(@builder.AddFormWithFiles(new byte[] { 70, 109 }, new FormXObject(new double[] { 0.0, 0.0, 20.0, 20.0 }, (IReadOnlyList<double>?)null, (TransparencyGroupValue?)null, new byte[] { 48, 32, 48, 32, 50, 48, 32, 50, 48, 32, 114, 101, 32, 102 }), new NewAssociatedFile[] {  })));
+        Shown.GivenPush(@builder, Shown.GivenBegin(@builder, 100.0, 100.0));
+        using var @made = Shown.GivenOpen(Shown.GivenFinish(@builder));
+        shown.Line(Shown.List(@made.Layers(), v => Value.Show(v)));
+        shown.Line(Shown.List(@made.LayersIn(0UL), v => Value.Show(v)));
+        shown.Line(Shown.List(@made.LayerConfigurations(), v => Shown.Option(v, v => Value.Show(v))));
+        shown.Line(Value.Show(@made.LayerTree((ulong?)null)));
+        shown.Line(Value.Show(@made.LayerTree(0UL)));
+        using var @editor = Shown.GivenEdit(Shown.GivenOpen(Shown.File("testdata/simple-text.pdf")));
+        var @cut = Subset.Apply(@editor);
+        shown.Line(Value.Show(@cut));
+        shown.Line(Shown.Uint(@cut.BytesBefore()));
+        shown.Line(Shown.Uint(@cut.BytesAfter()));
+        shown.Fails(() => { _ = Subset.Extend(@editor, new ObjRef(1u, (ushort)0), new byte[] { 110, 111, 32, 102, 111, 110, 116 }, new ushort[] { (ushort)1 }); }, e => Value.Show(((ExtendError)e)));
+        foreach (var @one2 in new NotDrawn[] { NotDrawn.NotADictionary, NotDrawn.Hidden, NotDrawn.Invisible, NotDrawn.NoView, NotDrawn.NotPrinted, NotDrawn.OptionalContentOff, NotDrawn.Popup, NotDrawn.Reply, NotDrawn.NoRect, NotDrawn.NoAppearance, NotDrawn.UnreadableAppearance, NotDrawn.Degenerate, NotDrawn.UndrawnArtwork, NotDrawn.ViewNotShown })
+        {
+            shown.Line(Shown.Arm(1269, (int)@one2));
+        }
+        foreach (var @one2 in new ExtendError[] { new ExtendError.NoProgram(), new ExtendError.Unreadable(), new ExtendError.Refused(ExtendRefusal.NoSuchGlyph) })
+        {
+            shown.Line(Value.Show(@one2));
+        }
+        foreach (var @one2 in new LayerNode[] { new LayerNode.Group(new ObjRef(2u, (ushort)3), "t4\u00e9", true, new LayerNode[] { new LayerNode.Group(new ObjRef(9u, (ushort)10), "t11\u00e9", false, new LayerNode[] { new LayerNode.Group(new ObjRef(16u, (ushort)17), "t18\u00e9", true, new LayerNode[] {  }), new LayerNode.Label("t22\u00e9", new LayerNode[] {  }) }), new LayerNode.Label("t25\u00e9", new LayerNode[] { new LayerNode.Label("t28\u00e9", new LayerNode[] {  }), new LayerNode.Nested(new LayerNode[] {  }) }) }), new LayerNode.Label("t32\u00e9", new LayerNode[] { new LayerNode.Label("t35\u00e9", new LayerNode[] { new LayerNode.Label("t38\u00e9", new LayerNode[] {  }), new LayerNode.Nested(new LayerNode[] {  }) }), new LayerNode.Nested(new LayerNode[] { new LayerNode.Nested(new LayerNode[] {  }), new LayerNode.Group(new ObjRef(48u, (ushort)49), "t50\u00e9", true, new LayerNode[] {  }) }) }), new LayerNode.Nested(new LayerNode[] { new LayerNode.Nested(new LayerNode[] { new LayerNode.Nested(new LayerNode[] {  }), new LayerNode.Group(new ObjRef(60u, (ushort)61), "t62\u00e9", true, new LayerNode[] {  }) }), new LayerNode.Group(new ObjRef(67u, (ushort)68), "t69\u00e9", false, new LayerNode[] { new LayerNode.Group(new ObjRef(74u, (ushort)75), "t76\u00e9", true, new LayerNode[] {  }), new LayerNode.Label("t80\u00e9", new LayerNode[] {  }) }) }) })
+        {
+            shown.Line(Value.Show(@one2));
+        }
+    }
+
+    private static void RunBarcodesScript(Shown shown)
+    {
+        var @mail = Barcode.IntelligentMail("01234567094987654321", "01234567891");
+        shown.Line(Value.Show(@mail));
+        {
+            var once = @mail.Modules.Size();
+            shown.Line(Shown.Parts(Shown.Uint(once.Item1), Shown.Uint(once.Item2)));
+        }
+        shown.Line(Shown.List(@mail.Modules.Rectangles(), v => Value.Show(v)));
+        var @style = new SymbolStyle(1.5, (byte[]?)null, 8.0, SymbolInk.Black);
+        {
+            var once = Barcode.Extent(@mail, @style);
+            shown.Line(Shown.Parts(Shown.Real(once.Item1), Shown.Real(once.Item2)));
+        }
+        using var @builder = Shown.GivenBuild();
+        using var @page = Shown.GivenBegin(@builder, 300.0, 100.0);
+        shown.Line(Shown.Bool(Barcode.Draw(@page, @mail, 20.0, 40.0, @style)));
+        shown.Line(Shown.Bool(Barcode.Draw(@page, Barcode.JapanPost("154-0023", "1-3-2-801"), 20.0, 10.0, @style)));
+        Shown.GivenPush(@builder, @page);
+        shown.Line(Shown.Bytes(Shown.GivenFinish(@builder)));
+        shown.Line(Value.Show(Barcode.AustraliaPost("12345678", new CustomerInformation.Digits("1234"), (AustraliaPostFormat?)null)));
+        shown.Line(Value.Show(Barcode.AustraliaPost("12345678", new CustomerInformation.Bars(new Bar[] { Bar.Full, Bar.Tracker }), AustraliaPostFormat.Customer2)));
+        shown.Fails(() => { _ = Barcode.IntelligentMail("no number", ""); }, e => Value.Show(((BarcodeError)e)));
+        shown.Fails(() => { _ = Barcode.JapanPost("1", ""); }, e => Value.Show(((BarcodeError)e)));
+        foreach (var @one in new BarcodeError[] { new BarcodeError.Character("t1\u00e9", 2UL, new System.Text.Rune(100)), new BarcodeError.Length("t4\u00e9", 5UL, "t6\u00e9"), new BarcodeError.TooLong("t7\u00e9", 8UL, 9UL), new BarcodeError.Code(new CodeError.NotAnElement((ushort)11, 12UL)) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new CustomerInformation[] { new CustomerInformation.None(), new CustomerInformation.Digits("t1\u00e9"), new CustomerInformation.Characters("t2\u00e9"), new CustomerInformation.Bars(new Bar[] { Bar.Full, Bar.Tracker }) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new Bar[] { Bar.Tracker, Bar.Ascender, Bar.Descender, Bar.Full })
+        {
+            shown.Line(Shown.Arm(1337, (int)@one));
+        }
     }
 }

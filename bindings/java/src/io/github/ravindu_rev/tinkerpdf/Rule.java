@@ -23,6 +23,21 @@ public record Rule(Length width, LayoutLine line, Color color) implements Value 
         w.value(color);
     }
 
+    /** The same with another {@link #width}. */
+    public Rule withWidth(Length width) {
+        return new Rule(width, line, color);
+    }
+
+    /** The same with another {@link #line}. */
+    public Rule withLine(LayoutLine line) {
+        return new Rule(width, line, color);
+    }
+
+    /** The same with another {@link #color}. */
+    public Rule withColor(Color color) {
+        return new Rule(width, line, color);
+    }
+
     /** The same line in a colour of its own. */
     public Rule color(Color color) {
         try (Crossing call = new Crossing()) {

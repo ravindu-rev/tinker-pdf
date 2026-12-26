@@ -24,6 +24,21 @@ public record TurnedBox(Rect rect, double cos, double sin) implements Value {
         w.real(sin);
     }
 
+    /** The same with another {@link #rect}. */
+    public TurnedBox withRect(Rect rect) {
+        return new TurnedBox(rect, cos, sin);
+    }
+
+    /** The same with another {@link #cos}. */
+    public TurnedBox withCos(double cos) {
+        return new TurnedBox(rect, cos, sin);
+    }
+
+    /** The same with another {@link #sin}. */
+    public TurnedBox withSin(double sin) {
+        return new TurnedBox(rect, cos, sin);
+    }
+
     /**
      * The upright rectangle round the box as it stands turned, to a billionth of a
      * unit: what the annotation's <code>/Rect</code> is.

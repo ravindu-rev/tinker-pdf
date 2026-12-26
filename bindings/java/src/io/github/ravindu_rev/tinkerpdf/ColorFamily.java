@@ -17,4 +17,30 @@ public enum ColorFamily {
     CMYK,
     /** Any other space. */
     OTHER;
+
+    /**
+     * The family components read by their count alone are in: one is grey,
+     * four CMYK, any other count RGB — the reading <code>sc</code> takes with no space
+     * named.
+     */
+    public static ColorFamily byCount(long count) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeOutputs.tpdf_color_family_by_count, count, out);
+            return ColorFamily.values()[out.get(Native.INT, 0)];
+        }
+    }
+
+    /**
+     * The family a device space is named by — <code>DeviceGray</code>, <code>DeviceRGB</code>,
+     * <code>DeviceCMYK</code> and their inline abbreviations <code>G</code>, <code>RGB</code>, <code>CMYK</code> — and
+     * <code>Other</code> for every other name.
+     */
+    public static ColorFamily ofDeviceName(byte[] name) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeOutputs.tpdf_color_family_of_device_name, call.bytes(name), Crossing.length(name), out);
+            return ColorFamily.values()[out.get(Native.INT, 0)];
+        }
+    }
 }

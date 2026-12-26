@@ -23,4 +23,19 @@ public record LeftOut(java.util.List<Long> place, String title, Unwritten what) 
         w.text(title);
         w.value(what);
     }
+
+    /** The same with another {@link #place}. */
+    public LeftOut withPlace(java.util.List<Long> place) {
+        return new LeftOut(place, title, what);
+    }
+
+    /** The same with another {@link #title}. */
+    public LeftOut withTitle(String title) {
+        return new LeftOut(place, title, what);
+    }
+
+    /** The same with another {@link #what}. */
+    public LeftOut withWhat(Unwritten what) {
+        return new LeftOut(place, title, what);
+    }
 }

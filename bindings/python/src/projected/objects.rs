@@ -147,6 +147,17 @@ pub fn holding(py: Python<'_>, object: &Object) -> PyResult<Py<PyAny>> {
         1193 => crossing::holding::<crate::projected::builder_text::PyTextBox>(py, object),
         1194 => crossing::holding::<crate::projected::builder_text::PyTextFont>(py, object),
         1200 => crossing::holding::<crate::projected::page_marks::PyRecordedWatermark>(py, object),
+        1229 => crossing::holding::<crate::projected::search::PyDocumentSearch>(py, object),
+        1265 => crossing::holding::<crate::projected::tagged_writing::PyNamespaceId>(py, object),
+        1273 => crossing::holding::<crate::projected::stamping::PyPageImage>(py, object),
+        1297 => crossing::holding::<crate::projected::outputs::PyProgressiveRender>(py, object),
+        1302 => crossing::holding::<crate::projected::search::PySearchHit>(py, object),
+        1304 => crossing::holding::<crate::projected::search::PySearchPattern>(py, object),
+        1305 => crossing::holding::<crate::projected::search::PySearchPosition>(py, object),
+        1315 => crossing::holding::<crate::projected::stamping::PyStamps>(py, object),
+        1322 => crossing::holding::<crate::objects::PyTag>(py, object),
+        1323 => crossing::holding::<crate::projected::search::PyTextIndex>(py, object),
+        1326 => crossing::holding::<crate::objects::PyTrustAnchors>(py, object),
         _ => {
             let _ = py;
             Err(crossing::no_class())
@@ -288,6 +299,7 @@ pub fn lent(value: &Bound<'_, PyAny>, of: u16) -> Result<Object, Refused> {
             of,
             "RecordedWatermark",
         ),
+        1273 => crossing::cloned::<crate::projected::stamping::PyPageImage>(value, of, "PageImage"),
         _ => {
             let _ = value;
             Err(crossing::no_class().into())

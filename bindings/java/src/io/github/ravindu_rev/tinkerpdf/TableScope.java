@@ -13,4 +13,23 @@ public enum TableScope {
     COLUMN,
     /** <code>/Both</code>. */
     BOTH;
+
+    /** The scope a name spells, if it is one of Table 349's three. */
+    public static TableScope fromName(byte[] name) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment has = call.out(Native.INT);
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeTaggedWriting.tpdf_table_scope_from_name, call.bytes(name), Crossing.length(name), has, out);
+            return has.get(Native.INT, 0) == 0 ? null : TableScope.values()[out.get(Native.INT, 0)];
+        }
+    }
+
+    /** The name Table 349 spells it with. */
+    public byte[] nameValue() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeTaggedWriting.tpdf_table_scope_name, ordinal(), out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
 }

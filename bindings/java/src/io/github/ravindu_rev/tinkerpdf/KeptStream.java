@@ -20,4 +20,14 @@ public record KeptStream(ObjRef stream, KeptStreamReason reason) implements Valu
         w.value(stream);
         w.value(reason);
     }
+
+    /** The same with another {@link #stream}. */
+    public KeptStream withStream(ObjRef stream) {
+        return new KeptStream(stream, reason);
+    }
+
+    /** The same with another {@link #reason}. */
+    public KeptStream withReason(KeptStreamReason reason) {
+        return new KeptStream(stream, reason);
+    }
 }

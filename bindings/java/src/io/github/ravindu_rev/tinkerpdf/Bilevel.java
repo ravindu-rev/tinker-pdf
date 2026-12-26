@@ -29,6 +29,36 @@ public record Bilevel(long width, long height, long stride, byte[] data, java.ut
         w.value(stats);
     }
 
+    /** The same with another {@link #width}. */
+    public Bilevel withWidth(long width) {
+        return new Bilevel(width, height, stride, data, warnings, stats);
+    }
+
+    /** The same with another {@link #height}. */
+    public Bilevel withHeight(long height) {
+        return new Bilevel(width, height, stride, data, warnings, stats);
+    }
+
+    /** The same with another {@link #stride}. */
+    public Bilevel withStride(long stride) {
+        return new Bilevel(width, height, stride, data, warnings, stats);
+    }
+
+    /** The same with another {@link #data}. */
+    public Bilevel withData(byte[] data) {
+        return new Bilevel(width, height, stride, data, warnings, stats);
+    }
+
+    /** The same with another {@link #warnings}. */
+    public Bilevel withWarnings(java.util.List<RenderWarning> warnings) {
+        return new Bilevel(width, height, stride, data, warnings, stats);
+    }
+
+    /** The same with another {@link #stats}. */
+    public Bilevel withStats(Stats stats) {
+        return new Bilevel(width, height, stride, data, warnings, stats);
+    }
+
     /**
      * **The 1-bit page as a PBM file** (<code>P4</code>): its header the description's
      * minimal subset, <code>P4</code>, then the width and the height, and its rows the

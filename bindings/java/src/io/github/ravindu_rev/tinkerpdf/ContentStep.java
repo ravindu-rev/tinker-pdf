@@ -29,4 +29,34 @@ public record ContentStep(long number, byte[] operator, java.util.List<Token> op
         w.bool(isComplete);
         w.value(state);
     }
+
+    /** The same with another {@link #number}. */
+    public ContentStep withNumber(long number) {
+        return new ContentStep(number, operator, operands, written, isComplete, state);
+    }
+
+    /** The same with another {@link #operator}. */
+    public ContentStep withOperator(byte[] operator) {
+        return new ContentStep(number, operator, operands, written, isComplete, state);
+    }
+
+    /** The same with another {@link #operands}. */
+    public ContentStep withOperands(java.util.List<Token> operands) {
+        return new ContentStep(number, operator, operands, written, isComplete, state);
+    }
+
+    /** The same with another {@link #written}. */
+    public ContentStep withWritten(byte[] written) {
+        return new ContentStep(number, operator, operands, written, isComplete, state);
+    }
+
+    /** The same with another {@link #isComplete}. */
+    public ContentStep withIsComplete(boolean isComplete) {
+        return new ContentStep(number, operator, operands, written, isComplete, state);
+    }
+
+    /** The same with another {@link #state}. */
+    public ContentStep withState(StepState state) {
+        return new ContentStep(number, operator, operands, written, isComplete, state);
+    }
 }

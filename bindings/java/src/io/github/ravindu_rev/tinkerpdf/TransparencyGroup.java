@@ -22,4 +22,19 @@ public record TransparencyGroup(TinkerPdf.DeviceSpace colorSpace, boolean isolat
         w.bool(isolated);
         w.bool(knockout);
     }
+
+    /** The same with another {@link #colorSpace}. */
+    public TransparencyGroup withColorSpace(TinkerPdf.DeviceSpace colorSpace) {
+        return new TransparencyGroup(colorSpace, isolated, knockout);
+    }
+
+    /** The same with another {@link #isolated}. */
+    public TransparencyGroup withIsolated(boolean isolated) {
+        return new TransparencyGroup(colorSpace, isolated, knockout);
+    }
+
+    /** The same with another {@link #knockout}. */
+    public TransparencyGroup withKnockout(boolean knockout) {
+        return new TransparencyGroup(colorSpace, isolated, knockout);
+    }
 }

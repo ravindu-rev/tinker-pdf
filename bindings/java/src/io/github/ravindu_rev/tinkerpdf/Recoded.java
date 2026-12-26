@@ -38,4 +38,49 @@ public record Recoded(ObjRef image, ImageCoding coding, Tuple2<Long, Long> size,
         w.value(softMask);
         w.value(globals);
     }
+
+    /** The same with another {@link #image}. */
+    public Recoded withImage(ObjRef image) {
+        return new Recoded(image, coding, size, resized, before, after, resolutionKept, softMask, globals);
+    }
+
+    /** The same with another {@link #coding}. */
+    public Recoded withCoding(ImageCoding coding) {
+        return new Recoded(image, coding, size, resized, before, after, resolutionKept, softMask, globals);
+    }
+
+    /** The same with another {@link #size}. */
+    public Recoded withSize(Tuple2<Long, Long> size) {
+        return new Recoded(image, coding, size, resized, before, after, resolutionKept, softMask, globals);
+    }
+
+    /** The same with another {@link #resized}. */
+    public Recoded withResized(Tuple2<Long, Long> resized) {
+        return new Recoded(image, coding, size, resized, before, after, resolutionKept, softMask, globals);
+    }
+
+    /** The same with another {@link #before}. */
+    public Recoded withBefore(long before) {
+        return new Recoded(image, coding, size, resized, before, after, resolutionKept, softMask, globals);
+    }
+
+    /** The same with another {@link #after}. */
+    public Recoded withAfter(long after) {
+        return new Recoded(image, coding, size, resized, before, after, resolutionKept, softMask, globals);
+    }
+
+    /** The same with another {@link #resolutionKept}. */
+    public Recoded withResolutionKept(UntouchedImageReason resolutionKept) {
+        return new Recoded(image, coding, size, resized, before, after, resolutionKept, softMask, globals);
+    }
+
+    /** The same with another {@link #softMask}. */
+    public Recoded withSoftMask(ObjRef softMask) {
+        return new Recoded(image, coding, size, resized, before, after, resolutionKept, softMask, globals);
+    }
+
+    /** The same with another {@link #globals}. */
+    public Recoded withGlobals(ObjRef globals) {
+        return new Recoded(image, coding, size, resized, before, after, resolutionKept, softMask, globals);
+    }
 }

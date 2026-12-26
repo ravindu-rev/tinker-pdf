@@ -22,4 +22,19 @@ public record ComparisonChange(ChangeClass class_, ChangeSide old, ChangeSide ne
         w.value(old);
         w.value(new_);
     }
+
+    /** The same with another {@link #class_}. */
+    public ComparisonChange withClass(ChangeClass class_) {
+        return new ComparisonChange(class_, old, new_);
+    }
+
+    /** The same with another {@link #old}. */
+    public ComparisonChange withOld(ChangeSide old) {
+        return new ComparisonChange(class_, old, new_);
+    }
+
+    /** The same with another {@link #new_}. */
+    public ComparisonChange withNew(ChangeSide new_) {
+        return new ComparisonChange(class_, old, new_);
+    }
 }

@@ -24,4 +24,24 @@ public record MinifiedStream(ObjRef stream, long before, long after, boolean isR
         w.unsigned(after);
         w.bool(isRounded);
     }
+
+    /** The same with another {@link #stream}. */
+    public MinifiedStream withStream(ObjRef stream) {
+        return new MinifiedStream(stream, before, after, isRounded);
+    }
+
+    /** The same with another {@link #before}. */
+    public MinifiedStream withBefore(long before) {
+        return new MinifiedStream(stream, before, after, isRounded);
+    }
+
+    /** The same with another {@link #after}. */
+    public MinifiedStream withAfter(long after) {
+        return new MinifiedStream(stream, before, after, isRounded);
+    }
+
+    /** The same with another {@link #isRounded}. */
+    public MinifiedStream withIsRounded(boolean isRounded) {
+        return new MinifiedStream(stream, before, after, isRounded);
+    }
 }

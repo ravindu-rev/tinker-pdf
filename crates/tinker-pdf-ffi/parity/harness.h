@@ -88,9 +88,14 @@ int given_unlock(struct TpdfDocument *doc, Text password);
 struct TpdfEditor *given_edit(struct TpdfDocument *doc);
 Bytes given_saved(struct TpdfEditor *editor);
 struct TpdfBuilder *given_build(void);
+struct TpdfBuilder *given_build20(void);
 struct TpdfPageBuilder *given_begin(struct TpdfBuilder *builder, double width, double height);
 int given_push(struct TpdfBuilder *builder, struct TpdfPageBuilder *page);
 Bytes given_finish(struct TpdfBuilder *builder);
+struct TpdfTag *given_tag(Bytes kind);
+int given_opened(struct TpdfPageBuilder *page, struct TpdfTag *tag);
+int given_closed(struct TpdfPageBuilder *page);
+struct TpdfTrustAnchors *given_trusting(Bytes certificate);
 
 static inline int is_there(const TpdfValue *value) {
   return tpdf_value_kind(value) != TPDF_VALUE_KIND_NOTHING;

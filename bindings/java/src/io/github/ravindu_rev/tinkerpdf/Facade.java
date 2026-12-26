@@ -116,6 +116,159 @@ public final class Facade {
     /** How many bytes one page's annotation listing may copy out of the document. */
     public static final long MAX_ANNOTATION_BYTES = Native.callLong(NativeAnnotations.tpdf_max_annotation_bytes);
 
+    /**
+     * How many bytes one <code>Document::associated_files</code> or
+     * <code>Page::associated_files</code> listing may copy out of the document.
+     */
+    public static final long MAX_ASSOCIATED_FILE_BYTES = Native.callLong(NativeAssociatedFiles.tpdf_max_associated_file_bytes);
+
+    /**
+     * How many bytes one <code>Document::output_intents</code> or
+     * <code>Page::output_intents</code> listing may copy out of the document.
+     */
+    public static final long MAX_OUTPUT_INTENT_BYTES = Native.callLong(NativeAssociatedFiles.tpdf_max_output_intent_bytes);
+
+    /**
+     * MathML's namespace, the one domain-specific namespace ISO 32000-2 defines
+     * (14.8.6.3; 14.7.4.2's NOTE 1 as the errata quote it).
+     */
+    public static final String MATHML_NAMESPACE = Crossing.lentText(NativeTaggedWriting.tpdf_mathml_namespace);
+
+    /**
+     * ISO 32000-2's default standard structure namespace, the one ISO 32000-1's
+     * standard types are in (14.8.6.1, as the PDF Association's approved errata
+     * quote it): an element naming no <code>/NS</code> is read in it, after role mapping.
+     */
+    public static final String PDF_1_7_NAMESPACE = Crossing.lentText(NativeTaggedWriting.tpdf_pdf_1_7_namespace);
+
+    /**
+     * ISO 32000-2's own standard structure namespace (14.8.6.1). Not quoted in
+     * the errata; the URI is the one veraPDF's published PDF/UA-2 rule 8.2.5.2
+     * tests a document's root element against.
+     */
+    public static final String PDF_2_0_NAMESPACE = Crossing.lentText(NativeTaggedWriting.tpdf_pdf_2_0_namespace);
+
+    /**
+     * The padding, in units of default user space, round each item's
+     * <code>PathItem::visible</code> box when items are clustered into drawings: a
+     * figure's parts — a dash, an arrowhead off its shaft, a leader and its
+     * callout — stand a few units apart, and two figures by at least a margin,
+     * a line of text and more, so boxes up to twice this apart join and a figure
+     * a line of body text away from its neighbour does not.
+     */
+    public static final double DRAWING_PADDING = (double) Native.call(NativeOutputs.tpdf_drawing_padding);
+
+    /**
+     * The share of the crop box's width and of its height an item's padded box
+     * covers, holding the crop box's centre, for it to be a page frame — a
+     * border or a background — which joins no other item into a drawing.
+     */
+    public static final double FRAME_SHARE = (double) Native.call(NativeOutputs.tpdf_frame_share);
+
+    /** The most markup one page's SVG may hold, in bytes of elements. */
+    public static final long MAX_SVG_BYTES = Native.callLong(NativeOutputs.tpdf_max_svg_bytes);
+
+    /**
+     * The most one page's items may hold, in bytes as the module documentation
+     * counts them: <code>VectorOptions::max_bytes</code>'s default and its ceiling.
+     */
+    public static final long MAX_VECTOR_BYTES = Native.callLong(NativeOutputs.tpdf_max_vector_bytes);
+
+    /** Every rule the syntax and metadata groups know they are not running. */
+    public static final java.util.List<StagedRule> PDFA_STAGED = Crossing.constant(NativeValidation.tpdf_pdfa_staged, r -> r.list(StagedRule::read));
+
+    /** Every clause a reader could decide and this build does not yet. */
+    public static final java.util.List<PdfUaGap> PDFUA_STAGED = Crossing.constant(NativeValidation.tpdf_pdfua_staged, r -> r.list(PdfUaGap::read));
+
+    /** Every clause no reader alone decides. */
+    public static final java.util.List<PdfUaGap> PDFUA_UNDECIDABLE = Crossing.constant(NativeValidation.tpdf_pdfua_undecidable, r -> r.list(PdfUaGap::read));
+
+    /** Every requirement in a source in hand that this build does not decide. */
+    public static final java.util.List<PdfXGap> PDFX_STAGED = Crossing.constant(NativeValidation.tpdf_pdfx_staged, r -> r.list(PdfXGap::read));
+
+    /** Every requirement whose text is in no source this build was written from. */
+    public static final java.util.List<PdfXGap> PDFX_UNREAD = Crossing.constant(NativeValidation.tpdf_pdfx_unread, r -> r.list(PdfXGap::read));
+
+    /**
+     * How many characters of a hit's first line before it, and of its last line
+     * after it, <code>SearchHit::before</code> and <code>SearchHit::after</code> hold at most.
+     */
+    public static final long HIT_CONTEXT = Native.callLong(NativeSearch.tpdf_hit_context);
+
+    /**
+     * How many decoded bytes an attachment may hold for a search to open it: an
+     * attachment that decodes to more is not opened and is named in
+     * <code>DocumentSearch::unsearched</code> with <code>UnsearchedReason::TooLarge</code>.
+     */
+    public static final long MAX_ATTACHMENT_BYTES = Native.callLong(NativeSearch.tpdf_max_attachment_bytes);
+
+    /**
+     * How many levels of attached document a search reads into: the document
+     * searched holds level 1's attachments, a PDF attached inside one of them
+     * is level 2, and an attached PDF past the last level is not opened and is
+     * named in <code>DocumentSearch::unsearched</code> with
+     * <code>UnsearchedReason::TooDeep</code>.
+     */
+    public static final long MAX_ATTACHMENT_DEPTH = Native.callLong(NativeSearch.tpdf_max_attachment_depth);
+
+    /**
+     * The most words one document may bring to an index: 2^22, about ten
+     * thousand pages of dense prose, whose word table and postings take a few
+     * hundred megabytes. A document of more is refused whole
+     * (<code>IndexError::TooManyWords</code>) rather than indexed in part, which would
+     * answer every later word as absent.
+     */
+    public static final long MAX_DOCUMENT_WORDS = Native.callLong(NativeSearch.tpdf_max_document_words);
+
+    /**
+     * The most edits a <code>crate::Query::Fuzzy</code> term may stand from the terms it
+     * finds: 2. A term past it is refused (<code>crate::QueryError::OverCap</code>) rather
+     * than answered.
+     */
+    public static final int MAX_EDIT_DISTANCE = Byte.toUnsignedInt((byte) Native.call(NativeSearch.tpdf_max_edit_distance));
+
+    /**
+     * The most bytes a pattern may hold, checked before a byte of it is parsed:
+     * a few hundred words in an alternation fit.
+     */
+    public static final long MAX_PATTERN_BYTES = Native.callLong(NativeSearch.tpdf_max_pattern_bytes);
+
+    /**
+     * The most groups a pattern may hold open at once, and with them the depth of
+     * every walk of its tree: a group opened inside this many open groups is
+     * refused with <code>PatternErrorKind::TooDeep</code>.
+     */
+    public static final long MAX_PATTERN_NESTING = Native.callLong(NativeSearch.tpdf_max_pattern_nesting);
+
+    /**
+     * The largest count a brace may state, <code>x{n}</code>, <code>x{n,}</code> or <code>x{n,m}</code>: a count
+     * above it is refused with <code>PatternErrorKind::RepetitionTooLarge</code>.
+     */
+    public static final long MAX_PATTERN_REPETITION = Integer.toUnsignedLong(Native.callInt(NativeSearch.tpdf_max_pattern_repetition));
+
+    /**
+     * The most states any of a pattern's four programs may hold, and with it a
+     * line's work: at most this many states entered at each position of a line.
+     * A pattern one of whose programs would pass it is refused with
+     * <code>PatternErrorKind::ProgramTooLarge</code>.
+     */
+    public static final long MAX_PATTERN_STATES = Native.callLong(NativeSearch.tpdf_max_pattern_states);
+
+    /**
+     * The most positions a <code>Query::Near</code> may put between a word of one operand
+     * and a word of the other: 1 000, a few pages of dense prose. A <code>Near</code> past
+     * it is refused (<code>QueryError::OverCap</code>) rather than answered.
+     */
+    public static final long MAX_PROXIMITY = Integer.toUnsignedLong(Native.callInt(NativeSearch.tpdf_max_proximity));
+
+    /**
+     * How many attachments one search reads, at every level together: past it
+     * no further attachment's bytes are decoded, and each one the search
+     * reaches is named in <code>DocumentSearch::unsearched</code> with
+     * <code>UnsearchedReason::TooMany</code>.
+     */
+    public static final long MAX_SEARCHED_ATTACHMENTS = Native.callLong(NativeSearch.tpdf_max_searched_attachments);
+
     /** Describes this build. */
     public static BuildInfo buildInfo() {
         try (Crossing call = new Crossing()) {
@@ -211,6 +364,43 @@ public final class Facade {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
             Native.check(NativeRevisions.tpdf_merge_documents, call.lend(editor), call.value(w -> { w.list(sources, (x0, v0) -> w.value(v0)); }), call.value(options::write), out);
             return call.take(out, MergedDocuments::read);
+        }
+    }
+
+    /** Whether <code>text</code> has the shape of a language tag (14.9.2.2). */
+    public static boolean isLanguageTag(String text) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeTaggedWriting.tpdf_is_language_tag, call.text("text", text), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Whether <code>uri</code> names one of ISO 32000-2's two *standard structure
+     * namespaces* (14.8.6.1: "either of the two namespaces defined above").
+     */
+    public static boolean isStandardNamespace(String uri) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeTaggedWriting.tpdf_is_standard_namespace, call.text("uri", uri), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Writes <code>links</code> — the links <code>Page::detected_links</code> found on page <code>page</code>
+     * of the document <code>editor</code> edits — as link annotations through <code>editor</code>,
+     * and says what it did with each, in their order (see the module
+     * documentation of <code>links</code>): written as a link annotation live over its
+     * quads with a <code>/URI</code> action, or not written, where a link on the page
+     * already covers it, its target stands for no URI, or it has no box.
+     */
+    public static java.util.List<LinkOutcome> createLinks(Editor editor, long page, java.util.List<DetectedLink> links) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSearch.tpdf_create_links, call.lend(editor), (int) Crossing.unsigned("page", page, 0xFFFFFFFFL), call.value(w -> { w.list(links, (x0, v0) -> w.value(v0)); }), out);
+            return call.takeOptional(out, r -> r.list(LinkOutcome::read));
         }
     }
 }

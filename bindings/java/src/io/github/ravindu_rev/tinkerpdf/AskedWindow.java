@@ -20,4 +20,14 @@ public record AskedWindow(PlayWindow value, boolean must) implements Value {
         w.arm(1107, value);
         w.bool(must);
     }
+
+    /** The same with another {@link #value}. */
+    public AskedWindow withValue(PlayWindow value) {
+        return new AskedWindow(value, must);
+    }
+
+    /** The same with another {@link #must}. */
+    public AskedWindow withMust(boolean must) {
+        return new AskedWindow(value, must);
+    }
 }

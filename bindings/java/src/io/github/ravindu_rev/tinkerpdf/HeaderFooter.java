@@ -27,6 +27,31 @@ public record HeaderFooter(PaginationBand header, PaginationBand footer, Tokens 
         w.list(color, (x0, v0) -> w.real(v0));
     }
 
+    /** The same with another {@link #header}. */
+    public HeaderFooter withHeader(PaginationBand header) {
+        return new HeaderFooter(header, footer, tokens, margins, color);
+    }
+
+    /** The same with another {@link #footer}. */
+    public HeaderFooter withFooter(PaginationBand footer) {
+        return new HeaderFooter(header, footer, tokens, margins, color);
+    }
+
+    /** The same with another {@link #tokens}. */
+    public HeaderFooter withTokens(Tokens tokens) {
+        return new HeaderFooter(header, footer, tokens, margins, color);
+    }
+
+    /** The same with another {@link #margins}. */
+    public HeaderFooter withMargins(java.util.List<Double> margins) {
+        return new HeaderFooter(header, footer, tokens, margins, color);
+    }
+
+    /** The same with another {@link #color}. */
+    public HeaderFooter withColor(java.util.List<Double> color) {
+        return new HeaderFooter(header, footer, tokens, margins, color);
+    }
+
     /**
      * Sets the header and the footer on the pages of <code>editor</code>'s document,
      * over what they draw, in <code>style</code>.

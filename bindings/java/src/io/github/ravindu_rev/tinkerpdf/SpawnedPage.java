@@ -22,4 +22,19 @@ public record SpawnedPage(ObjRef page, String prefix, long scripts) implements V
         w.text(prefix);
         w.unsigned(scripts);
     }
+
+    /** The same with another {@link #page}. */
+    public SpawnedPage withPage(ObjRef page) {
+        return new SpawnedPage(page, prefix, scripts);
+    }
+
+    /** The same with another {@link #prefix}. */
+    public SpawnedPage withPrefix(String prefix) {
+        return new SpawnedPage(page, prefix, scripts);
+    }
+
+    /** The same with another {@link #scripts}. */
+    public SpawnedPage withScripts(long scripts) {
+        return new SpawnedPage(page, prefix, scripts);
+    }
 }

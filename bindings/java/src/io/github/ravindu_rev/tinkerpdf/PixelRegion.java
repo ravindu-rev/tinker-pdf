@@ -26,6 +26,26 @@ public record PixelRegion(long x, long y, long width, long height) implements Va
         w.small(height);
     }
 
+    /** The same with another {@link #x}. */
+    public PixelRegion withX(long x) {
+        return new PixelRegion(x, y, width, height);
+    }
+
+    /** The same with another {@link #y}. */
+    public PixelRegion withY(long y) {
+        return new PixelRegion(x, y, width, height);
+    }
+
+    /** The same with another {@link #width}. */
+    public PixelRegion withWidth(long width) {
+        return new PixelRegion(x, y, width, height);
+    }
+
+    /** The same with another {@link #height}. */
+    public PixelRegion withHeight(long height) {
+        return new PixelRegion(x, y, width, height);
+    }
+
     /** This region **intersected** with a bitmap of <code>width</code> by <code>height</code>. */
     public PixelRegion clampedTo(long width, long height) {
         try (Crossing call = new Crossing()) {

@@ -20,4 +20,14 @@ public record AskedResizing(Resizing value, boolean must) implements Value {
         w.arm(1111, value);
         w.bool(must);
     }
+
+    /** The same with another {@link #value}. */
+    public AskedResizing withValue(Resizing value) {
+        return new AskedResizing(value, must);
+    }
+
+    /** The same with another {@link #must}. */
+    public AskedResizing withMust(boolean must) {
+        return new AskedResizing(value, must);
+    }
 }

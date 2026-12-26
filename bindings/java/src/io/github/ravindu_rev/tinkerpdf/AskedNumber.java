@@ -20,4 +20,14 @@ public record AskedNumber(long value, boolean must) implements Value {
         w.signed(value);
         w.bool(must);
     }
+
+    /** The same with another {@link #value}. */
+    public AskedNumber withValue(long value) {
+        return new AskedNumber(value, must);
+    }
+
+    /** The same with another {@link #must}. */
+    public AskedNumber withMust(boolean must) {
+        return new AskedNumber(value, must);
+    }
 }

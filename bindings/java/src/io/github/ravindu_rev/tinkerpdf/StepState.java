@@ -49,4 +49,84 @@ public record StepState(java.util.List<Double> matrix, Paint fill, Paint stroke,
         w.list(textMatrix, (x0, v0) -> w.real(v0));
         w.list(lineMatrix, (x0, v0) -> w.real(v0));
     }
+
+    /** The same with another {@link #matrix}. */
+    public StepState withMatrix(java.util.List<Double> matrix) {
+        return new StepState(matrix, fill, stroke, line, blend, isSoftMasked, font, fontSize, charSpacing, wordSpacing, horizontalScale, leading, rise, renderMode, textMatrix, lineMatrix);
+    }
+
+    /** The same with another {@link #fill}. */
+    public StepState withFill(Paint fill) {
+        return new StepState(matrix, fill, stroke, line, blend, isSoftMasked, font, fontSize, charSpacing, wordSpacing, horizontalScale, leading, rise, renderMode, textMatrix, lineMatrix);
+    }
+
+    /** The same with another {@link #stroke}. */
+    public StepState withStroke(Paint stroke) {
+        return new StepState(matrix, fill, stroke, line, blend, isSoftMasked, font, fontSize, charSpacing, wordSpacing, horizontalScale, leading, rise, renderMode, textMatrix, lineMatrix);
+    }
+
+    /** The same with another {@link #line}. */
+    public StepState withLine(LineState line) {
+        return new StepState(matrix, fill, stroke, line, blend, isSoftMasked, font, fontSize, charSpacing, wordSpacing, horizontalScale, leading, rise, renderMode, textMatrix, lineMatrix);
+    }
+
+    /** The same with another {@link #blend}. */
+    public StepState withBlend(TinkerPdf.BlendMode blend) {
+        return new StepState(matrix, fill, stroke, line, blend, isSoftMasked, font, fontSize, charSpacing, wordSpacing, horizontalScale, leading, rise, renderMode, textMatrix, lineMatrix);
+    }
+
+    /** The same with another {@link #isSoftMasked}. */
+    public StepState withIsSoftMasked(boolean isSoftMasked) {
+        return new StepState(matrix, fill, stroke, line, blend, isSoftMasked, font, fontSize, charSpacing, wordSpacing, horizontalScale, leading, rise, renderMode, textMatrix, lineMatrix);
+    }
+
+    /** The same with another {@link #font}. */
+    public StepState withFont(byte[] font) {
+        return new StepState(matrix, fill, stroke, line, blend, isSoftMasked, font, fontSize, charSpacing, wordSpacing, horizontalScale, leading, rise, renderMode, textMatrix, lineMatrix);
+    }
+
+    /** The same with another {@link #fontSize}. */
+    public StepState withFontSize(double fontSize) {
+        return new StepState(matrix, fill, stroke, line, blend, isSoftMasked, font, fontSize, charSpacing, wordSpacing, horizontalScale, leading, rise, renderMode, textMatrix, lineMatrix);
+    }
+
+    /** The same with another {@link #charSpacing}. */
+    public StepState withCharSpacing(double charSpacing) {
+        return new StepState(matrix, fill, stroke, line, blend, isSoftMasked, font, fontSize, charSpacing, wordSpacing, horizontalScale, leading, rise, renderMode, textMatrix, lineMatrix);
+    }
+
+    /** The same with another {@link #wordSpacing}. */
+    public StepState withWordSpacing(double wordSpacing) {
+        return new StepState(matrix, fill, stroke, line, blend, isSoftMasked, font, fontSize, charSpacing, wordSpacing, horizontalScale, leading, rise, renderMode, textMatrix, lineMatrix);
+    }
+
+    /** The same with another {@link #horizontalScale}. */
+    public StepState withHorizontalScale(double horizontalScale) {
+        return new StepState(matrix, fill, stroke, line, blend, isSoftMasked, font, fontSize, charSpacing, wordSpacing, horizontalScale, leading, rise, renderMode, textMatrix, lineMatrix);
+    }
+
+    /** The same with another {@link #leading}. */
+    public StepState withLeading(double leading) {
+        return new StepState(matrix, fill, stroke, line, blend, isSoftMasked, font, fontSize, charSpacing, wordSpacing, horizontalScale, leading, rise, renderMode, textMatrix, lineMatrix);
+    }
+
+    /** The same with another {@link #rise}. */
+    public StepState withRise(double rise) {
+        return new StepState(matrix, fill, stroke, line, blend, isSoftMasked, font, fontSize, charSpacing, wordSpacing, horizontalScale, leading, rise, renderMode, textMatrix, lineMatrix);
+    }
+
+    /** The same with another {@link #renderMode}. */
+    public StepState withRenderMode(TextRenderMode renderMode) {
+        return new StepState(matrix, fill, stroke, line, blend, isSoftMasked, font, fontSize, charSpacing, wordSpacing, horizontalScale, leading, rise, renderMode, textMatrix, lineMatrix);
+    }
+
+    /** The same with another {@link #textMatrix}. */
+    public StepState withTextMatrix(java.util.List<Double> textMatrix) {
+        return new StepState(matrix, fill, stroke, line, blend, isSoftMasked, font, fontSize, charSpacing, wordSpacing, horizontalScale, leading, rise, renderMode, textMatrix, lineMatrix);
+    }
+
+    /** The same with another {@link #lineMatrix}. */
+    public StepState withLineMatrix(java.util.List<Double> lineMatrix) {
+        return new StepState(matrix, fill, stroke, line, blend, isSoftMasked, font, fontSize, charSpacing, wordSpacing, horizontalScale, leading, rise, renderMode, textMatrix, lineMatrix);
+    }
 }

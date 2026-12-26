@@ -213,4 +213,83 @@ public final class TextPage extends Live {
             return Native.takeText(out, outLength);
         }
     }
+
+    /**
+     * <code>TextPage::folded_lines</code> by themselves, with nothing lent of the page:
+     * the folded piece of each glyph of each line, which joined are the line's
+     * text.
+     */
+    public java.util.List<java.util.List<String>> foldedPieces(SearchOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSearch.tpdf_text_page_folded_pieces, call.lend(this), call.value(options::write), out);
+            return call.take(out, r -> r.list(x0 -> r.list(BlockReader::text)));
+        }
+    }
+
+    /** Finds <code>needle</code>, case-insensitively and literally. */
+    public java.util.List<Quad> search(String needle) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSearch.tpdf_text_page_search, call.lend(this), call.text("needle", needle), out);
+            return call.take(out, r -> r.list(Quad::read));
+        }
+    }
+
+    /**
+     * <code>TextPage::search_with</code>, with a count of what the search did: its
+     * quads are <code>search_with</code>'s for the same arguments, to the bit, and its
+     * <code>Stats</code> counts <code>text_forms_built</code>, the forms this search folded the
+     * page into, which is one for the first search of a page in a fold and
+     * none for every search after it; <code>word_boundaries_computed</code>, likewise
+     * for a form's word boundaries and a whole-word search; and
+     * <code>search_steps</code>, the steps of its matcher and of its mapping back to
+     * glyphs.
+     */
+    public Tuple2<java.util.List<Quad>, Stats> searchCounted(String needle, SearchOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSearch.tpdf_text_page_search_counted, call.lend(this), call.text("needle", needle), call.value(options::write), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(r.list(Quad::read), Stats.read(r))));
+        }
+    }
+
+    /**
+     * Finds <code>pattern</code> as <code>options</code> asks, returning one quad per hit
+     * (<code>docs/design/regex-search.md</code>, "The API").
+     */
+    public java.util.List<Quad> searchPattern(SearchPattern pattern, SearchOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSearch.tpdf_text_page_search_pattern, call.lend(this), call.lend(pattern), call.value(options::write), out);
+            return call.take(out, r -> r.list(Quad::read));
+        }
+    }
+
+    /**
+     * <code>TextPage::search_pattern</code>, with a count of what the search did:
+     * its quads are <code>search_pattern</code>'s for the same arguments, to the bit,
+     * and its <code>Stats</code> counts what <code>TextPage::search_counted</code> counts —
+     * <code>text_forms_built</code>, <code>word_boundaries_computed</code>, and <code>search_steps</code>,
+     * here the steps of the boundary cursor and of the mapping back to
+     * glyphs — and <code>pattern_states_entered</code>, every state the simulation
+     * entered: at most <code>SearchPattern::states</code> times one more than a
+     * line's length in characters, summed over the lines.
+     */
+    public Tuple2<java.util.List<Quad>, Stats> searchPatternCounted(SearchPattern pattern, SearchOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSearch.tpdf_text_page_search_pattern_counted, call.lend(this), call.lend(pattern), call.value(options::write), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(r.list(Quad::read), Stats.read(r))));
+        }
+    }
+
+    /** Finds <code>needle</code> as <code>options</code> asks, returning one quad per match. */
+    public java.util.List<Quad> searchWith(String needle, SearchOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSearch.tpdf_text_page_search_with, call.lend(this), call.text("needle", needle), call.value(options::write), out);
+            return call.take(out, r -> r.list(Quad::read));
+        }
+    }
 }

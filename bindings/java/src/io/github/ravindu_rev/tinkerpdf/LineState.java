@@ -28,4 +28,34 @@ public record LineState(double width, LineCap cap, LineJoin join, double miterLi
         w.list(dashes, (x0, v0) -> w.real(v0));
         w.real(dashPhase);
     }
+
+    /** The same with another {@link #width}. */
+    public LineState withWidth(double width) {
+        return new LineState(width, cap, join, miterLimit, dashes, dashPhase);
+    }
+
+    /** The same with another {@link #cap}. */
+    public LineState withCap(LineCap cap) {
+        return new LineState(width, cap, join, miterLimit, dashes, dashPhase);
+    }
+
+    /** The same with another {@link #join}. */
+    public LineState withJoin(LineJoin join) {
+        return new LineState(width, cap, join, miterLimit, dashes, dashPhase);
+    }
+
+    /** The same with another {@link #miterLimit}. */
+    public LineState withMiterLimit(double miterLimit) {
+        return new LineState(width, cap, join, miterLimit, dashes, dashPhase);
+    }
+
+    /** The same with another {@link #dashes}. */
+    public LineState withDashes(java.util.List<Double> dashes) {
+        return new LineState(width, cap, join, miterLimit, dashes, dashPhase);
+    }
+
+    /** The same with another {@link #dashPhase}. */
+    public LineState withDashPhase(double dashPhase) {
+        return new LineState(width, cap, join, miterLimit, dashes, dashPhase);
+    }
 }

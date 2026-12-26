@@ -27,6 +27,31 @@ public record PortfolioField(String key, String name, PortfolioFieldKind kind, b
         w.bool(editable);
     }
 
+    /** The same with another {@link #key}. */
+    public PortfolioField withKey(String key) {
+        return new PortfolioField(key, name, kind, visible, editable);
+    }
+
+    /** The same with another {@link #name}. */
+    public PortfolioField withName(String name) {
+        return new PortfolioField(key, name, kind, visible, editable);
+    }
+
+    /** The same with another {@link #kind}. */
+    public PortfolioField withKind(PortfolioFieldKind kind) {
+        return new PortfolioField(key, name, kind, visible, editable);
+    }
+
+    /** The same with another {@link #visible}. */
+    public PortfolioField withVisible(boolean visible) {
+        return new PortfolioField(key, name, kind, visible, editable);
+    }
+
+    /** The same with another {@link #editable}. */
+    public PortfolioField withEditable(boolean editable) {
+        return new PortfolioField(key, name, kind, visible, editable);
+    }
+
     /**
      * A field that is shown and that no processor is asked to let anyone change, which is
      * what one is that says neither.

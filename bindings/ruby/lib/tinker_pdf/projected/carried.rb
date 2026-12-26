@@ -21,4 +21,8 @@ module TinkerPdf
   Values.carried(21, Checkpoint)
 
   Values.carried(36, PageBuilder)
+
+  Values.carried(1322, Tag)
+
+  Values.carried(1326, TrustAnchors)
 end

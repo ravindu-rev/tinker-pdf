@@ -1653,6 +1653,33 @@ pub enum Edge {
 
 pub fn letters_codes() -> u32 { 0 }
 
+/// A rule that is left out, which the facade has a list of.
+#[derive(Clone, PartialEq)]
+pub struct Gap {
+    pub rule: &'static str,
+    pub why: u8,
+}
+
+/// Where it is left out, and by which codec.
+#[derive(Clone)]
+pub struct Left {
+    pub gap: &'static Gap,
+    pub codec: u8,
+}
+
+pub fn left(left: &Left) -> u32 { 0 }
+
+/// A picture, with another behind it where there is one.
+#[derive(Clone)]
+pub struct Picture {
+    pub behind: Option<Box<Picture>>,
+    width: u32,
+}
+
+impl Picture {
+    pub fn new(width: u32) -> Option<Picture> { None }
+}
+
 /// Marks the edge under a key.
 pub fn stamp(out: &[u8], key: &[u8; 4], edge: Edge) -> u32 { 0 }
 "#;
@@ -1664,7 +1691,8 @@ const KEPT_SPEC: &str = "trait Shelf fn\n\
      area kept\n\
      step SU-2\n\
      cross Shelf Reader::* FromText::* Refusal unknown Letter Letters Run draw Block::* Span::* Break Note::* keep \
-     Shown::* weights Choice choose Edge letters_codes stamp\n\
+     Shown::* weights Choice choose Edge letters_codes stamp \
+     Gap Left left Picture::*\n\
      script kept\n";
 
 const KEPT_SCRIPT: &str = r#"
@@ -1684,6 +1712,9 @@ show weights((300, 500))
 do choose(Choice::default())
 show letters_codes()
 show stamp(b"out", b"four", Edge::End)
+show left(Left { gap: Gap { rule: "7.1", why: 3 }, codec: 2 })
+let picture = Picture::new(7)!
+show picture.behind()
 every Refusal Choice Edge
 rest
 "#;
@@ -1698,6 +1729,9 @@ const KEPT_WRITTEN: &[(&str, &[&str])] = &[
             "Each { all: Vec<tinker_pdf::Letter<'a>>, size: f64 }",
             // And so is what has one of it.
             "letters: super::lend::Letters<'a>",
+            // An entry of a list the facade has is kept as a text of its own is.
+            "gap: lasting(fields, 0, \"gap\")?",
+            "rule: lasting(fields, 0, \"rule\")?",
             "impl Take for tinker_pdf::Run<'_> {",
         ],
     ),
@@ -1717,6 +1751,8 @@ const KEPT_WRITTEN: &[(&str, &[&str])] = &[
             "fn tpdf_break_as_block(break_: c_int, out: *mut *mut TpdfBlock)",
             "fn tpdf_span_as_block(span: *const TpdfSpan, out: *mut *mut TpdfBlock)",
             "tinker_pdf::Block::parts(block).collect::<Vec<_>>()",
+            // What stands in a box is handed out of it.
+            "crossing::hand_object(out, picture.behind.as_deref().cloned());",
         ],
     ),
     (
@@ -1734,6 +1770,8 @@ const KEPT_WRITTEN: &[(&str, &[&str])] = &[
         &[
             "moved(changed(copy(the_note), vec![(1, Node::Text(\"a\".to_owned()))]), cx)",
             "moved(defaulted::<tinker_pdf::Choice>(vec![]), cx)",
+            // An object that is there is taken out of a call's answer.
+            "let the_picture = &held_out(answer(",
         ],
     ),
     (
@@ -1749,6 +1787,9 @@ const KEPT_WRITTEN: &[(&str, &[&str])] = &[
             "public static Choice DefaultValue",
             "public string GetText()",
             "public static uint Stamp(byte[] @out, byte[] key, Edge edge)",
+            // A field has the name of what the binding writes the record with.
+            "public sealed partial record Left(Gap Gap, byte Codec) : IValue\n{\n    \
+             void IValue.Write(BlockWriter w) => global::TinkerPdf.Codec.Write(w, this);\n",
             "tpdf_stamp(byte[]? given, nuint outLen, byte[]? key, nuint keyLen, int edge, out uint @out)",
         ],
     ),
@@ -1790,6 +1831,11 @@ const KEPT_WRITTEN: &[(&str, &[&str])] = &[
     (
         "bindings/java/src/io/github/ravindu_rev/tinkerpdf/Note.java",
         &["public Note withText(String text) {"],
+    ),
+    (
+        // One that no call and no default begins is changed by a copy too.
+        "bindings/java/src/io/github/ravindu_rev/tinkerpdf/Gap.java",
+        &["public Gap withWhy(int why) {"],
     ),
     (
         "bindings/java/src/io/github/ravindu_rev/tinkerpdf/Choice.java",

@@ -26,6 +26,21 @@ public record TextSpan(String font, double size, java.util.List<TextChar> chars)
         w.list(chars, (x0, v0) -> w.value(v0));
     }
 
+    /** The same with another {@link #font}. */
+    public TextSpan withFont(String font) {
+        return new TextSpan(font, size, chars);
+    }
+
+    /** The same with another {@link #size}. */
+    public TextSpan withSize(double size) {
+        return new TextSpan(font, size, chars);
+    }
+
+    /** The same with another {@link #chars}. */
+    public TextSpan withChars(java.util.List<TextChar> chars) {
+        return new TextSpan(font, size, chars);
+    }
+
     /**
      * The spans of a line, in order, <code>unmerged</code> as
      * <code>ModelOptions::unmerged_spans</code>: what a walk hands its walker.

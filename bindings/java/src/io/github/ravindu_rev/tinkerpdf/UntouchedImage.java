@@ -22,4 +22,19 @@ public record UntouchedImage(ObjRef image, long bytes, UntouchedImageReason reas
         w.unsigned(bytes);
         w.value(reason);
     }
+
+    /** The same with another {@link #image}. */
+    public UntouchedImage withImage(ObjRef image) {
+        return new UntouchedImage(image, bytes, reason);
+    }
+
+    /** The same with another {@link #bytes}. */
+    public UntouchedImage withBytes(long bytes) {
+        return new UntouchedImage(image, bytes, reason);
+    }
+
+    /** The same with another {@link #reason}. */
+    public UntouchedImage withReason(UntouchedImageReason reason) {
+        return new UntouchedImage(image, bytes, reason);
+    }
 }

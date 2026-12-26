@@ -27,4 +27,19 @@ public record VectorBlock(Tuple4<Double, Double, Double, Double> bbox, VectorFla
         w.value(flags);
         w.option(after, (x0, v0) -> w.unsigned(v0));
     }
+
+    /** The same with another {@link #bbox}. */
+    public VectorBlock withBbox(Tuple4<Double, Double, Double, Double> bbox) {
+        return new VectorBlock(bbox, flags, after);
+    }
+
+    /** The same with another {@link #flags}. */
+    public VectorBlock withFlags(VectorFlags flags) {
+        return new VectorBlock(bbox, flags, after);
+    }
+
+    /** The same with another {@link #after}. */
+    public VectorBlock withAfter(Long after) {
+        return new VectorBlock(bbox, flags, after);
+    }
 }

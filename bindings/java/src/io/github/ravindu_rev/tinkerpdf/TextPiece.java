@@ -24,4 +24,19 @@ public record TextPiece(byte[] font, double x, PieceText text) implements Value 
         w.real(x);
         w.value(text);
     }
+
+    /** The same with another {@link #font}. */
+    public TextPiece withFont(byte[] font) {
+        return new TextPiece(font, x, text);
+    }
+
+    /** The same with another {@link #x}. */
+    public TextPiece withX(double x) {
+        return new TextPiece(font, x, text);
+    }
+
+    /** The same with another {@link #text}. */
+    public TextPiece withText(PieceText text) {
+        return new TextPiece(font, x, text);
+    }
 }

@@ -28,4 +28,34 @@ public record InferredBlock(Role role, long section, Long column, java.util.List
         w.value(quad);
         w.unsigned(start);
     }
+
+    /** The same with another {@link #role}. */
+    public InferredBlock withRole(Role role) {
+        return new InferredBlock(role, section, column, lines, quad, start);
+    }
+
+    /** The same with another {@link #section}. */
+    public InferredBlock withSection(long section) {
+        return new InferredBlock(role, section, column, lines, quad, start);
+    }
+
+    /** The same with another {@link #column}. */
+    public InferredBlock withColumn(Long column) {
+        return new InferredBlock(role, section, column, lines, quad, start);
+    }
+
+    /** The same with another {@link #lines}. */
+    public InferredBlock withLines(java.util.List<TextLine> lines) {
+        return new InferredBlock(role, section, column, lines, quad, start);
+    }
+
+    /** The same with another {@link #quad}. */
+    public InferredBlock withQuad(Quad quad) {
+        return new InferredBlock(role, section, column, lines, quad, start);
+    }
+
+    /** The same with another {@link #start}. */
+    public InferredBlock withStart(long start) {
+        return new InferredBlock(role, section, column, lines, quad, start);
+    }
 }

@@ -20,4 +20,14 @@ public record AskedFit(MediaFit value, boolean must) implements Value {
         w.arm(1085, value);
         w.bool(must);
     }
+
+    /** The same with another {@link #value}. */
+    public AskedFit withValue(MediaFit value) {
+        return new AskedFit(value, must);
+    }
+
+    /** The same with another {@link #must}. */
+    public AskedFit withMust(boolean must) {
+        return new AskedFit(value, must);
+    }
 }

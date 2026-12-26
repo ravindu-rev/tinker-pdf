@@ -27,6 +27,31 @@ public record OutlineItem(String title, Destination destination, OutlineStyle st
         w.list(children, (x0, v0) -> w.value(v0));
     }
 
+    /** The same with another {@link #title}. */
+    public OutlineItem withTitle(String title) {
+        return new OutlineItem(title, destination, style, open, children);
+    }
+
+    /** The same with another {@link #destination}. */
+    public OutlineItem withDestination(Destination destination) {
+        return new OutlineItem(title, destination, style, open, children);
+    }
+
+    /** The same with another {@link #style}. */
+    public OutlineItem withStyle(OutlineStyle style) {
+        return new OutlineItem(title, destination, style, open, children);
+    }
+
+    /** The same with another {@link #open}. */
+    public OutlineItem withOpen(boolean open) {
+        return new OutlineItem(title, destination, style, open, children);
+    }
+
+    /** The same with another {@link #children}. */
+    public OutlineItem withChildren(java.util.List<OutlineItem> children) {
+        return new OutlineItem(title, destination, style, open, children);
+    }
+
     /** Flattens the tree to <code>(depth, item)</code> pairs in reading order. */
     public static java.util.List<Tuple2<Long, OutlineItem>> flatten(java.util.List<OutlineItem> items) {
         try (Crossing call = new Crossing()) {

@@ -1,0 +1,43 @@
+# Pages whose content has its structure: elements and what they say of
+# themselves, a table and a list, namespaces and roles, an element that goes on
+# after its page, and content that says its own text.
+let builder = build20()
+let ours = builder.add_namespace("https://example.com/ns")!
+let standard = builder.add_namespace(PDF_2_0_NAMESPACE)!
+show builder.map_role_in(ours, b"Recipe", b"Sect", standard)
+let page = begin(builder, 200, 200)
+let section = tag(b"Recipe").namespace(ours).title("A recipe").lang("en").id(b"one").keyed(1, 0).namespace_attribute("serves", "4")
+show section.kind()
+do opened(page, section)
+let table = tag(b"Table").table(TableAttributes { headers: [b"a"], scope: TableScope::Row, summary: "Two rows", row_span: 1, col_span: 2 }).keep_empty()
+do opened(page, table)
+do closed(page)
+let list = tag(b"L").list(ListAttributes { numbering: ListNumbering::Decimal, start: 3, value: none }).writing_mode(LayoutWritingMode::RlTb)
+do opened(page, list)
+do opened(page, tag(b"LI").alt("An item").actual_text("First").expansion("The first").associated_file(NewAssociatedFile::new("a.txt", "text/plain", FileRelationship::Data, b"a")))
+show page.begin_stated("said")
+show page.end_stated()
+show page.end_stated()
+do closed(page)
+do closed(page)
+do closed(page)
+show page.continue_at(5)
+do push(builder, page)
+let next = begin(builder, 200, 200)
+do opened(next, section)
+do opened(next, tag(b"Link").unlinked(b"Span").keep_empty())
+do closed(next)
+do closed(next)
+do push(builder, next)
+show builder.duplicate_element_ids()
+do builder.end_elements((1, 1))
+let made = open(finish(builder))
+let tree = made.structure()!
+show tree.element_count()
+show tree.elements()
+show is_language_tag("en-GB")
+show is_language_tag("no tag")
+show is_standard_namespace(PDF_1_7_NAMESPACE)
+show is_standard_namespace("https://example.com/ns")
+every TableAttributes TableScope ListAttributes ListNumbering LayoutWritingMode NamespaceAttributes
+rest

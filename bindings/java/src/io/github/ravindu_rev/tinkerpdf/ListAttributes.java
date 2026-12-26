@@ -47,4 +47,13 @@ public record ListAttributes(ListNumbering numbering, Integer start, Integer val
     public ListAttributes withValue(Integer value) {
         return new ListAttributes(numbering, start, value);
     }
+
+    /** Whether this would write nothing at all. */
+    public boolean isEmpty() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeTaggedWriting.tpdf_list_attributes_is_empty, call.value(this::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
 }

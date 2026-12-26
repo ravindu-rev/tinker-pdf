@@ -1,0 +1,20 @@
+# A symbol of each symbology, its bars, its clear space and its text, drawn on a
+# page.
+let mail = barcode::intelligent_mail("01234567094987654321", "01234567891")
+show mail
+show mail.modules.size()
+show mail.modules.rectangles()
+let style = barcode::SymbolStyle { scale: 1.5, font: none, text_size: 8, ink: barcode::SymbolInk::Black }
+show barcode::extent(mail, style)
+let builder = build()
+let page = begin(builder, 300, 100)
+show barcode::draw(page, mail, 20, 40, style)
+show barcode::draw(page, barcode::japan_post("154-0023", "1-3-2-801"), 20, 10, style)
+do push(builder, page)
+show finish(builder)
+show barcode::australia_post("12345678", barcode::CustomerInformation::Digits("1234"), none)
+show barcode::australia_post("12345678", barcode::CustomerInformation::Bars([barcode::Bar::Full, barcode::Bar::Tracker]), barcode::AustraliaPostFormat::Customer2)
+fails barcode::intelligent_mail("no number", "")
+fails barcode::japan_post("1", "")
+every barcode::BarcodeError barcode::CustomerInformation barcode::Bar
+rest

@@ -13,7 +13,7 @@ use crate::{refused, PdfBuilder, PdfPageBuilder};
 /// A structure element to open (14.7.2): its type and properties.
 #[wasm_bindgen]
 pub struct PdfTag {
-    inner: Tag,
+    pub(crate) inner: Tag,
 }
 
 impl PdfTag {

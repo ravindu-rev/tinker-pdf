@@ -1321,6 +1321,17 @@ impl Take for tinker_pdf::NamespaceAttributes {
     }
 }
 
+impl<'a> Make<'a> for tinker_pdf::NamespaceAttributes {
+    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
+        let (_, fields) = record(node, 245, "a NamespaceAttributes")?;
+        over(fields, 2)?;
+        let mut own = <tinker_pdf::NamespaceAttributes>::default();
+        set(fields, 0, "namespace", cx, &mut own.namespace)?;
+        set(fields, 1, "entries", cx, &mut own.entries)?;
+        Ok(own)
+    }
+}
+
 impl Take for tinker_pdf::NestedTable {
     fn take(self, cx: &Cx) -> Node {
         Node::Record {

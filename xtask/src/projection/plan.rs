@@ -991,11 +991,16 @@ fn is_shared(ty: &Ty) -> bool {
             .any(|bound| matches!(bound.std(), Some(("Sync", _))))
 }
 
-/// Whether a type is text the facade has for ever, or text that may be left
-/// out, or a list of it: a host's own is kept to be one.
+/// Whether a type is text the facade has for ever, or a value of its own that
+/// it lends so, or one of these that may be left out, or a list of them: a
+/// host's own is kept to be one.
 fn lasts(ty: &Ty) -> bool {
     match ty {
-        Ty::Ref { mutable: false, to } => **to == Ty::Prim("str".to_string()),
+        Ty::Ref { mutable: false, to } => match &**to {
+            Ty::Prim(name) => name == "str",
+            Ty::Path { name, args } => matches!(name, Name::Facade(_)) && args.is_empty(),
+            _ => false,
+        },
         other => match other.std() {
             Some(("Option" | "Vec", [of])) => lasts(of),
             _ => false,
@@ -1979,8 +1984,15 @@ impl Planner<'_> {
     fn field_call(&self, ty: &Type, field: &read::Field) -> Result<Call, String> {
         let names = self.spec.interns.contains(&ty.path) && names(&field.ty, &self.naming);
         let answer = self.is(&field.ty)?;
+        // What stands in a box of its own is handed out of it.
+        let is_boxed = |ty: &Ty| matches!(ty.std(), Some(("Box", [_])));
+        let own = match field.ty.std() {
+            Some(("Option", [of])) if is_boxed(of) => "as_deref().cloned()",
+            _ if is_boxed(&field.ty) => "as_ref().clone()",
+            _ => "clone()",
+        };
         Ok(Call {
-            body: Some(format!("{{}}.{}.clone()", field.name)),
+            body: Some(format!("{{}}.{}.{own}", field.name)),
             names: names.then_some(0),
             doc: field.doc.clone(),
             ..made_call(ty, &field.name, Receiver::Read, answer)

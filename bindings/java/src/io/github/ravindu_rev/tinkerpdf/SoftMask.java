@@ -26,4 +26,29 @@ public record SoftMask(long width, long height, int bitsPerComponent, ImageFilte
         w.value(filter);
         w.data(data);
     }
+
+    /** The same with another {@link #width}. */
+    public SoftMask withWidth(long width) {
+        return new SoftMask(width, height, bitsPerComponent, filter, data);
+    }
+
+    /** The same with another {@link #height}. */
+    public SoftMask withHeight(long height) {
+        return new SoftMask(width, height, bitsPerComponent, filter, data);
+    }
+
+    /** The same with another {@link #bitsPerComponent}. */
+    public SoftMask withBitsPerComponent(int bitsPerComponent) {
+        return new SoftMask(width, height, bitsPerComponent, filter, data);
+    }
+
+    /** The same with another {@link #filter}. */
+    public SoftMask withFilter(ImageFilter filter) {
+        return new SoftMask(width, height, bitsPerComponent, filter, data);
+    }
+
+    /** The same with another {@link #data}. */
+    public SoftMask withData(byte[] data) {
+        return new SoftMask(width, height, bitsPerComponent, filter, data);
+    }
 }

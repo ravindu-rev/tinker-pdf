@@ -33,6 +33,41 @@ public record Poster(PosterSize size, PaperSize paper, boolean turns, Insets mar
         w.bool(marks);
     }
 
+    /** The same with another {@link #size}. */
+    public Poster withSize(PosterSize size) {
+        return new Poster(size, paper, turns, margins, overlap, at, marks);
+    }
+
+    /** The same with another {@link #paper}. */
+    public Poster withPaper(PaperSize paper) {
+        return new Poster(size, paper, turns, margins, overlap, at, marks);
+    }
+
+    /** The same with another {@link #turns}. */
+    public Poster withTurns(boolean turns) {
+        return new Poster(size, paper, turns, margins, overlap, at, marks);
+    }
+
+    /** The same with another {@link #margins}. */
+    public Poster withMargins(Insets margins) {
+        return new Poster(size, paper, turns, margins, overlap, at, marks);
+    }
+
+    /** The same with another {@link #overlap}. */
+    public Poster withOverlap(double overlap) {
+        return new Poster(size, paper, turns, margins, overlap, at, marks);
+    }
+
+    /** The same with another {@link #at}. */
+    public Poster withAt(java.util.List<Double> at) {
+        return new Poster(size, paper, turns, margins, overlap, at, marks);
+    }
+
+    /** The same with another {@link #marks}. */
+    public Poster withMarks(boolean marks) {
+        return new Poster(size, paper, turns, margins, overlap, at, marks);
+    }
+
     /**
      * A poster of this size on sheets of <code>paper</code>, whichever way round takes
      * fewer of them, with marks in margins of ten millimetres and strips as

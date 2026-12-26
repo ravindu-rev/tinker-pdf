@@ -20,4 +20,14 @@ public record AskedPart(double value, boolean must) implements Value {
         w.real(value);
         w.bool(must);
     }
+
+    /** The same with another {@link #value}. */
+    public AskedPart withValue(double value) {
+        return new AskedPart(value, must);
+    }
+
+    /** The same with another {@link #must}. */
+    public AskedPart withMust(boolean must) {
+        return new AskedPart(value, must);
+    }
 }

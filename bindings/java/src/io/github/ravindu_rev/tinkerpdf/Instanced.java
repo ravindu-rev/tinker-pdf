@@ -21,4 +21,14 @@ public record Instanced(byte[] program, java.util.List<Integer> coordinates) imp
         w.data(program);
         w.list(coordinates, (x0, v0) -> w.signed(v0));
     }
+
+    /** The same with another {@link #program}. */
+    public Instanced withProgram(byte[] program) {
+        return new Instanced(program, coordinates);
+    }
+
+    /** The same with another {@link #coordinates}. */
+    public Instanced withCoordinates(java.util.List<Integer> coordinates) {
+        return new Instanced(program, coordinates);
+    }
 }

@@ -1113,6 +1113,11 @@ drawings that are alike are one form. A drawing stays with its page: moved, it
 is drawn where the page has gone, and `apply` returns `false` where a page is
 there no longer. A page the document names at several places is drawn on at the
 one that was asked for, and made a page of its own there (`part_page`, above).
+A caller that has pages in hand and no function to draw them by takes the builder
+from `Stamps::builder_for(&editor)`, draws its pages as in any document, and says
+which page of the document each is for: `Stamps::of_builder(&editor, builder,
+&[(index, placement)])` lays them as `draw` does
+(`pages_in_hand_are_drawn_as_a_function_draws_them`).
 
 What the document says of itself stays true. Where its catalog says its
 content is marked (14.7.1), what is drawn is an artifact, as everything outside
@@ -4533,7 +4538,8 @@ for sanitising `Sanitise`, `SanitiseReport`, `RemovedEntry`,
 `DeletedObject`, `EntryHolder`, `PathStep` and `Removal`, for paths
 `ObjectPath`, of the same holder and steps, and `ObjectPathError`, and for
 copies and comparisons `GraftMap`, `Difference` and `DifferenceKind`.
-`Stamps` (`new`, `builder`, `page_size`, `draw`, `apply`) draws on the
+`Stamps` (`new`, `builder`, `page_size`, `draw`, `builder_for`, `of_builder`,
+`apply`) draws on the
 editor's pages with a builder:
 
 ```rust

@@ -27,4 +27,29 @@ public record ModelPage(long index, PageFrame frame, TextPage text, java.util.Li
         w.list(vectors, (x0, v0) -> w.value(v0));
         w.list(warnings, (x0, v0) -> w.value(v0));
     }
+
+    /** The same with another {@link #index}. */
+    public ModelPage withIndex(long index) {
+        return new ModelPage(index, frame, text, vectors, warnings);
+    }
+
+    /** The same with another {@link #frame}. */
+    public ModelPage withFrame(PageFrame frame) {
+        return new ModelPage(index, frame, text, vectors, warnings);
+    }
+
+    /** The same with another {@link #text}. */
+    public ModelPage withText(TextPage text) {
+        return new ModelPage(index, frame, text, vectors, warnings);
+    }
+
+    /** The same with another {@link #vectors}. */
+    public ModelPage withVectors(java.util.List<VectorBlock> vectors) {
+        return new ModelPage(index, frame, text, vectors, warnings);
+    }
+
+    /** The same with another {@link #warnings}. */
+    public ModelPage withWarnings(java.util.List<ModelWarning> warnings) {
+        return new ModelPage(index, frame, text, vectors, warnings);
+    }
 }

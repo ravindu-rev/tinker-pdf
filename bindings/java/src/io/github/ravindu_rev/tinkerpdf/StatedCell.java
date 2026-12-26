@@ -41,6 +41,66 @@ public record StatedCell(long row, long column, long rowSpan, long colSpan, bool
         w.value(quad);
     }
 
+    /** The same with another {@link #row}. */
+    public StatedCell withRow(long row) {
+        return new StatedCell(row, column, rowSpan, colSpan, header, scope, headers, id, text, chars, lineStarts, quad);
+    }
+
+    /** The same with another {@link #column}. */
+    public StatedCell withColumn(long column) {
+        return new StatedCell(row, column, rowSpan, colSpan, header, scope, headers, id, text, chars, lineStarts, quad);
+    }
+
+    /** The same with another {@link #rowSpan}. */
+    public StatedCell withRowSpan(long rowSpan) {
+        return new StatedCell(row, column, rowSpan, colSpan, header, scope, headers, id, text, chars, lineStarts, quad);
+    }
+
+    /** The same with another {@link #colSpan}. */
+    public StatedCell withColSpan(long colSpan) {
+        return new StatedCell(row, column, rowSpan, colSpan, header, scope, headers, id, text, chars, lineStarts, quad);
+    }
+
+    /** The same with another {@link #header}. */
+    public StatedCell withHeader(boolean header) {
+        return new StatedCell(row, column, rowSpan, colSpan, header, scope, headers, id, text, chars, lineStarts, quad);
+    }
+
+    /** The same with another {@link #scope}. */
+    public StatedCell withScope(TableScope scope) {
+        return new StatedCell(row, column, rowSpan, colSpan, header, scope, headers, id, text, chars, lineStarts, quad);
+    }
+
+    /** The same with another {@link #headers}. */
+    public StatedCell withHeaders(java.util.List<byte[]> headers) {
+        return new StatedCell(row, column, rowSpan, colSpan, header, scope, headers, id, text, chars, lineStarts, quad);
+    }
+
+    /** The same with another {@link #id}. */
+    public StatedCell withId(byte[] id) {
+        return new StatedCell(row, column, rowSpan, colSpan, header, scope, headers, id, text, chars, lineStarts, quad);
+    }
+
+    /** The same with another {@link #text}. */
+    public StatedCell withText(String text) {
+        return new StatedCell(row, column, rowSpan, colSpan, header, scope, headers, id, text, chars, lineStarts, quad);
+    }
+
+    /** The same with another {@link #chars}. */
+    public StatedCell withChars(java.util.List<TextChar> chars) {
+        return new StatedCell(row, column, rowSpan, colSpan, header, scope, headers, id, text, chars, lineStarts, quad);
+    }
+
+    /** The same with another {@link #lineStarts}. */
+    public StatedCell withLineStarts(java.util.List<Long> lineStarts) {
+        return new StatedCell(row, column, rowSpan, colSpan, header, scope, headers, id, text, chars, lineStarts, quad);
+    }
+
+    /** The same with another {@link #quad}. */
+    public StatedCell withQuad(Quad quad) {
+        return new StatedCell(row, column, rowSpan, colSpan, header, scope, headers, id, text, chars, lineStarts, quad);
+    }
+
     /**
      * The cell's text as it stands in the cell, a line of it to a line, as
      * <code>InferredCell::plain_text</code> gives it; its <code>StatedCell::text</code> where

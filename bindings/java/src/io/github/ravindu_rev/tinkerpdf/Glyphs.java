@@ -24,4 +24,24 @@ public record Glyphs(boolean billboard, boolean oneShading, java.util.List<Glyph
         w.list(commands, (x0, v0) -> w.value(v0));
         w.list(matrix, (x0, v0) -> w.real(v0));
     }
+
+    /** The same with another {@link #billboard}. */
+    public Glyphs withBillboard(boolean billboard) {
+        return new Glyphs(billboard, oneShading, commands, matrix);
+    }
+
+    /** The same with another {@link #oneShading}. */
+    public Glyphs withOneShading(boolean oneShading) {
+        return new Glyphs(billboard, oneShading, commands, matrix);
+    }
+
+    /** The same with another {@link #commands}. */
+    public Glyphs withCommands(java.util.List<GlyphCommand> commands) {
+        return new Glyphs(billboard, oneShading, commands, matrix);
+    }
+
+    /** The same with another {@link #matrix}. */
+    public Glyphs withMatrix(java.util.List<Double> matrix) {
+        return new Glyphs(billboard, oneShading, commands, matrix);
+    }
 }

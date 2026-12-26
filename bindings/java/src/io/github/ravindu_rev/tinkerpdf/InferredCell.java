@@ -35,6 +35,51 @@ public record InferredCell(long row, long column, long rowSpan, long colSpan, St
         w.value(quad);
     }
 
+    /** The same with another {@link #row}. */
+    public InferredCell withRow(long row) {
+        return new InferredCell(row, column, rowSpan, colSpan, text, chars, lineStarts, tables, quad);
+    }
+
+    /** The same with another {@link #column}. */
+    public InferredCell withColumn(long column) {
+        return new InferredCell(row, column, rowSpan, colSpan, text, chars, lineStarts, tables, quad);
+    }
+
+    /** The same with another {@link #rowSpan}. */
+    public InferredCell withRowSpan(long rowSpan) {
+        return new InferredCell(row, column, rowSpan, colSpan, text, chars, lineStarts, tables, quad);
+    }
+
+    /** The same with another {@link #colSpan}. */
+    public InferredCell withColSpan(long colSpan) {
+        return new InferredCell(row, column, rowSpan, colSpan, text, chars, lineStarts, tables, quad);
+    }
+
+    /** The same with another {@link #text}. */
+    public InferredCell withText(String text) {
+        return new InferredCell(row, column, rowSpan, colSpan, text, chars, lineStarts, tables, quad);
+    }
+
+    /** The same with another {@link #chars}. */
+    public InferredCell withChars(java.util.List<TextChar> chars) {
+        return new InferredCell(row, column, rowSpan, colSpan, text, chars, lineStarts, tables, quad);
+    }
+
+    /** The same with another {@link #lineStarts}. */
+    public InferredCell withLineStarts(java.util.List<Long> lineStarts) {
+        return new InferredCell(row, column, rowSpan, colSpan, text, chars, lineStarts, tables, quad);
+    }
+
+    /** The same with another {@link #tables}. */
+    public InferredCell withTables(java.util.List<NestedTable> tables) {
+        return new InferredCell(row, column, rowSpan, colSpan, text, chars, lineStarts, tables, quad);
+    }
+
+    /** The same with another {@link #quad}. */
+    public InferredCell withQuad(Quad quad) {
+        return new InferredCell(row, column, rowSpan, colSpan, text, chars, lineStarts, tables, quad);
+    }
+
     /**
      * The cell's text as it stands in the cell, a line of it to a line: its
      * characters, with a line feed where a further line begins

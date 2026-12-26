@@ -133,6 +133,53 @@ fn what_is_drawn_stands_where_the_page_is_shown() {
 
 /// Every page's drawing brings nothing another has brought, and two alike
 /// are one form.
+/// **Pages in hand are drawn as a function draws them**: what a builder made for the document
+/// has on its pages is the same file, byte for byte, as the same calls made of `Stamps::draw`.
+#[test]
+fn pages_in_hand_are_drawn_as_a_function_draws_them() {
+    let font = face();
+    let document = numbered("two pages", 2, 120.0, 80.0);
+    let places = [
+        (1, StampPlacement::Over),
+        (0, StampPlacement::Under),
+        (1, StampPlacement::Under),
+    ];
+
+    let mut by_function = document.editor();
+    let mut stamps = Stamps::new(&by_function).expect("it reads");
+    dots(stamps.builder());
+    for (index, placement) in places {
+        assert!(stamps.draw(index, placement, |builder, page| sign(builder, page, &font)));
+    }
+    assert!(stamps.apply(&mut by_function));
+
+    let mut in_hand = document.editor();
+    let mut builder = Stamps::builder_for(&in_hand).expect("it reads");
+    dots(&mut builder);
+    for _ in places {
+        let mut page = builder.begin_page(120.0, 80.0);
+        sign(&mut builder, &mut page, &font);
+        builder.push_page(page);
+    }
+    let stamps = Stamps::of_builder(&in_hand, builder, &places).expect("it reads");
+    assert!(stamps.expect("a page for each place").apply(&mut in_hand));
+
+    let [ours, theirs] = [in_hand, by_function].map(|editor| editor.save(&WriteOptions::default()));
+    assert!(ours == theirs, "another file");
+    let input = document.cos().bytes().to_vec();
+    let signed = rewritten("pages in hand", input, ours);
+    assert!(ink(&drawn(&signed, 0)) > ink(&drawn(&document, 0)));
+
+    // A place for each page, and a page of the document for each place.
+    let editor = document.editor();
+    for places in [&places[..0], &[(2, StampPlacement::Over)]] {
+        let mut builder = Stamps::builder_for(&editor).expect("it reads");
+        builder.add_page(120.0, 80.0, |_| {});
+        let stamps = Stamps::of_builder(&editor, builder, places).expect("it reads");
+        assert!(stamps.is_none(), "{places:?}");
+    }
+}
+
 #[test]
 fn what_drawings_share_is_brought_once() {
     let font = face();

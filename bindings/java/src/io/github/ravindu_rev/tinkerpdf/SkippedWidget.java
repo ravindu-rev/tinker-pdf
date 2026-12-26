@@ -21,4 +21,14 @@ public record SkippedWidget(ObjRef widget, TinkerPdf.WidgetDefect reason) implem
         w.value(widget);
         w.arm(923, reason);
     }
+
+    /** The same with another {@link #widget}. */
+    public SkippedWidget withWidget(ObjRef widget) {
+        return new SkippedWidget(widget, reason);
+    }
+
+    /** The same with another {@link #reason}. */
+    public SkippedWidget withReason(TinkerPdf.WidgetDefect reason) {
+        return new SkippedWidget(widget, reason);
+    }
 }

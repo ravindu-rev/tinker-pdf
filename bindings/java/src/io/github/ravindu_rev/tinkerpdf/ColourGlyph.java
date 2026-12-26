@@ -25,4 +25,24 @@ public record ColourGlyph(int id, double advance, java.util.List<Double> bbox, b
         w.list(bbox, (x0, v0) -> w.real(v0));
         w.data(content);
     }
+
+    /** The same with another {@link #id}. */
+    public ColourGlyph withId(int id) {
+        return new ColourGlyph(id, advance, bbox, content);
+    }
+
+    /** The same with another {@link #advance}. */
+    public ColourGlyph withAdvance(double advance) {
+        return new ColourGlyph(id, advance, bbox, content);
+    }
+
+    /** The same with another {@link #bbox}. */
+    public ColourGlyph withBbox(java.util.List<Double> bbox) {
+        return new ColourGlyph(id, advance, bbox, content);
+    }
+
+    /** The same with another {@link #content}. */
+    public ColourGlyph withContent(byte[] content) {
+        return new ColourGlyph(id, advance, bbox, content);
+    }
 }

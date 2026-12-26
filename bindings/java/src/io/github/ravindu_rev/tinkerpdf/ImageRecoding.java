@@ -39,38 +39,77 @@ public record ImageRecoding(ContinuousCodec continuous, JpegProcess jpegProcess,
         return new ImageRecoding(continuous, jpegProcess, jpegHuffman, bilevel, maxPpi, resampling, thresholdPpi, measuredAt);
     }
 
-    /** The same with another {@link #jpegProcess}. */
-    public ImageRecoding withJpegProcess(JpegProcess jpegProcess) {
-        return new ImageRecoding(continuous, jpegProcess, jpegHuffman, bilevel, maxPpi, resampling, thresholdPpi, measuredAt);
-    }
-
-    /** The same with another {@link #jpegHuffman}. */
-    public ImageRecoding withJpegHuffman(JpegHuffman jpegHuffman) {
-        return new ImageRecoding(continuous, jpegProcess, jpegHuffman, bilevel, maxPpi, resampling, thresholdPpi, measuredAt);
-    }
-
     /** The same with another {@link #bilevel}. */
     public ImageRecoding withBilevel(BilevelCodec bilevel) {
         return new ImageRecoding(continuous, jpegProcess, jpegHuffman, bilevel, maxPpi, resampling, thresholdPpi, measuredAt);
     }
 
-    /** The same with another {@link #maxPpi}. */
-    public ImageRecoding withMaxPpi(Double maxPpi) {
-        return new ImageRecoding(continuous, jpegProcess, jpegHuffman, bilevel, maxPpi, resampling, thresholdPpi, measuredAt);
+    /** Codes each kind as given, at its own resolution. */
+    public static ImageRecoding new_(ContinuousCodec continuous, BilevelCodec bilevel) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOutputs.tpdf_image_recoding_new, call.value(continuous::write), bilevel.ordinal(), out);
+            return call.take(out, ImageRecoding::read);
+        }
     }
 
-    /** The same with another {@link #resampling}. */
+    /** The same, a JPEG coded with <code>huffman</code>'s tables. */
+    public ImageRecoding withJpegHuffman(JpegHuffman huffman) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOutputs.tpdf_image_recoding_with_jpeg_huffman, call.value(this::write), huffman.ordinal(), out);
+            return call.take(out, ImageRecoding::read);
+        }
+    }
+
+    /** The same, a JPEG written by <code>process</code>. */
+    public ImageRecoding withJpegProcess(JpegProcess process) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOutputs.tpdf_image_recoding_with_jpeg_process, call.value(this::write), process.ordinal(), out);
+            return call.take(out, ImageRecoding::read);
+        }
+    }
+
+    /** The same, with no placement finer than <code>ppi</code> on either axis. */
+    public ImageRecoding withMaxPpi(double ppi) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOutputs.tpdf_image_recoding_with_max_ppi, call.value(this::write), ppi, out);
+            return call.take(out, ImageRecoding::read);
+        }
+    }
+
+    /**
+     * Reads the resolution of an image drawn at several sizes at the one
+     * named.
+     */
+    public ImageRecoding withMeasuredAt(MeasuredAt at) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOutputs.tpdf_image_recoding_with_measured_at, call.value(this::write), at.ordinal(), out);
+            return call.take(out, ImageRecoding::read);
+        }
+    }
+
+    /** The same, an image brought to that resolution by <code>resampling</code>. */
     public ImageRecoding withResampling(Resampling resampling) {
-        return new ImageRecoding(continuous, jpegProcess, jpegHuffman, bilevel, maxPpi, resampling, thresholdPpi, measuredAt);
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOutputs.tpdf_image_recoding_with_resampling, call.value(this::write), resampling.ordinal(), out);
+            return call.take(out, ImageRecoding::read);
+        }
     }
 
-    /** The same with another {@link #thresholdPpi}. */
-    public ImageRecoding withThresholdPpi(Double thresholdPpi) {
-        return new ImageRecoding(continuous, jpegProcess, jpegHuffman, bilevel, maxPpi, resampling, thresholdPpi, measuredAt);
-    }
-
-    /** The same with another {@link #measuredAt}. */
-    public ImageRecoding withMeasuredAt(MeasuredAt measuredAt) {
-        return new ImageRecoding(continuous, jpegProcess, jpegHuffman, bilevel, maxPpi, resampling, thresholdPpi, measuredAt);
+    /**
+     * The same, an image left at its own where no placement is finer than
+     * <code>ppi</code>.
+     */
+    public ImageRecoding withThresholdPpi(double ppi) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOutputs.tpdf_image_recoding_with_threshold_ppi, call.value(this::write), ppi, out);
+            return call.take(out, ImageRecoding::read);
+        }
     }
 }

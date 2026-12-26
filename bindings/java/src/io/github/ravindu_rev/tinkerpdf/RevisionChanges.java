@@ -26,6 +26,26 @@ public record RevisionChanges(java.util.List<ObjectChange> objects, java.util.Li
         w.bool(exact);
     }
 
+    /** The same with another {@link #objects}. */
+    public RevisionChanges withObjects(java.util.List<ObjectChange> objects) {
+        return new RevisionChanges(objects, storage, trailer, exact);
+    }
+
+    /** The same with another {@link #storage}. */
+    public RevisionChanges withStorage(java.util.List<ObjRef> storage) {
+        return new RevisionChanges(objects, storage, trailer, exact);
+    }
+
+    /** The same with another {@link #trailer}. */
+    public RevisionChanges withTrailer(java.util.List<Difference> trailer) {
+        return new RevisionChanges(objects, storage, trailer, exact);
+    }
+
+    /** The same with another {@link #exact}. */
+    public RevisionChanges withExact(boolean exact) {
+        return new RevisionChanges(objects, storage, trailer, exact);
+    }
+
     /**
      * Whether the two revisions say the same: no object and nothing of the
      * trailer changed, however the file stores them.

@@ -23,4 +23,19 @@ public record GlyphReading(byte[] code, String text, double width) implements Va
         w.text(text);
         w.real(width);
     }
+
+    /** The same with another {@link #code}. */
+    public GlyphReading withCode(byte[] code) {
+        return new GlyphReading(code, text, width);
+    }
+
+    /** The same with another {@link #text}. */
+    public GlyphReading withText(String text) {
+        return new GlyphReading(code, text, width);
+    }
+
+    /** The same with another {@link #width}. */
+    public GlyphReading withWidth(double width) {
+        return new GlyphReading(code, text, width);
+    }
 }

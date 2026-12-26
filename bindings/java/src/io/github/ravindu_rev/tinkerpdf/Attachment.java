@@ -26,4 +26,29 @@ public record Attachment(String name, String filename, String description, ObjRe
         w.value(stream);
         w.option(size, (x0, v0) -> w.signed(v0));
     }
+
+    /** The same with another {@link #name}. */
+    public Attachment withName(String name) {
+        return new Attachment(name, filename, description, stream, size);
+    }
+
+    /** The same with another {@link #filename}. */
+    public Attachment withFilename(String filename) {
+        return new Attachment(name, filename, description, stream, size);
+    }
+
+    /** The same with another {@link #description}. */
+    public Attachment withDescription(String description) {
+        return new Attachment(name, filename, description, stream, size);
+    }
+
+    /** The same with another {@link #stream}. */
+    public Attachment withStream(ObjRef stream) {
+        return new Attachment(name, filename, description, stream, size);
+    }
+
+    /** The same with another {@link #size}. */
+    public Attachment withSize(Long size) {
+        return new Attachment(name, filename, description, stream, size);
+    }
 }

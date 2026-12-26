@@ -35,6 +35,51 @@ public record Watermark(PageSet pages, Carrier carrier, Occasion occasion, Impos
         w.value(date);
     }
 
+    /** The same with another {@link #pages}. */
+    public Watermark withPages(PageSet pages) {
+        return new Watermark(pages, carrier, occasion, scale, rotation, at, offset, opacity, date);
+    }
+
+    /** The same with another {@link #carrier}. */
+    public Watermark withCarrier(Carrier carrier) {
+        return new Watermark(pages, carrier, occasion, scale, rotation, at, offset, opacity, date);
+    }
+
+    /** The same with another {@link #occasion}. */
+    public Watermark withOccasion(Occasion occasion) {
+        return new Watermark(pages, carrier, occasion, scale, rotation, at, offset, opacity, date);
+    }
+
+    /** The same with another {@link #scale}. */
+    public Watermark withScale(ImposeScale scale) {
+        return new Watermark(pages, carrier, occasion, scale, rotation, at, offset, opacity, date);
+    }
+
+    /** The same with another {@link #rotation}. */
+    public Watermark withRotation(double rotation) {
+        return new Watermark(pages, carrier, occasion, scale, rotation, at, offset, opacity, date);
+    }
+
+    /** The same with another {@link #at}. */
+    public Watermark withAt(java.util.List<Double> at) {
+        return new Watermark(pages, carrier, occasion, scale, rotation, at, offset, opacity, date);
+    }
+
+    /** The same with another {@link #offset}. */
+    public Watermark withOffset(java.util.List<Double> offset) {
+        return new Watermark(pages, carrier, occasion, scale, rotation, at, offset, opacity, date);
+    }
+
+    /** The same with another {@link #opacity}. */
+    public Watermark withOpacity(double opacity) {
+        return new Watermark(pages, carrier, occasion, scale, rotation, at, offset, opacity, date);
+    }
+
+    /** The same with another {@link #date}. */
+    public Watermark withDate(Date date) {
+        return new Watermark(pages, carrier, occasion, scale, rotation, at, offset, opacity, date);
+    }
+
     /** Draws what <code>source</code> shows on the pages of <code>editor</code>'s document. */
     public Watermarked add(Editor editor, WatermarkSource source) {
         try (Crossing call = new Crossing()) {

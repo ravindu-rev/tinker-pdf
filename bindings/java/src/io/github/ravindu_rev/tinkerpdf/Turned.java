@@ -25,4 +25,14 @@ public record Turned(double degrees, Tuple4<Double, Double, Double, Double> rect
         w.real(rect.v2());
         w.real(rect.v3());
     }
+
+    /** The same with another {@link #degrees}. */
+    public Turned withDegrees(double degrees) {
+        return new Turned(degrees, rect);
+    }
+
+    /** The same with another {@link #rect}. */
+    public Turned withRect(Tuple4<Double, Double, Double, Double> rect) {
+        return new Turned(degrees, rect);
+    }
 }

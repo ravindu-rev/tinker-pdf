@@ -22,4 +22,19 @@ public record LevelOfDetail(boolean automatic, double bias, double level) implem
         w.real(bias);
         w.real(level);
     }
+
+    /** The same with another {@link #automatic}. */
+    public LevelOfDetail withAutomatic(boolean automatic) {
+        return new LevelOfDetail(automatic, bias, level);
+    }
+
+    /** The same with another {@link #bias}. */
+    public LevelOfDetail withBias(double bias) {
+        return new LevelOfDetail(automatic, bias, level);
+    }
+
+    /** The same with another {@link #level}. */
+    public LevelOfDetail withLevel(double level) {
+        return new LevelOfDetail(automatic, bias, level);
+    }
 }

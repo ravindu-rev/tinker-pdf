@@ -24,4 +24,24 @@ public record Difference(java.util.List<PathStep> path, ObjRef left, ObjRef righ
         w.value(right);
         w.arm(66, kind);
     }
+
+    /** The same with another {@link #path}. */
+    public Difference withPath(java.util.List<PathStep> path) {
+        return new Difference(path, left, right, kind);
+    }
+
+    /** The same with another {@link #left}. */
+    public Difference withLeft(ObjRef left) {
+        return new Difference(path, left, right, kind);
+    }
+
+    /** The same with another {@link #right}. */
+    public Difference withRight(ObjRef right) {
+        return new Difference(path, left, right, kind);
+    }
+
+    /** The same with another {@link #kind}. */
+    public Difference withKind(DifferenceKind kind) {
+        return new Difference(path, left, right, kind);
+    }
 }

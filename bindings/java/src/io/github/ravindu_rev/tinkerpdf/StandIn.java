@@ -20,4 +20,14 @@ public record StandIn(String baseFont, byte[] program) implements Value {
         w.text(baseFont);
         w.data(program);
     }
+
+    /** The same with another {@link #baseFont}. */
+    public StandIn withBaseFont(String baseFont) {
+        return new StandIn(baseFont, program);
+    }
+
+    /** The same with another {@link #program}. */
+    public StandIn withProgram(byte[] program) {
+        return new StandIn(baseFont, program);
+    }
 }

@@ -20,4 +20,14 @@ public record BookmarksImportError(long line, BookmarksImportDefect defect) impl
         w.small(line);
         w.value(defect);
     }
+
+    /** The same with another {@link #line}. */
+    public BookmarksImportError withLine(long line) {
+        return new BookmarksImportError(line, defect);
+    }
+
+    /** The same with another {@link #defect}. */
+    public BookmarksImportError withDefect(BookmarksImportDefect defect) {
+        return new BookmarksImportError(line, defect);
+    }
 }

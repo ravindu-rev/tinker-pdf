@@ -242,4 +242,14 @@ public sealed interface ArchivalRefusal extends Value {
             default -> throw BlockReader.unknown("ArchivalRefusal", arm);
         };
     }
+
+    /** The clause the refusal cites, as ISO 19005-1 numbers it. */
+    default String clause() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            java.lang.foreign.MemorySegment outLength = call.out(Native.LONG);
+            Native.check(NativeFinishing.tpdf_archival_refusal_clause, call.value(this::write), out, outLength);
+            return Native.takeText(out, outLength);
+        }
+    }
 }

@@ -20,4 +20,14 @@ public record PageRangeError(String item, PageRangeProblem problem) implements V
         w.text(item);
         w.value(problem);
     }
+
+    /** The same with another {@link #item}. */
+    public PageRangeError withItem(String item) {
+        return new PageRangeError(item, problem);
+    }
+
+    /** The same with another {@link #problem}. */
+    public PageRangeError withProblem(PageRangeProblem problem) {
+        return new PageRangeError(item, problem);
+    }
 }

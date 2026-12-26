@@ -20,4 +20,14 @@ public record ImagePagesError(long picture, ImagePagesProblem problem) implement
         w.unsigned(picture);
         w.value(problem);
     }
+
+    /** The same with another {@link #picture}. */
+    public ImagePagesError withPicture(long picture) {
+        return new ImagePagesError(picture, problem);
+    }
+
+    /** The same with another {@link #problem}. */
+    public ImagePagesError withProblem(ImagePagesProblem problem) {
+        return new ImagePagesError(picture, problem);
+    }
 }

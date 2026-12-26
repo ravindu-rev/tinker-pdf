@@ -30,4 +30,39 @@ public record Animation(boolean playing, boolean rootLocked, boolean singleTrack
         w.list(motions, (x0, v0) -> w.value(v0));
         w.real(blendTime);
     }
+
+    /** The same with another {@link #playing}. */
+    public Animation withPlaying(boolean playing) {
+        return new Animation(playing, rootLocked, singleTrack, blended, timeScale, motions, blendTime);
+    }
+
+    /** The same with another {@link #rootLocked}. */
+    public Animation withRootLocked(boolean rootLocked) {
+        return new Animation(playing, rootLocked, singleTrack, blended, timeScale, motions, blendTime);
+    }
+
+    /** The same with another {@link #singleTrack}. */
+    public Animation withSingleTrack(boolean singleTrack) {
+        return new Animation(playing, rootLocked, singleTrack, blended, timeScale, motions, blendTime);
+    }
+
+    /** The same with another {@link #blended}. */
+    public Animation withBlended(boolean blended) {
+        return new Animation(playing, rootLocked, singleTrack, blended, timeScale, motions, blendTime);
+    }
+
+    /** The same with another {@link #timeScale}. */
+    public Animation withTimeScale(double timeScale) {
+        return new Animation(playing, rootLocked, singleTrack, blended, timeScale, motions, blendTime);
+    }
+
+    /** The same with another {@link #motions}. */
+    public Animation withMotions(java.util.List<MotionUse> motions) {
+        return new Animation(playing, rootLocked, singleTrack, blended, timeScale, motions, blendTime);
+    }
+
+    /** The same with another {@link #blendTime}. */
+    public Animation withBlendTime(double blendTime) {
+        return new Animation(playing, rootLocked, singleTrack, blended, timeScale, motions, blendTime);
+    }
 }

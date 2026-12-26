@@ -83,12 +83,27 @@ internal sealed class Shown
 
     internal static DocumentBuilder GivenBuild() => new();
 
+    internal static DocumentBuilder GivenBuild20() => DocumentBuilder.WithVersion(2, 0);
+
     internal static PageBuilder GivenBegin(DocumentBuilder builder, double width, double height) =>
         builder.BeginPage(width, height);
 
     internal static void GivenPush(DocumentBuilder builder, PageBuilder page) => builder.PushPage(page);
 
     internal static byte[] GivenFinish(DocumentBuilder builder) => builder.Finish();
+
+    internal static Tag GivenTag(byte[] kind) => new(kind);
+
+    internal static void GivenOpened(PageBuilder page, Tag tag) => page.OpenTag(tag);
+
+    internal static void GivenClosed(PageBuilder page) => page.CloseTag();
+
+    internal static TrustAnchors GivenTrusting(byte[] certificate)
+    {
+        var anchors = new TrustAnchors();
+        anchors.Add(certificate);
+        return anchors;
+    }
 
     /// <summary>A file of the checkout.</summary>
     internal static byte[] File(string path)

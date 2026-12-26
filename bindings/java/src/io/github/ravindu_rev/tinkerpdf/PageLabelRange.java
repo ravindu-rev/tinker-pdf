@@ -26,4 +26,24 @@ public record PageLabelRange(long firstPage, TinkerPdf.LabelStyle style, String 
         w.text(prefix);
         w.small(start);
     }
+
+    /** The same with another {@link #firstPage}. */
+    public PageLabelRange withFirstPage(long firstPage) {
+        return new PageLabelRange(firstPage, style, prefix, start);
+    }
+
+    /** The same with another {@link #style}. */
+    public PageLabelRange withStyle(TinkerPdf.LabelStyle style) {
+        return new PageLabelRange(firstPage, style, prefix, start);
+    }
+
+    /** The same with another {@link #prefix}. */
+    public PageLabelRange withPrefix(String prefix) {
+        return new PageLabelRange(firstPage, style, prefix, start);
+    }
+
+    /** The same with another {@link #start}. */
+    public PageLabelRange withStart(long start) {
+        return new PageLabelRange(firstPage, style, prefix, start);
+    }
 }

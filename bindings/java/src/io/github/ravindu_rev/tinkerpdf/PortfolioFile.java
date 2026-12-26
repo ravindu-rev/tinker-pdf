@@ -27,4 +27,29 @@ public record PortfolioFile(Attachment file, Long folder, java.util.List<String>
         w.text(name);
         w.list(details, (x0, v0) -> w.value(v0));
     }
+
+    /** The same with another {@link #file}. */
+    public PortfolioFile withFile(Attachment file) {
+        return new PortfolioFile(file, folder, path, name, details);
+    }
+
+    /** The same with another {@link #folder}. */
+    public PortfolioFile withFolder(Long folder) {
+        return new PortfolioFile(file, folder, path, name, details);
+    }
+
+    /** The same with another {@link #path}. */
+    public PortfolioFile withPath(java.util.List<String> path) {
+        return new PortfolioFile(file, folder, path, name, details);
+    }
+
+    /** The same with another {@link #name}. */
+    public PortfolioFile withName(String name) {
+        return new PortfolioFile(file, folder, path, name, details);
+    }
+
+    /** The same with another {@link #details}. */
+    public PortfolioFile withDetails(java.util.List<PortfolioDetail> details) {
+        return new PortfolioFile(file, folder, path, name, details);
+    }
 }

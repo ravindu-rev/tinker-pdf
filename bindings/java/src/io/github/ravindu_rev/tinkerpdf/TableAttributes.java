@@ -61,4 +61,13 @@ public record TableAttributes(java.util.List<byte[]> headers, TableScope scope, 
     public TableAttributes withColSpan(Long colSpan) {
         return new TableAttributes(headers, scope, summary, rowSpan, colSpan);
     }
+
+    /** Whether this would write nothing at all. */
+    public boolean isEmpty() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeTaggedWriting.tpdf_table_attributes_is_empty, call.value(this::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
 }

@@ -1754,4 +1754,175 @@ abstract class EditorCalls extends Held {
             return call.take(out, r -> r.list(SkippedWidget::read));
         }
     }
+
+    /**
+     * Declares a developer extension in the catalog's <code>/Extensions</code> (7.12),
+     * as an edit like any other.
+     */
+    public boolean declareExtension(DeveloperExtension extension) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAssociatedFiles.tpdf_editor_declare_extension, call.lend(this), call.value(extension::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Writes a form XObject (8.10) as a new object and returns it, for
+     * <code>DocumentEditor::stamp</code> or anything else that draws one.
+     */
+    public ObjRef addForm(FormXObject form, Dict resources) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeStamping.tpdf_editor_add_form, call.lend(this), call.value(form::write), call.value(resources::write), out);
+            return call.takeOptional(out, ObjRef::read);
+        }
+    }
+
+    /**
+     * Writes an image XObject (8.9) as a new object, its soft mask as another,
+     * and returns the image's, for <code>DocumentEditor::add_image_stamp</code> or
+     * anything else that draws one.
+     */
+    public ObjRef addImage(ImageData image) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeStamping.tpdf_editor_add_image, call.lend(this), call.value(image::write), out);
+            return call.takeOptional(out, ObjRef::read);
+        }
+    }
+
+    /**
+     * Registers <code>object</code> in page <code>page</code>'s <code>/Resources /&lt;category&gt;</code> under a
+     * name the page does not already use, and returns that name.
+     */
+    public byte[] addResource(long page, byte[] category, byte[] prefix, PdfObject object) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeStamping.tpdf_editor_add_resource, call.lend(this), (int) Crossing.unsigned("page", page, 0xFFFFFFFFL), call.bytes(category), Crossing.length(category), call.bytes(prefix), Crossing.length(prefix), call.value(object::write), out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * Deletes those of <code>objects</code> that nothing in the document reaches any
+     * more, and with each what only it reached: the fonts and images of a
+     * form no page draws. Returns how many objects that is.
+     */
+    public long deleteUnreached(java.util.List<ObjRef> objects) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.LONG);
+            Native.check(NativeStamping.tpdf_editor_delete_unreached, call.lend(this), call.value(w -> { w.list(objects, (x0, v0) -> w.value(v0)); }), out);
+            return out.get(Native.LONG, 0);
+        }
+    }
+
+    /**
+     * Turns page <code>page</code> of another document into a form XObject in this one,
+     * and returns it — a letterhead or a watermark drawn once, in its own
+     * file, and stamped onto every page of this one:
+     * <code>DocumentEditor::import_pages_as_forms</code> for one page, with <code>matrix</code>
+     * as the form's <code>/Matrix</code>.
+     */
+    public ObjRef importPageAsForm(CosDocument source, long page, java.util.List<Double> matrix) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeStamping.tpdf_editor_import_page_as_form, call.lend(this), call.lend(source), (int) Crossing.unsigned("page", page, 0xFFFFFFFFL), call.optional(matrix, v -> w -> { w.list(v, (x1, v1) -> w.real(v1)); }), out);
+            return call.takeOptional(out, ObjRef::read);
+        }
+    }
+
+    /**
+     * Turns pages of another document into form XObjects in this one, and
+     * returns them in the order asked for.
+     */
+    public java.util.List<ObjRef> importPagesAsForms(CosDocument source, java.util.List<PageForm> pages) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeStamping.tpdf_editor_import_pages_as_forms, call.lend(this), call.lend(source), call.value(w -> { w.list(pages, (x0, v0) -> w.value(v0)); }), out);
+            return call.takeOptional(out, r -> r.list(ObjRef::read));
+        }
+    }
+
+    /**
+     * Turns pages of another document into form XObjects that show what the
+     * pages show, and returns them in the order asked for: each within its
+     * crop box, turned as it is and as large in points as it is on paper, the
+     * corner shown at the lower left at the origin, with what it shows of its
+     * annotations over it.
+     */
+    public java.util.List<ObjRef> importShownPages(CosDocument source, java.util.List<Long> pages) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeStamping.tpdf_editor_import_shown_pages, call.lend(this), call.lend(source), call.value(w -> { w.list(pages, (x0, v0) -> w.small(v0)); }), out);
+            return call.takeOptional(out, r -> r.list(ObjRef::read));
+        }
+    }
+
+    /**
+     * The form XObjects page <code>page</code> can draw, each with the name its
+     * resources have it by, which for one that <code>DocumentEditor::stamp</code> drew
+     * is the name it returned. Empty for a page that does not exist.
+     */
+    public java.util.List<Tuple2<byte[], ObjRef>> pageForms(long page) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeStamping.tpdf_editor_page_forms, call.lend(this), (int) Crossing.unsigned("page", page, 0xFFFFFFFFL), out);
+            return call.take(out, r -> r.list(x0 -> r.parts(2, x1 -> new Tuple2<>(r.data(), ObjRef.read(r)))));
+        }
+    }
+
+    /**
+     * Has the stamp registered as <code>name</code> on page <code>page</code> draw <code>form</code> instead
+     * of the form it draws, in the marked-content sequence <code>marked</code> says
+     * (<code>DocumentEditor::stamp_marked</code>): under the same name and at the same
+     * place in the page's content, over and under what it was over and under.
+     */
+    public java.util.List<ObjRef> restamp(long page, byte[] name, ObjRef form, Tuple2<byte[], Dict> marked) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeStamping.tpdf_editor_restamp, call.lend(this), (int) Crossing.unsigned("page", page, 0xFFFFFFFFL), call.bytes(name), Crossing.length(name), call.value(form::write), call.optional(marked, v -> w -> { w.parts(2); w.data(v.v0()); w.value(v.v1()); }), out);
+            return call.takeOptional(out, r -> r.list(ObjRef::read));
+        }
+    }
+
+    /**
+     * Draws the form XObject at <code>form</code> on page <code>page</code>, over or under what the
+     * page already draws, and returns the name it was registered under.
+     */
+    public byte[] stamp(long page, ObjRef form, StampPlacement placement) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeStamping.tpdf_editor_stamp, call.lend(this), (int) Crossing.unsigned("page", page, 0xFFFFFFFFL), call.value(form::write), placement.ordinal(), out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * <code>DocumentEditor::stamp</code>, with the form drawn in a marked-content
+     * sequence of its own (14.6): a tag — <code>Artifact</code>, for what is no part of
+     * the document's content (14.8.2.2) — and its property list, empty where
+     * the tag says it all.
+     */
+    public byte[] stampMarked(long page, ObjRef form, StampPlacement placement, Tuple2<byte[], Dict> marked) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeStamping.tpdf_editor_stamp_marked, call.lend(this), (int) Crossing.unsigned("page", page, 0xFFFFFFFFL), call.value(form::write), placement.ordinal(), call.optional(marked, v -> w -> { w.parts(2); w.data(v.v0()); w.value(v.v1()); }), out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * Takes the stamp registered as <code>name</code> off page <code>page</code>, <code>name</code> being what
+     * <code>DocumentEditor::stamp</code> returned: every drawing of it in the page's
+     * content, with the marked-content sequence it is alone in
+     * (<code>DocumentEditor::stamp_marked</code>), and the resource itself.
+     */
+    public java.util.List<ObjRef> unstamp(long page, byte[] name) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeStamping.tpdf_editor_unstamp, call.lend(this), (int) Crossing.unsigned("page", page, 0xFFFFFFFFL), call.bytes(name), Crossing.length(name), out);
+            return call.takeOptional(out, r -> r.list(ObjRef::read));
+        }
+    }
 }

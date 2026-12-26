@@ -1,0 +1,24 @@
+# Whether a document is what it says it is, of PDF/A, PDF/UA and PDF/X: by every
+# rule there is here and by some of them, with what each took.
+let doc = open(@testdata/annotations.pdf)
+let archive = doc.validate_pdfa()
+show archive
+show archive.found_nothing()
+show doc.validate_pdfa_with(PdfACoverage::METADATA)
+show doc.validate_pdfa_counted(PdfACoverage::SYNTAX)[0].coverage
+let accessible = doc.validate_pdfua()
+show accessible
+show accessible.found_nothing()
+show doc.validate_pdfua_with(PdfUaCoverage::STRUCTURE)
+show doc.validate_pdfua_counted(PdfUaCoverage::FONTS)[0].coverage
+let printed = doc.validate_pdfx()
+show printed
+show printed.found_nothing()
+show doc.validate_pdfx_with(PdfXCoverage::PRINT)
+show doc.validate_pdfx_counted(PdfXCoverage::FONTS)[0].coverage
+
+let kept = DocumentBuilder::archival(ArchivalProfile { part: ArchivalPart::Two, level: ArchivalLevel::B, destination_profile: SRGB_PROFILE, destination_space: DeviceSpace::Rgb, output_condition: "sRGB", language: none })
+do push(kept, begin(kept, 100, 100))
+show open(kept.finish_archival()).validate_pdfa()
+every Level Part PdfUaPart PdfXFlavour PdfUaAbstentionClass PdfXAbstentionClass FindingKind Flavour
+rest

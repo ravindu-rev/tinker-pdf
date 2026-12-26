@@ -24,4 +24,24 @@ public record Encryption(String userPassword, String ownerPassword, int permissi
         w.signed(permissions);
         w.data(entropy);
     }
+
+    /** The same with another {@link #userPassword}. */
+    public Encryption withUserPassword(String userPassword) {
+        return new Encryption(userPassword, ownerPassword, permissions, entropy);
+    }
+
+    /** The same with another {@link #ownerPassword}. */
+    public Encryption withOwnerPassword(String ownerPassword) {
+        return new Encryption(userPassword, ownerPassword, permissions, entropy);
+    }
+
+    /** The same with another {@link #permissions}. */
+    public Encryption withPermissions(int permissions) {
+        return new Encryption(userPassword, ownerPassword, permissions, entropy);
+    }
+
+    /** The same with another {@link #entropy}. */
+    public Encryption withEntropy(byte[] entropy) {
+        return new Encryption(userPassword, ownerPassword, permissions, entropy);
+    }
 }

@@ -21,6 +21,16 @@ public record FontCoordinate(byte[] tag, double value) implements Value {
         w.real(value);
     }
 
+    /** The same with another {@link #tag}. */
+    public FontCoordinate withTag(byte[] tag) {
+        return new FontCoordinate(tag, value);
+    }
+
+    /** The same with another {@link #value}. */
+    public FontCoordinate withValue(double value) {
+        return new FontCoordinate(tag, value);
+    }
+
     /** A coordinate. */
     public static FontCoordinate new_(byte[] tag, double value) {
         try (Crossing call = new Crossing()) {

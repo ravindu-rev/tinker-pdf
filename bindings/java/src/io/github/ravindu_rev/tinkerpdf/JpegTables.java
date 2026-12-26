@@ -23,4 +23,28 @@ public record JpegTables(byte[] luminance, byte[] chrominance, boolean subsample
         w.data(chrominance);
         w.bool(subsampled);
     }
+
+    /** The same with another {@link #luminance}. */
+    public JpegTables withLuminance(byte[] luminance) {
+        return new JpegTables(luminance, chrominance, subsampled);
+    }
+
+    /** The same with another {@link #chrominance}. */
+    public JpegTables withChrominance(byte[] chrominance) {
+        return new JpegTables(luminance, chrominance, subsampled);
+    }
+
+    /** The same with another {@link #subsampled}. */
+    public JpegTables withSubsampled(boolean subsampled) {
+        return new JpegTables(luminance, chrominance, subsampled);
+    }
+
+    /** The tables <code>preset</code> names, at 4:4:4. */
+    public static JpegTables preset(JpegPreset preset) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOutputs.tpdf_jpeg_tables_preset, preset.ordinal(), out);
+            return call.take(out, JpegTables::read);
+        }
+    }
 }

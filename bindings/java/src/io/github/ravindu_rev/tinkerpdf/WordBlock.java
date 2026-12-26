@@ -20,4 +20,14 @@ public record WordBlock(Quad quad, java.util.List<WordParagraph> paragraphs) imp
         w.value(quad);
         w.list(paragraphs, (x0, v0) -> w.value(v0));
     }
+
+    /** The same with another {@link #quad}. */
+    public WordBlock withQuad(Quad quad) {
+        return new WordBlock(quad, paragraphs);
+    }
+
+    /** The same with another {@link #paragraphs}. */
+    public WordBlock withParagraphs(java.util.List<WordParagraph> paragraphs) {
+        return new WordBlock(quad, paragraphs);
+    }
 }

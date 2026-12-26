@@ -20,4 +20,14 @@ public record LineSetting(double turn, Direction direction) implements Value {
         w.real(turn);
         w.arm(321, direction);
     }
+
+    /** The same with another {@link #turn}. */
+    public LineSetting withTurn(double turn) {
+        return new LineSetting(turn, direction);
+    }
+
+    /** The same with another {@link #direction}. */
+    public LineSetting withDirection(Direction direction) {
+        return new LineSetting(turn, direction);
+    }
 }

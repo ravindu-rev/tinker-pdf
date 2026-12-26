@@ -28,6 +28,21 @@ public record ImageResolution(Tuple2<Long, Long> x, Tuple2<Long, Long> y, Length
         w.arm(145, per);
     }
 
+    /** The same with another {@link #x}. */
+    public ImageResolution withX(Tuple2<Long, Long> x) {
+        return new ImageResolution(x, y, per);
+    }
+
+    /** The same with another {@link #y}. */
+    public ImageResolution withY(Tuple2<Long, Long> y) {
+        return new ImageResolution(x, y, per);
+    }
+
+    /** The same with another {@link #per}. */
+    public ImageResolution withPer(LengthUnit per) {
+        return new ImageResolution(x, y, per);
+    }
+
     /**
      * Samples to an inch, across and down; <code>None</code> where either is none, or is
      * divided by nothing.

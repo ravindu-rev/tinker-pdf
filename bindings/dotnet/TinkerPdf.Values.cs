@@ -333,6 +333,28 @@ public sealed partial class Checkpoint
     internal static Checkpoint Own(IntPtr raw) => new(raw);
 }
 
+public sealed partial class Tag
+{
+    private Tag(IntPtr raw) => _handle = new ReadHandle(raw, Native.tpdf_tag_free);
+
+    internal SafeHandle Handle => _handle;
+
+    internal static Tag Own(IntPtr raw) => new(raw);
+}
+
+public sealed partial class TrustAnchors
+{
+    private TrustAnchors(IntPtr raw)
+    {
+        _handle = new TrustAnchorsHandle();
+        Marshal.InitHandle(_handle, raw);
+    }
+
+    internal SafeHandle Handle => _handle;
+
+    internal static TrustAnchors Own(IntPtr raw) => new(raw);
+}
+
 public sealed partial class Bitmap
 {
     internal SafeHandle Handle => _handle;

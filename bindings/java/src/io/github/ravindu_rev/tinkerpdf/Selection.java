@@ -23,4 +23,19 @@ public record Selection(TextPosition start, TextPosition end, java.util.List<Sel
         w.value(end);
         w.list(quads, (x0, v0) -> w.value(v0));
     }
+
+    /** The same with another {@link #start}. */
+    public Selection withStart(TextPosition start) {
+        return new Selection(start, end, quads);
+    }
+
+    /** The same with another {@link #end}. */
+    public Selection withEnd(TextPosition end) {
+        return new Selection(start, end, quads);
+    }
+
+    /** The same with another {@link #quads}. */
+    public Selection withQuads(java.util.List<SelectionQuad> quads) {
+        return new Selection(start, end, quads);
+    }
 }

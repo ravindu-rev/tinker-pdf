@@ -22,4 +22,19 @@ public record Warning(long offset, ObjRef object, WarningKind kind) implements V
         w.value(object);
         w.value(kind);
     }
+
+    /** The same with another {@link #offset}. */
+    public Warning withOffset(long offset) {
+        return new Warning(offset, object, kind);
+    }
+
+    /** The same with another {@link #object}. */
+    public Warning withObject(ObjRef object) {
+        return new Warning(offset, object, kind);
+    }
+
+    /** The same with another {@link #kind}. */
+    public Warning withKind(WarningKind kind) {
+        return new Warning(offset, object, kind);
+    }
 }

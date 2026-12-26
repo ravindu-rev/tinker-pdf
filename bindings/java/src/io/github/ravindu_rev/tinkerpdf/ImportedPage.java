@@ -26,4 +26,29 @@ public record ImportedPage(WordPage page, Extent extent, OcrUnit unit, Tuple2<Do
         w.option(resolution, (x0, v0) -> { w.parts(2); w.real(v0.v0()); w.real(v0.v1()); });
         w.list(lines, (x0, v0) -> w.value(v0));
     }
+
+    /** The same with another {@link #page}. */
+    public ImportedPage withPage(WordPage page) {
+        return new ImportedPage(page, extent, unit, resolution, lines);
+    }
+
+    /** The same with another {@link #extent}. */
+    public ImportedPage withExtent(Extent extent) {
+        return new ImportedPage(page, extent, unit, resolution, lines);
+    }
+
+    /** The same with another {@link #unit}. */
+    public ImportedPage withUnit(OcrUnit unit) {
+        return new ImportedPage(page, extent, unit, resolution, lines);
+    }
+
+    /** The same with another {@link #resolution}. */
+    public ImportedPage withResolution(Tuple2<Double, Double> resolution) {
+        return new ImportedPage(page, extent, unit, resolution, lines);
+    }
+
+    /** The same with another {@link #lines}. */
+    public ImportedPage withLines(java.util.List<LineSetting> lines) {
+        return new ImportedPage(page, extent, unit, resolution, lines);
+    }
 }

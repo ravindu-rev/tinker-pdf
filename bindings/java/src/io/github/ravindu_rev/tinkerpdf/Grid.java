@@ -39,6 +39,61 @@ public record Grid(long columns, long rows, PaperSize paper, boolean turns, Orde
         w.option(border, (x0, v0) -> w.real(v0));
     }
 
+    /** The same with another {@link #columns}. */
+    public Grid withColumns(long columns) {
+        return new Grid(columns, rows, paper, turns, order, rightToLeft, margins, gaps, scale, at, border);
+    }
+
+    /** The same with another {@link #rows}. */
+    public Grid withRows(long rows) {
+        return new Grid(columns, rows, paper, turns, order, rightToLeft, margins, gaps, scale, at, border);
+    }
+
+    /** The same with another {@link #paper}. */
+    public Grid withPaper(PaperSize paper) {
+        return new Grid(columns, rows, paper, turns, order, rightToLeft, margins, gaps, scale, at, border);
+    }
+
+    /** The same with another {@link #turns}. */
+    public Grid withTurns(boolean turns) {
+        return new Grid(columns, rows, paper, turns, order, rightToLeft, margins, gaps, scale, at, border);
+    }
+
+    /** The same with another {@link #order}. */
+    public Grid withOrder(Order order) {
+        return new Grid(columns, rows, paper, turns, order, rightToLeft, margins, gaps, scale, at, border);
+    }
+
+    /** The same with another {@link #rightToLeft}. */
+    public Grid withRightToLeft(boolean rightToLeft) {
+        return new Grid(columns, rows, paper, turns, order, rightToLeft, margins, gaps, scale, at, border);
+    }
+
+    /** The same with another {@link #margins}. */
+    public Grid withMargins(Insets margins) {
+        return new Grid(columns, rows, paper, turns, order, rightToLeft, margins, gaps, scale, at, border);
+    }
+
+    /** The same with another {@link #gaps}. */
+    public Grid withGaps(java.util.List<Double> gaps) {
+        return new Grid(columns, rows, paper, turns, order, rightToLeft, margins, gaps, scale, at, border);
+    }
+
+    /** The same with another {@link #scale}. */
+    public Grid withScale(ImposeScale scale) {
+        return new Grid(columns, rows, paper, turns, order, rightToLeft, margins, gaps, scale, at, border);
+    }
+
+    /** The same with another {@link #at}. */
+    public Grid withAt(java.util.List<Double> at) {
+        return new Grid(columns, rows, paper, turns, order, rightToLeft, margins, gaps, scale, at, border);
+    }
+
+    /** The same with another {@link #border}. */
+    public Grid withBorder(Double border) {
+        return new Grid(columns, rows, paper, turns, order, rightToLeft, margins, gaps, scale, at, border);
+    }
+
     /**
      * <code>count</code> pages on each side of <code>paper</code>, as large as fits: as many side by
      * side as one above the other, or as nearly as many as <code>count</code> divides

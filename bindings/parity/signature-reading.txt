@@ -1,0 +1,54 @@
+1
+false
+<1302:f7866adcc950aa8b>
+<32:49986da3a7186804>
+1264.0{none, none, []}
+true
+<1302:f7866adcc950aa8b>
+<32:49986da3a7186804>
+1264.0{none, none, []}
+1334.0{1221.0{}, 1219.0{1}, 1227.0{}, 1309.0{}, 1215.0{"O=tinker-pdf test fixture,CN=Tinker PDF ECDSA P256 Test Root", 0}, [1335.5{"O=tinker-pdf test fixture,CN=Tinker PDF ECDSA P256 Test Signer"}, 1335.5{"O=tinker-pdf test fixture,CN=Tinker PDF ECDSA P256 Test Root"}], 1311.0{"O=tinker-pdf test fixture,CN=Tinker PDF ECDSA P256 Test Signer", "O=tinker-pdf test fixture,CN=Tinker PDF ECDSA P256 Test Root", [1767225600, 4922899200], 1789402523, false}, []}
+true
+none
+1264.0{none, none, [1263.0{31.0{7, 0}, 1216.0, 1325.6{}, true}]}
+[]
+[1334.0{1221.0{}, 1219.0{1}, 1227.0{}, 1309.0{}, 1215.0{"O=tinker-pdf test fixture,CN=Tinker PDF Timestamped Signature Test Root", 0}, [], 1311.0{"O=tinker-pdf test fixture,CN=Tinker PDF Timestamped Signature Test Signer", "O=tinker-pdf test fixture,CN=Tinker PDF Timestamped Signature Test Root", [1790934450, 4944534450], 1790934450, true}, [1324.0{1314.0, 1219.0{1}, 1790934450, "DirName:O=tinker-pdf test fixture,CN=Tinker PDF Timestamping Authority", 1227.0{}, 1309.0{}, 1213.0, 1215.1{"O=tinker-pdf test fi... <556:06ccd5597f5615c9>
+[1334.0{1221.0{}, 1219.0{1}, 1227.0{}, 1309.0{}, 1215.0{"O=tinker-pdf test fixture,CN=Tinker PDF Timestamp Root", 0}, [], 1311.0{"O=tinker-pdf test fixture,CN=Tinker PDF Timestamping Authority", "O=tinker-pdf test fixture,CN=Tinker PDF Timestamp Root", [1790935114, 4944535114], 1790935114, false}, [1324.0{1314.1, 1219.0{1}, 1790935114, "DirName:O=tinker-pdf test fixture,CN=Tinker PDF Timestamping Authority", 1227.0{}, 1309.0{}, 1213.0, 1215.0{"O=tinker-pdf test fixture,CN=Tinker PDF Timestamp Root", 0}, []}... <515:fb6785d136464dc4>
+1214.0
+1
+1214.1
+2
+1214.2
+3
+none
+1226.0
+20
+1226.1
+32
+1226.2
+48
+1226.3
+64
+1233.0{}
+true
+1233.1{["t2\xc3\xa9", "t3\xc3\xa9"]}
+false
+1233.2{["t5\xc3\xa9", "t6\xc3\xa9"]}
+true
+1316.0
+"adbe.pkcs7.detached"
+1316.1
+"adbe.pkcs7.sha1"
+1316.2
+"adbe.x509.rsa_sha1"
+1316.3
+"ETSI.CAdES.detached"
+1316.4
+"ETSI.RFC3161"
+1310.0{}
+1310.1{}
+1310.2{}
+1310.3{}
+1310.4{}
+1310.5{"t1\xc3\xa9"}
+1310.6{}

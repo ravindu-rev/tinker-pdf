@@ -58,6 +58,17 @@ var projected = []struct {
 	{"spelling", spellingScript},
 	{"media", mediaScript},
 	{"commands", commandsScript},
+	{"associated-files", associatedFilesScript},
+	{"finishing", finishingScript},
+	{"stamping", stampingScript},
+	{"tagged-writing", taggedWritingScript},
+	{"signature-reading", signatureReadingScript},
+	{"outputs", outputsScript},
+	{"validation", validationScript},
+	{"search", searchScript},
+	{"redaction", redactionScript},
+	{"render-parts", renderPartsScript},
+	{"barcodes", barcodesScript},
 }
 
 func firstValuesScript(out *shown) {
@@ -11815,5 +11826,2462 @@ func commandsScript(out *shown) {
 	{
 		v := got(CommandKindFromNumber(uint32(1)))
 		out.line(showOption(v, func(v CommandKind) string { return showArm(863, int(v)) }))
+	}
+}
+
+func associatedFilesScript(out *shown) {
+	note_ := got(got(NewAssociatedFileNew("note.txt", "text/plain", FileRelationshipSupplement, []byte("\x61\x20\x6e\x6f\x74\x65"))).DescriptionValue("What it says"))
+	_ = note_
+	data_ := got(NewAssociatedFileNew("data.csv", "text/csv", FileRelationshipData, []byte("\x31\x2c\x32")))
+	_ = data_
+	{
+		v := got(note_.IsWritable())
+		out.line(showBool(v))
+	}
+	builder_ := givenBuild20()
+	_ = builder_
+	defer builder_.Close()
+	{
+		v := got(builder_.AssociateFile(note_))
+		out.line(showBool(v))
+	}
+	{
+		v := got(builder_.AssociateFileWithStructure(data_))
+		out.line(showBool(v))
+	}
+	{
+		v := got(builder_.AddFormWithFiles([]byte("\x46\x6d"), FormXObject{Bbox: []float64{float64(0.0), float64(0.0), float64(20.0), float64(20.0)}, Matrix: nil, Group: nil, Content: []byte("\x30\x20\x30\x20\x32\x30\x20\x32\x30\x20\x72\x65\x20\x66")}, []NewAssociatedFile{data_}))
+		out.line(showBool(v))
+	}
+	ours_ := got(got(got(DeveloperExtensionNew("ADBE", [2]uint8{uint8(1), uint8(7)}, int64(3))).WithUrl("https://example.com/")).WithRevision(":2022"))
+	_ = ours_
+	{
+		v := got(builder_.DeclareExtension(ours_))
+		out.line(showBool(v))
+	}
+	{
+		v := got(builder_.DeclareExtension(got(DeveloperExtensionNamespaceInclusion())))
+		out.line(showBool(v))
+	}
+	page_ := givenBegin(builder_, float64(200.0), float64(200.0))
+	_ = page_
+	defer page_.Close()
+	{
+		v := got(page_.AssociateFile(data_))
+		out.line(showBool(v))
+	}
+	givenOpened(page_, got(givenTag([]byte("\x46\x69\x67\x75\x72\x65")).Alt("A square")))
+	{
+		v := got(page_.BeginAssociatedFiles([]NewAssociatedFile{note_}))
+		out.line(showBool(v))
+	}
+	{
+		v := got(page_.Draw(got(got(PdfPathNew()).Rectangle(float64(10.0), float64(10.0), float64(30.0), float64(30.0))), got(PathStyleFilled(got(FillOfColor([]float64{float64(1.0), float64(0.0), float64(0.0)}))))))
+		out.line(showBool(v))
+	}
+	{
+		v := got(page_.EndAssociatedFiles())
+		out.line(showBool(v))
+	}
+	givenClosed(page_)
+	{
+		v := got(page_.EndAssociatedFiles())
+		out.line(showBool(v))
+	}
+	target_ := TargetValueUri{Value: "https://example.com/"}
+	_ = target_
+	{
+		v := got(page_.LinkValue(float64(10.0), float64(10.0), float64(50.0), float64(30.0), target_))
+		out.line(showBool(v))
+	}
+	{
+		v := got(page_.LinkFor(uint64(7), float64(10.0), float64(40.0), float64(50.0), float64(60.0), target_))
+		out.line(showBool(v))
+	}
+	{
+		v := got(page_.AssociateFileWithLink(uint64(0), note_))
+		out.line(showBool(v))
+	}
+	intent_ := got(got(got(got(got(NewOutputIntentNew([]byte("\x47\x54\x53\x5f\x50\x44\x46\x58"), "FOGRA39")).Condition("Coated")).Registry("http://www.color.org")).InfoValue("ISO Coated")).Profile(SrgbProfile(), DeviceSpace(1)))
+	_ = intent_
+	{
+		v := intent_
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(page_.OutputIntent(intent_))
+		out.line(showBool(v))
+	}
+	givenPush(builder_, page_)
+	made_ := givenOpen(givenFinish(builder_))
+	_ = made_
+	defer made_.Close()
+	{
+		v := got(made_.AssociatedFiles())
+		out.line(showList(v, func(v AssociatedFile) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(made_.StructureAssociatedFiles())
+		out.line(showList(v, func(v AssociatedFile) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(made_.Extensions())
+		out.line(showList(v, func(v DeveloperExtension) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(made_.OutputIntents())
+		out.line(showList(v, func(v OutputIntent) string { return got(ShowValue(v)) }))
+	}
+	first_ := got(made_.Page(uint32(0)))
+	_ = first_
+	defer first_.Close()
+	{
+		v := got(first_.AssociatedFiles())
+		out.line(showList(v, func(v AssociatedFile) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(first_.AnnotationAssociatedFiles())
+		out.line(showList(v, func(v []AssociatedFile) string {
+			return showList(v, func(v AssociatedFile) string { return got(ShowValue(v)) })
+		}))
+	}
+	{
+		v := got(first_.MarkedContentAssociatedFiles())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(first_.OutputIntents())
+		out.line(showList(v, func(v OutputIntent) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(made_.AssociatedFilesOf(ObjRef{Num: uint32(1), Gen: uint16(0)}))
+		out.line(showList(v, func(v AssociatedFile) string { return got(ShowValue(v)) }))
+	}
+	editor_ := givenEdit(made_)
+	_ = editor_
+	defer editor_.Close()
+	{
+		v := got(editor_.DeclareExtension(got(DeveloperExtensionNew("ISO_", [2]uint8{uint8(2), uint8(0)}, int64(24064)))))
+		out.line(showBool(v))
+	}
+	{
+		v := got(givenOpen(givenSaved(editor_)).Extensions())
+		out.line(showList(v, func(v DeveloperExtension) string { return got(ShowValue(v)) }))
+	}
+	for _, one_ := range []FileRelationship{FileRelationshipSource, FileRelationshipData, FileRelationshipAlternative, FileRelationshipSupplement, FileRelationshipEncryptedPayload, FileRelationshipFormData, FileRelationshipSchema, FileRelationshipUnspecified} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(208, int(v)))
+		}
+		{
+			v := got(one_.Name())
+			out.line(showBytes(v))
+		}
+	}
+	{
+		v := got(FileRelationshipAll())
+		out.line(showList(v, func(v FileRelationship) string { return showArm(208, int(v)) }))
+	}
+	{
+		v := got(FileRelationshipFromName([]byte("\x01\x00\xff")))
+		out.line(showOption(v, func(v FileRelationship) string { return showArm(208, int(v)) }))
+	}
+	{
+		v := MaxAssociatedFileBytes()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxOutputIntentBytes()
+		out.line(showUint(v))
+	}
+}
+
+func finishingScript(out *shown) {
+	profile_ := ArchivalProfile{Part: ArchivalPartTwo, Level: ptr(ArchivalLevelB), DestinationProfile: SrgbProfile(), DestinationSpace: DeviceSpace(1), OutputCondition: "sRGB", Language: nil}
+	_ = profile_
+	archival_ := got(BuilderArchival(profile_))
+	_ = archival_
+	defer archival_.Close()
+	{
+		v := got(archival_.Profile())
+		out.line(showOption(v, func(v ArchivalProfile) string { return got(ShowValue(v)) }))
+	}
+	givenPush(archival_, givenBegin(archival_, float64(100.0), float64(100.0)))
+	{
+		v := got(archival_.Refusals())
+		out.line(showList(v, func(v ArchivalRefusal) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(archival_.ArchivalRefusal())
+		out.line(showNilable(v, v == nil, func(v ArchivalRefusal) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(archival_.FinishArchival())
+		out.line(showBytes(v))
+	}
+	refused_ := got(BuilderArchival(with(profile_, func(v *ArchivalProfile) { v.Level = ptr(ArchivalLevelA) })))
+	_ = refused_
+	defer refused_.Close()
+	givenPush(refused_, givenBegin(refused_, float64(100.0), float64(100.0)))
+	{
+		v := got(refused_.ArchivalRefusal())
+		out.line(showNilable(v, v == nil, func(v ArchivalRefusal) string { return got(ShowValue(v)) }))
+	}
+	out.fails(func() error { _, err := refused_.FinishArchival(); return err }, func(v any) string { return got(ShowValue(v.(ArchivalRefusal))) })
+	builder_ := givenBuild()
+	_ = builder_
+	defer builder_.Close()
+	page_ := givenBegin(builder_, float64(100.0), float64(100.0))
+	_ = page_
+	defer page_.Close()
+	{
+		v := got(page_.LinkValue(float64(0.0), float64(0.0), float64(10.0), float64(10.0), TargetValueNamed{Value: []byte("\x6e\x6f\x77\x68\x65\x72\x65")}))
+		out.line(showBool(v))
+	}
+	givenPush(builder_, page_)
+	{
+		v := got(builder_.DanglingDestinations())
+		out.line(showList(v, func(v []byte) string { return showBytes(v) }))
+	}
+	{
+		v := got(builder_.FinishReporting())
+		out.line(showParts(showBytes(v.V0), showList(v.V1, func(v EmbeddedWhole) string { return got(ShowValue(v)) })))
+	}
+	whole_ := with(got(DefaultWriteOptionsValue()), func(v *WriteOptionsValue) { v.Linearize = true })
+	_ = whole_
+	{
+		v := got(SinkRefusalOf(whole_))
+		out.line(showOption(v, func(v SinkRefusal) string { return showArm(1312, int(v)) }))
+	}
+	parts_ := givenBuild()
+	_ = parts_
+	defer parts_.Close()
+	out.fails(func() error { return parts_.StreamByParts(whole_) }, func(v any) string { return showArm(1312, int(v.(SinkRefusal))) })
+	{
+		v := got(parts_.TakeWritten())
+		out.line(showBytes(v))
+	}
+	done(parts_.StreamByParts(got(DefaultWriteOptionsValue())))
+	givenPush(parts_, givenBegin(parts_, float64(100.0), float64(100.0)))
+	{
+		v := got(parts_.TakeWritten())
+		out.line(showBytes(v))
+	}
+	{
+		v := got(parts_.TakeWritten())
+		out.line(showBytes(v))
+	}
+	out.fails(func() error { return parts_.StreamByParts(got(DefaultWriteOptionsValue())) }, func(v any) string { return showArm(1312, int(v.(SinkRefusal))) })
+	givenPush(parts_, givenBegin(parts_, float64(200.0), float64(100.0)))
+	{
+		v := givenFinish(parts_)
+		out.line(showBytes(v))
+	}
+	for _, one_ := range []ArchivalPart{ArchivalPartOne, ArchivalPartTwo, ArchivalPartThree, ArchivalPartFour} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1209, int(v)))
+		}
+		{
+			v := got(one_.Allows(ArchivalLevelB))
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Number())
+			out.line(showUint(v))
+		}
+	}
+	for _, one_ := range []ArchivalLevel{ArchivalLevelA, ArchivalLevelB, ArchivalLevelU, ArchivalLevelE, ArchivalLevelF} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1208, int(v)))
+		}
+		{
+			v := got(one_.Letter())
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []ArchivalRefusal{ArchivalRefusalUnembeddedFont{Resource: []byte("\x01\x00\xff")}, ArchivalRefusalTransparency{Feature: "t2\u00e9"}, ArchivalRefusalDeviceColour{Space: DeviceSpace(2)}, ArchivalRefusalInfoEntry{Key: []byte("\x04\x00\xff")}, ArchivalRefusalLevelNotInPart{}, ArchivalRefusalLevelMissing{}, ArchivalRefusalUntaggedPage{Page: uint64(5)}, ArchivalRefusalLanguageMissing{}, ArchivalRefusalDestinationProfileMissing{}, ArchivalRefusalOptionalContent{}, ArchivalRefusalLayerConfigurationName{Name: "t6\u00e9"}, ArchivalRefusalLayerOrder{Configuration: nil}, ArchivalRefusalUndescribedColorant{Colorant: []byte("\x08\x00\xff")}, ArchivalRefusalInconsistentSeparation{Colorant: []byte("\x09\x00\xff")}, ArchivalRefusalAssociatedFile{}, ArchivalRefusalSampleDepth{Bits: uint8(10)}, ArchivalRefusalImageColour{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(ArchivalRefusalClause(one_))
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []SinkRefusal{SinkRefusalUpdate, SinkRefusalLinearized, SinkRefusalObjectStreams, SinkRefusalGarbageCollection, SinkRefusalDeduplication, SinkRefusalRoles, SinkRefusalBrotli, SinkRefusalUndoneFilters, SinkRefusalVerbatimMetadata, SinkRefusalStreamed} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1312, int(v)))
+		}
+	}
+	{
+		v := got(SinkRefusalOf(WriteOptionsValue{Mode: WriteMode(1), Linearize: true, Version: [2]uint8{uint8(5), uint8(6)}, ObjectStreams: true, Compress: false, Coding: StreamCodingBrotli{Value: BrotliLevelFast}, Effort: DeflateLevelRatio, UndoFilters: false, Roles: StreamRoles{Fonts: false, Images: true, Others: false}, Syntax: ObjectSyntaxPretty, Armour: false, VerbatimMetadata: true, Identifier: FileIdentifierKept, Encryption: nil, GarbageCollect: false, DeduplicateStreams: true, Parallelism: ParallelismThreads{Value: uint64(25)}}))
+		out.line(showOption(v, func(v SinkRefusal) string { return showArm(1312, int(v)) }))
+	}
+	for _, one_ := range []SubsetRefusal{SubsetRefusalNoGlyphResolved, SubsetRefusalProgramNotRebuildable, SubsetRefusalSubsetNotSmaller} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1317, int(v)))
+		}
+	}
+	for _, one_ := range []EmbeddedWhole{EmbeddedWhole{Resource: []byte("\x01\x00\xff"), BaseFont: []byte("\x02\x00\xff"), Bytes: uint64(3), Reason: SubsetRefusalNoGlyphResolved}, EmbeddedWhole{Resource: []byte("\x05\x00\xff"), BaseFont: []byte("\x06\x00\xff"), Bytes: uint64(7), Reason: SubsetRefusalProgramNotRebuildable}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+}
+
+func stampingScript(out *shown) {
+	doc_ := givenOpen(file("testdata/simple-text.pdf"))
+	_ = doc_
+	defer doc_.Close()
+	editor_ := givenEdit(doc_)
+	_ = editor_
+	defer editor_.Close()
+	red_ := FormXObject{Bbox: []float64{float64(0.0), float64(0.0), float64(60.0), float64(20.0)}, Matrix: nil, Group: nil, Content: []byte("\x30\x2e\x38\x20\x30\x20\x30\x20\x72\x67\x20\x30\x20\x30\x20\x36\x30\x20\x32\x30\x20\x72\x65\x20\x66")}
+	_ = red_
+	form_ := (*got(editor_.AddForm(red_, got(DictFromEntries([]Tuple2[[]byte, PdfObject]{})))))
+	_ = form_
+	name_ := got(editor_.Stamp(uint32(0), form_, StampPlacementOver))
+	_ = name_
+	{
+		v := name_
+		out.line(showBytes(v))
+	}
+	{
+		v := got(editor_.PageForms(uint32(0)))
+		out.line(showList(v, func(v Tuple2[[]byte, ObjRef]) string { return showParts(showBytes(v.V0), got(ShowValue(v.V1))) }))
+	}
+	small_ := (*got(editor_.AddForm(with(red_, func(v *FormXObject) {
+		v.Matrix = []float64{float64(0.5), float64(0.0), float64(0.0), float64(0.5), float64(5.0), float64(5.0)}
+	}), got(DictFromEntries([]Tuple2[[]byte, PdfObject]{})))))
+	_ = small_
+	{
+		v := got(editor_.Restamp(uint32(0), name_, small_, nil))
+		out.line(showNilable(v, v == nil, func(v []ObjRef) string { return showList(v, func(v ObjRef) string { return got(ShowValue(v)) }) }))
+	}
+	artifact_ := got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x54\x79\x70\x65"), V1: PdfObjectName{Value: []byte("\x50\x61\x67\x69\x6e\x61\x74\x69\x6f\x6e")}}}))
+	_ = artifact_
+	{
+		v := got(editor_.StampMarked(uint32(1), form_, StampPlacementUnder, ptr(Tuple2[[]byte, Dict]{V0: []byte("\x41\x72\x74\x69\x66\x61\x63\x74"), V1: artifact_})))
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	{
+		v := got(editor_.Unstamp(uint32(0), name_))
+		out.line(showNilable(v, v == nil, func(v []ObjRef) string { return showList(v, func(v ObjRef) string { return got(ShowValue(v)) }) }))
+	}
+	{
+		v := got(editor_.DeleteUnreached([]ObjRef{small_}))
+		out.line(showUint(v))
+	}
+	{
+		v := got(editor_.AddResource(uint32(0), []byte("\x45\x78\x74\x47\x53\x74\x61\x74\x65"), []byte("\x47\x73"), PdfObjectDict{Value: got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x63\x61"), V1: PdfObjectReal{Value: float64(0.5)}}}))}))
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	{
+		v := got(editor_.AddImage(ImageDataRgb8{Width: uint32(1), Height: uint32(1), Data: []byte("\x61\x62\x63")}))
+		out.line(showOption(v, func(v ObjRef) string { return got(ShowValue(v)) }))
+	}
+	source_ := got(givenOpen(file("testdata/annotations.pdf")).SharedCos())
+	_ = source_
+	defer source_.Close()
+	{
+		v := got(editor_.ImportPageAsForm(source_, uint32(0), nil))
+		out.line(showOption(v, func(v ObjRef) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(editor_.ImportPagesAsForms(source_, []PageForm{with(got(DefaultPageForm()), func(v *PageForm) { v.Page = uint32(1) }), with(got(DefaultPageForm()), func(v *PageForm) {
+			v.Page = uint32(0)
+			v.Matrix = []float64{float64(0.5), float64(0.0), float64(0.0), float64(0.5), float64(0.0), float64(0.0)}
+		})}))
+		out.line(showNilable(v, v == nil, func(v []ObjRef) string { return showList(v, func(v ObjRef) string { return got(ShowValue(v)) }) }))
+	}
+	{
+		v := got(editor_.ImportShownPages(source_, []uint32{uint32(1)}))
+		out.line(showNilable(v, v == nil, func(v []ObjRef) string { return showList(v, func(v ObjRef) string { return got(ShowValue(v)) }) }))
+	}
+	sizes_ := got(StampsNew(editor_))
+	_ = sizes_
+	defer sizes_.Close()
+	{
+		v := got(sizes_.PageSize(uint32(0)))
+		out.line(showOption(v, func(v [2]float64) string { return showParts(showReal(v[0]), showReal(v[1])) }))
+	}
+	{
+		v := got(sizes_.PageSize(uint32(9)))
+		out.line(showOption(v, func(v [2]float64) string { return showParts(showReal(v[0]), showReal(v[1])) }))
+	}
+	drawing_ := got(StampsBuilderFor(editor_))
+	_ = drawing_
+	defer drawing_.Close()
+	square_ := givenBegin(drawing_, float64(595.0), float64(842.0))
+	_ = square_
+	defer square_.Close()
+	{
+		v := got(square_.Draw(got(got(PdfPathNew()).Rectangle(float64(10.0), float64(10.0), float64(30.0), float64(30.0))), got(PathStyleFilled(got(FillOfColor([]float64{float64(0.0), float64(0.0), float64(1.0)}))))))
+		out.line(showBool(v))
+	}
+	givenPush(drawing_, square_)
+	stamps_ := got(StampsOfBuilder(editor_, drawing_, []Tuple2[uint32, StampPlacement]{Tuple2[uint32, StampPlacement]{V0: uint32(0), V1: StampPlacementOver}}))
+	_ = stamps_
+	defer stamps_.Close()
+	{
+		v := got(stamps_.Apply(editor_))
+		out.line(showBool(v))
+	}
+	{
+		v := got(StampsOfBuilder(editor_, givenBuild(), []Tuple2[uint32, StampPlacement]{Tuple2[uint32, StampPlacement]{V0: uint32(0), V1: StampPlacementOver}}))
+		out.line(showNilable(v, v == nil, func(v *Stamps) string { return showObject(1315) }))
+	}
+	{
+		v := givenSaved(editor_)
+		out.line(showBytes(v))
+	}
+	builder_ := givenBuild()
+	_ = builder_
+	defer builder_.Close()
+	{
+		v := got(builder_.AddPlacedPage([]byte("\x50\x6c\x61\x63\x65\x64"), source_, uint32(0)))
+		out.line(showOption(v, func(v [2]float64) string { return showParts(showReal(v[0]), showReal(v[1])) }))
+	}
+	done(builder_.ClearPlacedPages())
+	picture_ := got(DocumentOpenWith(file("testdata/formats/picture.png"), got(DefaultOpenOptions())))
+	_ = picture_
+	defer picture_.Close()
+	sheet_ := got(picture_.Page(uint32(0)))
+	_ = sheet_
+	defer sheet_.Close()
+	image_ := got(sheet_.Images())[0]
+	_ = image_
+	defer image_.Close()
+	{
+		v := got(image_.Reference())
+		out.line(showOption(v, func(v ObjRef) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(image_.Name())
+		out.line(showBytes(v))
+	}
+	{
+		v := got(image_.Width())
+		out.line(showUint(v))
+	}
+	{
+		v := got(image_.Height())
+		out.line(showUint(v))
+	}
+	{
+		v := got(image_.BitsPerComponent())
+		out.line(showUint(v))
+	}
+	{
+		v := got(image_.Components())
+		out.line(showUint(v))
+	}
+	{
+		v := got(image_.ColorSpace())
+		out.line(showNilable(v, v == nil, func(v ImageSpace) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(image_.SubstitutedSpace())
+		out.line(showNilable(v, v == nil, func(v ImageSpace) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(image_.Decode())
+		out.line(showList(v, func(v [2]float64) string { return showParts(showReal(v[0]), showReal(v[1])) }))
+	}
+	{
+		v := got(image_.Stencil())
+		out.line(showBool(v))
+	}
+	{
+		v := got(image_.Samples())
+		out.line(showBytes(v))
+	}
+	{
+		v := got(image_.Codec())
+		out.line(showArm(545, int(v)))
+	}
+	{
+		v := got(image_.Mask())
+		out.line(showNilable(v, v == nil, func(v ImageMask) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(image_.SoftMask())
+		out.line(showNilable(v, v == nil, func(v *PageImage) string { return showObject(1273) }))
+	}
+	{
+		v := got(image_.Opacity())
+		out.line(showOption(v, func(v ImageOpacity) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(image_.Placements())
+		out.line(showList(v, func(v []float64) string { return showList(v, func(v float64) string { return showReal(v) }) }))
+	}
+	{
+		v := got(image_.Paths())
+		out.line(showList(v, func(v ImagePath) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(image_.Sequences())
+		out.line(showList(v, func(v *Tuple2[uint64, uint32]) string {
+			return showOption(v, func(v Tuple2[uint64, uint32]) string { return showParts(showUint(v.V0), showUint(v.V1)) })
+		}))
+	}
+	{
+		v := got(image_.Artifacts())
+		out.line(showList(v, func(v bool) string { return showBool(v) }))
+	}
+	{
+		v := got(image_.Resolutions())
+		out.line(showList(v, func(v *[2]float64) string {
+			return showOption(v, func(v [2]float64) string { return showParts(showReal(v[0]), showReal(v[1])) })
+		}))
+	}
+	{
+		v := got(image_.Stated())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(image_.Refused())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(image_.Warnings())
+		out.line(showList(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(image_.SampleSpace())
+		out.line(showNilable(v, v == nil, func(v ImageSpace) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(sheet_.ImageFiles())
+		out.line(showList(v, func(v Result[ImageFile, ImageFileRefusal]) string {
+			return showResult(v, func(v ImageFile) string { return got(ShowValue(v)) }, func(v ImageFileRefusal) string { return got(ShowValue(v)) })
+		}))
+	}
+	{
+		v := got(sheet_.ImageFile(uint64(0)))
+		out.line(got(ShowValue(v)))
+	}
+	out.fails(func() error { _, err := sheet_.ImageFile(uint64(9)); return err }, func(v any) string { return got(ShowValue(v.(ImageFileRefusal))) })
+	{
+		v := got(picture_.ImageSamples((*got(image_.Reference()))))
+		out.line(got(ShowValue(v)))
+	}
+	out.fails(func() error { _, err := picture_.ImageSamples(ObjRef{Num: uint32(1), Gen: uint16(0)}); return err }, func(v any) string { return got(ShowValue(v.(SampleRefusal))) })
+	for _, one_ := range []StampPlacement{StampPlacementOver, StampPlacementUnder} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(551, int(v)))
+		}
+	}
+	for _, one_ := range []ImageFileRefusal{ImageFileRefusalNoSuchImage{Position: uint64(1), Count: uint64(2)}, ImageFileRefusalUndecoded{Value: "t3\u00e9"}, ImageFileRefusalFax{Value: "t4\u00e9"}, ImageFileRefusalJbig2{Value: "t5\u00e9"}, ImageFileRefusalSpace{Value: "t6\u00e9"}, ImageFileRefusalPng{Value: "t7\u00e9"}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []NotCarried{NotCarriedDecode, NotCarriedColorSpace, NotCarriedCalibration, NotCarriedMask, NotCarriedSoftMask, NotCarriedMatte, NotCarriedColorTransform, NotCarriedSMaskInData, NotCarriedStencilPaint} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1268, int(v)))
+		}
+	}
+	for _, one_ := range []ImageSpace{ImageSpaceDeviceGray{}, ImageSpaceDeviceRgb{}, ImageSpaceDeviceCmyk{}, ImageSpaceCalGray{White: []float64{float64(1.75), float64(2.75), float64(3.75)}, Gamma: float64(4.75)}, ImageSpaceCalRgb{White: []float64{float64(6.75), float64(7.75), float64(8.75)}, Gamma: []float64{float64(10.75), float64(11.75), float64(12.75)}, Matrix: []float64{float64(14.75), float64(15.75), float64(16.75), float64(17.75), float64(18.75), float64(19.75), float64(20.75), float64(21.75), float64(22.75)}}, ImageSpaceLab{White: []float64{float64(24.75), float64(25.75), float64(26.75)}, Range: []float64{float64(28.75), float64(29.75), float64(30.75), float64(31.75)}}, ImageSpaceIcc{Components: uint8(33), Profile: []byte("\x22\x00\xff"), Alternate: ImageSpaceIcc{Components: uint8(37), Profile: []byte("\x26\x00\xff"), Alternate: nil}}, ImageSpaceIndexed{Base: ImageSpaceIndexed{Base: ImageSpaceIndexed{Base: ImageSpaceDeviceGray{}, High: uint8(43), Lookup: []byte("\x2c\x00\xff")}, High: uint8(45), Lookup: []byte("\x2e\x00\xff")}, High: uint8(47), Lookup: []byte("\x30\x00\xff")}, ImageSpaceSeparation{Colorant: []byte("\x31\x00\xff"), Alternate: ImageSpaceSeparation{Colorant: []byte("\x33\x00\xff"), Alternate: ImageSpaceSeparation{Colorant: []byte("\x35\x00\xff"), Alternate: ImageSpaceDeviceGray{}}}}, ImageSpaceDeviceN{Colorants: [][]byte{[]byte("\x38\x00\xff"), []byte("\x39\x00\xff")}, Alternate: ImageSpaceDeviceN{Colorants: [][]byte{[]byte("\x3c\x00\xff"), []byte("\x3d\x00\xff")}, Alternate: ImageSpaceDeviceN{Colorants: [][]byte{}, Alternate: ImageSpaceDeviceGray{}}}}, ImageSpaceUnreadable{Family: []byte("\x41\x00\xff")}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(ImageSpaceComponents(one_))
+			out.line(showOption(v, func(v uint8) string { return showUint(v) }))
+		}
+	}
+	{
+		v := got(sheet_.ImagesCounted())
+		out.line(showParts(showList(v.V0, func(v *PageImage) string { return showObject(1273) }), got(ShowValue(v.V1))))
+	}
+	for _, one_ := range []ImageFileKind{ImageFileKindJpeg, ImageFileKindJp2, ImageFileKindJpf, ImageFileKindJ2c, ImageFileKindTiff, ImageFileKindJbig2, ImageFileKindPng} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1242, int(v)))
+		}
+		{
+			v := got(one_.Extension())
+			out.line(showText(v))
+		}
+	}
+}
+
+func taggedWritingScript(out *shown) {
+	builder_ := givenBuild20()
+	_ = builder_
+	defer builder_.Close()
+	ours_ := got(builder_.AddNamespace("https://example.com/ns"))
+	_ = ours_
+	defer ours_.Close()
+	standard_ := got(builder_.AddNamespace(Pdf20Namespace()))
+	_ = standard_
+	defer standard_.Close()
+	{
+		v := got(builder_.MapRoleIn(ours_, []byte("\x52\x65\x63\x69\x70\x65"), []byte("\x53\x65\x63\x74"), standard_))
+		out.line(showBool(v))
+	}
+	page_ := givenBegin(builder_, float64(200.0), float64(200.0))
+	_ = page_
+	defer page_.Close()
+	section_ := got(got(got(got(got(got(givenTag([]byte("\x52\x65\x63\x69\x70\x65")).Namespace(ours_)).Title("A recipe")).Lang("en")).Id([]byte("\x6f\x6e\x65"))).Keyed(uint64(1), uint64(0))).NamespaceAttribute("serves", "4"))
+	_ = section_
+	defer section_.Close()
+	{
+		v := got(section_.Kind())
+		out.line(showBytes(v))
+	}
+	givenOpened(page_, section_)
+	table_ := got(got(givenTag([]byte("\x54\x61\x62\x6c\x65")).Table(TableAttributes{Headers: [][]byte{[]byte("\x61")}, Scope: ptr(TableScopeRow), Summary: ptr("Two rows"), RowSpan: ptr(uint32(1)), ColSpan: ptr(uint32(2))})).KeepEmptyValue())
+	_ = table_
+	defer table_.Close()
+	givenOpened(page_, table_)
+	givenClosed(page_)
+	list_ := got(got(givenTag([]byte("\x4c")).List(ListAttributes{Numbering: ptr(ListNumberingDecimal), Start: ptr(int32(3)), Value: nil})).WritingMode(LayoutWritingModeRlTb))
+	_ = list_
+	defer list_.Close()
+	givenOpened(page_, list_)
+	givenOpened(page_, got(got(got(got(givenTag([]byte("\x4c\x49")).Alt("An item")).ActualText("First")).Expansion("The first")).AssociatedFile(got(NewAssociatedFileNew("a.txt", "text/plain", FileRelationshipData, []byte("\x61"))))))
+	{
+		v := got(page_.BeginStated("said"))
+		out.line(showBool(v))
+	}
+	{
+		v := got(page_.EndStated())
+		out.line(showBool(v))
+	}
+	{
+		v := got(page_.EndStated())
+		out.line(showBool(v))
+	}
+	givenClosed(page_)
+	givenClosed(page_)
+	givenClosed(page_)
+	{
+		v := got(page_.ContinueAt(uint64(5)))
+		out.line(showBool(v))
+	}
+	givenPush(builder_, page_)
+	next_ := givenBegin(builder_, float64(200.0), float64(200.0))
+	_ = next_
+	defer next_.Close()
+	givenOpened(next_, section_)
+	givenOpened(next_, got(got(givenTag([]byte("\x4c\x69\x6e\x6b")).Unlinked([]byte("\x53\x70\x61\x6e"))).KeepEmptyValue()))
+	givenClosed(next_)
+	givenClosed(next_)
+	givenPush(builder_, next_)
+	{
+		v := got(builder_.DuplicateElementIds())
+		out.line(showList(v, func(v []byte) string { return showBytes(v) }))
+	}
+	done(builder_.EndElements([2]uint64{uint64(1), uint64(1)}))
+	made_ := givenOpen(givenFinish(builder_))
+	_ = made_
+	defer made_.Close()
+	tree_ := got(made_.Structure())
+	_ = tree_
+	defer tree_.Close()
+	{
+		v := got(tree_.ElementCount())
+		out.line(showUint(v))
+	}
+	{
+		v := got(tree_.Elements())
+		out.line(showList(v, func(v StructElement) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(IsLanguageTag("en-GB"))
+		out.line(showBool(v))
+	}
+	{
+		v := got(IsLanguageTag("no tag"))
+		out.line(showBool(v))
+	}
+	{
+		v := got(IsStandardNamespace(Pdf17Namespace()))
+		out.line(showBool(v))
+	}
+	{
+		v := got(IsStandardNamespace("https://example.com/ns"))
+		out.line(showBool(v))
+	}
+	for _, one_ := range []TableAttributes{TableAttributes{Headers: [][]byte{[]byte("\x02\x00\xff"), []byte("\x03\x00\xff")}, Scope: ptr(TableScopeRow), Summary: ptr("t7\u00e9"), RowSpan: ptr(uint32(9)), ColSpan: ptr(uint32(11))}, TableAttributes{Headers: [][]byte{[]byte("\x0d\x00\xff"), []byte("\x0e\x00\xff")}, Scope: nil, Summary: nil, RowSpan: nil, ColSpan: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.IsEmpty())
+			out.line(showBool(v))
+		}
+	}
+	for _, one_ := range []TableScope{TableScopeRow, TableScopeColumn, TableScopeBoth} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(281, int(v)))
+		}
+		{
+			v := got(one_.Name())
+			out.line(showBytes(v))
+		}
+	}
+	{
+		v := got(TableScopeFromName([]byte("\x01\x00\xff")))
+		out.line(showOption(v, func(v TableScope) string { return showArm(281, int(v)) }))
+	}
+	for _, one_ := range []ListAttributes{ListAttributes{Numbering: ptr(ListNumberingNone), Start: ptr(int32(-4)), Value: ptr(int32(-6))}, ListAttributes{Numbering: nil, Start: nil, Value: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.IsEmpty())
+			out.line(showBool(v))
+		}
+	}
+	for _, one_ := range []ListNumbering{ListNumberingNone, ListNumberingUnordered, ListNumberingDescription, ListNumberingDisc, ListNumberingCircle, ListNumberingSquare, ListNumberingOrdered, ListNumberingDecimal, ListNumberingUpperRoman, ListNumberingLowerRoman, ListNumberingUpperAlpha, ListNumberingLowerAlpha} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(233, int(v)))
+		}
+		{
+			v := got(one_.IsOrdered())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Name())
+			out.line(showBytes(v))
+		}
+	}
+	{
+		v := got(ListNumberingAll())
+		out.line(showList(v, func(v ListNumbering) string { return showArm(233, int(v)) }))
+	}
+	{
+		v := got(ListNumberingFromName([]byte("\x01\x00\xff")))
+		out.line(showOption(v, func(v ListNumbering) string { return showArm(233, int(v)) }))
+	}
+	for _, one_ := range []LayoutWritingMode{LayoutWritingModeLrTb, LayoutWritingModeRlTb} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1258, int(v)))
+		}
+		{
+			v := got(one_.Name())
+			out.line(showBytes(v))
+		}
+	}
+	for _, one_ := range []NamespaceAttributes{NamespaceAttributes{Namespace: ptr("t2\u00e9"), Entries: [][2]string{[2]string{"t5\u00e9", "t6\u00e9"}, [2]string{"t8\u00e9", "t9\u00e9"}}}, NamespaceAttributes{Namespace: nil, Entries: [][2]string{[2]string{"t13\u00e9", "t14\u00e9"}, [2]string{"t16\u00e9", "t17\u00e9"}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Get("t18\u00e9"))
+			out.line(showOption(v, func(v string) string { return showText(v) }))
+		}
+	}
+	{
+		v := MathmlNamespace()
+		out.line(showText(v))
+	}
+}
+
+func signatureReadingScript(out *shown) {
+	doc_ := givenOpen(file("crates/tinker-pdf/tests/signature_support/ecdsa-p256.pdf"))
+	_ = doc_
+	defer doc_.Close()
+	roots_ := givenTrusting(file("crates/tinker-pdf/tests/signature_support/ecdsa-p256-root.der"))
+	_ = roots_
+	defer roots_.Close()
+	{
+		v := got(roots_.Len())
+		out.line(showUint(v))
+	}
+	{
+		v := got(roots_.IsEmpty())
+		out.line(showBool(v))
+	}
+	signed_ := got(doc_.SignaturesValue())[0]
+	_ = signed_
+	{
+		v := got(signed_.Cms())
+		out.line(showBytes(v))
+	}
+	{
+		v := got(signed_.Digest(doc_, DigestAlgorithmSha256))
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	unchanged_ := got(signed_.Modifications(doc_))
+	_ = unchanged_
+	{
+		v := unchanged_
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(unchanged_.IsUnmodified())
+		out.line(showBool(v))
+	}
+	{
+		v := got(signed_.Cms())
+		out.line(showBytes(v))
+	}
+	{
+		v := got(signed_.Digest(doc_, DigestAlgorithmSha256))
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	{
+		v := got(signed_.Modifications(doc_))
+		out.line(got(ShowValue(v)))
+	}
+	verdict_ := got(doc_.VerifySignaturesValue(roots_, ptr(int64(1700000000))))[0]
+	_ = verdict_
+	{
+		v := verdict_
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(verdict_.IsTrusted())
+		out.line(showBool(v))
+	}
+	{
+		v := got(doc_.Certification())
+		out.line(showOption(v, func(v Certification) string { return showArm(1214, int(v)) }))
+	}
+	editor_ := givenEdit(doc_)
+	_ = editor_
+	defer editor_.Close()
+	done(editor_.SetInfoValue([]byte("\x54\x69\x74\x6c\x65"), "Later"))
+	later_ := givenOpen(got(editor_.SaveCounted(with(got(DefaultWriteOptionsValue()), func(v *WriteOptionsValue) { v.Mode = WriteMode(1) }), got(WorkNew()))))
+	_ = later_
+	defer later_.Close()
+	after_ := got(got(later_.SignaturesValue())[0].Modifications(later_))
+	_ = after_
+	{
+		v := after_
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(after_.Disallowed())
+		out.line(showList(v, func(v Modification) string { return got(ShowValue(v)) }))
+	}
+	stamped_ := givenOpen(file("crates/tinker-pdf/tests/signature_support/signature-timestamp.pdf"))
+	_ = stamped_
+	defer stamped_.Close()
+	{
+		v := got(stamped_.VerifySignaturesValue(givenTrusting(file("crates/tinker-pdf/tests/signature_support/signature-timestamp-root.der")), nil))
+		out.line(showList(v, func(v VerdictValue) string { return got(ShowValue(v)) }))
+	}
+	sealed_ := givenOpen(file("crates/tinker-pdf/tests/signature_support/document-timestamp.pdf"))
+	_ = sealed_
+	defer sealed_.Close()
+	{
+		v := got(sealed_.VerifySignaturesValue(givenTrusting(file("crates/tinker-pdf/tests/signature_support/document-timestamp-tsa-root.der")), nil))
+		out.line(showList(v, func(v VerdictValue) string { return got(ShowValue(v)) }))
+	}
+	for _, one_ := range []Certification{CertificationNoChanges, CertificationFormFillAndSigning, CertificationFormFillSigningAndAnnotations} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1214, int(v)))
+		}
+		{
+			v := got(one_.Level())
+			out.line(showUint(v))
+		}
+	}
+	{
+		v := got(CertificationFromLevel(int64(-1)))
+		out.line(showOption(v, func(v Certification) string { return showArm(1214, int(v)) }))
+	}
+	for _, one_ := range []DigestAlgorithm{DigestAlgorithmSha1, DigestAlgorithmSha256, DigestAlgorithmSha384, DigestAlgorithmSha512} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1226, int(v)))
+		}
+		{
+			v := got(one_.Length())
+			out.line(showUint(v))
+		}
+	}
+	for _, one_ := range []FieldLock{FieldLockAll{}, FieldLockInclude{Value: []string{"t2\u00e9", "t3\u00e9"}}, FieldLockExclude{Value: []string{"t5\u00e9", "t6\u00e9"}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(FieldLockLocks(one_, "t7\u00e9"))
+			out.line(showBool(v))
+		}
+	}
+	for _, one_ := range []SubFilter{SubFilterPkcs7Detached, SubFilterPkcs7Sha1, SubFilterX509RsaSha1, SubFilterEtsiCadesDetached, SubFilterEtsiRfc3161} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1316, int(v)))
+		}
+		{
+			v := got(one_.Name())
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []SignatureWarning{SignatureWarningValueNotADictionary{}, SignatureWarningContentsMissing{}, SignatureWarningContentsNotHexadecimal{}, SignatureWarningContentsOddDigitCount{}, SignatureWarningContentsGapExcludesDelimiters{}, SignatureWarningSubFilterUnknown{Value: "t1\u00e9"}, SignatureWarningSubFilterMissing{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+}
+
+func outputsScript(out *shown) {
+	doc_ := givenOpen(file("testdata/annotations.pdf"))
+	_ = doc_
+	defer doc_.Close()
+	page_ := got(doc_.Page(uint32(0)))
+	_ = page_
+	defer page_.Close()
+	{
+		v := got(page_.ToSvg(got(DefaultSvgOptions())))
+		out.line(got(ShowValue(v)))
+	}
+	list_ := got(page_.DisplayListWith(ptr(Usage(1)), got(DefaultLayerOptions())))
+	_ = list_
+	defer list_.Close()
+	{
+		v := got(list_.Usage())
+		out.line(showOption(v, func(v Usage) string { return showArm(194, int(v)) }))
+	}
+	{
+		v := got(list_.Layers())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(list_.ToSvg(with(got(DefaultSvgOptions()), func(v *SvgOptions) { v.Annotations = false }))).Warnings
+		out.line(showList(v, func(v SvgWarning) string { return got(ShowValue(v)) }))
+	}
+	small_ := with(got(DefaultRenderOptions()), func(v *RenderOptions) { v.Scale = float64(0.25) })
+	_ = small_
+	{
+		v := got(got(list_.Render(small_)).ToPng())
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	{
+		v := got(list_.RenderBilevel(small_, ScreeningOrderedDither))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(list_.Analysis(small_))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(list_.Greyness(small_, got(DefaultGreyThresholds())))
+		out.line(showOption(v, func(v Greyness) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(got(page_.DisplayListFor(ptr(Usage(0)))).Len())
+		out.line(showUint(v))
+	}
+	steps_ := got(page_.RenderProgressively(small_))
+	_ = steps_
+	defer steps_.Close()
+	{
+		v := got(steps_.Step(uint64(1)))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(steps_.Progress())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(steps_.IsFinished())
+		out.line(showBool(v))
+	}
+	{
+		v := got(got(steps_.Partial()).ToPng())
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	{
+		v := got(got(steps_.Finish()).ToPng())
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	vectors_ := got(page_.VectorData(VectorOptions{Annotations: true, MaxBytes: uint64(1000000)}))
+	_ = vectors_
+	{
+		v := vectors_
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(list_.VectorData(got(DefaultVectorOptions())))
+		out.line(got(ShowValue(v)))
+	}
+	recoding_ := got(got(got(got(got(got(got(ImageRecodingNew(ContinuousCodecJpeg{Value: got(JpegTablesPreset(JpegPresetAnnexKHalved))}, BilevelCodecCcittG4)).WithMaxPpi(float64(150.0))).WithThresholdPpi(float64(200.0))).WithResampling(ResamplingBicubic)).WithMeasuredAt(MeasuredAtLargest)).WithJpegProcess(JpegProcessProgressive)).WithJpegHuffman(JpegHuffmanOptimised))
+	_ = recoding_
+	{
+		v := recoding_
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []SvgWarning{SvgWarningRasterised{What: RasterisedShading, Name: "t2\u00e9"}, SvgWarningSoftMaskRefused{Group: nil}, SvgWarningBlendModeRefused{Mode: "t4\u00e9"}, SvgWarningKnockoutRefused{Form: "t5\u00e9"}, SvgWarningAppearanceKnockoutRefused{Annotation: uint64(6)}, SvgWarningTruncated{Limit: uint64(7)}, SvgWarningRender{Value: RenderWarningEmptyTextClip{}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []VectorWarning{VectorWarningTruncated{Kept: uint64(1), Painted: uint64(2)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []ImageOutcome{ImageOutcomeKept{}, ImageOutcomeRecoded{Value: ImageReport{Recoded: []Recoded{Recoded{Image: ObjRef{Num: uint32(5), Gen: uint16(6)}, Coding: ImageCodingFlate, Size: [2]uint32{uint32(9), uint32(10)}, Resized: [2]uint32{uint32(12), uint32(13)}, Before: uint64(14), After: uint64(15), ResolutionKept: nil, SoftMask: nil, Globals: nil}, Recoded{Image: ObjRef{Num: uint32(21), Gen: uint16(22)}, Coding: ImageCodingFlate, Size: [2]uint32{uint32(25), uint32(26)}, Resized: [2]uint32{uint32(28), uint32(29)}, Before: uint64(30), After: uint64(31), ResolutionKept: nil, SoftMask: nil, Globals: nil}}, Untouched: []UntouchedImage{UntouchedImage{Image: ObjRef{Num: uint32(38), Gen: uint16(39)}, Bytes: uint64(40), Reason: UntouchedImageReasonNotAsked{}}, UntouchedImage{Image: ObjRef{Num: uint32(44), Gen: uint16(45)}, Bytes: uint64(46), Reason: UntouchedImageReasonNotAsked{}}}}}, ImageOutcomeRecodedButTheOriginalsRemain{Value: ImageReport{Recoded: []Recoded{Recoded{Image: ObjRef{Num: uint32(52), Gen: uint16(53)}, Coding: ImageCodingFlate, Size: [2]uint32{uint32(56), uint32(57)}, Resized: [2]uint32{uint32(59), uint32(60)}, Before: uint64(61), After: uint64(62), ResolutionKept: nil, SoftMask: nil, Globals: nil}, Recoded{Image: ObjRef{Num: uint32(68), Gen: uint16(69)}, Coding: ImageCodingFlate, Size: [2]uint32{uint32(72), uint32(73)}, Resized: [2]uint32{uint32(75), uint32(76)}, Before: uint64(77), After: uint64(78), ResolutionKept: nil, SoftMask: nil, Globals: nil}}, Untouched: []UntouchedImage{UntouchedImage{Image: ObjRef{Num: uint32(85), Gen: uint16(86)}, Bytes: uint64(87), Reason: UntouchedImageReasonNotAsked{}}, UntouchedImage{Image: ObjRef{Num: uint32(91), Gen: uint16(92)}, Bytes: uint64(93), Reason: UntouchedImageReasonNotAsked{}}}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(ImageOutcomeReport(one_))
+			out.line(showOption(v, func(v ImageReport) string { return got(ShowValue(v)) }))
+		}
+	}
+	for _, one_ := range []ImageReport{ImageReport{Recoded: []Recoded{Recoded{Image: ObjRef{Num: uint32(4), Gen: uint16(5)}, Coding: ImageCodingFlate, Size: [2]uint32{uint32(8), uint32(9)}, Resized: [2]uint32{uint32(11), uint32(12)}, Before: uint64(13), After: uint64(14), ResolutionKept: nil, SoftMask: nil, Globals: nil}, Recoded{Image: ObjRef{Num: uint32(20), Gen: uint16(21)}, Coding: ImageCodingFlate, Size: [2]uint32{uint32(24), uint32(25)}, Resized: [2]uint32{uint32(27), uint32(28)}, Before: uint64(29), After: uint64(30), ResolutionKept: UntouchedImageReasonNotAsked{}, SoftMask: ptr(ObjRef{Num: uint32(35), Gen: uint16(36)}), Globals: ptr(ObjRef{Num: uint32(39), Gen: uint16(40)})}}, Untouched: []UntouchedImage{UntouchedImage{Image: ObjRef{Num: uint32(44), Gen: uint16(45)}, Bytes: uint64(46), Reason: UntouchedImageReasonNotAsked{}}, UntouchedImage{Image: ObjRef{Num: uint32(50), Gen: uint16(51)}, Bytes: uint64(52), Reason: UntouchedImageReasonNotAsked{}}}}, ImageReport{Recoded: []Recoded{Recoded{Image: ObjRef{Num: uint32(57), Gen: uint16(58)}, Coding: ImageCodingFlate, Size: [2]uint32{uint32(61), uint32(62)}, Resized: [2]uint32{uint32(64), uint32(65)}, Before: uint64(66), After: uint64(67), ResolutionKept: UntouchedImageReasonNotAsked{}, SoftMask: ptr(ObjRef{Num: uint32(72), Gen: uint16(73)}), Globals: ptr(ObjRef{Num: uint32(76), Gen: uint16(77)})}, Recoded{Image: ObjRef{Num: uint32(80), Gen: uint16(81)}, Coding: ImageCodingFlate, Size: [2]uint32{uint32(84), uint32(85)}, Resized: [2]uint32{uint32(87), uint32(88)}, Before: uint64(89), After: uint64(90), ResolutionKept: nil, SoftMask: nil, Globals: nil}}, Untouched: []UntouchedImage{UntouchedImage{Image: ObjRef{Num: uint32(97), Gen: uint16(98)}, Bytes: uint64(99), Reason: UntouchedImageReasonNotAsked{}}, UntouchedImage{Image: ObjRef{Num: uint32(103), Gen: uint16(104)}, Bytes: uint64(105), Reason: UntouchedImageReasonNotAsked{}}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.BytesAfter())
+			out.line(showUint(v))
+		}
+		{
+			v := got(one_.BytesBefore())
+			out.line(showUint(v))
+		}
+	}
+	for _, one_ := range []JpegPreset{JpegPresetAnnexKQuartered, JpegPresetAnnexKHalved, JpegPresetAnnexK, JpegPresetAnnexKDoubled} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1254, int(v)))
+		}
+		{
+			v := got(one_.Name())
+			out.line(showText(v))
+		}
+		{
+			v := got(one_.Scaling())
+			out.line(showParts(showUint(v[0]), showUint(v[1])))
+		}
+		{
+			v := got(one_.Tables())
+			out.line(showParts(showBytes(v[0]), showBytes(v[1])))
+		}
+	}
+	{
+		v := got(JpegPresetAll())
+		out.line(showList(v, func(v JpegPreset) string { return showArm(1254, int(v)) }))
+	}
+	{
+		v := got(JpegPresetNamed("t1\u00e9"))
+		out.line(showOption(v, func(v JpegPreset) string { return showArm(1254, int(v)) }))
+	}
+	for _, one_ := range []LineCap{LineCapButt, LineCapRound, LineCapSquare} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(146, int(v)))
+		}
+	}
+	{
+		v := got(LineCapFromOperand(float64(0.75)))
+		out.line(showArm(146, int(v)))
+	}
+	for _, one_ := range []LineJoin{LineJoinMiter, LineJoinRound, LineJoinBevel} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(147, int(v)))
+		}
+	}
+	{
+		v := got(LineJoinFromOperand(float64(0.75)))
+		out.line(showArm(147, int(v)))
+	}
+	for _, one_ := range []ColorFamily{ColorFamilyGray, ColorFamilyRgb, ColorFamilyCmyk, ColorFamilyOther} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(462, int(v)))
+		}
+	}
+	{
+		v := got(ColorFamilyByCount(uint64(1)))
+		out.line(showArm(462, int(v)))
+	}
+	{
+		v := got(ColorFamilyOfDeviceName([]byte("\x02\x00\xff")))
+		out.line(showArm(462, int(v)))
+	}
+	for _, one_ := range []GroupSpace{GroupSpaceGray, GroupSpaceRgb, GroupSpaceCmyk, GroupSpaceLab} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1238, int(v)))
+		}
+		{
+			v := got(one_.BlendsAsRgb())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Name())
+			out.line(showText(v))
+		}
+	}
+	{
+		v := got(list_.CommandStream())
+		out.line(showBytes(v))
+	}
+	{
+		v := got(list_.IsEmpty())
+		out.line(showBool(v))
+	}
+	{
+		v := got(list_.IsRetained())
+		out.line(showBool(v))
+	}
+	{
+		v := got(list_.PageIndex())
+		out.line(showUint(v))
+	}
+	_ = got(list_.RenderProgressively(RenderOptions{Scale: float64(1.75), Magnification: float64(2.75), Format: PixelFormatValueGrayA8{}, Cancel: nil, Annotations: false, Content: true, Widgets: false, OtherAnnotations: true, Artwork: ArtworkRenderingAlways, Region: nil, AllowCmyk: false, SimulateOverprint: true, Proof: nil, ProofIntent: nil, Destination: nil, Antialias: true, GraphicsBits: uint8(18), TextBits: uint8(19), HardEdge: HardEdgeCentre, ThinnestLine: nil, Subpixel: nil, TextContrast: uint8(23), StemDarkening: false, Hinting: HintingFont, Transparent: false, Premultiplied: true, Stats: false, Usage: nil, Layers: LayerOptions{Configuration: nil, Overrides: []Tuple2[ObjRef, bool]{}, Language: nil, User: LayerUser{Name: nil, Title: nil, Organisation: nil}}, Parallelism: ParallelismThreads{Value: uint64(39)}, ForcedColours: nil, Cull: Cull{Text: false, Paths: true, Clips: false, Images: true, Shadings: false}, Black: Black{Text: false, Paths: true}, LayoutOnly: false, NoInterpolation: true, CullTo: nil, NoCache: true}))
+	out.line(showObject(1297))
+	for _, one_ := range []PathItem{PathItem{Kind: ItemKindFill, Segments: []PathSegment{PathSegmentMoveTo{X: float64(3.75), Y: float64(4.75)}, PathSegmentLineTo{X: float64(6.75), Y: float64(7.75)}}, EvenOdd: true, Fill: ptr(Paint{Light: []byte("\x0c\x00\xff"), Wide: []uint16{uint16(14), uint16(15), uint16(16)}, Ink: nil, Family: ColorFamilyGray, Space: nil, Pattern: nil, Alpha: float64(20.75)}), Stroke: ptr(Paint{Light: []byte("\x18\x00\xff"), Wide: []uint16{uint16(26), uint16(27), uint16(28)}, Ink: nil, Family: ColorFamilyGray, Space: nil, Pattern: nil, Alpha: float64(32.75)}), Line: ptr(LineState{Width: float64(35.75), Cap: LineCapButt, Join: LineJoinMiter, MiterLimit: float64(38.75), Dashes: []float64{float64(40.75), float64(41.75)}, DashPhase: float64(42.75)}), Ctm: []float64{float64(44.75), float64(45.75), float64(46.75), float64(47.75), float64(48.75), float64(49.75)}, Blend: BlendMode(0), SoftMasked: false, SoftMask: ptr(uint64(54)), Clips: []uint64{uint64(56), uint64(57)}, Scopes: []uint64{uint64(59), uint64(60)}, Glyph: true, Bbox: ptr([4]float64{float64(63.75), float64(64.75), float64(65.75), float64(66.75)}), Visible: ptr([4]float64{float64(69.75), float64(70.75), float64(71.75), float64(72.75)})}, PathItem{Kind: ItemKindStroke, Segments: []PathSegment{PathSegmentLineTo{X: float64(76.75), Y: float64(77.75)}, PathSegmentCurveTo{X1: float64(79.75), Y1: float64(80.75), X2: float64(81.75), Y2: float64(82.75), X3: float64(83.75), Y3: float64(84.75)}}, EvenOdd: false, Fill: nil, Stroke: nil, Line: nil, Ctm: []float64{float64(90.75), float64(91.75), float64(92.75), float64(93.75), float64(94.75), float64(95.75)}, Blend: BlendMode(1), SoftMasked: false, SoftMask: nil, Clips: []uint64{uint64(101), uint64(102)}, Scopes: []uint64{uint64(104), uint64(105)}, Glyph: false, Bbox: nil, Visible: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.PageWidth())
+			out.line(showOption(v, func(v float64) string { return showReal(v) }))
+		}
+	}
+	{
+		v := DrawingPadding()
+		out.line(showReal(v))
+	}
+	{
+		v := FrameShare()
+		out.line(showReal(v))
+	}
+	{
+		v := MaxSvgBytes()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxVectorBytes()
+		out.line(showUint(v))
+	}
+}
+
+func validationScript(out *shown) {
+	doc_ := givenOpen(file("testdata/annotations.pdf"))
+	_ = doc_
+	defer doc_.Close()
+	archive_ := got(doc_.ValidatePdfa())
+	_ = archive_
+	{
+		v := archive_
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(archive_.FoundNothing())
+		out.line(showBool(v))
+	}
+	{
+		v := got(doc_.ValidatePdfaWith(got(PdfACoverageMetadata())))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(doc_.ValidatePdfaCounted(got(PdfACoverageSyntax()))).V0.Coverage
+		out.line(got(ShowValue(v)))
+	}
+	accessible_ := got(doc_.ValidatePdfua())
+	_ = accessible_
+	{
+		v := accessible_
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(accessible_.FoundNothing())
+		out.line(showBool(v))
+	}
+	{
+		v := got(doc_.ValidatePdfuaWith(got(PdfUaCoverageStructure())))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(doc_.ValidatePdfuaCounted(got(PdfUaCoverageFonts()))).V0.Coverage
+		out.line(got(ShowValue(v)))
+	}
+	printed_ := got(doc_.ValidatePdfx())
+	_ = printed_
+	{
+		v := printed_
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(printed_.FoundNothing())
+		out.line(showBool(v))
+	}
+	{
+		v := got(doc_.ValidatePdfxWith(got(PdfXCoveragePrint())))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(doc_.ValidatePdfxCounted(got(PdfXCoverageFonts()))).V0.Coverage
+		out.line(got(ShowValue(v)))
+	}
+	kept_ := got(BuilderArchival(ArchivalProfile{Part: ArchivalPartTwo, Level: ptr(ArchivalLevelB), DestinationProfile: SrgbProfile(), DestinationSpace: DeviceSpace(1), OutputCondition: "sRGB", Language: nil}))
+	_ = kept_
+	defer kept_.Close()
+	givenPush(kept_, givenBegin(kept_, float64(100.0), float64(100.0)))
+	{
+		v := got(givenOpen(got(kept_.FinishArchival())).ValidatePdfa())
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []Level{LevelA, LevelB, LevelU, LevelE, LevelF} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1259, int(v)))
+		}
+		{
+			v := got(one_.Letter())
+			out.line(showUint(uint32(v)))
+		}
+	}
+	for _, one_ := range []Part{PartOne, PartTwo, PartThree, PartFour} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1275, int(v)))
+		}
+		{
+			v := got(one_.Allows(LevelB))
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.LevelOptional())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Number())
+			out.line(showUint(v))
+		}
+	}
+	for _, one_ := range []PdfUaPart{PdfUaPartOne, PdfUaPartTwo} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1286, int(v)))
+		}
+		{
+			v := got(one_.Number())
+			out.line(showUint(v))
+		}
+	}
+	for _, one_ := range []PdfXFlavour{PdfXFlavourX1_2001, PdfXFlavourX1a2001, PdfXFlavourX3_2002, PdfXFlavourX1a2003, PdfXFlavourX3_2003, PdfXFlavourX4} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1292, int(v)))
+		}
+		{
+			v := got(one_.IsValidated())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Name())
+			out.line(showText(v))
+		}
+		{
+			v := got(one_.Standard())
+			out.line(showText(v))
+		}
+	}
+	{
+		v := got(PdfXFlavourAll())
+		out.line(showList(v, func(v PdfXFlavour) string { return showArm(1292, int(v)) }))
+	}
+	for _, one_ := range []PdfUaAbstentionClass{PdfUaAbstentionClassStaged, PdfUaAbstentionClassUndecidable} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1283, int(v)))
+		}
+		{
+			v := got(one_.Word())
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []PdfXAbstentionClass{PdfXAbstentionClassStaged, PdfXAbstentionClassUnread} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1289, int(v)))
+		}
+		{
+			v := got(one_.Word())
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []FindingKind{FindingKindMetadataMissing{}, FindingKindNoFlavourClaimed{}, FindingKindPartUnknown{Declared: "t1\u00e9"}, FindingKindLevelUnknown{Declared: "t2\u00e9"}, FindingKindLevelMissing{}, FindingKindRevisionMissing{}, FindingKindRevisionMalformed{Declared: "t3\u00e9"}, FindingKindLevelNotInPart{Declared: "t4\u00e9"}, FindingKindMetadataUnreadable{}, FindingKindXmpValueTypeMismatch{Property: "t5\u00e9", Expected: "t6\u00e9", Found: "t7\u00e9"}, FindingKindXmpValueNotOfDeclaredType{Property: "t8\u00e9", Expected: "t9\u00e9", Found: "t10\u00e9"}, FindingKindXmpPropertyUndescribed{Property: "t11\u00e9"}, FindingKindXmpExtensionPrefix{Expected: "t12\u00e9", Found: "t13\u00e9"}, FindingKindXmpExtensionEntryMissing{Entry: "t14\u00e9"}, FindingKindAnnotationTypeNonStandard{Subtype: "t15\u00e9"}, FindingKindAnnotationTypeForbidden{Subtype: "t16\u00e9"}, FindingKindThreeDArtworkFormat{Declared: "t17\u00e9"}, FindingKindAnnotationFlagsMissing{}, FindingKindAnnotationFlag{Flag: "t18\u00e9", Set: true}, FindingKindAnnotationNotOpaque{}, FindingKindAnnotationAppearanceMissing{}, FindingKindAnnotationAppearanceExtraState{Key: "t20\u00e9"}, FindingKindAnnotationAppearanceNotAStream{}, FindingKindAnnotationAppearanceNotStates{}, FindingKindBlendingSpaceMissing{}, FindingKindBlendingSpaceWithoutOutputIntent{Space: "t21\u00e9"}, FindingKindBlendingSpaceNotInOutputIntent{Space: "t22\u00e9", Profile: "t23\u00e9"}, FindingKindExternalContentForbidden{Key: "t24\u00e9"}, FindingKindPostScriptXObjectForbidden{}, FindingKindImageInterpolated{}, FindingKindTransferFunctionForbidden{Key: "t25\u00e9"}, FindingKindLimitExceeded{Limit: "t26\u00e9", Measured: uint64(27)}, FindingKindEncrypted{}, FindingKindHeaderMissing{}, FindingKindHeaderNotAtStart{At: uint64(28)}, FindingKindHeaderVersionNotInPart{Declared: "t29\u00e9"}, FindingKindHeaderNotFollowedBySingleEol{}, FindingKindHeaderCommentMissing{}, FindingKindHeaderCommentNotBinary{}, FindingKindFileIdentifierMissing{}, FindingKindFileIdentifierMalformed{}, FindingKindExternalStream{Key: "t30\u00e9"}, FindingKindFilterForbidden{Filter: "t31\u00e9"}, FindingKindFilterNotStandard{Filter: "t32\u00e9"}, FindingKindCryptFilterNotIdentity{}, FindingKindActionForbidden{Action: "t33\u00e9"}, FindingKindNamedActionForbidden{Name: "t34\u00e9"}, FindingKindTriggerEventsForbidden{}, FindingKindEmbeddedFileForbidden{}, FindingKindEmbeddedFileKeyMissing{Key: "t35\u00e9"}, FindingKindPermissionsEntryForbidden{Key: "t36\u00e9"}, FindingKindOptionalContentForbidden{}, FindingKindXfaForbidden{}, FindingKindNeedsRenderingForbidden{}, FindingKindInfoDictionaryForbidden{}, FindingKindInfoEntryForbidden{Key: "t37\u00e9"}, FindingKindCatalogVersionMalformed{Declared: "t38\u00e9"}, FindingKindInfoXmpMismatch{Key: "t39\u00e9"}, FindingKindFontNotEmbedded{Subtype: "t40\u00e9"}, FindingKindFontProgramSubtypeMismatch{Key: "t41\u00e9", Declared: "t42\u00e9"}, FindingKindFontProgramUnreadable{Key: "t43\u00e9"}, FindingKindSubsetTagMalformed{Declared: "t44\u00e9"}, FindingKindToUnicodeMissing{}, FindingKindSymbolicFontHasEncoding{}, FindingKindEncodingNotStandard{Declared: "t45\u00e9"}, FindingKindEncodingDifferencesForbidden{}, FindingKindCidSystemInfoIncomplete{Key: "t46\u00e9"}, FindingKindCidToGidMapMalformed{Declared: "t47\u00e9"}, FindingKindStructural{Defect: DefectKindStreamDoesNotDecode{}}, FindingKindMarkInfoMissing{}, FindingKindNotMarkedAsTagged{}, FindingKindStructureTreeMissing{}, FindingKindStructureTypeNotStandard{Declared: "t49\u00e9", Mapped: "t50\u00e9"}, FindingKindGlyphWidthInconsistent{Code: uint32(51), Dictionary: int64(-52), Program: int64(-53)}, FindingKindSeparationsDisagree{Colorant: "t54\u00e9"}, FindingKindColorantUndescribed{Colorant: "t55\u00e9"}, FindingKindIccProfileHeader{Field: "t56\u00e9", Found: "t57\u00e9"}, FindingKindOperatorUndefined{Operator: "t58\u00e9"}, FindingKindMetadataStreamFiltered{}, FindingKindXmpPacketHeaderAttribute{Attribute: "t59\u00e9"}, FindingKindLanguageMalformed{Declared: "t60\u00e9"}, FindingKindOutputIntentMalformed{Key: "t61\u00e9"}, FindingKindDestOutputProfileMissing{}, FindingKindOutputIntentsDisagree{}, FindingKindDeviceColourWithoutOutputIntent{Space: "t62\u00e9"}, FindingKindDeviceColourNotInOutputIntent{Space: "t63\u00e9", Profile: "t64\u00e9"}, FindingKindIccStreamMalformed{Key: "t65\u00e9"}, FindingKindRenderingIntentUnknown{Declared: "t66\u00e9"}, FindingKindTransparencyForbidden{Feature: "t67\u00e9"}, FindingKindPdfUaIdentifierMissing{}, FindingKindPdfUaPartUnknown{Declared: "t68\u00e9"}, FindingKindPdfUaRevisionMissing{}, FindingKindPdfUaRevisionMalformed{Declared: "t69\u00e9"}, FindingKindPdfUaIdentifierPrefix{Property: "t70\u00e9", Found: "t71\u00e9"}, FindingKindMarkedSuspects{}, FindingKindAlternativeDescriptionMissing{StructureType: "t72\u00e9"}, FindingKindHeadingLevelSkipped{Previous: uint8(73), Level: uint8(74)}, FindingKindNaturalLanguageMissing{}, FindingKindStructureTreeUnwalkable{}, FindingKindStandardTypeRemapped{Declared: "t75\u00e9", Mapped: "t76\u00e9"}, FindingKindStructureParentMissing{}, FindingKindDocumentTitleMissing{}, FindingKindDisplayDocTitleNotSet{}, FindingKindMetadataStreamMalformed{Key: "t77\u00e9"}, FindingKindCatalogLanguageMissing{}, FindingKindOptionalContentConfigUnnamed{}, FindingKindOptionalContentConfigAutoState{}, FindingKindReferenceXObjectForbidden{}, FindingKindAccessibilityPermissionWithheld{Permissions: ptr(int64(-79))}, FindingKindCMapNotEmbedded{Name: "t80\u00e9"}, FindingKindCMapWritingModeMismatch{Dictionary: int64(-81), Program: int64(-82)}, FindingKindCMapReferenceNotStandard{Name: "t83\u00e9"}, FindingKindCidSystemInfoMismatch{Key: "t84\u00e9"}, FindingKindToUnicodeValueForbidden{Code: uint32(85), Value: uint32(86)}, FindingKindStructureParentNotAdmitted{Element: "t87\u00e9", Parent: "t88\u00e9"}, FindingKindStructureKidNotAdmitted{Element: "t89\u00e9", Kid: "t90\u00e9"}, FindingKindStructureKidRepeated{Element: "t91\u00e9", Kid: "t92\u00e9", Count: uint32(93)}, FindingKindCaptionMisplaced{Element: "t94\u00e9"}, FindingKindTableBodyMissing{Beside: "t95\u00e9"}, FindingKindHeadingKindsMixed{}, FindingKindNoteIdMissing{}, FindingKindNoteIdDuplicate{Id: "t96\u00e9"}, FindingKindAnnotationNotEnclosed{Subtype: "t97\u00e9", Expected: "t98\u00e9", Enclosing: ptr("t100\u00e9")}, FindingKindAnnotationDescriptionMissing{Subtype: "t101\u00e9"}, FindingKindAnnotationForbidden{Subtype: "t102\u00e9"}, FindingKindTabOrderNotStructure{Found: nil}, FindingKindLinkContentsMissing{}, FindingKindPrinterMarkInStructure{}, FindingKindTrappedMissing{}, FindingKindTrappedInvalid{Found: "t104\u00e9"}, FindingKindPageBoxMissing{Key: "t105\u00e9"}, FindingKindTrimOrArtBoxMissing{}, FindingKindTrimAndArtBox{}, FindingKindPageBoxOutside{Inner: "t106\u00e9", Outer: "t107\u00e9"}, FindingKindAnnotationInsideBox{Subtype: "t108\u00e9", Boundary: "t109\u00e9"}, FindingKindPostScriptOperatorForbidden{}, FindingKindOutputIntentMissing{Subtype: "t110\u00e9"}, FindingKindInfoValueNotText{Key: "t111\u00e9"}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []Flavour{Flavour{Part: PartOne, Level: ptr(LevelA)}, Flavour{Part: PartTwo, Level: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []PdfACoverage{PdfACoverage{Metadata: true, Syntax: false, Structure: true, Fonts: false, Colour: true}, PdfACoverage{Metadata: false, Syntax: true, Structure: false, Fonts: true, Colour: false}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.IsComplete())
+			out.line(showBool(v))
+		}
+	}
+	{
+		v := got(PdfACoverageFonts())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(PdfACoverageImplemented())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(PdfACoverageStructure())
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []PdfARuleGroup{PdfARuleGroupMetadata, PdfARuleGroupSyntax, PdfARuleGroupStructure, PdfARuleGroupFonts, PdfARuleGroupColour} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1280, int(v)))
+		}
+	}
+	for _, one_ := range []PdfUaCoverage{PdfUaCoverage{Syntax: true, Metadata: false, Structure: true, Fonts: false}, PdfUaCoverage{Syntax: true, Metadata: false, Structure: true, Fonts: false}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.IsComplete())
+			out.line(showBool(v))
+		}
+	}
+	{
+		v := got(PdfUaCoverageImplemented())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(PdfUaCoverageMetadata())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(PdfUaCoverageSyntax())
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []PdfXCoverage{PdfXCoverage{Syntax: true, Print: false, Fonts: true}, PdfXCoverage{Syntax: false, Print: true, Fonts: false}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.IsComplete())
+			out.line(showBool(v))
+		}
+	}
+	{
+		v := got(PdfXCoverageImplemented())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(PdfXCoverageSyntax())
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []StagedRule{StagedRule{Clause: "t1\u00e9", Rule: "t2\u00e9", Because: "t3\u00e9"}, StagedRule{Clause: "t4\u00e9", Rule: "t5\u00e9", Because: "t6\u00e9"}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(PdfaStaged())
+		out.line(showList(v, func(v StagedRule) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(PdfuaStaged())
+		out.line(showList(v, func(v PdfUaGap) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(PdfuaUndecidable())
+		out.line(showList(v, func(v PdfUaGap) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(PdfxStaged())
+		out.line(showList(v, func(v PdfXGap) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(PdfxUnread())
+		out.line(showList(v, func(v PdfXGap) string { return got(ShowValue(v)) }))
+	}
+}
+
+func searchScript(out *shown) {
+	doc_ := givenOpen(file("testdata/outline-3level.pdf"))
+	_ = doc_
+	defer doc_.Close()
+	text_ := got(got(doc_.Page(uint32(0))).TextWith(got(DefaultTextOptions())))
+	_ = text_
+	defer text_.Close()
+	{
+		v := got(text_.PlainText())
+		out.line(showText(v))
+	}
+	{
+		v := got(text_.Search("page"))
+		out.line(showList(v, func(v Quad) string { return got(ShowValue(v)) }))
+	}
+	exact_ := SearchOptions{CaseSensitive: true, WholeWord: true, DiacriticInsensitive: false}
+	_ = exact_
+	{
+		v := got(text_.SearchWith("page", exact_))
+		out.line(showList(v, func(v Quad) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(text_.SearchCounted("page", exact_)).V0
+		out.line(showList(v, func(v Quad) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(exact_.Fold("P\u00e1gina"))
+		out.line(showText(v))
+	}
+	{
+		v := got(text_.FoldedPieces(exact_))[0]
+		out.line(showList(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(got(text_.Lines())[0].SpanQuad(uint64(0), uint64(1)))
+		out.line(showOption(v, func(v Quad) string { return got(ShowValue(v)) }))
+	}
+	pattern_ := got(SearchPatternParse("[A-Z][a-z]+ (?:one|two|[0-9]+)"))
+	_ = pattern_
+	defer pattern_.Close()
+	{
+		v := got(pattern_.Syntax())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(pattern_.States())
+		out.line(showUint(v))
+	}
+	{
+		v := got(pattern_.Matches("Page 12 and Page two"))
+		out.line(showList(v, func(v [2]uint64) string { return showParts(showUint(v[0]), showUint(v[1])) }))
+	}
+	{
+		v := got(pattern_.MatchesCounted("Page 12")).V0
+		out.line(showList(v, func(v [2]uint64) string { return showParts(showUint(v[0]), showUint(v[1])) }))
+	}
+	{
+		v := got(text_.SearchPattern(pattern_, got(DefaultSearchOptions())))
+		out.line(showList(v, func(v Quad) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(text_.SearchPatternCounted(pattern_, got(DefaultSearchOptions()))).V0
+		out.line(showList(v, func(v Quad) string { return got(ShowValue(v)) }))
+	}
+	out.fails(func() error { _, err := SearchPatternParse("("); return err }, func(v any) string { return got(ShowValue(v.(PatternError))) })
+	search_ := got(doc_.Search("page", with(got(DefaultDocumentSearchOptions()), func(v *DocumentSearchOptions) { v.Sources = got(SearchSourcesAll()) })))
+	_ = search_
+	defer search_.Close()
+	hit_ := got(search_.Next())
+	_ = hit_
+	defer hit_.Close()
+	_ = hit_
+	out.line(showObject(1302))
+	_ = got(hit_.Start())
+	out.line(showObject(1305))
+	_ = got(hit_.End())
+	out.line(showObject(1305))
+	done(search_.Seek(got(SearchPositionPage(uint32(1)))))
+	_ = got(search_.Position())
+	out.line(showObject(1305))
+	{
+		v := got(search_.Next())
+		out.line(showNilable(v, v == nil, func(v *SearchHit) string { return showObject(1302) }))
+	}
+	{
+		v := got(search_.Previous())
+		out.line(showNilable(v, v == nil, func(v *SearchHit) string { return showObject(1302) }))
+	}
+	{
+		v := got(search_.Unsearched())
+		out.line(showList(v, func(v Unsearched) string { return got(ShowValue(v)) }))
+	}
+	index_ := got(TextIndexNew(got(DefaultIndexOptions())))
+	_ = index_
+	defer index_.Close()
+	first_ := got(index_.Add(doc_))
+	_ = first_
+	{
+		v := got(index_.AddCounted(givenOpen(file("testdata/simple-text.pdf")))).V0
+		out.line(showResult(v, func(v DocumentId) string { return got(ShowValue(v)) }, func(v IndexError) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(index_.Documents())
+		out.line(showUint(v))
+	}
+	{
+		v := got(index_.Terms())
+		out.line(showList(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(index_.WordCount(first_))
+		out.line(showOption(v, func(v uint32) string { return showUint(v) }))
+	}
+	{
+		v := got(index_.Word(first_, uint32(0)))
+		out.line(showOption(v, func(v IndexedWord) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(index_.Postings("page"))
+		out.line(showList(v, func(v Posting) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(index_.Query(QueryTerm{Value: "page"}))
+		out.line(showList(v, func(v IndexHit) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(index_.QueryCounted(QueryAnd{Value: []Query{QueryTerm{Value: "page"}, QueryNot{Include: QueryFuzzy{Term: "pafe", Distance: uint8(1)}, Exclude: QueryTerm{Value: "nowhere"}}}})).V0
+		out.line(showResult(v, func(v []IndexHit) string { return showList(v, func(v IndexHit) string { return got(ShowValue(v)) }) }, func(v QueryError) string { return got(ShowValue(v)) }))
+	}
+	out.fails(func() error { _, err := index_.Query(QueryOr{Value: []Query{}}); return err }, func(v any) string { return got(ShowValue(v.(QueryError))) })
+	{
+		v := got(index_.Options())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(got(DefaultIndexOptions()).SearchOptions())
+		out.line(got(ShowValue(v)))
+	}
+	builder_ := givenBuild()
+	_ = builder_
+	defer builder_.Close()
+	plain_ := givenBegin(builder_, float64(300.0), float64(100.0))
+	_ = plain_
+	defer plain_.Close()
+	givenPush(builder_, plain_)
+	linked_ := givenOpen(givenFinish(builder_))
+	_ = linked_
+	defer linked_.Close()
+	{
+		v := got(got(linked_.Page(uint32(0))).DetectedLinks())
+		out.line(showList(v, func(v DetectedLink) string { return got(ShowValue(v)) }))
+	}
+	editor_ := givenEdit(doc_)
+	_ = editor_
+	defer editor_.Close()
+	{
+		v := got(CreateLinks(editor_, uint32(0), []DetectedLink{}))
+		out.line(showNilable(v, v == nil, func(v []LinkOutcome) string {
+			return showList(v, func(v LinkOutcome) string { return got(ShowValue(v)) })
+		}))
+	}
+	for _, one_ := range []DetectedLink{DetectedLink{Kind: DetectedLinkKindUrl, Text: "t2\u00e9", Target: "t3\u00e9", Quads: []Quad{Quad{Ul: [2]float64{float64(6.75), float64(7.75)}, Ur: [2]float64{float64(9.75), float64(10.75)}, Ll: [2]float64{float64(12.75), float64(13.75)}, Lr: [2]float64{float64(15.75), float64(16.75)}}, Quad{Ul: [2]float64{float64(19.75), float64(20.75)}, Ur: [2]float64{float64(22.75), float64(23.75)}, Ll: [2]float64{float64(25.75), float64(26.75)}, Lr: [2]float64{float64(28.75), float64(29.75)}}}}, DetectedLink{Kind: DetectedLinkKindWww, Text: "t32\u00e9", Target: "t33\u00e9", Quads: []Quad{Quad{Ul: [2]float64{float64(36.75), float64(37.75)}, Ur: [2]float64{float64(39.75), float64(40.75)}, Ll: [2]float64{float64(42.75), float64(43.75)}, Lr: [2]float64{float64(45.75), float64(46.75)}}, Quad{Ul: [2]float64{float64(49.75), float64(50.75)}, Ur: [2]float64{float64(52.75), float64(53.75)}, Ll: [2]float64{float64(55.75), float64(56.75)}, Lr: [2]float64{float64(58.75), float64(59.75)}}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []LinkOutcome{LinkOutcomeCreated{Value: ObjRef{Num: uint32(2), Gen: uint16(3)}}, LinkOutcomeCovered{}, LinkOutcomeNotAscii{}, LinkOutcomeNoArea{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []Unsearched{Unsearched{AttachmentPath: []string{"t2\u00e9", "t3\u00e9"}, Reason: UnsearchedReasonPasswordRequired{}}, Unsearched{AttachmentPath: []string{"t6\u00e9", "t7\u00e9"}, Reason: UnsearchedReasonUnsupportedEncryption{}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []HitPlace{HitPlacePages{Value: []PageQuads{PageQuads{Page: uint32(3), Quads: []Quad{Quad{Ul: [2]float64{float64(6.75), float64(7.75)}, Ur: [2]float64{float64(9.75), float64(10.75)}, Ll: [2]float64{float64(12.75), float64(13.75)}, Lr: [2]float64{float64(15.75), float64(16.75)}}, Quad{Ul: [2]float64{float64(19.75), float64(20.75)}, Ur: [2]float64{float64(22.75), float64(23.75)}, Ll: [2]float64{float64(25.75), float64(26.75)}, Lr: [2]float64{float64(28.75), float64(29.75)}}}}, PageQuads{Page: uint32(32), Quads: []Quad{Quad{Ul: [2]float64{float64(35.75), float64(36.75)}, Ur: [2]float64{float64(38.75), float64(39.75)}, Ll: [2]float64{float64(41.75), float64(42.75)}, Lr: [2]float64{float64(44.75), float64(45.75)}}, Quad{Ul: [2]float64{float64(48.75), float64(49.75)}, Ur: [2]float64{float64(51.75), float64(52.75)}, Ll: [2]float64{float64(54.75), float64(55.75)}, Lr: [2]float64{float64(57.75), float64(58.75)}}}}}}, HitPlaceAnnotation{Page: uint32(60), Index: uint64(61), Rect: [4]float64{float64(62.75), float64(63.75), float64(64.75), float64(65.75)}, Text: AnnotationTextRichText, Range: [2]uint64{uint64(69), uint64(70)}}, HitPlaceFormField{Name: "t71\u00e9", Widgets: []ObjRef{ObjRef{Num: uint32(74), Gen: uint16(75)}, ObjRef{Num: uint32(77), Gen: uint16(78)}}, Value: uint64(79), Range: [2]uint64{uint64(81), uint64(82)}}, HitPlaceOutline{Path: []uint64{uint64(84), uint64(85)}, Titles: []string{"t87\u00e9", "t88\u00e9"}, Range: [2]uint64{uint64(90), uint64(91)}}, HitPlaceAttachment{Name: "t92\u00e9", Text: AttachmentTextFileName, Range: [2]uint64{uint64(95), uint64(96)}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(hit_.Place())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(hit_.Text())
+		out.line(showText(v))
+	}
+	{
+		v := got(hit_.Before())
+		out.line(showText(v))
+	}
+	{
+		v := got(hit_.After())
+		out.line(showText(v))
+	}
+	{
+		v := got(hit_.AttachmentPath())
+		out.line(showList(v, func(v string) string { return showText(v) }))
+	}
+	for _, one_ := range []SearchSources{SearchSources{Pages: true, Annotations: false, FormFields: true, Outline: false, Attachments: true, AttachedDocuments: false}, SearchSources{Pages: true, Annotations: false, FormFields: true, Outline: false, Attachments: true, AttachedDocuments: false}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(SearchSourcesPages())
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []FlattenError{FlattenErrorNoSuchPage{Page: uint32(1), Pages: uint32(2)}, FlattenErrorNoResolution{}, FlattenErrorUnreadable{Value: CosOpenErrorNoObjects{}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []FlattenedPage{FlattenedPage{Page: uint32(1), Image: ObjRef{Num: uint32(3), Gen: uint16(4)}, Width: uint32(5), Height: uint32(6), Warnings: []RenderWarning{RenderWarningApproximatedGroupBlend{}, RenderWarningUnsupportedImage{Codec: "t10\u00e9"}}}, FlattenedPage{Page: uint32(11), Image: ObjRef{Num: uint32(13), Gen: uint16(14)}, Width: uint32(15), Height: uint32(16), Warnings: []RenderWarning{RenderWarningUnsupportedImage{Codec: "t19\u00e9"}, RenderWarningDamagedImage{Name: "t21\u00e9", Reason: "t22\u00e9"}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []ImageMode{ImageModeKeep, ImageModeBlank, ImageModeRemove, ImageModeRemoveUnlessInvisible} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1352, int(v)))
+		}
+	}
+	for _, one_ := range []LineArtMode{LineArtModeKeep, LineArtModeCovered, LineArtModeTouched} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1353, int(v)))
+		}
+	}
+	for _, one_ := range []Redaction{Redaction{Area: Rect{X0: float64(1.75), Y0: float64(2.75), X1: float64(3.75), Y1: float64(4.75)}, Mark: false}, Redaction{Area: Rect{X0: float64(7.75), Y0: float64(8.75), X1: float64(9.75), Y1: float64(10.75)}, Mark: false}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(RedactionEverywhere())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(RedactionOver([][]float64{[]float64{float64(14.75), float64(15.75), float64(16.75), float64(17.75), float64(18.75), float64(19.75), float64(20.75), float64(21.75)}, []float64{float64(23.75), float64(24.75), float64(25.75), float64(26.75), float64(27.75), float64(28.75), float64(29.75), float64(30.75)}}, false))
+		out.line(showList(v, func(v Redaction) string { return got(ShowValue(v)) }))
+	}
+	for _, one_ := range []RedactionOptions{RedactionOptions{Text: TextModeKeep, Images: ImageModeKeep, LineArt: LineArtModeKeep, Leave: Residue{Structure: true, PrivateData: false, Annotations: true, AnnotationText: false, FieldValues: true, Outline: false, Destinations: true, Attachments: false, Metadata: true, OtherText: false}}, RedactionOptions{Text: TextModeInvisible, Images: ImageModeBlank, LineArt: LineArtModeCovered, Leave: Residue{Structure: true, PrivateData: false, Annotations: true, AnnotationText: false, FieldValues: true, Outline: false, Destinations: true, Attachments: false, Metadata: true, OtherText: false}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []RedactionReport{RedactionReport{Operations: uint64(1), Glyphs: uint64(2), Images: uint64(3), Paths: uint64(4), PathsLeft: uint64(5), Scrubbed: Scrubbed{Marks: uint64(7), Elements: uint64(8), PrivateData: uint64(9), Annotations: uint64(10), AnnotationText: uint64(11), FieldValues: uint64(12), Outline: uint64(13), Destinations: uint64(14), Attachments: uint64(15), Metadata: uint64(16), OtherText: uint64(17)}, Applied: uint64(18), Warnings: []RedactionWarning{RedactionWarningUnknownFont{Font: []byte("\x15\x00\xff"), Bytes: uint64(22)}, RedactionWarningUnmeasurableFrame{Font: []byte("\x18\x00\xff"), Bytes: uint64(25)}}}, RedactionReport{Operations: uint64(26), Glyphs: uint64(27), Images: uint64(28), Paths: uint64(29), PathsLeft: uint64(30), Scrubbed: Scrubbed{Marks: uint64(32), Elements: uint64(33), PrivateData: uint64(34), Annotations: uint64(35), AnnotationText: uint64(36), FieldValues: uint64(37), Outline: uint64(38), Destinations: uint64(39), Attachments: uint64(40), Metadata: uint64(41), OtherText: uint64(42)}, Applied: uint64(43), Warnings: []RedactionWarning{RedactionWarningUnmeasurableFrame{Font: []byte("\x2e\x00\xff"), Bytes: uint64(47)}, RedactionWarningRepeatedForm{Form: []byte("\x31\x00\xff"), Placements: uint64(50)}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []RedactionWarning{RedactionWarningUnknownFont{Font: []byte("\x01\x00\xff"), Bytes: uint64(2)}, RedactionWarningUnmeasurableFrame{Font: []byte("\x03\x00\xff"), Bytes: uint64(4)}, RedactionWarningRepeatedForm{Form: []byte("\x05\x00\xff"), Placements: uint64(6)}, RedactionWarningTooManyXObjects{Skipped: uint64(7)}, RedactionWarningPatternOrMask{Resource: []byte("\x08\x00\xff")}, RedactionWarningUnboundedProcedure{Font: []byte("\x09\x00\xff"), Uses: uint64(10)}, RedactionWarningUnmeasuredPaths{Paths: uint64(11)}, RedactionWarningLostGlyph{Font: []byte("\x0c\x00\xff")}, RedactionWarningWholeImage{Image: []byte("\x0d\x00\xff"), Images: uint64(14)}, RedactionWarningUnreadFile{Name: "t15\u00e9"}, RedactionWarningUnplacedMark{Marks: uint64(16)}, RedactionWarningUndrawnOverlay{Marks: uint64(17)}, RedactionWarningJoinedRegions{Regions: uint64(18)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(RedactionWarningBytes(one_))
+			out.line(showUint(v))
+		}
+		{
+			v := got(RedactionWarningFont(one_))
+			out.line(showBytes(v))
+		}
+		{
+			v := got(RedactionWarningPlacements(one_))
+			out.line(showUint(v))
+		}
+		{
+			v := got(RedactionWarningResource(one_))
+			out.line(showBytes(v))
+		}
+	}
+	for _, one_ := range []Residue{Residue{Structure: true, PrivateData: false, Annotations: true, AnnotationText: false, FieldValues: true, Outline: false, Destinations: true, Attachments: false, Metadata: true, OtherText: false}, Residue{Structure: true, PrivateData: false, Annotations: true, AnnotationText: false, FieldValues: true, Outline: false, Destinations: true, Attachments: false, Metadata: true, OtherText: false}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(ResidueAll())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(ResidueNone())
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []Scrubbed{Scrubbed{Marks: uint64(1), Elements: uint64(2), PrivateData: uint64(3), Annotations: uint64(4), AnnotationText: uint64(5), FieldValues: uint64(6), Outline: uint64(7), Destinations: uint64(8), Attachments: uint64(9), Metadata: uint64(10), OtherText: uint64(11)}, Scrubbed{Marks: uint64(12), Elements: uint64(13), PrivateData: uint64(14), Annotations: uint64(15), AnnotationText: uint64(16), FieldValues: uint64(17), Outline: uint64(18), Destinations: uint64(19), Attachments: uint64(20), Metadata: uint64(21), OtherText: uint64(22)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []TextMode{TextModeKeep, TextModeInvisible, TextModeRemove} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1360, int(v)))
+		}
+	}
+	_ = got(SearchPositionEnd())
+	out.line(showObject(1305))
+	_ = got(SearchPositionStart())
+	out.line(showObject(1305))
+	{
+		v := got(RedactApply(editor_, uint32(1), []Redaction{Redaction{Area: Rect{X0: float64(4.75), Y0: float64(5.75), X1: float64(6.75), Y1: float64(7.75)}, Mark: true}, Redaction{Area: Rect{X0: float64(11.75), Y0: float64(12.75), X1: float64(13.75), Y1: float64(14.75)}, Mark: false}}))
+		out.line(showOption(v, func(v RedactionReport) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(RedactApplyMarks(editor_, uint32(17), RedactionOptions{Text: TextModeInvisible, Images: ImageModeBlank, LineArt: LineArtModeCovered, Leave: Residue{Structure: true, PrivateData: false, Annotations: true, AnnotationText: false, FieldValues: true, Outline: false, Destinations: true, Attachments: false, Metadata: true, OtherText: false}}))
+		out.line(showOption(v, func(v RedactionReport) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(RedactApplyWith(editor_, uint32(33), []Redaction{Redaction{Area: Rect{X0: float64(36.75), Y0: float64(37.75), X1: float64(38.75), Y1: float64(39.75)}, Mark: true}, Redaction{Area: Rect{X0: float64(43.75), Y0: float64(44.75), X1: float64(45.75), Y1: float64(46.75)}, Mark: false}}, RedactionOptions{Text: TextModeInvisible, Images: ImageModeBlank, LineArt: LineArtModeCovered, Leave: Residue{Structure: false, PrivateData: true, Annotations: false, AnnotationText: true, FieldValues: false, Outline: true, Destinations: false, Attachments: true, Metadata: false, OtherText: true}}))
+		out.line(showOption(v, func(v RedactionReport) string { return got(ShowValue(v)) }))
+	}
+	out.tries(func() (string, error) {
+		v, err := RedactFlattenToImage(doc_, editor_, []uint32{uint32(65), uint32(66)}, float64(66.75))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showList(v, func(v FlattenedPage) string { return got(ShowValue(v)) }), nil
+	}, func(v any) string { return got(ShowValue(v.(FlattenError))) })
+	{
+		v := got(RedactMarks(editor_, uint32(68)))
+		out.line(showNilable(v, v == nil, func(v []Annotation) string {
+			return showList(v, func(v Annotation) string { return got(ShowValue(v)) })
+		}))
+	}
+	{
+		v := HitContext()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxAttachmentBytes()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxAttachmentDepth()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxDocumentWords()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxEditDistance()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxPatternBytes()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxPatternNesting()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxPatternRepetition()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxPatternStates()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxProximity()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxSearchedAttachments()
+		out.line(showUint(v))
+	}
+	{
+		v := got(RedactFoiaCodes())
+		out.line(showList(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := RedactMaxFormCopyBytes()
+		out.line(showUint(v))
+	}
+	{
+		v := RedactMaxPlacements()
+		out.line(showUint(v))
+	}
+	{
+		v := got(RedactPrivacyActCodes())
+		out.line(showList(v, func(v string) string { return showText(v) }))
+	}
+}
+
+func redactionScript(out *shown) {
+	doc_ := givenOpen(file("testdata/simple-text.pdf"))
+	_ = doc_
+	defer doc_.Close()
+	editor_ := givenEdit(doc_)
+	_ = editor_
+	defer editor_.Close()
+	area_ := Redaction{Area: Rect{X0: float64(0.0), Y0: float64(700.0), X1: float64(300.0), Y1: float64(842.0)}, Mark: true}
+	_ = area_
+	report_ := (*got(RedactApply(editor_, uint32(0), []Redaction{area_})))
+	_ = report_
+	{
+		v := report_
+		out.line(got(ShowValue(v)))
+	}
+	options_ := with(got(DefaultRedactionOptions()), func(v *RedactionOptions) { v.Leave = with(got(ResidueNone()), func(v *Residue) { v.Outline = true }) })
+	_ = options_
+	{
+		v := got(RedactApplyWith(editor_, uint32(1), []Redaction{got(RedactionEverywhere())}, options_))
+		out.line(showOption(v, func(v RedactionReport) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(RedactApply(editor_, uint32(99), []Redaction{area_}))
+		out.line(showOption(v, func(v RedactionReport) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(RedactionOver([][]float64{[]float64{float64(0.0), float64(10.0), float64(10.0), float64(10.0), float64(0.0), float64(0.0), float64(10.0), float64(0.0)}}, false))
+		out.line(showList(v, func(v Redaction) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(RedactMarks(editor_, uint32(2)))
+		out.line(showNilable(v, v == nil, func(v []Annotation) string {
+			return showList(v, func(v Annotation) string { return got(ShowValue(v)) })
+		}))
+	}
+	{
+		v := got(RedactApplyMarks(editor_, uint32(2), got(DefaultRedactionOptions())))
+		out.line(showOption(v, func(v RedactionReport) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(RedactFlattenToImage(doc_, editor_, []uint32{uint32(2)}, float64(36.0)))
+		out.line(showList(v, func(v FlattenedPage) string { return got(ShowValue(v)) }))
+	}
+	out.fails(func() error {
+		_, err := RedactFlattenToImage(doc_, editor_, []uint32{uint32(99)}, float64(36.0))
+		return err
+	}, func(v any) string { return got(ShowValue(v.(FlattenError))) })
+	{
+		v := got(got(got(givenOpen(givenSaved(editor_)).Page(uint32(0))).TextWith(got(DefaultTextOptions()))).PlainText())
+		out.line(showText(v))
+	}
+	for _, one_ := range []RedactionWarning{RedactionWarningUnknownFont{Font: []byte("\x01\x00\xff"), Bytes: uint64(2)}, RedactionWarningUnmeasurableFrame{Font: []byte("\x03\x00\xff"), Bytes: uint64(4)}, RedactionWarningRepeatedForm{Form: []byte("\x05\x00\xff"), Placements: uint64(6)}, RedactionWarningTooManyXObjects{Skipped: uint64(7)}, RedactionWarningPatternOrMask{Resource: []byte("\x08\x00\xff")}, RedactionWarningUnboundedProcedure{Font: []byte("\x09\x00\xff"), Uses: uint64(10)}, RedactionWarningUnmeasuredPaths{Paths: uint64(11)}, RedactionWarningLostGlyph{Font: []byte("\x0c\x00\xff")}, RedactionWarningWholeImage{Image: []byte("\x0d\x00\xff"), Images: uint64(14)}, RedactionWarningUnreadFile{Name: "t15\u00e9"}, RedactionWarningUnplacedMark{Marks: uint64(16)}, RedactionWarningUndrawnOverlay{Marks: uint64(17)}, RedactionWarningJoinedRegions{Regions: uint64(18)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(RedactionWarningBytes(one_))
+			out.line(showUint(v))
+		}
+		{
+			v := got(RedactionWarningFont(one_))
+			out.line(showBytes(v))
+		}
+		{
+			v := got(RedactionWarningPlacements(one_))
+			out.line(showUint(v))
+		}
+		{
+			v := got(RedactionWarningResource(one_))
+			out.line(showBytes(v))
+		}
+	}
+	for _, one_ := range []Residue{Residue{Structure: true, PrivateData: false, Annotations: true, AnnotationText: false, FieldValues: true, Outline: false, Destinations: true, Attachments: false, Metadata: true, OtherText: false}, Residue{Structure: true, PrivateData: false, Annotations: true, AnnotationText: false, FieldValues: true, Outline: false, Destinations: true, Attachments: false, Metadata: true, OtherText: false}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(ResidueAll())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(ResidueNone())
+		out.line(got(ShowValue(v)))
+	}
+	_ = got(doc_.Search("t1\u00e9", DocumentSearchOptions{Search: SearchOptions{CaseSensitive: false, WholeWord: true, DiacriticInsensitive: false}, KeepLines: true, KeepParagraphs: false, KeepHyphens: true, Sources: SearchSources{Pages: true, Annotations: false, FormFields: true, Outline: false, Attachments: true, AttachedDocuments: false}}))
+	out.line(showObject(1229))
+	for _, one_ := range []Assertion{AssertionLineStart, AssertionLineEnd, AssertionWordBoundary, AssertionNotWordBoundary} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1211, int(v)))
+		}
+	}
+	for _, one_ := range []AttachmentText{AttachmentTextName, AttachmentTextFileName, AttachmentTextDescription} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1212, int(v)))
+		}
+	}
+	for _, one_ := range []ClassMember{ClassMemberChar{Value: rune(98)}, ClassMemberRange{Value0: rune(99), Value1: rune(100)}, ClassMemberShorthand{Value: ShorthandWord}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []DetectedLink{DetectedLink{Kind: DetectedLinkKindUrl, Text: "t2\u00e9", Target: "t3\u00e9", Quads: []Quad{Quad{Ul: [2]float64{float64(6.75), float64(7.75)}, Ur: [2]float64{float64(9.75), float64(10.75)}, Ll: [2]float64{float64(12.75), float64(13.75)}, Lr: [2]float64{float64(15.75), float64(16.75)}}, Quad{Ul: [2]float64{float64(19.75), float64(20.75)}, Ur: [2]float64{float64(22.75), float64(23.75)}, Ll: [2]float64{float64(25.75), float64(26.75)}, Lr: [2]float64{float64(28.75), float64(29.75)}}}}, DetectedLink{Kind: DetectedLinkKindWww, Text: "t32\u00e9", Target: "t33\u00e9", Quads: []Quad{Quad{Ul: [2]float64{float64(36.75), float64(37.75)}, Ur: [2]float64{float64(39.75), float64(40.75)}, Ll: [2]float64{float64(42.75), float64(43.75)}, Lr: [2]float64{float64(45.75), float64(46.75)}}, Quad{Ul: [2]float64{float64(49.75), float64(50.75)}, Ur: [2]float64{float64(52.75), float64(53.75)}, Ll: [2]float64{float64(55.75), float64(56.75)}, Lr: [2]float64{float64(58.75), float64(59.75)}}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []DetectedLinkKind{DetectedLinkKindUrl, DetectedLinkKindWww, DetectedLinkKindEmail} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1224, int(v)))
+		}
+	}
+	for _, one_ := range []DocumentId{DocumentId{Value: uint32(1)}, DocumentId{Value: uint32(2)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []HitPlace{HitPlacePages{Value: []PageQuads{PageQuads{Page: uint32(3), Quads: []Quad{Quad{Ul: [2]float64{float64(6.75), float64(7.75)}, Ur: [2]float64{float64(9.75), float64(10.75)}, Ll: [2]float64{float64(12.75), float64(13.75)}, Lr: [2]float64{float64(15.75), float64(16.75)}}, Quad{Ul: [2]float64{float64(19.75), float64(20.75)}, Ur: [2]float64{float64(22.75), float64(23.75)}, Ll: [2]float64{float64(25.75), float64(26.75)}, Lr: [2]float64{float64(28.75), float64(29.75)}}}}, PageQuads{Page: uint32(32), Quads: []Quad{Quad{Ul: [2]float64{float64(35.75), float64(36.75)}, Ur: [2]float64{float64(38.75), float64(39.75)}, Ll: [2]float64{float64(41.75), float64(42.75)}, Lr: [2]float64{float64(44.75), float64(45.75)}}, Quad{Ul: [2]float64{float64(48.75), float64(49.75)}, Ur: [2]float64{float64(51.75), float64(52.75)}, Ll: [2]float64{float64(54.75), float64(55.75)}, Lr: [2]float64{float64(57.75), float64(58.75)}}}}}}, HitPlaceAnnotation{Page: uint32(60), Index: uint64(61), Rect: [4]float64{float64(62.75), float64(63.75), float64(64.75), float64(65.75)}, Text: AnnotationTextRichText, Range: [2]uint64{uint64(69), uint64(70)}}, HitPlaceFormField{Name: "t71\u00e9", Widgets: []ObjRef{ObjRef{Num: uint32(74), Gen: uint16(75)}, ObjRef{Num: uint32(77), Gen: uint16(78)}}, Value: uint64(79), Range: [2]uint64{uint64(81), uint64(82)}}, HitPlaceOutline{Path: []uint64{uint64(84), uint64(85)}, Titles: []string{"t87\u00e9", "t88\u00e9"}, Range: [2]uint64{uint64(90), uint64(91)}}, HitPlaceAttachment{Name: "t92\u00e9", Text: AttachmentTextFileName, Range: [2]uint64{uint64(95), uint64(96)}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []HitWord{HitWord{Position: uint32(1), Page: uint32(2), Text: "t3\u00e9", Quads: []PageQuads{PageQuads{Page: uint32(6), Quads: []Quad{Quad{Ul: [2]float64{float64(9.75), float64(10.75)}, Ur: [2]float64{float64(12.75), float64(13.75)}, Ll: [2]float64{float64(15.75), float64(16.75)}, Lr: [2]float64{float64(18.75), float64(19.75)}}, Quad{Ul: [2]float64{float64(22.75), float64(23.75)}, Ur: [2]float64{float64(25.75), float64(26.75)}, Ll: [2]float64{float64(28.75), float64(29.75)}, Lr: [2]float64{float64(31.75), float64(32.75)}}}}, PageQuads{Page: uint32(35), Quads: []Quad{Quad{Ul: [2]float64{float64(38.75), float64(39.75)}, Ur: [2]float64{float64(41.75), float64(42.75)}, Ll: [2]float64{float64(44.75), float64(45.75)}, Lr: [2]float64{float64(47.75), float64(48.75)}}, Quad{Ul: [2]float64{float64(51.75), float64(52.75)}, Ur: [2]float64{float64(54.75), float64(55.75)}, Ll: [2]float64{float64(57.75), float64(58.75)}, Lr: [2]float64{float64(60.75), float64(61.75)}}}}}}, HitWord{Position: uint32(63), Page: uint32(64), Text: "t65\u00e9", Quads: []PageQuads{PageQuads{Page: uint32(68), Quads: []Quad{Quad{Ul: [2]float64{float64(71.75), float64(72.75)}, Ur: [2]float64{float64(74.75), float64(75.75)}, Ll: [2]float64{float64(77.75), float64(78.75)}, Lr: [2]float64{float64(80.75), float64(81.75)}}, Quad{Ul: [2]float64{float64(84.75), float64(85.75)}, Ur: [2]float64{float64(87.75), float64(88.75)}, Ll: [2]float64{float64(90.75), float64(91.75)}, Lr: [2]float64{float64(93.75), float64(94.75)}}}}, PageQuads{Page: uint32(97), Quads: []Quad{Quad{Ul: [2]float64{float64(100.75), float64(101.75)}, Ur: [2]float64{float64(103.75), float64(104.75)}, Ll: [2]float64{float64(106.75), float64(107.75)}, Lr: [2]float64{float64(109.75), float64(110.75)}}, Quad{Ul: [2]float64{float64(113.75), float64(114.75)}, Ur: [2]float64{float64(116.75), float64(117.75)}, Ll: [2]float64{float64(119.75), float64(120.75)}, Lr: [2]float64{float64(122.75), float64(123.75)}}}}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []IndexError{IndexErrorUnreadable{Value: UnsearchedReasonPasswordRequired{}}, IndexErrorTooManyWords{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []IndexHit{IndexHit{Document: DocumentId{Value: uint32(2)}, Page: uint32(3), Words: []HitWord{HitWord{Position: uint32(6), Page: uint32(7), Text: "t8\u00e9", Quads: []PageQuads{PageQuads{Page: uint32(11), Quads: []Quad{}}, PageQuads{Page: uint32(14), Quads: []Quad{}}}}, HitWord{Position: uint32(17), Page: uint32(18), Text: "t19\u00e9", Quads: []PageQuads{PageQuads{Page: uint32(22), Quads: []Quad{}}, PageQuads{Page: uint32(25), Quads: []Quad{}}}}}}, IndexHit{Document: DocumentId{Value: uint32(28)}, Page: uint32(29), Words: []HitWord{HitWord{Position: uint32(32), Page: uint32(33), Text: "t34\u00e9", Quads: []PageQuads{PageQuads{Page: uint32(37), Quads: []Quad{}}, PageQuads{Page: uint32(40), Quads: []Quad{}}}}, HitWord{Position: uint32(43), Page: uint32(44), Text: "t45\u00e9", Quads: []PageQuads{PageQuads{Page: uint32(48), Quads: []Quad{}}, PageQuads{Page: uint32(51), Quads: []Quad{}}}}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []IndexOptions{IndexOptions{Search: SearchOptions{CaseSensitive: false, WholeWord: true, DiacriticInsensitive: false}, KeepLines: true, KeepParagraphs: false, KeepHyphens: true}, IndexOptions{Search: SearchOptions{CaseSensitive: true, WholeWord: false, DiacriticInsensitive: true}, KeepLines: false, KeepParagraphs: true, KeepHyphens: false}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.SearchOptions())
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []IndexedWord{IndexedWord{Position: uint32(1), Page: uint32(2), Run: uint32(3), Text: "t4\u00e9", Quads: []PageQuads{PageQuads{Page: uint32(7), Quads: []Quad{Quad{Ul: [2]float64{float64(10.75), float64(11.75)}, Ur: [2]float64{float64(13.75), float64(14.75)}, Ll: [2]float64{float64(16.75), float64(17.75)}, Lr: [2]float64{float64(19.75), float64(20.75)}}, Quad{Ul: [2]float64{float64(23.75), float64(24.75)}, Ur: [2]float64{float64(26.75), float64(27.75)}, Ll: [2]float64{float64(29.75), float64(30.75)}, Lr: [2]float64{float64(32.75), float64(33.75)}}}}, PageQuads{Page: uint32(36), Quads: []Quad{Quad{Ul: [2]float64{float64(39.75), float64(40.75)}, Ur: [2]float64{float64(42.75), float64(43.75)}, Ll: [2]float64{float64(45.75), float64(46.75)}, Lr: [2]float64{float64(48.75), float64(49.75)}}, Quad{Ul: [2]float64{float64(52.75), float64(53.75)}, Ur: [2]float64{float64(55.75), float64(56.75)}, Ll: [2]float64{float64(58.75), float64(59.75)}, Lr: [2]float64{float64(61.75), float64(62.75)}}}}}}, IndexedWord{Position: uint32(64), Page: uint32(65), Run: uint32(66), Text: "t67\u00e9", Quads: []PageQuads{PageQuads{Page: uint32(70), Quads: []Quad{Quad{Ul: [2]float64{float64(73.75), float64(74.75)}, Ur: [2]float64{float64(76.75), float64(77.75)}, Ll: [2]float64{float64(79.75), float64(80.75)}, Lr: [2]float64{float64(82.75), float64(83.75)}}, Quad{Ul: [2]float64{float64(86.75), float64(87.75)}, Ur: [2]float64{float64(89.75), float64(90.75)}, Ll: [2]float64{float64(92.75), float64(93.75)}, Lr: [2]float64{float64(95.75), float64(96.75)}}}}, PageQuads{Page: uint32(99), Quads: []Quad{Quad{Ul: [2]float64{float64(102.75), float64(103.75)}, Ur: [2]float64{float64(105.75), float64(106.75)}, Ll: [2]float64{float64(108.75), float64(109.75)}, Lr: [2]float64{float64(111.75), float64(112.75)}}, Quad{Ul: [2]float64{float64(115.75), float64(116.75)}, Ur: [2]float64{float64(118.75), float64(119.75)}, Ll: [2]float64{float64(121.75), float64(122.75)}, Lr: [2]float64{float64(124.75), float64(125.75)}}}}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []LinkOutcome{LinkOutcomeCreated{Value: ObjRef{Num: uint32(2), Gen: uint16(3)}}, LinkOutcomeCovered{}, LinkOutcomeNotAscii{}, LinkOutcomeNoArea{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []PageQuads{PageQuads{Page: uint32(1), Quads: []Quad{Quad{Ul: [2]float64{float64(4.75), float64(5.75)}, Ur: [2]float64{float64(7.75), float64(8.75)}, Ll: [2]float64{float64(10.75), float64(11.75)}, Lr: [2]float64{float64(13.75), float64(14.75)}}, Quad{Ul: [2]float64{float64(17.75), float64(18.75)}, Ur: [2]float64{float64(20.75), float64(21.75)}, Ll: [2]float64{float64(23.75), float64(24.75)}, Lr: [2]float64{float64(26.75), float64(27.75)}}}}, PageQuads{Page: uint32(29), Quads: []Quad{Quad{Ul: [2]float64{float64(32.75), float64(33.75)}, Ur: [2]float64{float64(35.75), float64(36.75)}, Ll: [2]float64{float64(38.75), float64(39.75)}, Lr: [2]float64{float64(41.75), float64(42.75)}}, Quad{Ul: [2]float64{float64(45.75), float64(46.75)}, Ur: [2]float64{float64(48.75), float64(49.75)}, Ll: [2]float64{float64(51.75), float64(52.75)}, Lr: [2]float64{float64(54.75), float64(55.75)}}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []PatternError{PatternError{Offset: uint64(1), Kind: PatternErrorKindTooLong}, PatternError{Offset: uint64(3), Kind: PatternErrorKindTooDeep}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []PatternErrorKind{PatternErrorKindTooLong, PatternErrorKindTooDeep, PatternErrorKindUnclosedGroup, PatternErrorKindUnclosedClass, PatternErrorKindUnescaped, PatternErrorKindClassSyntax, PatternErrorKindReversedRange, PatternErrorKindNothingToRepeat, PatternErrorKindReversedRepetition, PatternErrorKindRepetitionTooLarge, PatternErrorKindUnknownEscape, PatternErrorKindCodePoint, PatternErrorKindBackreference, PatternErrorKindLookAround, PatternErrorKindGroupSyntax, PatternErrorKindProgramTooLarge} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1278, int(v)))
+		}
+	}
+	for _, one_ := range []Posting{Posting{Document: DocumentId{Value: uint32(2)}, Page: uint32(3), Position: uint32(4)}, Posting{Document: DocumentId{Value: uint32(6)}, Page: uint32(7), Position: uint32(8)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []Query{QueryTerm{Value: "t1\u00e9"}, QueryPhrase{Value: []string{"t3\u00e9", "t4\u00e9"}}, QueryFuzzy{Term: "t5\u00e9", Distance: uint8(6)}, QueryAnd{Value: []Query{QueryAnd{Value: []Query{QueryTerm{Value: "t11\u00e9"}, QueryTerm{Value: "t13\u00e9"}}}, QueryOr{Value: []Query{QueryTerm{Value: "t17\u00e9"}, QueryTerm{Value: "t19\u00e9"}}}}}, QueryOr{Value: []Query{QueryOr{Value: []Query{QueryTerm{Value: "t24\u00e9"}, QueryTerm{Value: "t26\u00e9"}}}, QueryNot{Include: QueryTerm{Value: "t29\u00e9"}, Exclude: QueryTerm{Value: "t31\u00e9"}}}}, QueryNot{Include: QueryNot{Include: QueryNot{Include: QueryTerm{Value: "t35\u00e9"}, Exclude: QueryTerm{Value: "t37\u00e9"}}, Exclude: QueryNot{Include: QueryTerm{Value: "t40\u00e9"}, Exclude: QueryTerm{Value: "t42\u00e9"}}}, Exclude: QueryNot{Include: QueryNot{Include: QueryTerm{Value: "t46\u00e9"}, Exclude: QueryTerm{Value: "t48\u00e9"}}, Exclude: QueryNot{Include: QueryTerm{Value: "t51\u00e9"}, Exclude: QueryTerm{Value: "t53\u00e9"}}}}, QueryNear{Left: QueryNear{Left: QueryNear{Left: QueryTerm{Value: "t57\u00e9"}, Right: QueryTerm{Value: "t59\u00e9"}, Within: uint32(60)}, Right: QueryNear{Left: QueryTerm{Value: "t63\u00e9"}, Right: QueryTerm{Value: "t65\u00e9"}, Within: uint32(66)}, Within: uint32(67)}, Right: QueryNear{Left: QueryNear{Left: QueryTerm{Value: "t71\u00e9"}, Right: QueryTerm{Value: "t73\u00e9"}, Within: uint32(74)}, Right: QueryNear{Left: QueryTerm{Value: "t77\u00e9"}, Right: QueryTerm{Value: "t79\u00e9"}, Within: uint32(80)}, Within: uint32(81)}, Within: uint32(82)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []QueryError{QueryErrorNotOneWord{Value: "t1\u00e9"}, QueryErrorOverCap{Asked: uint32(2), Cap: uint32(3)}, QueryErrorEmpty{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []SearchOptions{SearchOptions{CaseSensitive: true, WholeWord: false, DiacriticInsensitive: true}, SearchOptions{CaseSensitive: false, WholeWord: true, DiacriticInsensitive: false}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Fold("t7\u00e9"))
+			out.line(showText(v))
+		}
+	}
+	for _, one_ := range []SearchSources{SearchSources{Pages: true, Annotations: false, FormFields: true, Outline: false, Attachments: true, AttachedDocuments: false}, SearchSources{Pages: true, Annotations: false, FormFields: true, Outline: false, Attachments: true, AttachedDocuments: false}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(SearchSourcesAll())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(SearchSourcesPages())
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []Shorthand{ShorthandDigit, ShorthandNotDigit, ShorthandWord, ShorthandNotWord, ShorthandSpace, ShorthandNotSpace} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1307, int(v)))
+		}
+	}
+	for _, one_ := range []Syntax{SyntaxEmpty{}, SyntaxChar{Value: rune(98)}, SyntaxAny{}, SyntaxClass{Negated: false, Members: []ClassMember{ClassMemberChar{Value: rune(102)}, ClassMemberRange{Value0: rune(104), Value1: rune(105)}}}, SyntaxAssert{Value: AssertionLineStart}, SyntaxConcat{Value: []Syntax{SyntaxConcat{Value: []Syntax{SyntaxEmpty{}, SyntaxEmpty{}}}, SyntaxAlternate{Value: []Syntax{SyntaxEmpty{}, SyntaxEmpty{}}}}}, SyntaxAlternate{Value: []Syntax{SyntaxAlternate{Value: []Syntax{SyntaxEmpty{}, SyntaxEmpty{}}}, SyntaxRepeat{Inner: SyntaxEmpty{}, Min: uint32(26), Max: ptr(uint32(28)), Greedy: true}}}, SyntaxRepeat{Inner: SyntaxRepeat{Inner: SyntaxRepeat{Inner: SyntaxEmpty{}, Min: uint32(33), Max: nil, Greedy: true}, Min: uint32(36), Max: nil, Greedy: false}, Min: uint32(39), Max: nil, Greedy: true}, SyntaxGroup{Value: SyntaxGroup{Value: SyntaxGroup{Value: SyntaxEmpty{}}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []Unsearched{Unsearched{AttachmentPath: []string{"t2\u00e9", "t3\u00e9"}, Reason: UnsearchedReasonPasswordRequired{}}, Unsearched{AttachmentPath: []string{"t6\u00e9", "t7\u00e9"}, Reason: UnsearchedReasonUnsupportedEncryption{}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []UnsearchedReason{UnsearchedReasonPasswordRequired{}, UnsearchedReasonUnsupportedEncryption{}, UnsearchedReasonTooDeep{}, UnsearchedReasonTooLarge{}, UnsearchedReasonTooMany{}, UnsearchedReasonUnreadable{}, UnsearchedReasonAnnotations{From: uint32(1)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	out.tries(func() (string, error) {
+		v, err := SearchPatternParse("t1\u00e9")
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showObject(1304), nil
+	}, func(v any) string { return got(ShowValue(v.(PatternError))) })
+	_ = got(SearchPositionEnd())
+	out.line(showObject(1305))
+	_ = got(SearchPositionPage(uint32(2)))
+	out.line(showObject(1305))
+	_ = got(SearchPositionStart())
+	out.line(showObject(1305))
+	_ = got(TextIndexNew(IndexOptions{Search: SearchOptions{CaseSensitive: true, WholeWord: false, DiacriticInsensitive: true}, KeepLines: false, KeepParagraphs: true, KeepHyphens: false}))
+	out.line(showObject(1323))
+	{
+		v := got(CreateLinks(editor_, uint32(11), []DetectedLink{DetectedLink{Kind: DetectedLinkKindUrl, Text: "t15\u00e9", Target: "t16\u00e9", Quads: []Quad{Quad{Ul: [2]float64{float64(19.75), float64(20.75)}, Ur: [2]float64{float64(22.75), float64(23.75)}, Ll: [2]float64{float64(25.75), float64(26.75)}, Lr: [2]float64{float64(28.75), float64(29.75)}}, Quad{Ul: [2]float64{float64(32.75), float64(33.75)}, Ur: [2]float64{float64(35.75), float64(36.75)}, Ll: [2]float64{float64(38.75), float64(39.75)}, Lr: [2]float64{float64(41.75), float64(42.75)}}}}, DetectedLink{Kind: DetectedLinkKindUrl, Text: "t46\u00e9", Target: "t47\u00e9", Quads: []Quad{Quad{Ul: [2]float64{float64(50.75), float64(51.75)}, Ur: [2]float64{float64(53.75), float64(54.75)}, Ll: [2]float64{float64(56.75), float64(57.75)}, Lr: [2]float64{float64(59.75), float64(60.75)}}, Quad{Ul: [2]float64{float64(63.75), float64(64.75)}, Ur: [2]float64{float64(66.75), float64(67.75)}, Ll: [2]float64{float64(69.75), float64(70.75)}, Lr: [2]float64{float64(72.75), float64(73.75)}}}}}))
+		out.line(showNilable(v, v == nil, func(v []LinkOutcome) string {
+			return showList(v, func(v LinkOutcome) string { return got(ShowValue(v)) })
+		}))
+	}
+	{
+		v := HitContext()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxAttachmentBytes()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxAttachmentDepth()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxDocumentWords()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxEditDistance()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxPatternBytes()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxPatternNesting()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxPatternRepetition()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxPatternStates()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxProximity()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxSearchedAttachments()
+		out.line(showUint(v))
+	}
+	{
+		v := got(RedactFoiaCodes())
+		out.line(showList(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := RedactMaxFormCopyBytes()
+		out.line(showUint(v))
+	}
+	{
+		v := RedactMaxPlacements()
+		out.line(showUint(v))
+	}
+	{
+		v := got(RedactPrivacyActCodes())
+		out.line(showList(v, func(v string) string { return showText(v) }))
+	}
+}
+
+func renderPartsScript(out *shown) {
+	doc_ := givenOpen(file("testdata/annotations.pdf"))
+	_ = doc_
+	defer doc_.Close()
+	page_ := got(doc_.Page(uint32(0)))
+	_ = page_
+	defer page_.Close()
+	options_ := with(got(DefaultRenderOptions()), func(v *RenderOptions) { v.Scale = float64(0.5) })
+	_ = options_
+	out.tries(func() (string, error) {
+		v, err := page_.RenderAnnotation(uint64(0), options_)
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showObject(101), nil
+	}, func(v any) string { return got(ShowValue(v.(RenderPartError))) })
+	out.tries(func() (string, error) {
+		v, err := page_.AnnotationText(uint64(0))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showObject(297), nil
+	}, func(v any) string { return got(ShowValue(v.(RenderPartError))) })
+	out.fails(func() error { _, err := page_.RenderAnnotation(uint64(99), options_); return err }, func(v any) string { return got(ShowValue(v.(RenderPartError))) })
+	out.fails(func() error {
+		_, err := page_.RenderAnnotationAppearance(uint64(99), AppearanceKindDown, options_)
+		return err
+	}, func(v any) string { return got(ShowValue(v.(RenderPartError))) })
+	out.fails(func() error { _, err := page_.AnnotationText(uint64(99)); return err }, func(v any) string { return got(ShowValue(v.(RenderPartError))) })
+	out.fails(func() error { _, err := page_.RenderForm([]byte("\x6e\x6f\x77\x68\x65\x72\x65"), options_); return err }, func(v any) string { return got(ShowValue(v.(RenderPartError))) })
+	noted_ := givenEdit(givenOpen(file("testdata/simple-text.pdf")))
+	_ = noted_
+	defer noted_.Close()
+	{
+		v := got(AnnotateAdd(noted_, uint32(0), got(AnnotationFreeText([4]float64{float64(100.0), float64(100.0), float64(200.0), float64(130.0)}, "Words", "/Helv 12 Tf 0 g"))))
+		out.line(got(ShowValue(v)))
+	}
+	words_ := got(givenOpen(givenSaved(noted_)).Page(uint32(0)))
+	_ = words_
+	defer words_.Close()
+	{
+		v := got(got(words_.RenderAnnotation(uint64(0), options_)).ToPng())
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	{
+		v := got(got(words_.RenderAnnotationAppearance(uint64(0), AppearanceKindNormal, options_)).ToPng())
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	{
+		v := got(got(words_.AnnotationText(uint64(0))).PlainText())
+		out.line(showText(v))
+	}
+	builder_ := givenBuild()
+	_ = builder_
+	defer builder_.Close()
+	one_ := got(builder_.AddLayer("One", true))
+	_ = one_
+	defer one_.Close()
+	two_ := got(builder_.AddLayer("Two", false))
+	_ = two_
+	defer two_.Close()
+	{
+		v := got(builder_.AddLayerConfiguration(NewLayerConfiguration{Name: "Print", Creator: ptr("a script"), Base: LayerBaseOff, On: []*LayerId{one_}, Off: []*LayerId{}, Order: []LayerEntry{LayerEntryLabel{Value0: "Both", Value1: []LayerEntry{LayerEntryLayer{Value0: one_, Value1: []LayerEntry{LayerEntryLayer{Value0: two_, Value1: []LayerEntry{}}}}}}}, RadioGroups: [][]*LayerId{[]*LayerId{one_, two_}}, Locked: []*LayerId{two_}}))
+		out.line(showOption(v, func(v uint64) string { return showUint(v) }))
+	}
+	{
+		v := got(builder_.AddFormWithFiles([]byte("\x46\x6d"), FormXObject{Bbox: []float64{float64(0.0), float64(0.0), float64(20.0), float64(20.0)}, Matrix: nil, Group: nil, Content: []byte("\x30\x20\x30\x20\x32\x30\x20\x32\x30\x20\x72\x65\x20\x66")}, []NewAssociatedFile{}))
+		out.line(showBool(v))
+	}
+	givenPush(builder_, givenBegin(builder_, float64(100.0), float64(100.0)))
+	made_ := givenOpen(givenFinish(builder_))
+	_ = made_
+	defer made_.Close()
+	{
+		v := got(made_.Layers())
+		out.line(showList(v, func(v OptionalGroup) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(made_.LayersIn(ptr(uint64(0))))
+		out.line(showList(v, func(v OptionalGroup) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(made_.LayerConfigurations())
+		out.line(showList(v, func(v *LayerConfiguration) string {
+			return showOption(v, func(v LayerConfiguration) string { return got(ShowValue(v)) })
+		}))
+	}
+	{
+		v := got(made_.LayerTree(nil))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(made_.LayerTree(ptr(uint64(0))))
+		out.line(got(ShowValue(v)))
+	}
+	editor_ := givenEdit(givenOpen(file("testdata/simple-text.pdf")))
+	_ = editor_
+	defer editor_.Close()
+	cut_ := got(SubsetApply(editor_))
+	_ = cut_
+	{
+		v := cut_
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(cut_.BytesBefore())
+		out.line(showUint(v))
+	}
+	{
+		v := got(cut_.BytesAfter())
+		out.line(showUint(v))
+	}
+	out.fails(func() error {
+		_, err := SubsetExtend(editor_, ObjRef{Num: uint32(1), Gen: uint16(0)}, []byte("\x6e\x6f\x20\x66\x6f\x6e\x74"), []uint16{uint16(1)})
+		return err
+	}, func(v any) string { return got(ShowValue(v.(ExtendError))) })
+	for _, one2_ := range []NotDrawn{NotDrawnNotADictionary, NotDrawnHidden, NotDrawnInvisible, NotDrawnNoView, NotDrawnNotPrinted, NotDrawnOptionalContentOff, NotDrawnPopup, NotDrawnReply, NotDrawnNoRect, NotDrawnNoAppearance, NotDrawnUnreadableAppearance, NotDrawnDegenerate, NotDrawnUndrawnArtwork, NotDrawnViewNotShown} {
+		_ = one2_
+		{
+			v := one2_
+			out.line(showArm(1269, int(v)))
+		}
+	}
+	for _, one2_ := range []ExtendError{ExtendErrorNoProgram{}, ExtendErrorUnreadable{}, ExtendErrorRefused{Value: ExtendRefusalNoSuchGlyph}} {
+		_ = one2_
+		{
+			v := one2_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one2_ := range []LayerNode{LayerNodeGroup{Reference: ObjRef{Num: uint32(2), Gen: uint16(3)}, Name: "t4\u00e9", Visible: true, Children: []LayerNode{LayerNodeGroup{Reference: ObjRef{Num: uint32(9), Gen: uint16(10)}, Name: "t11\u00e9", Visible: false, Children: []LayerNode{LayerNodeGroup{Reference: ObjRef{Num: uint32(16), Gen: uint16(17)}, Name: "t18\u00e9", Visible: true, Children: []LayerNode{}}, LayerNodeLabel{Text: "t22\u00e9", Children: []LayerNode{}}}}, LayerNodeLabel{Text: "t25\u00e9", Children: []LayerNode{LayerNodeLabel{Text: "t28\u00e9", Children: []LayerNode{}}, LayerNodeNested{Children: []LayerNode{}}}}}}, LayerNodeLabel{Text: "t32\u00e9", Children: []LayerNode{LayerNodeLabel{Text: "t35\u00e9", Children: []LayerNode{LayerNodeLabel{Text: "t38\u00e9", Children: []LayerNode{}}, LayerNodeNested{Children: []LayerNode{}}}}, LayerNodeNested{Children: []LayerNode{LayerNodeNested{Children: []LayerNode{}}, LayerNodeGroup{Reference: ObjRef{Num: uint32(48), Gen: uint16(49)}, Name: "t50\u00e9", Visible: true, Children: []LayerNode{}}}}}}, LayerNodeNested{Children: []LayerNode{LayerNodeNested{Children: []LayerNode{LayerNodeNested{Children: []LayerNode{}}, LayerNodeGroup{Reference: ObjRef{Num: uint32(60), Gen: uint16(61)}, Name: "t62\u00e9", Visible: true, Children: []LayerNode{}}}}, LayerNodeGroup{Reference: ObjRef{Num: uint32(67), Gen: uint16(68)}, Name: "t69\u00e9", Visible: false, Children: []LayerNode{LayerNodeGroup{Reference: ObjRef{Num: uint32(74), Gen: uint16(75)}, Name: "t76\u00e9", Visible: true, Children: []LayerNode{}}, LayerNodeLabel{Text: "t80\u00e9", Children: []LayerNode{}}}}}}} {
+		_ = one2_
+		{
+			v := one2_
+			out.line(got(ShowValue(v)))
+		}
+	}
+}
+
+func barcodesScript(out *shown) {
+	mail_ := got(BarcodeIntelligentMail("01234567094987654321", "01234567891"))
+	_ = mail_
+	{
+		v := mail_
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(ModulesSize(mail_.Modules))
+		out.line(showParts(showUint(v[0]), showUint(v[1])))
+	}
+	{
+		v := got(ModulesRectangles(mail_.Modules))
+		out.line(showList(v, func(v Rectangle) string { return got(ShowValue(v)) }))
+	}
+	style_ := SymbolStyle{Scale: float64(1.5), Font: nil, TextSize: float64(8.0), Ink: SymbolInkBlack}
+	_ = style_
+	{
+		v := got(BarcodeExtent(mail_, style_))
+		out.line(showParts(showReal(v[0]), showReal(v[1])))
+	}
+	builder_ := givenBuild()
+	_ = builder_
+	defer builder_.Close()
+	page_ := givenBegin(builder_, float64(300.0), float64(100.0))
+	_ = page_
+	defer page_.Close()
+	{
+		v := got(BarcodeDraw(page_, mail_, float64(20.0), float64(40.0), style_))
+		out.line(showBool(v))
+	}
+	{
+		v := got(BarcodeDraw(page_, got(BarcodeJapanPost("154-0023", "1-3-2-801")), float64(20.0), float64(10.0), style_))
+		out.line(showBool(v))
+	}
+	givenPush(builder_, page_)
+	{
+		v := givenFinish(builder_)
+		out.line(showBytes(v))
+	}
+	{
+		v := got(BarcodeAustraliaPost("12345678", CustomerInformationDigits{Value: "1234"}, nil))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(BarcodeAustraliaPost("12345678", CustomerInformationBars{Value: []Bar{BarFull, BarTracker}}, ptr(AustraliaPostFormatCustomer2)))
+		out.line(got(ShowValue(v)))
+	}
+	out.fails(func() error { _, err := BarcodeIntelligentMail("no number", ""); return err }, func(v any) string { return got(ShowValue(v.(BarcodeError))) })
+	out.fails(func() error { _, err := BarcodeJapanPost("1", ""); return err }, func(v any) string { return got(ShowValue(v.(BarcodeError))) })
+	for _, one_ := range []BarcodeError{BarcodeErrorCharacter{Field: "t1\u00e9", Position: uint64(2), Character: rune(100)}, BarcodeErrorLength{Field: "t4\u00e9", Characters: uint64(5), Takes: "t6\u00e9"}, BarcodeErrorTooLong{Field: "t7\u00e9", Bars: uint64(8), Holds: uint64(9)}, BarcodeErrorCode{Value: CodeErrorNotAnElement{Word: uint16(11), Order: uint64(12)}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []CustomerInformation{CustomerInformationNone{}, CustomerInformationDigits{Value: "t1\u00e9"}, CustomerInformationCharacters{Value: "t2\u00e9"}, CustomerInformationBars{Value: []Bar{BarFull, BarTracker}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []Bar{BarTracker, BarAscender, BarDescender, BarFull} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(1337, int(v)))
+		}
 	}
 }

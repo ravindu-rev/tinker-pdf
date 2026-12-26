@@ -22,4 +22,19 @@ public record WordLine(Quad quad, LineDirection direction, java.util.List<WordBo
         w.arm(230, direction);
         w.list(words, (x0, v0) -> w.value(v0));
     }
+
+    /** The same with another {@link #quad}. */
+    public WordLine withQuad(Quad quad) {
+        return new WordLine(quad, direction, words);
+    }
+
+    /** The same with another {@link #direction}. */
+    public WordLine withDirection(LineDirection direction) {
+        return new WordLine(quad, direction, words);
+    }
+
+    /** The same with another {@link #words}. */
+    public WordLine withWords(java.util.List<WordBox> words) {
+        return new WordLine(quad, direction, words);
+    }
 }

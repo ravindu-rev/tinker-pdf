@@ -20,4 +20,14 @@ public record Weight(long bone, double weight) implements Value {
         w.small(bone);
         w.real(weight);
     }
+
+    /** The same with another {@link #bone}. */
+    public Weight withBone(long bone) {
+        return new Weight(bone, weight);
+    }
+
+    /** The same with another {@link #weight}. */
+    public Weight withWeight(double weight) {
+        return new Weight(bone, weight);
+    }
 }

@@ -365,6 +365,22 @@ pub struct TimestampVerdict {
 }
 
 impl TimestampVerdict {
+    /// What is said of a token of which nothing is known: that there is none.
+    #[must_use]
+    pub fn new(stamps: Stamped) -> TimestampVerdict {
+        TimestampVerdict {
+            stamps,
+            token: CmsState::Absent,
+            time: None,
+            authority: None,
+            imprint: DocumentDigest::NotChecked(Unchecked::NoCms),
+            signature: SignatureCheck::NotChecked(Unchecked::NoCms),
+            authority_certificate: AuthorityCertificate::Missing,
+            chain: Chain::NoSignerCertificate,
+            weaknesses: Vec::new(),
+        }
+    }
+
     /// Whether every answer came back the way "a trusted authority vouches
     /// for this time" needs. The same convenience, with the same caveat, as
     /// [`Verdict::is_trusted`].
@@ -592,17 +608,7 @@ fn timestamp(
     imprinted: &dyn Fn(CryptoDigest) -> Option<Vec<u8>>,
     anchors: &TrustAnchors,
 ) -> (TimestampVerdict, Option<SignerDescription>) {
-    let mut verdict = TimestampVerdict {
-        stamps,
-        token: CmsState::Absent,
-        time: None,
-        authority: None,
-        imprint: DocumentDigest::NotChecked(Unchecked::NoCms),
-        signature: SignatureCheck::NotChecked(Unchecked::NoCms),
-        authority_certificate: AuthorityCertificate::Missing,
-        chain: Chain::NoSignerCertificate,
-        weaknesses: Vec::new(),
-    };
+    let mut verdict = TimestampVerdict::new(stamps);
     let token = match TimeStampToken::parse(der) {
         Ok(token) => token,
         Err(error) => {
@@ -1463,6 +1469,7 @@ mod tests {
             },
             weaknesses: Vec::new(),
         };
+        assert!(!TimestampVerdict::new(Stamped::Document).is_trusted());
         let mut countersigned = good.clone();
         countersigned.timestamps = vec![unfit(Stamped::Signature)];
         assert!(

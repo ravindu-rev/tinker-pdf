@@ -592,6 +592,18 @@ impl TextPage {
             .collect()
     }
 
+    /// [`TextPage::folded_lines`] by themselves, with nothing lent of the page:
+    /// the folded piece of each glyph of each line, which joined are the line's
+    /// text.
+    #[must_use]
+    pub fn folded_pieces(&self, options: &SearchOptions) -> Vec<Vec<String>> {
+        let pieces = |line: &FoldedLine<'_>| -> Vec<String> {
+            let each = (0..line.glyphs()).map(|glyph| line.piece(glyph).to_owned());
+            each.collect()
+        };
+        self.folded_lines(options).iter().map(pieces).collect()
+    }
+
     /// The page's text in `fold`, folded now if no search has read it in
     /// that fold, the build counted into `work` where there is one.
     fn form(&self, fold: Fold, work: Option<&Work>) -> &Form {
@@ -1461,6 +1473,11 @@ mod tests {
         assert_eq!(lines[0].text(), "cafe \u{fb01}x");
         assert_eq!(lines[1].text(), "twe");
         assert_eq!(lines[1].glyphs(), 3);
+        assert_eq!(
+            p.folded_pieces(&unaccented),
+            [&["caf", "e", " ", "\u{fb01}x"][..], &["t", "w", "e"]],
+            "the same by themselves"
+        );
 
         // The kept form: a search in that fold after it builds none.
         let (_, stats) = p.search_counted("twe", &unaccented);

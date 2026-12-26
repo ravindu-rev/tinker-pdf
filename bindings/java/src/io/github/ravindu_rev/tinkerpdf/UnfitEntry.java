@@ -20,4 +20,14 @@ public record UnfitEntry(String field, FdfEntry entry) implements Value {
         w.text(field);
         w.arm(1002, entry);
     }
+
+    /** The same with another {@link #field}. */
+    public UnfitEntry withField(String field) {
+        return new UnfitEntry(field, entry);
+    }
+
+    /** The same with another {@link #entry}. */
+    public UnfitEntry withEntry(FdfEntry entry) {
+        return new UnfitEntry(field, entry);
+    }
 }

@@ -20,4 +20,14 @@ public record Sphere(java.util.List<Double> centre, double radius) implements Va
         w.list(centre, (x0, v0) -> w.real(v0));
         w.real(radius);
     }
+
+    /** The same with another {@link #centre}. */
+    public Sphere withCentre(java.util.List<Double> centre) {
+        return new Sphere(centre, radius);
+    }
+
+    /** The same with another {@link #radius}. */
+    public Sphere withRadius(double radius) {
+        return new Sphere(centre, radius);
+    }
 }

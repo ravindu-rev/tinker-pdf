@@ -25,6 +25,7 @@ final class FacadeErrors {
             case 80 -> OpenError.read(r);
             case 85 -> RevisionError.read(r);
             case 93 -> SourceMiss.read(r);
+            case 99 -> ArchivalRefusal.read(r);
             case 115 -> ContentTextError.read(r);
             case 119 -> DestinationError.read(r);
             case 138 -> ImagePagesError.read(r);
@@ -103,6 +104,15 @@ final class FacadeErrors {
             case 1195 -> TextFontError.read(r);
             case 1202 -> WatermarkError.read(r);
             case 1205 -> r.arm(1205, InternaliseError.values());
+            case 1243 -> ImageFileRefusal.read(r);
+            case 1249 -> IndexError.read(r);
+            case 1277 -> PatternError.read(r);
+            case 1299 -> QueryError.read(r);
+            case 1301 -> RenderPartError.read(r);
+            case 1312 -> r.arm(1312, SinkRefusal.values());
+            case 1338 -> BarcodeError.read(r);
+            case 1350 -> FlattenError.read(r);
+            case 1361 -> ExtendError.read(r);
             default -> null;
         };
     }

@@ -23,6 +23,21 @@ public record SpineItem(String idref, boolean linear, java.util.List<String> pro
         w.list(properties, (x0, v0) -> w.text(v0));
     }
 
+    /** The same with another {@link #idref}. */
+    public SpineItem withIdref(String idref) {
+        return new SpineItem(idref, linear, properties);
+    }
+
+    /** The same with another {@link #linear}. */
+    public SpineItem withLinear(boolean linear) {
+        return new SpineItem(idref, linear, properties);
+    }
+
+    /** The same with another {@link #properties}. */
+    public SpineItem withProperties(java.util.List<String> properties) {
+        return new SpineItem(idref, linear, properties);
+    }
+
     /** Which pagination this itemref goes through, §8.2.2. */
     public RenditionLayout layout(RenditionLayout book) {
         try (Crossing call = new Crossing()) {

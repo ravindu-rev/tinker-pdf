@@ -74,4 +74,25 @@ public record SubsetReport(java.util.List<Subsetted> subsetted, java.util.List<U
     public SubsetReport withApart(java.util.List<Apart> apart) {
         return new SubsetReport(subsetted, untouched, type3, type3Untouched, unconverted, joined, apart);
     }
+
+    /** How many it carries now. */
+    public long bytesAfter() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.LONG);
+            Native.check(NativeRenderParts.tpdf_subset_report_bytes_after, call.value(this::write), out);
+            return out.get(Native.LONG, 0);
+        }
+    }
+
+    /**
+     * How many bytes of font program the document carried before, a Type 3
+     * font's procedures counted as its program.
+     */
+    public long bytesBefore() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.LONG);
+            Native.check(NativeRenderParts.tpdf_subset_report_bytes_before, call.value(this::write), out);
+            return out.get(Native.LONG, 0);
+        }
+    }
 }

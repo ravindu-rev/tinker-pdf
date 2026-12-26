@@ -22,4 +22,19 @@ public record KeptAnnotation(long page, long index, WhyKept why) implements Valu
         w.unsigned(index);
         w.arm(922, why);
     }
+
+    /** The same with another {@link #page}. */
+    public KeptAnnotation withPage(long page) {
+        return new KeptAnnotation(page, index, why);
+    }
+
+    /** The same with another {@link #index}. */
+    public KeptAnnotation withIndex(long index) {
+        return new KeptAnnotation(page, index, why);
+    }
+
+    /** The same with another {@link #why}. */
+    public KeptAnnotation withWhy(WhyKept why) {
+        return new KeptAnnotation(page, index, why);
+    }
 }

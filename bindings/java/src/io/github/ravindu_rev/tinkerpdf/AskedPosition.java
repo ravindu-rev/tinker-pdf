@@ -20,4 +20,14 @@ public record AskedPosition(WindowPosition value, boolean must) implements Value
         w.arm(1132, value);
         w.bool(must);
     }
+
+    /** The same with another {@link #value}. */
+    public AskedPosition withValue(WindowPosition value) {
+        return new AskedPosition(value, must);
+    }
+
+    /** The same with another {@link #must}. */
+    public AskedPosition withMust(boolean must) {
+        return new AskedPosition(value, must);
+    }
 }

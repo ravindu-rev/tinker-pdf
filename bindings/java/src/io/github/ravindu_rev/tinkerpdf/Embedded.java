@@ -22,4 +22,19 @@ public record Embedded(long page, ObjRef image, java.util.List<RenderWarning> wa
         w.value(image);
         w.list(warnings, (x0, v0) -> w.value(v0));
     }
+
+    /** The same with another {@link #page}. */
+    public Embedded withPage(long page) {
+        return new Embedded(page, image, warnings);
+    }
+
+    /** The same with another {@link #image}. */
+    public Embedded withImage(ObjRef image) {
+        return new Embedded(page, image, warnings);
+    }
+
+    /** The same with another {@link #warnings}. */
+    public Embedded withWarnings(java.util.List<RenderWarning> warnings) {
+        return new Embedded(page, image, warnings);
+    }
 }

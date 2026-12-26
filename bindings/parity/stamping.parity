@@ -1,0 +1,49 @@
+# What is drawn on pages that are there: a form over a page and under it, taken
+# off again, another document's pages as forms, pages drawn by a builder of
+# their own; and the images a page has.
+let doc = open(@testdata/simple-text.pdf)
+let editor = edit(doc)
+let red = FormXObject { bbox: [0, 0, 60, 20], matrix: none, group: none, content: b"0.8 0 0 rg 0 0 60 20 re f" }
+let form = editor.add_form(red, Dict::from_entries([]))!
+let name = editor.stamp(0, form, StampPlacement::Over)!
+show name
+show editor.page_forms(0)
+let small = editor.add_form(FormXObject { matrix: [0.5, 0, 0, 0.5, 5, 5], ..red }, Dict::from_entries([]))!
+show editor.restamp(0, name, small, none)
+let artifact = Dict::from_entries([(b"Type", Object::Name(b"Pagination"))])
+show editor.stamp_marked(1, form, StampPlacement::Under, (b"Artifact", artifact))
+show editor.unstamp(0, name)
+show editor.delete_unreached([small])
+show editor.add_resource(0, b"ExtGState", b"Gs", Object::Dict(Dict::from_entries([(b"ca", Object::Real(0.5))])))
+show editor.add_image(ImageData::Rgb8 { width: 1, height: 1, data: b"abc" })
+let source = open(@testdata/annotations.pdf).shared_cos()
+show editor.import_page_as_form(source, 0, none)
+show editor.import_pages_as_forms(source, [PageForm { page: 1, .. }, PageForm { page: 0, matrix: [0.5, 0, 0, 0.5, 0, 0], .. }])
+show editor.import_shown_pages(source, [1])
+let sizes = Stamps::new(editor)
+show sizes.page_size(0)
+show sizes.page_size(9)
+let drawing = Stamps::builder_for(editor)
+let square = begin(drawing, 595, 842)
+show square.draw(Path::new().rectangle(10, 10, 30, 30), PathStyle::filled(Fill::of_color([0, 0, 1])))
+do push(drawing, square)
+let stamps = Stamps::of_builder(editor, drawing, [(0, StampPlacement::Over)])!
+show stamps.apply(editor)
+show Stamps::of_builder(editor, build(), [(0, StampPlacement::Over)])
+show saved(editor)
+
+let builder = build()
+show builder.add_placed_page(b"Placed", source, 0)
+do builder.clear_placed_pages()
+
+let picture = Document::open_with(@testdata/formats/picture.png, OpenOptions::default())
+let sheet = picture.page(0)!
+let image = sheet.images()[0]
+tour image
+show sheet.image_files()
+show sheet.image_file(0)
+fails sheet.image_file(9)
+show picture.image_samples(image.reference()!)
+fails picture.image_samples(ObjRef { num: 1, gen: 0 })
+every StampPlacement ImageFileRefusal NotCarried ImageSpace
+rest

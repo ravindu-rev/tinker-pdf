@@ -54,4 +54,13 @@ public sealed interface ImageOutcome extends Value {
             default -> throw BlockReader.unknown("ImageOutcome", arm);
         };
     }
+
+    /** The report, when the pass ran. */
+    default ImageReport report() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOutputs.tpdf_image_outcome_report, call.value(this::write), out);
+            return call.takeOptional(out, ImageReport::read);
+        }
+    }
 }

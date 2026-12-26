@@ -22,4 +22,19 @@ public record PlacedPage(long page, java.util.List<Double> matrix, Rect within) 
         w.list(matrix, (x0, v0) -> w.real(v0));
         w.value(within);
     }
+
+    /** The same with another {@link #page}. */
+    public PlacedPage withPage(long page) {
+        return new PlacedPage(page, matrix, within);
+    }
+
+    /** The same with another {@link #matrix}. */
+    public PlacedPage withMatrix(java.util.List<Double> matrix) {
+        return new PlacedPage(page, matrix, within);
+    }
+
+    /** The same with another {@link #within}. */
+    public PlacedPage withWithin(Rect within) {
+        return new PlacedPage(page, matrix, within);
+    }
 }

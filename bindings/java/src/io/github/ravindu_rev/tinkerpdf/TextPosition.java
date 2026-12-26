@@ -25,4 +25,19 @@ public record TextPosition(long block, long line, long char_) implements Value {
         w.unsigned(line);
         w.unsigned(char_);
     }
+
+    /** The same with another {@link #block}. */
+    public TextPosition withBlock(long block) {
+        return new TextPosition(block, line, char_);
+    }
+
+    /** The same with another {@link #line}. */
+    public TextPosition withLine(long line) {
+        return new TextPosition(block, line, char_);
+    }
+
+    /** The same with another {@link #char_}. */
+    public TextPosition withChar(long char_) {
+        return new TextPosition(block, line, char_);
+    }
 }

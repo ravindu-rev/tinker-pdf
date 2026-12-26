@@ -29,4 +29,34 @@ public record ColourProgram(byte[] resource, byte[] name, byte[] program, FontIn
         w.value(palette);
         w.value(strike);
     }
+
+    /** The same with another {@link #resource}. */
+    public ColourProgram withResource(byte[] resource) {
+        return new ColourProgram(resource, name, program, instance, palette, strike);
+    }
+
+    /** The same with another {@link #name}. */
+    public ColourProgram withName(byte[] name) {
+        return new ColourProgram(resource, name, program, instance, palette, strike);
+    }
+
+    /** The same with another {@link #program}. */
+    public ColourProgram withProgram(byte[] program) {
+        return new ColourProgram(resource, name, program, instance, palette, strike);
+    }
+
+    /** The same with another {@link #instance}. */
+    public ColourProgram withInstance(FontInstance instance) {
+        return new ColourProgram(resource, name, program, instance, palette, strike);
+    }
+
+    /** The same with another {@link #palette}. */
+    public ColourProgram withPalette(PaletteChoice palette) {
+        return new ColourProgram(resource, name, program, instance, palette, strike);
+    }
+
+    /** The same with another {@link #strike}. */
+    public ColourProgram withStrike(StrikeChoice strike) {
+        return new ColourProgram(resource, name, program, instance, palette, strike);
+    }
 }

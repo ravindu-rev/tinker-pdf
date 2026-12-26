@@ -62,6 +62,8 @@ func givenSaved(editor *Editor) []byte { return got(editor.Save(got(DefaultWrite
 
 func givenBuild() *Builder { return got(NewBuilder()) }
 
+func givenBuild20() *Builder { return got(NewBuilderWithVersion(2, 0)) }
+
 func givenBegin(builder *Builder, width, height float64) *PageBuilder {
 	return got(builder.BeginPage(width, height))
 }
@@ -69,6 +71,18 @@ func givenBegin(builder *Builder, width, height float64) *PageBuilder {
 func givenPush(builder *Builder, page *PageBuilder) { done(builder.PushPage(page)) }
 
 func givenFinish(builder *Builder) []byte { return got(builder.Finish()) }
+
+func givenTag(kind []byte) *Tag { return got(NewTag(kind)) }
+
+func givenOpened(page *PageBuilder, tag *Tag) { done(page.OpenTag(tag)) }
+
+func givenClosed(page *PageBuilder) { done(page.CloseTag()) }
+
+func givenTrusting(certificate []byte) *TrustAnchors {
+	anchors := NewTrustAnchors()
+	done(anchors.Add(certificate))
+	return anchors
+}
 
 // showAll runs every script, each into a file of its name in the directory
 // to.

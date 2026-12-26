@@ -24,4 +24,24 @@ public record ColourText(String text, BaseDirection direction, double size, java
         w.real(size);
         w.list(matrix, (x0, v0) -> w.real(v0));
     }
+
+    /** The same with another {@link #text}. */
+    public ColourText withText(String text) {
+        return new ColourText(text, direction, size, matrix);
+    }
+
+    /** The same with another {@link #direction}. */
+    public ColourText withDirection(BaseDirection direction) {
+        return new ColourText(text, direction, size, matrix);
+    }
+
+    /** The same with another {@link #size}. */
+    public ColourText withSize(double size) {
+        return new ColourText(text, direction, size, matrix);
+    }
+
+    /** The same with another {@link #matrix}. */
+    public ColourText withMatrix(java.util.List<Double> matrix) {
+        return new ColourText(text, direction, size, matrix);
+    }
 }

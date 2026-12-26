@@ -27,6 +27,31 @@ public record StructuredText(java.util.List<StructuredNode> nodes, long matched,
         w.list(warnings, (x0, v0) -> w.value(v0));
     }
 
+    /** The same with another {@link #nodes}. */
+    public StructuredText withNodes(java.util.List<StructuredNode> nodes) {
+        return new StructuredText(nodes, matched, orphans, unmarked, warnings);
+    }
+
+    /** The same with another {@link #matched}. */
+    public StructuredText withMatched(long matched) {
+        return new StructuredText(nodes, matched, orphans, unmarked, warnings);
+    }
+
+    /** The same with another {@link #orphans}. */
+    public StructuredText withOrphans(long orphans) {
+        return new StructuredText(nodes, matched, orphans, unmarked, warnings);
+    }
+
+    /** The same with another {@link #unmarked}. */
+    public StructuredText withUnmarked(long unmarked) {
+        return new StructuredText(nodes, matched, orphans, unmarked, warnings);
+    }
+
+    /** The same with another {@link #warnings}. */
+    public StructuredText withWarnings(java.util.List<StructureWarning> warnings) {
+        return new StructuredText(nodes, matched, orphans, unmarked, warnings);
+    }
+
     /** The page's text in structure order, one line per run. */
     public String plainText() {
         try (Crossing call = new Crossing()) {

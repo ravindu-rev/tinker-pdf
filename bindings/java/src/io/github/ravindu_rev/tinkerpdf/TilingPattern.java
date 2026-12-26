@@ -28,4 +28,34 @@ public record TilingPattern(java.util.List<Double> bbox, double xStep, double yS
         w.arm(191, tilingType);
         w.data(content);
     }
+
+    /** The same with another {@link #bbox}. */
+    public TilingPattern withBbox(java.util.List<Double> bbox) {
+        return new TilingPattern(bbox, xStep, yStep, matrix, tilingType, content);
+    }
+
+    /** The same with another {@link #xStep}. */
+    public TilingPattern withXStep(double xStep) {
+        return new TilingPattern(bbox, xStep, yStep, matrix, tilingType, content);
+    }
+
+    /** The same with another {@link #yStep}. */
+    public TilingPattern withYStep(double yStep) {
+        return new TilingPattern(bbox, xStep, yStep, matrix, tilingType, content);
+    }
+
+    /** The same with another {@link #matrix}. */
+    public TilingPattern withMatrix(java.util.List<Double> matrix) {
+        return new TilingPattern(bbox, xStep, yStep, matrix, tilingType, content);
+    }
+
+    /** The same with another {@link #tilingType}. */
+    public TilingPattern withTilingType(TinkerPdf.TilingType tilingType) {
+        return new TilingPattern(bbox, xStep, yStep, matrix, tilingType, content);
+    }
+
+    /** The same with another {@link #content}. */
+    public TilingPattern withContent(byte[] content) {
+        return new TilingPattern(bbox, xStep, yStep, matrix, tilingType, content);
+    }
 }

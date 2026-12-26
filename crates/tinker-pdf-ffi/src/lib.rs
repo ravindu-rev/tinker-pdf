@@ -1660,6 +1660,157 @@ pub enum TpdfStatus {
     /// file is ciphertext under one of the document's crypt filters, which what is
     /// written here need not be.
     InternaliseErrorEncrypted = 530,
+    /// `ArchivalRefusal::UnembeddedFont`: A font with no embedded program: the standard 14, or a named-encoding
+    /// font over one.
+    ArchivalRefusalUnembeddedFont = 531,
+    /// `ArchivalRefusal::Transparency`: Transparency in a part 1 document, which forbids it outright.
+    ArchivalRefusalTransparency = 532,
+    /// `ArchivalRefusal::DeviceColour`: A device colour space the destination profile does not admit.
+    ArchivalRefusalDeviceColour = 533,
+    /// `ArchivalRefusal::InfoEntry`: An `/Info` entry part 4 does not admit.
+    ArchivalRefusalInfoEntry = 534,
+    /// `ArchivalRefusal::LevelNotInPart`: A conformance level the part does not define.
+    ArchivalRefusalLevelNotInPart = 535,
+    /// `ArchivalRefusal::LevelMissing`: A part 1-to-3 profile with no conformance level.
+    ArchivalRefusalLevelMissing = 536,
+    /// `ArchivalRefusal::UntaggedPage`: Level A with a page that tagged nothing.
+    ArchivalRefusalUntaggedPage = 537,
+    /// `ArchivalRefusal::LanguageMissing`: Level A with no natural language.
+    ArchivalRefusalLanguageMissing = 538,
+    /// `ArchivalRefusal::DestinationProfileMissing`: A profile with no destination profile bytes.
+    ArchivalRefusalDestinationProfileMissing = 539,
+    /// `ArchivalRefusal::OptionalContent`: Optional content in a part 1 document, which forbids it outright: the
+    /// catalog of such a file may not carry `/OCProperties`.
+    ArchivalRefusalOptionalContent = 540,
+    /// `ArchivalRefusal::LayerConfigurationName`: A way of showing the document's layers that is to have the name of
+    /// another (`DocumentBuilder::add_layer_configuration`), under parts 2
+    /// to 4: ISO 19005-2 6.9 requires each to have one that no other has.
+    ArchivalRefusalLayerConfigurationName = 541,
+    /// `ArchivalRefusal::LayerOrder`: An order of the document's layers that leaves one of them out
+    /// (`DocumentBuilder::set_layer_order`), under parts 2 to 4: ISO
+    /// 19005-2 6.9 requires one that is there to name every layer.
+    ArchivalRefusalLayerOrder = 542,
+    /// `ArchivalRefusal::UndescribedColorant`: A `/DeviceN` naming a spot colour its `/Colorants` does not describe,
+    /// under parts 2 to 4: ISO 19005-2 6.2.4.4 requires an entry for every
+    /// spot colour a `/DeviceN` uses.
+    ArchivalRefusalUndescribedColorant = 543,
+    /// `ArchivalRefusal::InconsistentSeparation`: A `/Separation` for a colorant an earlier one already names, with a
+    /// different alternate or tint transform, under parts 2 to 4: ISO
+    /// 19005-2 6.2.4.4 requires every `/Separation` array of one name in a
+    /// file to agree on both.
+    ArchivalRefusalInconsistentSeparation = 544,
+    /// `ArchivalRefusal::AssociatedFile`: An associated file (ISO 32000-2 14.13) under a part that admits no
+    /// embedded file this writer can vouch for. Part 1 forbids embedded files
+    /// outright; part 2, and part 4 without level F, require the embedded
+    /// file itself to conform (veraPDF's published rules 6.8-5 and 6.9-3),
+    /// which nothing here can check of a caller's bytes; and part 4 level F
+    /// requires an `/EmbeddedFiles` name tree (6.9-5) this writer does not
+    /// keep. Part 3 admits them, and they are written.
+    ArchivalRefusalAssociatedFile = 545,
+    /// `ArchivalRefusal::SampleDepth`: An image of more than eight bits a sample in a part 1 document: its
+    /// `/BitsPerComponent` may be 1, 2, 4 or 8 (ISO 19005-1 6.2.4), PDF 1.4
+    /// having no other.
+    ArchivalRefusalSampleDepth = 546,
+    /// `ArchivalRefusal::ImageColour`: A JPEG 2000 image whose colours its own file alone can state, where the part
+    /// does not take the file: one that has to go in by its samples, which the file
+    /// says are luminance and colour differences (sYCC), say, and one of another
+    /// number of colours than one, three or four (ISO 19005-2 6.2.8.3).
+    ArchivalRefusalImageColour = 547,
+    /// `ImageFileRefusal::NoSuchImage`: There is no image at this position of `Page::images`'s list.
+    ImageFileRefusalNoSuchImage = 548,
+    /// `ImageFileRefusal::Undecoded`: The listing could not decode the image: `PageImage::refused`'s
+    /// reason.
+    ImageFileRefusalUndecoded = 549,
+    /// `ImageFileRefusal::Fax`: A fax whose `/DecodeParms` a TIFF's directory cannot state: why.
+    ImageFileRefusalFax = 550,
+    /// `ImageFileRefusal::Jbig2`: A JBIG2 stream and its globals that no file in Annex D's organisation
+    /// frames: why.
+    ImageFileRefusalJbig2 = 551,
+    /// `ImageFileRefusal::Space`: An image no codec coded in a space a PNG cannot carry unconverted —
+    /// `DeviceCMYK`, `Lab`, an `ICCBased` space of neither one nor three
+    /// components, `Separation`, `DeviceN`, an `/Indexed` space over one of
+    /// them, or one the listing could not read: the family's name.
+    ImageFileRefusalSpace = 552,
+    /// `ImageFileRefusal::Png`: An image no codec coded whose samples no PNG describes: the encoder's
+    /// reason, such as samples fewer than the geometry asks for, which the
+    /// listing keeps as the stream gave them.
+    ImageFileRefusalPng = 553,
+    /// `IndexError::Unreadable`: It cannot be read, for the reason a document search names: no
+    /// password has opened it, or its encryption is a handler this build does
+    /// not implement.
+    IndexErrorUnreadable = 554,
+    /// `IndexError::TooManyWords`: It holds more than `MAX_DOCUMENT_WORDS` words.
+    IndexErrorTooManyWords = 555,
+    /// `PatternError`: Why a pattern is refused, and where.
+    PatternError = 556,
+    /// `QueryError::NotOneWord`: A string the query holds folds to no word or to more than one: the
+    /// string as the query gives it.
+    QueryErrorNotOneWord = 557,
+    /// `QueryError::OverCap`: A number the query states is past its cap: a `Near`'s `within` past
+    /// `MAX_PROXIMITY`, or a `Fuzzy` term's distance past
+    /// `MAX_EDIT_DISTANCE`.
+    QueryErrorOverCap = 558,
+    /// `QueryError::Empty`: An `And`, an `Or` or a `Phrase` holds nothing.
+    QueryErrorEmpty = 559,
+    /// `RenderPartError::NoSuchXObject`: The page's `/Resources` have no `/XObject` of this name.
+    RenderPartErrorNoSuchXObject = 560,
+    /// `RenderPartError::NotAForm`: The XObject is not a form: an image, a PostScript XObject, or a stream
+    /// with no `/Subtype` (8.8, Table 87).
+    RenderPartErrorNotAForm = 561,
+    /// `RenderPartError::UnreadableForm`: A form whose stream could not be read.
+    RenderPartErrorUnreadableForm = 562,
+    /// `RenderPartError::NoSuchAnnotation`: There is no entry at this index of `/Annots`.
+    RenderPartErrorNoSuchAnnotation = 563,
+    /// `RenderPartError::AnnotationNotDrawn`: The annotation exists and has nothing to draw.
+    RenderPartErrorAnnotationNotDrawn = 564,
+    /// `SinkRefusal::Update`: `WriteMode::Incremental`: an update follows the file it is of.
+    SinkRefusalUpdate = 565,
+    /// `SinkRefusal::Linearized`: `WriteOptions::linearize`: the first page, and where every other one is, stand
+    /// before the rest of the file.
+    SinkRefusalLinearized = 566,
+    /// `SinkRefusal::ObjectStreams`: `WriteOptions::object_streams`: every object that is no stream would be held until
+    /// the last is there to pack it with.
+    SinkRefusalObjectStreams = 567,
+    /// `SinkRefusal::GarbageCollection`: `WriteOptions::garbage_collect`: the last object may refer to the first.
+    SinkRefusalGarbageCollection = 568,
+    /// `SinkRefusal::Deduplication`: `WriteOptions::deduplicate_streams`: what refers to a stream is written before one
+    /// like it comes.
+    SinkRefusalDeduplication = 569,
+    /// `SinkRefusal::Roles`: `WriteOptions::roles`: what refers to a stream says what it is for.
+    SinkRefusalRoles = 570,
+    /// `SinkRefusal::Brotli`: `StreamCoding::Brotli`: a file with a stream of it says so in its header, which is
+    /// written before any stream is coded.
+    SinkRefusalBrotli = 571,
+    /// `SinkRefusal::UndoneFilters`: `WriteOptions::undo_filters`: what is built has the filters it is given.
+    SinkRefusalUndoneFilters = 572,
+    /// `SinkRefusal::VerbatimMetadata`: `WriteOptions::verbatim_metadata`: what is built came from no file.
+    SinkRefusalVerbatimMetadata = 573,
+    /// `SinkRefusal::Streamed`: Another sink has the document already
+    /// (`crate::DocumentBuilder::stream_to`).
+    SinkRefusalStreamed = 574,
+    /// `barcode::BarcodeError::Character`: A character its field cannot hold there, `position` characters in.
+    BarcodeErrorCharacter = 575,
+    /// `barcode::BarcodeError::Length`: A field of a length it does not take.
+    BarcodeErrorLength = 576,
+    /// `barcode::BarcodeError::TooLong`: A field that comes to more bars than the format has for it.
+    BarcodeErrorTooLong = 577,
+    /// `barcode::BarcodeError::Code`: Words the error-correction code refused.
+    BarcodeErrorCode = 578,
+    /// `redact::FlattenError::NoSuchPage`: A page was asked for that the document does not have.
+    FlattenErrorNoSuchPage = 579,
+    /// `redact::FlattenError::NoResolution`: The resolution is no number above zero.
+    FlattenErrorNoResolution = 580,
+    /// `redact::FlattenError::Unreadable`: The document as it is edited does not open, or something of the pages, or of what the
+    /// document says of them, has not arrived (`OpenError::SourceUnavailable`).
+    FlattenErrorUnreadable = 581,
+    /// `subset::ExtendError::NoProgram`: The object is no font dictionary whose descriptor — its descendant's,
+    /// for a composite font — embeds a program.
+    ExtendErrorNoProgram = 582,
+    /// `subset::ExtendError::Unreadable`: The program's stream does not decode.
+    ExtendErrorUnreadable = 583,
+    /// `subset::ExtendError::Refused`: `tinker_pdf_font::extend_subset` refused, by name: most often the
+    /// face is not the one the subset was cut from.
+    ExtendErrorRefused = 584,
     // </projected statuses>
 }
 

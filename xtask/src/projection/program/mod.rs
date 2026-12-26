@@ -101,6 +101,16 @@ fn object(expr: &Expr<'_>, plan: &Plan) -> Option<u16> {
     ty.is_object().then_some(ty.number)
 }
 
+/// The number of the live object an expression may have, and may have none of.
+fn perhaps_object(expr: &Expr<'_>, plan: &Plan) -> Option<u16> {
+    let Is::Option(of) = &expr.is else {
+        return None;
+    };
+    let Is::Type(path) = &**of else { return None };
+    let ty = plan.of(path);
+    ty.is_object().then_some(ty.number)
+}
+
 /// A script's name as a function's: `first-values` is `first_values`.
 fn function(script: &str) -> String {
     // JavaScript keeps `export` for itself.

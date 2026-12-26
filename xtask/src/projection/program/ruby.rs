@@ -1,6 +1,6 @@
 //! Ruby's leg, beside `write_parity.rb`.
 
-use super::{function, object, quoted, real, speak, Speaks};
+use super::{function, object, perhaps_object, quoted, real, speak, Speaks};
 use crate::projection::emit::ruby::{constant, field as called, name as type_of};
 use crate::projection::emit::values::letters;
 use crate::projection::emit::{self, Out, GENERATED};
@@ -220,6 +220,12 @@ impl Speaks for Ruby<'_> {
                 self.line(&own);
             }
             self.line(&format!("shown.line('object {number}')"));
+            return;
+        }
+        if let Some(number) = perhaps_object(expr, self.plan) {
+            self.line(&format!(
+                "shown.line({own}.nil? ? 'none' : 'object {number}')"
+            ));
             return;
         }
         let letters = letters(&expr.is, self.plan);

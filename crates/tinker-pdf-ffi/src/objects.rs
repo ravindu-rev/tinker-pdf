@@ -2,11 +2,15 @@
 //! out as well: each holds the facade's own type as every projected handle does
 //! (`tinker_pdf_values::Holds`).
 
-use tinker_pdf::{Bitmap, Document, DocumentBuilder, DocumentEditor, EditCheckpoint, PageBuilder};
+use tinker_pdf::{
+    Bitmap, Document, DocumentBuilder, DocumentEditor, EditCheckpoint, PageBuilder, Tag,
+    TrustAnchors,
+};
 use tinker_pdf_values::{Holds, Spent};
 
 use crate::{
     Consumable, TpdfBitmap, TpdfBuilder, TpdfCheckpoint, TpdfDocument, TpdfEditor, TpdfPageBuilder,
+    TpdfTag, TpdfTrustAnchors,
 };
 
 /// A handle no call uses up: `struct $handle { inner: $of }`. A call that would
@@ -81,6 +85,8 @@ impl<T> Consumable<T> {
 kept!(TpdfDocument, Document);
 kept!(TpdfCheckpoint, EditCheckpoint);
 kept!(TpdfBitmap, Bitmap);
+kept!(TpdfTag, Tag);
+kept!(TpdfTrustAnchors, TrustAnchors);
 consumed!(TpdfEditor, DocumentEditor);
 consumed!(TpdfBuilder, DocumentBuilder);
 consumed!(TpdfPageBuilder, PageBuilder);

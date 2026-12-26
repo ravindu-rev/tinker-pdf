@@ -1,0 +1,18 @@
+# Text and pictures taken out of a document for good: where an area says, where
+# annotations mark it, and by a page made a picture.
+let doc = open(@testdata/simple-text.pdf)
+let editor = edit(doc)
+let area = redact::Redaction { area: Rect { x0: 0, y0: 700, x1: 300, y1: 842 }, mark: true }
+let report = redact::apply(editor, 0, [area])!
+show report
+let options = redact::RedactionOptions { leave: redact::Residue { outline: true, ..redact::Residue::NONE }, .. }
+show redact::apply_with(editor, 1, [redact::Redaction::everywhere()], options)
+show redact::apply(editor, 99, [area])
+show redact::Redaction::over([[0, 10, 10, 10, 0, 0, 10, 0]], false)
+show redact::marks(editor, 2)
+show redact::apply_marks(editor, 2, redact::RedactionOptions::default())
+show redact::flatten_to_image(doc, editor, [2], 36)
+fails redact::flatten_to_image(doc, editor, [99], 36)
+show open(saved(editor)).page(0)!.text_with(TextOptions::default()).plain_text()
+every redact::RedactionWarning redact::Residue
+rest

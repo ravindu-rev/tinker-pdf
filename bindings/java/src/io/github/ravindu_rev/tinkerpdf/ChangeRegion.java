@@ -20,4 +20,14 @@ public record ChangeRegion(long page, Quad quad) implements Value {
         w.small(page);
         w.value(quad);
     }
+
+    /** The same with another {@link #page}. */
+    public ChangeRegion withPage(long page) {
+        return new ChangeRegion(page, quad);
+    }
+
+    /** The same with another {@link #quad}. */
+    public ChangeRegion withQuad(Quad quad) {
+        return new ChangeRegion(page, quad);
+    }
 }

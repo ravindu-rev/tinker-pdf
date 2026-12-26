@@ -14,4 +14,183 @@ public final class DisplayList extends Live {
     static DisplayList own(java.lang.foreign.MemorySegment pointer) {
         return new DisplayList(pointer);
     }
+
+    /**
+     * What the page draws, read from the list's events without drawing them
+     * (<code>docs/design/page-analysis.md</code>): the bounding box of its marks and
+     * whether it uses transparency, as <code>Page::analysis</code> answers — which is
+     * this list's answer.
+     */
+    public PageAnalysis analysis(RenderOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOutputs.tpdf_display_list_analysis, call.lend(this), call.value(options::write), out);
+            return call.take(out, PageAnalysis::read);
+        }
+    }
+
+    /**
+     * The page's drawing as a command stream (<code>docs/design/command-stream.md</code>):
+     * versioned bytes holding every call this list holds, with its graphics
+     * state, and the answer to every question a render of them asks —
+     * glyph outlines, images decoded at every size a draw can ask for,
+     * shadings, patterns and their cells, form and appearance scopes —
+     * so a host can keep, send and draw the page without the document.
+     */
+    public byte[] commandStream() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOutputs.tpdf_display_list_command_stream, call.lend(this), out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /** <code>Page::greyness</code>, from this list's render. */
+    public Greyness greyness(RenderOptions options, GreyThresholds thresholds) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOutputs.tpdf_display_list_greyness, call.lend(this), call.value(options::write), call.value(thresholds::write), out);
+            return call.takeOptional(out, Greyness::read);
+        }
+    }
+
+    /**
+     * Whether the list holds no calls: a page whose content made none, or a
+     * list that is not retained.
+     */
+    public boolean isEmpty() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeOutputs.tpdf_display_list_is_empty, call.lend(this), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Whether the list holds the page's calls. False when recording them
+     * would have held more than <code>tinker_pdf_render::MAX_DISPLAY_LIST_BYTES</code>
+     * (64 MiB) — a page whose forms fan out into millions of calls — in
+     * which case it holds none, and every <code>DisplayList::render</code> and
+     * <code>DisplayList::to_svg</code> interprets the page again, exactly as
+     * <code>Page::render</code> and <code>Page::to_svg</code> do: the same output, at a direct
+     * render's cost.
+     */
+    public boolean isRetained() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeOutputs.tpdf_display_list_is_retained, call.lend(this), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * The layer options the list was recorded under
+     * (<code>Page::display_list_with</code>), the default for
+     * <code>Page::display_list</code>'s and <code>Page::display_list_for</code>'s: the
+     * configuration and overrides whose states its calls carry.
+     */
+    public LayerOptions layers() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOutputs.tpdf_display_list_layers, call.lend(this), out);
+            return call.take(out, LayerOptions::read);
+        }
+    }
+
+    /**
+     * How many of the page's content's calls the list holds, not counting
+     * its annotations — all of them, or none for a list that is not
+     * retained.
+     */
+    public long len() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.LONG);
+            Native.check(NativeOutputs.tpdf_display_list_len, call.lend(this), out);
+            return out.get(Native.LONG, 0);
+        }
+    }
+
+    /** Which page of its document this is. */
+    public long pageIndex() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeOutputs.tpdf_display_list_page_index, call.lend(this), out);
+            return Integer.toUnsignedLong(out.get(Native.INT, 0));
+        }
+    }
+
+    /** Draws the page as <code>Page::render</code> would with the same <code>options</code>. */
+    public Bitmap render(RenderOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOutputs.tpdf_display_list_render, call.lend(this), call.value(options::write), out);
+            return Bitmap.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * <code>Page::render_bilevel</code> from the recording: the same bits, its grey
+     * drawn as <code>DisplayList::render</code> draws a page.
+     */
+    public Bilevel renderBilevel(RenderOptions options, Screening screening) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOutputs.tpdf_display_list_render_bilevel, call.lend(this), call.value(options::write), screening.ordinal(), out);
+            return call.take(out, Bilevel::read);
+        }
+    }
+
+    /**
+     * Starts a render of the page as <code>DisplayList::render</code> would draw it
+     * with the same <code>options</code>, to be drawn a budget of events at a time
+     * (<code>ProgressiveRender</code>). Drawn whole on the caller, whatever
+     * <code>options.parallelism</code> asks.
+     */
+    public ProgressiveRender renderProgressively(RenderOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOutputs.tpdf_display_list_render_progressively, call.lend(this), call.value(options::write), out);
+            return ProgressiveRender.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /** The recorded page as SVG 1.1. See <code>Page::to_svg</code>. */
+    public Svg toSvg(SvgOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOutputs.tpdf_display_list_to_svg, call.lend(this), call.value(options::write), out);
+            return call.take(out, Svg::read);
+        }
+    }
+
+    /**
+     * The usage the list was recorded for (<code>Page::display_list_for</code>),
+     * <code>None</code> for <code>Page::display_list</code>'s. A render naming it replays the
+     * list; one naming another draws the direct way.
+     */
+    public TinkerPdf.Usage usage() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment has = call.out(Native.INT);
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeOutputs.tpdf_display_list_usage, call.lend(this), has, out);
+            return has.get(Native.INT, 0) == 0 ? null : TinkerPdf.Usage.values()[out.get(Native.INT, 0)];
+        }
+    }
+
+    /**
+     * The recorded page's fills, strokes and clips as data
+     * (<code>docs/design/vector-data.md</code>): a <code>crate::PathItem</code> for each fill,
+     * stroke and clip, each a copy of the event or events it was made from,
+     * with the clips in force and the scopes around it, read by replaying the
+     * recorded calls. The <code>vector</code> module's documentation gives every
+     * decision; <code>VectorOptions</code> says whether the annotations are read and
+     * how much the items may hold.
+     */
+    public VectorPage vectorData(VectorOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOutputs.tpdf_display_list_vector_data, call.lend(this), call.value(options::write), out);
+            return call.take(out, VectorPage::read);
+        }
+    }
 }

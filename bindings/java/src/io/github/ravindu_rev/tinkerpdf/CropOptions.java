@@ -25,6 +25,26 @@ public record CropOptions(TrimMargins margins, RenderOptions render, FontProvide
         w.bool(metricMatching);
     }
 
+    /** The same with another {@link #margins}. */
+    public CropOptions withMargins(TrimMargins margins) {
+        return new CropOptions(margins, render, fonts, metricMatching);
+    }
+
+    /** The same with another {@link #render}. */
+    public CropOptions withRender(RenderOptions render) {
+        return new CropOptions(margins, render, fonts, metricMatching);
+    }
+
+    /** The same with another {@link #fonts}. */
+    public CropOptions withFonts(FontProvider fonts) {
+        return new CropOptions(margins, render, fonts, metricMatching);
+    }
+
+    /** The same with another {@link #metricMatching}. */
+    public CropOptions withMetricMatching(boolean metricMatching) {
+        return new CropOptions(margins, render, fonts, metricMatching);
+    }
+
     /**
      * Those that leave <code>margin</code> points on every side of what a render with the default
      * options paints, with no faces for text without a program.

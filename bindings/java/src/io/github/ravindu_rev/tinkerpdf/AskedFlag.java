@@ -20,4 +20,14 @@ public record AskedFlag(boolean value, boolean must) implements Value {
         w.bool(value);
         w.bool(must);
     }
+
+    /** The same with another {@link #value}. */
+    public AskedFlag withValue(boolean value) {
+        return new AskedFlag(value, must);
+    }
+
+    /** The same with another {@link #must}. */
+    public AskedFlag withMust(boolean must) {
+        return new AskedFlag(value, must);
+    }
 }

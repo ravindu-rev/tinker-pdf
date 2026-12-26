@@ -24,4 +24,24 @@ public record Sheet(PaperSize paper, java.util.List<PlacedPage> pages, java.util
         w.list(marks, (x0, v0) -> w.value(v0));
         w.value(trim);
     }
+
+    /** The same with another {@link #paper}. */
+    public Sheet withPaper(PaperSize paper) {
+        return new Sheet(paper, pages, marks, trim);
+    }
+
+    /** The same with another {@link #pages}. */
+    public Sheet withPages(java.util.List<PlacedPage> pages) {
+        return new Sheet(paper, pages, marks, trim);
+    }
+
+    /** The same with another {@link #marks}. */
+    public Sheet withMarks(java.util.List<Mark> marks) {
+        return new Sheet(paper, pages, marks, trim);
+    }
+
+    /** The same with another {@link #trim}. */
+    public Sheet withTrim(Rect trim) {
+        return new Sheet(paper, pages, marks, trim);
+    }
 }

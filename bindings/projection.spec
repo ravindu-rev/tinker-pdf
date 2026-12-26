@@ -708,3 +708,142 @@ area commands
 step SU-12.41
 cross CommandKind::*
 script commands
+
+carried Tag all
+carried TrustAnchors all
+made NewOutputIntent new subtype output_condition_identifier
+made TimestampVerdict new stamps
+
+area associated_files
+step SU-12.5
+cross PageBuilder::begin_associated_files PageBuilder::end_associated_files DocumentBuilder::associate_file
+cross PageBuilder::associate_file DocumentBuilder::add_form_with_files
+cross DocumentBuilder::associate_file_with_structure PageBuilder::associate_file_with_link
+cross Document::associated_files_of Document::structure_associated_files Page::annotation_associated_files
+cross Page::marked_content_associated_files PageBuilder::output_intent PageBuilder::link_for
+cross Document::associated_files Document::output_intents Document::extensions DeveloperExtension::*
+cross DocumentBuilder::declare_extension DocumentEditor::declare_extension FileRelationship::*
+cross MAX_ASSOCIATED_FILE_BYTES MAX_OUTPUT_INTENT_BYTES MarkedContentFileList MarkedContentFiles
+cross NewAssociatedFile::* NewOutputIntent::* OutputIntent Page::associated_files Page::output_intents
+cross PageBuilder::link
+leave FileRelationship SU-12.22
+script associated-files
+
+area finishing
+step SU-12.6
+cross DocumentBuilder::finish_reporting EmbeddedWhole::* SinkRefusal::* DocumentBuilder::dangling_destinations
+cross DocumentBuilder::archival DocumentBuilder::profile DocumentBuilder::refusals
+cross DocumentBuilder::archival_refusal DocumentBuilder::finish_archival ArchivalLevel::* ArchivalPart::*
+cross ArchivalProfile ArchivalRefusal::* SubsetRefusal DocumentBuilder::stream_by_parts
+cross DocumentBuilder::take_written
+leave ArchivalRefusal SU-12.34
+script finishing
+
+area stamping
+step SU-12.12
+cross DocumentEditor::stamp DocumentEditor::add_resource DocumentEditor::add_form
+cross DocumentEditor::import_page_as_form DocumentEditor::import_pages_as_forms DocumentEditor::stamp_marked
+cross DocumentEditor::page_forms DocumentEditor::restamp DocumentEditor::unstamp
+cross DocumentEditor::delete_unreached PageForm Stamps::* DocumentBuilder::add_placed_page Page::images
+cross PageImage::* ImagePath FormXObject ImageMask ImageSpace::* Page::images_counted ImageOpacity::*
+cross Page::image_file Page::image_files ImageFile::* ImageFileKind::* ImageFileRefusal::* NotCarried::*
+cross Document::image_samples ImageSamples::* DocumentEditor::add_image DocumentEditor::import_shown_pages
+cross DocumentBuilder::clear_placed_pages
+leave Stamps::builder refused
+leave Stamps::draw refused
+script stamping
+
+area tagged_writing
+step SU-12.13
+cross Tag::table Tag::list ListAttributes::* ListNumbering::* Tag::namespace Tag::namespace_attribute
+cross NamespaceAttributes::* Tag::associated_file PageBuilder::continue_at DocumentBuilder::map_role_in
+cross DocumentBuilder::add_namespace DocumentBuilder::duplicate_element_ids DocumentBuilder::end_elements
+cross LayoutWritingMode::* MATHML_NAMESPACE NamespaceId PDF_1_7_NAMESPACE PDF_2_0_NAMESPACE
+cross PageBuilder::begin_stated PageBuilder::end_stated TableAttributes::* TableScope::* Tag::actual_text
+cross Tag::alt Tag::expansion Tag::id Tag::keyed Tag::kind Tag::lang Tag::title Tag::unlinked
+cross Tag::writing_mode is_language_tag is_standard_namespace Tag::keep_empty
+leave ListAttributes SU-12.22
+leave ListNumbering SU-12.22
+leave NamespaceAttributes SU-12.22
+leave TableAttributes SU-12.22
+leave TableScope SU-12.22
+script tagged-writing
+
+area signatures
+step SU-12.14
+cross Signature::modifications Anchor AuthorityCertificate Certification::* Change CoverageDefect
+cross DigestAlgorithm::* Document::certification FieldLock::* Modification Modifications::* Signature::cms
+cross Signature::digest SignatureWarning SignerDescription SubFilter::* Touched TrustAnchors::is_empty
+cross TrustAnchors::len Unchecked Chain CmsState DocumentDigest SignatureCheck Coverage Weakness
+cross Verdict::is_trusted Document::signatures Document::verify_signatures
+# What those say with.
+cross Signature Stamped TimestampVerdict Verdict
+script signature-reading
+
+area outputs
+step SU-12.19
+cross Page::to_svg SvgOptions::* Svg::* SvgWarning::* Rasterised::* Page::display_list_for
+cross Page::display_list_with DisplayList::* Page::render_progressively ProgressiveRender::* Progress::*
+cross ImageRecoding::* ImageOutcome::* ImageReport::* JpegTables::* JpegPreset::* MAX_SVG_BYTES
+cross Page::vector_data VectorOptions::* VectorPage::* PathItem::* ItemKind::* VectorScope::* VectorWarning::*
+cross MAX_VECTOR_BYTES Drawing::* DRAWING_PADDING FRAME_SHARE LineCap::* LineJoin::* ColorFamily::*
+cross GroupSpace::*
+leave DisplayList SU-12.7
+leave ImageRecoding SU-12.60
+leave ImageOutcome SU-12.60
+leave ImageReport SU-12.60
+leave JpegTables SU-12.60
+leave LineCap SU-12.34
+leave LineJoin SU-12.34
+leave ColorFamily SU-12.54
+leave DisplayList::render_into refused
+script outputs
+
+area validation
+step SU-12.20
+cross Document::validate_pdfa Document::validate_pdfua Document::validate_pdfx PdfAVerdict::* PdfACoverage::*
+cross PdfARuleGroup::* PdfUaVerdict::* PdfUaCoverage::* PdfUaAbstention::* PdfUaAbstentionClass::* PdfUaGap::*
+cross PdfUaPart::* PdfXVerdict::* PdfXCoverage::* PdfXAbstention::* PdfXAbstentionClass::* PdfXClaim::*
+cross PdfXFlavour::* PdfXGap::* ConformanceFinding::* Clause Document::validate_pdfa_with
+cross Document::validate_pdfua_with Document::validate_pdfx_with FindingKind Flavour Level::* PDFA_STAGED
+cross PDFUA_STAGED PDFUA_UNDECIDABLE PDFX_STAGED PDFX_UNREAD Part::* StagedRule
+cross Document::validate_pdfa_counted Document::validate_pdfua_counted Document::validate_pdfx_counted
+script validation
+
+area search
+step SU-12.21
+cross redact::* TextPage::search TextPage::search_with SearchOptions::* TextPage::folded_pieces
+cross TextLine::span_quad Document::search DocumentSearch::* DocumentSearchOptions::* SearchHit::* HitPlace::*
+cross PageQuads::* SearchPosition::* SearchSources::* AttachmentText::* Unsearched::* UnsearchedReason::*
+cross HIT_CONTEXT MAX_ATTACHMENT_DEPTH MAX_ATTACHMENT_BYTES MAX_SEARCHED_ATTACHMENTS TextPage::search_counted
+cross SearchPattern::* PatternError::* PatternErrorKind Syntax ClassMember Shorthand Assertion
+cross MAX_PATTERN_BYTES MAX_PATTERN_NESTING MAX_PATTERN_REPETITION Page::detected_links DetectedLink::*
+cross DetectedLinkKind MAX_PATTERN_STATES TextIndex::* IndexOptions::* IndexError::* DocumentId::* Posting::*
+cross IndexedWord::* MAX_DOCUMENT_WORDS create_links LinkOutcome::* Query::* QueryError::* IndexHit::*
+cross HitWord::* MAX_PROXIMITY MAX_EDIT_DISTANCE TextPage::search_pattern TextPage::search_pattern_counted
+script search redaction
+
+area render_parts
+step SU-12.23
+cross Page::render_form Page::render_annotation Page::render_annotation_appearance Page::annotation_text
+cross RenderPartError::* NotDrawn::* Document::layers Document::layers_in OptionalGroup::*
+cross Document::layer_configurations LayerConfiguration::* Document::layer_tree LayerTree::* LayerNode::*
+cross SubsetReport::* subset::*
+leave SubsetReport SU-12.60
+leave subset::Apart SU-12.60
+leave subset::ApartReason SU-12.60
+leave subset::DroppedProgram SU-12.60
+leave subset::Joined SU-12.60
+leave subset::KeptProgram SU-12.60
+leave subset::KeptReason SU-12.60
+leave subset::Standard14Report SU-12.60
+leave subset::Type1CffRefusal SU-12.60
+leave subset::Unconverted SU-12.60
+leave subset::UnconvertedReason SU-12.60
+leave subset::UnionRefusal SU-12.60
+script render-parts
+
+area barcodes
+step SU-12.50a
+cross barcode::*
+script barcodes

@@ -22,4 +22,19 @@ public record FormBatchJoined(Editor editor, java.util.List<JoinedCopy> copies, 
         w.list(copies, (x0, v0) -> w.object(v0, NativeActions.tpdf_joined_copy_value));
         w.value(merged);
     }
+
+    /** The same with another {@link #editor}. */
+    public FormBatchJoined withEditor(Editor editor) {
+        return new FormBatchJoined(editor, copies, merged);
+    }
+
+    /** The same with another {@link #copies}. */
+    public FormBatchJoined withCopies(java.util.List<JoinedCopy> copies) {
+        return new FormBatchJoined(editor, copies, merged);
+    }
+
+    /** The same with another {@link #merged}. */
+    public FormBatchJoined withMerged(Merged merged) {
+        return new FormBatchJoined(editor, copies, merged);
+    }
 }

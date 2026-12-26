@@ -30,4 +30,32 @@ public enum FileRelationship {
      * Arlington model's default for the key.
      */
     UNSPECIFIED;
+
+    /** Every value, in the Arlington model's order. */
+    public static java.util.List<FileRelationship> all() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAssociatedFiles.tpdf_file_relationship_all, out);
+            return call.take(out, r -> r.list(x0 -> r.arm(208, FileRelationship.values())));
+        }
+    }
+
+    /** The value a name spells, or <code>None</code> for one the list does not hold. */
+    public static FileRelationship fromName(byte[] name) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment has = call.out(Native.INT);
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAssociatedFiles.tpdf_file_relationship_from_name, call.bytes(name), Crossing.length(name), has, out);
+            return has.get(Native.INT, 0) == 0 ? null : FileRelationship.values()[out.get(Native.INT, 0)];
+        }
+    }
+
+    /** The name the value is written as. */
+    public byte[] nameValue() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAssociatedFiles.tpdf_file_relationship_name, ordinal(), out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
 }

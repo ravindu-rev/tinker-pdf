@@ -30,4 +30,39 @@ public record EmbeddedFont(ObjRef font, String baseFont, ObjRef program, Embedde
         w.unsigned(bytes);
         w.unsigned(glyphs);
     }
+
+    /** The same with another {@link #font}. */
+    public EmbeddedFont withFont(ObjRef font) {
+        return new EmbeddedFont(font, baseFont, program, format, face, bytes, glyphs);
+    }
+
+    /** The same with another {@link #baseFont}. */
+    public EmbeddedFont withBaseFont(String baseFont) {
+        return new EmbeddedFont(font, baseFont, program, format, face, bytes, glyphs);
+    }
+
+    /** The same with another {@link #program}. */
+    public EmbeddedFont withProgram(ObjRef program) {
+        return new EmbeddedFont(font, baseFont, program, format, face, bytes, glyphs);
+    }
+
+    /** The same with another {@link #format}. */
+    public EmbeddedFont withFormat(EmbeddedFormat format) {
+        return new EmbeddedFont(font, baseFont, program, format, face, bytes, glyphs);
+    }
+
+    /** The same with another {@link #face}. */
+    public EmbeddedFont withFace(long face) {
+        return new EmbeddedFont(font, baseFont, program, format, face, bytes, glyphs);
+    }
+
+    /** The same with another {@link #bytes}. */
+    public EmbeddedFont withBytes(long bytes) {
+        return new EmbeddedFont(font, baseFont, program, format, face, bytes, glyphs);
+    }
+
+    /** The same with another {@link #glyphs}. */
+    public EmbeddedFont withGlyphs(long glyphs) {
+        return new EmbeddedFont(font, baseFont, program, format, face, bytes, glyphs);
+    }
 }

@@ -20,4 +20,14 @@ public record Glyph(int id, String text) implements Value {
         w.small(id);
         w.text(text);
     }
+
+    /** The same with another {@link #id}. */
+    public Glyph withId(int id) {
+        return new Glyph(id, text);
+    }
+
+    /** The same with another {@link #text}. */
+    public Glyph withText(String text) {
+        return new Glyph(id, text);
+    }
 }

@@ -24,6 +24,21 @@ public record DocumentTable(TableGrid grid, long index, java.util.List<TablePart
         w.list(parts, (x0, v0) -> w.value(v0));
     }
 
+    /** The same with another {@link #grid}. */
+    public DocumentTable withGrid(TableGrid grid) {
+        return new DocumentTable(grid, index, parts);
+    }
+
+    /** The same with another {@link #index}. */
+    public DocumentTable withIndex(long index) {
+        return new DocumentTable(grid, index, parts);
+    }
+
+    /** The same with another {@link #parts}. */
+    public DocumentTable withParts(java.util.List<TablePart> parts) {
+        return new DocumentTable(grid, index, parts);
+    }
+
     /** The pages it lies on, from the first to one past the last. */
     public Tuple2<Long, Long> pages() {
         try (Crossing call = new Crossing()) {

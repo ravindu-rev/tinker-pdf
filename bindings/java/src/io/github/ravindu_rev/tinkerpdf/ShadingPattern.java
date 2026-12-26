@@ -20,4 +20,14 @@ public record ShadingPattern(Shading shading, java.util.List<Double> matrix) imp
         w.value(shading);
         w.list(matrix, (x0, v0) -> w.real(v0));
     }
+
+    /** The same with another {@link #shading}. */
+    public ShadingPattern withShading(Shading shading) {
+        return new ShadingPattern(shading, matrix);
+    }
+
+    /** The same with another {@link #matrix}. */
+    public ShadingPattern withMatrix(java.util.List<Double> matrix) {
+        return new ShadingPattern(shading, matrix);
+    }
 }

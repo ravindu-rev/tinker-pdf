@@ -10,4 +10,13 @@ public enum LineCap {
     ROUND,
     /** 2: a square extending half the width beyond. */
     SQUARE;
+
+    /** Reads the operand of <code>J</code>. Anything else is the default (8.4.3.3). */
+    public static LineCap fromOperand(double value) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeOutputs.tpdf_line_cap_from_operand, value, out);
+            return LineCap.values()[out.get(Native.INT, 0)];
+        }
+    }
 }

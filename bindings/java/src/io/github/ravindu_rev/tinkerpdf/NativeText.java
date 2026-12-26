@@ -72,6 +72,9 @@ final class NativeText {
     static final Native.Function tpdf_model_options_default =
             Native.lazy("tpdf_model_options_default", Native.INT, Native.ADDRESS);
 
+    static final Native.Function tpdf_namespace_attributes_default =
+            Native.lazy("tpdf_namespace_attributes_default", Native.INT, Native.ADDRESS);
+
     static final Native.Function tpdf_outline_matches_default =
             Native.lazy("tpdf_outline_matches_default", Native.INT, Native.ADDRESS);
 

@@ -35,6 +35,51 @@ public record ZipEntry(String name, ZipMethod method, Long crc, long compressedS
         w.unsigned(index);
     }
 
+    /** The same with another {@link #name}. */
+    public ZipEntry withName(String name) {
+        return new ZipEntry(name, method, crc, compressedSize, uncompressedSize, encrypted, streamed, headerOffset, index);
+    }
+
+    /** The same with another {@link #method}. */
+    public ZipEntry withMethod(ZipMethod method) {
+        return new ZipEntry(name, method, crc, compressedSize, uncompressedSize, encrypted, streamed, headerOffset, index);
+    }
+
+    /** The same with another {@link #crc}. */
+    public ZipEntry withCrc(Long crc) {
+        return new ZipEntry(name, method, crc, compressedSize, uncompressedSize, encrypted, streamed, headerOffset, index);
+    }
+
+    /** The same with another {@link #compressedSize}. */
+    public ZipEntry withCompressedSize(long compressedSize) {
+        return new ZipEntry(name, method, crc, compressedSize, uncompressedSize, encrypted, streamed, headerOffset, index);
+    }
+
+    /** The same with another {@link #uncompressedSize}. */
+    public ZipEntry withUncompressedSize(long uncompressedSize) {
+        return new ZipEntry(name, method, crc, compressedSize, uncompressedSize, encrypted, streamed, headerOffset, index);
+    }
+
+    /** The same with another {@link #encrypted}. */
+    public ZipEntry withEncrypted(boolean encrypted) {
+        return new ZipEntry(name, method, crc, compressedSize, uncompressedSize, encrypted, streamed, headerOffset, index);
+    }
+
+    /** The same with another {@link #streamed}. */
+    public ZipEntry withStreamed(boolean streamed) {
+        return new ZipEntry(name, method, crc, compressedSize, uncompressedSize, encrypted, streamed, headerOffset, index);
+    }
+
+    /** The same with another {@link #headerOffset}. */
+    public ZipEntry withHeaderOffset(long headerOffset) {
+        return new ZipEntry(name, method, crc, compressedSize, uncompressedSize, encrypted, streamed, headerOffset, index);
+    }
+
+    /** The same with another {@link #index}. */
+    public ZipEntry withIndex(long index) {
+        return new ZipEntry(name, method, crc, compressedSize, uncompressedSize, encrypted, streamed, headerOffset, index);
+    }
+
     /**
      * A directory entry rather than a file: 4.4.17.1 says a stored path that
      * ends in <code>/</code> is one.

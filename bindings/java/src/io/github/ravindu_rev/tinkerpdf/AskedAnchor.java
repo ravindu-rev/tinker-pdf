@@ -20,4 +20,14 @@ public record AskedAnchor(WindowAnchor value, boolean must) implements Value {
         w.arm(1131, value);
         w.bool(must);
     }
+
+    /** The same with another {@link #value}. */
+    public AskedAnchor withValue(WindowAnchor value) {
+        return new AskedAnchor(value, must);
+    }
+
+    /** The same with another {@link #must}. */
+    public AskedAnchor withMust(boolean must) {
+        return new AskedAnchor(value, must);
+    }
 }

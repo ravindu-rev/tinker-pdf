@@ -1,6 +1,6 @@
 //! JavaScript's leg, beside `write_parity.mjs`.
 
-use super::{function, object, quoted, real, speak, utf16, Speaks};
+use super::{function, object, perhaps_object, quoted, real, speak, utf16, Speaks};
 use crate::projection::emit::js::{class, constant_name, names};
 use crate::projection::emit::values::letters;
 use crate::projection::emit::{beside_kind, Out, GENERATED};
@@ -174,6 +174,12 @@ impl Speaks for JavaScript<'_> {
         if let Some(number) = object(expr, self.plan) {
             self.line(&format!("{own};"));
             self.line(&format!("shown.line(\"object {number}\");"));
+            return;
+        }
+        if let Some(number) = perhaps_object(expr, self.plan) {
+            self.line(&format!(
+                "shown.line({own} === undefined ? \"none\" : \"object {number}\");"
+            ));
             return;
         }
         let letters = letters(&expr.is, self.plan);

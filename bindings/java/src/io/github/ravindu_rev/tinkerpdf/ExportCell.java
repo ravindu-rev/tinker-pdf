@@ -28,4 +28,34 @@ public record ExportCell(long row, long column, long rowSpan, long colSpan, bool
         w.bool(header);
         w.list(blocks, (x0, v0) -> w.value(v0));
     }
+
+    /** The same with another {@link #row}. */
+    public ExportCell withRow(long row) {
+        return new ExportCell(row, column, rowSpan, colSpan, header, blocks);
+    }
+
+    /** The same with another {@link #column}. */
+    public ExportCell withColumn(long column) {
+        return new ExportCell(row, column, rowSpan, colSpan, header, blocks);
+    }
+
+    /** The same with another {@link #rowSpan}. */
+    public ExportCell withRowSpan(long rowSpan) {
+        return new ExportCell(row, column, rowSpan, colSpan, header, blocks);
+    }
+
+    /** The same with another {@link #colSpan}. */
+    public ExportCell withColSpan(long colSpan) {
+        return new ExportCell(row, column, rowSpan, colSpan, header, blocks);
+    }
+
+    /** The same with another {@link #header}. */
+    public ExportCell withHeader(boolean header) {
+        return new ExportCell(row, column, rowSpan, colSpan, header, blocks);
+    }
+
+    /** The same with another {@link #blocks}. */
+    public ExportCell withBlocks(java.util.List<ExportBlock> blocks) {
+        return new ExportCell(row, column, rowSpan, colSpan, header, blocks);
+    }
 }

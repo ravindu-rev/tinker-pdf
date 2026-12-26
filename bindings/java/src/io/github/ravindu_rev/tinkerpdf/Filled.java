@@ -22,4 +22,19 @@ public record Filled(Editor editor, String name, java.util.List<SkippedWidget> s
         w.text(name);
         w.list(skipped, (x0, v0) -> w.value(v0));
     }
+
+    /** The same with another {@link #editor}. */
+    public Filled withEditor(Editor editor) {
+        return new Filled(editor, name, skipped);
+    }
+
+    /** The same with another {@link #name}. */
+    public Filled withName(String name) {
+        return new Filled(editor, name, skipped);
+    }
+
+    /** The same with another {@link #skipped}. */
+    public Filled withSkipped(java.util.List<SkippedWidget> skipped) {
+        return new Filled(editor, name, skipped);
+    }
 }

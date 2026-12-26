@@ -22,4 +22,19 @@ public record MergeSource(Document document, String name, Long index) implements
         w.text(name);
         w.option(index, (x0, v0) -> w.small(v0));
     }
+
+    /** The same with another {@link #document}. */
+    public MergeSource withDocument(Document document) {
+        return new MergeSource(document, name, index);
+    }
+
+    /** The same with another {@link #name}. */
+    public MergeSource withName(String name) {
+        return new MergeSource(document, name, index);
+    }
+
+    /** The same with another {@link #index}. */
+    public MergeSource withIndex(Long index) {
+        return new MergeSource(document, name, index);
+    }
 }

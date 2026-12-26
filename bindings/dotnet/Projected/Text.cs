@@ -1681,6 +1681,16 @@ public static partial class MultiByteCalls
 /// <param name="Entries">Each attribute's name and value, in the file's order, the value as the text an XML attribute would hold: a string or a name as its characters, a number and a boolean as they are written.</param>
 public sealed partial record NamespaceAttributes(string? Namespace, IReadOnlyList<(string, string)> Entries) : IValue
 {
+    /// <summary>The facade's default, to set the fields of.</summary>
+    public static NamespaceAttributes Default
+    {
+        get
+        {
+            Native.Check(Native.tpdf_namespace_attributes_default(out var answer));
+            return Crossing.Take(answer, Codec.ReadNamespaceAttributes);
+        }
+    }
+
     void IValue.Write(BlockWriter w) => Codec.Write(w, this);
 }
 
@@ -6549,6 +6559,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_model_options_default(out IntPtr @out);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_namespace_attributes_default(out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_outline_matches_default(out IntPtr @out);

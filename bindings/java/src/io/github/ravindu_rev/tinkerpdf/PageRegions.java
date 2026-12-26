@@ -25,4 +25,19 @@ public record PageRegions(java.util.List<Region> regions, java.util.List<RegionI
         w.list(root, (x0, v0) -> w.value(v0));
         w.value(order);
     }
+
+    /** The same with another {@link #regions}. */
+    public PageRegions withRegions(java.util.List<Region> regions) {
+        return new PageRegions(regions, root, order);
+    }
+
+    /** The same with another {@link #root}. */
+    public PageRegions withRoot(java.util.List<RegionItem> root) {
+        return new PageRegions(regions, root, order);
+    }
+
+    /** The same with another {@link #order}. */
+    public PageRegions withOrder(InferredOrder order) {
+        return new PageRegions(regions, root, order);
+    }
 }

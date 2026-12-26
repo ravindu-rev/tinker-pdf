@@ -69,9 +69,18 @@ for (const [name, script] of Object.entries(SCRIPTS)) {
     givenEdit: (doc) => doc.editor(),
     givenSaved: (editor) => editor.save(new pdf.PdfWriteOptions()),
     givenBuild: () => new pdf.PdfBuilder(),
+    givenBuild20: () => pdf.PdfBuilder.withVersion(2, 0),
     givenBegin: (builder, width, height) => builder.beginPage(width, height),
     givenPush: (builder, page) => builder.pushPage(page),
     givenFinish: (builder) => builder.finish(),
+    givenTag: (kind) => new pdf.PdfTag(kind),
+    givenOpened: (page, tag) => page.openTag(tag),
+    givenClosed: (page) => page.closeTag(),
+    givenTrusting: (certificate) => {
+      const anchors = new pdf.PdfTrustAnchors();
+      anchors.add(certificate);
+      return anchors;
+    },
   });
   writeFileSync(path.join(process.env.TINKER_PDF_PARITY_OUT, `${name}.txt`), lines.join(''));
   console.log(`SHOWN ${name}`);

@@ -24,4 +24,19 @@ public record TextWord(String text, Quad quad, Tuple2<Long, Long> chars) impleme
         w.unsigned(chars.v0());
         w.unsigned(chars.v1());
     }
+
+    /** The same with another {@link #text}. */
+    public TextWord withText(String text) {
+        return new TextWord(text, quad, chars);
+    }
+
+    /** The same with another {@link #quad}. */
+    public TextWord withQuad(Quad quad) {
+        return new TextWord(text, quad, chars);
+    }
+
+    /** The same with another {@link #chars}. */
+    public TextWord withChars(Tuple2<Long, Long> chars) {
+        return new TextWord(text, quad, chars);
+    }
 }

@@ -28,4 +28,34 @@ public record WordPage(long index, long width, long height, double resolution, S
         w.text(image);
         w.list(blocks, (x0, v0) -> w.value(v0));
     }
+
+    /** The same with another {@link #index}. */
+    public WordPage withIndex(long index) {
+        return new WordPage(index, width, height, resolution, image, blocks);
+    }
+
+    /** The same with another {@link #width}. */
+    public WordPage withWidth(long width) {
+        return new WordPage(index, width, height, resolution, image, blocks);
+    }
+
+    /** The same with another {@link #height}. */
+    public WordPage withHeight(long height) {
+        return new WordPage(index, width, height, resolution, image, blocks);
+    }
+
+    /** The same with another {@link #resolution}. */
+    public WordPage withResolution(double resolution) {
+        return new WordPage(index, width, height, resolution, image, blocks);
+    }
+
+    /** The same with another {@link #image}. */
+    public WordPage withImage(String image) {
+        return new WordPage(index, width, height, resolution, image, blocks);
+    }
+
+    /** The same with another {@link #blocks}. */
+    public WordPage withBlocks(java.util.List<WordBlock> blocks) {
+        return new WordPage(index, width, height, resolution, image, blocks);
+    }
 }

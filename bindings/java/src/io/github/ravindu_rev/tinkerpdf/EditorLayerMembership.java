@@ -24,6 +24,21 @@ public record EditorLayerMembership(java.util.List<ObjRef> layers, LayerPolicy p
         w.value(expression);
     }
 
+    /** The same with another {@link #layers}. */
+    public EditorLayerMembership withLayers(java.util.List<ObjRef> layers) {
+        return new EditorLayerMembership(layers, policy, expression);
+    }
+
+    /** The same with another {@link #policy}. */
+    public EditorLayerMembership withPolicy(LayerPolicy policy) {
+        return new EditorLayerMembership(layers, policy, expression);
+    }
+
+    /** The same with another {@link #expression}. */
+    public EditorLayerMembership withExpression(EditorLayerExpression expression) {
+        return new EditorLayerMembership(layers, policy, expression);
+    }
+
     /** Content that is seen as <code>policy</code> has it of <code>layers</code>. */
     public static EditorLayerMembership new_(LayerPolicy policy, java.util.List<ObjRef> layers) {
         try (Crossing call = new Crossing()) {

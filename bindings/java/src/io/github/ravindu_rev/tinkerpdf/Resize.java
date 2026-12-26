@@ -26,6 +26,26 @@ public record Resize(PaperSize paper, boolean turns, ImposeScale scale, java.uti
         w.list(at, (x0, v0) -> w.real(v0));
     }
 
+    /** The same with another {@link #paper}. */
+    public Resize withPaper(PaperSize paper) {
+        return new Resize(paper, turns, scale, at);
+    }
+
+    /** The same with another {@link #turns}. */
+    public Resize withTurns(boolean turns) {
+        return new Resize(paper, turns, scale, at);
+    }
+
+    /** The same with another {@link #scale}. */
+    public Resize withScale(ImposeScale scale) {
+        return new Resize(paper, turns, scale, at);
+    }
+
+    /** The same with another {@link #at}. */
+    public Resize withAt(java.util.List<Double> at) {
+        return new Resize(paper, turns, scale, at);
+    }
+
     /**
      * On <code>paper</code>, which stands or lies as each page does, as large as fits
      * and in the middle.

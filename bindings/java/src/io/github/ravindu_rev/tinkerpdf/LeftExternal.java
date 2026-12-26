@@ -20,4 +20,14 @@ public record LeftExternal(ObjRef stream, ExternalRefusal refusal) implements Va
         w.value(stream);
         w.value(refusal);
     }
+
+    /** The same with another {@link #stream}. */
+    public LeftExternal withStream(ObjRef stream) {
+        return new LeftExternal(stream, refusal);
+    }
+
+    /** The same with another {@link #refusal}. */
+    public LeftExternal withRefusal(ExternalRefusal refusal) {
+        return new LeftExternal(stream, refusal);
+    }
 }

@@ -20,4 +20,14 @@ public record AskedOffset(MediaOffset value, boolean must) implements Value {
         w.value(value);
         w.bool(must);
     }
+
+    /** The same with another {@link #value}. */
+    public AskedOffset withValue(MediaOffset value) {
+        return new AskedOffset(value, must);
+    }
+
+    /** The same with another {@link #must}. */
+    public AskedOffset withMust(boolean must) {
+        return new AskedOffset(value, must);
+    }
 }

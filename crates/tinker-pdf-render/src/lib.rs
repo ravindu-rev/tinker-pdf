@@ -1152,7 +1152,10 @@ pub struct ScanControl {
 
 /// Where glyph outlines and image data come from, supplied by the caller so
 /// this crate stays free of PDF dictionaries.
-pub trait GlyphSource {
+///
+/// One is shared with whatever cached it, and a [`Renderer`] that has it goes to
+/// whichever thread draws next, so it is what any thread may ask.
+pub trait GlyphSource: Send + Sync {
     /// The outline of one glyph, in a space where one unit is one em.
     ///
     /// Returning `None` means the glyph could not be drawn, which the renderer
@@ -10715,6 +10718,8 @@ mod tests {
         }
     }
     use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::Mutex;
     use tinker_pdf_content::interpret;
     use tinker_pdf_content::FontSource;
     use tinker_pdf_raster::fill::fill;
@@ -11397,15 +11402,14 @@ mod tests {
     /// did not — and one in CI would fail for reasons nobody could reproduce.
     struct CancelOnOutline {
         cancel: CancelToken,
-        calls: std::cell::Cell<u32>,
+        calls: AtomicU32,
         /// Which call cancels, counting from one.
         at: u32,
     }
 
     impl GlyphSource for CancelOnOutline {
         fn outline(&self, _font_id: u64, _code: u32) -> Option<Outline> {
-            self.calls.set(self.calls.get() + 1);
-            if self.calls.get() == self.at {
+            if self.calls.fetch_add(1, Ordering::Relaxed) + 1 == self.at {
                 self.cancel.cancel();
             }
             use tinker_pdf_font::Segment;
@@ -11440,7 +11444,7 @@ mod tests {
             let canvas = Canvas::new(120, 60, PixelFormat::Rgb8, Color::WHITE);
             let source = CancelOnOutline {
                 cancel: CancelToken::new(),
-                calls: std::cell::Cell::new(0),
+                calls: AtomicU32::new(0),
                 at,
             };
             let mut renderer = Renderer::new(canvas, page_transform(60.0, 1.0), &source)
@@ -13180,9 +13184,9 @@ mod tests {
         cell: Color,
         /// How many times the cell was rasterized, which for a whole lattice
         /// must be one.
-        drawn: std::cell::Cell<u32>,
+        drawn: AtomicU32,
         /// The size of the last buffer asked for.
-        size: std::cell::Cell<(u32, u32)>,
+        size: Mutex<(u32, u32)>,
     }
 
     impl Tiles {
@@ -13196,8 +13200,8 @@ mod tests {
                     uncolored: false,
                 },
                 cell: Color::rgb(0, 0, 255),
-                drawn: std::cell::Cell::new(0),
-                size: std::cell::Cell::new((0, 0)),
+                drawn: AtomicU32::new(0),
+                size: Mutex::new((0, 0)),
             }
         }
     }
@@ -13215,8 +13219,8 @@ mod tests {
             if name != b"T0" {
                 return None;
             }
-            self.drawn.set(self.drawn.get() + 1);
-            self.size.set((request.width, request.height));
+            self.drawn.fetch_add(1, Ordering::Relaxed);
+            *self.size.lock().expect("one thread") = (request.width, request.height);
             Some(Tile {
                 canvas: Arc::new(Canvas::new(
                     request.width,
@@ -13241,7 +13245,7 @@ mod tests {
     /// each request kept, and each cell drawn in a green of its own on its
     /// left half and left empty on its right.
     struct Uncoloured {
-        requests: std::cell::RefCell<Vec<TileRequest>>,
+        requests: Mutex<Vec<TileRequest>>,
     }
 
     impl GlyphSource for Uncoloured {
@@ -13265,7 +13269,8 @@ mod tests {
             if name != b"U0" {
                 return None;
             }
-            self.requests.borrow_mut().push(request.clone());
+            let mut requests = self.requests.lock().expect("one thread");
+            requests.push(request.clone());
             let mut canvas = Canvas::new(
                 request.width,
                 request.height,
@@ -13294,7 +13299,7 @@ mod tests {
     #[test]
     fn an_uncoloured_cell_is_asked_for_without_its_colour() {
         let source = Uncoloured {
-            requests: std::cell::RefCell::new(Vec::new()),
+            requests: Mutex::new(Vec::new()),
         };
         let canvas = Canvas::new(40, 40, PixelFormat::Rgb8, Color::WHITE);
         let mut renderer = Renderer::new(canvas, page_transform(40.0, 1.0), &source);
@@ -13307,7 +13312,7 @@ mod tests {
         let (canvas, warnings) = renderer.finish();
         assert!(warnings.is_empty(), "{warnings:?}");
 
-        let requests = source.requests.borrow();
+        let requests = source.requests.lock().expect("one thread");
         assert_eq!(requests.len(), 2, "a cell for each fill");
         let fields = |r: &TileRequest| {
             (
@@ -13361,12 +13366,12 @@ mod tests {
         let (canvas, warnings) = with_tiles(b"/Pattern cs /T0 scn 0 0 40 40 re f", &tiles);
 
         assert_eq!(
-            tiles.drawn.get(),
+            tiles.drawn.load(Ordering::Relaxed),
             1,
             "twenty-five lattice positions, one rasterization"
         );
         assert_eq!(
-            tiles.size.get(),
+            *tiles.size.lock().expect("one thread"),
             (4, 4),
             "and the buffer is the cell's own bounding box, not the page"
         );
@@ -13553,7 +13558,11 @@ mod tests {
         let tiles = Tiles::new([0.0, 0.0, 1.0, 1.0], 0.001, 0.001);
         let (canvas, warnings) = with_tiles(b"/Pattern cs /T0 scn 0 0 40 40 re f", &tiles);
 
-        assert_eq!(tiles.drawn.get(), 0, "no cell was rasterized");
+        assert_eq!(
+            tiles.drawn.load(Ordering::Relaxed),
+            0,
+            "no cell was rasterized"
+        );
         assert_eq!(
             canvas.pixel(20, 20),
             Some(Color::WHITE),
@@ -13576,7 +13585,11 @@ mod tests {
         let tiles = Tiles::new([0.0, 0.0, 200_000.0, 200_000.0], 200_000.0, 200_000.0);
         let (canvas, warnings) = with_tiles(b"/Pattern cs /T0 scn 0 0 40 40 re f", &tiles);
 
-        assert_eq!(tiles.drawn.get(), 0, "the buffer was never allocated");
+        assert_eq!(
+            tiles.drawn.load(Ordering::Relaxed),
+            0,
+            "the buffer was never allocated"
+        );
         assert_eq!(canvas.pixel(20, 20), Some(Color::WHITE));
         assert!(
             warnings
@@ -13597,7 +13610,7 @@ mod tests {
         let tiles = Tiles::new([0.0, 0.0, 40.0, 40.0], 0.01, 40.0);
         let (canvas, warnings) = with_tiles(b"/Pattern cs /T0 scn 0 0 40 40 re f", &tiles);
 
-        assert_eq!(tiles.drawn.get(), 0);
+        assert_eq!(tiles.drawn.load(Ordering::Relaxed), 0);
         assert_eq!(canvas.pixel(20, 20), Some(Color::WHITE));
         assert!(
             warnings
@@ -13614,7 +13627,11 @@ mod tests {
         let tiles = Tiles::new([0.0, 0.0, 2.0, 2.0], 2.0, 2.0);
         let (canvas, warnings) = with_tiles(b"/Pattern cs /T0 scn 0 0 40 40 re f", &tiles);
 
-        assert_eq!(tiles.drawn.get(), 1, "441 positions, one rasterization");
+        assert_eq!(
+            tiles.drawn.load(Ordering::Relaxed),
+            1,
+            "441 positions, one rasterization"
+        );
         assert_eq!(canvas.pixel(20, 20), Some(Color::rgb(0, 0, 255)));
         assert!(warnings.is_empty(), "nothing to report: {warnings:?}");
     }
@@ -13679,7 +13696,7 @@ mod tests {
             let tiles = Tiles::new([0.0, 0.0, 2.0, 2.0], 2.0, 2.0);
             let (canvas, warnings) = with_tiles(content, &tiles);
             assert_eq!(
-                tiles.drawn.get(),
+                tiles.drawn.load(Ordering::Relaxed),
                 1,
                 "{what}: one rasterization of the cell"
             );
@@ -17023,7 +17040,7 @@ mod plate_tests {
 
 #[cfg(test)]
 mod layout_tests {
-    use std::cell::Cell;
+    use std::sync::atomic::{AtomicU32, Ordering};
 
     use super::*;
     use tinker_pdf_content::{interpret, FontSource};
@@ -17047,8 +17064,8 @@ mod layout_tests {
     /// `Im0`'s samples again.
     #[derive(Default)]
     struct Counting {
-        named: Cell<u32>,
-        inline: Cell<u32>,
+        named: AtomicU32,
+        inline: AtomicU32,
     }
 
     impl Counting {
@@ -17096,7 +17113,7 @@ mod layout_tests {
             _request: &ImageRequest,
             _intent: RenderingIntent,
         ) -> Result<Option<DecodedImage>, String> {
-            self.named.set(self.named.get() + 1);
+            self.named.fetch_add(1, Ordering::Relaxed);
             Ok(match name {
                 b"Im0" => Some(Counting::decoded(false)),
                 b"Im1" => Some(Counting::decoded(true)),
@@ -17111,7 +17128,7 @@ mod layout_tests {
             _request: &ImageRequest,
             _intent: RenderingIntent,
         ) -> Result<Option<DecodedImage>, String> {
-            self.inline.set(self.inline.get() + 1);
+            self.inline.fetch_add(1, Ordering::Relaxed);
             Ok(Some(Counting::decoded(false)))
         }
     }
@@ -17144,8 +17161,8 @@ mod layout_tests {
             (
                 canvas.data,
                 warnings,
-                source.named.get(),
-                source.inline.get(),
+                source.named.load(Ordering::Relaxed),
+                source.inline.load(Ordering::Relaxed),
             )
         };
         for content in draws {

@@ -592,4 +592,237 @@ abstract class BuilderCalls extends Held {
             return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(Builder.own(r.object(NativeCarried.tpdf_builder_take)), HtmlReport.own(r.object(NativeOpeners.tpdf_html_report_take)))));
         }
     }
+
+    /**
+     * <code>DocumentBuilder::add_form</code>, with <code>files</code> associated with the form:
+     * its <code>/AF</code> (ISO 32000-2 14.13; the Arlington model lists the form
+     * XObject among <code>/AF</code>'s holders), each written once, in order. No files
+     * is <code>add_form</code> exactly.
+     */
+    public boolean addFormWithFiles(byte[] resource, FormXObject form, java.util.List<NewAssociatedFile> files) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAssociatedFiles.tpdf_builder_add_form_with_files, call.lend(this), call.bytes(resource), Crossing.length(resource), call.value(form::write), call.value(w -> { w.list(files, (x0, v0) -> w.value(v0)); }), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Associates <code>file</code> with the document as a whole: the catalog's <code>/AF</code>
+     * (ISO 32000-2 14.13.1 as the approved errata quote it — *"an AF entry
+     * that shall be an array of file specification dictionaries … that
+     * contain an AFRelationship entry"*). Each call adds one, in order.
+     */
+    public boolean associateFile(NewAssociatedFile file) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAssociatedFiles.tpdf_builder_associate_file, call.lend(this), call.value(file::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Associates <code>file</code> with the document's logical structure as a whole:
+     * the structure tree root's <code>/AF</code> (ISO 32000-2 14.13; the Arlington
+     * model lists <code>StructTreeRoot</code> among <code>/AF</code>'s holders). Each call adds
+     * one, in order.
+     */
+    public boolean associateFileWithStructure(NewAssociatedFile file) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAssociatedFiles.tpdf_builder_associate_file_with_structure, call.lend(this), call.value(file::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Declares a developer extension in the catalog's <code>/Extensions</code> (7.12):
+     * that the document uses something its version of the standard does not
+     * define, by the prefix, version and level its developer registered.
+     */
+    public boolean declareExtension(DeveloperExtension extension) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeAssociatedFiles.tpdf_builder_declare_extension, call.lend(this), call.value(extension::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /** An empty document written under an ISO 19005 profile. */
+    public static Builder archival(ArchivalProfile profile) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeFinishing.tpdf_builder_archival, call.value(profile::write), out);
+            return Builder.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * What <code>DocumentBuilder::finish_archival</code> would refuse the document for
+     * if it ended now, and <code>None</code> for one it would write, a document with no
+     * profile among them. A document that is streamed
+     * (<code>DocumentBuilder::stream_to</code>) is asked this before it is ended.
+     */
+    public ArchivalRefusal archivalRefusal() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeFinishing.tpdf_builder_archival_refusal, call.lend(this), out);
+            return call.takeOptional(out, ArchivalRefusal::read);
+        }
+    }
+
+    /**
+     * Every name a link or outline entry uses that <code>finish</code> would refuse as
+     * dangling if it were called now: a name never registered with
+     * <code>DocumentBuilder::add_named_destination</code>, or one registered for a
+     * page index past the pages pushed so far.
+     */
+    public java.util.List<byte[]> danglingDestinations() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeFinishing.tpdf_builder_dangling_destinations, call.lend(this), out);
+            return call.take(out, r -> r.list(BlockReader::data));
+        }
+    }
+
+    /** Serializes a profiled document, or refuses it. */
+    public byte[] finishArchival() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeFinishing.tpdf_builder_finish_archival, call.lend(this), out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * The same document, and every font whose whole program was embedded
+     * because a subset could not be built (ruling 10).
+     */
+    public Tuple2<byte[], java.util.List<EmbeddedWhole>> finishReporting() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeFinishing.tpdf_builder_finish_reporting, call.lend(this), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(r.data(), r.list(EmbeddedWhole::read))));
+        }
+    }
+
+    /** The profile this document is being written under, if any. */
+    public ArchivalProfile profile() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeFinishing.tpdf_builder_profile, call.lend(this), out);
+            return call.takeOptional(out, ArchivalProfile::read);
+        }
+    }
+
+    /** Every call the profile refused, in the order they were made. */
+    public java.util.List<ArchivalRefusal> refusals() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeFinishing.tpdf_builder_refusals, call.lend(this), out);
+            return call.take(out, r -> r.list(ArchivalRefusal::read));
+        }
+    }
+
+    /**
+     * Writes the document as it is built, as <code>DocumentBuilder::stream_to</code> does, for a caller
+     * that takes what is written as it comes (<code>DocumentBuilder::take_written</code>) and has no
+     * sink to give: the builder goes on being the one there is, and
+     * <code>DocumentBuilder::finish</code> has the rest of the file.
+     */
+    public void streamByParts(WriteOptions options) {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeFinishing.tpdf_builder_stream_by_parts, call.lend(this), call.value(options::write));
+        }
+    }
+
+    /**
+     * What of a document that is written by parts (<code>DocumentBuilder::stream_by_parts</code>) was
+     * written since this was last asked: the next bytes of the file, which are here no more.
+     * Nothing of any other.
+     */
+    public byte[] takeWritten() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeFinishing.tpdf_builder_take_written, call.lend(this), out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * Registers page <code>page</code> of <code>source</code>, counted from zero, under a resource
+     * name, as it is shown: its content within its crop box, turned as the
+     * page is, with what it shows of its annotations over it. Returns how
+     * wide and how high it is shown, in points.
+     */
+    public Tuple2<Double, Double> addPlacedPage(byte[] resource, CosDocument source, long page) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeStamping.tpdf_builder_add_placed_page, call.lend(this), call.bytes(resource), Crossing.length(resource), call.lend(source), (int) Crossing.unsigned("page", page, 0xFFFFFFFFL), out);
+            return call.takeOptional(out, r -> r.parts(2, x0 -> new Tuple2<>(r.real(), r.real())));
+        }
+    }
+
+    /**
+     * Stops later pages from inheriting the placed pages registered so far, as
+     * <code>DocumentBuilder::clear_image_resources</code> does it for images: every page
+     * begun after one is registered names it in its resources, and a caller that
+     * places other pages on each has no use for that. A page placed again after
+     * this is written no second time.
+     */
+    public void clearPlacedPages() {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeStamping.tpdf_builder_clear_placed_pages, call.lend(this));
+        }
+    }
+
+    /**
+     * Registers a structure namespace (ISO 32000-2 14.7.4), named by <code>uri</code>,
+     * for <code>Tag::namespace</code> to put elements in.
+     */
+    public NamespaceId addNamespace(String uri) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeTaggedWriting.tpdf_builder_add_namespace, call.lend(this), call.text("uri", uri), out);
+            return Native.isNull(out.get(Native.ADDRESS, 0)) ? null : NamespaceId.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * The identifiers <code>Tag::id</code> gave more than one element, which are
+     * written on one of them only (14.7.2: <code>/IDTree</code> maps each identifier to
+     * one element).
+     */
+    public java.util.List<byte[]> duplicateElementIds() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeTaggedWriting.tpdf_builder_duplicate_element_ids, call.lend(this), out);
+            return call.take(out, r -> r.list(BlockReader::data));
+        }
+    }
+
+    /**
+     * Says that the structure elements named by <code>keys</code> (<code>Tag::keyed</code>,
+     * <code>PageBuilder::tagged_keyed</code>) have all they will have from the pages there are, and
+     * so has every element under them.
+     */
+    public void endElements(Tuple2<Long, Long> keys) {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeTaggedWriting.tpdf_builder_end_elements, call.lend(this), call.value(w -> { w.parts(2); w.unsigned(keys.v0()); w.unsigned(keys.v1()); }));
+        }
+    }
+
+    /**
+     * Maps the type <code>custom</code> of <code>namespace</code> to the type <code>target</code> of
+     * <code>target_namespace</code>, in <code>namespace</code>'s <code>/RoleMapNS</code> (ISO 32000-2 Table
+     * 356) — the namespaced form of <code>DocumentBuilder::map_role</code>, written as
+     * the <code>[/target ns]</code> pair the errata's 14.8.6.2 EXAMPLE 1 shows.
+     */
+    public boolean mapRoleIn(NamespaceId namespace, byte[] custom, byte[] target, NamespaceId targetNamespace) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeTaggedWriting.tpdf_builder_map_role_in, call.lend(this), call.lend(namespace), call.bytes(custom), Crossing.length(custom), call.bytes(target), Crossing.length(target), call.lend(targetNamespace), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
 }

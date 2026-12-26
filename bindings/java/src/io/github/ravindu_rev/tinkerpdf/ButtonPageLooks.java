@@ -22,4 +22,19 @@ public record ButtonPageLooks(FdfNamedPage normal, FdfNamedPage rollover, FdfNam
         w.value(rollover);
         w.value(down);
     }
+
+    /** The same with another {@link #normal}. */
+    public ButtonPageLooks withNormal(FdfNamedPage normal) {
+        return new ButtonPageLooks(normal, rollover, down);
+    }
+
+    /** The same with another {@link #rollover}. */
+    public ButtonPageLooks withRollover(FdfNamedPage rollover) {
+        return new ButtonPageLooks(normal, rollover, down);
+    }
+
+    /** The same with another {@link #down}. */
+    public ButtonPageLooks withDown(FdfNamedPage down) {
+        return new ButtonPageLooks(normal, rollover, down);
+    }
 }

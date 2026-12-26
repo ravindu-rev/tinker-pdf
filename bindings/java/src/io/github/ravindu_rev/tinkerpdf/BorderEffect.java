@@ -20,4 +20,14 @@ public record BorderEffect(String style, double intensity) implements Value {
         w.text(style);
         w.real(intensity);
     }
+
+    /** The same with another {@link #style}. */
+    public BorderEffect withStyle(String style) {
+        return new BorderEffect(style, intensity);
+    }
+
+    /** The same with another {@link #intensity}. */
+    public BorderEffect withIntensity(double intensity) {
+        return new BorderEffect(style, intensity);
+    }
 }

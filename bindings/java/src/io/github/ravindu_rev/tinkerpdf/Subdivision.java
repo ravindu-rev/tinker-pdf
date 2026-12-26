@@ -26,4 +26,29 @@ public record Subdivision(boolean enabled, boolean adaptive, long depth, double 
         w.real(tension);
         w.real(error);
     }
+
+    /** The same with another {@link #enabled}. */
+    public Subdivision withEnabled(boolean enabled) {
+        return new Subdivision(enabled, adaptive, depth, tension, error);
+    }
+
+    /** The same with another {@link #adaptive}. */
+    public Subdivision withAdaptive(boolean adaptive) {
+        return new Subdivision(enabled, adaptive, depth, tension, error);
+    }
+
+    /** The same with another {@link #depth}. */
+    public Subdivision withDepth(long depth) {
+        return new Subdivision(enabled, adaptive, depth, tension, error);
+    }
+
+    /** The same with another {@link #tension}. */
+    public Subdivision withTension(double tension) {
+        return new Subdivision(enabled, adaptive, depth, tension, error);
+    }
+
+    /** The same with another {@link #error}. */
+    public Subdivision withError(double error) {
+        return new Subdivision(enabled, adaptive, depth, tension, error);
+    }
 }

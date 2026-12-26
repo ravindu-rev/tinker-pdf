@@ -20,4 +20,14 @@ public record Obfuscated(String path, Obfuscation algorithm) implements Value {
         w.text(path);
         w.arm(409, algorithm);
     }
+
+    /** The same with another {@link #path}. */
+    public Obfuscated withPath(String path) {
+        return new Obfuscated(path, algorithm);
+    }
+
+    /** The same with another {@link #algorithm}. */
+    public Obfuscated withAlgorithm(Obfuscation algorithm) {
+        return new Obfuscated(path, algorithm);
+    }
 }

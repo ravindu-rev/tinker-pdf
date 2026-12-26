@@ -21,6 +21,16 @@ public record FilePath(boolean absolute, java.util.List<String> names) implement
         w.list(names, (x0, v0) -> w.text(v0));
     }
 
+    /** The same with another {@link #absolute}. */
+    public FilePath withAbsolute(boolean absolute) {
+        return new FilePath(absolute, names);
+    }
+
+    /** The same with another {@link #names}. */
+    public FilePath withNames(java.util.List<String> names) {
+        return new FilePath(absolute, names);
+    }
+
     /** Takes <code>text</code> apart. */
     public static FilePath parse(String text) {
         try (Crossing call = new Crossing()) {

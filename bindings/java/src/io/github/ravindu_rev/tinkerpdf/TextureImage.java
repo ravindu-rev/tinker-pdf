@@ -22,4 +22,19 @@ public record TextureImage(ThreeDSceneImageFormat format, int channels, ImageSou
         w.small(channels);
         w.value(source);
     }
+
+    /** The same with another {@link #format}. */
+    public TextureImage withFormat(ThreeDSceneImageFormat format) {
+        return new TextureImage(format, channels, source);
+    }
+
+    /** The same with another {@link #channels}. */
+    public TextureImage withChannels(int channels) {
+        return new TextureImage(format, channels, source);
+    }
+
+    /** The same with another {@link #source}. */
+    public TextureImage withSource(ImageSource source) {
+        return new TextureImage(format, channels, source);
+    }
 }

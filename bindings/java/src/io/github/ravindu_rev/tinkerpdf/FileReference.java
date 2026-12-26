@@ -29,4 +29,34 @@ public record FileReference(ThreeDSceneName scope, Bounds bounds, java.util.List
         w.arm(754, collision);
         w.value(world);
     }
+
+    /** The same with another {@link #scope}. */
+    public FileReference withScope(ThreeDSceneName scope) {
+        return new FileReference(scope, bounds, addresses, filters, collision, world);
+    }
+
+    /** The same with another {@link #bounds}. */
+    public FileReference withBounds(Bounds bounds) {
+        return new FileReference(scope, bounds, addresses, filters, collision, world);
+    }
+
+    /** The same with another {@link #addresses}. */
+    public FileReference withAddresses(java.util.List<ThreeDSceneName> addresses) {
+        return new FileReference(scope, bounds, addresses, filters, collision, world);
+    }
+
+    /** The same with another {@link #filters}. */
+    public FileReference withFilters(java.util.List<ThreeDSceneFilter> filters) {
+        return new FileReference(scope, bounds, addresses, filters, collision, world);
+    }
+
+    /** The same with another {@link #collision}. */
+    public FileReference withCollision(Collision collision) {
+        return new FileReference(scope, bounds, addresses, filters, collision, world);
+    }
+
+    /** The same with another {@link #world}. */
+    public FileReference withWorld(ThreeDSceneName world) {
+        return new FileReference(scope, bounds, addresses, filters, collision, world);
+    }
 }

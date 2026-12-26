@@ -22,4 +22,19 @@ public record InternalisedStream(ObjRef stream, ExternalFile file, long bytes) i
         w.value(file);
         w.unsigned(bytes);
     }
+
+    /** The same with another {@link #stream}. */
+    public InternalisedStream withStream(ObjRef stream) {
+        return new InternalisedStream(stream, file, bytes);
+    }
+
+    /** The same with another {@link #file}. */
+    public InternalisedStream withFile(ExternalFile file) {
+        return new InternalisedStream(stream, file, bytes);
+    }
+
+    /** The same with another {@link #bytes}. */
+    public InternalisedStream withBytes(long bytes) {
+        return new InternalisedStream(stream, file, bytes);
+    }
 }

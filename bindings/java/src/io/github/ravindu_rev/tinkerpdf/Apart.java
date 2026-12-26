@@ -24,4 +24,19 @@ public record Apart(ObjRef program, String baseFont, ApartReason reason) impleme
         w.text(baseFont);
         w.value(reason);
     }
+
+    /** The same with another {@link #program}. */
+    public Apart withProgram(ObjRef program) {
+        return new Apart(program, baseFont, reason);
+    }
+
+    /** The same with another {@link #baseFont}. */
+    public Apart withBaseFont(String baseFont) {
+        return new Apart(program, baseFont, reason);
+    }
+
+    /** The same with another {@link #reason}. */
+    public Apart withReason(ApartReason reason) {
+        return new Apart(program, baseFont, reason);
+    }
 }

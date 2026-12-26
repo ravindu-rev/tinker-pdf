@@ -20,4 +20,14 @@ public record AskedColour(java.util.List<Double> value, boolean must) implements
         w.list(value, (x0, v0) -> w.real(v0));
         w.bool(must);
     }
+
+    /** The same with another {@link #value}. */
+    public AskedColour withValue(java.util.List<Double> value) {
+        return new AskedColour(value, must);
+    }
+
+    /** The same with another {@link #must}. */
+    public AskedColour withMust(boolean must) {
+        return new AskedColour(value, must);
+    }
 }

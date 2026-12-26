@@ -46,4 +46,74 @@ public record TextChar(String text, Quad quad, double size, Tuple2<Double, Doubl
         w.value(flags);
         w.text(lang);
     }
+
+    /** The same with another {@link #text}. */
+    public TextChar withText(String text) {
+        return new TextChar(text, quad, size, origin, mcid, stream, font, stated, artifact, glyph, inserted, show_, flags, lang);
+    }
+
+    /** The same with another {@link #quad}. */
+    public TextChar withQuad(Quad quad) {
+        return new TextChar(text, quad, size, origin, mcid, stream, font, stated, artifact, glyph, inserted, show_, flags, lang);
+    }
+
+    /** The same with another {@link #size}. */
+    public TextChar withSize(double size) {
+        return new TextChar(text, quad, size, origin, mcid, stream, font, stated, artifact, glyph, inserted, show_, flags, lang);
+    }
+
+    /** The same with another {@link #origin}. */
+    public TextChar withOrigin(Tuple2<Double, Double> origin) {
+        return new TextChar(text, quad, size, origin, mcid, stream, font, stated, artifact, glyph, inserted, show_, flags, lang);
+    }
+
+    /** The same with another {@link #mcid}. */
+    public TextChar withMcid(Long mcid) {
+        return new TextChar(text, quad, size, origin, mcid, stream, font, stated, artifact, glyph, inserted, show_, flags, lang);
+    }
+
+    /** The same with another {@link #stream}. */
+    public TextChar withStream(long stream) {
+        return new TextChar(text, quad, size, origin, mcid, stream, font, stated, artifact, glyph, inserted, show_, flags, lang);
+    }
+
+    /** The same with another {@link #font}. */
+    public TextChar withFont(String font) {
+        return new TextChar(text, quad, size, origin, mcid, stream, font, stated, artifact, glyph, inserted, show_, flags, lang);
+    }
+
+    /** The same with another {@link #stated}. */
+    public TextChar withStated(Long stated) {
+        return new TextChar(text, quad, size, origin, mcid, stream, font, stated, artifact, glyph, inserted, show_, flags, lang);
+    }
+
+    /** The same with another {@link #artifact}. */
+    public TextChar withArtifact(boolean artifact) {
+        return new TextChar(text, quad, size, origin, mcid, stream, font, stated, artifact, glyph, inserted, show_, flags, lang);
+    }
+
+    /** The same with another {@link #glyph}. */
+    public TextChar withGlyph(Long glyph) {
+        return new TextChar(text, quad, size, origin, mcid, stream, font, stated, artifact, glyph, inserted, show_, flags, lang);
+    }
+
+    /** The same with another {@link #inserted}. */
+    public TextChar withInserted(boolean inserted) {
+        return new TextChar(text, quad, size, origin, mcid, stream, font, stated, artifact, glyph, inserted, show_, flags, lang);
+    }
+
+    /** The same with another {@link #show_}. */
+    public TextChar withShow(Long show_) {
+        return new TextChar(text, quad, size, origin, mcid, stream, font, stated, artifact, glyph, inserted, show_, flags, lang);
+    }
+
+    /** The same with another {@link #flags}. */
+    public TextChar withFlags(CharFlags flags) {
+        return new TextChar(text, quad, size, origin, mcid, stream, font, stated, artifact, glyph, inserted, show_, flags, lang);
+    }
+
+    /** The same with another {@link #lang}. */
+    public TextChar withLang(String lang) {
+        return new TextChar(text, quad, size, origin, mcid, stream, font, stated, artifact, glyph, inserted, show_, flags, lang);
+    }
 }

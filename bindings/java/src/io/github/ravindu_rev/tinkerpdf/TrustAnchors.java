@@ -4,13 +4,22 @@ import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 
 /** Certificates the caller trusts, as DER. There is no default root store. */
-public final class TrustAnchors implements AutoCloseable {
+public final class TrustAnchors extends TrustAnchorsCalls implements AutoCloseable {
     private MemorySegment pointer;
 
     public TrustAnchors() {
         pointer = Native.callAddress(Native.tpdf_trust_anchors_new);
     }
 
+    private TrustAnchors(MemorySegment pointer) {
+        this.pointer = pointer;
+    }
+
+    static TrustAnchors own(MemorySegment pointer) {
+        return new TrustAnchors(pointer);
+    }
+
+    @Override
     MemorySegment pointer() {
         return pointer;
     }

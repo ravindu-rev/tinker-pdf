@@ -31,6 +31,41 @@ public record HtmlBox(java.util.List<Double> rect, double fontSize, double least
         w.value(layer);
     }
 
+    /** The same with another {@link #rect}. */
+    public HtmlBox withRect(java.util.List<Double> rect) {
+        return new HtmlBox(rect, fontSize, leastScale, rotation, placement, opacity, layer);
+    }
+
+    /** The same with another {@link #fontSize}. */
+    public HtmlBox withFontSize(double fontSize) {
+        return new HtmlBox(rect, fontSize, leastScale, rotation, placement, opacity, layer);
+    }
+
+    /** The same with another {@link #leastScale}. */
+    public HtmlBox withLeastScale(double leastScale) {
+        return new HtmlBox(rect, fontSize, leastScale, rotation, placement, opacity, layer);
+    }
+
+    /** The same with another {@link #rotation}. */
+    public HtmlBox withRotation(double rotation) {
+        return new HtmlBox(rect, fontSize, leastScale, rotation, placement, opacity, layer);
+    }
+
+    /** The same with another {@link #placement}. */
+    public HtmlBox withPlacement(StampPlacement placement) {
+        return new HtmlBox(rect, fontSize, leastScale, rotation, placement, opacity, layer);
+    }
+
+    /** The same with another {@link #opacity}. */
+    public HtmlBox withOpacity(double opacity) {
+        return new HtmlBox(rect, fontSize, leastScale, rotation, placement, opacity, layer);
+    }
+
+    /** The same with another {@link #layer}. */
+    public HtmlBox withLayer(ObjRef layer) {
+        return new HtmlBox(rect, fontSize, leastScale, rotation, placement, opacity, layer);
+    }
+
     /**
      * Lays <code>markup</code> out in the box, with <code>stylesheet</code> as an author sheet ahead of
      * every sheet the markup links: read and laid out as

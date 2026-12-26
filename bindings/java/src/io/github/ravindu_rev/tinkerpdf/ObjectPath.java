@@ -22,6 +22,16 @@ public record ObjectPath(EntryHolder holder, java.util.List<PathStep> steps) imp
         w.list(steps, (x0, v0) -> w.value(v0));
     }
 
+    /** The same with another {@link #holder}. */
+    public ObjectPath withHolder(EntryHolder holder) {
+        return new ObjectPath(holder, steps);
+    }
+
+    /** The same with another {@link #steps}. */
+    public ObjectPath withSteps(java.util.List<PathStep> steps) {
+        return new ObjectPath(holder, steps);
+    }
+
     /** This path and one more step, an array position. */
     public ObjectPath index(long position) {
         try (Crossing call = new Crossing()) {

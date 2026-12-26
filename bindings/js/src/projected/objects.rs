@@ -1281,6 +1281,94 @@ impl PdfRecordedWatermark {
     }
 }
 
+use crate::projected::tagged_writing::PdfNamespaceId;
+
+#[wasm_bindgen]
+impl PdfNamespaceId {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1265, "namespaceId")
+    }
+}
+
+use crate::projected::stamping::PdfPageImage;
+
+#[wasm_bindgen]
+impl PdfPageImage {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1273, "pageImage")
+    }
+}
+
+use crate::projected::search::PdfSearchHit;
+
+#[wasm_bindgen]
+impl PdfSearchHit {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1302, "searchHit")
+    }
+}
+
+use crate::projected::search::PdfSearchPattern;
+
+#[wasm_bindgen]
+impl PdfSearchPattern {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1304, "searchPattern")
+    }
+}
+
+use crate::projected::search::PdfSearchPosition;
+
+#[wasm_bindgen]
+impl PdfSearchPosition {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1305, "searchPosition")
+    }
+}
+
+use crate::objects::PdfTag;
+
+#[wasm_bindgen]
+impl PdfTag {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1322, "tag")
+    }
+}
+
+use crate::projected::search::PdfTextIndex;
+
+#[wasm_bindgen]
+impl PdfTextIndex {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1323, "textIndex")
+    }
+}
+
+use crate::objects::PdfTrustAnchors;
+
+#[wasm_bindgen]
+impl PdfTrustAnchors {
+    /// A clone of what it holds, for a value to hold, by its place.
+    #[wasm_bindgen(js_name = __held, skip_typescript)]
+    pub fn held_for_a_value(&self) -> Result<u32, JsValue> {
+        crossing::keep(self, 1326, "trustAnchors")
+    }
+}
+
 /// An object of the class that holds a live object of the facade.
 pub fn holding(object: &Object) -> Result<JsValue, JsValue> {
     match object.of {
@@ -1550,6 +1638,30 @@ pub fn holding(object: &Object) -> Result<JsValue, JsValue> {
             .map(JsValue::from),
         1200 => crossing::holding::<crate::projected::page_marks::PdfRecordedWatermark>(object)
             .map(JsValue::from),
+        1229 => crossing::holding::<crate::projected::search::PdfDocumentSearch>(object)
+            .map(JsValue::from),
+        1265 => crossing::holding::<crate::projected::tagged_writing::PdfNamespaceId>(object)
+            .map(JsValue::from),
+        1273 => {
+            crossing::holding::<crate::projected::stamping::PdfPageImage>(object).map(JsValue::from)
+        }
+        1297 => crossing::holding::<crate::projected::outputs::PdfProgressiveRender>(object)
+            .map(JsValue::from),
+        1302 => {
+            crossing::holding::<crate::projected::search::PdfSearchHit>(object).map(JsValue::from)
+        }
+        1304 => crossing::holding::<crate::projected::search::PdfSearchPattern>(object)
+            .map(JsValue::from),
+        1305 => crossing::holding::<crate::projected::search::PdfSearchPosition>(object)
+            .map(JsValue::from),
+        1315 => {
+            crossing::holding::<crate::projected::stamping::PdfStamps>(object).map(JsValue::from)
+        }
+        1322 => crossing::holding::<crate::objects::PdfTag>(object).map(JsValue::from),
+        1323 => {
+            crossing::holding::<crate::projected::search::PdfTextIndex>(object).map(JsValue::from)
+        }
+        1326 => crossing::holding::<crate::objects::PdfTrustAnchors>(object).map(JsValue::from),
         _ => Err(crossing::no_class()),
     }
 }

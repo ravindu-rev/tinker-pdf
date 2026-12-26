@@ -20,4 +20,14 @@ public record MergeWarning(long document, MergeWarningKind kind) implements Valu
         w.unsigned(document);
         w.value(kind);
     }
+
+    /** The same with another {@link #document}. */
+    public MergeWarning withDocument(long document) {
+        return new MergeWarning(document, kind);
+    }
+
+    /** The same with another {@link #kind}. */
+    public MergeWarning withKind(MergeWarningKind kind) {
+        return new MergeWarning(document, kind);
+    }
 }

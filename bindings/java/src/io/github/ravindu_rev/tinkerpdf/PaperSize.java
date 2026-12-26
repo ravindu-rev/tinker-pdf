@@ -21,6 +21,16 @@ public record PaperSize(double width, double height) implements Value {
         w.real(height);
     }
 
+    /** The same with another {@link #width}. */
+    public PaperSize withWidth(double width) {
+        return new PaperSize(width, height);
+    }
+
+    /** The same with another {@link #height}. */
+    public PaperSize withHeight(double height) {
+        return new PaperSize(width, height);
+    }
+
     /** 210 by 297 millimetres. */
     public static PaperSize a4() {
         try (Crossing call = new Crossing()) {

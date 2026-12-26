@@ -96,9 +96,26 @@ const RESERVED: &[&str] = &[
 /// Where a type of the binding is, for one an arm hides.
 const ROOT: &str = "global::TinkerPdf.";
 
-/// One of the binding's own classes, which an arm may be called as well.
+/// One of the binding's own classes, which an arm may be called as well, or a
+/// member ([`hidden`]).
 fn helper(name: &str) -> String {
     named(ROOT, name)
+}
+
+/// Of the binding's own classes those that a field or a call of a type is called
+/// as, so that the type's calls name them whole.
+fn hidden(ty: &Type, calls: &[&Call]) -> Vec<String> {
+    let own = name(ty);
+    let fields = match &ty.shape {
+        Shape::Struct(_, fields) => &fields[..],
+        _ => &[],
+    };
+    let fields = fields
+        .iter()
+        .map(|field| member(&field.name, std::slice::from_ref(&own)));
+    let calls = calls.iter().map(|call| pascal(&call.on(Side::DotNet)));
+    let is_own = |name: &String| ["Codec", "Crossing", "Native"].contains(&name.as_str());
+    fields.chain(calls).filter(is_own).collect()
 }
 
 /// Every file of the binding the plan writes, by its path.
@@ -404,6 +421,7 @@ fn declare(ty: &Type, calls: &[&Call], plan: &Plan, out: &mut Out) {
     }
     out.line("");
     summary("", &ty.doc, &format!("The facade's {}.", ty.path), out);
+    out.hide(hidden(ty, calls).into_iter());
     match &ty.shape {
         Shape::Object => {
             let native = c::prefix(ty);
@@ -459,7 +477,7 @@ fn declare(ty: &Type, calls: &[&Call], plan: &Plan, out: &mut Out) {
         }
         Shape::Arms(arms) => {
             let within = arm_names(arms, &own);
-            out.hide(within.iter().cloned());
+            out.hide(within.iter().cloned().chain(hidden(ty, calls)));
             out.line(&format!("public abstract partial record {own} : IValue"));
             out.line("{");
             out.line(&format!("    private {own}() {{ }}"));
@@ -482,9 +500,9 @@ fn declare(ty: &Type, calls: &[&Call], plan: &Plan, out: &mut Out) {
                 method(call, Some(ty), plan, out);
             }
             out.line("}");
-            out.hide(std::iter::empty());
         }
     }
+    out.hide(std::iter::empty());
 }
 
 /// An arm's record, whose name is not its enum's.
@@ -540,7 +558,10 @@ fn default(ty: &Type, out: &mut Out) {
 fn body(ty: &Type, calls: &[&Call], plan: &Plan, out: &mut Out) {
     out.line("{");
     default(ty, out);
-    out.line("    void IValue.Write(BlockWriter w) => Codec.Write(w, this);");
+    out.line(&format!(
+        "    void IValue.Write(BlockWriter w) => {}.Write(w, this);",
+        helper("Codec")
+    ));
     for call in calls {
         method(call, Some(ty), plan, out);
     }
@@ -552,6 +573,7 @@ fn body(ty: &Type, calls: &[&Call], plan: &Plan, out: &mut Out) {
 fn more(ty: &Type, calls: &[&Call], plan: &Plan, out: &mut Out) {
     let own = name(ty);
     out.line("");
+    out.hide(hidden(ty, calls).into_iter());
     match ty.shape {
         Shape::Plain(_) => {
             out.line(&format!(
@@ -560,7 +582,8 @@ fn more(ty: &Type, calls: &[&Call], plan: &Plan, out: &mut Out) {
             out.line(&format!("public static partial class {own}Calls"));
         }
         Shape::Arms(ref arms) => {
-            out.hide(arms.iter().map(|arm| arm_name(&arm.name, &own)));
+            let arms = arms.iter().map(|arm| arm_name(&arm.name, &own));
+            out.hide(arms.chain(hidden(ty, calls)));
             out.line(&format!("public abstract partial record {own}"));
         }
         Shape::Object => out.line(&format!("public sealed partial class {own}")),

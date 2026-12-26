@@ -33,4 +33,44 @@ public record ThreeDSceneCamera(boolean shares, ThreeDSceneProjection projection
         w.list(backdrops, (x0, v0) -> w.value(v0));
         w.list(overlays, (x0, v0) -> w.value(v0));
     }
+
+    /** The same with another {@link #shares}. */
+    public ThreeDSceneCamera withShares(boolean shares) {
+        return new ThreeDSceneCamera(shares, projection, near, far, size, corner, backdrops, overlays);
+    }
+
+    /** The same with another {@link #projection}. */
+    public ThreeDSceneCamera withProjection(ThreeDSceneProjection projection) {
+        return new ThreeDSceneCamera(shares, projection, near, far, size, corner, backdrops, overlays);
+    }
+
+    /** The same with another {@link #near}. */
+    public ThreeDSceneCamera withNear(double near) {
+        return new ThreeDSceneCamera(shares, projection, near, far, size, corner, backdrops, overlays);
+    }
+
+    /** The same with another {@link #far}. */
+    public ThreeDSceneCamera withFar(double far) {
+        return new ThreeDSceneCamera(shares, projection, near, far, size, corner, backdrops, overlays);
+    }
+
+    /** The same with another {@link #size}. */
+    public ThreeDSceneCamera withSize(java.util.List<Double> size) {
+        return new ThreeDSceneCamera(shares, projection, near, far, size, corner, backdrops, overlays);
+    }
+
+    /** The same with another {@link #corner}. */
+    public ThreeDSceneCamera withCorner(java.util.List<Double> corner) {
+        return new ThreeDSceneCamera(shares, projection, near, far, size, corner, backdrops, overlays);
+    }
+
+    /** The same with another {@link #backdrops}. */
+    public ThreeDSceneCamera withBackdrops(java.util.List<Panel> backdrops) {
+        return new ThreeDSceneCamera(shares, projection, near, far, size, corner, backdrops, overlays);
+    }
+
+    /** The same with another {@link #overlays}. */
+    public ThreeDSceneCamera withOverlays(java.util.List<Panel> overlays) {
+        return new ThreeDSceneCamera(shares, projection, near, far, size, corner, backdrops, overlays);
+    }
 }

@@ -20,4 +20,14 @@ public record MergeRefusal(long source, MergeError error) implements Value {
         w.unsigned(source);
         w.value(error);
     }
+
+    /** The same with another {@link #source}. */
+    public MergeRefusal withSource(long source) {
+        return new MergeRefusal(source, error);
+    }
+
+    /** The same with another {@link #error}. */
+    public MergeRefusal withError(MergeError error) {
+        return new MergeRefusal(source, error);
+    }
 }

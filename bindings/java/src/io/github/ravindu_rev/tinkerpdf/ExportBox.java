@@ -20,4 +20,14 @@ public record ExportBox(long page, Quad quad) implements Value {
         w.small(page);
         w.value(quad);
     }
+
+    /** The same with another {@link #page}. */
+    public ExportBox withPage(long page) {
+        return new ExportBox(page, quad);
+    }
+
+    /** The same with another {@link #quad}. */
+    public ExportBox withQuad(Quad quad) {
+        return new ExportBox(page, quad);
+    }
 }

@@ -31,6 +31,26 @@ public record ImageBlock(Tuple4<Double, Double, Double, Double> bbox, java.util.
         w.small(height);
     }
 
+    /** The same with another {@link #bbox}. */
+    public ImageBlock withBbox(Tuple4<Double, Double, Double, Double> bbox) {
+        return new ImageBlock(bbox, matrix, width, height);
+    }
+
+    /** The same with another {@link #matrix}. */
+    public ImageBlock withMatrix(java.util.List<Double> matrix) {
+        return new ImageBlock(bbox, matrix, width, height);
+    }
+
+    /** The same with another {@link #width}. */
+    public ImageBlock withWidth(long width) {
+        return new ImageBlock(bbox, matrix, width, height);
+    }
+
+    /** The same with another {@link #height}. */
+    public ImageBlock withHeight(long height) {
+        return new ImageBlock(bbox, matrix, width, height);
+    }
+
     /**
      * The block of an image <code>width</code> by <code>height</code> samples drawn under
      * <code>matrix</code>: its box the enclosing rectangle of the unit square's four

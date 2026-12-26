@@ -20,4 +20,14 @@ public record RootfileRef(String fullPath, String mediaType) implements Value {
         w.text(fullPath);
         w.text(mediaType);
     }
+
+    /** The same with another {@link #fullPath}. */
+    public RootfileRef withFullPath(String fullPath) {
+        return new RootfileRef(fullPath, mediaType);
+    }
+
+    /** The same with another {@link #mediaType}. */
+    public RootfileRef withMediaType(String mediaType) {
+        return new RootfileRef(fullPath, mediaType);
+    }
 }

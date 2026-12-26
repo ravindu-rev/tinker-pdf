@@ -28,4 +28,34 @@ public record Panel(ThreeDSceneName texture, double blend, double rotation, java
         w.list(registration, (x0, v0) -> w.signed(v0));
         w.list(scale, (x0, v0) -> w.real(v0));
     }
+
+    /** The same with another {@link #texture}. */
+    public Panel withTexture(ThreeDSceneName texture) {
+        return new Panel(texture, blend, rotation, location, registration, scale);
+    }
+
+    /** The same with another {@link #blend}. */
+    public Panel withBlend(double blend) {
+        return new Panel(texture, blend, rotation, location, registration, scale);
+    }
+
+    /** The same with another {@link #rotation}. */
+    public Panel withRotation(double rotation) {
+        return new Panel(texture, blend, rotation, location, registration, scale);
+    }
+
+    /** The same with another {@link #location}. */
+    public Panel withLocation(java.util.List<Double> location) {
+        return new Panel(texture, blend, rotation, location, registration, scale);
+    }
+
+    /** The same with another {@link #registration}. */
+    public Panel withRegistration(java.util.List<Integer> registration) {
+        return new Panel(texture, blend, rotation, location, registration, scale);
+    }
+
+    /** The same with another {@link #scale}. */
+    public Panel withScale(java.util.List<Double> scale) {
+        return new Panel(texture, blend, rotation, location, registration, scale);
+    }
 }

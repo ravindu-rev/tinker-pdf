@@ -683,6 +683,11 @@ fn what_a_file_does_not_carry_and_what_has_no_file_are_named() {
             count: 1
         })
     );
+    let refused = document.page(0).expect("a page").image_file(1);
+    assert_eq!(
+        refused.map_err(|refused| refused.to_string()),
+        Err("there is no image 1 on the page, which has 1".to_owned())
+    );
     let (_, cmyk) = listed(xobject(
         "/Width 2 /Height 1 /ColorSpace /DeviceCMYK /BitsPerComponent 8",
         &[0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80],

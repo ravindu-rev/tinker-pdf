@@ -26,4 +26,29 @@ public record TableRule(boolean horizontal, double at, double from, double to, d
         w.real(to);
         w.real(width);
     }
+
+    /** The same with another {@link #horizontal}. */
+    public TableRule withHorizontal(boolean horizontal) {
+        return new TableRule(horizontal, at, from, to, width);
+    }
+
+    /** The same with another {@link #at}. */
+    public TableRule withAt(double at) {
+        return new TableRule(horizontal, at, from, to, width);
+    }
+
+    /** The same with another {@link #from}. */
+    public TableRule withFrom(double from) {
+        return new TableRule(horizontal, at, from, to, width);
+    }
+
+    /** The same with another {@link #to}. */
+    public TableRule withTo(double to) {
+        return new TableRule(horizontal, at, from, to, width);
+    }
+
+    /** The same with another {@link #width}. */
+    public TableRule withWidth(double width) {
+        return new TableRule(horizontal, at, from, to, width);
+    }
 }

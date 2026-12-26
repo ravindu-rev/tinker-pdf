@@ -22,4 +22,14 @@ public record NestedTable(Tuple2<Long, Long> chars, InferredTable table) impleme
         w.unsigned(chars.v1());
         w.value(table);
     }
+
+    /** The same with another {@link #chars}. */
+    public NestedTable withChars(Tuple2<Long, Long> chars) {
+        return new NestedTable(chars, table);
+    }
+
+    /** The same with another {@link #table}. */
+    public NestedTable withTable(InferredTable table) {
+        return new NestedTable(chars, table);
+    }
 }

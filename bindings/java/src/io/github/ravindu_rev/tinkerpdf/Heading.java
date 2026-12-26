@@ -24,4 +24,24 @@ public record Heading(String title, int level, Target target, HeadingSource sour
         w.value(target);
         w.arm(582, source);
     }
+
+    /** The same with another {@link #title}. */
+    public Heading withTitle(String title) {
+        return new Heading(title, level, target, source);
+    }
+
+    /** The same with another {@link #level}. */
+    public Heading withLevel(int level) {
+        return new Heading(title, level, target, source);
+    }
+
+    /** The same with another {@link #target}. */
+    public Heading withTarget(Target target) {
+        return new Heading(title, level, target, source);
+    }
+
+    /** The same with another {@link #source}. */
+    public Heading withSource(HeadingSource source) {
+        return new Heading(title, level, target, source);
+    }
 }

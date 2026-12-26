@@ -47,7 +47,7 @@ raw_enum!(TpdfTagText {
 
 /// A structure element to open: its type and properties. Opaque.
 pub struct TpdfTag {
-    inner: Tag,
+    pub(crate) inner: Tag,
 }
 
 /// A live tag, or the refusal.

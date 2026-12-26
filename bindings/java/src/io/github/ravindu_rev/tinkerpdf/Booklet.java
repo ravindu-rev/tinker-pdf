@@ -30,6 +30,36 @@ public record Booklet(PaperSize paper, boolean rightToLeft, Insets margins, doub
         w.option(border, (x0, v0) -> w.real(v0));
     }
 
+    /** The same with another {@link #paper}. */
+    public Booklet withPaper(PaperSize paper) {
+        return new Booklet(paper, rightToLeft, margins, gap, scale, border);
+    }
+
+    /** The same with another {@link #rightToLeft}. */
+    public Booklet withRightToLeft(boolean rightToLeft) {
+        return new Booklet(paper, rightToLeft, margins, gap, scale, border);
+    }
+
+    /** The same with another {@link #margins}. */
+    public Booklet withMargins(Insets margins) {
+        return new Booklet(paper, rightToLeft, margins, gap, scale, border);
+    }
+
+    /** The same with another {@link #gap}. */
+    public Booklet withGap(double gap) {
+        return new Booklet(paper, rightToLeft, margins, gap, scale, border);
+    }
+
+    /** The same with another {@link #scale}. */
+    public Booklet withScale(ImposeScale scale) {
+        return new Booklet(paper, rightToLeft, margins, gap, scale, border);
+    }
+
+    /** The same with another {@link #border}. */
+    public Booklet withBorder(Double border) {
+        return new Booklet(paper, rightToLeft, margins, gap, scale, border);
+    }
+
     /**
      * A booklet of sheets of this size, whose pages are as large as fits: of
      * A5 pages on A4 paper.

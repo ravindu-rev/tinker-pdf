@@ -38,6 +38,8 @@ func readError(r *blockReader) any {
 		return readRevisionError(r)
 	case 93:
 		return readSourceMiss(r)
+	case 99:
+		return readArchivalRefusal(r)
 	case 115:
 		return readContentTextError(r)
 	case 119:
@@ -194,6 +196,24 @@ func readError(r *blockReader) any {
 		return readWatermarkError(r)
 	case 1205:
 		return readArm[InternaliseError](r, 1205)
+	case 1243:
+		return readImageFileRefusal(r)
+	case 1249:
+		return readIndexError(r)
+	case 1277:
+		return readPatternError(r)
+	case 1299:
+		return readQueryError(r)
+	case 1301:
+		return readRenderPartError(r)
+	case 1312:
+		return readArm[SinkRefusal](r, 1312)
+	case 1338:
+		return readBarcodeError(r)
+	case 1350:
+		return readFlattenError(r)
+	case 1361:
+		return readExtendError(r)
 	}
 	return nil
 }

@@ -25,6 +25,26 @@ public record Color(int r_, int g, int b, int a) implements Value {
         w.small(a);
     }
 
+    /** The same with another {@link #r_}. */
+    public Color withR(int r_) {
+        return new Color(r_, g, b, a);
+    }
+
+    /** The same with another {@link #g}. */
+    public Color withG(int g) {
+        return new Color(r_, g, b, a);
+    }
+
+    /** The same with another {@link #b}. */
+    public Color withB(int b) {
+        return new Color(r_, g, b, a);
+    }
+
+    /** The same with another {@link #a}. */
+    public Color withA(int a) {
+        return new Color(r_, g, b, a);
+    }
+
     /** Opaque black. */
     public static Color black() {
         try (Crossing call = new Crossing()) {

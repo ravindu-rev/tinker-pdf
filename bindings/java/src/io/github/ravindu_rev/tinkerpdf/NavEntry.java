@@ -22,4 +22,19 @@ public record NavEntry(String title, String href, java.util.List<NavEntry> child
         w.text(href);
         w.list(children, (x0, v0) -> w.value(v0));
     }
+
+    /** The same with another {@link #title}. */
+    public NavEntry withTitle(String title) {
+        return new NavEntry(title, href, children);
+    }
+
+    /** The same with another {@link #href}. */
+    public NavEntry withHref(String href) {
+        return new NavEntry(title, href, children);
+    }
+
+    /** The same with another {@link #children}. */
+    public NavEntry withChildren(java.util.List<NavEntry> children) {
+        return new NavEntry(title, href, children);
+    }
 }

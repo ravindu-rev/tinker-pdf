@@ -27,6 +27,31 @@ public record TarEntry(String name, long size, TarKind kind, long offset, long i
         w.unsigned(index);
     }
 
+    /** The same with another {@link #name}. */
+    public TarEntry withName(String name) {
+        return new TarEntry(name, size, kind, offset, index);
+    }
+
+    /** The same with another {@link #size}. */
+    public TarEntry withSize(long size) {
+        return new TarEntry(name, size, kind, offset, index);
+    }
+
+    /** The same with another {@link #kind}. */
+    public TarEntry withKind(TarKind kind) {
+        return new TarEntry(name, size, kind, offset, index);
+    }
+
+    /** The same with another {@link #offset}. */
+    public TarEntry withOffset(long offset) {
+        return new TarEntry(name, size, kind, offset, index);
+    }
+
+    /** The same with another {@link #index}. */
+    public TarEntry withIndex(long index) {
+        return new TarEntry(name, size, kind, offset, index);
+    }
+
     /** Whether this entry holds no file data. */
     public boolean isDirectory() {
         try (Crossing call = new Crossing()) {

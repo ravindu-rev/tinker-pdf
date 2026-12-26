@@ -22,4 +22,19 @@ public record TablePage(long index, java.util.List<DocumentTable> tables, java.u
         w.list(tables, (x0, v0) -> w.value(v0));
         w.list(warnings, (x0, v0) -> w.value(v0));
     }
+
+    /** The same with another {@link #index}. */
+    public TablePage withIndex(long index) {
+        return new TablePage(index, tables, warnings);
+    }
+
+    /** The same with another {@link #tables}. */
+    public TablePage withTables(java.util.List<DocumentTable> tables) {
+        return new TablePage(index, tables, warnings);
+    }
+
+    /** The same with another {@link #warnings}. */
+    public TablePage withWarnings(java.util.List<TableWarning> warnings) {
+        return new TablePage(index, tables, warnings);
+    }
 }

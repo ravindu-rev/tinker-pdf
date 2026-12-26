@@ -20,4 +20,14 @@ public record TokenError(long at, TokenProblem problem) implements Value {
         w.unsigned(at);
         w.value(problem);
     }
+
+    /** The same with another {@link #at}. */
+    public TokenError withAt(long at) {
+        return new TokenError(at, problem);
+    }
+
+    /** The same with another {@link #problem}. */
+    public TokenError withProblem(TokenProblem problem) {
+        return new TokenError(at, problem);
+    }
 }

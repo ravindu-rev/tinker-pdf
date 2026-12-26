@@ -21,6 +21,16 @@ public record BatesNumbering(BatesCounter counter, HeaderFooter texts) implement
         w.value(texts);
     }
 
+    /** The same with another {@link #counter}. */
+    public BatesNumbering withCounter(BatesCounter counter) {
+        return new BatesNumbering(counter, texts);
+    }
+
+    /** The same with another {@link #texts}. */
+    public BatesNumbering withTexts(HeaderFooter texts) {
+        return new BatesNumbering(counter, texts);
+    }
+
     /**
      * Numbers written as <code>counter</code> says and starting from its first, at the
      * right side of the foot of every page.

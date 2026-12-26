@@ -22,4 +22,19 @@ public record Instance(long node, Long parent, java.util.List<Double> toWorld) i
         w.option(parent, (x0, v0) -> w.unsigned(v0));
         w.list(toWorld, (x0, v0) -> w.real(v0));
     }
+
+    /** The same with another {@link #node}. */
+    public Instance withNode(long node) {
+        return new Instance(node, parent, toWorld);
+    }
+
+    /** The same with another {@link #parent}. */
+    public Instance withParent(Long parent) {
+        return new Instance(node, parent, toWorld);
+    }
+
+    /** The same with another {@link #toWorld}. */
+    public Instance withToWorld(java.util.List<Double> toWorld) {
+        return new Instance(node, parent, toWorld);
+    }
 }

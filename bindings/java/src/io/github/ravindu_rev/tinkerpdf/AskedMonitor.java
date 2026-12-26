@@ -20,4 +20,14 @@ public record AskedMonitor(MediaMonitor value, boolean must) implements Value {
         w.arm(1098, value);
         w.bool(must);
     }
+
+    /** The same with another {@link #value}. */
+    public AskedMonitor withValue(MediaMonitor value) {
+        return new AskedMonitor(value, must);
+    }
+
+    /** The same with another {@link #must}. */
+    public AskedMonitor withMust(boolean must) {
+        return new AskedMonitor(value, must);
+    }
 }

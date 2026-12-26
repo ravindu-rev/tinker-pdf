@@ -20,4 +20,14 @@ public record EpubXhtmlViewport(double width, double height) implements Value {
         w.real(width);
         w.real(height);
     }
+
+    /** The same with another {@link #width}. */
+    public EpubXhtmlViewport withWidth(double width) {
+        return new EpubXhtmlViewport(width, height);
+    }
+
+    /** The same with another {@link #height}. */
+    public EpubXhtmlViewport withHeight(double height) {
+        return new EpubXhtmlViewport(width, height);
+    }
 }

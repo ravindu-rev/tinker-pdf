@@ -122,3 +122,33 @@ func (v *PageBuilder) lent() *C.TpdfPageBuilder {
 	}
 	return v.ptr
 }
+
+func ownTag(ptr *C.TpdfTag) *Tag {
+	if ptr == nil {
+		return nil
+	}
+	return &Tag{ptr: ptr}
+}
+
+// lent is the engine's own, nil for none, which a call refuses by its name.
+func (v *Tag) lent() *C.TpdfTag {
+	if v == nil {
+		return nil
+	}
+	return v.ptr
+}
+
+func ownTrustAnchors(ptr *C.TpdfTrustAnchors) *TrustAnchors {
+	if ptr == nil {
+		return nil
+	}
+	return &TrustAnchors{ptr: ptr}
+}
+
+// lent is the engine's own, nil for none, which a call refuses by its name.
+func (v *TrustAnchors) lent() *C.TpdfTrustAnchors {
+	if v == nil {
+		return nil
+	}
+	return v.ptr
+}

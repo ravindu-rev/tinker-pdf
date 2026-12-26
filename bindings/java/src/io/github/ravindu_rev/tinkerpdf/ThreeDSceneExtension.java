@@ -30,4 +30,39 @@ public record ThreeDSceneExtension(ThreeDSceneName name, byte[] id, long declare
         w.list(addresses, (x0, v0) -> w.value(v0));
         w.value(information);
     }
+
+    /** The same with another {@link #name}. */
+    public ThreeDSceneExtension withName(ThreeDSceneName name) {
+        return new ThreeDSceneExtension(name, id, declares, continues, vendor, addresses, information);
+    }
+
+    /** The same with another {@link #id}. */
+    public ThreeDSceneExtension withId(byte[] id) {
+        return new ThreeDSceneExtension(name, id, declares, continues, vendor, addresses, information);
+    }
+
+    /** The same with another {@link #declares}. */
+    public ThreeDSceneExtension withDeclares(long declares) {
+        return new ThreeDSceneExtension(name, id, declares, continues, vendor, addresses, information);
+    }
+
+    /** The same with another {@link #continues}. */
+    public ThreeDSceneExtension withContinues(java.util.List<Long> continues) {
+        return new ThreeDSceneExtension(name, id, declares, continues, vendor, addresses, information);
+    }
+
+    /** The same with another {@link #vendor}. */
+    public ThreeDSceneExtension withVendor(ThreeDSceneName vendor) {
+        return new ThreeDSceneExtension(name, id, declares, continues, vendor, addresses, information);
+    }
+
+    /** The same with another {@link #addresses}. */
+    public ThreeDSceneExtension withAddresses(java.util.List<ThreeDSceneName> addresses) {
+        return new ThreeDSceneExtension(name, id, declares, continues, vendor, addresses, information);
+    }
+
+    /** The same with another {@link #information}. */
+    public ThreeDSceneExtension withInformation(ThreeDSceneName information) {
+        return new ThreeDSceneExtension(name, id, declares, continues, vendor, addresses, information);
+    }
 }

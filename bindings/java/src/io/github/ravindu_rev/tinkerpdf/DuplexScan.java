@@ -24,6 +24,21 @@ public record DuplexScan(long fronts, long backs, BackOrder order) implements Va
         w.arm(683, order);
     }
 
+    /** The same with another {@link #fronts}. */
+    public DuplexScan withFronts(long fronts) {
+        return new DuplexScan(fronts, backs, order);
+    }
+
+    /** The same with another {@link #backs}. */
+    public DuplexScan withBacks(long backs) {
+        return new DuplexScan(fronts, backs, order);
+    }
+
+    /** The same with another {@link #order}. */
+    public DuplexScan withOrder(BackOrder order) {
+        return new DuplexScan(fronts, backs, order);
+    }
+
     /**
      * The pages in the order they are read, each front before the back of its
      * sheet: by their places in a document that has all the fronts and after

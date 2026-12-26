@@ -870,6 +870,11 @@ builder adds them to it — and `finish()` writes the rest and gives back the si
 in memory is then what the pages share, however many there are
 ([design/streaming-open.md](../design/streaming-open.md), *Streaming write*).
 
+A caller with no sink to give takes the file as it comes: after `stream_by_parts(&options)`
+the builder goes on being the one there is, `take_written()` is what was written since it was
+last asked, and `finish()` has the rest. The parts put together are the file a sink would
+have (`streamed_documents_match`), and a refusal leaves the document as it was.
+
 *The file is the one that `finish()` returns*, but for the numbers of its objects, the
 order they are in, the page tree, which has more levels past thirty-two pages, and a page
 none of whose links leads anywhere, whose `/Annots` is empty where the other has none: it

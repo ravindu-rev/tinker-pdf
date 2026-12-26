@@ -21,4 +21,14 @@ public record FontProgram(ObjRef stream, ProgramKey key) implements Value {
         w.value(stream);
         w.arm(40, key);
     }
+
+    /** The same with another {@link #stream}. */
+    public FontProgram withStream(ObjRef stream) {
+        return new FontProgram(stream, key);
+    }
+
+    /** The same with another {@link #key}. */
+    public FontProgram withKey(ProgramKey key) {
+        return new FontProgram(stream, key);
+    }
 }

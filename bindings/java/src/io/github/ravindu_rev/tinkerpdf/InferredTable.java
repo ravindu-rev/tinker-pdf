@@ -35,6 +35,51 @@ public record InferredTable(long rows, long columns, java.util.List<InferredCell
         w.list(warnings, (x0, v0) -> w.value(v0));
     }
 
+    /** The same with another {@link #rows}. */
+    public InferredTable withRows(long rows) {
+        return new InferredTable(rows, columns, cells, rightToLeft, bounds, evidence, header, permutation, warnings);
+    }
+
+    /** The same with another {@link #columns}. */
+    public InferredTable withColumns(long columns) {
+        return new InferredTable(rows, columns, cells, rightToLeft, bounds, evidence, header, permutation, warnings);
+    }
+
+    /** The same with another {@link #cells}. */
+    public InferredTable withCells(java.util.List<InferredCell> cells) {
+        return new InferredTable(rows, columns, cells, rightToLeft, bounds, evidence, header, permutation, warnings);
+    }
+
+    /** The same with another {@link #rightToLeft}. */
+    public InferredTable withRightToLeft(boolean rightToLeft) {
+        return new InferredTable(rows, columns, cells, rightToLeft, bounds, evidence, header, permutation, warnings);
+    }
+
+    /** The same with another {@link #bounds}. */
+    public InferredTable withBounds(Quad bounds) {
+        return new InferredTable(rows, columns, cells, rightToLeft, bounds, evidence, header, permutation, warnings);
+    }
+
+    /** The same with another {@link #evidence}. */
+    public InferredTable withEvidence(TableEvidence evidence) {
+        return new InferredTable(rows, columns, cells, rightToLeft, bounds, evidence, header, permutation, warnings);
+    }
+
+    /** The same with another {@link #header}. */
+    public InferredTable withHeader(HeaderEvidence header) {
+        return new InferredTable(rows, columns, cells, rightToLeft, bounds, evidence, header, permutation, warnings);
+    }
+
+    /** The same with another {@link #permutation}. */
+    public InferredTable withPermutation(java.util.List<Long> permutation) {
+        return new InferredTable(rows, columns, cells, rightToLeft, bounds, evidence, header, permutation, warnings);
+    }
+
+    /** The same with another {@link #warnings}. */
+    public InferredTable withWarnings(java.util.List<TableWarning> warnings) {
+        return new InferredTable(rows, columns, cells, rightToLeft, bounds, evidence, header, permutation, warnings);
+    }
+
     /** This table alone, written out in <code>format</code>. */
     public String serialize(TableFormat format) {
         try (Crossing call = new Crossing()) {

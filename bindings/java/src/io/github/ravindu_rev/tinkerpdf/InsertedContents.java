@@ -24,4 +24,19 @@ public record InsertedContents(Tuple2<Long, Long> pages, long entries, java.util
         w.unsigned(entries);
         w.list(missing, (x0, v0) -> w.small(v0));
     }
+
+    /** The same with another {@link #pages}. */
+    public InsertedContents withPages(Tuple2<Long, Long> pages) {
+        return new InsertedContents(pages, entries, missing);
+    }
+
+    /** The same with another {@link #entries}. */
+    public InsertedContents withEntries(long entries) {
+        return new InsertedContents(pages, entries, missing);
+    }
+
+    /** The same with another {@link #missing}. */
+    public InsertedContents withMissing(java.util.List<Integer> missing) {
+        return new InsertedContents(pages, entries, missing);
+    }
 }

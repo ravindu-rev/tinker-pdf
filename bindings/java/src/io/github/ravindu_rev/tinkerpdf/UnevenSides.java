@@ -21,4 +21,14 @@ public record UnevenSides(long fronts, long backs) implements Value {
         w.small(fronts);
         w.small(backs);
     }
+
+    /** The same with another {@link #fronts}. */
+    public UnevenSides withFronts(long fronts) {
+        return new UnevenSides(fronts, backs);
+    }
+
+    /** The same with another {@link #backs}. */
+    public UnevenSides withBacks(long backs) {
+        return new UnevenSides(fronts, backs);
+    }
 }

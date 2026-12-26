@@ -1,0 +1,31 @@
+# What a signed document says of its signatures and what each of them proves,
+# and what was changed after one was made.
+let doc = open(@crates/tinker-pdf/tests/signature_support/ecdsa-p256.pdf)
+let roots = trusting(@crates/tinker-pdf/tests/signature_support/ecdsa-p256-root.der)
+show roots.len()
+show roots.is_empty()
+let signed = doc.signatures()[0]
+show signed.cms()
+show signed.digest(doc, DigestAlgorithm::Sha256)
+let unchanged = signed.modifications(doc)
+show unchanged
+show unchanged.is_unmodified()
+tour signed
+let verdict = doc.verify_signatures(roots, 1700000000)[0]
+show verdict
+show verdict.is_trusted()
+show doc.certification()
+
+let editor = edit(doc)
+do editor.set_info(b"Title", "Later")
+let later = open(editor.save_counted(WriteOptions { mode: WriteMode::Incremental, .. }, Work::new()))
+let after = later.signatures()[0].modifications(later)
+show after
+show after.disallowed()
+
+let stamped = open(@crates/tinker-pdf/tests/signature_support/signature-timestamp.pdf)
+show stamped.verify_signatures(trusting(@crates/tinker-pdf/tests/signature_support/signature-timestamp-root.der), none)
+let sealed = open(@crates/tinker-pdf/tests/signature_support/document-timestamp.pdf)
+show sealed.verify_signatures(trusting(@crates/tinker-pdf/tests/signature_support/document-timestamp-tsa-root.der), none)
+every Certification DigestAlgorithm FieldLock SubFilter SignatureWarning
+rest

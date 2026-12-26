@@ -33,6 +33,26 @@ public record Quad(Tuple2<Double, Double> ul, Tuple2<Double, Double> ur, Tuple2<
         w.real(lr.v1());
     }
 
+    /** The same with another {@link #ul}. */
+    public Quad withUl(Tuple2<Double, Double> ul) {
+        return new Quad(ul, ur, ll, lr);
+    }
+
+    /** The same with another {@link #ur}. */
+    public Quad withUr(Tuple2<Double, Double> ur) {
+        return new Quad(ul, ur, ll, lr);
+    }
+
+    /** The same with another {@link #ll}. */
+    public Quad withLl(Tuple2<Double, Double> ll) {
+        return new Quad(ul, ur, ll, lr);
+    }
+
+    /** The same with another {@link #lr}. */
+    public Quad withLr(Tuple2<Double, Double> lr) {
+        return new Quad(ul, ur, ll, lr);
+    }
+
     /** The enclosing axis-aligned rectangle, as <code>(x0, y0, x1, y1)</code>. */
     public Tuple4<Double, Double, Double, Double> bounds() {
         try (Crossing call = new Crossing()) {

@@ -22,4 +22,19 @@ public record RadioButton(String export, long page, Rect rect) implements Value 
         w.small(page);
         w.value(rect);
     }
+
+    /** The same with another {@link #export}. */
+    public RadioButton withExport(String export) {
+        return new RadioButton(export, page, rect);
+    }
+
+    /** The same with another {@link #page}. */
+    public RadioButton withPage(long page) {
+        return new RadioButton(export, page, rect);
+    }
+
+    /** The same with another {@link #rect}. */
+    public RadioButton withRect(Rect rect) {
+        return new RadioButton(export, page, rect);
+    }
 }

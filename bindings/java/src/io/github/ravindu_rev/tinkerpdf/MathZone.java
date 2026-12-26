@@ -29,6 +29,36 @@ public record MathZone(boolean display, Quad quad, java.util.List<TextPosition> 
         w.list(warnings, (x0, v0) -> w.value(v0));
     }
 
+    /** The same with another {@link #display}. */
+    public MathZone withDisplay(boolean display) {
+        return new MathZone(display, quad, chars, source, tree, warnings);
+    }
+
+    /** The same with another {@link #quad}. */
+    public MathZone withQuad(Quad quad) {
+        return new MathZone(display, quad, chars, source, tree, warnings);
+    }
+
+    /** The same with another {@link #chars}. */
+    public MathZone withChars(java.util.List<TextPosition> chars) {
+        return new MathZone(display, quad, chars, source, tree, warnings);
+    }
+
+    /** The same with another {@link #source}. */
+    public MathZone withSource(MathSource source) {
+        return new MathZone(display, quad, chars, source, tree, warnings);
+    }
+
+    /** The same with another {@link #tree}. */
+    public MathZone withTree(MathElement tree) {
+        return new MathZone(display, quad, chars, source, tree, warnings);
+    }
+
+    /** The same with another {@link #warnings}. */
+    public MathZone withWarnings(java.util.List<MathWarning> warnings) {
+        return new MathZone(display, quad, chars, source, tree, warnings);
+    }
+
     /**
      * The formula written as LaTeX in mathematics mode: between <code>\[</code> and <code>\]</code>
      * where it is displayed, and between <code>\(</code> and <code>\)</code> where it stands in a

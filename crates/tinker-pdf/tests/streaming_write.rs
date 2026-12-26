@@ -926,6 +926,21 @@ fn streamed_documents_match() {
         then(&mut builder);
         assert_eq!(builder.archival_refusal(), None, "{what}");
         let streamed = builder.finish().expect("a vector takes it");
+
+        // The same file, taken as it is written.
+        let mut builder = (made.start)();
+        assert_eq!(builder.stream_by_parts(&plain()), Ok(()));
+        first(&mut builder);
+        let mut taken = builder.take_written();
+        assert!(
+            builder.take_written().is_empty(),
+            "{what}: it is taken once"
+        );
+        then(&mut builder);
+        taken.extend(builder.take_written());
+        taken.extend(builder.finish());
+        assert!(taken == streamed, "{what}, by parts: another file");
+
         let streamed = expecting(&what, streamed, made.says);
         is_the_same(&what, &streamed, &whole, made.is_alike);
 
@@ -972,6 +987,22 @@ fn a_document_is_not_streamed_by_what_takes_all_of_it() {
     assert_eq!(SinkRefusal::of(&options), Some(SinkRefusal::Linearized));
     let refused = DocumentBuilder::new().stream_to(Vec::new(), &options);
     assert_eq!(refused.err(), Some(SinkRefusal::Linearized));
+
+    // One whose caller takes the parts is as it was, and is streamed once.
+    let mut builder = DocumentBuilder::new();
+    builder.add_page(60.0, 60.0, |_| {});
+    assert_eq!(
+        builder.stream_by_parts(&options),
+        Err(SinkRefusal::Linearized)
+    );
+    assert!(builder.take_written().is_empty());
+    assert_eq!(builder.stream_by_parts(&plain()), Ok(()));
+    let again = builder.stream_by_parts(&plain());
+    assert_eq!(again, Err(SinkRefusal::Streamed));
+    assert!(
+        !builder.take_written().is_empty(),
+        "the page that was there"
+    );
     assert_eq!(SinkRefusal::of(&plain()), None);
 }
 

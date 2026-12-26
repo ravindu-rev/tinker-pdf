@@ -30,4 +30,39 @@ public record Paint(byte[] light, java.util.List<Integer> wide, byte[] ink, Colo
         w.data(pattern);
         w.real(alpha);
     }
+
+    /** The same with another {@link #light}. */
+    public Paint withLight(byte[] light) {
+        return new Paint(light, wide, ink, family, space, pattern, alpha);
+    }
+
+    /** The same with another {@link #wide}. */
+    public Paint withWide(java.util.List<Integer> wide) {
+        return new Paint(light, wide, ink, family, space, pattern, alpha);
+    }
+
+    /** The same with another {@link #ink}. */
+    public Paint withInk(byte[] ink) {
+        return new Paint(light, wide, ink, family, space, pattern, alpha);
+    }
+
+    /** The same with another {@link #family}. */
+    public Paint withFamily(ColorFamily family) {
+        return new Paint(light, wide, ink, family, space, pattern, alpha);
+    }
+
+    /** The same with another {@link #space}. */
+    public Paint withSpace(byte[] space) {
+        return new Paint(light, wide, ink, family, space, pattern, alpha);
+    }
+
+    /** The same with another {@link #pattern}. */
+    public Paint withPattern(byte[] pattern) {
+        return new Paint(light, wide, ink, family, space, pattern, alpha);
+    }
+
+    /** The same with another {@link #alpha}. */
+    public Paint withAlpha(double alpha) {
+        return new Paint(light, wide, ink, family, space, pattern, alpha);
+    }
 }

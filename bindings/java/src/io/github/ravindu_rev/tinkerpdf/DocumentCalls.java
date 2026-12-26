@@ -982,4 +982,281 @@ abstract class DocumentCalls extends Held {
             return call.takeOptional(out, Sound::read);
         }
     }
+
+    /**
+     * The catalog's <code>/AF</code>: files associated with the document as a whole,
+     * in the array's order (14.13.1; the Arlington model lists the catalog
+     * among the dictionaries that may carry one).
+     */
+    public java.util.List<AssociatedFile> associatedFiles() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAssociatedFiles.tpdf_document_associated_files, call.lend(this), out);
+            return call.take(out, r -> r.list(AssociatedFile::read));
+        }
+    }
+
+    /**
+     * The <code>/AF</code> of the object <code>reference</code> names: files associated with an
+     * annotation, a form or image XObject, a structure element, a document
+     * part — any of the holders the Arlington model lists — in the array's
+     * order. Empty for an object with none, and for a reference that names
+     * no dictionary or stream.
+     */
+    public java.util.List<AssociatedFile> associatedFilesOf(ObjRef reference) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAssociatedFiles.tpdf_document_associated_files_of, call.lend(this), call.value(reference::write), out);
+            return call.take(out, r -> r.list(AssociatedFile::read));
+        }
+    }
+
+    /**
+     * Every developer extension the document declares: the catalog's
+     * <code>/Extensions</code> (7.12), in the file's order.
+     */
+    public java.util.List<DeveloperExtension> extensions() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAssociatedFiles.tpdf_document_extensions, call.lend(this), out);
+            return call.take(out, r -> r.list(DeveloperExtension::read));
+        }
+    }
+
+    /** The catalog's <code>/OutputIntents</code>, in the array's order (14.11.5). */
+    public java.util.List<OutputIntent> outputIntents() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAssociatedFiles.tpdf_document_output_intents, call.lend(this), out);
+            return call.take(out, r -> r.list(OutputIntent::read));
+        }
+    }
+
+    /**
+     * The structure tree root's <code>/AF</code>: files associated with the document's
+     * logical structure as a whole (the Arlington model lists
+     * <code>StructTreeRoot</code> among the holders), in the array's order. Empty for a
+     * document with no structure tree.
+     */
+    public java.util.List<AssociatedFile> structureAssociatedFiles() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeAssociatedFiles.tpdf_document_structure_associated_files, call.lend(this), out);
+            return call.take(out, r -> r.list(AssociatedFile::read));
+        }
+    }
+
+    /**
+     * The samples of the image XObject <code>image</code> in the image's own colour
+     * space, whichever codec coded them: before <code>/Decode</code>, before any colour
+     * conversion and with no mask read, at the precision they were coded in.
+     */
+    public ImageSamples imageSamples(ObjRef image) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeStamping.tpdf_document_image_samples, call.lend(this), call.value(image::write), out);
+            return call.take(out, ImageSamples::read);
+        }
+    }
+
+    /**
+     * The strictest certification any signature in this document declares
+     * (12.8.2.2), or <code>None</code> when none of them certifies it.
+     */
+    public Certification certification() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment has = call.out(Native.INT);
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeSignatures.tpdf_document_certification, call.lend(this), has, out);
+            return has.get(Native.INT, 0) == 0 ? null : Certification.values()[out.get(Native.INT, 0)];
+        }
+    }
+
+    /** The document's digital signatures (12.8), in field order. */
+    public java.util.List<Signature> signaturesValue() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSignatures.tpdf_document_signatures_value, call.lend(this), out);
+            return call.take(out, r -> r.list(Signature::read));
+        }
+    }
+
+    /** What every signature in this document turns out to prove (12.8). */
+    public java.util.List<Verdict> verifySignaturesValue(TrustAnchors anchors, Long at) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSignatures.tpdf_document_verify_signatures_value, call.lend(this), call.lend(anchors), Native.flag(at != null), (at == null ? 0L : at), out);
+            return call.take(out, r -> r.list(Verdict::read));
+        }
+    }
+
+    /** What this build makes of the document's PDF/A claim (ISO 19005). */
+    public PdfAVerdict validatePdfa() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeValidation.tpdf_document_validate_pdfa, call.lend(this), out);
+            return call.take(out, PdfAVerdict::read);
+        }
+    }
+
+    /**
+     * <code>Document::validate_pdfa_with</code>, counting: the verdict, and what
+     * reaching it did (<code>Stats</code>) — each walk of the page tree a rule made,
+     * and the font dictionaries the width rule's scopes resolved.
+     */
+    public Tuple2<PdfAVerdict, Stats> validatePdfaCounted(PdfACoverage groups) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeValidation.tpdf_document_validate_pdfa_counted, call.lend(this), call.value(groups::write), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(PdfAVerdict.read(r), Stats.read(r))));
+        }
+    }
+
+    /** <code>Document::validate_pdfa</code>, running only the rule groups in <code>groups</code>. */
+    public PdfAVerdict validatePdfaWith(PdfACoverage groups) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeValidation.tpdf_document_validate_pdfa_with, call.lend(this), call.value(groups::write), out);
+            return call.take(out, PdfAVerdict::read);
+        }
+    }
+
+    /** What this build makes of the document's PDF/UA claim (ISO 14289). */
+    public PdfUaVerdict validatePdfua() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeValidation.tpdf_document_validate_pdfua, call.lend(this), out);
+            return call.take(out, PdfUaVerdict::read);
+        }
+    }
+
+    /**
+     * <code>Document::validate_pdfua_with</code>, counting, as
+     * <code>Document::validate_pdfa_counted</code> counts: the verdict and what
+     * reaching it did (<code>Stats</code>).
+     */
+    public Tuple2<PdfUaVerdict, Stats> validatePdfuaCounted(PdfUaCoverage groups) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeValidation.tpdf_document_validate_pdfua_counted, call.lend(this), call.value(groups::write), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(PdfUaVerdict.read(r), Stats.read(r))));
+        }
+    }
+
+    /**
+     * <code>Document::validate_pdfua</code>, running only the rule groups in
+     * <code>groups</code>; the verdict's own <code>coverage</code> says which ran.
+     */
+    public PdfUaVerdict validatePdfuaWith(PdfUaCoverage groups) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeValidation.tpdf_document_validate_pdfua_with, call.lend(this), call.value(groups::write), out);
+            return call.take(out, PdfUaVerdict::read);
+        }
+    }
+
+    /** What this build makes of the document's PDF/X claim (ISO 15930). */
+    public PdfXVerdict validatePdfx() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeValidation.tpdf_document_validate_pdfx, call.lend(this), out);
+            return call.take(out, PdfXVerdict::read);
+        }
+    }
+
+    /**
+     * <code>Document::validate_pdfx_with</code>, counting, as
+     * <code>Document::validate_pdfa_counted</code> counts: the verdict and what
+     * reaching it did (<code>Stats</code>).
+     */
+    public Tuple2<PdfXVerdict, Stats> validatePdfxCounted(PdfXCoverage groups) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeValidation.tpdf_document_validate_pdfx_counted, call.lend(this), call.value(groups::write), out);
+            return call.take(out, r -> r.parts(2, x0 -> new Tuple2<>(PdfXVerdict.read(r), Stats.read(r))));
+        }
+    }
+
+    /**
+     * <code>Document::validate_pdfx</code>, running only the rule groups in
+     * <code>groups</code>; the verdict's own <code>coverage</code> says which ran.
+     */
+    public PdfXVerdict validatePdfxWith(PdfXCoverage groups) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeValidation.tpdf_document_validate_pdfx_with, call.lend(this), call.value(groups::write), out);
+            return call.take(out, PdfXVerdict::read);
+        }
+    }
+
+    /**
+     * A search of the document's text for <code>needle</code>, as <code>options</code> read it,
+     * its cursor at the document's start (<code>docs/design/document-search.md</code>).
+     */
+    public DocumentSearch search(String needle, DocumentSearchOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSearch.tpdf_document_search, call.lend(this), call.text("needle", needle), call.value(options::write), out);
+            return DocumentSearch.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * The document's alternate optional-content configurations, the entries
+     * of <code>/OCProperties /Configs</code> in their array's order (8.11.4.3): each its
+     * <code>/Name</code> and <code>/Creator</code>, or <code>None</code> for an entry that is no dictionary,
+     * so the index a caller reads off the list is the index
+     * <code>LayerOptions::configuration</code> takes. Read 256 entries in, past which
+     * a render renders <code>/D</code>; empty for a document with no <code>/Configs</code>, which
+     * is nearly every document. <code>DocumentBuilder::add_layer_configuration</code>
+     * and <code>DocumentEditor::add_layer_configuration</code> write one.
+     */
+    public java.util.List<LayerConfiguration> layerConfigurations() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRenderParts.tpdf_document_layer_configurations, call.lend(this), out);
+            return call.take(out, r -> r.list(x0 -> r.option(LayerConfiguration::read)));
+        }
+    }
+
+    /**
+     * The tree a layer panel shows for a configuration — <code>None</code> for <code>/D</code>,
+     * <code>Some(i)</code> for the <code>i</code>th entry of <code>/Configs</code>, the index
+     * <code>LayerOptions::configuration</code> takes — read from its <code>/Order</code>
+     * (8.11.4.3 Table 99), or from <code>/D</code>'s where an entry of <code>/Configs</code> has
+     * none (<code>LayerTree</code>).
+     */
+    public LayerTree layerTree(Long configuration) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRenderParts.tpdf_document_layer_tree, call.lend(this), Native.flag(configuration != null), (configuration == null ? 0L : configuration), out);
+            return call.take(out, LayerTree::read);
+        }
+    }
+
+    /**
+     * The document's optional content groups, in <code>/OCProperties /OCGs</code> order
+     * (8.11).
+     */
+    public java.util.List<OptionalGroup> layers() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRenderParts.tpdf_document_layers, call.lend(this), out);
+            return call.take(out, r -> r.list(OptionalGroup::read));
+        }
+    }
+
+    /**
+     * The document's layers as one of its configurations has them: <code>Document::layers</code>, each
+     * shown and locked as <code>/D</code> says for <code>None</code>, and for <code>Some(i)</code> as the <code>i</code>th entry of
+     * <code>/Configs</code> does, the index <code>LayerOptions::configuration</code> takes. An index naming no
+     * configuration reads <code>/D</code>'s, as a render naming it draws <code>/D</code>'s.
+     */
+    public java.util.List<OptionalGroup> layersIn(Long configuration) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeRenderParts.tpdf_document_layers_in, call.lend(this), Native.flag(configuration != null), (configuration == null ? 0L : configuration), out);
+            return call.take(out, r -> r.list(OptionalGroup::read));
+        }
+    }
 }

@@ -1,0 +1,40 @@
+# One form and one annotation of a page drawn by itself and an annotation's
+# text, the layers of a document in the order a viewer lists them, and its fonts
+# cut down and grown.
+let doc = open(@testdata/annotations.pdf)
+let page = doc.page(0)!
+let options = RenderOptions { scale: 0.5, .. }
+try page.render_annotation(0, options)
+try page.annotation_text(0)
+fails page.render_annotation(99, options)
+fails page.render_annotation_appearance(99, AppearanceKind::Down, options)
+fails page.annotation_text(99)
+fails page.render_form(b"nowhere", options)
+let noted = edit(open(@testdata/simple-text.pdf))
+show annotate::add(noted, 0, Annotation::free_text((100, 100, 200, 130), "Words", "/Helv 12 Tf 0 g"))
+let words = open(saved(noted)).page(0)!
+show words.render_annotation(0, options).to_png()
+show words.render_annotation_appearance(0, AppearanceKind::Normal, options).to_png()
+show words.annotation_text(0).plain_text()
+
+let builder = build()
+let one = builder.add_layer("One", true)!
+let two = builder.add_layer("Two", false)!
+show builder.add_layer_configuration(NewLayerConfiguration { name: "Print", creator: "a script", base: LayerBase::Off, on: [one], off: [], order: [LayerEntry::Label("Both", [LayerEntry::Layer(one, [LayerEntry::Layer(two, [])])])], radio_groups: [[one, two]], locked: [two] })
+show builder.add_form_with_files(b"Fm", FormXObject { bbox: [0, 0, 20, 20], matrix: none, group: none, content: b"0 0 20 20 re f" }, [])
+do push(builder, begin(builder, 100, 100))
+let made = open(finish(builder))
+show made.layers()
+show made.layers_in(0)
+show made.layer_configurations()
+show made.layer_tree(none)
+show made.layer_tree(0)
+
+let editor = edit(open(@testdata/simple-text.pdf))
+let cut = subset::apply(editor)
+show cut
+show cut.bytes_before()
+show cut.bytes_after()
+fails subset::extend(editor, ObjRef { num: 1, gen: 0 }, b"no font", [1])
+every NotDrawn subset::ExtendError LayerNode
+rest

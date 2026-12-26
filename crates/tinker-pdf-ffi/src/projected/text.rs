@@ -1252,6 +1252,22 @@ pub unsafe extern "C" fn tpdf_model_options_default(out: *mut *mut TpdfModelOpti
     })
 }
 
+/// The facade's default of `NamespaceAttributes`, to set the fields of.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_namespace_attributes_default(
+    out: *mut *mut TpdfNamespaceAttributes,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        crossing::hand(out, <tinker_pdf::NamespaceAttributes>::default(), cx);
+        Ok(())
+    })
+}
+
 /// The facade's default of `OutlineMatches`, to set the fields of.
 ///
 /// # Safety

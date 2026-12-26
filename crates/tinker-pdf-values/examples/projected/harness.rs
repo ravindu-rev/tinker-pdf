@@ -9,7 +9,10 @@ use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use tinker_pdf::{Document, DocumentBuilder, DocumentEditor, NameTable, PageBuilder, WriteOptions};
+use tinker_pdf::{
+    Document, DocumentBuilder, DocumentEditor, NameTable, PageBuilder, Tag, TrustAnchors,
+    WriteOptions,
+};
 use tinker_pdf_values::{show, Names, Object};
 pub use tinker_pdf_values::{Cx, Make, Node, Share, Take};
 
@@ -213,6 +216,10 @@ pub fn build() -> DocumentBuilder {
     DocumentBuilder::new()
 }
 
+pub fn build20() -> DocumentBuilder {
+    DocumentBuilder::with_version(2, 0)
+}
+
 pub fn begin(builder: &Node, width: &Node, height: &Node) -> PageBuilder {
     let (Node::Real(width), Node::Real(height)) = (width, height) else {
         panic!("a page has two numbers");
@@ -226,6 +233,32 @@ pub fn push(builder: &Node, page: &Node) {
 
 pub fn finish(builder: &Node) -> Vec<u8> {
     taken::<DocumentBuilder>(builder).finish()
+}
+
+pub fn tag(kind: &Node) -> Tag {
+    let Node::Bytes(kind) = kind else {
+        panic!("a structure type is bytes");
+    };
+    Tag::new(kind)
+}
+
+pub fn opened(page: &Node, tag: &Node) {
+    let tag = hold::<Tag>(tag);
+    assert!(hold::<PageBuilder>(page).open_tag(&tag), "it is opened");
+}
+
+pub fn closed(page: &Node) {
+    assert!(hold::<PageBuilder>(page).close_tag(), "one is open");
+}
+
+pub fn trusting(certificate: &Node) -> TrustAnchors {
+    let Node::Bytes(certificate) = certificate else {
+        panic!("a certificate is bytes");
+    };
+    let mut anchors = TrustAnchors::new();
+    let added = anchors.add(certificate.clone());
+    added.expect("it is a certificate");
+    anchors
 }
 
 /// A node as the type the facade takes. What it borrows from is kept to the
@@ -287,4 +320,10 @@ pub fn there(node: &Node) -> Option<&Node> {
 
 pub fn held(node: &Node) -> &Node {
     there(node).expect("a script asks for what is there")
+}
+
+/// The same of what nothing else has.
+pub fn held_out(node: Node) -> Node {
+    held(&node);
+    node
 }

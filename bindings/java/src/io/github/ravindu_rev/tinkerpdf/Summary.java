@@ -43,6 +43,66 @@ public record Summary(TextStyle style, TextStyle about, Tuple2<String, TextStyle
         w.list(states, (x0, v0) -> { w.parts(2); w.arm(1162, v0.v0()); w.text(v0.v1()); });
     }
 
+    /** The same with another {@link #style}. */
+    public Summary withStyle(TextStyle style) {
+        return new Summary(style, about, heading, filter, order, size, margins, indent, spacing, page, kinds, states);
+    }
+
+    /** The same with another {@link #about}. */
+    public Summary withAbout(TextStyle about) {
+        return new Summary(style, about, heading, filter, order, size, margins, indent, spacing, page, kinds, states);
+    }
+
+    /** The same with another {@link #heading}. */
+    public Summary withHeading(Tuple2<String, TextStyle> heading) {
+        return new Summary(style, about, heading, filter, order, size, margins, indent, spacing, page, kinds, states);
+    }
+
+    /** The same with another {@link #filter}. */
+    public Summary withFilter(ReviewFilter filter) {
+        return new Summary(style, about, heading, filter, order, size, margins, indent, spacing, page, kinds, states);
+    }
+
+    /** The same with another {@link #order}. */
+    public Summary withOrder(java.util.List<SortBy> order) {
+        return new Summary(style, about, heading, filter, order, size, margins, indent, spacing, page, kinds, states);
+    }
+
+    /** The same with another {@link #size}. */
+    public Summary withSize(Tuple2<Double, Double> size) {
+        return new Summary(style, about, heading, filter, order, size, margins, indent, spacing, page, kinds, states);
+    }
+
+    /** The same with another {@link #margins}. */
+    public Summary withMargins(java.util.List<Double> margins) {
+        return new Summary(style, about, heading, filter, order, size, margins, indent, spacing, page, kinds, states);
+    }
+
+    /** The same with another {@link #indent}. */
+    public Summary withIndent(double indent) {
+        return new Summary(style, about, heading, filter, order, size, margins, indent, spacing, page, kinds, states);
+    }
+
+    /** The same with another {@link #spacing}. */
+    public Summary withSpacing(double spacing) {
+        return new Summary(style, about, heading, filter, order, size, margins, indent, spacing, page, kinds, states);
+    }
+
+    /** The same with another {@link #page}. */
+    public Summary withPage(String page) {
+        return new Summary(style, about, heading, filter, order, size, margins, indent, spacing, page, kinds, states);
+    }
+
+    /** The same with another {@link #kinds}. */
+    public Summary withKinds(java.util.List<Tuple2<AnnotationKind, String>> kinds) {
+        return new Summary(style, about, heading, filter, order, size, margins, indent, spacing, page, kinds, states);
+    }
+
+    /** The same with another {@link #states}. */
+    public Summary withStates(java.util.List<Tuple2<State, String>> states) {
+        return new Summary(style, about, heading, filter, order, size, margins, indent, spacing, page, kinds, states);
+    }
+
     /**
      * Sets the comments <code>editor</code>'s document has now on new pages, and puts them before page
      * <code>index</code>, or after the last page where <code>index</code> is how many there are.

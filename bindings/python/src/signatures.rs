@@ -280,7 +280,7 @@ impl PySignature {
 /// store and a binding that invented one would be adding a policy.
 #[pyclass(name = "TrustAnchors")]
 pub struct PyTrustAnchors {
-    inner: tinker_pdf::TrustAnchors,
+    pub(crate) inner: tinker_pdf::TrustAnchors,
 }
 
 #[pymethods]

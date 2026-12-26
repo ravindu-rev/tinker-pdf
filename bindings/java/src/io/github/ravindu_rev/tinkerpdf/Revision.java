@@ -24,4 +24,19 @@ public record Revision(Tuple2<Long, Long> byteRange, long xrefAt, Dict trailer) 
         w.unsigned(xrefAt);
         w.value(trailer);
     }
+
+    /** The same with another {@link #byteRange}. */
+    public Revision withByteRange(Tuple2<Long, Long> byteRange) {
+        return new Revision(byteRange, xrefAt, trailer);
+    }
+
+    /** The same with another {@link #xrefAt}. */
+    public Revision withXrefAt(long xrefAt) {
+        return new Revision(byteRange, xrefAt, trailer);
+    }
+
+    /** The same with another {@link #trailer}. */
+    public Revision withTrailer(Dict trailer) {
+        return new Revision(byteRange, xrefAt, trailer);
+    }
 }

@@ -26,6 +26,26 @@ public record Edges(Length top, Length right, Length bottom, Length left) implem
         w.value(left);
     }
 
+    /** The same with another {@link #top}. */
+    public Edges withTop(Length top) {
+        return new Edges(top, right, bottom, left);
+    }
+
+    /** The same with another {@link #right}. */
+    public Edges withRight(Length right) {
+        return new Edges(top, right, bottom, left);
+    }
+
+    /** The same with another {@link #bottom}. */
+    public Edges withBottom(Length bottom) {
+        return new Edges(top, right, bottom, left);
+    }
+
+    /** The same with another {@link #left}. */
+    public Edges withLeft(Length left) {
+        return new Edges(top, right, bottom, left);
+    }
+
     /** The same on every side. */
     public static Edges all(Length length) {
         try (Crossing call = new Crossing()) {

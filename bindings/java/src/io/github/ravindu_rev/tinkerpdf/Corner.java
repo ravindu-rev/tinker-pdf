@@ -27,4 +27,29 @@ public record Corner(long position, Long normal, Long diffuse, Long specular, ja
         w.option(specular, (x0, v0) -> w.small(v0));
         w.list(texture, (x0, v0) -> w.small(v0));
     }
+
+    /** The same with another {@link #position}. */
+    public Corner withPosition(long position) {
+        return new Corner(position, normal, diffuse, specular, texture);
+    }
+
+    /** The same with another {@link #normal}. */
+    public Corner withNormal(Long normal) {
+        return new Corner(position, normal, diffuse, specular, texture);
+    }
+
+    /** The same with another {@link #diffuse}. */
+    public Corner withDiffuse(Long diffuse) {
+        return new Corner(position, normal, diffuse, specular, texture);
+    }
+
+    /** The same with another {@link #specular}. */
+    public Corner withSpecular(Long specular) {
+        return new Corner(position, normal, diffuse, specular, texture);
+    }
+
+    /** The same with another {@link #texture}. */
+    public Corner withTexture(java.util.List<Long> texture) {
+        return new Corner(position, normal, diffuse, specular, texture);
+    }
 }

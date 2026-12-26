@@ -23,4 +23,19 @@ public record FileSpec(String name, String description, ObjRef embedded) impleme
         w.text(description);
         w.value(embedded);
     }
+
+    /** The same with another {@link #name}. */
+    public FileSpec withName(String name) {
+        return new FileSpec(name, description, embedded);
+    }
+
+    /** The same with another {@link #description}. */
+    public FileSpec withDescription(String description) {
+        return new FileSpec(name, description, embedded);
+    }
+
+    /** The same with another {@link #embedded}. */
+    public FileSpec withEmbedded(ObjRef embedded) {
+        return new FileSpec(name, description, embedded);
+    }
 }

@@ -23,6 +23,7 @@ internal static partial class Codec
         80 => Codec.ReadOpenError(r),
         85 => Codec.ReadRevisionError(r),
         93 => Codec.ReadSourceMiss(r),
+        99 => Codec.ReadArchivalRefusal(r),
         115 => Codec.ReadContentTextError(r),
         119 => Codec.ReadDestinationError(r),
         138 => Codec.ReadImagePagesError(r),
@@ -101,6 +102,15 @@ internal static partial class Codec
         1195 => Codec.ReadTextFontError(r),
         1202 => Codec.ReadWatermarkError(r),
         1205 => (InternaliseError)r.Arm(1205),
+        1243 => Codec.ReadImageFileRefusal(r),
+        1249 => Codec.ReadIndexError(r),
+        1277 => Codec.ReadPatternError(r),
+        1299 => Codec.ReadQueryError(r),
+        1301 => Codec.ReadRenderPartError(r),
+        1312 => (SinkRefusal)r.Arm(1312),
+        1338 => Codec.ReadBarcodeError(r),
+        1350 => Codec.ReadFlattenError(r),
+        1361 => Codec.ReadExtendError(r),
         _ => null,
     };
 }

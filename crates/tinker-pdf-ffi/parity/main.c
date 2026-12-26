@@ -222,6 +222,13 @@ struct TpdfBuilder *given_build(void) {
   return builder;
 }
 
+struct TpdfBuilder *given_build20(void) {
+  struct TpdfBuilder *builder = NULL;
+  check(tpdf_builder_new_with_version(2, 0, &builder));
+  later(builder, free_builder);
+  return builder;
+}
+
 struct TpdfPageBuilder *given_begin(struct TpdfBuilder *builder, double width, double height) {
   struct TpdfPageBuilder *page = NULL;
   check(tpdf_builder_begin_page(builder, width, height, &page));
@@ -238,6 +245,35 @@ Bytes given_finish(struct TpdfBuilder *builder) {
   struct TpdfBuffer *bytes = NULL;
   check(tpdf_builder_finish(builder, &bytes));
   return bytes_of(keep(buffer(bytes)));
+}
+
+static void free_tag(void *of) { tpdf_tag_free((struct TpdfTag *)of); }
+static void free_trust_anchors(void *of) {
+  tpdf_trust_anchors_free((struct TpdfTrustAnchors *)of);
+}
+
+struct TpdfTag *given_tag(Bytes kind) {
+  struct TpdfTag *tag = NULL;
+  check(tpdf_tag_new(kind.data, kind.len, &tag));
+  later(tag, free_tag);
+  return tag;
+}
+
+int given_opened(struct TpdfPageBuilder *page, struct TpdfTag *tag) {
+  check(tpdf_page_builder_open_tag(page, tag));
+  return 1;
+}
+
+int given_closed(struct TpdfPageBuilder *page) {
+  check(tpdf_page_builder_close_tag(page));
+  return 1;
+}
+
+struct TpdfTrustAnchors *given_trusting(Bytes certificate) {
+  struct TpdfTrustAnchors *anchors = tpdf_trust_anchors_new();
+  later(anchors, free_trust_anchors);
+  check(tpdf_trust_anchors_add(anchors, certificate.data, certificate.len));
+  return anchors;
 }
 
 int main(void) {

@@ -1160,7 +1160,9 @@ then that of the largest object and of the fonts, whatever the number of pages.
 - **The builder's streaming mode** (`build/stream.rs`):
   `DocumentBuilder::stream_to(sink, options)` makes a `StreamedBuilder`, which is
   used as the builder it was made of is, through every call there is, and whose
-  `finish` writes what is left and says whether the sink took all of it.
+  `finish` writes what is left and says whether the sink took all of it. Its
+  `stream_by_parts(options)` has a sink of the builder's own, in memory, that its
+  caller empties: `take_written` hands over what is in it, and `finish` the rest.
 - **`WriteOptions` where an object can be written by them alone**: compression
   and its effort, how objects are spelled, text alone, encryption, threads. The
   rest is refused by a typed `SinkRefusal` before a byte is written (*What cannot

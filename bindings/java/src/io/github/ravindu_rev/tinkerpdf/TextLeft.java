@@ -20,4 +20,14 @@ public record TextLeft(ObjRef within, OutlineTextWhyLeft why) implements Value {
         w.value(within);
         w.arm(1136, why);
     }
+
+    /** The same with another {@link #within}. */
+    public TextLeft withWithin(ObjRef within) {
+        return new TextLeft(within, why);
+    }
+
+    /** The same with another {@link #why}. */
+    public TextLeft withWhy(OutlineTextWhyLeft why) {
+        return new TextLeft(within, why);
+    }
 }

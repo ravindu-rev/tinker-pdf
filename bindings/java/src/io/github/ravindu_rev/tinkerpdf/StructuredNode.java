@@ -34,4 +34,49 @@ public record StructuredNode(String rawType, String standardType, long depth, St
         w.text(expansion);
         w.list(chars, (x0, v0) -> w.value(v0));
     }
+
+    /** The same with another {@link #rawType}. */
+    public StructuredNode withRawType(String rawType) {
+        return new StructuredNode(rawType, standardType, depth, text, source, alt, lang, expansion, chars);
+    }
+
+    /** The same with another {@link #standardType}. */
+    public StructuredNode withStandardType(String standardType) {
+        return new StructuredNode(rawType, standardType, depth, text, source, alt, lang, expansion, chars);
+    }
+
+    /** The same with another {@link #depth}. */
+    public StructuredNode withDepth(long depth) {
+        return new StructuredNode(rawType, standardType, depth, text, source, alt, lang, expansion, chars);
+    }
+
+    /** The same with another {@link #text}. */
+    public StructuredNode withText(String text) {
+        return new StructuredNode(rawType, standardType, depth, text, source, alt, lang, expansion, chars);
+    }
+
+    /** The same with another {@link #source}. */
+    public StructuredNode withSource(TextSource source) {
+        return new StructuredNode(rawType, standardType, depth, text, source, alt, lang, expansion, chars);
+    }
+
+    /** The same with another {@link #alt}. */
+    public StructuredNode withAlt(String alt) {
+        return new StructuredNode(rawType, standardType, depth, text, source, alt, lang, expansion, chars);
+    }
+
+    /** The same with another {@link #lang}. */
+    public StructuredNode withLang(String lang) {
+        return new StructuredNode(rawType, standardType, depth, text, source, alt, lang, expansion, chars);
+    }
+
+    /** The same with another {@link #expansion}. */
+    public StructuredNode withExpansion(String expansion) {
+        return new StructuredNode(rawType, standardType, depth, text, source, alt, lang, expansion, chars);
+    }
+
+    /** The same with another {@link #chars}. */
+    public StructuredNode withChars(java.util.List<TextChar> chars) {
+        return new StructuredNode(rawType, standardType, depth, text, source, alt, lang, expansion, chars);
+    }
 }
