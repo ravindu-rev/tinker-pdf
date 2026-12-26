@@ -3362,6 +3362,9 @@ type 433 standalone::TranslationDefect
   arm UnknownElement
   arm BinaryUnreadable
   arm UnmappedByte
+  arm MalformedText
+  arm EncodingGuessed
+  arm ControlDropped
 type 434 xps::Limits
   field max_parts
   field max_pages
@@ -8286,6 +8289,13 @@ type 1226 DigestAlgorithm
   arm Sha256
   arm Sha384
   arm Sha512
+  arm Sha224
+  arm Sha512_224
+  arm Sha512_256
+  arm Sha3_256
+  arm Sha3_384
+  arm Sha3_512
+  arm Shake256
 type 1227 DocumentDigest
   arm Matches
   arm Differs

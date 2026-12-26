@@ -638,7 +638,7 @@ leave standalone::TranslationDefect SU-12.42
 # What those say with.
 cross PlacedElement
 cross DocumentHandler GzipRefusal GzipError MAX_GUNZIPPED_BYTES MAX_GZIP_NESTING Document::gzip_layers
-cross Document::handled_by standalone::MAX_PROLOG_BYTES
+cross Document::handled_by standalone::MAX_PROLOG_BYTES Document::open_text MAX_TEXT_CHARACTERS
 script openers
 area page_marks
 step SU-12.56

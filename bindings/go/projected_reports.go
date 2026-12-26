@@ -837,22 +837,24 @@ const (
 	// since what builds it at that size is more than
 	// `limits::MAX_MATH_ASSEMBLY_GLYPHS` glyphs. Counted per operator.
 	BoxLayoutWarningOperatorPartsCapped BoxLayoutWarning = 7
-	// BoxLayoutWarningTableRowTallerThanPage: A table row taller than a whole page, drawn past the page bottom.
-	// Milestone 11.
+	// BoxLayoutWarningTableRowTallerThanPage: A table row that holds something higher than a page. Nothing says this: that is on
+	// each page that has some of it (`Page::cuts`).
 	BoxLayoutWarningTableRowTallerThanPage BoxLayoutWarning = 8
 	// BoxLayoutWarningRowspanPastTheRowGroup: A table cell whose `rowspan` reaches past the last row of its row group,
 	// clamped to it. CSS 2.2 §17.5: *"the cell is clamped so that it does not
 	// extend beyond the last row"*.
 	BoxLayoutWarningRowspanPastTheRowGroup BoxLayoutWarning = 9
-	// BoxLayoutWarningFlexLineTallerThanPage: A flex line taller than a whole page, drawn past the page bottom.
+	// BoxLayoutWarningFlexLineTallerThanPage: The same of a flex line, which nothing says either.
 	BoxLayoutWarningFlexLineTallerThanPage BoxLayoutWarning = 10
-	// BoxLayoutWarningMaxHeightAsAuto: A `max-height` shorter than the content, which did **not** shorten the
-	// box. CSS 2.2 §10.7.
+	// BoxLayoutWarningMaxHeightAsAuto: A `max-height` shorter than the content (CSS 2.2 §10.7). Nothing says this: such a
+	// box is as high as its `max-height`, and its content goes on past it.
 	BoxLayoutWarningMaxHeightAsAuto BoxLayoutWarning = 11
-	// BoxLayoutWarningColumnTallerThanPage: A column of a multi-column container that is taller than a page.
+	// BoxLayoutWarningColumnTallerThanPage: The same of a column of a multi-column container, which nothing says either.
 	BoxLayoutWarningColumnTallerThanPage BoxLayoutWarning = 12
-	// BoxLayoutWarningColumnSpanAsNone: `column-span: all` on a box **below** a multi-column container's own
-	// children, laid out in its column.
+	// BoxLayoutWarningColumnSpanAsNone: `column-span: all` on a box in a multi-column container that did not span the
+	// columns. Nothing says this: one that is in the formatting context of the columns
+	// spans them wherever it is (`css-multicol-1` §6.1), and on another it asks for
+	// nothing.
 	BoxLayoutWarningColumnSpanAsNone BoxLayoutWarning = 13
 	// BoxLayoutWarningColumnBoxNotPainted: A `table-column` or `table-column-group` with a background **image**,
 	// which is not painted. Its background colour is §17.5.1's layer and is
@@ -3610,6 +3612,18 @@ const (
 	// unmapped, each read as U+FFFD — the Encoding Standard's own
 	// *replacement* error mode. Counted per byte.
 	TranslationDefectUnmappedByte TranslationDefect = 6
+	// TranslationDefectMalformedText: Bytes of a plain text that are no character of the encoding it is in, by its
+	// byte-order mark or by all the rest of it: each such sequence read as U+FFFD.
+	TranslationDefectMalformedText TranslationDefect = 7
+	// TranslationDefectEncodingGuessed: A plain text that neither has a byte-order mark nor is UTF-8, read as
+	// windows-1252, which has a character for each byte: a guess. Counted per byte
+	// past ASCII, any of which may be another character in the encoding the text was
+	// written in.
+	TranslationDefectEncodingGuessed TranslationDefect = 8
+	// TranslationDefectControlDropped: Control characters of a plain text that do nothing on a page, NUL among them,
+	// and code points that are no character: left out. A terminal's control sequence
+	// is counted once.
+	TranslationDefectControlDropped TranslationDefect = 9
 )
 
 // BookCost: What a **reflowable** book spent against the ten caps its reading path

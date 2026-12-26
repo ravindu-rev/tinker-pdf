@@ -451,7 +451,7 @@ module TinkerPdf
   # JPX_SEGMENTATION_SYMBOL:: JPX: **an integrity check, not a capability check.** A cleanup pass ended with a segmentation symbol that was not `1010` (T.800 D.5), so the arithmetic decoder is out of step with the encoder.
   # JPX_BUDGET_SPENT:: JPX: one of `MAX_JPX_SAMPLES`, `MAX_JPX_CODE_BLOCKS` or `MAX_JPX_WORK` was spent, or the caller's own output ceiling was.
   # JPX_COEFFICIENT_CLAMPED:: JPX: **a leniency, not a refusal.** A dequantised coefficient asked for a magnitude past T.800 E.1's nominal dynamic range plus one guard bit and was clamped to it before it reached a plane.
-  # JPEG_PRECISION_NARROWED:: JPEG: the frame's sample precision was twelve bits (T.81 B.2.2) and the samples handed out are eight.
+  # JPEG_PRECISION_NARROWED:: JPEG: the frame's sample precision was more than eight bits (T.81 B.2.2) — twelve, or the nine to sixteen a lossless frame may have — and the samples handed out are eight.
   # TIFF_OLD_STYLE_LZW:: TIFF: the LZW strip was packed least significant bit first and widened its codes one code late — the pre-1993 encoders' form, which §13 does not describe. It was repacked and decoded.
   # TIFF_SEGMENT_UNDECODABLE:: TIFF: a strip or tile would not decode at all, so the rows it covers are missing from the raster.
   # TIFF_DIRECTORY_CYCLE:: TIFF: the `NextIFD` chain pointed back at a directory already read, or ran past the depth bound. The chain was cut there.

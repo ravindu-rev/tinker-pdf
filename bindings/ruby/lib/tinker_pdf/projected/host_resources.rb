@@ -410,7 +410,7 @@ module TinkerPdf
   # Row:: The row is not displayed as one of the table's body, or the style sheet has one there that was not given, as with `tbody::before`.
   # Columns:: The row has a cell past the last column. The columns are those that the header, the footer, what `Table::columns` says and the first row with a cell in it have.
   # Positioned:: A box is out of the flow, in the row or after the table, that may be on a page before the one where it is written, or on every page.
-  # Height:: A box is placed or as high as it is by how high the box is that the table is in, and no style states that.
+  # Height:: A box is placed or as high as it is by how high the box is that the table is in, and no style states that; or what is stated is less than the rows take, and the box's ground or what is after it shows where it ends.
   # Clipped:: The table is in a box that clips what is past its edges.
   # StillToCome:: The style sheet asks of the row, or of what is round it, how the table goes on.
   # NotBegun:: There is no table: none was begun (`HeldTableStream::begin`), or it is finished.
@@ -1931,8 +1931,8 @@ module TinkerPdf
       end
     end
 
-    # The box over all the columns of what it is directly in, as a heading of two of them
-    # is: they end above it and begin again below.
+    # The box over all the columns that it is in, as a heading of two of them is: they end
+    # above it and begin again below.
     def span_columns
       Crossing.open do |call|
         call.answer('#1057;') { |out| Native.tpdf_style_span_columns(call.lend(self, 1057, 'style'), out) }

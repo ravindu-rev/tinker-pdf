@@ -49,8 +49,8 @@ public enum BoxLayoutWarning {
      */
     OPERATOR_PARTS_CAPPED,
     /**
-     * A table row taller than a whole page, drawn past the page bottom.
-     * Milestone 11.
+     * A table row that holds something higher than a page. Nothing says this: that is on
+     * each page that has some of it (<code>Page::cuts</code>).
      */
     TABLE_ROW_TALLER_THAN_PAGE,
     /**
@@ -59,18 +59,20 @@ public enum BoxLayoutWarning {
      * extend beyond the last row"*.
      */
     ROWSPAN_PAST_THE_ROW_GROUP,
-    /** A flex line taller than a whole page, drawn past the page bottom. */
+    /** The same of a flex line, which nothing says either. */
     FLEX_LINE_TALLER_THAN_PAGE,
     /**
-     * A <code>max-height</code> shorter than the content, which did **not** shorten the
-     * box. CSS 2.2 §10.7.
+     * A <code>max-height</code> shorter than the content (CSS 2.2 §10.7). Nothing says this: such a
+     * box is as high as its <code>max-height</code>, and its content goes on past it.
      */
     MAX_HEIGHT_AS_AUTO,
-    /** A column of a multi-column container that is taller than a page. */
+    /** The same of a column of a multi-column container, which nothing says either. */
     COLUMN_TALLER_THAN_PAGE,
     /**
-     * <code>column-span: all</code> on a box **below** a multi-column container's own
-     * children, laid out in its column.
+     * <code>column-span: all</code> on a box in a multi-column container that did not span the
+     * columns. Nothing says this: one that is in the formatting context of the columns
+     * spans them wherever it is (<code>css-multicol-1</code> §6.1), and on another it asks for
+     * nothing.
      */
     COLUMN_SPAN_AS_NONE,
     /**

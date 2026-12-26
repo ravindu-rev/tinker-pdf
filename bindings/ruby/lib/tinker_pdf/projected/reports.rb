@@ -126,12 +126,12 @@ module TinkerPdf
   # OUT_OF_FLOW_IN_FORMULA:: An element inside a formula that floats or is positioned absolutely, laid out in its place in the formula.
   # NOTATION_NOT_DRAWN:: A formula's `menclose`, or one of MathML 3's elementary mathematics elements, set as a row of what it holds: its characters are drawn, and the lines it would draw round them are not. MathML Core has neither. Counted per element.
   # OPERATOR_PARTS_CAPPED:: An operator of a formula drawn shorter than what it stands beside, since what builds it at that size is more than `limits::MAX_MATH_ASSEMBLY_GLYPHS` glyphs. Counted per operator.
-  # TABLE_ROW_TALLER_THAN_PAGE:: A table row taller than a whole page, drawn past the page bottom. Milestone 11.
+  # TABLE_ROW_TALLER_THAN_PAGE:: A table row that holds something higher than a page. Nothing says this: that is on each page that has some of it (`Page::cuts`).
   # ROWSPAN_PAST_THE_ROW_GROUP:: A table cell whose `rowspan` reaches past the last row of its row group, clamped to it. CSS 2.2 §17.5: *"the cell is clamped so that it does not extend beyond the last row"*.
-  # FLEX_LINE_TALLER_THAN_PAGE:: A flex line taller than a whole page, drawn past the page bottom.
-  # MAX_HEIGHT_AS_AUTO:: A `max-height` shorter than the content, which did **not** shorten the box. CSS 2.2 §10.7.
-  # COLUMN_TALLER_THAN_PAGE:: A column of a multi-column container that is taller than a page.
-  # COLUMN_SPAN_AS_NONE:: `column-span: all` on a box **below** a multi-column container's own children, laid out in its column.
+  # FLEX_LINE_TALLER_THAN_PAGE:: The same of a flex line, which nothing says either.
+  # MAX_HEIGHT_AS_AUTO:: A `max-height` shorter than the content (CSS 2.2 §10.7). Nothing says this: such a box is as high as its `max-height`, and its content goes on past it.
+  # COLUMN_TALLER_THAN_PAGE:: The same of a column of a multi-column container, which nothing says either.
+  # COLUMN_SPAN_AS_NONE:: `column-span: all` on a box in a multi-column container that did not span the columns. Nothing says this: one that is in the formatting context of the columns spans them wherever it is (`css-multicol-1` §6.1), and on another it asks for nothing.
   # COLUMN_BOX_NOT_PAINTED:: A `table-column` or `table-column-group` with a background **image**, which is not painted. Its background colour is §17.5.1's layer and is painted under each cell that originates in it; its borders are resolved with the cells' in the collapsing model and ignored in the separated one, which is §17.6.1's own rule. The image would be positioned against the column's whole box while painted only over its cells, which is a second geometry this build does not carry.
   # TABLE_HEADER_NOT_REPEATED:: A page that a table goes on to without its header, or one that it goes on from without its footer, though `break-inside: avoid` on that row group asks for it on each page (`css-tables-3` §6.2): it is higher than a quarter of the page, or a row of the table holds a box too high to stand beside the two. Counted per page that such a table goes on to.
   # BREAK_ACROSS_A_ROWSPAN:: A page break asked for between two rows of a table that a cell spans, which was not made: the page would cut the cell. Counted per place.
@@ -709,6 +709,9 @@ module TinkerPdf
   # UNKNOWN_ELEMENT:: An FB2 element FictionBook 2.1's schema does not define, or one in another namespace, read as its content: its text reaches the page and its structure does not.
   # BINARY_UNREADABLE:: An FB2 `<binary>` whose base64 would not decode, so the picture that names it is not drawn.
   # UNMAPPED_BYTE:: Bytes of an FB2 the single-byte encoding its declaration names leaves unmapped, each read as U+FFFD — the Encoding Standard's own *replacement* error mode. Counted per byte.
+  # MALFORMED_TEXT:: Bytes of a plain text that are no character of the encoding it is in, by its byte-order mark or by all the rest of it: each such sequence read as U+FFFD.
+  # ENCODING_GUESSED:: A plain text that neither has a byte-order mark nor is UTF-8, read as windows-1252, which has a character for each byte: a guess. Counted per byte past ASCII, any of which may be another character in the encoding the text was written in.
+  # CONTROL_DROPPED:: Control characters of a plain text that do nothing on a page, NUL among them, and code points that are no character: left out. A terminal's control sequence is counted once.
   TranslationDefect = Values.constants(
     NOT_UTF8: 0,
     RAW_HTML_AS_TEXT: 1,
@@ -716,7 +719,10 @@ module TinkerPdf
     REFERENCE_BUDGET_SPENT: 3,
     UNKNOWN_ELEMENT: 4,
     BINARY_UNREADABLE: 5,
-    UNMAPPED_BYTE: 6
+    UNMAPPED_BYTE: 6,
+    MALFORMED_TEXT: 7,
+    ENCODING_GUESSED: 8,
+    CONTROL_DROPPED: 9
   )
 
   class ArchiveReport

@@ -1004,6 +1004,19 @@ func DocumentOpenStreamingWith(source *ByteSource, options OpenOptions) (answer 
 	return ownDocument(out), nil
 }
 
+// DocumentOpenText: Opens a **plain text** by name, laid out into `options`' page.
+func DocumentOpenText(bytes []byte, options OpenOptions) (answer *Document, err error) {
+	c := new(crossing)
+	defer c.free()
+	c_bytes, c_bytes_len := bytesArg(bytes)
+	c_options := c.value(func(w *blockWriter) { options.write(w) })
+	var out *C.TpdfDocument
+	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_document_open_text(c_bytes, c_bytes_len, c_options, &out) }); err != nil {
+		return
+	}
+	return ownDocument(out), nil
+}
+
 // DocumentOpenWith: Opens a document, stating what a **reflowable** one needs decided before
 // it has any pages.
 func DocumentOpenWith(bytes []byte, options OpenOptions) (answer *Document, err error) {
@@ -1881,6 +1894,10 @@ func MaxGunzippedBytes() uint64 { return uint64(C.tpdf_max_gunzipped_bytes()) }
 
 // MaxGzipNesting: How many gzip files, one inside the other, a document is taken out of.
 func MaxGzipNesting() uint64 { return uint64(C.tpdf_max_gzip_nesting()) }
+
+// MaxTextCharacters: The most characters of one text that are set, the end of each line one of them
+// and a tab as many as it is wide.
+func MaxTextCharacters() uint64 { return uint64(C.tpdf_max_text_characters()) }
 
 // Fb2Fb2Namespace: FictionBook 2.0's namespace, which 2.1 kept.
 func Fb2Fb2Namespace() string {

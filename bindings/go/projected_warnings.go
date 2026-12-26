@@ -2294,8 +2294,9 @@ const (
 	// for a magnitude past T.800 E.1's nominal dynamic range plus one guard
 	// bit and was clamped to it before it reached a plane.
 	InflateWarningJpxCoefficientClamped InflateWarning = 36
-	// InflateWarningJpegPrecisionNarrowed: JPEG: the frame's sample precision was twelve bits (T.81 B.2.2) and the
-	// samples handed out are eight.
+	// InflateWarningJpegPrecisionNarrowed: JPEG: the frame's sample precision was more than eight bits (T.81
+	// B.2.2) — twelve, or the nine to sixteen a lossless frame may have — and
+	// the samples handed out are eight.
 	InflateWarningJpegPrecisionNarrowed InflateWarning = 37
 	// InflateWarningTiffOldStyleLzw: TIFF: the LZW strip was packed least significant bit first and widened
 	// its codes one code late — the pre-1993 encoders' form, which §13 does

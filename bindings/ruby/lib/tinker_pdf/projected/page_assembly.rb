@@ -451,7 +451,7 @@ module TinkerPdf
   # ColourKeyMask:: A colour-key `/Mask` (8.9.6.4): a lossy coding or a resample would change which samples it masks, and any coding of a JPEG 2000 image the depth it is of, which is the one the codestream was coded in.
   # Matte:: A soft mask carrying `/Matte`, or the image it masks (11.6.5.3): the two must keep the same dimensions.
   # Indexed:: `/Indexed`: palette indices, which no quantiser or mean applies to.
-  # Depth:: A depth the coding or the resample cannot carry, or no stream says as its codec did: a JPEG of twelve bits, and a JPEG 2000 image of sixteen in DeviceGray or DeviceRGB.
+  # Depth:: A depth the coding or the resample cannot carry, or no stream says as its codec did: a JPEG of more than eight bits, and a JPEG 2000 image of sixteen in DeviceGray or DeviceRGB.
   # Components:: A component count the JPEG coding cannot carry (it codes one or three).
   # Bilevel:: One bit: a mean of black and white is grey.
   # Unplaced:: No page and no annotation's normal appearance draws it, itself or through a form, a pattern, a glyph or a soft mask, so there is no resolution to measure.

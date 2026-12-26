@@ -3128,6 +3128,10 @@ def openers_script(shown):
     shown.line(tinker_pdf.show_value(tinker_pdf.Document.open_with(b"\x43\x41\x52\x44\x53\x0a\x32\x0a", the_silent).handled_by(), "?z"))
     shown.fails(lambda: tinker_pdf.Document.open_with(b"\x43\x41\x52\x44\x53\x0a\x33\x0a", tinker_pdf.OpenOptions().with_handler(tinker_pdf.DocumentHandler.of(lambda p0: (shown.line(tinker_pdf.show_value(p0, "y")), b"\x6e\x6f\x20\x70\x64\x66")[-1]))), "#80;")
     shown.fails(lambda: tinker_pdf.Document.open_with(b"\x1f\x8b\x08", tinker_pdf.OpenOptions()), "#80;")
+    the_text = tinker_pdf.Document.open_text(b"\x6f\x6e\x65\x09\x74\x77\x6f\x0d\x0a\xe2\x94\x8c\xe2\x94\x80\xe2\x94\x90\x0a\x0c\x74\x68\x65\x20\x73\x65\x63\x6f\x6e\x64\x20\x70\x61\x67\x65\x0a", tinker_pdf.OpenOptions.at_page(300.0, 200.0))
+    shown.line(tinker_pdf.show_value(the_text.pages(), "[#34;"))
+    shown.line("none" if the_text.archive() is None else "object 337")
+    shown.line("none" if tinker_pdf.Document.open_text(b"\x63\x61\x66\xe9\x20\x00\x0a", tinker_pdf.OpenOptions()).archive() is None else "object 337")
     the_laid.report()
     shown.line("object 889")
     shown.line(tinker_pdf.show_value(the_report.cost(), "#397;"))
@@ -3146,6 +3150,7 @@ def openers_script(shown):
     shown.line("object 890")
     shown.line(tinker_pdf.show_value(tinker_pdf.MAX_GUNZIPPED_BYTES, "z"))
     shown.line(tinker_pdf.show_value(tinker_pdf.MAX_GZIP_NESTING, "z"))
+    shown.line(tinker_pdf.show_value(tinker_pdf.MAX_TEXT_CHARACTERS, "z"))
     shown.line(tinker_pdf.show_value(tinker_pdf.fb2.FB2_NAMESPACE, "t"))
     shown.line(tinker_pdf.show_value(tinker_pdf.fb2.STYLESHEET, "t"))
     shown.line(tinker_pdf.show_value(tinker_pdf.markdown.MAX_MARKDOWN_NESTING, "z"))
@@ -4097,7 +4102,7 @@ def signature_reading_script(shown):
         shown.line(tinker_pdf.show_value(the_one, "#1214;"))
         shown.line(tinker_pdf.show_value(tinker_pdf.Certification.level(the_one), "u8"))
     shown.line(tinker_pdf.show_value(tinker_pdf.Certification.from_level(-1), "?#1214;"))
-    for the_one in ["sha1", "sha256", "sha384", "sha512"]:
+    for the_one in ["sha1", "sha256", "sha384", "sha512", "sha224", "sha512_224", "sha512_256", "sha3_256", "sha3_384", "sha3_512", "shake256"]:
         pass
         shown.line(tinker_pdf.show_value(the_one, "#1226;"))
         shown.line(tinker_pdf.show_value(tinker_pdf.DigestAlgorithm.length(the_one), "z"))

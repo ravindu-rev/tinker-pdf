@@ -55,6 +55,9 @@ true
 <8:d34412a3e91f43c3>
 ["not a PDF: no indirect objects found", 80.0{}]
 ["not opened as a document: not a gzip member: no 1F 8B header", 80.5{1366.0{1365.0{}}}]
+[object 34, object 34]
+object 337
+object 337
 object 889
 397.0{0, 1, 1474, 60, 99, 60, 67, 194, 20, 2, 0, 0}
 398.0{[r4072c00000000000, r4069000000000000], r4024000000000000}
@@ -70,6 +73,7 @@ object 888
 object 890
 536870912
 4
+16000000
 "http://www.gribuser.ru/xml/fictionbook/2.0"
 ".title { margin: 1em 0 0.5em 0; text-align: center; font-weight: bold } .body > .title { font-size: 1.5em } .body > .section > .title { font-size: 1.3em } .title p { margin: 0 } .subtitle { text-align: center; font-weight: bold; margin: 1em 0 } .epigraph { margin: 0.5em 0 0.5em 40%; font-style: italic } .text-author { text-align: right; font-style: italic } .poem { margin: 1em 0 1em 2em } .stanza { margin: 0.5em 0 } .v { margin: 0 } .cite { margin: 1em 2em } .empty-line { margin: 0; height: 1em } .image { ... <713:ec921638764e7b92>
 100

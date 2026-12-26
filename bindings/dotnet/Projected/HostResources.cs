@@ -1236,7 +1236,8 @@ public abstract partial record NotStreamed : IValue
 
     /// <summary>
     /// A box is placed or as high as it is by how high the box is that the table is in, and
-    /// no style states that.
+    /// no style states that; or what is stated is less than the rows take, and the box's
+    /// ground or what is after it shows where it ends.
     /// </summary>
     public sealed record Height() : NotStreamed;
 
@@ -2128,8 +2129,8 @@ public sealed partial class Style : IDisposable
     }
 
     /// <summary>
-    /// The box over all the columns of what it is directly in, as a heading of two of them
-    /// is: they end above it and begin again below.
+    /// The box over all the columns that it is in, as a heading of two of them is: they end
+    /// above it and begin again below.
     /// </summary>
     public Style SpanColumns()
     {

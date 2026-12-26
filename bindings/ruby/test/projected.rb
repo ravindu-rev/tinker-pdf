@@ -3177,6 +3177,10 @@ module Projected
     shown.line(TinkerPdf::Values.show(TinkerPdf::Document.open_with("\x43\x41\x52\x44\x53\x0a\x32\x0a".b, the_silent).handled_by, '?z'))
     shown.fails('#80;') { TinkerPdf::Document.open_with("\x43\x41\x52\x44\x53\x0a\x33\x0a".b, TinkerPdf::OpenOptions.default.with_handler(TinkerPdf::DocumentHandler.of(->(p0) { shown.line(TinkerPdf::Values.show(p0, 'y')); "\x6e\x6f\x20\x70\x64\x66".b }))) }
     shown.fails('#80;') { TinkerPdf::Document.open_with("\x1f\x8b\x08".b, TinkerPdf::OpenOptions.default) }
+    the_text = TinkerPdf::Document.open_text("\x6f\x6e\x65\x09\x74\x77\x6f\x0d\x0a\xe2\x94\x8c\xe2\x94\x80\xe2\x94\x90\x0a\x0c\x74\x68\x65\x20\x73\x65\x63\x6f\x6e\x64\x20\x70\x61\x67\x65\x0a".b, TinkerPdf::OpenOptions.at_page(300.0, 200.0))
+    shown.line(TinkerPdf::Values.show(the_text.pages, '[#34;'))
+    shown.line(the_text.archive.nil? ? 'none' : 'object 337')
+    shown.line(TinkerPdf::Document.open_text("\x63\x61\x66\xe9\x20\x00\x0a".b, TinkerPdf::OpenOptions.default).archive.nil? ? 'none' : 'object 337')
     the_laid.report
     shown.line('object 889')
     shown.line(TinkerPdf::Values.show(the_report.cost, '#397;'))
@@ -3195,6 +3199,7 @@ module Projected
     shown.line('object 890')
     shown.line(TinkerPdf::Values.show(TinkerPdf::MAX_GUNZIPPED_BYTES, 'z'))
     shown.line(TinkerPdf::Values.show(TinkerPdf::MAX_GZIP_NESTING, 'z'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::MAX_TEXT_CHARACTERS, 'z'))
     shown.line(TinkerPdf::Values.show(TinkerPdf::Fb2::FB2_NAMESPACE, 't'))
     shown.line(TinkerPdf::Values.show(TinkerPdf::Fb2::STYLESHEET, 't'))
     shown.line(TinkerPdf::Values.show(TinkerPdf::Markdown::MAX_MARKDOWN_NESTING, 'z'))
@@ -4146,7 +4151,7 @@ module Projected
       shown.line(TinkerPdf::Values.show(TinkerPdf::Certification.level(the_one), 'u8'))
     end
     shown.line(TinkerPdf::Values.show(TinkerPdf::Certification.from_level(-1), '?#1214;'))
-    [TinkerPdf::DigestAlgorithm::SHA1, TinkerPdf::DigestAlgorithm::SHA256, TinkerPdf::DigestAlgorithm::SHA384, TinkerPdf::DigestAlgorithm::SHA512].each do |the_one|
+    [TinkerPdf::DigestAlgorithm::SHA1, TinkerPdf::DigestAlgorithm::SHA256, TinkerPdf::DigestAlgorithm::SHA384, TinkerPdf::DigestAlgorithm::SHA512, TinkerPdf::DigestAlgorithm::SHA224, TinkerPdf::DigestAlgorithm::SHA512_224, TinkerPdf::DigestAlgorithm::SHA512_256, TinkerPdf::DigestAlgorithm::SHA3_256, TinkerPdf::DigestAlgorithm::SHA3_384, TinkerPdf::DigestAlgorithm::SHA3_512, TinkerPdf::DigestAlgorithm::SHAKE256].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#1226;'))
       shown.line(TinkerPdf::Values.show(TinkerPdf::DigestAlgorithm.length(the_one), 'z'))
     end

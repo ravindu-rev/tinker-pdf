@@ -3344,6 +3344,10 @@ final class Projected {
         shown.line(Shown.option(Document.openWith(new byte[] {67, 65, 82, 68, 83, 10, 50, 10}, silent_).handledBy(), v0 -> Shown.unsigned(v0)));
         shown.fails(() -> Document.openWith(new byte[] {67, 65, 82, 68, 83, 10, 51, 10}, OpenOptions.defaults().withHandler(DocumentHandler.of((p0) -> { shown.line(Shown.bytes(p0)); return new byte[] {110, 111, 32, 112, 100, 102}; }))), e -> ((OpenError) e).show());
         shown.fails(() -> Document.openWith(new byte[] {31, -117, 8}, OpenOptions.defaults()), e -> ((OpenError) e).show());
+        Document text_ = Document.openText(new byte[] {111, 110, 101, 9, 116, 119, 111, 13, 10, -30, -108, -116, -30, -108, -128, -30, -108, -112, 10, 12, 116, 104, 101, 32, 115, 101, 99, 111, 110, 100, 32, 112, 97, 103, 101, 10}, OpenOptions.atPage(300.0, 200.0));
+        shown.line(Shown.list(text_.pages(), v0 -> Shown.object(34)));
+        shown.line(Shown.option(text_.archive(), v0 -> Shown.object(337)));
+        shown.line(Shown.option(Document.openText(new byte[] {99, 97, 102, -23, 32, 0, 10}, OpenOptions.defaults()).archive(), v0 -> Shown.object(337)));
         laid_.report();
         shown.line(Shown.object(889));
         shown.line(report_.cost().show());
@@ -3362,6 +3366,7 @@ final class Projected {
         shown.line(Shown.object(890));
         shown.line(Shown.unsigned(Facade.MAX_GUNZIPPED_BYTES));
         shown.line(Shown.unsigned(Facade.MAX_GZIP_NESTING));
+        shown.line(Shown.unsigned(Facade.MAX_TEXT_CHARACTERS));
         shown.line(Shown.text(Fb2.FB2_NAMESPACE));
         shown.line(Shown.text(Fb2.STYLESHEET));
         shown.line(Shown.unsigned(Markdown.MAX_MARKDOWN_NESTING));
@@ -4340,7 +4345,7 @@ final class Projected {
             shown.line(Shown.signed(one_.level()));
         }
         shown.line(Shown.option(Certification.fromLevel(-1L), v0 -> Shown.arm(1214, v0)));
-        for (DigestAlgorithm one_ : java.util.List.of(DigestAlgorithm.SHA1, DigestAlgorithm.SHA256, DigestAlgorithm.SHA384, DigestAlgorithm.SHA512)) {
+        for (DigestAlgorithm one_ : java.util.List.of(DigestAlgorithm.SHA1, DigestAlgorithm.SHA256, DigestAlgorithm.SHA384, DigestAlgorithm.SHA512, DigestAlgorithm.SHA224, DigestAlgorithm.SHA512_224, DigestAlgorithm.SHA512_256, DigestAlgorithm.SHA3_256, DigestAlgorithm.SHA3_384, DigestAlgorithm.SHA3_512, DigestAlgorithm.SHAKE256)) {
             shown.line(Shown.arm(1226, one_));
             shown.line(Shown.unsigned(one_.length()));
         }

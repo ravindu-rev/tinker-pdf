@@ -187,8 +187,8 @@ public sealed interface UntouchedImageReason extends Value {
 
     /**
      * A depth the coding or the resample cannot carry, or no stream says as
-     * its codec did: a JPEG of twelve bits, and a JPEG 2000 image of sixteen
-     * in DeviceGray or DeviceRGB.
+     * its codec did: a JPEG of more than eight bits, and a JPEG 2000 image of
+     * sixteen in DeviceGray or DeviceRGB.
      *
      * @param bits Bits a sample has: <code>/BitsPerComponent</code>, or the codec's own.
      */

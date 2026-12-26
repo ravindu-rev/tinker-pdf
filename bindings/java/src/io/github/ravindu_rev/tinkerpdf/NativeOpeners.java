@@ -60,6 +60,9 @@ final class NativeOpeners {
     static final Native.Function tpdf_document_open_streaming_with =
             Native.lazy("tpdf_document_open_streaming_with", Native.INT, Native.ADDRESS, Native.ADDRESS, Native.ADDRESS);
 
+    static final Native.Function tpdf_document_open_text =
+            Native.lazy("tpdf_document_open_text", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS, Native.ADDRESS);
+
     static final Native.Function tpdf_document_open_with =
             Native.lazy("tpdf_document_open_with", Native.INT, Native.ADDRESS, Native.LONG, Native.ADDRESS, Native.ADDRESS);
 
@@ -260,6 +263,9 @@ final class NativeOpeners {
 
     static final Native.Function tpdf_max_gzip_nesting =
             Native.lazy("tpdf_max_gzip_nesting", Native.LONG);
+
+    static final Native.Function tpdf_max_text_characters =
+            Native.lazy("tpdf_max_text_characters", Native.LONG);
 
     static final Native.Function tpdf_fb2_fb2_namespace =
             Native.lazy("tpdf_fb2_fb2_namespace", Native.ADDRESS, Native.ADDRESS);

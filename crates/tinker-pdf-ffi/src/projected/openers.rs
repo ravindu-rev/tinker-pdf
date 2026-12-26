@@ -468,6 +468,39 @@ pub unsafe extern "C" fn tpdf_document_open_streaming_with(
     })
 }
 
+/// `Document::open_text`.
+///
+/// Opens a **plain text** by name, laid out into `options`' page.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_document_open_text(
+    bytes: *const u8,
+    bytes_len: usize,
+    options: *const TpdfOpenOptions,
+    out: *mut *mut TpdfDocument,
+) -> TpdfStatus {
+    crossing::call(|cx| {
+        crossing::ready(out)?;
+        let bytes: std::sync::Arc<[u8]> =
+            crossing::there(crossing::bytes(bytes, bytes_len), "bytes")?
+                .to_vec()
+                .into();
+        let options: tinker_pdf::OpenOptions =
+            crossing::made(crossing::given(options, "options")?, "options", cx)?;
+        crossing::hand_object(
+            out,
+            Some(
+                tinker_pdf::Document::open_text(bytes, &options)
+                    .map_err(|error| crossing::refused(error, cx))?,
+            ),
+        );
+        Ok(())
+    })
+}
+
 /// `Document::open_with`.
 ///
 /// Opens a document, stating what a **reflowable** one needs decided before
@@ -2244,6 +2277,19 @@ pub unsafe extern "C" fn tpdf_max_gunzipped_bytes() -> u64 {
 #[no_mangle]
 pub unsafe extern "C" fn tpdf_max_gzip_nesting() -> u64 {
     tinker_pdf::MAX_GZIP_NESTING as u64
+}
+
+/// `MAX_TEXT_CHARACTERS`.
+///
+/// The most characters of one text that are set, the end of each line one of them
+/// and a tab as many as it is wide.
+///
+/// # Safety
+///
+/// As [`crate::projected`] says of every call in it.
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_max_text_characters() -> u64 {
+    tinker_pdf::MAX_TEXT_CHARACTERS as u64
 }
 
 /// `fb2::FB2_NAMESPACE`.

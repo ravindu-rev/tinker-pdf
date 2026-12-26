@@ -17,9 +17,9 @@ public sealed interface Weakness extends Value {
     }
 
     /**
-     * The signature algorithm digests with SHA-1 — <code>sha1WithRSAEncryption</code>
-     * or <code>ecdsa-with-SHA1</code>. The curve or the modulus may be fine; what the
-     * signer committed to is a 160-bit digest either way.
+     * The signature algorithm digests with SHA-1 — <code>sha1WithRSAEncryption</code>,
+     * <code>ecdsa-with-SHA1</code> or <code>id-dsa-with-sha1</code>. The curve or the modulus may be
+     * fine; what the signer committed to is a 160-bit digest either way.
      */
     record Sha1Signature() implements Weakness {
         @Override

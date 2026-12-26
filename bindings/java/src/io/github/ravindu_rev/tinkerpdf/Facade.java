@@ -126,6 +126,12 @@ public final class Facade {
     public static final long MAX_GZIP_NESTING = Native.callLong(NativeOpeners.tpdf_max_gzip_nesting);
 
     /**
+     * The most characters of one text that are set, the end of each line one of them
+     * and a tab as many as it is wide.
+     */
+    public static final long MAX_TEXT_CHARACTERS = Native.callLong(NativeOpeners.tpdf_max_text_characters);
+
+    /**
      * How many bytes one <code>Document::associated_files</code> or
      * <code>Page::associated_files</code> listing may copy out of the document.
      */

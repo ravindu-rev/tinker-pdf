@@ -209,7 +209,7 @@ public abstract partial record ImagePath : IValue
 /// <param name="Height">Rows, by the same rule.</param>
 /// <param name="Components">Values a pixel.</param>
 /// <param name="BitsPerComponent">Bits each value takes in <c>samples</c>: 1, 2, 4, 8 or 16. The codec's own, where a codec coded them, whatever <c>/BitsPerComponent</c> claims.</param>
-/// <param name="Precision">Bits of precision a value has: the largest is <c>2^precision − 1</c>. It is <c>bits_per_component</c> but where a value is kept as it was coded in more bits than it needs: a JPEG's of twelve bits in sixteen, and a JPEG 2000 image's indices of a few bits in eight.</param>
+/// <param name="Precision">Bits of precision a value has: the largest is <c>2^precision − 1</c>. It is <c>bits_per_component</c> but where a value is kept as it was coded in more bits than it needs: a JPEG's of twelve bits in sixteen, or of any between eight and sixteen where it is lossless, and a JPEG 2000 image's indices of a few bits in eight.</param>
 /// <param name="Samples">The values as 8.9.3 lays them out: rows from the top, each padded to a byte, a pixel's components together, sixteen-bit values high byte first. Exactly the rows the geometry asks for.</param>
 /// <param name="ColorSpace">The space each pixel's values are in, or <c>None</c> for a stencil mask, whose bits are where to paint and no colour (8.9.6.2).</param>
 /// <param name="SpaceStated">Whether the dictionary's <c>/ColorSpace</c> states that space. Where it states none, a codec's samples are in the device space of their own count, and what is written in their place has to say so.</param>

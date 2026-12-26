@@ -336,6 +336,13 @@ impl Take for tinker_pdf::DigestAlgorithm {
             tinker_pdf::DigestAlgorithm::Sha256 => 1,
             tinker_pdf::DigestAlgorithm::Sha384 => 2,
             tinker_pdf::DigestAlgorithm::Sha512 => 3,
+            tinker_pdf::DigestAlgorithm::Sha224 => 4,
+            tinker_pdf::DigestAlgorithm::Sha512_224 => 5,
+            tinker_pdf::DigestAlgorithm::Sha512_256 => 6,
+            tinker_pdf::DigestAlgorithm::Sha3_256 => 7,
+            tinker_pdf::DigestAlgorithm::Sha3_384 => 8,
+            tinker_pdf::DigestAlgorithm::Sha3_512 => 9,
+            tinker_pdf::DigestAlgorithm::Shake256 => 10,
         };
         Node::Arm { of: 1226, arm }
     }
@@ -348,6 +355,13 @@ impl<'a> Make<'a> for tinker_pdf::DigestAlgorithm {
             1 => tinker_pdf::DigestAlgorithm::Sha256,
             2 => tinker_pdf::DigestAlgorithm::Sha384,
             3 => tinker_pdf::DigestAlgorithm::Sha512,
+            4 => tinker_pdf::DigestAlgorithm::Sha224,
+            5 => tinker_pdf::DigestAlgorithm::Sha512_224,
+            6 => tinker_pdf::DigestAlgorithm::Sha512_256,
+            7 => tinker_pdf::DigestAlgorithm::Sha3_256,
+            8 => tinker_pdf::DigestAlgorithm::Sha3_384,
+            9 => tinker_pdf::DigestAlgorithm::Sha3_512,
+            10 => tinker_pdf::DigestAlgorithm::Shake256,
             other => return Err(no_arm(other, "a DigestAlgorithm")),
         })
     }

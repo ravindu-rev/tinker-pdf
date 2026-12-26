@@ -1116,8 +1116,9 @@ public enum InflateWarning
     /// </summary>
     JpxCoefficientClamped = 36,
     /// <summary>
-    /// JPEG: the frame's sample precision was twelve bits (T.81 B.2.2) and the
-    /// samples handed out are eight.
+    /// JPEG: the frame's sample precision was more than eight bits (T.81
+    /// B.2.2) — twelve, or the nine to sixteen a lossless frame may have — and
+    /// the samples handed out are eight.
     /// </summary>
     JpegPrecisionNarrowed = 37,
     /// <summary>

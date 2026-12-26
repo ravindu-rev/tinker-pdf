@@ -1565,8 +1565,8 @@ func (v UntouchedImageReasonIndexed) write(w *blockWriter) {
 }
 
 // UntouchedImageReasonDepth: A depth the coding or the resample cannot carry, or no stream says as
-// its codec did: a JPEG of twelve bits, and a JPEG 2000 image of sixteen
-// in DeviceGray or DeviceRGB.
+// its codec did: a JPEG of more than eight bits, and a JPEG 2000 image of
+// sixteen in DeviceGray or DeviceRGB.
 type UntouchedImageReasonDepth struct {
 	// Bits: Bits a sample has: `/BitsPerComponent`, or the codec's own.
 	Bits uint8

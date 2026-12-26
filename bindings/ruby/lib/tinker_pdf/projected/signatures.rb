@@ -142,11 +142,25 @@ module TinkerPdf
   # SHA256:: SHA-256.
   # SHA384:: SHA-384.
   # SHA512:: SHA-512.
+  # SHA224:: SHA-224.
+  # SHA512_224:: SHA-512/224.
+  # SHA512_256:: SHA-512/256.
+  # SHA3_256:: SHA3-256 (FIPS 202).
+  # SHA3_384:: SHA3-384.
+  # SHA3_512:: SHA3-512.
+  # SHAKE256:: SHAKE256 with 64 bytes of output, which is what a signature takes of it (RFC 8702 §3.1).
   DigestAlgorithm = Values.constants(
     SHA1: 0,
     SHA256: 1,
     SHA384: 2,
-    SHA512: 3
+    SHA512: 3,
+    SHA224: 4,
+    SHA512_224: 5,
+    SHA512_256: 6,
+    SHA3_256: 7,
+    SHA3_384: 8,
+    SHA3_512: 9,
+    SHAKE256: 10
   )
 
   # Whether the document still hashes to what the signature was made over.
@@ -318,8 +332,8 @@ module TinkerPdf
   # NoSigner:: The `SignedData` carries no `SignerInfo`.
   # UnsupportedAlgorithm:: The signer names an algorithm this build does not implement.
   # SignerCertificateMissing:: The signer's certificate is not in the blob, so there is no key.
-  # UnsupportedKey:: The certificate's public key is not one this build verifies with — not RSA, not an elliptic-curve point on P-256 or P-384, or a point this build declines to read. The string says which.
-  # MalformedSignatureValue:: The `signatureValue` did not hold the structure its algorithm's signature is encoded in — today, an ECDSA signature that is not RFC 3279 §2.2.3's `SEQUENCE { r INTEGER, s INTEGER }`.
+  # UnsupportedKey:: The certificate's public key is not one this build verifies with — not one of the algorithm the signature names, an RSA modulus wider than 16 384 bits, a DSA prime wider than 4 096, a DSA key whose group is not one or that no certificate says, or an elliptic-curve point that is on none of P-256, P-384 and Brainpool's P256r1, P384r1 and P512r1, or is not in the form this build reads. The string says which.
+  # MalformedSignatureValue:: The `signatureValue` did not hold the structure its algorithm's signature is encoded in — today, an ECDSA or a DSA signature that is not RFC 3279 §2.2's `SEQUENCE { r INTEGER, s INTEGER }`.
   # NoSignedAttributes:: There are no signed attributes, so there is no `messageDigest` to compare: the signature is over the content's digest directly (RFC 5652 §5.4), and questions 2 and 3 are one question.
   # ContentNotEncapsulated:: The signature is `adbe.pkcs7.sha1` (12.8.3.3.1), whose `SignedData` must encapsulate the SHA-1 digest of the covered bytes — and this one is detached, so there is no document digest in it to compare.
   # NoMessageDigest:: The signer has signed attributes and no `messageDigest` among them, which RFC 5652 §5.3 requires wherever there are any. The signature is over the attributes, and the attributes name no content, so nothing the signature covers binds the document — or, for a timestamp token, its `TSTInfo`. The signature over the attributes may well verify; that proves the key signed *them*, and nothing else.
@@ -352,7 +366,7 @@ module TinkerPdf
   # Something accepted that a caller should be told about.
   #
   # Sha1Digest:: The document digest is SHA-1, which is not collision-resistant. Twelve of the corpus's seventeen signatures are, so it is read — and said.
-  # Sha1Signature:: The signature algorithm digests with SHA-1 — `sha1WithRSAEncryption` or `ecdsa-with-SHA1`. The curve or the modulus may be fine; what the signer committed to is a 160-bit digest either way.
+  # Sha1Signature:: The signature algorithm digests with SHA-1 — `sha1WithRSAEncryption`, `ecdsa-with-SHA1` or `id-dsa-with-sha1`. The curve or the modulus may be fine; what the signer committed to is a 160-bit digest either way.
   # ShortRsaKey:: The signer's RSA modulus is under 2 048 bits.
   # CoversOnlyARevision:: The signature covers an earlier revision, so later ones are outside it.
   # CoverageSuspicious:: The `/ByteRange` did not hold up (see `Coverage::Suspicious`).

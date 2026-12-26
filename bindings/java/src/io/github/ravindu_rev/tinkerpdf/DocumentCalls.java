@@ -899,6 +899,15 @@ abstract class DocumentCalls extends Held {
         }
     }
 
+    /** Opens a **plain text** by name, laid out into <code>options</code>' page. */
+    public static Document openText(byte[] bytes, OpenOptions options) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeOpeners.tpdf_document_open_text, call.bytes(bytes), Crossing.length(bytes), call.value(options::write), out);
+            return Document.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
     /**
      * Opens a document, stating what a **reflowable** one needs decided before
      * it has any pages.

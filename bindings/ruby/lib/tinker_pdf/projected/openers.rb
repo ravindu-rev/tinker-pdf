@@ -22,6 +22,7 @@ module TinkerPdf
     extern 'int tpdf_document_handled_by(void *document, int *has_out, uint64_t *out)'
     extern 'int tpdf_document_open_markdown(const uint8_t *bytes, size_t bytes_len, void *options, void **out)'
     extern 'int tpdf_document_open_streaming_with(void *source, void *options, void **out)'
+    extern 'int tpdf_document_open_text(const uint8_t *bytes, size_t bytes_len, void *options, void **out)'
     extern 'int tpdf_document_open_with(const uint8_t *bytes, size_t bytes_len, void *options, void **out)'
     extern 'int tpdf_document_sniff(const uint8_t *bytes, size_t bytes_len, int *out)'
     extern 'int tpdf_builder_from_html(const uint8_t *markup, size_t markup_len, const char *stylesheet, void *page, void **out)'
@@ -89,6 +90,7 @@ module TinkerPdf
     extern 'int tpdf_standalone_sniff(const uint8_t *bytes, size_t bytes_len, void **out)'
     extern 'uint64_t tpdf_max_gunzipped_bytes(void)'
     extern 'uint64_t tpdf_max_gzip_nesting(void)'
+    extern 'uint64_t tpdf_max_text_characters(void)'
     extern 'void *tpdf_fb2_fb2_namespace(size_t *len)'
     extern 'void *tpdf_fb2_stylesheet(size_t *len)'
     extern 'uint64_t tpdf_markdown_max_markdown_nesting(void)'
@@ -269,6 +271,10 @@ module TinkerPdf
   # How many gzip files, one inside the other, a document is taken out of.
   MAX_GZIP_NESTING = Native.tpdf_max_gzip_nesting
 
+  # The most characters of one text that are set, the end of each line one of them
+  # and a tab as many as it is wide.
+  MAX_TEXT_CHARACTERS = Native.tpdf_max_text_characters
+
   class Builder
     # A builder holding `markup` laid out into pages of `page`, with
     # `stylesheet` applied as an author sheet ahead of every sheet the
@@ -357,6 +363,13 @@ module TinkerPdf
     def self.open_streaming_with(source, options)
       Crossing.open do |call|
         call.answer('#17;') { |out| Native.tpdf_document_open_streaming_with(call.lend(source, 56, 'source'), call.value(options, '#899;', 'options'), out) }
+      end
+    end
+
+    # Opens a **plain text** by name, laid out into `options`' page.
+    def self.open_text(bytes, options)
+      Crossing.open do |call|
+        call.answer('#17;') { |out| Native.tpdf_document_open_text(call.bytes(bytes, 'bytes'), bytes.bytesize, call.value(options, '#899;', 'options'), out) }
       end
     end
 

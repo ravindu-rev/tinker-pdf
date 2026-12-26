@@ -53,5 +53,23 @@ public enum TranslationDefect {
      * unmapped, each read as U+FFFD — the Encoding Standard's own
      * *replacement* error mode. Counted per byte.
      */
-    UNMAPPED_BYTE;
+    UNMAPPED_BYTE,
+    /**
+     * Bytes of a plain text that are no character of the encoding it is in, by its
+     * byte-order mark or by all the rest of it: each such sequence read as U+FFFD.
+     */
+    MALFORMED_TEXT,
+    /**
+     * A plain text that neither has a byte-order mark nor is UTF-8, read as
+     * windows-1252, which has a character for each byte: a guess. Counted per byte
+     * past ASCII, any of which may be another character in the encoding the text was
+     * written in.
+     */
+    ENCODING_GUESSED,
+    /**
+     * Control characters of a plain text that do nothing on a page, NUL among them,
+     * and code points that are no character: left out. A terminal's control sequence
+     * is counted once.
+     */
+    CONTROL_DROPPED;
 }

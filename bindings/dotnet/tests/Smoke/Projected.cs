@@ -3664,6 +3664,10 @@ internal static class Projected
         shown.Line(Shown.OptionValue(Document.OpenWith(new byte[] { 67, 65, 82, 68, 83, 10, 50, 10 }, @silent).HandledBy(), v => Shown.Uint(v)));
         shown.Fails(() => { _ = Document.OpenWith(new byte[] { 67, 65, 82, 68, 83, 10, 51, 10 }, OpenOptions.Default.WithHandler(DocumentHandler.Of((p0) => { shown.Line(Shown.Bytes(p0)); return new byte[] { 110, 111, 32, 112, 100, 102 }; }))); }, e => Value.Show(((OpenError)e)));
         shown.Fails(() => { _ = Document.OpenWith(new byte[] { 31, 139, 8 }, OpenOptions.Default); }, e => Value.Show(((OpenError)e)));
+        using var @text = Document.OpenText(new byte[] { 111, 110, 101, 9, 116, 119, 111, 13, 10, 226, 148, 140, 226, 148, 128, 226, 148, 144, 10, 12, 116, 104, 101, 32, 115, 101, 99, 111, 110, 100, 32, 112, 97, 103, 101, 10 }, OpenOptions.AtPage(300.0, 200.0));
+        shown.Line(Shown.List(@text.Pages(), v => Shown.Object(34)));
+        shown.Line(Shown.Option(@text.Archive(), v => Shown.Object(337)));
+        shown.Line(Shown.Option(Document.OpenText(new byte[] { 99, 97, 102, 233, 32, 0, 10 }, OpenOptions.Default).Archive(), v => Shown.Object(337)));
         _ = @laid.Report();
         shown.Line(Shown.Object(889));
         shown.Line(Value.Show(@report.Cost()));
@@ -3684,6 +3688,7 @@ internal static class Projected
         shown.Line(Shown.Object(890));
         shown.Line(Shown.Uint(Facade.MaxGunzippedBytes));
         shown.Line(Shown.Uint(Facade.MaxGzipNesting));
+        shown.Line(Shown.Uint(Facade.MaxTextCharacters));
         shown.Line(Shown.Text(Fb2.Fb2Namespace));
         shown.Line(Shown.Text(Fb2.Stylesheet));
         shown.Line(Shown.Uint(Markdown.MaxMarkdownNesting));
@@ -4714,7 +4719,7 @@ internal static class Projected
             shown.Line(Shown.Uint(@one.Level()));
         }
         shown.Line(Shown.OptionValue(CertificationCalls.FromLevel(-1L), v => Shown.Arm(1214, (int)v)));
-        foreach (var @one in new DigestAlgorithm[] { DigestAlgorithm.Sha1, DigestAlgorithm.Sha256, DigestAlgorithm.Sha384, DigestAlgorithm.Sha512 })
+        foreach (var @one in new DigestAlgorithm[] { DigestAlgorithm.Sha1, DigestAlgorithm.Sha256, DigestAlgorithm.Sha384, DigestAlgorithm.Sha512, DigestAlgorithm.Sha224, DigestAlgorithm.Sha512_224, DigestAlgorithm.Sha512_256, DigestAlgorithm.Sha3_256, DigestAlgorithm.Sha3_384, DigestAlgorithm.Sha3_512, DigestAlgorithm.Shake256 })
         {
             shown.Line(Shown.Arm(1226, (int)@one));
             shown.Line(Shown.Uint(@one.Length()));

@@ -811,8 +811,8 @@ export type UntouchedImageReason =
   | { kind: "indexed" }
   /**
    * A depth the coding or the resample cannot carry, or no stream says as
-   * its codec did: a JPEG of twelve bits, and a JPEG 2000 image of sixteen
-   * in DeviceGray or DeviceRGB.
+   * its codec did: a JPEG of more than eight bits, and a JPEG 2000 image of
+   * sixteen in DeviceGray or DeviceRGB.
    */
   | { kind: "depth"; bits: number }
   /** A component count the JPEG coding cannot carry (it codes one or three). */

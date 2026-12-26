@@ -541,6 +541,21 @@ const (
 	DigestAlgorithmSha384 DigestAlgorithm = 2
 	// DigestAlgorithmSha512: SHA-512.
 	DigestAlgorithmSha512 DigestAlgorithm = 3
+	// DigestAlgorithmSha224: SHA-224.
+	DigestAlgorithmSha224 DigestAlgorithm = 4
+	// DigestAlgorithmSha512_224: SHA-512/224.
+	DigestAlgorithmSha512_224 DigestAlgorithm = 5
+	// DigestAlgorithmSha512_256: SHA-512/256.
+	DigestAlgorithmSha512_256 DigestAlgorithm = 6
+	// DigestAlgorithmSha3_256: SHA3-256 (FIPS 202).
+	DigestAlgorithmSha3_256 DigestAlgorithm = 7
+	// DigestAlgorithmSha3_384: SHA3-384.
+	DigestAlgorithmSha3_384 DigestAlgorithm = 8
+	// DigestAlgorithmSha3_512: SHA3-512.
+	DigestAlgorithmSha3_512 DigestAlgorithm = 9
+	// DigestAlgorithmShake256: SHAKE256 with 64 bytes of output, which is what a signature takes of it
+	// (RFC 8702 §3.1).
+	DigestAlgorithmShake256 DigestAlgorithm = 10
 )
 
 // DocumentDigestValue: Whether the document still hashes to what the signature was made over.
@@ -1269,12 +1284,18 @@ func (v UncheckedSignerCertificateMissing) write(w *blockWriter) {
 }
 
 // UncheckedUnsupportedKey: The certificate's public key is not one this build verifies with —
-// not RSA, not an elliptic-curve point on P-256 or P-384, or a point
-// this build declines to read. The string says which.
+// not one of the algorithm the signature names, an RSA modulus wider than
+// 16 384 bits, a DSA prime wider than 4 096, a DSA key whose group is not
+// one or that no certificate says, or an elliptic-curve point that is on
+// none of P-256, P-384 and Brainpool's P256r1, P384r1 and P512r1, or is
+// not in the form this build reads. The string says which.
 type UncheckedUnsupportedKey struct {
 	// Value: The certificate's public key is not one this build verifies with —
-	// not RSA, not an elliptic-curve point on P-256 or P-384, or a point
-	// this build declines to read. The string says which.
+	// not one of the algorithm the signature names, an RSA modulus wider than
+	// 16 384 bits, a DSA prime wider than 4 096, a DSA key whose group is not
+	// one or that no certificate says, or an elliptic-curve point that is on
+	// none of P-256, P-384 and Brainpool's P256r1, P384r1 and P512r1, or is
+	// not in the form this build reads. The string says which.
 	Value string
 }
 
@@ -1286,12 +1307,12 @@ func (v UncheckedUnsupportedKey) write(w *blockWriter) {
 }
 
 // UncheckedMalformedSignatureValue: The `signatureValue` did not hold the structure its algorithm's
-// signature is encoded in — today, an ECDSA signature that is not RFC
-// 3279 §2.2.3's `SEQUENCE { r INTEGER, s INTEGER }`.
+// signature is encoded in — today, an ECDSA or a DSA signature that is
+// not RFC 3279 §2.2's `SEQUENCE { r INTEGER, s INTEGER }`.
 type UncheckedMalformedSignatureValue struct {
 	// Value: The `signatureValue` did not hold the structure its algorithm's
-	// signature is encoded in — today, an ECDSA signature that is not RFC
-	// 3279 §2.2.3's `SEQUENCE { r INTEGER, s INTEGER }`.
+	// signature is encoded in — today, an ECDSA or a DSA signature that is
+	// not RFC 3279 §2.2's `SEQUENCE { r INTEGER, s INTEGER }`.
 	Value string
 }
 
@@ -1444,9 +1465,9 @@ func (v WeaknessValueSha1Digest) write(w *blockWriter) {
 	w.record(1335, 0, 0)
 }
 
-// WeaknessValueSha1Signature: The signature algorithm digests with SHA-1 — `sha1WithRSAEncryption`
-// or `ecdsa-with-SHA1`. The curve or the modulus may be fine; what the
-// signer committed to is a 160-bit digest either way.
+// WeaknessValueSha1Signature: The signature algorithm digests with SHA-1 — `sha1WithRSAEncryption`,
+// `ecdsa-with-SHA1` or `id-dsa-with-sha1`. The curve or the modulus may be
+// fine; what the signer committed to is a 160-bit digest either way.
 type WeaknessValueSha1Signature struct{}
 
 func (WeaknessValueSha1Signature) isWeaknessValue() {}

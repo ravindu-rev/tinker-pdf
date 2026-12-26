@@ -10259,6 +10259,21 @@ func openersScript(out *shown) {
 		_, err := DocumentOpenWith([]byte("\x1f\x8b\x08"), got(DefaultOpenOptions()))
 		return err
 	}, func(v any) string { return got(ShowValue(v.(OpenError))) })
+	text_ := got(DocumentOpenText([]byte("\x6f\x6e\x65\x09\x74\x77\x6f\x0d\x0a\xe2\x94\x8c\xe2\x94\x80\xe2\x94\x90\x0a\x0c\x74\x68\x65\x20\x73\x65\x63\x6f\x6e\x64\x20\x70\x61\x67\x65\x0a"), got(OpenOptionsAtPage(float64(300.0), float64(200.0)))))
+	_ = text_
+	defer text_.Close()
+	{
+		v := got(text_.Pages())
+		out.line(showList(v, func(v *Page) string { return showObject(34) }))
+	}
+	{
+		v := got(text_.Archive())
+		out.line(showNilable(v, v == nil, func(v *ArchiveReport) string { return showObject(337) }))
+	}
+	{
+		v := got(got(DocumentOpenText([]byte("\x63\x61\x66\xe9\x20\x00\x0a"), got(DefaultOpenOptions()))).Archive())
+		out.line(showNilable(v, v == nil, func(v *ArchiveReport) string { return showObject(337) }))
+	}
 	_ = got(laid_.Report())
 	out.line(showObject(889))
 	{
@@ -10307,6 +10322,10 @@ func openersScript(out *shown) {
 	}
 	{
 		v := MaxGzipNesting()
+		out.line(showUint(v))
+	}
+	{
+		v := MaxTextCharacters()
 		out.line(showUint(v))
 	}
 	{
@@ -12796,7 +12815,7 @@ func signatureReadingScript(out *shown) {
 		v := got(CertificationFromLevel(int64(-1)))
 		out.line(showOption(v, func(v Certification) string { return showArm(1214, int(v)) }))
 	}
-	for _, one_ := range []DigestAlgorithm{DigestAlgorithmSha1, DigestAlgorithmSha256, DigestAlgorithmSha384, DigestAlgorithmSha512} {
+	for _, one_ := range []DigestAlgorithm{DigestAlgorithmSha1, DigestAlgorithmSha256, DigestAlgorithmSha384, DigestAlgorithmSha512, DigestAlgorithmSha224, DigestAlgorithmSha512_224, DigestAlgorithmSha512_256, DigestAlgorithmSha3_256, DigestAlgorithmSha3_384, DigestAlgorithmSha3_512, DigestAlgorithmShake256} {
 		_ = one_
 		{
 			v := one_

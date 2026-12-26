@@ -10,7 +10,7 @@ package io.github.ravindu_rev.tinkerpdf;
  * @param height Rows, by the same rule.
  * @param components Values a pixel.
  * @param bitsPerComponent Bits each value takes in <code>samples</code>: 1, 2, 4, 8 or 16. The codec's own, where a codec coded them, whatever <code>/BitsPerComponent</code> claims.
- * @param precision Bits of precision a value has: the largest is <code>2^precision − 1</code>. It is <code>bits_per_component</code> but where a value is kept as it was coded in more bits than it needs: a JPEG's of twelve bits in sixteen, and a JPEG 2000 image's indices of a few bits in eight.
+ * @param precision Bits of precision a value has: the largest is <code>2^precision − 1</code>. It is <code>bits_per_component</code> but where a value is kept as it was coded in more bits than it needs: a JPEG's of twelve bits in sixteen, or of any between eight and sixteen where it is lossless, and a JPEG 2000 image's indices of a few bits in eight.
  * @param samples The values as 8.9.3 lays them out: rows from the top, each padded to a byte, a pixel's components together, sixteen-bit values high byte first. Exactly the rows the geometry asks for.
  * @param colorSpace The space each pixel's values are in, or <code>None</code> for a stencil mask, whose bits are where to paint and no colour (8.9.6.2).
  * @param spaceStated Whether the dictionary's <code>/ColorSpace</code> states that space. Where it states none, a codec's samples are in the device space of their own count, and what is written in their place has to say so.

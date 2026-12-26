@@ -153,7 +153,7 @@ module TinkerPdf
   # height:: Rows, by the same rule.
   # components:: Values a pixel.
   # bits_per_component:: Bits each value takes in `samples`: 1, 2, 4, 8 or 16. The codec's own, where a codec coded them, whatever `/BitsPerComponent` claims.
-  # precision:: Bits of precision a value has: the largest is `2^precision − 1`. It is `bits_per_component` but where a value is kept as it was coded in more bits than it needs: a JPEG's of twelve bits in sixteen, and a JPEG 2000 image's indices of a few bits in eight.
+  # precision:: Bits of precision a value has: the largest is `2^precision − 1`. It is `bits_per_component` but where a value is kept as it was coded in more bits than it needs: a JPEG's of twelve bits in sixteen, or of any between eight and sixteen where it is lossless, and a JPEG 2000 image's indices of a few bits in eight.
   # samples:: The values as 8.9.3 lays them out: rows from the top, each padded to a byte, a pixel's components together, sixteen-bit values high byte first. Exactly the rows the geometry asks for.
   # color_space:: The space each pixel's values are in, or `None` for a stencil mask, whose bits are where to paint and no colour (8.9.6.2).
   # space_stated:: Whether the dictionary's `/ColorSpace` states that space. Where it states none, a codec's samples are in the device space of their own count, and what is written in their place has to say so.

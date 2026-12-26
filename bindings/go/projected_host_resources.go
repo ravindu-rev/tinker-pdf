@@ -898,7 +898,8 @@ func (v NotStreamedPositioned) write(w *blockWriter) {
 }
 
 // NotStreamedHeight: A box is placed or as high as it is by how high the box is that the table is in, and
-// no style states that.
+// no style states that; or what is stated is less than the rows take, and the box's
+// ground or what is after it shows where it ends.
 type NotStreamedHeight struct{}
 
 func (NotStreamedHeight) isNotStreamed() {}
@@ -3590,8 +3591,8 @@ func (v *Style) Rounded(length Length) (answer *Style, err error) {
 	return ownStyle(out), nil
 }
 
-// SpanColumns: The box over all the columns of what it is directly in, as a heading of two of them
-// is: they end above it and begin again below.
+// SpanColumns: The box over all the columns that it is in, as a heading of two of them is: they end
+// above it and begin again below.
 func (v *Style) SpanColumns() (answer *Style, err error) {
 	defer runtime.KeepAlive(v)
 	var out *C.TpdfStyle

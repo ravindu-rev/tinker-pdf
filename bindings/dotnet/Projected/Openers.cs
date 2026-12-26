@@ -918,6 +918,14 @@ public sealed partial class Document
         return global::TinkerPdf.Document.Own(answer);
     }
 
+    /// <summary>Opens a **plain text** by name, laid out into <c>options</c>' page.</summary>
+    public static Document OpenText(byte[] bytes, OpenOptions options)
+    {
+        using var call = new Crossing();
+        Native.Check(Native.tpdf_document_open_text(Native.Pinned(bytes), (nuint)bytes.Length, call.Value(w => Codec.Write(w, options)), out var answer));
+        return global::TinkerPdf.Document.Own(answer);
+    }
+
     /// <summary>
     /// Opens a document, stating what a **reflowable** one needs decided before
     /// it has any pages.
@@ -1025,6 +1033,12 @@ public static partial class Facade
 
     /// <summary>How many gzip files, one inside the other, a document is taken out of.</summary>
     public static ulong MaxGzipNesting => Native.tpdf_max_gzip_nesting();
+
+    /// <summary>
+    /// The most characters of one text that are set, the end of each line one of them
+    /// and a tab as many as it is wide.
+    /// </summary>
+    public static ulong MaxTextCharacters => Native.tpdf_max_text_characters();
 }
 
 /// <summary>The facade's <c>fb2</c>.</summary>
@@ -1443,6 +1457,9 @@ internal static partial class Native
     internal static extern int tpdf_document_open_streaming_with(IntPtr source, IntPtr options, out IntPtr @out);
 
     [DllImport(Library)]
+    internal static extern int tpdf_document_open_text(byte[]? bytes, nuint bytesLen, IntPtr options, out IntPtr @out);
+
+    [DllImport(Library)]
     internal static extern int tpdf_document_open_with(byte[]? bytes, nuint bytesLen, IntPtr options, out IntPtr @out);
 
     [DllImport(Library)]
@@ -1642,6 +1659,9 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern ulong tpdf_max_gzip_nesting();
+
+    [DllImport(Library)]
+    internal static extern ulong tpdf_max_text_characters();
 
     [DllImport(Library)]
     internal static extern IntPtr tpdf_fb2_fb2_namespace(out nuint len);

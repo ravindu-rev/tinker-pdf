@@ -1925,6 +1925,9 @@ impl Take for tinker_pdf::standalone::TranslationDefect {
             tinker_pdf::standalone::TranslationDefect::UnknownElement => 4,
             tinker_pdf::standalone::TranslationDefect::BinaryUnreadable => 5,
             tinker_pdf::standalone::TranslationDefect::UnmappedByte => 6,
+            tinker_pdf::standalone::TranslationDefect::MalformedText => 7,
+            tinker_pdf::standalone::TranslationDefect::EncodingGuessed => 8,
+            tinker_pdf::standalone::TranslationDefect::ControlDropped => 9,
             _ => return Node::Nothing,
         };
         Node::Arm { of: 433, arm }
@@ -1941,6 +1944,9 @@ impl<'a> Make<'a> for tinker_pdf::standalone::TranslationDefect {
             4 => tinker_pdf::standalone::TranslationDefect::UnknownElement,
             5 => tinker_pdf::standalone::TranslationDefect::BinaryUnreadable,
             6 => tinker_pdf::standalone::TranslationDefect::UnmappedByte,
+            7 => tinker_pdf::standalone::TranslationDefect::MalformedText,
+            8 => tinker_pdf::standalone::TranslationDefect::EncodingGuessed,
+            9 => tinker_pdf::standalone::TranslationDefect::ControlDropped,
             other => return Err(no_arm(other, "a TranslationDefect")),
         })
     }

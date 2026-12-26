@@ -14,7 +14,24 @@ public enum DigestAlgorithm {
     /** SHA-384. */
     SHA384,
     /** SHA-512. */
-    SHA512;
+    SHA512,
+    /** SHA-224. */
+    SHA224,
+    /** SHA-512/224. */
+    SHA512_224,
+    /** SHA-512/256. */
+    SHA512_256,
+    /** SHA3-256 (FIPS 202). */
+    SHA3_256,
+    /** SHA3-384. */
+    SHA3_384,
+    /** SHA3-512. */
+    SHA3_512,
+    /**
+     * SHAKE256 with 64 bytes of output, which is what a signature takes of it
+     * (RFC 8702 §3.1).
+     */
+    SHAKE256;
 
     /** How many bytes the digest occupies. */
     public long length() {

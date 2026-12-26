@@ -392,6 +392,26 @@ impl PdfDocument {
         )
     }
 
+    /// Opens a **plain text** by name, laid out into `options`' page.
+    #[wasm_bindgen(js_name = openText, unchecked_return_type = "PdfDocument")]
+    pub fn open_text(
+        #[wasm_bindgen(js_name = bytes, unchecked_param_type = "Uint8Array")] bytes: &JsValue,
+        #[wasm_bindgen(js_name = options, unchecked_param_type = "Partial<OpenOptions>")]
+        options: &JsValue,
+    ) -> Result<JsValue, JsValue> {
+        let cx = Cx::new();
+        let bytes = crossing::node(bytes, "y", "bytes")?;
+        let bytes: std::sync::Arc<[u8]> = crossing::made(&bytes, "bytes", &cx)?;
+        let options = crossing::node(options, "#899;", "options")?;
+        let options: tinker_pdf::OpenOptions = crossing::made(&options, "options", &cx)?;
+        crossing::give(
+            tinker_pdf::Document::open_text(bytes, &options)
+                .map_err(|error| crossing::refused(error, "#80;", &cx))?,
+            "#17;",
+            &cx,
+        )
+    }
+
     /// Opens a document, stating what a **reflowable** one needs decided before
     /// it has any pages.
     #[wasm_bindgen(js_name = openWith, unchecked_return_type = "PdfDocument")]
@@ -1491,6 +1511,13 @@ pub fn constant_max_gunzipped_bytes() -> Result<JsValue, JsValue> {
 #[wasm_bindgen(js_name = maxGzipNesting, unchecked_return_type = "number")]
 pub fn constant_max_gzip_nesting() -> Result<JsValue, JsValue> {
     crossing::give(tinker_pdf::MAX_GZIP_NESTING, "z", &Cx::new())
+}
+
+/// The most characters of one text that are set, the end of each line one of them
+/// and a tab as many as it is wide.
+#[wasm_bindgen(js_name = maxTextCharacters, unchecked_return_type = "number")]
+pub fn constant_max_text_characters() -> Result<JsValue, JsValue> {
+    crossing::give(tinker_pdf::MAX_TEXT_CHARACTERS, "z", &Cx::new())
 }
 
 /// FictionBook 2.0's namespace, which 2.1 kept.

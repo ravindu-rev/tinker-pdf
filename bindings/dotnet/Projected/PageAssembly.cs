@@ -781,8 +781,8 @@ public abstract partial record UntouchedImageReason : IValue
 
     /// <summary>
     /// A depth the coding or the resample cannot carry, or no stream says as
-    /// its codec did: a JPEG of twelve bits, and a JPEG 2000 image of sixteen
-    /// in DeviceGray or DeviceRGB.
+    /// its codec did: a JPEG of more than eight bits, and a JPEG 2000 image of
+    /// sixteen in DeviceGray or DeviceRGB.
     /// </summary>
     /// <param name="Bits">Bits a sample has: <c>/BitsPerComponent</c>, or the codec's own.</param>
     public sealed record Depth(byte Bits) : UntouchedImageReason;

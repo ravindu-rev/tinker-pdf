@@ -33178,6 +33178,48 @@ fn openers_script(out: &mut Shown) {
             cx,
         ))
     });
+    let the_text = &answer(|cx| {
+        let a1_of = answer(|cx| {
+            let a0: f64 = moved(Node::Real(300.0), cx);
+            let a1: f64 = moved(Node::Real(200.0), cx);
+            Ok(Take::take(tinker_pdf::OpenOptions::at_page(a0, a1), cx))
+        });
+        let a0: std::sync::Arc<[u8]> = moved(
+            Node::Bytes(vec![
+                111, 110, 101, 9, 116, 119, 111, 13, 10, 226, 148, 140, 226, 148, 128, 226, 148,
+                144, 10, 12, 116, 104, 101, 32, 115, 101, 99, 111, 110, 100, 32, 112, 97, 103, 101,
+                10,
+            ]),
+            cx,
+        );
+        let a1: tinker_pdf::OpenOptions = moved(a1_of, cx);
+        Ok(Take::take(
+            tinker_pdf::Document::open_text(a0, &a1).map_err(|error| refused(error, cx))?,
+            cx,
+        ))
+    });
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::Document>(the_text);
+        Ok(Take::take(tinker_pdf::Document::pages(&on), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on = cloned::<tinker_pdf::Document>(the_text);
+        Ok(Take::take(tinker_pdf::Document::archive(&on).cloned(), cx))
+    }));
+    out.show(&answer(|cx| {
+        let on_of = answer(|cx| {
+            let a0: std::sync::Arc<[u8]> =
+                moved(Node::Bytes(vec![99, 97, 102, 233, 32, 0, 10]), cx);
+            let a1: tinker_pdf::OpenOptions =
+                moved(defaulted::<tinker_pdf::OpenOptions>(vec![]), cx);
+            Ok(Take::take(
+                tinker_pdf::Document::open_text(a0, &a1).map_err(|error| refused(error, cx))?,
+                cx,
+            ))
+        });
+        let on = cloned::<tinker_pdf::Document>(&on_of);
+        Ok(Take::take(tinker_pdf::Document::archive(&on).cloned(), cx))
+    }));
     out.show(&answer(|cx| {
         let on = cloned::<tinker_pdf::LaidHtml>(the_laid);
         Ok(Take::take(tinker_pdf::LaidHtml::report(&on).clone(), cx))
@@ -33258,6 +33300,9 @@ fn openers_script(out: &mut Shown) {
     }));
     out.show(&answer(|cx| {
         Ok(Take::take(tinker_pdf::MAX_GZIP_NESTING, cx))
+    }));
+    out.show(&answer(|cx| {
+        Ok(Take::take(tinker_pdf::MAX_TEXT_CHARACTERS, cx))
     }));
     out.show(&answer(|cx| {
         Ok(Take::take(tinker_pdf::fb2::FB2_NAMESPACE, cx))
@@ -42148,6 +42193,13 @@ fn signature_reading_script(out: &mut Shown) {
         Node::Arm { of: 1226, arm: 1 },
         Node::Arm { of: 1226, arm: 2 },
         Node::Arm { of: 1226, arm: 3 },
+        Node::Arm { of: 1226, arm: 4 },
+        Node::Arm { of: 1226, arm: 5 },
+        Node::Arm { of: 1226, arm: 6 },
+        Node::Arm { of: 1226, arm: 7 },
+        Node::Arm { of: 1226, arm: 8 },
+        Node::Arm { of: 1226, arm: 9 },
+        Node::Arm { of: 1226, arm: 10 },
     ])) {
         out.show(the_one);
         out.show(&answer(|cx| {

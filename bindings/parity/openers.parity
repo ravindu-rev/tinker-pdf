@@ -80,4 +80,10 @@ let silent = OpenOptions { handlers: [DocumentHandler::of(shown(none)), cards], 
 show Document::open_with(b"CARDS\n2\n", silent).handled_by()
 fails Document::open_with(b"CARDS\n3\n", OpenOptions::default().with_handler(DocumentHandler::of(shown(b"no pdf"))))
 fails Document::open_with(b"\x1f\x8b\x08", OpenOptions::default())
+
+# A plain text, a line of it to a line and a page to a form feed.
+let text = Document::open_text(b"one\ttwo\r\n\xe2\x94\x8c\xe2\x94\x80\xe2\x94\x90\n\x0cthe second page\n", OpenOptions::at_page(300, 200))
+show text.pages()
+show text.archive()
+show Document::open_text(b"caf\xe9 \x00\n", OpenOptions::default()).archive()
 rest

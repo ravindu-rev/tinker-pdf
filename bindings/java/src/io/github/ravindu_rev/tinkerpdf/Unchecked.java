@@ -54,10 +54,13 @@ public sealed interface Unchecked extends Value {
 
     /**
      * The certificate's public key is not one this build verifies with —
-     * not RSA, not an elliptic-curve point on P-256 or P-384, or a point
-     * this build declines to read. The string says which.
+     * not one of the algorithm the signature names, an RSA modulus wider than
+     * 16 384 bits, a DSA prime wider than 4 096, a DSA key whose group is not
+     * one or that no certificate says, or an elliptic-curve point that is on
+     * none of P-256, P-384 and Brainpool's P256r1, P384r1 and P512r1, or is
+     * not in the form this build reads. The string says which.
      *
-     * @param value The certificate's public key is not one this build verifies with — not RSA, not an elliptic-curve point on P-256 or P-384, or a point this build declines to read. The string says which.
+     * @param value The certificate's public key is not one this build verifies with — not one of the algorithm the signature names, an RSA modulus wider than 16 384 bits, a DSA prime wider than 4 096, a DSA key whose group is not one or that no certificate says, or an elliptic-curve point that is on none of P-256, P-384 and Brainpool's P256r1, P384r1 and P512r1, or is not in the form this build reads. The string says which.
      */
     record UnsupportedKey(String value) implements Unchecked {
         @Override
@@ -69,10 +72,10 @@ public sealed interface Unchecked extends Value {
 
     /**
      * The <code>signatureValue</code> did not hold the structure its algorithm's
-     * signature is encoded in — today, an ECDSA signature that is not RFC
-     * 3279 §2.2.3's <code>SEQUENCE { r INTEGER, s INTEGER }</code>.
+     * signature is encoded in — today, an ECDSA or a DSA signature that is
+     * not RFC 3279 §2.2's <code>SEQUENCE { r INTEGER, s INTEGER }</code>.
      *
-     * @param value The <code>signatureValue</code> did not hold the structure its algorithm's signature is encoded in — today, an ECDSA signature that is not RFC 3279 §2.2.3's <code>SEQUENCE { r INTEGER, s INTEGER }</code>.
+     * @param value The <code>signatureValue</code> did not hold the structure its algorithm's signature is encoded in — today, an ECDSA or a DSA signature that is not RFC 3279 §2.2's <code>SEQUENCE { r INTEGER, s INTEGER }</code>.
      */
     record MalformedSignatureValue(String value) implements Unchecked {
         @Override

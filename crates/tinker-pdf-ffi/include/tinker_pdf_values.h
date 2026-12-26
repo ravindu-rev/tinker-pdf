@@ -4714,7 +4714,7 @@ typedef enum TpdfInflateWarningKind {
   TPDF_INFLATE_WARNING_JPX_BUDGET_SPENT = 35,
   /* JPX: **a leniency, not a refusal.** A dequantised coefficient asked for a magnitude past T.800 E.1's nominal dynamic range plus one guard bit and was clamped to it before it reached a plane. */
   TPDF_INFLATE_WARNING_JPX_COEFFICIENT_CLAMPED = 36,
-  /* JPEG: the frame's sample precision was twelve bits (T.81 B.2.2) and the samples handed out are eight. */
+  /* JPEG: the frame's sample precision was more than eight bits (T.81 B.2.2) — twelve, or the nine to sixteen a lossless frame may have — and the samples handed out are eight. */
   TPDF_INFLATE_WARNING_JPEG_PRECISION_NARROWED = 37,
   /* TIFF: the LZW strip was packed least significant bit first and widened its codes one code late — the pre-1993 encoders' form, which §13 does not describe. It was repacked and decoded. */
   TPDF_INFLATE_WARNING_TIFF_OLD_STYLE_LZW = 38,
@@ -14615,17 +14615,17 @@ typedef enum TpdfBoxLayoutWarningKind {
   TPDF_BOX_LAYOUT_WARNING_NOTATION_NOT_DRAWN = 6,
   /* An operator of a formula drawn shorter than what it stands beside, since what builds it at that size is more than `limits::MAX_MATH_ASSEMBLY_GLYPHS` glyphs. Counted per operator. */
   TPDF_BOX_LAYOUT_WARNING_OPERATOR_PARTS_CAPPED = 7,
-  /* A table row taller than a whole page, drawn past the page bottom. Milestone 11. */
+  /* A table row that holds something higher than a page. Nothing says this: that is on each page that has some of it (`Page::cuts`). */
   TPDF_BOX_LAYOUT_WARNING_TABLE_ROW_TALLER_THAN_PAGE = 8,
   /* A table cell whose `rowspan` reaches past the last row of its row group, clamped to it. CSS 2.2 §17.5: *"the cell is clamped so that it does not extend beyond the last row"*. */
   TPDF_BOX_LAYOUT_WARNING_ROWSPAN_PAST_THE_ROW_GROUP = 9,
-  /* A flex line taller than a whole page, drawn past the page bottom. */
+  /* The same of a flex line, which nothing says either. */
   TPDF_BOX_LAYOUT_WARNING_FLEX_LINE_TALLER_THAN_PAGE = 10,
-  /* A `max-height` shorter than the content, which did **not** shorten the box. CSS 2.2 §10.7. */
+  /* A `max-height` shorter than the content (CSS 2.2 §10.7). Nothing says this: such a box is as high as its `max-height`, and its content goes on past it. */
   TPDF_BOX_LAYOUT_WARNING_MAX_HEIGHT_AS_AUTO = 11,
-  /* A column of a multi-column container that is taller than a page. */
+  /* The same of a column of a multi-column container, which nothing says either. */
   TPDF_BOX_LAYOUT_WARNING_COLUMN_TALLER_THAN_PAGE = 12,
-  /* `column-span: all` on a box **below** a multi-column container's own children, laid out in its column. */
+  /* `column-span: all` on a box in a multi-column container that did not span the columns. Nothing says this: one that is in the formatting context of the columns spans them wherever it is (`css-multicol-1` §6.1), and on another it asks for nothing. */
   TPDF_BOX_LAYOUT_WARNING_COLUMN_SPAN_AS_NONE = 13,
   /* A `table-column` or `table-column-group` with a background **image**, which is not painted. Its background colour is §17.5.1's layer and is painted under each cell that originates in it; its borders are resolved with the cells' in the collapsing model and ignored in the separated one, which is §17.6.1's own rule. The image would be positioned against the column's whole box while painted only over its cells, which is a second geometry this build does not carry. */
   TPDF_BOX_LAYOUT_WARNING_COLUMN_BOX_NOT_PAINTED = 14,
@@ -18257,6 +18257,12 @@ typedef enum TpdfTranslationDefectKind {
   TPDF_TRANSLATION_DEFECT_BINARY_UNREADABLE = 5,
   /* Bytes of an FB2 the single-byte encoding its declaration names leaves unmapped, each read as U+FFFD — the Encoding Standard's own *replacement* error mode. Counted per byte. */
   TPDF_TRANSLATION_DEFECT_UNMAPPED_BYTE = 6,
+  /* Bytes of a plain text that are no character of the encoding it is in, by its byte-order mark or by all the rest of it: each such sequence read as U+FFFD. */
+  TPDF_TRANSLATION_DEFECT_MALFORMED_TEXT = 7,
+  /* A plain text that neither has a byte-order mark nor is UTF-8, read as windows-1252, which has a character for each byte: a guess. Counted per byte past ASCII, any of which may be another character in the encoding the text was written in. */
+  TPDF_TRANSLATION_DEFECT_ENCODING_GUESSED = 8,
+  /* Control characters of a plain text that do nothing on a page, NUL among them, and code points that are no character: left out. A terminal's control sequence is counted once. */
+  TPDF_TRANSLATION_DEFECT_CONTROL_DROPPED = 9,
 } TpdfTranslationDefectKind;
 
 /* ---- xps::Limits.
@@ -22953,7 +22959,7 @@ typedef enum TpdfUntouchedImageReasonKind {
   TPDF_UNTOUCHED_IMAGE_REASON_MATTE = 13,
   /* `/Indexed`: palette indices, which no quantiser or mean applies to. */
   TPDF_UNTOUCHED_IMAGE_REASON_INDEXED = 14,
-  /* A depth the coding or the resample cannot carry, or no stream says as its codec did: a JPEG of twelve bits, and a JPEG 2000 image of sixteen in DeviceGray or DeviceRGB. */
+  /* A depth the coding or the resample cannot carry, or no stream says as its codec did: a JPEG of more than eight bits, and a JPEG 2000 image of sixteen in DeviceGray or DeviceRGB. */
   TPDF_UNTOUCHED_IMAGE_REASON_DEPTH = 15,
   /* A component count the JPEG coding cannot carry (it codes one or three). */
   TPDF_UNTOUCHED_IMAGE_REASON_COMPONENTS = 16,
@@ -36968,7 +36974,7 @@ typedef enum TpdfNotStreamedKind {
   TPDF_NOT_STREAMED_COLUMNS = 2,
   /* A box is out of the flow, in the row or after the table, that may be on a page before the one where it is written, or on every page. */
   TPDF_NOT_STREAMED_POSITIONED = 3,
-  /* A box is placed or as high as it is by how high the box is that the table is in, and no style states that. */
+  /* A box is placed or as high as it is by how high the box is that the table is in, and no style states that; or what is stated is less than the rows take, and the box's ground or what is after it shows where it ends. */
   TPDF_NOT_STREAMED_HEIGHT = 4,
   /* The table is in a box that clips what is past its edges. */
   TPDF_NOT_STREAMED_CLIPPED = 5,
@@ -41204,6 +41210,20 @@ typedef enum TpdfDigestAlgorithmKind {
   TPDF_DIGEST_ALGORITHM_SHA384 = 2,
   /* SHA-512. */
   TPDF_DIGEST_ALGORITHM_SHA512 = 3,
+  /* SHA-224. */
+  TPDF_DIGEST_ALGORITHM_SHA224 = 4,
+  /* SHA-512/224. */
+  TPDF_DIGEST_ALGORITHM_SHA512_224 = 5,
+  /* SHA-512/256. */
+  TPDF_DIGEST_ALGORITHM_SHA512_256 = 6,
+  /* SHA3-256 (FIPS 202). */
+  TPDF_DIGEST_ALGORITHM_SHA3_256 = 7,
+  /* SHA3-384. */
+  TPDF_DIGEST_ALGORITHM_SHA3_384 = 8,
+  /* SHA3-512. */
+  TPDF_DIGEST_ALGORITHM_SHA3_512 = 9,
+  /* SHAKE256 with 64 bytes of output, which is what a signature takes of it (RFC 8702 §3.1). */
+  TPDF_DIGEST_ALGORITHM_SHAKE256 = 10,
 } TpdfDigestAlgorithmKind;
 
 /* ---- DocumentDigest.
@@ -43201,7 +43221,7 @@ static inline uint8_t tpdf_image_samples_components(const TpdfImageSamples *of) 
 /* Bits each value takes in `samples`: 1, 2, 4, 8 or 16. The codec's own, where a codec coded them, whatever `/BitsPerComponent` claims. */
 static inline uint8_t tpdf_image_samples_bits_per_component(const TpdfImageSamples *of) { return (uint8_t)tpdf_value_uint(tpdf_value_at(of, 3)); }
 
-/* Bits of precision a value has: the largest is `2^precision − 1`. It is `bits_per_component` but where a value is kept as it was coded in more bits than it needs: a JPEG's of twelve bits in sixteen, and a JPEG 2000 image's indices of a few bits in eight. */
+/* Bits of precision a value has: the largest is `2^precision − 1`. It is `bits_per_component` but where a value is kept as it was coded in more bits than it needs: a JPEG's of twelve bits in sixteen, or of any between eight and sixteen where it is lossless, and a JPEG 2000 image's indices of a few bits in eight. */
 static inline uint8_t tpdf_image_samples_precision(const TpdfImageSamples *of) { return (uint8_t)tpdf_value_uint(tpdf_value_at(of, 4)); }
 
 /* The values as 8.9.3 lays them out: rows from the top, each padded to a byte, a pixel's components together, sixteen-bit values high byte first. Exactly the rows the geometry asks for. */
@@ -45522,9 +45542,9 @@ typedef enum TpdfUncheckedKind {
   TPDF_UNCHECKED_UNSUPPORTED_ALGORITHM = 3,
   /* The signer's certificate is not in the blob, so there is no key. */
   TPDF_UNCHECKED_SIGNER_CERTIFICATE_MISSING = 4,
-  /* The certificate's public key is not one this build verifies with — not RSA, not an elliptic-curve point on P-256 or P-384, or a point this build declines to read. The string says which. */
+  /* The certificate's public key is not one this build verifies with — not one of the algorithm the signature names, an RSA modulus wider than 16 384 bits, a DSA prime wider than 4 096, a DSA key whose group is not one or that no certificate says, or an elliptic-curve point that is on none of P-256, P-384 and Brainpool's P256r1, P384r1 and P512r1, or is not in the form this build reads. The string says which. */
   TPDF_UNCHECKED_UNSUPPORTED_KEY = 5,
-  /* The `signatureValue` did not hold the structure its algorithm's signature is encoded in — today, an ECDSA signature that is not RFC 3279 §2.2.3's `SEQUENCE { r INTEGER, s INTEGER }`. */
+  /* The `signatureValue` did not hold the structure its algorithm's signature is encoded in — today, an ECDSA or a DSA signature that is not RFC 3279 §2.2's `SEQUENCE { r INTEGER, s INTEGER }`. */
   TPDF_UNCHECKED_MALFORMED_SIGNATURE_VALUE = 6,
   /* There are no signed attributes, so there is no `messageDigest` to compare: the signature is over the content's digest directly (RFC 5652 §5.4), and questions 2 and 3 are one question. */
   TPDF_UNCHECKED_NO_SIGNED_ATTRIBUTES = 7,
@@ -45565,7 +45585,7 @@ static inline TpdfUnchecked *tpdf_unchecked_new_signer_certificate_missing(void)
   return of;
 }
 
-/* The certificate's public key is not one this build verifies with — not RSA, not an elliptic-curve point on P-256 or P-384, or a point this build declines to read. The string says which. */
+/* The certificate's public key is not one this build verifies with — not one of the algorithm the signature names, an RSA modulus wider than 16 384 bits, a DSA prime wider than 4 096, a DSA key whose group is not one or that no certificate says, or an elliptic-curve point that is on none of P-256, P-384 and Brainpool's P256r1, P384r1 and P512r1, or is not in the form this build reads. The string says which. */
 static inline const char *tpdf_unchecked_unsupported_key_value(const TpdfUnchecked *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_UNCHECKED_UNSUPPORTED_KEY ? tpdf_value_at(of, 0) : NULL), len); }
 
 static inline TpdfUnchecked *tpdf_unchecked_new_unsupported_key(const char *value) {
@@ -45574,7 +45594,7 @@ static inline TpdfUnchecked *tpdf_unchecked_new_unsupported_key(const char *valu
   return of;
 }
 
-/* The `signatureValue` did not hold the structure its algorithm's signature is encoded in — today, an ECDSA signature that is not RFC 3279 §2.2.3's `SEQUENCE { r INTEGER, s INTEGER }`. */
+/* The `signatureValue` did not hold the structure its algorithm's signature is encoded in — today, an ECDSA or a DSA signature that is not RFC 3279 §2.2's `SEQUENCE { r INTEGER, s INTEGER }`. */
 static inline const char *tpdf_unchecked_malformed_signature_value_value(const TpdfUnchecked *of, size_t *len) { return tpdf_value_text((tpdf_value_arm(of) == TPDF_UNCHECKED_MALFORMED_SIGNATURE_VALUE ? tpdf_value_at(of, 0) : NULL), len); }
 
 static inline TpdfUnchecked *tpdf_unchecked_new_malformed_signature_value(const char *value) {
@@ -45925,7 +45945,7 @@ static inline void tpdf_verdict_set_timestamps(TpdfVerdict *of, TpdfValue *times
 typedef enum TpdfWeaknessValueKind {
   /* The document digest is SHA-1, which is not collision-resistant. Twelve of the corpus's seventeen signatures are, so it is read — and said. */
   TPDF_WEAKNESS_VALUE_SHA1_DIGEST = 0,
-  /* The signature algorithm digests with SHA-1 — `sha1WithRSAEncryption` or `ecdsa-with-SHA1`. The curve or the modulus may be fine; what the signer committed to is a 160-bit digest either way. */
+  /* The signature algorithm digests with SHA-1 — `sha1WithRSAEncryption`, `ecdsa-with-SHA1` or `id-dsa-with-sha1`. The curve or the modulus may be fine; what the signer committed to is a 160-bit digest either way. */
   TPDF_WEAKNESS_VALUE_SHA1_SIGNATURE = 1,
   /* The signer's RSA modulus is under 2 048 bits. */
   TPDF_WEAKNESS_VALUE_SHORT_RSA_KEY = 2,

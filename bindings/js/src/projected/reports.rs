@@ -261,8 +261,8 @@ export type BoxLayoutWarning =
    */
   | "operator_parts_capped"
   /**
-   * A table row taller than a whole page, drawn past the page bottom.
-   * Milestone 11.
+   * A table row that holds something higher than a page. Nothing says this: that is on
+   * each page that has some of it (`Page::cuts`).
    */
   | "table_row_taller_than_page"
   /**
@@ -271,18 +271,20 @@ export type BoxLayoutWarning =
    * extend beyond the last row"*.
    */
   | "rowspan_past_the_row_group"
-  /** A flex line taller than a whole page, drawn past the page bottom. */
+  /** The same of a flex line, which nothing says either. */
   | "flex_line_taller_than_page"
   /**
-   * A `max-height` shorter than the content, which did **not** shorten the
-   * box. CSS 2.2 §10.7.
+   * A `max-height` shorter than the content (CSS 2.2 §10.7). Nothing says this: such a
+   * box is as high as its `max-height`, and its content goes on past it.
    */
   | "max_height_as_auto"
-  /** A column of a multi-column container that is taller than a page. */
+  /** The same of a column of a multi-column container, which nothing says either. */
   | "column_taller_than_page"
   /**
-   * `column-span: all` on a box **below** a multi-column container's own
-   * children, laid out in its column.
+   * `column-span: all` on a box in a multi-column container that did not span the
+   * columns. Nothing says this: one that is in the formatting context of the columns
+   * spans them wherever it is (`css-multicol-1` §6.1), and on another it asks for
+   * nothing.
    */
   | "column_span_as_none"
   /**
@@ -1263,7 +1265,25 @@ export type TranslationDefect =
    * unmapped, each read as U+FFFD — the Encoding Standard's own
    * *replacement* error mode. Counted per byte.
    */
-  | "unmapped_byte";
+  | "unmapped_byte"
+  /**
+   * Bytes of a plain text that are no character of the encoding it is in, by its
+   * byte-order mark or by all the rest of it: each such sequence read as U+FFFD.
+   */
+  | "malformed_text"
+  /**
+   * A plain text that neither has a byte-order mark nor is UTF-8, read as
+   * windows-1252, which has a character for each byte: a guess. Counted per byte
+   * past ASCII, any of which may be another character in the encoding the text was
+   * written in.
+   */
+  | "encoding_guessed"
+  /**
+   * Control characters of a plain text that do nothing on a page, NUL among them,
+   * and code points that are no character: left out. A terminal's control sequence
+   * is counted once.
+   */
+  | "control_dropped";
 "##;
 
 /// What a document synthesised from a container cost, and where its pages came

@@ -56,7 +56,8 @@ public sealed interface NotStreamed extends Value {
 
     /**
      * A box is placed or as high as it is by how high the box is that the table is in, and
-     * no style states that.
+     * no style states that; or what is stated is less than the rows take, and the box's
+     * ground or what is after it shows where it ends.
      */
     record Height() implements NotStreamed {
         @Override

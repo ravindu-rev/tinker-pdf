@@ -4500,6 +4500,9 @@ pub static TYPES: &[Type] = &[
             a(4, "UnknownElement"),
             a(5, "BinaryUnreadable"),
             a(6, "UnmappedByte"),
+            a(7, "MalformedText"),
+            a(8, "EncodingGuessed"),
+            a(9, "ControlDropped"),
         ]),
     ),
     Type::new(
@@ -11650,7 +11653,19 @@ pub static TYPES: &[Type] = &[
     Type::new(
         1226,
         "DigestAlgorithm",
-        Shape::Plain(&[a(0, "Sha1"), a(1, "Sha256"), a(2, "Sha384"), a(3, "Sha512")]),
+        Shape::Plain(&[
+            a(0, "Sha1"),
+            a(1, "Sha256"),
+            a(2, "Sha384"),
+            a(3, "Sha512"),
+            a(4, "Sha224"),
+            a(5, "Sha512_224"),
+            a(6, "Sha512_256"),
+            a(7, "Sha3_256"),
+            a(8, "Sha3_384"),
+            a(9, "Sha3_512"),
+            a(10, "Shake256"),
+        ]),
     ),
     Type::new(
         1227,

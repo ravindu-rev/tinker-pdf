@@ -137,6 +137,28 @@ fn document_open_streaming_with(
     )
 }
 
+/// Opens a **plain text** by name, laid out into `options`' page.
+#[pyfunction]
+#[pyo3(name = "open_text", signature = (bytes, options))]
+fn document_open_text(
+    py: Python<'_>,
+    bytes: &Bound<'_, PyAny>,
+    options: &Bound<'_, PyAny>,
+) -> PyResult<Py<PyAny>> {
+    let cx = Cx::new();
+    let bytes = crossing::node(bytes, "y", "bytes")?;
+    let bytes: std::sync::Arc<[u8]> = crossing::made(&bytes, "bytes", &cx)?;
+    let options = crossing::node(options, "#899;", "options")?;
+    let options: tinker_pdf::OpenOptions = crossing::made(&options, "options", &cx)?;
+    crossing::give(
+        py,
+        py.detach(|| tinker_pdf::Document::open_text(bytes, &options))
+            .map_err(|error| crossing::refused(py, error, "#80;", &cx))?,
+        "#17;",
+        &cx,
+    )
+}
+
 /// Opens a document, stating what a **reflowable** one needs decided before
 /// it has any pages.
 #[pyfunction]
@@ -1580,6 +1602,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     static_method(
         module,
         "Document",
+        "open_text",
+        wrap_pyfunction!(document_open_text, module)?.into_any(),
+    )?;
+    static_method(
+        module,
+        "Document",
         "open_with",
         wrap_pyfunction!(document_open_with, module)?.into_any(),
     )?;
@@ -1985,6 +2013,18 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
         "MAX_GZIP_NESTING",
         crossing::give(module.py(), tinker_pdf::MAX_GZIP_NESTING, "z", &Cx::new())?
             .into_bound(module.py()),
+    )?;
+    add(
+        module,
+        "",
+        "MAX_TEXT_CHARACTERS",
+        crossing::give(
+            module.py(),
+            tinker_pdf::MAX_TEXT_CHARACTERS,
+            "z",
+            &Cx::new(),
+        )?
+        .into_bound(module.py()),
     )?;
     add(
         module,

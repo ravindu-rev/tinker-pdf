@@ -275,6 +275,23 @@ public enum DigestAlgorithm
     Sha384 = 2,
     /// <summary>SHA-512.</summary>
     Sha512 = 3,
+    /// <summary>SHA-224.</summary>
+    Sha224 = 4,
+    /// <summary>SHA-512/224.</summary>
+    Sha512_224 = 5,
+    /// <summary>SHA-512/256.</summary>
+    Sha512_256 = 6,
+    /// <summary>SHA3-256 (FIPS 202).</summary>
+    Sha3_256 = 7,
+    /// <summary>SHA3-384.</summary>
+    Sha3_384 = 8,
+    /// <summary>SHA3-512.</summary>
+    Sha3_512 = 9,
+    /// <summary>
+    /// SHAKE256 with 64 bytes of output, which is what a signature takes of it
+    /// (RFC 8702 §3.1).
+    /// </summary>
+    Shake256 = 10,
 }
 
 /// <summary>The calls of <see cref="DigestAlgorithm"/>.</summary>
@@ -660,18 +677,21 @@ public abstract partial record Unchecked : IValue
 
     /// <summary>
     /// The certificate's public key is not one this build verifies with —
-    /// not RSA, not an elliptic-curve point on P-256 or P-384, or a point
-    /// this build declines to read. The string says which.
+    /// not one of the algorithm the signature names, an RSA modulus wider than
+    /// 16 384 bits, a DSA prime wider than 4 096, a DSA key whose group is not
+    /// one or that no certificate says, or an elliptic-curve point that is on
+    /// none of P-256, P-384 and Brainpool's P256r1, P384r1 and P512r1, or is
+    /// not in the form this build reads. The string says which.
     /// </summary>
-    /// <param name="Value">The certificate's public key is not one this build verifies with — not RSA, not an elliptic-curve point on P-256 or P-384, or a point this build declines to read. The string says which.</param>
+    /// <param name="Value">The certificate's public key is not one this build verifies with — not one of the algorithm the signature names, an RSA modulus wider than 16 384 bits, a DSA prime wider than 4 096, a DSA key whose group is not one or that no certificate says, or an elliptic-curve point that is on none of P-256, P-384 and Brainpool's P256r1, P384r1 and P512r1, or is not in the form this build reads. The string says which.</param>
     public sealed record UnsupportedKey(string Value) : Unchecked;
 
     /// <summary>
     /// The <c>signatureValue</c> did not hold the structure its algorithm's
-    /// signature is encoded in — today, an ECDSA signature that is not RFC
-    /// 3279 §2.2.3's <c>SEQUENCE { r INTEGER, s INTEGER }</c>.
+    /// signature is encoded in — today, an ECDSA or a DSA signature that is
+    /// not RFC 3279 §2.2's <c>SEQUENCE { r INTEGER, s INTEGER }</c>.
     /// </summary>
-    /// <param name="Value">The <c>signatureValue</c> did not hold the structure its algorithm's signature is encoded in — today, an ECDSA signature that is not RFC 3279 §2.2.3's <c>SEQUENCE { r INTEGER, s INTEGER }</c>.</param>
+    /// <param name="Value">The <c>signatureValue</c> did not hold the structure its algorithm's signature is encoded in — today, an ECDSA or a DSA signature that is not RFC 3279 §2.2's <c>SEQUENCE { r INTEGER, s INTEGER }</c>.</param>
     public sealed record MalformedSignatureValue(string Value) : Unchecked;
 
     /// <summary>
@@ -739,9 +759,9 @@ public abstract partial record WeaknessValue : IValue
     public sealed record Sha1Digest() : WeaknessValue;
 
     /// <summary>
-    /// The signature algorithm digests with SHA-1 — <c>sha1WithRSAEncryption</c>
-    /// or <c>ecdsa-with-SHA1</c>. The curve or the modulus may be fine; what the
-    /// signer committed to is a 160-bit digest either way.
+    /// The signature algorithm digests with SHA-1 — <c>sha1WithRSAEncryption</c>,
+    /// <c>ecdsa-with-SHA1</c> or <c>id-dsa-with-sha1</c>. The curve or the modulus may be
+    /// fine; what the signer committed to is a 160-bit digest either way.
     /// </summary>
     public sealed record Sha1Signature() : WeaknessValue;
 

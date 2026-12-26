@@ -164,7 +164,8 @@ export type NotStreamed =
   | { kind: "positioned" }
   /**
    * A box is placed or as high as it is by how high the box is that the table is in, and
-   * no style states that.
+   * no style states that; or what is stated is less than the rows take, and the box's
+   * ground or what is after it shows where it ends.
    */
   | { kind: "height" }
   /** The table is in a box that clips what is past its edges. */
@@ -3252,8 +3253,8 @@ impl PdfStyle {
         )
     }
 
-    /// The box over all the columns of what it is directly in, as a heading of two of them
-    /// is: they end above it and begin again below.
+    /// The box over all the columns that it is in, as a heading of two of them is: they end
+    /// above it and begin again below.
     #[wasm_bindgen(js_name = spanColumns, unchecked_return_type = "PdfStyle")]
     pub fn span_columns(&self) -> Result<JsValue, JsValue> {
         let cx = Cx::new();

@@ -3178,6 +3178,10 @@ function openers_script(pdf, shown) {
   shown.line(pdf.showValue(pdf.PdfDocument.openWith(new Uint8Array([67, 65, 82, 68, 83, 10, 50, 10]), silent_).handledBy(), "?z"));
   shown.fails(() => pdf.PdfDocument.openWith(new Uint8Array([67, 65, 82, 68, 83, 10, 51, 10]), pdf.openOptionsWithHandler({}, pdf.PdfDocumentHandler.of((p0) => { shown.line(pdf.showValue(p0, "y")); return new Uint8Array([110, 111, 32, 112, 100, 102]); }))), "#80;");
   shown.fails(() => pdf.PdfDocument.openWith(new Uint8Array([31, 139, 8]), {}), "#80;");
+  const text_ = pdf.PdfDocument.openText(new Uint8Array([111, 110, 101, 9, 116, 119, 111, 13, 10, 226, 148, 140, 226, 148, 128, 226, 148, 144, 10, 12, 116, 104, 101, 32, 115, 101, 99, 111, 110, 100, 32, 112, 97, 103, 101, 10]), pdf.openOptionsAtPage(300.0, 200.0));
+  shown.line(pdf.showValue(text_.pages(), "[#34;"));
+  shown.line(text_.archive() === undefined ? "none" : "object 337");
+  shown.line(pdf.PdfDocument.openText(new Uint8Array([99, 97, 102, 233, 32, 0, 10]), {}).archive() === undefined ? "none" : "object 337");
   laid_.report();
   shown.line("object 889");
   shown.line(pdf.showValue(report_.cost(), "#397;"));
@@ -3196,6 +3200,7 @@ function openers_script(pdf, shown) {
   shown.line("object 890");
   shown.line(pdf.showValue(pdf.maxGunzippedBytes(), "z"));
   shown.line(pdf.showValue(pdf.maxGzipNesting(), "z"));
+  shown.line(pdf.showValue(pdf.maxTextCharacters(), "z"));
   shown.line(pdf.showValue(pdf.fb2Fb2Namespace(), "t"));
   shown.line(pdf.showValue(pdf.fb2Stylesheet(), "t"));
   shown.line(pdf.showValue(pdf.markdownMaxMarkdownNesting(), "z"));
@@ -4147,7 +4152,7 @@ function signature_reading_script(pdf, shown) {
     shown.line(pdf.showValue(pdf.certificationLevel(one_), "u8"));
   }
   shown.line(pdf.showValue(pdf.certificationFromLevel(-1n), "?#1214;"));
-  for (const one_ of ["sha1", "sha256", "sha384", "sha512"]) {
+  for (const one_ of ["sha1", "sha256", "sha384", "sha512", "sha224", "sha512_224", "sha512_256", "sha3_256", "sha3_384", "sha3_512", "shake256"]) {
     shown.line(pdf.showValue(one_, "#1226;"));
     shown.line(pdf.showValue(pdf.digestAlgorithmLength(one_), "z"));
   }

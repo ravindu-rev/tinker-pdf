@@ -23074,8 +23074,8 @@ enum TpdfStatus tpdf_style_rounded(const struct TpdfStyle *style,
 
 // `layout_api::Style::span_columns`.
 //
-// The box over all the columns of what it is directly in, as a heading of two of them
-// is: they end above it and begin again below.
+// The box over all the columns that it is in, as a heading of two of them is: they end
+// above it and begin again below.
 //
 // # Safety
 //
@@ -27160,6 +27160,18 @@ enum TpdfStatus tpdf_document_open_streaming_with(const struct TpdfByteSource *s
                                                   const TpdfOpenOptions *options,
                                                   struct TpdfDocument **out);
 
+// `Document::open_text`.
+//
+// Opens a **plain text** by name, laid out into `options`' page.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_open_text(const uint8_t *bytes,
+                                        size_t bytes_len,
+                                        const TpdfOpenOptions *options,
+                                        struct TpdfDocument **out);
+
 // `Document::open_with`.
 //
 // Opens a document, stating what a **reflowable** one needs decided before
@@ -27947,6 +27959,16 @@ uint64_t tpdf_max_gunzipped_bytes(void);
 //
 // As [`crate::projected`] says of every call in it.
 uint64_t tpdf_max_gzip_nesting(void);
+
+// `MAX_TEXT_CHARACTERS`.
+//
+// The most characters of one text that are set, the end of each line one of them
+// and a tab as many as it is wide.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_max_text_characters(void);
 
 // `fb2::FB2_NAMESPACE`.
 //
