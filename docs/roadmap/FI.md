@@ -154,18 +154,6 @@ it.
 | FI-03.1 | build | Plain text opened as a document: encoding detected from byte-order marks, UTF-8 validity and a single-byte fallback; set monospaced, one page per form feed, box-drawing characters drawn. | `crates/tinker-pdf/src/plain_text.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/plain_text_documents.rs` (new), `docs/features/opening.md` | `plain_text_documents.rs` (new): fixtures in each detectable encoding open to their text, monospaced, one page per form feed, in both builds. | — |
 | FI-03.2 | build | Plain text sniffed and opened by `Document::open`, and a fingerprint of one page. | `crates/tinker-pdf/src/standalone.rs`, `crates/tinker-pdf/tests/determinism.rs` | `Document::open` opens a `.txt` fixture; the fingerprint holds on every K-07 target. | FI-03.1, K-07 |
 
-## FI-04 — Gzip-wrapped documents
-
-**Gzip-wrapped documents** of any supported type
-
-**Exit criterion.** a gzipped copy of every committed fixture opens as the original
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| FI-04.1 | build | Gzip-wrapped documents unwrapped by FT-06.7's member reader (RFC 1952), member after member, and the inner bytes opened as whatever they are, SVGZ included. | `crates/tinker-pdf-filters/src/gzip.rs` (new), `crates/tinker-pdf-filters/src/lib.rs`, `crates/tinker-pdf/src/standalone.rs`, `crates/tinker-pdf/tests/gzip_documents.rs` (new), `docs/features/opening.md` | `gzip_documents.rs` (new): a gzipped copy of every committed fixture, made in the test by the in-tree deflate, opens as the original; a bad CRC is a typed error. | FT-06.7 |
-
 ## FI-05 — Netpbm (PBM, PGM, PPM, PAM, PFM, and PKM, the 1-bit CMYK variant) and PSD composite images
 
 **Netpbm (PBM, PGM, PPM, PAM, PFM, and PKM, the 1-bit CMYK variant) and PSD composite images** as documents and inside containers

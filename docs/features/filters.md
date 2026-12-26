@@ -620,9 +620,10 @@ checked against what inflated. `GzipMember::end` says where the member
 stopped, and `gzip_decode` reads a file's members one after another (2.2),
 their data concatenated under one ceiling, refusing bytes after a member that
 begin no member. Every failure is a `GzipError` naming it, and nothing is
-repaired or cut: the first caller is the `SVG ` table's compressed documents,
-which are drawn whole or not at all
-([colour fonts](../design/colour-fonts.md)).
+repaired or cut: its callers are the `SVG ` table's compressed documents
+([colour fonts](../design/colour-fonts.md)) and a document that came in a gzip
+file ([opening](opening.md)), which are read whole or not at all. `is_gzip` is
+the question before it: ID1, ID2 and CM 8.
 
 **And a PNG *encoder*.**
 `png_encode` takes an interleaved 8-bit raster and returns a whole file:
@@ -1466,7 +1467,7 @@ or a `JpxEncodeError`), `netpbm_encode` (takes a
 (takes a `NetpbmLayout`, then `NetpbmRows` a band at a time); the container
 half is `png_decode`, `png_scan`, `tiff_decode`, `tiff_scan`, `packbits_decode`,
 `inflate_raw`, `crc32`, `gzip_member` and `gzip_decode` (return a
-`GzipMember` or the file's data, or a `GzipError`), `xxh64`, `picture_shown`
+`GzipMember` or the file's data, or a `GzipError`) with `is_gzip`, `xxh64`, `picture_shown`
 (returns a `PictureShown`), `jxr_decode`
 (returns `JxrImage`), `bmp_decode`
 (returns `BmpImage`, whose pixels are an `ImagePixels`) with `is_bmp`, `gif_decode`

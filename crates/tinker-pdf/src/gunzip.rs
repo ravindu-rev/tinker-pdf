@@ -1,0 +1,207 @@
+//! A document taken out of the gzip file (RFC 1952) it is wrapped in: a
+//! `report.pdf.gz`, an `.svgz`, a book that was compressed to be sent.
+//!
+//! Feature documentation: `docs/features/opening.md`, "A gzip file is what it
+//! wraps".
+//!
+//! A gzip file says nothing of what it holds but a name nobody checks, so what it
+//! holds is opened as any other bytes are and this module knows nothing of it:
+//! it is the reader of the wrapping, over [`tinker_pdf_filters::gzip_decode`],
+//! and the bounds of what one open may unwrap.
+//!
+//! # The bounds are one open's, not one file's
+//!
+//! A member says how long it is only after its data, a file is any number of
+//! members, and what a file wraps may be a gzip file again. So nothing here is
+//! held to a file or to a member: [`Unwrapping`] is spent by the open, member
+//! after member and wrapping after wrapping, and is never refunded.
+
+use std::sync::Arc;
+
+use tinker_pdf_filters::{gzip_decode, is_gzip, GzipError, Limits};
+
+/// How many gzip files, one inside the other, a document is taken out of.
+///
+/// A file is wrapped twice where one that was compressed is compressed once more
+/// on its way, by a server or by an archiver that does not look. Each wrapping
+/// costs a walk over all that the one round it held, and one of twenty bytes more
+/// than the last is as easy to make a thousand times as once.
+///
+/// | | Files |
+/// | --- | --- |
+/// | The most any fixture in this repository spends | 4 (the firing test wraps a drawing so often, and once more) |
+/// | A comic archive, a fixed document or a book that was compressed and sent compressed | 2 |
+/// | **This cap** | **4** |
+///
+/// Reachable: `gzip_documents.rs`'s
+/// `a_gzip_in_a_gzip_is_followed_to_its_stated_depth` wraps a document five times,
+/// which is refused by name, [`GzipRefusal::TooDeep`].
+pub const MAX_GZIP_NESTING: usize = 4;
+
+/// The most bytes that taking one document out of its gzip files may inflate, over
+/// every member of them and every wrapping.
+///
+/// The same number as [`crate::cbz::MAX_SYNTHESISED_PDF`] and for its reason: a
+/// document is held twice while it changes hands, as what was inflated and as the
+/// buffer it is opened from, and `usize` is 32 bits on `wasm32-unknown-unknown`,
+/// where twice as much would be past what the allocator has beside the file.
+///
+/// | | Bytes |
+/// | --- | --- |
+/// | The most any fixture in this repository spends | 424 611 (a book with a font in it) |
+/// | A 200-page comic at 2000 x 3000, 1.5 MB a page | 300 000 000 |
+/// | **This cap** | **512 MiB** |
+///
+/// Reachable: deflate makes 1 032 bytes of one (RFC 1951 3.2.5: a length of 258 in
+/// two bits), so half a megabyte asks for all of it.
+/// `what_one_open_inflates_is_bounded_over_members_and_wrappings` lowers it, since
+/// what it holds is a total whatever its size. Past it the file is refused, never
+/// cut: a document cut short is another document ([`GzipRefusal::TooLarge`]).
+pub const MAX_GUNZIPPED_BYTES: usize = 512 << 20;
+
+/// Why a gzip file did not open as the document it wraps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum GzipRefusal {
+    /// It does not read: its header or its data is damaged or cut off, or what
+    /// inflated is not what its checksum and its size say (RFC 1952 2.3).
+    Unreadable(GzipError),
+    /// It is wrapped in more gzip files than [`MAX_GZIP_NESTING`].
+    TooDeep,
+    /// What it wraps is past [`MAX_GUNZIPPED_BYTES`].
+    TooLarge,
+}
+
+impl core::fmt::Display for GzipRefusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            GzipRefusal::Unreadable(why) => why.fmt(f),
+            GzipRefusal::TooDeep => {
+                f.write_str("a gzip file inside more gzip files than this build unwraps")
+            }
+            GzipRefusal::TooLarge => {
+                f.write_str("what the gzip file wraps is past a bound this build enforces")
+            }
+        }
+    }
+}
+
+impl std::error::Error for GzipRefusal {}
+
+/// What one open may yet unwrap.
+pub(crate) struct Unwrapping {
+    files: usize,
+    bytes: usize,
+}
+
+impl Unwrapping {
+    /// All that an open may, [`MAX_GZIP_NESTING`] and [`MAX_GUNZIPPED_BYTES`].
+    pub(crate) const fn new() -> Unwrapping {
+        Unwrapping {
+            files: MAX_GZIP_NESTING,
+            bytes: MAX_GUNZIPPED_BYTES,
+        }
+    }
+
+    /// What the gzip file `bytes` are wraps, its members one after another, or why
+    /// it does not say; `None` where they are none.
+    pub(crate) fn unwrap(&mut self, bytes: &[u8]) -> Option<Result<Vec<u8>, GzipRefusal>> {
+        if !is_gzip(bytes) {
+            return None;
+        }
+        let Some(files) = self.files.checked_sub(1) else {
+            return Some(Err(GzipRefusal::TooDeep));
+        };
+        self.files = files;
+        let unwrapped = gzip_decode(bytes, &Limits::new(self.bytes)).map_err(|why| match why {
+            GzipError::ExceedsOutputLimit { .. } => GzipRefusal::TooLarge,
+            why => GzipRefusal::Unreadable(why),
+        });
+        if let Ok(inner) = &unwrapped {
+            self.bytes = self.bytes.saturating_sub(inner.len());
+        }
+        Some(unwrapped)
+    }
+
+    /// What `bytes` wrap at last, or themselves where they are no gzip file, and how
+    /// many they were taken out of: for a format that only its caller can name.
+    ///
+    /// # Errors
+    /// The first [`GzipRefusal`] on the way in.
+    pub(crate) fn innermost(
+        mut self,
+        mut bytes: Arc<[u8]>,
+    ) -> Result<(Arc<[u8]>, usize), GzipRefusal> {
+        while let Some(unwrapped) = self.unwrap(&bytes) {
+            bytes = unwrapped?.into();
+        }
+        Ok((bytes, MAX_GZIP_NESTING - self.files))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tinker_pdf_filters::{crc32, deflate};
+
+    /// `data` as a member of a gzip file, with the header RFC 1952 2.3 has at
+    /// least.
+    fn member(data: &[u8]) -> Vec<u8> {
+        let mut out = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255];
+        out.extend_from_slice(&deflate(data));
+        out.extend_from_slice(&crc32(data).to_le_bytes());
+        out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        out
+    }
+
+    fn within(bytes: usize) -> Unwrapping {
+        Unwrapping {
+            bytes,
+            ..Unwrapping::new()
+        }
+    }
+
+    /// **The bytes are counted over all the members of a file and over all the files
+    /// a document is wrapped in**, so that neither many small ones nor many deep ones
+    /// come to more.
+    #[test]
+    fn what_one_open_inflates_is_bounded_over_members_and_wrappings() {
+        let thousand = member(&[b'a'; 1_000]);
+        let three = thousand.repeat(3);
+        let read = |limit: usize, file: &[u8]| within(limit).unwrap(file).expect("a gzip file");
+        assert_eq!(read(3_000, &three).map(|data| data.len()), Ok(3_000));
+        assert_eq!(read(2_999, &three), Err(GzipRefusal::TooLarge));
+        assert_eq!(read(1_000, &thousand).map(|data| data.len()), Ok(1_000));
+
+        // What the outer one held is spent when the inner one is asked for.
+        let twice = member(&three);
+        let all = three.len() + 3_000;
+        let opened = |limit: usize| within(limit).innermost(twice.clone().into());
+        let read = opened(all).map(|(data, files)| (data.len(), files));
+        assert_eq!(read, Ok((3_000, 2)));
+        assert_eq!(opened(all - 1), Err(GzipRefusal::TooLarge));
+        assert_eq!(opened(three.len() - 1), Err(GzipRefusal::TooLarge));
+    }
+
+    /// A thousand of nothing are nothing, and are read once each.
+    #[test]
+    fn members_that_hold_nothing_are_members() {
+        let file = [member(b"").repeat(1_000), member(b"<svg/>")].concat();
+        let read = Unwrapping::new().unwrap(&file).expect("a gzip file");
+        assert_eq!(read.as_deref(), Ok(b"<svg/>".as_slice()));
+    }
+
+    #[test]
+    fn what_is_no_gzip_file_is_what_it_is() {
+        for bytes in [
+            b"".as_slice(),
+            b"%PDF-1.7",
+            b"\x1f\x8b",
+            b"\x1f\x8b\x07and a method RFC 1952 reserves",
+        ] {
+            assert!(Unwrapping::new().unwrap(bytes).is_none());
+            let kept = Unwrapping::new().innermost(bytes.into());
+            assert_eq!(kept, Ok((bytes.into(), 0)));
+        }
+    }
+}

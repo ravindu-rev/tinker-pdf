@@ -97,7 +97,7 @@ pub use deflate::{
 };
 pub use exif::{picture_shown, ImageOrientation, ImageResolution, LengthUnit, PictureShown};
 pub use gif::{gif_decode, gif_decode_counted, GifError, GifImage, MAX_GIF_SAMPLES};
-pub use gzip::{gzip_decode, gzip_member, GzipError, GzipHeader, GzipMember};
+pub use gzip::{gzip_decode, gzip_member, is_gzip, GzipError, GzipHeader, GzipMember};
 pub use inflate::{inflate_raw, RawInflated};
 pub use jbig2::{
     decode as jbig2_decode, decode_attributed as jbig2_decode_attributed,

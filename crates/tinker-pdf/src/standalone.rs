@@ -269,7 +269,7 @@ fn first(bytes: &[u8], len: usize) -> &[u8] {
 }
 
 /// Whether a PDF header stands where the COS parser looks for one.
-fn has_pdf_header(bytes: &[u8]) -> bool {
+pub(crate) fn has_pdf_header(bytes: &[u8]) -> bool {
     let window = first(bytes, PDF_HEADER_WINDOW);
     window.windows(5).any(|w| w == b"%PDF-")
 }

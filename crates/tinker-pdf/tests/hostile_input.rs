@@ -1472,6 +1472,48 @@ fn mutated_standalone_documents_never_panic() {
     }
 }
 
+/// `data` as a gzip file (RFC 1952 2.3), its data deflated, or stored where it
+/// `is_stored` and so all in the clear.
+fn gzip(data: &[u8], is_stored: bool) -> Vec<u8> {
+    let mut out = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255];
+    if is_stored {
+        let len = u16::try_from(data.len()).expect("one stored block");
+        out.push(1);
+        out.extend_from_slice(&len.to_le_bytes());
+        out.extend_from_slice(&(!len).to_le_bytes());
+        out.extend_from_slice(data);
+    } else {
+        out.extend_from_slice(&tinker_pdf_filters::deflate(data));
+    }
+    out.extend_from_slice(&tinker_pdf_filters::crc32(data).to_le_bytes());
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out
+}
+
+/// Documents in gzip files: a whole wrapping round a damaged document, which goes
+/// on to every reader there is, and a damaged one round a whole document, which
+/// has to be refused, or read by what lies in it in the clear.
+#[test]
+fn mutated_gzip_files_never_panic() {
+    let svg = b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"9\" height=\"9\"/>";
+    let mut inputs = fixtures();
+    inputs.retain(|(_, bytes)| bytes.len() < 60_000);
+    assert!(!inputs.is_empty(), "no fixture to wrap");
+    inputs.push(("a drawing".to_owned(), svg.to_vec()));
+    for (name, original) in &inputs {
+        let mut rng = Rng(0x0006_71B5_0C7E ^ name.len() as u64);
+        for case in 0..sweep(100) {
+            let label = format!("{name} case {case}, in a gzip file");
+            let _guard = Guard(&label);
+            let is_stored = case % 2 == 0;
+            exercise(gzip(&mutate(original, &mut rng), is_stored));
+            let damaged = mutate(&gzip(original, is_stored), &mut rng);
+            exercise(damaged.clone());
+            exercise_streamed(damaged);
+        }
+    }
+}
+
 /// HTML's tokenizer and tree builder (`tinker_pdf_xml::html`, tier 5's formats
 /// row) over mutated tag soup: the foster-parenting, adoption-agency,
 /// foreign-content, template and text-state seeds the fuzz target starts

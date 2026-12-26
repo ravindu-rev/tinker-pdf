@@ -16,9 +16,9 @@
 //! clause leaves optional too — the CRC16 when FHCRC is set, CRC32 and ISIZE
 //! always — because a member whose checks disagree with its data is a damaged
 //! member, and every failure is refused by name ([`GzipError`]) rather than
-//! repaired: the caller this exists for, the `SVG ` table's compressed
-//! documents (`docs/design/colour-fonts.md`), draws a document whole or not at
-//! all.
+//! repaired: the callers this exists for, the `SVG ` table's compressed
+//! documents (`docs/design/colour-fonts.md`) and a document that came in a gzip
+//! file (`docs/features/opening.md`), read what it holds whole or not at all.
 //!
 //! Bounded on any input (ruling 1): the header's lengths are held to the
 //! input, a name or a comment ends at the input's end if its zero does not
@@ -201,6 +201,13 @@ fn zero_terminated(input: &[u8], at: usize) -> Result<(&[u8], usize), GzipError>
         .position(|&b| b == 0)
         .ok_or(GzipError::TruncatedHeader)?;
     Ok((&rest[..length], at + length + 1))
+}
+
+/// Whether `input` begins as a gzip file does: ID1, ID2 and CM 8, the one method
+/// 2.3.1 defines. What follows them is [`gzip_decode`]'s to judge.
+#[must_use]
+pub fn is_gzip(input: &[u8]) -> bool {
+    input.starts_with(&MAGIC) && input.get(2) == Some(&DEFLATE)
 }
 
 /// Reads one gzip member from the start of `input`, inflating its data under
@@ -710,6 +717,7 @@ mod tests {
             let mut bytes = GNU_GZIP_PLAIN.to_vec();
             bytes[at] = value;
             assert_eq!(gzip_member(&bytes, &LIMIT), Err(GzipError::NotGzip), "{at}");
+            assert!(!is_gzip(&bytes), "{at}");
         }
         // A zlib stream is not a gzip member.
         assert_eq!(
@@ -720,7 +728,9 @@ mod tests {
             let mut bytes = GNU_GZIP_PLAIN.to_vec();
             bytes[2] = method;
             assert_eq!(gzip_member(&bytes, &LIMIT), Err(GzipError::Method(method)));
+            assert!(!is_gzip(&bytes), "{method}");
         }
+        assert!(is_gzip(&GNU_GZIP_PLAIN[..3]) && !is_gzip(&GNU_GZIP_PLAIN[..2]));
         for bit in [0x20u8, 0x40, 0x80] {
             let mut bytes = GNU_GZIP_PLAIN.to_vec();
             bytes[3] |= bit;

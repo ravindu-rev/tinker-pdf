@@ -1,5 +1,14 @@
 //! Gap 29's seven bounds, gap 30's and gap 31's, swept in one place.
 //!
+//! *Amended, a document in a gzip file (FI-04.1).* **Two more rows, one open's.**
+//! `MAX_GUNZIPPED_BYTES` is what it inflates in all, over the members of a file and
+//! over the files a document is wrapped in, since deflate makes a thousand bytes of
+//! one; and `MAX_GZIP_NESTING` how many of those files it takes the document out of.
+//! Past either the file is refused by name, never cut. The firing tests are the
+//! module's own, which lowers the first, and the suite of such documents. Each
+//! yardstick is the format's own document in one such file, and in two for the
+//! second row: compressed, and sent compressed.
+//!
 //! *Amended, the root of a markup document behind a long prolog (FI-24.1).* **One
 //! more row, `MAX_PROLOG_BYTES`, how far into a file the sniff walks for it.** A
 //! file that begins as a comment does goes on as long as it likes, and is walked
@@ -804,6 +813,7 @@ use tinker_pdf::MAX_VECTOR_BLOCKS;
 use tinker_pdf::MAX_VECTOR_BYTES;
 use tinker_pdf::{MAX_ANNOTATION_BYTES, MAX_ASSOCIATED_FILE_BYTES, MAX_OUTPUT_INTENT_BYTES};
 use tinker_pdf::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_DEPTH, MAX_SEARCHED_ATTACHMENTS};
+use tinker_pdf::{MAX_GUNZIPPED_BYTES, MAX_GZIP_NESTING};
 use tinker_pdf::{
     MAX_PATTERN_BYTES, MAX_PATTERN_NESTING, MAX_PATTERN_REPETITION, MAX_PATTERN_STATES,
 };
@@ -917,6 +927,10 @@ const DISPLAY_LIST_TESTS: &str = include_str!("display_list.rs");
 /// beside it, and fired by its suite.
 const STANDALONE: &str = include_str!("../src/standalone.rs");
 const SNIFFING_TESTS: &str = include_str!("sniffing.rs");
+/// A document in a gzip file: what one open unwraps, declared beside what unwraps
+/// it, the total fired there and the depth by the suite.
+const GUNZIP: &str = include_str!("../src/gunzip.rs");
+const GZIP_DOCUMENTS_TESTS: &str = include_str!("gzip_documents.rs");
 const MARKDOWN: &str = include_str!("../src/markdown.rs");
 const MARKDOWN_TESTS: &str = include_str!("markdown.rs");
 /// The OCR import seam: the word cap, declared beside the import, and fired
@@ -3956,6 +3970,45 @@ fn ledger() -> Vec<Bound> {
             declared_in: STANDALONE,
             fires_in: ("a_root_past_the_cap_is_no_document", SNIFFING_TESTS),
         },
+        Bound {
+            name: "MAX_GUNZIPPED_BYTES",
+            cap: MAX_GUNZIPPED_BYTES as u128,
+            published: "512 MiB",
+            // The committed book with a font in it, the largest file of any.
+            fixtures: 424_611,
+            // The archive itself: its pages do not deflate a second time.
+            comic: 300_000_000,
+            // A package is no longer than what its parts inflate to, and nor is a
+            // book: the figures `MAX_ZIP_INFLATED`'s row gives.
+            document: 200 * (40_000 * 14 + 2_000 * 60) + 20_000_000,
+            book: 32 << 20,
+            reachable: ARCHIVE_CEILING * 1_032,
+            reachable_because: "258 bytes of two bits, deflate's longest match, for the \
+                                length of a 4 GiB file",
+            declared_in: GUNZIP,
+            fires_in: (
+                "what_one_open_inflates_is_bounded_over_members_and_wrappings",
+                GUNZIP,
+            ),
+        },
+        Bound {
+            name: "MAX_GZIP_NESTING",
+            cap: MAX_GZIP_NESTING as u128,
+            published: "4",
+            fixtures: MAX_GZIP_NESTING as u128,
+            comic: 2,
+            document: 2,
+            book: 2,
+            // A header of ten bytes, a trailer of eight and the five of a stored
+            // block are the least that one adds.
+            reachable: ARCHIVE_CEILING / 23,
+            reachable_because: "a gzip file of a gzip file is 23 bytes longer, in 4 GiB",
+            declared_in: GUNZIP,
+            fires_in: (
+                "a_gzip_in_a_gzip_is_followed_to_its_stated_depth",
+                GZIP_DOCUMENTS_TESTS,
+            ),
+        },
     ]
 }
 
@@ -4076,8 +4129,9 @@ fn segment_size() -> u128 {
 /// 3D artwork adds `MAX_INSTANCES`, `MAX_DECODED_BYTES` and
 /// `MAX_DECODE_STEPS`, and pictures of it `MAX_DRAWN_SAMPLES`; and the
 /// mathematics read off a page adds `MAX_MATH_GLYPHS` and `MAX_MATH_DEPTH`;
-/// and the sniff of a one-file document adds `MAX_PROLOG_BYTES`.
-/// All **one hundred and seven** are here, and a bound added without a row
+/// and the sniff of a one-file document adds `MAX_PROLOG_BYTES`; and a document
+/// in a gzip file `MAX_GUNZIPPED_BYTES` and `MAX_GZIP_NESTING`.
+/// All **one hundred and nine** are here, and a bound added without a row
 /// fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
@@ -4192,6 +4246,8 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_MATH_GLYPHS",
             "MAX_MATH_DEPTH",
             "MAX_PROLOG_BYTES",
+            "MAX_GUNZIPPED_BYTES",
+            "MAX_GZIP_NESTING",
         ],
         "a bound was added or renamed without a row in this sweep"
     );
@@ -4297,7 +4353,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 107, "the ledger is one hundred and seven rows");
+    assert_eq!(measured, 109, "the ledger is one hundred and nine rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -4331,8 +4387,8 @@ fn no_bound_refuses_a_real_book() {
     // A sweep that found nothing to sweep is a sweep that does not run.
     assert_eq!(
         ledger().len(),
-        107,
-        "the ledger is one hundred and seven rows"
+        109,
+        "the ledger is one hundred and nine rows"
     );
 }
 
@@ -4664,6 +4720,8 @@ fn every_bound_names_a_test_that_exists() {
         CONTENT_DRAWN,
         CONTENT_FILTER,
         SNIFFING_TESTS,
+        GUNZIP,
+        GZIP_DOCUMENTS_TESTS,
     ] {
         assert!(
             !source.contains("Instant::now"),
@@ -5861,6 +5919,13 @@ fn fuzz_paths() -> Vec<FuzzPath> {
             "render_page",
             vec![
                 buffer(Input, 1, 1, "the copy the document is opened from"),
+                buffer(
+                    Row("MAX_GUNZIPPED_BYTES"),
+                    1,
+                    2,
+                    "what a gzip file wraps, as it was inflated and as the buffer it is \
+                     opened from",
+                ),
                 buffer(Input, PARSED, 1, "the objects parsed"),
                 buffer(
                     Row("MAX_DECODED_STREAM"),
@@ -6075,6 +6140,13 @@ fn fuzz_paths() -> Vec<FuzzPath> {
             "standalone",
             vec![
                 buffer(Input, 1, 2, "the wrapped input, for each of the two opens"),
+                buffer(
+                    Input,
+                    1,
+                    3,
+                    "the input as a gzip file, what is inflated of it, and the buffer that \
+                     is opened from",
+                ),
                 buffer(
                     Row("MAX_PROLOG_BYTES"),
                     1,

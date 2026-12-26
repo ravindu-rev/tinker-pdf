@@ -26,6 +26,24 @@ unaffected. See [cbz](cbz.md), [xps](xps.md) and [epub](epub.md); a
 reflowable book additionally takes `OpenOptions`, because its page count is a
 function of the page box the caller passes, not a property of the file.
 
+**A gzip file is what it wraps.** Bytes that begin with RFC 1952's signature and its
+one method are read by `tinker_pdf_filters::gzip_decode`, member after member, each
+held to its checksum and its size, and what they hold is opened as any other bytes
+are, an `.svgz`, a `report.pdf.gz` and a gzip file in a gzip file alike: the document
+is the one the inner bytes open as, and `Document::gzip_layers` says how many files it
+was taken out of, for a caller that goes on writing to the one it opened. What one open
+unwraps is bounded in all, over its members and its wrappings: 512 MiB
+(`MAX_GUNZIPPED_BYTES`), and four files one inside the other (`MAX_GZIP_NESTING`). A
+damaged wrapping is refused by what is wrong with it, `OpenError::Gzip`, and never
+read in part. **Only what lies in it in the clear is read all the same**: a deflater
+stores what it cannot make shorter, so a PDF of pictures may be there whole between the
+wrapping's own bytes, and the parser reads it as it reads any PDF behind junk, wherever
+the wrapping, or what it wraps, does not open
+(`a_pdf_stored_in_a_damaged_wrapping_opens_as_the_parser_reads_it`,
+`what_lies_in_the_clear_is_read_where_it_is_a_document`). `Document::open_markdown`
+reads a gzip file as the Markdown it wraps, and a streamed open reads one whole, since
+it says nothing of what it holds before that.
+
 **One-file documents that are not PDFs** open too,
 through `tinker_pdf::standalone`: a **standalone SVG**, a **bare image** and a
 **loose XHTML file**. The sniff comes after the containers and
@@ -685,6 +703,8 @@ exceed it routinely — declared in one place,
 | An FB2 in a multi-byte legacy encoding — GBK, gb18030, Big5, EUC-JP, ISO-2022-JP, Shift_JIS, EUC-KR | one empty page and `ArchiveWarning::Markup(Truncated)` | `tinker-pdf-xml` decodes UTF-8, UTF-16 and the Encoding Standard's single-byte encodings and refuses the rest by name, and a book set in the wrong letters would be worse than one not set. What is left of the FB2 row is to read one by the decoder that `tinker_pdf_xml::encoding` has for its encoding, and to write the two that are not there, EUC-JP's and ISO-2022-JP's | [ROADMAP](../ROADMAP.md) |
 | A byte an FB2's declared single-byte encoding leaves unmapped | `ArchiveWarning::Translation { defect: TranslationDefect::UnmappedByte, count }` | U+FFFD, the Encoding Standard's own *replacement* error mode; windows-1253's 0xAA is one | `crates/tinker-pdf/src/fb2.rs` |
 | An FB2 element the schema does not define; a `<binary>` that is not base64 | `TranslationDefect::{UnknownElement, BinaryUnreadable}`, and `ImageNotDrawn` for the picture | the unknown element's text is kept and its structure is not; the picture has nothing to draw | `crates/tinker-pdf/src/fb2.rs` |
+| A gzip file that does not read: a header or data that is damaged or cut off, a checksum or a size that is not its data's, a field RFC 1952 reserves, bytes after its last member | `OpenError::Gzip(GzipRefusal::Unreadable(GzipError))` | The document in it is read whole or not at all, by a wrapping whose own checks hold; a PDF in it in the clear is read as before | `crates/tinker-pdf/src/gunzip.rs`, [filters](filters.md) |
+| A document in more than four gzip files one inside the other, or whose files inflate to more than 512 MiB in all | `OpenError::Gzip(GzipRefusal::{TooDeep, TooLarge})` | Deflate makes a thousand bytes of one, and a wrapping is as easy to make many times as once; refused, never cut | `crates/tinker-pdf/src/gunzip.rs` |
 | An SVG, HTML or FB2 whose root element is past its first mebibyte | `OpenError::NotAPdf` | the prolog is walked for `MAX_PROLOG_BYTES`, so that a file which begins as a comment does, and is no document, costs no more | `crates/tinker-pdf/src/standalone.rs` |
 | A bare AVIF | `ArchiveWarning::PlaceholderPage { defect: PageDefect::UnsupportedFormat(Avif), .. }` | recognised by magic and not decoded here; one placeholder page naming the format, which is what a one-entry comic archive holding it produces, because a bare picture is paged by the comic path itself | [cbz](cbz.md) |
 | A resource a document's host answers with, past 128 MiB or past the 1 GiB taken of them all, and a name past the 16 384 one document asks for | `ArchiveWarning::HostResourceRefused { name, refusal: HostRefusal::{TooLarge, BudgetSpent, TooMany} }` | a container's entries are held to the same numbers; the page is set without the resource, and what named it is warned of as for any that is missing | `crates/tinker-pdf/src/host_resources.rs` |
@@ -809,6 +829,15 @@ The tests that cover opening ([verification](../verification.md)):
   the walk cannot answer for at all; and **every one with a page two draws the
   page the main table draws**. An encrypted corpus file is compared unsealed
   by the empty user password, given to both opens before either draws.
+- **`crates/tinker-pdf/tests/gzip_documents.rs`** — every committed PDF, comic, book,
+  fixed document, drawing and picture, and every file that lies among them and is none,
+  in a gzip file: deflated, stored, and in members with every field a header may have,
+  from a buffer and from a source, each the PDF and the report of the original byte for
+  byte, or refused as it is; a Markdown file by its own door. Each way a wrapping is
+  damaged is its own typed error; a PDF stored in a damaged one is what the COS parser
+  makes of the same bytes; and wrappings are followed to their depth. The total an open
+  inflates is a unit test in `src/gunzip.rs`, at a lowered number, and
+  `hostile_input.rs` damages the documents and the wrappings.
 - **`crates/tinker-pdf/tests/sniffing.rs`** — what says little of itself: every
   committed BMP opened bare, with the pages, pixels and warnings it has as the one
   entry of a CBZ; an SVG, an XHTML file, tag soup and an FB2 behind each construct

@@ -81,6 +81,7 @@ pub mod form_detect;
 pub mod geo;
 pub mod geometry;
 mod glyph_match;
+mod gunzip;
 pub mod host_resources;
 pub mod html;
 mod html_box;
@@ -169,6 +170,9 @@ use std::sync::{Arc, Mutex};
 
 use tinker_pdf_content::{interpret, Matrix, TextDevice};
 use tinker_pdf_cos::{outline as cos_outline, pages as cos_pages, settings, ReadSince, Resolve};
+use tinker_pdf_filters::is_gzip;
+
+use gunzip::Unwrapping;
 
 /// The read surface's own projections (ruling 11), and the argument for them.
 ///
@@ -208,6 +212,9 @@ pub use fonts::{
     describe_faces, face_of_member, FaceDescription, FontProvider, FontRequest, SimpleFontProvider,
     MAX_DESCRIBED_FACES,
 };
+/// A document that came in a gzip file (RFC 1952): why one did not open as what it
+/// wraps, behind [`OpenError::Gzip`], and how much one open unwraps.
+pub use gunzip::{GzipRefusal, MAX_GUNZIPPED_BYTES, MAX_GZIP_NESTING};
 /// What a document names outside itself, asked of its host by name: the engine
 /// performs no I/O ([`host_resources`]).
 pub use host_resources::{HostRefusal, HostResources, HostTally, ResourceName, ResourceProvider};
@@ -421,6 +428,7 @@ pub use tinker_pdf_cos::{FontKind, ProgramKey};
 pub use tinker_pdf_cos::{ObjectChange, ObjectChangeKind, RevisionChanges, RevisionError};
 /// What a book's style sheets are bounded by, as [`epub::Limits`] has it.
 pub use tinker_pdf_css::Limits as CssLimits;
+pub use tinker_pdf_filters::GzipError;
 /// Why a face at an instance of its axes was not made of a variable one, as an
 /// [`epub::typeface::InstanceError`] says it.
 pub use tinker_pdf_font::{
@@ -2670,6 +2678,10 @@ pub enum OpenError {
     /// answers and a host shows different things for them. See
     /// [`ArchiveRefusal`].
     UnsupportedArchive(ArchiveRefusal),
+    /// The bytes are a gzip file (RFC 1952) that does not read, or that wraps more
+    /// than one open takes out of it. What a whole one wraps is opened as any other
+    /// bytes are, and refused by that one's error.
+    Gzip(GzipRefusal),
     /// A [`ByteSource`] could not supply the bytes an open must have.
     ///
     /// Only [`Document::open_streaming`] produces it, and the right response
@@ -2727,6 +2739,7 @@ impl core::fmt::Display for OpenError {
             OpenError::NotAPdf => f.write_str("not a PDF: no indirect objects found"),
             OpenError::Empty => f.write_str("no bytes to read"),
             OpenError::UnsupportedArchive(why) => write!(f, "not opened as a document: {why}"),
+            OpenError::Gzip(why) => write!(f, "not opened as a document: {why}"),
             OpenError::SourceUnavailable(miss) => write!(f, "the source could not supply {miss}"),
             OpenError::NeedsRepair(why) => write!(f, "not opened without a repair: {why}"),
         }
@@ -2994,6 +3007,8 @@ pub struct Document {
     /// Present only when this document was **synthesised** from a container
     /// rather than parsed from a PDF. See [`Document::archive`].
     archive: Option<Arc<ArchiveReport>>,
+    /// See [`Document::gzip_layers`].
+    gzip_layers: usize,
     /// What the document keeps across its renders, where its caller stated a
     /// budget ([`CacheLimits`]); shared by every clone and every page handed
     /// out. `None` keeps everything a render's own, as it always was.
@@ -3166,9 +3181,13 @@ impl Document {
     /// that happens to carry `PK\x03\x04` inside a stream is unaffected — see
     /// [`cbz::container`].
     ///
+    /// A **gzip file** is opened as what it wraps, whatever that is
+    /// ([`Document::gzip_layers`]).
+    ///
     /// # Errors
     /// [`OpenError::Empty`] for no bytes, [`OpenError::UnsupportedArchive`] for
-    /// a container this build recognises and cannot open as a document, and
+    /// a container this build recognises and cannot open as a document,
+    /// [`OpenError::Gzip`] for a gzip file that does not read, and
     /// [`OpenError::NotAPdf`] when not one indirect object could be found.
     pub fn open(bytes: impl Into<Arc<[u8]>>) -> Result<Document, OpenError> {
         Document::open_with(bytes, &OpenOptions::default())
@@ -3194,12 +3213,20 @@ impl Document {
     /// duplicated so the two can never drift.
     ///
     /// # Errors
-    /// The same three as [`Document::open`].
+    /// As [`Document::open`].
     pub fn open_with(
         bytes: impl Into<Arc<[u8]>>,
         options: &OpenOptions,
     ) -> Result<Document, OpenError> {
-        let bytes: Arc<[u8]> = bytes.into();
+        Document::open_bytes(bytes.into(), options, &mut Unwrapping::new())
+    }
+
+    /// [`Document::open_with`], with what it may yet take out of gzip files.
+    fn open_bytes(
+        bytes: Arc<[u8]>,
+        options: &OpenOptions,
+        wrappings: &mut Unwrapping,
+    ) -> Result<Document, OpenError> {
         if bytes.is_empty() {
             return Err(OpenError::Empty);
         }
@@ -3208,6 +3235,20 @@ impl Document {
             let synthesised = open_container(container, &bytes, options)
                 .map_err(OpenError::UnsupportedArchive)?;
             return Document::synthesised(synthesised, options);
+        }
+        // A signature at a fixed position too, over bytes that are to be read by
+        // nothing here: what they are is asked of what they wrap.
+        if let Some(unwrapped) = wrappings.unwrap(&bytes) {
+            let opened = unwrapped
+                .map_err(OpenError::Gzip)
+                .and_then(|inner| Document::open_bytes(inner.into(), options, wrappings));
+            return match opened {
+                Ok(mut document) => {
+                    document.gzip_layers += 1;
+                    Ok(document)
+                }
+                Err(refusal) => Document::in_the_clear(bytes, options).ok_or(refusal),
+            };
         }
         // After the containers, because every signature there is a fixed
         // position a one-file document cannot also hold, and before the PDF
@@ -3228,6 +3269,24 @@ impl Document {
                 None => Err(OpenError::NotAPdf),
             },
         }
+    }
+
+    /// The PDF that lies in the clear in a gzip file which wraps no document that
+    /// opens, where there is one.
+    ///
+    /// A deflater stores what it cannot make shorter (RFC 1951 3.2.4), so a PDF of
+    /// pictures may be all there between the wrapping's own bytes, junk in front of
+    /// it and in it, which the parser reads as it reads any damaged file; and a
+    /// checksum that is wrong takes nothing of that away. What a compressor left in
+    /// the clear of a file it did shorten is no document, though: a few objects and
+    /// no page of them, which would open as nothing where the refusal says what is
+    /// wrong.
+    fn in_the_clear(bytes: Arc<[u8]>, options: &OpenOptions) -> Option<Document> {
+        let has_header = standalone::has_pdf_header(&bytes);
+        let inner = CosDocument::open(bytes).ok()?;
+        let document = Document::parsed(inner, options).ok()?;
+        let is_there = has_header || document.is_encrypted() || document.page_count() > 0;
+        is_there.then_some(document)
     }
 
     /// The one-file document the sniff took `bytes` for.
@@ -3261,6 +3320,7 @@ impl Document {
             metric_matching: options.metric_matching,
             outlines: Arc::default(),
             archive: None,
+            gzip_layers: 0,
             cache,
         })
     }
@@ -3285,6 +3345,7 @@ impl Document {
             metric_matching: options.metric_matching,
             outlines: Arc::default(),
             archive: Some(Arc::new(report)),
+            gzip_layers: 0,
             cache,
         })
     }
@@ -3317,6 +3378,7 @@ impl Document {
             metric_matching: self.metric_matching,
             outlines: Arc::new(self.outlines.of_another()),
             archive: self.archive.clone(),
+            gzip_layers: self.gzip_layers,
             cache,
         }
     }
@@ -3333,15 +3395,21 @@ impl Document {
     /// CommonMark, and [`standalone::TranslationDefect`] for what the report
     /// names.
     ///
+    /// A gzip file is read as the Markdown it wraps.
+    ///
     /// # Errors
-    /// [`OpenError::Empty`] for no bytes, and
+    /// [`OpenError::Empty`] for no bytes,
     /// [`OpenError::UnsupportedArchive`]`(`[`ArchiveRefusal::TooLarge`]`)` for a
-    /// document past the synthesised-document ceiling. Nothing else refuses.
+    /// document past the synthesised-document ceiling, and [`OpenError::Gzip`] for a
+    /// gzip file that does not read. Nothing else refuses.
     pub fn open_markdown(
         bytes: impl Into<Arc<[u8]>>,
         options: &OpenOptions,
     ) -> Result<Document, OpenError> {
         let bytes: Arc<[u8]> = bytes.into();
+        let (bytes, gzip_layers) = Unwrapping::new()
+            .innermost(bytes)
+            .map_err(OpenError::Gzip)?;
         if bytes.is_empty() {
             return Err(OpenError::Empty);
         }
@@ -3353,7 +3421,9 @@ impl Document {
         for defect in unusable {
             report.warn(ArchiveWarning::UnusableOption(defect));
         }
-        Document::synthesised((pdf, report), options)
+        let mut document = Document::synthesised((pdf, report), options)?;
+        document.gzip_layers = gzip_layers;
+        Ok(document)
     }
 
     /// Opens a document whose bytes are fetched from `source` as they are
@@ -3374,9 +3444,8 @@ impl Document {
     /// [`Document::whole_file_fetched`] answers true afterwards.
     ///
     /// # Errors
-    /// The same three as [`Document::open`]. A source that cannot supply the
-    /// bytes the open path needs is [`OpenError::NotAPdf`], because a document
-    /// nobody could read is not one this call can return.
+    /// As [`Document::open`], and [`OpenError::SourceUnavailable`] for a source
+    /// that cannot supply the bytes the open path needs, which names them.
     pub fn open_streaming(source: Arc<dyn ByteSource>) -> Result<Document, OpenError> {
         Document::open_streaming_with(source, &OpenOptions::default())
     }
@@ -3385,7 +3454,7 @@ impl Document {
     /// decided before it has any pages.
     ///
     /// # Errors
-    /// The same three as [`Document::open`].
+    /// As [`Document::open_streaming`].
     pub fn open_streaming_with(
         source: Arc<dyn ByteSource>,
         options: &OpenOptions,
@@ -3414,7 +3483,7 @@ impl Document {
             standalone::sniff_first(&wider).is_some()
                 || standalone::may_be_told_last(&wider, goes_on)
         };
-        if cbz::container(&head).is_some() || standalone {
+        if cbz::container(&head).is_some() || is_gzip(&head) || standalone {
             // Whole-file by contract, and the only honest way to read one.
             let bytes = filled(&*source, source.len())?;
             if bytes.len() as u64 != source.len() {
@@ -3468,6 +3537,18 @@ impl Document {
     #[must_use]
     pub fn whole_file_fetched(&self) -> bool {
         self.inner.whole_file_fetched()
+    }
+
+    /// How many gzip files, one inside the other, this document was taken out of:
+    /// none where the bytes it was opened from are the document.
+    ///
+    /// For a caller that goes on writing to the file it opened. The bytes a
+    /// document has ([`CosDocument::bytes`]) are those that were wrapped, so an
+    /// update of it is appended to them, and appended to the file it would be a
+    /// gzip file no more.
+    #[must_use]
+    pub fn gzip_layers(&self) -> usize {
+        self.gzip_layers
     }
 
     /// Where this document's pages came from, when it was synthesised from a

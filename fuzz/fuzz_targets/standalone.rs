@@ -13,7 +13,8 @@
 //! body to the two URL readers alone. Its third bit puts a comment longer than
 //! the sniff's first window in front of whichever of the first three it is, which
 //! is how the walk past that window, and the asking of the PDF parser before it,
-//! are reached.
+//! are reached; and its fourth has the second open be of the input in a gzip file,
+//! whose checks no mutator would find.
 //!
 //! # What this target checks
 //!
@@ -31,8 +32,8 @@
 //!   `MAX_HEADER_SCAN` bytes): the sniff answers `None`, so a polyglot and a
 //!   PDF behind junk stay PDFs.
 //! - **Opening is deterministic** — the same page count and the same warnings
-//!   from the same bytes — which is ruling 4 over the reader rather than over
-//!   a rendered page.
+//!   from the same bytes, and from the same bytes in a gzip file — which is ruling
+//!   4 over the reader rather than over a rendered page.
 //! - **base64 never grows**: what comes out is at most three bytes for every
 //!   four characters that went in, and a `data:` URL's bytes are never more
 //!   than the URL's own, so a reference cannot choose how much memory it costs.
@@ -50,6 +51,16 @@ use libfuzzer_sys::fuzz_target;
 
 use tinker_pdf::standalone::{base64_decode, data_url, sniff, SNIFF_WINDOW};
 use tinker_pdf::{Document, RenderOptions, Standalone};
+use tinker_pdf_filters::{crc32, deflate};
+
+/// `data` in a gzip file (RFC 1952 2.3).
+fn gzip(data: &[u8]) -> Vec<u8> {
+    let mut out = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255];
+    out.extend_from_slice(&deflate(data));
+    out.extend_from_slice(&crc32(data).to_le_bytes());
+    out.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    out
+}
 
 fuzz_target!(|data: &[u8]| {
     let (control, body) = data.split_at(data.len().min(1));
@@ -115,9 +126,13 @@ fuzz_target!(|data: &[u8]| {
         // What is in it is `cos_document`'s and `render_page`'s to read.
         drop(doc);
         let parsed = tinker_pdf_cos::CosDocument::open(input);
-        assert!(parsed.is_ok(), "no report, and the parser reads no PDF in it");
+        assert!(
+            parsed.is_ok(),
+            "no report, and the parser reads no PDF in it"
+        );
         return;
     }
+    let input = if knob & 8 != 0 { gzip(&input) } else { input };
     let again = Document::open(input).expect("the same bytes refused on a second run");
     assert_eq!(doc.page_count(), again.page_count(), "the page count moved");
     let warnings = doc.archive().map(|report| report.warnings().to_vec());

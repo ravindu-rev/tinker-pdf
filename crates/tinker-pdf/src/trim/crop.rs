@@ -117,6 +117,7 @@ fn cropped(
         metric_matching: options.metric_matching,
         outlines: Arc::default(),
         archive: None,
+        gzip_layers: 0,
         cache: None,
     };
     let mut report = CropReport::default();
