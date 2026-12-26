@@ -388,9 +388,9 @@ mod tests {
             through.clip(path, false);
             through.shown(outer)
         };
-        assert_eq!(through(&[point.clone(), point.clone()]), None);
+        assert_eq!(through(&[point, point]), None);
         for more in [PathSegment::Close, PathSegment::LineTo { x: 5.0, y: 5.0 }] {
-            assert_eq!(through(&[point.clone(), more]), Some([5.0; 4]));
+            assert_eq!(through(&[point, more]), Some([5.0; 4]));
         }
     }
 }
