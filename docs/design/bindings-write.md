@@ -230,15 +230,14 @@ package that ships a read-only `cdylib` fails its own release pipeline.
 ## The read half
 
 *For [ROADMAP](../ROADMAP.md) row SU-12.* The sections above cross the write
-surface; most of what SU-12 owes is the facade's **read-only items** — the
-values a document, a page or a verdict hands back — and they cross by a
-handful of rules, stated once here so that each step of SU-12 applies them
-rather than inventing a shape. `cargo xtask bindings-coverage`
-([features/bindings.md](../features/bindings.md), *Coverage*) holds every
-surface to every item; these rules are how an item it owes gets projected.
-Ruling 11 binds every one of them: a surface carries what the facade hands
-back, in the facade's order, with nothing added, cached or defaulted of its
-own.
+surface; most of the facade is **read-only items** — the values a document, a
+page or a verdict hands back — and they cross by a handful of rules, stated
+once here so that each step applies them rather than inventing a shape. `cargo
+xtask bindings-coverage` ([features/bindings.md](../features/bindings.md),
+*Coverage*) holds every surface to every item; these rules are how an item it
+owes gets projected. Ruling 11 binds every one of them: a surface carries what
+the facade hands back, in the facade's order, with nothing added, cached or
+defaulted of its own.
 
 ### Scope
 

@@ -474,8 +474,8 @@ has none, in its smoke program, where it runs — and never binding API.
    with no refusal line left for the stream: the C ABI's parse under a
    caller's budgets, usage, pixel size and the build's version, in the .NET,
    Java, Go and Ruby wrappers too, and Python's and JavaScript's record built
-   field by field and typed reader. `DisplayList::command_stream` is owed
-   with the rest of the display list to SU-12.19. The C crate's
+   field by field and typed reader. `DisplayList::command_stream` crosses
+   with the rest of the display list. The C crate's
    `src/commands/tests.rs` holds each against the facade's answer, and each
    surface's command stream test holds what it gained.
 10. **RC-18.10a, landed: the speed rows**, unmeasured, in MS-04's render

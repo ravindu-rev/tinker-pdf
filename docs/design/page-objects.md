@@ -46,8 +46,8 @@ by operator.
 - **Another document's objects.** An object is copied between pages of one
   document; one from another needs its resources grafted, through a
   `GraftMap` ([editing](../features/editing.md)).
-- **The bindings.** The facade's shape is one that crosses
-  ([bindings-write](bindings-write.md)); the projections are SU-12.54's.
+- **The bindings.** The facade's shape is one that crosses, and the generator of
+  the projections writes it for each ([bindings-write](bindings-write.md)).
 - **Annotations' appearances, tiling cells, soft masks' groups and Type 3
   procedures as objects.** Each is a stream the page's content does not hold;
   an operation report names the stream it comes from, so ED-04 and ED-35 reach

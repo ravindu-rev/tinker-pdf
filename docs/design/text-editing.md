@@ -50,8 +50,8 @@ one of any of these.
 - **Hyphenation.** A line breaks inside a word where the text has a soft hyphen or
   a hyphen, and nowhere else. A dictionary would hyphenate a document that its
   producer did not.
-- **The bindings.** The surface is of values, so it crosses
-  ([bindings-write](bindings-write.md)); the projections are SU-12.54's.
+- **The bindings.** The surface is of values, so it crosses, and the generator of
+  the projections writes it for each ([bindings-write](bindings-write.md)).
 
 ## Design
 

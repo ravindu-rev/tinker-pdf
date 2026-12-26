@@ -331,8 +331,8 @@ than folded into the bound.
    against the planning baseline's whole-page render and `to_png` recorded.
    **RC-16.6b** takes the wall-clock figure in the timing phase.
 
-Where SU-12's coverage check has landed, the new API is projected or named in
-`docs/features/bindings.md`'s refusal table in the step that adds it.
+The new API is projected, or named in `docs/features/bindings.md`'s refusal
+table, in the step that adds it, as the coverage check asks.
 
 ## Risks
 

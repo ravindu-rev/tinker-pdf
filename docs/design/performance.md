@@ -66,10 +66,10 @@ MS-02's paired run, MS-04's benchmark set and MS-07's corpus time ratchet.
   returns it as a value in its own vocabulary, as `Jbig2SymbolExtent::work`
   already does (`crates/tinker-pdf-filters/src/jbig2.rs`), and the facade adds
   it to the operation's tally.
-- **The C ABI and the bindings.** MS-01 projects none of its doors: each
-  crosses as SU-12 projects it (ruling 11), `Stats` a value that grows and
-  `Work` a live object ([bindings-write](bindings-write.md), *Counted work*),
-  and one that has not is owed in `docs/features/bindings.md`.
+- **The C ABI and the bindings.** MS-01 projects none of its doors: each crosses
+  as the generator of the projections writes it (ruling 11), `Stats` a value that
+  grows and `Work` a live object ([bindings-write](bindings-write.md), *Counted
+  work*).
 - **The `cfg(test)` step counters** some crates' unit tests read. They stay
   until a row that reads one moves it onto the tally — K-05 for the HTML tree
   builder, whose crate is a leaf and so reports its steps as a value — and no

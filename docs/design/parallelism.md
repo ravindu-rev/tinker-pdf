@@ -48,8 +48,8 @@ architecture's Concurrency section (row P-15).
   scope and joins them before it returns.
 - **Work stealing and nested pools.** One level of threads an operation; a
   pooled operation inside a worker runs on that worker.
-- **The bindings and the C ABI.** Projecting `Parallelism` onto every
-  surface is SU-12's, as each facade item is.
+- **The bindings and the C ABI.** `Parallelism` crosses as every value of the
+  facade's does ([bindings-write](bindings-write.md)).
 - **RC-16's serial band sink** ([banded-output](banded-output.md)), which
   renders a page in bands to a writer to bound memory, one band after another.
   The bands here are for speed and are stitched into one bitmap.

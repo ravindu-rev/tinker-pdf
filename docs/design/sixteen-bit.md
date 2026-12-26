@@ -33,9 +33,9 @@ bit, the low byte refines it, and no 8-bit fingerprint or golden moves.**
 - **A bilevel or halftoned page from a 16-bit render.** A 1-bit page screens
   the grey of the `Rgba8` render (`docs/design/output-pixel-models.md`);
   screening sixteen bits buys nothing a threshold can show.
-- **16-bit formats in the C ABI and the bindings.** `TpdfPixelFormat` keeps
-  its four formats; SU-12 projects the facade's when it projects the BGR
-  orders and the destinations.
+- **16-bit formats in the calls that the C ABI and the bindings have by hand.**
+  `TpdfPixelFormat` keeps its four formats; the calls that take `RenderOptions`
+  whole have the facade's.
 - **Reading a 16-bit PNG into a 16-bit `Bitmap`.** `Bitmap::from_png` narrows
   sixteen bits to eight as it does today; widening it is FO-05's, which
   writes the files it would read.
@@ -318,8 +318,8 @@ the 16-bit page under it (ruling 5).
   `Bitmap::from_png` as today.
 - **`tpdf`** keeps asking for 8-bit formats; a 16-bit `render` is FO-05's,
   with the file it writes.
-- **The C ABI and the bindings** keep their four 8-bit formats until SU-12
-  projects the facade's.
+- **The C ABI and the bindings** keep four 8-bit formats in the calls they have
+  by hand, and have the facade's in those that take `RenderOptions` whole.
 
 A 16-bit page costs twice an 8-bit page's buffers, and every buffer a render
 opens doubles with it. The twin arithmetic computes each stored sample twice,

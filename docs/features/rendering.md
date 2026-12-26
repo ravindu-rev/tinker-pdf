@@ -1188,7 +1188,9 @@ apply to `Bgra8` as to `Rgba8` and not to `Bgr8`, which like `Rgb8` is on
 white; a region is the page's rectangle in the same order. Every byte is the
 `Rgba8` render's pixel with red and blue exchanged, the alpha dropped for
 `Bgr8` (`bgr_and_bgra_are_the_rgba8_render_reordered`,
-`bgra_tiles_are_the_bgra_page`). The C ABI keeps its four formats.
+`bgra_tiles_are_the_bgra_page`). The render calls that the C ABI has by hand
+keep the four formats of `TpdfPixelFormat`; those that take `RenderOptions`
+whole have every one.
 
 **A page's spot colorants** (8.6.6.4, 8.6.6.5;
 [design/overprint-separations.md](../design/overprint-separations.md)).

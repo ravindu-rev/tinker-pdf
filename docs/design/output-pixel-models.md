@@ -40,9 +40,9 @@ byte-equal to the page under it).
   itself, which takes any grey plane.
 - **Multi-level output** (2 or 4 bits a pixel). 10.6.4 generalises a
   threshold array to it; no step asks for it.
-- **The BGR orders and a destination in the C ABI and the bindings.** The
-  C ABI keeps its four formats (`TpdfPixelFormat`); the bindings follow with
-  SU-12.
+- **The BGR orders and a destination in the calls that the C ABI and the
+  bindings have by hand.** Those keep the four formats of `TpdfPixelFormat`; the
+  calls that take `RenderOptions` whole have both.
 - **Reading a PNG's `iCCP`.** `Bitmap::from_png` labels what it reads as
   sRGB, as it does today.
 
