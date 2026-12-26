@@ -147,8 +147,16 @@ crates/tinker-pdf-filters/tests/brotli/** binary
 # to it, and the Apache License asks a redistribution to say what it changed.
 # `linguist-vendored` keeps them out of the diff a reviewer reads and out of
 # the language statistics. The CAVP files beside them carry their provenance
-# in a header and are normalised like the rest of the tree.
+# in a header and are normalised like the rest of the tree. The selections
+# beside the whole files are this repository's changed copies, each saying in
+# itself what it was taken from, and are kept as written for the same reasons.
 crates/tinker-pdf-crypto/tests/data/wycheproof/** -text linguist-vendored
+
+# The signatures OpenSSL made over one document under each algorithm
+# (`crates/tinker-pdf/tests/signature_support/algorithms/`, THIRDPARTY.md): DER,
+# where a normalised byte is another signature.
+*.cms binary
+crates/tinker-pdf/tests/signature_support/algorithms/*.der binary
 
 # The WOFF corpus (tier 4, `crates/tinker-pdf-font/tests/woff/`). Two faces and
 # five packings of them, named binary for a reason that is sharper here than

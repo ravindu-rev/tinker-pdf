@@ -164,9 +164,12 @@ under the same rules.
 `d`, `p`, `q`, `dP`, `dQ` and `qInv` each a `Secret`. Building one checks
 what can be checked without trusting it — `p · q = n`, both odd, the CRT
 exponents below their primes, `qInv · q ≡ 1 (mod p)` — and refuses a key that
-fails, by a typed error naming the check. A modulus is at most 4 096 bits,
-`bignum::MAX_LIMBS`; a wider key is refused, as verification refuses a wider
-modulus.
+fails, by a typed error naming the check. A private key's modulus is at most
+4 096 bits, `bignum::MAX_LIMBS`, which is what the constant-time path computes
+in; a wider key is refused. A *public* key may be wider: signatures verify, and
+messages are encrypted, under moduli of up to 16 384 bits
+(`rsa::MAX_RSA_MODULUS_BITS`), on the public path and in a type of their own, so
+that no other key is computed in more limbs than it has.
 
 ### RSA signing
 

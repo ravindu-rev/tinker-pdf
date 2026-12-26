@@ -297,3 +297,30 @@ verifier.
 `visible-signer.der`, and its test `Recipient` opens them with this key's
 private exponent. That is RFC 8017 §7.2.2 decryption done in the test,
 because the engine does no private-key operation.
+
+## One document under every algorithm: `algorithms/`
+
+`algorithms/make.py` had **OpenSSL 3.0.13** sign one document, once, under each
+signature algorithm the fetched corpora have no document of. For each it wrote
+`<name>.cms`, the detached `SignedData`, and `<name>-root.der`, the self-signed
+root its signer's certificate is issued by, and nothing re-runs it.
+
+The document is not a file. `tests/signed_support/mod.rs` lays it out — one page,
+one invisible signature field, one `adbe.pkcs7.detached` signature with 12 KiB
+of `/Contents` — and puts a CMS into it, so there is one layout for all of them
+and no writer of the engine's in what was signed. The bytes a signature is over
+are written for the script by a test that is otherwise ignored:
+
+```sh
+SIGNED_BYTES=/tmp/sign/covered.bin cargo test -p tinker-pdf \
+    --test signature_algorithms write_what_is_signed -- --ignored --exact
+python3 crates/tinker-pdf/tests/signature_support/algorithms/make.py /tmp/sign <name>...
+```
+
+`tests/signature_algorithms.rs` holds a verdict to each. A regeneration makes
+different bytes that are equally valid: the keys are fresh and OpenSSL stamps
+its own `signingTime`.
+
+| Name | The signer | Its root |
+| --- | --- | --- |
+| `rsa-16384` | RSA, 16 384 bits, RSASSA-PKCS1-v1_5 with SHA-256 | RSA, 8 192 bits |

@@ -10,6 +10,8 @@
 //! printed, because a reader that silently matched no line would otherwise
 //! pass.
 
+mod vectors;
+
 use std::collections::BTreeMap;
 
 use tinker_pdf_crypto::bignum::{Modulus, Uint};
@@ -18,22 +20,7 @@ use tinker_pdf_crypto::sha2::sha256;
 use tinker_pdf_crypto::{
     DigestAlgorithm, EntropySource, PssParameters, RsaPrivateComponents, RsaPrivateKey, RsaRefusal,
 };
-
-fn unhex(text: &str) -> Vec<u8> {
-    let text = text.trim();
-    assert!(text.len() % 2 == 0, "an odd number of hex digits: {text}");
-    text.as_bytes()
-        .chunks_exact(2)
-        .map(|pair| {
-            let digits = std::str::from_utf8(pair).expect("ASCII");
-            u8::from_str_radix(digits, 16).expect("a hex digit pair")
-        })
-        .collect()
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
+use vectors::{hex, magnitude, unhex, JsonReader};
 
 // ---- NIST CAVP -------------------------------------------------------------
 
@@ -264,209 +251,6 @@ const WYCHEPROOF_LICENSE: (&[u8], &str) = (
     "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
 );
 
-/// A JSON value, as much of RFC 8259 as the vector files use: no number is
-/// read as anything but its digits, which is all a test id or a size needs.
-#[derive(Debug)]
-enum Json {
-    Null,
-    True,
-    False,
-    Number(String),
-    Text(String),
-    Array(Vec<Json>),
-    Object(Vec<(String, Json)>),
-}
-
-impl Json {
-    fn get(&self, key: &str) -> Option<&Json> {
-        match self {
-            Json::Object(members) => members
-                .iter()
-                .find(|(name, _)| name == key)
-                .map(|(_, value)| value),
-            _ => None,
-        }
-    }
-
-    fn text(&self) -> &str {
-        match self {
-            Json::Text(text) => text,
-            other => panic!("not a string: {other:?}"),
-        }
-    }
-
-    fn items(&self) -> &[Json] {
-        match self {
-            Json::Array(items) => items,
-            other => panic!("not an array: {other:?}"),
-        }
-    }
-
-    fn number(&self) -> u64 {
-        match self {
-            Json::Number(digits) => digits.parse().expect("a whole number"),
-            other => panic!("not a number: {other:?}"),
-        }
-    }
-
-    fn field(&self, key: &str) -> &Json {
-        self.get(key)
-            .unwrap_or_else(|| panic!("no field `{key}` in {self:?}"))
-    }
-}
-
-/// A recursive-descent reader over the bytes of one document.
-struct JsonReader<'a> {
-    bytes: &'a [u8],
-    at: usize,
-}
-
-impl JsonReader<'_> {
-    fn document(bytes: &[u8]) -> Json {
-        let mut reader = JsonReader { bytes, at: 0 };
-        let value = reader.value();
-        reader.space();
-        assert_eq!(reader.at, bytes.len(), "nothing follows the document");
-        value
-    }
-
-    fn peek(&self) -> Option<u8> {
-        self.bytes.get(self.at).copied()
-    }
-
-    fn take_byte(&mut self) -> u8 {
-        let byte = self.peek().expect("the document does not end mid-value");
-        self.at += 1;
-        byte
-    }
-
-    fn space(&mut self) {
-        while matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'\r')) {
-            self.at += 1;
-        }
-    }
-
-    fn expect(&mut self, word: &[u8]) {
-        for &expected in word {
-            assert_eq!(self.take_byte(), expected, "malformed JSON at {}", self.at);
-        }
-    }
-
-    fn value(&mut self) -> Json {
-        self.space();
-        match self.peek().expect("a value") {
-            b'{' => {
-                self.at += 1;
-                let mut members = Vec::new();
-                self.space();
-                if self.peek() == Some(b'}') {
-                    self.at += 1;
-                    return Json::Object(members);
-                }
-                loop {
-                    self.space();
-                    let Json::Text(name) = self.value() else {
-                        panic!("an object key that is not a string at {}", self.at);
-                    };
-                    self.space();
-                    self.expect(b":");
-                    let value = self.value();
-                    members.push((name, value));
-                    self.space();
-                    match self.take_byte() {
-                        b',' => continue,
-                        b'}' => return Json::Object(members),
-                        other => panic!("unexpected {:?} in an object", other as char),
-                    }
-                }
-            }
-            b'[' => {
-                self.at += 1;
-                let mut items = Vec::new();
-                self.space();
-                if self.peek() == Some(b']') {
-                    self.at += 1;
-                    return Json::Array(items);
-                }
-                loop {
-                    items.push(self.value());
-                    self.space();
-                    match self.take_byte() {
-                        b',' => continue,
-                        b']' => return Json::Array(items),
-                        other => panic!("unexpected {:?} in an array", other as char),
-                    }
-                }
-            }
-            b'"' => {
-                self.at += 1;
-                let mut text = String::new();
-                loop {
-                    match self.take_byte() {
-                        b'"' => return Json::Text(text),
-                        b'\\' => match self.take_byte() {
-                            b'"' => text.push('"'),
-                            b'\\' => text.push('\\'),
-                            b'/' => text.push('/'),
-                            b'b' => text.push('\u{8}'),
-                            b'f' => text.push('\u{c}'),
-                            b'n' => text.push('\n'),
-                            b'r' => text.push('\r'),
-                            b't' => text.push('\t'),
-                            b'u' => {
-                                let digits: Vec<u8> = (0..4).map(|_| self.take_byte()).collect();
-                                let digits = std::str::from_utf8(&digits).expect("ASCII");
-                                let code =
-                                    u32::from_str_radix(digits, 16).expect("four hex digits");
-                                text.push(char::from_u32(code).expect("a scalar value"));
-                            }
-                            other => panic!("unknown escape \\{}", other as char),
-                        },
-                        byte if byte < 0x80 => text.push(char::from(byte)),
-                        lead => {
-                            // A multi-byte UTF-8 sequence, copied whole.
-                            let start = self.at - 1;
-                            let width = match lead {
-                                0xc0..=0xdf => 2,
-                                0xe0..=0xef => 3,
-                                _ => 4,
-                            };
-                            self.at = start + width;
-                            let sequence =
-                                self.bytes.get(start..self.at).expect("a whole sequence");
-                            text.push_str(std::str::from_utf8(sequence).expect("UTF-8"));
-                        }
-                    }
-                }
-            }
-            b't' => {
-                self.expect(b"true");
-                Json::True
-            }
-            b'f' => {
-                self.expect(b"false");
-                Json::False
-            }
-            b'n' => {
-                self.expect(b"null");
-                Json::Null
-            }
-            _ => {
-                let start = self.at;
-                while matches!(
-                    self.peek(),
-                    Some(b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9')
-                ) {
-                    self.at += 1;
-                }
-                let digits = self.bytes.get(start..self.at).expect("in bounds");
-                assert!(!digits.is_empty(), "a value at {start}");
-                Json::Number(String::from_utf8(digits.to_vec()).expect("ASCII"))
-            }
-        }
-    }
-}
-
 /// One DER TLV: its tag, its contents and what follows it. Definite lengths
 /// only, which is all DER has.
 fn tlv(input: &[u8]) -> (u8, &[u8], &[u8]) {
@@ -561,12 +345,6 @@ fn pkcs8_rsa_parts(der: &[u8]) -> RsaParts {
         dq,
         q_inv,
     }
-}
-
-/// A big-endian integer without the sign octets DER and JSON put in front.
-fn magnitude(bytes: &[u8]) -> &[u8] {
-    let zeros = bytes.iter().take_while(|&&byte| byte == 0).count();
-    bytes.get(zeros..).unwrap_or(&[])
 }
 
 /// One Wycheproof test group: a key and what it signs.

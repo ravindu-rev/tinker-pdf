@@ -59,7 +59,10 @@
 //! `crates/tinker-pdf/tests/signature_shapes.rs` makes the same split for PSS,
 //! whose arithmetic is CAVP's and RSA Laboratories'.
 
-use tinker_pdf_crypto::{Curve, DigestAlgorithm as CryptoDigest, EcPublicKey, RsaPublicKey};
+use tinker_pdf_crypto::rsa::MAX_RSA_MODULUS_BITS;
+use tinker_pdf_crypto::{
+    Curve, DigestAlgorithm as CryptoDigest, EcPublicKey, RsaPublicKey, RsaRefusal,
+};
 use tinker_pdf_pki::{
     oid, pss, Certificate, ContentInfo, DigestAlgorithm as CmsDigest, PublicKey,
     SignatureAlgorithm, SignerInfo, TimeStampToken,
@@ -128,8 +131,9 @@ pub enum Unchecked {
     /// The signer's certificate is not in the blob, so there is no key.
     SignerCertificateMissing,
     /// The certificate's public key is not one this build verifies with —
-    /// not RSA, not an elliptic-curve point on P-256 or P-384, or a point
-    /// this build declines to read. The string says which.
+    /// not RSA, an RSA modulus wider than 16 384 bits, not an elliptic-curve
+    /// point on P-256 or P-384, or a point this build declines to read. The
+    /// string says which.
     UnsupportedKey(String),
     /// The `signatureValue` did not hold the structure its algorithm's
     /// signature is encoded in — today, an ECDSA signature that is not RFC
@@ -957,10 +961,9 @@ fn check_signature(
             if digest == CmsDigest::Sha1 {
                 weaknesses.push(Weakness::Sha1Signature);
             }
-            let Some(key) = rsa_key(certificate) else {
-                return SignatureCheck::NotChecked(Unchecked::UnsupportedKey(
-                    "the subject public key is not RSA".to_string(),
-                ));
+            let key = match rsa_key(certificate) {
+                Ok(key) => key,
+                Err(why) => return SignatureCheck::NotChecked(Unchecked::UnsupportedKey(why)),
             };
             if key.modulus_bits() < 2048 {
                 weaknesses.push(Weakness::ShortRsaKey {
@@ -1028,10 +1031,9 @@ fn check_signature(
             if parameters.hash == CryptoDigest::Sha1 {
                 weaknesses.push(Weakness::Sha1Signature);
             }
-            let Some(key) = rsa_key(certificate) else {
-                return SignatureCheck::NotChecked(Unchecked::UnsupportedKey(
-                    "the subject public key is not RSA".to_string(),
-                ));
+            let key = match rsa_key(certificate) {
+                Ok(key) => key,
+                Err(why) => return SignatureCheck::NotChecked(Unchecked::UnsupportedKey(why)),
             };
             if key.modulus_bits() < 2048 {
                 weaknesses.push(Weakness::ShortRsaKey {
@@ -1203,7 +1205,7 @@ fn verifies(child: &Certificate<'_>, issuer: &Certificate<'_>) -> bool {
         Some(SignatureAlgorithm::RsaPkcs1v15 {
             digest: Some(digest),
         }) => {
-            let Some(key) = rsa_key(issuer) else {
+            let Ok(key) = rsa_key(issuer) else {
                 return false;
             };
             key_permits_pkcs1_v15(issuer)
@@ -1228,7 +1230,7 @@ fn verifies(child: &Certificate<'_>, issuer: &Certificate<'_>) -> bool {
             let Ok(parameters) = pss::parameters(&child.signature_algorithm()) else {
                 return false;
             };
-            let Some(key) = rsa_key(issuer) else {
+            let Ok(key) = rsa_key(issuer) else {
                 return false;
             };
             key_permits_pss(issuer, parameters)
@@ -1245,14 +1247,24 @@ fn verifies(child: &Certificate<'_>, issuer: &Certificate<'_>) -> bool {
 }
 
 /// The certificate's RSA key, published under either `rsaEncryption` or
-/// `id-RSASSA-PSS`. Which signatures that OID lets it have made is
-/// [`key_permits_pkcs1_v15`]'s and [`key_permits_pss`]'s to say, at every
-/// call site.
-fn rsa_key(certificate: &Certificate<'_>) -> Option<RsaPublicKey> {
-    match certificate.subject_public_key_info().public_key() {
-        PublicKey::Rsa { modulus, exponent } => RsaPublicKey::new(modulus, exponent).ok(),
-        _ => None,
-    }
+/// `id-RSASSA-PSS`, or why it is not one to verify with. Which signatures that
+/// OID lets it have made is [`key_permits_pkcs1_v15`]'s and
+/// [`key_permits_pss`]'s to say, at every call site.
+///
+/// A key wider than this build verifies with is a key, and what is said of it
+/// is how wide it may be: `RsaPublicKey` refuses it before any arithmetic,
+/// since what a verification costs grows with a number the document chose.
+fn rsa_key(certificate: &Certificate<'_>) -> Result<RsaPublicKey, String> {
+    let PublicKey::Rsa { modulus, exponent } = certificate.subject_public_key_info().public_key()
+    else {
+        return Err("the subject public key is not RSA".to_string());
+    };
+    RsaPublicKey::new(modulus, exponent).map_err(|refusal| match refusal {
+        RsaRefusal::ModulusTooWide => format!(
+            "the RSA modulus is wider than the {MAX_RSA_MODULUS_BITS} bits this build verifies with"
+        ),
+        other => format!("the RSA key was refused: {other:?}"),
+    })
 }
 
 /// The certificate's elliptic-curve key, or why it is not one to verify with.

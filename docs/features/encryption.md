@@ -141,9 +141,9 @@ password (7.6.5), and `DocumentEditor::save_sealed(options, &sealed)` writes
 it: `/Filter /Adobe.PubSec`, `/SubFilter /adbe.pkcs7.s5`, `/V 5`, and one
 `/AESV3` crypt filter whose `/Recipients` is a single CMS `EnvelopedData`
 that every recipient can open. Sealing draws a twenty-byte seed, seals it with
-the permissions to each certificate's RSA key (RSAES-PKCS1-v1_5 key
-transport, AES-256-CBC content, the shape `openssl cms -encrypt -aes256`
-writes), and derives the file key from the seed and the envelope; from there
+the permissions to each certificate's RSA key, of up to 16 384 bits
+(RSAES-PKCS1-v1_5 key transport, AES-256-CBC content, the shape
+`openssl cms -encrypt -aes256` writes), and derives the file key from the seed and the envelope; from there
 the file is encrypted exactly as an R6 password write is, object streams and
 linearized layout included. The randomness is the caller's `EntropySource`,
 as for a password. Every certificate is checked before any entropy is drawn,
@@ -304,7 +304,8 @@ Writing narrows the gap from the other side without closing it. The envelope
 the writer seals is RFC 5652's byte for byte outside its random fields, as is
 the one OpenSSL sealed to the same certificate, both held to an encoding
 written from the RFCs. RSAES-PKCS1-v1_5 is held to RSA Laboratories'
-encryption known answers. The key the writer derives comes from the same
+encryption known answers, and under keys of 4 097 to 16 384 bits to ciphertexts
+OpenSSL made (`tinker-pdf-crypto/tests/rsa_wide.rs`). The key the writer derives comes from the same
 reading of 7.6.5 the reader uses, so the derivation is still one author
 agreeing with themselves.
 

@@ -17,6 +17,18 @@
 //! byte past it — and its three yardsticks are zeros, because no container is
 //! told this way: each has a signature at a fixed place.
 //!
+//! *Amended, RSA wider than 4 096 bits (SG-04.5).* **One more row,
+//! `MAX_RSA_MODULUS_BITS`, the widest modulus a signature is verified under.**
+//! A signer's certificate states its modulus, and what a verification takes
+//! grows with the square of it under one exponent and with its cube under an
+//! exponent as wide: sixty-four times what 4 096 bits ask for, at the cap. So
+//! the cap's own table says what it costs, and beside a modulus that wide an
+//! exponent has at most 256 bits, which holds the widest key there is to what a
+//! 4 096-bit one may cost already. Past the cap the key is refused by name,
+//! `RsaRefusal::ModulusTooWide`, before any arithmetic. Its `fixtures` is the
+//! cap — OpenSSL's 16 384-bit key verifies — and its yardsticks are zeros,
+//! because this engine reads a signature in none of the three formats.
+//!
 //! *Amended, 3D artwork drawn (AN-11b.2, AN-11b.6a).* **One more row,
 //! `MAX_DRAWN_SAMPLES`**, what one picture of a scene may take, in samples and
 //! past the 512 that are free for each of its pixels: the size of a scene does
@@ -826,6 +838,7 @@ use tinker_pdf_color::icc::{
     MAX_SPECTRAL_STEPS,
 };
 use tinker_pdf_content::{filter, objects, splice};
+use tinker_pdf_crypto::rsa::MAX_RSA_MODULUS_BITS;
 use tinker_pdf_css::limits as css_limits;
 use tinker_pdf_filters::{
     MAX_BMP_SAMPLES, MAX_GIF_SAMPLES, MAX_JBIG2_SYMBOLS, MAX_JBIG2_SYMBOL_PAGE_MULTIPLE,
@@ -1016,6 +1029,13 @@ const THREE_D_PICTURE_TESTS: &str = include_str!("../../tinker-pdf-3d/src/raster
 /// The caps on what one formula is read from and how deep what is read goes,
 /// declared beside its reading and fired by its suite.
 const MATH: &str = include_str!("../src/math.rs");
+/// The widest RSA key, declared beside the arithmetic it bounds, and fired by
+/// that crate's suite over wide keys.
+const CRYPTO_RSA: &str = include_str!("../../tinker-pdf-crypto/src/rsa.rs");
+const CRYPTO_RSA_WIDE_TESTS: &str = include_str!("../../tinker-pdf-crypto/tests/rsa_wide.rs");
+/// How many bytes are read of what a document's signatures say, which is what
+/// stands in front of the widest key: private to `signature.rs`.
+const SIGNATURE: &str = include_str!("../src/signature.rs");
 const MATH_EXTRACTION_TESTS: &str = include_str!("math_extraction.rs");
 const FUZZ_MANIFEST: &str = include_str!("../../../fuzz/Cargo.toml");
 const FUZZ_LIMITS: &str = include_str!("../../../fuzz/limits.tsv");
@@ -4009,6 +4029,29 @@ fn ledger() -> Vec<Bound> {
                 GZIP_DOCUMENTS_TESTS,
             ),
         },
+        // ---- signatures: a number of the document's own choosing ----------
+        Bound {
+            name: "MAX_RSA_MODULUS_BITS",
+            cap: MAX_RSA_MODULUS_BITS as u128,
+            published: "16 384",
+            // The cap: OpenSSL's 16 384-bit signatures verify, and the firing
+            // test builds a key of exactly it and one a bit wider.
+            fixtures: MAX_RSA_MODULUS_BITS as u128,
+            // None of the three formats' signatures is one this engine reads.
+            comic: 0,
+            document: 0,
+            book: 0,
+            // A certificate is in its signature's `/Contents`, and nearly all
+            // of one can be its modulus.
+            reachable: signatures_said() * 8,
+            reachable_because: "a `/Contents` as long as all that is read of what a document's \
+                                signatures say, nearly all of it one certificate's modulus",
+            declared_in: CRYPTO_RSA,
+            fires_in: (
+                "a_modulus_past_the_widest_is_refused_before_any_arithmetic",
+                CRYPTO_RSA_WIDE_TESTS,
+            ),
+        },
     ]
 }
 
@@ -4056,6 +4099,14 @@ fn listed_spots() -> u128 {
         .find_map(|line| line.trim().strip_prefix("const MAX_LISTED_SPOTS: usize = "))
         .and_then(|value| value.trim_end_matches(';').replace('_', "").parse().ok())
         .expect("src/separations.rs declares the inventory's bound as a number")
+}
+
+/// How many bytes are read of what the signatures of a document say, from
+/// where the facade declares it: the ceiling in front of
+/// `MAX_RSA_MODULUS_BITS`.
+fn signatures_said() -> u128 {
+    assert!(SIGNATURE.contains("const MOST_SAID: usize = 256 << 20;"));
+    256 << 20
 }
 
 /// What one recorded call is before its heap parts, for
@@ -4129,10 +4180,10 @@ fn segment_size() -> u128 {
 /// 3D artwork adds `MAX_INSTANCES`, `MAX_DECODED_BYTES` and
 /// `MAX_DECODE_STEPS`, and pictures of it `MAX_DRAWN_SAMPLES`; and the
 /// mathematics read off a page adds `MAX_MATH_GLYPHS` and `MAX_MATH_DEPTH`;
-/// and the sniff of a one-file document adds `MAX_PROLOG_BYTES`; and a document
-/// in a gzip file `MAX_GUNZIPPED_BYTES` and `MAX_GZIP_NESTING`.
-/// All **one hundred and nine** are here, and a bound added without a row
-/// fails this.
+/// and the sniff of a one-file document adds `MAX_PROLOG_BYTES`; and a
+/// document in a gzip file `MAX_GUNZIPPED_BYTES` and `MAX_GZIP_NESTING`; and
+/// and the widest RSA key adds `MAX_RSA_MODULUS_BITS`. All **one hundred and
+/// ten** are here, and a bound added without a row fails this. fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
     let names: Vec<&str> = ledger().iter().map(|b| b.name).collect();
@@ -4248,6 +4299,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_PROLOG_BYTES",
             "MAX_GUNZIPPED_BYTES",
             "MAX_GZIP_NESTING",
+            "MAX_RSA_MODULUS_BITS",
         ],
         "a bound was added or renamed without a row in this sweep"
     );
@@ -4353,7 +4405,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 109, "the ledger is one hundred and nine rows");
+    assert_eq!(measured, 110, "the ledger is one hundred and ten rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -4387,8 +4439,8 @@ fn no_bound_refuses_a_real_book() {
     // A sweep that found nothing to sweep is a sweep that does not run.
     assert_eq!(
         ledger().len(),
-        109,
-        "the ledger is one hundred and nine rows"
+        110,
+        "the ledger is one hundred and ten rows"
     );
 }
 
@@ -4722,6 +4774,7 @@ fn every_bound_names_a_test_that_exists() {
         SNIFFING_TESTS,
         GUNZIP,
         GZIP_DOCUMENTS_TESTS,
+        CRYPTO_RSA_WIDE_TESTS,
     ] {
         assert!(
             !source.contains("Instant::now"),

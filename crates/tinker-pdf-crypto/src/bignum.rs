@@ -1,7 +1,7 @@
 //! Constant-size big unsigned integers, and modular arithmetic over them.
 //!
 //! Signature verification needs three things this crate did not have: numbers
-//! wider than `u128`, multiplication modulo a 4096-bit modulus, and
+//! wider than `u128`, multiplication modulo a 16 384-bit modulus, and
 //! exponentiation built from it. Signing needs the same three on secret
 //! operands, without leaking them. That is all this module is. There is no
 //! signed type, no general division, no allocation and no parsing — the
@@ -15,7 +15,10 @@
 //! allocator. The width is a const parameter rather than a runtime length
 //! because the alternative — one 4096-bit type used for everything — makes
 //! every P-256 field multiplication do four thousand limb products where
-//! sixteen would do, and ECDSA does thousands of them per signature.
+//! sixteen would do, and ECDSA does thousands of them per signature. It is why
+//! an RSA public key wider than 4 096 bits is a type of its own too
+//! ([`crate::rsa`]): a value in a 16 384-bit one is two kilobytes to clear and
+//! to copy, which the keys most signatures are made with should not pay.
 //!
 //! # Montgomery, not Barrett
 //!
@@ -87,17 +90,20 @@
 
 use core::cmp::Ordering;
 
-/// The widest modulus this crate supports: RSA-4096, sixty-four 64-bit limbs.
+/// The widest type the constant-time path computes in: RSA-4096, sixty-four
+/// 64-bit limbs.
 ///
-/// The bound exists so the Montgomery scratch array can be a fixed stack array
-/// rather than a `Vec`; a wider `Uint` is refused by [`Modulus::new`] instead
-/// of silently producing a wrong number.
+/// The bound exists so that path's scratch can be a fixed stack array, wiped
+/// whole, rather than a `Vec`; asking the path for a wider `Uint` does not
+/// compile ([`Workspace`], [`Scratch`]). The public path has no such bound: its
+/// scratch is as wide as its type, and how wide a public modulus may be is its
+/// caller's to say ([`crate::rsa::MAX_RSA_MODULUS_BITS`]).
 pub const MAX_LIMBS: usize = 64;
 
 /// An `N`-limb unsigned integer, little-endian by limb.
 ///
-/// `N` counts 64-bit limbs, so `Uint<4>` holds 256 bits and `Uint<64>` holds
-/// 4096. There is no normalisation step and no invalid state.
+/// `N` counts 64-bit limbs, so `Uint<4>` holds 256 bits, `Uint<64>` 4 096 and
+/// `Uint<256>` 16 384. There is no normalisation step and no invalid state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Uint<const N: usize> {
     limbs: [u64; N],
@@ -302,9 +308,9 @@ impl<const N: usize> PartialOrd for Uint<N> {
 
 /// An odd modulus with the constants Montgomery arithmetic needs precomputed.
 ///
-/// Construction costs one pass of `64 * used` modular doublings — about what
-/// converting a single value into Montgomery form costs — so a caller
-/// verifying many signatures under one key should build this once and keep it.
+/// Construction costs `used` modular doublings and six Montgomery products,
+/// less than half of what `x^65537` does, so a caller verifying many
+/// signatures under one key should build this once and keep it.
 #[derive(Clone, Copy, Debug)]
 pub struct Modulus<const N: usize> {
     m: Uint<N>,
@@ -325,11 +331,10 @@ impl<const N: usize> Modulus<N> {
     /// Precomputes for `m`, or refuses it.
     ///
     /// Refused: an even modulus (Montgomery's radix would share a factor with
-    /// it), a modulus below 3, and a width above [`MAX_LIMBS`] — the scratch
-    /// array is a stack array of fixed size and a wider one would not fit.
+    /// it) and a modulus below 3.
     #[must_use]
     pub fn new(m: Uint<N>) -> Option<Self> {
-        if N > MAX_LIMBS || !m.is_odd() {
+        if !m.is_odd() {
             return None;
         }
         let bits = m.bits();
@@ -338,23 +343,28 @@ impl<const N: usize> Modulus<N> {
         }
         let used = bits.div_ceil(64);
 
-        let n0inv = montgomery_n0inv(m.limb(0));
-
-        // R^2 mod m: take R mod m and double it another 64 * used times. This
-        // is the one expensive step of construction, and the reason `Modulus`
-        // is worth keeping rather than rebuilding per signature.
-        let mut r2 = radix_mod(&m, used);
-        for _ in 0..(64 * used) {
-            r2 = add_mod(&r2, &r2, &m);
-        }
-
-        Some(Self {
+        let mut modulus = Self {
             m,
             used,
             bits,
-            n0inv,
-            r2,
-        })
+            n0inv: montgomery_n0inv(m.limb(0)),
+            r2: Uint::zero(),
+        };
+
+        // R^2 mod m. Doubling R mod m `used` times gives 2^used · R, and a
+        // Montgomery product of 2^k · R with itself is 2^2k · R, so six of
+        // them, 64 being 2^6, give 2^(64 · used) · R: R · R, `64 · used` being
+        // how many bits R has. Doubling all the way there would be `64 · used`
+        // steps, a second quadratic cost beside the exponentiation's own.
+        let mut r2 = radix_mod(&m, used);
+        for _ in 0..used {
+            r2 = add_mod(&r2, &r2, &m);
+        }
+        for _ in 0..6 {
+            r2 = modulus.mul(&r2, &r2);
+        }
+        modulus.r2 = r2;
+        Some(modulus)
     }
 
     /// The modulus itself.
@@ -451,49 +461,47 @@ impl<const N: usize> Modulus<N> {
     #[must_use]
     pub fn mul(&self, a: &Uint<N>, b: &Uint<N>) -> Uint<N> {
         let s = self.used;
-        let mut t = [0u64; MAX_LIMBS + 2];
+        // CIOS accumulates in `s + 2` limbs: the low `s` here, so that a type
+        // clears no more than its own width for a product, and the two above
+        // them in `top` and `overflow`.
+        let mut t = Uint::<N>::zero();
+        let mut top = 0u64;
 
         for i in 0..s {
             let bi = u128::from(b.limb(i));
             let mut carry = 0u64;
             for j in 0..s {
                 let product =
-                    u128::from(read(&t, j)) + u128::from(a.limb(j)) * bi + u128::from(carry);
-                write(&mut t, j, product as u64);
+                    u128::from(t.limb(j)) + u128::from(a.limb(j)) * bi + u128::from(carry);
+                t.set_limb(j, product as u64);
                 carry = (product >> 64) as u64;
             }
-            let sum = u128::from(read(&t, s)) + u128::from(carry);
-            write(&mut t, s, sum as u64);
-            write(&mut t, s + 1, (sum >> 64) as u64);
+            let sum = u128::from(top) + u128::from(carry);
+            let (above, overflow) = (sum as u64, (sum >> 64) as u64);
 
-            let factor = read(&t, 0).wrapping_mul(self.n0inv);
-            let first = u128::from(read(&t, 0)) + u128::from(factor) * u128::from(self.m.limb(0));
+            let factor = t.limb(0).wrapping_mul(self.n0inv);
+            let first = u128::from(t.limb(0)) + u128::from(factor) * u128::from(self.m.limb(0));
             let mut carry = (first >> 64) as u64;
             for j in 1..s {
-                let product = u128::from(read(&t, j))
+                let product = u128::from(t.limb(j))
                     + u128::from(factor) * u128::from(self.m.limb(j))
                     + u128::from(carry);
-                write(&mut t, j - 1, product as u64);
+                t.set_limb(j - 1, product as u64);
                 carry = (product >> 64) as u64;
             }
-            let sum = u128::from(read(&t, s)) + u128::from(carry);
-            write(&mut t, s.saturating_sub(1), sum as u64);
-            let top = read(&t, s + 1).wrapping_add((sum >> 64) as u64);
-            write(&mut t, s, top);
+            let sum = u128::from(above) + u128::from(carry);
+            t.set_limb(s.saturating_sub(1), sum as u64);
+            top = overflow.wrapping_add((sum >> 64) as u64);
         }
 
-        let mut out = Uint::<N>::zero();
-        for j in 0..s {
-            out.set_limb(j, read(&t, j));
-        }
         // CIOS leaves a value below 2m spread over s+1 limbs; one conditional
         // subtraction finishes it. When the carry limb is set the subtraction
         // borrows against `2^(64 * s)`, so the borrow has to be confined to
         // the modulus's own width — see `narrow`.
-        if read(&t, s) != 0 || out >= self.m {
-            self.narrow(out.sub_borrow(&self.m).0)
+        if top != 0 || t >= self.m {
+            self.narrow(t.sub_borrow(&self.m).0)
         } else {
-            out
+            t
         }
     }
 
@@ -586,6 +594,8 @@ struct Workspace<const N: usize> {
 
 impl<const N: usize> Workspace<N> {
     fn new() -> Self {
+        // A wider type would be computed in scratch too short for it.
+        const { assert!(N <= MAX_LIMBS, "wider than the constant-time path") };
         Self {
             table: [Uint::zero(); 16],
             accumulator: Uint::zero(),
@@ -748,8 +758,7 @@ impl<const N: usize> Modulus<N> {
                 montgomery_product(a, b, self.own_limbs(), self.n0inv, t)
             }
             // Unreachable: `used` is at most `N`, and `N` at most
-            // `MAX_LIMBS`, which `Modulus::new` and `SecretModulus::new`
-            // check before any value is computed.
+            // `MAX_LIMBS`, or the scratch's own type would not have compiled.
             _ => 0,
         }
     }
@@ -1179,6 +1188,8 @@ struct Scratch<const N: usize> {
 
 impl<const N: usize> Scratch<N> {
     fn new() -> Self {
+        // A wider type would be computed in scratch too short for it.
+        const { assert!(N <= MAX_LIMBS, "wider than the constant-time path") };
         Self {
             values: [Uint::zero(); 4],
             t: [0; SCRATCH_LIMBS],
@@ -1345,6 +1356,7 @@ pub(crate) fn subtract_small_secret<const N: usize>(a: &Uint<N>, small: u64, out
 /// of both: what an RSA key's `p · q = n` check asks, without a branch on
 /// either prime.
 pub(crate) fn product_equals<const N: usize>(a: &Uint<N>, b: &Uint<N>, c: &Uint<N>) -> bool {
+    const { assert!(N <= MAX_LIMBS, "wider than the constant-time path") };
     let mut wide = [0u64; 2 * MAX_LIMBS];
     for i in 0..N {
         let ai = u128::from(a.limb(i));
@@ -1447,7 +1459,7 @@ pub struct SecretModulus<const N: usize> {
 
 impl<const N: usize> SecretModulus<N> {
     /// Precomputes for a secret `m`, straight into the heap, or refuses it as
-    /// [`Modulus::new`] does: even, below 3, or wider than [`MAX_LIMBS`].
+    /// [`Modulus::new`] does: even, or below 3.
     ///
     /// The refusal is the one thing that depends on `m`'s value rather than
     /// its length, and it says only that `m` is not a modulus. `R^2 mod m` is
@@ -1456,7 +1468,7 @@ impl<const N: usize> SecretModulus<N> {
     pub fn new(m: &Secret<N>) -> Option<Self> {
         let value = m.value();
         let bits = value.bits();
-        if N > MAX_LIMBS || !value.is_odd() || bits < 2 {
+        if !value.is_odd() || bits < 2 {
             return None;
         }
         let used = bits.div_ceil(64);

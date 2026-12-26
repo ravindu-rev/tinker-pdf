@@ -89,8 +89,18 @@
 //! reader in `tinker-pdf-pki`, which resolves a digest OID to this selector,
 //! names SHA-1, SHA-256, SHA-384 and SHA-512 only.
 //!
-//! A modulus wider than 4096 bits is refused rather than truncated, and so is
-//! a signature whose length is not exactly the modulus's.
+//! # How wide a key may be
+//!
+//! A public key's modulus has at most [`MAX_RSA_MODULUS_BITS`], and that
+//! constant's own table says what the widest costs. A wider one is refused from
+//! its octets, before any arithmetic, and so is an exponent wider than its
+//! modulus is taken with; neither is truncated. A signature whose length is not
+//! exactly the modulus's is refused too.
+//!
+//! Two widths of number stand behind the one [`RsaPublicKey`]: [`RSA_LIMBS`]
+//! for a modulus of up to 4 096 bits, and four times that for a wider one, so
+//! that the keys most signatures are made with pay nothing for the rest. A
+//! private key is the first width only, which is the constant-time path's.
 //!
 //! # RSASSA-PSS
 //!
@@ -127,11 +137,59 @@ use crate::handler::constant_time_eq;
 use crate::EntropySource;
 use crate::{sha1::sha1, sha2};
 
-/// Limbs behind an RSA modulus: 4096 bits, the widest key this verifies.
+/// Limbs behind a private key's numbers, and behind those of a public key whose
+/// modulus they hold: 4 096 bits, the constant-time path's width.
 pub const RSA_LIMBS: usize = MAX_LIMBS;
 
-/// Bytes behind an RSA modulus, and the largest encoded message.
-pub const MAX_RSA_BYTES: usize = RSA_LIMBS * 8;
+/// The widest RSA modulus a signature is verified under, or a message encrypted
+/// under, in bits.
+///
+/// | | bits |
+/// | --- | --- |
+/// | The widest any fixture in this repository has: the one made to spend it | 16 384 |
+/// | The widest a private key signs under ([`RSA_LIMBS`]) | 4 096 |
+/// | A 200-page comic archive | 0 |
+/// | A dense fixed document | 0 |
+/// | A 300-page reflowable book | 0 |
+/// | **This cap** | **16 384** |
+///
+/// The zeros are a fact about the three formats: this engine reads a signature
+/// in a PDF and in nothing else.
+///
+/// **What it costs.** A modulus is a number of the document's own choosing, and
+/// what a verification takes grows with it: a Montgomery product under `n`
+/// 64-bit limbs is `2n²` limb products, and `s^e` is one for each bit of `e` and
+/// one for each of its ones. So a signature costs with the square of its modulus
+/// under one exponent — 2.9 million limb products here under `e = 65 537`,
+/// sixteen times what 4 096 bits take — and with the cube under an exponent as
+/// wide as the modulus, which here would be 4 295 million, sixty-four times what
+/// 4 096 bits take. **No key may ask for that**: beside a modulus wider than
+/// 4 096 bits an exponent has at most 256, the range FIPS 186-4 B.3.1 keeps
+/// every exponent to (`2^16 < e < 2^256`). The most one signature costs under
+/// this cap is then 67 million, which is what a 4 096-bit modulus under an
+/// exponent of its own width costs.
+///
+/// A wider modulus is [`RsaRefusal::ModulusTooWide`], told from its octets
+/// before a limb of it is read.
+pub const MAX_RSA_MODULUS_BITS: usize = 16_384;
+
+/// Limbs behind the numbers of a public key wider than [`RSA_LIMBS`] holds.
+const WIDE_RSA_LIMBS: usize = MAX_RSA_MODULUS_BITS / 64;
+
+/// The most bits a public exponent has beside a modulus wider than
+/// [`RSA_LIMBS`] holds: FIPS 186-4 B.3.1's `e < 2^256`.
+const MAX_WIDE_EXPONENT_BITS: usize = 256;
+
+// What `MAX_RSA_MODULUS_BITS` says of its cost: limbs squared for a product,
+// times the exponent's bits for how many products.
+const _: () = assert!(
+    WIDE_RSA_LIMBS * WIDE_RSA_LIMBS * MAX_WIDE_EXPONENT_BITS
+        <= RSA_LIMBS * RSA_LIMBS * (RSA_LIMBS * 64),
+    "the widest public key costs more than a 4 096-bit one can",
+);
+
+/// Bytes behind the widest RSA modulus, and the largest encoded message.
+pub const MAX_RSA_BYTES: usize = MAX_RSA_MODULUS_BITS / 8;
 
 /// A digest algorithm, chosen for its `DigestInfo` prefix.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -278,12 +336,18 @@ impl DigestValue {
 /// operation computed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RsaRefusal {
-    /// The modulus is wider than 4096 bits.
+    /// The modulus is wider than [`MAX_RSA_MODULUS_BITS`], or — a private
+    /// key's — than the 4 096 bits the constant-time path computes in.
     ModulusTooWide,
     /// The modulus is even, or below 3. Neither is an RSA modulus.
     ModulusUnusable,
     /// The public exponent is below 3.
     ExponentUnusable,
+    /// The public exponent is wider than its modulus is taken with: 256 bits
+    /// beside a modulus of more than 4 096 (FIPS 186-4 B.3.1), and 4 096
+    /// beside any other. What a verification costs grows with it
+    /// ([`MAX_RSA_MODULUS_BITS`]).
+    ExponentTooWide,
     /// The signature's length is not the modulus's length. RFC 8017 §8.2.2
     /// step 1.
     SignatureLength {
@@ -392,8 +456,58 @@ pub struct PssParameters {
 /// An RSA public key: a modulus and a public exponent, nothing else.
 #[derive(Clone, Copy, Debug)]
 pub struct RsaPublicKey {
-    modulus: Modulus<RSA_LIMBS>,
-    exponent: Uint<RSA_LIMBS>,
+    numbers: Numbers,
+}
+
+/// A public key's numbers, in the narrower of the two widths that holds them.
+#[derive(Clone, Copy, Debug)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "a public key is `Copy`, so the wide numbers cannot be behind a pointer, and what a \
+              key takes on the stack is a thousandth of what one signature under it computes"
+)]
+enum Numbers {
+    /// A modulus of at most 4 096 bits.
+    Narrow(PublicNumbers<RSA_LIMBS>),
+    /// A wider one.
+    Wide(PublicNumbers<WIDE_RSA_LIMBS>),
+}
+
+/// A modulus and a public exponent in `N` limbs each.
+#[derive(Clone, Copy, Debug)]
+struct PublicNumbers<const N: usize> {
+    modulus: Modulus<N>,
+    exponent: Uint<N>,
+}
+
+impl<const N: usize> PublicNumbers<N> {
+    fn new(modulus: &[u8], exponent: &[u8]) -> Result<Self, RsaRefusal> {
+        let n = Uint::from_be_bytes(modulus).ok_or(RsaRefusal::ModulusTooWide)?;
+        let exponent = Self::usable(exponent)?;
+        let modulus = Modulus::new(n).ok_or(RsaRefusal::ModulusUnusable)?;
+        Ok(Self { modulus, exponent })
+    }
+
+    /// An exponent RSA is defined for: at least 3 (RFC 8017 §3.1).
+    fn usable(exponent: &[u8]) -> Result<Uint<N>, RsaRefusal> {
+        let e = Uint::from_be_bytes(exponent).ok_or(RsaRefusal::ExponentTooWide)?;
+        if e < Uint::from_u64(3) {
+            return Err(RsaRefusal::ExponentUnusable);
+        }
+        Ok(e)
+    }
+
+    /// RSAVP1 and RSAEP (RFC 8017 §5.2.2 and §5.1.1), which are one function:
+    /// `x^e mod n` into `out`, which is as long as the modulus. False, and
+    /// nothing computed, when `x` is not below `n` — either's step 1.
+    fn raise(&self, x: &[u8], out: &mut [u8]) -> bool {
+        match Uint::<N>::from_be_bytes(x) {
+            Some(x) if x < *self.modulus.value() => {
+                self.modulus.pow(&x, &self.exponent).to_be_bytes(out)
+            }
+            _ => false,
+        }
+    }
 }
 
 impl RsaPublicKey {
@@ -402,44 +516,66 @@ impl RsaPublicKey {
     ///
     /// # Errors
     ///
-    /// Refuses a modulus wider than 4096 bits, an even modulus, and an
-    /// exponent below 3. An even exponent is *not* refused: it cannot be a
+    /// Refuses a modulus wider than [`MAX_RSA_MODULUS_BITS`], an exponent
+    /// wider than its modulus is taken with, an even modulus, and an
+    /// exponent below 3. The two widths are told from the octets, before any
+    /// of them is a number. An even exponent is *not* refused: it cannot be a
     /// real RSA exponent, but CAVP's negative vectors reach here by corrupting
     /// `e`, and letting the encoding comparison reject them exercises more of
     /// the code than an early return would.
     pub fn new(modulus: &[u8], exponent: &[u8]) -> Result<Self, RsaRefusal> {
-        let n = Uint::<RSA_LIMBS>::from_be_bytes(modulus).ok_or(RsaRefusal::ModulusTooWide)?;
-        let e = Uint::<RSA_LIMBS>::from_be_bytes(exponent).ok_or(RsaRefusal::ExponentUnusable)?;
-        if e < Uint::from_u64(3) {
-            return Err(RsaRefusal::ExponentUnusable);
+        let bits = bit_length(modulus);
+        if bits > MAX_RSA_MODULUS_BITS {
+            return Err(RsaRefusal::ModulusTooWide);
         }
-        let modulus = Modulus::new(n).ok_or(RsaRefusal::ModulusUnusable)?;
-        Ok(Self {
-            modulus,
-            exponent: e,
-        })
+        let numbers = if bits <= RSA_LIMBS * 64 {
+            Numbers::Narrow(PublicNumbers::new(modulus, exponent)?)
+        } else if bit_length(exponent) <= MAX_WIDE_EXPONENT_BITS {
+            Numbers::Wide(PublicNumbers::new(modulus, exponent)?)
+        } else {
+            return Err(RsaRefusal::ExponentTooWide);
+        };
+        Ok(Self { numbers })
     }
 
     /// The modulus's bit length, which a caller reports as the key size.
     #[must_use]
     pub fn modulus_bits(&self) -> usize {
-        self.modulus.bits()
+        match &self.numbers {
+            Numbers::Narrow(numbers) => numbers.modulus.bits(),
+            Numbers::Wide(numbers) => numbers.modulus.bits(),
+        }
+    }
+
+    /// The modulus's length in octets: RFC 8017's `k`.
+    fn modulus_octets(&self) -> usize {
+        self.modulus_bits().div_ceil(8)
+    }
+
+    /// [`PublicNumbers::raise`], at whichever width the key has.
+    fn raise(&self, x: &[u8], out: &mut [u8]) -> bool {
+        match &self.numbers {
+            Numbers::Narrow(numbers) => numbers.raise(x, out),
+            Numbers::Wide(numbers) => numbers.raise(x, out),
+        }
     }
 
     /// The same modulus with a different exponent, skipping the Montgomery
-    /// precomputation. CAVP's file holds fifteen moduli and four hundred and
-    /// fifty exponents, and rebuilding the modulus per vector is the slowest
-    /// thing in this crate's test suite.
+    /// precomputation: CAVP's file holds fifteen moduli and four hundred and
+    /// fifty exponents.
     #[cfg(test)]
     fn with_exponent(&self, exponent: &[u8]) -> Result<Self, RsaRefusal> {
-        let e = Uint::<RSA_LIMBS>::from_be_bytes(exponent).ok_or(RsaRefusal::ExponentUnusable)?;
-        if e < Uint::from_u64(3) {
-            return Err(RsaRefusal::ExponentUnusable);
-        }
-        Ok(Self {
-            modulus: self.modulus,
-            exponent: e,
-        })
+        let numbers = match self.numbers {
+            Numbers::Narrow(numbers) => Numbers::Narrow(PublicNumbers {
+                exponent: PublicNumbers::usable(exponent)?,
+                ..numbers
+            }),
+            Numbers::Wide(numbers) => Numbers::Wide(PublicNumbers {
+                exponent: PublicNumbers::usable(exponent)?,
+                ..numbers
+            }),
+        };
+        Ok(Self { numbers })
     }
 
     /// Verifies a signature over an already-computed digest.
@@ -464,7 +600,7 @@ impl RsaPublicKey {
         // Step 1: the signature is exactly k octets, or it is not a signature
         // under this key. A short one padded with zeros would represent the
         // same integer, and accepting it would make signatures malleable.
-        let k = self.modulus.byte_len();
+        let k = self.modulus_octets();
         if signature.len() != k {
             return Err(RsaRefusal::SignatureLength {
                 expected: k,
@@ -472,22 +608,14 @@ impl RsaPublicKey {
             });
         }
 
-        // Step 2a (RSAVP1 step 1): 0 <= s < n.
-        let s = Uint::<RSA_LIMBS>::from_be_bytes(signature).ok_or(RsaRefusal::ModulusTooWide)?;
-        if s >= *self.modulus.value() {
-            return Err(RsaRefusal::SignatureOutOfRange);
-        }
-
-        // Steps 2b and 2c: m = s^e mod n, written back out to k octets.
-        let m = self.modulus.pow(&s, &self.exponent);
+        // Step 2: 0 <= s < n (RSAVP1 step 1), then m = s^e mod n, written back
+        // out to k octets.
         let mut recovered = [0u8; MAX_RSA_BYTES];
         let Some(recovered) = recovered.get_mut(..k) else {
             return Err(RsaRefusal::ModulusTooWide);
         };
-        if !m.to_be_bytes(recovered) {
-            // Unreachable: m < n and k is n's own length. Refused rather than
-            // asserted, because ruling 1 has no room for an assertion here.
-            return Err(RsaRefusal::EncodingMismatch);
+        if !self.raise(signature, recovered) {
+            return Err(RsaRefusal::SignatureOutOfRange);
         }
 
         // Steps 3 and 4: build the expected encoding and compare all of it.
@@ -542,7 +670,7 @@ impl RsaPublicKey {
         }
 
         // Step 1: exactly k octets, for the same reason as PKCS#1 v1.5.
-        let k = self.modulus.byte_len();
+        let k = self.modulus_octets();
         if signature.len() != k {
             return Err(RsaRefusal::SignatureLength {
                 expected: k,
@@ -551,26 +679,20 @@ impl RsaPublicKey {
         }
 
         // Step 2a and 2b: 0 <= s < n, m = s^e mod n.
-        let s = Uint::<RSA_LIMBS>::from_be_bytes(signature).ok_or(RsaRefusal::ModulusTooWide)?;
-        if s >= *self.modulus.value() {
+        let mut whole = [0u8; MAX_RSA_BYTES];
+        let Some(whole) = whole.get_mut(..k) else {
+            return Err(RsaRefusal::ModulusTooWide);
+        };
+        if !self.raise(signature, whole) {
             return Err(RsaRefusal::SignatureOutOfRange);
         }
-        let m = self.modulus.pow(&s, &self.exponent);
 
         // Step 2c: EM = I2OSP(m, emLen) with emLen = ceil((modBits - 1) / 8).
         // `m < n` fits k octets; when emLen is k - 1 the octet in front must
         // be zero, or I2OSP reports "integer too large" and the signature is
         // invalid.
-        let em_bits = self.modulus.bits().saturating_sub(1);
+        let em_bits = self.modulus_bits().saturating_sub(1);
         let em_len = em_bits.div_ceil(8);
-        let mut whole = [0u8; MAX_RSA_BYTES];
-        let Some(whole) = whole.get_mut(..k) else {
-            return Err(RsaRefusal::ModulusTooWide);
-        };
-        if !m.to_be_bytes(whole) {
-            // Unreachable: m < n and k is n's own length.
-            return Err(RsaRefusal::EncodingMismatch);
-        }
         let Some((lead, em)) = k.checked_sub(em_len).map(|at| whole.split_at(at)) else {
             return Err(RsaRefusal::EncodingMismatch);
         };
@@ -605,7 +727,7 @@ impl RsaPublicKey {
     /// carry it (RFC 8017 §7.2.1: `k - 3 - mLen`, at least eight).
     #[must_use]
     pub fn pkcs1_v15_padding_len(&self, message_len: usize) -> Option<usize> {
-        let k = self.modulus.byte_len();
+        let k = self.modulus_octets();
         let capacity = k.checked_sub(11)?;
         if message_len > capacity {
             return None;
@@ -636,7 +758,7 @@ impl RsaPublicKey {
     /// [`RsaRefusal::ModulusTooShort`] for a key below the eleven octets any
     /// message needs.
     pub fn encrypt_pkcs1_v15(&self, message: &[u8], padding: &[u8]) -> Result<Vec<u8>, RsaRefusal> {
-        let k = self.modulus.byte_len();
+        let k = self.modulus_octets();
         let capacity = k.checked_sub(11).ok_or(RsaRefusal::ModulusTooShort)?;
         if message.len() > capacity {
             return Err(RsaRefusal::MessageTooLong { capacity });
@@ -654,17 +776,12 @@ impl RsaPublicKey {
         if !put(&mut em, 2, padding) || !put(&mut em, 3 + ps_len, message) {
             return Err(RsaRefusal::ModulusTooWide);
         }
-        // Step 3a: OS2IP. The leading 0x00 0x02 keeps m below every modulus
-        // of k octets, so `m < n` is an invariant; checked rather than assumed.
-        let m = Uint::<RSA_LIMBS>::from_be_bytes(&em).ok_or(RsaRefusal::ModulusTooWide)?;
-        if m >= *self.modulus.value() {
-            return Err(RsaRefusal::ModulusTooShort);
-        }
-        // Steps 3b and 3c: c = m^e mod n, as exactly k octets.
-        let c = self.modulus.pow(&m, &self.exponent);
+        // Step 3: OS2IP, then c = m^e mod n as exactly k octets. The leading
+        // 0x00 0x02 keeps m below every modulus of k octets, so `m < n` is an
+        // invariant; checked rather than assumed.
         let mut out = vec![0u8; k];
-        if !c.to_be_bytes(&mut out) {
-            return Err(RsaRefusal::ModulusTooWide);
+        if !self.raise(&em, &mut out) {
+            return Err(RsaRefusal::ModulusTooShort);
         }
         Ok(out)
     }
@@ -733,7 +850,8 @@ struct Blinding {
 /// An RSA private key, on the constant-time path (`docs/design/signing.md`,
 /// *The RSA private key*).
 ///
-/// The public `n` and `e`; `d`, `dP` and `dQ` each a [`Secret`], `p` and `q`
+/// The public `n` and `e`, once as the public key a verifier holds and once at
+/// the path's own width; `d`, `dP` and `dQ` each a [`Secret`], `p` and `q`
 /// each a [`SecretModulus`] with its Montgomery constants; `qInv` held in
 /// Montgomery form under `p` and `q` in Montgomery form under `n`, which is
 /// what the recombination multiplies by; and the blinding pair behind a lock,
@@ -741,7 +859,8 @@ struct Blinding {
 /// wiped when the key drops, and `Debug` prints the key's size and nothing
 /// else.
 pub struct RsaPrivateKey {
-    public: RsaPublicKey,
+    public_key: RsaPublicKey,
+    public: PublicNumbers<RSA_LIMBS>,
     d: Secret<RSA_LIMBS>,
     p: SecretModulus<RSA_LIMBS>,
     q: SecretModulus<RSA_LIMBS>,
@@ -756,7 +875,8 @@ impl RsaPrivateKey {
     /// Builds a key from its parts, or refuses it.
     ///
     /// It checks what can be checked without trusting the key: `n` and `e` as
-    /// [`RsaPublicKey::new`] does; both primes odd, at least 3 and within
+    /// [`RsaPublicKey::new`] does, and `n` within 4 096 bits, which is what the
+    /// constant-time path computes in; both primes odd, at least 3 and within
     /// 4 096 bits; `p · q = n` exactly; `d` in `[1, n)`; `dP` and `dQ` in
     /// `[1, p)` and `[1, q)`; and `qInv` below `p` with `qInv · q ≡ 1 (mod
     /// p)`. Each comparison reads every limb of its operands; a refusal names
@@ -771,7 +891,10 @@ impl RsaPrivateKey {
     /// naming the check.
     pub fn new(components: &RsaPrivateComponents<'_>) -> Result<Self, RsaRefusal> {
         let refused = RsaRefusal::KeyCheckFailed;
-        let public = RsaPublicKey::new(components.modulus, components.public_exponent)?;
+        let public_key = RsaPublicKey::new(components.modulus, components.public_exponent)?;
+        let Numbers::Narrow(public) = public_key.numbers else {
+            return Err(RsaRefusal::ModulusTooWide);
+        };
         let d = Secret::from_be_bytes(components.private_exponent)
             .ok_or(refused(KeyCheck::PrivateExponentOutOfRange))?;
         let p_value =
@@ -816,6 +939,7 @@ impl RsaPrivateKey {
         let mut q_montgomery = Secret::zero();
         n.to_montgomery_secret(q_value.value(), q_montgomery.value_mut());
         let key = Self {
+            public_key,
             public,
             d,
             p,
@@ -840,13 +964,13 @@ impl RsaPrivateKey {
     /// The public half: what a verifier holds.
     #[must_use]
     pub fn public_key(&self) -> &RsaPublicKey {
-        &self.public
+        &self.public_key
     }
 
     /// The modulus's bit length, the key's size.
     #[must_use]
     pub fn modulus_bits(&self) -> usize {
-        self.public.modulus_bits()
+        self.public.modulus.bits()
     }
 
     /// RSASSA-PKCS1-V1_5-SIGN (RFC 8017 §8.2.1) over a digest the caller has
@@ -1235,7 +1359,7 @@ impl RsaPrivateKey {
 impl core::fmt::Debug for RsaPrivateKey {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("RsaPrivateKey")
-            .field("modulus_bits", &self.public.modulus_bits())
+            .field("modulus_bits", &self.modulus_bits())
             .finish_non_exhaustive()
     }
 }
@@ -1497,6 +1621,15 @@ fn encode(
     Ok((em, em_len))
 }
 
+/// How many bits a big-endian integer has, its leading zeros left out.
+fn bit_length(bytes: &[u8]) -> usize {
+    let zeros = bytes.iter().take_while(|&&byte| byte == 0).count();
+    match bytes.get(zeros..) {
+        Some(significant @ [lead, ..]) => significant.len() * 8 - lead.leading_zeros() as usize,
+        _ => 0,
+    }
+}
+
 /// Copies `bytes` into `buffer` at `at`, or reports that they do not fit.
 fn put(buffer: &mut [u8], at: usize, bytes: &[u8]) -> bool {
     let Some(end) = at.checked_add(bytes.len()) else {
@@ -1541,6 +1674,14 @@ mod tests {
             "SHA384" => Some(DigestAlgorithm::Sha384),
             "SHA512" => Some(DigestAlgorithm::Sha512),
             _ => None,
+        }
+    }
+
+    /// The numbers of a key of at most 4 096 bits.
+    fn narrow(key: &RsaPublicKey) -> &PublicNumbers<RSA_LIMBS> {
+        match &key.numbers {
+            Numbers::Narrow(numbers) => numbers,
+            Numbers::Wide(_) => panic!("a {}-bit key", key.modulus_bits()),
         }
     }
 
@@ -1877,7 +2018,7 @@ mod tests {
 
         // s = n is out of range; RFC 8017 §5.2.2 step 1.
         let mut at_modulus = vec![0u8; 384];
-        assert!(key.modulus.value().to_be_bytes(&mut at_modulus));
+        assert!(narrow(&key).modulus.value().to_be_bytes(&mut at_modulus));
         assert_eq!(
             key.verify_pkcs1_v15(DigestAlgorithm::Sha256, digest.as_bytes(), &at_modulus),
             Err(RsaRefusal::SignatureOutOfRange)
@@ -1885,7 +2026,7 @@ mod tests {
 
         // Keys that are not keys.
         assert_eq!(
-            RsaPublicKey::new(&[0xff; 600], &[3]).err(),
+            RsaPublicKey::new(&[0xff; MAX_RSA_BYTES + 1], &[3]).err(),
             Some(RsaRefusal::ModulusTooWide)
         );
         assert_eq!(
@@ -2356,10 +2497,8 @@ mod tests {
         };
         let digest = DigestAlgorithm::Sha1.digest(message);
 
-        let s = Uint::<RSA_LIMBS>::from_be_bytes(signature).expect("fits");
-        let m = key.modulus.pow(&s, &key.exponent);
-        let mut whole = vec![0u8; key.modulus.byte_len()];
-        assert!(m.to_be_bytes(&mut whole));
+        let mut whole = vec![0u8; key.modulus_octets()];
+        assert!(key.raise(signature, &mut whole));
         let em = &whole[whole.len() - 129..];
         assert_eq!(em[0] & 0xfe, 0, "the encoding leaves the seven bits clear");
         assert_eq!(

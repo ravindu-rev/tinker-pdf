@@ -2467,6 +2467,22 @@ SHA-256s are recorded here and `tests/rsa_sign.rs` holds each file to its own:
 Like the CAVP files they are `cargo test` inputs only and reach no built
 artefact.
 
+The `*.selection.json` files in the same directory are **changed copies** of
+other files of the project, under the same licence: each has most of the
+file's tests left out, and of what is kept only the fields the crate's tests
+read. `select.py` beside them made them on 26 December 2026 from files fetched
+that day from `testvectors_v1/` at commit
+`cb2308fa39a7451e03405ef4796d62dc9924d82d`, by one rule for all of them: in
+the order the file has them, the first few tests of each combination of
+`result` and `flags`. A flag names what a test is there to catch, so every
+kind of trap the file sets a verifier is in its selection. Each selection says
+of itself, in its `selection` member, which file it is of, that file's SHA-256,
+how many tests it had and how many of each combination were taken:
+
+| Selection | Of each combination | SHA-256 of the file it is of |
+| --- | --- | --- |
+| `rsa_signature_8192_sha256.selection.json` | 3 | `86df4075b4ce5954726abfa00cc19ebe8b608d6d99094d5e123d6a3a86568bd9` |
+
 `crates/tinker-pdf-crypto/tests/data/pkcs1/pss-vect.txt` is RSA Laboratories'
 PKCS #1 v2.1 RSASSA-PSS test vectors (`pkcs-1v2-1d2-vec.zip`), which RSA no
 longer serves; it was fetched on 2 October 2026 from the verbatim mirror
@@ -2496,6 +2512,14 @@ whose MGF1 hash differs from the message hash, which neither published set
 above carries. The private key was not kept. Its header records the command;
 like the rest it is a `cargo test` input only, and OpenSSL supplied the bytes
 and adjudicates nothing (ruling 13).
+
+`crates/tinker-pdf-crypto/tests/data/openssl/rsa-wide.txt` is the output of
+**OpenSSL 3.0.13** too, run once on 26 December 2026 through `rsa-wide.py`
+beside it: public keys of 4 097, 8 192 and 16 384 bits, seven signatures made
+under them by RSASSA-PKCS1-v1_5 and RSASSA-PSS, and a message encrypted to each
+by RSAES-PKCS1-v1_5 with the padding it was encrypted under. No published set
+has a key past 8 192 bits. The private keys were not kept, its header records
+the commands, and it is a `cargo test` input only.
 
 These sit under `tests/data/` rather than `crates/<crate>/data/` because they
 are neither vendored *into* the engine nor redistributed by it; `cargo xtask
@@ -2563,6 +2587,10 @@ before the third arrived:
 - `no-signed-attributes-crl.der` and `-ocsp.der`, the same day: a CRL and an
   OCSP response OpenSSL issued for that fixture's signer, the host-supplied
   material a document security store is written from.
+- `algorithms/`, made 26 December 2026 by `algorithms/make.py` and OpenSSL
+  3.0.13: for each signature algorithm no corpus document uses, a detached CMS
+  `SignedData` over the one document `tests/signed_support/` lays out, and the
+  root its chain ends at.
 
 The keys and certificates are generated for the fixtures and belong to nobody;
 there is no licence on any of it. Nothing re-runs OpenSSL — `cargo xtask

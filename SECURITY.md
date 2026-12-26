@@ -91,7 +91,8 @@ scrutiny, so here is the honest framing:
   The *signature* primitives are the other exception, and they are gated on
   CAVP itself: `SigVer15` vectors for RSA (moduli of 1024 to 4096 bits
   crossed with SHA-1/224/256/384/512, valid ones and ones that must be
-  refused, forged paddings among them), `SigGen15` and `SigGenPSS` vectors
+  refused, forged paddings among them; past 4096 bits, Wycheproof's for an
+  8192-bit key and signatures OpenSSL made under keys of up to 16 384), `SigGen15` and `SigGenPSS` vectors
   for RSA signing (every SHA-2 digest, reproduced octet for octet, PSS with
   the salts the files print) beside Wycheproof's generation vectors,
   `SigVer` vectors and `PKV` points for ECDSA, and RFC 6979's appendix A.2

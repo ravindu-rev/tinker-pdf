@@ -308,6 +308,7 @@ let crl = document.cos().stream_decoded(store.crls[0]);
 | Deciding whether a certificate is expired, unasked | validity reported; judged only against a caller-supplied instant | ruling 4 bans a clock, and "expired" is a claim about *now* — a library that invents one answers differently on different days | [rulings](../rulings.md) ruling 4 |
 | CRL and OCSP fetching | embedded revocation data surfaced, not evaluated | the engine performs no I/O, so fetching stays the host's; parsing and evaluating what the host supplies is a roadmap row | [ROADMAP](../ROADMAP.md) SG-10 |
 | An elliptic curve that is not P-256 or P-384 | `Unchecked::UnsupportedKey`, naming the curve's OID | each curve needs its own constants and its own vectors; P-521, the Brainpool curves and EdDSA are roadmap rows | RFC 5480 §2.1.1; [ROADMAP](../ROADMAP.md) SG-02…SG-04 |
+| An RSA modulus wider than 16 384 bits | `Unchecked::UnsupportedKey`, naming the limit | a verification costs with the square of a number the document chose, so the widest key's cost is a stated bound, and a wider key is refused before any arithmetic. Beside a modulus of more than 4 096 bits a public exponent has at most 256 (FIPS 186-4 B.3.1), or the cost would grow with the cube | `MAX_RSA_MODULUS_BITS`, `crates/tinker-pdf-crypto/src/rsa.rs` |
 | A compressed elliptic-curve point | `Unchecked::UnsupportedKey`, naming the form octet | recovering `y` means a square root in the field and guessing its sign, which would produce a different key half the time | SEC 1 §2.3.3; [ROADMAP](../ROADMAP.md) SG-02 |
 | What the signatures of a document say past 256 MiB: the gaps their `/ByteRange`s leave, their texts and names, and the fields they lock | `CoverageDefect::Unread`, and no contents to verify | any number of signatures may state one gap or name one text, and each has a copy | [rulings](../rulings.md) ruling 1 |
 | What a security store lists past 256 MiB of references | read as empty; `SecurityStoreWarning::Truncated` | any number of `/VRI` entries may name one array of streams, and each has a copy | [rulings](../rulings.md) ruling 1 |
@@ -322,7 +323,9 @@ crossed with SHA-1/224/256/384/512, forged paddings among them), CAVP
 `SigVerPSS` for RSASSA-PSS (NIST's five negative kinds), CAVP ECDSA `SigVer`
 and `PKV` for P-256 and P-384 (all in `tinker-pdf-crypto/tests/data/cavp/`),
 RSA Laboratories' PSS signatures from `pss-vect.txt` with four spoilings each,
-and RFC 6979's. CAVP's exponents are all large, so it never tests the
+and RFC 6979's. Moduli of up to 16 384 bits verify too, held to Wycheproof's
+vectors for an 8 192-bit key and to signatures OpenSSL made under keys of
+4 097, 8 192 and 16 384 bits (`tinker-pdf-crypto/tests/rsa_wide.rs`). CAVP's exponents are all large, so it never tests the
 low-exponent forgery; hand-built negatives cover it by choosing a modulus that
 makes the verifier recover any chosen block without a private key. Four more
 PSS signatures, which no published set has, are OpenSSL's: an MGF1 hash other
@@ -356,6 +359,14 @@ produced and this repository committed
 (`tests/signature_support/certificates.tsv`, read by `tests/certificates.rs`)
 — serial octets, validity window, SubjectPublicKeyInfo digest and both common
 names.
+
+**Algorithms no corpus document uses** are each held to a whole document in
+`crates/tinker-pdf/tests/signature_algorithms.rs`: one document, laid out by
+the test and never by a writer, with the CMS OpenSSL made over its bytes
+(`tests/signature_support/algorithms/`). Each verifies and anchors to its root,
+and is not trusted with a byte of the page changed, a bit of the signature
+flipped, or another root. An RSA signer of 16 384 bits under an issuer of 8 192
+is one, and the same signer with a wider modulus is named and never used.
 
 **ECDSA** is wired against published vectors — the curve arithmetic is NIST
 CAVP's — and two committed fixtures (`tests/signature_support/ecdsa-p256.pdf`
