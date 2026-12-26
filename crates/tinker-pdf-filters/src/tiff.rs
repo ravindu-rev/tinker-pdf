@@ -747,6 +747,9 @@ pub struct TiffScan<'a> {
     /// `JPEGTables` (347): an abbreviated table-specification datastream, for
     /// `Compression` 7's "new-style" form.
     pub jpeg_tables: Option<&'a [u8]>,
+    /// Whether the one segment is the stream of `JPEGInterchangeFormat`, which
+    /// is `Compression` 6: [`TiffCompression::Jpeg`] is 7 too.
+    interchange: bool,
     /// Every strip or tile, in the order the offsets array gave them, each
     /// already checked to lie inside the file.
     pub segments: Vec<&'a [u8]>,
@@ -1149,6 +1152,10 @@ impl TiffScan<'_> {
     /// by its flag ([`JpegTransform`]) and JFIF's for YCbCr: the Note has a
     /// reader pass over them, and where one speaks against the directory it is
     /// the codec's, which converted without telling whoever wrote the tag.
+    ///
+    /// The strips of `Compression` 7 that say RGB and have no such marker are
+    /// the one case that is not read as the Note asks: see the arm that is
+    /// theirs.
     #[must_use]
     pub fn jpeg_transform(&self, stream: &[u8]) -> JpegTransform {
         match self.photometric {
@@ -1157,6 +1164,19 @@ impl TiffScan<'_> {
             TiffPhotometric::Separated if self.inks.is_some() => JpegTransform::Coded,
             TiffPhotometric::YCbCr if self.own_ycbcr().is_some() => JpegTransform::Coded,
             TiffPhotometric::YCbCr => JpegTransform::Luminance,
+            // **Not the Note's reading**, which is the next arm's: RGB as it
+            // stands. Here three components that no marker speaks for are what
+            // they are in a JPEG by itself, YCbCr. A codec that is given RGB
+            // converts it unless it is told not to, so a file whose directory
+            // still says RGB of what its codec made is drawn right by this, and
+            // one that did as the Note has it is not. It is of what such a codec
+            // writes, a lossy frame of eight bits in a strip or a tile: without
+            // this arm the Note is followed in all of them.
+            TiffPhotometric::Rgb
+                if !self.interchange && self.bits_per_sample <= 8 && !jpeg::is_lossless(stream) =>
+            {
+                JpegTransform::Unstated
+            }
             TiffPhotometric::Rgb if !jpeg::is_jfif(stream) => JpegTransform::None,
             _ => JpegTransform::Unstated,
         }
@@ -2692,6 +2712,7 @@ fn build_scan<'a>(
         resolution,
         ccitt,
         jpeg_tables,
+        interchange: interchange.is_some(),
         segments,
         little_endian: file.little_endian,
         pages,

@@ -13,7 +13,7 @@
 //! | --- | --- | --- |
 //! | 2, 3, 4 | `/CCITTFaxDecode` (7.4.6) | Table 11 from the directory's own `T4Options` and geometry |
 //! | 5 | `/LZWDecode` (7.4.4) | nothing: §13's LZW **is** 7.4.4's, `/EarlyChange 1` included |
-//! | 7 | `/DCTDecode` (7.4.8) | nothing; `JPEGTables` is spliced in front, which is still not a raster, and so is Adobe's marker where the components are RGB and nothing in the strip says so: the filter takes three for YCbCr |
+//! | 7, and 6 of a whole stream | `/DCTDecode` (7.4.8) | nothing; `JPEGTables` is spliced in front, which is still not a raster, and so is Adobe's marker where the components of 6's stream are RGB and nothing in it says so: the filter takes three for YCbCr, as `TiffScan::jpeg_transform` does in a strip of 7 |
 //! | 8, 32946 | `/FlateDecode` (7.4.4) | `/Predictor 2` where the file used one, which Table 10 calls TIFF horizontal differencing |
 //! | 34712 | `/JPXDecode` (7.4.9) | nothing in the dictionary: 7.4.9 has the filter read a whole JPX file and the strip is a codestream, so it is put into the smallest JP2 file there is, once its header is found to agree with the directory. A strip that is such a file already is placed |
 //!

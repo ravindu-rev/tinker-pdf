@@ -3439,9 +3439,9 @@ fn a_strip_with_a_codec_of_its_own_counts_what_that_takes() {
 }
 
 /// **What the components of a JPEG strip are is what `PhotometricInterpretation`
-/// says of them** (TIFF Technical Note 2, "What data is being compressed?"):
-/// RGB is not converted, which three components by themselves would be — unless
-/// the stream has a marker that says so, Adobe's by its flag or JFIF's.
+/// says of them** (TIFF Technical Note 2, "What data is being compressed?"),
+/// unless the stream has a marker that says so, Adobe's by its flag or JFIF's.
+/// RGB that has neither is the next test's.
 #[test]
 fn a_jpeg_strip_is_of_the_colour_that_the_directory_says() {
     let coded = [90u8, 200, 30];
@@ -3454,8 +3454,7 @@ fn a_jpeg_strip_is_of_the_colour_that_the_directory_says() {
     };
     let jfif = marker(0xE0, b"JFIF\x00\x01\x02\x00\x00\x01\x00\x01\x00\x00");
     for (name, markers, photometric, luminance) in [
-        ("no marker", Vec::new(), 2u16, false),
-        ("no marker", Vec::new(), 6, true),
+        ("no marker", Vec::new(), 6u16, true),
         ("Adobe's 0", adobe(0), 2, false),
         ("Adobe's 0", adobe(0), 6, false),
         ("Adobe's 1", adobe(1), 2, true),
@@ -3489,6 +3488,84 @@ fn a_jpeg_strip_is_of_the_colour_that_the_directory_says() {
         );
         let near = |(got, own): (&u8, &u8)| got.abs_diff(*own) <= 1;
         assert_eq!(img.data.iter().zip(&coded).all(near), !luminance, "{what}");
+    }
+}
+
+/// **RGB that no marker speaks for is read as a JPEG by itself is**, for YCbCr,
+/// in a lossy frame of eight bits: in a strip, in one whose tables are the file's
+/// and in a tile. That is not what Technical Note 2 asks for, which is RGB as it
+/// stands; [`TiffScan::jpeg_transform`] says why. What the reading is not of is
+/// read as the Note has it: a lossless frame, and one of twelve bits. (So is the
+/// stream of `Compression` 6, in
+/// `an_old_style_jpeg_is_the_interchange_stream_it_points_at`.)
+#[test]
+fn rgb_that_no_marker_speaks_for_is_read_as_a_jpeg_by_itself() {
+    let coded = [90u8, 200, 30];
+    let frame = flat_frame((16, 16), 3, |_, _, c| coded[c]);
+    let bare = whole_jpeg(&[], &frame);
+    let by_itself = crate::jpeg_decode(&bare, 1 << 20).expect("a JPEG").data;
+    assert!(by_itself.chunks_exact(3).all(|pixel| pixel != coded));
+    let fields = |more: Vec<Tag>| {
+        let own = vec![short(TAG_COMPRESSION, 7)];
+        three(8, (16, 16), 2, [own, more].concat())
+    };
+    let tables = undefined(TAG_JPEG_TABLES, &jpeg_tables());
+    let tiles = vec![long(TAG_TILE_WIDTH, 16), long(TAG_TILE_LENGTH, 16)];
+    let rows = long(TAG_ROWS_PER_STRIP, 16);
+    for (what, more, segment, tiled) in [
+        ("a strip", vec![rows.clone()], &bare, false),
+        ("the file's tables", vec![rows, tables], &frame, false),
+        ("a tile", tiles, &bare, true),
+    ] {
+        let file = fields(more).segments(vec![segment.clone()], tiled).build();
+        let img = tiff_decode(&file, &CAP).expect("decodes");
+        assert!(img.complete && img.warnings.is_empty(), "{what}");
+        assert_eq!(
+            (img.colour, img.data),
+            (TiffColour::Rgb, by_itself.clone()),
+            "{what}"
+        );
+    }
+
+    // The same frame at twelve bits, which T.81's extended process has, and a
+    // lossless one without the marker it is written behind.
+    let mut twelve = bare;
+    let frame = twelve
+        .windows(2)
+        .position(|w| w == [0xFF, 0xC0])
+        .expect("a frame");
+    (twelve[frame + 1], twelve[frame + 4]) = (0xC1, 12);
+    let marked: &[u8] = include_bytes!("../../../../fuzz/corpus/jpeg/lossless-rgb-restarts.jpg");
+    assert_eq!(marked[2..4], [0xFF, 0xEE], "Adobe's");
+    let lossless = [&marked[..2], &marked[18..]].concat();
+    for (what, strip, size, depth) in [
+        ("twelve bits", twelve, (16, 16), 12u16),
+        ("lossless", lossless, (10, 9), 8),
+    ] {
+        let as_it_stands = crate::JpegTransform::None;
+        let wide = crate::jpeg_decode_wide(&strip, 1 << 20, as_it_stands).expect("a JPEG");
+        let expect: Vec<u8> = match depth {
+            8 => wide.samples.iter().map(|&s| s as u8).collect(),
+            _ => {
+                let scaled = |&s: &u16| ((u32::from(s) * 65_535 + 2_047) / 4_095) as u16;
+                wide.samples
+                    .iter()
+                    .map(scaled)
+                    .flat_map(u16::to_be_bytes)
+                    .collect()
+            }
+        };
+        let shape = Simple {
+            little: true,
+            width: size.0,
+            height: size.1,
+            depth,
+            samples: 3,
+            photometric: 2,
+            compression: 7,
+        };
+        let img = tiff_decode(&image(shape, strip), &CAP).expect("decodes");
+        assert_eq!(img.data, expect, "{what}");
     }
 }
 

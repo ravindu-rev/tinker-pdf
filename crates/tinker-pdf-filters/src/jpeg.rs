@@ -1046,6 +1046,11 @@ pub(crate) fn is_jfif(bytes: &[u8]) -> bool {
     segments(bytes).any(|(marker, segment)| marker == 0xE0 && segment.starts_with(b"JFIF\0"))
 }
 
+/// Whether a stream's frame is of the lossless process (T.81 Table B.1, SOF3).
+pub(crate) fn is_lossless(bytes: &[u8]) -> bool {
+    segments(bytes).any(|(marker, _)| marker == 0xC3)
+}
+
 /// Whether nothing from `at` on changes what the end of the decode reads:
 /// the marker walk [`scan_frame`] makes, run ahead of it from where it will
 /// resume, meets no frame header, no further scan, no quantisation table and

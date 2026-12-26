@@ -1099,7 +1099,12 @@ frame of whole blocks has what is past the picture passed over. And its colour
 is the directory's to say, as the Note has it: three components are converted
 from YCbCr under `PhotometricInterpretation` 6 and are RGB as they stand under 2,
 unless the stream carries a marker that speaks for itself, Adobe's by its
-transform flag or JFIF's for YCbCr. **`Compression` 6**, TIFF 6.0's own JPEG
+transform flag or JFIF's for YCbCr. One case is not read as the Note asks: a
+lossy strip or tile of eight bits under 2 that no marker speaks for is converted
+from YCbCr too, as a JPEG by itself is. A codec converts the RGB it is given
+unless it is told not to, so this draws a file right whose directory still says
+RGB of what its codec made, and draws one wrong that did as the Note has it
+(`TiffScan::jpeg_transform`). **`Compression` 6**, TIFF 6.0's own JPEG
 (§22), is read where `JPEGInterchangeFormat` points at a whole stream, one with a
 frame header and a scan behind its SOI: the image is that stream to its EOI, as
 one strip, whatever the file says of strips, tables, its length or its bits a
@@ -1184,9 +1189,10 @@ That door is `tinker_pdf_cos::tiff_image`, `png_image`'s sibling, and it is
 where four of TIFF's codings stop being TIFF at all: compressions 2, 3 and 4
 become `/CCITTFaxDecode` with Table 11 filled in from the directory's own
 `T4Options`, 5 becomes `/LZWDecode`, 7 becomes `/DCTDecode` with `JPEGTables`
-spliced in front — and Adobe's marker, where the components are RGB and nothing
-in the strip says so to a filter that takes three for YCbCr — and 8 and 32946
-become `/FlateDecode`, with `/Predictor 2` where the file used one. A single-strip file of any of those reaches the page
+spliced in front — and 6's whole stream with Adobe's marker there, where the
+components are RGB and nothing in it says so to a filter that takes three for
+YCbCr — and 8 and 32946 become `/FlateDecode`, with `/Predictor 2` where the file
+used one. A single-strip file of any of those reaches the page
 as its own bytes and no raster is built. A fax of several strips is their bytes
 end to end where every row is coded by itself, and otherwise its rows coded
 again as one T.6 stream, no bit of them lost. `TiffRoute` says which of the

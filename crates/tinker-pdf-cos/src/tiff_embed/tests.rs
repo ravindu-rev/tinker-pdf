@@ -549,13 +549,15 @@ fn a_jpeg_2000_strip_goes_in_as_the_file_it_needs() {
     }
 }
 
-/// **An RGB strip tells `/DCTDecode` that it is one.** 7.4.8 has the filter take
+/// **A JPEG of RGB tells `/DCTDecode` that it is one.** 7.4.8 has the filter take
 /// three components for YCbCr, and a TIFF says in its directory that they are
-/// not; the strip goes in behind Adobe's marker, which says it to the filter. A
-/// strip with a marker of its own, or whose components are YCbCr, is placed; and
-/// one whose frame is of another size is decoded.
+/// not; the stream of `Compression` 6 goes in behind Adobe's marker, which says it
+/// to the filter. A strip of 7 with a marker of its own, or whose components are
+/// YCbCr, is placed, and so is one that says RGB with none, which is read as the
+/// filter reads it (`TiffScan::jpeg_transform`); and one whose frame is of another
+/// size is decoded.
 #[test]
-fn a_jpeg_strip_of_rgb_goes_in_behind_the_marker_that_says_so() {
+fn a_jpeg_of_rgb_goes_in_behind_the_marker_that_says_so() {
     let (width, height) = (24u32, 9u32);
     let pixels: Vec<u8> = (0..width * height * 3).map(|at| (at * 5) as u8).collect();
     let source = tinker_pdf_filters::JpegSource {
@@ -574,24 +576,69 @@ fn a_jpeg_strip_of_rgb_goes_in_behind_the_marker_that_says_so() {
     assert_eq!(coded.get(2..4), Some(&[0xFF, 0xE0][..]), "a JFIF file");
     let bare = [&coded[..2], &coded[4 + usize::from(coded[5])..]].concat();
     let adobe = [&bare[..2], &COMPONENTS_AS_THEY_ARE, &bare[2..]].concat();
-    for (what, photometric, strip, size, route) in [
-        ("RGB", 2u16, &bare, (24u32, 9u32), TiffRoute::Spliced),
-        ("RGB that says so", 2, &adobe, (24, 9), TiffRoute::Placed),
-        ("RGB that says YCbCr", 2, &coded, (24, 9), TiffRoute::Placed),
-        ("YCbCr", 6, &bare, (24, 9), TiffRoute::Placed),
-        ("a frame past it", 2, &bare, (20, 9), TiffRoute::Decoded),
-    ] {
-        let tiff = build(
+    // A file of one strip; and one whose `JPEGInterchangeFormat` points at the
+    // stream, behind the rest of it.
+    let strip_of = |size: (u32, u32), photometric: u16, strip: &[u8]| {
+        build(
             base(size.0, size.1, 8, 3, photometric, 7),
-            vec![strip.clone()],
-        );
+            vec![strip.to_vec()],
+        )
+    };
+    let stream_of = |size: (u32, u32), photometric: u16, stream: &[u8]| {
+        let around = |at: usize| {
+            let mut tags = base(size.0, size.1, 8, 3, photometric, 6);
+            tags.push(long(513, at as u32));
+            build(tags, vec![vec![0; 2]])
+        };
+        [&around(around(0).len())[..], stream].concat()
+    };
+    for (what, tiff, strip, route) in [
+        (
+            "RGB, a whole stream",
+            stream_of((24, 9), 2, &bare),
+            &bare,
+            TiffRoute::Spliced,
+        ),
+        (
+            "RGB that nothing in it says",
+            strip_of((24, 9), 2, &bare),
+            &bare,
+            TiffRoute::Placed,
+        ),
+        (
+            "RGB that says so",
+            strip_of((24, 9), 2, &adobe),
+            &adobe,
+            TiffRoute::Placed,
+        ),
+        (
+            "RGB that says YCbCr",
+            strip_of((24, 9), 2, &coded),
+            &coded,
+            TiffRoute::Placed,
+        ),
+        (
+            "YCbCr",
+            strip_of((24, 9), 6, &bare),
+            &bare,
+            TiffRoute::Placed,
+        ),
+        (
+            "a frame past it",
+            strip_of((20, 9), 2, &bare),
+            &bare,
+            TiffRoute::Decoded,
+        ),
+    ] {
         let prepared = tiff_image(&tiff, &CAP).expect("it reads");
         assert_eq!(prepared.route(), route, "{what}");
         let (_, data) = image_stream(&write_one(&prepared));
         let samples = tinker_pdf_filters::tiff_decode(&tiff, &CAP).expect("it decodes");
         assert!(samples.complete, "{what}");
-        if route == TiffRoute::Spliced {
-            assert_eq!(data, adobe, "{what}");
+        match route {
+            TiffRoute::Spliced => assert_eq!(data, adobe, "{what}"),
+            TiffRoute::Placed => assert_eq!(&data, strip, "{what}"),
+            _ => {}
         }
         if route != TiffRoute::Decoded {
             // What the filter makes of the stream by itself is what the
