@@ -47,6 +47,7 @@ mod analysis;
 pub mod annotate;
 mod annotations;
 mod annots;
+mod archival;
 mod artwork;
 mod associated_files;
 pub mod barcode;

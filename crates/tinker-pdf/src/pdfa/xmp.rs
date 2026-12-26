@@ -53,10 +53,10 @@ const XMP: &str = "http://ns.adobe.com/xap/1.0/";
 const PDF: &str = "http://ns.adobe.com/pdf/1.3/";
 
 /// The RDF namespace, whose `rdf:li` carries an array member's text.
-const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+pub(super) const RDF: &str = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 /// The XML namespace, which binds `xml:lang` whether a packet declares it or
 /// not — XML 1.0 §2.12 makes the prefix reserved and pre-bound.
-const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
+pub(super) const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
 
 /// One `/Info` entry and the XMP property ISO 19005 pairs it with.
 ///
@@ -65,15 +65,15 @@ const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
 /// analogous property with an equivalent value. The pairing is the standard's,
 /// not this build's; the equivalence is the part that needs a reading, and
 /// [`Pairing::kind`] is where that reading lives.
-struct Pairing {
+pub(super) struct Pairing {
     /// The `/Info` key.
     info: &'static [u8],
     /// The XMP property's namespace.
-    namespace: &'static str,
+    pub(super) namespace: &'static str,
     /// The conventional prefix, for packets that never bind the namespace.
-    prefix: &'static str,
+    pub(super) prefix: &'static str,
     /// The XMP property's local name.
-    local: &'static str,
+    pub(super) local: &'static str,
     /// How the two values are compared.
     kind: Compare,
 }
@@ -97,7 +97,7 @@ enum Compare {
 }
 
 /// The eight pairings ISO 19005 defines.
-const PAIRINGS: &[Pairing] = &[
+pub(super) const PAIRINGS: &[Pairing] = &[
     Pairing {
         info: b"Title",
         namespace: DC,
@@ -305,6 +305,19 @@ fn agrees(info: &str, found: Option<&[String]>, kind: Compare) -> bool {
     }
 }
 
+/// Whether two packets' values of a property that is paired say the same: the text of one is
+/// the other's, or a date is the same moment.
+pub(super) fn same(theirs: &str, ours: &str, pairing: &Pairing) -> bool {
+    let instant = |date: &str| parse_date(&normalise_iso8601(date));
+    match pairing.kind {
+        Compare::Text | Compare::Array => theirs == ours,
+        Compare::Instant => match (instant(theirs), instant(ours)) {
+            (Some(theirs), Some(ours)) => same_instant(theirs, ours),
+            _ => false,
+        },
+    }
+}
+
 /// Rewrites an ISO 8601 timestamp into the digit run `parse_date` reads.
 ///
 /// XMP writes `2015-03-10T17:19:21+01:00` and a PDF date string writes
@@ -374,12 +387,12 @@ fn same_instant(a: Date, b: Date) -> bool {
 /// One slot per pairing, each holding the array members found for it. An empty
 /// slot and a slot holding one empty string are different: the first says the
 /// property was absent and the second says it was there and blank.
-struct Properties {
+pub(super) struct Properties {
     values: Vec<Option<Vec<String>>>,
 }
 
 impl Properties {
-    fn get(&self, namespace: &str, prefix: &str, local: &str) -> Option<&[String]> {
+    pub(super) fn get(&self, namespace: &str, prefix: &str, local: &str) -> Option<&[String]> {
         let index = PAIRINGS
             .iter()
             .position(|p| p.namespace == namespace && p.prefix == prefix && p.local == local)?;
@@ -413,7 +426,7 @@ fn normalise(text: &str) -> String {
 /// legal RDF, and a packet that uses the conventional prefix without a visible
 /// binding is what real files do. Requiring both would reject half the corpus;
 /// requiring neither would let another standard's `title` through.
-fn matches(name: &Name<'_>, pairing: &Pairing) -> bool {
+pub(super) fn matches(name: &Name<'_>, pairing: &Pairing) -> bool {
     name.local() == pairing.local
         && (name.prefix() == Some(pairing.prefix) || name.namespace() == Some(pairing.namespace))
 }
@@ -424,7 +437,7 @@ fn is_rdf_li(name: &Name<'_>) -> bool {
 }
 
 /// Reads the eight properties out of `packet`, or `None` if it will not parse.
-fn properties(packet: &[u8]) -> Option<Properties> {
+pub(super) fn properties(packet: &[u8]) -> Option<Properties> {
     // UTF-32 is a legal XMP encoding and not one XML 1.0 asks a reader to
     // handle; [`super::readable`] says why the transcode lives in the facade.
     let packet = super::readable(packet);

@@ -32,6 +32,31 @@ use super::{
 use crate::jpx_embed::states_a_known_colour;
 use crate::limits::MAX_DECODED_STREAM;
 
+impl ArchivalProfile {
+    /// Why a document under this profile does not have a JPEG 2000 image as its file, `data`:
+    /// what [`super::DocumentBuilder::add_image`] refuses it for, or, as
+    /// [`ArchivalRefusal::ImageColour`], that the builder writes its samples in its place. `None`
+    /// where the document has it so, and of data that is no such file.
+    ///
+    /// Plumbing, for a save of a document that is there already.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn refusal_of_jpeg2000(&self, data: &[u8]) -> Option<ArchivalRefusal> {
+        let header = jpx_header(data, &Limits::new(MAX_DECODED_STREAM)).ok()?;
+        let is_first = self.part == ArchivalPart::One;
+        if is_first && header.precision > 8 {
+            let bits = header.precision;
+            return Some(ArchivalRefusal::SampleDepth { bits });
+        }
+        let is_taken = !is_first
+            && matches!(header.components, 1 | 3 | 4)
+            && header.plain
+            && header.said_once
+            && states_a_known_colour(data);
+        (!is_taken).then_some(ArchivalRefusal::ImageColour)
+    }
+}
+
 /// Hands `write` the image that a document under `profile` has for `image`, and
 /// answers what it makes of it: `None` where what `image` holds is no image.
 ///

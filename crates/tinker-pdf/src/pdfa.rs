@@ -59,6 +59,7 @@ mod structure;
 mod syntax;
 mod xmp;
 mod xmp_extension;
+pub(crate) mod xmp_joined;
 mod xmp_schemas;
 
 /// A finding before its clause number is known.
@@ -88,7 +89,7 @@ impl Raw {
         }
     }
 
-    fn resolve(self, part: Option<Part>) -> ConformanceFinding {
+    pub(crate) fn resolve(self, part: Option<Part>) -> ConformanceFinding {
         ConformanceFinding {
             clause: Clause(self.rule.of(part).to_string()),
             object: self.object,
@@ -1105,7 +1106,7 @@ impl Part {
         }
     }
 
-    fn from_number(value: i64) -> Option<Part> {
+    pub(crate) fn from_number(value: i64) -> Option<Part> {
         match value {
             1 => Some(Part::One),
             2 => Some(Part::Two),

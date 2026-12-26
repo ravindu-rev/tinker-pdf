@@ -5,7 +5,9 @@ did it break?" with typed findings a test can assert on; the veraPDF corpus is
 its conformance bar, every disagreement with the corpus's annotations a ledger
 row with a reason; and `DocumentBuilder::archival` takes a profile and either
 produces a file this engine's own validator accepts with zero findings, or
-refuses at build time with an error naming the clause it could not satisfy.
+refuses at build time with an error naming the clause it could not satisfy. A
+document that is there already is saved under the same profile or refused with
+its clauses.
 
 ## Scope
 
@@ -24,11 +26,13 @@ refuses at build time with an error naming the clause it could not satisfy.
   published data and admissible under ruling 13; the tool that produced them
   is not invoked.
 - **A writer profile** on `DocumentBuilder`
-  (`crates/tinker-pdf-cos/src/build.rs`): `/OutputIntents` with an embedded
-  ICC destination profile (ISO 32000-1 14.11.5), the XMP conformance packet,
-  every font embedded, and every forbidden feature refused at build time
-  rather than discovered at validation time. `WriteOptions` carries no
-  profile (see below).
+  (`crates/tinker-pdf-cos/src/build.rs`): `/OutputIntents` with an embedded ICC
+  destination profile (ISO 32000-1 14.11.5), the XMP conformance packet, every
+  font embedded, and every forbidden feature refused at build time rather than
+  discovered at validation time; and a save of a document that is there already
+  under the same profile, `write::save_archival`, which refuses what the
+  builder does and whatever else the validator finds (see *A document that is
+  there already*).
 - **Surfacing**: `Document::validate_pdfa` on the facade, and a `--pdfa`
   mode on `tpdf check`.
 
@@ -42,9 +46,9 @@ refuses at build time with an error naming the clause it could not satisfy.
 - **PDF/X and PDF/E.** PDF/X has its own design ([pdfx.md](pdfx.md)); PDF/E is
   [ROADMAP](../ROADMAP.md) row SD-13.
 - **Conversion.** No "fix this file into PDF/A" repair mode. Validation
-  reports; building conforms; nothing rewrites an arbitrary document's
-  colour or fonts into compliance. Conversion with fix-ups is
-  [ROADMAP](../ROADMAP.md) row SD-02.
+  reports; building conforms; saving says that a document conforms or why it
+  does not; nothing rewrites an arbitrary document's colour or fonts into
+  compliance. Conversion with fix-ups is [ROADMAP](../ROADMAP.md) row SD-02.
 - **A general RDF store.** XMP is RDF/XML, and the doc comment on
   `xmp_metadata` in `crates/tinker-pdf-cos/src/outline.rs` records why
   `tinker-pdf-cos` does not parse it. The validator reads exactly the XMP
@@ -611,21 +615,46 @@ honest measure of how much of ISO 19005 this build understands — and why the
 writer's own conformance is reported as *"our validator, and the structural
 one, find nothing"* rather than as *"it conforms"*.
 
-## `WriteOptions` carries no profile
+## A document that is there already
 
-The profile is on `DocumentBuilder` alone, so a rewrite of an existing
-document cannot be held to it. The reason is structural. `rewrite` returns
-`Vec<u8>`, so a `WriteOptions` field asking for archival output has nowhere to
-put a refusal: it would have to be discovered by the validator afterwards,
-which is the exact failure the builder's design exists to avoid. Making it
-honest means `rewrite` returning a `Result`, which every caller of the
-serializer would have to be changed for. That is a writer change rather than a
-PDF/A one and it belongs in [features/writing.md](../features/writing.md)'s
-own work.
+`WriteOptions` carries no profile. `rewrite` and the saves over it return the
+bytes they wrote, so a field that asked for archival output would have nowhere
+to put a refusal, and a caller who set it would hold a file that may say more
+of itself than is so. A profile is asked for at a door of its own,
+`write::save_archival`, whose result has both: the file, or every reason there
+is none.
 
-What the builder does do is set the write options it needs — the header
-version follows the part it claims — so a profiled document is written
-correctly even though `WriteOptions` cannot be *asked* for one.
+**Where a refusal comes from is turned round.** The builder is asked for each
+thing it writes and says no at the call. A document that is saved was drawn by
+others, through other calls or none, so there is nothing to say no to but the
+whole of it: the file is written as the profile has it, and read. Two readers
+of what a page draws would come to two answers, so there is one, the
+validator's ([its walk](../../crates/tinker-pdf/src/pdfa/content.rs)), and what
+it finds that the builder refuses too is given the builder's name for it
+(`crates/tinker-pdf/src/archival.rs`). What the builder refuses and the
+validator does not judge yet is read beside it, and each such reading goes when
+its rule is in the validator: `PDFA_STAGED` is the list of them.
+
+**The file is held to the whole of the part before it is handed over.** The
+builder's refusals are what a call can bring about, and a document that is
+there has the rest: actions, annotations, fonts whose widths are not their
+programs'. A door that looked for the builder's refusals alone would write a
+claim over those. So whatever the validator finds refuses the file, and the
+limit is the one this document states of the writer above: a clause that nobody
+has written a rule for.
+
+**Nothing is taken out to have a document conform.** What can be written
+otherwise with every byte of its data the same is, as the builder writes it: a
+filter, a JPEG 2000 image as its samples. A property of the metadata that no
+schema has, an action, a font without a program are the document's, and are
+named. Conversion, which decides what goes, is [ROADMAP](../ROADMAP.md) row
+SD-02.
+
+**The packet is put together where both halves can be read.** `tinker-pdf-cos`
+makes the claim from the profile and `/Info` and reads no XML; the facade reads
+the document's own packet, and copies what it says beside the claim node by
+node, each with the namespaces it is in, rather than by editing its text: a
+packet may say one thing in two forms and declare its prefixes anywhere above.
 
 ## Dependencies
 

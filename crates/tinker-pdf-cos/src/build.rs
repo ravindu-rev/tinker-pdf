@@ -6136,7 +6136,7 @@ impl ArchivalPart {
 
     /// The PDF version the part is defined on, which is what 6.1.2 requires
     /// the header to declare.
-    const fn version(self) -> (u8, u8) {
+    pub(crate) const fn version(self) -> (u8, u8) {
         match self {
             ArchivalPart::One => (1, 4),
             ArchivalPart::Two | ArchivalPart::Three => (1, 7),
@@ -6240,6 +6240,26 @@ pub struct ArchivalProfile {
     pub language: Option<String>,
 }
 
+impl ArchivalProfile {
+    /// What the profile has against itself, whatever is written under it: a level that its part
+    /// does not define, none where the part has to have one, or no destination profile.
+    ///
+    /// Plumbing, for a save of a document that is there already.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn refusal(&self) -> Option<ArchivalRefusal> {
+        match self.level {
+            Some(level) if !self.part.allows(level) => {
+                return Some(ArchivalRefusal::LevelNotInPart)
+            }
+            None if self.part != ArchivalPart::Four => return Some(ArchivalRefusal::LevelMissing),
+            _ => {}
+        }
+        let is_for_none = self.destination_profile.is_empty();
+        is_for_none.then_some(ArchivalRefusal::DestinationProfileMissing)
+    }
+}
+
 /// What the writer refused, and the clause it refused under.
 ///
 /// Every variant is a **refusal**: the call that would have written the
@@ -6247,7 +6267,7 @@ pub struct ArchivalProfile {
 /// validation time — which is the whole point of the profile, since a builder
 /// that emitted what the validator rejects would make the validator the last
 /// line of defence rather than the second.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ArchivalRefusal {
     /// A font with no embedded program: the standard 14, or a named-encoding
     /// font over one.
@@ -6336,6 +6356,19 @@ pub enum ArchivalRefusal {
     /// says are luminance and colour differences (sYCC), say, and one of another
     /// number of colours than one, three or four (ISO 19005-2 6.2.8.3).
     ImageColour,
+    /// A save that is to encrypt the file, which no part has
+    /// (`tinker_pdf::write::save_archival`). The builder encrypts nothing.
+    Encrypted,
+    /// A document that is there already and says that it is of a later version of PDF
+    /// than a file of the part may be of: of 2.0, under parts 1 to 3. What the version
+    /// brought is in it still, and saying an earlier one would not take it out.
+    LaterVersion {
+        /// The version, as its header and its catalog have it.
+        version: (u8, u8),
+    },
+    /// A document that is there already, whose metadata cannot be read, so that what it
+    /// says cannot be kept beside what the file says under the profile.
+    UnreadableMetadata,
 }
 
 impl ArchivalRefusal {
@@ -6367,6 +6400,9 @@ impl ArchivalRefusal {
             | ArchivalRefusal::InconsistentSeparation { .. } => "6.2.4.4",
             ArchivalRefusal::AssociatedFile => "6.1.11",
             ArchivalRefusal::SampleDepth { .. } | ArchivalRefusal::ImageColour => "6.2.4",
+            ArchivalRefusal::Encrypted => "6.1.3",
+            ArchivalRefusal::LaterVersion { .. } => "6.1.2",
+            ArchivalRefusal::UnreadableMetadata => "6.7.2",
         }
     }
 }
@@ -6450,6 +6486,20 @@ impl core::fmt::Display for ArchivalRefusal {
             ArchivalRefusal::ImageColour => f.write_str(
                 "a JPEG 2000 image is in colours that its own file alone can state, and this \
                  part does not take the file",
+            ),
+            ArchivalRefusal::Encrypted => {
+                f.write_str("a file of no part is encrypted, and this one was to be")
+            }
+            ArchivalRefusal::LaterVersion {
+                version: (major, minor),
+            } => write!(
+                f,
+                "the document says that it is of PDF {major}.{minor}, and a file of this part \
+                 is of none that is so late"
+            ),
+            ArchivalRefusal::UnreadableMetadata => f.write_str(
+                "the document's metadata cannot be read, so what it says cannot be kept beside \
+                 the claim",
             ),
         }
     }
@@ -11469,17 +11519,8 @@ impl DocumentBuilder {
     #[must_use]
     pub fn archival_refusal(&self) -> Option<ArchivalRefusal> {
         let profile = self.profile.as_ref()?;
-        match profile.level {
-            Some(level) if !profile.part.allows(level) => {
-                return Some(ArchivalRefusal::LevelNotInPart);
-            }
-            None if profile.part != ArchivalPart::Four => {
-                return Some(ArchivalRefusal::LevelMissing);
-            }
-            _ => {}
-        }
-        if profile.destination_profile.is_empty() {
-            return Some(ArchivalRefusal::DestinationProfileMissing);
+        if let Some(refusal) = profile.refusal() {
+            return Some(refusal);
         }
         if profile.level == Some(ArchivalLevel::A) {
             if profile.language.is_none() {
@@ -11645,7 +11686,11 @@ const XMP_PAIRINGS: &[(&[u8], &str, XmpShape)] = &[
 /// is a pure function of the profile and the `/Info` dictionary, iterated in
 /// [`XMP_PAIRINGS`]' fixed order, which is what ruling 4 asks of every byte
 /// this writer emits.
-fn archival_packet(profile: &ArchivalProfile, info: &Dict, names: &NameTable) -> Vec<u8> {
+pub(crate) fn archival_packet(
+    profile: &ArchivalProfile,
+    info: &Dict,
+    names: &NameTable,
+) -> Vec<u8> {
     let mut out = String::with_capacity(1024);
     out.push_str("<?xpacket begin=\"\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n");
     out.push_str("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\">\n");

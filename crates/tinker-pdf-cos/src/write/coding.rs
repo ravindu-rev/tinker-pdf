@@ -51,7 +51,7 @@ pub enum StreamCoding {
 }
 
 /// The extension's filter.
-const FILTER: &[u8] = b"BrotliDecode";
+pub(crate) const FILTER: &[u8] = b"BrotliDecode";
 /// The version of PDF the extension extends, `/BaseVersion`'s.
 const BASE: (u8, u8) = (2, 0);
 /// The prefix the PDF Association registered its extensions under.
@@ -291,15 +291,18 @@ impl Catalog {
     }
 }
 
-/// Whether `filter`, a stream's `/Filter` with nothing in it by reference, names the
-/// extension's.
-pub(crate) fn is_extended(filter: &Object, names: &NameTable) -> bool {
-    let Some(ours) = names.lookup(FILTER) else {
-        return false;
+/// Whether `filter`, a stream's `/Filter` with nothing in it by reference, names one of
+/// `named`.
+pub(crate) fn is_among(filter: &Object, named: &[&[u8]], names: &NameTable) -> bool {
+    let is = |filter: &Object| {
+        let mut named = named.iter().filter_map(|name| names.lookup(name));
+        filter
+            .as_name()
+            .is_some_and(|filter| named.any(|name| name == filter))
     };
     match filter {
-        Object::Array(chain) => chain.contains(&Object::Name(ours)),
-        one => *one == Object::Name(ours),
+        Object::Array(chain) => chain.iter().any(is),
+        one => is(one),
     }
 }
 
@@ -318,26 +321,29 @@ pub(crate) fn declares(catalog: &Dict, names: &NameTable) -> bool {
     }
 }
 
-/// `stream` with Flate, at `effort`, in place of the extension's filter and of the ones
-/// before it: what a document that cannot declare the extension holds instead. `dict` is its
+/// `stream` with Flate, at `effort`, in place of the last of its filters that is one of `named`
+/// and of the ones before it: what a document that cannot have those holds instead. `dict` is its
 /// dictionary with no filter and no filter's parameter in it by reference, but for one
-/// that is a stream. `None` where nothing of it is the extension's, and where what is
-/// does not undo whole.
-pub(crate) fn unextended(
+/// that is a stream. `None` where it has none of them, and where what it has does not undo
+/// whole.
+pub(crate) fn behind_flate(
     stream: &StreamData,
     dict: &Dict,
+    named: &[&[u8]],
     doc: &CosDocument,
     effort: DeflateLevel,
 ) -> Option<StreamData> {
     let names = &doc.names.table;
-    let ours = Object::Name(names.lookup(FILTER)?);
     let listed = |key| match dict.get(key) {
         Some(Object::Array(items)) => items.clone(),
         Some(one) => vec![one.clone()],
         None => Vec::new(),
     };
     let (mut filters, mut parameters) = (listed(Name::FILTER), listed(Name::DECODE_PARMS));
-    let undone = filters.iter().rposition(|filter| *filter == ours)? + 1;
+    let undone = filters
+        .iter()
+        .rposition(|filter| is_among(filter, named, names))?
+        + 1;
     parameters.resize(filters.len(), Object::Null);
 
     let mut first = Dict::new();

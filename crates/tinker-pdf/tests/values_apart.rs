@@ -49,13 +49,14 @@ use tinker_pdf::typeset::{TextFont, TextStyle};
 use tinker_pdf::write::{ContentPolicy, Standard14Programs};
 use tinker_pdf::{
     annotate, clean, field_flags, impose, outline_text, redact, structure, trim, write,
-    AnnotationKind, BilevelCodec, Bitmap, CacheLimits, ContinuousCodec, Date, Dict, Document,
-    DocumentEditor, ExportOptions, Field, FieldKind, FlattenPolicy, HostResources, HtmlBox,
-    ImagePolicy, ImageRecoding, InferenceOptions, LayerBase, LayerEntry, LayerMembership,
-    LayerPolicy, MarkInfo, MathOptions, Merge, MergeOptions, Name, NewField, NewFieldKind,
-    NewLayerConfiguration, ObjRef, Object, OpenOptions, PageArrangement, PageMode, PageTransition,
-    Rect, RenderOptions, ResourceName, ResourceProvider, Sanitise, SaveOptions, StampPlacement,
-    SvgOptions, TableOptions, TableSource, TransitionStyle, VisualOptions, WriteMode, WriteOptions,
+    AnnotationKind, ArchivalLevel, ArchivalPart, ArchivalProfile, BilevelCodec, Bitmap,
+    CacheLimits, ContinuousCodec, Date, Dict, Document, DocumentEditor, ExportOptions, Field,
+    FieldKind, FlattenPolicy, HostResources, HtmlBox, ImagePolicy, ImageRecoding, InferenceOptions,
+    LayerBase, LayerEntry, LayerMembership, LayerPolicy, MarkInfo, MathOptions, Merge,
+    MergeOptions, Name, NewField, NewFieldKind, NewLayerConfiguration, ObjRef, Object, OpenOptions,
+    PageArrangement, PageMode, PageTransition, Rect, RenderOptions, ResourceName, ResourceProvider,
+    Sanitise, SaveOptions, StampPlacement, SvgOptions, TableOptions, TableSource, TransitionStyle,
+    VisualOptions, WriteMode, WriteOptions,
 };
 use tinker_pdf_cos::form::needs_appearances;
 use tinker_pdf_cos::WarningKind;
@@ -1769,6 +1770,27 @@ const EDITS: &[Edit] = &[
     ("put HTML on a page", |_, editor| {
         let laid = HtmlBox::new([20.0, 20.0, 200.0, 120.0]).lay_out("<p>Two <b>words</b></p>", "");
         told(&laid.map(|laid| laid.place(editor, &[0])))
+    }),
+    ("save it for the archive", |_, editor| {
+        let as_part = |(part, level)| {
+            let profile = ArchivalProfile {
+                part,
+                level,
+                destination_profile: tinker_pdf::SRGB_PROFILE.to_vec(),
+                destination_space: tinker_pdf::DeviceSpace::Rgb,
+                output_condition: "sRGB IEC 61966-2-1".to_owned(),
+                language: None,
+            };
+            let saved = write::save_archival(editor, &SaveOptions::default(), &profile);
+            let not = saved.err().unwrap_or_default();
+            found(&not.refusals) + &found(&not.findings)
+        };
+        let flavours = [
+            (ArchivalPart::One, Some(ArchivalLevel::B)),
+            (ArchivalPart::Three, Some(ArchivalLevel::A)),
+            (ArchivalPart::Four, None),
+        ];
+        flavours.map(as_part).join("\n")
     }),
     ("take the files out", |document, editor| {
         let files = document.attachments();

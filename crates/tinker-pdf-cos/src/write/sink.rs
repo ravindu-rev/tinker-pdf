@@ -244,8 +244,9 @@ impl<W: Write> SinkWriter<W> {
         let Written::Stream(stream) = entry else {
             return Ok(());
         };
+        let extended = [super::coding::FILTER];
         let filter = stream.dict.get(Name::FILTER);
-        if filter.is_some_and(|filter| super::coding::is_extended(filter, &self.names)) {
+        if filter.is_some_and(|filter| super::coding::is_among(filter, &extended, &self.names)) {
             let kind = io::ErrorKind::InvalidInput;
             return Err(io::Error::new(kind, SinkRefusal::Brotli));
         }

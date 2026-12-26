@@ -201,6 +201,14 @@
 //! stands for, any of which a caller changes before saving. None of the four
 //! loses anything but resolution, and each says how much of that.
 //!
+//! # A PDF/A, or why it is none
+//!
+//! [`save_archival`] is [`save`] under a profile of ISO 19005
+//! (`docs/features/pdfa.md`). It has a result of its own, since a document may be none
+//! that the profile has: the file, which this build's validator finds nothing against,
+//! or every reason with its clause, [`NotArchival`]. No option asks for it, because
+//! [`save`] has nowhere to say no.
+//!
 //! # Appending, and reading what was appended
 //!
 //! [`append`] is the edit-and-reopen door (`docs/design/performance.md`,
@@ -232,8 +240,12 @@ use std::collections::BTreeSet;
 use std::convert::Infallible;
 use std::sync::Arc;
 
-use tinker_pdf_cos::{limits, Coder, DocumentEditor, FullOpen, WriteMode, WriteOptions};
+use tinker_pdf_cos::{
+    limits, ArchivalProfile, Coder, DocumentEditor, FullOpen, WriteMode, WriteOptions,
+};
 
+use crate::archival::Claim;
+pub use crate::archival::NotArchival;
 pub use crate::embed::{
     EmbedReport, EmbedWarning, EmbeddedFont, EmbeddedFormat, FontEmbedding, LeftFont, LeftReason,
 };
@@ -791,6 +803,81 @@ pub struct Saved {
 /// way round it would keep exactly what the redaction was for.
 pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
     let _entry = editor.enter("write::save");
+    save_claiming(editor, options, None)
+}
+
+/// Saves the document as one of ISO 19005's (PDF/A), of the part and the level that `profile`
+/// states, or says why it is none.
+///
+/// The file says so of itself as one that [`DocumentBuilder::archival`] writes: with the
+/// profile's output intent, its metadata and its language. It is a rewrite, by `options` but for
+/// what the part has another word on: it is of the part's version, or of the later one that the
+/// document says it is of; under part 1 it has no object streams; its streams are coded with
+/// Flate, and one that came behind LZW or Brotli is too; and a JPEG 2000 image that the part
+/// does not have as its file is written as its samples. Each is what the builder writes. What the
+/// document does not lead to is left out.
+///
+/// What the document says of itself stays: every property of its metadata but the claim and
+/// what the information dictionary states another value for, and an output intent for another
+/// purpose, PDF/X's for one, that is for the same device.
+///
+/// A document this returns is one that [`Document::validate_pdfa`] finds nothing against. That
+/// is this build's reading of the standard, and [`PDFA_STAGED`] is what it does not read.
+///
+/// # Errors
+///
+/// Every reason the document is none, with the clause of each ([`NotArchival`]): what
+/// [`DocumentBuilder`] refuses at a call, found in a document that no such call has made, and
+/// whatever else the validator finds in the file that was to be written. The editor is as it was
+/// then, whatever the passes of the save did to the document.
+///
+/// ```
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// use tinker_pdf::write::{save_archival, SaveOptions};
+/// use tinker_pdf::{ArchivalLevel, ArchivalPart, ArchivalProfile, ArchivalRefusal, DeviceSpace};
+///
+/// # let mut builder = tinker_pdf::DocumentBuilder::new();
+/// # builder.add_base_font(b"F1", b"Helvetica");
+/// # builder.add_page(200.0, 100.0, |page| {
+/// #     page.text(b"F1", 12.0, 20.0, 50.0, "of no archive");
+/// # });
+/// let document = tinker_pdf::Document::open(builder.finish())?;
+/// let profile = ArchivalProfile {
+///     part: ArchivalPart::Two,
+///     level: Some(ArchivalLevel::B),
+///     destination_profile: tinker_pdf::SRGB_PROFILE.to_vec(),
+///     destination_space: DeviceSpace::Rgb,
+///     output_condition: "sRGB IEC 61966-2-1".to_string(),
+///     language: None,
+/// };
+/// // Its text is in a font that is not in the file (6.3.4).
+/// let refused = save_archival(&mut document.editor(), &SaveOptions::default(), &profile);
+/// let refused = refused.err().ok_or("it was written")?;
+/// let resource = b"F1".to_vec();
+/// assert_eq!(refused.refusals, [ArchivalRefusal::UnembeddedFont { resource }]);
+/// # Ok(())
+/// # }
+/// ```
+///
+/// [`Document::validate_pdfa`]: crate::Document::validate_pdfa
+/// [`DocumentBuilder`]: crate::DocumentBuilder
+/// [`DocumentBuilder::archival`]: crate::DocumentBuilder::archival
+/// [`PDFA_STAGED`]: crate::PDFA_STAGED
+pub fn save_archival(
+    editor: &mut DocumentEditor,
+    options: &SaveOptions,
+    profile: &ArchivalProfile,
+) -> Result<Saved, NotArchival> {
+    let _entry = editor.enter("write::save_archival");
+    crate::archival::save(editor, options, profile)
+}
+
+/// [`save`], of a file that says it is of a profile where `claim` is one.
+pub(crate) fn save_claiming(
+    editor: &mut DocumentEditor,
+    options: &SaveOptions,
+    claim: Option<&Claim<'_>>,
+) -> Saved {
     // The editor's tally when it is counting, so that a merge's save reports
     // what was counted over the editor since `count_work`; the save's own
     // when it is not and the caller asked. Either way both passes and the
@@ -860,6 +947,11 @@ pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
         ),
         false => crate::recode::UndoneImages::default(),
     };
+    if let Some(claim) = claim {
+        let effort = options.write.effort;
+        let parallelism = options.parallelism;
+        crate::recode::as_archived(editor, claim.profile, effort, work.as_ref(), parallelism);
+    }
     // Missing fonts next, so the font pass's walk sees what this wrote: the
     // programs it hands back are cut already, and the font pass passes over
     // them whatever `options.fonts` says of the document's own.
@@ -927,7 +1019,13 @@ pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
     if matches!(options.parallelism, Parallelism::Threads(threads) if threads > 0) {
         write.parallelism = options.parallelism;
     }
-    let (bytes, kept) = editor.save_undone(&write, work.as_deref(), undone.added);
+    let (bytes, kept) = match claim {
+        Some(claim) => {
+            let claim = (claim.profile, claim.packet);
+            editor.save_claiming(&write, claim, work.as_deref(), undone.added)
+        }
+        None => editor.save_undone(&write, work.as_deref(), undone.added),
+    };
     let filters = undo_filters.then(|| FilterReport::of(editor, kept, undone.kept));
     Saved {
         bytes,

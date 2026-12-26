@@ -241,6 +241,13 @@ impl Named {
         Some(Which::Object(object))
     }
 
+    /// Every one of them that a dictionary of names has, by each name it has there. The order
+    /// is that of the walk's own tables and says nothing of the document.
+    pub(crate) fn by_name(&self) -> impl Iterator<Item = (&[u8], Which)> {
+        let tables = self.met.values();
+        tables.flat_map(|names| names.iter().map(|(name, which)| (name.as_slice(), *which)))
+    }
+
     /// Calls `visit` with every dictionary and the object a finding about it
     /// names, in the order of [`Which`].
     pub(crate) fn each(&self, doc: &CosDocument, mut visit: impl FnMut(&Dict, ObjRef)) {

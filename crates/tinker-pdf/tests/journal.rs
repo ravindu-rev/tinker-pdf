@@ -33,10 +33,11 @@ use tinker_pdf::typeset::{SetText, TextStyle};
 use tinker_pdf::watermark::{Watermark, WatermarkSource};
 use tinker_pdf::write::ContentPolicy;
 use tinker_pdf::{
-    annotate, bates, clean, outline_text, redact, trim, write, Annotation, DestKind, Document,
-    DocumentBuilder, DocumentEditor, FieldKind, FieldValue, HostResources, JournalError, Merge,
-    MergeOptions, ObjRef, OutlineEntry, PageBoundary, Rect, ResourceName, ResourceProvider,
-    SaveOptions, StampPlacement, Stamps, Target, WriteMode, WriteOptions,
+    annotate, bates, clean, outline_text, redact, trim, write, Annotation, ArchivalLevel,
+    ArchivalPart, ArchivalProfile, DestKind, Dict, Document, DocumentBuilder, DocumentEditor,
+    FieldKind, FieldValue, HostResources, JournalError, Merge, MergeOptions, ObjRef, Object,
+    OutlineEntry, PageBoundary, PdfString, Rect, ResourceName, ResourceProvider, SaveOptions,
+    StampPlacement, Stamps, Target, WriteMode, WriteOptions,
 };
 
 /// A pass over a document that changes something.
@@ -481,7 +482,46 @@ fn passes() -> Vec<Row> {
                 let _ = write::save(editor, &SaveOptions::default());
             })
         },
+        Row {
+            document: whole_face,
+            ..row("write::save_archival", |_, editor| {
+                let saved = write::save_archival(editor, &SaveOptions::default(), &basic());
+                assert!(saved.is_ok(), "{:?}", saved.err());
+            })
+        },
     ]
+}
+
+/// A profile of PDF/A-2b.
+fn basic() -> ArchivalProfile {
+    ArchivalProfile {
+        part: ArchivalPart::Two,
+        level: Some(ArchivalLevel::B),
+        destination_profile: tinker_pdf::SRGB_PROFILE.to_vec(),
+        destination_space: tinker_pdf::DeviceSpace::Rgb,
+        output_condition: "sRGB IEC 61966-2-1".to_owned(),
+        language: None,
+    }
+}
+
+/// A save under a profile that is refused is no entry, for it leaves the document as it was.
+#[test]
+fn a_save_that_is_refused_is_no_entry() {
+    let mut editor = whole_face().editor();
+    // A document of no part runs a script as it is opened (6.6.1).
+    let [kind, is, script] = [b"S" as &[u8], b"JavaScript", b"JS"].map(|name| editor.intern(name));
+    let mut action = Dict::new();
+    action.insert(kind, Object::Name(is));
+    let beep = PdfString::literal(b"app.beep();".to_vec());
+    action.insert(script, Object::String(beep));
+    let set = editor.set_entry("/Root/OpenAction", Object::Dict(action));
+    set.expect("the document opens with it");
+    editor.keep_journal();
+    let was = saves(&editor);
+    let refused = write::save_archival(&mut editor, &SaveOptions::default(), &basic());
+    assert_eq!(refused.err().map(|not| not.findings.len()), Some(1));
+    assert!(saves(&editor) == was);
+    assert_eq!(editor.undo(), None);
 }
 
 /// What an editor writes of the state it is in: an update of the file, and a rewrite of it.

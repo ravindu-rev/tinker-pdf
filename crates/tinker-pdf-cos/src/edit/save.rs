@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
+use super::archival::Claim;
 use super::{without, DocumentEditor};
 use crate::limits;
 use crate::name::Name;
@@ -325,6 +326,18 @@ impl DocumentEditor {
         work: Option<&Work>,
         undone: usize,
     ) -> (Vec<u8>, BTreeMap<u32, KeptFilters>) {
+        self.save_as(options, None, work, undone)
+    }
+
+    /// [`DocumentEditor::save_undone`], of a rewrite that has the file say that it is of a
+    /// profile where `claim` is one.
+    pub(super) fn save_as(
+        &self,
+        options: &WriteOptions,
+        claim: Option<&Claim<'_>>,
+        work: Option<&Work>,
+        undone: usize,
+    ) -> (Vec<u8>, BTreeMap<u32, KeptFilters>) {
         let settled = self.to_be_saved(options);
         let editor = settled.as_ref().unwrap_or(self);
         let kept = write::Kept::default();
@@ -333,7 +346,8 @@ impl DocumentEditor {
             undone,
             kept: Some(&kept),
         };
-        let bytes = editor.save_with(options, write::Sealing::from_options(options), passes);
+        let sealing = write::Sealing::from_options(options);
+        let bytes = editor.save_with(options, sealing, passes, claim);
         (bytes, kept.into_streams())
     }
 
@@ -504,6 +518,7 @@ impl DocumentEditor {
             options,
             Some(write::Sealing::PublicKey(sealed)),
             write::Passes::counting(self.work.as_deref()),
+            None,
         ))
     }
 
@@ -525,6 +540,7 @@ impl DocumentEditor {
         options: &WriteOptions,
         sealing: Option<write::Sealing<'_>>,
         passes: write::Passes<'_>,
+        claim: Option<&Claim<'_>>,
     ) -> Vec<u8> {
         match options.mode {
             WriteMode::Incremental if self.is_as_rolled_back() => self.doc.bytes().to_vec(),
@@ -677,8 +693,16 @@ impl DocumentEditor {
                     all.insert(num, object);
                 }
                 self.catalog_stated(&mut all, &mut trailer, &mut Vec::new());
+                // Before what nothing leads to goes, for what the claim is put in place of
+                // may be led to by nothing else.
+                if let Some(claim) = claim {
+                    self.state_claim(&mut all, &mut trailer, claim);
+                }
                 if options.garbage_collect {
                     all = self.reachable(&all, &trailer);
+                }
+                if claim.is_some() {
+                    self.leave_filters(&mut all, options.effort);
                 }
                 if options.deduplicate_streams {
                     let names = self.doc.names_table();
@@ -933,33 +957,53 @@ impl DocumentEditor {
     /// header's. A stream whose filters do not undo whole is written as it came.
     fn without_extension(&self, set: &mut ObjectSet, effort: DeflateLevel) {
         let names = &self.doc.names.table;
+        let declared = |catalog: Dict| write::coding::declares(&catalog, names);
+        if !self.catalog().is_some_and(declared) {
+            self.put_behind_flate(set, &[write::coding::FILTER], effort);
+        }
+    }
+
+    /// Has each stream of `set` that is behind one of the filters `named` behind Flate instead,
+    /// coded with `effort`: every byte of it is the same. One whose filters do not undo whole is
+    /// written as it came.
+    pub(super) fn put_behind_flate(
+        &self,
+        set: &mut ObjectSet,
+        named: &[&[u8]],
+        effort: DeflateLevel,
+    ) {
+        let names = &self.doc.names.table;
+        if named.iter().all(|name| names.lookup(name).is_none()) {
+            return;
+        }
         // A chain that is an object of its own is read once, however many streams
         // name it.
         let mut shared: BTreeMap<u32, bool> = BTreeMap::new();
-        let mut extended = |filter: &Object| match filter {
-            Object::Ref(chain) => *shared
-                .entry(chain.num)
-                .or_insert_with(|| write::coding::is_extended(&self.made_direct(filter, 1), names)),
-            _ => write::coding::is_extended(&self.made_direct(filter, 1), names),
+        let is = |filter: &Object| {
+            let filter = self.made_direct(filter, 1);
+            write::coding::is_among(&filter, named, names)
+        };
+        let mut is_behind = |filter: &Object| match filter {
+            Object::Ref(chain) => *shared.entry(chain.num).or_insert_with(|| is(filter)),
+            _ => is(filter),
         };
         let coded: Vec<u32> = set
             .iter()
             .filter(|(_, entry)| match entry {
-                Written::Stream(stream) => stream.dict.get(Name::FILTER).is_some_and(&mut extended),
+                Written::Stream(stream) => {
+                    stream.dict.get(Name::FILTER).is_some_and(&mut is_behind)
+                }
                 Written::Object(_) => false,
             })
             .map(|(num, _)| *num)
             .collect();
-        let declared = |catalog: Dict| write::coding::declares(&catalog, names);
-        if coded.is_empty() || self.catalog().is_some_and(declared) {
-            return;
-        }
         for num in coded {
             let Some(Written::Stream(stream)) = set.get(num) else {
                 continue;
             };
             let dict = self.with_direct_filters(&stream.dict);
-            if let Some(plain) = write::coding::unextended(stream, &dict, &self.doc, effort) {
+            let plain = write::coding::behind_flate(stream, &dict, named, &self.doc, effort);
+            if let Some(plain) = plain {
                 set.insert_stream(num, plain);
             }
         }

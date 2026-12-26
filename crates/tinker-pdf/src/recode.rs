@@ -161,8 +161,8 @@ use tinker_pdf_content::{
 };
 use tinker_pdf_cos::appearance::streams_of;
 use tinker_pdf_cos::{
-    CosDocument, Dict, DocumentEditor, Name, ObjRef, Object, Rect, Resolve, StreamData, WriteMode,
-    WriteOptions, XrefEntry,
+    ArchivalProfile, ArchivalRefusal, CosDocument, Dict, DocumentEditor, Name, ObjRef, Object,
+    Rect, Resolve, StreamData, WriteMode, WriteOptions, XrefEntry,
 };
 use tinker_pdf_filters::DeflateLevel;
 pub use tinker_pdf_filters::{JpegHuffman, JpegPreset, JpegProcess};
@@ -745,7 +745,8 @@ pub(crate) fn undo(
         let is_written = is_rewrite || editor.has_changed(image.reference);
         if is_written && source.has(editor, image.reference) {
             let job = Job::of(image, &masks);
-            let reason = match undo_one(editor, &source, &job, room - done.added) {
+            let left = room - done.added;
+            let reason = match undo_one(editor, &source, &job, left, &Coded::plain) {
                 Ok(added) => {
                     done.added += added;
                     continue;
@@ -758,6 +759,53 @@ pub(crate) fn undo(
         }
     }
     done
+}
+
+/// Writes the samples, deflated with `effort`, of every JPEG 2000 image that a document under
+/// `profile` does not have as its file, as the builder does. One stays that is deeper than the
+/// part has, for in fewer bits its samples would be others, and one whose samples no stream says
+/// of what a page reads in the codec's ([`held_by_its_codec`], [`own_opacity`]): each is there to
+/// be refused.
+pub(crate) fn as_archived(
+    editor: &mut DocumentEditor,
+    profile: &ArchivalProfile,
+    effort: DeflateLevel,
+    work: Option<&Arc<crate::stats::Work>>,
+    parallelism: Parallelism,
+) {
+    let source = Source::of(editor, work, parallelism);
+    let every = sweep(editor, &source.view);
+    let is_as_samples = |image: &&Found| {
+        let filter = image.dict.get(Name::FILTER);
+        let filter = resolve(editor, filter.unwrap_or(&Object::Null));
+        let last = match &filter {
+            Object::Array(chain) => chain.last().map(|last| resolve(editor, last)),
+            one => Some(one.clone()),
+        };
+        let last = last.and_then(|last| editor.name_bytes(last.as_name()?));
+        if last.as_deref() != Some(b"JPXDecode") || !source.has(editor, image.reference) {
+            return false;
+        }
+        let file = source.view.stream_decoded(image.reference);
+        let refusal = file.map(|file| profile.refusal_of_jpeg2000(&file));
+        matches!(refusal, Ok(Some(ArchivalRefusal::ImageColour)))
+    };
+    let images: Vec<&Found> = every.iter().filter(is_as_samples).collect();
+    if images.is_empty() {
+        return;
+    }
+    let masks = mask_targets(editor, &every);
+    let deflated = |samples: Vec<u8>| Coded::flate(&samples, effort);
+    for image in images {
+        // What cannot be written so is refused where the file is read again.
+        let _ = undo_one(
+            editor,
+            &source,
+            &Job::of(image, &masks),
+            usize::MAX,
+            &deflated,
+        );
+    }
 }
 
 /// What [`undo`] did.
@@ -2158,13 +2206,14 @@ pub(crate) fn write_exactly(editor: &mut DocumentEditor, found: &Found, samples:
     write(editor, found, samples, &layout, coded, mask);
 }
 
-/// Writes the samples of `job`'s image in place of what its codec coded them
+/// Writes the samples of `job`'s image, coded by `code`, in place of what its codec coded them
 /// as, and answers how many bytes that added to the file: no more than `room`.
 fn undo_one(
     editor: &mut DocumentEditor,
     source: &Source,
     job: &Job<'_>,
     room: usize,
+    code: &dyn Fn(Vec<u8>) -> Coded,
 ) -> Result<usize, Stays> {
     let reference = job.image.reference;
     let colour_key = job.image.is_colour_keyed(editor);
@@ -2188,8 +2237,8 @@ fn undo_one(
     undamaged(&image)?;
     let is_masked = own_opacity(editor, job, &image)?.is_some();
     let opacity = image.opacity.take().filter(|_| is_masked);
-    let mask = opacity.map(|opacity| Coded::plain(opacity.samples));
-    let coded = Coded::plain(core::mem::take(&mut image.samples));
+    let mask = opacity.map(|opacity| code(opacity.samples));
+    let coded = code(core::mem::take(&mut image.samples));
     let after = coded.stored() + mask.as_ref().map_or(0, Coded::stored);
     let added = after.saturating_sub(before);
     if added > room {

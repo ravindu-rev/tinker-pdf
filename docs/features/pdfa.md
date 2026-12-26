@@ -4,7 +4,9 @@ Two halves of one standard. **Reading**: `Document::validate_pdfa` answers
 "which PDF/A does this file claim to be, and which clauses of that flavour does
 it break" with typed findings naming the ISO 19005 clause and the object.
 **Writing**: `DocumentBuilder::archival` takes a profile and from then on
-refuses what that profile forbids, at the call that would have written it.
+refuses what that profile forbids, at the call that would have written it; and
+`write::save_archival` saves a document that is there already under a profile,
+or says by its clauses why it is none.
 
 Neither half has a boolean. A verdict is a list of findings plus a
 `PdfACoverage` saying which rule groups ran, because a validator that cannot
@@ -142,6 +144,57 @@ in as a device's where that specification says they are luminance and colour
 differences; and a JPEG 2000 file whose colours are stated in no space that a
 reader of `/JPXDecode` has to know (ISO 32000-1 7.4.9).
 
+**A document that is there already is saved under a profile, or refused.**
+`write::save_archival` takes an editor, the options of any save and an
+`ArchivalProfile`, and answers with the file or with `NotArchival`, every
+reason it is none. The file is a rewrite that says of itself what the builder's
+does: the profile's output intent, its claim, its language. It is then read
+again and held to the part by this build's own validator before it is handed
+over, so a file that says it is of a flavour is one that `validate_pdfa` finds
+nothing against (`a_document_that_is_there_is_written_as_each_flavour`,
+`every_committed_document_is_written_or_refused_by_its_clauses`).
+
+- **What the builder refuses is refused by the same name and clause.** What of
+  it the validator has a rule for is asked of the validator, whose walk knows
+  what a page draws with: a font of the standard 14 that only a form's `/DR`
+  names, or that a scan's hidden text is in, is none of its (`archival.rs`,
+  `refusal_of`). What `PDFA_STAGED` says that the validator does not run is
+  read beside it: the names and the orders of the layers' configurations, an
+  image's depth under part 1, a JPEG 2000 file's colours, a file in the file,
+  and at level A the language and a page that shows something and has no part
+  in the structure
+  (`every_refusal_of_the_builder_has_a_twin_on_a_document_that_is_there`). A
+  page that shows nothing, or only what it marks as an artifact, needs none
+  (`a_page_that_shows_nothing_of_the_document_needs_no_tag`).
+- **What else is found is there too**, as the validator's findings
+  (`NotArchival::findings`): a forbidden action, an annotation without a look,
+  a property of the metadata that nothing describes. Nothing is left out of a
+  document to have it conform; making one conform is another matter
+  ([ROADMAP](../ROADMAP.md) row SD-02).
+- **What the builder writes another way the save does too**: a stream behind
+  LZW or Brotli is behind Flate, every byte of it the same
+  (`a_stream_behind_a_filter_that_no_part_has_is_behind_flate`), and a JPEG
+  2000 image that the part does not have as its file is its samples
+  (`a_jpeg_2000_image_is_its_file_or_its_samples`).
+- **A part goes before the options.** The version is the part's, or the later
+  one that the document says it is of and the part has; there is no object
+  stream under part 1, no coding but Flate, no line of an object that ISO 19005
+  has on two, no update, and nothing that the document does not lead to. A save
+  that is asked to encrypt is refused.
+- **What the document says of itself stays.** Its own packet is read, and every
+  property of it but the claim is in the file's, in the words it had, with the
+  namespaces it is in (`pdfa/xmp_joined.rs`); one that `/Info` states too stays
+  where the two agree, and is `/Info`'s where they do not. An output intent for
+  another purpose than PDF/A's stays where it is for the same device, sharing
+  the one destination profile that a file has (6.2.2), and goes where it is for
+  another. Under part 4 an information dictionary that has the date of the last
+  change alone goes into the packet, where the catalog has no `/PieceInfo` for
+  it to stand beside (`what_the_metadata_says_beside_the_claim_stays`,
+  `an_output_intent_for_another_purpose_stays_where_it_is_for_the_same_device`).
+
+A save that is refused leaves the editor as it was, whatever its passes had
+done.
+
 So a PDF/A is made of picture files of any format with `add_image_pages`
 ([creation](creation.md), *Pages from pictures*). At level A a picture's page has
 to say what it shows, which no file does: the caller draws it, with
@@ -151,6 +204,7 @@ to say what it shows, which no file does: the caller draws it, with
 ## API
 
 ```rust
+use tinker_pdf::write::{save_archival, SaveOptions};
 use tinker_pdf::{
     ArchivalLevel, ArchivalPart, ArchivalProfile, DeviceSpace, Document,
     DocumentBuilder, ImagePages, PdfACoverage, PictureFile,
@@ -168,7 +222,7 @@ let syntax = document.validate_pdfa_with(PdfACoverage::SYNTAX);
 let (verdict, stats) = document.validate_pdfa_counted(PdfACoverage::IMPLEMENTED);
 
 // Writing.
-let mut builder = DocumentBuilder::archival(ArchivalProfile {
+let profile = ArchivalProfile {
     part: ArchivalPart::Two,
     level: Some(ArchivalLevel::B),
     // Mandatory, and the caller's statement: here the engine's own sRGB
@@ -177,11 +231,18 @@ let mut builder = DocumentBuilder::archival(ArchivalProfile {
     destination_space: DeviceSpace::Rgb,
     output_condition: "sRGB IEC 61966-2-1".to_string(),
     language: None,                        // required at level A
-});
+};
+let mut builder = DocumentBuilder::archival(profile.clone());
 assert!(builder.add_embedded_font(b"F1", b"Face", &program));
 // A page for each picture of a file, a TIFF of scans for one.
 builder.add_image_pages(&PictureFile::read(&scans)?, &ImagePages::default())?;
 let bytes = builder.finish_archival()?;
+
+// A document that is there: the file, or every reason with its clause.
+match save_archival(&mut document.editor(), &SaveOptions::default(), &profile) {
+    Ok(saved) => std::fs::write("archived.pdf", saved.bytes)?,
+    Err(not) => eprintln!("{not}"),        // `not.refusals`, `not.findings`
+}
 ```
 
 `tpdf check --pdfa` runs the same validator over files on the command line and
@@ -223,6 +284,9 @@ parse; and the output intents' and the colour spaces' ICC profiles.
 | A placed page ([creation](creation.md)) that draws text in a font with no embedded program, in a device colour the destination profile cannot reproduce, or under part 1 with transparency, in a layer or in an image of more than eight bits a sample | `add_placed_page` returns `None`, nothing is registered, and each reason is the refusal the rows above give it | the page is read through every form, tile, glyph procedure and graphics state it draws with. What else its part asks of it, of its embedded fonts' metrics for one, is its own document's to meet: a page of a document that conforms does | 6.2.3, 6.2.4, 6.3.4, 6.4, 6.1.13 |
 | A `/DeviceN` naming a spot colour its `/Colorants` does not describe, under parts 2 to 4 | `ArchivalRefusal::UndescribedColorant` | ISO 19005-2 6.2.4.4 asks an entry of every spot colour — every colorant but `/None` and DeviceCMYK's four process names — so a reader rendering one ink alone knows what it looks like | 6.2.4.4 (parts 2 to 4; part 1 has none) |
 | An associated file (`associate_file`, `Tag::associated_file`) under parts 1, 2 or 4 | `ArchivalRefusal::AssociatedFile` | part 1 forbids embedded files; part 2, and part 4 without level F, require the embedded file itself to conform (veraPDF's rules 6.8-5, 6.9-3), which nothing here checks of a caller's bytes; part 4 level F asks for an `/EmbeddedFiles` tree (6.9-5) this writer does not keep. Part 3 admits them, and they are written | 6.1.11 (part 3 admits them) |
+| A save under a profile that is asked to encrypt the file | `ArchivalRefusal::Encrypted` | no part has an encrypted file, and a file that is not would not be what was asked for | 6.1.3 |
+| A document of PDF 2.0, saved under parts 1 to 3 | `ArchivalRefusal::LaterVersion` | a file of those parts says that it is of 1.0 to 1.7; what 2.0 brought, text strings in UTF-8 for one, is in the document still, and saying an earlier version would not take it out. Part 4 is of 2.0 | 6.1.2 |
+| A document whose metadata cannot be read to its end, saved under a profile | `ArchivalRefusal::UnreadableMetadata` | what it says could not be kept beside the claim, and leaving it out is the caller's to decide (`set_xmp_metadata`) | 6.7.2 |
 | A second `/Separation` of one colorant with another alternate or tint transform, under parts 2 to 4 | `ArchivalRefusal::InconsistentSeparation` | 6.2.4.4 makes every `/Separation` array of one name agree on both, compared as the objects written; the builder remembers each colorant's first spelling, since a page begun earlier still draws with it | 6.2.4.4 (parts 2 to 4) |
 
 ## Coverage against the corpus
@@ -276,10 +340,11 @@ same discipline: a conforming baseline, one change per test, exactly one
 finding of exactly one kind asserted by kind, and a **near-miss twin** that
 must not fire. `pdfa_syntax.rs`, `pdfa_fonts.rs`, `pdfa_colour.rs`,
 `pdfa_metadata.rs`, `pdfa_annotations.rs`, `pdfa_structure.rs`,
-`pdfa_logical.rs` and `pdfa_flavour.rs` are the reading half;
-`pdfa_writer.rs` is the writing half and judges every fixture twice — by the
-full validator with complete coverage, and by the strict structural validator
-in `tinker-pdf-cos`, which reads bytes rather than the object graph and was
+`pdfa_logical.rs` and `pdfa_flavour.rs` are the reading half; `pdfa_writer.rs`
+is the writing half, of the documents that are built under a profile and of
+those that are saved under one, and judges every fixture twice — by the full
+validator with complete coverage, and by the strict structural validator in
+`tinker-pdf-cos`, which reads bytes rather than the object graph and was
 written for the writer rather than for PDF/A.
 
 The predefined-schema rule is the one whose failure mode is reporting a

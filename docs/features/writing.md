@@ -676,6 +676,13 @@ if !saved.fonts.removed() {
 std::fs::write("out.pdf", &saved.bytes)?;
 ```
 
+**And one that writes a PDF/A or says why not.** `write::save_archival(&mut
+editor, &SaveOptions, &ArchivalProfile) -> Result<Saved, NotArchival>` is the
+same save under a profile of ISO 19005: the part goes before the options where
+it has a word on them, and the file is held to this build's validator before it
+is handed over ([pdfa](pdfa.md), *A document that is there already is saved
+under a profile, or refused*).
+
 **Why the switch is not on `WriteOptions`,** which is the obvious place.
 `WriteOptions` lives in `tinker-pdf-cos`; the subsetting pass lives in the
 facade, because it is driven by the interpreter's own glyph walk — pages, form

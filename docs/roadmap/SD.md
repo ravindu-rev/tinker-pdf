@@ -72,7 +72,6 @@ e-invoices.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| SD-03.1 | build | `rewrite` under an archival profile returns a result carrying refusals by clause, reusing the builder's refusals, through H-19's API change before the freeze. | `crates/tinker-pdf-cos/src/write.rs`, `crates/tinker-pdf/tests/pdfa_writer.rs`, `docs/features/pdfa.md` | In `pdfa_writer.rs`, each refusal the builder makes has a rewrite twin refused under the same clause, and each rewrite output passes the validator as it stands. | H-19 |
 | SD-03.2 | test | Rewrite outputs judged again once the validator is complete. | `crates/tinker-pdf/tests/pdfa_writer.rs` | Every rewrite fixture's output passes SD-01's validator with `PDFA_STAGED` empty. | SD-03.1, SD-01 |
 
 ## SD-04 — PDF/UA validation, complete

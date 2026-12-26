@@ -133,48 +133,76 @@ pub(crate) fn run(
 /// a key present and a program absent. A zero parse budget is what keeps the
 /// programs closed.
 pub(crate) fn embedding(doc: &CosDocument, work: Option<&Arc<Work>>, out: &mut Vec<Raw>) {
-    let mut budget = 0usize;
-    usage(doc, work).each(doc, |dict, at| {
-        let subtype = name_of(doc, dict, b"Subtype").unwrap_or_default();
-        let (descriptor_owner, at, program_subtype) = match subtype.as_slice() {
-            b"Type3" => return,
-            b"Type0" => {
-                let descendants = doc.resolve_key(dict, doc.intern(b"DescendantFonts"));
-                let Some(first) = descendants.as_array().and_then(|values| values.first()) else {
-                    return;
-                };
-                let at = doc.object_named(first).unwrap_or(at);
-                let resolved = doc.resolve(first);
-                let Some(descendant) = resolved.as_dict() else {
-                    return;
-                };
-                let descendant_subtype = name_of(doc, descendant, b"Subtype").unwrap_or_default();
-                (descendant.clone(), at, descendant_subtype)
+    usage(doc, work).each(doc, |dict, at| embedded(doc, dict, at, work, out));
+}
+
+/// The names that the document's resources have for the fonts that its pages draw with and that
+/// embed no program, each by the object that the finding about it names ([`embedding`]).
+pub(crate) fn unembedded(doc: &CosDocument) -> BTreeMap<Option<ObjRef>, BTreeSet<Vec<u8>>> {
+    let used = usage(doc, None);
+    let mut names: BTreeMap<Option<ObjRef>, BTreeSet<Vec<u8>>> = BTreeMap::new();
+    let mut out = Vec::new();
+    for (name, which) in used.by_name() {
+        used.read(doc, which, |dict, at| {
+            embedded(doc, dict, at, None, &mut out);
+        });
+        for raw in out.drain(..) {
+            if matches!(raw.kind, FindingKind::FontNotEmbedded { .. }) {
+                names.entry(raw.object).or_default().insert(name.to_vec());
             }
-            _ => (dict.clone(), at, subtype.clone()),
-        };
-        let descriptor = doc.resolve_key(&descriptor_owner, doc.intern(b"FontDescriptor"));
-        match descriptor.as_dict() {
-            Some(descriptor) => {
-                embedded_program(
-                    doc,
-                    descriptor,
-                    &program_subtype,
-                    at,
-                    &mut budget,
-                    work,
-                    out,
-                );
-            }
-            None => out.push(Raw {
-                rule: clauses::FONT_EMBEDDING,
-                object: Some(at),
-                kind: FindingKind::FontNotEmbedded {
-                    subtype: String::from_utf8_lossy(&program_subtype).into_owned(),
-                },
-            }),
         }
-    });
+    }
+    names
+}
+
+/// [`embedding`], of the one font `dict`, which a finding names by `at`.
+fn embedded(
+    doc: &CosDocument,
+    dict: &Dict,
+    at: ObjRef,
+    work: Option<&Arc<Work>>,
+    out: &mut Vec<Raw>,
+) {
+    let subtype = name_of(doc, dict, b"Subtype").unwrap_or_default();
+    let (descriptor_owner, at, program_subtype) = match subtype.as_slice() {
+        b"Type3" => return,
+        b"Type0" => {
+            let descendants = doc.resolve_key(dict, doc.intern(b"DescendantFonts"));
+            let Some(first) = descendants.as_array().and_then(|values| values.first()) else {
+                return;
+            };
+            let at = doc.object_named(first).unwrap_or(at);
+            let resolved = doc.resolve(first);
+            let Some(descendant) = resolved.as_dict() else {
+                return;
+            };
+            let descendant_subtype = name_of(doc, descendant, b"Subtype").unwrap_or_default();
+            (descendant.clone(), at, descendant_subtype)
+        }
+        _ => (dict.clone(), at, subtype.clone()),
+    };
+    let descriptor = doc.resolve_key(&descriptor_owner, doc.intern(b"FontDescriptor"));
+    match descriptor.as_dict() {
+        Some(descriptor) => {
+            let mut budget = 0usize;
+            embedded_program(
+                doc,
+                descriptor,
+                &program_subtype,
+                at,
+                &mut budget,
+                work,
+                out,
+            );
+        }
+        None => out.push(Raw {
+            rule: clauses::FONT_EMBEDDING,
+            object: Some(at),
+            kind: FindingKind::FontNotEmbedded {
+                subtype: String::from_utf8_lossy(&program_subtype).into_owned(),
+            },
+        }),
+    }
 }
 
 // ---- what the file actually draws with ------------------------------------
