@@ -1099,7 +1099,13 @@ frame of whole blocks has what is past the picture passed over. And its colour
 is the directory's to say, as the Note has it: three components are converted
 from YCbCr under `PhotometricInterpretation` 6 and are RGB as they stand under 2,
 unless the stream carries a marker that speaks for itself, Adobe's by its
-transform flag or JFIF's for YCbCr.
+transform flag or JFIF's for YCbCr. **`Compression` 6**, TIFF 6.0's own JPEG
+(§22), is read where `JPEGInterchangeFormat` points at a whole stream, one with a
+frame header and a scan behind its SOI: the image is that stream to its EOI, as
+one strip, whatever the file says of strips, tables, its length or its bits a
+sample, all of which the stream says itself. A stream that has no EOI ends where
+`JPEGInterchangeFormatLength` has it end, or with the file, and one which that
+length makes headers alone is none.
 
 **Beyond that baseline**, each addition is its own decision in `tiff.rs`'s
 module note. `PhotometricInterpretation` 5 with
@@ -1607,7 +1613,7 @@ applied, so it keeps the empty dependency row it has.
 | TIFF `PhotometricInterpretation` 6 outside compression 7 | `TiffError::UnsupportedPhotometric` | YCbCr is read only where a JPEG has already undone it: §21's subsampling and `ReferenceBlackWhite` are not decoded here | — |
 | TIFF CIELab at a depth other than 8 or 16, under a signed or float `SampleFormat`, or under a JPEG or JPEG 2000 coding | `TiffError::UnsupportedBitDepth`, `UnsupportedSampleFormat`, `UnsupportedCompression` | §23 defines 8 and 16 bits, and fixes the number lines itself — `L*` unsigned, `a*` and `b*` signed — which one `SampleFormat` cannot say; a coder hands back samples of its own colour model | — |
 | TIFF `PhotometricInterpretation` 5 with `InkSet` other than 1 | `TiffError::UnsupportedInkSet` | §16: separated inks that are not CMYK, which no device space names | — |
-| TIFF `Compression` 6 (old-style JPEG), and the rest | `TiffError::UnsupportedCompression` | Technical Note 2 replaced compression 6 with 7 because TIFF 6.0 §22's tag-by-tag description of a JPEG could not be implemented consistently, and a file that carries only those tags leaves its tables and its stream boundaries to a reader's guess. **Not every such file does**: one whose `JPEGInterchangeFormat` (tag 513) points at a complete interchange-format stream needs no guess, and the existing JPEG decoder could read it as it stands. So it is owed on the ROADMAP rather than refused for good (ruling 3). The rest are named by code, so a refusal says which | [ROADMAP](../ROADMAP.md) |
+| TIFF `Compression` 6 whose file has no whole JPEG for `JPEGInterchangeFormat` to point at — **permanent** — and every code not above | `TiffError::UnsupportedCompression` | §22 then has a reader put a JPEG together from seven fields of tables and parameters and from strips that are none, and does not say whether a strip has restart markers at its ends, how they are numbered, or whether its length is a multiple of the interval (Technical Note 2, "Ambiguities", which replaced it with compression 7 for that). The rest are named by code, so a refusal says which | — |
 | TIFF `SampleFormat` outside 1–4, two formats in one image, or signed/float on a palette or a JPEG, JPEG 2000 or fax coding | `TiffError::UnsupportedSampleFormat` | Nothing in the sample path carries two number lines at once, and a coder's output is unsigned whatever the tag says | — |
 | TIFF `Predictor` 3 on non-float samples or 2 on float ones, `PlanarConfiguration` past 2, a `BitsPerSample` its `SampleFormat` cannot carry or, under a JPEG coding, no frame has, two depths in one image | `TiffError::UnsupportedPredictor`, `UnsupportedPlanarConfiguration`, `UnsupportedBitDepth`, `UnequalBitDepths` | Technical Note 3's predictor is defined for floating point only; nothing in the sample path carries two depths at once | — |
 | A magic-43 header whose offset size is not 8 | `TiffError::BigTiff` | BigTIFF is read; a header claiming it with any other offset width is not one | — |

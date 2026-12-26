@@ -12,7 +12,7 @@
 //! | 1 none | this module | — |
 //! | 2 modified Huffman, 3 G3, 4 G4 | `ccitt.rs` | `/CCITTFaxDecode` (7.4.6) |
 //! | 5 LZW | `lzw.rs` | `/LZWDecode` (7.4.4) |
-//! | 7 JPEG | `jpeg.rs` | `/DCTDecode` (7.4.8) |
+//! | 7 JPEG, and 6 where the file has the whole of one | `jpeg.rs` | `/DCTDecode` (7.4.8) |
 //! | 8, 32946 Deflate | `inflate.rs` | `/FlateDecode` (7.4.4) |
 //! | 32773 PackBits | `packbits.rs` | TIFF 6.0 §9 |
 //! | `Predictor` 2 | `predictors.rs` | `/Predictor 2`, Table 10 |
@@ -236,6 +236,8 @@ const TAG_SAMPLE_FORMAT: u16 = 339;
 const TAG_S_MIN_SAMPLE_VALUE: u16 = 340;
 const TAG_S_MAX_SAMPLE_VALUE: u16 = 341;
 const TAG_JPEG_TABLES: u16 = 347;
+const TAG_JPEG_INTERCHANGE_FORMAT: u16 = 513;
+const TAG_JPEG_INTERCHANGE_FORMAT_LENGTH: u16 = 514;
 
 // --- the refusals -------------------------------------------------------
 
@@ -261,10 +263,12 @@ pub enum TiffError {
     MissingTag(u16),
     /// A zero width or height, or a product past `u32`.
     BadDimensions { width: u32, height: u32 },
-    /// A `Compression` value this build does not decode — 6 (old-style JPEG,
-    /// which TIFF Technical Note 2 replaced with 7, and which is owed on the
-    /// ROADMAP for the files whose `JPEGInterchangeFormat` points at a whole
-    /// JPEG stream) and the rest.
+    /// A `Compression` value this build does not decode. 6 is one where the
+    /// file has no whole JPEG stream for `JPEGInterchangeFormat` to point at:
+    /// what §22 then has a reader put one together from, tables and parameters
+    /// in seven fields and strips that are no JPEG, says too little to tell
+    /// where the restart intervals of a strip begin (TIFF Technical Note 2,
+    /// "Ambiguities").
     UnsupportedCompression(u16),
     /// A `PhotometricInterpretation` outside {0, 1, 2, 3, 5, 8} — and 6, which
     /// is read only when `Compression` is 7 and the JPEG has already undone it.
@@ -375,7 +379,9 @@ pub enum TiffCompression {
     /// 5: LZW (§13), in whichever of the two bit orders the strip turns out to
     /// use.
     Lzw,
-    /// 7: JPEG, the form TIFF Technical Note 2 defines with `JPEGTables`.
+    /// 7: JPEG, the form TIFF Technical Note 2 defines with `JPEGTables`. And 6,
+    /// §22's, where `JPEGInterchangeFormat` points at a whole stream: the image
+    /// is one strip then, that stream, wherever the strips of the directory are.
     Jpeg,
     /// 8 or 32946: DEFLATE in a zlib wrapper. Two codes for one coding — 32946
     /// was Adobe's private registration and 8 is its adopted form, and files
@@ -2086,12 +2092,19 @@ fn build_scan<'a>(
     }
 
     let compression_code = first_integer(fields, file, TAG_COMPRESSION).unwrap_or(1);
-    let compression = u16::try_from(compression_code)
-        .ok()
-        .and_then(TiffCompression::from_code)
-        .ok_or(TiffError::UnsupportedCompression(
-            compression_code.min(u32::from(u16::MAX)) as u16,
-        ))?;
+    let interchange = match compression_code {
+        6 => interchange(fields, file),
+        _ => None,
+    };
+    let compression = match interchange {
+        Some(_) => Some(TiffCompression::Jpeg),
+        None => u16::try_from(compression_code)
+            .ok()
+            .and_then(TiffCompression::from_code),
+    }
+    .ok_or(TiffError::UnsupportedCompression(
+        compression_code.min(u32::from(u16::MAX)) as u16,
+    ))?;
 
     // p.38: no default, "there is no default; the field is required".
     let photometric_code = first_integer(fields, file, TAG_PHOTOMETRIC)
@@ -2153,9 +2166,11 @@ fn build_scan<'a>(
         .find(|f| f.tag == TAG_BITS_PER_SAMPLE)
         .map(|f| integers(file, f))
         .unwrap_or_default();
-    let bits_per_sample = match depths.first().copied() {
-        None => 1u64,
-        Some(first) => {
+    let bits_per_sample = match (interchange, depths.first().copied()) {
+        // A whole JPEG says it itself, whatever the directory leaves out.
+        (Some((_, precision)), _) => u64::from(precision),
+        (None, None) => 1,
+        (None, Some(first)) => {
             if depths
                 .iter()
                 .take(usize::from(samples_per_pixel))
@@ -2233,6 +2248,8 @@ fn build_scan<'a>(
     }
 
     let planar = match first_integer(fields, file, TAG_PLANAR_CONFIGURATION).unwrap_or(1) {
+        // The scans of one JPEG, however many it has, make one picture.
+        _ if interchange.is_some() => TiffPlanar::Chunky,
         1 => TiffPlanar::Chunky,
         2 => TiffPlanar::Planar,
         other => {
@@ -2269,10 +2286,16 @@ fn build_scan<'a>(
     let ccitt = ccitt_options(fields, file, compression);
     let jpeg_tables = fields
         .iter()
-        .find(|f| f.tag == TAG_JPEG_TABLES)
+        .find(|f| f.tag == TAG_JPEG_TABLES && interchange.is_none())
         .and_then(|f| file.slice(f.at, usize::try_from(f.count).ok()?));
 
-    let (layout, segments) = read_segments(file, fields, width, height, samples_per_pixel, planar)?;
+    let (layout, segments) = match interchange {
+        Some((stream, _)) => {
+            let rows_per_strip = height;
+            (TiffLayout::Strips { rows_per_strip }, vec![stream])
+        }
+        None => read_segments(file, fields, width, height, samples_per_pixel, planar)?,
+    };
 
     // The sample cap is charged on the widest raster the directory can produce
     // — a palette expands one sample into three — and before any of it exists.
@@ -2332,6 +2355,19 @@ fn build_scan<'a>(
         subfile,
         warnings: w.into_vec(),
     })
+}
+
+/// The JPEG stream of a `Compression` 6 image (§22), where the file has the
+/// whole of it at `JPEGInterchangeFormat`, and its precision.
+///
+/// `JPEGInterchangeFormatLength` is how long it is, "useful for extracting the
+/// ... bitstream without parsing" it; it is parsed here, and the length tells
+/// a whole stream from one that is headers alone, whose data the strips have.
+fn interchange<'a>(fields: &[Field], file: &Cursor<'a>) -> Option<(&'a [u8], u8)> {
+    let at = first_integer(fields, file, TAG_JPEG_INTERCHANGE_FORMAT)?;
+    let stated = first_integer(fields, file, TAG_JPEG_INTERCHANGE_FORMAT_LENGTH);
+    let stated = stated.filter(|&n| n != 0).map(|n| n as usize);
+    jpeg::interchange(file.bytes.get(at as usize..)?, stated)
 }
 
 /// `SampleFormat` for the whole image. §19 gives one value per sample and

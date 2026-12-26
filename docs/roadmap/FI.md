@@ -279,7 +279,7 @@ it.
 
 ## FI-11 — Image-container refusals
 
-**Image-container refusals**: TIFF `Compression` 6 (old-style JPEG), SGI LogLuv and ThunderScan, `PhotometricInterpretation` 6 outside compression 7, CIELab at other depths and sample formats, `InkSet` other than 1; BMP `BI_JPEG`, `BI_PNG`, the `BI_CMYK` family and OS/2 2.x Huffman and RLE24
+**Image-container refusals**: TIFF SGI LogLuv and ThunderScan, `PhotometricInterpretation` 6 outside compression 7, CIELab at other depths and sample formats, `InkSet` other than 1; BMP `BI_JPEG`, `BI_PNG`, the `BI_CMYK` family and OS/2 2.x Huffman and RLE24
 
 **Exit criterion.** per refusal, a fixture built from the TIFF 6.0 or BMP description (or generated once, dated) decodes to its known samples
 
@@ -287,7 +287,6 @@ it.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FI-11.1 | build | TIFF `Compression` 6 whose `JPEGInterchangeFormat` points at a complete interchange-format stream, through the JPEG decoder; the §22 per-component-tag form refused by name. | `crates/tinker-pdf-filters/src/tiff.rs` | Unit tests: a fixture built from TIFF 6.0's description decodes to its known samples; the other form is its named refusal. | — |
 | FI-11.2 | build | SGI LogLuv and ThunderScan. | `crates/tinker-pdf-filters/src/tiff.rs` | Unit tests: fixtures built from their descriptions decode to their known samples. | — |
 | FI-11.3 | build | `PhotometricInterpretation` 6 outside compression 7, CIELab at other depths and sample formats, and `InkSet` other than 1. | `crates/tinker-pdf-filters/src/tiff.rs` | Unit tests: fixtures built from TIFF 6.0's description decode to their known samples. | — |
 | FI-11.4 | build | BMP `BI_JPEG`, `BI_PNG`, the `BI_CMYK` family, and OS/2 2.x Huffman and RLE24. | `crates/tinker-pdf-filters/src/bmp.rs`, `docs/features/filters.md` | Unit tests: fixtures built from the BMP description or generated once (dated) decode to their known samples. | — |

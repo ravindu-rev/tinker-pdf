@@ -760,6 +760,21 @@ fn a_jpeg_strip_is_spliced_or_placed_and_never_decoded() {
         tiff_image(&build(base(8, 8, 8, 1, 1, 7), vec![strip.clone()]), &CAP).expect("decodes");
     assert_eq!(bare.route(), TiffRoute::Placed);
     assert_eq!(image_stream(&write_one(&bare)).1, strip);
+
+    // So are those of the stream that an old-style JPEG points at (TIFF 6.0
+    // §22): the file from its SOI to its EOI, and nothing of what follows.
+    let old = |at| {
+        let mut tags = base(8, 8, 8, 1, 1, 6);
+        tags.push(long(513, at));
+        build(tags, vec![strip.clone(), vec![0; 6]])
+    };
+    let scanned = [&strip[..15], &[0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 63, 0, 0x7F][..], &strip[15..]];
+    let scanned = scanned.concat();
+    let at = old(0).len() as u32;
+    let file = [&old(at)[..], &scanned, b"something else"].concat();
+    let placed = tiff_image(&file, &CAP).expect("reads");
+    assert_eq!(placed.route(), TiffRoute::Placed);
+    assert_eq!(image_stream(&write_one(&placed)).1, scanned);
 }
 
 // ---- everything that has to decode, and the reason it does -------------

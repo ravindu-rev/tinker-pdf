@@ -993,6 +993,49 @@ pub(crate) fn segments(bytes: &[u8]) -> impl Iterator<Item = (u8, &[u8])> {
     })
 }
 
+/// The JPEG of interchange format (T.81 B.2) that `bytes` begin with, from its
+/// SOI to its EOI, and its frame's precision. One that does not end is as long
+/// as `stated`, what carries it says of its length, or as there are bytes.
+///
+/// `None` where there is none that an image could come of: no SOI, no frame
+/// header, no scan, or nothing after the first scan's header within `stated`.
+pub(crate) fn interchange(bytes: &[u8], stated: Option<usize>) -> Option<(&[u8], u8)> {
+    if !bytes.starts_with(&[0xFF, 0xD8]) {
+        return None;
+    }
+    let (mut precision, mut coded) = (None, None);
+    let mut at = 2usize;
+    let end = loop {
+        at = next_marker(bytes, at, &mut 0);
+        let Some(&marker) = bytes.get(at + 1) else {
+            break stated.filter(|&n| n <= bytes.len());
+        };
+        if marker == 0xD9 {
+            break Some(at + 2);
+        }
+        if matches!(marker, 0x01 | 0xD8) {
+            at += 2;
+            continue;
+        }
+        let Some(&[high, low]) = bytes.get(at + 2..at + 4) else {
+            break None;
+        };
+        let next = at + 2 + usize::from(u16::from_be_bytes([high, low])).max(2);
+        match marker {
+            // DHT, JPG and DAC, which have the numbers of three frames.
+            0xC4 | 0xC8 | 0xCC => {}
+            0xC0..=0xCF => precision = precision.or(bytes.get(at + 4).copied()),
+            0xDA => coded = coded.or(Some(next)),
+            _ => {}
+        }
+        at = next;
+    };
+    let end = end.unwrap_or(bytes.len());
+    let coded = coded.filter(|&at| at < end && stated.is_none_or(|n| at < n))?;
+    let stream = bytes.get(..end.max(coded))?;
+    Some((stream, precision?))
+}
+
 /// Whether a stream says it is a JFIF file, whose three components are YCbCr
 /// (T.871 clause 6).
 pub(crate) fn is_jfif(bytes: &[u8]) -> bool {

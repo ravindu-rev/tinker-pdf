@@ -180,18 +180,20 @@ impl TiffFile {
             (273, 279)
         };
         let counts: Vec<u32> = self.segments.iter().map(|s| s.len() as u32).collect();
-        self.tags.push(Tag {
-            tag: counts_tag,
-            kind: 4,
-            values: Values::Longs(counts),
-        });
-        // The offsets are not known until the layout is; the payload's *length*
-        // is, which is all the layout needs.
-        self.tags.push(Tag {
-            tag: offsets_tag,
-            kind: 4,
-            values: Values::Longs(vec![0; self.segments.len()]),
-        });
+        if !counts.is_empty() {
+            self.tags.push(Tag {
+                tag: counts_tag,
+                kind: 4,
+                values: Values::Longs(counts),
+            });
+            // The offsets are not known until the layout is; the payload's
+            // *length* is, which is all the layout needs.
+            self.tags.push(Tag {
+                tag: offsets_tag,
+                kind: 4,
+                values: Values::Longs(vec![0; self.segments.len()]),
+            });
+        }
         self.tags.sort_by_key(|t| t.tag);
 
         let n = self.tags.len();
@@ -219,14 +221,15 @@ impl TiffFile {
 
         // Now the offsets are known, so the placeholder payload is rewritten in
         // place — its length is unchanged, so nothing above moves.
-        let offsets_index = self
-            .tags
-            .iter()
-            .position(|t| t.tag == offsets_tag)
-            .expect("just pushed");
-        self.tags[offsets_index].values = Values::Longs(segment_at.clone());
-        let payload = self.tags[offsets_index].values.encode(self.little);
-        external[offsets_index].1 = payload;
+        if !segment_at.is_empty() {
+            let mut tags = self.tags.iter();
+            let offsets_index = tags
+                .position(|t| t.tag == offsets_tag)
+                .expect("just pushed");
+            self.tags[offsets_index].values = Values::Longs(segment_at.clone());
+            let payload = self.tags[offsets_index].values.encode(self.little);
+            external[offsets_index].1 = payload;
+        }
 
         let mut out = Vec::new();
         out.extend_from_slice(if self.little { b"II" } else { b"MM" });
@@ -1852,8 +1855,8 @@ fn an_old_style_lzw_strip_is_detected_and_reported() {
 
 #[test]
 fn the_compressions_this_build_does_not_decode_are_named() {
-    // 6 is the old-style JPEG TIFF Technical Note 2 withdrew — a permanent
-    // refusal — and 32771 is a CCITT variant nothing writes.
+    // 6 is TIFF 6.0's own JPEG, here of a file that points at no whole one, and
+    // 32771 is a CCITT variant nothing writes.
     for code in [6u16, 32771, 9, 10] {
         let file = image(
             Simple {
@@ -2421,6 +2424,200 @@ fn a_jpeg_strip_that_carries_its_own_tables_needs_no_splice() {
         "the IDCT's own rounding, no more"
     );
     assert!(img.data.iter().all(|&b| b == img.data[0]), "one flat block");
+}
+
+/// A file of `Compression` 6 (§22): `stream` behind its directory, which has
+/// the tags that `fields` gives for the offset the stream is at.
+fn old_style(shape: Simple, stream: &[u8], fields: impl Fn(u32) -> Vec<Tag>) -> Vec<u8> {
+    let directory = |at: u32| {
+        let file = TiffFile::new(shape.little)
+            .tag(long(TAG_IMAGE_WIDTH, shape.width))
+            .tag(long(TAG_IMAGE_LENGTH, shape.height))
+            .tag(short(TAG_COMPRESSION, 6))
+            .tag(short(TAG_PHOTOMETRIC, shape.photometric))
+            .tag(short(TAG_SAMPLES_PER_PIXEL, shape.samples));
+        fields(at).into_iter().fold(file, TiffFile::tag).build()
+    };
+    let at = directory(0).len() as u32;
+    [directory(at), stream.to_vec()].concat()
+}
+
+/// Three samples by three as the lossless process of `JPEGProc` 14 codes them,
+/// and what they are: the frame that `jpeg`'s own tests work out by hand from
+/// T.81 Annex H, code by code.
+const LOSSLESS: (&[u8], [u8; 9]) = (
+    b"\xFF\xD8\
+      \xFF\xC3\x00\x0B\x08\x00\x03\x00\x03\x01\x01\x11\x00\
+      \xFF\xC4\x00\x17\x00\x01\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x02\x03\x04\
+      \xFF\xDA\x00\x08\x01\x01\x00\x04\x00\x00\
+      \xA6\x0D\x34\x83\xA7\
+      \xFF\xD9",
+    [130, 131, 128, 129, 134, 135, 126, 130, 140],
+);
+
+/// **`Compression` 6 whose `JPEGInterchangeFormat` points at a whole JPEG is
+/// that JPEG** (§22): the field, the length that is "useful for extracting the
+/// JPEG interchange format bitstream", and the strips, which point into it past
+/// its headers, or are left out as many writers do. The samples are the
+/// stream's, whatever is right or wrong about the fields that repeat it.
+#[test]
+fn an_old_style_jpeg_is_the_interchange_stream_it_points_at() {
+    let (stream, samples) = LOSSLESS;
+    let shape = Simple {
+        little: true,
+        width: 3,
+        height: 3,
+        depth: 8,
+        samples: 1,
+        photometric: 1,
+        compression: 6,
+    };
+    let length = stream.len() as u32;
+    // The scan's data, past every header: what a strip points at.
+    let data = length - 7;
+    let whole = move |at| vec![short(512, 14), long(513, at), long(514, length)];
+    type Fields = Box<dyn Fn(u32) -> Vec<Tag>>;
+    let cases: Vec<(&str, Fields)> = vec![
+        ("the stream and its length", Box::new(whole)),
+        ("the stream alone", Box::new(|at| vec![long(513, at)])),
+        (
+            "no length to speak of",
+            Box::new(|at| vec![long(513, at), long(514, 0)]),
+        ),
+        (
+            "a length past the file",
+            Box::new(move |at| vec![long(513, at), long(514, length + 900)]),
+        ),
+        (
+            "a length short of the end",
+            Box::new(move |at| vec![long(513, at), long(514, length - 3)]),
+        ),
+        (
+            "everything §22 asks for",
+            Box::new(move |at| {
+                let mut fields = whole(at);
+                fields.push(short(TAG_BITS_PER_SAMPLE, 8));
+                fields.push(short(TAG_PLANAR_CONFIGURATION, 1));
+                fields.push(short(515, 0));
+                fields.push(short(517, 4));
+                fields.push(short(518, 0));
+                fields.push(long(520, at + 20));
+                fields.push(long(TAG_STRIP_OFFSETS, at + data));
+                fields.push(long(TAG_STRIP_BYTE_COUNTS, 5));
+                fields.push(long(TAG_ROWS_PER_STRIP, 3));
+                fields
+            }),
+        ),
+    ];
+    for (what, fields) in &cases {
+        for little in [true, false] {
+            // Something of the file's own behind the stream.
+            let file = [
+                &old_style(Simple { little, ..shape }, stream, fields)[..],
+                b"\xFF\xD8",
+            ];
+            let file = file.concat();
+            let scan = tiff_scan(&file).expect(what);
+            assert_eq!(scan.compression, TiffCompression::Jpeg, "{what}");
+            assert_eq!(scan.segments, [stream], "{what}: from its SOI to its EOI");
+            assert_eq!(
+                (scan.bits_per_sample, scan.segments_needed()),
+                (8, 1),
+                "{what}"
+            );
+            let img = tiff_decode(&file, &CAP).expect(what);
+            assert_eq!(img.data, samples, "{what}");
+            assert!(img.complete && img.warnings.is_empty(), "{what}");
+        }
+    }
+
+    // Two components of colour and the light, as the baseline process codes
+    // them, under each photometric that three components have.
+    let coded = [90u8, 200, 30];
+    let baseline = whole_jpeg(&[], &flat_frame((16, 8), 3, |_, _, c| coded[c]));
+    for (photometric, transform) in [
+        (6, crate::JpegTransform::Luminance),
+        (2, crate::JpegTransform::None),
+    ] {
+        let shape = Simple {
+            width: 16,
+            height: 8,
+            samples: 3,
+            photometric,
+            ..shape
+        };
+        let file = old_style(shape, &baseline, |at| vec![short(512, 1), long(513, at)]);
+        let img = tiff_decode(&file, &CAP).expect("decodes");
+        let direct = crate::jpeg_decode_as(&baseline, 1 << 20, transform);
+        assert_eq!(img.colour, TiffColour::Rgb);
+        assert_eq!(img.data, direct.expect("it decodes").data);
+        assert!(img.complete);
+    }
+
+    // One that stops before its end is as much of the picture as it has.
+    let cut = &baseline[..baseline.len() - 5];
+    let shape = Simple {
+        width: 16,
+        height: 8,
+        samples: 3,
+        photometric: 6,
+        ..shape
+    };
+    let file = old_style(shape, cut, |at| vec![long(513, at)]);
+    let img = tiff_decode(&file, &CAP).expect("decodes");
+    assert!(!img.complete);
+}
+
+/// **`Compression` 6 without a whole JPEG is refused by its number**: a file
+/// whose tables are in `JPEGQTables`, `JPEGDCTables` and `JPEGACTables` and its
+/// data in strips that are no JPEG; one whose field is zero, which §22 has be
+/// none; and one whose field points at no JPEG, at the headers of one, or out
+/// of the file.
+#[test]
+fn an_old_style_jpeg_in_its_fields_is_refused_by_name() {
+    let (stream, _) = LOSSLESS;
+    let shape = Simple {
+        little: false,
+        width: 3,
+        height: 3,
+        depth: 8,
+        samples: 1,
+        photometric: 1,
+        compression: 6,
+    };
+    let headers = stream.len() as u32 - 7;
+    let strips = move |at| {
+        vec![
+            short(512, 14),
+            short(517, 4),
+            long(520, at + 20),
+            long(TAG_STRIP_OFFSETS, at + headers),
+            long(TAG_STRIP_BYTE_COUNTS, 5),
+            long(TAG_ROWS_PER_STRIP, 3),
+        ]
+    };
+    for (what, interchange) in [
+        ("no field", None),
+        ("a zero", Some((0i64, 0u32))),
+        ("no SOI", Some((1, 40))),
+        ("the headers", Some((0, headers))),
+        ("past the file", Some((90_000, 40))),
+    ] {
+        let file = old_style(shape, stream, |at| {
+            let mut fields = strips(at);
+            if let Some((past, length)) = interchange {
+                let points = if length == 0 { 0 } else { at + past as u32 };
+                fields.extend([long(513, points), long(514, length)]);
+            }
+            fields
+        });
+        let refused = TiffError::UnsupportedCompression(6);
+        assert_eq!(tiff_decode(&file, &CAP).unwrap_err(), refused, "{what}");
+    }
+    // Headers with no scan behind them at all, whatever length is given.
+    let file = old_style(shape, &stream[..headers as usize], |at| vec![long(513, at)]);
+    let refused = TiffError::UnsupportedCompression(6);
+    assert_eq!(tiff_decode(&file, &CAP).unwrap_err(), refused);
 }
 
 /// **A JPEG strip is read at the depth the directory says of it**, which
@@ -3358,18 +3555,18 @@ fn mutated_fixtures_never_panic() {
 
 // ---- the fuzz corpus ---------------------------------------------------
 
-/// Writes six of the thirteen seeds `fuzz/corpus/tiff/` carries, so the seeds and the
+/// Writes eight of the seeds `fuzz/corpus/tiff/` carries, so the seeds and the
 /// fixtures here cannot drift apart.
 ///
 /// Run with `--ignored` when a fixture changes; the corpus is committed, and a
 /// run that rewrites it is a diff to look at rather than to apply blindly.
 ///
 /// Each seed is the target's **control byte** and then a file, because the
-/// first byte is what picks the output ceiling. One of the six carries a
+/// first byte is what picks the output ceiling. One of them carries a
 /// control byte of zero — a ceiling of one byte — since that is the only value
 /// from which `ExceedsOutputLimit` fires on an otherwise perfectly good file.
 ///
-/// **The seventh is not written here and must not be deleted by a run of this
+/// **One is not written here and must not be deleted by a run of this
 /// test.** `samples-per-pixel-past-any-ink-set` is the input libFuzzer built
 /// on 20 September 2026, kept byte for byte because a generated input is
 /// evidence about what the mutator reached and a transcription of it is not.
@@ -3449,7 +3646,24 @@ fn write_the_fuzz_seeds() {
             .build()
     };
 
+    let three = |width, compression| Simple {
+        little: true,
+        width,
+        height: 9,
+        depth: 8,
+        samples: 3,
+        photometric: 6,
+        compression,
+    };
+    let frame = |width| flat_frame((width, 9), 3, |bx, by, c| (60 * c + 9 * bx + by) as u8);
+    let jpeg = image(three(20, 7), whole_jpeg(&[], &frame(24)));
+    let old_jpeg = old_style(three(12, 6), &whole_jpeg(&[], &frame(12)), |at| {
+        vec![short(512, 1), long(513, at)]
+    });
+
     for (name, bytes) in [
+        ("jpeg-strip", [&[0x03u8][..], &jpeg].concat()),
+        ("jpeg-interchange-stream", [&[0x03][..], &old_jpeg].concat()),
         ("lzw-rgb-strip", [&[0x03u8][..], &strip_lzw].concat()),
         ("lzw-old-style-mm", [&[0x03][..], &old_lzw].concat()),
         ("g4-bilevel", [&[0x03][..], &g4].concat()),
