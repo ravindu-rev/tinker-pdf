@@ -1484,5 +1484,6 @@ fn weaknesses_are_exhaustive(weakness: &Weakness) -> &'static str {
         Weakness::CoversOnlyARevision => "a revision",
         Weakness::CoverageSuspicious => "suspicious coverage",
         Weakness::OutsideValidity { .. } => "outside validity",
+        Weakness::ShortDsaKey { .. } => "short dsa key",
     }
 }

@@ -17,6 +17,7 @@ const SIGVER: &str = include_str!("data/cavp/dsa_sigver.rsp");
 #[derive(Clone, Default)]
 struct Group {
     bits: usize,
+    order: usize,
     digest: Option<DigestAlgorithm>,
     p: Vec<u8>,
     q: Vec<u8>,
@@ -57,10 +58,10 @@ fn cases() -> Vec<Case> {
                 let order = parts.next().and_then(|part| part.strip_prefix("N="));
                 case.group = Group {
                     bits: bits.expect("L").parse().expect("a number"),
+                    order: order.expect("N").parse().expect("a number"),
                     digest: parts.next().map(digest_named),
                     ..Group::default()
                 };
-                assert!(["160", "224", "256"].contains(&order.expect("N")));
             }
             "P" => case.group.p = unhex(value),
             "Q" => case.group.q = unhex(value),
@@ -104,7 +105,11 @@ fn cavp_sigver_vectors_pass() {
             continue;
         }
         let key = key.unwrap_or_else(|refusal| panic!("{what}: {refusal:?}"));
-        assert_eq!(key.prime_bits(), case.group.bits, "{what}");
+        assert_eq!(
+            (key.prime_bits(), key.order_bits()),
+            (case.group.bits, case.group.order),
+            "{what}"
+        );
         let verified = key.verify_message(digest, &case.message, &case.r, &case.s);
         if case.result.starts_with('P') {
             assert_eq!(verified, Ok(()), "{what}");

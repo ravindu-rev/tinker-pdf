@@ -149,6 +149,14 @@ impl DsaPublicKey {
         self.p.bits()
     }
 
+    /// How many bits `q` has: 160, 224 or 256. What the key is worth hangs on
+    /// it as much as on `p`, since either gives the private number away where
+    /// it is small enough.
+    #[must_use]
+    pub fn order_bits(&self) -> usize {
+        self.q.bits()
+    }
+
     /// Verifies `(r, s)` over an already-computed digest.
     ///
     /// `r` and `s` are big-endian integers of any length that fits `q`. A

@@ -77,7 +77,10 @@ with it: `tinker_pdf_crypto::dsa` verifies (FIPS 186-4 §4.7) under primes of 51
 to 4 096 bits, ISO 32000-1's Table 257 stopping there too, and subgroups of 160,
 224 and 256. A DSA key comes with the group it is in, and before a signature is
 looked at the group is checked to be one: `q` divides `p - 1`, and the generator
-and the key are of order `q`. Under a generator of 1 anybody could sign.
+and the key are of order `q`. Under a generator of 1 anybody could sign. A signer's
+key whose prime is under 2 048 bits, or whose subgroup is of 160, verifies with
+`Weakness::ShortDsaKey`, as an RSA one under 2 048 does with `ShortRsaKey`: NIST
+SP 800-131A has both lines, and past them the old signatures and no new ones.
 
 A certificate may leave the group out, and then it is its issuer's (RFC 3279
 §2.3.2). **It is taken from the certificate the trust is taken from**: one rule
@@ -340,7 +343,6 @@ let crl = document.cos().stream_decoded(store.crls[0]);
 | An RSA modulus wider than 16 384 bits | `Unchecked::UnsupportedKey`, naming the limit | a verification costs with the square of a number the document chose, so the widest key's cost is a stated bound, and a wider key is refused before any arithmetic. Beside a modulus of more than 4 096 bits a public exponent has at most 256 (FIPS 186-4 B.3.1), or the cost would grow with the cube | `MAX_RSA_MODULUS_BITS`, `crates/tinker-pdf-crypto/src/rsa.rs` |
 | RSASSA-PKCS1-v1_5 over SHAKE256 | `Unchecked::UnsupportedAlgorithm` | no standard gives SHAKE256 a `DigestInfo`; it signs by RSASSA-PSS and ECDSA | RFC 8702 §3.2 |
 | A DSA key whose prime is wider than 4 096 bits, whose group is not one, or whose group no certificate at hand says | `Unchecked::UnsupportedKey`, saying which | the widest prime is a stated cost, ISO 32000-1's own; the group is the certificate's to state and is checked before it is used; and RFC 3279 §2.3.2 has a certificate rejected whose parameters are neither in it nor its issuer's to give | `MAX_DSA_PRIME_BITS`, `crates/tinker-pdf-crypto/src/dsa.rs` |
-| Saying that a DSA key is short | no `Weakness` for it; its SHA-1 digests are named as anybody's are | `Weakness` names a short RSA key and has no arm for this one: a caller to whom 1 024 bits are too few looks at the certificate | FIPS 186-4 §4.2 |
 | A compressed elliptic-curve point | `Unchecked::UnsupportedKey`, naming the form octet | recovering `y` means a square root in the field and guessing its sign, which would produce a different key half the time | SEC 1 §2.3.3; [ROADMAP](../ROADMAP.md) SG-02 |
 | What the signatures of a document say past 256 MiB: the gaps their `/ByteRange`s leave, their texts and names, and the fields they lock | `CoverageDefect::Unread`, and no contents to verify | any number of signatures may state one gap or name one text, and each has a copy | [rulings](../rulings.md) ruling 1 |
 | What a security store lists past 256 MiB of references | read as empty; `SecurityStoreWarning::Truncated` | any number of `/VRI` entries may name one array of streams, and each has a copy | [rulings](../rulings.md) ruling 1 |
@@ -410,10 +412,11 @@ more are over SHA3-256, SHA3-384, SHAKE256 and SHA-512/256, by
 RSASSA-PKCS1-v1_5, RSASSA-PSS and ECDSA, under roots that sign with SHA-3 and
 with SHA-224; four of the six have a `SignedData` the script wrote round
 OpenSSL's signature, because OpenSSL 3.0.13 has no identifier to write there.
-Three are DSA's: 1 024 bits with SHA-1 under a DSA root, 3 072 with SHA-256
-under an ECDSA one, and a key whose certificate leaves its group to its
-issuer's. Beside that one stands a forgery made as the paragraph on DSA above
-says, which verifies where nobody is trusted and `Failed` where the root is
+Four are DSA's: 1 024 bits with SHA-1 under a DSA root; 2 048 with a subgroup of
+160, which is short for that and not for its prime; 3 072 with SHA-256 under an
+ECDSA root; and a key whose certificate leaves its group to its issuer's. Beside
+that one stands a forgery made as the paragraph on DSA above says, which
+verifies where nobody is trusted and `Failed` where the root is
 (`a_group_is_taken_from_nobody_but_the_issuer_who_is_trusted`).
 
 **ECDSA** is wired against published vectors — on P-256 and P-384 the curve

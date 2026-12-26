@@ -287,6 +287,7 @@ fn a_key_restricted_to_pss_under_shake256_signs_nothing_else() {
 // ---- DSA --------------------------------------------------------------------
 
 const DSA_1024_SHA1: Made = made!("dsa-1024-sha1");
+const DSA_2048_160: Made = made!("dsa-2048-160-sha256");
 const DSA_3072_SHA256: Made = made!("dsa-3072-sha256");
 const DSA_INHERITED: Made = made!("dsa-inherited");
 /// A signature nobody the root certified made, under the name of
@@ -302,9 +303,27 @@ fn documents_signed_with_dsa_verify() {
     verifies(
         "dsa-1024-sha1",
         &DSA_1024_SHA1,
-        &[Weakness::Sha1Digest, Weakness::Sha1Signature],
+        &[
+            Weakness::Sha1Digest,
+            Weakness::Sha1Signature,
+            Weakness::ShortDsaKey { bits: 1024 },
+        ],
     );
     verifies("dsa-3072-sha256", &DSA_3072_SHA256, &[]);
+}
+
+/// SP 800-131A's line for a DSA key goes by both of its lengths: a prime of
+/// 2 048 bits is long enough and a group of a 160-bit order in it is not. The
+/// signature verifies and what is weak about it is said. `dsa-inherited`'s key,
+/// of 2 048 and 256 bits, is on the other side of the line, and its test has no
+/// weakness to say.
+#[test]
+fn a_dsa_key_is_as_short_as_the_shorter_of_its_lengths() {
+    verifies(
+        "dsa-2048-160-sha256",
+        &DSA_2048_160,
+        &[Weakness::ShortDsaKey { bits: 2048 }],
+    );
 }
 
 /// Why a signature was not checked, where it is the key's fault.
@@ -496,6 +515,7 @@ fn every_certificate_is_valid_when_it_is_asked() {
         &ECDSA_SHAKE256,
         &RSA_SHA512_256,
         &DSA_1024_SHA1,
+        &DSA_2048_160,
         &DSA_3072_SHA256,
         &DSA_INHERITED,
         &BRAINPOOL_P256R1,

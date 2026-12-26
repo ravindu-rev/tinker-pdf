@@ -156,7 +156,7 @@
 //! chain    = anchored-to | self-signed | incomplete | broken | no-anchors
 //!          | no-signer-certificate
 //! weakness = sha1-digest | sha1-signature | short-rsa-key | covers-only-a-revision
-//!          | coverage-suspicious | outside-validity
+//!          | coverage-suspicious | outside-validity | short-dsa-key
 //! ```
 //!
 //! (each record is one line; the breaks above are for reading).
@@ -709,6 +709,7 @@ fn signatures(support: &std::path::Path) -> String {
                         Weakness::CoversOnlyARevision => "covers-only-a-revision",
                         Weakness::CoverageSuspicious => "coverage-suspicious",
                         Weakness::OutsideValidity { .. } => "outside-validity",
+                        Weakness::ShortDsaKey { .. } => "short-dsa-key",
                     })
                     .collect();
                 lines.push(format!(

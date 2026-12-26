@@ -234,6 +234,16 @@ pub enum Weakness {
         /// The certificate's subject.
         subject: String,
     },
+    /// The signer's DSA key is short: its prime `p` is under 2 048 bits, or `q`,
+    /// the order of the group it is in, under 224. NIST SP 800-131A gives this
+    /// line and [`Weakness::ShortRsaKey`]'s in one table (revision 2, Table 2):
+    /// on the other side of it are keys to verify old signatures with, and not
+    /// to make new ones.
+    ShortDsaKey {
+        /// How many bits `p` has. Where they are 2 048 or more it is `q` that is
+        /// short.
+        bits: usize,
+    },
 }
 
 /// Who the signer's certificate says they are.
@@ -1038,6 +1048,10 @@ fn check_signature(
                 Ok(key) => key,
                 Err(why) => return SignatureCheck::NotChecked(Unchecked::UnsupportedKey(why)),
             };
+            let bits = key.prime_bits();
+            if bits < 2048 || key.order_bits() < 224 {
+                weaknesses.push(Weakness::ShortDsaKey { bits });
+            }
             let (r, s) = match tinker_pdf_pki::cms::dsa_signature_value(signer.signature()) {
                 Ok(pair) => pair,
                 Err(error) => {

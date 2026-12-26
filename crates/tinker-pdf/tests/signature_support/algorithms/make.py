@@ -430,6 +430,8 @@ BUILDERS = {
     "ecdsa-shake256": ecdsa_shake,
     "dsa-1024-sha1": lambda name: signed(
         name, dsa(name + "-root", 2048, 224), dsa(name, 1024, 160), "sha224", "sha1"),
+    "dsa-2048-160-sha256": lambda name: signed(
+        name, ec(name + "-root", "P-256"), dsa(name, 2048, 160)),
     "dsa-3072-sha256": lambda name: signed(name, ec(name + "-root", "P-256"), dsa(name, 3072, 256)),
     "dsa-inherited": dsa_inherited,
     "dsa-inherited-forged": dsa_forged,
