@@ -1,0 +1,44 @@
+# An editor's objects, by their numbers and by their paths.
+let doc = open(@testdata/form-fields.pdf)
+let editor = DocumentEditor::new(doc.shared_cos())
+show editor.page_refs()
+show editor.object_at("/Root/Pages")
+show editor.entry_at("/Root/Pages")
+fails editor.object_at("/Root/Nowhere/0")
+show editor.set_entry("/Root/Lang", Object::String(PdfString::literal(b"en")))
+show editor.remove_entry("/Root/Lang")
+let own = editor.allocate()
+do editor.put(own, Object::Dict(Dict::from_entries([(b"Ours", Object::Bool(true))])))
+show editor.get(own)
+show editor.has_changed(own)
+let stream = editor.allocate()
+do editor.put_stream(stream, StreamData { dict: Dict::from_entries([(b"Kind", Object::Name(b"Ours"))]), data: b"0 g" })
+show editor.stream_bytes(stream)
+with catalog = editor.catalog() {
+    show editor.set_catalog(catalog.insert(b"Ours", Object::Ref(own))[1])
+}
+try editor.object_at("/Root/Ours/Ours")
+show editor.add_name_tree([(b"a", Object::Int(1)), (b"b", Object::Int(2))])
+show editor.add_number_tree([(1, Object::Null), (2, Object::Int(2))])
+show editor.set_trailer_entry(b"Ours", Object::Int(7))
+show editor.changed_numbers()
+tour editor
+
+# A copy of another document's objects, which names what they are now.
+let from = open(@testdata/simple-text.pdf)
+let map = from.graft_map()
+tour map
+show editor.graft(map, Object::Dict(from.shared_cos().trailer()))
+show editor.graft_page(map, 0, 1)
+show GraftMap::new(from.shared_cos()).shared_source().max_object_number()
+show editor.difference(Object::Dict(from.shared_cos().trailer()), from.shared_cos(), Object::Dict(from.shared_cos().trailer()))
+let view = editor.view()
+show view.max_object_number()
+show view.catalog()
+
+let path = ObjectPath::parse("/Root/Pages/Kids/0")
+show path
+show path.key(b"A B").index(3).text()
+show ObjectPath::object(own).text()
+fails ObjectPath::parse("nowhere/A")
+every ObjectPath ObjectPathError StreamData

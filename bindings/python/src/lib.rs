@@ -242,7 +242,7 @@ impl PyDocument {
     /// The number of pages.
     #[getter]
     fn page_count(&self) -> u32 {
-        self.inner.page_count()
+        away(|| self.inner.page_count())
     }
 
     /// Whether the document is encrypted.
@@ -253,26 +253,28 @@ impl PyDocument {
 
     /// Tries a password, returning "none", "user" or "owner".
     fn authenticate(&mut self, password: &str) -> PyResult<&'static str> {
-        match self.inner.authenticate(password) {
+        away(|| match self.inner.authenticate(password) {
             Ok(tinker_pdf::AuthLevel::Owner) => Ok("owner"),
             Ok(tinker_pdf::AuthLevel::User) => Ok("user"),
             Ok(tinker_pdf::AuthLevel::None) => Ok("none"),
             Err(e) => Err(PyValueError::new_err(format!("{e:?}"))),
-        }
+        })
     }
 
     /// Whether the document permits printing. PDF permissions are advisory:
     /// a document saying printing is denied is asking, not enforcing.
     fn may_print(&self) -> bool {
-        self.inner.permissions().print()
+        away(|| self.inner.permissions().print())
     }
 
     /// A page's size in points.
     fn page_size(&self, index: u32) -> PyResult<(f64, f64)> {
-        self.inner
-            .page(index)
-            .map(|p| p.size())
-            .ok_or_else(|| PyIndexError::new_err("no such page"))
+        away(|| {
+            self.inner
+                .page(index)
+                .map(|p| p.size())
+                .ok_or_else(|| PyIndexError::new_err("no such page"))
+        })
     }
 
     /// A page's text.
@@ -280,11 +282,8 @@ impl PyDocument {
     /// Releases the GIL: extraction is pure computation over shared immutable
     /// state, so several pages can be read at once from Python threads.
     fn page_text(&self, py: Python<'_>, index: u32) -> PyResult<String> {
-        let page = self
-            .inner
-            .page(index)
-            .ok_or_else(|| PyIndexError::new_err("no such page"))?;
-        Ok(py.detach(|| page.text().plain_text()))
+        py.detach(|| Some(self.inner.page(index)?.text().plain_text()))
+            .ok_or_else(|| PyIndexError::new_err("no such page"))
     }
 
     /// Supplies a font for documents that embed none.
@@ -334,24 +333,19 @@ impl PyDocument {
     /// Renders a page at a resolution in dots per inch.
     #[pyo3(signature = (index, dpi = 72.0))]
     fn render(&self, py: Python<'_>, index: u32, dpi: f64) -> PyResult<PyBitmap> {
-        let page = self
-            .inner
-            .page(index)
-            .ok_or_else(|| PyIndexError::new_err("no such page"))?;
-        let inner = py.detach(|| page.render(&tinker_pdf::RenderOptions::at_dpi(dpi)));
-        Ok(PyBitmap { inner })
+        let options = tinker_pdf::RenderOptions::at_dpi(dpi);
+        py.detach(|| Some(self.inner.page(index)?.render(&options)))
+            .map(|inner| PyBitmap { inner })
+            .ok_or_else(|| PyIndexError::new_err("no such page"))
     }
 
     /// A page's drawing as a command stream (`Page::command_stream`,
     /// `docs/design/command-stream.md`): versioned bytes that
     /// `CommandStream` reads back, draws and writes again.
     fn command_stream<'py>(&self, py: Python<'py>, index: u32) -> PyResult<Bound<'py, PyBytes>> {
-        let page = self
-            .inner
-            .page(index)
-            .ok_or_else(|| PyIndexError::new_err("no such page"))?;
-        let bytes = py.detach(|| page.command_stream());
-        Ok(PyBytes::new(py, &bytes))
+        py.detach(|| Some(self.inner.page(index)?.command_stream()))
+            .map(|bytes| PyBytes::new(py, &bytes))
+            .ok_or_else(|| PyIndexError::new_err("no such page"))
     }
 
     /// The strict structural validator's findings, as rule names (ruling 13).
@@ -361,52 +355,55 @@ impl PyDocument {
     /// suite compares four surfaces' bytes to each other, and agreement alone
     /// would be satisfied by four copies of a broken file.
     fn validate(&self) -> Vec<String> {
-        self.inner
-            .validate()
-            .into_iter()
-            .map(|defect| defect.kind.as_str().to_string())
-            .collect()
+        away(|| {
+            self.inner
+                .validate()
+                .into_iter()
+                .map(|defect| defect.kind.as_str().to_string())
+                .collect()
+        })
     }
 
     /// The `/Info` dictionary (14.3.3), decoded: a `Metadata` whose absent
     /// entries are `None` and whose empty ones are `""`.
     #[getter]
     fn metadata(&self) -> read::PyMetadata {
-        read::metadata(&self.inner)
+        away(|| read::metadata(&self.inner))
     }
 
     /// The version, as "PDF 1.7": the later of the header's and the
     /// catalog's, never absent.
     #[getter]
     fn pdf_version(&self) -> String {
-        self.inner.pdf_version()
+        away(|| self.inner.pdf_version())
     }
 
     /// Every page's label (12.4.2), or an empty list when the document
     /// defines none.
     fn page_labels(&self) -> Vec<String> {
-        self.inner.page_labels()
+        away(|| self.inner.page_labels())
     }
 
     /// The outline tree (12.3.3); empty when the document has none.
     fn outline(&self) -> Vec<read::PyOutlineItem> {
-        read::outline(&self.inner)
+        away(|| read::outline(&self.inner))
     }
 
     /// A page's link annotations, in `/Annots` order (12.5.6.5).
     fn links(&self, index: u32) -> PyResult<Vec<read::PyLink>> {
-        read::links(&self.inner, index).ok_or_else(|| PyIndexError::new_err("no such page"))
+        away(|| {
+            read::links(&self.inner, index).ok_or_else(|| PyIndexError::new_err("no such page"))
+        })
     }
 
     /// Every file attached to the document (7.11.4), in name order.
     fn attachments(&self) -> Vec<read::PyAttachment> {
-        read::attachments(&self.inner)
+        away(|| read::attachments(&self.inner))
     }
 
     /// The XMP packet (14.3.2), unparsed, or `None`.
     fn xmp_metadata<'py>(&self, py: Python<'py>) -> Option<Bound<'py, PyBytes>> {
-        self.inner
-            .xmp_metadata()
+        py.detach(|| self.inner.xmp_metadata())
             .map(|packet| PyBytes::new(py, &packet))
     }
 
@@ -415,17 +412,19 @@ impl PyDocument {
     /// resolves an absent one, in the page's default user space, a unit of
     /// which is a point but on a page with a `/UserUnit`.
     fn page_box(&self, index: u32, boundary: &str) -> PyResult<(f64, f64, f64, f64)> {
-        let boundary = docops::boundary(boundary)?;
-        self.inner
-            .page(index)
-            .map(|page| page.boundary(boundary))
-            .ok_or_else(|| PyIndexError::new_err("no such page"))
+        away(|| {
+            let boundary = docops::boundary(boundary)?;
+            self.inner
+                .page(index)
+                .map(|page| page.boundary(boundary))
+                .ok_or_else(|| PyIndexError::new_err("no such page"))
+        })
     }
 
     /// The document's digital signatures (12.8), read and checked against
     /// the file — not verified; that is `verify_signatures`.
     fn signatures(&self) -> Vec<signatures::PySignature> {
-        signatures::signatures(&self.inner)
+        away(|| signatures::signatures(&self.inner))
     }
 
     /// What every signature turns out to prove, in `signatures()`'s order.
@@ -440,7 +439,7 @@ impl PyDocument {
         anchors: &signatures::PyTrustAnchors,
         at: Option<i64>,
     ) -> Vec<signatures::PyVerdict> {
-        signatures::verify(&self.inner, anchors, at)
+        away(|| signatures::verify(&self.inner, anchors, at))
     }
 
     /// Everything the engine has tolerated so far, in order (ruling 10).
@@ -448,16 +447,18 @@ impl PyDocument {
     /// Reading a page can tolerate more, so asking again later may answer with
     /// more.
     fn warnings(&self) -> Vec<read::PyWarning> {
-        read::warnings(&self.inner)
+        away(|| read::warnings(&self.inner))
     }
 
     /// The data the document's fields hold, in the tree's order: every
     /// terminal field with a name and its value (`FormData::from_fields`),
     /// ready to write out as FDF or XFDF.
     fn form_data(&self) -> forms::PyFormData {
-        forms::PyFormData::new(tinker_pdf::form_data::FormData::from_fields(
-            &self.inner.form_fields(),
-        ))
+        away(|| {
+            forms::PyFormData::new(tinker_pdf::form_data::FormData::from_fields(
+                &self.inner.form_fields(),
+            ))
+        })
     }
 
     /// An editor over this document.
@@ -466,21 +467,23 @@ impl PyDocument {
     /// reference to the shared object store, so this document may be dropped
     /// first and the editor still saves correctly.
     fn editor(&self) -> PyEditor {
-        PyEditor {
+        away(|| PyEditor {
             inner: self.inner.editor(),
-        }
+        })
     }
 
     fn __len__(&self) -> usize {
-        self.inner.page_count() as usize
+        away(|| self.inner.page_count() as usize)
     }
 
     fn __repr__(&self) -> String {
-        format!(
-            "<tinker_pdf.Document pages={} encrypted={}>",
-            self.inner.page_count(),
-            self.inner.is_encrypted()
-        )
+        away(|| {
+            format!(
+                "<tinker_pdf.Document pages={} encrypted={}>",
+                self.inner.page_count(),
+                self.inner.is_encrypted()
+            )
+        })
     }
 }
 
@@ -600,6 +603,16 @@ pub struct PyEditor {
     inner: tinker_pdf::DocumentEditor,
 }
 
+/// Does `work` without the interpreter's lock.
+///
+/// What reads a document may ask its source, which Python may implement
+/// ([`objects`]) and which then wants the lock on whatever thread it is asked
+/// from. A call that kept it while it waited for what another thread reads
+/// would wait for ever.
+fn away<T: Send>(work: impl FnOnce() -> T + Send) -> T {
+    Python::attach(|py| py.detach(work))
+}
+
 /// The one place a `bool` or `None` from the facade becomes a Python
 /// exception.
 ///
@@ -653,81 +666,95 @@ impl PyEditor {
     /// the document's own count once a page has been inserted or deleted here.
     #[getter]
     fn page_count(&self) -> usize {
-        self.inner.page_refs().len()
+        away(|| self.inner.page_refs().len())
     }
 
     /// The form's fields, as `(name, value)` pairs in document order.
     fn fields(&self) -> Vec<(String, String)> {
-        self.inner
-            .fields()
-            .into_iter()
-            .map(|f| (f.name, f.value.as_text()))
-            .collect()
+        away(|| {
+            self.inner
+                .fields()
+                .into_iter()
+                .map(|f| (f.name, f.value.as_text()))
+                .collect()
+        })
     }
 
     /// Removes a page.
     fn delete_page(&mut self, index: u32) -> PyResult<()> {
-        if self.inner.delete_page(index) {
-            Ok(())
-        } else {
-            Err(refused("delete_page", &format!("index {index}")))
-        }
+        away(|| {
+            if self.inner.delete_page(index) {
+                Ok(())
+            } else {
+                Err(refused("delete_page", &format!("index {index}")))
+            }
+        })
     }
 
     /// Moves a page to a new position.
     fn move_page(&mut self, from: u32, to: u32) -> PyResult<()> {
-        if self.inner.move_page(from, to) {
-            Ok(())
-        } else {
-            Err(refused("move_page", &format!("from {from} to {to}")))
-        }
+        away(|| {
+            if self.inner.move_page(from, to) {
+                Ok(())
+            } else {
+                Err(refused("move_page", &format!("from {from} to {to}")))
+            }
+        })
     }
 
     /// Rotates a page by a quarter-turn multiple, relative to its current
     /// rotation.
     fn rotate_page(&mut self, index: u32, degrees: i64) -> PyResult<()> {
-        if self.inner.rotate_page(index, degrees) {
-            Ok(())
-        } else {
-            Err(refused(
-                "rotate_page",
-                &format!("index {index}, {degrees} degrees"),
-            ))
-        }
+        away(|| {
+            if self.inner.rotate_page(index, degrees) {
+                Ok(())
+            } else {
+                Err(refused(
+                    "rotate_page",
+                    &format!("index {index}, {degrees} degrees"),
+                ))
+            }
+        })
     }
 
     /// Inserts a blank page at `index`, which may equal the page count to
     /// append.
     fn insert_page(&mut self, index: u32, width: f64, height: f64) -> PyResult<()> {
-        if self.inner.insert_page(index, width, height).is_some() {
-            Ok(())
-        } else {
-            Err(refused(
-                "insert_page",
-                &format!("index {index}, {width} by {height}"),
-            ))
-        }
+        away(|| {
+            if self.inner.insert_page(index, width, height).is_some() {
+                Ok(())
+            } else {
+                Err(refused(
+                    "insert_page",
+                    &format!("index {index}, {width} by {height}"),
+                ))
+            }
+        })
     }
 
     /// Sets a page's `/CropBox` (14.11.2), in the page's own user space.
     fn set_crop_box(&mut self, index: u32, x0: f64, y0: f64, x1: f64, y1: f64) -> PyResult<()> {
-        if self.inner.set_crop_box(index, x0, y0, x1, y1) {
-            Ok(())
-        } else {
-            Err(refused(
-                "set_crop_box",
-                &format!("index {index}, [{x0} {y0} {x1} {y1}]"),
-            ))
-        }
+        away(|| {
+            if self.inner.set_crop_box(index, x0, y0, x1, y1) {
+                Ok(())
+            } else {
+                Err(refused(
+                    "set_crop_box",
+                    &format!("index {index}, [{x0} {y0} {x1} {y1}]"),
+                ))
+            }
+        })
     }
 
     /// Appends operators to a page's content stream.
     fn append_content(&mut self, page: u32, operators: &[u8]) -> PyResult<()> {
-        if self.inner.append_content(page, operators) {
-            Ok(())
-        } else {
-            Err(refused("append_content", &format!("page {page}")))
-        }
+        away(|| {
+            if self.inner.append_content(page, operators) {
+                Ok(())
+            } else {
+                Err(refused("append_content", &format!("page {page}")))
+            }
+        })
     }
 
     /// Fills a text or choice field, returning the widgets it could not draw.
@@ -736,41 +763,45 @@ impl PyEditor {
     /// when the value was written. See [`PySkippedWidget`] for why an empty
     /// list and a non-empty one are both successes.
     fn fill_field(&mut self, name: &str, value: &str) -> PyResult<Vec<PySkippedWidget>> {
-        match self.inner.fill_field(name, value) {
+        away(|| match self.inner.fill_field(name, value) {
             Ok(skipped) => Ok(skipped
                 .into_iter()
                 .map(|inner| PySkippedWidget { inner })
                 .collect()),
             Err(error) => Err(PyValueError::new_err(format!("{name}: {error}"))),
-        }
+        })
     }
 
     /// Ticks or clears a checkbox.
     fn set_checkbox(&mut self, name: &str, on: bool) -> PyResult<()> {
-        if self.inner.set_checkbox(name, on) {
-            Ok(())
-        } else {
-            Err(refused("set_checkbox", &format!("field {name:?}")))
-        }
+        away(|| {
+            if self.inner.set_checkbox(name, on) {
+                Ok(())
+            } else {
+                Err(refused("set_checkbox", &format!("field {name:?}")))
+            }
+        })
     }
 
     /// Selects one option of a radio group (12.7.4.2).
     fn select_radio(&mut self, name: &str, option: &str) -> PyResult<()> {
-        if self.inner.select_radio(name, option) {
-            Ok(())
-        } else {
-            Err(refused(
-                "select_radio",
-                &format!("field {name:?}, option {option:?}"),
-            ))
-        }
+        away(|| {
+            if self.inner.select_radio(name, option) {
+                Ok(())
+            } else {
+                Err(refused(
+                    "select_radio",
+                    &format!("field {name:?}, option {option:?}"),
+                ))
+            }
+        })
     }
 
     /// Takes this editor's state as a value, for `restore` to put back.
     fn checkpoint(&self) -> PyCheckpoint {
-        PyCheckpoint {
+        away(|| PyCheckpoint {
             inner: self.inner.checkpoint(),
-        }
+        })
     }
 
     /// Puts this editor back to what a checkpoint recorded.
@@ -778,7 +809,9 @@ impl PyEditor {
     /// Idempotent: restoring twice is restoring once. The checkpoint is
     /// borrowed rather than consumed, so one can undo several attempts.
     fn restore(&mut self, checkpoint: &PyCheckpoint) {
-        self.inner.restore(&checkpoint.inner);
+        away(|| {
+            self.inner.restore(&checkpoint.inner);
+        })
     }
 
     /// A `with` block whose body either lands together or not at all.
@@ -885,10 +918,12 @@ impl PyEditor {
     /// "none", and `prefix` `None` for no `/P`. Raises with the facade's own
     /// reason, writing nothing, when the ranges are refused.
     fn set_page_labels(&mut self, ranges: Vec<(u32, String, Option<String>, u32)>) -> PyResult<()> {
-        let ranges = docops::label_ranges(ranges)?;
-        self.inner
-            .set_page_labels(&ranges)
-            .map_err(|e| refused("set_page_labels", &e.to_string()))
+        away(|| {
+            let ranges = docops::label_ranges(ranges)?;
+            self.inner
+                .set_page_labels(&ranges)
+                .map_err(|e| refused("set_page_labels", &e.to_string()))
+        })
     }
 
     /// Embeds a file (7.11.4) and returns its file specification's
@@ -910,97 +945,109 @@ impl PyEditor {
         created: Option<docops::DateTuple>,
         modified: Option<docops::DateTuple>,
     ) -> PyResult<(u32, u16)> {
-        let file = tinker_pdf::EmbeddedFile {
-            name,
-            filename,
-            description,
-            mime_type,
-            created: created.map(docops::date),
-            modified: modified.map(docops::date),
-            data,
-        };
-        self.inner
-            .attach_file(&file)
-            .map(|r| (r.num, r.gen))
-            .map_err(|e| refused("attach_file", &e.to_string()))
+        away(|| {
+            let file = tinker_pdf::EmbeddedFile {
+                name,
+                filename,
+                description,
+                mime_type,
+                created: created.map(docops::date),
+                modified: modified.map(docops::date),
+                data,
+            };
+            self.inner
+                .attach_file(&file)
+                .map(|r| (r.num, r.gen))
+                .map_err(|e| refused("attach_file", &e.to_string()))
+        })
     }
 
     /// Replaces the outline (12.3.3) with these entries.
     fn set_outline(&mut self, entries: Vec<PyOutlineEntry>) -> PyResult<()> {
-        let entries = entries
-            .iter()
-            .map(PyOutlineEntry::to_facade)
-            .collect::<PyResult<Vec<_>>>()?;
-        if self.inner.set_outline(&entries) {
-            Ok(())
-        } else {
-            Err(refused(
-                "set_outline",
-                "the tree is deeper or wider than this engine's own reader walks",
-            ))
-        }
+        away(|| {
+            let entries = entries
+                .iter()
+                .map(PyOutlineEntry::to_facade)
+                .collect::<PyResult<Vec<_>>>()?;
+            if self.inner.set_outline(&entries) {
+                Ok(())
+            } else {
+                Err(refused(
+                    "set_outline",
+                    "the tree is deeper or wider than this engine's own reader walks",
+                ))
+            }
+        })
     }
 
     /// Sets `/Info /Title`; answers what it did to the XMP packet, "alone"
     /// or "other-half-unchanged".
     fn set_title(&mut self, value: &str) -> &'static str {
-        docops::sync(self.inner.set_title(value))
+        away(|| docops::sync(self.inner.set_title(value)))
     }
 
     /// Sets `/Info /Author`.
     fn set_author(&mut self, value: &str) -> &'static str {
-        docops::sync(self.inner.set_author(value))
+        away(|| docops::sync(self.inner.set_author(value)))
     }
 
     /// Sets `/Info /Subject`.
     fn set_subject(&mut self, value: &str) -> &'static str {
-        docops::sync(self.inner.set_subject(value))
+        away(|| docops::sync(self.inner.set_subject(value)))
     }
 
     /// Sets `/Info /Keywords`.
     fn set_keywords(&mut self, value: &str) -> &'static str {
-        docops::sync(self.inner.set_keywords(value))
+        away(|| docops::sync(self.inner.set_keywords(value)))
     }
 
     /// Sets `/Info /Creator`.
     fn set_creator(&mut self, value: &str) -> &'static str {
-        docops::sync(self.inner.set_creator(value))
+        away(|| docops::sync(self.inner.set_creator(value)))
     }
 
     /// Sets `/Info /Producer`.
     fn set_producer(&mut self, value: &str) -> &'static str {
-        docops::sync(self.inner.set_producer(value))
+        away(|| docops::sync(self.inner.set_producer(value)))
     }
 
     /// Sets `/Info /CreationDate`; raises when the date cannot be spelled.
     fn set_creation_date(&mut self, date: docops::DateTuple) -> PyResult<&'static str> {
-        self.inner
-            .set_creation_date(docops::date(date))
-            .map(docops::sync)
-            .ok_or_else(|| refused("set_creation_date", &format!("{date:?}")))
+        away(|| {
+            self.inner
+                .set_creation_date(docops::date(date))
+                .map(docops::sync)
+                .ok_or_else(|| refused("set_creation_date", &format!("{date:?}")))
+        })
     }
 
     /// Sets `/Info /ModDate`; raises when the date cannot be spelled.
     fn set_modification_date(&mut self, date: docops::DateTuple) -> PyResult<&'static str> {
-        self.inner
-            .set_modification_date(docops::date(date))
-            .map(docops::sync)
-            .ok_or_else(|| refused("set_modification_date", &format!("{date:?}")))
+        away(|| {
+            self.inner
+                .set_modification_date(docops::date(date))
+                .map(docops::sync)
+                .ok_or_else(|| refused("set_modification_date", &format!("{date:?}")))
+        })
     }
 
     /// Sets `/Info /Trapped`: "true", "false" or "unknown".
     fn set_trapped(&mut self, value: &str) -> PyResult<&'static str> {
-        Ok(docops::sync(
-            self.inner.set_trapped(docops::trapped(value)?),
-        ))
+        away(|| {
+            Ok(docops::sync(
+                self.inner.set_trapped(docops::trapped(value)?),
+            ))
+        })
     }
 
     /// Makes `packet` the XMP metadata (14.3.2), verbatim and uncompressed.
     fn set_xmp_metadata(&mut self, packet: &[u8]) -> PyResult<&'static str> {
-        self.inner
-            .set_xmp_metadata(packet)
-            .map(docops::sync)
-            .ok_or_else(|| refused("set_xmp_metadata", "the document has no catalog"))
+        away(|| {
+            self.inner
+                .set_xmp_metadata(packet)
+                .map(docops::sync)
+                .ok_or_else(|| refused("set_xmp_metadata", "the document has no catalog"))
+        })
     }
 
     /// Sets one of a page's boundaries (14.11.2): "media", "crop", "bleed",
@@ -1015,33 +1062,35 @@ impl PyEditor {
         x1: f64,
         y1: f64,
     ) -> PyResult<()> {
-        let boundary = docops::boundary(boundary)?;
-        if self
-            .inner
-            .set_page_boundary(index, boundary, x0, y0, x1, y1)
-        {
-            Ok(())
-        } else {
-            Err(refused(
-                "set_page_boundary",
-                &format!("page {index}, [{x0} {y0} {x1} {y1}]"),
-            ))
-        }
+        away(|| {
+            let boundary = docops::boundary(boundary)?;
+            if self
+                .inner
+                .set_page_boundary(index, boundary, x0, y0, x1, y1)
+            {
+                Ok(())
+            } else {
+                Err(refused(
+                    "set_page_boundary",
+                    &format!("page {index}, [{x0} {y0} {x1} {y1}]"),
+                ))
+            }
+        })
     }
 
     /// Sets a page's `/BleedBox`.
     fn set_bleed_box(&mut self, index: u32, x0: f64, y0: f64, x1: f64, y1: f64) -> PyResult<()> {
-        self.set_page_boundary(index, "bleed", x0, y0, x1, y1)
+        away(|| self.set_page_boundary(index, "bleed", x0, y0, x1, y1))
     }
 
     /// Sets a page's `/TrimBox`.
     fn set_trim_box(&mut self, index: u32, x0: f64, y0: f64, x1: f64, y1: f64) -> PyResult<()> {
-        self.set_page_boundary(index, "trim", x0, y0, x1, y1)
+        away(|| self.set_page_boundary(index, "trim", x0, y0, x1, y1))
     }
 
     /// Sets a page's `/ArtBox`.
     fn set_art_box(&mut self, index: u32, x0: f64, y0: f64, x1: f64, y1: f64) -> PyResult<()> {
-        self.set_page_boundary(index, "art", x0, y0, x1, y1)
+        away(|| self.set_page_boundary(index, "art", x0, y0, x1, y1))
     }
 
     /// Takes out what the flags name and reports every change it made. With
@@ -1055,12 +1104,14 @@ impl PyEditor {
         embedded_files: bool,
         metadata: bool,
     ) -> docops::PySanitiseReport {
-        docops::PySanitiseReport::new(self.inner.sanitise(&tinker_pdf::Sanitise {
-            javascript,
-            actions,
-            embedded_files,
-            metadata,
-        }))
+        away(|| {
+            docops::PySanitiseReport::new(self.inner.sanitise(&tinker_pdf::Sanitise {
+                javascript,
+                actions,
+                embedded_files,
+                metadata,
+            }))
+        })
     }
 
     /// Creates a text field (12.7.4.3) merged with its one widget, and
@@ -1083,13 +1134,15 @@ impl PyEditor {
         flags: i64,
         font_size: f64,
     ) -> PyResult<(u32, u16)> {
-        let kind = tinker_pdf::NewFieldKind::Text {
-            page,
-            rect: forms::rect(rect),
-            value,
-            max_len,
-        };
-        self.add_field(name, kind, flags, font_size)
+        away(|| {
+            let kind = tinker_pdf::NewFieldKind::Text {
+                page,
+                rect: forms::rect(rect),
+                value,
+                max_len,
+            };
+            self.add_field(name, kind, flags, font_size)
+        })
     }
 
     /// Creates a check box (12.7.4.2.3) whose on state is `export`, ticked
@@ -1106,13 +1159,15 @@ impl PyEditor {
         flags: i64,
         font_size: f64,
     ) -> PyResult<(u32, u16)> {
-        let kind = tinker_pdf::NewFieldKind::Checkbox {
-            page,
-            rect: forms::rect(rect),
-            export,
-            checked,
-        };
-        self.add_field(name, kind, flags, font_size)
+        away(|| {
+            let kind = tinker_pdf::NewFieldKind::Checkbox {
+                page,
+                rect: forms::rect(rect),
+                export,
+                checked,
+            };
+            self.add_field(name, kind, flags, font_size)
+        })
     }
 
     /// Creates a radio group (12.7.4.2.4): one field and one widget per
@@ -1128,11 +1183,13 @@ impl PyEditor {
         flags: i64,
         font_size: f64,
     ) -> PyResult<(u32, u16)> {
-        let kind = tinker_pdf::NewFieldKind::Radio {
-            buttons: forms::buttons(buttons),
-            selected,
-        };
-        self.add_field(name, kind, flags, font_size)
+        away(|| {
+            let kind = tinker_pdf::NewFieldKind::Radio {
+                buttons: forms::buttons(buttons),
+                selected,
+            };
+            self.add_field(name, kind, flags, font_size)
+        })
     }
 
     /// Creates a choice field (12.7.4.4): a combo box when `combo`, a list
@@ -1156,15 +1213,17 @@ impl PyEditor {
         flags: i64,
         font_size: f64,
     ) -> PyResult<(u32, u16)> {
-        let kind = tinker_pdf::NewFieldKind::Choice {
-            page,
-            rect: forms::rect(rect),
-            options,
-            combo,
-            editable,
-            value,
-        };
-        self.add_field(name, kind, flags, font_size)
+        away(|| {
+            let kind = tinker_pdf::NewFieldKind::Choice {
+                page,
+                rect: forms::rect(rect),
+                options,
+                combo,
+                editable,
+                value,
+            };
+            self.add_field(name, kind, flags, font_size)
+        })
     }
 
     /// Imports form data: every field with a value, all of them or none
@@ -1172,21 +1231,25 @@ impl PyEditor {
     /// when one would not take its value; otherwise returns the widgets that
     /// took a value and could not be drawn, as `fill_field` does.
     fn apply_form_data(&mut self, data: &forms::PyFormData) -> PyResult<Vec<PySkippedWidget>> {
-        match tinker_pdf::form_data::apply(&mut self.inner, &data.inner) {
-            Ok(skipped) => Ok(skipped
-                .into_iter()
-                .map(|inner| PySkippedWidget { inner })
-                .collect()),
-            Err(rejection) => Err(PyValueError::new_err(format!("apply refused: {rejection}"))),
-        }
+        away(
+            || match tinker_pdf::form_data::apply(&mut self.inner, &data.inner) {
+                Ok(skipped) => Ok(skipped
+                    .into_iter()
+                    .map(|inner| PySkippedWidget { inner })
+                    .collect()),
+                Err(rejection) => Err(PyValueError::new_err(format!("apply refused: {rejection}"))),
+            },
+        )
     }
 
     fn __repr__(&self) -> String {
-        format!(
-            "<tinker_pdf.Editor pages={} dirty={}>",
-            self.inner.page_refs().len(),
-            self.inner.is_dirty()
-        )
+        away(|| {
+            format!(
+                "<tinker_pdf.Editor pages={} dirty={}>",
+                self.inner.page_refs().len(),
+                self.inner.is_dirty()
+            )
+        })
     }
 }
 
@@ -1987,5 +2050,6 @@ fn module_init(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyTag>()?;
     values::register(module)?;
     projected::register(module)?;
+    objects::register(module)?;
     Ok(())
 }

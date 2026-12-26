@@ -172,6 +172,135 @@ typedef enum TpdfStatus {
   TPDF_STATUS_DOCUMENT_ERROR_PASSWORD_REQUIRED = 25,
   // `DocumentError::UnsupportedEncryption`: The document is encrypted with a handler this build does not implement.
   TPDF_STATUS_DOCUMENT_ERROR_UNSUPPORTED_ENCRYPTION = 26,
+  // `AuthError::NotEncrypted`: The document is not encrypted, so there is nothing to authenticate.
+  TPDF_STATUS_AUTH_ERROR_NOT_ENCRYPTED = 27,
+  // `AuthError::UnsupportedHandler`: `/Filter` names a handler this engine does not implement — a vendor's
+  // own, or `/Adobe.PubSec` reached through the *password* door.
+  TPDF_STATUS_AUTH_ERROR_UNSUPPORTED_HANDLER = 28,
+  // `AuthError::WrongPassword`: Neither the user nor the owner password matched.
+  TPDF_STATUS_AUTH_ERROR_WRONG_PASSWORD = 29,
+  // `CosError::NotAStream`: The object is not a stream (7.3.8) — including when it does not exist,
+  // since a missing object reads as null (7.3.10).
+  TPDF_STATUS_COS_ERROR_NOT_A_STREAM = 30,
+  // `CosError::Filter`: `/DecodeParms` could not describe any stream, or the chain named a
+  // codec that is gated behind a capability.
+  TPDF_STATUS_COS_ERROR_FILTER = 31,
+  // `CosOpenError::NoObjects`: Not one indirect object could be located, even after a full rescan.
+  // This is not a PDF by any reader's definition.
+  TPDF_STATUS_COS_OPEN_ERROR_NO_OBJECTS = 32,
+  // `CosOpenError::SourceUnavailable`: The source could not supply the bytes an open must have.
+  TPDF_STATUS_COS_OPEN_ERROR_SOURCE_UNAVAILABLE = 33,
+  // `ObjectPathError::Malformed`: The text is no path: what stands at byte `at` is neither a step nor a
+  // place to start.
+  TPDF_STATUS_OBJECT_PATH_ERROR_MALFORMED = 34,
+  // `ObjectPathError::Missing`: Nothing stands at `at`: its dictionary has no such key, or gives it a
+  // null value, which is having none (7.3.7); its array ends before it; or
+  // there is no such object.
+  TPDF_STATUS_OBJECT_PATH_ERROR_MISSING = 35,
+  // `ObjectPathError::NothingInside`: The path goes on past `at`, and what stands there holds nothing the
+  // next step can name: a number, a string or a name; a null in an array;
+  // or an array, where the step is a key.
+  TPDF_STATUS_OBJECT_PATH_ERROR_NOTHING_INSIDE = 36,
+  // `ObjectPathError::WriterOwned`: `at` is the trailer itself or an entry of it that the writer works out
+  // for every save (`/Size`, `/Prev`, `/ID`, `/Encrypt` and the
+  // cross-reference stream's own), which a caller's value could only
+  // contradict (`DocumentEditor::set_trailer_entry`).
+  TPDF_STATUS_OBJECT_PATH_ERROR_WRITER_OWNED = 37,
+  // `ObjectPathError::StreamInside`: The value given holds a stream, which is an object of its own (7.3.8.1)
+  // and stands in another only by reference: `DocumentEditor::put_stream`
+  // writes one.
+  TPDF_STATUS_OBJECT_PATH_ERROR_STREAM_INSIDE = 38,
+  // `ObjectPathError::Unreadable`: The entry is in the dictionary of the stream `object`, whose data
+  // cannot be read and so cannot be written with it.
+  TPDF_STATUS_OBJECT_PATH_ERROR_UNREADABLE = 39,
+  // `OpenError::NotAPdf`: Nothing in the bytes resembles a PDF: not one indirect object could be
+  // found, even after a full rescan.
+  TPDF_STATUS_OPEN_ERROR_NOT_A_PDF = 40,
+  // `OpenError::Empty`: The bytes are empty.
+  TPDF_STATUS_OPEN_ERROR_EMPTY = 41,
+  // `OpenError::UnsupportedArchive`: The bytes are a container this build recognises and cannot open as a
+  // document.
+  TPDF_STATUS_OPEN_ERROR_UNSUPPORTED_ARCHIVE = 42,
+  // `OpenError::SourceUnavailable`: A `ByteSource` could not supply the bytes an open must have.
+  TPDF_STATUS_OPEN_ERROR_SOURCE_UNAVAILABLE = 43,
+  // `OpenError::NeedsRepair`: The document is one that is read otherwise than it is written, and
+  // `OpenOptions::refuse_repair` asks for one that is not: the first thing
+  // that had to be repaired, and where it is.
+  TPDF_STATUS_OPEN_ERROR_NEEDS_REPAIR = 44,
+  // `RevisionError::NoSuchRevision`: The file has no revision of that number: they are numbered from 1 to
+  // `CosDocument::revision_count`.
+  TPDF_STATUS_REVISION_ERROR_NO_SUCH_REVISION = 45,
+  // `RevisionError::SourceUnavailable`: A streamed document's source could not supply the bytes it takes: the
+  // range is named, to be fetched before the call is made again.
+  TPDF_STATUS_REVISION_ERROR_SOURCE_UNAVAILABLE = 46,
+  // `RevisionError::NoObjects`: The revision's bytes hold not one indirect object, so there is no
+  // document to open.
+  TPDF_STATUS_REVISION_ERROR_NO_OBJECTS = 47,
+  // `RevisionError::Locked`: The document is encrypted and no password has opened it, or a revision
+  // states another encryption than the document's, which its password did
+  // not open: what its strings and streams say cannot be compared.
+  TPDF_STATUS_REVISION_ERROR_LOCKED = 48,
+  // `ScriptError::TooLong`: Source past `limits::MAX_SCRIPT_LEN`, or a `/JS` the field model
+  // already reported as `crate::form::Script::Oversize`.
+  TPDF_STATUS_SCRIPT_ERROR_TOO_LONG = 49,
+  // `ScriptError::BadToken`: A character the subset's grammar has no token for.
+  TPDF_STATUS_SCRIPT_ERROR_BAD_TOKEN = 50,
+  // `ScriptError::TooManyTokens`: More tokens than `limits::MAX_SCRIPT_TOKENS`.
+  TPDF_STATUS_SCRIPT_ERROR_TOO_MANY_TOKENS = 51,
+  // `ScriptError::Syntax`: Syntax the subset does not accept, including every construct it
+  // deliberately excludes.
+  TPDF_STATUS_SCRIPT_ERROR_SYNTAX = 52,
+  // `ScriptError::TooDeep`: Nesting past `limits::MAX_SCRIPT_DEPTH`.
+  TPDF_STATUS_SCRIPT_ERROR_TOO_DEEP = 53,
+  // `ScriptError::OutOfSteps`: The step budget ran out. The script does not terminate cheaply, which
+  // for a document-supplied script is the same as not terminating.
+  TPDF_STATUS_SCRIPT_ERROR_OUT_OF_STEPS = 54,
+  // `ScriptError::UnknownName`: A name the subset does not define.
+  TPDF_STATUS_SCRIPT_ERROR_UNKNOWN_NAME = 55,
+  // `ScriptError::UnknownMember`: A member the subset does not define on that value.
+  TPDF_STATUS_SCRIPT_ERROR_UNKNOWN_MEMBER = 56,
+  // `ScriptError::NotCallable`: A call to something that is not a function.
+  TPDF_STATUS_SCRIPT_ERROR_NOT_CALLABLE = 57,
+  // `ScriptError::BadArgument`: An argument of the wrong shape, or a missing one.
+  TPDF_STATUS_SCRIPT_ERROR_BAD_ARGUMENT = 58,
+  // `ScriptError::NoSuchField`: A field name that is not in the form (12.7.3.2).
+  TPDF_STATUS_SCRIPT_ERROR_NO_SUCH_FIELD = 59,
+  // `ScriptError::FieldRefused`: The host refused the write — read-only, over `/MaxLen`, or not an
+  // option the field offers.
+  TPDF_STATUS_SCRIPT_ERROR_FIELD_REFUSED = 60,
+  // `ScriptError::NotAssignable`: Assignment to something that is not a place a value can go.
+  TPDF_STATUS_SCRIPT_ERROR_NOT_ASSIGNABLE = 61,
+  // `ScriptError::NotStorable`: A value that is not a finite number where one is required, or a value
+  // with no sensible text form to store.
+  TPDF_STATUS_SCRIPT_ERROR_NOT_STORABLE = 62,
+  // `ScriptError::StringTooLong`: A string past `limits::MAX_SCRIPT_STRING`.
+  TPDF_STATUS_SCRIPT_ERROR_STRING_TOO_LONG = 63,
+  // `ScriptError::ArrayTooLong`: An array past `limits::MAX_SCRIPT_ARRAY`.
+  TPDF_STATUS_SCRIPT_ERROR_ARRAY_TOO_LONG = 64,
+  // `ScriptError::TooManyVars`: More variables than `limits::MAX_SCRIPT_VARS`.
+  TPDF_STATUS_SCRIPT_ERROR_TOO_MANY_VARS = 65,
+  // `ScriptError::NotADefinition`: Something at document scope that is not a function definition
+  // (7.7.4).
+  TPDF_STATUS_SCRIPT_ERROR_NOT_A_DEFINITION = 66,
+  // `ScriptError::Recursion`: A function that calls itself, directly or through another.
+  TPDF_STATUS_SCRIPT_ERROR_RECURSION = 67,
+  // `ScriptError::TooManyFunctions`: More document-level functions than `limits::MAX_SCRIPT_FUNCTIONS`.
+  TPDF_STATUS_SCRIPT_ERROR_TOO_MANY_FUNCTIONS = 68,
+  // `TreeWriteError::DuplicateName`: Two entries carry this name. 7.9.6 maps each key to one value, and a
+  // reader given two finds whichever its search happens to reach first, so
+  // which one the caller meant is a decision for the caller, not a policy
+  // to hide here.
+  TPDF_STATUS_TREE_WRITE_ERROR_DUPLICATE_NAME = 69,
+  // `TreeWriteError::DuplicateNumber`: Two entries carry this number (7.9.7), for the same reason.
+  TPDF_STATUS_TREE_WRITE_ERROR_DUPLICATE_NUMBER = 70,
+  // `TreeWriteError::TooManyEntries`: More entries than `limits::MAX_TREE_ENTRIES`, past which this
+  // repository's own reader stops and warns. Writing a tree that reads back
+  // truncated would be a file that looks complete and is not.
+  TPDF_STATUS_TREE_WRITE_ERROR_TOO_MANY_ENTRIES = 71,
+  // `TreeWriteError::ReadShort`: The document's own tree, whose entries the new one was to hold as well,
+  // is longer or deeper than this repository's reader walks. What it does
+  // not read would be gone from the new tree.
+  TPDF_STATUS_TREE_WRITE_ERROR_READ_SHORT = 72,
 } TpdfStatus;
 
 // How far a password got.
@@ -854,6 +983,14 @@ typedef struct TpdfBuffer TpdfBuffer;
 // Spent by [`tpdf_builder_finish`], which is the only call that consumes it.
 typedef struct TpdfBuilder TpdfBuilder;
 
+// `ByteSource`.
+//
+// A document's bytes, as ranges a host can answer.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_byte_source_free`].
+typedef struct TpdfByteSource TpdfByteSource;
+
 // An editor's state, taken as a value. Opaque to callers.
 //
 // The closure-free half of `DocumentEditor::transaction`. There is no "open"
@@ -866,6 +1003,22 @@ typedef struct TpdfCommandEncoder TpdfCommandEncoder;
 
 // A command stream read. Opaque to callers.
 typedef struct TpdfCommandStream TpdfCommandStream;
+
+// `CosDocument`.
+//
+// A PDF file's object layer.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_cos_document_free`].
+typedef struct TpdfCosDocument TpdfCosDocument;
+
+// `CountingSource`.
+//
+// A source that records what was asked of the one underneath it.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_counting_source_free`].
+typedef struct TpdfCountingSource TpdfCountingSource;
 
 // What the strict structural validator found. Opaque to callers.
 //
@@ -898,9 +1051,25 @@ typedef struct TpdfEditor TpdfEditor;
 // looks filled and is not wholly drawn.
 typedef struct TpdfFillReport TpdfFillReport;
 
+// `FontProvider`.
+//
+// Supplies font programs the document does not embed.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_font_provider_free`].
+typedef struct TpdfFontProvider TpdfFontProvider;
+
 // Form data: what an FDF or XFDF file says, or what one will be written
 // from. Opaque to callers.
 typedef struct TpdfFormData TpdfFormData;
+
+// `GraftMap`.
+//
+// What one document's objects have become in another's editor.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_graft_map_free`].
+typedef struct TpdfGraftMap TpdfGraftMap;
 
 // A page's link annotations, in `/Annots` order. Opaque to callers.
 typedef struct TpdfLinks TpdfLinks;
@@ -956,12 +1125,53 @@ typedef struct TpdfRecalculation TpdfRecalculation;
 // Everything a sanitise took out. Opaque to callers.
 typedef struct TpdfSanitiseReport TpdfSanitiseReport;
 
+// `ScriptBudget`.
+//
+// How much script source **one read of a document** may surface, in decoded
+// bytes (`limits::MAX_SCRIPT_TOTAL`).
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_script_budget_free`].
+typedef struct TpdfScriptBudget TpdfScriptBudget;
+
+// `ScriptScope`.
+//
+// The document-level helpers a run may call (7.7.4).
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_script_scope_free`].
+typedef struct TpdfScriptScope TpdfScriptScope;
+
+// `ShreddedSource`.
+//
+// The most hostile source that still conforms.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_shredded_source_free`].
+typedef struct TpdfShreddedSource TpdfShreddedSource;
+
 // Every signature a document carries, read. Opaque to callers.
 //
 // The reading is owned rather than borrowed, so this outlives the
 // `TpdfDocument` it came from and is freed independently -- the same
 // arrangement `TpdfBitmap` has, and for the same reason.
 typedef struct TpdfSignatures TpdfSignatures;
+
+// `SimpleFontProvider`.
+//
+// A provider backed by a fixed set of faces, chosen by weight and slope.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_simple_font_provider_free`].
+typedef struct TpdfSimpleFontProvider TpdfSimpleFontProvider;
+
+// `SliceSource`.
+//
+// The degenerate source: bytes already in memory.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_slice_source_free`].
+typedef struct TpdfSliceSource TpdfSliceSource;
 
 // A structure element to open: its type and properties. Opaque.
 typedef struct TpdfTag TpdfTag;
@@ -976,6 +1186,14 @@ typedef struct TpdfVerdicts TpdfVerdicts;
 // Everything the engine tolerated, in the order it happened. Opaque to
 // callers.
 typedef struct TpdfWarnings TpdfWarnings;
+
+// `XrefTable`.
+//
+// The merged cross-reference table.
+//
+// Opaque. One a call hands over is its caller's, and is released by
+// [`tpdf_xref_table_free`].
+typedef struct TpdfXrefTable TpdfXrefTable;
 
 // A document's bytes, as ranges the host answers (7.5.6, Annex F).
 //
@@ -1447,20 +1665,123 @@ typedef TpdfValue TpdfOutlineStyle;
 // A document's permission flags (7.6.4.2, Table 22).
 typedef TpdfValue TpdfPermissions;
 
-// `ScriptPolicy`.
-//
-// Which trigger classes a host allows to run.
-typedef TpdfValue TpdfScriptPolicy;
-
 // `DefectKind`.
 //
 // The closed set of rules this validator can fail.
 typedef TpdfValue TpdfDefectKind;
 
+// `ScriptPolicy`.
+//
+// Which trigger classes a host allows to run.
+typedef TpdfValue TpdfScriptPolicy;
+
 // `EventVerdict`.
 //
 // What a keystroke or validate action decided.
 typedef TpdfValue TpdfEventVerdict;
+
+// `CharacterCollection`.
+//
+// The character collection a CIDFont numbers its glyphs in (9.7.3): who
+// registered it, which ordering, and which supplement — Table 114's
+// `/CIDSystemInfo`, as `Adobe`, `Japan1` and `7`.
+typedef TpdfValue TpdfCharacterCollection;
+
+// `FaceDescription`.
+//
+// One face of a font file, described from its own tables, for a host that
+// chooses among faces (`docs/design/system-fonts.md`, *A face, described
+// through the facade*).
+typedef TpdfValue TpdfFaceDescription;
+
+// `FontRequest`.
+//
+// What is known about a font that needs substituting.
+typedef TpdfValue TpdfFontRequest;
+
+// `Dict`.
+//
+// A dictionary (7.3.7): insertion-ordered key/value pairs with linear lookup.
+typedef TpdfValue TpdfDict;
+
+// `CryptFilterParams`.
+//
+// One entry of the `/CF` crypt-filter dictionary (7.6.5), as plain values.
+typedef TpdfValue TpdfCryptFilterParams;
+
+// `EncryptParams`.
+//
+// Everything `/Encrypt` and `/ID` say, flattened to values a crate with no
+// PDF types can consume.
+typedef TpdfValue TpdfEncryptParams;
+
+// `PdfString`.
+//
+// A string object (7.3.4), decoded to its bytes.
+typedef TpdfValue TpdfPdfString;
+
+// `Object`.
+//
+// A COS object (7.3).
+typedef TpdfValue TpdfPdfObject;
+
+// `Difference`.
+//
+// Where two values part, as `CosDocument::difference` finds it.
+typedef TpdfValue TpdfDifference;
+
+// `ObjRef`.
+//
+// An indirect reference (7.3.10).
+typedef TpdfValue TpdfObjRef;
+
+// `Reopened`.
+//
+// A document `CosDocument::reopen` opened over a base and an update
+// appended to it.
+typedef TpdfValue TpdfReopened;
+
+// `RevisionChanges`.
+//
+// What two revisions of a file do not have alike, as
+// `CosDocument::revision_changes` finds it.
+typedef TpdfValue TpdfRevisionChanges;
+
+// `StreamObj`.
+//
+// A stream object (7.3.8): its dictionary plus where its data sits.
+typedef TpdfValue TpdfStreamObj;
+
+// `XrefEntry`.
+//
+// One cross-reference entry (7.5.4 Table 18, 7.5.8.3 Table 18).
+typedef TpdfValue TpdfXrefEntry;
+
+// `StreamData`.
+//
+// A stream ready to be written: a dictionary and its already-encoded bytes.
+typedef TpdfValue TpdfStreamData;
+
+// `ObjectPath`.
+//
+// A place in a document's object graph: where a path starts, and the keys and
+// positions from there down.
+typedef TpdfValue TpdfObjectPath;
+
+// `ScriptSummary`.
+//
+// How much script a document carries, for a caller that has to say so.
+typedef TpdfValue TpdfScriptSummary;
+
+// `Script`.
+//
+// One `/AA` script, as the file carries it (12.6.4.16).
+typedef TpdfValue TpdfScript;
+
+// `SourceMiss`.
+//
+// A range a source could not supply.
+typedef TpdfValue TpdfSourceMiss;
 
 // `Sanitise`.
 //
@@ -1570,6 +1891,19 @@ enum TpdfStatus tpdf_document_open(const uint8_t *bytes, size_t len, struct Tpdf
 enum TpdfStatus tpdf_document_open_streaming(struct TpdfSourceVtable vtable,
                                              void *ctx,
                                              struct TpdfDocument **out);
+
+// A source of the host's own, for every call that takes a `TpdfByteSource`:
+// one that counts what is asked of it (`tpdf_counting_source_new`), for one.
+//
+// `vtable.free` is called when the last document and the last source over it
+// are freed, or at once if this refuses.
+//
+// # Safety
+//
+// As [`tpdf_document_open_streaming`].
+enum TpdfStatus tpdf_byte_source_new(struct TpdfSourceVtable vtable,
+                                     void *ctx,
+                                     struct TpdfByteSource **out);
 
 // Whether this document's bytes come from a [`TpdfSourceVtable`].
 //
@@ -4129,13 +4463,6 @@ enum TpdfStatus tpdf_outline_style_default(TpdfOutlineStyle **out);
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_permissions_default(TpdfPermissions **out);
 
-// The facade's default of `ScriptPolicy`, to set the fields of.
-//
-// # Safety
-//
-// As [`crate::projected`] says of every call in it.
-enum TpdfStatus tpdf_script_policy_default(TpdfScriptPolicy **out);
-
 // `Date::unix_seconds`.
 //
 // The moment this is, in seconds from the beginning of 1970 in Universal Time and
@@ -4524,25 +4851,6 @@ enum TpdfStatus tpdf_permissions_print_high_res(const TpdfPermissions *permissio
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_permissions_raw(const TpdfPermissions *permissions, int32_t *out);
 
-// `ScriptPolicy::bits`.
-//
-// The policy as a number: a bit a trigger class, set where it may run, in
-// the order `Trigger` has them, `Trigger::Calculate` the lowest.
-//
-// # Safety
-//
-// As [`crate::projected`] says of every call in it.
-enum TpdfStatus tpdf_script_policy_bits(const TpdfScriptPolicy *script_policy, uint32_t *out);
-
-// `ScriptPolicy::from_bits`.
-//
-// The policy that number is. A bit of no trigger class says nothing.
-//
-// # Safety
-//
-// As [`crate::projected`] says of every call in it.
-enum TpdfStatus tpdf_script_policy_from_bits(uint32_t bits, TpdfScriptPolicy **out);
-
 // `Tier::as_str`.
 //
 // A short stable identifier for a report.
@@ -4578,6 +4886,2186 @@ enum TpdfStatus tpdf_kind_counts(const TpdfValue *defects, TpdfValue **out);
 //
 // As [`crate::projected`] says of every call in it.
 enum TpdfStatus tpdf_tier_counts(const TpdfValue *defects, TpdfValue **out);
+
+// Releases a `FontProvider`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_font_provider_free(struct TpdfFontProvider *font_provider);
+
+// Releases a `SimpleFontProvider`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_simple_font_provider_free(struct TpdfSimpleFontProvider *simple_font_provider);
+
+// The facade's default of `CharacterCollection`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_character_collection_default(TpdfCharacterCollection **out);
+
+// The facade's default of `FaceDescription`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_face_description_default(TpdfFaceDescription **out);
+
+// The facade's default of `FontRequest`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_font_request_default(TpdfFontRequest **out);
+
+// `Document::metric_matching`.
+//
+// Whether this document draws its substituted faces metric-matched
+// (`Document::with_metric_matching`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_metric_matching(const struct TpdfDocument *document, int *out);
+
+// `Document::with_fonts`.
+//
+// Supplies fonts for documents that do not embed their own.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_with_fonts(const struct TpdfDocument *document,
+                                         const struct TpdfFontProvider *provider,
+                                         struct TpdfDocument **out);
+
+// `Document::with_metric_matching`.
+//
+// This document, its substituted faces drawn metric-matched or not
+// (`docs/design/metric-substitution.md`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_with_metric_matching(const struct TpdfDocument *document,
+                                                   int on,
+                                                   struct TpdfDocument **out);
+
+// `FaceDescription::draws`.
+//
+// Whether the face draws `c` (`FaceDescription::drawn`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_face_description_draws(const TpdfFaceDescription *face_description,
+                                            uint32_t c,
+                                            int *out);
+
+// `FontRequest::read`.
+//
+// Reads what a font dictionary says about itself.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_font_request_read(const struct TpdfCosDocument *doc,
+                                       const TpdfDict *font,
+                                       TpdfFontRequest **out);
+
+// `SimpleFontProvider::default`.
+//
+// One as the facade's default has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_simple_font_provider_default(struct TpdfSimpleFontProvider **out);
+
+// `SimpleFontProvider::as_font_provider`.
+//
+// The same as a `FontProvider`, wherever one is taken.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_simple_font_provider_as_font_provider(const struct TpdfSimpleFontProvider *simple_font_provider,
+                                                           struct TpdfFontProvider **out);
+
+// `SimpleFontProvider::new`.
+//
+// A provider with one face, used for everything.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_simple_font_provider_new(const uint8_t *regular,
+                                              size_t regular_len,
+                                              struct TpdfSimpleFontProvider **out);
+
+// `SimpleFontProvider::substituting_symbolic`.
+//
+// Answers for symbolic fonts too.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_simple_font_provider_substituting_symbolic(const struct TpdfSimpleFontProvider *simple_font_provider,
+                                                                struct TpdfSimpleFontProvider **out);
+
+// `SimpleFontProvider::with_bold`.
+//
+// Adds a bold face.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_simple_font_provider_with_bold(const struct TpdfSimpleFontProvider *simple_font_provider,
+                                                    const uint8_t *bytes,
+                                                    size_t bytes_len,
+                                                    struct TpdfSimpleFontProvider **out);
+
+// `SimpleFontProvider::with_bold_italic`.
+//
+// Adds a bold italic face.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_simple_font_provider_with_bold_italic(const struct TpdfSimpleFontProvider *simple_font_provider,
+                                                           const uint8_t *bytes,
+                                                           size_t bytes_len,
+                                                           struct TpdfSimpleFontProvider **out);
+
+// `SimpleFontProvider::with_italic`.
+//
+// Adds an italic face.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_simple_font_provider_with_italic(const struct TpdfSimpleFontProvider *simple_font_provider,
+                                                      const uint8_t *bytes,
+                                                      size_t bytes_len,
+                                                      struct TpdfSimpleFontProvider **out);
+
+// `describe_faces`.
+//
+// Every face `bytes` holds, each described from its own tables: the one
+// face of an sfnt, each member of a TrueType or OpenType collection, in
+// header order and under `MAX_DESCRIBED_FACES`, and a WOFF or WOFF 2.0
+// container's after it is unpacked. Pure: bytes in, values out.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_describe_faces(const uint8_t *bytes, size_t bytes_len, TpdfValue **out);
+
+// `face_of_member`.
+//
+// Member `member` of the collection `bytes` holds, written out as a face of
+// its own — its table directory and every table it names, as
+// `tinker_pdf_font::Sfnt::write_face` writes them — so that a reader that
+// takes a collection's first member, as this engine reads a document's
+// embedded collection, reads the member chosen. A lone face is member 0,
+// and a WOFF or WOFF 2.0 container is unpacked first. Pure: bytes in, bytes
+// out.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_face_of_member(const uint8_t *bytes,
+                                    size_t bytes_len,
+                                    uint32_t member,
+                                    struct TpdfBuffer **out);
+
+// `fonts::bundled`.
+//
+// The faces this build carries, as a provider: a `BundledFonts` with
+// `bundled-fonts` or `cjk-fonts`, and `None` in a build without either.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_fonts_bundled(struct TpdfFontProvider **out);
+
+// `MAX_DESCRIBED_FACES`.
+//
+// The most members of one collection `describe_faces` describes. A
+// collection's header may name as many directories as it holds offsets,
+// and each may name the same large tables, so a few bytes could ask for a
+// description of millions of faces (ruling 1); a collection a system ships
+// holds a few dozen, and the members past these are not described.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint32_t tpdf_max_described_faces(void);
+
+// Releases a `CosDocument`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_cos_document_free(struct TpdfCosDocument *cos_document);
+
+// The `CosDocument` that stands at `place` among the live objects of a
+// value, taken out of it: the caller's, once.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_take(const TpdfValue *value,
+                                       uint32_t place,
+                                       struct TpdfCosDocument **out);
+
+// A value that is a `CosDocument`, for a value that holds one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_value(const struct TpdfCosDocument *cos_document,
+                                        TpdfValue **out);
+
+// Releases a `XrefTable`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_xref_table_free(struct TpdfXrefTable *xref_table);
+
+// The facade's default of `CryptFilterParams`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_crypt_filter_params_default(TpdfCryptFilterParams **out);
+
+// The facade's default of `Dict`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dict_default(TpdfDict **out);
+
+// The facade's default of `EncryptParams`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_encrypt_params_default(TpdfEncryptParams **out);
+
+// The facade's default of `PdfString`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_string_default(TpdfPdfString **out);
+
+// `CosDocument::at_revision`.
+//
+// The document as revision `number` left it: what
+// `CosDocument::open` makes of `CosDocument::revision_bytes`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_at_revision(const struct TpdfCosDocument *cos_document,
+                                              uint32_t number,
+                                              struct TpdfCosDocument **out);
+
+// `CosDocument::auth_level`.
+//
+// How far the accepted password got. `AuthLevel::None` until one is.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_auth_level(const struct TpdfCosDocument *cos_document, int *out);
+
+// `CosDocument::authenticate`.
+//
+// Tries `password` and, if it matches, installs the decryptor.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_authenticate(const struct TpdfCosDocument *cos_document,
+                                               const char *password,
+                                               int *out);
+
+// `CosDocument::bytes`.
+//
+// The document's own bytes.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_bytes(const struct TpdfCosDocument *cos_document,
+                                        struct TpdfBuffer **out);
+
+// `CosDocument::catalog`.
+//
+// The document catalog (7.7.2), resolved from the trailer's `/Root`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_catalog(const struct TpdfCosDocument *cos_document,
+                                          TpdfDict **out);
+
+// `CosDocument::difference`.
+//
+// Where `ours`, a value of this document, and `theirs`, one of `other`,
+// first part, or `None` where they say the same.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_difference(const struct TpdfCosDocument *cos_document,
+                                             const TpdfPdfObject *ours,
+                                             const struct TpdfCosDocument *other,
+                                             const TpdfPdfObject *theirs,
+                                             TpdfDifference **out);
+
+// `CosDocument::encrypt_params`.
+//
+// The `/Encrypt` scalars and the first `/ID` element, if the file is
+// encrypted, as plain values for the security handler to consume.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_encrypt_params(const struct TpdfCosDocument *cos_document,
+                                                 TpdfEncryptParams **out);
+
+// `CosDocument::get`.
+//
+// The object `r` names, loading it if this is its first read.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_get(const struct TpdfCosDocument *cos_document,
+                                      const TpdfObjRef *r,
+                                      TpdfPdfObject **out);
+
+// `CosDocument::header_version`.
+//
+// The version from the `%PDF-` header (7.5.2), as "1.7"; `None` for a file
+// of form data, whose header is another (12.7.7.2.2).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_header_version(const struct TpdfCosDocument *cos_document,
+                                                 char **out);
+
+// `CosDocument::is_encrypted`.
+//
+// Whether the document declares an `/Encrypt` dictionary.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_is_encrypted(const struct TpdfCosDocument *cos_document,
+                                               int *out);
+
+// `CosDocument::last_startxref`.
+//
+// The offset of the most recent cross-reference section, which an
+// incremental update chains to through `/Prev`. Zero when there is none
+// to chain to — a document the repair scanner rebuilt.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_last_startxref(const struct TpdfCosDocument *cos_document,
+                                                 uint64_t *out);
+
+// `CosDocument::max_object_number`.
+//
+// The highest object number the cross-reference table knows.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_max_object_number(const struct TpdfCosDocument *cos_document,
+                                                    uint32_t *out);
+
+// `CosDocument::object_stream_decodes`.
+//
+// How many object streams were actually decompressed.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_object_stream_decodes(const struct TpdfCosDocument *cos_document,
+                                                        uint64_t *out);
+
+// `CosDocument::open`.
+//
+// Opens a document, running the leniency ladder.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_open(const uint8_t *bytes,
+                                       size_t bytes_len,
+                                       struct TpdfCosDocument **out);
+
+// `CosDocument::open_appended`.
+//
+// Opens `original` followed by `update`, an incremental section written
+// after it, **without joining them**: the document `CosDocument::open`
+// gives the concatenated bytes, object for object, read from the two
+// where they lie.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_open_appended(const uint8_t *original,
+                                                size_t original_len,
+                                                const uint8_t *update,
+                                                size_t update_len,
+                                                struct TpdfCosDocument **out);
+
+// `CosDocument::permissions`.
+//
+// The permission flags, respecting the authentication level: an
+// unencrypted document and one opened with the owner password both
+// permit everything.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_permissions(const struct TpdfCosDocument *cos_document,
+                                              TpdfPermissions **out);
+
+// `CosDocument::reopen`.
+//
+// Reopens `base` with `update`, an incremental section written after its
+// bytes, appended to them — reading only the update, and keeping the
+// base's state for everything the update leaves alone
+// (`docs/design/performance.md`, P-17).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_reopen(const struct TpdfCosDocument *base,
+                                         const uint8_t *update,
+                                         size_t update_len,
+                                         TpdfReopened **out);
+
+// `CosDocument::resolve`.
+//
+// Follows indirect references until something else comes back.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_resolve(const struct TpdfCosDocument *cos_document,
+                                          const TpdfPdfObject *object,
+                                          TpdfPdfObject **out);
+
+// `CosDocument::resolve_key`.
+//
+// The value of `key` in `dict`, resolved.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_resolve_key(const struct TpdfCosDocument *cos_document,
+                                              const TpdfDict *dict,
+                                              const uint8_t *key,
+                                              size_t key_len,
+                                              TpdfPdfObject **out);
+
+// `CosDocument::revision_bytes`.
+//
+// The file as revision `number` left it: its bytes from the first to the
+// last that revision wrote (`CosDocument::revision_range`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_revision_bytes(const struct TpdfCosDocument *cos_document,
+                                                 uint32_t number,
+                                                 struct TpdfBuffer **out);
+
+// `CosDocument::revision_changes`.
+//
+// What changed from revision `from` to revision `to`, by value: every
+// object one has and the other has not, and every one whose value is not
+// the same in both.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_revision_changes(const struct TpdfCosDocument *cos_document,
+                                                   uint32_t from,
+                                                   uint32_t to,
+                                                   TpdfRevisionChanges **out);
+
+// `CosDocument::revision_count`.
+//
+// How many revisions the file holds: the one it was first written as, and
+// one for every update appended to it (7.5.6).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_revision_count(const struct TpdfCosDocument *cos_document,
+                                                 uint32_t *out);
+
+// `CosDocument::revision_range`.
+//
+// The bytes revision `number` added to the file, which start where the
+// revision before it ends.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_revision_range(const struct TpdfCosDocument *cos_document,
+                                                 uint32_t number,
+                                                 TpdfValue **out);
+
+// `CosDocument::revisions`.
+//
+// The incremental-update revisions (7.5.6), newest first.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_revisions(const struct TpdfCosDocument *cos_document,
+                                            TpdfValue **out);
+
+// `CosDocument::roll_back`.
+//
+// The document rolled back to revision `number`: an editor over what
+// `CosDocument::at_revision` opens, with every later save undone.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_roll_back(const struct TpdfCosDocument *cos_document,
+                                            uint32_t number,
+                                            struct TpdfEditor **out);
+
+// `CosDocument::stream_decoded`.
+//
+// The stream's bytes, decrypted and run through its `/Filter` chain.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_stream_decoded(const struct TpdfCosDocument *cos_document,
+                                                 const TpdfObjRef *r,
+                                                 struct TpdfBuffer **out);
+
+// `CosDocument::stream_image_input`.
+//
+// The bytes an image codec should be handed: decoded through every
+// filter *before* the codec, and no further.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_stream_image_input(const struct TpdfCosDocument *cos_document,
+                                                     const TpdfObjRef *r,
+                                                     struct TpdfBuffer **out);
+
+// `CosDocument::stream_raw`.
+//
+// The stream's bytes, decrypted, with no filter applied.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_stream_raw(const struct TpdfCosDocument *cos_document,
+                                             const TpdfObjRef *r,
+                                             struct TpdfBuffer **out);
+
+// `CosDocument::stream_raw_encrypted`.
+//
+// The exact bytes the file holds for this stream: encrypted if the file
+// is, never decoded.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_stream_raw_encrypted(const struct TpdfCosDocument *cos_document,
+                                                       const TpdfObjRef *r,
+                                                       struct TpdfBuffer **out);
+
+// `CosDocument::trailer`.
+//
+// The document trailer (7.5.5), merged across revisions newest-first so
+// a key an incremental update dropped is still found where it was set.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_trailer(const struct TpdfCosDocument *cos_document,
+                                          TpdfDict **out);
+
+// `CosDocument::warnings`.
+//
+// Everything this layer had to tolerate, in the order it happened.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_warnings(const struct TpdfCosDocument *cos_document,
+                                           TpdfValue **out);
+
+// `CosDocument::xref`.
+//
+// The merged cross-reference table.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_xref(const struct TpdfCosDocument *cos_document,
+                                       struct TpdfXrefTable **out);
+
+// `Dict::contains_key`.
+//
+// Whether `key` is present. A present `null` counts as present; 7.3.9
+// makes it equivalent to absent for most readers, but the distinction
+// belongs to the caller.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dict_contains_key(const TpdfDict *dict,
+                                       const uint8_t *key,
+                                       size_t key_len,
+                                       int *out);
+
+// `Dict::entries`.
+//
+// The entries in file order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dict_entries(const TpdfDict *dict, TpdfValue **out);
+
+// `Dict::from_entries`.
+//
+// A dictionary of `entries` in their order. One whose key came before
+// takes the earlier one's place, as `Dict::insert` has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dict_from_entries(const TpdfValue *entries, TpdfDict **out);
+
+// `Dict::get`.
+//
+// The value stored under `key`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dict_get(const TpdfDict *dict,
+                              const uint8_t *key,
+                              size_t key_len,
+                              TpdfPdfObject **out);
+
+// `Dict::get_array`.
+//
+// The value under `key` if it is an array.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dict_get_array(const TpdfDict *dict,
+                                    const uint8_t *key,
+                                    size_t key_len,
+                                    TpdfValue **out);
+
+// `Dict::get_bool`.
+//
+// The value under `key` if it is a boolean.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dict_get_bool(const TpdfDict *dict,
+                                   const uint8_t *key,
+                                   size_t key_len,
+                                   int *has_out,
+                                   int *out);
+
+// `Dict::get_dict`.
+//
+// The value under `key` if it is a dictionary or a stream.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dict_get_dict(const TpdfDict *dict,
+                                   const uint8_t *key,
+                                   size_t key_len,
+                                   TpdfDict **out);
+
+// `Dict::get_int`.
+//
+// The value under `key` if it is an integer.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dict_get_int(const TpdfDict *dict,
+                                  const uint8_t *key,
+                                  size_t key_len,
+                                  int *has_out,
+                                  int64_t *out);
+
+// `Dict::get_name`.
+//
+// The value under `key` if it is a name.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dict_get_name(const TpdfDict *dict,
+                                   const uint8_t *key,
+                                   size_t key_len,
+                                   struct TpdfBuffer **out);
+
+// `Dict::get_number`.
+//
+// The value under `key` if it is an integer or a real (7.3.3).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dict_get_number(const TpdfDict *dict,
+                                     const uint8_t *key,
+                                     size_t key_len,
+                                     int *has_out,
+                                     double *out);
+
+// `Dict::get_real`.
+//
+// The value under `key` if it is a real.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dict_get_real(const TpdfDict *dict,
+                                   const uint8_t *key,
+                                   size_t key_len,
+                                   int *has_out,
+                                   double *out);
+
+// `Dict::get_ref`.
+//
+// The value under `key` if it is an indirect reference. Note that this is
+// the unresolved reference: resolution needs the store.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dict_get_ref(const TpdfDict *dict,
+                                  const uint8_t *key,
+                                  size_t key_len,
+                                  TpdfObjRef **out);
+
+// `Dict::get_stream`.
+//
+// The value under `key` if it is a stream.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dict_get_stream(const TpdfDict *dict,
+                                     const uint8_t *key,
+                                     size_t key_len,
+                                     TpdfStreamObj **out);
+
+// `Dict::get_string`.
+//
+// The value under `key` if it is a string.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dict_get_string(const TpdfDict *dict,
+                                     const uint8_t *key,
+                                     size_t key_len,
+                                     TpdfPdfString **out);
+
+// `Dict::insert`.
+//
+// Stores `value` under `key`, returning true if it replaced an existing
+// entry. A replacement keeps the original key's position.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dict_insert(const TpdfDict *dict,
+                                 const uint8_t *key,
+                                 size_t key_len,
+                                 const TpdfPdfObject *value,
+                                 TpdfValue **out);
+
+// `Dict::is_empty`.
+//
+// Whether the dictionary has no entries.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dict_is_empty(const TpdfDict *dict, int *out);
+
+// `Dict::iter`.
+//
+// Iterates the entries in file order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dict_iter(const TpdfDict *dict, TpdfValue **out);
+
+// `Dict::len`.
+//
+// Number of entries.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dict_len(const TpdfDict *dict, uint64_t *out);
+
+// `Dict::new`.
+//
+// An empty dictionary.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_dict_new(TpdfDict **out);
+
+// `Document::shared_cos`.
+//
+// The same object model, as the share of it this document holds: for a
+// caller that keeps it longer than a borrow of the document lasts.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_shared_cos(const struct TpdfDocument *document,
+                                         struct TpdfCosDocument **out);
+
+// `ObjRef::new`.
+//
+// The reference `num gen R`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_obj_ref_new(uint32_t num, uint16_t gen, TpdfObjRef **out);
+
+// `Object::as_array`.
+//
+// The array's elements, or `None` for any other type.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_object_as_array(const TpdfPdfObject *pdf_object, TpdfValue **out);
+
+// `Object::as_bool`.
+//
+// The boolean value, or `None` for any other type.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_object_as_bool(const TpdfPdfObject *pdf_object, int *has_out, int *out);
+
+// `Object::as_dict`.
+//
+// The dictionary, for a dictionary or a stream — 7.3.8 makes a stream a
+// dictionary plus data, and readers of `/Type` should not care which.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_object_as_dict(const TpdfPdfObject *pdf_object, TpdfDict **out);
+
+// `Object::as_int`.
+//
+// The integer value, or `None` for any other type — including a real that
+// happens to be integral.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_object_as_int(const TpdfPdfObject *pdf_object, int *has_out, int64_t *out);
+
+// `Object::as_name`.
+//
+// The name, or `None` for any other type.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_object_as_name(const TpdfPdfObject *pdf_object, struct TpdfBuffer **out);
+
+// `Object::as_number`.
+//
+// The numeric value of an integer or a real. 7.3.3 allows an integer
+// wherever a real is expected, so most numeric readers want this.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_object_as_number(const TpdfPdfObject *pdf_object,
+                                          int *has_out,
+                                          double *out);
+
+// `Object::as_objref`.
+//
+// The indirect reference, or `None` for any other type.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_object_as_objref(const TpdfPdfObject *pdf_object, TpdfObjRef **out);
+
+// `Object::as_real`.
+//
+// The real value, or `None` for any other type including integers.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_object_as_real(const TpdfPdfObject *pdf_object, int *has_out, double *out);
+
+// `Object::as_stream`.
+//
+// The stream, or `None` for any other type.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_object_as_stream(const TpdfPdfObject *pdf_object, TpdfStreamObj **out);
+
+// `Object::as_string`.
+//
+// The string, or `None` for any other type.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_object_as_string(const TpdfPdfObject *pdf_object, TpdfPdfString **out);
+
+// `Object::is_null`.
+//
+// Whether this is `Object::Null`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_object_is_null(const TpdfPdfObject *pdf_object, int *out);
+
+// `PdfString::hex`.
+//
+// A string written as `<...>` (7.3.4.3).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_string_hex(const uint8_t *bytes, size_t bytes_len, TpdfPdfString **out);
+
+// `PdfString::literal`.
+//
+// A string written as `(...)` (7.3.4.2).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_pdf_string_literal(const uint8_t *bytes,
+                                        size_t bytes_len,
+                                        TpdfPdfString **out);
+
+// `Rect::from_array`.
+//
+// Builds a rectangle from a `/MediaBox`-style array, ordering the corners.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rect_from_array(const TpdfValue *values, TpdfRect **out);
+
+// `Rect::of`.
+//
+// The rectangle `value` is (7.9.5), wherever that is: the array may be an object of
+// its own, and so may each of its numbers (7.3.10). It is the `first_numbers` of it
+// that make it, four, and there is none where one of them is not there.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rect_of(const struct TpdfCosDocument *doc,
+                             const TpdfPdfObject *value,
+                             TpdfRect **out);
+
+// `Rect::read`.
+//
+// The rectangle `dict` has under `key`: `Rect::of` what is there.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_rect_read(const struct TpdfCosDocument *doc,
+                               const TpdfDict *dict,
+                               const uint8_t *key,
+                               size_t key_len,
+                               TpdfRect **out);
+
+// `RevisionChanges::is_unchanged`.
+//
+// Whether the two revisions say the same: no object and nothing of the
+// trailer changed, however the file stores them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_revision_changes_is_unchanged(const TpdfRevisionChanges *revision_changes,
+                                                   int *out);
+
+// `StreamObj::data_range`.
+//
+// The claimed data range. Empty when the length is still unresolved, so
+// no caller can mistake "unknown" for "reaches to end of buffer".
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_stream_obj_data_range(const TpdfStreamObj *stream_obj, TpdfValue **out);
+
+// `XrefTable::get`.
+//
+// The entry for `num`, if any revision defined one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xref_table_get(const struct TpdfXrefTable *xref_table,
+                                    uint32_t num,
+                                    TpdfXrefEntry **out);
+
+// `XrefTable::is_empty`.
+//
+// Whether no object number has an entry.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xref_table_is_empty(const struct TpdfXrefTable *xref_table, int *out);
+
+// `XrefTable::iter`.
+//
+// Every entry, in ascending object-number order.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xref_table_iter(const struct TpdfXrefTable *xref_table, TpdfValue **out);
+
+// `XrefTable::len`.
+//
+// How many object numbers have an entry.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xref_table_len(const struct TpdfXrefTable *xref_table, uint64_t *out);
+
+// `XrefTable::max_number`.
+//
+// The highest object number with an entry, or zero.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xref_table_max_number(const struct TpdfXrefTable *xref_table, uint32_t *out);
+
+// `XrefTable::new`.
+//
+// An empty table.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_xref_table_new(struct TpdfXrefTable **out);
+
+// Releases a `GraftMap`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_graft_map_free(struct TpdfGraftMap *graft_map);
+
+// The facade's default of `StreamData`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_stream_data_default(TpdfStreamData **out);
+
+// `Document::graft_map`.
+//
+// A map for copying this document's objects and pages into another's
+// editor, so that what they share there they share here:
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_graft_map(const struct TpdfDocument *document,
+                                        struct TpdfGraftMap **out);
+
+// `DocumentEditor::add_name_tree`.
+//
+// Writes a name tree holding `entries` as new objects, and returns its
+// root for the caller to hang where it belongs — `/Names /Dests`,
+// `/Names /EmbeddedFiles`, anything 7.7.4 lists.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_add_name_tree(struct TpdfEditor *editor,
+                                          const TpdfValue *entries,
+                                          TpdfObjRef **out);
+
+// `DocumentEditor::add_number_tree`.
+//
+// Writes a number tree holding `entries` as new objects, and returns its
+// root — for `/PageLabels`, a structure tree's `/ParentTree`, or any
+// other 7.9.7 tree.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_add_number_tree(struct TpdfEditor *editor,
+                                            const TpdfValue *entries,
+                                            TpdfObjRef **out);
+
+// `DocumentEditor::allocate`.
+//
+// Allocates an unused object number.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_allocate(struct TpdfEditor *editor, TpdfObjRef **out);
+
+// `DocumentEditor::catalog`.
+//
+// The catalog (7.7.2) **as this editor has it**: every change made to it
+// so far included.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_catalog(const struct TpdfEditor *editor, TpdfDict **out);
+
+// `DocumentEditor::changed_numbers`.
+//
+// The numbers of the objects `DocumentEditor::save_update`'s section
+// writes, ascending: every object this editor has put or written, every
+// one it has deleted, each page-tree node a page operation rewrites and
+// each object that said something of a page one took out — and, over a
+// document the repair scanner rebuilt, each member of an object stream
+// the section writes out, and the catalog it writes for a document that
+// has none. They are the numbers a reopen over that section parses afresh
+// (`crate::CosDocument::reopen`); object zero's free head, which its
+// table also states, is not one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_changed_numbers(const struct TpdfEditor *editor, TpdfValue **out);
+
+// `DocumentEditor::copy_object`.
+//
+// Copies `object`, a value as this editor has it, with everything it
+// reaches, so that either can be changed and the other stays as it was.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_copy_object(struct TpdfEditor *editor,
+                                        const TpdfPdfObject *object,
+                                        TpdfPdfObject **out);
+
+// `DocumentEditor::delete`.
+//
+// Deletes an object.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_delete(struct TpdfEditor *editor, const TpdfObjRef *r);
+
+// `DocumentEditor::difference`.
+//
+// Where `ours`, a value as this editor has it, and `theirs`, one of
+// `other`, first part, as `CosDocument::difference` finds it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_difference(const struct TpdfEditor *editor,
+                                       const TpdfPdfObject *ours,
+                                       const struct TpdfCosDocument *other,
+                                       const TpdfPdfObject *theirs,
+                                       TpdfDifference **out);
+
+// `DocumentEditor::entry_at`.
+//
+// The entry `path` names as it is written: a reference, where one stands
+// there, not what it names.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_entry_at(const struct TpdfEditor *editor,
+                                     const char *path,
+                                     TpdfPdfObject **out);
+
+// `DocumentEditor::get`.
+//
+// Reads an object, seeing this editor's changes.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_get(const struct TpdfEditor *editor,
+                                const TpdfObjRef *r,
+                                TpdfPdfObject **out);
+
+// `DocumentEditor::graft`.
+//
+// Copies `value`, a value of `map`'s source, into this document, and
+// returns it as it is here: every object it reaches copied and renumbered,
+// each once however many name it, and those the map has copied before
+// named and not copied again.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_graft(struct TpdfEditor *editor,
+                                  struct TpdfGraftMap *map,
+                                  const TpdfPdfObject *value,
+                                  TpdfPdfObject **out);
+
+// `DocumentEditor::graft_page`.
+//
+// Copies page `page` of `map`'s source into this document at `index`, as
+// `DocumentEditor::import_page` does, sharing with what the map has
+// copied: a font, an image or a form two pages draw is copied once, and a
+// link from one page of the source to another lands on that page's import,
+// whichever comes first.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_graft_page(struct TpdfEditor *editor,
+                                       struct TpdfGraftMap *map,
+                                       uint32_t page,
+                                       uint32_t index,
+                                       TpdfObjRef **out);
+
+// `DocumentEditor::has_changed`.
+//
+// Whether this editor has written object `r` or deleted it, so that what
+// `r` is now is this editor's and no longer the file's.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_has_changed(const struct TpdfEditor *editor,
+                                        const TpdfObjRef *r,
+                                        int *out);
+
+// `DocumentEditor::new`.
+//
+// Begins editing.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_new(const struct TpdfCosDocument *doc, struct TpdfEditor **out);
+
+// `DocumentEditor::object_at`.
+//
+// The object at `path`, a reference that stands there followed to what it
+// names.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_object_at(const struct TpdfEditor *editor,
+                                      const char *path,
+                                      TpdfPdfObject **out);
+
+// `DocumentEditor::page_ref`.
+//
+// The reference of page `index`, including any reordering done here:
+// from the editor's own order once an edit has made one, and until then
+// out of the document's page index, which this builds when nothing has,
+// counted as one entry copied. `None` past the last page.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_page_ref(const struct TpdfEditor *editor,
+                                     uint32_t index,
+                                     TpdfObjRef **out);
+
+// `DocumentEditor::page_refs`.
+//
+// The page references, in order, including any reordering done here.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_page_refs(const struct TpdfEditor *editor, TpdfValue **out);
+
+// `DocumentEditor::put`.
+//
+// Replaces an object.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_put(struct TpdfEditor *editor,
+                                const TpdfObjRef *r,
+                                const TpdfPdfObject *object);
+
+// `DocumentEditor::put_stream`.
+//
+// Replaces or adds a stream, the reals of its dictionary taken as
+// `DocumentEditor::put` takes an object's.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_put_stream(struct TpdfEditor *editor,
+                                       const TpdfObjRef *r,
+                                       const TpdfStreamData *stream);
+
+// `DocumentEditor::remove_entry`.
+//
+// Takes the entry `path` names out, and hands back what stood there.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_remove_entry(struct TpdfEditor *editor,
+                                         const char *path,
+                                         TpdfPdfObject **out);
+
+// `DocumentEditor::set_catalog`.
+//
+// Puts `catalog` in place of the catalog, for a caller that changed the
+// one `DocumentEditor::catalog` handed out and wrote it back:
+// `DocumentEditor::update_catalog` without a function to call.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_set_catalog(struct TpdfEditor *editor,
+                                        const TpdfDict *catalog,
+                                        int *out);
+
+// `DocumentEditor::set_entry`.
+//
+// Sets the entry `path` names to `value`, and hands back what stood there.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_set_entry(struct TpdfEditor *editor,
+                                      const char *path,
+                                      const TpdfPdfObject *value,
+                                      TpdfPdfObject **out);
+
+// `DocumentEditor::set_trailer_entry`.
+//
+// Sets one trailer entry (7.5.5 Table 15), which every save writes —
+// incremental, rewrite and signed alike.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_set_trailer_entry(struct TpdfEditor *editor,
+                                              const uint8_t *key,
+                                              size_t key_len,
+                                              const TpdfPdfObject *value,
+                                              int *out);
+
+// `DocumentEditor::shared_document`.
+//
+// The document being edited, as the shared handle it was opened with.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_shared_document(const struct TpdfEditor *editor,
+                                            struct TpdfCosDocument **out);
+
+// `DocumentEditor::stream_bytes`.
+//
+// The decoded bytes of a stream **as this editor now has it**.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_stream_bytes(const struct TpdfEditor *editor,
+                                         const TpdfObjRef *r,
+                                         struct TpdfBuffer **out);
+
+// `DocumentEditor::view`.
+//
+// A `CosDocument` in which everything this editor has done resolves:
+// every object it has put or allocated, every stream it has written,
+// every deletion (as null), the page order and the trailer entries.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_editor_view(const struct TpdfEditor *editor, struct TpdfCosDocument **out);
+
+// `GraftMap::new`.
+//
+// A map for `source`, which has copied nothing.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_graft_map_new(const struct TpdfCosDocument *source, struct TpdfGraftMap **out);
+
+// `GraftMap::set`.
+//
+// Says that `source`, an object of the source, is `target` in the
+// editor's document: a reference to it copied from now on names `target`,
+// and it is not copied itself.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_graft_map_set(struct TpdfGraftMap *graft_map,
+                                   const TpdfObjRef *source,
+                                   const TpdfObjRef *target);
+
+// `GraftMap::shared_source`.
+//
+// The same document, as the share of it this map holds.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_graft_map_shared_source(const struct TpdfGraftMap *graft_map,
+                                             struct TpdfCosDocument **out);
+
+// `ObjectPath::index`.
+//
+// This path and one more step, an array position.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_object_path_index(const TpdfObjectPath *object_path,
+                                       uint64_t position,
+                                       TpdfObjectPath **out);
+
+// `ObjectPath::key`.
+//
+// This path and one more step, a dictionary key.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_object_path_key(const TpdfObjectPath *object_path,
+                                     const uint8_t *name,
+                                     size_t name_len,
+                                     TpdfObjectPath **out);
+
+// `ObjectPath::object`.
+//
+// The object `r`, before any step.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_object_path_object(const TpdfObjRef *r, TpdfObjectPath **out);
+
+// `ObjectPath::parse`.
+//
+// The path `text` spells, as `ObjectPath::text` writes one.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_object_path_parse(const char *text, TpdfObjectPath **out);
+
+// `ObjectPath::text`.
+//
+// The path as text, which every call that takes one reads.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_object_path_text(const TpdfObjectPath *object_path, char **out);
+
+// `ObjectPath::trailer`.
+//
+// The trailer, before any step.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_object_path_trailer(TpdfObjectPath **out);
+
+// Releases a `ScriptBudget`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_script_budget_free(struct TpdfScriptBudget *script_budget);
+
+// Releases a `ScriptScope`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_script_scope_free(struct TpdfScriptScope *script_scope);
+
+// The facade's default of `ScriptPolicy`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_policy_default(TpdfScriptPolicy **out);
+
+// The facade's default of `ScriptSummary`, to set the fields of.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_summary_default(TpdfScriptSummary **out);
+
+// `Document::catalog_scripts`.
+//
+// The catalog's `/AA` additional actions (12.6.3, table 200).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_catalog_scripts(const struct TpdfDocument *document, TpdfValue **out);
+
+// `Document::document_scripts`.
+//
+// The document-level scripts, from `/Names /JavaScript` (7.7.4).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_document_scripts(const struct TpdfDocument *document,
+                                               TpdfValue **out);
+
+// `Document::script_summary`.
+//
+// How much script this document's form carries — the fields' `/AA`,
+// `/CO`, `/Names /JavaScript` and the catalog's `/AA` — for a caller that
+// has to say so before it fills anything.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_script_summary(const struct TpdfDocument *document,
+                                             TpdfScriptSummary **out);
+
+// `Script::is_oversize`.
+//
+// Whether the script was too large to surface.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_is_oversize(const TpdfScript *script, int *out);
+
+// `Script::source`.
+//
+// The source, when there is all of it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_source(const TpdfScript *script, char **out);
+
+// `ScriptBudget::left`.
+//
+// How many bytes are left to surface.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_budget_left(const struct TpdfScriptBudget *script_budget,
+                                        uint64_t *out);
+
+// `ScriptBudget::new`.
+//
+// A document's whole allowance, unspent.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_budget_new(struct TpdfScriptBudget **out);
+
+// `ScriptBudget::spent`.
+//
+// How many bytes have been surfaced so far.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_budget_spent(const struct TpdfScriptBudget *script_budget,
+                                         uint64_t *out);
+
+// `ScriptPolicy::allow`.
+//
+// The same policy with `trigger` allowed.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_policy_allow(const TpdfScriptPolicy *script_policy,
+                                         int trigger,
+                                         TpdfScriptPolicy **out);
+
+// `ScriptPolicy::allows`.
+//
+// Whether a script arriving under `trigger` may run.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_policy_allows(const TpdfScriptPolicy *script_policy,
+                                          int trigger,
+                                          int *out);
+
+// `ScriptPolicy::bits`.
+//
+// The policy as a number: a bit a trigger class, set where it may run, in
+// the order `Trigger` has them, `Trigger::Calculate` the lowest.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_policy_bits(const TpdfScriptPolicy *script_policy, uint32_t *out);
+
+// `ScriptPolicy::deny`.
+//
+// The same policy with `trigger` denied.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_policy_deny(const TpdfScriptPolicy *script_policy,
+                                        int trigger,
+                                        TpdfScriptPolicy **out);
+
+// `ScriptPolicy::everything`.
+//
+// A policy that allows every trigger class.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_policy_everything(TpdfScriptPolicy **out);
+
+// `ScriptPolicy::from_bits`.
+//
+// The policy that number is. A bit of no trigger class says nothing.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_policy_from_bits(uint32_t bits, TpdfScriptPolicy **out);
+
+// `ScriptPolicy::nothing`.
+//
+// A policy that allows nothing at all.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_policy_nothing(TpdfScriptPolicy **out);
+
+// `ScriptScope::default`.
+//
+// One as the facade's default has it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_scope_default(struct TpdfScriptScope **out);
+
+// `ScriptScope::define`.
+//
+// Reads one document-level source and adds the functions it defines.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_scope_define(struct TpdfScriptScope *script_scope,
+                                         const char *source,
+                                         uint64_t *out);
+
+// `ScriptScope::defines`.
+//
+// Whether a name is one of them, for a caller reporting what a document
+// defined without running any of it.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_scope_defines(const struct TpdfScriptScope *script_scope,
+                                          const char *name,
+                                          int *out);
+
+// `ScriptScope::empty`.
+//
+// No helpers at all, which is what a run gets when the policy denies
+// `Trigger::Document` — and is exactly the behaviour that existed
+// before this type did.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_scope_empty(struct TpdfScriptScope **out);
+
+// `ScriptScope::is_empty`.
+//
+// Whether the table holds none.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_scope_is_empty(const struct TpdfScriptScope *script_scope, int *out);
+
+// `ScriptScope::len`.
+//
+// How many distinct helpers the table holds.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_scope_len(const struct TpdfScriptScope *script_scope, uint64_t *out);
+
+// `ScriptScope::names`.
+//
+// Every helper's name, in the order the table holds them.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_scope_names(const struct TpdfScriptScope *script_scope,
+                                        TpdfValue **out);
+
+// `ScriptSummary::describe`.
+//
+// One sentence naming what is there, for a caller that warns once per
+// document.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_summary_describe(const TpdfScriptSummary *script_summary, char **out);
+
+// `ScriptSummary::is_empty`.
+//
+// Whether `script_summary` found no script on the surfaces it reads —
+// not that the document carries none anywhere (see there).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_script_summary_is_empty(const TpdfScriptSummary *script_summary, int *out);
+
+// Releases a `ByteSource`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_byte_source_free(struct TpdfByteSource *byte_source);
+
+// Releases a `CountingSource`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_counting_source_free(struct TpdfCountingSource *counting_source);
+
+// Releases a `ShreddedSource`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_shredded_source_free(struct TpdfShreddedSource *shredded_source);
+
+// Releases a `SliceSource`. Null is fine.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+void tpdf_slice_source_free(struct TpdfSliceSource *slice_source);
+
+// `CosDocument::answers_as_buffered`.
+//
+// Whether this document answers as a buffered open of the same bytes
+// would.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_answers_as_buffered(const struct TpdfCosDocument *cos_document,
+                                                      int *out);
+
+// `CosDocument::complete_validation`.
+//
+// Runs the eager offset probe that a streamed open deferred, and reports
+// the ladder level it decides.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_complete_validation(const struct TpdfCosDocument *cos_document,
+                                                      int *out);
+
+// `CosDocument::first_page_end`.
+//
+// Where the first page's objects end (Annex F `/E`), when this document
+// was opened on the linearized fast path.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_first_page_end(const struct TpdfCosDocument *cos_document,
+                                                 int *has_out,
+                                                 uint64_t *out);
+
+// `CosDocument::first_page_object`.
+//
+// The object number of the first page (Annex F `/O`), when this document
+// was opened on the linearized fast path.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_first_page_object(const struct TpdfCosDocument *cos_document,
+                                                    int *has_out,
+                                                    uint32_t *out);
+
+// `CosDocument::hint_tables_read`.
+//
+// Whether Annex F's hint tables have been read and are in use.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_hint_tables_read(const struct TpdfCosDocument *cos_document,
+                                                   int *out);
+
+// `CosDocument::is_streamed`.
+//
+// Whether this document's bytes are fetched from a `ByteSource` rather
+// than held in one buffer.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_is_streamed(const struct TpdfCosDocument *cos_document, int *out);
+
+// `CosDocument::ladder_level`.
+//
+// Which rung of the ladder this document opened on.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_ladder_level(const struct TpdfCosDocument *cos_document,
+                                               int *out);
+
+// `CosDocument::main_table_fetched`.
+//
+// Whether the main cross-reference table has been fetched.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_main_table_fetched(const struct TpdfCosDocument *cos_document,
+                                                     int *out);
+
+// `CosDocument::open_source`.
+//
+// Opens a document whose bytes are fetched from `source` as they are
+// needed.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_open_source(const struct TpdfByteSource *source,
+                                              struct TpdfCosDocument **out);
+
+// `CosDocument::whole_file_fetched`.
+//
+// Whether every byte of the document has been fetched.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_cos_document_whole_file_fetched(const struct TpdfCosDocument *cos_document,
+                                                     int *out);
+
+// `CountingSource::as_byte_source`.
+//
+// The same as a `ByteSource`, wherever one is taken.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_counting_source_as_byte_source(const struct TpdfCountingSource *counting_source,
+                                                    struct TpdfByteSource **out);
+
+// `CountingSource::bytes_read`.
+//
+// How many bytes were asked for in total, counting a byte twice when it
+// was fetched twice.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_counting_source_bytes_read(const struct TpdfCountingSource *counting_source,
+                                                uint64_t *out);
+
+// `CountingSource::link_time`.
+//
+// What the reads counted so far cost over a link of `latency` a request
+// and `bits_per_second` of bandwidth: the reads times the latency, and
+// the bytes, gross as `CountingSource::bytes_read` counts them, over the
+// bandwidth.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_counting_source_link_time(const struct TpdfCountingSource *counting_source,
+                                               uint64_t latency,
+                                               uint64_t bits_per_second,
+                                               uint64_t *out);
+
+// `CountingSource::new`.
+//
+// Wraps `inner`, counting from zero.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_counting_source_new(const struct TpdfByteSource *inner,
+                                         struct TpdfCountingSource **out);
+
+// `CountingSource::ranges`.
+//
+// Every range asked for, in the order it was asked for.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_counting_source_ranges(const struct TpdfCountingSource *counting_source,
+                                            TpdfValue **out);
+
+// `CountingSource::reads`.
+//
+// How many reads reached the source underneath.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_counting_source_reads(const struct TpdfCountingSource *counting_source,
+                                           uint64_t *out);
+
+// `CountingSource::reset`.
+//
+// Forgets what has been counted so far, so a measurement can start at a
+// point other than `open`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_counting_source_reset(const struct TpdfCountingSource *counting_source);
+
+// `CountingSource::touched`.
+//
+// Whether any read overlapped `range`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_counting_source_touched(const struct TpdfCountingSource *counting_source,
+                                             const TpdfValue *range,
+                                             int *out);
+
+// `CountingSource::touching`.
+//
+// The reads that overlapped `range`, for a failure message that says
+// which ones did.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_counting_source_touching(const struct TpdfCountingSource *counting_source,
+                                              const TpdfValue *range,
+                                              TpdfValue **out);
+
+// `Document::first_page_end`.
+//
+// Where the first page's objects end (Annex F `/E`), when this document
+// was opened on the linearized fast path.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_first_page_end(const struct TpdfDocument *document,
+                                             int *has_out,
+                                             uint64_t *out);
+
+// `Document::is_streamed`.
+//
+// Whether this document's bytes are fetched from a `ByteSource`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_is_streamed_value(const struct TpdfDocument *document, int *out);
+
+// `Document::ladder_level`.
+//
+// How much repair opening the document needed.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_ladder_level(const struct TpdfDocument *document, int *out);
+
+// `Document::main_table_fetched`.
+//
+// Whether the main cross-reference table has been fetched.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_main_table_fetched(const struct TpdfDocument *document, int *out);
+
+// `Document::open_streaming`.
+//
+// Opens a document whose bytes are fetched from `source` as they are
+// needed (`docs/design/streaming-open.md`).
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_open_streaming_value(const struct TpdfByteSource *source,
+                                                   struct TpdfDocument **out);
+
+// `Document::whole_file_fetched`.
+//
+// Whether every byte of the document has been fetched.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_document_whole_file_fetched(const struct TpdfDocument *document, int *out);
+
+// `ShreddedSource::as_byte_source`.
+//
+// The same as a `ByteSource`, wherever one is taken.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_shredded_source_as_byte_source(const struct TpdfShreddedSource *shredded_source,
+                                                    struct TpdfByteSource **out);
+
+// `ShreddedSource::new`.
+//
+// Wraps `inner`, splitting every read it passes on.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_shredded_source_new(const struct TpdfByteSource *inner,
+                                         struct TpdfShreddedSource **out);
+
+// `SliceSource::as_byte_source`.
+//
+// The same as a `ByteSource`, wherever one is taken.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_slice_source_as_byte_source(const struct TpdfSliceSource *slice_source,
+                                                 struct TpdfByteSource **out);
+
+// `SliceSource::bytes`.
+//
+// The bytes behind it, shared rather than copied.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_slice_source_bytes(const struct TpdfSliceSource *slice_source,
+                                        struct TpdfBuffer **out);
+
+// `SliceSource::new`.
+//
+// A source over `bytes`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_slice_source_new(const uint8_t *bytes,
+                                      size_t bytes_len,
+                                      struct TpdfSliceSource **out);
+
+// `SourceMiss::at`.
+//
+// A miss naming `range`.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+enum TpdfStatus tpdf_source_miss_at(const TpdfValue *range, TpdfSourceMiss **out);
+
+// `CHUNK_SIZE`.
+//
+// How many bytes one cached chunk holds.
+//
+// # Safety
+//
+// As [`crate::projected`] says of every call in it.
+uint64_t tpdf_chunk_size(void);
 
 // The facade's default of `Sanitise`, to set the fields of.
 //

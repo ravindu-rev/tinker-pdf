@@ -371,6 +371,22 @@ fn python_and_javascript_have_their_classes_methods_and_functions() {
     let attributes: Vec<&str> = python.attributes.iter().map(String::as_str).collect();
     assert_eq!(attributes, vec!["LIMIT"]);
     assert!(!python.functions.contains("LIMIT"));
+    // What a projected module hangs on it, at its root and in a module of it.
+    let mut projected = Binding::default();
+    python_exports(
+        &[
+            "pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {\n    \
+             add(\n        module,\n        \"\",\n        \"CHUNK_SIZE\",\n        7,\n    )?;\n    \
+             add(module, \"fonts\", \"bundled\", own)?;\n    \
+             static_method(module, \"Slice\", \"new\", own)?;\n    \
+             Ok(())\n\
+             }\n",
+        ],
+        &mut projected,
+    );
+    let attributes: Vec<&str> = projected.attributes.iter().map(String::as_str).collect();
+    assert_eq!(attributes, vec!["CHUNK_SIZE", "fonts.bundled"]);
+    assert!(projected.classes["Slice"].contains("new"));
 
     let mut javascript = Binding::default();
     javascript_exports(

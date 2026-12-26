@@ -1073,41 +1073,6 @@ public enum ScriptError
     TooManyFunctions = 19,
 }
 
-/// <summary>Which trigger classes a host allows to run.</summary>
-/// <param name="Value">The number it is.</param>
-public sealed partial record ScriptPolicy(uint Value) : IValue
-{
-    /// <summary>The facade's default, to set the fields of.</summary>
-    public static ScriptPolicy Default
-    {
-        get
-        {
-            Native.Check(Native.tpdf_script_policy_default(out var answer));
-            return Crossing.Take(answer, Codec.ReadScriptPolicy);
-        }
-    }
-
-    void IValue.Write(BlockWriter w) => Codec.Write(w, this);
-
-    /// <summary>
-    /// The policy as a number: a bit a trigger class, set where it may run, in
-    /// the order <c>Trigger</c> has them, <c>Trigger::Calculate</c> the lowest.
-    /// </summary>
-    public uint Bits()
-    {
-        using var call = new Crossing();
-        Native.Check(Native.tpdf_script_policy_bits(call.Value(w => Codec.Write(w, this)), out var answer));
-        return answer;
-    }
-
-    /// <summary>The policy that number is. A bit of no trigger class says nothing.</summary>
-    public static ScriptPolicy FromBits(uint bits)
-    {
-        Native.Check(Native.tpdf_script_policy_from_bits(bits, out var answer));
-        return Crossing.Take(answer, Codec.ReadScriptPolicy);
-    }
-}
-
 /// <summary>Where a link annotation or an outline entry goes.</summary>
 public abstract partial record Target : IValue
 {
@@ -2049,15 +2014,6 @@ internal static partial class Codec
         w.Int(v.Value);
     }
 
-    internal static ScriptPolicy ReadScriptPolicy(BlockReader r)
-        => r.Done(r.Record(47) - 1, new ScriptPolicy(checked((uint)r.Uint())));
-
-    internal static void Write(BlockWriter w, ScriptPolicy v)
-    {
-        w.Record(47, 0, 1);
-        w.Uint(v.Value);
-    }
-
     internal static Target ReadTarget(BlockReader r)
     {
         var (arm, fields) = r.Arms(48);
@@ -2153,9 +2109,6 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_permissions_default(out IntPtr @out);
-
-    [DllImport(Library)]
-    internal static extern int tpdf_script_policy_default(out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_date_value_unix_seconds(IntPtr dateValue, out long @out);
@@ -2273,12 +2226,6 @@ internal static partial class Native
 
     [DllImport(Library)]
     internal static extern int tpdf_permissions_raw(IntPtr permissions, out int @out);
-
-    [DllImport(Library)]
-    internal static extern int tpdf_script_policy_bits(IntPtr scriptPolicy, out uint @out);
-
-    [DllImport(Library)]
-    internal static extern int tpdf_script_policy_from_bits(uint bits, out IntPtr @out);
 
     [DllImport(Library)]
     internal static extern int tpdf_tier_as_str(int tier, out IntPtr @out);

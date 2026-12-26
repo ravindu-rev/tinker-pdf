@@ -4,7 +4,9 @@
 use std::collections::BTreeMap;
 
 use super::{function, object, quoted, real, speak, Speaks};
-use crate::projection::emit::c::{c_type, function as c_function, prefix, read_of, receiver, Read};
+use crate::projection::emit::c::{
+    c_type, function as c_function, inline, prefix, read_of, receiver, Read,
+};
 use crate::projection::emit::{Out, GENERATED};
 use crate::projection::plan::{snake, Is, Plan, Shape, Taken, Type};
 use crate::projection::script::{Expr, Script, What};
@@ -265,6 +267,7 @@ impl C<'_> {
                 };
                 let own = self.expr(of);
                 let reader = format!("tpdf_{}_{}", prefix(ty), field.name);
+                let reader = inline(&reader, self.plan);
                 match read_of(&field.is, self.plan) {
                     Read::Number { .. } => format!("{reader}({own})"),
                     Read::Text | Read::Bytes => {

@@ -403,7 +403,7 @@ pub trait FontProvider: Send + Sync {
 /// the engine to use it. Faces left empty are filled from whichever is set,
 /// so a host with only a regular face still gets text on the page — wrongly
 /// weighted, which is better than absent.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct SimpleFontProvider {
     regular: Option<Arc<Vec<u8>>>,
     bold: Option<Arc<Vec<u8>>>,
@@ -625,6 +625,16 @@ pub(crate) fn is_substitutable(font: &Font) -> bool {
 #[cfg(any(feature = "bundled-fonts", feature = "cjk-fonts"))]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BundledFonts;
+
+/// The faces this build carries, as a provider: a `BundledFonts` with
+/// `bundled-fonts` or `cjk-fonts`, and `None` in a build without either.
+///
+/// A document asks them by itself, after its host's own; this is for a host
+/// that wants one of them for something else, or asks which build it has.
+#[must_use]
+pub fn bundled() -> Option<Arc<dyn FontProvider>> {
+    effective(None)
+}
 
 #[cfg(any(feature = "bundled-fonts", feature = "cjk-fonts"))]
 impl FontProvider for BundledFonts {
@@ -1355,6 +1365,14 @@ trailer\n<< /Size 5 /Root 1 0 R >>\n%%EOF\n";
                 "{registry}-{ordering}, symbolic"
             );
         }
+    }
+
+    /// A build says what it carries: the provider every document asks last, or
+    /// none.
+    #[test]
+    fn a_build_hands_over_the_faces_it_carries() {
+        let carries = cfg!(any(feature = "bundled-fonts", feature = "cjk-fonts"));
+        assert_eq!(bundled().is_some(), carries);
     }
 
     /// **With `cjk-fonts` and no `bundled-fonts`, only a CJK request is

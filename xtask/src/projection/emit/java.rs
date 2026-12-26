@@ -519,16 +519,8 @@ fn declare(ty: &Type, calls: &[(&Call, String)], native: &str, plan: &Plan) -> O
             }
             out.line("}");
         }
-        Shape::Number(_, _, is) => {
-            let fields = [Field {
-                rust: String::new(),
-                name: "value".to_string(),
-                place: 0,
-                is: is.clone(),
-                lasts: false,
-                counts: Vec::new(),
-                doc: vec!["the number it is".to_string()],
-            }];
+        Shape::Wraps(whole) => {
+            let fields = [whole.field()];
             comment("", &ty.doc, &otherwise, &params(&fields), &mut out);
             let head = components(&fields, plan);
             out.line(&format!("public record {own}({head}) implements Value {{"));

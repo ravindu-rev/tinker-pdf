@@ -5,7 +5,7 @@ package io.github.ravindu_rev.tinkerpdf;
 /**
  * Which trigger classes a host allows to run.
  *
- * @param value the number it is
+ * @param value The number it is.
  */
 public record ScriptPolicy(long value) implements Value {
     static ScriptPolicy read(BlockReader r) {
@@ -23,8 +23,26 @@ public record ScriptPolicy(long value) implements Value {
     public static ScriptPolicy defaults() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeDocuments.tpdf_script_policy_default, out);
+            Native.check(NativeScripts.tpdf_script_policy_default, out);
             return call.take(out, ScriptPolicy::read);
+        }
+    }
+
+    /** The same policy with <code>trigger</code> allowed. */
+    public ScriptPolicy allow(Trigger trigger) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeScripts.tpdf_script_policy_allow, call.value(this::write), trigger.ordinal(), out);
+            return call.take(out, ScriptPolicy::read);
+        }
+    }
+
+    /** Whether a script arriving under <code>trigger</code> may run. */
+    public boolean allows(Trigger trigger) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeScripts.tpdf_script_policy_allows, call.value(this::write), trigger.ordinal(), out);
+            return out.get(Native.INT, 0) != 0;
         }
     }
 
@@ -35,8 +53,26 @@ public record ScriptPolicy(long value) implements Value {
     public long bits() {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.INT);
-            Native.check(NativeDocuments.tpdf_script_policy_bits, call.value(this::write), out);
+            Native.check(NativeScripts.tpdf_script_policy_bits, call.value(this::write), out);
             return Integer.toUnsignedLong(out.get(Native.INT, 0));
+        }
+    }
+
+    /** The same policy with <code>trigger</code> denied. */
+    public ScriptPolicy deny(Trigger trigger) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeScripts.tpdf_script_policy_deny, call.value(this::write), trigger.ordinal(), out);
+            return call.take(out, ScriptPolicy::read);
+        }
+    }
+
+    /** A policy that allows every trigger class. */
+    public static ScriptPolicy everything() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeScripts.tpdf_script_policy_everything, out);
+            return call.take(out, ScriptPolicy::read);
         }
     }
 
@@ -44,7 +80,16 @@ public record ScriptPolicy(long value) implements Value {
     public static ScriptPolicy fromBits(long bits) {
         try (Crossing call = new Crossing()) {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
-            Native.check(NativeDocuments.tpdf_script_policy_from_bits, (int) Crossing.unsigned("bits", bits, 0xFFFFFFFFL), out);
+            Native.check(NativeScripts.tpdf_script_policy_from_bits, (int) Crossing.unsigned("bits", bits, 0xFFFFFFFFL), out);
+            return call.take(out, ScriptPolicy::read);
+        }
+    }
+
+    /** A policy that allows nothing at all. */
+    public static ScriptPolicy nothing() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeScripts.tpdf_script_policy_nothing, out);
             return call.take(out, ScriptPolicy::read);
         }
     }

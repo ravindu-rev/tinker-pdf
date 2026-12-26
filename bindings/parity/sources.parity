@@ -1,0 +1,24 @@
+# A document read range by range, over a source that counts what was asked of
+# it, and over one that has holes.
+let slice = SliceSource::new(@testdata/form-fields.pdf)
+show slice.bytes()
+let counting = CountingSource::new(slice.as_byte_source())
+let doc = Document::open_streaming(counting.as_byte_source())
+tour doc
+each page in doc.pages() {
+    show page.media_box()
+}
+show counting.reads()
+show counting.ranges()
+show counting.bytes_read()
+tour counting
+do counting.reset()
+show counting.reads()
+let cos = doc.shared_cos()
+tour cos
+let shredded = ShreddedSource::new(slice.as_byte_source())
+show Document::open_streaming(shredded.as_byte_source()).pages()
+show CosDocument::open_source(slice.as_byte_source()).ladder_level()
+fails Document::open_streaming(SliceSource::new(b"plainly not one").as_byte_source())
+show CHUNK_SIZE
+every SourceMiss OpenError ArchiveRefusal

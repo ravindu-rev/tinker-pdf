@@ -6,6 +6,11 @@ export const SCRIPTS = {
   "first-values": first_values,
   "warning-kinds": warning_kinds,
   "documents": documents,
+  "object-model": object_model,
+  "object-edits": object_edits,
+  "sources": sources,
+  "font-seam": font_seam,
+  "document-scripts": document_scripts,
 };
 
 function first_values(pdf, shown) {
@@ -228,9 +233,7 @@ function documents(pdf, shown) {
   shown.tries(() => editor_.validate("t5\u00e9", "t6\u00e9", pdf.scriptPolicyFromBits(8)), "#23;", "#9;");
   for (const one_ of [pdf.scriptPolicyFromBits(1), pdf.scriptPolicyFromBits(2)]) {
     shown.line(pdf.showValue(one_, "#47;"));
-    shown.line(pdf.showValue(pdf.scriptPolicyBits(one_), "u32"));
   }
-  shown.line(pdf.showValue(pdf.scriptPolicyFromBits(3), "#47;"));
   for (const one_ of [{ kind: "accepted", value: "t1\u00e9" }, { kind: "refused" }]) {
     shown.line(pdf.showValue(one_, "#23;"));
     shown.line(pdf.showValue(pdf.eventVerdictIsAccepted(one_), "b"));
@@ -269,5 +272,428 @@ function documents(pdf, shown) {
   }
   for (const one_ of [{ kind: "duplicate_name", value: new Uint8Array([1, 0, 255]) }, { kind: "duplicate_number", value: -2n }, { kind: "too_many_entries", value: 3 }, { kind: "read_short" }]) {
     shown.line(pdf.showValue(one_, "#51;"));
+  }
+}
+
+function object_model(pdf, shown) {
+  const doc_ = shown.givenOpen(shown.file("testdata/form-fields.pdf"));
+  const cos_ = doc_.sharedCos();
+  shown.tries(() => cos_.atRevision(1), "#59;", "#85;");
+  shown.line(pdf.showValue(cos_.authLevel(), "#6;"));
+  shown.tries(() => cos_.authenticate("t2\u00e9"), "#6;", "#5;");
+  shown.line(pdf.showValue(cos_.bytes(), "y"));
+  shown.line(pdf.showValue(cos_.catalog(), "?#64;"));
+  shown.line(pdf.showValue(cos_.encryptParams(), "?#68;"));
+  shown.tries(() => cos_.get({ num: 6, gen: 7 }), "#75;", "#60;");
+  shown.line(pdf.showValue(cos_.headerVersion(), "?t"));
+  shown.line(pdf.showValue(cos_.isEncrypted(), "b"));
+  shown.line(pdf.showValue(cos_.lastStartxref(), "u64"));
+  shown.line(pdf.showValue(cos_.maxObjectNumber(), "u32"));
+  shown.line(pdf.showValue(cos_.objectStreamDecodes(), "u64"));
+  shown.line(pdf.showValue(cos_.permissions(), "#39;"));
+  shown.line(pdf.showValue(cos_.resolve({ kind: "bool", value: true }), "#75;"));
+  shown.line(pdf.showValue(cos_.resolveKey(pdf.dictFromEntries([[new Uint8Array([13, 0, 255]), { kind: "null" }], [new Uint8Array([16, 0, 255]), { kind: "null" }]]), new Uint8Array([18, 0, 255])), "#75;"));
+  shown.tries(() => cos_.revisionBytes(19), "y", "#85;");
+  shown.tries(() => cos_.revisionChanges(20, 21), "#84;", "#85;");
+  shown.line(pdf.showValue(cos_.revisionCount(), "u32"));
+  shown.tries(() => cos_.revisionRange(22), "(u64u64)", "#85;");
+  shown.line(pdf.showValue(cos_.revisions(), "[#83;"));
+  shown.tries(() => cos_.rollBack(23), "#19;", "#85;");
+  shown.tries(() => cos_.streamDecoded({ num: 25, gen: 26 }), "y", "#60;");
+  shown.tries(() => cos_.streamImageInput({ num: 28, gen: 29 }), "y", "#60;");
+  shown.tries(() => cos_.streamRaw({ num: 31, gen: 32 }), "y", "#60;");
+  shown.tries(() => cos_.streamRawEncrypted({ num: 34, gen: 35 }), "y", "#60;");
+  shown.line(pdf.showValue(cos_.trailer(), "#64;"));
+  shown.line(pdf.showValue(cos_.warnings(), "[#96;"));
+  cos_.xref();
+  shown.line("object 98");
+  const table_ = cos_.xref();
+  shown.line(pdf.showValue(table_.get(1), "?#97;"));
+  shown.line(pdf.showValue(table_.isEmpty(), "b"));
+  shown.line(pdf.showValue(table_.iter(), "[(u32#97;)"));
+  shown.line(pdf.showValue(table_.len(), "z"));
+  shown.line(pdf.showValue(table_.maxNumber(), "u32"));
+  for (const entry_ of table_.iter()) {
+    shown.line(pdf.showValue(entry_, "(u32#97;)"));
+    shown.line(pdf.showValue(table_.get(entry_[0]), "?#97;"));
+    shown.tries(() => cos_.get({ num: entry_[0], gen: 0 }), "#75;", "#60;");
+    shown.tries(() => cos_.streamRaw({ num: entry_[0], gen: 0 }), "y", "#60;");
+    shown.tries(() => cos_.streamDecoded({ num: entry_[0], gen: 0 }), "y", "#60;");
+  }
+  const trailer_ = cos_.trailer();
+  shown.line(pdf.showValue(pdf.dictGetRef(trailer_, new Uint8Array([82, 111, 111, 116])), "?#31;"));
+  shown.line(pdf.showValue(pdf.dictContainsKey(trailer_, new Uint8Array([78, 111, 119, 104, 101, 114, 101])), "b"));
+  shown.line(pdf.showValue(cos_.resolveKey(trailer_, new Uint8Array([82, 111, 111, 116])), "#75;"));
+  shown.line(pdf.showValue(cos_.get(pdf.objRefNew(1, 0)), "#75;"));
+  for (const catalog_ of shown.there(cos_.catalog())) {
+    shown.line(pdf.showValue(pdf.dictEntries(catalog_), "[(y#75;)"));
+    shown.line(pdf.showValue(pdf.dictGetName(catalog_, new Uint8Array([84, 121, 112, 101])), "?y"));
+    shown.line(pdf.showValue(cos_.resolve({ kind: "dict", value: catalog_ }), "#75;"));
+  }
+  const made_ = pdf.dictFromEntries([[new Uint8Array([65]), { kind: "int", value: 1n }], [new Uint8Array([66]), { kind: "name", value: new Uint8Array([67]) }]]);
+  shown.line(pdf.showValue(pdf.dictInsert(made_, new Uint8Array([65]), { kind: "array", value: [{ kind: "null" }, { kind: "real", value: 0.5 }] }), "(b#64;)"));
+  shown.line(pdf.showValue(pdf.dictGetName(made_, new Uint8Array([66])), "?y"));
+  shown.line(pdf.showValue(cos_.difference({ kind: "dict", value: made_ }, cos_, { kind: "dict", value: trailer_ }), "?#65;"));
+  shown.line(pdf.showValue(pdf.rectRead(cos_, pdf.dictFromEntries([[new Uint8Array([82]), { kind: "array", value: [{ kind: "int", value: 1n }, { kind: "int", value: 2n }, { kind: "int", value: 30n }, { kind: "int", value: 4n }] }]]), new Uint8Array([82])), "?#3;"));
+  shown.line(pdf.showValue(pdf.rectOf(cos_, { kind: "null" }), "?#3;"));
+  shown.line(pdf.showValue(pdf.rectFromArray([{ kind: "int", value: 30n }, { kind: "real", value: 1.5 }, { kind: "int", value: 1n }, { kind: "int", value: 4n }]), "?#3;"));
+  const locked_ = shown.givenOpen(shown.file("testdata/encrypted-aes256.pdf")).sharedCos();
+  shown.line(pdf.showValue(locked_.isEncrypted(), "b"));
+  shown.line(pdf.showValue(locked_.encryptParams(), "?#68;"));
+  shown.fails(() => locked_.authenticate("not this one"), "#5;");
+  shown.tries(() => locked_.atRevision(1), "#59;", "#85;");
+  shown.line(pdf.showValue(locked_.authLevel(), "#6;"));
+  shown.tries(() => locked_.authenticate("t2\u00e9"), "#6;", "#5;");
+  shown.line(pdf.showValue(locked_.bytes(), "y"));
+  shown.line(pdf.showValue(locked_.catalog(), "?#64;"));
+  shown.line(pdf.showValue(locked_.difference({ kind: "bool", value: false }, cos_, { kind: "bool", value: false }), "?#65;"));
+  shown.line(pdf.showValue(locked_.encryptParams(), "?#68;"));
+  shown.tries(() => locked_.get({ num: 8, gen: 9 }), "#75;", "#60;");
+  shown.line(pdf.showValue(locked_.headerVersion(), "?t"));
+  shown.line(pdf.showValue(locked_.isEncrypted(), "b"));
+  shown.line(pdf.showValue(locked_.lastStartxref(), "u64"));
+  shown.line(pdf.showValue(locked_.maxObjectNumber(), "u32"));
+  shown.line(pdf.showValue(locked_.objectStreamDecodes(), "u64"));
+  shown.line(pdf.showValue(locked_.permissions(), "#39;"));
+  shown.line(pdf.showValue(locked_.resolve({ kind: "bool", value: true }), "#75;"));
+  shown.line(pdf.showValue(locked_.resolveKey(pdf.dictFromEntries([[new Uint8Array([15, 0, 255]), { kind: "null" }], [new Uint8Array([18, 0, 255]), { kind: "null" }]]), new Uint8Array([20, 0, 255])), "#75;"));
+  shown.tries(() => locked_.revisionBytes(21), "y", "#85;");
+  shown.tries(() => locked_.revisionChanges(22, 23), "#84;", "#85;");
+  shown.line(pdf.showValue(locked_.revisionCount(), "u32"));
+  shown.tries(() => locked_.revisionRange(24), "(u64u64)", "#85;");
+  shown.line(pdf.showValue(locked_.revisions(), "[#83;"));
+  shown.tries(() => locked_.rollBack(25), "#19;", "#85;");
+  shown.tries(() => locked_.streamDecoded({ num: 27, gen: 28 }), "y", "#60;");
+  shown.tries(() => locked_.streamImageInput({ num: 30, gen: 31 }), "y", "#60;");
+  shown.tries(() => locked_.streamRaw({ num: 33, gen: 34 }), "y", "#60;");
+  shown.tries(() => locked_.streamRawEncrypted({ num: 36, gen: 37 }), "y", "#60;");
+  shown.line(pdf.showValue(locked_.trailer(), "#64;"));
+  shown.line(pdf.showValue(locked_.warnings(), "[#96;"));
+  locked_.xref();
+  shown.line("object 98");
+  shown.fails(() => pdf.PdfCosDocument.open(new Uint8Array([112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 116, 32, 111, 110, 101])), "#61;");
+  shown.tries(() => pdf.PdfCosDocument.open(shown.file("testdata/simple-text.pdf")), "#59;", "#61;");
+  shown.tries(() => pdf.PdfCosDocument.openAppended(shown.file("testdata/simple-text.pdf"), new Uint8Array([])), "#59;", "#61;");
+  const again_ = pdf.PdfCosDocument.reopen(cos_, new Uint8Array([]));
+  shown.line(pdf.showValue(again_.fullOpen, "?#73;"));
+  shown.line(pdf.showValue(again_.document.maxObjectNumber(), "u32"));
+  shown.line(pdf.showValue(pdf.PdfXrefTable.new().isEmpty(), "b"));
+  for (const one_ of [{ kind: "null" }, { kind: "bool", value: true }, { kind: "int", value: -2n }, { kind: "real", value: 2.75 }, { kind: "string", value: { bytes: new Uint8Array([5, 0, 255]), hex: false } }, { kind: "name", value: new Uint8Array([7, 0, 255]) }, { kind: "array", value: [{ kind: "array", value: [{ kind: "null" }, { kind: "null" }] }, { kind: "dict", value: pdf.dictFromEntries([]) }] }, { kind: "dict", value: pdf.dictFromEntries([[new Uint8Array([19, 0, 255]), { kind: "null" }], [new Uint8Array([22, 0, 255]), { kind: "null" }]]) }, { kind: "stream", value: { dict: pdf.dictFromEntries([[new Uint8Array([28, 0, 255]), { kind: "null" }], [new Uint8Array([31, 0, 255]), { kind: "null" }]]), dataStart: 33n, lenHint: 35n } }, { kind: "ref", value: { num: 37, gen: 38 } }]) {
+    shown.line(pdf.showValue(one_, "#75;"));
+    shown.line(pdf.showValue(pdf.pdfObjectAsArray(one_), "?[#75;"));
+    shown.line(pdf.showValue(pdf.pdfObjectAsBool(one_), "?b"));
+    shown.line(pdf.showValue(pdf.pdfObjectAsDict(one_), "?#64;"));
+    shown.line(pdf.showValue(pdf.pdfObjectAsInt(one_), "?i64"));
+    shown.line(pdf.showValue(pdf.pdfObjectAsName(one_), "?y"));
+    shown.line(pdf.showValue(pdf.pdfObjectAsNumber(one_), "?r"));
+    shown.line(pdf.showValue(pdf.pdfObjectAsObjref(one_), "?#31;"));
+    shown.line(pdf.showValue(pdf.pdfObjectAsReal(one_), "?r"));
+    shown.line(pdf.showValue(pdf.pdfObjectAsStream(one_), "?#95;"));
+    shown.line(pdf.showValue(pdf.pdfObjectAsString(one_), "?#81;"));
+    shown.line(pdf.showValue(pdf.pdfObjectIsNull(one_), "b"));
+  }
+  for (const one_ of [pdf.dictFromEntries([[new Uint8Array([3, 0, 255]), { kind: "null" }], [new Uint8Array([6, 0, 255]), { kind: "bool", value: false }]]), pdf.dictFromEntries([[new Uint8Array([11, 0, 255]), { kind: "bool", value: true }], [new Uint8Array([15, 0, 255]), { kind: "int", value: -17n }]])]) {
+    shown.line(pdf.showValue(one_, "#64;"));
+    shown.line(pdf.showValue(pdf.dictContainsKey(one_, new Uint8Array([18, 0, 255])), "b"));
+    shown.line(pdf.showValue(pdf.dictEntries(one_), "[(y#75;)"));
+    shown.line(pdf.showValue(pdf.dictGet(one_, new Uint8Array([28, 0, 255])), "?#75;"));
+    shown.line(pdf.showValue(pdf.dictGetArray(one_, new Uint8Array([29, 0, 255])), "?[#75;"));
+    shown.line(pdf.showValue(pdf.dictGetBool(one_, new Uint8Array([30, 0, 255])), "?b"));
+    shown.line(pdf.showValue(pdf.dictGetDict(one_, new Uint8Array([31, 0, 255])), "?#64;"));
+    shown.line(pdf.showValue(pdf.dictGetInt(one_, new Uint8Array([32, 0, 255])), "?i64"));
+    shown.line(pdf.showValue(pdf.dictGetName(one_, new Uint8Array([33, 0, 255])), "?y"));
+    shown.line(pdf.showValue(pdf.dictGetNumber(one_, new Uint8Array([34, 0, 255])), "?r"));
+    shown.line(pdf.showValue(pdf.dictGetReal(one_, new Uint8Array([35, 0, 255])), "?r"));
+    shown.line(pdf.showValue(pdf.dictGetRef(one_, new Uint8Array([36, 0, 255])), "?#31;"));
+    shown.line(pdf.showValue(pdf.dictGetStream(one_, new Uint8Array([37, 0, 255])), "?#95;"));
+    shown.line(pdf.showValue(pdf.dictGetString(one_, new Uint8Array([38, 0, 255])), "?#81;"));
+    shown.line(pdf.showValue(pdf.dictInsert(one_, new Uint8Array([39, 0, 255]), { kind: "bool", value: true }), "(b#64;)"));
+    shown.line(pdf.showValue(pdf.dictIsEmpty(one_), "b"));
+    shown.line(pdf.showValue(pdf.dictIter(one_), "[(y#75;)"));
+    shown.line(pdf.showValue(pdf.dictLen(one_), "z"));
+  }
+  shown.line(pdf.showValue(pdf.dictFromEntries([[new Uint8Array([21, 0, 255]), { kind: "bool", value: true }], [new Uint8Array([25, 0, 255]), { kind: "int", value: -27n }]]), "#64;"));
+  shown.line(pdf.showValue(pdf.dictNew(), "#64;"));
+  for (const one_ of [{ bytes: new Uint8Array([1, 0, 255]), hex: false }, { bytes: new Uint8Array([3, 0, 255]), hex: false }]) {
+    shown.line(pdf.showValue(one_, "#81;"));
+  }
+  shown.line(pdf.showValue(pdf.pdfStringHex(new Uint8Array([5, 0, 255])), "#81;"));
+  shown.line(pdf.showValue(pdf.pdfStringLiteral(new Uint8Array([6, 0, 255])), "#81;"));
+  for (const one_ of [{ dict: pdf.dictFromEntries([[new Uint8Array([4, 0, 255]), { kind: "null" }], [new Uint8Array([7, 0, 255]), { kind: "null" }]]), dataStart: 9n, lenHint: 11n }, { dict: pdf.dictFromEntries([[new Uint8Array([15, 0, 255]), { kind: "null" }], [new Uint8Array([18, 0, 255]), { kind: "null" }]]), dataStart: 20n, lenHint: undefined }]) {
+    shown.line(pdf.showValue(one_, "#95;"));
+    shown.line(pdf.showValue(pdf.streamObjDataRange(one_), "(u64u64)"));
+  }
+  for (const one_ of [{ kind: "free", next: 1, gen: 2 }, { kind: "offset", offset: 3n, gen: 4 }, { kind: "in_stream", streamNum: 5, idx: 6 }]) {
+    shown.line(pdf.showValue(one_, "#97;"));
+  }
+  for (const one_ of [{ byteRange: [2n, 3n], xrefAt: 4n, trailer: pdf.dictFromEntries([[new Uint8Array([8, 0, 255]), { kind: "null" }], [new Uint8Array([11, 0, 255]), { kind: "null" }]]) }, { byteRange: [14n, 15n], xrefAt: 16n, trailer: pdf.dictFromEntries([[new Uint8Array([20, 0, 255]), { kind: "null" }], [new Uint8Array([23, 0, 255]), { kind: "null" }]]) }]) {
+    shown.line(pdf.showValue(one_, "#83;"));
+  }
+  for (const one_ of [{ kind: "not_a_stream", value: { num: 2, gen: 3 } }, { kind: "filter", value: { kind: "unsupported", value: "jpx" } }]) {
+    shown.line(pdf.showValue(one_, "#60;"));
+  }
+  for (const one_ of [{ kind: "no_objects" }, { kind: "source_unavailable", value: { needed: [3n, 4n] } }]) {
+    shown.line(pdf.showValue(one_, "#61;"));
+  }
+  for (const one_ of ["linearized", "streamed", "repaired", "shifted", "deep", "unchained"]) {
+    shown.line(pdf.showValue(one_, "#73;"));
+  }
+  for (const one_ of [{ encryptRef: { num: 3, gen: 4 }, filter: new Uint8Array([6, 0, 255]), subFilter: new Uint8Array([8, 0, 255]), v: -10n, r: -12n, length: -14n, p: -16n, o: new Uint8Array([18, 0, 255]), u: new Uint8Array([20, 0, 255]), oe: new Uint8Array([22, 0, 255]), ue: new Uint8Array([24, 0, 255]), perms: new Uint8Array([26, 0, 255]), encryptMetadata: true, stmF: new Uint8Array([29, 0, 255]), strF: new Uint8Array([31, 0, 255]), eff: new Uint8Array([33, 0, 255]), cryptFilters: [{ name: new Uint8Array([36, 0, 255]), cfm: undefined, authEvent: undefined, length: undefined, recipients: [new Uint8Array([41, 0, 255]), new Uint8Array([42, 0, 255])] }, { name: new Uint8Array([44, 0, 255]), cfm: new Uint8Array([46, 0, 255]), authEvent: new Uint8Array([48, 0, 255]), length: -50n, recipients: [new Uint8Array([52, 0, 255]), new Uint8Array([53, 0, 255])] }], idFirst: new Uint8Array([55, 0, 255]), recipients: [new Uint8Array([57, 0, 255]), new Uint8Array([58, 0, 255])] }, { encryptRef: undefined, filter: undefined, subFilter: undefined, v: undefined, r: undefined, length: undefined, p: undefined, o: undefined, u: undefined, oe: undefined, ue: undefined, perms: undefined, encryptMetadata: true, stmF: undefined, strF: undefined, eff: undefined, cryptFilters: [{ name: new Uint8Array([77, 0, 255]), cfm: new Uint8Array([79, 0, 255]), authEvent: new Uint8Array([81, 0, 255]), length: -83n, recipients: [new Uint8Array([85, 0, 255]), new Uint8Array([86, 0, 255])] }, { name: new Uint8Array([88, 0, 255]), cfm: undefined, authEvent: undefined, length: undefined, recipients: [new Uint8Array([93, 0, 255]), new Uint8Array([94, 0, 255])] }], idFirst: undefined, recipients: [new Uint8Array([97, 0, 255]), new Uint8Array([98, 0, 255])] }]) {
+    shown.line(pdf.showValue(one_, "#68;"));
+  }
+  for (const one_ of [{ name: new Uint8Array([1, 0, 255]), cfm: new Uint8Array([3, 0, 255]), authEvent: new Uint8Array([5, 0, 255]), length: -7n, recipients: [new Uint8Array([9, 0, 255]), new Uint8Array([10, 0, 255])] }, { name: new Uint8Array([11, 0, 255]), cfm: undefined, authEvent: undefined, length: undefined, recipients: [new Uint8Array([16, 0, 255]), new Uint8Array([17, 0, 255])] }]) {
+    shown.line(pdf.showValue(one_, "#63;"));
+  }
+  for (const one_ of [{ kind: "bad_params", value: "t1\u00e9" }, { kind: "unsupported", value: "jpx" }]) {
+    shown.line(pdf.showValue(one_, "#70;"));
+  }
+  for (const one_ of ["jbig2", "jpx"]) {
+    shown.line(pdf.showValue(one_, "#57;"));
+  }
+  for (const one_ of [{ offset: 1n, object: { num: 4, gen: 5 }, kind: { kind: "security_handler", value: "deprecated_revision5" } }, { offset: 8n, object: undefined, kind: { kind: "page_tree_cycle" } }]) {
+    shown.line(pdf.showValue(one_, "#96;"));
+  }
+  for (const one_ of [{ kind: "no_such_revision" }, { kind: "source_unavailable", value: { needed: [3n, 4n] } }, { kind: "no_objects" }, { kind: "locked" }]) {
+    shown.line(pdf.showValue(one_, "#85;"));
+  }
+  for (const one_ of [{ objects: [{ object: { num: 4, gen: 5 }, kind: { kind: "added" } }, { object: { num: 9, gen: 10 }, kind: { kind: "added" } }], storage: [{ num: 14, gen: 15 }, { num: 17, gen: 18 }], trailer: [{ path: [{ kind: "key", value: new Uint8Array([23, 0, 255]) }, { kind: "key", value: new Uint8Array([25, 0, 255]) }], left: undefined, right: undefined, kind: "only_left" }, { path: [{ kind: "key", value: new Uint8Array([32, 0, 255]) }, { kind: "key", value: new Uint8Array([34, 0, 255]) }], left: { num: 37, gen: 38 }, right: { num: 41, gen: 42 }, kind: "only_left" }], exact: false }, { objects: [{ object: { num: 48, gen: 49 }, kind: { kind: "added" } }, { object: { num: 53, gen: 54 }, kind: { kind: "added" } }], storage: [{ num: 58, gen: 59 }, { num: 61, gen: 62 }], trailer: [{ path: [{ kind: "key", value: new Uint8Array([67, 0, 255]) }, { kind: "key", value: new Uint8Array([69, 0, 255]) }], left: { num: 72, gen: 73 }, right: { num: 76, gen: 77 }, kind: "only_left" }, { path: [{ kind: "key", value: new Uint8Array([82, 0, 255]) }, { kind: "key", value: new Uint8Array([84, 0, 255]) }], left: undefined, right: undefined, kind: "only_left" }], exact: false }]) {
+    shown.line(pdf.showValue(one_, "#84;"));
+    shown.line(pdf.showValue(pdf.revisionChangesIsUnchanged(one_), "b"));
+  }
+  for (const one_ of [{ object: { num: 2, gen: 3 }, kind: { kind: "added" } }, { object: { num: 6, gen: 7 }, kind: { kind: "removed" } }]) {
+    shown.line(pdf.showValue(one_, "#76;"));
+  }
+  for (const one_ of [{ kind: "added" }, { kind: "removed" }, { kind: "changed", value: [{ path: [{ kind: "key", value: new Uint8Array([5, 0, 255]) }, { kind: "key", value: new Uint8Array([7, 0, 255]) }], left: undefined, right: undefined, kind: "only_left" }, { path: [{ kind: "key", value: new Uint8Array([14, 0, 255]) }, { kind: "key", value: new Uint8Array([16, 0, 255]) }], left: { num: 19, gen: 20 }, right: { num: 23, gen: 24 }, kind: "only_left" }] }]) {
+    shown.line(pdf.showValue(one_, "#77;"));
+  }
+  for (const one_ of [{ path: [{ kind: "key", value: new Uint8Array([3, 0, 255]) }, { kind: "index", value: 5 }], left: { num: 8, gen: 9 }, right: { num: 12, gen: 13 }, kind: "only_left" }, { path: [{ kind: "index", value: 17 }, { kind: "key", value: new Uint8Array([19, 0, 255]) }], left: undefined, right: undefined, kind: "only_right" }]) {
+    shown.line(pdf.showValue(one_, "#65;"));
+  }
+  for (const one_ of ["only_left", "only_right", "value", "data"]) {
+    shown.line(pdf.showValue(one_, "#66;"));
+  }
+}
+
+function object_edits(pdf, shown) {
+  const doc_ = shown.givenOpen(shown.file("testdata/form-fields.pdf"));
+  const editor_ = pdf.PdfEditor.new(doc_.sharedCos());
+  shown.line(pdf.showValue(editor_.pageRefs(), "[#31;"));
+  shown.line(pdf.showValue(editor_.objectAt("/Root/Pages"), "#75;"));
+  shown.line(pdf.showValue(editor_.entryAt("/Root/Pages"), "#75;"));
+  shown.fails(() => editor_.objectAt("/Root/Nowhere/0"), "#79;");
+  shown.line(pdf.showValue(editor_.setEntry("/Root/Lang", { kind: "string", value: pdf.pdfStringLiteral(new Uint8Array([101, 110])) }), "?#75;"));
+  shown.line(pdf.showValue(editor_.removeEntry("/Root/Lang"), "#75;"));
+  const own_ = editor_.allocate();
+  editor_.put(own_, { kind: "dict", value: pdf.dictFromEntries([[new Uint8Array([79, 117, 114, 115]), { kind: "bool", value: true }]]) });
+  shown.line(pdf.showValue(editor_.get(own_), "?#75;"));
+  shown.line(pdf.showValue(editor_.hasChanged(own_), "b"));
+  const stream_ = editor_.allocate();
+  editor_.putStream(stream_, { dict: pdf.dictFromEntries([[new Uint8Array([75, 105, 110, 100]), { kind: "name", value: new Uint8Array([79, 117, 114, 115]) }]]), data: new Uint8Array([48, 32, 103]) });
+  shown.line(pdf.showValue(editor_.streamBytes(stream_), "?y"));
+  for (const catalog_ of shown.there(editor_.catalog())) {
+    shown.line(pdf.showValue(editor_.setCatalog(pdf.dictInsert(catalog_, new Uint8Array([79, 117, 114, 115]), { kind: "ref", value: own_ })[1]), "b"));
+  }
+  shown.tries(() => editor_.objectAt("/Root/Ours/Ours"), "#75;", "#79;");
+  shown.line(pdf.showValue(editor_.addNameTree([[new Uint8Array([97]), { kind: "int", value: 1n }], [new Uint8Array([98]), { kind: "int", value: 2n }]]), "#31;"));
+  shown.line(pdf.showValue(editor_.addNumberTree([[1n, { kind: "null" }], [2n, { kind: "int", value: 2n }]]), "#31;"));
+  shown.line(pdf.showValue(editor_.setTrailerEntry(new Uint8Array([79, 117, 114, 115]), { kind: "int", value: 7n }), "b"));
+  shown.line(pdf.showValue(editor_.changedNumbers(), "[u32"));
+  shown.tries(() => editor_.addNameTree([[new Uint8Array([3, 0, 255]), { kind: "bool", value: true }], [new Uint8Array([7, 0, 255]), { kind: "int", value: -9n }]]), "#31;", "#51;");
+  shown.tries(() => editor_.addNumberTree([[-12n, { kind: "bool", value: false }], [-16n, { kind: "int", value: -18n }]]), "#31;", "#51;");
+  shown.line(pdf.showValue(editor_.allocate(), "#31;"));
+  shown.line(pdf.showValue(editor_.catalog(), "?#64;"));
+  shown.line(pdf.showValue(editor_.changedNumbers(), "[u32"));
+  shown.line(pdf.showValue(editor_.copyObject({ kind: "bool", value: false }), "#75;"));
+  shown.line(pdf.showValue(editor_.delete({ num: 22, gen: 23 }), "n"));
+  shown.tries(() => editor_.entryAt("t26\u00e9"), "#75;", "#79;");
+  shown.line(pdf.showValue(editor_.get({ num: 28, gen: 29 }), "?#75;"));
+  shown.line(pdf.showValue(editor_.hasChanged({ num: 31, gen: 32 }), "b"));
+  shown.tries(() => editor_.objectAt("t33\u00e9"), "#75;", "#79;");
+  shown.line(pdf.showValue(editor_.pageRef(34), "?#31;"));
+  shown.line(pdf.showValue(editor_.pageRefs(), "[#31;"));
+  shown.line(pdf.showValue(editor_.put({ num: 36, gen: 37 }, { kind: "bool", value: true }), "n"));
+  shown.line(pdf.showValue(editor_.putStream({ num: 41, gen: 42 }, { dict: pdf.dictFromEntries([[new Uint8Array([47, 0, 255]), { kind: "null" }], [new Uint8Array([50, 0, 255]), { kind: "null" }]]), data: new Uint8Array([52, 0, 255]) }), "n"));
+  shown.tries(() => editor_.removeEntry("t53\u00e9"), "#75;", "#79;");
+  shown.line(pdf.showValue(editor_.setCatalog(pdf.dictFromEntries([[new Uint8Array([57, 0, 255]), { kind: "null" }], [new Uint8Array([60, 0, 255]), { kind: "null" }]])), "b"));
+  shown.tries(() => editor_.setEntry("t62\u00e9", { kind: "bool", value: false }), "?#75;", "#79;");
+  shown.line(pdf.showValue(editor_.setTrailerEntry(new Uint8Array([65, 0, 255]), { kind: "bool", value: true }), "b"));
+  editor_.sharedDocument();
+  shown.line("object 59");
+  shown.line(pdf.showValue(editor_.streamBytes({ num: 69, gen: 70 }), "?y"));
+  shown.tries(() => editor_.view(), "#59;", "#61;");
+  const from_ = shown.givenOpen(shown.file("testdata/simple-text.pdf"));
+  const map_ = from_.graftMap();
+  shown.line(pdf.showValue(map_.set({ num: 2, gen: 3 }, { num: 5, gen: 6 }), "n"));
+  map_.sharedSource();
+  shown.line("object 59");
+  shown.line(pdf.showValue(editor_.graft(map_, { kind: "dict", value: from_.sharedCos().trailer() }), "#75;"));
+  shown.line(pdf.showValue(editor_.graftPage(map_, 0, 1), "?#31;"));
+  shown.line(pdf.showValue(pdf.PdfGraftMap.new(from_.sharedCos()).sharedSource().maxObjectNumber(), "u32"));
+  shown.line(pdf.showValue(editor_.difference({ kind: "dict", value: from_.sharedCos().trailer() }, from_.sharedCos(), { kind: "dict", value: from_.sharedCos().trailer() }), "?#65;"));
+  const view_ = editor_.view();
+  shown.line(pdf.showValue(view_.maxObjectNumber(), "u32"));
+  shown.line(pdf.showValue(view_.catalog(), "?#64;"));
+  const path_ = pdf.objectPathParse("/Root/Pages/Kids/0");
+  shown.line(pdf.showValue(path_, "#78;"));
+  shown.line(pdf.showValue(pdf.objectPathText(pdf.objectPathIndex(pdf.objectPathKey(path_, new Uint8Array([65, 32, 66])), 3)), "t"));
+  shown.line(pdf.showValue(pdf.objectPathText(pdf.objectPathObject(own_)), "t"));
+  shown.fails(() => pdf.objectPathParse("nowhere/A"), "#79;");
+  for (const one_ of [{ holder: { kind: "trailer" }, steps: [{ kind: "key", value: new Uint8Array([4, 0, 255]) }, { kind: "index", value: 6 }] }, { holder: { kind: "object", value: { num: 9, gen: 10 } }, steps: [{ kind: "index", value: 13 }, { kind: "key", value: new Uint8Array([15, 0, 255]) }] }]) {
+    shown.line(pdf.showValue(one_, "#78;"));
+    shown.line(pdf.showValue(pdf.objectPathIndex(one_, 16), "#78;"));
+    shown.line(pdf.showValue(pdf.objectPathKey(one_, new Uint8Array([17, 0, 255])), "#78;"));
+    shown.line(pdf.showValue(pdf.objectPathText(one_), "t"));
+  }
+  shown.line(pdf.showValue(pdf.objectPathObject({ num: 19, gen: 20 }), "#78;"));
+  shown.tries(() => pdf.objectPathParse("t21\u00e9"), "#78;", "#79;");
+  shown.line(pdf.showValue(pdf.objectPathTrailer(), "#78;"));
+  for (const one_ of [{ kind: "malformed", at: 1 }, { kind: "missing", at: { holder: { kind: "object", value: { num: 5, gen: 6 } }, steps: [{ kind: "key", value: new Uint8Array([9, 0, 255]) }, { kind: "key", value: new Uint8Array([11, 0, 255]) }] } }, { kind: "nothing_inside", at: { holder: { kind: "trailer" }, steps: [{ kind: "key", value: new Uint8Array([16, 0, 255]) }, { kind: "key", value: new Uint8Array([18, 0, 255]) }] } }, { kind: "writer_owned", at: { holder: { kind: "object", value: { num: 22, gen: 23 } }, steps: [{ kind: "key", value: new Uint8Array([26, 0, 255]) }, { kind: "key", value: new Uint8Array([28, 0, 255]) }] } }, { kind: "stream_inside" }, { kind: "unreadable", object: { num: 30, gen: 31 } }]) {
+    shown.line(pdf.showValue(one_, "#79;"));
+  }
+  for (const one_ of [{ dict: pdf.dictFromEntries([[new Uint8Array([4, 0, 255]), { kind: "null" }], [new Uint8Array([7, 0, 255]), { kind: "null" }]]), data: new Uint8Array([9, 0, 255]) }, { dict: pdf.dictFromEntries([[new Uint8Array([13, 0, 255]), { kind: "null" }], [new Uint8Array([16, 0, 255]), { kind: "null" }]]), data: new Uint8Array([18, 0, 255]) }]) {
+    shown.line(pdf.showValue(one_, "#94;"));
+  }
+}
+
+function sources(pdf, shown) {
+  const slice_ = pdf.PdfSliceSource.new(shown.file("testdata/form-fields.pdf"));
+  shown.line(pdf.showValue(slice_.bytes(), "y"));
+  const counting_ = pdf.PdfCountingSource.new(slice_.asByteSource());
+  const doc_ = pdf.PdfDocument.openStreamingValue(counting_.asByteSource());
+  shown.line(pdf.showValue(doc_.firstPageEnd(), "?u64"));
+  shown.line(pdf.showValue(doc_.isStreamed(), "b"));
+  shown.line(pdf.showValue(doc_.ladderLevel(), "#27;"));
+  shown.line(pdf.showValue(doc_.mainTableFetched(), "b"));
+  shown.line(pdf.showValue(doc_.wholeFileFetched(), "b"));
+  for (const page_ of doc_.pages()) {
+    shown.line(pdf.showValue(page_.mediaBox(), "(rrrr)"));
+  }
+  shown.line(pdf.showValue(counting_.reads(), "z"));
+  shown.line(pdf.showValue(counting_.ranges(), "[(u64u64)"));
+  shown.line(pdf.showValue(counting_.bytesRead(), "u64"));
+  counting_.asByteSource();
+  shown.line("object 56");
+  shown.line(pdf.showValue(counting_.bytesRead(), "u64"));
+  shown.line(pdf.showValue(counting_.linkTime(1n, 2n), "u64"));
+  shown.line(pdf.showValue(counting_.ranges(), "[(u64u64)"));
+  shown.line(pdf.showValue(counting_.reads(), "z"));
+  shown.line(pdf.showValue(counting_.reset(), "n"));
+  shown.line(pdf.showValue(counting_.touched([4n, 5n]), "b"));
+  shown.line(pdf.showValue(counting_.touching([7n, 8n]), "[(u64u64)"));
+  counting_.reset();
+  shown.line(pdf.showValue(counting_.reads(), "z"));
+  const cos_ = doc_.sharedCos();
+  shown.line(pdf.showValue(cos_.answersAsBuffered(), "b"));
+  shown.line(pdf.showValue(cos_.completeValidation(), "#27;"));
+  shown.line(pdf.showValue(cos_.firstPageEnd(), "?u64"));
+  shown.line(pdf.showValue(cos_.firstPageObject(), "?u32"));
+  shown.line(pdf.showValue(cos_.hintTablesRead(), "b"));
+  shown.line(pdf.showValue(cos_.isStreamed(), "b"));
+  shown.line(pdf.showValue(cos_.ladderLevel(), "#27;"));
+  shown.line(pdf.showValue(cos_.mainTableFetched(), "b"));
+  shown.line(pdf.showValue(cos_.wholeFileFetched(), "b"));
+  const shredded_ = pdf.PdfShreddedSource.new(slice_.asByteSource());
+  shown.line(pdf.showValue(pdf.PdfDocument.openStreamingValue(shredded_.asByteSource()).pages(), "[#34;"));
+  shown.line(pdf.showValue(pdf.PdfCosDocument.openSource(slice_.asByteSource()).ladderLevel(), "#27;"));
+  shown.fails(() => pdf.PdfDocument.openStreamingValue(pdf.PdfSliceSource.new(new Uint8Array([112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 116, 32, 111, 110, 101])).asByteSource()), "#80;");
+  shown.line(pdf.showValue(pdf.chunkSize(), "u64"));
+  for (const one_ of [{ needed: [2n, 3n] }, { needed: [5n, 6n] }]) {
+    shown.line(pdf.showValue(one_, "#93;"));
+  }
+  shown.line(pdf.showValue(pdf.sourceMissAt([8n, 9n]), "#93;"));
+  for (const one_ of [{ kind: "not_a_pdf" }, { kind: "empty" }, { kind: "unsupported_archive", value: "encrypted" }, { kind: "source_unavailable", value: { needed: [4n, 5n] } }, { kind: "needs_repair", value: { offset: 7n, object: { num: 10, gen: 11 }, kind: { kind: "page_count_mismatch" } } }]) {
+    shown.line(pdf.showValue(one_, "#80;"));
+  }
+  for (const one_ of ["not_a_zip", "damaged", "encrypted", "multi_disk", "zip64_out_of_bounds", "no_images", "too_large", "unreadable_package", "interleaved", "invalid_part_name", "ambiguous_part_names", "no_fixed_pages", "unreadable_container", "rootfile_missing", "encrypted_resources", "unpaginated_book", "unreadable_package_document", "unsupported_package_version", "empty_spine"]) {
+    shown.line(pdf.showValue(one_, "#55;"));
+  }
+}
+
+function font_seam(pdf, shown) {
+  const doc_ = shown.givenOpen(shown.file("testdata/simple-text.pdf"));
+  shown.line(pdf.showValue(doc_.metricMatching(), "b"));
+  const faces_ = pdf.PdfSimpleFontProvider.new(new Uint8Array([110, 111, 32, 102, 97, 99, 101, 32, 97, 116, 32, 97, 108, 108])).withBold(new Uint8Array([110, 111, 114, 32, 116, 104, 105, 115]));
+  const own_ = faces_.withItalic(new Uint8Array([110, 111, 114, 32, 116, 104, 105, 115])).withBoldItalic(new Uint8Array([110, 111, 114, 32, 116, 104, 105, 115])).substitutingSymbolic();
+  const matched_ = doc_.withFonts(own_.asFontProvider()).withMetricMatching(true);
+  shown.line(pdf.showValue(matched_.metricMatching(), "b"));
+  shown.line(pdf.showValue(matched_.metricMatching(), "b"));
+  matched_.withMetricMatching(true);
+  shown.line("object 17");
+  own_.asFontProvider();
+  shown.line("object 71");
+  own_.substitutingSymbolic();
+  shown.line("object 91");
+  own_.withBold(new Uint8Array([1, 0, 255]));
+  shown.line("object 91");
+  own_.withBoldItalic(new Uint8Array([2, 0, 255]));
+  shown.line("object 91");
+  own_.withItalic(new Uint8Array([3, 0, 255]));
+  shown.line("object 91");
+  shown.line(pdf.showValue(pdf.fontsBundled(), "?#71;"));
+  pdf.PdfSimpleFontProvider.default();
+  shown.line("object 91");
+  const cos_ = doc_.sharedCos();
+  shown.line(pdf.showValue(pdf.fontRequestRead(cos_, pdf.dictFromEntries([[new Uint8Array([66, 97, 115, 101, 70, 111, 110, 116]), { kind: "name", value: new Uint8Array([72, 101, 108, 118, 101, 116, 105, 99, 97, 45, 66, 111, 108, 100]) }], [new Uint8Array([83, 117, 98, 116, 121, 112, 101]), { kind: "name", value: new Uint8Array([84, 121, 112, 101, 49]) }]])), "#72;"));
+  const file_ = shown.file("crates/tinker-pdf-font/tests/variable/variable-glyf.ttf");
+  shown.line(pdf.showValue(pdf.describeFaces(file_), "[#69;"));
+  shown.line(pdf.showValue(pdf.faceOfMember(file_, 0), "?y"));
+  shown.line(pdf.showValue(pdf.maxDescribedFaces(), "u32"));
+  for (const one_ of [{ index: 1, family: "t3\u00e9", subfamily: "t5\u00e9", fullName: "t7\u00e9", postscriptName: "t9\u00e9", weightClass: 11, italic: true, fixedPitch: true, panose: new Uint8Array([17, 0, 255, 7, 7, 7, 7, 7, 7, 7]), familyClass: 19, codePageRanges: [22, 23], unicodeRanges: [26, 27, 28, 29], drawn: [["g", "h"], ["j", "k"]] }, { index: 37, family: undefined, subfamily: undefined, fullName: undefined, postscriptName: undefined, weightClass: undefined, italic: undefined, fixedPitch: undefined, panose: undefined, familyClass: undefined, codePageRanges: undefined, unicodeRanges: undefined, drawn: [["z", "a"], ["c", "d"]] }]) {
+    shown.line(pdf.showValue(one_, "#69;"));
+    shown.line(pdf.showValue(pdf.faceDescriptionDraws(one_, "e"), "b"));
+  }
+  for (const one_ of [{ baseFont: "t1\u00e9", serif: false, fixedPitch: true, symbolic: false, bold: true, italic: false, characterCollection: { registry: "t9\u00e9", ordering: "t10\u00e9", supplement: undefined }, familyClass: 13, panose: new Uint8Array([15, 0, 255, 7, 7, 7, 7, 7, 7, 7]), composite: false, scripts: [new Uint8Array([18, 0, 255, 7]), new Uint8Array([19, 0, 255, 7])], emoji: false, characters: ["w", "x"], weight: 25 }, { baseFont: "t26\u00e9", serif: true, fixedPitch: false, symbolic: true, bold: false, italic: true, characterCollection: undefined, familyClass: undefined, panose: undefined, composite: true, scripts: [new Uint8Array([37, 0, 255, 7]), new Uint8Array([38, 0, 255, 7])], emoji: true, characters: ["p", "q"], weight: undefined }]) {
+    shown.line(pdf.showValue(one_, "#72;"));
+  }
+  shown.line(pdf.showValue(pdf.fontRequestRead(cos_, pdf.dictFromEntries([[new Uint8Array([47, 0, 255]), { kind: "null" }], [new Uint8Array([50, 0, 255]), { kind: "null" }]])), "#72;"));
+  for (const one_ of [{ registry: "t1\u00e9", ordering: "t2\u00e9", supplement: 4 }, { registry: "t5\u00e9", ordering: "t6\u00e9", supplement: undefined }]) {
+    shown.line(pdf.showValue(one_, "#58;"));
+  }
+}
+
+function document_scripts(pdf, shown) {
+  const doc_ = shown.givenOpen(shown.file("testdata/form-fields.pdf"));
+  shown.line(pdf.showValue(doc_.catalogScripts(), "[#67;"));
+  shown.line(pdf.showValue(doc_.documentScripts(), "[#67;"));
+  shown.line(pdf.showValue(doc_.scriptSummary(), "#89;"));
+  const summary_ = doc_.scriptSummary();
+  shown.line(pdf.showValue(summary_, "#89;"));
+  shown.line(pdf.showValue(pdf.scriptSummaryDescribe(summary_), "t"));
+  const budget_ = pdf.PdfScriptBudget.new();
+  shown.line(pdf.showValue(budget_.left(), "z"));
+  shown.line(pdf.showValue(budget_.spent(), "z"));
+  const scope_ = pdf.PdfScriptScope.empty();
+  shown.line(pdf.showValue(scope_.define("function twice(x) { return 2 * x }"), "z"));
+  shown.line(pdf.showValue(scope_.defines("twice"), "b"));
+  shown.line(pdf.showValue(scope_.names(), "[t"));
+  shown.fails(() => scope_.define("function ("), "#46;");
+  shown.tries(() => scope_.define("t1\u00e9"), "z", "#46;");
+  shown.line(pdf.showValue(scope_.defines("t2\u00e9"), "b"));
+  shown.line(pdf.showValue(scope_.isEmpty(), "b"));
+  shown.line(pdf.showValue(scope_.len(), "z"));
+  shown.line(pdf.showValue(scope_.names(), "[t"));
+  shown.line(pdf.showValue(pdf.PdfScriptScope.default().isEmpty(), "b"));
+  for (const one_ of [{ kind: "source", value: "t1\u00e9" }, { kind: "oversize", value: 2 }]) {
+    shown.line(pdf.showValue(one_, "#86;"));
+    shown.line(pdf.showValue(pdf.scriptIsOversize(one_), "b"));
+    shown.line(pdf.showValue(pdf.scriptSource(one_), "?t"));
+  }
+  for (const one_ of [pdf.scriptPolicyFromBits(1), pdf.scriptPolicyFromBits(2)]) {
+    shown.line(pdf.showValue(one_, "#47;"));
+    shown.line(pdf.showValue(pdf.scriptPolicyAllow(one_, "format"), "#47;"));
+    shown.line(pdf.showValue(pdf.scriptPolicyAllows(one_, "format"), "b"));
+    shown.line(pdf.showValue(pdf.scriptPolicyBits(one_), "u32"));
+    shown.line(pdf.showValue(pdf.scriptPolicyDeny(one_, "format"), "#47;"));
+  }
+  shown.line(pdf.showValue(pdf.scriptPolicyEverything(), "#47;"));
+  shown.line(pdf.showValue(pdf.scriptPolicyFromBits(6), "#47;"));
+  shown.line(pdf.showValue(pdf.scriptPolicyNothing(), "#47;"));
+  for (const one_ of [{ fieldsWithScripts: 1, calculateActions: 2, calculationOrder: 3, documentScripts: 4, catalogActions: 5, oversize: 6 }, { fieldsWithScripts: 7, calculateActions: 8, calculationOrder: 9, documentScripts: 10, catalogActions: 11, oversize: 12 }]) {
+    shown.line(pdf.showValue(one_, "#89;"));
+    shown.line(pdf.showValue(pdf.scriptSummaryDescribe(one_), "t"));
+    shown.line(pdf.showValue(pdf.scriptSummaryIsEmpty(one_), "b"));
+  }
+  for (const one_ of [{ name: "t1\u00e9", script: { kind: "source", value: "t3\u00e9" } }, { name: "t4\u00e9", script: { kind: "oversize", value: 6 } }]) {
+    shown.line(pdf.showValue(one_, "#67;"));
   }
 }

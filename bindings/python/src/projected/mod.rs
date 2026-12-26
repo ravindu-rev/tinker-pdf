@@ -2,15 +2,25 @@
 
 use pyo3::prelude::*;
 
-mod basics;
-mod documents;
+pub mod basics;
+pub mod documents;
+pub mod font_seam;
+pub mod model;
+pub mod object_edits;
 pub mod objects;
-mod warnings;
+pub mod scripts;
+pub mod sources;
+pub mod warnings;
 
 /// Puts what each area has in the module.
 pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     basics::register(module)?;
     warnings::register(module)?;
     documents::register(module)?;
+    model::register(module)?;
+    object_edits::register(module)?;
+    sources::register(module)?;
+    font_seam::register(module)?;
+    scripts::register(module)?;
     Ok(())
 }

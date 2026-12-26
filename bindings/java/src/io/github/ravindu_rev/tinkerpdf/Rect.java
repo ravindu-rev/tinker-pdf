@@ -69,4 +69,35 @@ public record Rect(double x0, double y0, double x1, double y1) implements Value 
             return out.get(Native.DOUBLE, 0);
         }
     }
+
+    /** Builds a rectangle from a <code>/MediaBox</code>-style array, ordering the corners. */
+    public static Rect fromArray(java.util.List<PdfObject> values) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeModel.tpdf_rect_from_array, call.value(w -> { w.list(values, (x0, v0) -> w.value(v0)); }), out);
+            return call.takeOptional(out, Rect::read);
+        }
+    }
+
+    /**
+     * The rectangle <code>value</code> is (7.9.5), wherever that is: the array may be an object of
+     * its own, and so may each of its numbers (7.3.10). It is the <code>first_numbers</code> of it
+     * that make it, four, and there is none where one of them is not there.
+     */
+    public static Rect of(CosDocument doc, PdfObject value) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeModel.tpdf_rect_of, call.lend(doc), call.value(value::write), out);
+            return call.takeOptional(out, Rect::read);
+        }
+    }
+
+    /** The rectangle <code>dict</code> has under <code>key</code>: <code>Rect::of</code> what is there. */
+    public static Rect read_(CosDocument doc, Dict dict, byte[] key) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeModel.tpdf_rect_read, call.lend(doc), call.value(dict::write), call.bytes(key), Crossing.length(key), out);
+            return call.takeOptional(out, Rect::read);
+        }
+    }
 }

@@ -32,4 +32,133 @@ const (
 	StatusDocumentErrorPasswordRequired Status = C.TPDF_STATUS_DOCUMENT_ERROR_PASSWORD_REQUIRED
 	// StatusDocumentErrorUnsupportedEncryption: `DocumentError::UnsupportedEncryption`: The document is encrypted with a handler this build does not implement.
 	StatusDocumentErrorUnsupportedEncryption Status = C.TPDF_STATUS_DOCUMENT_ERROR_UNSUPPORTED_ENCRYPTION
+	// StatusAuthErrorNotEncrypted: `AuthError::NotEncrypted`: The document is not encrypted, so there is nothing to authenticate.
+	StatusAuthErrorNotEncrypted Status = C.TPDF_STATUS_AUTH_ERROR_NOT_ENCRYPTED
+	// StatusAuthErrorUnsupportedHandler: `AuthError::UnsupportedHandler`: `/Filter` names a handler this engine does not implement — a vendor's
+	// own, or `/Adobe.PubSec` reached through the *password* door.
+	StatusAuthErrorUnsupportedHandler Status = C.TPDF_STATUS_AUTH_ERROR_UNSUPPORTED_HANDLER
+	// StatusAuthErrorWrongPassword: `AuthError::WrongPassword`: Neither the user nor the owner password matched.
+	StatusAuthErrorWrongPassword Status = C.TPDF_STATUS_AUTH_ERROR_WRONG_PASSWORD
+	// StatusCosErrorNotAStream: `CosError::NotAStream`: The object is not a stream (7.3.8) — including when it does not exist,
+	// since a missing object reads as null (7.3.10).
+	StatusCosErrorNotAStream Status = C.TPDF_STATUS_COS_ERROR_NOT_A_STREAM
+	// StatusCosErrorFilter: `CosError::Filter`: `/DecodeParms` could not describe any stream, or the chain named a
+	// codec that is gated behind a capability.
+	StatusCosErrorFilter Status = C.TPDF_STATUS_COS_ERROR_FILTER
+	// StatusCosOpenErrorNoObjects: `CosOpenError::NoObjects`: Not one indirect object could be located, even after a full rescan.
+	// This is not a PDF by any reader's definition.
+	StatusCosOpenErrorNoObjects Status = C.TPDF_STATUS_COS_OPEN_ERROR_NO_OBJECTS
+	// StatusCosOpenErrorSourceUnavailable: `CosOpenError::SourceUnavailable`: The source could not supply the bytes an open must have.
+	StatusCosOpenErrorSourceUnavailable Status = C.TPDF_STATUS_COS_OPEN_ERROR_SOURCE_UNAVAILABLE
+	// StatusObjectPathErrorMalformed: `ObjectPathError::Malformed`: The text is no path: what stands at byte `at` is neither a step nor a
+	// place to start.
+	StatusObjectPathErrorMalformed Status = C.TPDF_STATUS_OBJECT_PATH_ERROR_MALFORMED
+	// StatusObjectPathErrorMissing: `ObjectPathError::Missing`: Nothing stands at `at`: its dictionary has no such key, or gives it a
+	// null value, which is having none (7.3.7); its array ends before it; or
+	// there is no such object.
+	StatusObjectPathErrorMissing Status = C.TPDF_STATUS_OBJECT_PATH_ERROR_MISSING
+	// StatusObjectPathErrorNothingInside: `ObjectPathError::NothingInside`: The path goes on past `at`, and what stands there holds nothing the
+	// next step can name: a number, a string or a name; a null in an array;
+	// or an array, where the step is a key.
+	StatusObjectPathErrorNothingInside Status = C.TPDF_STATUS_OBJECT_PATH_ERROR_NOTHING_INSIDE
+	// StatusObjectPathErrorWriterOwned: `ObjectPathError::WriterOwned`: `at` is the trailer itself or an entry of it that the writer works out
+	// for every save (`/Size`, `/Prev`, `/ID`, `/Encrypt` and the
+	// cross-reference stream's own), which a caller's value could only
+	// contradict (`DocumentEditor::set_trailer_entry`).
+	StatusObjectPathErrorWriterOwned Status = C.TPDF_STATUS_OBJECT_PATH_ERROR_WRITER_OWNED
+	// StatusObjectPathErrorStreamInside: `ObjectPathError::StreamInside`: The value given holds a stream, which is an object of its own (7.3.8.1)
+	// and stands in another only by reference: `DocumentEditor::put_stream`
+	// writes one.
+	StatusObjectPathErrorStreamInside Status = C.TPDF_STATUS_OBJECT_PATH_ERROR_STREAM_INSIDE
+	// StatusObjectPathErrorUnreadable: `ObjectPathError::Unreadable`: The entry is in the dictionary of the stream `object`, whose data
+	// cannot be read and so cannot be written with it.
+	StatusObjectPathErrorUnreadable Status = C.TPDF_STATUS_OBJECT_PATH_ERROR_UNREADABLE
+	// StatusOpenErrorNotAPdf: `OpenError::NotAPdf`: Nothing in the bytes resembles a PDF: not one indirect object could be
+	// found, even after a full rescan.
+	StatusOpenErrorNotAPdf Status = C.TPDF_STATUS_OPEN_ERROR_NOT_A_PDF
+	// StatusOpenErrorEmpty: `OpenError::Empty`: The bytes are empty.
+	StatusOpenErrorEmpty Status = C.TPDF_STATUS_OPEN_ERROR_EMPTY
+	// StatusOpenErrorUnsupportedArchive: `OpenError::UnsupportedArchive`: The bytes are a container this build recognises and cannot open as a
+	// document.
+	StatusOpenErrorUnsupportedArchive Status = C.TPDF_STATUS_OPEN_ERROR_UNSUPPORTED_ARCHIVE
+	// StatusOpenErrorSourceUnavailable: `OpenError::SourceUnavailable`: A `ByteSource` could not supply the bytes an open must have.
+	StatusOpenErrorSourceUnavailable Status = C.TPDF_STATUS_OPEN_ERROR_SOURCE_UNAVAILABLE
+	// StatusOpenErrorNeedsRepair: `OpenError::NeedsRepair`: The document is one that is read otherwise than it is written, and
+	// `OpenOptions::refuse_repair` asks for one that is not: the first thing
+	// that had to be repaired, and where it is.
+	StatusOpenErrorNeedsRepair Status = C.TPDF_STATUS_OPEN_ERROR_NEEDS_REPAIR
+	// StatusRevisionErrorNoSuchRevision: `RevisionError::NoSuchRevision`: The file has no revision of that number: they are numbered from 1 to
+	// `CosDocument::revision_count`.
+	StatusRevisionErrorNoSuchRevision Status = C.TPDF_STATUS_REVISION_ERROR_NO_SUCH_REVISION
+	// StatusRevisionErrorSourceUnavailable: `RevisionError::SourceUnavailable`: A streamed document's source could not supply the bytes it takes: the
+	// range is named, to be fetched before the call is made again.
+	StatusRevisionErrorSourceUnavailable Status = C.TPDF_STATUS_REVISION_ERROR_SOURCE_UNAVAILABLE
+	// StatusRevisionErrorNoObjects: `RevisionError::NoObjects`: The revision's bytes hold not one indirect object, so there is no
+	// document to open.
+	StatusRevisionErrorNoObjects Status = C.TPDF_STATUS_REVISION_ERROR_NO_OBJECTS
+	// StatusRevisionErrorLocked: `RevisionError::Locked`: The document is encrypted and no password has opened it, or a revision
+	// states another encryption than the document's, which its password did
+	// not open: what its strings and streams say cannot be compared.
+	StatusRevisionErrorLocked Status = C.TPDF_STATUS_REVISION_ERROR_LOCKED
+	// StatusScriptErrorTooLong: `ScriptError::TooLong`: Source past `limits::MAX_SCRIPT_LEN`, or a `/JS` the field model
+	// already reported as `crate::form::Script::Oversize`.
+	StatusScriptErrorTooLong Status = C.TPDF_STATUS_SCRIPT_ERROR_TOO_LONG
+	// StatusScriptErrorBadToken: `ScriptError::BadToken`: A character the subset's grammar has no token for.
+	StatusScriptErrorBadToken Status = C.TPDF_STATUS_SCRIPT_ERROR_BAD_TOKEN
+	// StatusScriptErrorTooManyTokens: `ScriptError::TooManyTokens`: More tokens than `limits::MAX_SCRIPT_TOKENS`.
+	StatusScriptErrorTooManyTokens Status = C.TPDF_STATUS_SCRIPT_ERROR_TOO_MANY_TOKENS
+	// StatusScriptErrorSyntax: `ScriptError::Syntax`: Syntax the subset does not accept, including every construct it
+	// deliberately excludes.
+	StatusScriptErrorSyntax Status = C.TPDF_STATUS_SCRIPT_ERROR_SYNTAX
+	// StatusScriptErrorTooDeep: `ScriptError::TooDeep`: Nesting past `limits::MAX_SCRIPT_DEPTH`.
+	StatusScriptErrorTooDeep Status = C.TPDF_STATUS_SCRIPT_ERROR_TOO_DEEP
+	// StatusScriptErrorOutOfSteps: `ScriptError::OutOfSteps`: The step budget ran out. The script does not terminate cheaply, which
+	// for a document-supplied script is the same as not terminating.
+	StatusScriptErrorOutOfSteps Status = C.TPDF_STATUS_SCRIPT_ERROR_OUT_OF_STEPS
+	// StatusScriptErrorUnknownName: `ScriptError::UnknownName`: A name the subset does not define.
+	StatusScriptErrorUnknownName Status = C.TPDF_STATUS_SCRIPT_ERROR_UNKNOWN_NAME
+	// StatusScriptErrorUnknownMember: `ScriptError::UnknownMember`: A member the subset does not define on that value.
+	StatusScriptErrorUnknownMember Status = C.TPDF_STATUS_SCRIPT_ERROR_UNKNOWN_MEMBER
+	// StatusScriptErrorNotCallable: `ScriptError::NotCallable`: A call to something that is not a function.
+	StatusScriptErrorNotCallable Status = C.TPDF_STATUS_SCRIPT_ERROR_NOT_CALLABLE
+	// StatusScriptErrorBadArgument: `ScriptError::BadArgument`: An argument of the wrong shape, or a missing one.
+	StatusScriptErrorBadArgument Status = C.TPDF_STATUS_SCRIPT_ERROR_BAD_ARGUMENT
+	// StatusScriptErrorNoSuchField: `ScriptError::NoSuchField`: A field name that is not in the form (12.7.3.2).
+	StatusScriptErrorNoSuchField Status = C.TPDF_STATUS_SCRIPT_ERROR_NO_SUCH_FIELD
+	// StatusScriptErrorFieldRefused: `ScriptError::FieldRefused`: The host refused the write — read-only, over `/MaxLen`, or not an
+	// option the field offers.
+	StatusScriptErrorFieldRefused Status = C.TPDF_STATUS_SCRIPT_ERROR_FIELD_REFUSED
+	// StatusScriptErrorNotAssignable: `ScriptError::NotAssignable`: Assignment to something that is not a place a value can go.
+	StatusScriptErrorNotAssignable Status = C.TPDF_STATUS_SCRIPT_ERROR_NOT_ASSIGNABLE
+	// StatusScriptErrorNotStorable: `ScriptError::NotStorable`: A value that is not a finite number where one is required, or a value
+	// with no sensible text form to store.
+	StatusScriptErrorNotStorable Status = C.TPDF_STATUS_SCRIPT_ERROR_NOT_STORABLE
+	// StatusScriptErrorStringTooLong: `ScriptError::StringTooLong`: A string past `limits::MAX_SCRIPT_STRING`.
+	StatusScriptErrorStringTooLong Status = C.TPDF_STATUS_SCRIPT_ERROR_STRING_TOO_LONG
+	// StatusScriptErrorArrayTooLong: `ScriptError::ArrayTooLong`: An array past `limits::MAX_SCRIPT_ARRAY`.
+	StatusScriptErrorArrayTooLong Status = C.TPDF_STATUS_SCRIPT_ERROR_ARRAY_TOO_LONG
+	// StatusScriptErrorTooManyVars: `ScriptError::TooManyVars`: More variables than `limits::MAX_SCRIPT_VARS`.
+	StatusScriptErrorTooManyVars Status = C.TPDF_STATUS_SCRIPT_ERROR_TOO_MANY_VARS
+	// StatusScriptErrorNotADefinition: `ScriptError::NotADefinition`: Something at document scope that is not a function definition
+	// (7.7.4).
+	StatusScriptErrorNotADefinition Status = C.TPDF_STATUS_SCRIPT_ERROR_NOT_A_DEFINITION
+	// StatusScriptErrorRecursion: `ScriptError::Recursion`: A function that calls itself, directly or through another.
+	StatusScriptErrorRecursion Status = C.TPDF_STATUS_SCRIPT_ERROR_RECURSION
+	// StatusScriptErrorTooManyFunctions: `ScriptError::TooManyFunctions`: More document-level functions than `limits::MAX_SCRIPT_FUNCTIONS`.
+	StatusScriptErrorTooManyFunctions Status = C.TPDF_STATUS_SCRIPT_ERROR_TOO_MANY_FUNCTIONS
+	// StatusTreeWriteErrorDuplicateName: `TreeWriteError::DuplicateName`: Two entries carry this name. 7.9.6 maps each key to one value, and a
+	// reader given two finds whichever its search happens to reach first, so
+	// which one the caller meant is a decision for the caller, not a policy
+	// to hide here.
+	StatusTreeWriteErrorDuplicateName Status = C.TPDF_STATUS_TREE_WRITE_ERROR_DUPLICATE_NAME
+	// StatusTreeWriteErrorDuplicateNumber: `TreeWriteError::DuplicateNumber`: Two entries carry this number (7.9.7), for the same reason.
+	StatusTreeWriteErrorDuplicateNumber Status = C.TPDF_STATUS_TREE_WRITE_ERROR_DUPLICATE_NUMBER
+	// StatusTreeWriteErrorTooManyEntries: `TreeWriteError::TooManyEntries`: More entries than `limits::MAX_TREE_ENTRIES`, past which this
+	// repository's own reader stops and warns. Writing a tree that reads back
+	// truncated would be a file that looks complete and is not.
+	StatusTreeWriteErrorTooManyEntries Status = C.TPDF_STATUS_TREE_WRITE_ERROR_TOO_MANY_ENTRIES
+	// StatusTreeWriteErrorReadShort: `TreeWriteError::ReadShort`: The document's own tree, whose entries the new one was to hold as well,
+	// is longer or deeper than this repository's reader walks. What it does
+	// not read would be gone from the new tree.
+	StatusTreeWriteErrorReadShort Status = C.TPDF_STATUS_TREE_WRITE_ERROR_READ_SHORT
 )

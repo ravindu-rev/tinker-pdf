@@ -1468,7 +1468,8 @@ fn python_items(src: &Source, classes: &BTreeMap<String, String>, binding: &mut 
     for at in 0..src.toks.len() {
         let is_call = src.is(at + 1, '(') && src.ident(at + 2) == Some("module");
         let two = || {
-            let first = src.string_in(at + 4, at + 5)?;
+            // What stands at the root has an empty path.
+            let first = src.string_in(at + 4, at + 5).unwrap_or_default();
             let second = (at + 5..at + 9).find_map(|at| src.string_in(at, at + 1))?;
             Some((first.to_string(), second.to_string()))
         };
@@ -2068,20 +2069,17 @@ fn has_name(surfaces: &Surfaces, surface: Surface, name: &str) -> bool {
     }
 }
 
-/// Whether a binding has `Class.method`, a function, a class, or an
-/// attribute of its module.
+/// Whether a binding has `Class.method`, a class, or a function or an
+/// attribute of its module or of one inside it.
 fn binding_has(binding: &Binding, name: &str) -> bool {
-    match name.split_once('.') {
-        Some((class, method)) => binding
-            .classes
-            .get(class)
-            .is_some_and(|methods| methods.contains(method)),
-        None => {
-            binding.functions.contains(name)
-                || binding.classes.contains_key(name)
-                || binding.attributes.contains(name)
-        }
-    }
+    let is_method = name.split_once('.').is_some_and(|(class, method)| {
+        let methods = binding.classes.get(class);
+        methods.is_some_and(|methods| methods.contains(method))
+    });
+    is_method
+        || binding.functions.contains(name)
+        || binding.classes.contains_key(name)
+        || binding.attributes.contains(name)
 }
 
 /// The rows of the Projections table, by the item each names.

@@ -254,6 +254,135 @@ pub enum TpdfStatus {
     DocumentErrorPasswordRequired = 25,
     /// `DocumentError::UnsupportedEncryption`: The document is encrypted with a handler this build does not implement.
     DocumentErrorUnsupportedEncryption = 26,
+    /// `AuthError::NotEncrypted`: The document is not encrypted, so there is nothing to authenticate.
+    AuthErrorNotEncrypted = 27,
+    /// `AuthError::UnsupportedHandler`: `/Filter` names a handler this engine does not implement — a vendor's
+    /// own, or `/Adobe.PubSec` reached through the *password* door.
+    AuthErrorUnsupportedHandler = 28,
+    /// `AuthError::WrongPassword`: Neither the user nor the owner password matched.
+    AuthErrorWrongPassword = 29,
+    /// `CosError::NotAStream`: The object is not a stream (7.3.8) — including when it does not exist,
+    /// since a missing object reads as null (7.3.10).
+    CosErrorNotAStream = 30,
+    /// `CosError::Filter`: `/DecodeParms` could not describe any stream, or the chain named a
+    /// codec that is gated behind a capability.
+    CosErrorFilter = 31,
+    /// `CosOpenError::NoObjects`: Not one indirect object could be located, even after a full rescan.
+    /// This is not a PDF by any reader's definition.
+    CosOpenErrorNoObjects = 32,
+    /// `CosOpenError::SourceUnavailable`: The source could not supply the bytes an open must have.
+    CosOpenErrorSourceUnavailable = 33,
+    /// `ObjectPathError::Malformed`: The text is no path: what stands at byte `at` is neither a step nor a
+    /// place to start.
+    ObjectPathErrorMalformed = 34,
+    /// `ObjectPathError::Missing`: Nothing stands at `at`: its dictionary has no such key, or gives it a
+    /// null value, which is having none (7.3.7); its array ends before it; or
+    /// there is no such object.
+    ObjectPathErrorMissing = 35,
+    /// `ObjectPathError::NothingInside`: The path goes on past `at`, and what stands there holds nothing the
+    /// next step can name: a number, a string or a name; a null in an array;
+    /// or an array, where the step is a key.
+    ObjectPathErrorNothingInside = 36,
+    /// `ObjectPathError::WriterOwned`: `at` is the trailer itself or an entry of it that the writer works out
+    /// for every save (`/Size`, `/Prev`, `/ID`, `/Encrypt` and the
+    /// cross-reference stream's own), which a caller's value could only
+    /// contradict (`DocumentEditor::set_trailer_entry`).
+    ObjectPathErrorWriterOwned = 37,
+    /// `ObjectPathError::StreamInside`: The value given holds a stream, which is an object of its own (7.3.8.1)
+    /// and stands in another only by reference: `DocumentEditor::put_stream`
+    /// writes one.
+    ObjectPathErrorStreamInside = 38,
+    /// `ObjectPathError::Unreadable`: The entry is in the dictionary of the stream `object`, whose data
+    /// cannot be read and so cannot be written with it.
+    ObjectPathErrorUnreadable = 39,
+    /// `OpenError::NotAPdf`: Nothing in the bytes resembles a PDF: not one indirect object could be
+    /// found, even after a full rescan.
+    OpenErrorNotAPdf = 40,
+    /// `OpenError::Empty`: The bytes are empty.
+    OpenErrorEmpty = 41,
+    /// `OpenError::UnsupportedArchive`: The bytes are a container this build recognises and cannot open as a
+    /// document.
+    OpenErrorUnsupportedArchive = 42,
+    /// `OpenError::SourceUnavailable`: A `ByteSource` could not supply the bytes an open must have.
+    OpenErrorSourceUnavailable = 43,
+    /// `OpenError::NeedsRepair`: The document is one that is read otherwise than it is written, and
+    /// `OpenOptions::refuse_repair` asks for one that is not: the first thing
+    /// that had to be repaired, and where it is.
+    OpenErrorNeedsRepair = 44,
+    /// `RevisionError::NoSuchRevision`: The file has no revision of that number: they are numbered from 1 to
+    /// `CosDocument::revision_count`.
+    RevisionErrorNoSuchRevision = 45,
+    /// `RevisionError::SourceUnavailable`: A streamed document's source could not supply the bytes it takes: the
+    /// range is named, to be fetched before the call is made again.
+    RevisionErrorSourceUnavailable = 46,
+    /// `RevisionError::NoObjects`: The revision's bytes hold not one indirect object, so there is no
+    /// document to open.
+    RevisionErrorNoObjects = 47,
+    /// `RevisionError::Locked`: The document is encrypted and no password has opened it, or a revision
+    /// states another encryption than the document's, which its password did
+    /// not open: what its strings and streams say cannot be compared.
+    RevisionErrorLocked = 48,
+    /// `ScriptError::TooLong`: Source past `limits::MAX_SCRIPT_LEN`, or a `/JS` the field model
+    /// already reported as `crate::form::Script::Oversize`.
+    ScriptErrorTooLong = 49,
+    /// `ScriptError::BadToken`: A character the subset's grammar has no token for.
+    ScriptErrorBadToken = 50,
+    /// `ScriptError::TooManyTokens`: More tokens than `limits::MAX_SCRIPT_TOKENS`.
+    ScriptErrorTooManyTokens = 51,
+    /// `ScriptError::Syntax`: Syntax the subset does not accept, including every construct it
+    /// deliberately excludes.
+    ScriptErrorSyntax = 52,
+    /// `ScriptError::TooDeep`: Nesting past `limits::MAX_SCRIPT_DEPTH`.
+    ScriptErrorTooDeep = 53,
+    /// `ScriptError::OutOfSteps`: The step budget ran out. The script does not terminate cheaply, which
+    /// for a document-supplied script is the same as not terminating.
+    ScriptErrorOutOfSteps = 54,
+    /// `ScriptError::UnknownName`: A name the subset does not define.
+    ScriptErrorUnknownName = 55,
+    /// `ScriptError::UnknownMember`: A member the subset does not define on that value.
+    ScriptErrorUnknownMember = 56,
+    /// `ScriptError::NotCallable`: A call to something that is not a function.
+    ScriptErrorNotCallable = 57,
+    /// `ScriptError::BadArgument`: An argument of the wrong shape, or a missing one.
+    ScriptErrorBadArgument = 58,
+    /// `ScriptError::NoSuchField`: A field name that is not in the form (12.7.3.2).
+    ScriptErrorNoSuchField = 59,
+    /// `ScriptError::FieldRefused`: The host refused the write — read-only, over `/MaxLen`, or not an
+    /// option the field offers.
+    ScriptErrorFieldRefused = 60,
+    /// `ScriptError::NotAssignable`: Assignment to something that is not a place a value can go.
+    ScriptErrorNotAssignable = 61,
+    /// `ScriptError::NotStorable`: A value that is not a finite number where one is required, or a value
+    /// with no sensible text form to store.
+    ScriptErrorNotStorable = 62,
+    /// `ScriptError::StringTooLong`: A string past `limits::MAX_SCRIPT_STRING`.
+    ScriptErrorStringTooLong = 63,
+    /// `ScriptError::ArrayTooLong`: An array past `limits::MAX_SCRIPT_ARRAY`.
+    ScriptErrorArrayTooLong = 64,
+    /// `ScriptError::TooManyVars`: More variables than `limits::MAX_SCRIPT_VARS`.
+    ScriptErrorTooManyVars = 65,
+    /// `ScriptError::NotADefinition`: Something at document scope that is not a function definition
+    /// (7.7.4).
+    ScriptErrorNotADefinition = 66,
+    /// `ScriptError::Recursion`: A function that calls itself, directly or through another.
+    ScriptErrorRecursion = 67,
+    /// `ScriptError::TooManyFunctions`: More document-level functions than `limits::MAX_SCRIPT_FUNCTIONS`.
+    ScriptErrorTooManyFunctions = 68,
+    /// `TreeWriteError::DuplicateName`: Two entries carry this name. 7.9.6 maps each key to one value, and a
+    /// reader given two finds whichever its search happens to reach first, so
+    /// which one the caller meant is a decision for the caller, not a policy
+    /// to hide here.
+    TreeWriteErrorDuplicateName = 69,
+    /// `TreeWriteError::DuplicateNumber`: Two entries carry this number (7.9.7), for the same reason.
+    TreeWriteErrorDuplicateNumber = 70,
+    /// `TreeWriteError::TooManyEntries`: More entries than `limits::MAX_TREE_ENTRIES`, past which this
+    /// repository's own reader stops and warns. Writing a tree that reads back
+    /// truncated would be a file that looks complete and is not.
+    TreeWriteErrorTooManyEntries = 71,
+    /// `TreeWriteError::ReadShort`: The document's own tree, whose entries the new one was to hold as well,
+    /// is longer or deeper than this repository's reader walks. What it does
+    /// not read would be gone from the new tree.
+    TreeWriteErrorReadShort = 72,
     // </projected statuses>
 }
 
@@ -736,29 +865,10 @@ pub unsafe extern "C" fn tpdf_document_open_streaming(
         set_error("null pointer");
         return TpdfStatus::BadArgument;
     }
-    let Some(len_of) = vtable.len else {
-        set_error("the source vtable has no `len`");
-        // Freed here rather than leaked: the host handed over ownership of
-        // `ctx` with this call, and a refusal that kept it would be a leak
-        // the host cannot see and cannot reach.
-        if let Some(free) = vtable.free {
-            free(ctx);
-        }
-        return TpdfStatus::BadArgument;
+    let source = match callback_source(vtable, ctx) {
+        Ok(source) => source,
+        Err(status) => return status,
     };
-    if vtable.read.is_none() {
-        set_error("the source vtable has no `read`");
-        if let Some(free) = vtable.free {
-            free(ctx);
-        }
-        return TpdfStatus::BadArgument;
-    }
-
-    let source = Arc::new(CallbackSource {
-        vtable,
-        ctx,
-        len: len_of(ctx),
-    });
     match Document::open_streaming(source) {
         Ok(inner) => {
             let handle = Box::new(TpdfDocument { inner });
@@ -779,6 +889,56 @@ pub unsafe extern "C" fn tpdf_document_open_streaming(
             }
         }
     }
+}
+
+/// A source of the host's callbacks, which has `ctx` from here on.
+fn callback_source(
+    vtable: TpdfSourceVtable,
+    ctx: *mut c_void,
+) -> Result<Arc<CallbackSource>, TpdfStatus> {
+    let wants = match (vtable.len, vtable.read) {
+        (Some(len_of), Some(_)) => {
+            let len = len_of(ctx);
+            return Ok(Arc::new(CallbackSource { vtable, ctx, len }));
+        }
+        (None, _) => "len",
+        (_, None) => "read",
+    };
+    set_error(&format!("the source vtable has no `{wants}`"));
+    // Freed here rather than leaked: the host handed over ownership of `ctx`
+    // with the call, and a refusal that kept it would be a leak the host
+    // cannot see and cannot reach.
+    if let Some(free) = vtable.free {
+        free(ctx);
+    }
+    Err(TpdfStatus::BadArgument)
+}
+
+/// A source of the host's own, for every call that takes a `TpdfByteSource`:
+/// one that counts what is asked of it (`tpdf_counting_source_new`), for one.
+///
+/// `vtable.free` is called when the last document and the last source over it
+/// are freed, or at once if this refuses.
+///
+/// # Safety
+///
+/// As [`tpdf_document_open_streaming`].
+#[no_mangle]
+pub unsafe extern "C" fn tpdf_byte_source_new(
+    vtable: TpdfSourceVtable,
+    ctx: *mut c_void,
+    out: *mut *mut projected::TpdfByteSource,
+) -> TpdfStatus {
+    if out.is_null() {
+        set_error("null pointer");
+        return TpdfStatus::BadArgument;
+    }
+    let source = match callback_source(vtable, ctx) {
+        Ok(source) => source as Arc<dyn tinker_pdf::ByteSource>,
+        Err(status) => return status,
+    };
+    unsafe { crossing::hand_object(out, Some(source)) };
+    TpdfStatus::Ok
 }
 
 /// Whether this document's bytes come from a [`TpdfSourceVtable`].

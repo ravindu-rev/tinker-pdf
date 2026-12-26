@@ -146,6 +146,12 @@ impl GraftMap {
         &self.source
     }
 
+    /// The same document, as the share of it this map holds.
+    #[must_use]
+    pub fn shared_source(&self) -> Arc<CosDocument> {
+        Arc::clone(&self.source)
+    }
+
     /// Says that `source`, an object of the source, is `target` in the
     /// editor's document: a reference to it copied from now on names `target`,
     /// and it is not copied itself.

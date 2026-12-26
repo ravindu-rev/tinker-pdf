@@ -14,6 +14,17 @@ pub fn holding(py: Python<'_>, object: &Object) -> PyResult<Py<PyAny>> {
         21 => crossing::holding::<crate::objects::PyCheckpoint>(py, object),
         34 => crossing::holding::<crate::projected::documents::PyPage>(py, object),
         36 => crossing::holding::<crate::objects::PyPageBuilder>(py, object),
+        56 => crossing::holding::<crate::projected::sources::PyByteSource>(py, object),
+        59 => crossing::holding::<crate::projected::model::PyCosDocument>(py, object),
+        62 => crossing::holding::<crate::projected::sources::PyCountingSource>(py, object),
+        71 => crossing::holding::<crate::projected::font_seam::PyFontProvider>(py, object),
+        74 => crossing::holding::<crate::projected::object_edits::PyGraftMap>(py, object),
+        87 => crossing::holding::<crate::projected::scripts::PyScriptBudget>(py, object),
+        88 => crossing::holding::<crate::projected::scripts::PyScriptScope>(py, object),
+        90 => crossing::holding::<crate::projected::sources::PyShreddedSource>(py, object),
+        91 => crossing::holding::<crate::projected::font_seam::PySimpleFontProvider>(py, object),
+        92 => crossing::holding::<crate::projected::sources::PySliceSource>(py, object),
+        98 => crossing::holding::<crate::projected::model::PyXrefTable>(py, object),
         _ => {
             let _ = py;
             Err(crossing::no_class())
@@ -26,6 +37,7 @@ pub fn holding(py: Python<'_>, object: &Object) -> PyResult<Py<PyAny>> {
 pub fn lent(value: &Bound<'_, PyAny>, of: u16) -> Result<Object, Refused> {
     match of {
         34 => crossing::cloned::<crate::projected::documents::PyPage>(value, of, "Page"),
+        59 => crossing::cloned::<crate::projected::model::PyCosDocument>(value, of, "CosDocument"),
         _ => {
             let _ = value;
             Err(crossing::no_class().into())

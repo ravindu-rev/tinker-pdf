@@ -13,6 +13,13 @@
 //! number Permissions raw from_raw
 //! object Bitmap
 //! interns Document DocumentEditor
+//! table CosDocument::difference theirs=other
+//! wraps Dict entries from_entries
+//! shared CosDocument
+//! trait ByteSource SliceSource CountingSource
+//! generic Rect::of R=CosDocument
+//! generic LayerEntry L=ObjRef EditorLayerEntry
+//! made RevisionLabel at number title
 //! carried DocumentEditor all=Editor
 //! carried Rect java=TinkerPdf.Rect
 //! leave Rect::from_array SU-12.29
@@ -41,6 +48,15 @@ pub struct Area {
     pub scripts: Vec<String>,
 }
 
+/// A generic item, with a type for each of its parameters, and the name of
+/// one that is not the only one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Generic {
+    pub item: String,
+    pub args: Vec<(String, String)>,
+    pub name: Option<String>,
+}
+
 /// The spec, read.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Spec {
@@ -53,8 +69,23 @@ pub struct Spec {
     /// The types that cross as live objects though all their fields are
     /// public: those a copy of which costs what a page's pixels do.
     pub objects: BTreeSet<String>,
+    /// The live objects a handle has a share of, which another part of the
+    /// facade holds as well.
+    pub shared: BTreeSet<String>,
+    /// The traits an object of which crosses as a live object, with the types
+    /// one is made of.
+    pub traits: BTreeMap<String, Vec<String>>,
+    /// The generic items, and what each is of.
+    pub generics: Vec<Generic>,
+    /// The types made by a call of their own whose arguments are fields under
+    /// other names: the call, and the field each argument is.
+    pub made: BTreeMap<String, (String, Vec<String>)>,
     /// The live objects with a table of names of their own (7.3.5).
     pub interns: BTreeSet<String>,
+    /// The calls an argument of which names what another live object's table
+    /// does than the one its answer is written with: each argument, and that
+    /// object's.
+    pub tables: BTreeMap<String, Vec<(String, String)>>,
     /// The types a surface has by hand, with what each calls them: by the
     /// surface's word, or by `all`, whose name every surface spells its own
     /// way. An empty name is the type's own.
@@ -103,7 +134,38 @@ pub fn read(text: &str) -> Result<Spec, Vec<String>> {
                 let known = spec.names.insert((*item).to_string(), (*name).to_string());
                 known.is_none()
             }
-            ("number", [item, read, make], _) => {
+            ("shared", [_, ..], _) => {
+                spec.shared.extend(said.iter().map(ToString::to_string));
+                true
+            }
+            ("trait", [item, own @ ..], _) => {
+                let own = own.iter().map(ToString::to_string).collect();
+                spec.traits.insert((*item).to_string(), own).is_none()
+            }
+            ("generic", [item, words @ ..], _) if !words.is_empty() => {
+                let args = words.iter().filter_map(|word| word.split_once('='));
+                let args = args.map(|(name, of)| (name.to_string(), of.to_string()));
+                let name = words.iter().find(|word| !word.contains('='));
+                spec.generics.push(Generic {
+                    item: (*item).to_string(),
+                    args: args.collect(),
+                    name: name.map(ToString::to_string),
+                });
+                true
+            }
+            ("table", [item, words @ ..], _) if !words.is_empty() => {
+                let own = words.iter().filter_map(|word| word.split_once('='));
+                let own = own.map(|(arg, of)| (arg.to_string(), of.to_string()));
+                spec.tables
+                    .insert((*item).to_string(), own.collect())
+                    .is_none()
+            }
+            ("made", [item, call, fields @ ..], _) => {
+                let fields = fields.iter().map(ToString::to_string).collect();
+                let own = ((*call).to_string(), fields);
+                spec.made.insert((*item).to_string(), own).is_none()
+            }
+            ("number" | "wraps", [item, read, make], _) => {
                 let calls = ((*read).to_string(), (*make).to_string());
                 spec.numbers.insert((*item).to_string(), calls).is_none()
             }

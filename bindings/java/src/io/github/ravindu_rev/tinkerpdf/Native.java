@@ -107,6 +107,7 @@ final class Native {
     static final MethodHandle tpdf_version = function("tpdf_version", ADDRESS);
     static final MethodHandle tpdf_document_open = function("tpdf_document_open", INT, ADDRESS, LONG, ADDRESS);
     static final MethodHandle tpdf_document_open_streaming = function("tpdf_document_open_streaming", INT, VTABLE, ADDRESS, ADDRESS);
+    static final MethodHandle tpdf_byte_source_new = function("tpdf_byte_source_new", INT, VTABLE, ADDRESS, ADDRESS);
     static final MethodHandle tpdf_document_is_streamed = function("tpdf_document_is_streamed", INT, ADDRESS);
     static final MethodHandle tpdf_document_answers_as_buffered = function("tpdf_document_answers_as_buffered", INT, ADDRESS);
     static final MethodHandle tpdf_document_free = procedure("tpdf_document_free", ADDRESS);

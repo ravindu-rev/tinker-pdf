@@ -38,16 +38,13 @@ import java.util.List;
 /** An open PDF. */
 public final class Document extends DocumentCalls implements AutoCloseable {
     private MemorySegment pointer;
-    /** The upcall stubs of a streamed document, released after the document. */
-    private final Arena streams;
 
-    private Document(MemorySegment pointer, Arena streams) {
+    private Document(MemorySegment pointer) {
         this.pointer = pointer;
-        this.streams = streams;
     }
 
     static Document own(MemorySegment pointer) {
-        return new Document(pointer, null);
+        return new Document(pointer);
     }
 
     /** Opens a document from bytes, which are copied. */
@@ -55,24 +52,20 @@ public final class Document extends DocumentCalls implements AutoCloseable {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment out = Native.slot(arena, ADDRESS);
             Native.check(Native.tpdf_document_open, Native.bytes(arena, data), (long) data.length, out);
-            return new Document(out.get(ADDRESS, 0), null);
+            return new Document(out.get(ADDRESS, 0));
         }
     }
 
     /**
      * Opens a document whose bytes come from {@code source}. The source is
-     * released when the document is closed, or at once if the open fails.
+     * released with the document and what was taken from it, or at once if the
+     * open fails.
      */
     public static Document openStreaming(Source source) {
-        Arena streams = Arena.ofShared();
         try (Arena arena = Arena.ofConfined()) {
-            MemorySegment vtable = Source.vtable(source, streams, arena);
             MemorySegment out = Native.slot(arena, ADDRESS);
-            Native.check(Native.tpdf_document_open_streaming, vtable, MemorySegment.NULL, out);
-            return new Document(out.get(ADDRESS, 0), streams);
-        } catch (RuntimeException | Error e) {
-            streams.close();
-            throw e;
+            Native.check(Native.tpdf_document_open_streaming, HostSource.VTABLE, HostSource.context(source), out);
+            return new Document(out.get(ADDRESS, 0));
         }
     }
 
@@ -87,9 +80,6 @@ public final class Document extends DocumentCalls implements AutoCloseable {
         if (pointer != null) {
             Native.call(Native.tpdf_document_free, pointer);
             pointer = null;
-            if (streams != null) {
-                streams.close();
-            }
         }
     }
 

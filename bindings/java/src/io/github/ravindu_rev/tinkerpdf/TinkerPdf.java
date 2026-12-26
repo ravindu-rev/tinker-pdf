@@ -55,6 +55,98 @@ public final class TinkerPdf {
         DOCUMENT_ERROR_PASSWORD_REQUIRED,
         /** <code>DocumentError::UnsupportedEncryption</code>: The document is encrypted with a handler this build does not implement. */
         DOCUMENT_ERROR_UNSUPPORTED_ENCRYPTION,
+        /** <code>AuthError::NotEncrypted</code>: The document is not encrypted, so there is nothing to authenticate. */
+        AUTH_ERROR_NOT_ENCRYPTED,
+        /** <code>AuthError::UnsupportedHandler</code>: <code>/Filter</code> names a handler this engine does not implement — a vendor's own, or <code>/Adobe.PubSec</code> reached through the *password* door. */
+        AUTH_ERROR_UNSUPPORTED_HANDLER,
+        /** <code>AuthError::WrongPassword</code>: Neither the user nor the owner password matched. */
+        AUTH_ERROR_WRONG_PASSWORD,
+        /** <code>CosError::NotAStream</code>: The object is not a stream (7.3.8) — including when it does not exist, since a missing object reads as null (7.3.10). */
+        COS_ERROR_NOT_A_STREAM,
+        /** <code>CosError::Filter</code>: <code>/DecodeParms</code> could not describe any stream, or the chain named a codec that is gated behind a capability. */
+        COS_ERROR_FILTER,
+        /** <code>CosOpenError::NoObjects</code>: Not one indirect object could be located, even after a full rescan. This is not a PDF by any reader's definition. */
+        COS_OPEN_ERROR_NO_OBJECTS,
+        /** <code>CosOpenError::SourceUnavailable</code>: The source could not supply the bytes an open must have. */
+        COS_OPEN_ERROR_SOURCE_UNAVAILABLE,
+        /** <code>ObjectPathError::Malformed</code>: The text is no path: what stands at byte <code>at</code> is neither a step nor a place to start. */
+        OBJECT_PATH_ERROR_MALFORMED,
+        /** <code>ObjectPathError::Missing</code>: Nothing stands at <code>at</code>: its dictionary has no such key, or gives it a null value, which is having none (7.3.7); its array ends before it; or there is no such object. */
+        OBJECT_PATH_ERROR_MISSING,
+        /** <code>ObjectPathError::NothingInside</code>: The path goes on past <code>at</code>, and what stands there holds nothing the next step can name: a number, a string or a name; a null in an array; or an array, where the step is a key. */
+        OBJECT_PATH_ERROR_NOTHING_INSIDE,
+        /** <code>ObjectPathError::WriterOwned</code>: <code>at</code> is the trailer itself or an entry of it that the writer works out for every save (<code>/Size</code>, <code>/Prev</code>, <code>/ID</code>, <code>/Encrypt</code> and the cross-reference stream's own), which a caller's value could only contradict (<code>DocumentEditor::set_trailer_entry</code>). */
+        OBJECT_PATH_ERROR_WRITER_OWNED,
+        /** <code>ObjectPathError::StreamInside</code>: The value given holds a stream, which is an object of its own (7.3.8.1) and stands in another only by reference: <code>DocumentEditor::put_stream</code> writes one. */
+        OBJECT_PATH_ERROR_STREAM_INSIDE,
+        /** <code>ObjectPathError::Unreadable</code>: The entry is in the dictionary of the stream <code>object</code>, whose data cannot be read and so cannot be written with it. */
+        OBJECT_PATH_ERROR_UNREADABLE,
+        /** <code>OpenError::NotAPdf</code>: Nothing in the bytes resembles a PDF: not one indirect object could be found, even after a full rescan. */
+        OPEN_ERROR_NOT_A_PDF,
+        /** <code>OpenError::Empty</code>: The bytes are empty. */
+        OPEN_ERROR_EMPTY,
+        /** <code>OpenError::UnsupportedArchive</code>: The bytes are a container this build recognises and cannot open as a document. */
+        OPEN_ERROR_UNSUPPORTED_ARCHIVE,
+        /** <code>OpenError::SourceUnavailable</code>: A <code>ByteSource</code> could not supply the bytes an open must have. */
+        OPEN_ERROR_SOURCE_UNAVAILABLE,
+        /** <code>OpenError::NeedsRepair</code>: The document is one that is read otherwise than it is written, and <code>OpenOptions::refuse_repair</code> asks for one that is not: the first thing that had to be repaired, and where it is. */
+        OPEN_ERROR_NEEDS_REPAIR,
+        /** <code>RevisionError::NoSuchRevision</code>: The file has no revision of that number: they are numbered from 1 to <code>CosDocument::revision_count</code>. */
+        REVISION_ERROR_NO_SUCH_REVISION,
+        /** <code>RevisionError::SourceUnavailable</code>: A streamed document's source could not supply the bytes it takes: the range is named, to be fetched before the call is made again. */
+        REVISION_ERROR_SOURCE_UNAVAILABLE,
+        /** <code>RevisionError::NoObjects</code>: The revision's bytes hold not one indirect object, so there is no document to open. */
+        REVISION_ERROR_NO_OBJECTS,
+        /** <code>RevisionError::Locked</code>: The document is encrypted and no password has opened it, or a revision states another encryption than the document's, which its password did not open: what its strings and streams say cannot be compared. */
+        REVISION_ERROR_LOCKED,
+        /** <code>ScriptError::TooLong</code>: Source past <code>limits::MAX_SCRIPT_LEN</code>, or a <code>/JS</code> the field model already reported as <code>crate::form::Script::Oversize</code>. */
+        SCRIPT_ERROR_TOO_LONG,
+        /** <code>ScriptError::BadToken</code>: A character the subset's grammar has no token for. */
+        SCRIPT_ERROR_BAD_TOKEN,
+        /** <code>ScriptError::TooManyTokens</code>: More tokens than <code>limits::MAX_SCRIPT_TOKENS</code>. */
+        SCRIPT_ERROR_TOO_MANY_TOKENS,
+        /** <code>ScriptError::Syntax</code>: Syntax the subset does not accept, including every construct it deliberately excludes. */
+        SCRIPT_ERROR_SYNTAX,
+        /** <code>ScriptError::TooDeep</code>: Nesting past <code>limits::MAX_SCRIPT_DEPTH</code>. */
+        SCRIPT_ERROR_TOO_DEEP,
+        /** <code>ScriptError::OutOfSteps</code>: The step budget ran out. The script does not terminate cheaply, which for a document-supplied script is the same as not terminating. */
+        SCRIPT_ERROR_OUT_OF_STEPS,
+        /** <code>ScriptError::UnknownName</code>: A name the subset does not define. */
+        SCRIPT_ERROR_UNKNOWN_NAME,
+        /** <code>ScriptError::UnknownMember</code>: A member the subset does not define on that value. */
+        SCRIPT_ERROR_UNKNOWN_MEMBER,
+        /** <code>ScriptError::NotCallable</code>: A call to something that is not a function. */
+        SCRIPT_ERROR_NOT_CALLABLE,
+        /** <code>ScriptError::BadArgument</code>: An argument of the wrong shape, or a missing one. */
+        SCRIPT_ERROR_BAD_ARGUMENT,
+        /** <code>ScriptError::NoSuchField</code>: A field name that is not in the form (12.7.3.2). */
+        SCRIPT_ERROR_NO_SUCH_FIELD,
+        /** <code>ScriptError::FieldRefused</code>: The host refused the write — read-only, over <code>/MaxLen</code>, or not an option the field offers. */
+        SCRIPT_ERROR_FIELD_REFUSED,
+        /** <code>ScriptError::NotAssignable</code>: Assignment to something that is not a place a value can go. */
+        SCRIPT_ERROR_NOT_ASSIGNABLE,
+        /** <code>ScriptError::NotStorable</code>: A value that is not a finite number where one is required, or a value with no sensible text form to store. */
+        SCRIPT_ERROR_NOT_STORABLE,
+        /** <code>ScriptError::StringTooLong</code>: A string past <code>limits::MAX_SCRIPT_STRING</code>. */
+        SCRIPT_ERROR_STRING_TOO_LONG,
+        /** <code>ScriptError::ArrayTooLong</code>: An array past <code>limits::MAX_SCRIPT_ARRAY</code>. */
+        SCRIPT_ERROR_ARRAY_TOO_LONG,
+        /** <code>ScriptError::TooManyVars</code>: More variables than <code>limits::MAX_SCRIPT_VARS</code>. */
+        SCRIPT_ERROR_TOO_MANY_VARS,
+        /** <code>ScriptError::NotADefinition</code>: Something at document scope that is not a function definition (7.7.4). */
+        SCRIPT_ERROR_NOT_A_DEFINITION,
+        /** <code>ScriptError::Recursion</code>: A function that calls itself, directly or through another. */
+        SCRIPT_ERROR_RECURSION,
+        /** <code>ScriptError::TooManyFunctions</code>: More document-level functions than <code>limits::MAX_SCRIPT_FUNCTIONS</code>. */
+        SCRIPT_ERROR_TOO_MANY_FUNCTIONS,
+        /** <code>TreeWriteError::DuplicateName</code>: Two entries carry this name. 7.9.6 maps each key to one value, and a reader given two finds whichever its search happens to reach first, so which one the caller meant is a decision for the caller, not a policy to hide here. */
+        TREE_WRITE_ERROR_DUPLICATE_NAME,
+        /** <code>TreeWriteError::DuplicateNumber</code>: Two entries carry this number (7.9.7), for the same reason. */
+        TREE_WRITE_ERROR_DUPLICATE_NUMBER,
+        /** <code>TreeWriteError::TooManyEntries</code>: More entries than <code>limits::MAX_TREE_ENTRIES</code>, past which this repository's own reader stops and warns. Writing a tree that reads back truncated would be a file that looks complete and is not. */
+        TREE_WRITE_ERROR_TOO_MANY_ENTRIES,
+        /** <code>TreeWriteError::ReadShort</code>: The document's own tree, whose entries the new one was to hold as well, is longer or deeper than this repository's reader walks. What it does not read would be gone from the new tree. */
+        TREE_WRITE_ERROR_READ_SHORT,
         // </projected statuses>
     }
 

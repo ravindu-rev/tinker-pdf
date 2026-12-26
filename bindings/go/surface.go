@@ -6,7 +6,10 @@ package tinkerpdf
 */
 import "C"
 
-import "unsafe"
+import (
+	"errors"
+	"unsafe"
+)
 
 // AuthLevel is which password a document accepted.
 type AuthLevel int
@@ -148,6 +151,28 @@ func (e *Editor) Checkpoint() (*Checkpoint, error) {
 // Restore puts the editor back to what a checkpoint recorded. Idempotent.
 func (e *Editor) Restore(checkpoint *Checkpoint) error {
 	return call(func() C.enum_TpdfStatus { return C.tpdf_editor_restore(e.ptr, checkpoint.ptr) })
+}
+
+// Transaction runs body as one edit: it lands together or not at all.
+//
+// A checkpoint, Go's own control flow and a restore, and nothing else: an error
+// body returns, or a panic that leaves it, finds the editor as it was and goes
+// on.
+func (e *Editor) Transaction(body func() error) (err error) {
+	mark, err := e.Checkpoint()
+	if err != nil {
+		return err
+	}
+	defer mark.Close()
+	landed := false
+	defer func() {
+		if !landed {
+			err = errors.Join(err, e.Restore(mark))
+		}
+	}()
+	err = body()
+	landed = err == nil
+	return err
 }
 
 // Close releases the checkpoint; nothing was pending, so nothing commits.

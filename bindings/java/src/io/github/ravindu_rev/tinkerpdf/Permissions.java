@@ -5,7 +5,7 @@ package io.github.ravindu_rev.tinkerpdf;
 /**
  * A document's permission flags (7.6.4.2, Table 22).
  *
- * @param value the number it is
+ * @param value The number it is.
  */
 public record Permissions(int value) implements Value {
     static Permissions read(BlockReader r) {

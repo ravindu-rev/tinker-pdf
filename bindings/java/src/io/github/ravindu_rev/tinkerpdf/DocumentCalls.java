@@ -48,4 +48,153 @@ abstract class DocumentCalls extends Held {
             Native.check(NativeDocuments.tpdf_document_readable, call.lend(this));
         }
     }
+
+    /**
+     * The same object model, as the share of it this document holds: for a
+     * caller that keeps it longer than a borrow of the document lasts.
+     */
+    public CosDocument sharedCos() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeModel.tpdf_document_shared_cos, call.lend(this), out);
+            return CosDocument.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * A map for copying this document's objects and pages into another's
+     * editor, so that what they share there they share here:
+     */
+    public GraftMap graftMap() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeObjectEdits.tpdf_document_graft_map, call.lend(this), out);
+            return GraftMap.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * Where the first page's objects end (Annex F <code>/E</code>), when this document
+     * was opened on the linearized fast path.
+     */
+    public Long firstPageEnd() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment has = call.out(Native.INT);
+            java.lang.foreign.MemorySegment out = call.out(Native.LONG);
+            Native.check(NativeSources.tpdf_document_first_page_end, call.lend(this), has, out);
+            return has.get(Native.INT, 0) == 0 ? null : (Long) (out.get(Native.LONG, 0));
+        }
+    }
+
+    /** Whether this document's bytes are fetched from a <code>ByteSource</code>. */
+    public boolean isStreamedValue() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeSources.tpdf_document_is_streamed_value, call.lend(this), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /** How much repair opening the document needed. */
+    public LadderLevel ladderLevel() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeSources.tpdf_document_ladder_level, call.lend(this), out);
+            return LadderLevel.values()[out.get(Native.INT, 0)];
+        }
+    }
+
+    /** Whether the main cross-reference table has been fetched. */
+    public boolean mainTableFetched() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeSources.tpdf_document_main_table_fetched, call.lend(this), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Opens a document whose bytes are fetched from <code>source</code> as they are
+     * needed (<code>docs/design/streaming-open.md</code>).
+     */
+    public static Document openStreamingValue(ByteSource source) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeSources.tpdf_document_open_streaming_value, call.lend(source), out);
+            return Document.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /** Whether every byte of the document has been fetched. */
+    public boolean wholeFileFetched() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeSources.tpdf_document_whole_file_fetched, call.lend(this), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /**
+     * Whether this document draws its substituted faces metric-matched
+     * (<code>Document::with_metric_matching</code>).
+     */
+    public boolean metricMatching() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeFontSeam.tpdf_document_metric_matching, call.lend(this), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /** Supplies fonts for documents that do not embed their own. */
+    public Document withFonts(FontProvider provider) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeFontSeam.tpdf_document_with_fonts, call.lend(this), call.lend(provider), out);
+            return Document.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * This document, its substituted faces drawn metric-matched or not
+     * (<code>docs/design/metric-substitution.md</code>).
+     */
+    public Document withMetricMatching(boolean on) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeFontSeam.tpdf_document_with_metric_matching, call.lend(this), Native.flag(on), out);
+            return Document.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /** The catalog's <code>/AA</code> additional actions (12.6.3, table 200). */
+    public java.util.List<DocumentScript> catalogScripts() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeScripts.tpdf_document_catalog_scripts, call.lend(this), out);
+            return call.take(out, r -> r.list(DocumentScript::read));
+        }
+    }
+
+    /** The document-level scripts, from <code>/Names /JavaScript</code> (7.7.4). */
+    public java.util.List<DocumentScript> documentScripts() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeScripts.tpdf_document_document_scripts, call.lend(this), out);
+            return call.take(out, r -> r.list(DocumentScript::read));
+        }
+    }
+
+    /**
+     * How much script this document's form carries — the fields' <code>/AA</code>,
+     * <code>/CO</code>, <code>/Names /JavaScript</code> and the catalog's <code>/AA</code> — for a caller that
+     * has to say so before it fills anything.
+     */
+    public ScriptSummary scriptSummary() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeScripts.tpdf_document_script_summary, call.lend(this), out);
+            return call.take(out, ScriptSummary::read);
+        }
+    }
 }

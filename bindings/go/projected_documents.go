@@ -2187,33 +2187,6 @@ const (
 	ScriptErrorTooManyFunctions ScriptError = 19
 )
 
-// ScriptPolicyValue: Which trigger classes a host allows to run.
-type ScriptPolicyValue struct {
-	// Value: The number it is.
-	Value uint32
-}
-
-func (v ScriptPolicyValue) write(w *blockWriter) {
-	w.record(47, 0, 1)
-	w.uint(uint64(v.Value))
-}
-
-func readScriptPolicyValue(r *blockReader) ScriptPolicyValue {
-	more := r.record(47, 1)
-	v := ScriptPolicyValue{Value: readUint[uint32](r)}
-	r.skip(more)
-	return v
-}
-
-// DefaultScriptPolicyValue is the facade's default ScriptPolicyValue, to set the fields of.
-func DefaultScriptPolicyValue() (answer ScriptPolicyValue, err error) {
-	var out *C.TpdfScriptPolicy
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_script_policy_default(&out) }); err != nil {
-		return
-	}
-	return takeValue(out, readScriptPolicyValue)
-}
-
 // TargetValue: Where a link annotation or an outline entry goes.
 //
 // It is one of TargetValuePage, TargetValueUri, TargetValueNamed, TargetValuePlace.
@@ -2911,28 +2884,6 @@ func (v Permissions) Raw() (answer int32, err error) {
 		return
 	}
 	return int32(out), nil
-}
-
-// Bits: The policy as a number: a bit a trigger class, set where it may run, in
-// the order `Trigger` has them, `Trigger::Calculate` the lowest.
-func (v ScriptPolicyValue) Bits() (answer uint32, err error) {
-	c := new(crossing)
-	defer c.free()
-	c_v := c.value(func(w *blockWriter) { v.write(w) })
-	var out C.uint32_t
-	if err = c.run(func() C.enum_TpdfStatus { return C.tpdf_script_policy_bits(c_v, &out) }); err != nil {
-		return
-	}
-	return uint32(out), nil
-}
-
-// ScriptPolicyValueFromBits: The policy that number is. A bit of no trigger class says nothing.
-func ScriptPolicyValueFromBits(bits uint32) (answer ScriptPolicyValue, err error) {
-	var out *C.TpdfScriptPolicy
-	if err = call(func() C.enum_TpdfStatus { return C.tpdf_script_policy_from_bits(C.uint32_t(bits), &out) }); err != nil {
-		return
-	}
-	return takeValue(out, readScriptPolicyValue)
 }
 
 // AsStr: A short stable identifier for a report.

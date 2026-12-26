@@ -957,7 +957,7 @@ impl<'a> Reader<'a> {
         let ty = ty.ok_or_else(|| format!("no area has `{path}`"))?;
         let count = match &ty.shape {
             Shape::Plain(arms) | Shape::Arms(arms) => arms.len(),
-            Shape::Struct(..) | Shape::Number(..) => 2,
+            Shape::Struct(..) | Shape::Wraps(_) => 2,
             Shape::Object => return Err(format!("`{path}` is no value")),
         };
         let all: Result<Vec<_>, String> = (0..count).map(|at| samples.of(ty, at, 0)).collect();
@@ -1039,11 +1039,18 @@ impl<'r, 'a> Samples<'r, 'a> {
                 What::Arm(ty, at, self.set(&arm.fields, at, depth)?)
             }
             Shape::Struct(_, fields) => What::Struct(ty, self.set(fields, at, depth)?, false),
-            Shape::Number(_, make, of) => {
-                let make = format!("{}::{make}", ty.path);
-                let call = self.reader.call(&make);
-                let call = call.ok_or_else(|| format!("no area has `{make}`"))?;
-                What::Call(call, None, vec![self.one(of, &[], at, depth)?])
+            Shape::Wraps(whole) => {
+                let call = self.reader.call(&whole.make);
+                let call = call.ok_or_else(|| format!("no area has `{}`", whole.make))?;
+                let of = call.args.first().map_or(&whole.is, |arg| &arg.is);
+                let made = What::Call(call, None, vec![self.one(of, &[], at, depth)?]);
+                match &call.answer {
+                    is @ Is::Option(_) => What::Held(Box::new(Expr {
+                        is: is.clone(),
+                        what: made,
+                    })),
+                    _ => made,
+                }
             }
             Shape::Object => return Err(format!("`{}` is no value", ty.path)),
         };

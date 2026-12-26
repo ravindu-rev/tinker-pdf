@@ -6,13 +6,13 @@ impl Take for tinker_pdf::AttachError {
     fn take(self, cx: &Cx) -> Node {
         let (arm, fields) = match self {
             tinker_pdf::AttachError::NoCatalog => (0, vec![]),
-            tinker_pdf::AttachError::NameTaken(a0) => (1, vec![a0.take(cx)]),
-            tinker_pdf::AttachError::NotAttached(a0) => (2, vec![a0.take(cx)]),
-            tinker_pdf::AttachError::NameShared(a0) => (3, vec![a0.take(cx)]),
-            tinker_pdf::AttachError::Unreadable(a0) => (4, vec![a0.take(cx)]),
-            tinker_pdf::AttachError::MimeType(a0) => (5, vec![a0.take(cx)]),
-            tinker_pdf::AttachError::Date(a0) => (6, vec![a0.take(cx)]),
-            tinker_pdf::AttachError::Tree(a0) => (7, vec![a0.take(cx)]),
+            tinker_pdf::AttachError::NameTaken(a0) => (1, vec![Take::take(a0, cx)]),
+            tinker_pdf::AttachError::NotAttached(a0) => (2, vec![Take::take(a0, cx)]),
+            tinker_pdf::AttachError::NameShared(a0) => (3, vec![Take::take(a0, cx)]),
+            tinker_pdf::AttachError::Unreadable(a0) => (4, vec![Take::take(a0, cx)]),
+            tinker_pdf::AttachError::MimeType(a0) => (5, vec![Take::take(a0, cx)]),
+            tinker_pdf::AttachError::Date(a0) => (6, vec![Take::take(a0, cx)]),
+            tinker_pdf::AttachError::Tree(a0) => (7, vec![Take::take(a0, cx)]),
         };
         Node::Record { of: 4, arm, fields }
     }
@@ -109,22 +109,22 @@ impl Take for tinker_pdf::CalcError {
             tinker_pdf::CalcError::Script {
                 field: a0,
                 reason: a1,
-            } => (0, vec![a0.take(cx), a1.take(cx)]),
-            tinker_pdf::CalcError::Rejected(a0) => (1, vec![a0.take(cx)]),
-            tinker_pdf::CalcError::TooManyFields(a0) => (2, vec![a0.take(cx)]),
+            } => (0, vec![Take::take(a0, cx), Take::take(a1, cx)]),
+            tinker_pdf::CalcError::Rejected(a0) => (1, vec![Take::take(a0, cx)]),
+            tinker_pdf::CalcError::TooManyFields(a0) => (2, vec![Take::take(a0, cx)]),
             tinker_pdf::CalcError::NoSuchField => (3, vec![]),
             tinker_pdf::CalcError::Invalid {
                 field: a0,
                 value: a1,
-            } => (4, vec![a0.take(cx), a1.take(cx)]),
+            } => (4, vec![Take::take(a0, cx), Take::take(a1, cx)]),
             tinker_pdf::CalcError::DocumentScript {
                 name: a0,
                 reason: a1,
-            } => (5, vec![a0.take(cx), a1.take(cx)]),
+            } => (5, vec![Take::take(a0, cx), Take::take(a1, cx)]),
             tinker_pdf::CalcError::Refused {
                 trigger: a0,
                 subject: a1,
-            } => (6, vec![a0.take(cx), a1.take(cx)]),
+            } => (6, vec![Take::take(a0, cx), Take::take(a1, cx)]),
         };
         Node::Record { of: 9, arm, fields }
     }
@@ -185,13 +185,13 @@ impl Take for tinker_pdf::Date {
             of: 11,
             arm: 0,
             fields: vec![
-                self.year.take(cx),
-                self.month.take(cx),
-                self.day.take(cx),
-                self.hour.take(cx),
-                self.minute.take(cx),
-                self.second.take(cx),
-                self.utc_offset_minutes.take(cx),
+                Take::take(self.year, cx),
+                Take::take(self.month, cx),
+                Take::take(self.day, cx),
+                Take::take(self.hour, cx),
+                Take::take(self.minute, cx),
+                Take::take(self.second, cx),
+                Take::take(self.utc_offset_minutes, cx),
             ],
         }
     }
@@ -225,9 +225,9 @@ impl Take for tinker_pdf::Defect {
             of: 12,
             arm: 0,
             fields: vec![
-                self.object.take(cx),
-                self.offset.take(cx),
-                self.kind.take(cx),
+                Take::take(self.object, cx),
+                Take::take(self.offset, cx),
+                Take::take(self.kind, cx),
             ],
         }
     }
@@ -248,14 +248,14 @@ impl<'a> Make<'a> for tinker_pdf::Defect {
 impl Take for tinker_pdf::DefectKind {
     fn take(self, cx: &Cx) -> Node {
         let (arm, fields) = match self {
-            tinker_pdf::DefectKind::OpenedLenient(a0) => (0, vec![a0.take(cx)]),
-            tinker_pdf::DefectKind::Repaired(a0) => (1, vec![a0.take(cx)]),
-            tinker_pdf::DefectKind::RepairedWhileReading(a0) => (2, vec![a0.take(cx)]),
+            tinker_pdf::DefectKind::OpenedLenient(a0) => (0, vec![Take::take(a0, cx)]),
+            tinker_pdf::DefectKind::Repaired(a0) => (1, vec![Take::take(a0, cx)]),
+            tinker_pdf::DefectKind::RepairedWhileReading(a0) => (2, vec![Take::take(a0, cx)]),
             tinker_pdf::DefectKind::HeaderMissing => (3, vec![]),
             tinker_pdf::DefectKind::HeaderVersionUnreadable => (4, vec![]),
             tinker_pdf::DefectKind::BinaryCommentMissing => (5, vec![]),
             tinker_pdf::DefectKind::EofMissing => (6, vec![]),
-            tinker_pdf::DefectKind::BytesAfterEof { count: a0 } => (7, vec![a0.take(cx)]),
+            tinker_pdf::DefectKind::BytesAfterEof { count: a0 } => (7, vec![Take::take(a0, cx)]),
             tinker_pdf::DefectKind::StartxrefMissing => (8, vec![]),
             tinker_pdf::DefectKind::StartxrefNotASection => (9, vec![]),
             tinker_pdf::DefectKind::SectionUnreadable => (10, vec![]),
@@ -268,8 +268,10 @@ impl Take for tinker_pdf::DefectKind {
             tinker_pdf::DefectKind::XrefStreamRowsWrong {
                 declared: a0,
                 actual: a1,
-            } => (17, vec![a0.take(cx), a1.take(cx)]),
-            tinker_pdf::DefectKind::XrefStreamTypeUnknown { kind: a0 } => (18, vec![a0.take(cx)]),
+            } => (17, vec![Take::take(a0, cx), Take::take(a1, cx)]),
+            tinker_pdf::DefectKind::XrefStreamTypeUnknown { kind: a0 } => {
+                (18, vec![Take::take(a0, cx)])
+            }
             tinker_pdf::DefectKind::TrailerRootMissing => (19, vec![]),
             tinker_pdf::DefectKind::TrailerSizeMissing => (20, vec![]),
             tinker_pdf::DefectKind::RootNotACatalog => (21, vec![]),
@@ -278,38 +280,46 @@ impl Take for tinker_pdf::DefectKind {
             tinker_pdf::DefectKind::SizeTooSmall {
                 declared: a0,
                 highest: a1,
-            } => (24, vec![a0.take(cx), a1.take(cx)]),
+            } => (24, vec![Take::take(a0, cx), Take::take(a1, cx)]),
             tinker_pdf::DefectKind::FreeHeadMissing => (25, vec![]),
-            tinker_pdf::DefectKind::FreeHeadGeneration { gen: a0 } => (26, vec![a0.take(cx)]),
-            tinker_pdf::DefectKind::FreeNextNotFree { next: a0 } => (27, vec![a0.take(cx)]),
-            tinker_pdf::DefectKind::EntryPastSize { declared: a0 } => (28, vec![a0.take(cx)]),
-            tinker_pdf::DefectKind::ObjectHeaderAbsent => (29, vec![]),
-            tinker_pdf::DefectKind::ObjectHeaderMismatch { found: a0 } => (30, vec![a0.take(cx)]),
-            tinker_pdf::DefectKind::ReferenceGenerationWrong { to: a0, held: a1 } => {
-                (31, vec![a0.take(cx), a1.take(cx)])
+            tinker_pdf::DefectKind::FreeHeadGeneration { gen: a0 } => {
+                (26, vec![Take::take(a0, cx)])
             }
-            tinker_pdf::DefectKind::ObjectRepaired(a0) => (32, vec![a0.take(cx)]),
-            tinker_pdf::DefectKind::ObjStmNotAStream { container: a0 } => (33, vec![a0.take(cx)]),
+            tinker_pdf::DefectKind::FreeNextNotFree { next: a0 } => (27, vec![Take::take(a0, cx)]),
+            tinker_pdf::DefectKind::EntryPastSize { declared: a0 } => {
+                (28, vec![Take::take(a0, cx)])
+            }
+            tinker_pdf::DefectKind::ObjectHeaderAbsent => (29, vec![]),
+            tinker_pdf::DefectKind::ObjectHeaderMismatch { found: a0 } => {
+                (30, vec![Take::take(a0, cx)])
+            }
+            tinker_pdf::DefectKind::ReferenceGenerationWrong { to: a0, held: a1 } => {
+                (31, vec![Take::take(a0, cx), Take::take(a1, cx)])
+            }
+            tinker_pdf::DefectKind::ObjectRepaired(a0) => (32, vec![Take::take(a0, cx)]),
+            tinker_pdf::DefectKind::ObjStmNotAStream { container: a0 } => {
+                (33, vec![Take::take(a0, cx)])
+            }
             tinker_pdf::DefectKind::ObjStmHeaderMissing { container: a0 } => {
-                (34, vec![a0.take(cx)])
+                (34, vec![Take::take(a0, cx)])
             }
             tinker_pdf::DefectKind::ObjStmIndexOutOfRange {
                 container: a0,
                 index: a1,
-            } => (35, vec![a0.take(cx), a1.take(cx)]),
+            } => (35, vec![Take::take(a0, cx), Take::take(a1, cx)]),
             tinker_pdf::DefectKind::ObjStmNumberMismatch {
                 container: a0,
                 found: a1,
-            } => (36, vec![a0.take(cx), a1.take(cx)]),
+            } => (36, vec![Take::take(a0, cx), Take::take(a1, cx)]),
             tinker_pdf::DefectKind::ObjStmOffsetOutOfRange { container: a0 } => {
-                (37, vec![a0.take(cx)])
+                (37, vec![Take::take(a0, cx)])
             }
             tinker_pdf::DefectKind::PageNodeUntyped => (38, vec![]),
-            tinker_pdf::DefectKind::PageParentWrong { found: a0 } => (39, vec![a0.take(cx)]),
+            tinker_pdf::DefectKind::PageParentWrong { found: a0 } => (39, vec![Take::take(a0, cx)]),
             tinker_pdf::DefectKind::PageCountWrong {
                 declared: a0,
                 actual: a1,
-            } => (40, vec![a0.take(cx), a1.take(cx)]),
+            } => (40, vec![Take::take(a0, cx), Take::take(a1, cx)]),
             tinker_pdf::DefectKind::KidsMalformed => (41, vec![]),
             tinker_pdf::DefectKind::PageTreeCycle => (42, vec![]),
             tinker_pdf::DefectKind::MediaBoxAbsent => (43, vec![]),
@@ -321,30 +331,40 @@ impl Take for tinker_pdf::DefectKind {
             tinker_pdf::DefectKind::OutlineCountWrong {
                 declared: a0,
                 actual: a1,
-            } => (49, vec![a0.take(cx), a1.take(cx)]),
+            } => (49, vec![Take::take(a0, cx), Take::take(a1, cx)]),
             tinker_pdf::DefectKind::OutlineTitleMissing => (50, vec![]),
             tinker_pdf::DefectKind::ResourceUnresolved => (51, vec![]),
-            tinker_pdf::DefectKind::ExtGStateMalformed { entry: a0 } => (52, vec![a0.take(cx)]),
-            tinker_pdf::DefectKind::GroupMalformed { entry: a0 } => (53, vec![a0.take(cx)]),
-            tinker_pdf::DefectKind::ShadingMalformed { entry: a0 } => (54, vec![a0.take(cx)]),
-            tinker_pdf::DefectKind::FunctionMalformed { entry: a0 } => (55, vec![a0.take(cx)]),
-            tinker_pdf::DefectKind::PatternMalformed { entry: a0 } => (56, vec![a0.take(cx)]),
-            tinker_pdf::DefectKind::FontMalformed { entry: a0 } => (57, vec![a0.take(cx)]),
-            tinker_pdf::DefectKind::XObjectMalformed { entry: a0 } => (58, vec![a0.take(cx)]),
+            tinker_pdf::DefectKind::ExtGStateMalformed { entry: a0 } => {
+                (52, vec![Take::take(a0, cx)])
+            }
+            tinker_pdf::DefectKind::GroupMalformed { entry: a0 } => (53, vec![Take::take(a0, cx)]),
+            tinker_pdf::DefectKind::ShadingMalformed { entry: a0 } => {
+                (54, vec![Take::take(a0, cx)])
+            }
+            tinker_pdf::DefectKind::FunctionMalformed { entry: a0 } => {
+                (55, vec![Take::take(a0, cx)])
+            }
+            tinker_pdf::DefectKind::PatternMalformed { entry: a0 } => {
+                (56, vec![Take::take(a0, cx)])
+            }
+            tinker_pdf::DefectKind::FontMalformed { entry: a0 } => (57, vec![Take::take(a0, cx)]),
+            tinker_pdf::DefectKind::XObjectMalformed { entry: a0 } => {
+                (58, vec![Take::take(a0, cx)])
+            }
             tinker_pdf::DefectKind::AnnotSubtypeMissing => (59, vec![]),
             tinker_pdf::DefectKind::AnnotRectMalformed => (60, vec![]),
             tinker_pdf::DefectKind::AnnotRectUnordered => (61, vec![]),
             tinker_pdf::DefectKind::LinkWithoutTarget => (62, vec![]),
             tinker_pdf::DefectKind::LinearizedParameterWrong { entry: a0 } => {
-                (63, vec![a0.take(cx)])
+                (63, vec![Take::take(a0, cx)])
             }
             tinker_pdf::DefectKind::HintStreamUnreadable => (64, vec![]),
-            tinker_pdf::DefectKind::HintValueWrong { entry: a0 } => (65, vec![a0.take(cx)]),
+            tinker_pdf::DefectKind::HintValueWrong { entry: a0 } => (65, vec![Take::take(a0, cx)]),
             tinker_pdf::DefectKind::StreamLengthUnresolved => (66, vec![]),
             tinker_pdf::DefectKind::StreamLengthNotExact {
                 declared: a0,
                 actual: a1,
-            } => (67, vec![a0.take(cx), a1.take(cx)]),
+            } => (67, vec![Take::take(a0, cx), Take::take(a1, cx)]),
             tinker_pdf::DefectKind::StreamDoesNotDecode => (68, vec![]),
         };
         Node::Record {
@@ -709,19 +729,30 @@ impl Take for tinker_pdf::DestKind {
                 left: a0,
                 top: a1,
                 zoom: a2,
-            } => (0, vec![a0.take(cx), a1.take(cx), a2.take(cx)]),
+            } => (
+                0,
+                vec![Take::take(a0, cx), Take::take(a1, cx), Take::take(a2, cx)],
+            ),
             tinker_pdf::DestKind::Fit => (1, vec![]),
-            tinker_pdf::DestKind::FitH { top: a0 } => (2, vec![a0.take(cx)]),
-            tinker_pdf::DestKind::FitV { left: a0 } => (3, vec![a0.take(cx)]),
+            tinker_pdf::DestKind::FitH { top: a0 } => (2, vec![Take::take(a0, cx)]),
+            tinker_pdf::DestKind::FitV { left: a0 } => (3, vec![Take::take(a0, cx)]),
             tinker_pdf::DestKind::FitR {
                 left: a0,
                 bottom: a1,
                 right: a2,
                 top: a3,
-            } => (4, vec![a0.take(cx), a1.take(cx), a2.take(cx), a3.take(cx)]),
+            } => (
+                4,
+                vec![
+                    Take::take(a0, cx),
+                    Take::take(a1, cx),
+                    Take::take(a2, cx),
+                    Take::take(a3, cx),
+                ],
+            ),
             tinker_pdf::DestKind::FitB => (5, vec![]),
-            tinker_pdf::DestKind::FitBH { top: a0 } => (6, vec![a0.take(cx)]),
-            tinker_pdf::DestKind::FitBV { left: a0 } => (7, vec![a0.take(cx)]),
+            tinker_pdf::DestKind::FitBH { top: a0 } => (6, vec![Take::take(a0, cx)]),
+            tinker_pdf::DestKind::FitBV { left: a0 } => (7, vec![Take::take(a0, cx)]),
         };
         Node::Record {
             of: 15,
@@ -796,9 +827,12 @@ impl Take for tinker_pdf::Destination {
                 page_index: a0,
                 page_ref: a1,
                 kind: a2,
-            } => (0, vec![a0.take(cx), a1.take(cx), a2.take(cx)]),
-            tinker_pdf::Destination::Named(a0) => (1, vec![a0.take(cx)]),
-            tinker_pdf::Destination::Uri(a0) => (2, vec![a0.take(cx)]),
+            } => (
+                0,
+                vec![Take::take(a0, cx), Take::take(a1, cx), Take::take(a2, cx)],
+            ),
+            tinker_pdf::Destination::Named(a0) => (1, vec![Take::take(a0, cx)]),
+            tinker_pdf::Destination::Uri(a0) => (2, vec![Take::take(a0, cx)]),
         };
         Node::Record {
             of: 16,
@@ -856,7 +890,7 @@ impl<'a> Make<'a> for tinker_pdf::DocumentError {
 impl Take for tinker_pdf::EventVerdict {
     fn take(self, cx: &Cx) -> Node {
         let (arm, fields) = match self {
-            tinker_pdf::EventVerdict::Accepted(a0) => (0, vec![a0.take(cx)]),
+            tinker_pdf::EventVerdict::Accepted(a0) => (0, vec![Take::take(a0, cx)]),
             tinker_pdf::EventVerdict::Refused => (1, vec![]),
         };
         Node::Record {
@@ -911,7 +945,7 @@ impl Take for tinker_pdf::FillRejection {
         Node::Record {
             of: 25,
             arm: 0,
-            fields: vec![self.field.take(cx), self.reason.take(cx)],
+            fields: vec![Take::take(self.field, cx), Take::take(self.reason, cx)],
         }
     }
 }
@@ -955,15 +989,15 @@ impl Take for tinker_pdf::Metadata {
             of: 28,
             arm: 0,
             fields: vec![
-                self.title.take(cx),
-                self.author.take(cx),
-                self.subject.take(cx),
-                self.keywords.take(cx),
-                self.creator.take(cx),
-                self.producer.take(cx),
-                self.creation_date.take(cx),
-                self.modification_date.take(cx),
-                self.trapped.take(cx),
+                Take::take(self.title, cx),
+                Take::take(self.author, cx),
+                Take::take(self.subject, cx),
+                Take::take(self.keywords, cx),
+                Take::take(self.creator, cx),
+                Take::take(self.producer, cx),
+                Take::take(self.creation_date, cx),
+                Take::take(self.modification_date, cx),
+                Take::take(self.trapped, cx),
             ],
         }
     }
@@ -1019,11 +1053,11 @@ impl Take for tinker_pdf::OutlineItem {
             of: 32,
             arm: 0,
             fields: vec![
-                self.title.take(cx),
-                self.destination.take(cx),
-                self.style.take(cx),
-                self.open.take(cx),
-                self.children.take(cx),
+                Take::take(self.title, cx),
+                Take::take(self.destination, cx),
+                Take::take(self.style, cx),
+                Take::take(self.open, cx),
+                Take::take(self.children, cx),
             ],
         }
     }
@@ -1049,9 +1083,9 @@ impl Take for tinker_pdf::OutlineStyle {
             of: 33,
             arm: 0,
             fields: vec![
-                self.color.take(cx),
-                self.italic.take(cx),
-                self.bold.take(cx),
+                Take::take(self.color, cx),
+                Take::take(self.italic, cx),
+                Take::take(self.bold, cx),
             ],
         }
     }
@@ -1115,9 +1149,11 @@ impl Take for tinker_pdf::PageLabelError {
             tinker_pdf::PageLabelError::PastLastPage {
                 first_page: a0,
                 pages: a1,
-            } => (2, vec![a0.take(cx), a1.take(cx)]),
-            tinker_pdf::PageLabelError::StartBelowOne { first_page: a0 } => (3, vec![a0.take(cx)]),
-            tinker_pdf::PageLabelError::Tree(a0) => (4, vec![a0.take(cx)]),
+            } => (2, vec![Take::take(a0, cx), Take::take(a1, cx)]),
+            tinker_pdf::PageLabelError::StartBelowOne { first_page: a0 } => {
+                (3, vec![Take::take(a0, cx)])
+            }
+            tinker_pdf::PageLabelError::Tree(a0) => (4, vec![Take::take(a0, cx)]),
         };
         Node::Record {
             of: 37,
@@ -1167,7 +1203,7 @@ impl Take for tinker_pdf::Permissions {
         Node::Record {
             of: 39,
             arm: 0,
-            fields: vec![value.take(cx)],
+            fields: vec![Take::take(value, cx)],
         }
     }
 }
@@ -1175,9 +1211,8 @@ impl Take for tinker_pdf::Permissions {
 impl<'a> Make<'a> for tinker_pdf::Permissions {
     fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
         let (_, fields) = record(node, 39, "a Permissions")?;
-        Ok(tinker_pdf::Permissions::from_raw(field(
-            fields, 0, "value", cx, None,
-        )?))
+        let value: i32 = field(fields, 0, "value", cx, None)?;
+        Ok(tinker_pdf::Permissions::from_raw(value))
     }
 }
 
@@ -1237,36 +1272,16 @@ impl<'a> Make<'a> for tinker_pdf::ScriptError {
     }
 }
 
-impl Take for tinker_pdf::ScriptPolicy {
-    fn take(self, cx: &Cx) -> Node {
-        let value = tinker_pdf::ScriptPolicy::bits(self);
-        Node::Record {
-            of: 47,
-            arm: 0,
-            fields: vec![value.take(cx)],
-        }
-    }
-}
-
-impl<'a> Make<'a> for tinker_pdf::ScriptPolicy {
-    fn make(node: &'a Node, cx: &'a Cx) -> Result<Self, Mistake> {
-        let (_, fields) = record(node, 47, "a ScriptPolicy")?;
-        Ok(tinker_pdf::ScriptPolicy::from_bits(field(
-            fields, 0, "value", cx, None,
-        )?))
-    }
-}
-
 impl Take for tinker_pdf::Target {
     fn take(self, cx: &Cx) -> Node {
         let (arm, fields) = match self {
             tinker_pdf::Target::Page {
                 index: a0,
                 view: a1,
-            } => (0, vec![a0.take(cx), a1.take(cx)]),
-            tinker_pdf::Target::Uri(a0) => (1, vec![a0.take(cx)]),
-            tinker_pdf::Target::Named(a0) => (2, vec![a0.take(cx)]),
-            tinker_pdf::Target::Place(a0) => (3, vec![a0.take(cx)]),
+            } => (0, vec![Take::take(a0, cx), Take::take(a1, cx)]),
+            tinker_pdf::Target::Uri(a0) => (1, vec![Take::take(a0, cx)]),
+            tinker_pdf::Target::Named(a0) => (2, vec![Take::take(a0, cx)]),
+            tinker_pdf::Target::Place(a0) => (3, vec![Take::take(a0, cx)]),
             _ => return Node::Nothing,
         };
         Node::Record {
@@ -1350,9 +1365,9 @@ impl<'a> Make<'a> for tinker_pdf::Trapped {
 impl Take for tinker_pdf::TreeWriteError {
     fn take(self, cx: &Cx) -> Node {
         let (arm, fields) = match self {
-            tinker_pdf::TreeWriteError::DuplicateName(a0) => (0, vec![a0.take(cx)]),
-            tinker_pdf::TreeWriteError::DuplicateNumber(a0) => (1, vec![a0.take(cx)]),
-            tinker_pdf::TreeWriteError::TooManyEntries(a0) => (2, vec![a0.take(cx)]),
+            tinker_pdf::TreeWriteError::DuplicateName(a0) => (0, vec![Take::take(a0, cx)]),
+            tinker_pdf::TreeWriteError::DuplicateNumber(a0) => (1, vec![Take::take(a0, cx)]),
+            tinker_pdf::TreeWriteError::TooManyEntries(a0) => (2, vec![Take::take(a0, cx)]),
             tinker_pdf::TreeWriteError::ReadShort => (3, vec![]),
             _ => return Node::Nothing,
         };

@@ -12,6 +12,11 @@ internal static class Projected
         ("first-values", FirstValues),
         ("warning-kinds", WarningKinds),
         ("documents", Documents),
+        ("object-model", ObjectModel),
+        ("object-edits", ObjectEdits),
+        ("sources", Sources),
+        ("font-seam", FontSeam),
+        ("document-scripts", DocumentScripts),
     };
 
     private static void FirstValues(Shown shown)
@@ -275,9 +280,7 @@ internal static class Projected
         foreach (var @one in new ScriptPolicy[] { ScriptPolicy.FromBits(1u), ScriptPolicy.FromBits(2u) })
         {
             shown.Line(Value.Show(@one));
-            shown.Line(Shown.Uint(@one.Bits()));
         }
-        shown.Line(Value.Show(ScriptPolicy.FromBits(3u)));
         foreach (var @one in new EventVerdict[] { new EventVerdict.Accepted("t1\u00e9"), new EventVerdict.Refused() })
         {
             shown.Line(Value.Show(@one));
@@ -326,6 +329,476 @@ internal static class Projected
             shown.Line(Shown.Arm(46, (int)@one));
         }
         foreach (var @one in new TreeWriteError[] { new TreeWriteError.DuplicateName(new byte[] { 1, 0, 255 }), new TreeWriteError.DuplicateNumber(-2L), new TreeWriteError.TooManyEntries(3UL), new TreeWriteError.ReadShort() })
+        {
+            shown.Line(Value.Show(@one));
+        }
+    }
+
+    private static void ObjectModel(Shown shown)
+    {
+        using var @doc = Shown.GivenOpen(Shown.File("testdata/form-fields.pdf"));
+        using var @cos = @doc.SharedCos();
+        shown.Tries(() => { var v = @cos.AtRevision(1u); return Shown.Object(59); }, e => Value.Show(((RevisionError)e)));
+        shown.Line(Shown.Arm(6, (int)@cos.AuthLevel()));
+        shown.Tries(() => { var v = @cos.Authenticate("t2\u00e9"); return Shown.Arm(6, (int)v); }, e => Shown.Arm(5, (int)((AuthError)e)));
+        shown.Line(Shown.Bytes(@cos.Bytes()));
+        shown.Line(Shown.Option(@cos.Catalog(), v => Value.Show(v)));
+        shown.Line(Shown.Option(@cos.EncryptParams(), v => Value.Show(v)));
+        shown.Tries(() => { var v = @cos.Get(new ObjRef(6u, (ushort)7)); return Value.Show(v); }, e => Value.Show(((CosError)e)));
+        shown.Line(Shown.Option(@cos.HeaderVersion(), v => Shown.Text(v)));
+        shown.Line(Shown.Bool(@cos.IsEncrypted()));
+        shown.Line(Shown.Uint(@cos.LastStartxref()));
+        shown.Line(Shown.Uint(@cos.MaxObjectNumber()));
+        shown.Line(Shown.Uint(@cos.ObjectStreamDecodes()));
+        shown.Line(Value.Show(@cos.Permissions()));
+        shown.Line(Value.Show(@cos.Resolve(new PdfObject.Bool(true))));
+        shown.Line(Value.Show(@cos.ResolveKey(Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 13, 0, 255 }, new PdfObject.Null()), (new byte[] { 16, 0, 255 }, new PdfObject.Null()) }), new byte[] { 18, 0, 255 })));
+        shown.Tries(() => { var v = @cos.RevisionBytes(19u); return Shown.Bytes(v); }, e => Value.Show(((RevisionError)e)));
+        shown.Tries(() => { var v = @cos.RevisionChanges(20u, 21u); return Value.Show(v); }, e => Value.Show(((RevisionError)e)));
+        shown.Line(Shown.Uint(@cos.RevisionCount()));
+        shown.Tries(() => { var v = @cos.RevisionRange(22u); return Shown.Parts(Shown.Uint(v.Item1), Shown.Uint(v.Item2)); }, e => Value.Show(((RevisionError)e)));
+        shown.Line(Shown.List(@cos.Revisions(), v => Value.Show(v)));
+        shown.Tries(() => { var v = @cos.RollBack(23u); return Shown.Object(19); }, e => Value.Show(((RevisionError)e)));
+        shown.Tries(() => { var v = @cos.StreamDecoded(new ObjRef(25u, (ushort)26)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
+        shown.Tries(() => { var v = @cos.StreamImageInput(new ObjRef(28u, (ushort)29)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
+        shown.Tries(() => { var v = @cos.StreamRaw(new ObjRef(31u, (ushort)32)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
+        shown.Tries(() => { var v = @cos.StreamRawEncrypted(new ObjRef(34u, (ushort)35)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
+        shown.Line(Value.Show(@cos.Trailer()));
+        shown.Line(Shown.List(@cos.Warnings(), v => Value.Show(v)));
+        _ = @cos.Xref();
+        shown.Line(Shown.Object(98));
+        using var @table = @cos.Xref();
+        shown.Line(Shown.Option(@table.Get(1u), v => Value.Show(v)));
+        shown.Line(Shown.Bool(@table.IsEmpty()));
+        shown.Line(Shown.List(@table.Iter(), v => Shown.Parts(Shown.Uint(v.Item1), Value.Show(v.Item2))));
+        shown.Line(Shown.Uint(@table.Len()));
+        shown.Line(Shown.Uint(@table.MaxNumber()));
+        foreach (var @entry in @table.Iter())
+        {
+            shown.Line(Shown.Parts(Shown.Uint(@entry.Item1), Value.Show(@entry.Item2)));
+            shown.Line(Shown.Option(@table.Get(@entry.Item1), v => Value.Show(v)));
+            shown.Tries(() => { var v = @cos.Get(new ObjRef(@entry.Item1, (ushort)0)); return Value.Show(v); }, e => Value.Show(((CosError)e)));
+            shown.Tries(() => { var v = @cos.StreamRaw(new ObjRef(@entry.Item1, (ushort)0)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
+            shown.Tries(() => { var v = @cos.StreamDecoded(new ObjRef(@entry.Item1, (ushort)0)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
+        }
+        var @trailer = @cos.Trailer();
+        shown.Line(Shown.Option(@trailer.GetRef(new byte[] { 82, 111, 111, 116 }), v => Value.Show(v)));
+        shown.Line(Shown.Bool(@trailer.ContainsKey(new byte[] { 78, 111, 119, 104, 101, 114, 101 })));
+        shown.Line(Value.Show(@cos.ResolveKey(@trailer, new byte[] { 82, 111, 111, 116 })));
+        shown.Line(Value.Show(@cos.Get(ObjRef.New(1u, (ushort)0))));
+        if (@cos.Catalog() is { } @catalog)
+        {
+            shown.Line(Shown.List(@catalog.Entries(), v => Shown.Parts(Shown.Bytes(v.Item1), Value.Show(v.Item2))));
+            shown.Line(Shown.Option(@catalog.GetName(new byte[] { 84, 121, 112, 101 }), v => Shown.Bytes(v)));
+            shown.Line(Value.Show(@cos.Resolve(new PdfObject.Dict(@catalog))));
+        }
+        var @made = Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 65 }, new PdfObject.Int(1L)), (new byte[] { 66 }, new PdfObject.Name(new byte[] { 67 })) });
+        shown.Line(Shown.Parts(Shown.Bool(@made.Insert(new byte[] { 65 }, new PdfObject.Array(new PdfObject[] { new PdfObject.Null(), new PdfObject.Real(0.5) })).Item1), Value.Show(@made.Insert(new byte[] { 65 }, new PdfObject.Array(new PdfObject[] { new PdfObject.Null(), new PdfObject.Real(0.5) })).Item2)));
+        shown.Line(Shown.Option(@made.GetName(new byte[] { 66 }), v => Shown.Bytes(v)));
+        shown.Line(Shown.Option(@cos.Difference(new PdfObject.Dict(@made), @cos, new PdfObject.Dict(@trailer)), v => Value.Show(v)));
+        shown.Line(Shown.Option(Rect.Read(@cos, Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 82 }, new PdfObject.Array(new PdfObject[] { new PdfObject.Int(1L), new PdfObject.Int(2L), new PdfObject.Int(30L), new PdfObject.Int(4L) })) }), new byte[] { 82 }), v => Value.Show(v)));
+        shown.Line(Shown.Option(Rect.Of(@cos, new PdfObject.Null()), v => Value.Show(v)));
+        shown.Line(Shown.Option(Rect.FromArray(new PdfObject[] { new PdfObject.Int(30L), new PdfObject.Real(1.5), new PdfObject.Int(1L), new PdfObject.Int(4L) }), v => Value.Show(v)));
+        using var @locked = Shown.GivenOpen(Shown.File("testdata/encrypted-aes256.pdf")).SharedCos();
+        shown.Line(Shown.Bool(@locked.IsEncrypted()));
+        shown.Line(Shown.Option(@locked.EncryptParams(), v => Value.Show(v)));
+        shown.Fails(() => { _ = @locked.Authenticate("not this one"); }, e => Shown.Arm(5, (int)((AuthError)e)));
+        shown.Tries(() => { var v = @locked.AtRevision(1u); return Shown.Object(59); }, e => Value.Show(((RevisionError)e)));
+        shown.Line(Shown.Arm(6, (int)@locked.AuthLevel()));
+        shown.Tries(() => { var v = @locked.Authenticate("t2\u00e9"); return Shown.Arm(6, (int)v); }, e => Shown.Arm(5, (int)((AuthError)e)));
+        shown.Line(Shown.Bytes(@locked.Bytes()));
+        shown.Line(Shown.Option(@locked.Catalog(), v => Value.Show(v)));
+        shown.Line(Shown.Option(@locked.Difference(new PdfObject.Bool(false), @cos, new PdfObject.Bool(false)), v => Value.Show(v)));
+        shown.Line(Shown.Option(@locked.EncryptParams(), v => Value.Show(v)));
+        shown.Tries(() => { var v = @locked.Get(new ObjRef(8u, (ushort)9)); return Value.Show(v); }, e => Value.Show(((CosError)e)));
+        shown.Line(Shown.Option(@locked.HeaderVersion(), v => Shown.Text(v)));
+        shown.Line(Shown.Bool(@locked.IsEncrypted()));
+        shown.Line(Shown.Uint(@locked.LastStartxref()));
+        shown.Line(Shown.Uint(@locked.MaxObjectNumber()));
+        shown.Line(Shown.Uint(@locked.ObjectStreamDecodes()));
+        shown.Line(Value.Show(@locked.Permissions()));
+        shown.Line(Value.Show(@locked.Resolve(new PdfObject.Bool(true))));
+        shown.Line(Value.Show(@locked.ResolveKey(Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 15, 0, 255 }, new PdfObject.Null()), (new byte[] { 18, 0, 255 }, new PdfObject.Null()) }), new byte[] { 20, 0, 255 })));
+        shown.Tries(() => { var v = @locked.RevisionBytes(21u); return Shown.Bytes(v); }, e => Value.Show(((RevisionError)e)));
+        shown.Tries(() => { var v = @locked.RevisionChanges(22u, 23u); return Value.Show(v); }, e => Value.Show(((RevisionError)e)));
+        shown.Line(Shown.Uint(@locked.RevisionCount()));
+        shown.Tries(() => { var v = @locked.RevisionRange(24u); return Shown.Parts(Shown.Uint(v.Item1), Shown.Uint(v.Item2)); }, e => Value.Show(((RevisionError)e)));
+        shown.Line(Shown.List(@locked.Revisions(), v => Value.Show(v)));
+        shown.Tries(() => { var v = @locked.RollBack(25u); return Shown.Object(19); }, e => Value.Show(((RevisionError)e)));
+        shown.Tries(() => { var v = @locked.StreamDecoded(new ObjRef(27u, (ushort)28)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
+        shown.Tries(() => { var v = @locked.StreamImageInput(new ObjRef(30u, (ushort)31)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
+        shown.Tries(() => { var v = @locked.StreamRaw(new ObjRef(33u, (ushort)34)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
+        shown.Tries(() => { var v = @locked.StreamRawEncrypted(new ObjRef(36u, (ushort)37)); return Shown.Bytes(v); }, e => Value.Show(((CosError)e)));
+        shown.Line(Value.Show(@locked.Trailer()));
+        shown.Line(Shown.List(@locked.Warnings(), v => Value.Show(v)));
+        _ = @locked.Xref();
+        shown.Line(Shown.Object(98));
+        shown.Fails(() => { _ = CosDocument.Open(new byte[] { 112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 116, 32, 111, 110, 101 }); }, e => Value.Show(((CosOpenError)e)));
+        shown.Tries(() => { var v = CosDocument.Open(Shown.File("testdata/simple-text.pdf")); return Shown.Object(59); }, e => Value.Show(((CosOpenError)e)));
+        shown.Tries(() => { var v = CosDocument.OpenAppended(Shown.File("testdata/simple-text.pdf"), new byte[] {  }); return Shown.Object(59); }, e => Value.Show(((CosOpenError)e)));
+        var @again = CosDocument.Reopen(@cos, new byte[] {  });
+        shown.Line(Shown.OptionValue(@again.FullOpen, v => Shown.Arm(73, (int)v)));
+        shown.Line(Shown.Uint(@again.Document.MaxObjectNumber()));
+        shown.Line(Shown.Bool(XrefTable.New().IsEmpty()));
+        foreach (var @one in new PdfObject[] { new PdfObject.Null(), new PdfObject.Bool(true), new PdfObject.Int(-2L), new PdfObject.Real(2.75), new PdfObject.String(new PdfString(new byte[] { 5, 0, 255 }, false)), new PdfObject.Name(new byte[] { 7, 0, 255 }), new PdfObject.Array(new PdfObject[] { new PdfObject.Array(new PdfObject[] { new PdfObject.Null(), new PdfObject.Null() }), new PdfObject.Dict(Dict.FromEntries(new (byte[], PdfObject)[] {  })) }), new PdfObject.Dict(Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 19, 0, 255 }, new PdfObject.Null()), (new byte[] { 22, 0, 255 }, new PdfObject.Null()) })), new PdfObject.Stream(new StreamObj(Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 28, 0, 255 }, new PdfObject.Null()), (new byte[] { 31, 0, 255 }, new PdfObject.Null()) }), 33UL, 35UL)), new PdfObject.Ref(new ObjRef(37u, (ushort)38)) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Option(@one.AsArray(), v => Shown.List(v, v => Value.Show(v))));
+            shown.Line(Shown.OptionValue(@one.AsBool(), v => Shown.Bool(v)));
+            shown.Line(Shown.Option(@one.AsDict(), v => Value.Show(v)));
+            shown.Line(Shown.OptionValue(@one.AsInt(), v => Shown.Int(v)));
+            shown.Line(Shown.Option(@one.AsName(), v => Shown.Bytes(v)));
+            shown.Line(Shown.OptionValue(@one.AsNumber(), v => Shown.Real(v)));
+            shown.Line(Shown.Option(@one.AsObjref(), v => Value.Show(v)));
+            shown.Line(Shown.OptionValue(@one.AsReal(), v => Shown.Real(v)));
+            shown.Line(Shown.Option(@one.AsStream(), v => Value.Show(v)));
+            shown.Line(Shown.Option(@one.AsString(), v => Value.Show(v)));
+            shown.Line(Shown.Bool(@one.IsNull()));
+        }
+        foreach (var @one in new Dict[] { Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 3, 0, 255 }, new PdfObject.Null()), (new byte[] { 6, 0, 255 }, new PdfObject.Bool(false)) }), Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 11, 0, 255 }, new PdfObject.Bool(true)), (new byte[] { 15, 0, 255 }, new PdfObject.Int(-17L)) }) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Bool(@one.ContainsKey(new byte[] { 18, 0, 255 })));
+            shown.Line(Shown.List(@one.Entries(), v => Shown.Parts(Shown.Bytes(v.Item1), Value.Show(v.Item2))));
+            shown.Line(Shown.Option(@one.Get(new byte[] { 28, 0, 255 }), v => Value.Show(v)));
+            shown.Line(Shown.Option(@one.GetArray(new byte[] { 29, 0, 255 }), v => Shown.List(v, v => Value.Show(v))));
+            shown.Line(Shown.OptionValue(@one.GetBool(new byte[] { 30, 0, 255 }), v => Shown.Bool(v)));
+            shown.Line(Shown.Option(@one.GetDict(new byte[] { 31, 0, 255 }), v => Value.Show(v)));
+            shown.Line(Shown.OptionValue(@one.GetInt(new byte[] { 32, 0, 255 }), v => Shown.Int(v)));
+            shown.Line(Shown.Option(@one.GetName(new byte[] { 33, 0, 255 }), v => Shown.Bytes(v)));
+            shown.Line(Shown.OptionValue(@one.GetNumber(new byte[] { 34, 0, 255 }), v => Shown.Real(v)));
+            shown.Line(Shown.OptionValue(@one.GetReal(new byte[] { 35, 0, 255 }), v => Shown.Real(v)));
+            shown.Line(Shown.Option(@one.GetRef(new byte[] { 36, 0, 255 }), v => Value.Show(v)));
+            shown.Line(Shown.Option(@one.GetStream(new byte[] { 37, 0, 255 }), v => Value.Show(v)));
+            shown.Line(Shown.Option(@one.GetString(new byte[] { 38, 0, 255 }), v => Value.Show(v)));
+            shown.Line(Shown.Parts(Shown.Bool(@one.Insert(new byte[] { 39, 0, 255 }, new PdfObject.Bool(true)).Item1), Value.Show(@one.Insert(new byte[] { 39, 0, 255 }, new PdfObject.Bool(true)).Item2)));
+            shown.Line(Shown.Bool(@one.IsEmpty()));
+            shown.Line(Shown.List(@one.Iter(), v => Shown.Parts(Shown.Bytes(v.Item1), Value.Show(v.Item2))));
+            shown.Line(Shown.Uint(@one.Len()));
+        }
+        shown.Line(Value.Show(Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 21, 0, 255 }, new PdfObject.Bool(true)), (new byte[] { 25, 0, 255 }, new PdfObject.Int(-27L)) })));
+        shown.Line(Value.Show(Dict.New()));
+        foreach (var @one in new PdfString[] { new PdfString(new byte[] { 1, 0, 255 }, false), new PdfString(new byte[] { 3, 0, 255 }, false) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(PdfString.HexValue(new byte[] { 5, 0, 255 })));
+        shown.Line(Value.Show(PdfString.Literal(new byte[] { 6, 0, 255 })));
+        foreach (var @one in new StreamObj[] { new StreamObj(Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 4, 0, 255 }, new PdfObject.Null()), (new byte[] { 7, 0, 255 }, new PdfObject.Null()) }), 9UL, 11UL), new StreamObj(Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 15, 0, 255 }, new PdfObject.Null()), (new byte[] { 18, 0, 255 }, new PdfObject.Null()) }), 20UL, (ulong?)null) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Parts(Shown.Uint(@one.DataRange().Item1), Shown.Uint(@one.DataRange().Item2)));
+        }
+        foreach (var @one in new XrefEntry[] { new XrefEntry.Free(1u, (ushort)2), new XrefEntry.Offset(3UL, (ushort)4), new XrefEntry.InStream(5u, 6u) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new Revision[] { new Revision((2UL, 3UL), 4UL, Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 8, 0, 255 }, new PdfObject.Null()), (new byte[] { 11, 0, 255 }, new PdfObject.Null()) })), new Revision((14UL, 15UL), 16UL, Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 20, 0, 255 }, new PdfObject.Null()), (new byte[] { 23, 0, 255 }, new PdfObject.Null()) })) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new CosError[] { new CosError.NotAStream(new ObjRef(2u, (ushort)3)), new CosError.Filter(new FilterError.Unsupported(Capability.Jpx)) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new CosOpenError[] { new CosOpenError.NoObjects(), new CosOpenError.SourceUnavailable(new SourceMiss((3UL, 4UL))) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new FullOpen[] { FullOpen.Linearized, FullOpen.Streamed, FullOpen.Repaired, FullOpen.Shifted, FullOpen.Deep, FullOpen.Unchained })
+        {
+            shown.Line(Shown.Arm(73, (int)@one));
+        }
+        foreach (var @one in new EncryptParams[] { new EncryptParams(new ObjRef(3u, (ushort)4), new byte[] { 6, 0, 255 }, new byte[] { 8, 0, 255 }, -10L, -12L, -14L, -16L, new byte[] { 18, 0, 255 }, new byte[] { 20, 0, 255 }, new byte[] { 22, 0, 255 }, new byte[] { 24, 0, 255 }, new byte[] { 26, 0, 255 }, true, new byte[] { 29, 0, 255 }, new byte[] { 31, 0, 255 }, new byte[] { 33, 0, 255 }, new CryptFilterParams[] { new CryptFilterParams(new byte[] { 36, 0, 255 }, (byte[]?)null, (byte[]?)null, (long?)null, new byte[][] { new byte[] { 41, 0, 255 }, new byte[] { 42, 0, 255 } }), new CryptFilterParams(new byte[] { 44, 0, 255 }, new byte[] { 46, 0, 255 }, new byte[] { 48, 0, 255 }, -50L, new byte[][] { new byte[] { 52, 0, 255 }, new byte[] { 53, 0, 255 } }) }, new byte[] { 55, 0, 255 }, new byte[][] { new byte[] { 57, 0, 255 }, new byte[] { 58, 0, 255 } }), new EncryptParams((ObjRef?)null, (byte[]?)null, (byte[]?)null, (long?)null, (long?)null, (long?)null, (long?)null, (byte[]?)null, (byte[]?)null, (byte[]?)null, (byte[]?)null, (byte[]?)null, true, (byte[]?)null, (byte[]?)null, (byte[]?)null, new CryptFilterParams[] { new CryptFilterParams(new byte[] { 77, 0, 255 }, new byte[] { 79, 0, 255 }, new byte[] { 81, 0, 255 }, -83L, new byte[][] { new byte[] { 85, 0, 255 }, new byte[] { 86, 0, 255 } }), new CryptFilterParams(new byte[] { 88, 0, 255 }, (byte[]?)null, (byte[]?)null, (long?)null, new byte[][] { new byte[] { 93, 0, 255 }, new byte[] { 94, 0, 255 } }) }, (byte[]?)null, new byte[][] { new byte[] { 97, 0, 255 }, new byte[] { 98, 0, 255 } }) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new CryptFilterParams[] { new CryptFilterParams(new byte[] { 1, 0, 255 }, new byte[] { 3, 0, 255 }, new byte[] { 5, 0, 255 }, -7L, new byte[][] { new byte[] { 9, 0, 255 }, new byte[] { 10, 0, 255 } }), new CryptFilterParams(new byte[] { 11, 0, 255 }, (byte[]?)null, (byte[]?)null, (long?)null, new byte[][] { new byte[] { 16, 0, 255 }, new byte[] { 17, 0, 255 } }) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new FilterError[] { new FilterError.BadParams("t1\u00e9"), new FilterError.Unsupported(Capability.Jpx) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new Capability[] { Capability.Jbig2, Capability.Jpx })
+        {
+            shown.Line(Shown.Arm(57, (int)@one));
+        }
+        foreach (var @one in new Warning[] { new Warning(1UL, new ObjRef(4u, (ushort)5), new WarningKind.SecurityHandler(HandlerNote.DeprecatedRevision5)), new Warning(8UL, (ObjRef?)null, new WarningKind.PageTreeCycle()) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new RevisionError[] { new RevisionError.NoSuchRevision(), new RevisionError.SourceUnavailable(new SourceMiss((3UL, 4UL))), new RevisionError.NoObjects(), new RevisionError.Locked() })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new RevisionChanges[] { new RevisionChanges(new ObjectChange[] { new ObjectChange(new ObjRef(4u, (ushort)5), new ObjectChangeKind.Added()), new ObjectChange(new ObjRef(9u, (ushort)10), new ObjectChangeKind.Added()) }, new ObjRef[] { new ObjRef(14u, (ushort)15), new ObjRef(17u, (ushort)18) }, new Difference[] { new Difference(new PathStep[] { new PathStep.Key(new byte[] { 23, 0, 255 }), new PathStep.Key(new byte[] { 25, 0, 255 }) }, (ObjRef?)null, (ObjRef?)null, DifferenceKind.OnlyLeft), new Difference(new PathStep[] { new PathStep.Key(new byte[] { 32, 0, 255 }), new PathStep.Key(new byte[] { 34, 0, 255 }) }, new ObjRef(37u, (ushort)38), new ObjRef(41u, (ushort)42), DifferenceKind.OnlyLeft) }, false), new RevisionChanges(new ObjectChange[] { new ObjectChange(new ObjRef(48u, (ushort)49), new ObjectChangeKind.Added()), new ObjectChange(new ObjRef(53u, (ushort)54), new ObjectChangeKind.Added()) }, new ObjRef[] { new ObjRef(58u, (ushort)59), new ObjRef(61u, (ushort)62) }, new Difference[] { new Difference(new PathStep[] { new PathStep.Key(new byte[] { 67, 0, 255 }), new PathStep.Key(new byte[] { 69, 0, 255 }) }, new ObjRef(72u, (ushort)73), new ObjRef(76u, (ushort)77), DifferenceKind.OnlyLeft), new Difference(new PathStep[] { new PathStep.Key(new byte[] { 82, 0, 255 }), new PathStep.Key(new byte[] { 84, 0, 255 }) }, (ObjRef?)null, (ObjRef?)null, DifferenceKind.OnlyLeft) }, false) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Bool(@one.IsUnchanged()));
+        }
+        foreach (var @one in new ObjectChange[] { new ObjectChange(new ObjRef(2u, (ushort)3), new ObjectChangeKind.Added()), new ObjectChange(new ObjRef(6u, (ushort)7), new ObjectChangeKind.Removed()) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new ObjectChangeKind[] { new ObjectChangeKind.Added(), new ObjectChangeKind.Removed(), new ObjectChangeKind.Changed(new Difference[] { new Difference(new PathStep[] { new PathStep.Key(new byte[] { 5, 0, 255 }), new PathStep.Key(new byte[] { 7, 0, 255 }) }, (ObjRef?)null, (ObjRef?)null, DifferenceKind.OnlyLeft), new Difference(new PathStep[] { new PathStep.Key(new byte[] { 14, 0, 255 }), new PathStep.Key(new byte[] { 16, 0, 255 }) }, new ObjRef(19u, (ushort)20), new ObjRef(23u, (ushort)24), DifferenceKind.OnlyLeft) }) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new Difference[] { new Difference(new PathStep[] { new PathStep.Key(new byte[] { 3, 0, 255 }), new PathStep.Index(5UL) }, new ObjRef(8u, (ushort)9), new ObjRef(12u, (ushort)13), DifferenceKind.OnlyLeft), new Difference(new PathStep[] { new PathStep.Index(17UL), new PathStep.Key(new byte[] { 19, 0, 255 }) }, (ObjRef?)null, (ObjRef?)null, DifferenceKind.OnlyRight) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new DifferenceKind[] { DifferenceKind.OnlyLeft, DifferenceKind.OnlyRight, DifferenceKind.Value, DifferenceKind.Data })
+        {
+            shown.Line(Shown.Arm(66, (int)@one));
+        }
+    }
+
+    private static void ObjectEdits(Shown shown)
+    {
+        using var @doc = Shown.GivenOpen(Shown.File("testdata/form-fields.pdf"));
+        using var @editor = Editor.New(@doc.SharedCos());
+        shown.Line(Shown.List(@editor.PageRefs(), v => Value.Show(v)));
+        shown.Line(Value.Show(@editor.ObjectAt("/Root/Pages")));
+        shown.Line(Value.Show(@editor.EntryAt("/Root/Pages")));
+        shown.Fails(() => { _ = @editor.ObjectAt("/Root/Nowhere/0"); }, e => Value.Show(((ObjectPathError)e)));
+        shown.Line(Shown.Option(@editor.SetEntry("/Root/Lang", new PdfObject.String(PdfString.Literal(new byte[] { 101, 110 }))), v => Value.Show(v)));
+        shown.Line(Value.Show(@editor.RemoveEntry("/Root/Lang")));
+        var @own = @editor.Allocate();
+        @editor.Put(@own, new PdfObject.Dict(Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 79, 117, 114, 115 }, new PdfObject.Bool(true)) })));
+        shown.Line(Shown.Option(@editor.Get(@own), v => Value.Show(v)));
+        shown.Line(Shown.Bool(@editor.HasChanged(@own)));
+        var @stream = @editor.Allocate();
+        @editor.PutStream(@stream, new StreamData(Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 75, 105, 110, 100 }, new PdfObject.Name(new byte[] { 79, 117, 114, 115 })) }), new byte[] { 48, 32, 103 }));
+        shown.Line(Shown.Option(@editor.StreamBytes(@stream), v => Shown.Bytes(v)));
+        if (@editor.Catalog() is { } @catalog)
+        {
+            shown.Line(Shown.Bool(@editor.SetCatalog(@catalog.Insert(new byte[] { 79, 117, 114, 115 }, new PdfObject.Ref(@own)).Item2)));
+        }
+        shown.Tries(() => { var v = @editor.ObjectAt("/Root/Ours/Ours"); return Value.Show(v); }, e => Value.Show(((ObjectPathError)e)));
+        shown.Line(Value.Show(@editor.AddNameTree(new (byte[], PdfObject)[] { (new byte[] { 97 }, new PdfObject.Int(1L)), (new byte[] { 98 }, new PdfObject.Int(2L)) })));
+        shown.Line(Value.Show(@editor.AddNumberTree(new (long, PdfObject)[] { (1L, new PdfObject.Null()), (2L, new PdfObject.Int(2L)) })));
+        shown.Line(Shown.Bool(@editor.SetTrailerEntry(new byte[] { 79, 117, 114, 115 }, new PdfObject.Int(7L))));
+        shown.Line(Shown.List(@editor.ChangedNumbers(), v => Shown.Uint(v)));
+        shown.Tries(() => { var v = @editor.AddNameTree(new (byte[], PdfObject)[] { (new byte[] { 3, 0, 255 }, new PdfObject.Bool(true)), (new byte[] { 7, 0, 255 }, new PdfObject.Int(-9L)) }); return Value.Show(v); }, e => Value.Show(((TreeWriteError)e)));
+        shown.Tries(() => { var v = @editor.AddNumberTree(new (long, PdfObject)[] { (-12L, new PdfObject.Bool(false)), (-16L, new PdfObject.Int(-18L)) }); return Value.Show(v); }, e => Value.Show(((TreeWriteError)e)));
+        shown.Line(Value.Show(@editor.Allocate()));
+        shown.Line(Shown.Option(@editor.Catalog(), v => Value.Show(v)));
+        shown.Line(Shown.List(@editor.ChangedNumbers(), v => Shown.Uint(v)));
+        shown.Line(Value.Show(@editor.CopyObject(new PdfObject.Bool(false))));
+        @editor.Delete(new ObjRef(22u, (ushort)23));
+        shown.Line("none");
+        shown.Tries(() => { var v = @editor.EntryAt("t26\u00e9"); return Value.Show(v); }, e => Value.Show(((ObjectPathError)e)));
+        shown.Line(Shown.Option(@editor.Get(new ObjRef(28u, (ushort)29)), v => Value.Show(v)));
+        shown.Line(Shown.Bool(@editor.HasChanged(new ObjRef(31u, (ushort)32))));
+        shown.Tries(() => { var v = @editor.ObjectAt("t33\u00e9"); return Value.Show(v); }, e => Value.Show(((ObjectPathError)e)));
+        shown.Line(Shown.Option(@editor.PageRef(34u), v => Value.Show(v)));
+        shown.Line(Shown.List(@editor.PageRefs(), v => Value.Show(v)));
+        @editor.Put(new ObjRef(36u, (ushort)37), new PdfObject.Bool(true));
+        shown.Line("none");
+        @editor.PutStream(new ObjRef(41u, (ushort)42), new StreamData(Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 47, 0, 255 }, new PdfObject.Null()), (new byte[] { 50, 0, 255 }, new PdfObject.Null()) }), new byte[] { 52, 0, 255 }));
+        shown.Line("none");
+        shown.Tries(() => { var v = @editor.RemoveEntry("t53\u00e9"); return Value.Show(v); }, e => Value.Show(((ObjectPathError)e)));
+        shown.Line(Shown.Bool(@editor.SetCatalog(Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 57, 0, 255 }, new PdfObject.Null()), (new byte[] { 60, 0, 255 }, new PdfObject.Null()) }))));
+        shown.Tries(() => { var v = @editor.SetEntry("t62\u00e9", new PdfObject.Bool(false)); return Shown.Option(v, v => Value.Show(v)); }, e => Value.Show(((ObjectPathError)e)));
+        shown.Line(Shown.Bool(@editor.SetTrailerEntry(new byte[] { 65, 0, 255 }, new PdfObject.Bool(true))));
+        _ = @editor.SharedDocument();
+        shown.Line(Shown.Object(59));
+        shown.Line(Shown.Option(@editor.StreamBytes(new ObjRef(69u, (ushort)70)), v => Shown.Bytes(v)));
+        shown.Tries(() => { var v = @editor.View(); return Shown.Object(59); }, e => Value.Show(((CosOpenError)e)));
+        using var @from = Shown.GivenOpen(Shown.File("testdata/simple-text.pdf"));
+        using var @map = @from.GraftMap();
+        @map.Set(new ObjRef(2u, (ushort)3), new ObjRef(5u, (ushort)6));
+        shown.Line("none");
+        _ = @map.SharedSource();
+        shown.Line(Shown.Object(59));
+        shown.Line(Value.Show(@editor.Graft(@map, new PdfObject.Dict(@from.SharedCos().Trailer()))));
+        shown.Line(Shown.Option(@editor.GraftPage(@map, 0u, 1u), v => Value.Show(v)));
+        shown.Line(Shown.Uint(GraftMap.New(@from.SharedCos()).SharedSource().MaxObjectNumber()));
+        shown.Line(Shown.Option(@editor.Difference(new PdfObject.Dict(@from.SharedCos().Trailer()), @from.SharedCos(), new PdfObject.Dict(@from.SharedCos().Trailer())), v => Value.Show(v)));
+        using var @view = @editor.View();
+        shown.Line(Shown.Uint(@view.MaxObjectNumber()));
+        shown.Line(Shown.Option(@view.Catalog(), v => Value.Show(v)));
+        var @path = ObjectPath.Parse("/Root/Pages/Kids/0");
+        shown.Line(Value.Show(@path));
+        shown.Line(Shown.Text(@path.Key(new byte[] { 65, 32, 66 }).Index(3UL).Text()));
+        shown.Line(Shown.Text(ObjectPath.Object(@own).Text()));
+        shown.Fails(() => { _ = ObjectPath.Parse("nowhere/A"); }, e => Value.Show(((ObjectPathError)e)));
+        foreach (var @one in new ObjectPath[] { new ObjectPath(new EntryHolder.Trailer(), new PathStep[] { new PathStep.Key(new byte[] { 4, 0, 255 }), new PathStep.Index(6UL) }), new ObjectPath(new EntryHolder.Object(new ObjRef(9u, (ushort)10)), new PathStep[] { new PathStep.Index(13UL), new PathStep.Key(new byte[] { 15, 0, 255 }) }) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Value.Show(@one.Index(16UL)));
+            shown.Line(Value.Show(@one.Key(new byte[] { 17, 0, 255 })));
+            shown.Line(Shown.Text(@one.Text()));
+        }
+        shown.Line(Value.Show(ObjectPath.Object(new ObjRef(19u, (ushort)20))));
+        shown.Tries(() => { var v = ObjectPath.Parse("t21\u00e9"); return Value.Show(v); }, e => Value.Show(((ObjectPathError)e)));
+        shown.Line(Value.Show(ObjectPath.Trailer()));
+        foreach (var @one in new ObjectPathError[] { new ObjectPathError.Malformed(1UL), new ObjectPathError.Missing(new ObjectPath(new EntryHolder.Object(new ObjRef(5u, (ushort)6)), new PathStep[] { new PathStep.Key(new byte[] { 9, 0, 255 }), new PathStep.Key(new byte[] { 11, 0, 255 }) })), new ObjectPathError.NothingInside(new ObjectPath(new EntryHolder.Trailer(), new PathStep[] { new PathStep.Key(new byte[] { 16, 0, 255 }), new PathStep.Key(new byte[] { 18, 0, 255 }) })), new ObjectPathError.WriterOwned(new ObjectPath(new EntryHolder.Object(new ObjRef(22u, (ushort)23)), new PathStep[] { new PathStep.Key(new byte[] { 26, 0, 255 }), new PathStep.Key(new byte[] { 28, 0, 255 }) })), new ObjectPathError.StreamInside(), new ObjectPathError.Unreadable(new ObjRef(30u, (ushort)31)) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new StreamData[] { new StreamData(Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 4, 0, 255 }, new PdfObject.Null()), (new byte[] { 7, 0, 255 }, new PdfObject.Null()) }), new byte[] { 9, 0, 255 }), new StreamData(Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 13, 0, 255 }, new PdfObject.Null()), (new byte[] { 16, 0, 255 }, new PdfObject.Null()) }), new byte[] { 18, 0, 255 }) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+    }
+
+    private static void Sources(Shown shown)
+    {
+        using var @slice = SliceSource.New(Shown.File("testdata/form-fields.pdf"));
+        shown.Line(Shown.Bytes(@slice.Bytes()));
+        using var @counting = CountingSource.New(@slice.AsByteSource());
+        using var @doc = Document.OpenStreaming(@counting.AsByteSource());
+        shown.Line(Shown.OptionValue(@doc.FirstPageEnd(), v => Shown.Uint(v)));
+        shown.Line(Shown.Bool(@doc.IsStreamedValue()));
+        shown.Line(Shown.Arm(27, (int)@doc.LadderLevel()));
+        shown.Line(Shown.Bool(@doc.MainTableFetched()));
+        shown.Line(Shown.Bool(@doc.WholeFileFetched()));
+        foreach (var @page in @doc.Pages())
+        {
+            shown.Line(Shown.Parts(Shown.Real(@page.MediaBox().Item1), Shown.Real(@page.MediaBox().Item2), Shown.Real(@page.MediaBox().Item3), Shown.Real(@page.MediaBox().Item4)));
+        }
+        shown.Line(Shown.Uint(@counting.Reads()));
+        shown.Line(Shown.List(@counting.Ranges(), v => Shown.Parts(Shown.Uint(v.Item1), Shown.Uint(v.Item2))));
+        shown.Line(Shown.Uint(@counting.BytesRead()));
+        _ = @counting.AsByteSource();
+        shown.Line(Shown.Object(56));
+        shown.Line(Shown.Uint(@counting.BytesRead()));
+        shown.Line(Shown.Uint(@counting.LinkTime(1UL, 2UL)));
+        shown.Line(Shown.List(@counting.Ranges(), v => Shown.Parts(Shown.Uint(v.Item1), Shown.Uint(v.Item2))));
+        shown.Line(Shown.Uint(@counting.Reads()));
+        @counting.Reset();
+        shown.Line("none");
+        shown.Line(Shown.Bool(@counting.Touched((4UL, 5UL))));
+        shown.Line(Shown.List(@counting.Touching((7UL, 8UL)), v => Shown.Parts(Shown.Uint(v.Item1), Shown.Uint(v.Item2))));
+        @counting.Reset();
+        shown.Line(Shown.Uint(@counting.Reads()));
+        using var @cos = @doc.SharedCos();
+        shown.Line(Shown.Bool(@cos.AnswersAsBuffered()));
+        shown.Line(Shown.Arm(27, (int)@cos.CompleteValidation()));
+        shown.Line(Shown.OptionValue(@cos.FirstPageEnd(), v => Shown.Uint(v)));
+        shown.Line(Shown.OptionValue(@cos.FirstPageObject(), v => Shown.Uint(v)));
+        shown.Line(Shown.Bool(@cos.HintTablesRead()));
+        shown.Line(Shown.Bool(@cos.IsStreamed()));
+        shown.Line(Shown.Arm(27, (int)@cos.LadderLevel()));
+        shown.Line(Shown.Bool(@cos.MainTableFetched()));
+        shown.Line(Shown.Bool(@cos.WholeFileFetched()));
+        using var @shredded = ShreddedSource.New(@slice.AsByteSource());
+        shown.Line(Shown.List(Document.OpenStreaming(@shredded.AsByteSource()).Pages(), v => Shown.Object(34)));
+        shown.Line(Shown.Arm(27, (int)CosDocument.OpenSource(@slice.AsByteSource()).LadderLevel()));
+        shown.Fails(() => { _ = Document.OpenStreaming(SliceSource.New(new byte[] { 112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 116, 32, 111, 110, 101 }).AsByteSource()); }, e => Value.Show(((OpenError)e)));
+        shown.Line(Shown.Uint(Facade.ChunkSize));
+        foreach (var @one in new SourceMiss[] { new SourceMiss((2UL, 3UL)), new SourceMiss((5UL, 6UL)) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(SourceMiss.At((8UL, 9UL))));
+        foreach (var @one in new OpenError[] { new OpenError.NotAPdf(), new OpenError.Empty(), new OpenError.UnsupportedArchive(ArchiveRefusal.Encrypted), new OpenError.SourceUnavailable(new SourceMiss((4UL, 5UL))), new OpenError.NeedsRepair(new Warning(7UL, new ObjRef(10u, (ushort)11), new WarningKind.PageCountMismatch())) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        foreach (var @one in new ArchiveRefusal[] { ArchiveRefusal.NotAZip, ArchiveRefusal.Damaged, ArchiveRefusal.Encrypted, ArchiveRefusal.MultiDisk, ArchiveRefusal.Zip64OutOfBounds, ArchiveRefusal.NoImages, ArchiveRefusal.TooLarge, ArchiveRefusal.UnreadablePackage, ArchiveRefusal.Interleaved, ArchiveRefusal.InvalidPartName, ArchiveRefusal.AmbiguousPartNames, ArchiveRefusal.NoFixedPages, ArchiveRefusal.UnreadableContainer, ArchiveRefusal.RootfileMissing, ArchiveRefusal.EncryptedResources, ArchiveRefusal.UnpaginatedBook, ArchiveRefusal.UnreadablePackageDocument, ArchiveRefusal.UnsupportedPackageVersion, ArchiveRefusal.EmptySpine })
+        {
+            shown.Line(Shown.Arm(55, (int)@one));
+        }
+    }
+
+    private static void FontSeam(Shown shown)
+    {
+        using var @doc = Shown.GivenOpen(Shown.File("testdata/simple-text.pdf"));
+        shown.Line(Shown.Bool(@doc.MetricMatching()));
+        using var @faces = SimpleFontProvider.New(new byte[] { 110, 111, 32, 102, 97, 99, 101, 32, 97, 116, 32, 97, 108, 108 }).WithBold(new byte[] { 110, 111, 114, 32, 116, 104, 105, 115 });
+        using var @own = @faces.WithItalic(new byte[] { 110, 111, 114, 32, 116, 104, 105, 115 }).WithBoldItalic(new byte[] { 110, 111, 114, 32, 116, 104, 105, 115 }).SubstitutingSymbolic();
+        using var @matched = @doc.WithFonts(@own.AsFontProvider()).WithMetricMatching(true);
+        shown.Line(Shown.Bool(@matched.MetricMatching()));
+        shown.Line(Shown.Bool(@matched.MetricMatching()));
+        _ = @matched.WithMetricMatching(true);
+        shown.Line(Shown.Object(17));
+        _ = @own.AsFontProvider();
+        shown.Line(Shown.Object(71));
+        _ = @own.SubstitutingSymbolic();
+        shown.Line(Shown.Object(91));
+        _ = @own.WithBold(new byte[] { 1, 0, 255 });
+        shown.Line(Shown.Object(91));
+        _ = @own.WithBoldItalic(new byte[] { 2, 0, 255 });
+        shown.Line(Shown.Object(91));
+        _ = @own.WithItalic(new byte[] { 3, 0, 255 });
+        shown.Line(Shown.Object(91));
+        shown.Line(Shown.Option(Fonts.Bundled(), v => Shown.Object(71)));
+        _ = SimpleFontProvider.Default();
+        shown.Line(Shown.Object(91));
+        using var @cos = @doc.SharedCos();
+        shown.Line(Value.Show(FontRequest.Read(@cos, Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 66, 97, 115, 101, 70, 111, 110, 116 }, new PdfObject.Name(new byte[] { 72, 101, 108, 118, 101, 116, 105, 99, 97, 45, 66, 111, 108, 100 })), (new byte[] { 83, 117, 98, 116, 121, 112, 101 }, new PdfObject.Name(new byte[] { 84, 121, 112, 101, 49 })) }))));
+        var @file = Shown.File("crates/tinker-pdf-font/tests/variable/variable-glyf.ttf");
+        shown.Line(Shown.List(Facade.DescribeFaces(@file), v => Value.Show(v)));
+        shown.Line(Shown.Option(Facade.FaceOfMember(@file, 0u), v => Shown.Bytes(v)));
+        shown.Line(Shown.Uint(Facade.MaxDescribedFaces));
+        foreach (var @one in new FaceDescription[] { new FaceDescription(1u, "t3\u00e9", "t5\u00e9", "t7\u00e9", "t9\u00e9", (ushort)11, true, true, new byte[] { 17, 0, 255, 7, 7, 7, 7, 7, 7, 7 }, (ushort)19, new uint[] { 22u, 23u }, new uint[] { 26u, 27u, 28u, 29u }, new (System.Text.Rune, System.Text.Rune)[] { (new System.Text.Rune(103), new System.Text.Rune(104)), (new System.Text.Rune(106), new System.Text.Rune(107)) }), new FaceDescription(37u, (string?)null, (string?)null, (string?)null, (string?)null, (ushort?)null, (bool?)null, (bool?)null, (byte[]?)null, (ushort?)null, (IReadOnlyList<uint>?)null, (IReadOnlyList<uint>?)null, new (System.Text.Rune, System.Text.Rune)[] { (new System.Text.Rune(122), new System.Text.Rune(97)), (new System.Text.Rune(99), new System.Text.Rune(100)) }) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Bool(@one.Draws(new System.Text.Rune(101))));
+        }
+        foreach (var @one in new FontRequest[] { new FontRequest("t1\u00e9", false, true, false, true, false, new CharacterCollection("t9\u00e9", "t10\u00e9", (uint?)null), (ushort)13, new byte[] { 15, 0, 255, 7, 7, 7, 7, 7, 7, 7 }, false, new byte[][] { new byte[] { 18, 0, 255, 7 }, new byte[] { 19, 0, 255, 7 } }, false, new System.Text.Rune[] { new System.Text.Rune(119), new System.Text.Rune(120) }, (ushort)25), new FontRequest("t26\u00e9", true, false, true, false, true, (CharacterCollection?)null, (ushort?)null, (byte[]?)null, true, new byte[][] { new byte[] { 37, 0, 255, 7 }, new byte[] { 38, 0, 255, 7 } }, true, new System.Text.Rune[] { new System.Text.Rune(112), new System.Text.Rune(113) }, (ushort?)null) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+        shown.Line(Value.Show(FontRequest.Read(@cos, Dict.FromEntries(new (byte[], PdfObject)[] { (new byte[] { 47, 0, 255 }, new PdfObject.Null()), (new byte[] { 50, 0, 255 }, new PdfObject.Null()) }))));
+        foreach (var @one in new CharacterCollection[] { new CharacterCollection("t1\u00e9", "t2\u00e9", 4u), new CharacterCollection("t5\u00e9", "t6\u00e9", (uint?)null) })
+        {
+            shown.Line(Value.Show(@one));
+        }
+    }
+
+    private static void DocumentScripts(Shown shown)
+    {
+        using var @doc = Shown.GivenOpen(Shown.File("testdata/form-fields.pdf"));
+        shown.Line(Shown.List(@doc.CatalogScripts(), v => Value.Show(v)));
+        shown.Line(Shown.List(@doc.DocumentScripts(), v => Value.Show(v)));
+        shown.Line(Value.Show(@doc.ScriptSummary()));
+        var @summary = @doc.ScriptSummary();
+        shown.Line(Value.Show(@summary));
+        shown.Line(Shown.Text(@summary.Describe()));
+        using var @budget = ScriptBudget.New();
+        shown.Line(Shown.Uint(@budget.Left()));
+        shown.Line(Shown.Uint(@budget.Spent()));
+        using var @scope = ScriptScope.Empty();
+        shown.Line(Shown.Uint(@scope.Define("function twice(x) { return 2 * x }")));
+        shown.Line(Shown.Bool(@scope.Defines("twice")));
+        shown.Line(Shown.List(@scope.Names(), v => Shown.Text(v)));
+        shown.Fails(() => { _ = @scope.Define("function ("); }, e => Shown.Arm(46, (int)((ScriptError)e)));
+        shown.Tries(() => { var v = @scope.Define("t1\u00e9"); return Shown.Uint(v); }, e => Shown.Arm(46, (int)((ScriptError)e)));
+        shown.Line(Shown.Bool(@scope.Defines("t2\u00e9")));
+        shown.Line(Shown.Bool(@scope.IsEmpty()));
+        shown.Line(Shown.Uint(@scope.Len()));
+        shown.Line(Shown.List(@scope.Names(), v => Shown.Text(v)));
+        shown.Line(Shown.Bool(ScriptScope.Default().IsEmpty()));
+        foreach (var @one in new Script[] { new Script.Source("t1\u00e9"), new Script.Oversize(2UL) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Bool(@one.IsOversize()));
+            shown.Line(Shown.Option(@one.SourceValue(), v => Shown.Text(v)));
+        }
+        foreach (var @one in new ScriptPolicy[] { ScriptPolicy.FromBits(1u), ScriptPolicy.FromBits(2u) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Value.Show(@one.Allow(Trigger.Format)));
+            shown.Line(Shown.Bool(@one.Allows(Trigger.Format)));
+            shown.Line(Shown.Uint(@one.Bits()));
+            shown.Line(Value.Show(@one.Deny(Trigger.Format)));
+        }
+        shown.Line(Value.Show(ScriptPolicy.Everything()));
+        shown.Line(Value.Show(ScriptPolicy.FromBits(6u)));
+        shown.Line(Value.Show(ScriptPolicy.Nothing()));
+        foreach (var @one in new ScriptSummary[] { new ScriptSummary(1UL, 2UL, 3UL, 4UL, 5UL, 6UL), new ScriptSummary(7UL, 8UL, 9UL, 10UL, 11UL, 12UL) })
+        {
+            shown.Line(Value.Show(@one));
+            shown.Line(Shown.Text(@one.Describe()));
+            shown.Line(Shown.Bool(@one.IsEmpty()));
+        }
+        foreach (var @one in new DocumentScript[] { new DocumentScript("t1\u00e9", new Script.Source("t3\u00e9")), new DocumentScript("t4\u00e9", new Script.Oversize(6UL)) })
         {
             shown.Line(Value.Show(@one));
         }

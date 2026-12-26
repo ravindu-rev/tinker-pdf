@@ -293,6 +293,48 @@ static void OnDemand()
 
 OnDemand();
 
+// A source of the host's own, behind one that counts what is asked of it.
+static void HostSources(byte[] data)
+{
+    var memory = new Memory(data, withhold: false);
+    using (var own = memory.AsByteSource())
+    using (var counting = CountingSource.New(own))
+    using (var counted = counting.AsByteSource())
+    using (var streamed = Document.OpenStreaming(counted))
+    using (var whole = Document.Open(data))
+    {
+        if (!streamed.IsStreamed || streamed.PageText(0) != whole.PageText(0) || counting.BytesRead() == 0)
+        {
+            throw new Exception("a document over a host's source reads as its bytes do");
+        }
+        if (memory.Disposed)
+        {
+            throw new Exception("a source is disposed while a document is over it");
+        }
+    }
+    if (!memory.Disposed)
+    {
+        throw new Exception("a source goes with the last document over it");
+    }
+    var withheld = new Memory(data, withhold: true);
+    try
+    {
+        using var source = withheld.AsByteSource();
+        using var document = Document.OpenStreaming(source);
+        throw new Exception("a source that has none of the bytes opens nothing");
+    }
+    catch (PdfException refused) when (refused.Error is OpenError.SourceUnavailable)
+    {
+        if (!withheld.Disposed)
+        {
+            throw new Exception("a source that is refused is disposed");
+        }
+    }
+    Console.WriteLine("a host's own source: read, counted and disposed");
+}
+
+HostSources(pdf);
+
 // ---- the command stream -------------------------------------------------------
 //
 // The stream of a page holding every kind of record -- the C ABI's test page
@@ -1875,6 +1917,27 @@ return 0;
 
 // A device that notes every record it is handed, each by the method its kind
 // names: the command stream leg's recording device.
+// A source over bytes in hand, which can be told to withhold them.
+sealed class Memory(byte[] data, bool withhold) : IByteSource, IDisposable
+{
+    internal bool Disposed { get; private set; }
+
+    public long Length => data.Length;
+
+    public int ReadAt(long offset, Span<byte> into)
+    {
+        if (withhold)
+        {
+            return -1;
+        }
+        var count = (int)Math.Min(into.Length, data.Length - offset);
+        data.AsSpan((int)offset, count).CopyTo(into);
+        return count;
+    }
+
+    public void Dispose() => Disposed = true;
+}
+
 sealed class Recorder : ICommandDevice
 {
     internal readonly List<CommandKind?> Seen = new();

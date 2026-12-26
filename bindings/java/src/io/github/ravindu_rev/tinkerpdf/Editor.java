@@ -250,6 +250,23 @@ public final class Editor extends EditorCalls implements AutoCloseable {
         Native.check(Native.tpdf_editor_restore, pointer, checkpoint.pointer());
     }
 
+    /**
+     * Runs {@code body} as one edit: it lands together or not at all.
+     *
+     * <p>A checkpoint, Java's own control flow and a restore, and nothing else:
+     * what {@code body} throws finds the editor as it was and goes on.
+     */
+    public void transaction(Runnable body) {
+        try (Checkpoint mark = checkpoint()) {
+            try {
+                body.run();
+            } catch (RuntimeException | Error e) {
+                restore(mark);
+                throw e;
+            }
+        }
+    }
+
     private static List<String> names(MethodHandle count, MethodHandle name, MemorySegment report) {
         int total = Native.callInt(count, report);
         List<String> found = new ArrayList<>(total);

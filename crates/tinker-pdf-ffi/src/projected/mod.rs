@@ -8,33 +8,52 @@
 
 mod basics;
 mod documents;
+mod font_seam;
+mod model;
+mod object_edits;
+mod scripts;
+mod sources;
 mod warnings;
 
 pub use basics::*;
 pub use documents::*;
+pub use font_seam::*;
+pub use model::*;
+pub use object_edits::*;
+pub use scripts::*;
+pub use sources::*;
 pub use warnings::*;
 
 #[allow(unused_imports)]
 mod prelude {
     pub(super) use crate::crossing;
     pub(super) use crate::projected::{
-        TpdfAttachError, TpdfAuthError, TpdfBuildInfo, TpdfCMapSection, TpdfCMapWarning,
-        TpdfCalcError, TpdfCalculatorToken, TpdfDateValue, TpdfDefect, TpdfDefectKind,
-        TpdfDeletedObject, TpdfDestKindValue, TpdfDestinationValue, TpdfDocumentError,
-        TpdfEntryHolder, TpdfEventVerdict, TpdfFillError, TpdfFillRejection, TpdfHandlerNote,
-        TpdfInflateWarning, TpdfLadderLevel, TpdfMetadata, TpdfMultipleMasterInstance, TpdfObjRef,
-        TpdfOutlineItem, TpdfOutlineStyle, TpdfPage, TpdfPageLabelError, TpdfPathStep,
-        TpdfPermissions, TpdfProgramKey, TpdfQuad, TpdfRect, TpdfRemovalValue, TpdfRemovedEntry,
-        TpdfRichTextFault, TpdfSanitiseReportValue, TpdfSanitiseValue, TpdfScriptError,
-        TpdfScriptPolicy, TpdfTargetValue, TpdfTier, TpdfTrappedValue, TpdfTreeWriteError,
-        TpdfTrigger, TpdfWarningKind,
+        TpdfArchiveRefusal, TpdfAttachError, TpdfAuthError, TpdfBuildInfo, TpdfByteSource,
+        TpdfCMapSection, TpdfCMapWarning, TpdfCalcError, TpdfCalculatorToken, TpdfCapability,
+        TpdfCharacterCollection, TpdfCosDocument, TpdfCosError, TpdfCosOpenError,
+        TpdfCountingSource, TpdfCryptFilterParams, TpdfDateValue, TpdfDefect, TpdfDefectKind,
+        TpdfDeletedObject, TpdfDestKindValue, TpdfDestinationValue, TpdfDict, TpdfDifference,
+        TpdfDifferenceKind, TpdfDocumentError, TpdfDocumentScript, TpdfEncryptParams,
+        TpdfEntryHolder, TpdfEventVerdict, TpdfFaceDescription, TpdfFillError, TpdfFillRejection,
+        TpdfFilterError, TpdfFontProvider, TpdfFontRequest, TpdfFullOpen, TpdfGraftMap,
+        TpdfHandlerNote, TpdfInflateWarning, TpdfLadderLevel, TpdfMetadata,
+        TpdfMultipleMasterInstance, TpdfObjRef, TpdfObjectChange, TpdfObjectChangeKind,
+        TpdfObjectPath, TpdfObjectPathError, TpdfOpenError, TpdfOutlineItem, TpdfOutlineStyle,
+        TpdfPage, TpdfPageLabelError, TpdfPathStep, TpdfPdfObject, TpdfPdfString, TpdfPermissions,
+        TpdfProgramKey, TpdfQuad, TpdfRect, TpdfRemovalValue, TpdfRemovedEntry, TpdfReopened,
+        TpdfRevision, TpdfRevisionChanges, TpdfRevisionError, TpdfRichTextFault,
+        TpdfSanitiseReportValue, TpdfSanitiseValue, TpdfScript, TpdfScriptBudget, TpdfScriptError,
+        TpdfScriptPolicy, TpdfScriptScope, TpdfScriptSummary, TpdfShreddedSource,
+        TpdfSimpleFontProvider, TpdfSliceSource, TpdfSourceMiss, TpdfStreamData, TpdfStreamObj,
+        TpdfTargetValue, TpdfTier, TpdfTrappedValue, TpdfTreeWriteError, TpdfTrigger, TpdfWarning,
+        TpdfWarningKind, TpdfXrefEntry, TpdfXrefTable,
     };
     pub(super) use crate::{TpdfBuffer, TpdfStatus, TpdfValue};
     pub(super) use crate::{
         TpdfBuilder, TpdfCheckpoint, TpdfDocument, TpdfEditor, TpdfPageBuilder,
     };
     pub(super) use std::ffi::{c_char, c_int};
-    pub(super) use tinker_pdf_values::{Cx, Held, Node, Take};
+    pub(super) use tinker_pdf_values::{Cx, Held, Node, Share, Take};
 }
 
 /// The status of the facade's error that is arm `arm` of the type numbered
@@ -51,6 +70,52 @@ pub(crate) fn status_of(of: u16, arm: u16) -> crate::TpdfStatus {
         (9, 6) => crate::TpdfStatus::CalcErrorRefused,
         (20, 0) => crate::TpdfStatus::DocumentErrorPasswordRequired,
         (20, 1) => crate::TpdfStatus::DocumentErrorUnsupportedEncryption,
+        (5, 0) => crate::TpdfStatus::AuthErrorNotEncrypted,
+        (5, 1) => crate::TpdfStatus::AuthErrorUnsupportedHandler,
+        (5, 2) => crate::TpdfStatus::AuthErrorWrongPassword,
+        (60, 0) => crate::TpdfStatus::CosErrorNotAStream,
+        (60, 1) => crate::TpdfStatus::CosErrorFilter,
+        (61, 0) => crate::TpdfStatus::CosOpenErrorNoObjects,
+        (61, 1) => crate::TpdfStatus::CosOpenErrorSourceUnavailable,
+        (79, 0) => crate::TpdfStatus::ObjectPathErrorMalformed,
+        (79, 1) => crate::TpdfStatus::ObjectPathErrorMissing,
+        (79, 2) => crate::TpdfStatus::ObjectPathErrorNothingInside,
+        (79, 3) => crate::TpdfStatus::ObjectPathErrorWriterOwned,
+        (79, 4) => crate::TpdfStatus::ObjectPathErrorStreamInside,
+        (79, 5) => crate::TpdfStatus::ObjectPathErrorUnreadable,
+        (80, 0) => crate::TpdfStatus::OpenErrorNotAPdf,
+        (80, 1) => crate::TpdfStatus::OpenErrorEmpty,
+        (80, 2) => crate::TpdfStatus::OpenErrorUnsupportedArchive,
+        (80, 3) => crate::TpdfStatus::OpenErrorSourceUnavailable,
+        (80, 4) => crate::TpdfStatus::OpenErrorNeedsRepair,
+        (85, 0) => crate::TpdfStatus::RevisionErrorNoSuchRevision,
+        (85, 1) => crate::TpdfStatus::RevisionErrorSourceUnavailable,
+        (85, 2) => crate::TpdfStatus::RevisionErrorNoObjects,
+        (85, 3) => crate::TpdfStatus::RevisionErrorLocked,
+        (46, 0) => crate::TpdfStatus::ScriptErrorTooLong,
+        (46, 1) => crate::TpdfStatus::ScriptErrorBadToken,
+        (46, 2) => crate::TpdfStatus::ScriptErrorTooManyTokens,
+        (46, 3) => crate::TpdfStatus::ScriptErrorSyntax,
+        (46, 4) => crate::TpdfStatus::ScriptErrorTooDeep,
+        (46, 5) => crate::TpdfStatus::ScriptErrorOutOfSteps,
+        (46, 6) => crate::TpdfStatus::ScriptErrorUnknownName,
+        (46, 7) => crate::TpdfStatus::ScriptErrorUnknownMember,
+        (46, 8) => crate::TpdfStatus::ScriptErrorNotCallable,
+        (46, 9) => crate::TpdfStatus::ScriptErrorBadArgument,
+        (46, 10) => crate::TpdfStatus::ScriptErrorNoSuchField,
+        (46, 11) => crate::TpdfStatus::ScriptErrorFieldRefused,
+        (46, 12) => crate::TpdfStatus::ScriptErrorNotAssignable,
+        (46, 13) => crate::TpdfStatus::ScriptErrorNotStorable,
+        (46, 14) => crate::TpdfStatus::ScriptErrorStringTooLong,
+        (46, 15) => crate::TpdfStatus::ScriptErrorArrayTooLong,
+        (46, 16) => crate::TpdfStatus::ScriptErrorTooManyVars,
+        (46, 17) => crate::TpdfStatus::ScriptErrorNotADefinition,
+        (46, 18) => crate::TpdfStatus::ScriptErrorRecursion,
+        (46, 19) => crate::TpdfStatus::ScriptErrorTooManyFunctions,
+        (51, 0) => crate::TpdfStatus::TreeWriteErrorDuplicateName,
+        (51, 1) => crate::TpdfStatus::TreeWriteErrorDuplicateNumber,
+        (51, 2) => crate::TpdfStatus::TreeWriteErrorTooManyEntries,
+        (51, 3) => crate::TpdfStatus::TreeWriteErrorReadShort,
         _ => crate::TpdfStatus::ValueRefused,
     }
 }

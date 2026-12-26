@@ -879,6 +879,13 @@ pub use tinker_pdf_cos::{
     CosDocument, CosError, Dict, Name, ObjRef, Object, PdfString, Revision, StreamObj, XrefEntry,
     XrefTable,
 };
+/// What the object model hands out beside its objects: what a document is
+/// encrypted by ([`CosDocument::encrypt_params`]), one that was read again
+/// ([`CosDocument::reopen`]), and why neither an open nor a filter went
+/// through; and a stream that [`DocumentEditor::put_stream`] takes.
+pub use tinker_pdf_cos::{
+    CryptFilterParams, EncryptParams, OpenError as CosOpenError, Reopened, StreamData,
+};
 /// Copying objects between documents, and comparing them: [`GraftMap`], which
 /// [`Document::graft_map`] makes and [`DocumentEditor::graft`] and
 /// [`DocumentEditor::graft_page`] copy through; and where two values part, as
@@ -978,6 +985,7 @@ pub use tinker_pdf_filters::PngError;
 pub use tinker_pdf_filters::{
     picture_shown, ImageOrientation, ImageResolution, LengthUnit, PictureShown,
 };
+pub use tinker_pdf_filters::{Capability, FilterError};
 /// One instance of a variable face, by its index among the face's named
 /// instances or by user coordinates, behind
 /// [`DocumentBuilder::add_embedded_font_at`] and
@@ -4522,6 +4530,13 @@ impl Document {
     #[must_use]
     pub fn cos(&self) -> &CosDocument {
         &self.inner
+    }
+
+    /// The same object model, as the share of it this document holds: for a
+    /// caller that keeps it longer than a borrow of the document lasts.
+    #[must_use]
+    pub fn shared_cos(&self) -> Arc<CosDocument> {
+        Arc::clone(&self.inner)
     }
 
     /// An editor over this document, for callers that want to write it back.

@@ -74,7 +74,7 @@ impl Out {
     }
 }
 
-use super::plan::{Call, Is, Taken};
+use super::plan::{Call, Is, Taken, Type};
 use super::read::Receiver;
 
 /// What a generated file begins by saying.
@@ -146,18 +146,31 @@ fn unlinked(text: &str) -> String {
 /// The facade's call as Rust writes it, on what is `lent` to it: the lines
 /// that make it, and its whole answer, what it `changed` after what the
 /// facade answers. `refused` makes what the surface answers of the facade's
-/// `error`.
+/// `error`, and `within` is what the facade is called in, `{}` where the call
+/// stands.
 pub fn answered(
     call: &Call,
     lent: &[String],
     changed: &[String],
     refused: &str,
+    within: &str,
 ) -> (Vec<String>, String) {
-    let mut made = if call.is_field {
-        let own = lent.first().map_or("", |own| own.trim_start_matches('&'));
-        format!("{own}.{}.clone()", call.name)
-    } else {
-        format!("tinker_pdf::{}({})", call.path, lent.join(", "))
+    let mut made = match &call.body {
+        Some(body) => {
+            let own = lent.first().map_or("", |own| own.as_str());
+            // A field stands on the object, however it is lent.
+            let own = if body.starts_with("{}.") {
+                own.trim_start_matches('&')
+            } else {
+                own
+            };
+            body.replace("{}", own)
+        }
+        None => match within.split_once("|| {}") {
+            // A closure that calls a function of nothing is that function.
+            Some((before, after)) if lent.is_empty() => format!("{before}{}{after}", call.rust),
+            _ => within.replace("{}", &format!("{}({})", call.rust, lent.join(", "))),
+        },
     };
     if call.error.is_some() {
         made.push_str(&format!(".map_err(|error| {refused})?"));
@@ -165,6 +178,13 @@ pub fn answered(
     if call.lent {
         let optional = matches!(call.answer, Is::Option(_));
         made.push_str(if optional { ".cloned()" } else { ".clone()" });
+    }
+    if call.wraps {
+        made = if matches!(call.answer, Is::Option(_)) {
+            format!("{made}.map(std::sync::Arc::new)")
+        } else {
+            format!("std::sync::Arc::new({made})")
+        };
     }
     if call.collected {
         made.push_str(".collect::<Vec<_>>()");
@@ -196,16 +216,61 @@ pub fn answered(
 
 /// The lines that make what a call takes, `each` a name of the code's own with
 /// the lines that make it: the object the values' names are written with
-/// first, whose table the others are then made by.
-pub fn arranged(call: &Call, mut each: Vec<(String, Vec<String>)>) -> Vec<String> {
+/// first, whose table the others are then made by, and after all of them an
+/// argument that is written with another's.
+pub fn arranged(call: &Call, each: Vec<(String, Vec<String>)>) -> Vec<String> {
     let mut lines = Vec::new();
-    if let Some(holder) = call.names.filter(|at| *at < each.len()) {
-        let (own, made) = each.remove(holder);
-        lines.extend(made);
-        lines.push(format!("cx.names_of(&{own});"));
+    let names: Vec<String> = each.iter().map(|(own, _)| own.clone()).collect();
+    let is_apart = |at: usize| call.tables.iter().find(|(own, _)| *own == at);
+    let first = call.names.filter(|at| *at < each.len());
+    let mut each: Vec<(usize, (String, Vec<String>))> = each.into_iter().enumerate().collect();
+    each.sort_by_key(|(at, _)| (is_apart(*at).is_some(), Some(*at) != first, *at));
+    for (at, (own, made)) in each {
+        let Some((_, of)) = is_apart(at) else {
+            lines.extend(made);
+            if Some(at) == first {
+                lines.push(format!("cx.names_of(&{own});"));
+            }
+            continue;
+        };
+        let of = names.get(*of).map_or("", String::as_str);
+        lines.push(format!(
+            "let cx_{own} = Cx::new();\ncx_{own}.names_of(&{of});"
+        ));
+        lines.extend(made.iter().map(|line| {
+            // The last there is the call's that makes it, whatever is called
+            // for what it is made of.
+            for (cx, other) in [(", &cx)", ", &"), (", cx)", ", &")] {
+                if let Some(at) = line.rfind(cx) {
+                    let (before, after) = (&line[..at], &line[at + cx.len()..]);
+                    return format!("{before}{other}cx_{own}){after}");
+                }
+            }
+            line.replace("cx.named(", &format!("cx_{own}.named("))
+        }));
     }
-    lines.extend(each.into_iter().flat_map(|(_, made)| made));
     lines
+}
+
+/// `answer`, a call's whole answer, where it is taken apart into nodes: a
+/// share says whose it is.
+pub fn shared(call: &Call, answer: String) -> String {
+    match call.share {
+        Some(number) if matches!(call.answer, Is::Option(_)) => {
+            format!("{answer}.map(Share::<{number}, _>)")
+        }
+        Some(number) => format!("Share::<{number}, _>({answer})"),
+        None => answer,
+    }
+}
+
+/// The Rust type a host's value for what a call is on is made as.
+pub fn made_as(ty: &Type) -> String {
+    if ty.is_object() {
+        ty.held()
+    } else {
+        ty.rust()
+    }
 }
 
 /// What is written for the value a call is on, `{}` where it stands.

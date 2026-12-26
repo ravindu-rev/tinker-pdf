@@ -6,7 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::emit::{c, dotnet, go, java, js, python, ruby, GENERATED};
-use super::plan::{snake, Call, Plan, Side};
+use super::plan::{snake, Call, Plan, Shape, Side, Type};
+use super::read::Receiver;
 use crate::coverage::{javascript_exports, python_exports, Binding, Tree};
 
 /// What the surfaces have by hand.
@@ -26,11 +27,11 @@ pub struct Hand {
 /// What the types of a language have by themselves, and those the generator
 /// writes for a type of any kind: a call of the same name is another.
 const OWN: &[(Side, &[&str])] = &[
+    (Side::C, &["free", "take", "value"]),
     (
         Side::DotNet,
         &[
             "clone",
-            "default",
             "deconstruct",
             "dispose",
             "equals",
@@ -332,10 +333,29 @@ impl Hand {
         (is_counted && order.len() == arms.len()).then_some(numbers)
     }
 
-    /// The surfaces that have another call by the name one has.
+    /// The functions the C ABI exports by hand.
+    pub fn exports(&self) -> impl Iterator<Item = String> + '_ {
+        let own = self.calls.get(&Side::C).into_iter().flatten();
+        own.map(|(_, name)| name.clone())
+    }
+
+    /// The surfaces that have another call by the name one has, or something
+    /// of the type's own.
     pub fn taken(&self, call: &Call, plan: &Plan) -> BTreeSet<Side> {
         let owner = call.owner.as_deref().map(|owner| plan.of(owner));
         let sides = Side::ALL.iter().map(|(side, _)| *side);
+        let (fields, arms): (Vec<String>, Vec<String>) = match owner.map(|ty| &ty.shape) {
+            Some(Shape::Struct(_, fields)) => (
+                fields.iter().map(|field| field.name.clone()).collect(),
+                Vec::new(),
+            ),
+            Some(Shape::Arms(arms) | Shape::Plain(arms)) => (
+                Vec::new(),
+                arms.iter().map(|arm| snake(&arm.name)).collect(),
+            ),
+            Some(Shape::Wraps(_)) => (vec!["value".to_string()], Vec::new()),
+            Some(Shape::Object) | None => (Vec::new(), Vec::new()),
+        };
         let is_taken = |side: &Side| {
             let (class, name) = match (side, owner) {
                 (Side::C, _) => (String::new(), c::function(call, plan)),
@@ -356,6 +376,25 @@ impl Hand {
                 // A class of the generator's own.
                 (Side::DotNet | Side::Java | Side::JavaScript, None) => return false,
             };
+            // A field or an arm of the type, where a language has them and its
+            // calls under one name.
+            let has = |names: &[String]| names.contains(&call.name);
+            let is_on = call.receiver != Receiver::None;
+            let is_beside = match side {
+                Side::DotNet => has(&fields) || has(&arms),
+                Side::Go => (is_on && has(&fields)) || has(&arms),
+                Side::Java => call.args.is_empty() && has(&fields),
+                Side::Ruby => is_on && has(&fields),
+                Side::Python => has(&fields),
+                Side::C | Side::JavaScript => false,
+            };
+            // `new` makes one of every Ruby class but those the generator has
+            // of the live objects.
+            let is_new = *side == Side::Ruby && call.name == "new";
+            let has_new = |ty: &Type| !ty.is_object() || ty.is_carried(Side::Ruby);
+            if is_beside || (is_new && owner.is_some_and(has_new)) {
+                return true;
+            }
             let own = OWN.iter().find(|(own, _)| own == side);
             let is_own = own.is_some_and(|(_, names)| names.contains(&call.name.as_str()));
             let known = self.calls.get(side);

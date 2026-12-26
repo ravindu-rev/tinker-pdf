@@ -233,6 +233,16 @@ impl Dict {
         }
     }
 
+    /// A dictionary of `entries` in their order. One whose key came before
+    /// takes the earlier one's place, as [`Dict::insert`] has it.
+    pub fn from_entries(entries: impl IntoIterator<Item = (Name, Object)>) -> Dict {
+        let mut own = Dict::new();
+        for (key, value) in entries {
+            own.insert(key, value);
+        }
+        own
+    }
+
     /// The entries in file order.
     pub fn entries(&self) -> &[(Name, Object)] {
         &self.entries
@@ -375,6 +385,18 @@ impl<'a> IntoIterator for &'a Dict {
 mod tests {
     use super::*;
     use crate::name::NameTable;
+
+    #[test]
+    fn a_dictionary_of_entries_keeps_their_order_and_the_last_of_a_key() {
+        let own = Dict::from_entries([
+            (Name::TYPE, Object::Int(1)),
+            (Name::KIDS, Object::Null),
+            (Name::TYPE, Object::Int(2)),
+        ]);
+        let entries = [(Name::TYPE, Object::Int(2)), (Name::KIDS, Object::Null)];
+        assert_eq!(own.entries(), entries);
+        assert_eq!(Dict::from_entries(own.entries().to_vec()), own);
+    }
 
     #[test]
     fn dict_preserves_insertion_order() {

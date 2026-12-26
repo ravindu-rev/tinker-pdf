@@ -312,6 +312,15 @@ impl DocumentEditor {
         true
     }
 
+    /// Puts `catalog` in place of the catalog, for a caller that changed the
+    /// one [`DocumentEditor::catalog`] handed out and wrote it back:
+    /// [`DocumentEditor::update_catalog`] without a function to call.
+    ///
+    /// Returns false, changing nothing, when there is no catalog to change.
+    pub fn set_catalog(&mut self, catalog: Dict) -> bool {
+        self.update_catalog(|own| *own = catalog)
+    }
+
     /// The version of PDF the document declares, its catalog as edited: what
     /// a later version brought is not to be written into it.
     #[doc(hidden)]

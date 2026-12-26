@@ -1,12 +1,13 @@
 //! Taking a value of the facade apart.
 
+use std::any::Any;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::{Cx, Node, RESULT};
+use crate::{Cx, Node, Object, RESULT};
 
 /// A type that crosses as a tree of nodes.
 ///
@@ -175,6 +176,19 @@ impl<T: Take> Take for Box<T> {
 impl<T: Take + Clone> Take for Arc<T> {
     fn take(self, cx: &Cx) -> Node {
         Arc::unwrap_or_clone(self).take(cx)
+    }
+}
+
+/// A share of a live object of the type numbered `OF`, which another part of
+/// the facade has as well.
+pub struct Share<const OF: u16, T: ?Sized>(pub Arc<T>);
+
+impl<const OF: u16, T: Any + Send + Sync + ?Sized> Take for Share<OF, T>
+where
+    Arc<T>: Any + Clone + Send,
+{
+    fn take(self, _: &Cx) -> Node {
+        Node::Object(Object::cloneable(OF, self.0))
     }
 }
 

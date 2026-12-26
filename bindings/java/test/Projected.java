@@ -10,6 +10,11 @@ final class Projected {
         each.accept("first-values", Projected::firstValues);
         each.accept("warning-kinds", Projected::warningKinds);
         each.accept("documents", Projected::documents);
+        each.accept("object-model", Projected::objectModel);
+        each.accept("object-edits", Projected::objectEdits);
+        each.accept("sources", Projected::sources);
+        each.accept("font-seam", Projected::fontSeam);
+        each.accept("document-scripts", Projected::documentScripts);
     }
 
     private static void firstValues(Shown shown) {
@@ -232,9 +237,7 @@ final class Projected {
         shown.tries(() -> { var v = editor_.validateValue("t5\u00e9", "t6\u00e9", ScriptPolicy.fromBits(8L)); return v.show(); }, e -> ((CalcError) e).show());
         for (ScriptPolicy one_ : java.util.List.of(ScriptPolicy.fromBits(1L), ScriptPolicy.fromBits(2L))) {
             shown.line(one_.show());
-            shown.line(Shown.signed(one_.bits()));
         }
-        shown.line(ScriptPolicy.fromBits(3L).show());
         for (EventVerdict one_ : java.util.List.of(new EventVerdict.Accepted("t1\u00e9"), new EventVerdict.Refused())) {
             shown.line(one_.show());
             shown.line(Shown.bool(one_.isAccepted()));
@@ -272,6 +275,434 @@ final class Projected {
             shown.line(Shown.arm(46, one_));
         }
         for (TreeWriteError one_ : java.util.List.of(new TreeWriteError.DuplicateName(new byte[] {1, 0, -1}), new TreeWriteError.DuplicateNumber(-2L), new TreeWriteError.TooManyEntries(3L), new TreeWriteError.ReadShort())) {
+            shown.line(one_.show());
+        }
+    }
+
+    private static void objectModel(Shown shown) {
+        Document doc_ = Shown.givenOpen(Shown.file("testdata/form-fields.pdf"));
+        CosDocument cos_ = doc_.sharedCos();
+        shown.tries(() -> { var v = cos_.atRevision(1L); return Shown.object(59); }, e -> ((RevisionError) e).show());
+        shown.line(Shown.arm(6, cos_.authLevel()));
+        shown.tries(() -> { var v = cos_.authenticate("t2\u00e9"); return Shown.arm(6, v); }, e -> Shown.arm(5, ((AuthError) e)));
+        shown.line(Shown.bytes(cos_.bytes()));
+        shown.line(Shown.option(cos_.catalog(), v0 -> v0.show()));
+        shown.line(Shown.option(cos_.encryptParams(), v0 -> v0.show()));
+        shown.tries(() -> { var v = cos_.get(new ObjRef(6L, 7)); return v.show(); }, e -> ((CosError) e).show());
+        shown.line(Shown.option(cos_.headerVersion(), v0 -> Shown.text(v0)));
+        shown.line(Shown.bool(cos_.isEncrypted()));
+        shown.line(Shown.unsigned(cos_.lastStartxref()));
+        shown.line(Shown.signed(cos_.maxObjectNumber()));
+        shown.line(Shown.unsigned(cos_.objectStreamDecodes()));
+        shown.line(cos_.permissions().show());
+        shown.line(cos_.resolve(new PdfObject.Bool(true)).show());
+        shown.line(cos_.resolveKey(Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {13, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {16, 0, -1}, new PdfObject.Null()))), new byte[] {18, 0, -1}).show());
+        shown.tries(() -> { var v = cos_.revisionBytes(19L); return Shown.bytes(v); }, e -> ((RevisionError) e).show());
+        shown.tries(() -> { var v = cos_.revisionChanges(20L, 21L); return v.show(); }, e -> ((RevisionError) e).show());
+        shown.line(Shown.signed(cos_.revisionCount()));
+        shown.tries(() -> { var v = cos_.revisionRange(22L); return Shown.parts(Shown.unsigned(v.v0()), Shown.unsigned(v.v1())); }, e -> ((RevisionError) e).show());
+        shown.line(Shown.list(cos_.revisions(), v0 -> v0.show()));
+        shown.tries(() -> { var v = cos_.rollBack(23L); return Shown.object(19); }, e -> ((RevisionError) e).show());
+        shown.tries(() -> { var v = cos_.streamDecoded(new ObjRef(25L, 26)); return Shown.bytes(v); }, e -> ((CosError) e).show());
+        shown.tries(() -> { var v = cos_.streamImageInput(new ObjRef(28L, 29)); return Shown.bytes(v); }, e -> ((CosError) e).show());
+        shown.tries(() -> { var v = cos_.streamRaw(new ObjRef(31L, 32)); return Shown.bytes(v); }, e -> ((CosError) e).show());
+        shown.tries(() -> { var v = cos_.streamRawEncrypted(new ObjRef(34L, 35)); return Shown.bytes(v); }, e -> ((CosError) e).show());
+        shown.line(cos_.trailer().show());
+        shown.line(Shown.list(cos_.warnings(), v0 -> v0.show()));
+        cos_.xref();
+        shown.line(Shown.object(98));
+        XrefTable table_ = cos_.xref();
+        shown.line(Shown.option(table_.get(1L), v0 -> v0.show()));
+        shown.line(Shown.bool(table_.isEmpty()));
+        shown.line(Shown.list(table_.iter(), v0 -> Shown.parts(Shown.signed(v0.v0()), v0.v1().show())));
+        shown.line(Shown.unsigned(table_.len()));
+        shown.line(Shown.signed(table_.maxNumber()));
+        for (Tuple2<Long, XrefEntry> entry_ : table_.iter()) {
+            shown.line(Shown.parts(Shown.signed(entry_.v0()), entry_.v1().show()));
+            shown.line(Shown.option(table_.get(entry_.v0()), v0 -> v0.show()));
+            shown.tries(() -> { var v = cos_.get(new ObjRef(entry_.v0(), 0)); return v.show(); }, e -> ((CosError) e).show());
+            shown.tries(() -> { var v = cos_.streamRaw(new ObjRef(entry_.v0(), 0)); return Shown.bytes(v); }, e -> ((CosError) e).show());
+            shown.tries(() -> { var v = cos_.streamDecoded(new ObjRef(entry_.v0(), 0)); return Shown.bytes(v); }, e -> ((CosError) e).show());
+        }
+        Dict trailer_ = cos_.trailer();
+        shown.line(Shown.option(trailer_.getRef(new byte[] {82, 111, 111, 116}), v0 -> v0.show()));
+        shown.line(Shown.bool(trailer_.containsKey(new byte[] {78, 111, 119, 104, 101, 114, 101})));
+        shown.line(cos_.resolveKey(trailer_, new byte[] {82, 111, 111, 116}).show());
+        shown.line(cos_.get(ObjRef.new_(1L, 0)).show());
+        for (Dict catalog_ : Shown.there(cos_.catalog())) {
+            shown.line(Shown.list(catalog_.entries(), v0 -> Shown.parts(Shown.bytes(v0.v0()), v0.v1().show())));
+            shown.line(Shown.option(catalog_.getName(new byte[] {84, 121, 112, 101}), v0 -> Shown.bytes(v0)));
+            shown.line(cos_.resolve(new PdfObject.Dict(catalog_)).show());
+        }
+        Dict made_ = Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {65}, new PdfObject.Int(1L)), new Tuple2<>(new byte[] {66}, new PdfObject.Name(new byte[] {67}))));
+        shown.line(Shown.parts(Shown.bool(made_.insert(new byte[] {65}, new PdfObject.Array(java.util.List.of(new PdfObject.Null(), new PdfObject.Real(0.5)))).v0()), made_.insert(new byte[] {65}, new PdfObject.Array(java.util.List.of(new PdfObject.Null(), new PdfObject.Real(0.5)))).v1().show()));
+        shown.line(Shown.option(made_.getName(new byte[] {66}), v0 -> Shown.bytes(v0)));
+        shown.line(Shown.option(cos_.difference(new PdfObject.Dict(made_), cos_, new PdfObject.Dict(trailer_)), v0 -> v0.show()));
+        shown.line(Shown.option(Rect.read_(cos_, Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {82}, new PdfObject.Array(java.util.List.of(new PdfObject.Int(1L), new PdfObject.Int(2L), new PdfObject.Int(30L), new PdfObject.Int(4L)))))), new byte[] {82}), v0 -> v0.show()));
+        shown.line(Shown.option(Rect.of(cos_, new PdfObject.Null()), v0 -> v0.show()));
+        shown.line(Shown.option(Rect.fromArray(java.util.List.of(new PdfObject.Int(30L), new PdfObject.Real(1.5), new PdfObject.Int(1L), new PdfObject.Int(4L))), v0 -> v0.show()));
+        CosDocument locked_ = Shown.givenOpen(Shown.file("testdata/encrypted-aes256.pdf")).sharedCos();
+        shown.line(Shown.bool(locked_.isEncrypted()));
+        shown.line(Shown.option(locked_.encryptParams(), v0 -> v0.show()));
+        shown.fails(() -> locked_.authenticate("not this one"), e -> Shown.arm(5, ((AuthError) e)));
+        shown.tries(() -> { var v = locked_.atRevision(1L); return Shown.object(59); }, e -> ((RevisionError) e).show());
+        shown.line(Shown.arm(6, locked_.authLevel()));
+        shown.tries(() -> { var v = locked_.authenticate("t2\u00e9"); return Shown.arm(6, v); }, e -> Shown.arm(5, ((AuthError) e)));
+        shown.line(Shown.bytes(locked_.bytes()));
+        shown.line(Shown.option(locked_.catalog(), v0 -> v0.show()));
+        shown.line(Shown.option(locked_.difference(new PdfObject.Bool(false), cos_, new PdfObject.Bool(false)), v0 -> v0.show()));
+        shown.line(Shown.option(locked_.encryptParams(), v0 -> v0.show()));
+        shown.tries(() -> { var v = locked_.get(new ObjRef(8L, 9)); return v.show(); }, e -> ((CosError) e).show());
+        shown.line(Shown.option(locked_.headerVersion(), v0 -> Shown.text(v0)));
+        shown.line(Shown.bool(locked_.isEncrypted()));
+        shown.line(Shown.unsigned(locked_.lastStartxref()));
+        shown.line(Shown.signed(locked_.maxObjectNumber()));
+        shown.line(Shown.unsigned(locked_.objectStreamDecodes()));
+        shown.line(locked_.permissions().show());
+        shown.line(locked_.resolve(new PdfObject.Bool(true)).show());
+        shown.line(locked_.resolveKey(Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {15, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {18, 0, -1}, new PdfObject.Null()))), new byte[] {20, 0, -1}).show());
+        shown.tries(() -> { var v = locked_.revisionBytes(21L); return Shown.bytes(v); }, e -> ((RevisionError) e).show());
+        shown.tries(() -> { var v = locked_.revisionChanges(22L, 23L); return v.show(); }, e -> ((RevisionError) e).show());
+        shown.line(Shown.signed(locked_.revisionCount()));
+        shown.tries(() -> { var v = locked_.revisionRange(24L); return Shown.parts(Shown.unsigned(v.v0()), Shown.unsigned(v.v1())); }, e -> ((RevisionError) e).show());
+        shown.line(Shown.list(locked_.revisions(), v0 -> v0.show()));
+        shown.tries(() -> { var v = locked_.rollBack(25L); return Shown.object(19); }, e -> ((RevisionError) e).show());
+        shown.tries(() -> { var v = locked_.streamDecoded(new ObjRef(27L, 28)); return Shown.bytes(v); }, e -> ((CosError) e).show());
+        shown.tries(() -> { var v = locked_.streamImageInput(new ObjRef(30L, 31)); return Shown.bytes(v); }, e -> ((CosError) e).show());
+        shown.tries(() -> { var v = locked_.streamRaw(new ObjRef(33L, 34)); return Shown.bytes(v); }, e -> ((CosError) e).show());
+        shown.tries(() -> { var v = locked_.streamRawEncrypted(new ObjRef(36L, 37)); return Shown.bytes(v); }, e -> ((CosError) e).show());
+        shown.line(locked_.trailer().show());
+        shown.line(Shown.list(locked_.warnings(), v0 -> v0.show()));
+        locked_.xref();
+        shown.line(Shown.object(98));
+        shown.fails(() -> CosDocument.open(new byte[] {112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 116, 32, 111, 110, 101}), e -> ((CosOpenError) e).show());
+        shown.tries(() -> { var v = CosDocument.open(Shown.file("testdata/simple-text.pdf")); return Shown.object(59); }, e -> ((CosOpenError) e).show());
+        shown.tries(() -> { var v = CosDocument.openAppended(Shown.file("testdata/simple-text.pdf"), new byte[] {}); return Shown.object(59); }, e -> ((CosOpenError) e).show());
+        Reopened again_ = CosDocument.reopen(cos_, new byte[] {});
+        shown.line(Shown.option(again_.fullOpen(), v0 -> Shown.arm(73, v0)));
+        shown.line(Shown.signed(again_.document().maxObjectNumber()));
+        shown.line(Shown.bool(XrefTable.new_().isEmpty()));
+        for (PdfObject one_ : java.util.List.of(new PdfObject.Null(), new PdfObject.Bool(true), new PdfObject.Int(-2L), new PdfObject.Real(2.75), new PdfObject.String(new PdfString(new byte[] {5, 0, -1}, false)), new PdfObject.Name(new byte[] {7, 0, -1}), new PdfObject.Array(java.util.List.of(new PdfObject.Array(java.util.List.of(new PdfObject.Null(), new PdfObject.Null())), new PdfObject.Dict(Dict.fromEntries(java.util.List.of())))), new PdfObject.Dict(Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {19, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {22, 0, -1}, new PdfObject.Null())))), new PdfObject.Stream(new StreamObj(Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {28, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {31, 0, -1}, new PdfObject.Null()))), 33L, 35L)), new PdfObject.Ref(new ObjRef(37L, 38)))) {
+            shown.line(one_.show());
+            shown.line(Shown.option(one_.asArray(), v0 -> Shown.list(v0, v1 -> v1.show())));
+            shown.line(Shown.option(one_.asBool(), v0 -> Shown.bool(v0)));
+            shown.line(Shown.option(one_.asDict(), v0 -> v0.show()));
+            shown.line(Shown.option(one_.asInt(), v0 -> Shown.signed(v0)));
+            shown.line(Shown.option(one_.asName(), v0 -> Shown.bytes(v0)));
+            shown.line(Shown.option(one_.asNumber(), v0 -> Shown.real(v0)));
+            shown.line(Shown.option(one_.asObjref(), v0 -> v0.show()));
+            shown.line(Shown.option(one_.asReal(), v0 -> Shown.real(v0)));
+            shown.line(Shown.option(one_.asStream(), v0 -> v0.show()));
+            shown.line(Shown.option(one_.asString(), v0 -> v0.show()));
+            shown.line(Shown.bool(one_.isNull()));
+        }
+        for (Dict one_ : java.util.List.of(Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {3, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {6, 0, -1}, new PdfObject.Bool(false)))), Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {11, 0, -1}, new PdfObject.Bool(true)), new Tuple2<>(new byte[] {15, 0, -1}, new PdfObject.Int(-17L)))))) {
+            shown.line(one_.show());
+            shown.line(Shown.bool(one_.containsKey(new byte[] {18, 0, -1})));
+            shown.line(Shown.list(one_.entries(), v0 -> Shown.parts(Shown.bytes(v0.v0()), v0.v1().show())));
+            shown.line(Shown.option(one_.get(new byte[] {28, 0, -1}), v0 -> v0.show()));
+            shown.line(Shown.option(one_.getArray(new byte[] {29, 0, -1}), v0 -> Shown.list(v0, v1 -> v1.show())));
+            shown.line(Shown.option(one_.getBool(new byte[] {30, 0, -1}), v0 -> Shown.bool(v0)));
+            shown.line(Shown.option(one_.getDict(new byte[] {31, 0, -1}), v0 -> v0.show()));
+            shown.line(Shown.option(one_.getInt(new byte[] {32, 0, -1}), v0 -> Shown.signed(v0)));
+            shown.line(Shown.option(one_.getName(new byte[] {33, 0, -1}), v0 -> Shown.bytes(v0)));
+            shown.line(Shown.option(one_.getNumber(new byte[] {34, 0, -1}), v0 -> Shown.real(v0)));
+            shown.line(Shown.option(one_.getReal(new byte[] {35, 0, -1}), v0 -> Shown.real(v0)));
+            shown.line(Shown.option(one_.getRef(new byte[] {36, 0, -1}), v0 -> v0.show()));
+            shown.line(Shown.option(one_.getStream(new byte[] {37, 0, -1}), v0 -> v0.show()));
+            shown.line(Shown.option(one_.getString(new byte[] {38, 0, -1}), v0 -> v0.show()));
+            shown.line(Shown.parts(Shown.bool(one_.insert(new byte[] {39, 0, -1}, new PdfObject.Bool(true)).v0()), one_.insert(new byte[] {39, 0, -1}, new PdfObject.Bool(true)).v1().show()));
+            shown.line(Shown.bool(one_.isEmpty()));
+            shown.line(Shown.list(one_.iter(), v0 -> Shown.parts(Shown.bytes(v0.v0()), v0.v1().show())));
+            shown.line(Shown.unsigned(one_.len()));
+        }
+        shown.line(Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {21, 0, -1}, new PdfObject.Bool(true)), new Tuple2<>(new byte[] {25, 0, -1}, new PdfObject.Int(-27L)))).show());
+        shown.line(Dict.new_().show());
+        for (PdfString one_ : java.util.List.of(new PdfString(new byte[] {1, 0, -1}, false), new PdfString(new byte[] {3, 0, -1}, false))) {
+            shown.line(one_.show());
+        }
+        shown.line(PdfString.hex(new byte[] {5, 0, -1}).show());
+        shown.line(PdfString.literal(new byte[] {6, 0, -1}).show());
+        for (StreamObj one_ : java.util.List.of(new StreamObj(Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {4, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {7, 0, -1}, new PdfObject.Null()))), 9L, 11L), new StreamObj(Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {15, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {18, 0, -1}, new PdfObject.Null()))), 20L, null))) {
+            shown.line(one_.show());
+            shown.line(Shown.parts(Shown.unsigned(one_.dataRange().v0()), Shown.unsigned(one_.dataRange().v1())));
+        }
+        for (XrefEntry one_ : java.util.List.of(new XrefEntry.Free(1L, 2), new XrefEntry.Offset(3L, 4), new XrefEntry.InStream(5L, 6L))) {
+            shown.line(one_.show());
+        }
+        for (Revision one_ : java.util.List.of(new Revision(new Tuple2<>(2L, 3L), 4L, Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {8, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {11, 0, -1}, new PdfObject.Null())))), new Revision(new Tuple2<>(14L, 15L), 16L, Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {20, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {23, 0, -1}, new PdfObject.Null())))))) {
+            shown.line(one_.show());
+        }
+        for (CosError one_ : java.util.List.of(new CosError.NotAStream(new ObjRef(2L, 3)), new CosError.Filter(new FilterError.Unsupported(Capability.JPX)))) {
+            shown.line(one_.show());
+        }
+        for (CosOpenError one_ : java.util.List.of(new CosOpenError.NoObjects(), new CosOpenError.SourceUnavailable(new SourceMiss(new Tuple2<>(3L, 4L))))) {
+            shown.line(one_.show());
+        }
+        for (FullOpen one_ : java.util.List.of(FullOpen.LINEARIZED, FullOpen.STREAMED, FullOpen.REPAIRED, FullOpen.SHIFTED, FullOpen.DEEP, FullOpen.UNCHAINED)) {
+            shown.line(Shown.arm(73, one_));
+        }
+        for (EncryptParams one_ : java.util.List.of(new EncryptParams(new ObjRef(3L, 4), new byte[] {6, 0, -1}, new byte[] {8, 0, -1}, -10L, -12L, -14L, -16L, new byte[] {18, 0, -1}, new byte[] {20, 0, -1}, new byte[] {22, 0, -1}, new byte[] {24, 0, -1}, new byte[] {26, 0, -1}, true, new byte[] {29, 0, -1}, new byte[] {31, 0, -1}, new byte[] {33, 0, -1}, java.util.List.of(new CryptFilterParams(new byte[] {36, 0, -1}, null, null, null, java.util.List.of(new byte[] {41, 0, -1}, new byte[] {42, 0, -1})), new CryptFilterParams(new byte[] {44, 0, -1}, new byte[] {46, 0, -1}, new byte[] {48, 0, -1}, -50L, java.util.List.of(new byte[] {52, 0, -1}, new byte[] {53, 0, -1}))), new byte[] {55, 0, -1}, java.util.List.of(new byte[] {57, 0, -1}, new byte[] {58, 0, -1})), new EncryptParams(null, null, null, null, null, null, null, null, null, null, null, null, true, null, null, null, java.util.List.of(new CryptFilterParams(new byte[] {77, 0, -1}, new byte[] {79, 0, -1}, new byte[] {81, 0, -1}, -83L, java.util.List.of(new byte[] {85, 0, -1}, new byte[] {86, 0, -1})), new CryptFilterParams(new byte[] {88, 0, -1}, null, null, null, java.util.List.of(new byte[] {93, 0, -1}, new byte[] {94, 0, -1}))), null, java.util.List.of(new byte[] {97, 0, -1}, new byte[] {98, 0, -1})))) {
+            shown.line(one_.show());
+        }
+        for (CryptFilterParams one_ : java.util.List.of(new CryptFilterParams(new byte[] {1, 0, -1}, new byte[] {3, 0, -1}, new byte[] {5, 0, -1}, -7L, java.util.List.of(new byte[] {9, 0, -1}, new byte[] {10, 0, -1})), new CryptFilterParams(new byte[] {11, 0, -1}, null, null, null, java.util.List.of(new byte[] {16, 0, -1}, new byte[] {17, 0, -1})))) {
+            shown.line(one_.show());
+        }
+        for (FilterError one_ : java.util.List.of(new FilterError.BadParams("t1\u00e9"), new FilterError.Unsupported(Capability.JPX))) {
+            shown.line(one_.show());
+        }
+        for (Capability one_ : java.util.List.of(Capability.JBIG2, Capability.JPX)) {
+            shown.line(Shown.arm(57, one_));
+        }
+        for (Warning one_ : java.util.List.of(new Warning(1L, new ObjRef(4L, 5), new WarningKind.SecurityHandler(HandlerNote.DEPRECATED_REVISION5)), new Warning(8L, null, new WarningKind.PageTreeCycle()))) {
+            shown.line(one_.show());
+        }
+        for (RevisionError one_ : java.util.List.of(new RevisionError.NoSuchRevision(), new RevisionError.SourceUnavailable(new SourceMiss(new Tuple2<>(3L, 4L))), new RevisionError.NoObjects(), new RevisionError.Locked())) {
+            shown.line(one_.show());
+        }
+        for (RevisionChanges one_ : java.util.List.of(new RevisionChanges(java.util.List.of(new ObjectChange(new ObjRef(4L, 5), new ObjectChangeKind.Added()), new ObjectChange(new ObjRef(9L, 10), new ObjectChangeKind.Added())), java.util.List.of(new ObjRef(14L, 15), new ObjRef(17L, 18)), java.util.List.of(new Difference(java.util.List.of(new PathStep.Key(new byte[] {23, 0, -1}), new PathStep.Key(new byte[] {25, 0, -1})), null, null, DifferenceKind.ONLY_LEFT), new Difference(java.util.List.of(new PathStep.Key(new byte[] {32, 0, -1}), new PathStep.Key(new byte[] {34, 0, -1})), new ObjRef(37L, 38), new ObjRef(41L, 42), DifferenceKind.ONLY_LEFT)), false), new RevisionChanges(java.util.List.of(new ObjectChange(new ObjRef(48L, 49), new ObjectChangeKind.Added()), new ObjectChange(new ObjRef(53L, 54), new ObjectChangeKind.Added())), java.util.List.of(new ObjRef(58L, 59), new ObjRef(61L, 62)), java.util.List.of(new Difference(java.util.List.of(new PathStep.Key(new byte[] {67, 0, -1}), new PathStep.Key(new byte[] {69, 0, -1})), new ObjRef(72L, 73), new ObjRef(76L, 77), DifferenceKind.ONLY_LEFT), new Difference(java.util.List.of(new PathStep.Key(new byte[] {82, 0, -1}), new PathStep.Key(new byte[] {84, 0, -1})), null, null, DifferenceKind.ONLY_LEFT)), false))) {
+            shown.line(one_.show());
+            shown.line(Shown.bool(one_.isUnchanged()));
+        }
+        for (ObjectChange one_ : java.util.List.of(new ObjectChange(new ObjRef(2L, 3), new ObjectChangeKind.Added()), new ObjectChange(new ObjRef(6L, 7), new ObjectChangeKind.Removed()))) {
+            shown.line(one_.show());
+        }
+        for (ObjectChangeKind one_ : java.util.List.of(new ObjectChangeKind.Added(), new ObjectChangeKind.Removed(), new ObjectChangeKind.Changed(java.util.List.of(new Difference(java.util.List.of(new PathStep.Key(new byte[] {5, 0, -1}), new PathStep.Key(new byte[] {7, 0, -1})), null, null, DifferenceKind.ONLY_LEFT), new Difference(java.util.List.of(new PathStep.Key(new byte[] {14, 0, -1}), new PathStep.Key(new byte[] {16, 0, -1})), new ObjRef(19L, 20), new ObjRef(23L, 24), DifferenceKind.ONLY_LEFT))))) {
+            shown.line(one_.show());
+        }
+        for (Difference one_ : java.util.List.of(new Difference(java.util.List.of(new PathStep.Key(new byte[] {3, 0, -1}), new PathStep.Index(5L)), new ObjRef(8L, 9), new ObjRef(12L, 13), DifferenceKind.ONLY_LEFT), new Difference(java.util.List.of(new PathStep.Index(17L), new PathStep.Key(new byte[] {19, 0, -1})), null, null, DifferenceKind.ONLY_RIGHT))) {
+            shown.line(one_.show());
+        }
+        for (DifferenceKind one_ : java.util.List.of(DifferenceKind.ONLY_LEFT, DifferenceKind.ONLY_RIGHT, DifferenceKind.VALUE, DifferenceKind.DATA)) {
+            shown.line(Shown.arm(66, one_));
+        }
+    }
+
+    private static void objectEdits(Shown shown) {
+        Document doc_ = Shown.givenOpen(Shown.file("testdata/form-fields.pdf"));
+        Editor editor_ = Editor.new_(doc_.sharedCos());
+        shown.line(Shown.list(editor_.pageRefs(), v0 -> v0.show()));
+        shown.line(editor_.objectAt("/Root/Pages").show());
+        shown.line(editor_.entryAt("/Root/Pages").show());
+        shown.fails(() -> editor_.objectAt("/Root/Nowhere/0"), e -> ((ObjectPathError) e).show());
+        shown.line(Shown.option(editor_.setEntry("/Root/Lang", new PdfObject.String(PdfString.literal(new byte[] {101, 110}))), v0 -> v0.show()));
+        shown.line(editor_.removeEntry("/Root/Lang").show());
+        ObjRef own_ = editor_.allocate();
+        editor_.put(own_, new PdfObject.Dict(Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {79, 117, 114, 115}, new PdfObject.Bool(true))))));
+        shown.line(Shown.option(editor_.get(own_), v0 -> v0.show()));
+        shown.line(Shown.bool(editor_.hasChanged(own_)));
+        ObjRef stream_ = editor_.allocate();
+        editor_.putStream(stream_, new StreamData(Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {75, 105, 110, 100}, new PdfObject.Name(new byte[] {79, 117, 114, 115})))), new byte[] {48, 32, 103}));
+        shown.line(Shown.option(editor_.streamBytes(stream_), v0 -> Shown.bytes(v0)));
+        for (Dict catalog_ : Shown.there(editor_.catalog())) {
+            shown.line(Shown.bool(editor_.setCatalog(catalog_.insert(new byte[] {79, 117, 114, 115}, new PdfObject.Ref(own_)).v1())));
+        }
+        shown.tries(() -> { var v = editor_.objectAt("/Root/Ours/Ours"); return v.show(); }, e -> ((ObjectPathError) e).show());
+        shown.line(editor_.addNameTree(java.util.List.of(new Tuple2<>(new byte[] {97}, new PdfObject.Int(1L)), new Tuple2<>(new byte[] {98}, new PdfObject.Int(2L)))).show());
+        shown.line(editor_.addNumberTree(java.util.List.of(new Tuple2<>(1L, new PdfObject.Null()), new Tuple2<>(2L, new PdfObject.Int(2L)))).show());
+        shown.line(Shown.bool(editor_.setTrailerEntry(new byte[] {79, 117, 114, 115}, new PdfObject.Int(7L))));
+        shown.line(Shown.list(editor_.changedNumbers(), v0 -> Shown.signed(v0)));
+        shown.tries(() -> { var v = editor_.addNameTree(java.util.List.of(new Tuple2<>(new byte[] {3, 0, -1}, new PdfObject.Bool(true)), new Tuple2<>(new byte[] {7, 0, -1}, new PdfObject.Int(-9L)))); return v.show(); }, e -> ((TreeWriteError) e).show());
+        shown.tries(() -> { var v = editor_.addNumberTree(java.util.List.of(new Tuple2<>(-12L, new PdfObject.Bool(false)), new Tuple2<>(-16L, new PdfObject.Int(-18L)))); return v.show(); }, e -> ((TreeWriteError) e).show());
+        shown.line(editor_.allocate().show());
+        shown.line(Shown.option(editor_.catalog(), v0 -> v0.show()));
+        shown.line(Shown.list(editor_.changedNumbers(), v0 -> Shown.signed(v0)));
+        shown.line(editor_.copyObject(new PdfObject.Bool(false)).show());
+        editor_.delete(new ObjRef(22L, 23));
+        shown.line("none");
+        shown.tries(() -> { var v = editor_.entryAt("t26\u00e9"); return v.show(); }, e -> ((ObjectPathError) e).show());
+        shown.line(Shown.option(editor_.get(new ObjRef(28L, 29)), v0 -> v0.show()));
+        shown.line(Shown.bool(editor_.hasChanged(new ObjRef(31L, 32))));
+        shown.tries(() -> { var v = editor_.objectAt("t33\u00e9"); return v.show(); }, e -> ((ObjectPathError) e).show());
+        shown.line(Shown.option(editor_.pageRef(34L), v0 -> v0.show()));
+        shown.line(Shown.list(editor_.pageRefs(), v0 -> v0.show()));
+        editor_.put(new ObjRef(36L, 37), new PdfObject.Bool(true));
+        shown.line("none");
+        editor_.putStream(new ObjRef(41L, 42), new StreamData(Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {47, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {50, 0, -1}, new PdfObject.Null()))), new byte[] {52, 0, -1}));
+        shown.line("none");
+        shown.tries(() -> { var v = editor_.removeEntry("t53\u00e9"); return v.show(); }, e -> ((ObjectPathError) e).show());
+        shown.line(Shown.bool(editor_.setCatalog(Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {57, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {60, 0, -1}, new PdfObject.Null()))))));
+        shown.tries(() -> { var v = editor_.setEntry("t62\u00e9", new PdfObject.Bool(false)); return Shown.option(v, v0 -> v0.show()); }, e -> ((ObjectPathError) e).show());
+        shown.line(Shown.bool(editor_.setTrailerEntry(new byte[] {65, 0, -1}, new PdfObject.Bool(true))));
+        editor_.sharedDocument();
+        shown.line(Shown.object(59));
+        shown.line(Shown.option(editor_.streamBytes(new ObjRef(69L, 70)), v0 -> Shown.bytes(v0)));
+        shown.tries(() -> { var v = editor_.view(); return Shown.object(59); }, e -> ((CosOpenError) e).show());
+        Document from_ = Shown.givenOpen(Shown.file("testdata/simple-text.pdf"));
+        GraftMap map_ = from_.graftMap();
+        map_.set(new ObjRef(2L, 3), new ObjRef(5L, 6));
+        shown.line("none");
+        map_.sharedSource();
+        shown.line(Shown.object(59));
+        shown.line(editor_.graft(map_, new PdfObject.Dict(from_.sharedCos().trailer())).show());
+        shown.line(Shown.option(editor_.graftPage(map_, 0L, 1L), v0 -> v0.show()));
+        shown.line(Shown.signed(GraftMap.new_(from_.sharedCos()).sharedSource().maxObjectNumber()));
+        shown.line(Shown.option(editor_.difference(new PdfObject.Dict(from_.sharedCos().trailer()), from_.sharedCos(), new PdfObject.Dict(from_.sharedCos().trailer())), v0 -> v0.show()));
+        CosDocument view_ = editor_.view();
+        shown.line(Shown.signed(view_.maxObjectNumber()));
+        shown.line(Shown.option(view_.catalog(), v0 -> v0.show()));
+        ObjectPath path_ = ObjectPath.parse("/Root/Pages/Kids/0");
+        shown.line(path_.show());
+        shown.line(Shown.text(path_.key(new byte[] {65, 32, 66}).index(3L).text()));
+        shown.line(Shown.text(ObjectPath.object(own_).text()));
+        shown.fails(() -> ObjectPath.parse("nowhere/A"), e -> ((ObjectPathError) e).show());
+        for (ObjectPath one_ : java.util.List.of(new ObjectPath(new EntryHolder.Trailer(), java.util.List.of(new PathStep.Key(new byte[] {4, 0, -1}), new PathStep.Index(6L))), new ObjectPath(new EntryHolder.Object(new ObjRef(9L, 10)), java.util.List.of(new PathStep.Index(13L), new PathStep.Key(new byte[] {15, 0, -1}))))) {
+            shown.line(one_.show());
+            shown.line(one_.index(16L).show());
+            shown.line(one_.key(new byte[] {17, 0, -1}).show());
+            shown.line(Shown.text(one_.text()));
+        }
+        shown.line(ObjectPath.object(new ObjRef(19L, 20)).show());
+        shown.tries(() -> { var v = ObjectPath.parse("t21\u00e9"); return v.show(); }, e -> ((ObjectPathError) e).show());
+        shown.line(ObjectPath.trailer().show());
+        for (ObjectPathError one_ : java.util.List.of(new ObjectPathError.Malformed(1L), new ObjectPathError.Missing(new ObjectPath(new EntryHolder.Object(new ObjRef(5L, 6)), java.util.List.of(new PathStep.Key(new byte[] {9, 0, -1}), new PathStep.Key(new byte[] {11, 0, -1})))), new ObjectPathError.NothingInside(new ObjectPath(new EntryHolder.Trailer(), java.util.List.of(new PathStep.Key(new byte[] {16, 0, -1}), new PathStep.Key(new byte[] {18, 0, -1})))), new ObjectPathError.WriterOwned(new ObjectPath(new EntryHolder.Object(new ObjRef(22L, 23)), java.util.List.of(new PathStep.Key(new byte[] {26, 0, -1}), new PathStep.Key(new byte[] {28, 0, -1})))), new ObjectPathError.StreamInside(), new ObjectPathError.Unreadable(new ObjRef(30L, 31)))) {
+            shown.line(one_.show());
+        }
+        for (StreamData one_ : java.util.List.of(new StreamData(Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {4, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {7, 0, -1}, new PdfObject.Null()))), new byte[] {9, 0, -1}), new StreamData(Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {13, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {16, 0, -1}, new PdfObject.Null()))), new byte[] {18, 0, -1}))) {
+            shown.line(one_.show());
+        }
+    }
+
+    private static void sources(Shown shown) {
+        SliceSource slice_ = SliceSource.new_(Shown.file("testdata/form-fields.pdf"));
+        shown.line(Shown.bytes(slice_.bytes()));
+        CountingSource counting_ = CountingSource.new_(slice_.asByteSource());
+        Document doc_ = Document.openStreamingValue(counting_.asByteSource());
+        shown.line(Shown.option(doc_.firstPageEnd(), v0 -> Shown.unsigned(v0)));
+        shown.line(Shown.bool(doc_.isStreamedValue()));
+        shown.line(Shown.arm(27, doc_.ladderLevel()));
+        shown.line(Shown.bool(doc_.mainTableFetched()));
+        shown.line(Shown.bool(doc_.wholeFileFetched()));
+        for (Page page_ : doc_.pages()) {
+            shown.line(Shown.parts(Shown.real(page_.mediaBox().v0()), Shown.real(page_.mediaBox().v1()), Shown.real(page_.mediaBox().v2()), Shown.real(page_.mediaBox().v3())));
+        }
+        shown.line(Shown.unsigned(counting_.reads()));
+        shown.line(Shown.list(counting_.ranges(), v0 -> Shown.parts(Shown.unsigned(v0.v0()), Shown.unsigned(v0.v1()))));
+        shown.line(Shown.unsigned(counting_.bytesRead()));
+        counting_.asByteSource();
+        shown.line(Shown.object(56));
+        shown.line(Shown.unsigned(counting_.bytesRead()));
+        shown.line(Shown.unsigned(counting_.linkTime(1L, 2L)));
+        shown.line(Shown.list(counting_.ranges(), v0 -> Shown.parts(Shown.unsigned(v0.v0()), Shown.unsigned(v0.v1()))));
+        shown.line(Shown.unsigned(counting_.reads()));
+        counting_.reset();
+        shown.line("none");
+        shown.line(Shown.bool(counting_.touched(new Tuple2<>(4L, 5L))));
+        shown.line(Shown.list(counting_.touching(new Tuple2<>(7L, 8L)), v0 -> Shown.parts(Shown.unsigned(v0.v0()), Shown.unsigned(v0.v1()))));
+        counting_.reset();
+        shown.line(Shown.unsigned(counting_.reads()));
+        CosDocument cos_ = doc_.sharedCos();
+        shown.line(Shown.bool(cos_.answersAsBuffered()));
+        shown.line(Shown.arm(27, cos_.completeValidation()));
+        shown.line(Shown.option(cos_.firstPageEnd(), v0 -> Shown.unsigned(v0)));
+        shown.line(Shown.option(cos_.firstPageObject(), v0 -> Shown.signed(v0)));
+        shown.line(Shown.bool(cos_.hintTablesRead()));
+        shown.line(Shown.bool(cos_.isStreamed()));
+        shown.line(Shown.arm(27, cos_.ladderLevel()));
+        shown.line(Shown.bool(cos_.mainTableFetched()));
+        shown.line(Shown.bool(cos_.wholeFileFetched()));
+        ShreddedSource shredded_ = ShreddedSource.new_(slice_.asByteSource());
+        shown.line(Shown.list(Document.openStreamingValue(shredded_.asByteSource()).pages(), v0 -> Shown.object(34)));
+        shown.line(Shown.arm(27, CosDocument.openSource(slice_.asByteSource()).ladderLevel()));
+        shown.fails(() -> Document.openStreamingValue(SliceSource.new_(new byte[] {112, 108, 97, 105, 110, 108, 121, 32, 110, 111, 116, 32, 111, 110, 101}).asByteSource()), e -> ((OpenError) e).show());
+        shown.line(Shown.unsigned(Facade.CHUNK_SIZE));
+        for (SourceMiss one_ : java.util.List.of(new SourceMiss(new Tuple2<>(2L, 3L)), new SourceMiss(new Tuple2<>(5L, 6L)))) {
+            shown.line(one_.show());
+        }
+        shown.line(SourceMiss.at(new Tuple2<>(8L, 9L)).show());
+        for (OpenError one_ : java.util.List.of(new OpenError.NotAPdf(), new OpenError.Empty(), new OpenError.UnsupportedArchive(ArchiveRefusal.ENCRYPTED), new OpenError.SourceUnavailable(new SourceMiss(new Tuple2<>(4L, 5L))), new OpenError.NeedsRepair(new Warning(7L, new ObjRef(10L, 11), new WarningKind.PageCountMismatch())))) {
+            shown.line(one_.show());
+        }
+        for (ArchiveRefusal one_ : java.util.List.of(ArchiveRefusal.NOT_A_ZIP, ArchiveRefusal.DAMAGED, ArchiveRefusal.ENCRYPTED, ArchiveRefusal.MULTI_DISK, ArchiveRefusal.ZIP64_OUT_OF_BOUNDS, ArchiveRefusal.NO_IMAGES, ArchiveRefusal.TOO_LARGE, ArchiveRefusal.UNREADABLE_PACKAGE, ArchiveRefusal.INTERLEAVED, ArchiveRefusal.INVALID_PART_NAME, ArchiveRefusal.AMBIGUOUS_PART_NAMES, ArchiveRefusal.NO_FIXED_PAGES, ArchiveRefusal.UNREADABLE_CONTAINER, ArchiveRefusal.ROOTFILE_MISSING, ArchiveRefusal.ENCRYPTED_RESOURCES, ArchiveRefusal.UNPAGINATED_BOOK, ArchiveRefusal.UNREADABLE_PACKAGE_DOCUMENT, ArchiveRefusal.UNSUPPORTED_PACKAGE_VERSION, ArchiveRefusal.EMPTY_SPINE)) {
+            shown.line(Shown.arm(55, one_));
+        }
+    }
+
+    private static void fontSeam(Shown shown) {
+        Document doc_ = Shown.givenOpen(Shown.file("testdata/simple-text.pdf"));
+        shown.line(Shown.bool(doc_.metricMatching()));
+        SimpleFontProvider faces_ = SimpleFontProvider.new_(new byte[] {110, 111, 32, 102, 97, 99, 101, 32, 97, 116, 32, 97, 108, 108}).withBold(new byte[] {110, 111, 114, 32, 116, 104, 105, 115});
+        SimpleFontProvider own_ = faces_.withItalic(new byte[] {110, 111, 114, 32, 116, 104, 105, 115}).withBoldItalic(new byte[] {110, 111, 114, 32, 116, 104, 105, 115}).substitutingSymbolic();
+        Document matched_ = doc_.withFonts(own_.asFontProvider()).withMetricMatching(true);
+        shown.line(Shown.bool(matched_.metricMatching()));
+        shown.line(Shown.bool(matched_.metricMatching()));
+        matched_.withMetricMatching(true);
+        shown.line(Shown.object(17));
+        own_.asFontProvider();
+        shown.line(Shown.object(71));
+        own_.substitutingSymbolic();
+        shown.line(Shown.object(91));
+        own_.withBold(new byte[] {1, 0, -1});
+        shown.line(Shown.object(91));
+        own_.withBoldItalic(new byte[] {2, 0, -1});
+        shown.line(Shown.object(91));
+        own_.withItalic(new byte[] {3, 0, -1});
+        shown.line(Shown.object(91));
+        shown.line(Shown.option(Fonts.bundled(), v0 -> Shown.object(71)));
+        SimpleFontProvider.default_();
+        shown.line(Shown.object(91));
+        CosDocument cos_ = doc_.sharedCos();
+        shown.line(FontRequest.read_(cos_, Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {66, 97, 115, 101, 70, 111, 110, 116}, new PdfObject.Name(new byte[] {72, 101, 108, 118, 101, 116, 105, 99, 97, 45, 66, 111, 108, 100})), new Tuple2<>(new byte[] {83, 117, 98, 116, 121, 112, 101}, new PdfObject.Name(new byte[] {84, 121, 112, 101, 49}))))).show());
+        byte[] file_ = Shown.file("crates/tinker-pdf-font/tests/variable/variable-glyf.ttf");
+        shown.line(Shown.list(Facade.describeFaces(file_), v0 -> v0.show()));
+        shown.line(Shown.option(Facade.faceOfMember(file_, 0L), v0 -> Shown.bytes(v0)));
+        shown.line(Shown.signed(Facade.MAX_DESCRIBED_FACES));
+        for (FaceDescription one_ : java.util.List.of(new FaceDescription(1L, "t3\u00e9", "t5\u00e9", "t7\u00e9", "t9\u00e9", 11, true, true, new byte[] {17, 0, -1, 7, 7, 7, 7, 7, 7, 7}, 19, java.util.List.of(22L, 23L), java.util.List.of(26L, 27L, 28L, 29L), java.util.List.of(new Tuple2<>(103, 104), new Tuple2<>(106, 107))), new FaceDescription(37L, null, null, null, null, null, null, null, null, null, null, null, java.util.List.of(new Tuple2<>(122, 97), new Tuple2<>(99, 100))))) {
+            shown.line(one_.show());
+            shown.line(Shown.bool(one_.draws(101)));
+        }
+        for (FontRequest one_ : java.util.List.of(new FontRequest("t1\u00e9", false, true, false, true, false, new CharacterCollection("t9\u00e9", "t10\u00e9", null), 13, new byte[] {15, 0, -1, 7, 7, 7, 7, 7, 7, 7}, false, java.util.List.of(new byte[] {18, 0, -1, 7}, new byte[] {19, 0, -1, 7}), false, java.util.List.of(119, 120), 25), new FontRequest("t26\u00e9", true, false, true, false, true, null, null, null, true, java.util.List.of(new byte[] {37, 0, -1, 7}, new byte[] {38, 0, -1, 7}), true, java.util.List.of(112, 113), null))) {
+            shown.line(one_.show());
+        }
+        shown.line(FontRequest.read_(cos_, Dict.fromEntries(java.util.List.of(new Tuple2<>(new byte[] {47, 0, -1}, new PdfObject.Null()), new Tuple2<>(new byte[] {50, 0, -1}, new PdfObject.Null())))).show());
+        for (CharacterCollection one_ : java.util.List.of(new CharacterCollection("t1\u00e9", "t2\u00e9", 4L), new CharacterCollection("t5\u00e9", "t6\u00e9", null))) {
+            shown.line(one_.show());
+        }
+    }
+
+    private static void documentScripts(Shown shown) {
+        Document doc_ = Shown.givenOpen(Shown.file("testdata/form-fields.pdf"));
+        shown.line(Shown.list(doc_.catalogScripts(), v0 -> v0.show()));
+        shown.line(Shown.list(doc_.documentScripts(), v0 -> v0.show()));
+        shown.line(doc_.scriptSummary().show());
+        ScriptSummary summary_ = doc_.scriptSummary();
+        shown.line(summary_.show());
+        shown.line(Shown.text(summary_.describe()));
+        ScriptBudget budget_ = ScriptBudget.new_();
+        shown.line(Shown.unsigned(budget_.left()));
+        shown.line(Shown.unsigned(budget_.spent()));
+        ScriptScope scope_ = ScriptScope.empty();
+        shown.line(Shown.unsigned(scope_.define("function twice(x) { return 2 * x }")));
+        shown.line(Shown.bool(scope_.defines("twice")));
+        shown.line(Shown.list(scope_.names(), v0 -> Shown.text(v0)));
+        shown.fails(() -> scope_.define("function ("), e -> Shown.arm(46, ((ScriptError) e)));
+        shown.tries(() -> { var v = scope_.define("t1\u00e9"); return Shown.unsigned(v); }, e -> Shown.arm(46, ((ScriptError) e)));
+        shown.line(Shown.bool(scope_.defines("t2\u00e9")));
+        shown.line(Shown.bool(scope_.isEmpty()));
+        shown.line(Shown.unsigned(scope_.len()));
+        shown.line(Shown.list(scope_.names(), v0 -> Shown.text(v0)));
+        shown.line(Shown.bool(ScriptScope.default_().isEmpty()));
+        for (Script one_ : java.util.List.of(new Script.Source("t1\u00e9"), new Script.Oversize(2L))) {
+            shown.line(one_.show());
+            shown.line(Shown.bool(one_.isOversize()));
+            shown.line(Shown.option(one_.source(), v0 -> Shown.text(v0)));
+        }
+        for (ScriptPolicy one_ : java.util.List.of(ScriptPolicy.fromBits(1L), ScriptPolicy.fromBits(2L))) {
+            shown.line(one_.show());
+            shown.line(one_.allow(Trigger.FORMAT).show());
+            shown.line(Shown.bool(one_.allows(Trigger.FORMAT)));
+            shown.line(Shown.signed(one_.bits()));
+            shown.line(one_.deny(Trigger.FORMAT).show());
+        }
+        shown.line(ScriptPolicy.everything().show());
+        shown.line(ScriptPolicy.fromBits(6L).show());
+        shown.line(ScriptPolicy.nothing().show());
+        for (ScriptSummary one_ : java.util.List.of(new ScriptSummary(1L, 2L, 3L, 4L, 5L, 6L), new ScriptSummary(7L, 8L, 9L, 10L, 11L, 12L))) {
+            shown.line(one_.show());
+            shown.line(Shown.text(one_.describe()));
+            shown.line(Shown.bool(one_.isEmpty()));
+        }
+        for (DocumentScript one_ : java.util.List.of(new DocumentScript("t1\u00e9", new Script.Source("t3\u00e9")), new DocumentScript("t4\u00e9", new Script.Oversize(6L)))) {
             shown.line(one_.show());
         }
     }

@@ -15,6 +15,11 @@ static enum TpdfStatus tinker_open_streaming(uintptr_t handle, TpdfDocument **ou
 	TpdfSourceVtable vtable = { tinkerGoSourceLen, tinkerGoSourceRead, tinkerGoSourceFree };
 	return tpdf_document_open_streaming(vtable, (void *)handle, out);
 }
+
+static enum TpdfStatus tinker_byte_source(uintptr_t handle, TpdfByteSource **out) {
+	TpdfSourceVtable vtable = { tinkerGoSourceLen, tinkerGoSourceRead, tinkerGoSourceFree };
+	return tpdf_byte_source_new(vtable, (void *)handle, out);
+}
 */
 import "C"
 
@@ -45,4 +50,18 @@ func OpenStreaming(source Source) (*Document, error) {
 		return nil, err
 	}
 	return &Document{ptr: out}, nil
+}
+
+// ByteSourceOf is source as the engine has one, for every call that takes a
+// ByteSource: one that counts what is asked of it, for one. The source is
+// released with the last document and the last ByteSource over it.
+func ByteSourceOf(source Source) (*ByteSource, error) {
+	handle := cgo.NewHandle(source)
+	var out *C.TpdfByteSource
+	if err := call(func() C.enum_TpdfStatus {
+		return C.tinker_byte_source(C.uintptr_t(handle), &out)
+	}); err != nil {
+		return nil, err
+	}
+	return ownByteSource(out), nil
 }

@@ -9,7 +9,9 @@ use super::super::plan::{
 use super::super::read::Receiver;
 use super::c::receiver;
 use super::values::letters;
-use super::{answered, arranged, beside_kind, lend_receiver, said, Door, Out, GENERATED};
+use super::{
+    answered, arranged, beside_kind, lend_receiver, made_as, said, shared, Door, Out, GENERATED,
+};
 
 /// Where the files are.
 const DIR: &str = "bindings/js/src/projected";
@@ -82,7 +84,7 @@ pub fn files(plan: &Plan) -> BTreeMap<String, String> {
     root.line("");
     let areas = plan.areas.iter();
     for area in areas.filter(|area| !area.is_bare(plan, Side::JavaScript)) {
-        root.line(&format!("mod {};", area.name));
+        root.line(&format!("pub mod {};", area.name));
         files.insert(format!("{DIR}/{}.rs", area.name), write_area(area, plan));
     }
     root.line("pub mod objects;");
@@ -161,11 +163,13 @@ fn word(name: &str) -> String {
 fn write_area(area: &Area, plan: &Plan) -> String {
     let mut out = Out::new(&format!("//! {GENERATED}"));
     out.line("");
-    out.line("#![allow(clippy::too_many_arguments)]");
+    out.line("#![allow(clippy::clone_on_copy, clippy::too_many_arguments)]");
+    // A class's call that makes one answers with JavaScript's own value.
+    out.line("#![allow(clippy::new_ret_no_self, clippy::should_implement_trait)]");
     out.line("");
     out.line("use wasm_bindgen::prelude::*;");
     out.line("#[allow(unused_imports)]");
-    out.line("use tinker_pdf_values::{Cx, Held};");
+    out.line("use tinker_pdf_values::{Cx, Held, Share};");
     out.line("");
     out.line("#[allow(unused_imports)]");
     out.line("use crate::values as crossing;");
@@ -187,7 +191,7 @@ fn write_area(area: &Area, plan: &Plan) -> String {
     }
     for ty in area.types.iter().map(|path| plan.of(path)) {
         if own_object(ty) {
-            let (class, rust) = (class(ty), ty.rust());
+            let (class, rust) = (class(ty), ty.held());
             out.line("");
             out.lines("/// ", &said(&ty.doc));
             out.line("#[wasm_bindgen]");
@@ -312,10 +316,11 @@ fn interface(ty: &Type, plan: &Plan, out: &mut Out) {
             }
             out.line("}");
         }
-        Shape::Number(_, _, is) => {
+        Shape::Wraps(whole) => {
+            let field = whole.field();
             out.line(&format!("export interface {own} {{"));
-            out.line("  /** The number it is. */");
-            out.line(&format!("  value: {};", of(is, plan)));
+            comment("  ", &field.doc, out);
+            out.line(&format!("  value: {};", of(&field.is, plan)));
             out.line("}");
         }
         Shape::Arms(arms) => {
@@ -448,7 +453,7 @@ fn write_call(call: &Call, plan: &Plan, out: &mut Out) {
     if let Some((name, is, how)) = receiver(call, plan) {
         if owner.is_none() {
             let make = match &is {
-                Is::Type(path) => plan.of(path).rust(),
+                Is::Type(path) => made_as(plan.of(path)),
                 _ => String::new(),
             };
             take(&name, (&is, how), (&make, lend_receiver(call, how)));
@@ -490,7 +495,8 @@ fn write_call(call: &Call, plan: &Plan, out: &mut Out) {
     let error = call.error.as_ref();
     let error = error.map_or_else(String::new, |error| letters(error, plan));
     let refused = format!("crossing::refused(error, \"{error}\", &cx)");
-    let (before, answer) = answered(call, &lent, &changed, &refused);
+    let (before, answer) = answered(call, &lent, &changed, &refused, "{}");
+    let answer = shared(call, answer);
     for line in arranged(call, lines).into_iter().chain(before) {
         out.line(&line);
     }

@@ -33,7 +33,7 @@ pub use holds::{Held, Holds, Spent};
 pub use make::{field, Make, Mistake};
 pub use node::{Node, Object};
 pub use projected::{default_of, TYPES};
-pub use take::Take;
+pub use take::{Share, Take};
 
 /// How deeply the nodes of a value may stand in one another where a host
 /// hands one in: past any value of the facade, and far below what a thread's

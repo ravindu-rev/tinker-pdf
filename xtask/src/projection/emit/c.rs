@@ -4,9 +4,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::super::plan::{snake, Area, Call, Constant, Field, Is, Plan, Shape, Side, Taken, Type};
+use super::super::plan::{
+    snake, Area, Call, Constant, Field, Hold, Is, Plan, Shape, Side, Taken, Type,
+};
 use super::super::read::Receiver;
-use super::{answered, arranged, lend_receiver, safe, said, Out, GENERATED};
+use super::{answered, arranged, lend_receiver, made_as, safe, said, Out, GENERATED};
 
 /// Where the Rust files are.
 const DIR: &str = "crates/tinker-pdf-ffi/src/projected";
@@ -84,6 +86,16 @@ pub fn function(call: &Call, plan: &Plan) -> String {
         format!("tpdf_{}", call.on(Side::C))
     } else {
         format!("tpdf_{before}_{}", call.on(Side::C))
+    }
+}
+
+/// A function of the values' header, which exports nothing: one whose name an
+/// export has is `_value` after its own.
+pub fn inline(name: &str, plan: &Plan) -> String {
+    if plan.exports.contains(name) {
+        format!("{name}_value")
+    } else {
+        name.to_string()
     }
 }
 
@@ -433,7 +445,7 @@ pub fn files(plan: &Plan) -> BTreeMap<String, String> {
         let mut out = Out::new(&format!("//! {GENERATED}"));
         out.line("");
         // One rule writes every number, whatever it is made of.
-        out.line("#![allow(clippy::too_many_arguments, clippy::useless_conversion)]");
+        out.line("#![allow(clippy::clone_on_copy, clippy::too_many_arguments, clippy::useless_conversion)]");
         out.line("");
         out.line("#[allow(unused_imports)]");
         out.line("use super::prelude::*;");
@@ -444,7 +456,7 @@ pub fn files(plan: &Plan) -> BTreeMap<String, String> {
                 doc(&format!("`{path}`"), &ty.doc, &mut out);
                 if ty.is_object() {
                     let own = c_type(ty);
-                    let rust = ty.rust();
+                    let rust = ty.held();
                     out.line("///");
                     out.line(
                         "/// Opaque. One a call hands over is its caller's, and is released by",
@@ -481,7 +493,7 @@ pub fn files(plan: &Plan) -> BTreeMap<String, String> {
     root.line("#[allow(unused_imports)]");
     root.line("mod prelude {");
     root.line("pub(super) use std::ffi::{c_char, c_int};");
-    root.line("pub(super) use tinker_pdf_values::{Cx, Held, Node, Take};");
+    root.line("pub(super) use tinker_pdf_values::{Cx, Held, Node, Share, Take};");
     root.line("pub(super) use crate::crossing;");
     root.line("pub(super) use crate::{TpdfBuffer, TpdfStatus, TpdfValue};");
     let every = plan.types.values();
@@ -549,7 +561,7 @@ fn objects(ty: &Type, plan: &Plan, out: &mut Out) {
             out.line("crossing::ready(out)?;");
             out.line(&format!(
                 "crossing::hand_object(out, Some(crossing::take_object::<{}>(value, place)?));",
-                ty.rust()
+                ty.held()
             ));
             out.line("Ok(())");
             out.line("})");
@@ -561,7 +573,10 @@ fn objects(ty: &Type, plan: &Plan, out: &mut Out) {
             signature(&function, out);
             out.line("crossing::call(|cx| {");
             out.line("crossing::ready(out)?;");
-            let taken = if ty.clone {
+            let taken = if ty.hold == Hold::Shared {
+                let own = format!("crossing::held({name}, \"{name}\")?.clone()");
+                format!("Share::<{}, _>({own})", ty.number)
+            } else if ty.clone {
                 format!("crossing::held({name}, \"{name}\")?.clone()")
             } else {
                 format!(
@@ -693,7 +708,13 @@ fn argument(
         }
         Carried::Bytes => {
             let found = format!("crossing::bytes({own}, {name}_len)");
-            if optional {
+            // A name (7.3.5) is a number of the table the call's names are in.
+            let is_name = make.ends_with("tinker_pdf::Name") || make.ends_with("<tinker_pdf::Name>");
+            if is_name && optional {
+                format!("let {own}: {make} = {found}.map(|own| cx.named(own));")
+            } else if is_name {
+                format!("let {own}: {make} = cx.named(crossing::there({found}, \"{name}\")?);")
+            } else if optional {
                 format!("let {own}: {make} = {found}.map(|own| own.to_vec().into());")
             } else {
                 format!(
@@ -713,8 +734,9 @@ fn argument(
     (line, lent)
 }
 
-/// What hands the answer `{}` over.
-fn handed(is: &Is, plan: &Plan) -> String {
+/// What hands the answer `{}` over, a name (7.3.5) where the call `spells`
+/// one.
+fn handed(is: &Is, spells: bool, plan: &Plan) -> String {
     let (of, optional) = match is {
         Is::Option(of) => (&**of, true),
         is => (is, false),
@@ -724,29 +746,25 @@ fn handed(is: &Is, plan: &Plan) -> String {
     }
     match carried(of, plan) {
         Carried::Plain(_) => {
-            let one = |one: &str| match of {
-                Is::Bool => format!("c_int::from({one})"),
-                Is::Real => format!("f64::from({one})"),
-                Is::Char => format!("u32::from({one})"),
-                Is::Size => format!("{one} as u64"),
-                Is::Type(_) => format!("crossing::arm_of({one}, cx)"),
-                _ => one.to_string(),
-            };
-            if optional && one("one") == "one" {
-                "crossing::hand_option(has_out, out, {});".to_string()
-            } else if optional {
-                format!(
-                    "crossing::hand_option(has_out, out, {{}}.map(|one| {}));",
-                    one("one")
-                )
-            } else {
-                format!("*out = {};", one("{}"))
+            let is_arm = matches!(of, Is::Type(_));
+            match (is_arm, optional) {
+                (true, true) => {
+                    "crossing::hand_option(has_out, out, {}.map(|one| crossing::arm_of(one, cx)));"
+                }
+                (true, false) => "*out = crossing::arm_of({}, cx);",
+                (false, true) => "crossing::hand_option(has_out, out, {}.map(crossing::plain));",
+                (false, false) => "*out = crossing::plain({});",
             }
+            .to_string()
         }
         Carried::Text if optional => {
             "crossing::hand_text(out, {}.map(|own| own.to_string()))?;".to_string()
         }
         Carried::Text => "crossing::hand_text(out, Some({}.to_string()))?;".to_string(),
+        Carried::Bytes if spells && optional => {
+            "crossing::hand_bytes(out, {}.map(|own| cx.spelled(own)));".to_string()
+        }
+        Carried::Bytes if spells => "crossing::hand_bytes(out, Some(cx.spelled({})));".to_string(),
         Carried::Bytes if optional => {
             "crossing::hand_bytes(out, {}.map(|own| own.to_vec()));".to_string()
         }
@@ -777,7 +795,7 @@ fn write_call(call: &Call, plan: &Plan, out: &mut Out) {
     };
     if let Some((name, is, how)) = receiver(call, plan) {
         let make = match &is {
-            Is::Type(path) => plan.of(path).rust(),
+            Is::Type(path) => made_as(plan.of(path)),
             _ => String::new(),
         };
         take(&name, &is, how, (&make, lend_receiver(call, how)));
@@ -801,8 +819,8 @@ fn write_call(call: &Call, plan: &Plan, out: &mut Out) {
         }
     }
     let changed: Vec<String> = changed(call, plan);
-    let (before, answer) = answered(call, &lent, &changed, "crossing::refused(error, cx)");
-    let hand = handed(&call.answer, plan).replace("{}", &answer);
+    let (before, answer) = answered(call, &lent, &changed, "crossing::refused(error, cx)", "{}");
+    let hand = handed(&call.answer, call.spells, plan).replace("{}", &answer);
     let hand = if call.answer == Is::Nothing {
         Vec::new()
     } else {
@@ -979,17 +997,18 @@ fn read_type(ty: &Type, plan: &Plan, out: &mut Out) {
             }
             out.line("");
             out.line(&format!(
-                "static inline {own}Kind tpdf_{name}_kind(const {own} *of) {{ return ({own}Kind)tpdf_value_arm(of); }}"
+                "static inline {own}Kind {}(const {own} *of) {{ return ({own}Kind)tpdf_value_arm(of); }}",
+                inline(&format!("tpdf_{name}_kind"), plan)
             ));
             for arm in arms {
                 let arm_name = snake(&arm.name);
                 for field in &arm.fields {
                     let only = Some(format!("TPDF_{upper}_{}", arm_name.to_uppercase()));
-                    let reader = format!("tpdf_{name}_{arm_name}_{}", field.name);
+                    let reader = inline(&format!("tpdf_{name}_{arm_name}_{}", field.name), plan);
                     read_field(&reader, &own, field, only, plan, out);
                 }
                 if ty.made {
-                    let maker = format!("tpdf_{name}_new_{arm_name}");
+                    let maker = inline(&format!("tpdf_{name}_new_{arm_name}"), plan);
                     make(
                         &maker,
                         &own,
@@ -1004,12 +1023,12 @@ fn read_type(ty: &Type, plan: &Plan, out: &mut Out) {
         Shape::Struct(_, fields) => {
             title(out);
             for field in fields {
-                let reader = format!("tpdf_{name}_{}", field.name);
+                let reader = inline(&format!("tpdf_{name}_{}", field.name), plan);
                 read_field(&reader, &own, field, None, plan, out);
             }
             if ty.made && !ty.open {
                 make(
-                    &format!("tpdf_{name}_new"),
+                    &inline(&format!("tpdf_{name}_new"), plan),
                     &own,
                     (ty.number, 0),
                     fields,
@@ -1019,7 +1038,7 @@ fn read_type(ty: &Type, plan: &Plan, out: &mut Out) {
             }
             if ty.made {
                 for field in fields {
-                    let setter = format!("tpdf_{name}_set_{}", field.name);
+                    let setter = inline(&format!("tpdf_{name}_set_{}", field.name), plan);
                     let (args, node) = maker(field, plan);
                     out.line(&format!(
                         "static inline void {setter}({own} *of, {args}) {{ tpdf_value_set(of, {}, {node}); }}",
@@ -1028,20 +1047,13 @@ fn read_type(ty: &Type, plan: &Plan, out: &mut Out) {
                 }
             }
         }
-        Shape::Number(_, _, is) => {
+        Shape::Wraps(whole) => {
             title(out);
-            let field = Field {
-                rust: String::new(),
-                name: "value".to_string(),
-                place: 0,
-                is: is.clone(),
-                lasts: false,
-                counts: Vec::new(),
-                doc: Vec::new(),
-            };
-            read_field(&format!("tpdf_{name}_value"), &own, &field, None, plan, out);
+            let field = whole.field();
+            let reader = inline(&format!("tpdf_{name}_value"), plan);
+            read_field(&reader, &own, &field, None, plan, out);
             make(
-                &format!("tpdf_{name}_new"),
+                &inline(&format!("tpdf_{name}_new"), plan),
                 &own,
                 (ty.number, 0),
                 &[field],

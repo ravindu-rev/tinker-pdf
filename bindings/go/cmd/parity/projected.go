@@ -12,6 +12,11 @@ var projected = []struct {
 	{"first-values", firstValues},
 	{"warning-kinds", warningKinds},
 	{"documents", documents},
+	{"object-model", objectModel},
+	{"object-edits", objectEdits},
+	{"sources", sources},
+	{"font-seam", fontSeam},
+	{"document-scripts", documentScripts},
 }
 
 func firstValues(out *shown) {
@@ -663,14 +668,6 @@ func documents(out *shown) {
 			v := one_
 			out.line(got(ShowValue(v)))
 		}
-		{
-			v := got(one_.Bits())
-			out.line(showUint(v))
-		}
-	}
-	{
-		v := got(ScriptPolicyValueFromBits(uint32(3)))
-		out.line(got(ShowValue(v)))
 	}
 	for _, one_ := range []EventVerdict{EventVerdictAccepted{Value: "t1\u00e9"}, EventVerdictRefused{}} {
 		_ = one_
@@ -762,6 +759,1477 @@ func documents(out *shown) {
 		}
 	}
 	for _, one_ := range []TreeWriteError{TreeWriteErrorDuplicateName{Value: []byte("\x01\x00\xff")}, TreeWriteErrorDuplicateNumber{Value: int64(-2)}, TreeWriteErrorTooManyEntries{Value: uint64(3)}, TreeWriteErrorReadShort{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+}
+
+func objectModel(out *shown) {
+	doc_ := givenOpen(file("testdata/form-fields.pdf"))
+	_ = doc_
+	defer doc_.Close()
+	cos_ := got(doc_.SharedCos())
+	_ = cos_
+	defer cos_.Close()
+	out.tries(func() (string, error) {
+		v, err := cos_.AtRevision(uint32(1))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showObject(59), nil
+	}, func(v any) string { return got(ShowValue(v.(RevisionError))) })
+	{
+		v := got(cos_.AuthLevel())
+		out.line(showArm(6, int(v)))
+	}
+	out.tries(func() (string, error) {
+		v, err := cos_.Authenticate("t2\u00e9")
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showArm(6, int(v)), nil
+	}, func(v any) string { return showArm(5, int(v.(AuthError))) })
+	{
+		v := got(cos_.Bytes())
+		out.line(showBytes(v))
+	}
+	{
+		v := got(cos_.Catalog())
+		out.line(showOption(v, func(v Dict) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(cos_.EncryptParams())
+		out.line(showOption(v, func(v EncryptParams) string { return got(ShowValue(v)) }))
+	}
+	out.tries(func() (string, error) {
+		v, err := cos_.Get(ObjRef{Num: uint32(6), Gen: uint16(7)})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return got(ShowValue(v)), nil
+	}, func(v any) string { return got(ShowValue(v.(CosError))) })
+	{
+		v := got(cos_.HeaderVersion())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(cos_.IsEncrypted())
+		out.line(showBool(v))
+	}
+	{
+		v := got(cos_.LastStartxref())
+		out.line(showUint(v))
+	}
+	{
+		v := got(cos_.MaxObjectNumber())
+		out.line(showUint(v))
+	}
+	{
+		v := got(cos_.ObjectStreamDecodes())
+		out.line(showUint(v))
+	}
+	{
+		v := got(cos_.Permissions())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(cos_.Resolve(PdfObjectBool{Value: true}))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(cos_.ResolveKey(got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x0d\x00\xff"), V1: PdfObjectNull{}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x10\x00\xff"), V1: PdfObjectNull{}}})), []byte("\x12\x00\xff")))
+		out.line(got(ShowValue(v)))
+	}
+	out.tries(func() (string, error) {
+		v, err := cos_.RevisionBytes(uint32(19))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showBytes(v), nil
+	}, func(v any) string { return got(ShowValue(v.(RevisionError))) })
+	out.tries(func() (string, error) {
+		v, err := cos_.RevisionChanges(uint32(20), uint32(21))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return got(ShowValue(v)), nil
+	}, func(v any) string { return got(ShowValue(v.(RevisionError))) })
+	{
+		v := got(cos_.RevisionCount())
+		out.line(showUint(v))
+	}
+	out.tries(func() (string, error) {
+		v, err := cos_.RevisionRange(uint32(22))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showParts(showUint(v[0]), showUint(v[1])), nil
+	}, func(v any) string { return got(ShowValue(v.(RevisionError))) })
+	{
+		v := got(cos_.Revisions())
+		out.line(showList(v, func(v Revision) string { return got(ShowValue(v)) }))
+	}
+	out.tries(func() (string, error) {
+		v, err := cos_.RollBack(uint32(23))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showObject(19), nil
+	}, func(v any) string { return got(ShowValue(v.(RevisionError))) })
+	out.tries(func() (string, error) {
+		v, err := cos_.StreamDecoded(ObjRef{Num: uint32(25), Gen: uint16(26)})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showBytes(v), nil
+	}, func(v any) string { return got(ShowValue(v.(CosError))) })
+	out.tries(func() (string, error) {
+		v, err := cos_.StreamImageInput(ObjRef{Num: uint32(28), Gen: uint16(29)})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showBytes(v), nil
+	}, func(v any) string { return got(ShowValue(v.(CosError))) })
+	out.tries(func() (string, error) {
+		v, err := cos_.StreamRaw(ObjRef{Num: uint32(31), Gen: uint16(32)})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showBytes(v), nil
+	}, func(v any) string { return got(ShowValue(v.(CosError))) })
+	out.tries(func() (string, error) {
+		v, err := cos_.StreamRawEncrypted(ObjRef{Num: uint32(34), Gen: uint16(35)})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showBytes(v), nil
+	}, func(v any) string { return got(ShowValue(v.(CosError))) })
+	{
+		v := got(cos_.Trailer())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(cos_.Warnings())
+		out.line(showList(v, func(v WarningValue) string { return got(ShowValue(v)) }))
+	}
+	_ = got(cos_.Xref())
+	out.line(showObject(98))
+	table_ := got(cos_.Xref())
+	_ = table_
+	defer table_.Close()
+	{
+		v := got(table_.Get(uint32(1)))
+		out.line(showNilable(v, v == nil, func(v XrefEntry) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(table_.IsEmpty())
+		out.line(showBool(v))
+	}
+	{
+		v := got(table_.Iter())
+		out.line(showList(v, func(v Tuple2[uint32, XrefEntry]) string { return showParts(showUint(v.V0), got(ShowValue(v.V1))) }))
+	}
+	{
+		v := got(table_.Len())
+		out.line(showUint(v))
+	}
+	{
+		v := got(table_.MaxNumber())
+		out.line(showUint(v))
+	}
+	for _, entry_ := range got(table_.Iter()) {
+		_ = entry_
+		{
+			v := entry_
+			out.line(showParts(showUint(v.V0), got(ShowValue(v.V1))))
+		}
+		{
+			v := got(table_.Get(entry_.V0))
+			out.line(showNilable(v, v == nil, func(v XrefEntry) string { return got(ShowValue(v)) }))
+		}
+		out.tries(func() (string, error) {
+			v, err := cos_.Get(ObjRef{Num: entry_.V0, Gen: uint16(0)})
+			_ = v
+			if err != nil {
+				return "", err
+			}
+			return got(ShowValue(v)), nil
+		}, func(v any) string { return got(ShowValue(v.(CosError))) })
+		out.tries(func() (string, error) {
+			v, err := cos_.StreamRaw(ObjRef{Num: entry_.V0, Gen: uint16(0)})
+			_ = v
+			if err != nil {
+				return "", err
+			}
+			return showBytes(v), nil
+		}, func(v any) string { return got(ShowValue(v.(CosError))) })
+		out.tries(func() (string, error) {
+			v, err := cos_.StreamDecoded(ObjRef{Num: entry_.V0, Gen: uint16(0)})
+			_ = v
+			if err != nil {
+				return "", err
+			}
+			return showBytes(v), nil
+		}, func(v any) string { return got(ShowValue(v.(CosError))) })
+	}
+	trailer_ := got(cos_.Trailer())
+	_ = trailer_
+	{
+		v := got(trailer_.GetRef([]byte("\x52\x6f\x6f\x74")))
+		out.line(showOption(v, func(v ObjRef) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(trailer_.ContainsKey([]byte("\x4e\x6f\x77\x68\x65\x72\x65")))
+		out.line(showBool(v))
+	}
+	{
+		v := got(cos_.ResolveKey(trailer_, []byte("\x52\x6f\x6f\x74")))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(cos_.Get(got(ObjRefNew(uint32(1), uint16(0)))))
+		out.line(got(ShowValue(v)))
+	}
+	if v := got(cos_.Catalog()); v != nil {
+		catalog_ := *v
+		_ = catalog_
+		{
+			v := got(catalog_.Entries())
+			out.line(showList(v, func(v Tuple2[[]byte, PdfObject]) string { return showParts(showBytes(v.V0), got(ShowValue(v.V1))) }))
+		}
+		{
+			v := got(catalog_.GetName([]byte("\x54\x79\x70\x65")))
+			out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+		}
+		{
+			v := got(cos_.Resolve(PdfObjectDict{Value: catalog_}))
+			out.line(got(ShowValue(v)))
+		}
+	}
+	made_ := got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x41"), V1: PdfObjectInt{Value: int64(1)}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x42"), V1: PdfObjectName{Value: []byte("\x43")}}}))
+	_ = made_
+	{
+		v := got(made_.Insert([]byte("\x41"), PdfObjectArray{Value: []PdfObject{PdfObjectNull{}, PdfObjectReal{Value: float64(0.5)}}}))
+		out.line(showParts(showBool(v.V0), got(ShowValue(v.V1))))
+	}
+	{
+		v := got(made_.GetName([]byte("\x42")))
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	{
+		v := got(cos_.Difference(PdfObjectDict{Value: made_}, cos_, PdfObjectDict{Value: trailer_}))
+		out.line(showOption(v, func(v Difference) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(RectRead(cos_, got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x52"), V1: PdfObjectArray{Value: []PdfObject{PdfObjectInt{Value: int64(1)}, PdfObjectInt{Value: int64(2)}, PdfObjectInt{Value: int64(30)}, PdfObjectInt{Value: int64(4)}}}}})), []byte("\x52")))
+		out.line(showOption(v, func(v Rect) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(RectOf(cos_, PdfObjectNull{}))
+		out.line(showOption(v, func(v Rect) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(RectFromArray([]PdfObject{PdfObjectInt{Value: int64(30)}, PdfObjectReal{Value: float64(1.5)}, PdfObjectInt{Value: int64(1)}, PdfObjectInt{Value: int64(4)}}))
+		out.line(showOption(v, func(v Rect) string { return got(ShowValue(v)) }))
+	}
+	locked_ := got(givenOpen(file("testdata/encrypted-aes256.pdf")).SharedCos())
+	_ = locked_
+	defer locked_.Close()
+	{
+		v := got(locked_.IsEncrypted())
+		out.line(showBool(v))
+	}
+	{
+		v := got(locked_.EncryptParams())
+		out.line(showOption(v, func(v EncryptParams) string { return got(ShowValue(v)) }))
+	}
+	out.fails(func() error { _, err := locked_.Authenticate("not this one"); return err }, func(v any) string { return showArm(5, int(v.(AuthError))) })
+	out.tries(func() (string, error) {
+		v, err := locked_.AtRevision(uint32(1))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showObject(59), nil
+	}, func(v any) string { return got(ShowValue(v.(RevisionError))) })
+	{
+		v := got(locked_.AuthLevel())
+		out.line(showArm(6, int(v)))
+	}
+	out.tries(func() (string, error) {
+		v, err := locked_.Authenticate("t2\u00e9")
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showArm(6, int(v)), nil
+	}, func(v any) string { return showArm(5, int(v.(AuthError))) })
+	{
+		v := got(locked_.Bytes())
+		out.line(showBytes(v))
+	}
+	{
+		v := got(locked_.Catalog())
+		out.line(showOption(v, func(v Dict) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(locked_.Difference(PdfObjectBool{Value: false}, cos_, PdfObjectBool{Value: false}))
+		out.line(showOption(v, func(v Difference) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(locked_.EncryptParams())
+		out.line(showOption(v, func(v EncryptParams) string { return got(ShowValue(v)) }))
+	}
+	out.tries(func() (string, error) {
+		v, err := locked_.Get(ObjRef{Num: uint32(8), Gen: uint16(9)})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return got(ShowValue(v)), nil
+	}, func(v any) string { return got(ShowValue(v.(CosError))) })
+	{
+		v := got(locked_.HeaderVersion())
+		out.line(showOption(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(locked_.IsEncrypted())
+		out.line(showBool(v))
+	}
+	{
+		v := got(locked_.LastStartxref())
+		out.line(showUint(v))
+	}
+	{
+		v := got(locked_.MaxObjectNumber())
+		out.line(showUint(v))
+	}
+	{
+		v := got(locked_.ObjectStreamDecodes())
+		out.line(showUint(v))
+	}
+	{
+		v := got(locked_.Permissions())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(locked_.Resolve(PdfObjectBool{Value: true}))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(locked_.ResolveKey(got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x0f\x00\xff"), V1: PdfObjectNull{}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x12\x00\xff"), V1: PdfObjectNull{}}})), []byte("\x14\x00\xff")))
+		out.line(got(ShowValue(v)))
+	}
+	out.tries(func() (string, error) {
+		v, err := locked_.RevisionBytes(uint32(21))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showBytes(v), nil
+	}, func(v any) string { return got(ShowValue(v.(RevisionError))) })
+	out.tries(func() (string, error) {
+		v, err := locked_.RevisionChanges(uint32(22), uint32(23))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return got(ShowValue(v)), nil
+	}, func(v any) string { return got(ShowValue(v.(RevisionError))) })
+	{
+		v := got(locked_.RevisionCount())
+		out.line(showUint(v))
+	}
+	out.tries(func() (string, error) {
+		v, err := locked_.RevisionRange(uint32(24))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showParts(showUint(v[0]), showUint(v[1])), nil
+	}, func(v any) string { return got(ShowValue(v.(RevisionError))) })
+	{
+		v := got(locked_.Revisions())
+		out.line(showList(v, func(v Revision) string { return got(ShowValue(v)) }))
+	}
+	out.tries(func() (string, error) {
+		v, err := locked_.RollBack(uint32(25))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showObject(19), nil
+	}, func(v any) string { return got(ShowValue(v.(RevisionError))) })
+	out.tries(func() (string, error) {
+		v, err := locked_.StreamDecoded(ObjRef{Num: uint32(27), Gen: uint16(28)})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showBytes(v), nil
+	}, func(v any) string { return got(ShowValue(v.(CosError))) })
+	out.tries(func() (string, error) {
+		v, err := locked_.StreamImageInput(ObjRef{Num: uint32(30), Gen: uint16(31)})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showBytes(v), nil
+	}, func(v any) string { return got(ShowValue(v.(CosError))) })
+	out.tries(func() (string, error) {
+		v, err := locked_.StreamRaw(ObjRef{Num: uint32(33), Gen: uint16(34)})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showBytes(v), nil
+	}, func(v any) string { return got(ShowValue(v.(CosError))) })
+	out.tries(func() (string, error) {
+		v, err := locked_.StreamRawEncrypted(ObjRef{Num: uint32(36), Gen: uint16(37)})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showBytes(v), nil
+	}, func(v any) string { return got(ShowValue(v.(CosError))) })
+	{
+		v := got(locked_.Trailer())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(locked_.Warnings())
+		out.line(showList(v, func(v WarningValue) string { return got(ShowValue(v)) }))
+	}
+	_ = got(locked_.Xref())
+	out.line(showObject(98))
+	out.fails(func() error {
+		_, err := CosDocumentOpen([]byte("\x70\x6c\x61\x69\x6e\x6c\x79\x20\x6e\x6f\x74\x20\x6f\x6e\x65"))
+		return err
+	}, func(v any) string { return got(ShowValue(v.(CosOpenError))) })
+	out.tries(func() (string, error) {
+		v, err := CosDocumentOpen(file("testdata/simple-text.pdf"))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showObject(59), nil
+	}, func(v any) string { return got(ShowValue(v.(CosOpenError))) })
+	out.tries(func() (string, error) {
+		v, err := CosDocumentOpenAppended(file("testdata/simple-text.pdf"), []byte(""))
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showObject(59), nil
+	}, func(v any) string { return got(ShowValue(v.(CosOpenError))) })
+	again_ := got(CosDocumentReopen(cos_, []byte("")))
+	_ = again_
+	{
+		v := again_.FullOpen
+		out.line(showOption(v, func(v FullOpen) string { return showArm(73, int(v)) }))
+	}
+	{
+		v := got(again_.Document.MaxObjectNumber())
+		out.line(showUint(v))
+	}
+	{
+		v := got(got(XrefTableNew()).IsEmpty())
+		out.line(showBool(v))
+	}
+	for _, one_ := range []PdfObject{PdfObjectNull{}, PdfObjectBool{Value: true}, PdfObjectInt{Value: int64(-2)}, PdfObjectReal{Value: float64(2.75)}, PdfObjectString{Value: PdfString{Bytes: []byte("\x05\x00\xff"), Hex: false}}, PdfObjectName{Value: []byte("\x07\x00\xff")}, PdfObjectArray{Value: []PdfObject{PdfObjectArray{Value: []PdfObject{PdfObjectNull{}, PdfObjectNull{}}}, PdfObjectDict{Value: got(DictFromEntries([]Tuple2[[]byte, PdfObject]{}))}}}, PdfObjectDict{Value: got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x13\x00\xff"), V1: PdfObjectNull{}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x16\x00\xff"), V1: PdfObjectNull{}}}))}, PdfObjectStream{Value: StreamObj{Dict: got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x1c\x00\xff"), V1: PdfObjectNull{}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x1f\x00\xff"), V1: PdfObjectNull{}}})), DataStart: uint64(33), LenHint: ptr(uint64(35))}}, PdfObjectRef{Value: ObjRef{Num: uint32(37), Gen: uint16(38)}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(PdfObjectAsArray(one_))
+			out.line(showNilable(v, v == nil, func(v []PdfObject) string { return showList(v, func(v PdfObject) string { return got(ShowValue(v)) }) }))
+		}
+		{
+			v := got(PdfObjectAsBool(one_))
+			out.line(showOption(v, func(v bool) string { return showBool(v) }))
+		}
+		{
+			v := got(PdfObjectAsDict(one_))
+			out.line(showOption(v, func(v Dict) string { return got(ShowValue(v)) }))
+		}
+		{
+			v := got(PdfObjectAsInt(one_))
+			out.line(showOption(v, func(v int64) string { return showInt(v) }))
+		}
+		{
+			v := got(PdfObjectAsName(one_))
+			out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+		}
+		{
+			v := got(PdfObjectAsNumber(one_))
+			out.line(showOption(v, func(v float64) string { return showReal(v) }))
+		}
+		{
+			v := got(PdfObjectAsObjref(one_))
+			out.line(showOption(v, func(v ObjRef) string { return got(ShowValue(v)) }))
+		}
+		{
+			v := got(PdfObjectAsReal(one_))
+			out.line(showOption(v, func(v float64) string { return showReal(v) }))
+		}
+		{
+			v := got(PdfObjectAsStream(one_))
+			out.line(showOption(v, func(v StreamObj) string { return got(ShowValue(v)) }))
+		}
+		{
+			v := got(PdfObjectAsString(one_))
+			out.line(showOption(v, func(v PdfString) string { return got(ShowValue(v)) }))
+		}
+		{
+			v := got(PdfObjectIsNull(one_))
+			out.line(showBool(v))
+		}
+	}
+	for _, one_ := range []Dict{got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x03\x00\xff"), V1: PdfObjectNull{}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x06\x00\xff"), V1: PdfObjectBool{Value: false}}})), got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x0b\x00\xff"), V1: PdfObjectBool{Value: true}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x0f\x00\xff"), V1: PdfObjectInt{Value: int64(-17)}}}))} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.ContainsKey([]byte("\x12\x00\xff")))
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Entries())
+			out.line(showList(v, func(v Tuple2[[]byte, PdfObject]) string { return showParts(showBytes(v.V0), got(ShowValue(v.V1))) }))
+		}
+		{
+			v := got(one_.Get([]byte("\x1c\x00\xff")))
+			out.line(showNilable(v, v == nil, func(v PdfObject) string { return got(ShowValue(v)) }))
+		}
+		{
+			v := got(one_.GetArray([]byte("\x1d\x00\xff")))
+			out.line(showNilable(v, v == nil, func(v []PdfObject) string { return showList(v, func(v PdfObject) string { return got(ShowValue(v)) }) }))
+		}
+		{
+			v := got(one_.GetBool([]byte("\x1e\x00\xff")))
+			out.line(showOption(v, func(v bool) string { return showBool(v) }))
+		}
+		{
+			v := got(one_.GetDict([]byte("\x1f\x00\xff")))
+			out.line(showOption(v, func(v Dict) string { return got(ShowValue(v)) }))
+		}
+		{
+			v := got(one_.GetInt([]byte("\x20\x00\xff")))
+			out.line(showOption(v, func(v int64) string { return showInt(v) }))
+		}
+		{
+			v := got(one_.GetName([]byte("\x21\x00\xff")))
+			out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+		}
+		{
+			v := got(one_.GetNumber([]byte("\x22\x00\xff")))
+			out.line(showOption(v, func(v float64) string { return showReal(v) }))
+		}
+		{
+			v := got(one_.GetReal([]byte("\x23\x00\xff")))
+			out.line(showOption(v, func(v float64) string { return showReal(v) }))
+		}
+		{
+			v := got(one_.GetRef([]byte("\x24\x00\xff")))
+			out.line(showOption(v, func(v ObjRef) string { return got(ShowValue(v)) }))
+		}
+		{
+			v := got(one_.GetStream([]byte("\x25\x00\xff")))
+			out.line(showOption(v, func(v StreamObj) string { return got(ShowValue(v)) }))
+		}
+		{
+			v := got(one_.GetString([]byte("\x26\x00\xff")))
+			out.line(showOption(v, func(v PdfString) string { return got(ShowValue(v)) }))
+		}
+		{
+			v := got(one_.Insert([]byte("\x27\x00\xff"), PdfObjectBool{Value: true}))
+			out.line(showParts(showBool(v.V0), got(ShowValue(v.V1))))
+		}
+		{
+			v := got(one_.IsEmpty())
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Iter())
+			out.line(showList(v, func(v Tuple2[[]byte, PdfObject]) string { return showParts(showBytes(v.V0), got(ShowValue(v.V1))) }))
+		}
+		{
+			v := got(one_.Len())
+			out.line(showUint(v))
+		}
+	}
+	{
+		v := got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x15\x00\xff"), V1: PdfObjectBool{Value: true}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x19\x00\xff"), V1: PdfObjectInt{Value: int64(-27)}}}))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(DictNew())
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []PdfString{PdfString{Bytes: []byte("\x01\x00\xff"), Hex: false}, PdfString{Bytes: []byte("\x03\x00\xff"), Hex: false}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(PdfStringHex([]byte("\x05\x00\xff")))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(PdfStringLiteral([]byte("\x06\x00\xff")))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []StreamObj{StreamObj{Dict: got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x04\x00\xff"), V1: PdfObjectNull{}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x07\x00\xff"), V1: PdfObjectNull{}}})), DataStart: uint64(9), LenHint: ptr(uint64(11))}, StreamObj{Dict: got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x0f\x00\xff"), V1: PdfObjectNull{}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x12\x00\xff"), V1: PdfObjectNull{}}})), DataStart: uint64(20), LenHint: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.DataRange())
+			out.line(showParts(showUint(v[0]), showUint(v[1])))
+		}
+	}
+	for _, one_ := range []XrefEntry{XrefEntryFree{Next: uint32(1), Gen: uint16(2)}, XrefEntryOffset{Offset: uint64(3), Gen: uint16(4)}, XrefEntryInStream{StreamNum: uint32(5), Idx: uint32(6)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []Revision{Revision{ByteRange: [2]uint64{uint64(2), uint64(3)}, XrefAt: uint64(4), Trailer: got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x08\x00\xff"), V1: PdfObjectNull{}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x0b\x00\xff"), V1: PdfObjectNull{}}}))}, Revision{ByteRange: [2]uint64{uint64(14), uint64(15)}, XrefAt: uint64(16), Trailer: got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x14\x00\xff"), V1: PdfObjectNull{}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x17\x00\xff"), V1: PdfObjectNull{}}}))}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []CosError{CosErrorNotAStream{Value: ObjRef{Num: uint32(2), Gen: uint16(3)}}, CosErrorFilter{Value: FilterErrorUnsupported{Value: CapabilityJpx}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []CosOpenError{CosOpenErrorNoObjects{}, CosOpenErrorSourceUnavailable{Value: SourceMiss{Needed: [2]uint64{uint64(3), uint64(4)}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []FullOpen{FullOpenLinearized, FullOpenStreamed, FullOpenRepaired, FullOpenShifted, FullOpenDeep, FullOpenUnchained} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(73, int(v)))
+		}
+	}
+	for _, one_ := range []EncryptParams{EncryptParams{EncryptRef: ptr(ObjRef{Num: uint32(3), Gen: uint16(4)}), Filter: []byte("\x06\x00\xff"), SubFilter: []byte("\x08\x00\xff"), V: ptr(int64(-10)), R: ptr(int64(-12)), Length: ptr(int64(-14)), P: ptr(int64(-16)), O: []byte("\x12\x00\xff"), U: []byte("\x14\x00\xff"), Oe: []byte("\x16\x00\xff"), Ue: []byte("\x18\x00\xff"), Perms: []byte("\x1a\x00\xff"), EncryptMetadata: true, StmF: []byte("\x1d\x00\xff"), StrF: []byte("\x1f\x00\xff"), Eff: []byte("\x21\x00\xff"), CryptFilters: []CryptFilterParams{CryptFilterParams{Name: []byte("\x24\x00\xff"), Cfm: nil, AuthEvent: nil, Length: nil, Recipients: [][]byte{[]byte("\x29\x00\xff"), []byte("\x2a\x00\xff")}}, CryptFilterParams{Name: []byte("\x2c\x00\xff"), Cfm: []byte("\x2e\x00\xff"), AuthEvent: []byte("\x30\x00\xff"), Length: ptr(int64(-50)), Recipients: [][]byte{[]byte("\x34\x00\xff"), []byte("\x35\x00\xff")}}}, IdFirst: []byte("\x37\x00\xff"), Recipients: [][]byte{[]byte("\x39\x00\xff"), []byte("\x3a\x00\xff")}}, EncryptParams{EncryptRef: nil, Filter: nil, SubFilter: nil, V: nil, R: nil, Length: nil, P: nil, O: nil, U: nil, Oe: nil, Ue: nil, Perms: nil, EncryptMetadata: true, StmF: nil, StrF: nil, Eff: nil, CryptFilters: []CryptFilterParams{CryptFilterParams{Name: []byte("\x4d\x00\xff"), Cfm: []byte("\x4f\x00\xff"), AuthEvent: []byte("\x51\x00\xff"), Length: ptr(int64(-83)), Recipients: [][]byte{[]byte("\x55\x00\xff"), []byte("\x56\x00\xff")}}, CryptFilterParams{Name: []byte("\x58\x00\xff"), Cfm: nil, AuthEvent: nil, Length: nil, Recipients: [][]byte{[]byte("\x5d\x00\xff"), []byte("\x5e\x00\xff")}}}, IdFirst: nil, Recipients: [][]byte{[]byte("\x61\x00\xff"), []byte("\x62\x00\xff")}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []CryptFilterParams{CryptFilterParams{Name: []byte("\x01\x00\xff"), Cfm: []byte("\x03\x00\xff"), AuthEvent: []byte("\x05\x00\xff"), Length: ptr(int64(-7)), Recipients: [][]byte{[]byte("\x09\x00\xff"), []byte("\x0a\x00\xff")}}, CryptFilterParams{Name: []byte("\x0b\x00\xff"), Cfm: nil, AuthEvent: nil, Length: nil, Recipients: [][]byte{[]byte("\x10\x00\xff"), []byte("\x11\x00\xff")}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []FilterError{FilterErrorBadParams{Value: "t1\u00e9"}, FilterErrorUnsupported{Value: CapabilityJpx}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []Capability{CapabilityJbig2, CapabilityJpx} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(57, int(v)))
+		}
+	}
+	for _, one_ := range []WarningValue{WarningValue{Offset: uint64(1), Object: ptr(ObjRef{Num: uint32(4), Gen: uint16(5)}), Kind: WarningKindSecurityHandler{Value: HandlerNoteDeprecatedRevision5}}, WarningValue{Offset: uint64(8), Object: nil, Kind: WarningKindPageTreeCycle{}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []RevisionError{RevisionErrorNoSuchRevision{}, RevisionErrorSourceUnavailable{Value: SourceMiss{Needed: [2]uint64{uint64(3), uint64(4)}}}, RevisionErrorNoObjects{}, RevisionErrorLocked{}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []RevisionChanges{RevisionChanges{Objects: []ObjectChange{ObjectChange{Object: ObjRef{Num: uint32(4), Gen: uint16(5)}, Kind: ObjectChangeKindAdded{}}, ObjectChange{Object: ObjRef{Num: uint32(9), Gen: uint16(10)}, Kind: ObjectChangeKindAdded{}}}, Storage: []ObjRef{ObjRef{Num: uint32(14), Gen: uint16(15)}, ObjRef{Num: uint32(17), Gen: uint16(18)}}, Trailer: []Difference{Difference{Path: []PathStepValue{PathStepValueKey{Value: []byte("\x17\x00\xff")}, PathStepValueKey{Value: []byte("\x19\x00\xff")}}, Left: nil, Right: nil, Kind: DifferenceKindOnlyLeft}, Difference{Path: []PathStepValue{PathStepValueKey{Value: []byte("\x20\x00\xff")}, PathStepValueKey{Value: []byte("\x22\x00\xff")}}, Left: ptr(ObjRef{Num: uint32(37), Gen: uint16(38)}), Right: ptr(ObjRef{Num: uint32(41), Gen: uint16(42)}), Kind: DifferenceKindOnlyLeft}}, Exact: false}, RevisionChanges{Objects: []ObjectChange{ObjectChange{Object: ObjRef{Num: uint32(48), Gen: uint16(49)}, Kind: ObjectChangeKindAdded{}}, ObjectChange{Object: ObjRef{Num: uint32(53), Gen: uint16(54)}, Kind: ObjectChangeKindAdded{}}}, Storage: []ObjRef{ObjRef{Num: uint32(58), Gen: uint16(59)}, ObjRef{Num: uint32(61), Gen: uint16(62)}}, Trailer: []Difference{Difference{Path: []PathStepValue{PathStepValueKey{Value: []byte("\x43\x00\xff")}, PathStepValueKey{Value: []byte("\x45\x00\xff")}}, Left: ptr(ObjRef{Num: uint32(72), Gen: uint16(73)}), Right: ptr(ObjRef{Num: uint32(76), Gen: uint16(77)}), Kind: DifferenceKindOnlyLeft}, Difference{Path: []PathStepValue{PathStepValueKey{Value: []byte("\x52\x00\xff")}, PathStepValueKey{Value: []byte("\x54\x00\xff")}}, Left: nil, Right: nil, Kind: DifferenceKindOnlyLeft}}, Exact: false}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.IsUnchanged())
+			out.line(showBool(v))
+		}
+	}
+	for _, one_ := range []ObjectChange{ObjectChange{Object: ObjRef{Num: uint32(2), Gen: uint16(3)}, Kind: ObjectChangeKindAdded{}}, ObjectChange{Object: ObjRef{Num: uint32(6), Gen: uint16(7)}, Kind: ObjectChangeKindRemoved{}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []ObjectChangeKind{ObjectChangeKindAdded{}, ObjectChangeKindRemoved{}, ObjectChangeKindChanged{Value: []Difference{Difference{Path: []PathStepValue{PathStepValueKey{Value: []byte("\x05\x00\xff")}, PathStepValueKey{Value: []byte("\x07\x00\xff")}}, Left: nil, Right: nil, Kind: DifferenceKindOnlyLeft}, Difference{Path: []PathStepValue{PathStepValueKey{Value: []byte("\x0e\x00\xff")}, PathStepValueKey{Value: []byte("\x10\x00\xff")}}, Left: ptr(ObjRef{Num: uint32(19), Gen: uint16(20)}), Right: ptr(ObjRef{Num: uint32(23), Gen: uint16(24)}), Kind: DifferenceKindOnlyLeft}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []Difference{Difference{Path: []PathStepValue{PathStepValueKey{Value: []byte("\x03\x00\xff")}, PathStepValueIndex{Value: uint64(5)}}, Left: ptr(ObjRef{Num: uint32(8), Gen: uint16(9)}), Right: ptr(ObjRef{Num: uint32(12), Gen: uint16(13)}), Kind: DifferenceKindOnlyLeft}, Difference{Path: []PathStepValue{PathStepValueIndex{Value: uint64(17)}, PathStepValueKey{Value: []byte("\x13\x00\xff")}}, Left: nil, Right: nil, Kind: DifferenceKindOnlyRight}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []DifferenceKind{DifferenceKindOnlyLeft, DifferenceKindOnlyRight, DifferenceKindValue, DifferenceKindData} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(66, int(v)))
+		}
+	}
+}
+
+func objectEdits(out *shown) {
+	doc_ := givenOpen(file("testdata/form-fields.pdf"))
+	_ = doc_
+	defer doc_.Close()
+	editor_ := got(EditorNew(got(doc_.SharedCos())))
+	_ = editor_
+	defer editor_.Close()
+	{
+		v := got(editor_.PageRefs())
+		out.line(showList(v, func(v ObjRef) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(editor_.ObjectAt("/Root/Pages"))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(editor_.EntryAt("/Root/Pages"))
+		out.line(got(ShowValue(v)))
+	}
+	out.fails(func() error { _, err := editor_.ObjectAt("/Root/Nowhere/0"); return err }, func(v any) string { return got(ShowValue(v.(ObjectPathError))) })
+	{
+		v := got(editor_.SetEntry("/Root/Lang", PdfObjectString{Value: got(PdfStringLiteral([]byte("\x65\x6e")))}))
+		out.line(showNilable(v, v == nil, func(v PdfObject) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(editor_.RemoveEntry("/Root/Lang"))
+		out.line(got(ShowValue(v)))
+	}
+	own_ := got(editor_.Allocate())
+	_ = own_
+	done(editor_.Put(own_, PdfObjectDict{Value: got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x4f\x75\x72\x73"), V1: PdfObjectBool{Value: true}}}))}))
+	{
+		v := got(editor_.Get(own_))
+		out.line(showNilable(v, v == nil, func(v PdfObject) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(editor_.HasChanged(own_))
+		out.line(showBool(v))
+	}
+	stream_ := got(editor_.Allocate())
+	_ = stream_
+	done(editor_.PutStream(stream_, StreamData{Dict: got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x4b\x69\x6e\x64"), V1: PdfObjectName{Value: []byte("\x4f\x75\x72\x73")}}})), Data: []byte("\x30\x20\x67")}))
+	{
+		v := got(editor_.StreamBytes(stream_))
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	if v := got(editor_.Catalog()); v != nil {
+		catalog_ := *v
+		_ = catalog_
+		{
+			v := got(editor_.SetCatalog(got(catalog_.Insert([]byte("\x4f\x75\x72\x73"), PdfObjectRef{Value: own_})).V1))
+			out.line(showBool(v))
+		}
+	}
+	out.tries(func() (string, error) {
+		v, err := editor_.ObjectAt("/Root/Ours/Ours")
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return got(ShowValue(v)), nil
+	}, func(v any) string { return got(ShowValue(v.(ObjectPathError))) })
+	{
+		v := got(editor_.AddNameTree([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x61"), V1: PdfObjectInt{Value: int64(1)}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x62"), V1: PdfObjectInt{Value: int64(2)}}}))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(editor_.AddNumberTree([]Tuple2[int64, PdfObject]{Tuple2[int64, PdfObject]{V0: int64(1), V1: PdfObjectNull{}}, Tuple2[int64, PdfObject]{V0: int64(2), V1: PdfObjectInt{Value: int64(2)}}}))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(editor_.SetTrailerEntry([]byte("\x4f\x75\x72\x73"), PdfObjectInt{Value: int64(7)}))
+		out.line(showBool(v))
+	}
+	{
+		v := got(editor_.ChangedNumbers())
+		out.line(showList(v, func(v uint32) string { return showUint(v) }))
+	}
+	out.tries(func() (string, error) {
+		v, err := editor_.AddNameTree([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x03\x00\xff"), V1: PdfObjectBool{Value: true}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x07\x00\xff"), V1: PdfObjectInt{Value: int64(-9)}}})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return got(ShowValue(v)), nil
+	}, func(v any) string { return got(ShowValue(v.(TreeWriteError))) })
+	out.tries(func() (string, error) {
+		v, err := editor_.AddNumberTree([]Tuple2[int64, PdfObject]{Tuple2[int64, PdfObject]{V0: int64(-12), V1: PdfObjectBool{Value: false}}, Tuple2[int64, PdfObject]{V0: int64(-16), V1: PdfObjectInt{Value: int64(-18)}}})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return got(ShowValue(v)), nil
+	}, func(v any) string { return got(ShowValue(v.(TreeWriteError))) })
+	{
+		v := got(editor_.Allocate())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(editor_.Catalog())
+		out.line(showOption(v, func(v Dict) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(editor_.ChangedNumbers())
+		out.line(showList(v, func(v uint32) string { return showUint(v) }))
+	}
+	{
+		v := got(editor_.CopyObject(PdfObjectBool{Value: false}))
+		out.line(got(ShowValue(v)))
+	}
+	done(editor_.Delete(ObjRef{Num: uint32(22), Gen: uint16(23)}))
+	out.line("none")
+	out.tries(func() (string, error) {
+		v, err := editor_.EntryAt("t26\u00e9")
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return got(ShowValue(v)), nil
+	}, func(v any) string { return got(ShowValue(v.(ObjectPathError))) })
+	{
+		v := got(editor_.Get(ObjRef{Num: uint32(28), Gen: uint16(29)}))
+		out.line(showNilable(v, v == nil, func(v PdfObject) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(editor_.HasChanged(ObjRef{Num: uint32(31), Gen: uint16(32)}))
+		out.line(showBool(v))
+	}
+	out.tries(func() (string, error) {
+		v, err := editor_.ObjectAt("t33\u00e9")
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return got(ShowValue(v)), nil
+	}, func(v any) string { return got(ShowValue(v.(ObjectPathError))) })
+	{
+		v := got(editor_.PageRef(uint32(34)))
+		out.line(showOption(v, func(v ObjRef) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(editor_.PageRefs())
+		out.line(showList(v, func(v ObjRef) string { return got(ShowValue(v)) }))
+	}
+	done(editor_.Put(ObjRef{Num: uint32(36), Gen: uint16(37)}, PdfObjectBool{Value: true}))
+	out.line("none")
+	done(editor_.PutStream(ObjRef{Num: uint32(41), Gen: uint16(42)}, StreamData{Dict: got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x2f\x00\xff"), V1: PdfObjectNull{}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x32\x00\xff"), V1: PdfObjectNull{}}})), Data: []byte("\x34\x00\xff")}))
+	out.line("none")
+	out.tries(func() (string, error) {
+		v, err := editor_.RemoveEntry("t53\u00e9")
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return got(ShowValue(v)), nil
+	}, func(v any) string { return got(ShowValue(v.(ObjectPathError))) })
+	{
+		v := got(editor_.SetCatalog(got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x39\x00\xff"), V1: PdfObjectNull{}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x3c\x00\xff"), V1: PdfObjectNull{}}}))))
+		out.line(showBool(v))
+	}
+	out.tries(func() (string, error) {
+		v, err := editor_.SetEntry("t62\u00e9", PdfObjectBool{Value: false})
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showNilable(v, v == nil, func(v PdfObject) string { return got(ShowValue(v)) }), nil
+	}, func(v any) string { return got(ShowValue(v.(ObjectPathError))) })
+	{
+		v := got(editor_.SetTrailerEntry([]byte("\x41\x00\xff"), PdfObjectBool{Value: true}))
+		out.line(showBool(v))
+	}
+	_ = got(editor_.SharedDocument())
+	out.line(showObject(59))
+	{
+		v := got(editor_.StreamBytes(ObjRef{Num: uint32(69), Gen: uint16(70)}))
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	out.tries(func() (string, error) {
+		v, err := editor_.View()
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showObject(59), nil
+	}, func(v any) string { return got(ShowValue(v.(CosOpenError))) })
+	from_ := givenOpen(file("testdata/simple-text.pdf"))
+	_ = from_
+	defer from_.Close()
+	map_ := got(from_.GraftMap())
+	_ = map_
+	defer map_.Close()
+	done(map_.Set(ObjRef{Num: uint32(2), Gen: uint16(3)}, ObjRef{Num: uint32(5), Gen: uint16(6)}))
+	out.line("none")
+	_ = got(map_.SharedSource())
+	out.line(showObject(59))
+	{
+		v := got(editor_.Graft(map_, PdfObjectDict{Value: got(got(from_.SharedCos()).Trailer())}))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(editor_.GraftPage(map_, uint32(0), uint32(1)))
+		out.line(showOption(v, func(v ObjRef) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(got(got(GraftMapNew(got(from_.SharedCos()))).SharedSource()).MaxObjectNumber())
+		out.line(showUint(v))
+	}
+	{
+		v := got(editor_.Difference(PdfObjectDict{Value: got(got(from_.SharedCos()).Trailer())}, got(from_.SharedCos()), PdfObjectDict{Value: got(got(from_.SharedCos()).Trailer())}))
+		out.line(showOption(v, func(v Difference) string { return got(ShowValue(v)) }))
+	}
+	view_ := got(editor_.View())
+	_ = view_
+	defer view_.Close()
+	{
+		v := got(view_.MaxObjectNumber())
+		out.line(showUint(v))
+	}
+	{
+		v := got(view_.Catalog())
+		out.line(showOption(v, func(v Dict) string { return got(ShowValue(v)) }))
+	}
+	path_ := got(ObjectPathParse("/Root/Pages/Kids/0"))
+	_ = path_
+	{
+		v := path_
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(got(got(path_.Key([]byte("\x41\x20\x42"))).Index(uint64(3))).Text())
+		out.line(showText(v))
+	}
+	{
+		v := got(got(ObjectPathObject(own_)).Text())
+		out.line(showText(v))
+	}
+	out.fails(func() error { _, err := ObjectPathParse("nowhere/A"); return err }, func(v any) string { return got(ShowValue(v.(ObjectPathError))) })
+	for _, one_ := range []ObjectPath{ObjectPath{Holder: EntryHolderTrailer{}, Steps: []PathStepValue{PathStepValueKey{Value: []byte("\x04\x00\xff")}, PathStepValueIndex{Value: uint64(6)}}}, ObjectPath{Holder: EntryHolderObject{Value: ObjRef{Num: uint32(9), Gen: uint16(10)}}, Steps: []PathStepValue{PathStepValueIndex{Value: uint64(13)}, PathStepValueKey{Value: []byte("\x0f\x00\xff")}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Index(uint64(16)))
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Key([]byte("\x11\x00\xff")))
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Text())
+			out.line(showText(v))
+		}
+	}
+	{
+		v := got(ObjectPathObject(ObjRef{Num: uint32(19), Gen: uint16(20)}))
+		out.line(got(ShowValue(v)))
+	}
+	out.tries(func() (string, error) {
+		v, err := ObjectPathParse("t21\u00e9")
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return got(ShowValue(v)), nil
+	}, func(v any) string { return got(ShowValue(v.(ObjectPathError))) })
+	{
+		v := got(ObjectPathTrailer())
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []ObjectPathError{ObjectPathErrorMalformed{At: uint64(1)}, ObjectPathErrorMissing{At: ObjectPath{Holder: EntryHolderObject{Value: ObjRef{Num: uint32(5), Gen: uint16(6)}}, Steps: []PathStepValue{PathStepValueKey{Value: []byte("\x09\x00\xff")}, PathStepValueKey{Value: []byte("\x0b\x00\xff")}}}}, ObjectPathErrorNothingInside{At: ObjectPath{Holder: EntryHolderTrailer{}, Steps: []PathStepValue{PathStepValueKey{Value: []byte("\x10\x00\xff")}, PathStepValueKey{Value: []byte("\x12\x00\xff")}}}}, ObjectPathErrorWriterOwned{At: ObjectPath{Holder: EntryHolderObject{Value: ObjRef{Num: uint32(22), Gen: uint16(23)}}, Steps: []PathStepValue{PathStepValueKey{Value: []byte("\x1a\x00\xff")}, PathStepValueKey{Value: []byte("\x1c\x00\xff")}}}}, ObjectPathErrorStreamInside{}, ObjectPathErrorUnreadable{Object: ObjRef{Num: uint32(30), Gen: uint16(31)}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []StreamData{StreamData{Dict: got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x04\x00\xff"), V1: PdfObjectNull{}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x07\x00\xff"), V1: PdfObjectNull{}}})), Data: []byte("\x09\x00\xff")}, StreamData{Dict: got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x0d\x00\xff"), V1: PdfObjectNull{}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x10\x00\xff"), V1: PdfObjectNull{}}})), Data: []byte("\x12\x00\xff")}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+}
+
+func sources(out *shown) {
+	slice_ := got(SliceSourceNew(file("testdata/form-fields.pdf")))
+	_ = slice_
+	defer slice_.Close()
+	{
+		v := got(slice_.Bytes())
+		out.line(showBytes(v))
+	}
+	counting_ := got(CountingSourceNew(got(slice_.AsByteSource())))
+	_ = counting_
+	defer counting_.Close()
+	doc_ := got(DocumentOpenStreaming(got(counting_.AsByteSource())))
+	_ = doc_
+	defer doc_.Close()
+	{
+		v := got(doc_.FirstPageEnd())
+		out.line(showOption(v, func(v uint64) string { return showUint(v) }))
+	}
+	{
+		v := got(doc_.IsStreamedValue())
+		out.line(showBool(v))
+	}
+	{
+		v := got(doc_.LadderLevel())
+		out.line(showArm(27, int(v)))
+	}
+	{
+		v := got(doc_.MainTableFetched())
+		out.line(showBool(v))
+	}
+	{
+		v := got(doc_.WholeFileFetched())
+		out.line(showBool(v))
+	}
+	for _, page_ := range got(doc_.Pages()) {
+		_ = page_
+		{
+			v := got(page_.MediaBox())
+			out.line(showParts(showReal(v[0]), showReal(v[1]), showReal(v[2]), showReal(v[3])))
+		}
+	}
+	{
+		v := got(counting_.Reads())
+		out.line(showUint(v))
+	}
+	{
+		v := got(counting_.Ranges())
+		out.line(showList(v, func(v [2]uint64) string { return showParts(showUint(v[0]), showUint(v[1])) }))
+	}
+	{
+		v := got(counting_.BytesRead())
+		out.line(showUint(v))
+	}
+	_ = got(counting_.AsByteSource())
+	out.line(showObject(56))
+	{
+		v := got(counting_.BytesRead())
+		out.line(showUint(v))
+	}
+	{
+		v := got(counting_.LinkTime(uint64(1), uint64(2)))
+		out.line(showUint(v))
+	}
+	{
+		v := got(counting_.Ranges())
+		out.line(showList(v, func(v [2]uint64) string { return showParts(showUint(v[0]), showUint(v[1])) }))
+	}
+	{
+		v := got(counting_.Reads())
+		out.line(showUint(v))
+	}
+	done(counting_.Reset())
+	out.line("none")
+	{
+		v := got(counting_.Touched([2]uint64{uint64(4), uint64(5)}))
+		out.line(showBool(v))
+	}
+	{
+		v := got(counting_.Touching([2]uint64{uint64(7), uint64(8)}))
+		out.line(showList(v, func(v [2]uint64) string { return showParts(showUint(v[0]), showUint(v[1])) }))
+	}
+	done(counting_.Reset())
+	{
+		v := got(counting_.Reads())
+		out.line(showUint(v))
+	}
+	cos_ := got(doc_.SharedCos())
+	_ = cos_
+	defer cos_.Close()
+	{
+		v := got(cos_.AnswersAsBuffered())
+		out.line(showBool(v))
+	}
+	{
+		v := got(cos_.CompleteValidation())
+		out.line(showArm(27, int(v)))
+	}
+	{
+		v := got(cos_.FirstPageEnd())
+		out.line(showOption(v, func(v uint64) string { return showUint(v) }))
+	}
+	{
+		v := got(cos_.FirstPageObject())
+		out.line(showOption(v, func(v uint32) string { return showUint(v) }))
+	}
+	{
+		v := got(cos_.HintTablesRead())
+		out.line(showBool(v))
+	}
+	{
+		v := got(cos_.IsStreamed())
+		out.line(showBool(v))
+	}
+	{
+		v := got(cos_.LadderLevel())
+		out.line(showArm(27, int(v)))
+	}
+	{
+		v := got(cos_.MainTableFetched())
+		out.line(showBool(v))
+	}
+	{
+		v := got(cos_.WholeFileFetched())
+		out.line(showBool(v))
+	}
+	shredded_ := got(ShreddedSourceNew(got(slice_.AsByteSource())))
+	_ = shredded_
+	defer shredded_.Close()
+	{
+		v := got(got(DocumentOpenStreaming(got(shredded_.AsByteSource()))).Pages())
+		out.line(showList(v, func(v *Page) string { return showObject(34) }))
+	}
+	{
+		v := got(got(CosDocumentOpenSource(got(slice_.AsByteSource()))).LadderLevel())
+		out.line(showArm(27, int(v)))
+	}
+	out.fails(func() error {
+		_, err := DocumentOpenStreaming(got(got(SliceSourceNew([]byte("\x70\x6c\x61\x69\x6e\x6c\x79\x20\x6e\x6f\x74\x20\x6f\x6e\x65"))).AsByteSource()))
+		return err
+	}, func(v any) string { return got(ShowValue(v.(OpenError))) })
+	{
+		v := ChunkSize()
+		out.line(showUint(v))
+	}
+	for _, one_ := range []SourceMiss{SourceMiss{Needed: [2]uint64{uint64(2), uint64(3)}}, SourceMiss{Needed: [2]uint64{uint64(5), uint64(6)}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(SourceMissAt([2]uint64{uint64(8), uint64(9)}))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []OpenError{OpenErrorNotAPdf{}, OpenErrorEmpty{}, OpenErrorUnsupportedArchive{Value: ArchiveRefusalEncrypted}, OpenErrorSourceUnavailable{Value: SourceMiss{Needed: [2]uint64{uint64(4), uint64(5)}}}, OpenErrorNeedsRepair{Value: WarningValue{Offset: uint64(7), Object: ptr(ObjRef{Num: uint32(10), Gen: uint16(11)}), Kind: WarningKindPageCountMismatch{}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	for _, one_ := range []ArchiveRefusal{ArchiveRefusalNotAZip, ArchiveRefusalDamaged, ArchiveRefusalEncrypted, ArchiveRefusalMultiDisk, ArchiveRefusalZip64OutOfBounds, ArchiveRefusalNoImages, ArchiveRefusalTooLarge, ArchiveRefusalUnreadablePackage, ArchiveRefusalInterleaved, ArchiveRefusalInvalidPartName, ArchiveRefusalAmbiguousPartNames, ArchiveRefusalNoFixedPages, ArchiveRefusalUnreadableContainer, ArchiveRefusalRootfileMissing, ArchiveRefusalEncryptedResources, ArchiveRefusalUnpaginatedBook, ArchiveRefusalUnreadablePackageDocument, ArchiveRefusalUnsupportedPackageVersion, ArchiveRefusalEmptySpine} {
+		_ = one_
+		{
+			v := one_
+			out.line(showArm(55, int(v)))
+		}
+	}
+}
+
+func fontSeam(out *shown) {
+	doc_ := givenOpen(file("testdata/simple-text.pdf"))
+	_ = doc_
+	defer doc_.Close()
+	{
+		v := got(doc_.MetricMatching())
+		out.line(showBool(v))
+	}
+	faces_ := got(got(SimpleFontProviderNew([]byte("\x6e\x6f\x20\x66\x61\x63\x65\x20\x61\x74\x20\x61\x6c\x6c"))).WithBold([]byte("\x6e\x6f\x72\x20\x74\x68\x69\x73")))
+	_ = faces_
+	defer faces_.Close()
+	own_ := got(got(got(faces_.WithItalic([]byte("\x6e\x6f\x72\x20\x74\x68\x69\x73"))).WithBoldItalic([]byte("\x6e\x6f\x72\x20\x74\x68\x69\x73"))).SubstitutingSymbolic())
+	_ = own_
+	defer own_.Close()
+	matched_ := got(got(doc_.WithFonts(got(own_.AsFontProvider()))).WithMetricMatching(true))
+	_ = matched_
+	defer matched_.Close()
+	{
+		v := got(matched_.MetricMatching())
+		out.line(showBool(v))
+	}
+	{
+		v := got(matched_.MetricMatching())
+		out.line(showBool(v))
+	}
+	_ = got(matched_.WithMetricMatching(true))
+	out.line(showObject(17))
+	_ = got(own_.AsFontProvider())
+	out.line(showObject(71))
+	_ = got(own_.SubstitutingSymbolic())
+	out.line(showObject(91))
+	_ = got(own_.WithBold([]byte("\x01\x00\xff")))
+	out.line(showObject(91))
+	_ = got(own_.WithBoldItalic([]byte("\x02\x00\xff")))
+	out.line(showObject(91))
+	_ = got(own_.WithItalic([]byte("\x03\x00\xff")))
+	out.line(showObject(91))
+	{
+		v := got(FontsBundled())
+		out.line(showNilable(v, v == nil, func(v *FontProvider) string { return showObject(71) }))
+	}
+	_ = got(SimpleFontProviderDefault())
+	out.line(showObject(91))
+	cos_ := got(doc_.SharedCos())
+	_ = cos_
+	defer cos_.Close()
+	{
+		v := got(FontRequestRead(cos_, got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x42\x61\x73\x65\x46\x6f\x6e\x74"), V1: PdfObjectName{Value: []byte("\x48\x65\x6c\x76\x65\x74\x69\x63\x61\x2d\x42\x6f\x6c\x64")}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x53\x75\x62\x74\x79\x70\x65"), V1: PdfObjectName{Value: []byte("\x54\x79\x70\x65\x31")}}}))))
+		out.line(got(ShowValue(v)))
+	}
+	file_ := file("crates/tinker-pdf-font/tests/variable/variable-glyf.ttf")
+	_ = file_
+	{
+		v := got(DescribeFaces(file_))
+		out.line(showList(v, func(v FaceDescription) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(FaceOfMember(file_, uint32(0)))
+		out.line(showNilable(v, v == nil, func(v []byte) string { return showBytes(v) }))
+	}
+	{
+		v := MaxDescribedFaces()
+		out.line(showUint(v))
+	}
+	for _, one_ := range []FaceDescription{FaceDescription{Index: uint32(1), Family: ptr("t3\u00e9"), Subfamily: ptr("t5\u00e9"), FullName: ptr("t7\u00e9"), PostscriptName: ptr("t9\u00e9"), WeightClass: ptr(uint16(11)), Italic: ptr(true), FixedPitch: ptr(true), Panose: []byte("\x11\x00\xff\x07\x07\x07\x07\x07\x07\x07"), FamilyClass: ptr(uint16(19)), CodePageRanges: []uint32{uint32(22), uint32(23)}, UnicodeRanges: []uint32{uint32(26), uint32(27), uint32(28), uint32(29)}, Drawn: [][2]rune{[2]rune{rune(103), rune(104)}, [2]rune{rune(106), rune(107)}}}, FaceDescription{Index: uint32(37), Family: nil, Subfamily: nil, FullName: nil, PostscriptName: nil, WeightClass: nil, Italic: nil, FixedPitch: nil, Panose: nil, FamilyClass: nil, CodePageRanges: nil, UnicodeRanges: nil, Drawn: [][2]rune{[2]rune{rune(122), rune(97)}, [2]rune{rune(99), rune(100)}}}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Draws(rune(101)))
+			out.line(showBool(v))
+		}
+	}
+	for _, one_ := range []FontRequest{FontRequest{BaseFont: "t1\u00e9", Serif: false, FixedPitch: true, Symbolic: false, Bold: true, Italic: false, CharacterCollection: ptr(CharacterCollection{Registry: "t9\u00e9", Ordering: "t10\u00e9", Supplement: nil}), FamilyClass: ptr(uint16(13)), Panose: []byte("\x0f\x00\xff\x07\x07\x07\x07\x07\x07\x07"), Composite: false, Scripts: [][]byte{[]byte("\x12\x00\xff\x07"), []byte("\x13\x00\xff\x07")}, Emoji: false, Characters: []rune{rune(119), rune(120)}, Weight: ptr(uint16(25))}, FontRequest{BaseFont: "t26\u00e9", Serif: true, FixedPitch: false, Symbolic: true, Bold: false, Italic: true, CharacterCollection: nil, FamilyClass: nil, Panose: nil, Composite: true, Scripts: [][]byte{[]byte("\x25\x00\xff\x07"), []byte("\x26\x00\xff\x07")}, Emoji: true, Characters: []rune{rune(112), rune(113)}, Weight: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(FontRequestRead(cos_, got(DictFromEntries([]Tuple2[[]byte, PdfObject]{Tuple2[[]byte, PdfObject]{V0: []byte("\x2f\x00\xff"), V1: PdfObjectNull{}}, Tuple2[[]byte, PdfObject]{V0: []byte("\x32\x00\xff"), V1: PdfObjectNull{}}}))))
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []CharacterCollection{CharacterCollection{Registry: "t1\u00e9", Ordering: "t2\u00e9", Supplement: ptr(uint32(4))}, CharacterCollection{Registry: "t5\u00e9", Ordering: "t6\u00e9", Supplement: nil}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+	}
+}
+
+func documentScripts(out *shown) {
+	doc_ := givenOpen(file("testdata/form-fields.pdf"))
+	_ = doc_
+	defer doc_.Close()
+	{
+		v := got(doc_.CatalogScripts())
+		out.line(showList(v, func(v DocumentScript) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(doc_.DocumentScripts())
+		out.line(showList(v, func(v DocumentScript) string { return got(ShowValue(v)) }))
+	}
+	{
+		v := got(doc_.ScriptSummary())
+		out.line(got(ShowValue(v)))
+	}
+	summary_ := got(doc_.ScriptSummary())
+	_ = summary_
+	{
+		v := summary_
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(summary_.Describe())
+		out.line(showText(v))
+	}
+	budget_ := got(ScriptBudgetNew())
+	_ = budget_
+	defer budget_.Close()
+	{
+		v := got(budget_.Left())
+		out.line(showUint(v))
+	}
+	{
+		v := got(budget_.Spent())
+		out.line(showUint(v))
+	}
+	scope_ := got(ScriptScopeEmpty())
+	_ = scope_
+	defer scope_.Close()
+	{
+		v := got(scope_.Define("function twice(x) { return 2 * x }"))
+		out.line(showUint(v))
+	}
+	{
+		v := got(scope_.Defines("twice"))
+		out.line(showBool(v))
+	}
+	{
+		v := got(scope_.Names())
+		out.line(showList(v, func(v string) string { return showText(v) }))
+	}
+	out.fails(func() error { _, err := scope_.Define("function ("); return err }, func(v any) string { return showArm(46, int(v.(ScriptError))) })
+	out.tries(func() (string, error) {
+		v, err := scope_.Define("t1\u00e9")
+		_ = v
+		if err != nil {
+			return "", err
+		}
+		return showUint(v), nil
+	}, func(v any) string { return showArm(46, int(v.(ScriptError))) })
+	{
+		v := got(scope_.Defines("t2\u00e9"))
+		out.line(showBool(v))
+	}
+	{
+		v := got(scope_.IsEmpty())
+		out.line(showBool(v))
+	}
+	{
+		v := got(scope_.Len())
+		out.line(showUint(v))
+	}
+	{
+		v := got(scope_.Names())
+		out.line(showList(v, func(v string) string { return showText(v) }))
+	}
+	{
+		v := got(got(ScriptScopeDefault()).IsEmpty())
+		out.line(showBool(v))
+	}
+	for _, one_ := range []Script{ScriptSource{Value: "t1\u00e9"}, ScriptOversize{Value: uint64(2)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(ScriptIsOversize(one_))
+			out.line(showBool(v))
+		}
+		{
+			v := got(ScriptSourceValue(one_))
+			out.line(showOption(v, func(v string) string { return showText(v) }))
+		}
+	}
+	for _, one_ := range []ScriptPolicyValue{got(ScriptPolicyValueFromBits(uint32(1))), got(ScriptPolicyValueFromBits(uint32(2)))} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Allow(TriggerFormat))
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Allows(TriggerFormat))
+			out.line(showBool(v))
+		}
+		{
+			v := got(one_.Bits())
+			out.line(showUint(v))
+		}
+		{
+			v := got(one_.Deny(TriggerFormat))
+			out.line(got(ShowValue(v)))
+		}
+	}
+	{
+		v := got(ScriptPolicyValueEverything())
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(ScriptPolicyValueFromBits(uint32(6)))
+		out.line(got(ShowValue(v)))
+	}
+	{
+		v := got(ScriptPolicyValueNothing())
+		out.line(got(ShowValue(v)))
+	}
+	for _, one_ := range []ScriptSummary{ScriptSummary{FieldsWithScripts: uint64(1), CalculateActions: uint64(2), CalculationOrder: uint64(3), DocumentScripts: uint64(4), CatalogActions: uint64(5), Oversize: uint64(6)}, ScriptSummary{FieldsWithScripts: uint64(7), CalculateActions: uint64(8), CalculationOrder: uint64(9), DocumentScripts: uint64(10), CatalogActions: uint64(11), Oversize: uint64(12)}} {
+		_ = one_
+		{
+			v := one_
+			out.line(got(ShowValue(v)))
+		}
+		{
+			v := got(one_.Describe())
+			out.line(showText(v))
+		}
+		{
+			v := got(one_.IsEmpty())
+			out.line(showBool(v))
+		}
+	}
+	for _, one_ := range []DocumentScript{DocumentScript{Name: "t1\u00e9", Script: ScriptSource{Value: "t3\u00e9"}}, DocumentScript{Name: "t4\u00e9", Script: ScriptOversize{Value: uint64(6)}}} {
 		_ = one_
 		{
 			v := one_

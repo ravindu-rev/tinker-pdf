@@ -1,0 +1,24 @@
+false
+true
+true
+object 17
+object 71
+object 91
+object 91
+object 91
+object 91
+none
+object 91
+72.0{"Helvetica-Bold", false, false, false, true, false, none, none, none, false, [<4:81f8e7b4a6dd0230>], false, [33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, 124, 125, 126, 161, 162, 163, 164, 165, 167, 168, 170, 171, 175, 180, 182, 183, 184, 186, 187, 191, 198, 216, 223, 230, 248, 305, 321, 322, 338, 339, 402, 710, 711, 728, 729, 730, 731, 732, 733, 8211, 8212, 8216, 8217, 8218, 8220, 8221, 8222, 8224, 8225, 8226, 8230, 8240, 8249, 8250, 8260, 64257, 64258], none}
+[69.0{0, "Tinker Var Glyf", "Regular", "Tinker Var Glyf Regular", "TinkerVarGlyf-Regular", 400, false, false, <10:69d307cc20f6ef8d>, 0, [1, 0], [1, 0, 0, 0], [[46, 46], [58, 58], [72, 73], [79, 79]]}]
+<4568:00241909d4ce651c>
+256
+69.0{1, "t3\xc3\xa9", "t5\xc3\xa9", "t7\xc3\xa9", "t9\xc3\xa9", 11, true, true, <10:c01e4170cc796924>, 19, [22, 23], [26, 27, 28, 29], [[103, 104], [106, 107]]}
+false
+69.0{37, none, none, none, none, none, none, none, none, none, none, none, [[122, 97], [99, 100]]}
+false
+72.0{"t1\xc3\xa9", false, true, false, true, false, 58.0{"t9\xc3\xa9", "t10\xc3\xa9", none}, 13, <10:21ff26aed4e6977a>, false, [<4:8aa93c15abca4b95>, <4:ebc5360d568147f4>], false, [119, 120], 25}
+72.0{"t26\xc3\xa9", true, false, true, false, true, none, none, none, true, [<4:314d304b2aea13be>, <4:0df932642ac50371>], true, [112, 113], none}
+72.0{"", false, false, false, false, false, none, none, none, false, [], false, [], none}
+58.0{"t1\xc3\xa9", "t2\xc3\xa9", 4}
+58.0{"t5\xc3\xa9", "t6\xc3\xa9", none}

@@ -7,8 +7,16 @@ internal static partial class Codec
     /// <summary>The error a value is, or null for one this build does not know.</summary>
     internal static object? ReadError(BlockReader r) => r.Type() switch
     {
+        5 => (AuthError)r.Arm(5),
         9 => Codec.ReadCalcError(r),
         20 => (DocumentError)r.Arm(20),
+        46 => (ScriptError)r.Arm(46),
+        51 => Codec.ReadTreeWriteError(r),
+        60 => Codec.ReadCosError(r),
+        61 => Codec.ReadCosOpenError(r),
+        79 => Codec.ReadObjectPathError(r),
+        80 => Codec.ReadOpenError(r),
+        85 => Codec.ReadRevisionError(r),
         _ => null,
     };
 }

@@ -1408,11 +1408,13 @@ impl CosDocument {
     /// Every object loaded so far is forgotten, because strings decrypt when
     /// their containing object loads. `Arc`s already handed out keep the
     /// values they were given.
+    #[doc(hidden)]
     pub fn set_decryptor(&self, decryptor: Arc<dyn Decryptor>) {
         self.install_security(decryptor, None);
     }
 
     /// [`CosDocument::set_decryptor`], also keeping the key it was built from.
+    #[doc(hidden)]
     pub fn set_decryptor_with_key(&self, decryptor: Arc<dyn Decryptor>, key: FileKey) {
         self.install_security(decryptor, Some(key));
     }
@@ -1422,6 +1424,7 @@ impl CosDocument {
     /// Cloned out rather than borrowed, because the lock is not the caller's
     /// to hold across a whole save.
     #[must_use]
+    #[doc(hidden)]
     pub fn file_key(&self) -> Option<FileKey> {
         self.security.read_lock().key.clone()
     }
@@ -1621,6 +1624,7 @@ impl CosDocument {
     /// prefix is the one those bytes make — the bytes a whole save writes
     /// after, so the two cannot part.
     #[must_use]
+    #[doc(hidden)]
     pub fn prefix(&self) -> crate::write::Prefix {
         let len = self.buffer.len();
         let Some(last) = len.checked_sub(1) else {
@@ -1696,6 +1700,7 @@ impl CosDocument {
     }
 
     /// The name table, so a writer emits the same symbols this document read.
+    #[doc(hidden)]
     pub fn names_table(&self) -> &NameTable {
         &self.names.table
     }
@@ -1705,6 +1710,7 @@ impl CosDocument {
     /// The structural readers — the page tree, outlines, name trees — sit
     /// above the parser but their leniency belongs in the same list as
     /// everything else the document tolerated (ruling 10).
+    #[doc(hidden)]
     pub fn warn(&self, kind: WarningKind) {
         self.warnings.lock_safe().warn(0, kind);
     }
@@ -1714,6 +1720,7 @@ impl CosDocument {
     /// The offset comes from the table rather than from the caller, so a
     /// warning about an object always points at where this document believes
     /// that object to be -- including when the belief is what is wrong.
+    #[doc(hidden)]
     pub fn warn_object(&self, r: ObjRef, kind: WarningKind) {
         let offset = self.entry_offset(r.num);
         self.warnings.lock_safe().warn_at(offset, Some(r), kind);
@@ -1723,6 +1730,7 @@ impl CosDocument {
     /// object where it has none, unless the document already holds that
     /// warning for that object: a leniency met at every glyph of a font is
     /// reported once (ruling 10).
+    #[doc(hidden)]
     pub fn warn_once(&self, r: Option<ObjRef>, kind: WarningKind) {
         let offset = r.map_or(0, |r| self.entry_offset(r.num));
         let mut sink = self.warnings.lock_safe();
@@ -2467,6 +2475,7 @@ impl CosDocument {
     /// The objects read before it took, the `/Encrypt` dictionary an open
     /// reads among them, are forgotten, so that none is held outside the
     /// budget. With no accountant handed it, nothing is ever dropped.
+    #[doc(hidden)]
     pub fn charge_objects_to<E: crate::accountant::Entries>(
         &self,
         accountant: Arc<crate::accountant::Accountant<E>>,
@@ -2477,6 +2486,7 @@ impl CosDocument {
     /// Whether this document's parsed objects are charged to a budget
     /// ([`CosDocument::charge_objects_to`]).
     #[must_use]
+    #[doc(hidden)]
     pub fn objects_charged(&self) -> bool {
         self.store.is_budgeted()
     }

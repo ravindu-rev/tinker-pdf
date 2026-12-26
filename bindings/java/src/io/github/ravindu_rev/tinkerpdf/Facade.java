@@ -6,6 +6,18 @@ package io.github.ravindu_rev.tinkerpdf;
 public final class Facade {
     private Facade() {}
 
+    /** How many bytes one cached chunk holds. */
+    public static final long CHUNK_SIZE = Native.callLong(NativeSources.tpdf_chunk_size);
+
+    /**
+     * The most members of one collection <code>describe_faces</code> describes. A
+     * collection's header may name as many directories as it holds offsets,
+     * and each may name the same large tables, so a few bytes could ask for a
+     * description of millions of faces (ruling 1); a collection a system ships
+     * holds a few dozen, and the members past these are not described.
+     */
+    public static final long MAX_DESCRIBED_FACES = Integer.toUnsignedLong(Native.callInt(NativeFontSeam.tpdf_max_described_faces));
+
     /** Describes this build. */
     public static BuildInfo buildInfo() {
         try (Crossing call = new Crossing()) {
@@ -30,6 +42,37 @@ public final class Facade {
             java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
             Native.check(NativeDocuments.tpdf_tier_counts, call.value(w -> { w.list(defects, (x0, v0) -> w.value(v0)); }), out);
             return call.take(out, r -> r.list(x0 -> r.parts(2, x1 -> new Tuple2<>(r.arm(49, Tier.values()), r.unsigned()))));
+        }
+    }
+
+    /**
+     * Every face <code>bytes</code> holds, each described from its own tables: the one
+     * face of an sfnt, each member of a TrueType or OpenType collection, in
+     * header order and under <code>MAX_DESCRIBED_FACES</code>, and a WOFF or WOFF 2.0
+     * container's after it is unpacked. Pure: bytes in, values out.
+     */
+    public static java.util.List<FaceDescription> describeFaces(byte[] bytes) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeFontSeam.tpdf_describe_faces, call.bytes(bytes), Crossing.length(bytes), out);
+            return call.take(out, r -> r.list(FaceDescription::read));
+        }
+    }
+
+    /**
+     * Member <code>member</code> of the collection <code>bytes</code> holds, written out as a face of
+     * its own — its table directory and every table it names, as
+     * <code>tinker_pdf_font::Sfnt::write_face</code> writes them — so that a reader that
+     * takes a collection's first member, as this engine reads a document's
+     * embedded collection, reads the member chosen. A lone face is member 0,
+     * and a WOFF or WOFF 2.0 container is unpacked first. Pure: bytes in, bytes
+     * out.
+     */
+    public static byte[] faceOfMember(byte[] bytes, long member) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeFontSeam.tpdf_face_of_member, call.bytes(bytes), Crossing.length(bytes), (int) Crossing.unsigned("member", member, 0xFFFFFFFFL), out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
         }
     }
 }

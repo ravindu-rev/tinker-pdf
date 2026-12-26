@@ -55,4 +55,298 @@ abstract class EditorCalls extends Held {
             return call.take(out, EventVerdict::read);
         }
     }
+
+    /**
+     * Writes a name tree holding <code>entries</code> as new objects, and returns its
+     * root for the caller to hang where it belongs — <code>/Names /Dests</code>,
+     * <code>/Names /EmbeddedFiles</code>, anything 7.7.4 lists.
+     */
+    public ObjRef addNameTree(java.util.List<Tuple2<byte[], PdfObject>> entries) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeObjectEdits.tpdf_editor_add_name_tree, call.lend(this), call.value(w -> { w.list(entries, (x0, v0) -> { w.parts(2); w.data(v0.v0()); w.value(v0.v1()); }); }), out);
+            return call.take(out, ObjRef::read);
+        }
+    }
+
+    /**
+     * Writes a number tree holding <code>entries</code> as new objects, and returns its
+     * root — for <code>/PageLabels</code>, a structure tree's <code>/ParentTree</code>, or any
+     * other 7.9.7 tree.
+     */
+    public ObjRef addNumberTree(java.util.List<Tuple2<Long, PdfObject>> entries) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeObjectEdits.tpdf_editor_add_number_tree, call.lend(this), call.value(w -> { w.list(entries, (x0, v0) -> { w.parts(2); w.signed(v0.v0()); w.value(v0.v1()); }); }), out);
+            return call.take(out, ObjRef::read);
+        }
+    }
+
+    /** Allocates an unused object number. */
+    public ObjRef allocate() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeObjectEdits.tpdf_editor_allocate, call.lend(this), out);
+            return call.take(out, ObjRef::read);
+        }
+    }
+
+    /**
+     * The catalog (7.7.2) **as this editor has it**: every change made to it
+     * so far included.
+     */
+    public Dict catalog() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeObjectEdits.tpdf_editor_catalog, call.lend(this), out);
+            return call.takeOptional(out, Dict::read);
+        }
+    }
+
+    /**
+     * The numbers of the objects <code>DocumentEditor::save_update</code>'s section
+     * writes, ascending: every object this editor has put or written, every
+     * one it has deleted, each page-tree node a page operation rewrites and
+     * each object that said something of a page one took out — and, over a
+     * document the repair scanner rebuilt, each member of an object stream
+     * the section writes out, and the catalog it writes for a document that
+     * has none. They are the numbers a reopen over that section parses afresh
+     * (<code>crate::CosDocument::reopen</code>); object zero's free head, which its
+     * table also states, is not one.
+     */
+    public java.util.List<Long> changedNumbers() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeObjectEdits.tpdf_editor_changed_numbers, call.lend(this), out);
+            return call.take(out, r -> r.list(x0 -> r.unsigned()));
+        }
+    }
+
+    /**
+     * Copies <code>object</code>, a value as this editor has it, with everything it
+     * reaches, so that either can be changed and the other stays as it was.
+     */
+    public PdfObject copyObject(PdfObject object) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeObjectEdits.tpdf_editor_copy_object, call.lend(this), call.value(object::write), out);
+            return call.take(out, PdfObject::read);
+        }
+    }
+
+    /** Deletes an object. */
+    public void delete(ObjRef r_) {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeObjectEdits.tpdf_editor_delete, call.lend(this), call.value(r_::write));
+        }
+    }
+
+    /**
+     * Where <code>ours</code>, a value as this editor has it, and <code>theirs</code>, one of
+     * <code>other</code>, first part, as <code>CosDocument::difference</code> finds it.
+     */
+    public Difference difference(PdfObject ours, CosDocument other, PdfObject theirs) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeObjectEdits.tpdf_editor_difference, call.lend(this), call.value(ours::write), call.lend(other), call.value(theirs::write), out);
+            return call.takeOptional(out, Difference::read);
+        }
+    }
+
+    /**
+     * The entry <code>path</code> names as it is written: a reference, where one stands
+     * there, not what it names.
+     */
+    public PdfObject entryAt(String path) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeObjectEdits.tpdf_editor_entry_at, call.lend(this), call.text("path", path), out);
+            return call.take(out, PdfObject::read);
+        }
+    }
+
+    /** Reads an object, seeing this editor's changes. */
+    public PdfObject get(ObjRef r_) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeObjectEdits.tpdf_editor_get, call.lend(this), call.value(r_::write), out);
+            return call.takeOptional(out, PdfObject::read);
+        }
+    }
+
+    /**
+     * Copies <code>value</code>, a value of <code>map</code>'s source, into this document, and
+     * returns it as it is here: every object it reaches copied and renumbered,
+     * each once however many name it, and those the map has copied before
+     * named and not copied again.
+     */
+    public PdfObject graft(GraftMap map, PdfObject value) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeObjectEdits.tpdf_editor_graft, call.lend(this), call.lend(map), call.value(value::write), out);
+            return call.take(out, PdfObject::read);
+        }
+    }
+
+    /**
+     * Copies page <code>page</code> of <code>map</code>'s source into this document at <code>index</code>, as
+     * <code>DocumentEditor::import_page</code> does, sharing with what the map has
+     * copied: a font, an image or a form two pages draw is copied once, and a
+     * link from one page of the source to another lands on that page's import,
+     * whichever comes first.
+     */
+    public ObjRef graftPage(GraftMap map, long page, long index) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeObjectEdits.tpdf_editor_graft_page, call.lend(this), call.lend(map), (int) Crossing.unsigned("page", page, 0xFFFFFFFFL), (int) Crossing.unsigned("index", index, 0xFFFFFFFFL), out);
+            return call.takeOptional(out, ObjRef::read);
+        }
+    }
+
+    /**
+     * Whether this editor has written object <code>r</code> or deleted it, so that what
+     * <code>r</code> is now is this editor's and no longer the file's.
+     */
+    public boolean hasChanged(ObjRef r_) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeObjectEdits.tpdf_editor_has_changed, call.lend(this), call.value(r_::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /** Begins editing. */
+    public static Editor new_(CosDocument doc) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeObjectEdits.tpdf_editor_new, call.lend(doc), out);
+            return Editor.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * The object at <code>path</code>, a reference that stands there followed to what it
+     * names.
+     */
+    public PdfObject objectAt(String path) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeObjectEdits.tpdf_editor_object_at, call.lend(this), call.text("path", path), out);
+            return call.take(out, PdfObject::read);
+        }
+    }
+
+    /**
+     * The reference of page <code>index</code>, including any reordering done here:
+     * from the editor's own order once an edit has made one, and until then
+     * out of the document's page index, which this builds when nothing has,
+     * counted as one entry copied. <code>None</code> past the last page.
+     */
+    public ObjRef pageRef(long index) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeObjectEdits.tpdf_editor_page_ref, call.lend(this), (int) Crossing.unsigned("index", index, 0xFFFFFFFFL), out);
+            return call.takeOptional(out, ObjRef::read);
+        }
+    }
+
+    /** The page references, in order, including any reordering done here. */
+    public java.util.List<ObjRef> pageRefs() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeObjectEdits.tpdf_editor_page_refs, call.lend(this), out);
+            return call.take(out, r -> r.list(ObjRef::read));
+        }
+    }
+
+    /** Replaces an object. */
+    public void put(ObjRef r_, PdfObject object) {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeObjectEdits.tpdf_editor_put, call.lend(this), call.value(r_::write), call.value(object::write));
+        }
+    }
+
+    /**
+     * Replaces or adds a stream, the reals of its dictionary taken as
+     * <code>DocumentEditor::put</code> takes an object's.
+     */
+    public void putStream(ObjRef r_, StreamData stream) {
+        try (Crossing call = new Crossing()) {
+            Native.check(NativeObjectEdits.tpdf_editor_put_stream, call.lend(this), call.value(r_::write), call.value(stream::write));
+        }
+    }
+
+    /** Takes the entry <code>path</code> names out, and hands back what stood there. */
+    public PdfObject removeEntry(String path) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeObjectEdits.tpdf_editor_remove_entry, call.lend(this), call.text("path", path), out);
+            return call.take(out, PdfObject::read);
+        }
+    }
+
+    /**
+     * Puts <code>catalog</code> in place of the catalog, for a caller that changed the
+     * one <code>DocumentEditor::catalog</code> handed out and wrote it back:
+     * <code>DocumentEditor::update_catalog</code> without a function to call.
+     */
+    public boolean setCatalog(Dict catalog) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeObjectEdits.tpdf_editor_set_catalog, call.lend(this), call.value(catalog::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /** Sets the entry <code>path</code> names to <code>value</code>, and hands back what stood there. */
+    public PdfObject setEntry(String path, PdfObject value) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeObjectEdits.tpdf_editor_set_entry, call.lend(this), call.text("path", path), call.value(value::write), out);
+            return call.takeOptional(out, PdfObject::read);
+        }
+    }
+
+    /**
+     * Sets one trailer entry (7.5.5 Table 15), which every save writes —
+     * incremental, rewrite and signed alike.
+     */
+    public boolean setTrailerEntry(byte[] key, PdfObject value) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.INT);
+            Native.check(NativeObjectEdits.tpdf_editor_set_trailer_entry, call.lend(this), call.bytes(key), Crossing.length(key), call.value(value::write), out);
+            return out.get(Native.INT, 0) != 0;
+        }
+    }
+
+    /** The document being edited, as the shared handle it was opened with. */
+    public CosDocument sharedDocument() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeObjectEdits.tpdf_editor_shared_document, call.lend(this), out);
+            return CosDocument.own(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /** The decoded bytes of a stream **as this editor now has it**. */
+    public byte[] streamBytes(ObjRef r_) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeObjectEdits.tpdf_editor_stream_bytes, call.lend(this), call.value(r_::write), out);
+            return Native.takeBuffer(out.get(Native.ADDRESS, 0));
+        }
+    }
+
+    /**
+     * A <code>CosDocument</code> in which everything this editor has done resolves:
+     * every object it has put or allocated, every stream it has written,
+     * every deletion (as null), the page order and the trailer entries.
+     */
+    public CosDocument view() {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeObjectEdits.tpdf_editor_view, call.lend(this), out);
+            return CosDocument.own(out.get(Native.ADDRESS, 0));
+        }
+    }
 }

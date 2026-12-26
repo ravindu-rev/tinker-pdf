@@ -6,10 +6,26 @@ package tinkerpdf
 // know.
 func readError(r *blockReader) any {
 	switch r.typeOf() {
+	case 5:
+		return readArm[AuthError](r, 5)
 	case 9:
 		return readCalcError(r)
 	case 20:
 		return readArm[DocumentError](r, 20)
+	case 46:
+		return readArm[ScriptError](r, 46)
+	case 51:
+		return readTreeWriteError(r)
+	case 60:
+		return readCosError(r)
+	case 61:
+		return readCosOpenError(r)
+	case 79:
+		return readObjectPathError(r)
+	case 80:
+		return readOpenError(r)
+	case 85:
+		return readRevisionError(r)
 	}
 	return nil
 }

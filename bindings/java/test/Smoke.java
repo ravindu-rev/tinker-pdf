@@ -1,7 +1,9 @@
 import io.github.ravindu_rev.tinkerpdf.Bitmap;
 import io.github.ravindu_rev.tinkerpdf.Builder;
+import io.github.ravindu_rev.tinkerpdf.ByteSource;
 import io.github.ravindu_rev.tinkerpdf.Checkpoint;
 import io.github.ravindu_rev.tinkerpdf.CommandStream;
+import io.github.ravindu_rev.tinkerpdf.CountingSource;
 import io.github.ravindu_rev.tinkerpdf.Document;
 import io.github.ravindu_rev.tinkerpdf.Editor;
 import io.github.ravindu_rev.tinkerpdf.PageBuilder;
@@ -188,6 +190,18 @@ public final class Smoke {
         }
         expectStatus(() -> Document.openStreaming(new Memory(data, true)), TinkerPdf.Status.SOURCE_MISS,
                 "a source that has none of the bytes");
+        // The same behind one that counts what is asked of it.
+        try (ByteSource own = new Memory(data, false).asByteSource();
+                CountingSource counting = CountingSource.new_(own);
+                ByteSource counted = counting.asByteSource();
+                Document document = Document.openStreamingValue(counted)) {
+            check(document.pageText(0).contains("Tinker fixture"), "text over a source that counts");
+            check(counting.bytesRead() > 0, "a source that counts says what was read");
+        }
+        try (ByteSource withheld = new Memory(data, true).asByteSource()) {
+            expectStatus(() -> Document.openStreamingValue(withheld),
+                    TinkerPdf.Status.OPEN_ERROR_SOURCE_UNAVAILABLE, "a source without the bytes, by its error");
+        }
     }
 
     static void locks(Path fixtures) throws IOException {
@@ -228,6 +242,21 @@ public final class Smoke {
                 editor.restore(checkpoint);
             }
             check(editor.fieldValue(notes).isEmpty(), "restored notes is " + editor.fieldValue(notes));
+            // The same as one edit, which an exception undoes and leaves.
+            RuntimeException why = new IllegalStateException("no more of this");
+            try {
+                editor.transaction(() -> {
+                    editor.fillField("notes", "all or nothing");
+                    throw why;
+                });
+                check(false, "a transaction hands its exception on");
+            } catch (IllegalStateException e) {
+                check(e == why, "a transaction hands its own exception on");
+            }
+            check(editor.fieldValue(notes).isEmpty(), "notes after a transaction that failed");
+            editor.transaction(() -> editor.fillField("notes", "all or nothing"));
+            check(editor.fieldValue(notes).equals("all or nothing"), "notes after a transaction");
+            editor.fillField("notes", "");
             var recalculation = editor.recalculate(TinkerPdf.SCRIPT_DEFAULT);
             check(recalculation.changed().isEmpty() && recalculation.skipped() == 0
                     && recalculation.refused().isEmpty(), "a form with no calculations changed " + recalculation);

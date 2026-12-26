@@ -165,6 +165,21 @@ impl ObjectPath {
         self
     }
 
+    /// The path `text` spells, as [`ObjectPath::text`] writes one.
+    ///
+    /// # Errors
+    ///
+    /// [`ObjectPathError::Malformed`], with the step that is none.
+    pub fn parse(text: &str) -> Result<ObjectPath, ObjectPathError> {
+        text.parse()
+    }
+
+    /// The path as text, which every call that takes one reads.
+    #[must_use]
+    pub fn text(&self) -> String {
+        self.to_string()
+    }
+
     /// This path as far as its first `steps` steps.
     fn upto(&self, steps: usize) -> ObjectPath {
         ObjectPath {
@@ -741,4 +756,19 @@ fn change_key(dict: &mut Dict, key: Name, value: Option<Object>) -> Option<Objec
         }
     }
     was
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_is_read_from_the_text_it_writes() {
+        for text in ["trailer", "/Root/Pages/Kids/0", "12 0 R/Annots/3/A#20B"] {
+            let path = ObjectPath::parse(text).expect("it is one");
+            assert_eq!(ObjectPath::parse(&path.text()), Ok(path));
+        }
+        let wrong = ObjectPath::parse("nowhere/A").expect_err("it begins nowhere");
+        assert_eq!(wrong, ObjectPathError::Malformed { at: 0 });
+    }
 }

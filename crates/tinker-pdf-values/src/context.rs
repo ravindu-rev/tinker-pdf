@@ -4,7 +4,9 @@ use std::any::Any;
 use std::cell::OnceCell;
 use std::sync::Arc;
 
-use tinker_pdf::{CosDocument, Document, DocumentBuilder, DocumentEditor, Name, NameTable, Page};
+use tinker_pdf::{
+    CosDocument, Document, DocumentBuilder, DocumentEditor, GraftMap, Name, NameTable, Page,
+};
 
 /// A live object with a table of names (7.3.5): a [`Name`] of what it is asked
 /// for is a number of that table's.
@@ -29,7 +31,15 @@ names! {
     Document: |own| own.cos().name_table();
     DocumentBuilder: |own| own.name_table();
     DocumentEditor: |own| own.name_table();
+    // What it copies from.
+    GraftMap: |own| own.source().name_table();
     Page: |own| own.name_table();
+}
+
+impl<T: Names + ?Sized> Names for Arc<T> {
+    fn table(&self) -> Arc<NameTable> {
+        (**self).table()
+    }
 }
 
 impl<T: Names + ?Sized> Names for &T {

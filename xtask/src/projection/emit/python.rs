@@ -7,7 +7,7 @@ use super::super::plan::{snake, Area, Call, Is, Plan, Side, Taken, Type};
 use super::super::read::Receiver;
 use super::c::{has_clone, receiver};
 use super::values::letters;
-use super::{answered, arranged, lend_receiver, said, Door, Out, GENERATED};
+use super::{answered, arranged, lend_receiver, made_as, said, shared, Door, Out, GENERATED};
 
 /// Where the files are.
 const DIR: &str = "bindings/python/src/projected";
@@ -38,7 +38,7 @@ pub fn files(plan: &Plan) -> BTreeMap<String, String> {
     });
     let areas: Vec<&Area> = areas.collect();
     for area in &areas {
-        root.line(&format!("mod {};", area.name));
+        root.line(&format!("pub mod {};", area.name));
         files.insert(format!("{DIR}/{}.rs", area.name), write_area(area, plan));
     }
     root.line("pub mod objects;");
@@ -138,18 +138,18 @@ fn function(call: &Call, plan: &Plan) -> String {
 fn write_area(area: &Area, plan: &Plan) -> String {
     let mut out = Out::new(&format!("//! {GENERATED}"));
     out.line("");
-    out.line("#![allow(clippy::too_many_arguments)]");
+    out.line("#![allow(clippy::clone_on_copy, clippy::too_many_arguments)]");
     out.line("");
     out.line("use pyo3::prelude::*;");
     out.line("#[allow(unused_imports)]");
-    out.line("use tinker_pdf_values::{Cx, Held, Node};");
+    out.line("use tinker_pdf_values::{Cx, Held, Node, Share};");
     out.line("");
     out.line("#[allow(unused_imports)]");
     out.line("use crate::values::{self as crossing, add, method, static_method};");
     let own = area.types.iter().map(|path| plan.of(path));
     let own: Vec<&Type> = own.filter(|ty| own_object(ty)).collect();
     for ty in &own {
-        let (class, rust) = (held(ty), ty.rust());
+        let (class, rust) = (held(ty), ty.held());
         out.line("");
         let doc = said(&ty.doc);
         out.lines("/// ", &doc);
@@ -277,6 +277,21 @@ fn argument(
     (kind, lines, own.to_string())
 }
 
+/// Whether a call runs without the interpreter's lock: any but one on a value
+/// alone, which asks nothing of a document.
+fn is_apart(call: &Call, plan: &Plan) -> bool {
+    let is_object = |is: &Is| match is {
+        Is::Type(path) => plan.of(path).is_object(),
+        _ => false,
+    };
+    let owner = call.owner.as_ref().map(|owner| plan.of(owner));
+    let takes_one = call.args.iter().any(|arg| match &arg.is {
+        Is::Option(of) => is_object(of),
+        is => is_object(is),
+    });
+    owner.is_none_or(Type::is_object) || takes_one
+}
+
 fn write_call(call: &Call, plan: &Plan, out: &mut Out) {
     let mut parameters = vec!["py: Python<'_>".to_string()];
     let mut signature = Vec::new();
@@ -291,7 +306,7 @@ fn write_call(call: &Call, plan: &Plan, out: &mut Out) {
     };
     if let Some((name, is, how)) = receiver(call, plan) {
         let make = match &is {
-            Is::Type(path) => plan.of(path).rust(),
+            Is::Type(path) => made_as(plan.of(path)),
             _ => String::new(),
         };
         let lend = lend_receiver(call, how);
@@ -360,7 +375,13 @@ fn write_call(call: &Call, plan: &Plan, out: &mut Out) {
     let error = call.error.as_ref();
     let error = error.map_or_else(String::new, |error| letters(error, plan));
     let refused = format!("crossing::refused(py, error, \"{error}\", &cx)");
-    let (before, answer) = answered(call, &lent, &changed, &refused);
+    let within = if is_apart(call, plan) {
+        "py.detach(|| {})"
+    } else {
+        "{}"
+    };
+    let (before, answer) = answered(call, &lent, &changed, &refused, within);
+    let answer = shared(call, answer);
     for line in arranged(call, lines).into_iter().chain(before) {
         out.line(&line);
     }

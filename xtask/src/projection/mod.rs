@@ -11,6 +11,7 @@
 
 pub mod emit;
 pub mod hand;
+mod instances;
 pub mod ledger;
 pub mod plan;
 mod program;
@@ -113,6 +114,7 @@ fn scripts<'a>(
     let mut problems = Vec::new();
     for area in &spec.areas {
         let mut used = BTreeSet::new();
+        let before = problems.len();
         for name in &area.scripts {
             let text = tree.get(&script_file(name)).map_or("", String::as_str);
             match script::read((&area.name, name), text, plan) {
@@ -122,6 +124,10 @@ fn scripts<'a>(
                 }
                 Err(why) => problems.push(why),
             }
+        }
+        if problems.len() > before {
+            // One that does not read says nothing of what it calls.
+            continue;
         }
         let planned = plan.areas.iter().find(|planned| planned.name == area.name);
         for path in planned.into_iter().flat_map(plan::Area::items) {

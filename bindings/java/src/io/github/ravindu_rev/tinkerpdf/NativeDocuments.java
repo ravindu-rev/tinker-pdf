@@ -27,9 +27,6 @@ final class NativeDocuments {
     static final Native.Function tpdf_permissions_default =
             Native.lazy("tpdf_permissions_default", Native.INT, Native.ADDRESS);
 
-    static final Native.Function tpdf_script_policy_default =
-            Native.lazy("tpdf_script_policy_default", Native.INT, Native.ADDRESS);
-
     static final Native.Function tpdf_date_value_unix_seconds =
             Native.lazy("tpdf_date_value_unix_seconds", Native.INT, Native.ADDRESS, Native.ADDRESS);
 
@@ -146,12 +143,6 @@ final class NativeDocuments {
 
     static final Native.Function tpdf_permissions_raw =
             Native.lazy("tpdf_permissions_raw", Native.INT, Native.ADDRESS, Native.ADDRESS);
-
-    static final Native.Function tpdf_script_policy_bits =
-            Native.lazy("tpdf_script_policy_bits", Native.INT, Native.ADDRESS, Native.ADDRESS);
-
-    static final Native.Function tpdf_script_policy_from_bits =
-            Native.lazy("tpdf_script_policy_from_bits", Native.INT, Native.INT, Native.ADDRESS);
 
     static final Native.Function tpdf_tier_as_str =
             Native.lazy("tpdf_tier_as_str", Native.INT, Native.INT, Native.ADDRESS);

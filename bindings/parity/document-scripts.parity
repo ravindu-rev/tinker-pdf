@@ -1,0 +1,18 @@
+# The scripts a document carries, which nothing here runs.
+let doc = open(@testdata/form-fields.pdf)
+tour doc
+let summary = doc.script_summary()
+show summary
+show summary.describe()
+
+# What a script may use up, and what one leaves for the next.
+let budget = ScriptBudget::new()
+tour budget
+let scope = ScriptScope::empty()
+show scope.define("function twice(x) { return 2 * x }")
+show scope.defines("twice")
+show scope.names()
+fails scope.define("function (")
+tour scope
+show ScriptScope::default().is_empty()
+every Script ScriptPolicy ScriptSummary DocumentScript

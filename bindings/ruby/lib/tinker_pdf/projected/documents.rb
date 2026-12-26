@@ -11,7 +11,6 @@ module TinkerPdf
     extern 'int tpdf_page_take(void *value, uint32_t place, void **out)'
     extern 'int tpdf_page_value(void *page, void **out)'
     extern 'int tpdf_permissions_default(void **out)'
-    extern 'int tpdf_script_policy_default(void **out)'
     extern 'int tpdf_date_value_unix_seconds(void *date_value, int64_t *out)'
     extern 'int tpdf_defect_kind_as_str(void *defect_kind, void **out)'
     extern 'int tpdf_defect_kind_tier(void *defect_kind, int *out)'
@@ -51,8 +50,6 @@ module TinkerPdf
     extern 'int tpdf_permissions_print(void *permissions, int *out)'
     extern 'int tpdf_permissions_print_high_res(void *permissions, int *out)'
     extern 'int tpdf_permissions_raw(void *permissions, int *out)'
-    extern 'int tpdf_script_policy_bits(void *script_policy, uint32_t *out)'
-    extern 'int tpdf_script_policy_from_bits(uint32_t bits, void **out)'
     extern 'int tpdf_tier_as_str(int tier, void **out)'
     extern 'int tpdf_trigger_name(int trigger, void **out)'
     extern 'int tpdf_kind_counts(void *defects, void **out)'
@@ -454,11 +451,6 @@ module TinkerPdf
     RECURSION: 18,
     TOO_MANY_FUNCTIONS: 19
   )
-
-  # Which trigger classes a host allows to run.
-  #
-  # value:: The number it is.
-  ScriptPolicy = Values.struct(47, 'ScriptPolicy', value: 'u32')
 
   # Where a link annotation or an outline entry goes.
   #
@@ -870,28 +862,6 @@ module TinkerPdf
     def raw
       Crossing.open do |call|
         call.answer('i32') { |out| Native.tpdf_permissions_raw(call.value(self, '#39;', 'permissions'), out) }
-      end
-    end
-  end
-
-  class ScriptPolicy
-    # The facade's default, to set the fields of.
-    def self.default
-      Crossing.open { |call| call.answer('#47;') { |out| Native.tpdf_script_policy_default(out) } }
-    end
-
-    # The policy as a number: a bit a trigger class, set where it may run, in
-    # the order `Trigger` has them, `Trigger::Calculate` the lowest.
-    def bits
-      Crossing.open do |call|
-        call.answer('u32') { |out| Native.tpdf_script_policy_bits(call.value(self, '#47;', 'script_policy'), out) }
-      end
-    end
-
-    # The policy that number is. A bit of no trigger class says nothing.
-    def self.from_bits(bits)
-      Crossing.open do |call|
-        call.answer('#47;') { |out| Native.tpdf_script_policy_from_bits(call.integer(bits, 'u32', 'bits'), out) }
       end
     end
   end

@@ -7,7 +7,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::emit::c::declared;
 use super::hand::Hand;
+use super::instances::instantiated;
 use super::ledger::Ledger;
 use super::read::{self, Form, Kind, Receiver, Surface};
 use super::spec::Spec;
@@ -45,6 +47,9 @@ pub enum Is {
 pub struct Type {
     /// Its path from the facade's root.
     pub path: String,
+    /// The path Rust has it at, and in `<…>` what it is of.
+    pub base: String,
+    pub generics: String,
     /// The name every surface has it under.
     pub name: String,
     pub number: u16,
@@ -57,11 +62,83 @@ pub struct Type {
     pub clone: bool,
     /// Whether a host can put one together.
     pub made: bool,
+    /// What a handle of a live object has of it.
+    pub hold: Hold,
+    /// The call that makes a struct no host can write out.
+    pub maker: Option<Maker>,
     /// The surfaces that have it by hand, with what each calls it.
     pub carried: BTreeMap<Side, String>,
     /// The surfaces where another type has its name, by hand.
     pub taken: BTreeSet<Side>,
     pub doc: Vec<String>,
+}
+
+/// What a handle has of a live object.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    /// The object.
+    Own,
+    /// A share of it, which another part of the facade may have as well.
+    Shared,
+    /// A share of an object of any type that has the trait it is.
+    Dyn,
+}
+
+/// A call that makes a struct of some of its fields, the others set after.
+#[derive(Clone, Debug)]
+pub struct Maker {
+    /// The call as Rust writes it, `{}` where its arguments stand.
+    pub call: String,
+    /// For each argument the place of the field it is, the type a host's value
+    /// is made as and what is written for it.
+    pub args: Vec<(u16, String, String)>,
+    pub answers: Answers,
+}
+
+/// What a call that makes a value answers with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answers {
+    Value,
+    /// Nothing where it refuses.
+    Option,
+    /// An error with a sentence.
+    Result,
+}
+
+/// A type behind calls: one value that a call reads, and another makes one
+/// of.
+#[derive(Clone, Debug)]
+pub struct Wraps {
+    pub is: Is,
+    /// What reads it, `{}` where one stands.
+    pub read: String,
+    /// The path of the call that makes one.
+    pub make: String,
+    /// What makes one of a value made as the type `of`, `{}` where it stands.
+    pub made: String,
+    pub of: String,
+    pub answers: Answers,
+}
+
+impl Wraps {
+    /// The one field of its record.
+    pub fn field(&self) -> Field {
+        let is_number = matches!(self.is, Is::Int(_) | Is::Uint(_) | Is::Size);
+        let what = if is_number {
+            "The number it is."
+        } else {
+            "What it is of."
+        };
+        Field {
+            rust: String::new(),
+            name: "value".to_string(),
+            place: 0,
+            is: self.is.clone(),
+            lasts: false,
+            counts: Vec::new(),
+            doc: vec![what.to_string()],
+        }
+    }
 }
 
 /// A surface the generator writes for.
@@ -105,9 +182,8 @@ pub enum Shape {
     Struct(Form, Vec<Field>),
     /// An enum some of whose arms carry something.
     Arms(Vec<Arm>),
-    /// One number behind calls: the call that reads it, the one that makes
-    /// one, and what the number is.
-    Number(String, String, Is),
+    /// One value behind calls, a number for the most.
+    Wraps(Box<Wraps>),
     /// A live object.
     Object,
 }
@@ -161,12 +237,25 @@ pub struct Call {
     pub lent: bool,
     /// Whether the answer is an iterator, which is collected.
     pub collected: bool,
-    /// Whether it is a public field of a live object, and no call in Rust.
-    pub is_field: bool,
+    /// The call as Rust writes it.
+    pub rust: String,
+    /// What is written in its place, `{}` where the object stands: a public
+    /// field of a live object, or the object as one of a trait it has.
+    pub body: Option<String>,
+    /// Whether it answers with an object of its own that a handle has a share
+    /// of.
+    pub wraps: bool,
+    /// The number of the shared type it answers with, where it is one.
+    pub share: Option<u16>,
+    /// Whether it answers with a name (7.3.5), which crosses as its bytes.
+    pub spells: bool,
     /// The live object the names in its values are written with, where it has
     /// one and they hold any: by its place, the value the call is on before
     /// its arguments.
     pub names: Option<usize>,
+    /// The arguments written with another's, and that object, by their
+    /// places.
+    pub tables: Vec<(usize, usize)>,
     /// The surfaces that have another call by its name, by hand.
     pub taken: BTreeSet<Side>,
     pub doc: Vec<String>,
@@ -272,6 +361,8 @@ pub struct Plan {
     pub held: BTreeSet<String>,
     /// Each arm of each error, in the order of their statuses.
     pub statuses: Vec<Status>,
+    /// The functions the C ABI exports, those by hand among them.
+    pub exports: BTreeSet<String>,
 }
 
 /// The status of an error's arm.
@@ -316,12 +407,17 @@ pub fn plan(
     hand: &Hand,
     ledger: &mut Ledger,
 ) -> (Plan, Vec<String>) {
-    let mut problems = Vec::new();
+    let (surface, mut problems) = instantiated(surface, spec);
+    let surface = &surface;
+    // Every item by its path, with the one the facade has it at.
+    let types = surface.types.iter().map(|(path, ty)| (path, &ty.base));
+    let calls = surface.calls.iter().map(|(path, call)| (path, &call.base));
+    let constants = surface.constants.keys().map(|path| (path, path));
+    let items: Vec<(&String, &String)> = types.chain(calls).chain(constants).collect();
     let mut crossing: BTreeMap<&str, &str> = BTreeMap::new();
     for area in &spec.areas {
-        let paths = surface.types.keys().chain(surface.calls.keys());
-        for path in paths.chain(surface.constants.keys()) {
-            if !area.crosses(path) {
+        for (path, base) in &items {
+            if !area.crosses(base) {
                 continue;
             }
             if let Some(other) = crossing.insert(path, &area.name) {
@@ -332,9 +428,7 @@ pub fn plan(
             }
         }
         for pattern in area.cross.iter().chain(&area.leave) {
-            let paths = surface.types.keys().chain(surface.calls.keys());
-            let mut paths = paths.chain(surface.constants.keys());
-            if !paths.any(|path| matches(pattern, path)) {
+            if !items.iter().any(|(_, base)| matches(pattern, base)) {
                 problems.push(format!("{}: the facade has no `{pattern}`", area.name));
             }
         }
@@ -346,7 +440,7 @@ pub fn plan(
         spec,
         hand,
         crossing: known.clone(),
-        naming: naming(surface),
+        naming: naming(surface, spec),
     };
     let mut types = BTreeMap::new();
     for path in &known {
@@ -386,6 +480,18 @@ pub fn plan(
                     }
                 }
                 planned.calls.extend(planner.default_call(ty));
+                for of in spec.traits.iter().filter(|(_, own)| own.contains(&ty.base)) {
+                    match types.get(of.0) {
+                        Some(of) if ty.hold != Hold::Own || ty.clone => {
+                            planned.calls.push(as_trait(ty, of));
+                        }
+                        Some(of) => problems.push(format!(
+                            "`{path}` is an object of `{}` and can be neither shared nor cloned",
+                            of.path
+                        )),
+                        None => problems.push(format!("no area has `{}` cross", of.0)),
+                    }
+                }
             } else if let Some(call) = surface.calls.get(path) {
                 match planner.call(call, &types) {
                     Ok(call) => {
@@ -492,13 +598,21 @@ pub fn plan(
         types,
         held,
         statuses,
+        exports: BTreeSet::new(),
     };
+    if !problems.is_empty() {
+        // A type that has no plan is in the way of all that names it.
+        return (plan, problems);
+    }
     let calls = plan.areas.iter().flat_map(|area| &area.calls);
     let taken: Vec<BTreeSet<Side>> = calls.map(|call| hand.taken(call, &plan)).collect();
     let calls = plan.areas.iter_mut().flat_map(|area| &mut area.calls);
     for (call, taken) in calls.zip(taken) {
         call.taken = taken;
     }
+    let own = plan.areas.iter().flat_map(|area| declared(area, &plan));
+    let own: BTreeSet<String> = own.map(|function| function.name).collect();
+    plan.exports = hand.exports().chain(own).collect();
     (plan, problems)
 }
 
@@ -567,14 +681,23 @@ impl Type {
             Shape::Plain(arms) | Shape::Arms(arms) => {
                 arms.iter().flat_map(|arm| &arm.fields).collect()
             }
-            Shape::Number(..) | Shape::Object => Vec::new(),
+            Shape::Wraps(_) | Shape::Object => Vec::new(),
         }
     }
 
     /// The type as Rust code outside the facade names it.
     pub fn rust(&self) -> String {
         let borrows = if self.borrows { "<'_>" } else { "" };
-        format!("tinker_pdf::{}{borrows}", self.path)
+        let is = if self.hold == Hold::Dyn { "dyn " } else { "" };
+        format!("{is}tinker_pdf::{}{}{borrows}", self.base, self.generics)
+    }
+
+    /// What a handle of a live object holds.
+    pub fn held(&self) -> String {
+        match self.hold {
+            Hold::Own => self.rust(),
+            Hold::Shared | Hold::Dyn => format!("std::sync::Arc<{}>", self.rust()),
+        }
     }
 
     pub fn is_object(&self) -> bool {
@@ -600,6 +723,60 @@ impl Type {
     /// Whether a surface has it by hand.
     pub fn is_carried(&self, surface: Side) -> bool {
         self.carried.contains_key(&surface)
+    }
+}
+
+/// The call that hands out an object as one of the trait `of`, which it has.
+fn as_trait(ty: &Type, of: &Type) -> Call {
+    let own = match ty.hold {
+        Hold::Own => "std::sync::Arc::new(Clone::clone({}))",
+        _ => "std::sync::Arc::clone({})",
+    };
+    let name = format!("as_{}", snake(&of.name));
+    Call {
+        body: Some(format!("{own} as {}", of.held())),
+        doc: vec![format!(
+            "The same as a `{}`, wherever one is taken.",
+            of.name
+        )],
+        ..made_call(ty, &name, Receiver::Read, Is::Type(of.path.clone()))
+    }
+}
+
+/// A call on a live object that is none of the facade's own, without its
+/// body.
+fn made_call(ty: &Type, name: &str, receiver: Receiver, answer: Is) -> Call {
+    Call {
+        path: format!("{}::{name}", ty.path),
+        name: name.to_string(),
+        owner: Some(ty.path.clone()),
+        module: Vec::new(),
+        receiver,
+        args: Vec::new(),
+        answer,
+        answers: true,
+        changes: false,
+        error: None,
+        lent: false,
+        collected: false,
+        rust: format!("<{}>::{name}", ty.rust()),
+        body: None,
+        wraps: false,
+        share: None,
+        spells: false,
+        names: None,
+        tables: Vec::new(),
+        taken: BTreeSet::new(),
+        doc: Vec::new(),
+    }
+}
+
+/// The fields of a struct, or of every arm of an enum.
+fn fields_of(kind: &Kind) -> Vec<&read::Field> {
+    match kind {
+        Kind::Struct { fields, .. } => fields.iter().collect(),
+        Kind::Enum(arms) => arms.iter().flat_map(|arm| &arm.fields).collect(),
+        Kind::Alias(_) | Kind::Trait => Vec::new(),
     }
 }
 
@@ -649,11 +826,7 @@ fn counts(ty: &Ty) -> Vec<Option<usize>> {
 /// Whether a field of the type, or of one of its arms, is a reference no
 /// host's value can be made.
 fn holds_reference(kind: &Kind) -> bool {
-    let fields: Vec<&read::Field> = match kind {
-        Kind::Struct { fields, .. } => fields.iter().collect(),
-        Kind::Enum(arms) => arms.iter().flat_map(|arm| &arm.fields).collect(),
-        Kind::Alias(_) | Kind::Trait => Vec::new(),
-    };
+    let fields = fields_of(kind);
     let mut types = fields.iter().map(|field| &field.ty);
     types.any(|ty| ty.has_reference() && !lasts(ty))
 }
@@ -677,7 +850,7 @@ fn names(ty: &Ty, known: &BTreeSet<&str>) -> bool {
 }
 
 /// The types of the facade a value of which holds a name, by their paths.
-fn naming(surface: &Surface) -> BTreeSet<&str> {
+fn naming<'a>(surface: &'a Surface, spec: &Spec) -> BTreeSet<&'a str> {
     let mut found = BTreeSet::new();
     loop {
         let before = found.len();
@@ -687,7 +860,11 @@ fn naming(surface: &Surface) -> BTreeSet<&str> {
                 Kind::Enum(arms) => arms.iter().flat_map(|arm| &arm.fields).collect(),
                 Kind::Alias(_) | Kind::Trait => Vec::new(),
             };
-            if fields.iter().any(|field| names(&field.ty, &found)) {
+            // One behind calls has what the call that reads it does.
+            let read = spec.numbers.get(path);
+            let read = read.and_then(|(read, _)| surface.calls.get(&format!("{path}::{read}")));
+            let reads = read.is_some_and(|call| names(&call.answer, &found));
+            if reads || fields.iter().any(|field| names(&field.ty, &found)) {
                 found.insert(path.as_str());
             }
         }
@@ -748,21 +925,28 @@ impl Planner<'_> {
         // as nothing a host hands in does. A live object is handed in as it
         // is, whatever it holds.
         let mut made = ty.borrows || !holds_reference(&ty.kind);
+        let mut maker = None;
+        let hold = match &ty.kind {
+            Kind::Trait => Hold::Dyn,
+            _ if self.spec.shared.contains(&ty.base) => Hold::Shared,
+            _ => Hold::Own,
+        };
         let shape = match &ty.kind {
             Kind::Struct { form, fields } => {
                 if self.spec.objects.contains(&ty.path) {
                     Shape::Object
                 } else if let Some((read, make)) = self.spec.numbers.get(&ty.path) {
-                    let call = self.surface.calls.get(&format!("{}::{read}", ty.path));
-                    let call = call.ok_or_else(|| format!("it has no `{read}`"))?;
-                    Shape::Number(read.clone(), make.clone(), self.is(&call.answer)?)
+                    Shape::Wraps(Box::new(self.wraps(ty, read, make)?))
                 } else if fields.iter().all(|field| field.public) {
                     let mut all = Vec::new();
                     for each in fields {
                         all.push(field(numbers, "", fields.len(), each)?);
                     }
                     all.sort_by_key(|field| field.place);
-                    made &= !ty.open || has("Default");
+                    if ty.open && !has("Default") {
+                        maker = self.maker(ty, &all)?;
+                        made &= maker.is_some();
+                    }
                     Shape::Struct(*form, all)
                 } else {
                     Shape::Object
@@ -808,6 +992,7 @@ impl Planner<'_> {
                     Shape::Arms(all)
                 }
             }
+            Kind::Trait if self.spec.traits.contains_key(&ty.path) => Shape::Object,
             Kind::Trait => return Err("it is a trait".to_string()),
             Kind::Alias(_) => return Err("it is another name of a type".to_string()),
         };
@@ -822,9 +1007,16 @@ impl Planner<'_> {
                 });
                 each.collect()
             }
-            Shape::Number(..) | Shape::Object => Vec::new(),
+            Shape::Wraps(_) | Shape::Object => Vec::new(),
         };
         numbers.keep(&now);
+        // A handle has a share of what is shared, and a value none to give up.
+        let is_shared = |name: &&Name| match name {
+            Name::Facade(path) => self.spec.shared.contains(path),
+            _ => false,
+        };
+        let mut held = fields_of(&ty.kind).into_iter();
+        made &= !held.any(|field| field.ty.names().iter().any(is_shared));
         made |= matches!(shape, Shape::Object);
         let name = self.name(&ty.path);
         let mut carried = BTreeMap::new();
@@ -856,8 +1048,18 @@ impl Planner<'_> {
         };
         let sides = Side::ALL.iter().map(|(side, _)| *side);
         let taken = sides.filter(is_taken).collect();
+        let generics: Result<Vec<String>, String> =
+            ty.args.iter().map(|one| self.rust(one)).collect();
+        let generics = match &generics?[..] {
+            [] => String::new(),
+            all => format!("<{}>", all.join(", ")),
+        };
         Ok(Type {
             path: ty.path.clone(),
+            base: ty.base.clone(),
+            generics,
+            hold,
+            maker,
             carried,
             taken,
             name,
@@ -866,9 +1068,133 @@ impl Planner<'_> {
             borrows: ty.borrows,
             default: has("Default"),
             open: ty.open,
-            clone: has("Clone"),
+            clone: has("Clone") || hold != Hold::Own,
             made,
             doc: ty.doc.clone(),
+        })
+    }
+
+    /// What a call that makes a `ty` answers with, where it makes one.
+    fn answers(&self, call: &read::Call, ty: &read::Type) -> Option<Answers> {
+        let is_own = |of: &Ty| match of {
+            Ty::Path {
+                name: Name::Facade(path),
+                ..
+            } => *path == ty.path,
+            _ => false,
+        };
+        match call.answer.std() {
+            _ if is_own(&call.answer) => Some(Answers::Value),
+            Some(("Option", [of])) if is_own(of) => Some(Answers::Option),
+            Some(("Result", [of, _])) if is_own(of) => Some(Answers::Result),
+            _ => None,
+        }
+    }
+
+    /// The type behind the calls `read` and `make`.
+    fn wraps(&self, ty: &read::Type, read: &str, make: &str) -> Result<Wraps, String> {
+        let call = |name: &str| {
+            let call = self.surface.calls.get(&format!("{}::{name}", ty.path));
+            call.ok_or_else(|| format!("it has no `{name}`"))
+        };
+        let (reads, makes) = (call(read)?, call(make)?);
+        let answers = self.answers(makes, ty);
+        let answers = answers.ok_or_else(|| format!("`{make}` makes none"))?;
+        let [(_, taken)] = &makes.args[..] else {
+            return Err(format!("`{make}` takes more than one"));
+        };
+        let own = match reads.receiver {
+            Receiver::Consume => "{}",
+            _ => "&{}",
+        };
+        // What is lent is made the value's own.
+        let after = match &reads.answer {
+            Ty::Ref { .. } => ".to_owned()",
+            Ty::Bounds { .. } => ".collect::<Vec<_>>()",
+            other if matches!(other.std(), Some(("Iter", _))) => ".cloned().collect::<Vec<_>>()",
+            _ => "",
+        };
+        let (of, lend) = self.own(taken)?;
+        Ok(Wraps {
+            is: self.is(&reads.answer)?,
+            read: format!("{}({own}){after}", self.path(reads)?),
+            make: makes.path.clone(),
+            made: format!("{}({lend})", self.path(makes)?),
+            of,
+            answers,
+        })
+    }
+
+    /// The call that makes a struct no other crate can write out: the one the
+    /// spec says, or its `new` where each argument has a field's name.
+    fn maker(&self, ty: &read::Type, fields: &[Field]) -> Result<Option<Maker>, String> {
+        let said = self.spec.made.get(&ty.path);
+        let name = said.map_or("new", |(name, _)| name.as_str());
+        let Some(call) = self.surface.calls.get(&format!("{}::{name}", ty.path)) else {
+            return Ok(None);
+        };
+        let Some(answers) = self.answers(call, ty) else {
+            return Ok(None);
+        };
+        let mut args = Vec::new();
+        for (at, (name, of)) in call.args.iter().enumerate() {
+            let name = match said {
+                Some((_, names)) => names.get(at).unwrap_or(name),
+                None => name,
+            };
+            let Some(field) = fields.iter().find(|field| field.name == *name) else {
+                return match said {
+                    Some(_) => Err(format!("it has no field `{name}`")),
+                    None => Ok(None),
+                };
+            };
+            let (make, lend) = self.own(of)?;
+            args.push((field.place, make, lend));
+        }
+        Ok(Some(Maker {
+            call: self.path(call)?,
+            args,
+            answers,
+        }))
+    }
+
+    /// A call as Rust outside the facade names it.
+    fn path(&self, call: &read::Call) -> Result<String, String> {
+        let of = |all: &[Ty]| -> Result<String, String> {
+            let all: Result<Vec<String>, String> = all.iter().map(|ty| self.rust(ty)).collect();
+            Ok(match &all?[..] {
+                [] => String::new(),
+                all => format!("::<{}>", all.join(", ")),
+            })
+        };
+        let own = of(&call.generics)?;
+        let owner = call
+            .owner
+            .as_ref()
+            .and_then(|owner| self.surface.types.get(owner));
+        Ok(match owner {
+            Some(ty) => format!(
+                "tinker_pdf::{}{}::{}{own}",
+                ty.base,
+                of(&ty.args)?,
+                call.name
+            ),
+            None => format!("tinker_pdf::{}{own}", call.base),
+        })
+    }
+
+    /// The trait an object of any type is of, where it is one the spec has
+    /// cross.
+    fn dynamic<'t>(&self, ty: &'t Ty) -> Option<&'t String> {
+        let Ty::Bounds { dynamic: true, all } = ty else {
+            return None;
+        };
+        all.iter().find_map(|bound| match bound {
+            Ty::Path {
+                name: Name::Facade(path),
+                ..
+            } => self.spec.traits.contains_key(path).then_some(path),
+            _ => None,
         })
     }
 
@@ -882,6 +1208,12 @@ impl Planner<'_> {
             }
         };
         let no_rule = || Err(format!("no rule carries `{ty}`"));
+        if let Some(path) = self.dynamic(ty) {
+            if !self.crossing.contains(path.as_str()) {
+                return Err(format!("no area has `{path}` cross"));
+            }
+            return Ok(Is::Type(path.clone()));
+        }
         match ty {
             Ty::Prim(name) => Ok(match name.as_str() {
                 "bool" => Is::Bool,
@@ -972,16 +1304,26 @@ impl Planner<'_> {
         }
     }
 
-    /// The live object a type is, if it is one, by its path.
-    fn object<'t>(&self, ty: &Ty, types: &'t BTreeMap<String, Type>) -> Option<&'t Type> {
-        let Ty::Path {
-            name: Name::Facade(path),
-            ..
-        } = ty
-        else {
-            return None;
+    /// The live object a type is, if it is one, and whether it is a share of
+    /// it.
+    fn object<'t>(&self, ty: &Ty, types: &'t BTreeMap<String, Type>) -> Option<(&'t Type, bool)> {
+        let of = |ty: &Ty| {
+            let path = match ty {
+                Ty::Path {
+                    name: Name::Facade(path),
+                    ..
+                } => path,
+                other => self.dynamic(other)?,
+            };
+            types.get(path).filter(|ty| ty.is_object())
         };
-        types.get(path).filter(|ty| ty.is_object())
+        match ty.std() {
+            Some(("Arc", [inner])) => {
+                let own = of(inner).filter(|ty| ty.hold != Hold::Own);
+                own.map(|ty| (ty, true))
+            }
+            _ => of(ty).map(|ty| (ty, false)),
+        }
     }
 
     /// How a call takes an argument of the type, and what it is.
@@ -993,7 +1335,7 @@ impl Planner<'_> {
             make,
             lend: lend.to_string(),
         };
-        let object = |ty: &Type| (Is::Type(ty.path.clone()), ty.rust());
+        let object = |ty: &Type| (Is::Type(ty.path.clone()), ty.held());
         // What may be left out, and what is there of it.
         let (inner, optional) = match ty.std() {
             Some(("Option", [inner])) => (inner, true),
@@ -1008,10 +1350,17 @@ impl Planner<'_> {
         };
         match inner {
             Ty::Ref { mutable, to } => {
-                if let Some(ty) = self.object(to, types) {
-                    let (is, make) = object(ty);
+                if let Some((own, is_share)) = self.object(to, types) {
+                    if *mutable && own.hold != Hold::Own {
+                        return Err(format!("`{}` is shared, and `{ty}` changes it", own.path));
+                    }
+                    let (is, make) = object(own);
                     let taken = if *mutable { Taken::Held } else { Taken::Lent };
-                    return Ok(arg(whole(is), taken, make, "{}"));
+                    // What is shared is lent out of the share, which Rust does
+                    // by itself but inside an option.
+                    let is_inside = own.hold != Hold::Own && !is_share && optional;
+                    let lend = if is_inside { "{}.map(|own| &**own)" } else { "{}" };
+                    return Ok(arg(whole(is), taken, make, lend));
                 }
                 if *mutable {
                     if optional {
@@ -1022,8 +1371,11 @@ impl Planner<'_> {
                 }
             }
             other => {
-                if let Some(ty) = self.object(other, types) {
-                    let (is, make) = object(ty);
+                if let Some((own, is_share)) = self.object(other, types) {
+                    if own.hold != Hold::Own && !is_share {
+                        return Err(format!("`{}` is shared, and `{ty}` uses it up", own.path));
+                    }
+                    let (is, make) = object(own);
                     return Ok(arg(whole(is), Taken::Spent, make, "{}"));
                 }
             }
@@ -1071,12 +1423,22 @@ impl Planner<'_> {
                 _ => None,
             },
         };
-        if let Some(ty) = lent.filter(|ty| !ty.clone) {
+        // A share is one's own to hand on, and what it is of is not.
+        let is_kept =
+            |(ty, is_share): &(&Type, bool)| !ty.clone || (ty.hold != Hold::Own && !is_share);
+        if let Some((ty, _)) = lent.filter(is_kept) {
             return Err(format!(
                 "its answer is lent, and `{}` has no clone",
                 ty.path
             ));
         }
+        let inner = match answer.std() {
+            Some(("Option", [of])) => of,
+            _ => answer,
+        };
+        let handed = self.object(inner, types);
+        let wraps = handed.is_some_and(|(ty, is_share)| ty.hold == Hold::Shared && !is_share);
+        let shared = handed.or(lent).filter(|(ty, _)| ty.hold == Hold::Shared);
         let own = self
             .is(answer)
             .map_err(|why| format!("its answer: {why}"))?;
@@ -1112,6 +1474,15 @@ impl Planner<'_> {
             Some(_) => Some(0),
             None => of_args.map(|at| at + places),
         };
+        let place = |name: &String| {
+            let at = args.iter().position(|arg| arg.name == *name);
+            at.map(|at| at + places)
+                .ok_or_else(|| format!("it has no argument `{name}`"))
+        };
+        let mut tables = Vec::new();
+        for (arg, of) in self.spec.tables.get(&call.path).into_iter().flatten() {
+            tables.push((place(arg)?, place(of)?));
+        }
         let module: Vec<String> = match &call.owner {
             Some(_) => Vec::new(),
             None => {
@@ -1133,8 +1504,13 @@ impl Planner<'_> {
             error,
             lent: lent.is_some(),
             collected,
-            is_field: false,
+            rust: self.path(call)?,
+            body: None,
+            wraps,
+            share: shared.map(|(ty, _)| ty.number),
+            spells: matches!(inner, Ty::Path { name: Name::Facade(path), .. } if path == "Name"),
             names: holder.filter(|_| has_names),
+            tables,
             taken: BTreeSet::new(),
             doc: call.doc.clone(),
         })
@@ -1142,24 +1518,13 @@ impl Planner<'_> {
 
     /// A public field of a live object, as a call that hands back a copy.
     fn field_call(&self, ty: &Type, field: &read::Field) -> Result<Call, String> {
+        let names = self.spec.interns.contains(&ty.path) && names(&field.ty, &self.naming);
+        let answer = self.is(&field.ty)?;
         Ok(Call {
-            path: format!("{}::{}", ty.path, field.name),
-            name: field.name.clone(),
-            owner: Some(ty.path.clone()),
-            module: Vec::new(),
-            receiver: Receiver::Read,
-            args: Vec::new(),
-            answer: self.is(&field.ty)?,
-            answers: true,
-            changes: false,
-            error: None,
-            lent: false,
-            collected: false,
-            is_field: true,
-            names: (self.spec.interns.contains(&ty.path) && names(&field.ty, &self.naming))
-                .then_some(0),
-            taken: BTreeSet::new(),
+            body: Some(format!("{{}}.{}.clone()", field.name)),
+            names: names.then_some(0),
             doc: field.doc.clone(),
+            ..made_call(ty, &field.name, Receiver::Read, answer)
         })
     }
 
@@ -1173,22 +1538,8 @@ impl Planner<'_> {
             return None;
         }
         Some(Call {
-            path: format!("{}::default", ty.path),
-            name: "default".to_string(),
-            owner: Some(ty.path.clone()),
-            module: Vec::new(),
-            receiver: Receiver::None,
-            args: Vec::new(),
-            answer: Is::Type(ty.path.clone()),
-            answers: true,
-            changes: false,
-            error: None,
-            lent: false,
-            collected: false,
-            is_field: false,
-            names: None,
-            taken: BTreeSet::new(),
             doc: vec!["One as the facade's default has it.".to_string()],
+            ..made_call(ty, "default", Receiver::None, Is::Type(ty.path.clone()))
         })
     }
 
@@ -1218,10 +1569,6 @@ impl Planner<'_> {
                     }
                 }
             },
-            Ty::Path {
-                name: Name::Facade(path),
-                ..
-            } if path == "Name" => Err("a name is its own document's".to_string()),
             Ty::Path {
                 name: Name::Std(name),
                 args,
@@ -1277,9 +1624,23 @@ impl Planner<'_> {
                 name: Name::Facade(path),
                 ..
             } => {
-                let borrows = self.surface.types.get(path).is_some_and(|ty| ty.borrows);
-                format!("tinker_pdf::{path}{}", if borrows { "<'_>" } else { "" })
+                let ty = self.surface.types.get(path);
+                let borrows = if ty.is_some_and(|ty| ty.borrows) {
+                    "<'_>"
+                } else {
+                    ""
+                };
+                let base = ty.map_or(path, |ty| &ty.base);
+                let args = match ty.map_or(&[][..], |ty| &ty.args) {
+                    [] => String::new(),
+                    args => format!("<{}>", list(args)?),
+                };
+                format!("tinker_pdf::{base}{args}{borrows}")
             }
+            Ty::Bounds { dynamic: true, .. } => match self.dynamic(ty) {
+                Some(path) => format!("dyn tinker_pdf::{path}"),
+                None => return Err(format!("no rule hands over `{ty}`")),
+            },
             Ty::Path {
                 name: Name::Std(name),
                 args,

@@ -72,6 +72,41 @@ impl Ty {
         }
     }
 
+    /// The type with each one in it that `own` has another for replaced, what
+    /// is replaced not looked into again.
+    pub fn with(&self, own: &impl Fn(&Ty) -> Option<Ty>) -> Ty {
+        // What it is made of first, so that a type of a type is seen whole.
+        let all = |all: &[Ty]| -> Vec<Ty> { all.iter().map(|ty| ty.with(own)).collect() };
+        let one = |ty: &Ty| Box::new(ty.with(own));
+        let whole = match self {
+            Ty::Prim(_) => self.clone(),
+            Ty::Ref { mutable, to } => Ty::Ref {
+                mutable: *mutable,
+                to: one(to),
+            },
+            Ty::Slice(of) => Ty::Slice(one(of)),
+            Ty::Array(of, count) => Ty::Array(one(of), count.clone()),
+            Ty::Tuple(parts) => Ty::Tuple(all(parts)),
+            Ty::Path { name, args } => Ty::Path {
+                name: name.clone(),
+                args: all(args),
+            },
+            Ty::Bounds {
+                dynamic,
+                all: bounds,
+            } => Ty::Bounds {
+                dynamic: *dynamic,
+                all: all(bounds),
+            },
+            Ty::Call { args, answer } => Ty::Call {
+                args: all(args),
+                answer: one(answer),
+            },
+            Ty::Bound(name, of) => Ty::Bound(name.clone(), one(of)),
+        };
+        own(&whole).unwrap_or(whole)
+    }
+
     /// Every path in the type, itself among them.
     pub fn names(&self) -> Vec<&Name> {
         let mut found = Vec::new();

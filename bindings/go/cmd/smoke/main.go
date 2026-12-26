@@ -201,6 +201,30 @@ func streamed(data []byte) {
 	}
 	expectStatus(func() error { _, err := tp.OpenStreaming(&memory{data: data, withhold: true}); return err },
 		tp.StatusSourceMiss, "a source that has none of the bytes")
+	// The same behind one that counts what is asked of it.
+	own, err := tp.ByteSourceOf(&memory{data: data})
+	must(err)
+	defer own.Close()
+	counting, err := tp.CountingSourceNew(own)
+	must(err)
+	defer counting.Close()
+	counted, err := counting.AsByteSource()
+	must(err)
+	defer counted.Close()
+	over, err := tp.DocumentOpenStreaming(counted)
+	must(err)
+	defer over.Close()
+	if text, err := over.PageText(0); err != nil || !strings.Contains(text, "Tinker fixture") {
+		fail("text over a source that counts %q %v", text, err)
+	}
+	if read, err := counting.BytesRead(); err != nil || read == 0 {
+		fail("a source that counts says what was read, not %d %v", read, err)
+	}
+	withheld, err := tp.ByteSourceOf(&memory{data: data, withhold: true})
+	must(err)
+	defer withheld.Close()
+	expectStatus(func() error { _, err := tp.DocumentOpenStreaming(withheld); return err },
+		tp.StatusOpenErrorSourceUnavailable, "a source without the bytes, by its error")
 }
 
 func locks(fixtures string) {
@@ -273,6 +297,27 @@ func edits(fixtures string) {
 	if value, _ := editor.FieldValue(notes); value != "" {
 		fail("restored notes is %q", value)
 	}
+	// The same as one edit, which an error undoes and is handed on.
+	why := errors.New("no more of this")
+	fill := func(then error) error {
+		return editor.Transaction(func() error {
+			_, err := editor.FillField("notes", "all or nothing")
+			must(err)
+			return then
+		})
+	}
+	if err := fill(why); !errors.Is(err, why) {
+		fail("a transaction hands its error on, not %v", err)
+	}
+	if value, _ := editor.FieldValue(notes); value != "" {
+		fail("notes is %q after a transaction that failed", value)
+	}
+	must(fill(nil))
+	if value, _ := editor.FieldValue(notes); value != "all or nothing" {
+		fail("notes is %q after a transaction", value)
+	}
+	_, err = editor.FillField("notes", "")
+	must(err)
 	recalculation, err := editor.Recalculate(tp.ScriptDefault)
 	must(err)
 	if len(recalculation.Changed) != 0 || recalculation.Skipped != 0 || len(recalculation.Refused) != 0 {

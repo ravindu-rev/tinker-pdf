@@ -592,17 +592,8 @@ fn declare(ty: &Type, plan: &Plan, out: &mut Out) {
             codec(own, (ty.number, 0), fields, plan, out);
             read_struct(own, ty.number, fields, plan, out);
         }
-        Shape::Number(_, _, is) => {
-            let field = Field {
-                rust: String::new(),
-                name: "value".to_string(),
-                place: 0,
-                is: is.clone(),
-                lasts: false,
-                counts: Vec::new(),
-                doc: vec!["The number it is.".to_string()],
-            };
-            let fields = [field];
+        Shape::Wraps(whole) => {
+            let fields = [whole.field()];
             out.line("");
             comment("", own, &ty.doc, &otherwise, out);
             structure(own, &fields, plan, out);

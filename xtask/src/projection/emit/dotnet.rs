@@ -415,11 +415,10 @@ fn declare(ty: &Type, calls: &[&Call], plan: &Plan, out: &mut Out) {
             ));
             body(ty, calls, plan, out);
         }
-        Shape::Number(_, _, is) => {
-            out.line("/// <param name=\"Value\">The number it is.</param>");
+        Shape::Wraps(whole) => {
+            let head = parameters("", &[whole.field()], &own, plan, out);
             out.line(&format!(
-                "public sealed partial record {own}({} Value) : IValue",
-                of(is, plan)
+                "public sealed partial record {own}{head} : IValue"
             ));
             body(ty, calls, plan, out);
         }
@@ -825,7 +824,8 @@ fn codec(area: &super::super::plan::Area, plan: &Plan, out: &mut Out) {
                 }
                 out.line("    }");
             }
-            Shape::Number(_, _, is) => {
+            Shape::Wraps(whole) => {
+                let is = &whole.is;
                 out.line(&format!(
                     "        => r.Done(r.Record({known}) - 1, new {own}({}));",
                     read(is, plan)

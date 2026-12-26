@@ -9,6 +9,7 @@
 use std::cell::RefCell;
 use std::ffi::{c_char, c_int, CStr};
 use std::ptr;
+use std::time::Duration;
 
 use tinker_pdf_values::{Cx, Holds, Make, Node, Spent, Take};
 
@@ -120,6 +121,46 @@ pub(crate) fn arm_of(one: impl Take, cx: &Cx) -> c_int {
         Node::Arm { arm, .. } => c_int::from(arm),
         _ => -1,
     }
+}
+
+/// A number, a boolean or a character of the facade as the ABI has it.
+pub(crate) trait Plain<N> {
+    fn number(self) -> N;
+}
+
+macro_rules! plain {
+    ($($own:ty => $to:ty: |$one:ident| $number:expr;)+) => {$(
+        impl Plain<$to> for $own {
+            fn number(self) -> $to {
+                let $one = self;
+                $number
+            }
+        }
+    )+};
+}
+
+plain! {
+    bool => c_int: |one| c_int::from(one);
+    char => u32: |one| u32::from(one);
+    u8 => u8: |one| one;
+    u16 => u16: |one| one;
+    u32 => u32: |one| one;
+    u64 => u64: |one| one;
+    usize => u64: |one| one as u64;
+    i8 => i8: |one| one;
+    i16 => i16: |one| one;
+    i32 => i32: |one| one;
+    i64 => i64: |one| one;
+    isize => i64: |one| one as i64;
+    f32 => f64: |one| f64::from(one);
+    f64 => f64: |one| one;
+    // Nanoseconds.
+    Duration => u64: |one| u64::try_from(one.as_nanos()).unwrap_or(u64::MAX);
+}
+
+/// The number `one` crosses as.
+pub(crate) fn plain<T: Plain<N>, N>(one: T) -> N {
+    one.number()
 }
 
 /// Holds the build to it that a handle may be read from any thread and freed

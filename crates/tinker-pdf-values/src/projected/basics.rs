@@ -7,7 +7,7 @@ impl Take for tinker_pdf::BuildInfo {
         Node::Record {
             of: 1,
             arm: 0,
-            fields: vec![self.version.take(cx), self.spec.take(cx)],
+            fields: vec![Take::take(self.version, cx), Take::take(self.spec, cx)],
         }
     }
 }
@@ -29,10 +29,10 @@ impl Take for tinker_pdf::Quad {
             of: 2,
             arm: 0,
             fields: vec![
-                self.ul.take(cx),
-                self.ur.take(cx),
-                self.ll.take(cx),
-                self.lr.take(cx),
+                Take::take(self.ul, cx),
+                Take::take(self.ur, cx),
+                Take::take(self.ll, cx),
+                Take::take(self.lr, cx),
             ],
         }
     }
@@ -57,10 +57,10 @@ impl Take for tinker_pdf::Rect {
             of: 3,
             arm: 0,
             fields: vec![
-                self.x0.take(cx),
-                self.y0.take(cx),
-                self.x1.take(cx),
-                self.y1.take(cx),
+                Take::take(self.x0, cx),
+                Take::take(self.y0, cx),
+                Take::take(self.x1, cx),
+                Take::take(self.y1, cx),
             ],
         }
     }

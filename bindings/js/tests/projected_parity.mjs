@@ -76,3 +76,28 @@ for (const [name, script] of Object.entries(SCRIPTS)) {
   writeFileSync(path.join(process.env.TINKER_PDF_PARITY_OUT, `${name}.txt`), lines.join(''));
   console.log(`SHOWN ${name}`);
 }
+
+// A source the host feeds, behind one that counts what is asked of it: the loop
+// node_smoke.mjs drives, over the projected half.
+const data = new Uint8Array(
+  readFileSync(path.join(process.env.TINKER_PDF_ROOT, 'testdata/simple-text.pdf')),
+);
+const fed = new pdf.PdfSource(data.length);
+const counting = pdf.PdfCountingSource.new(fed.asByteSource());
+let streamed;
+for (let turn = 0; streamed === undefined; turn += 1) {
+  if (turn > 32) throw new Error(`a fed source has not converged in ${turn} turns`);
+  try {
+    streamed = pdf.PdfDocument.openStreamingValue(counting.asByteSource());
+  } catch (refused) {
+    if (refused.error?.kind !== 'source_unavailable') throw refused;
+    const needed = fed.takeNeeded();
+    for (let at = 0; at < needed.length; at += 2) {
+      fed.feed(needed[at], data.subarray(needed[at], needed[at + 1]));
+    }
+  }
+}
+if (streamed.pageText(0) !== new pdf.PdfDocument(data).pageText(0)) {
+  throw new Error('a document over a fed source reads as its bytes do');
+}
+if (!(counting.bytesRead() > 0)) throw new Error('a source that counts says what was read');

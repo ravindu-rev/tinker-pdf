@@ -330,10 +330,7 @@ none
 none
 ["no such field", 9.3{}]
 47.0{1}
-1
 47.0{2}
-2
-47.0{3}
 23.0{"t1\xc3\xa9"}
 true
 "t1\xc3\xa9"

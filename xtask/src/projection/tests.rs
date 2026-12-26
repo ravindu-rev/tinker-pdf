@@ -281,7 +281,7 @@ const LIVE_WRITTEN: &[(&str, &[&str])] = &[
             "crossing::hand_object(out, tinker_pdf::Document::leaf(document, at));",
             // What is lent is cloned, and a public field is a call.
             "crossing::hand_object(out, Some(tinker_pdf::Document::first(document).clone()));",
-            "*out = leaf.at.clone();",
+            "*out = crossing::plain(leaf.at.clone());",
             "tinker_pdf::Document::readable(document).map_err(|error| crossing::refused(error, cx))?;",
             // The names a value is written with are the document's.
             "let document = crossing::held(document, \"document\")?;\ncx.names_of(&document);\nlet label",
@@ -438,6 +438,232 @@ fn live_objects_and_errors_cross_and_what_is_by_hand_stays() {
     assert!(numbers.contains("\n  arm Left\n  arm Right\n"), "{numbers}");
 }
 
+/// A facade of what the spec has a word for: an object several parts of it
+/// have, one of any type with a trait, a value behind calls that is no number,
+/// generic types and calls, structs no host can write out, and an argument
+/// whose names are another object's.
+const WORDS: &str = r#"//! A facade.
+use std::sync::Arc;
+
+/// A name.
+#[derive(Clone, Copy)]
+pub struct Name(u32);
+
+/// Names, each with a number.
+#[derive(Clone, Default)]
+pub struct Entries(Vec<(Name, u32)>);
+
+impl Entries {
+    pub fn pairs(&self) -> impl Iterator<Item = (Name, u32)> + '_ { self.0.iter().copied() }
+    pub fn of(pairs: impl IntoIterator<Item = (Name, u32)>) -> Entries { todo!() }
+}
+
+/// A file, which more than one part of the facade has.
+pub struct File(u32);
+
+impl File {
+    pub fn open(source: Arc<dyn Source>) -> File { File(0) }
+    pub fn older(&self) -> Arc<File> { todo!() }
+    pub fn entries(&self) -> Entries { todo!() }
+    pub fn is_as(&self, ours: &Entries, other: &File, theirs: &Entries) -> bool { true }
+}
+
+/// What has bytes.
+pub trait Source: Send + Sync {
+    fn len(&self) -> u64;
+}
+
+/// Bytes in hand.
+#[derive(Clone)]
+pub struct Slice(Vec<u8>);
+
+impl Slice {
+    pub fn new(bytes: Vec<u8>) -> Slice { Slice(bytes) }
+}
+
+/// What counts what is asked of another.
+pub struct Counting<S>(S);
+
+impl<S: Source> Counting<S> {
+    pub fn new(inner: S) -> Counting<S> { Counting(inner) }
+    pub fn reads(&self) -> usize { 0 }
+}
+
+/// One thing, on or off.
+#[derive(Clone)]
+pub struct Switch<T> {
+    pub of: T,
+    pub on: bool,
+}
+
+/// Every switch there is.
+pub fn switches() -> (Vec<Switch<u32>>, Vec<Switch<Stamp>>) { todo!() }
+
+pub fn longest<S: Source>(source: S) -> u64 { 0 }
+
+/// What another crate cannot write out, made of its own fields.
+#[derive(Clone)]
+#[non_exhaustive]
+pub struct Stamp {
+    pub at: u32,
+    pub title: Option<String>,
+}
+
+impl Stamp {
+    pub fn new(at: u32) -> Stamp { todo!() }
+}
+
+/// The same, made of what is called something else.
+#[derive(Clone)]
+#[non_exhaustive]
+pub struct Note {
+    pub number: u32,
+    pub words: String,
+}
+
+impl Note {
+    pub fn at(index: u32, text: &str) -> Option<Note> { todo!() }
+}
+
+pub fn keep(stamp: &Stamp, note: Note) {}
+"#;
+
+const WORDS_SPEC: &str = "interns File\n\
+     shared File\n\
+     trait Source Slice Counting\n\
+     shared Counting\n\
+     generic Counting S=Source\n\
+     generic Switch T=u32\n\
+     generic Switch T=Stamp StampSwitch\n\
+     generic longest S=Source\n\
+     table File::is_as theirs=other\n\
+     made Note at number words\n\
+     area words\n\
+     step SU-1\n\
+     cross Entries Entries::of File::* Source Slice::* Counting::* Switch switches longest Stamp Note keep\n\
+     wraps Entries pairs of\n\
+     script words\n";
+
+const WORDS_SCRIPT: &str = r#"
+let slice = Slice::new(b"some")
+let counting = Counting::new(slice.as_source())
+let file = File::open(counting.as_source())
+show counting.reads()
+show longest(slice.as_source())
+let older = file.older()
+show file.is_as(older.entries(), older, Entries::of([(b"Ours", 1)]))
+show switches()[1]
+every Switch
+every StampSwitch
+do keep(Stamp { at: 1, title: "a" }, Note { number: 2, words: "b" })
+"#;
+
+/// What is written for each of the spec's words.
+const WORDS_WRITTEN: &[(&str, &[&str])] = &[
+    (
+        "crates/tinker-pdf-values/src/projected/words.rs",
+        &[
+            // A value behind calls is what they read and take.
+            "let value = tinker_pdf::Entries::pairs(&self).collect::<Vec<_>>();",
+            "let value: Vec<(tinker_pdf::Name, u32)> = field(fields, 0, \"value\", cx, None)?;\n\
+             Ok(tinker_pdf::Entries::of(value))",
+            // An instance is a type as any other.
+            "impl Take for tinker_pdf::Switch<u32> {",
+            "impl<'a> Make<'a> for tinker_pdf::Switch<tinker_pdf::Stamp> {",
+            // A struct no host can write out is made by its call, of the
+            // fields it has names for, and what is left is set after.
+            "let mut own = tinker_pdf::Stamp::new(a0);",
+            "set(fields, 1, \"title\", cx, &mut own.title)?;",
+            "tinker_pdf::Note::at(a0, a1)",
+        ],
+    ),
+    (
+        "crates/tinker-pdf-ffi/src/projected/words.rs",
+        &[
+            "pub struct TpdfFile { held: Held<std::sync::Arc<tinker_pdf::File>> }",
+            "pub struct TpdfSource { held: Held<std::sync::Arc<dyn tinker_pdf::Source>> }",
+            "pub struct TpdfCounting { held: Held<std::sync::Arc<tinker_pdf::Counting<std::sync::Arc<dyn tinker_pdf::Source>>>> }",
+            // One of the facade's own answers is made a share, and one that is
+            // a share stays that one.
+            "std::sync::Arc::new(tinker_pdf::File::open(source))",
+            "crossing::hand_object(out, Some(tinker_pdf::File::older(file)));",
+            // An object of a trait, by a share or by a clone.
+            "std::sync::Arc::clone(counting) as std::sync::Arc<dyn tinker_pdf::Source>",
+            "std::sync::Arc::new(Clone::clone(slice)) as std::sync::Arc<dyn tinker_pdf::Source>",
+            "tinker_pdf::longest::<std::sync::Arc<dyn tinker_pdf::Source>>(source)",
+            // The names of one argument are another object's.
+            "cx.names_of(&file);",
+            "let cx_theirs = Cx::new();\ncx_theirs.names_of(&other);",
+            "let theirs: tinker_pdf::Entries = crossing::made(crossing::given(theirs, \"theirs\")?, \"theirs\", &cx_theirs)?;",
+        ],
+    ),
+    (
+        "bindings/dotnet/Projected/Words.cs",
+        &[
+            "public sealed partial record Entries(IReadOnlyList<(byte[], uint)> Value) : IValue\n",
+            "public sealed partial record StampSwitch(",
+            "    public Source AsSource()\n",
+        ],
+    ),
+    (
+        "bindings/python/src/projected/words.rs",
+        &[
+            // What is asked of an object is asked without the interpreter's
+            // lock, and what is asked of a value alone is not.
+            "py.detach(|| tinker_pdf::File::entries(this))",
+            "py.detach(tinker_pdf::switches)",
+        ],
+    ),
+];
+
+/// That facade, its spec and its script.
+fn words_tree(spec: &str) -> Tree {
+    let mut tree = tree(WORDS, &format!("{WORDS_SPEC}{spec}"), "");
+    let script = WORDS_SCRIPT.to_string();
+    tree.insert("bindings/parity/words.parity".to_string(), script);
+    tree
+}
+
+#[test]
+fn every_word_of_the_spec_is_written_for() {
+    let files = written(&words_tree("")).expect("the facade is projected");
+    for (path, wanted) in WORDS_WRITTEN {
+        let text = files.get(*path).unwrap_or_else(|| panic!("no {path}"));
+        for wanted in *wanted {
+            assert!(text.contains(wanted), "{path} has no {wanted:?}:\n{text}");
+        }
+    }
+}
+
+#[test]
+fn a_word_of_the_spec_that_names_nothing_is_refused() {
+    for (line, why) in [
+        (
+            "generic Nowhere S=Source\n",
+            "the facade has no `Nowhere` to be generic",
+        ),
+        (
+            "generic Switch S=u32 Other\n",
+            "`generic Switch`: it is generic over T",
+        ),
+        (
+            "made Stamp new nowhere\n",
+            "`Stamp`: it has no field `nowhere`",
+        ),
+        (
+            "table File::open source=nowhere\n",
+            "`File::open`: it has no argument `nowhere`",
+        ),
+        ("wraps Slice bytes new\n", "`Slice`: it has no `bytes`"),
+    ] {
+        let found = written(&words_tree(line)).expect_err(line);
+        assert!(
+            found.iter().any(|one| one.contains(why)),
+            "{line}: {found:?}"
+        );
+    }
+}
+
 const COLOUR: &str = "pub const BLACK: [u8; 3] = [0, 0, 0];\n\
      /// Whether each door shows it.\n\
      pub fn shown(doors: &[crate::Door]) -> Vec<Result<bool, crate::Door>> { Vec::new() }\n";
@@ -495,16 +721,16 @@ const WRITTEN: &[(&str, &[&str])] = &[
     (
         "crates/tinker-pdf-values/src/projected/first.rs",
         &[
-            "Node::Record { of: 1, arm: 0, fields: vec![self.x0.take(cx), self.x1.take(cx)] }",
+            "Node::Record { of: 1, arm: 0, fields: vec![Take::take(self.x0, cx), Take::take(self.x1, cx)] }",
             // A struct with a default starts there, and keeps what is left out.
             "let mut own = <tinker_pdf::Options>::default();\nset(fields, 0, \"title\", cx, &mut own.title)?;",
             "tinker_pdf::Door::Shut => 1,",
-            "tinker_pdf::Mark::Line { from: a0, to: a1 } => (1, vec![a0.take(cx), a1.take(cx)]),",
-            "tinker_pdf::Mark::Named(a0, a1) => (3, vec![a0.take(cx), a1.take(cx)]),",
+            "tinker_pdf::Mark::Line { from: a0, to: a1 } => (1, vec![Take::take(a0, cx), Take::take(a1, cx)]),",
+            "tinker_pdf::Mark::Named(a0, a1) => (3, vec![Take::take(a0, cx), Take::take(a1, cx)]),",
             "tinker_pdf::Mark::Group(field(fields, 0, \"value\", cx, None)?)",
             "other => return Err(no_arm(other, \"a Mark\")),",
             "let value = tinker_pdf::Flags::raw(self);",
-            "Ok(tinker_pdf::Flags::from_raw(field(fields, 0, \"value\", cx, None)?))",
+            "let value: u32 = field(fields, 0, \"value\", cx, None)?;\nOk(tinker_pdf::Flags::from_raw(value))",
         ],
     ),
     (
@@ -642,7 +868,7 @@ const WRITTEN: &[(&str, &[&str])] = &[
     ),
     (
         "crates/tinker-pdf-values/examples/projected/scripts.rs",
-        &["out.show(field(the_moved, 1));", "tinker_pdf::Area::halves(on).take(cx)"],
+        &["out.show(field(the_moved, 1));", "Take::take(tinker_pdf::Area::halves(on), cx)"],
     ),
     (
         "crates/tinker-pdf-ffi/parity/projected.c",

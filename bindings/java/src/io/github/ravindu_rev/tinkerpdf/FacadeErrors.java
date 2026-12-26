@@ -9,8 +9,16 @@ final class FacadeErrors {
     /** The error a value is, or null for one this build does not know. */
     static Object read(BlockReader r) {
         return switch (r.type()) {
+            case 5 -> r.arm(5, AuthError.values());
             case 9 -> CalcError.read(r);
             case 20 -> r.arm(20, DocumentError.values());
+            case 46 -> r.arm(46, ScriptError.values());
+            case 51 -> TreeWriteError.read(r);
+            case 60 -> CosError.read(r);
+            case 61 -> CosOpenError.read(r);
+            case 79 -> ObjectPathError.read(r);
+            case 80 -> OpenError.read(r);
+            case 85 -> RevisionError.read(r);
             default -> null;
         };
     }

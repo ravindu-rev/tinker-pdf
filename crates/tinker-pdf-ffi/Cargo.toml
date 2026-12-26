@@ -10,6 +10,22 @@ description = "C ABI over the tinker-pdf facade, for the Python, .NET and other 
 [lib]
 crate-type = ["cdylib", "staticlib", "rlib"]
 
+[features]
+# The faces a build carries, forwarded from the facade (ruling 11) and off by
+# default for ruling 19's reason: they are megabytes a host with faces of its
+# own has no use for. `bundled-fonts` is the twelve Liberation faces and the
+# four CJK ones, `cjk-fonts` those four, and each `fallback-*` one group of the
+# faces a character no other face has is drawn with.
+bundled-fonts = ["tinker-pdf/bundled-fonts"]
+cjk-fonts = ["tinker-pdf/cjk-fonts"]
+fallback-scripts = ["tinker-pdf/fallback-scripts"]
+fallback-scripts-limited = ["tinker-pdf/fallback-scripts-limited"]
+fallback-scripts-historic = ["tinker-pdf/fallback-scripts-historic"]
+fallback-emoji = ["tinker-pdf/fallback-emoji"]
+fallback-math = ["tinker-pdf/fallback-math"]
+fallback-music = ["tinker-pdf/fallback-music"]
+fallback-symbols = ["tinker-pdf/fallback-symbols"]
+
 [dependencies]
 tinker-pdf = { workspace = true }
 # The host's system-font provider, the one crate beside the facade a binding

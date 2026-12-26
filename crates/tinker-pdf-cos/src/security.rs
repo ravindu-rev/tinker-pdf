@@ -46,6 +46,20 @@ pub enum AuthError {
     WrongPassword,
 }
 
+impl std::fmt::Display for AuthError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            AuthError::NotEncrypted => "the document is not encrypted",
+            AuthError::UnsupportedHandler => {
+                "the document's security handler is not one this engine implements"
+            }
+            AuthError::WrongPassword => "neither the user nor the owner password matched",
+        })
+    }
+}
+
+impl std::error::Error for AuthError {}
+
 /// The decryptor built from an authenticated [`FileKey`].
 pub struct StandardDecryptor {
     key: FileKey,

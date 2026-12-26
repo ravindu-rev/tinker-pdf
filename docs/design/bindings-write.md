@@ -458,8 +458,14 @@ what it says to a line:
 | `script <name>…` | the scripts that call them |
 | `name <type> <name>` | the name every surface has a type under, where two of the facade share one |
 | `number <type> <read> <make>` | a type that is one number behind calls: the call that reads it and the one that makes one |
+| `wraps <type> <read> <make>` | the same of a type that is any other value behind calls: a `Dict`, which is its entries |
+| `made <type> <call> <field>…` | the call that makes a struct no other crate can write out, and the field each of its arguments is, where its names are not the fields' own |
 | `object <type>` | a type that crosses as a live object though all its fields are public, since a copy of one costs what a page's pixels do |
+| `shared <type>…` | the live objects a handle has a share of, since another part of the facade has one too |
+| `trait <trait> <type>…` | a trait an object of which crosses as a live object, whatever its type, and the types one is made of |
+| `generic <item> <parameter>=<type>… [<name>]` | a generic type or call with a type for each parameter, and the name of an instance that is not the first |
 | `interns <type>…` | the live objects that have a table of names of their own |
+| `table <call> <argument>=<argument>` | an argument whose names are those of another of the call's objects than the one its answer is written with |
 | `carried <type> <surface>=<name>…` | a live object a surface has by hand, by what it calls it there; `all` stands for every surface, and a name left out is the type's own |
 
 It states nothing the sources say. An item the spec leaves to a rule that
@@ -507,9 +513,10 @@ an item the generator lost is an item a surface lacks.
 A facade type is a **value** when it is data and nothing else: an enum, or a
 struct whose fields are all public. A value crosses whole, as a copy, once: no
 call is made for a field, nothing is borrowed from a document, and a list of a
-thousand records is one crossing. A type that is one number behind calls
-(`Permissions`, the flag sets) is a value of that number, which the spec says
-how to read and to make.
+thousand records is one crossing. A type that is one value behind calls — a
+number, as `Permissions` and the flag sets are, or what it is made of, as a
+`Dict` is its entries — is a record of that value, which the spec says how to
+read and to make.
 
 **A value is a tree of nodes**: nothing, a boolean, a signed or an unsigned
 64-bit integer, a double, text, bytes, a list, an arm of an enum, a record, or
@@ -521,7 +528,7 @@ ledger. The rules are the facade's own types, one by one:
 | `bool`, an integer, a float | a boolean, an integer of its sign, a double |
 | `char` | its code point, unsigned |
 | `String`, `&str`; `Vec<u8>`, `&[u8]`, an array of bytes | text; bytes |
-| `Name` (7.3.5) | its bytes: a name's number is its own document's, whose table the call takes from the first live object of its own that has one, and makes for itself where none does |
+| `Name` (7.3.5) | its bytes: a name's number is its own document's, whose table the call takes from the first live object of its own that has one, and makes for itself where none does; an argument of another document's names is made by that one's table |
 | `Option<T>` | nothing, or `T` |
 | `Vec<T>`, a slice, an array, an iterator, a set | a list, in the facade's order |
 | a tuple, a `Range` | a list of its parts |
@@ -530,7 +537,8 @@ ledger. The rules are the facade's own types, one by one:
 | an enum none of whose arms carries anything | an arm: its type's number and its own |
 | an enum with payloads | a record: its type's number, its arm's and that arm's fields |
 | a struct | a record: its type's number, arm 0 and its fields, in the ledger's order |
-| a type that is one number behind calls | a record whose one field, `value`, is that number |
+| a type that is one value behind calls | a record whose one field, `value`, is that value |
+| a generic type | each instance the spec says, a type of its own |
 | `Box`, `Arc`, `Cow`, a reference | what it holds |
 | a live object | the object, which the host takes out of the value and then owns |
 
@@ -620,7 +628,9 @@ frees or drops its own whenever it likes.
   JavaScript. The defaults are the facade's, asked for at the call; no surface
   has a copy of them.
 - **A struct the facade marks `#[non_exhaustive]` without a default** is made
-  by the facade's own constructors, each a call, and its fields set after.
+  of all its fields as any other: the facade's own constructor is called with
+  those it takes, by their names or as the spec says, and the rest are set
+  after. One its constructor refuses is refused where it stands.
 - **An enum** is made of an arm and that arm's fields.
 - **Text the facade has for ever** — a `&'static str` field, the name of a
   rule — is kept when a host hands one back, once however often it comes and
@@ -633,8 +643,8 @@ frees or drops its own whenever it likes.
 
 What is not data is a **live object**: a struct with private fields, whose
 calls read or change what it holds (`TextIndex`, `Merge`, `GraftMap`,
-`ScriptScope`, `TpdfCos`). It crosses as a handle, as the document, the editor
-and the builder do.
+`ScriptScope`, `CosDocument`). It crosses as a handle, as the document, the
+editor and the builder do.
 
 - **The host owns it and frees it**, by `tpdf_<type>_free` on the C ABI, which
   accepts null; by `Dispose`, `Close` or `close` in a wrapper, whose garbage
@@ -667,10 +677,26 @@ in Rust, so `tpdf_document_page` hands a `TpdfPage` over that outlives the
 document's handle, null past the end, and `tpdf_document_pages` a list of
 them.
 
-**`Document::cos` is a `TpdfCos`**, which holds a share of the document of its
-own and outlives it; `CosDocument::open`, `open_appended`, `reopen`,
-`at_revision`, and the editor's `document`, `shared_document` and `view` hand
-back the same type.
+**What several have, a handle has a share of.** `Document::shared_cos` hands a
+`CosDocument` over that outlives the document's handle, and
+`CosDocument::open`, `open_appended`, `reopen`, `at_revision`,
+`DocumentEditor::shared_document`, `view` and `GraftMap::shared_source` hand
+back the same type: a share where the facade answers with one, and one of its
+own where it answers with the object. A door that lends one (`Document::cos`,
+`DocumentEditor::document`, `GraftMap::source`) crosses as the one that shares
+it. No call changes what is shared through a handle, and a value that holds a
+share is one the engine hands over and no host makes.
+
+**An object of a trait is a live object by itself.** A `ByteSource` or a
+`FontProvider` is a handle to any object with that trait: each type the spec
+names has a call that hands it over as one (`tpdf_counting_source_as_byte_source`),
+sharing what it shares and cloning what it does not, and a host's own is made
+by the call its surface has for it (*Byte sources*).
+
+**Python lets go of the interpreter's lock** for every call but one on a value
+alone. The engine may ask a source Python implements on any thread, and one
+thread that kept the lock while it waited for another's read of the same
+object would wait for ever.
 
 **`CancelToken`** is the one handle another thread may use while a call holds
 it: a render keeps a share of it, `tpdf_cancel_token_cancel` may be called
@@ -728,13 +754,19 @@ it does not call into the document it is walking.
 
 ### Byte sources
 
-A `TpdfSource` is a handle an open takes in place of a vtable. The facade's
-own sources make one — `tpdf_slice_source_new` of bytes,
-`tpdf_counting_source_new` and `tpdf_shredded_source_new` of another source —
-and so does a host's `TpdfSourceVtable`, so each wraps any other. A
-`CountingSource` is read while its document lives: the handle and the document
-share it. Go and Python implement one in their own language, under the
-vtable's thread rule; one Ruby implements is refused by its row.
+A `ByteSource` is a handle an open takes in place of a vtable. The facade's
+own sources hand one over — a `SliceSource` of bytes, a `CountingSource` and a
+`ShreddedSource` of another source — and so does a host's, so each wraps any
+other. A `CountingSource` is read while its document lives: the handle and the
+document share it.
+
+A host's own is `tpdf_byte_source_new` of a `TpdfSourceVtable`, whose `free` is
+called once, with the last document and the last source over it, or by the call
+that refuses it. .NET, Go and Java make one of an interface the host
+implements, under the vtable's thread rule, and Python of an object with a
+length and a `read`, asked under the interpreter's lock and so one at a time;
+JavaScript, which has one thread and cannot wait on it, makes one of the ranges
+a host has fed. One Ruby implements is refused by its row.
 
 ### Constants
 
@@ -760,9 +792,7 @@ no caller of the facade can build. Plumbing is `#[doc(hidden)]`, as
 
 | Area | Exported for a caller | Hidden as plumbing |
 | --- | --- | --- |
-| the object model | `Reopened`, which `CosDocument::reopen` hands back; `EncryptParams` and its `CryptFilterParams`, which `CosDocument::encrypt_params` does; `StreamData`, which `DocumentEditor::put_stream` takes | `CosDocument::set_decryptor`, `set_decryptor_with_key` and `file_key`, whose key is a secret operand (ruling 20); `filter_chain`, `names_table` and `prefix`, the decoder's and the writer's; `charge_objects_to` and `objects_charged`, the cache's; `warn`, `warn_object` and `warn_once`, which write into the warnings a document hands back; `stream_decoded_noting`, `stream_image_input_noting` and `stream_decoded_unrecorded`, which leave out of them what another reader has noted |
-| the byte sources | nothing: `LadderLevel`, `SourceMiss` and `ByteSource` are the facade's already | nothing |
-| the font seam | nothing: `FontRequest`, `FaceDescription` and the providers are the facade's already | nothing |
+| the object model | `Reopened`, which `CosDocument::reopen` hands back; `CosOpenError`, which an open of one answers with; `EncryptParams` and its `CryptFilterParams`, which `CosDocument::encrypt_params` does; `FilterError` and its `Capability`, which a `CosError` carries; `StreamData`, which `DocumentEditor::put_stream` takes | `CosDocument::set_decryptor`, `set_decryptor_with_key` and `file_key`, whose key is a secret operand (ruling 20); `filter_chain`, `names_table` and `prefix`, the decoder's and the writer's; `charge_objects_to` and `objects_charged`, the cache's; `warn`, `warn_object` and `warn_once`, which write into the warnings a document hands back; `stream_decoded_noting`, `stream_image_input_noting` and `stream_decoded_unrecorded`, which leave out of them what another reader has noted |
 | counted work | `Work`, the tally of `CosDocument::open_counted`, `reopen_counted`, `get_counted`, `stream_decoded_counted` and `stream_image_input_counted`, and of `DocumentEditor::work`, `save_counted`, `stream_bytes_counted` and `view_counted`; it is read as `Stats` by `Work::stats` | the calls by which the engine counts into one: `Work::add`, `decoded`, `png_held` and their like |
 
 Three kinds of item are public in Rust and have nothing to be anywhere else.
@@ -919,11 +949,6 @@ prints its recorded hash on every surface in `cargo xtask bindings-parity`.
 | SU-12.21 | redaction and search | values; live objects (`TextIndex`, `DocumentSearch`) | by its row |
 | SU-12.22 | the structured-text writers, reading order, tables, font listing | trees; values; live objects (`TextWriter`, `TableWriter`) | by its row |
 | SU-12.23 | `render_form`, `render_annotation`, the layer listing, the subset report | errors; values | by its row |
-| SU-12.29 | the object model behind `Document::cos` | live objects (`TpdfCos`, `XrefTable`); values (`Object`, `Dict`, `Revision`); errors; types exported and plumbing hidden | `object-model` |
-| SU-12.30 | the editor's object calls | values a host builds; live objects (`GraftMap`); closures (`update_catalog`, `transaction`); errors | `object-edits` |
-| SU-12.31 | byte sources and what a streamed open fetched | byte sources; values; constants | `sources` |
-| SU-12.32 | the font seam | values; live objects (`BundledFonts`) | `font-seam` |
-| SU-12.33 | a document's scripts and the controls that run them | live objects (`ScriptBudget`, `ScriptScope`); carried under another name (`ScriptPolicy`); errors | `scripts` |
 | SU-12.34 | the builder's graphics state and page drawing | carried under another name; values a host builds; live objects (`Path`); closures (`add_page`, `add_content_text`) | `graphics-state` |
 | SU-12.35 | image inputs | values a host builds; live objects (`PictureFile`, `Picture`); errors | `compressed-images` |
 | SU-12.36 | rendering by options | values a host builds; live objects (`CancelToken`, `SoftProof`, `IccDestination`, `Spots`); warnings; errors; constants | `render-options` |

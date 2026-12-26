@@ -57,6 +57,10 @@ pub enum Kind {
 pub struct Type {
     /// Its path from the facade's root.
     pub path: String,
+    /// The path Rust has it at, which differs from it for one of several a
+    /// generic type is, and the types that one is of.
+    pub base: String,
+    pub args: Vec<Ty>,
     pub kind: Kind,
     /// Whether it is generic over a lifetime, and over which types.
     pub borrows: bool,
@@ -84,6 +88,9 @@ pub enum Receiver {
 #[derive(Clone, Debug)]
 pub struct Call {
     pub path: String,
+    /// The path Rust has it at, as a type's, and the types it is of.
+    pub base: String,
+    pub generics: Vec<Ty>,
     pub name: String,
     /// The path of the type it is a method of.
     pub owner: Option<String>,
@@ -104,7 +111,7 @@ pub struct Constant {
 }
 
 /// The facade as the generator reads it.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Surface {
     pub types: BTreeMap<String, Type>,
     pub calls: BTreeMap<String, Call>,
@@ -272,6 +279,8 @@ impl<'a> Walker<'a> {
         traits.extend(self.implemented(def));
         Some(Type {
             path: path.to_string(),
+            base: path.to_string(),
+            args: Vec::new(),
             kind,
             borrows,
             parameters,
@@ -521,6 +530,8 @@ impl<'a> Walker<'a> {
         }
         Some(Call {
             path: path.to_string(),
+            base: path.to_string(),
+            generics: Vec::new(),
             name: item.name.clone()?,
             owner: owner.map(str::to_string),
             receiver,

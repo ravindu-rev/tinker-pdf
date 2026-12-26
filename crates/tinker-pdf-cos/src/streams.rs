@@ -383,6 +383,7 @@ impl CosDocument {
     /// [`WarningKind::FilterUnknown`] in it means a name this build does not
     /// know ended the chain early, so whatever follows it is still encoded —
     /// a caller producing pixels wants to refuse rather than draw that.
+    #[doc(hidden)]
     pub fn filter_chain(&self, dict: &Dict, sink: &mut WarningSink) -> Vec<filters::FilterSpec> {
         let mut ctx = ResolveCtx::new();
         // The resolver and the chain builder both want a sink; giving the
@@ -497,6 +498,7 @@ impl CosDocument {
     ///
     /// # Errors
     /// As [`CosDocument::stream_decoded`].
+    #[doc(hidden)]
     pub fn stream_decoded_noting(
         &self,
         r: ObjRef,
@@ -532,6 +534,7 @@ impl CosDocument {
     ///
     /// # Errors
     /// As [`CosDocument::stream_decoded`].
+    #[doc(hidden)]
     pub fn stream_decoded_unrecorded(&self, r: ObjRef) -> Result<Vec<u8>, CosError> {
         let object = self.get(r)?;
         let stream = object.as_stream().ok_or(CosError::NotAStream(r))?;
@@ -588,6 +591,7 @@ impl CosDocument {
     ///
     /// # Errors
     /// As [`CosDocument::stream_decoded`].
+    #[doc(hidden)]
     pub fn stream_image_input_noting(
         &self,
         r: ObjRef,

@@ -20,4 +20,13 @@ public record ObjRef(long num, int gen) implements Value {
         w.small(num);
         w.small(gen);
     }
+
+    /** The reference <code>num gen R</code>. */
+    public static ObjRef new_(long num, int gen) {
+        try (Crossing call = new Crossing()) {
+            java.lang.foreign.MemorySegment out = call.out(Native.ADDRESS);
+            Native.check(NativeModel.tpdf_obj_ref_new, (int) Crossing.unsigned("num", num, 0xFFFFFFFFL), (short) Crossing.unsigned("gen", gen, 0xFFFF), out);
+            return call.take(out, ObjRef::read);
+        }
+    }
 }

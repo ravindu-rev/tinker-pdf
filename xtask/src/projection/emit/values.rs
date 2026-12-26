@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use super::super::plan::{Field, Is, Plan, Shape, Type};
+use super::super::plan::{Answers, Field, Hold, Is, Plan, Shape, Type};
 use super::super::read::Form;
 use super::{beside_kind, Out, GENERATED};
 
@@ -59,7 +59,7 @@ pub fn files(plan: &Plan) -> BTreeMap<String, String> {
     root.line("");
     root.line("#[allow(unused_imports)]");
     root.line("mod prelude {");
-    root.line("pub(super) use crate::parts::{lasting, no_arm, object, object_out, over, plain, record, set, set_lasting};");
+    root.line("pub(super) use crate::parts::{lasting, no_arm, object, object_out, over, plain, record, set, set_lasting, unfit};");
     root.line("pub(super) use crate::{field, Cx, Make, Mistake, Node, Object, Take};");
     root.line("}");
     files.insert(format!("{DIR}/mod.rs"), root.end());
@@ -68,30 +68,36 @@ pub fn files(plan: &Plan) -> BTreeMap<String, String> {
 }
 
 fn write_type(ty: &Type, out: &mut Out) {
-    let rust = ty.rust();
     let number = ty.number;
+    // A share of an object of any type is one already.
+    let rust = match ty.hold {
+        Hold::Dyn => ty.held(),
+        _ => ty.rust(),
+    };
     out.line(&format!("impl Take for {rust} {{"));
     match &ty.shape {
         Shape::Object => {
             out.line("fn take(self, _: &Cx) -> Node {");
             let make = if ty.clone { "cloneable" } else { "new" };
-            out.line(&format!("Node::Object(Object::{make}({number}, self))"));
+            let own = match ty.hold {
+                Hold::Shared => "std::sync::Arc::new(self)",
+                _ => "self",
+            };
+            out.line(&format!("Node::Object(Object::{make}({number}, {own}))"));
         }
-        Shape::Number(read, ..) => {
+        Shape::Wraps(whole) => {
             out.line("fn take(self, cx: &Cx) -> Node {");
+            let read = whole.read.replace("{}", "self");
+            out.line(&format!("let value = {read};"));
             out.line(&format!(
-                "let value = tinker_pdf::{}::{read}(self);",
-                ty.path
-            ));
-            out.line(&format!(
-                "Node::Record {{ of: {number}, arm: 0, fields: vec![value.take(cx)] }}"
+                "Node::Record {{ of: {number}, arm: 0, fields: vec![Take::take(value, cx)] }}"
             ));
         }
         Shape::Struct(_, fields) => {
             out.line("fn take(self, cx: &Cx) -> Node {");
             let each: Vec<String> = fields
                 .iter()
-                .map(|field| format!("self.{}.take(cx)", field.rust))
+                .map(|field| format!("Take::take(self.{}, cx)", field.rust))
                 .collect();
             if each.is_empty() {
                 out.line("let _ = cx;");
@@ -107,7 +113,7 @@ fn write_type(ty: &Type, out: &mut Out) {
             for arm in arms {
                 out.line(&format!(
                     "tinker_pdf::{}::{} => {},",
-                    ty.path, arm.name, arm.number
+                    ty.base, arm.name, arm.number
                 ));
             }
             if ty.open {
@@ -128,11 +134,11 @@ fn write_type(ty: &Type, out: &mut Out) {
                 let pattern = pattern(arm.form, &arm.fields, &names);
                 let each: Vec<String> = names
                     .iter()
-                    .map(|name| format!("{name}.take(cx)"))
+                    .map(|name| format!("Take::take({name}, cx)"))
                     .collect();
                 out.line(&format!(
                     "tinker_pdf::{}::{}{pattern} => ({}, vec![{}]),",
-                    ty.path,
+                    ty.base,
                     arm.name,
                     arm.number,
                     each.join(", ")
@@ -147,7 +153,8 @@ fn write_type(ty: &Type, out: &mut Out) {
     }
     out.line("}");
     out.line("}");
-    if ty.made {
+    // A value hands a share in whole, and no more than that.
+    if ty.made && ty.hold != Hold::Shared {
         out.line("");
         write_make(ty, out);
     }
@@ -175,13 +182,13 @@ fn pattern(form: Form, fields: &[Field], names: &[String]) -> String {
 
 fn write_make(ty: &Type, out: &mut Out) {
     let rust = if ty.borrows {
-        format!("tinker_pdf::{}<'a>", ty.path)
+        format!("tinker_pdf::{}<'a>", ty.base)
     } else {
-        ty.rust()
+        ty.held()
     };
     let number = ty.number;
     out.line(&format!("impl<'a> Make<'a> for {rust} {{"));
-    let asks = matches!(ty.shape, Shape::Number(..)) || ty.fields().iter().any(|one| !one.lasts);
+    let asks = matches!(ty.shape, Shape::Wraps(_)) || ty.fields().iter().any(|one| !one.lasts);
     let cx = if asks { "cx" } else { "_" };
     out.line(&format!(
         "fn make(node: &'a Node, {cx}: &'a Cx) -> Result<Self, Mistake> {{"
@@ -191,15 +198,17 @@ fn write_make(ty: &Type, out: &mut Out) {
             let get = if ty.clone { "object" } else { "object_out" };
             out.line(&format!("{get}(node, {number}, \"a {}\")", ty.name));
         }
-        Shape::Number(_, make, _) => {
+        Shape::Wraps(whole) => {
             out.line(&format!(
                 "let (_, fields) = record(node, {number}, \"a {}\")?;",
                 ty.name
             ));
+            let of = &whole.of;
             out.line(&format!(
-                "Ok(tinker_pdf::{}::{make}(field(fields, 0, \"value\", cx, None)?))",
-                ty.path
+                "let value: {of} = field(fields, 0, \"value\", cx, None)?;"
             ));
+            let made = whole.made.replace("{}", "value");
+            out.line(&answered(&made, whole.answers, &ty.name, "Ok("));
         }
         Shape::Struct(form, fields) => {
             out.line(&format!(
@@ -218,10 +227,35 @@ fn write_make(ty: &Type, out: &mut Out) {
                     });
                 }
                 out.line("Ok(own)");
+            } else if let Some(maker) = &ty.maker {
+                let mut args = Vec::new();
+                for (place, make, lend) in &maker.args {
+                    let name = fields.iter().find(|field| field.place == *place);
+                    let name = name.map_or("", |field| &field.name);
+                    out.line(&format!(
+                        "let a{place}: {make} = field(fields, {place}, \"{name}\", cx, None)?;"
+                    ));
+                    args.push(lend.replace("{}", &format!("a{place}")));
+                }
+                let made = format!("{}({})", maker.call, args.join(", "));
+                let made = answered(&made, maker.answers, &ty.name, "");
+                let is_set = |field: &&Field| maker.args.iter().any(|(at, ..)| *at == field.place);
+                let mut rest = fields.iter().filter(|field| !is_set(field)).peekable();
+                let changes = if rest.peek().is_some() { "mut " } else { "" };
+                out.line(&format!("let {changes}own = {made};"));
+                for field in rest {
+                    let (place, name, own) = (field.place, &field.name, &field.rust);
+                    out.line(&if field.lasts {
+                        format!("set_lasting(fields, {place}, \"{name}\", &mut own.{own})?;")
+                    } else {
+                        format!("set(fields, {place}, \"{name}\", cx, &mut own.{own})?;")
+                    });
+                }
+                out.line("Ok(own)");
             } else {
                 let made: Vec<String> = fields.iter().map(make_field).collect();
                 let pattern = pattern(*form, fields, &made);
-                out.line(&format!("Ok(tinker_pdf::{}{pattern})", ty.path));
+                out.line(&format!("Ok(tinker_pdf::{}{pattern})", ty.base));
             }
         }
         Shape::Plain(arms) => {
@@ -232,7 +266,7 @@ fn write_make(ty: &Type, out: &mut Out) {
             for arm in arms {
                 out.line(&format!(
                     "{} => tinker_pdf::{}::{},",
-                    arm.number, ty.path, arm.name
+                    arm.number, ty.base, arm.name
                 ));
             }
             out.line(&format!(
@@ -252,7 +286,7 @@ fn write_make(ty: &Type, out: &mut Out) {
                 let pattern = pattern(arm.form, &arm.fields, &made);
                 out.line(&format!("{} => {{", arm.number));
                 out.line(&format!("over(fields, {})?;", arm.fields.len()));
-                out.line(&format!("tinker_pdf::{}::{}{pattern}", ty.path, arm.name));
+                out.line(&format!("tinker_pdf::{}::{}{pattern}", ty.base, arm.name));
                 out.line("}");
             }
             out.line(&format!(
@@ -264,6 +298,27 @@ fn write_make(ty: &Type, out: &mut Out) {
     }
     out.line("}");
     out.line("}");
+}
+
+/// `made`, a call that makes a type the surfaces call `name`, as what it makes
+/// and as a mistake where it refuses; within `Ok(` where it is the last of a
+/// function.
+fn answered(made: &str, answers: Answers, name: &str, within: &str) -> String {
+    let own = match answers {
+        Answers::Value if within.is_empty() => made.to_string(),
+        Answers::Value => format!("Ok({made})"),
+        Answers::Option => {
+            format!("{made}.ok_or_else(|| unfit(\"a {name}\", \"none is made of it\"))")
+        }
+        Answers::Result => {
+            format!("{made}.map_err(|error| unfit(\"a {name}\", &error.to_string()))")
+        }
+    };
+    if within.is_empty() && answers != Answers::Value {
+        format!("{own}?")
+    } else {
+        own
+    }
 }
 
 fn make_field(field: &Field) -> String {
@@ -306,8 +361,9 @@ fn table(plan: &Plan) -> String {
         };
         let shape = match &ty.shape {
             Shape::Object => "Shape::Object".to_string(),
-            Shape::Number(_, _, is) => {
-                format!("Shape::Struct(&[f(\"value\", \"{}\")])", letters(is, plan))
+            Shape::Wraps(whole) => {
+                let is = letters(&whole.is, plan);
+                format!("Shape::Struct(&[f(\"value\", \"{is}\")])")
             }
             Shape::Struct(_, all) => format!("Shape::Struct({})", fields(all)),
             Shape::Plain(arms) => {

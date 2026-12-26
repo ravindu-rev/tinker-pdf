@@ -8,6 +8,11 @@ module Projected
     'first-values' => :first_values,
     'warning-kinds' => :warning_kinds,
     'documents' => :documents,
+    'object-model' => :object_model,
+    'object-edits' => :object_edits,
+    'sources' => :sources,
+    'font-seam' => :font_seam,
+    'document-scripts' => :document_scripts,
   }.freeze
 
   def self.first_values(shown)
@@ -229,9 +234,7 @@ module Projected
     shown.tries('#23;', '#9;') { the_editor.validate_value("t5\u{e9}", "t6\u{e9}", TinkerPdf::ScriptPolicy.from_bits(8)) }
     [TinkerPdf::ScriptPolicy.from_bits(1), TinkerPdf::ScriptPolicy.from_bits(2)].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#47;'))
-      shown.line(TinkerPdf::Values.show(the_one.bits, 'u32'))
     end
-    shown.line(TinkerPdf::Values.show(TinkerPdf::ScriptPolicy.from_bits(3), '#47;'))
     [TinkerPdf::EventVerdict::Accepted.new(value: "t1\u{e9}"), TinkerPdf::EventVerdict::Refused.new].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#23;'))
       shown.line(TinkerPdf::Values.show(the_one.is_accepted, 'b'))
@@ -270,6 +273,429 @@ module Projected
     end
     [TinkerPdf::TreeWriteError::DuplicateName.new(value: "\x01\x00\xff".b), TinkerPdf::TreeWriteError::DuplicateNumber.new(value: -2), TinkerPdf::TreeWriteError::TooManyEntries.new(value: 3), TinkerPdf::TreeWriteError::ReadShort.new].each do |the_one|
       shown.line(TinkerPdf::Values.show(the_one, '#51;'))
+    end
+  end
+
+  def self.object_model(shown)
+    the_doc = Shown.given_open(Shown.file('testdata/form-fields.pdf'))
+    the_cos = the_doc.shared_cos
+    shown.tries('#59;', '#85;') { the_cos.at_revision(1) }
+    shown.line(TinkerPdf::Values.show(the_cos.auth_level, '#6;'))
+    shown.tries('#6;', '#5;') { the_cos.authenticate("t2\u{e9}") }
+    shown.line(TinkerPdf::Values.show(the_cos.bytes, 'y'))
+    shown.line(TinkerPdf::Values.show(the_cos.catalog, '?#64;'))
+    shown.line(TinkerPdf::Values.show(the_cos.encrypt_params, '?#68;'))
+    shown.tries('#75;', '#60;') { the_cos.get(TinkerPdf::ObjRef.new(num: 6, gen: 7)) }
+    shown.line(TinkerPdf::Values.show(the_cos.header_version, '?t'))
+    shown.line(TinkerPdf::Values.show(the_cos.is_encrypted, 'b'))
+    shown.line(TinkerPdf::Values.show(the_cos.last_startxref, 'u64'))
+    shown.line(TinkerPdf::Values.show(the_cos.max_object_number, 'u32'))
+    shown.line(TinkerPdf::Values.show(the_cos.object_stream_decodes, 'u64'))
+    shown.line(TinkerPdf::Values.show(the_cos.permissions, '#39;'))
+    shown.line(TinkerPdf::Values.show(the_cos.resolve(TinkerPdf::PdfObject::Bool.new(value: true)), '#75;'))
+    shown.line(TinkerPdf::Values.show(the_cos.resolve_key(TinkerPdf::Dict.from_entries([["\x0d\x00\xff".b, TinkerPdf::PdfObject::Null.new], ["\x10\x00\xff".b, TinkerPdf::PdfObject::Null.new]]), "\x12\x00\xff".b), '#75;'))
+    shown.tries('y', '#85;') { the_cos.revision_bytes(19) }
+    shown.tries('#84;', '#85;') { the_cos.revision_changes(20, 21) }
+    shown.line(TinkerPdf::Values.show(the_cos.revision_count, 'u32'))
+    shown.tries('(u64u64)', '#85;') { the_cos.revision_range(22) }
+    shown.line(TinkerPdf::Values.show(the_cos.revisions, '[#83;'))
+    shown.tries('#19;', '#85;') { the_cos.roll_back(23) }
+    shown.tries('y', '#60;') { the_cos.stream_decoded(TinkerPdf::ObjRef.new(num: 25, gen: 26)) }
+    shown.tries('y', '#60;') { the_cos.stream_image_input(TinkerPdf::ObjRef.new(num: 28, gen: 29)) }
+    shown.tries('y', '#60;') { the_cos.stream_raw(TinkerPdf::ObjRef.new(num: 31, gen: 32)) }
+    shown.tries('y', '#60;') { the_cos.stream_raw_encrypted(TinkerPdf::ObjRef.new(num: 34, gen: 35)) }
+    shown.line(TinkerPdf::Values.show(the_cos.trailer, '#64;'))
+    shown.line(TinkerPdf::Values.show(the_cos.warnings, '[#96;'))
+    the_cos.xref
+    shown.line('object 98')
+    the_table = the_cos.xref
+    shown.line(TinkerPdf::Values.show(the_table.get(1), '?#97;'))
+    shown.line(TinkerPdf::Values.show(the_table.is_empty, 'b'))
+    shown.line(TinkerPdf::Values.show(the_table.iter, '[(u32#97;)'))
+    shown.line(TinkerPdf::Values.show(the_table.len, 'z'))
+    shown.line(TinkerPdf::Values.show(the_table.max_number, 'u32'))
+    the_table.iter.each do |the_entry|
+      shown.line(TinkerPdf::Values.show(the_entry, '(u32#97;)'))
+      shown.line(TinkerPdf::Values.show(the_table.get(the_entry[0]), '?#97;'))
+      shown.tries('#75;', '#60;') { the_cos.get(TinkerPdf::ObjRef.new(num: the_entry[0], gen: 0)) }
+      shown.tries('y', '#60;') { the_cos.stream_raw(TinkerPdf::ObjRef.new(num: the_entry[0], gen: 0)) }
+      shown.tries('y', '#60;') { the_cos.stream_decoded(TinkerPdf::ObjRef.new(num: the_entry[0], gen: 0)) }
+    end
+    the_trailer = the_cos.trailer
+    shown.line(TinkerPdf::Values.show(the_trailer.get_ref("\x52\x6f\x6f\x74".b), '?#31;'))
+    shown.line(TinkerPdf::Values.show(the_trailer.contains_key("\x4e\x6f\x77\x68\x65\x72\x65".b), 'b'))
+    shown.line(TinkerPdf::Values.show(the_cos.resolve_key(the_trailer, "\x52\x6f\x6f\x74".b), '#75;'))
+    shown.line(TinkerPdf::Values.show(the_cos.get(TinkerPdf::ObjRef.new_value(1, 0)), '#75;'))
+    unless (the_catalog = the_cos.catalog).nil?
+      shown.line(TinkerPdf::Values.show(the_catalog.entries, '[(y#75;)'))
+      shown.line(TinkerPdf::Values.show(the_catalog.get_name("\x54\x79\x70\x65".b), '?y'))
+      shown.line(TinkerPdf::Values.show(the_cos.resolve(TinkerPdf::PdfObject::Dict.new(value: the_catalog)), '#75;'))
+    end
+    the_made = TinkerPdf::Dict.from_entries([["\x41".b, TinkerPdf::PdfObject::Int.new(value: 1)], ["\x42".b, TinkerPdf::PdfObject::Name.new(value: "\x43".b)]])
+    shown.line(TinkerPdf::Values.show(the_made.insert("\x41".b, TinkerPdf::PdfObject::Array.new(value: [TinkerPdf::PdfObject::Null.new, TinkerPdf::PdfObject::Real.new(value: 0.5)])), '(b#64;)'))
+    shown.line(TinkerPdf::Values.show(the_made.get_name("\x42".b), '?y'))
+    shown.line(TinkerPdf::Values.show(the_cos.difference(TinkerPdf::PdfObject::Dict.new(value: the_made), the_cos, TinkerPdf::PdfObject::Dict.new(value: the_trailer)), '?#65;'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::Rect.read(the_cos, TinkerPdf::Dict.from_entries([["\x52".b, TinkerPdf::PdfObject::Array.new(value: [TinkerPdf::PdfObject::Int.new(value: 1), TinkerPdf::PdfObject::Int.new(value: 2), TinkerPdf::PdfObject::Int.new(value: 30), TinkerPdf::PdfObject::Int.new(value: 4)])]]), "\x52".b), '?#3;'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::Rect.of(the_cos, TinkerPdf::PdfObject::Null.new), '?#3;'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::Rect.from_array([TinkerPdf::PdfObject::Int.new(value: 30), TinkerPdf::PdfObject::Real.new(value: 1.5), TinkerPdf::PdfObject::Int.new(value: 1), TinkerPdf::PdfObject::Int.new(value: 4)]), '?#3;'))
+    the_locked = Shown.given_open(Shown.file('testdata/encrypted-aes256.pdf')).shared_cos
+    shown.line(TinkerPdf::Values.show(the_locked.is_encrypted, 'b'))
+    shown.line(TinkerPdf::Values.show(the_locked.encrypt_params, '?#68;'))
+    shown.fails('#5;') { the_locked.authenticate("not this one") }
+    shown.tries('#59;', '#85;') { the_locked.at_revision(1) }
+    shown.line(TinkerPdf::Values.show(the_locked.auth_level, '#6;'))
+    shown.tries('#6;', '#5;') { the_locked.authenticate("t2\u{e9}") }
+    shown.line(TinkerPdf::Values.show(the_locked.bytes, 'y'))
+    shown.line(TinkerPdf::Values.show(the_locked.catalog, '?#64;'))
+    shown.line(TinkerPdf::Values.show(the_locked.difference(TinkerPdf::PdfObject::Bool.new(value: false), the_cos, TinkerPdf::PdfObject::Bool.new(value: false)), '?#65;'))
+    shown.line(TinkerPdf::Values.show(the_locked.encrypt_params, '?#68;'))
+    shown.tries('#75;', '#60;') { the_locked.get(TinkerPdf::ObjRef.new(num: 8, gen: 9)) }
+    shown.line(TinkerPdf::Values.show(the_locked.header_version, '?t'))
+    shown.line(TinkerPdf::Values.show(the_locked.is_encrypted, 'b'))
+    shown.line(TinkerPdf::Values.show(the_locked.last_startxref, 'u64'))
+    shown.line(TinkerPdf::Values.show(the_locked.max_object_number, 'u32'))
+    shown.line(TinkerPdf::Values.show(the_locked.object_stream_decodes, 'u64'))
+    shown.line(TinkerPdf::Values.show(the_locked.permissions, '#39;'))
+    shown.line(TinkerPdf::Values.show(the_locked.resolve(TinkerPdf::PdfObject::Bool.new(value: true)), '#75;'))
+    shown.line(TinkerPdf::Values.show(the_locked.resolve_key(TinkerPdf::Dict.from_entries([["\x0f\x00\xff".b, TinkerPdf::PdfObject::Null.new], ["\x12\x00\xff".b, TinkerPdf::PdfObject::Null.new]]), "\x14\x00\xff".b), '#75;'))
+    shown.tries('y', '#85;') { the_locked.revision_bytes(21) }
+    shown.tries('#84;', '#85;') { the_locked.revision_changes(22, 23) }
+    shown.line(TinkerPdf::Values.show(the_locked.revision_count, 'u32'))
+    shown.tries('(u64u64)', '#85;') { the_locked.revision_range(24) }
+    shown.line(TinkerPdf::Values.show(the_locked.revisions, '[#83;'))
+    shown.tries('#19;', '#85;') { the_locked.roll_back(25) }
+    shown.tries('y', '#60;') { the_locked.stream_decoded(TinkerPdf::ObjRef.new(num: 27, gen: 28)) }
+    shown.tries('y', '#60;') { the_locked.stream_image_input(TinkerPdf::ObjRef.new(num: 30, gen: 31)) }
+    shown.tries('y', '#60;') { the_locked.stream_raw(TinkerPdf::ObjRef.new(num: 33, gen: 34)) }
+    shown.tries('y', '#60;') { the_locked.stream_raw_encrypted(TinkerPdf::ObjRef.new(num: 36, gen: 37)) }
+    shown.line(TinkerPdf::Values.show(the_locked.trailer, '#64;'))
+    shown.line(TinkerPdf::Values.show(the_locked.warnings, '[#96;'))
+    the_locked.xref
+    shown.line('object 98')
+    shown.fails('#61;') { TinkerPdf::CosDocument.open("\x70\x6c\x61\x69\x6e\x6c\x79\x20\x6e\x6f\x74\x20\x6f\x6e\x65".b) }
+    shown.tries('#59;', '#61;') { TinkerPdf::CosDocument.open(Shown.file('testdata/simple-text.pdf')) }
+    shown.tries('#59;', '#61;') { TinkerPdf::CosDocument.open_appended(Shown.file('testdata/simple-text.pdf'), "".b) }
+    the_again = TinkerPdf::CosDocument.reopen(the_cos, "".b)
+    shown.line(TinkerPdf::Values.show(the_again.full_open, '?#73;'))
+    shown.line(TinkerPdf::Values.show(the_again.document.max_object_number, 'u32'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::XrefTable.new.is_empty, 'b'))
+    [TinkerPdf::PdfObject::Null.new, TinkerPdf::PdfObject::Bool.new(value: true), TinkerPdf::PdfObject::Int.new(value: -2), TinkerPdf::PdfObject::Real.new(value: 2.75), TinkerPdf::PdfObject::String.new(value: TinkerPdf::PdfString.new(bytes: "\x05\x00\xff".b, hex: false)), TinkerPdf::PdfObject::Name.new(value: "\x07\x00\xff".b), TinkerPdf::PdfObject::Array.new(value: [TinkerPdf::PdfObject::Array.new(value: [TinkerPdf::PdfObject::Null.new, TinkerPdf::PdfObject::Null.new]), TinkerPdf::PdfObject::Dict.new(value: TinkerPdf::Dict.from_entries([]))]), TinkerPdf::PdfObject::Dict.new(value: TinkerPdf::Dict.from_entries([["\x13\x00\xff".b, TinkerPdf::PdfObject::Null.new], ["\x16\x00\xff".b, TinkerPdf::PdfObject::Null.new]])), TinkerPdf::PdfObject::Stream.new(value: TinkerPdf::StreamObj.new(dict: TinkerPdf::Dict.from_entries([["\x1c\x00\xff".b, TinkerPdf::PdfObject::Null.new], ["\x1f\x00\xff".b, TinkerPdf::PdfObject::Null.new]]), data_start: 33, len_hint: 35)), TinkerPdf::PdfObject::Ref.new(value: TinkerPdf::ObjRef.new(num: 37, gen: 38))].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#75;'))
+      shown.line(TinkerPdf::Values.show(the_one.as_array, '?[#75;'))
+      shown.line(TinkerPdf::Values.show(the_one.as_bool, '?b'))
+      shown.line(TinkerPdf::Values.show(the_one.as_dict, '?#64;'))
+      shown.line(TinkerPdf::Values.show(the_one.as_int, '?i64'))
+      shown.line(TinkerPdf::Values.show(the_one.as_name, '?y'))
+      shown.line(TinkerPdf::Values.show(the_one.as_number, '?r'))
+      shown.line(TinkerPdf::Values.show(the_one.as_objref, '?#31;'))
+      shown.line(TinkerPdf::Values.show(the_one.as_real, '?r'))
+      shown.line(TinkerPdf::Values.show(the_one.as_stream, '?#95;'))
+      shown.line(TinkerPdf::Values.show(the_one.as_string, '?#81;'))
+      shown.line(TinkerPdf::Values.show(the_one.is_null, 'b'))
+    end
+    [TinkerPdf::Dict.from_entries([["\x03\x00\xff".b, TinkerPdf::PdfObject::Null.new], ["\x06\x00\xff".b, TinkerPdf::PdfObject::Bool.new(value: false)]]), TinkerPdf::Dict.from_entries([["\x0b\x00\xff".b, TinkerPdf::PdfObject::Bool.new(value: true)], ["\x0f\x00\xff".b, TinkerPdf::PdfObject::Int.new(value: -17)]])].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#64;'))
+      shown.line(TinkerPdf::Values.show(the_one.contains_key("\x12\x00\xff".b), 'b'))
+      shown.line(TinkerPdf::Values.show(the_one.entries, '[(y#75;)'))
+      shown.line(TinkerPdf::Values.show(the_one.get("\x1c\x00\xff".b), '?#75;'))
+      shown.line(TinkerPdf::Values.show(the_one.get_array("\x1d\x00\xff".b), '?[#75;'))
+      shown.line(TinkerPdf::Values.show(the_one.get_bool("\x1e\x00\xff".b), '?b'))
+      shown.line(TinkerPdf::Values.show(the_one.get_dict("\x1f\x00\xff".b), '?#64;'))
+      shown.line(TinkerPdf::Values.show(the_one.get_int("\x20\x00\xff".b), '?i64'))
+      shown.line(TinkerPdf::Values.show(the_one.get_name("\x21\x00\xff".b), '?y'))
+      shown.line(TinkerPdf::Values.show(the_one.get_number("\x22\x00\xff".b), '?r'))
+      shown.line(TinkerPdf::Values.show(the_one.get_real("\x23\x00\xff".b), '?r'))
+      shown.line(TinkerPdf::Values.show(the_one.get_ref("\x24\x00\xff".b), '?#31;'))
+      shown.line(TinkerPdf::Values.show(the_one.get_stream("\x25\x00\xff".b), '?#95;'))
+      shown.line(TinkerPdf::Values.show(the_one.get_string("\x26\x00\xff".b), '?#81;'))
+      shown.line(TinkerPdf::Values.show(the_one.insert("\x27\x00\xff".b, TinkerPdf::PdfObject::Bool.new(value: true)), '(b#64;)'))
+      shown.line(TinkerPdf::Values.show(the_one.is_empty, 'b'))
+      shown.line(TinkerPdf::Values.show(the_one.iter, '[(y#75;)'))
+      shown.line(TinkerPdf::Values.show(the_one.len, 'z'))
+    end
+    shown.line(TinkerPdf::Values.show(TinkerPdf::Dict.from_entries([["\x15\x00\xff".b, TinkerPdf::PdfObject::Bool.new(value: true)], ["\x19\x00\xff".b, TinkerPdf::PdfObject::Int.new(value: -27)]]), '#64;'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::Dict.new_value, '#64;'))
+    [TinkerPdf::PdfString.new(bytes: "\x01\x00\xff".b, hex: false), TinkerPdf::PdfString.new(bytes: "\x03\x00\xff".b, hex: false)].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#81;'))
+    end
+    shown.line(TinkerPdf::Values.show(TinkerPdf::PdfString.hex("\x05\x00\xff".b), '#81;'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::PdfString.literal("\x06\x00\xff".b), '#81;'))
+    [TinkerPdf::StreamObj.new(dict: TinkerPdf::Dict.from_entries([["\x04\x00\xff".b, TinkerPdf::PdfObject::Null.new], ["\x07\x00\xff".b, TinkerPdf::PdfObject::Null.new]]), data_start: 9, len_hint: 11), TinkerPdf::StreamObj.new(dict: TinkerPdf::Dict.from_entries([["\x0f\x00\xff".b, TinkerPdf::PdfObject::Null.new], ["\x12\x00\xff".b, TinkerPdf::PdfObject::Null.new]]), data_start: 20, len_hint: nil)].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#95;'))
+      shown.line(TinkerPdf::Values.show(the_one.data_range, '(u64u64)'))
+    end
+    [TinkerPdf::XrefEntry::Free.new(next: 1, gen: 2), TinkerPdf::XrefEntry::Offset.new(offset: 3, gen: 4), TinkerPdf::XrefEntry::InStream.new(stream_num: 5, idx: 6)].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#97;'))
+    end
+    [TinkerPdf::Revision.new(byte_range: [2, 3], xref_at: 4, trailer: TinkerPdf::Dict.from_entries([["\x08\x00\xff".b, TinkerPdf::PdfObject::Null.new], ["\x0b\x00\xff".b, TinkerPdf::PdfObject::Null.new]])), TinkerPdf::Revision.new(byte_range: [14, 15], xref_at: 16, trailer: TinkerPdf::Dict.from_entries([["\x14\x00\xff".b, TinkerPdf::PdfObject::Null.new], ["\x17\x00\xff".b, TinkerPdf::PdfObject::Null.new]]))].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#83;'))
+    end
+    [TinkerPdf::CosError::NotAStream.new(value: TinkerPdf::ObjRef.new(num: 2, gen: 3)), TinkerPdf::CosError::Filter.new(value: TinkerPdf::FilterError::Unsupported.new(value: TinkerPdf::Capability::JPX))].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#60;'))
+    end
+    [TinkerPdf::CosOpenError::NoObjects.new, TinkerPdf::CosOpenError::SourceUnavailable.new(value: TinkerPdf::SourceMiss.new(needed: [3, 4]))].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#61;'))
+    end
+    [TinkerPdf::FullOpen::LINEARIZED, TinkerPdf::FullOpen::STREAMED, TinkerPdf::FullOpen::REPAIRED, TinkerPdf::FullOpen::SHIFTED, TinkerPdf::FullOpen::DEEP, TinkerPdf::FullOpen::UNCHAINED].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#73;'))
+    end
+    [TinkerPdf::EncryptParams.new(encrypt_ref: TinkerPdf::ObjRef.new(num: 3, gen: 4), filter: "\x06\x00\xff".b, sub_filter: "\x08\x00\xff".b, v: -10, r: -12, length: -14, p: -16, o: "\x12\x00\xff".b, u: "\x14\x00\xff".b, oe: "\x16\x00\xff".b, ue: "\x18\x00\xff".b, perms: "\x1a\x00\xff".b, encrypt_metadata: true, stm_f: "\x1d\x00\xff".b, str_f: "\x1f\x00\xff".b, eff: "\x21\x00\xff".b, crypt_filters: [TinkerPdf::CryptFilterParams.new(name: "\x24\x00\xff".b, cfm: nil, auth_event: nil, length: nil, recipients: ["\x29\x00\xff".b, "\x2a\x00\xff".b]), TinkerPdf::CryptFilterParams.new(name: "\x2c\x00\xff".b, cfm: "\x2e\x00\xff".b, auth_event: "\x30\x00\xff".b, length: -50, recipients: ["\x34\x00\xff".b, "\x35\x00\xff".b])], id_first: "\x37\x00\xff".b, recipients: ["\x39\x00\xff".b, "\x3a\x00\xff".b]), TinkerPdf::EncryptParams.new(encrypt_ref: nil, filter: nil, sub_filter: nil, v: nil, r: nil, length: nil, p: nil, o: nil, u: nil, oe: nil, ue: nil, perms: nil, encrypt_metadata: true, stm_f: nil, str_f: nil, eff: nil, crypt_filters: [TinkerPdf::CryptFilterParams.new(name: "\x4d\x00\xff".b, cfm: "\x4f\x00\xff".b, auth_event: "\x51\x00\xff".b, length: -83, recipients: ["\x55\x00\xff".b, "\x56\x00\xff".b]), TinkerPdf::CryptFilterParams.new(name: "\x58\x00\xff".b, cfm: nil, auth_event: nil, length: nil, recipients: ["\x5d\x00\xff".b, "\x5e\x00\xff".b])], id_first: nil, recipients: ["\x61\x00\xff".b, "\x62\x00\xff".b])].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#68;'))
+    end
+    [TinkerPdf::CryptFilterParams.new(name: "\x01\x00\xff".b, cfm: "\x03\x00\xff".b, auth_event: "\x05\x00\xff".b, length: -7, recipients: ["\x09\x00\xff".b, "\x0a\x00\xff".b]), TinkerPdf::CryptFilterParams.new(name: "\x0b\x00\xff".b, cfm: nil, auth_event: nil, length: nil, recipients: ["\x10\x00\xff".b, "\x11\x00\xff".b])].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#63;'))
+    end
+    [TinkerPdf::FilterError::BadParams.new(value: "t1\u{e9}"), TinkerPdf::FilterError::Unsupported.new(value: TinkerPdf::Capability::JPX)].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#70;'))
+    end
+    [TinkerPdf::Capability::JBIG2, TinkerPdf::Capability::JPX].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#57;'))
+    end
+    [TinkerPdf::WarningValue.new(offset: 1, object: TinkerPdf::ObjRef.new(num: 4, gen: 5), kind: TinkerPdf::WarningKind::SecurityHandler.new(value: TinkerPdf::HandlerNote::DEPRECATED_REVISION5)), TinkerPdf::WarningValue.new(offset: 8, object: nil, kind: TinkerPdf::WarningKind::PageTreeCycle.new)].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#96;'))
+    end
+    [TinkerPdf::RevisionError::NoSuchRevision.new, TinkerPdf::RevisionError::SourceUnavailable.new(value: TinkerPdf::SourceMiss.new(needed: [3, 4])), TinkerPdf::RevisionError::NoObjects.new, TinkerPdf::RevisionError::Locked.new].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#85;'))
+    end
+    [TinkerPdf::RevisionChanges.new(objects: [TinkerPdf::ObjectChange.new(object: TinkerPdf::ObjRef.new(num: 4, gen: 5), kind: TinkerPdf::ObjectChangeKind::Added.new), TinkerPdf::ObjectChange.new(object: TinkerPdf::ObjRef.new(num: 9, gen: 10), kind: TinkerPdf::ObjectChangeKind::Added.new)], storage: [TinkerPdf::ObjRef.new(num: 14, gen: 15), TinkerPdf::ObjRef.new(num: 17, gen: 18)], trailer: [TinkerPdf::Difference.new(path: [TinkerPdf::PathStep::Key.new(value: "\x17\x00\xff".b), TinkerPdf::PathStep::Key.new(value: "\x19\x00\xff".b)], left: nil, right: nil, kind: TinkerPdf::DifferenceKind::ONLY_LEFT), TinkerPdf::Difference.new(path: [TinkerPdf::PathStep::Key.new(value: "\x20\x00\xff".b), TinkerPdf::PathStep::Key.new(value: "\x22\x00\xff".b)], left: TinkerPdf::ObjRef.new(num: 37, gen: 38), right: TinkerPdf::ObjRef.new(num: 41, gen: 42), kind: TinkerPdf::DifferenceKind::ONLY_LEFT)], exact: false), TinkerPdf::RevisionChanges.new(objects: [TinkerPdf::ObjectChange.new(object: TinkerPdf::ObjRef.new(num: 48, gen: 49), kind: TinkerPdf::ObjectChangeKind::Added.new), TinkerPdf::ObjectChange.new(object: TinkerPdf::ObjRef.new(num: 53, gen: 54), kind: TinkerPdf::ObjectChangeKind::Added.new)], storage: [TinkerPdf::ObjRef.new(num: 58, gen: 59), TinkerPdf::ObjRef.new(num: 61, gen: 62)], trailer: [TinkerPdf::Difference.new(path: [TinkerPdf::PathStep::Key.new(value: "\x43\x00\xff".b), TinkerPdf::PathStep::Key.new(value: "\x45\x00\xff".b)], left: TinkerPdf::ObjRef.new(num: 72, gen: 73), right: TinkerPdf::ObjRef.new(num: 76, gen: 77), kind: TinkerPdf::DifferenceKind::ONLY_LEFT), TinkerPdf::Difference.new(path: [TinkerPdf::PathStep::Key.new(value: "\x52\x00\xff".b), TinkerPdf::PathStep::Key.new(value: "\x54\x00\xff".b)], left: nil, right: nil, kind: TinkerPdf::DifferenceKind::ONLY_LEFT)], exact: false)].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#84;'))
+      shown.line(TinkerPdf::Values.show(the_one.is_unchanged, 'b'))
+    end
+    [TinkerPdf::ObjectChange.new(object: TinkerPdf::ObjRef.new(num: 2, gen: 3), kind: TinkerPdf::ObjectChangeKind::Added.new), TinkerPdf::ObjectChange.new(object: TinkerPdf::ObjRef.new(num: 6, gen: 7), kind: TinkerPdf::ObjectChangeKind::Removed.new)].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#76;'))
+    end
+    [TinkerPdf::ObjectChangeKind::Added.new, TinkerPdf::ObjectChangeKind::Removed.new, TinkerPdf::ObjectChangeKind::Changed.new(value: [TinkerPdf::Difference.new(path: [TinkerPdf::PathStep::Key.new(value: "\x05\x00\xff".b), TinkerPdf::PathStep::Key.new(value: "\x07\x00\xff".b)], left: nil, right: nil, kind: TinkerPdf::DifferenceKind::ONLY_LEFT), TinkerPdf::Difference.new(path: [TinkerPdf::PathStep::Key.new(value: "\x0e\x00\xff".b), TinkerPdf::PathStep::Key.new(value: "\x10\x00\xff".b)], left: TinkerPdf::ObjRef.new(num: 19, gen: 20), right: TinkerPdf::ObjRef.new(num: 23, gen: 24), kind: TinkerPdf::DifferenceKind::ONLY_LEFT)])].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#77;'))
+    end
+    [TinkerPdf::Difference.new(path: [TinkerPdf::PathStep::Key.new(value: "\x03\x00\xff".b), TinkerPdf::PathStep::Index.new(value: 5)], left: TinkerPdf::ObjRef.new(num: 8, gen: 9), right: TinkerPdf::ObjRef.new(num: 12, gen: 13), kind: TinkerPdf::DifferenceKind::ONLY_LEFT), TinkerPdf::Difference.new(path: [TinkerPdf::PathStep::Index.new(value: 17), TinkerPdf::PathStep::Key.new(value: "\x13\x00\xff".b)], left: nil, right: nil, kind: TinkerPdf::DifferenceKind::ONLY_RIGHT)].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#65;'))
+    end
+    [TinkerPdf::DifferenceKind::ONLY_LEFT, TinkerPdf::DifferenceKind::ONLY_RIGHT, TinkerPdf::DifferenceKind::VALUE, TinkerPdf::DifferenceKind::DATA].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#66;'))
+    end
+  end
+
+  def self.object_edits(shown)
+    the_doc = Shown.given_open(Shown.file('testdata/form-fields.pdf'))
+    the_editor = TinkerPdf::Editor.new_value(the_doc.shared_cos)
+    shown.line(TinkerPdf::Values.show(the_editor.page_refs, '[#31;'))
+    shown.line(TinkerPdf::Values.show(the_editor.object_at("/Root/Pages"), '#75;'))
+    shown.line(TinkerPdf::Values.show(the_editor.entry_at("/Root/Pages"), '#75;'))
+    shown.fails('#79;') { the_editor.object_at("/Root/Nowhere/0") }
+    shown.line(TinkerPdf::Values.show(the_editor.set_entry("/Root/Lang", TinkerPdf::PdfObject::String.new(value: TinkerPdf::PdfString.literal("\x65\x6e".b))), '?#75;'))
+    shown.line(TinkerPdf::Values.show(the_editor.remove_entry("/Root/Lang"), '#75;'))
+    the_own = the_editor.allocate
+    the_editor.put(the_own, TinkerPdf::PdfObject::Dict.new(value: TinkerPdf::Dict.from_entries([["\x4f\x75\x72\x73".b, TinkerPdf::PdfObject::Bool.new(value: true)]])))
+    shown.line(TinkerPdf::Values.show(the_editor.get(the_own), '?#75;'))
+    shown.line(TinkerPdf::Values.show(the_editor.has_changed(the_own), 'b'))
+    the_stream = the_editor.allocate
+    the_editor.put_stream(the_stream, TinkerPdf::StreamData.new(dict: TinkerPdf::Dict.from_entries([["\x4b\x69\x6e\x64".b, TinkerPdf::PdfObject::Name.new(value: "\x4f\x75\x72\x73".b)]]), data: "\x30\x20\x67".b))
+    shown.line(TinkerPdf::Values.show(the_editor.stream_bytes(the_stream), '?y'))
+    unless (the_catalog = the_editor.catalog).nil?
+      shown.line(TinkerPdf::Values.show(the_editor.set_catalog(the_catalog.insert("\x4f\x75\x72\x73".b, TinkerPdf::PdfObject::Ref.new(value: the_own))[1]), 'b'))
+    end
+    shown.tries('#75;', '#79;') { the_editor.object_at("/Root/Ours/Ours") }
+    shown.line(TinkerPdf::Values.show(the_editor.add_name_tree([["\x61".b, TinkerPdf::PdfObject::Int.new(value: 1)], ["\x62".b, TinkerPdf::PdfObject::Int.new(value: 2)]]), '#31;'))
+    shown.line(TinkerPdf::Values.show(the_editor.add_number_tree([[1, TinkerPdf::PdfObject::Null.new], [2, TinkerPdf::PdfObject::Int.new(value: 2)]]), '#31;'))
+    shown.line(TinkerPdf::Values.show(the_editor.set_trailer_entry("\x4f\x75\x72\x73".b, TinkerPdf::PdfObject::Int.new(value: 7)), 'b'))
+    shown.line(TinkerPdf::Values.show(the_editor.changed_numbers, '[u32'))
+    shown.tries('#31;', '#51;') { the_editor.add_name_tree([["\x03\x00\xff".b, TinkerPdf::PdfObject::Bool.new(value: true)], ["\x07\x00\xff".b, TinkerPdf::PdfObject::Int.new(value: -9)]]) }
+    shown.tries('#31;', '#51;') { the_editor.add_number_tree([[-12, TinkerPdf::PdfObject::Bool.new(value: false)], [-16, TinkerPdf::PdfObject::Int.new(value: -18)]]) }
+    shown.line(TinkerPdf::Values.show(the_editor.allocate, '#31;'))
+    shown.line(TinkerPdf::Values.show(the_editor.catalog, '?#64;'))
+    shown.line(TinkerPdf::Values.show(the_editor.changed_numbers, '[u32'))
+    shown.line(TinkerPdf::Values.show(the_editor.copy_object(TinkerPdf::PdfObject::Bool.new(value: false)), '#75;'))
+    shown.line(TinkerPdf::Values.show(the_editor.delete(TinkerPdf::ObjRef.new(num: 22, gen: 23)), 'n'))
+    shown.tries('#75;', '#79;') { the_editor.entry_at("t26\u{e9}") }
+    shown.line(TinkerPdf::Values.show(the_editor.get(TinkerPdf::ObjRef.new(num: 28, gen: 29)), '?#75;'))
+    shown.line(TinkerPdf::Values.show(the_editor.has_changed(TinkerPdf::ObjRef.new(num: 31, gen: 32)), 'b'))
+    shown.tries('#75;', '#79;') { the_editor.object_at("t33\u{e9}") }
+    shown.line(TinkerPdf::Values.show(the_editor.page_ref(34), '?#31;'))
+    shown.line(TinkerPdf::Values.show(the_editor.page_refs, '[#31;'))
+    shown.line(TinkerPdf::Values.show(the_editor.put(TinkerPdf::ObjRef.new(num: 36, gen: 37), TinkerPdf::PdfObject::Bool.new(value: true)), 'n'))
+    shown.line(TinkerPdf::Values.show(the_editor.put_stream(TinkerPdf::ObjRef.new(num: 41, gen: 42), TinkerPdf::StreamData.new(dict: TinkerPdf::Dict.from_entries([["\x2f\x00\xff".b, TinkerPdf::PdfObject::Null.new], ["\x32\x00\xff".b, TinkerPdf::PdfObject::Null.new]]), data: "\x34\x00\xff".b)), 'n'))
+    shown.tries('#75;', '#79;') { the_editor.remove_entry("t53\u{e9}") }
+    shown.line(TinkerPdf::Values.show(the_editor.set_catalog(TinkerPdf::Dict.from_entries([["\x39\x00\xff".b, TinkerPdf::PdfObject::Null.new], ["\x3c\x00\xff".b, TinkerPdf::PdfObject::Null.new]])), 'b'))
+    shown.tries('?#75;', '#79;') { the_editor.set_entry("t62\u{e9}", TinkerPdf::PdfObject::Bool.new(value: false)) }
+    shown.line(TinkerPdf::Values.show(the_editor.set_trailer_entry("\x41\x00\xff".b, TinkerPdf::PdfObject::Bool.new(value: true)), 'b'))
+    the_editor.shared_document
+    shown.line('object 59')
+    shown.line(TinkerPdf::Values.show(the_editor.stream_bytes(TinkerPdf::ObjRef.new(num: 69, gen: 70)), '?y'))
+    shown.tries('#59;', '#61;') { the_editor.view }
+    the_from = Shown.given_open(Shown.file('testdata/simple-text.pdf'))
+    the_map = the_from.graft_map
+    shown.line(TinkerPdf::Values.show(the_map.set(TinkerPdf::ObjRef.new(num: 2, gen: 3), TinkerPdf::ObjRef.new(num: 5, gen: 6)), 'n'))
+    the_map.shared_source
+    shown.line('object 59')
+    shown.line(TinkerPdf::Values.show(the_editor.graft(the_map, TinkerPdf::PdfObject::Dict.new(value: the_from.shared_cos.trailer)), '#75;'))
+    shown.line(TinkerPdf::Values.show(the_editor.graft_page(the_map, 0, 1), '?#31;'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::GraftMap.new(the_from.shared_cos).shared_source.max_object_number, 'u32'))
+    shown.line(TinkerPdf::Values.show(the_editor.difference(TinkerPdf::PdfObject::Dict.new(value: the_from.shared_cos.trailer), the_from.shared_cos, TinkerPdf::PdfObject::Dict.new(value: the_from.shared_cos.trailer)), '?#65;'))
+    the_view = the_editor.view
+    shown.line(TinkerPdf::Values.show(the_view.max_object_number, 'u32'))
+    shown.line(TinkerPdf::Values.show(the_view.catalog, '?#64;'))
+    the_path = TinkerPdf::ObjectPath.parse("/Root/Pages/Kids/0")
+    shown.line(TinkerPdf::Values.show(the_path, '#78;'))
+    shown.line(TinkerPdf::Values.show(the_path.key("\x41\x20\x42".b).index(3).text, 't'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::ObjectPath.object(the_own).text, 't'))
+    shown.fails('#79;') { TinkerPdf::ObjectPath.parse("nowhere/A") }
+    [TinkerPdf::ObjectPath.new(holder: TinkerPdf::EntryHolder::Trailer.new, steps: [TinkerPdf::PathStep::Key.new(value: "\x04\x00\xff".b), TinkerPdf::PathStep::Index.new(value: 6)]), TinkerPdf::ObjectPath.new(holder: TinkerPdf::EntryHolder::Object.new(value: TinkerPdf::ObjRef.new(num: 9, gen: 10)), steps: [TinkerPdf::PathStep::Index.new(value: 13), TinkerPdf::PathStep::Key.new(value: "\x0f\x00\xff".b)])].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#78;'))
+      shown.line(TinkerPdf::Values.show(the_one.index(16), '#78;'))
+      shown.line(TinkerPdf::Values.show(the_one.key("\x11\x00\xff".b), '#78;'))
+      shown.line(TinkerPdf::Values.show(the_one.text, 't'))
+    end
+    shown.line(TinkerPdf::Values.show(TinkerPdf::ObjectPath.object(TinkerPdf::ObjRef.new(num: 19, gen: 20)), '#78;'))
+    shown.tries('#78;', '#79;') { TinkerPdf::ObjectPath.parse("t21\u{e9}") }
+    shown.line(TinkerPdf::Values.show(TinkerPdf::ObjectPath.trailer, '#78;'))
+    [TinkerPdf::ObjectPathError::Malformed.new(at: 1), TinkerPdf::ObjectPathError::Missing.new(at: TinkerPdf::ObjectPath.new(holder: TinkerPdf::EntryHolder::Object.new(value: TinkerPdf::ObjRef.new(num: 5, gen: 6)), steps: [TinkerPdf::PathStep::Key.new(value: "\x09\x00\xff".b), TinkerPdf::PathStep::Key.new(value: "\x0b\x00\xff".b)])), TinkerPdf::ObjectPathError::NothingInside.new(at: TinkerPdf::ObjectPath.new(holder: TinkerPdf::EntryHolder::Trailer.new, steps: [TinkerPdf::PathStep::Key.new(value: "\x10\x00\xff".b), TinkerPdf::PathStep::Key.new(value: "\x12\x00\xff".b)])), TinkerPdf::ObjectPathError::WriterOwned.new(at: TinkerPdf::ObjectPath.new(holder: TinkerPdf::EntryHolder::Object.new(value: TinkerPdf::ObjRef.new(num: 22, gen: 23)), steps: [TinkerPdf::PathStep::Key.new(value: "\x1a\x00\xff".b), TinkerPdf::PathStep::Key.new(value: "\x1c\x00\xff".b)])), TinkerPdf::ObjectPathError::StreamInside.new, TinkerPdf::ObjectPathError::Unreadable.new(object: TinkerPdf::ObjRef.new(num: 30, gen: 31))].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#79;'))
+    end
+    [TinkerPdf::StreamData.new(dict: TinkerPdf::Dict.from_entries([["\x04\x00\xff".b, TinkerPdf::PdfObject::Null.new], ["\x07\x00\xff".b, TinkerPdf::PdfObject::Null.new]]), data: "\x09\x00\xff".b), TinkerPdf::StreamData.new(dict: TinkerPdf::Dict.from_entries([["\x0d\x00\xff".b, TinkerPdf::PdfObject::Null.new], ["\x10\x00\xff".b, TinkerPdf::PdfObject::Null.new]]), data: "\x12\x00\xff".b)].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#94;'))
+    end
+  end
+
+  def self.sources(shown)
+    the_slice = TinkerPdf::SliceSource.new(Shown.file('testdata/form-fields.pdf'))
+    shown.line(TinkerPdf::Values.show(the_slice.bytes, 'y'))
+    the_counting = TinkerPdf::CountingSource.new(the_slice.as_byte_source)
+    the_doc = TinkerPdf::Document.open_streaming(the_counting.as_byte_source)
+    shown.line(TinkerPdf::Values.show(the_doc.first_page_end, '?u64'))
+    shown.line(TinkerPdf::Values.show(the_doc.is_streamed, 'b'))
+    shown.line(TinkerPdf::Values.show(the_doc.ladder_level, '#27;'))
+    shown.line(TinkerPdf::Values.show(the_doc.main_table_fetched, 'b'))
+    shown.line(TinkerPdf::Values.show(the_doc.whole_file_fetched, 'b'))
+    the_doc.pages.each do |the_page|
+      shown.line(TinkerPdf::Values.show(the_page.media_box, '(rrrr)'))
+    end
+    shown.line(TinkerPdf::Values.show(the_counting.reads, 'z'))
+    shown.line(TinkerPdf::Values.show(the_counting.ranges, '[(u64u64)'))
+    shown.line(TinkerPdf::Values.show(the_counting.bytes_read, 'u64'))
+    the_counting.as_byte_source
+    shown.line('object 56')
+    shown.line(TinkerPdf::Values.show(the_counting.bytes_read, 'u64'))
+    shown.line(TinkerPdf::Values.show(the_counting.link_time(1, 2), 'u64'))
+    shown.line(TinkerPdf::Values.show(the_counting.ranges, '[(u64u64)'))
+    shown.line(TinkerPdf::Values.show(the_counting.reads, 'z'))
+    shown.line(TinkerPdf::Values.show(the_counting.reset, 'n'))
+    shown.line(TinkerPdf::Values.show(the_counting.touched([4, 5]), 'b'))
+    shown.line(TinkerPdf::Values.show(the_counting.touching([7, 8]), '[(u64u64)'))
+    the_counting.reset
+    shown.line(TinkerPdf::Values.show(the_counting.reads, 'z'))
+    the_cos = the_doc.shared_cos
+    shown.line(TinkerPdf::Values.show(the_cos.answers_as_buffered, 'b'))
+    shown.line(TinkerPdf::Values.show(the_cos.complete_validation, '#27;'))
+    shown.line(TinkerPdf::Values.show(the_cos.first_page_end, '?u64'))
+    shown.line(TinkerPdf::Values.show(the_cos.first_page_object, '?u32'))
+    shown.line(TinkerPdf::Values.show(the_cos.hint_tables_read, 'b'))
+    shown.line(TinkerPdf::Values.show(the_cos.is_streamed, 'b'))
+    shown.line(TinkerPdf::Values.show(the_cos.ladder_level, '#27;'))
+    shown.line(TinkerPdf::Values.show(the_cos.main_table_fetched, 'b'))
+    shown.line(TinkerPdf::Values.show(the_cos.whole_file_fetched, 'b'))
+    the_shredded = TinkerPdf::ShreddedSource.new(the_slice.as_byte_source)
+    shown.line(TinkerPdf::Values.show(TinkerPdf::Document.open_streaming(the_shredded.as_byte_source).pages, '[#34;'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::CosDocument.open_source(the_slice.as_byte_source).ladder_level, '#27;'))
+    shown.fails('#80;') { TinkerPdf::Document.open_streaming(TinkerPdf::SliceSource.new("\x70\x6c\x61\x69\x6e\x6c\x79\x20\x6e\x6f\x74\x20\x6f\x6e\x65".b).as_byte_source) }
+    shown.line(TinkerPdf::Values.show(TinkerPdf::CHUNK_SIZE, 'u64'))
+    [TinkerPdf::SourceMiss.new(needed: [2, 3]), TinkerPdf::SourceMiss.new(needed: [5, 6])].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#93;'))
+    end
+    shown.line(TinkerPdf::Values.show(TinkerPdf::SourceMiss.at([8, 9]), '#93;'))
+    [TinkerPdf::OpenError::NotAPdf.new, TinkerPdf::OpenError::Empty.new, TinkerPdf::OpenError::UnsupportedArchive.new(value: TinkerPdf::ArchiveRefusal::ENCRYPTED), TinkerPdf::OpenError::SourceUnavailable.new(value: TinkerPdf::SourceMiss.new(needed: [4, 5])), TinkerPdf::OpenError::NeedsRepair.new(value: TinkerPdf::WarningValue.new(offset: 7, object: TinkerPdf::ObjRef.new(num: 10, gen: 11), kind: TinkerPdf::WarningKind::PageCountMismatch.new))].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#80;'))
+    end
+    [TinkerPdf::ArchiveRefusal::NOT_A_ZIP, TinkerPdf::ArchiveRefusal::DAMAGED, TinkerPdf::ArchiveRefusal::ENCRYPTED, TinkerPdf::ArchiveRefusal::MULTI_DISK, TinkerPdf::ArchiveRefusal::ZIP64_OUT_OF_BOUNDS, TinkerPdf::ArchiveRefusal::NO_IMAGES, TinkerPdf::ArchiveRefusal::TOO_LARGE, TinkerPdf::ArchiveRefusal::UNREADABLE_PACKAGE, TinkerPdf::ArchiveRefusal::INTERLEAVED, TinkerPdf::ArchiveRefusal::INVALID_PART_NAME, TinkerPdf::ArchiveRefusal::AMBIGUOUS_PART_NAMES, TinkerPdf::ArchiveRefusal::NO_FIXED_PAGES, TinkerPdf::ArchiveRefusal::UNREADABLE_CONTAINER, TinkerPdf::ArchiveRefusal::ROOTFILE_MISSING, TinkerPdf::ArchiveRefusal::ENCRYPTED_RESOURCES, TinkerPdf::ArchiveRefusal::UNPAGINATED_BOOK, TinkerPdf::ArchiveRefusal::UNREADABLE_PACKAGE_DOCUMENT, TinkerPdf::ArchiveRefusal::UNSUPPORTED_PACKAGE_VERSION, TinkerPdf::ArchiveRefusal::EMPTY_SPINE].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#55;'))
+    end
+  end
+
+  def self.font_seam(shown)
+    the_doc = Shown.given_open(Shown.file('testdata/simple-text.pdf'))
+    shown.line(TinkerPdf::Values.show(the_doc.metric_matching, 'b'))
+    the_faces = TinkerPdf::SimpleFontProvider.new("\x6e\x6f\x20\x66\x61\x63\x65\x20\x61\x74\x20\x61\x6c\x6c".b).with_bold("\x6e\x6f\x72\x20\x74\x68\x69\x73".b)
+    the_own = the_faces.with_italic("\x6e\x6f\x72\x20\x74\x68\x69\x73".b).with_bold_italic("\x6e\x6f\x72\x20\x74\x68\x69\x73".b).substituting_symbolic
+    the_matched = the_doc.with_fonts(the_own.as_font_provider).with_metric_matching(true)
+    shown.line(TinkerPdf::Values.show(the_matched.metric_matching, 'b'))
+    shown.line(TinkerPdf::Values.show(the_matched.metric_matching, 'b'))
+    the_matched.with_metric_matching(true)
+    shown.line('object 17')
+    the_own.as_font_provider
+    shown.line('object 71')
+    the_own.substituting_symbolic
+    shown.line('object 91')
+    the_own.with_bold("\x01\x00\xff".b)
+    shown.line('object 91')
+    the_own.with_bold_italic("\x02\x00\xff".b)
+    shown.line('object 91')
+    the_own.with_italic("\x03\x00\xff".b)
+    shown.line('object 91')
+    shown.line(TinkerPdf::Values.show(TinkerPdf::Fonts.bundled, '?#71;'))
+    TinkerPdf::SimpleFontProvider.default
+    shown.line('object 91')
+    the_cos = the_doc.shared_cos
+    shown.line(TinkerPdf::Values.show(TinkerPdf::FontRequest.read(the_cos, TinkerPdf::Dict.from_entries([["\x42\x61\x73\x65\x46\x6f\x6e\x74".b, TinkerPdf::PdfObject::Name.new(value: "\x48\x65\x6c\x76\x65\x74\x69\x63\x61\x2d\x42\x6f\x6c\x64".b)], ["\x53\x75\x62\x74\x79\x70\x65".b, TinkerPdf::PdfObject::Name.new(value: "\x54\x79\x70\x65\x31".b)]])), '#72;'))
+    the_file = Shown.file('crates/tinker-pdf-font/tests/variable/variable-glyf.ttf')
+    shown.line(TinkerPdf::Values.show(TinkerPdf.describe_faces(the_file), '[#69;'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf.face_of_member(the_file, 0), '?y'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::MAX_DESCRIBED_FACES, 'u32'))
+    [TinkerPdf::FaceDescription.new(index: 1, family: "t3\u{e9}", subfamily: "t5\u{e9}", full_name: "t7\u{e9}", postscript_name: "t9\u{e9}", weight_class: 11, italic: true, fixed_pitch: true, panose: "\x11\x00\xff\x07\x07\x07\x07\x07\x07\x07".b, family_class: 19, code_page_ranges: [22, 23], unicode_ranges: [26, 27, 28, 29], drawn: [["g", "h"], ["j", "k"]]), TinkerPdf::FaceDescription.new(index: 37, family: nil, subfamily: nil, full_name: nil, postscript_name: nil, weight_class: nil, italic: nil, fixed_pitch: nil, panose: nil, family_class: nil, code_page_ranges: nil, unicode_ranges: nil, drawn: [["z", "a"], ["c", "d"]])].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#69;'))
+      shown.line(TinkerPdf::Values.show(the_one.draws("e"), 'b'))
+    end
+    [TinkerPdf::FontRequest.new(base_font: "t1\u{e9}", serif: false, fixed_pitch: true, symbolic: false, bold: true, italic: false, character_collection: TinkerPdf::CharacterCollection.new(registry: "t9\u{e9}", ordering: "t10\u{e9}", supplement: nil), family_class: 13, panose: "\x0f\x00\xff\x07\x07\x07\x07\x07\x07\x07".b, composite: false, scripts: ["\x12\x00\xff\x07".b, "\x13\x00\xff\x07".b], emoji: false, characters: ["w", "x"], weight: 25), TinkerPdf::FontRequest.new(base_font: "t26\u{e9}", serif: true, fixed_pitch: false, symbolic: true, bold: false, italic: true, character_collection: nil, family_class: nil, panose: nil, composite: true, scripts: ["\x25\x00\xff\x07".b, "\x26\x00\xff\x07".b], emoji: true, characters: ["p", "q"], weight: nil)].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#72;'))
+    end
+    shown.line(TinkerPdf::Values.show(TinkerPdf::FontRequest.read(the_cos, TinkerPdf::Dict.from_entries([["\x2f\x00\xff".b, TinkerPdf::PdfObject::Null.new], ["\x32\x00\xff".b, TinkerPdf::PdfObject::Null.new]])), '#72;'))
+    [TinkerPdf::CharacterCollection.new(registry: "t1\u{e9}", ordering: "t2\u{e9}", supplement: 4), TinkerPdf::CharacterCollection.new(registry: "t5\u{e9}", ordering: "t6\u{e9}", supplement: nil)].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#58;'))
+    end
+  end
+
+  def self.document_scripts(shown)
+    the_doc = Shown.given_open(Shown.file('testdata/form-fields.pdf'))
+    shown.line(TinkerPdf::Values.show(the_doc.catalog_scripts, '[#67;'))
+    shown.line(TinkerPdf::Values.show(the_doc.document_scripts, '[#67;'))
+    shown.line(TinkerPdf::Values.show(the_doc.script_summary, '#89;'))
+    the_summary = the_doc.script_summary
+    shown.line(TinkerPdf::Values.show(the_summary, '#89;'))
+    shown.line(TinkerPdf::Values.show(the_summary.describe, 't'))
+    the_budget = TinkerPdf::ScriptBudget.new
+    shown.line(TinkerPdf::Values.show(the_budget.left, 'z'))
+    shown.line(TinkerPdf::Values.show(the_budget.spent, 'z'))
+    the_scope = TinkerPdf::ScriptScope.empty
+    shown.line(TinkerPdf::Values.show(the_scope.define("function twice(x) { return 2 * x }"), 'z'))
+    shown.line(TinkerPdf::Values.show(the_scope.defines("twice"), 'b'))
+    shown.line(TinkerPdf::Values.show(the_scope.names, '[t'))
+    shown.fails('#46;') { the_scope.define("function (") }
+    shown.tries('z', '#46;') { the_scope.define("t1\u{e9}") }
+    shown.line(TinkerPdf::Values.show(the_scope.defines("t2\u{e9}"), 'b'))
+    shown.line(TinkerPdf::Values.show(the_scope.is_empty, 'b'))
+    shown.line(TinkerPdf::Values.show(the_scope.len, 'z'))
+    shown.line(TinkerPdf::Values.show(the_scope.names, '[t'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::ScriptScope.default.is_empty, 'b'))
+    [TinkerPdf::ScriptValue::Source.new(value: "t1\u{e9}"), TinkerPdf::ScriptValue::Oversize.new(value: 2)].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#86;'))
+      shown.line(TinkerPdf::Values.show(the_one.is_oversize, 'b'))
+      shown.line(TinkerPdf::Values.show(the_one.source, '?t'))
+    end
+    [TinkerPdf::ScriptPolicy.from_bits(1), TinkerPdf::ScriptPolicy.from_bits(2)].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#47;'))
+      shown.line(TinkerPdf::Values.show(the_one.allow(TinkerPdf::Trigger::FORMAT), '#47;'))
+      shown.line(TinkerPdf::Values.show(the_one.allows(TinkerPdf::Trigger::FORMAT), 'b'))
+      shown.line(TinkerPdf::Values.show(the_one.bits, 'u32'))
+      shown.line(TinkerPdf::Values.show(the_one.deny(TinkerPdf::Trigger::FORMAT), '#47;'))
+    end
+    shown.line(TinkerPdf::Values.show(TinkerPdf::ScriptPolicy.everything, '#47;'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::ScriptPolicy.from_bits(6), '#47;'))
+    shown.line(TinkerPdf::Values.show(TinkerPdf::ScriptPolicy.nothing, '#47;'))
+    [TinkerPdf::ScriptSummary.new(fields_with_scripts: 1, calculate_actions: 2, calculation_order: 3, document_scripts: 4, catalog_actions: 5, oversize: 6), TinkerPdf::ScriptSummary.new(fields_with_scripts: 7, calculate_actions: 8, calculation_order: 9, document_scripts: 10, catalog_actions: 11, oversize: 12)].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#89;'))
+      shown.line(TinkerPdf::Values.show(the_one.describe, 't'))
+      shown.line(TinkerPdf::Values.show(the_one.is_empty, 'b'))
+    end
+    [TinkerPdf::DocumentScript.new(name: "t1\u{e9}", script: TinkerPdf::ScriptValue::Source.new(value: "t3\u{e9}")), TinkerPdf::DocumentScript.new(name: "t4\u{e9}", script: TinkerPdf::ScriptValue::Oversize.new(value: 6))].each do |the_one|
+      shown.line(TinkerPdf::Values.show(the_one, '#67;'))
     end
   end
 end

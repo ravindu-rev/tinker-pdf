@@ -135,6 +135,21 @@ editor.restore(checkpoint)
 editor.restore(checkpoint)
 checkpoint.close
 fail!("restored notes is #{editor.field_value(notes).inspect}") unless editor.field_value(notes) == ''
+# The same as one edit, which an exception undoes and leaves.
+begin
+  editor.transaction do
+    editor.fill_field('notes', 'all or nothing')
+    raise(IOError, 'no more of this')
+  end
+  fail!('a transaction hands its exception on')
+rescue IOError => e
+  fail!("a transaction handed on #{e.message}") unless e.message == 'no more of this'
+end
+fail!('notes after a transaction that failed') unless editor.field_value(notes) == ''
+answer = editor.transaction { |own| own.fill_field('notes', 'all or nothing') }
+fail!("a transaction answers with its block's answer") unless answer == []
+fail!('notes after a transaction') unless editor.field_value(notes) == 'all or nothing'
+editor.fill_field('notes', '')
 recalculation = editor.recalculate(TinkerPdf::Script::DEFAULT)
 fail!("a form with no calculations changed #{recalculation}") unless
   recalculation.changed.empty? && recalculation.skipped.zero? && recalculation.refused.empty?

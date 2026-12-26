@@ -1,0 +1,52 @@
+# A document's objects, each by its number, and what the file says of itself.
+let doc = open(@testdata/form-fields.pdf)
+let cos = doc.shared_cos()
+tour cos
+let table = cos.xref()
+tour table
+each entry in table.iter() {
+    show entry
+    show table.get(entry[0])
+    try cos.get(ObjRef { num: entry[0], gen: 0 })
+    try cos.stream_raw(ObjRef { num: entry[0], gen: 0 })
+    try cos.stream_decoded(ObjRef { num: entry[0], gen: 0 })
+}
+
+# A dictionary is its entries, a name its bytes, and a reference is followed.
+let trailer = cos.trailer()
+show trailer.get_ref(b"Root")
+show trailer.contains_key(b"Nowhere")
+show cos.resolve_key(trailer, b"Root")
+show cos.get(ObjRef::new(1, 0))
+with catalog = cos.catalog() {
+    show catalog.entries()
+    show catalog.get_name(b"Type")
+    show cos.resolve(Object::Dict(catalog))
+}
+let made = Dict::from_entries([(b"A", Object::Int(1)), (b"B", Object::Name(b"C"))])
+show made.insert(b"A", Object::Array([Object::Null, Object::Real(0.5)]))
+show made.get_name(b"B")
+show cos.difference(Object::Dict(made), cos, Object::Dict(trailer))
+show Rect::read(cos, Dict::from_entries([(b"R", Object::Array([Object::Int(1), Object::Int(2), Object::Int(30), Object::Int(4)]))]), b"R")
+show Rect::of(cos, Object::Null)
+show Rect::from_array([Object::Int(30), Object::Real(1.5), Object::Int(1), Object::Int(4)])
+
+# One that is encrypted, before its password and after.
+let locked = open(@testdata/encrypted-aes256.pdf).shared_cos()
+show locked.is_encrypted()
+show locked.encrypt_params()
+fails locked.authenticate("not this one")
+tour locked
+
+# One written over again by itself, and one that is none.
+fails CosDocument::open(b"plainly not one")
+try CosDocument::open(@testdata/simple-text.pdf)
+try CosDocument::open_appended(@testdata/simple-text.pdf, b"")
+let again = CosDocument::reopen(cos, b"")
+show again.full_open
+show again.document.max_object_number()
+show XrefTable::new().is_empty()
+
+every Object Dict PdfString StreamObj XrefEntry Revision
+every CosError CosOpenError FullOpen EncryptParams CryptFilterParams FilterError Capability Warning
+every RevisionError RevisionChanges ObjectChange ObjectChangeKind Difference DifferenceKind

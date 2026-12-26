@@ -2,8 +2,17 @@
 //! out as well: each holds the facade's own type as every projected class does
 //! (`tinker_pdf_values::Holds`).
 
-use tinker_pdf::{Document, DocumentBuilder, DocumentEditor, EditCheckpoint, PageBuilder};
+use std::ops::Range;
+use std::sync::Arc;
+
+use pyo3::prelude::*;
+use tinker_pdf::{
+    ByteSource, Document, DocumentBuilder, DocumentEditor, EditCheckpoint, PageBuilder, SourceMiss,
+};
 use tinker_pdf_values::{Holds, Spent};
+
+use crate::projected::sources::PyByteSource;
+use crate::values::static_method;
 
 pub use crate::{
     PyBuilder as PyDocumentBuilder, PyCheckpoint, PyDocument, PyEditor, PyPageBuilder,
@@ -72,3 +81,60 @@ kept!(PyEditor, DocumentEditor);
 kept!(PyCheckpoint, EditCheckpoint);
 consumed!(PyDocumentBuilder, DocumentBuilder);
 consumed!(PyPageBuilder, PageBuilder);
+
+/// A source Python implements.
+struct HostSource {
+    own: Py<PyAny>,
+    /// Asked for once: it is fixed for the life of the source.
+    len: u64,
+}
+
+impl ByteSource for HostSource {
+    fn len(&self) -> u64 {
+        self.len
+    }
+
+    fn read(&self, range: Range<u64>) -> Result<Arc<[u8]>, SourceMiss> {
+        // End of file is a fact of the document's, which no source answers past.
+        let start = range.start.min(self.len);
+        let end = range.end.min(self.len);
+        if start >= end {
+            return Ok(Arc::from(&[][..]));
+        }
+        Python::attach(|py| {
+            let own = self.own.bind(py);
+            let read = own.call_method1("read", (start, end - start));
+            let bytes = read.and_then(|bytes| bytes.extract::<Option<Vec<u8>>>());
+            match bytes {
+                Ok(Some(bytes)) => Ok(Arc::from(bytes)),
+                Ok(None) => Err(SourceMiss::at(range)),
+                // Nothing here can raise it: it is shown, and the range is not
+                // here.
+                Err(error) => {
+                    error.write_unraisable(py, Some(own));
+                    Err(SourceMiss::at(range))
+                }
+            }
+        })
+    }
+}
+
+/// A source the host implements: an object with a length, `len(source)`, and
+/// `read(offset, size)`, which answers with at most that many bytes from there,
+/// or with None where the range is not here, and the open or the read that
+/// wanted it fails naming it. It is asked from whatever thread the engine works
+/// on, one at a time.
+#[pyfunction]
+#[pyo3(name = "of")]
+fn source_of(source: Bound<'_, PyAny>) -> PyResult<PyByteSource> {
+    let len = u64::try_from(source.len()?)?;
+    let own = source.unbind();
+    let own: Arc<dyn ByteSource> = Arc::new(HostSource { own, len });
+    Ok(PyByteSource::holding(own))
+}
+
+/// Hangs what is written by hand on the projected classes.
+pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    let of = wrap_pyfunction!(source_of, module)?.into_any();
+    static_method(module, "ByteSource", "of", of)
+}

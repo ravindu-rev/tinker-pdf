@@ -6,10 +6,11 @@
 use std::any::Any;
 use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
+use std::sync::Arc;
 
-use tinker_pdf::{Document, DocumentBuilder, DocumentEditor, PageBuilder, WriteOptions};
-use tinker_pdf_values::{show, Cx, Object};
-pub use tinker_pdf_values::{Make, Node, Take};
+use tinker_pdf::{Document, DocumentBuilder, DocumentEditor, NameTable, PageBuilder, WriteOptions};
+use tinker_pdf_values::{show, Names, Object};
+pub use tinker_pdf_values::{Cx, Make, Node, Share, Take};
 
 /// A script by its name.
 pub type Script = (&'static str, fn(&mut Shown));
@@ -108,6 +109,12 @@ pub fn hold<T: Any + Send>(node: &Node) -> Hold<'_, T> {
 pub struct Hold<'a, T: Any + Send> {
     own: Option<T>,
     from: &'a Object,
+}
+
+impl<T: Any + Send + Names> Names for Hold<'_, T> {
+    fn table(&self) -> Arc<NameTable> {
+        (**self).table()
+    }
 }
 
 impl<T: Any + Send> Deref for Hold<'_, T> {

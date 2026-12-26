@@ -2,8 +2,14 @@
 //! out as well: each holds the facade's own type as every projected class does
 //! (`tinker_pdf_values::Holds`).
 
+use std::sync::Arc;
+
 use tinker_pdf::{Document, DocumentBuilder, DocumentEditor, EditCheckpoint, PageBuilder};
 use tinker_pdf_values::{Holds, Spent};
+use wasm_bindgen::prelude::*;
+
+use crate::projected::sources::PdfByteSource;
+use crate::PdfSource;
 
 pub use crate::{PdfBuilder, PdfCheckpoint, PdfDocument, PdfEditor, PdfPageBuilder};
 
@@ -70,3 +76,15 @@ kept!(PdfEditor, DocumentEditor);
 kept!(PdfCheckpoint, EditCheckpoint);
 consumed!(PdfBuilder, DocumentBuilder);
 consumed!(PdfPageBuilder, PageBuilder);
+
+#[wasm_bindgen]
+impl PdfSource {
+    /// The same as a `PdfByteSource`, wherever one is taken: by a source that
+    /// counts what is asked of it, for one. What is fed later is read there as
+    /// well.
+    #[wasm_bindgen(js_name = asByteSource)]
+    #[must_use]
+    pub fn as_byte_source(&self) -> PdfByteSource {
+        PdfByteSource::holding(Arc::clone(&self.inner) as _)
+    }
+}

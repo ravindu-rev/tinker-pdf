@@ -26,6 +26,7 @@ one.
 import pathlib
 import sys
 import tempfile
+import threading
 
 import tinker_pdf
 
@@ -161,6 +162,68 @@ def on_demand():
         del by_path, by_bytes
 
 
+class Memory:
+    """A source over bytes in hand, which can be told to withhold them."""
+
+    def __init__(self, data, withhold=False):
+        self.data = data
+        self.withhold = withhold
+        self.reads = 0
+
+    def __len__(self):
+        return len(self.data)
+
+    def read(self, offset, size):
+        self.reads += 1
+        return None if self.withhold else self.data[offset : offset + size]
+
+
+def own_source():
+    """`ByteSource.of(source)` reads a document of a source Python implements:
+    behind one that counts what is asked of it, from several threads at once,
+    and a range it has not named by the error."""
+    data = heavy(4, 1 << 16)
+    memory = Memory(data)
+    counting = tinker_pdf.CountingSource.new(tinker_pdf.ByteSource.of(memory))
+    streamed = tinker_pdf.Document.open_streaming(counting.as_byte_source())
+    whole = tinker_pdf.Document(data)
+    assert streamed.is_streamed
+
+    # Each thread reads what the others are reading, by calls of both halves:
+    # one that kept the interpreter's lock while it waited for another's read
+    # would never end.
+    found = []
+
+    def read():
+        texts = [streamed.page_text(at) for at in range(streamed.page_count)]
+        found.append((texts, len(streamed.pages()), len(streamed.shared_cos().revisions())))
+
+    threads = [threading.Thread(target=read, daemon=True) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(60)
+        assert not thread.is_alive(), "a read waits for a lock another call keeps"
+    texts = [whole.page_text(at) for at in range(4)]
+    assert found == [(texts, 4, 1)] * 8, found
+    assert memory.reads > 0 and counting.bytes_read() > 0
+
+    withheld = tinker_pdf.ByteSource.of(Memory(data, withhold=True))
+    try:
+        tinker_pdf.Document.open_streaming(withheld)
+    except ValueError as refused:
+        assert refused.error.kind == "source_unavailable", refused.error
+    else:
+        raise AssertionError("a source that has none of the bytes opens nothing")
+    try:
+        tinker_pdf.ByteSource.of(object())
+    except TypeError:
+        pass
+    else:
+        raise AssertionError("an object without a length is no source")
+    print(f"own source: {memory.reads} reads, 8 threads")
+
+
 def main(pdf_path, face_path):
     pdf = pathlib.Path(pdf_path).read_bytes()
     face_file = resolve_face(face_path)
@@ -216,6 +279,7 @@ def main(pdf_path, face_path):
     assert painted > 100, f"only {painted} pixels of ink through the system-font provider"
 
     on_demand()
+    own_source()
 
     print("WHEEL-SMOKE: RAN, rendered, inked and opened on demand")
 

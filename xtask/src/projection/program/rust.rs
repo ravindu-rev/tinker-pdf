@@ -6,7 +6,9 @@
 
 use super::{function, quoted, real, speak, Speaks};
 use crate::projection::emit::c::receiver;
-use crate::projection::emit::{answered, arranged, lend_receiver, Door, Out, GENERATED};
+use crate::projection::emit::{
+    answered, arranged, lend_receiver, made_as, shared, Door, Out, GENERATED,
+};
 use crate::projection::plan::{Is, Plan, Shape, Taken, Type};
 use crate::projection::script::{Expr, Script, What};
 
@@ -88,11 +90,17 @@ impl Rust<'_> {
             }
             What::Arm(ty, at, set) => self.arm(ty, *at, set.iter().map(|(_, one)| one)),
             What::Constant(constant) => {
-                format!("answer(|cx| Ok(tinker_pdf::{}.take(cx)))", constant.path)
+                format!(
+                    "answer(|cx| Ok(Take::take(tinker_pdf::{}, cx)))",
+                    constant.path
+                )
             }
             What::Given(name, args) => {
                 let args: Vec<String> = args.iter().map(|one| self.lent(one)).collect();
-                format!("answer(|cx| Ok({name}({}).take(cx)))", args.join(", "))
+                format!(
+                    "answer(|cx| Ok(Take::take({name}({}), cx)))",
+                    args.join(", ")
+                )
             }
             What::Call(..) => format!("answer({})", self.call(expr)),
         }
@@ -126,7 +134,7 @@ impl Rust<'_> {
         };
         if let (Some(on), Some((_, is, how))) = (on, receiver(call, self.plan)) {
             let make = match &is {
-                Is::Type(path) => self.plan.of(path).rust(),
+                Is::Type(path) => made_as(self.plan.of(path)),
                 _ => String::new(),
             };
             take("on", how, (&make, lend_receiver(call, how)), on);
@@ -134,9 +142,13 @@ impl Rust<'_> {
         for (at, (arg, one)) in call.args.iter().zip(args).enumerate() {
             take(&format!("a{at}"), arg.taken, (&arg.make, &arg.lend), one);
         }
-        let (before, answer) = answered(call, &lent, &changed, "refused(error, cx)");
+        let (before, answer) = answered(call, &lent, &changed, "refused(error, cx)", "{}");
+        let answer = shared(call, answer);
         let lines = [arranged(call, lines), before].concat();
-        format!("|cx| {{ {} Ok({answer}.take(cx)) }}", lines.join(" "))
+        format!(
+            "|cx| {{ {} Ok(Take::take({answer}, cx)) }}",
+            lines.join(" ")
+        )
     }
 
     fn arm<'e>(&self, ty: &Type, at: usize, set: impl Iterator<Item = &'e Expr<'e>>) -> String {
@@ -176,7 +188,7 @@ fn object<'a>(is: &Is, plan: &'a Plan) -> Option<(&'a Type, bool)> {
 /// written for it in the call. One that has a clone is read by it, so that a
 /// call may read one object twice.
 fn held(own: &str, ty: &Type, door: Door, optional: bool, one: &str) -> (String, String) {
-    let rust = ty.rust();
+    let rust = ty.held();
     let (changes, get, plain, there) = match door {
         Door::Lent if ty.clone => ("", "cloned", "&{}", "{}.as_ref()"),
         Door::Lent => ("", "hold", "&{}", "{}.as_deref()"),

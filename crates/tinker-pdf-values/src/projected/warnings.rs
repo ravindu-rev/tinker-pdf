@@ -31,7 +31,7 @@ impl<'a> Make<'a> for tinker_pdf::CMapSection {
 impl Take for tinker_pdf::CMapWarning {
     fn take(self, cx: &Cx) -> Node {
         let (arm, fields) = match self {
-            tinker_pdf::CMapWarning::SectionUnterminated(a0) => (0, vec![a0.take(cx)]),
+            tinker_pdf::CMapWarning::SectionUnterminated(a0) => (0, vec![Take::take(a0, cx)]),
             tinker_pdf::CMapWarning::ParentUnresolved => (1, vec![]),
             tinker_pdf::CMapWarning::ParentChainCapped => (2, vec![]),
             tinker_pdf::CMapWarning::ParentCycle => (3, vec![]),
@@ -98,7 +98,7 @@ impl Take for tinker_pdf::DeletedObject {
         Node::Record {
             of: 14,
             arm: 0,
-            fields: vec![self.object.take(cx), self.what.take(cx)],
+            fields: vec![Take::take(self.object, cx), Take::take(self.what, cx)],
         }
     }
 }
@@ -118,7 +118,7 @@ impl Take for tinker_pdf::EntryHolder {
     fn take(self, cx: &Cx) -> Node {
         let (arm, fields) = match self {
             tinker_pdf::EntryHolder::Trailer => (0, vec![]),
-            tinker_pdf::EntryHolder::Object(a0) => (1, vec![a0.take(cx)]),
+            tinker_pdf::EntryHolder::Object(a0) => (1, vec![Take::take(a0, cx)]),
         };
         Node::Record {
             of: 22,
@@ -204,7 +204,7 @@ impl Take for tinker_pdf::ObjRef {
         Node::Record {
             of: 31,
             arm: 0,
-            fields: vec![self.num.take(cx), self.gen.take(cx)],
+            fields: vec![Take::take(self.num, cx), Take::take(self.gen, cx)],
         }
     }
 }
@@ -223,8 +223,8 @@ impl<'a> Make<'a> for tinker_pdf::ObjRef {
 impl Take for tinker_pdf::PathStep {
     fn take(self, cx: &Cx) -> Node {
         let (arm, fields) = match self {
-            tinker_pdf::PathStep::Key(a0) => (0, vec![a0.take(cx)]),
-            tinker_pdf::PathStep::Index(a0) => (1, vec![a0.take(cx)]),
+            tinker_pdf::PathStep::Key(a0) => (0, vec![Take::take(a0, cx)]),
+            tinker_pdf::PathStep::Index(a0) => (1, vec![Take::take(a0, cx)]),
         };
         Node::Record {
             of: 38,
@@ -280,7 +280,7 @@ impl Take for tinker_pdf::Removal {
             tinker_pdf::Removal::DocumentJavaScript => (1, vec![]),
             tinker_pdf::Removal::CalculationOrder => (2, vec![]),
             tinker_pdf::Removal::XfaForm => (3, vec![]),
-            tinker_pdf::Removal::Action(a0) => (4, vec![a0.take(cx)]),
+            tinker_pdf::Removal::Action(a0) => (4, vec![Take::take(a0, cx)]),
             tinker_pdf::Removal::EmbeddedFileTree => (5, vec![]),
             tinker_pdf::Removal::EmbeddedFile => (6, vec![]),
             tinker_pdf::Removal::Info => (7, vec![]),
@@ -344,7 +344,11 @@ impl Take for tinker_pdf::RemovedEntry {
         Node::Record {
             of: 42,
             arm: 0,
-            fields: vec![self.holder.take(cx), self.path.take(cx), self.what.take(cx)],
+            fields: vec![
+                Take::take(self.holder, cx),
+                Take::take(self.path, cx),
+                Take::take(self.what, cx),
+            ],
         }
     }
 }
@@ -365,12 +369,12 @@ impl Take for tinker_pdf::RichTextFault {
     fn take(self, cx: &Cx) -> Node {
         let (arm, fields) = match self {
             tinker_pdf::RichTextFault::NotXml => (0, vec![]),
-            tinker_pdf::RichTextFault::Styles(a0) => (1, vec![a0.take(cx)]),
-            tinker_pdf::RichTextFault::Pictures(a0) => (2, vec![a0.take(cx)]),
+            tinker_pdf::RichTextFault::Styles(a0) => (1, vec![Take::take(a0, cx)]),
+            tinker_pdf::RichTextFault::Pictures(a0) => (2, vec![Take::take(a0, cx)]),
             tinker_pdf::RichTextFault::Empty => (3, vec![]),
             tinker_pdf::RichTextFault::Unread => (4, vec![]),
             tinker_pdf::RichTextFault::Unset => (5, vec![]),
-            tinker_pdf::RichTextFault::Undrawn(a0) => (6, vec![a0.take(cx)]),
+            tinker_pdf::RichTextFault::Undrawn(a0) => (6, vec![Take::take(a0, cx)]),
         };
         Node::Record {
             of: 43,
@@ -423,10 +427,10 @@ impl Take for tinker_pdf::Sanitise {
             of: 44,
             arm: 0,
             fields: vec![
-                self.javascript.take(cx),
-                self.actions.take(cx),
-                self.embedded_files.take(cx),
-                self.metadata.take(cx),
+                Take::take(self.javascript, cx),
+                Take::take(self.actions, cx),
+                Take::take(self.embedded_files, cx),
+                Take::take(self.metadata, cx),
             ],
         }
     }
@@ -450,7 +454,7 @@ impl Take for tinker_pdf::SanitiseReport {
         Node::Record {
             of: 45,
             arm: 0,
-            fields: vec![self.removed.take(cx), self.deleted.take(cx)],
+            fields: vec![Take::take(self.removed, cx), Take::take(self.deleted, cx)],
         }
     }
 }
@@ -469,7 +473,7 @@ impl<'a> Make<'a> for tinker_pdf::SanitiseReport {
 impl Take for tinker_pdf::WarningKind {
     fn take(self, cx: &Cx) -> Node {
         let (arm, fields) = match self {
-            tinker_pdf::WarningKind::SecurityHandler(a0) => (0, vec![a0.take(cx)]),
+            tinker_pdf::WarningKind::SecurityHandler(a0) => (0, vec![Take::take(a0, cx)]),
             tinker_pdf::WarningKind::PageTreeCycle => (1, vec![]),
             tinker_pdf::WarningKind::PageTreeTruncated => (2, vec![]),
             tinker_pdf::WarningKind::MediaBoxMissing => (3, vec![]),
@@ -544,20 +548,22 @@ impl Take for tinker_pdf::WarningKind {
             tinker_pdf::WarningKind::StreamLengthRecovered {
                 declared: a0,
                 actual: a1,
-            } => (72, vec![a0.take(cx), a1.take(cx)]),
+            } => (72, vec![Take::take(a0, cx), Take::take(a1, cx)]),
             tinker_pdf::WarningKind::StreamEndstreamMissing => (73, vec![]),
             tinker_pdf::WarningKind::StreamLengthNotAnInteger => (74, vec![]),
             tinker_pdf::WarningKind::FilterUnknown => (75, vec![]),
             tinker_pdf::WarningKind::FilterParamsBad => (76, vec![]),
             tinker_pdf::WarningKind::ImageCodecNotDecoded => (77, vec![]),
-            tinker_pdf::WarningKind::Filter(a0) => (78, vec![a0.take(cx)]),
-            tinker_pdf::WarningKind::CMap(a0) => (79, vec![a0.take(cx)]),
-            tinker_pdf::WarningKind::PredefinedCMapUnknown(a0) => (80, vec![a0.take(cx)]),
-            tinker_pdf::WarningKind::PredefinedCMapApproximate(a0) => (81, vec![a0.take(cx)]),
-            tinker_pdf::WarningKind::MultipleMasterInstance(a0) => (82, vec![a0.take(cx)]),
-            tinker_pdf::WarningKind::Type42Program(a0) => (83, vec![a0.take(cx)]),
+            tinker_pdf::WarningKind::Filter(a0) => (78, vec![Take::take(a0, cx)]),
+            tinker_pdf::WarningKind::CMap(a0) => (79, vec![Take::take(a0, cx)]),
+            tinker_pdf::WarningKind::PredefinedCMapUnknown(a0) => (80, vec![Take::take(a0, cx)]),
+            tinker_pdf::WarningKind::PredefinedCMapApproximate(a0) => {
+                (81, vec![Take::take(a0, cx)])
+            }
+            tinker_pdf::WarningKind::MultipleMasterInstance(a0) => (82, vec![Take::take(a0, cx)]),
+            tinker_pdf::WarningKind::Type42Program(a0) => (83, vec![Take::take(a0, cx)]),
             tinker_pdf::WarningKind::CalculatorTokenRefused(a0, a1) => {
-                (84, vec![a0.take(cx), a1.take(cx)])
+                (84, vec![Take::take(a0, cx), Take::take(a1, cx)])
             }
             tinker_pdf::WarningKind::TrailerSynthesized => (85, vec![]),
             tinker_pdf::WarningKind::RootSynthesized => (86, vec![]),
@@ -569,9 +575,9 @@ impl Take for tinker_pdf::WarningKind {
             tinker_pdf::WarningKind::LinearizedPageHintRejected => (92, vec![]),
             tinker_pdf::WarningKind::WholeFileFetched => (93, vec![]),
             tinker_pdf::WarningKind::FieldCharacterUnrepresentable { character: a0 } => {
-                (94, vec![a0.take(cx)])
+                (94, vec![Take::take(a0, cx)])
             }
-            tinker_pdf::WarningKind::RichText(a0) => (95, vec![a0.take(cx)]),
+            tinker_pdf::WarningKind::RichText(a0) => (95, vec![Take::take(a0, cx)]),
             tinker_pdf::WarningKind::EmbeddedFileChecksum => (96, vec![]),
             tinker_pdf::WarningKind::EmbeddedFileSize => (97, vec![]),
         };

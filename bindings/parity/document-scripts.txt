@@ -1,0 +1,44 @@
+[]
+[]
+89.0{0, 0, 0, 0, 0, 0}
+89.0{0, 0, 0, 0, 0, 0}
+"0 field(s) carry scripts (0 calculate), 0 in the calculation order, 0 document-level and 0 catalog action(s); 0 too large to read"
+4194304
+0
+1
+true
+["twice"]
+["syntax outside the supported subset", 46.3]
+["a character the subset has no token for", 46.1]
+false
+false
+1
+["twice"]
+true
+86.0{"t1\xc3\xa9"}
+false
+"t1\xc3\xa9"
+86.1{2}
+true
+none
+47.0{1}
+47.0{3}
+false
+1
+47.0{1}
+47.0{2}
+47.0{2}
+true
+2
+47.0{0}
+47.0{63}
+47.0{6}
+47.0{0}
+89.0{1, 2, 3, 4, 5, 6}
+"1 field(s) carry scripts (2 calculate), 3 in the calculation order, 4 document-level and 5 catalog action(s); 6 too large to read"
+false
+89.0{7, 8, 9, 10, 11, 12}
+"7 field(s) carry scripts (8 calculate), 9 in the calculation order, 10 document-level and 11 catalog action(s); 12 too large to read"
+false
+67.0{"t1\xc3\xa9", 86.0{"t3\xc3\xa9"}}
+67.0{"t4\xc3\xa9", 86.1{6}}

@@ -1,0 +1,23 @@
+# The faces a document draws what it embeds none for with.
+let doc = open(@testdata/simple-text.pdf)
+show doc.metric_matching()
+let faces = SimpleFontProvider::new(b"no face at all").with_bold(b"nor this")
+let own = faces.with_italic(b"nor this").with_bold_italic(b"nor this").substituting_symbolic()
+let matched = doc.with_fonts(own.as_font_provider()).with_metric_matching(true)
+show matched.metric_matching()
+tour matched
+tour own
+# A build that carries no faces has none to hand over.
+show fonts::bundled()
+show SimpleFontProvider::default()
+
+# What a font dictionary asks for.
+let cos = doc.shared_cos()
+show FontRequest::read(cos, Dict::from_entries([(b"BaseFont", Object::Name(b"Helvetica-Bold")), (b"Subtype", Object::Name(b"Type1"))]))
+
+# What a font file says of its faces.
+let file = @crates/tinker-pdf-font/tests/variable/variable-glyf.ttf
+show describe_faces(file)
+show face_of_member(file, 0)
+show MAX_DESCRIBED_FACES
+every FaceDescription FontRequest CharacterCollection

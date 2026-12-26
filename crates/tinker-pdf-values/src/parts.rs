@@ -87,6 +87,15 @@ pub(crate) fn no_arm(arm: u16, wanted: &'static str) -> Mistake {
     }
 }
 
+/// What a type refuses to be made of, by its own calls.
+pub(crate) fn unfit(wanted: &'static str, why: &str) -> Mistake {
+    Mistake {
+        at: String::new(),
+        wanted: wanted.into(),
+        found: format!("refused ({why})").into(),
+    }
+}
+
 /// Refuses a record with more than the `known` fields its type has.
 ///
 /// # Errors

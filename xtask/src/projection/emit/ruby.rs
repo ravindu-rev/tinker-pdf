@@ -153,15 +153,16 @@ fn declare(ty: &Type, plan: &Plan, out: &mut Out) {
                 ty.number
             ));
         }
-        Shape::Number(_, _, is) => {
+        Shape::Wraps(whole) => {
+            let field = whole.field();
             out.line("");
             comment("  ", &ty.doc, &otherwise, out);
             out.line("  #");
-            out.line("  # value:: The number it is.");
+            out.line(&format!("  # value:: {}", field.doc.join(" ")));
             out.line(&format!(
                 "  {own} = Values.struct({}, '{own}', value: '{}')",
                 ty.number,
-                letters(is, plan)
+                letters(&field.is, plan)
             ));
         }
         Shape::Arms(arms) => {

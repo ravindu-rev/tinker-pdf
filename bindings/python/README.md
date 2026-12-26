@@ -23,8 +23,8 @@ bitmap = doc.render(0, dpi=150.0)
 memoryview(bitmap.data)  # zero-copy into numpy or Pillow
 ```
 
-`render` and `page_text` release the GIL, so a thread pool over pages is
-actually parallel.
+Every call that reads a document releases the GIL, so a thread pool over pages
+is actually parallel.
 
 ## Building a wheel
 

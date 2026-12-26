@@ -308,6 +308,227 @@ public enum Status
     /// <c>DocumentError::UnsupportedEncryption</c>: The document is encrypted with a handler this build does not implement.
     /// </summary>
     DocumentErrorUnsupportedEncryption = 26,
+    /// <summary>
+    /// <c>AuthError::NotEncrypted</c>: The document is not encrypted, so there is nothing to authenticate.
+    /// </summary>
+    AuthErrorNotEncrypted = 27,
+    /// <summary>
+    /// <c>AuthError::UnsupportedHandler</c>: <c>/Filter</c> names a handler this engine does not implement — a vendor's
+    /// own, or <c>/Adobe.PubSec</c> reached through the *password* door.
+    /// </summary>
+    AuthErrorUnsupportedHandler = 28,
+    /// <summary>
+    /// <c>AuthError::WrongPassword</c>: Neither the user nor the owner password matched.
+    /// </summary>
+    AuthErrorWrongPassword = 29,
+    /// <summary>
+    /// <c>CosError::NotAStream</c>: The object is not a stream (7.3.8) — including when it does not exist,
+    /// since a missing object reads as null (7.3.10).
+    /// </summary>
+    CosErrorNotAStream = 30,
+    /// <summary>
+    /// <c>CosError::Filter</c>: <c>/DecodeParms</c> could not describe any stream, or the chain named a
+    /// codec that is gated behind a capability.
+    /// </summary>
+    CosErrorFilter = 31,
+    /// <summary>
+    /// <c>CosOpenError::NoObjects</c>: Not one indirect object could be located, even after a full rescan.
+    /// This is not a PDF by any reader's definition.
+    /// </summary>
+    CosOpenErrorNoObjects = 32,
+    /// <summary>
+    /// <c>CosOpenError::SourceUnavailable</c>: The source could not supply the bytes an open must have.
+    /// </summary>
+    CosOpenErrorSourceUnavailable = 33,
+    /// <summary>
+    /// <c>ObjectPathError::Malformed</c>: The text is no path: what stands at byte <c>at</c> is neither a step nor a
+    /// place to start.
+    /// </summary>
+    ObjectPathErrorMalformed = 34,
+    /// <summary>
+    /// <c>ObjectPathError::Missing</c>: Nothing stands at <c>at</c>: its dictionary has no such key, or gives it a
+    /// null value, which is having none (7.3.7); its array ends before it; or
+    /// there is no such object.
+    /// </summary>
+    ObjectPathErrorMissing = 35,
+    /// <summary>
+    /// <c>ObjectPathError::NothingInside</c>: The path goes on past <c>at</c>, and what stands there holds nothing the
+    /// next step can name: a number, a string or a name; a null in an array;
+    /// or an array, where the step is a key.
+    /// </summary>
+    ObjectPathErrorNothingInside = 36,
+    /// <summary>
+    /// <c>ObjectPathError::WriterOwned</c>: <c>at</c> is the trailer itself or an entry of it that the writer works out
+    /// for every save (<c>/Size</c>, <c>/Prev</c>, <c>/ID</c>, <c>/Encrypt</c> and the
+    /// cross-reference stream's own), which a caller's value could only
+    /// contradict (<c>DocumentEditor::set_trailer_entry</c>).
+    /// </summary>
+    ObjectPathErrorWriterOwned = 37,
+    /// <summary>
+    /// <c>ObjectPathError::StreamInside</c>: The value given holds a stream, which is an object of its own (7.3.8.1)
+    /// and stands in another only by reference: <c>DocumentEditor::put_stream</c>
+    /// writes one.
+    /// </summary>
+    ObjectPathErrorStreamInside = 38,
+    /// <summary>
+    /// <c>ObjectPathError::Unreadable</c>: The entry is in the dictionary of the stream <c>object</c>, whose data
+    /// cannot be read and so cannot be written with it.
+    /// </summary>
+    ObjectPathErrorUnreadable = 39,
+    /// <summary>
+    /// <c>OpenError::NotAPdf</c>: Nothing in the bytes resembles a PDF: not one indirect object could be
+    /// found, even after a full rescan.
+    /// </summary>
+    OpenErrorNotAPdf = 40,
+    /// <summary>
+    /// <c>OpenError::Empty</c>: The bytes are empty.
+    /// </summary>
+    OpenErrorEmpty = 41,
+    /// <summary>
+    /// <c>OpenError::UnsupportedArchive</c>: The bytes are a container this build recognises and cannot open as a
+    /// document.
+    /// </summary>
+    OpenErrorUnsupportedArchive = 42,
+    /// <summary>
+    /// <c>OpenError::SourceUnavailable</c>: A <c>ByteSource</c> could not supply the bytes an open must have.
+    /// </summary>
+    OpenErrorSourceUnavailable = 43,
+    /// <summary>
+    /// <c>OpenError::NeedsRepair</c>: The document is one that is read otherwise than it is written, and
+    /// <c>OpenOptions::refuse_repair</c> asks for one that is not: the first thing
+    /// that had to be repaired, and where it is.
+    /// </summary>
+    OpenErrorNeedsRepair = 44,
+    /// <summary>
+    /// <c>RevisionError::NoSuchRevision</c>: The file has no revision of that number: they are numbered from 1 to
+    /// <c>CosDocument::revision_count</c>.
+    /// </summary>
+    RevisionErrorNoSuchRevision = 45,
+    /// <summary>
+    /// <c>RevisionError::SourceUnavailable</c>: A streamed document's source could not supply the bytes it takes: the
+    /// range is named, to be fetched before the call is made again.
+    /// </summary>
+    RevisionErrorSourceUnavailable = 46,
+    /// <summary>
+    /// <c>RevisionError::NoObjects</c>: The revision's bytes hold not one indirect object, so there is no
+    /// document to open.
+    /// </summary>
+    RevisionErrorNoObjects = 47,
+    /// <summary>
+    /// <c>RevisionError::Locked</c>: The document is encrypted and no password has opened it, or a revision
+    /// states another encryption than the document's, which its password did
+    /// not open: what its strings and streams say cannot be compared.
+    /// </summary>
+    RevisionErrorLocked = 48,
+    /// <summary>
+    /// <c>ScriptError::TooLong</c>: Source past <c>limits::MAX_SCRIPT_LEN</c>, or a <c>/JS</c> the field model
+    /// already reported as <c>crate::form::Script::Oversize</c>.
+    /// </summary>
+    ScriptErrorTooLong = 49,
+    /// <summary>
+    /// <c>ScriptError::BadToken</c>: A character the subset's grammar has no token for.
+    /// </summary>
+    ScriptErrorBadToken = 50,
+    /// <summary>
+    /// <c>ScriptError::TooManyTokens</c>: More tokens than <c>limits::MAX_SCRIPT_TOKENS</c>.
+    /// </summary>
+    ScriptErrorTooManyTokens = 51,
+    /// <summary>
+    /// <c>ScriptError::Syntax</c>: Syntax the subset does not accept, including every construct it
+    /// deliberately excludes.
+    /// </summary>
+    ScriptErrorSyntax = 52,
+    /// <summary>
+    /// <c>ScriptError::TooDeep</c>: Nesting past <c>limits::MAX_SCRIPT_DEPTH</c>.
+    /// </summary>
+    ScriptErrorTooDeep = 53,
+    /// <summary>
+    /// <c>ScriptError::OutOfSteps</c>: The step budget ran out. The script does not terminate cheaply, which
+    /// for a document-supplied script is the same as not terminating.
+    /// </summary>
+    ScriptErrorOutOfSteps = 54,
+    /// <summary>
+    /// <c>ScriptError::UnknownName</c>: A name the subset does not define.
+    /// </summary>
+    ScriptErrorUnknownName = 55,
+    /// <summary>
+    /// <c>ScriptError::UnknownMember</c>: A member the subset does not define on that value.
+    /// </summary>
+    ScriptErrorUnknownMember = 56,
+    /// <summary>
+    /// <c>ScriptError::NotCallable</c>: A call to something that is not a function.
+    /// </summary>
+    ScriptErrorNotCallable = 57,
+    /// <summary>
+    /// <c>ScriptError::BadArgument</c>: An argument of the wrong shape, or a missing one.
+    /// </summary>
+    ScriptErrorBadArgument = 58,
+    /// <summary>
+    /// <c>ScriptError::NoSuchField</c>: A field name that is not in the form (12.7.3.2).
+    /// </summary>
+    ScriptErrorNoSuchField = 59,
+    /// <summary>
+    /// <c>ScriptError::FieldRefused</c>: The host refused the write — read-only, over <c>/MaxLen</c>, or not an
+    /// option the field offers.
+    /// </summary>
+    ScriptErrorFieldRefused = 60,
+    /// <summary>
+    /// <c>ScriptError::NotAssignable</c>: Assignment to something that is not a place a value can go.
+    /// </summary>
+    ScriptErrorNotAssignable = 61,
+    /// <summary>
+    /// <c>ScriptError::NotStorable</c>: A value that is not a finite number where one is required, or a value
+    /// with no sensible text form to store.
+    /// </summary>
+    ScriptErrorNotStorable = 62,
+    /// <summary>
+    /// <c>ScriptError::StringTooLong</c>: A string past <c>limits::MAX_SCRIPT_STRING</c>.
+    /// </summary>
+    ScriptErrorStringTooLong = 63,
+    /// <summary>
+    /// <c>ScriptError::ArrayTooLong</c>: An array past <c>limits::MAX_SCRIPT_ARRAY</c>.
+    /// </summary>
+    ScriptErrorArrayTooLong = 64,
+    /// <summary>
+    /// <c>ScriptError::TooManyVars</c>: More variables than <c>limits::MAX_SCRIPT_VARS</c>.
+    /// </summary>
+    ScriptErrorTooManyVars = 65,
+    /// <summary>
+    /// <c>ScriptError::NotADefinition</c>: Something at document scope that is not a function definition
+    /// (7.7.4).
+    /// </summary>
+    ScriptErrorNotADefinition = 66,
+    /// <summary>
+    /// <c>ScriptError::Recursion</c>: A function that calls itself, directly or through another.
+    /// </summary>
+    ScriptErrorRecursion = 67,
+    /// <summary>
+    /// <c>ScriptError::TooManyFunctions</c>: More document-level functions than <c>limits::MAX_SCRIPT_FUNCTIONS</c>.
+    /// </summary>
+    ScriptErrorTooManyFunctions = 68,
+    /// <summary>
+    /// <c>TreeWriteError::DuplicateName</c>: Two entries carry this name. 7.9.6 maps each key to one value, and a
+    /// reader given two finds whichever its search happens to reach first, so
+    /// which one the caller meant is a decision for the caller, not a policy
+    /// to hide here.
+    /// </summary>
+    TreeWriteErrorDuplicateName = 69,
+    /// <summary>
+    /// <c>TreeWriteError::DuplicateNumber</c>: Two entries carry this number (7.9.7), for the same reason.
+    /// </summary>
+    TreeWriteErrorDuplicateNumber = 70,
+    /// <summary>
+    /// <c>TreeWriteError::TooManyEntries</c>: More entries than <c>limits::MAX_TREE_ENTRIES</c>, past which this
+    /// repository's own reader stops and warns. Writing a tree that reads back
+    /// truncated would be a file that looks complete and is not.
+    /// </summary>
+    TreeWriteErrorTooManyEntries = 71,
+    /// <summary>
+    /// <c>TreeWriteError::ReadShort</c>: The document's own tree, whose entries the new one was to hold as well,
+    /// is longer or deeper than this repository's reader walks. What it does
+    /// not read would be gone from the new tree.
+    /// </summary>
+    TreeWriteErrorReadShort = 72,
     // </projected statuses>
 }
 
@@ -645,6 +866,10 @@ internal static partial class Native
     [DllImport(Library)]
     internal static extern int tpdf_document_open_streaming(
         SourceVtableRaw vtable, IntPtr ctx, out IntPtr doc);
+
+    [DllImport(Library)]
+    internal static extern int tpdf_byte_source_new(
+        SourceVtableRaw vtable, IntPtr ctx, out IntPtr source);
 
     [DllImport(Library)]
     internal static extern int tpdf_document_is_streamed(IntPtr doc);
@@ -1179,33 +1404,52 @@ internal sealed class DocumentHandle : SafeHandle
 }
 
 /// <summary>
-/// A file read at offsets, behind <c>tpdf_document_open_streaming</c>'s vtable.
+/// A document's bytes on demand, which a host implements: what
+/// <see cref="ByteSources.AsByteSource"/> makes a source the engine reads of.
 /// </summary>
 /// <remarks>
-/// The engine calls <c>read</c> from whatever thread is working, and from
-/// several at once, so every read names its own offset to
-/// <see cref="RandomAccess"/> and none moves a cursor another shares. The
-/// length is the file's at open, which every offset in the document is
-/// measured against, so bytes appended later are never read. A read answers
-/// its whole range or misses: one that fails, or ends inside that length
-/// because the file shrank, returns a negative count, and the call that
-/// needed the bytes reads them as absent. The engine holds a
-/// <see cref="GCHandle"/> to the source as its context, which the vtable's
-/// <c>free</c> releases with the file. No exception crosses into the engine.
+/// The engine asks from whatever thread is working, and from several at once,
+/// so an implementation must be safe for concurrent use. One that throws has
+/// not the range it was asked for. One that is <see cref="IDisposable"/> is
+/// disposed with the last document and the last <see cref="ByteSource"/> over
+/// it.
 /// </remarks>
-internal sealed class FileSource
+public interface IByteSource
 {
-    private readonly FileStream _file;
-    private readonly SafeFileHandle _handle;
-    private readonly long _length;
+    /// <summary>The document's length, fixed for the life of the source.</summary>
+    long Length { get; }
 
-    private FileSource(FileStream file)
+    /// <summary>
+    /// Writes at most <paramref name="into"/>'s length of bytes from
+    /// <paramref name="offset"/> and returns how many, or a negative number to
+    /// say the range is not here: the call that needed it fails, naming the
+    /// range, and the caller fetches it and asks again.
+    /// </summary>
+    int ReadAt(long offset, Span<byte> into);
+}
+
+/// <summary>What makes a <see cref="ByteSource"/> of a host's own.</summary>
+public static class ByteSources
+{
+    /// <summary>
+    /// <paramref name="source"/> as the engine has one, for every call that
+    /// takes a source: one that counts what is asked of it, for one.
+    /// </summary>
+    public static ByteSource AsByteSource(this IByteSource source)
     {
-        _file = file;
-        _handle = file.SafeFileHandle;
-        _length = file.Length;
+        ArgumentNullException.ThrowIfNull(source);
+        Native.Check(Native.tpdf_byte_source_new(HostSource.Vtable, HostSource.Context(source), out var raw));
+        return ByteSource.Own(raw);
     }
+}
 
+/// <summary>
+/// The engine's side of an <see cref="IByteSource"/>: <c>TpdfSourceVtable</c>,
+/// whose context is a <see cref="GCHandle"/> to the source, which its
+/// <c>free</c> releases. No exception crosses into the engine.
+/// </summary>
+internal static class HostSource
+{
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate ulong LenCallback(IntPtr ctx);
 
@@ -1221,7 +1465,7 @@ internal sealed class FileSource
     private static readonly ReadCallback ReadOf = Read;
     private static readonly FreeCallback FreeOf = Free;
 
-    private static readonly SourceVtableRaw Vtable = new()
+    internal static readonly SourceVtableRaw Vtable = new()
     {
         Len = Marshal.GetFunctionPointerForDelegate(LenOf),
         Read = Marshal.GetFunctionPointerForDelegate(ReadOf),
@@ -1229,8 +1473,88 @@ internal sealed class FileSource
     };
 
     /// <summary>
-    /// <paramref name="path"/> opened through the vtable: the document's raw
-    /// handle, or zero when the streamed open failed.
+    /// The context of <paramref name="source"/>, which the engine owns with
+    /// the call it is handed to: it calls <c>free</c> when nothing over the
+    /// source is left, or before that call returns where it is refused.
+    /// </summary>
+    internal static IntPtr Context(IByteSource source) => GCHandle.ToIntPtr(GCHandle.Alloc(source));
+
+    private static IByteSource Of(IntPtr ctx) => (IByteSource)GCHandle.FromIntPtr(ctx).Target!;
+
+    private static ulong Len(IntPtr ctx)
+    {
+        try
+        {
+            return checked((ulong)Of(ctx).Length);
+        }
+        catch
+        {
+            return 0;
+        }
+    }
+
+    private static long Read(IntPtr ctx, ulong offset, IntPtr output, ulong capacity)
+    {
+        try
+        {
+            // What a span has no room for is asked for again.
+            var count = (int)Math.Min(capacity, (ulong)int.MaxValue);
+            unsafe
+            {
+                return Of(ctx).ReadAt(checked((long)offset), new Span<byte>((byte*)output, count));
+            }
+        }
+        catch
+        {
+            return -1;
+        }
+    }
+
+    private static void Free(IntPtr ctx)
+    {
+        try
+        {
+            var context = GCHandle.FromIntPtr(ctx);
+            var source = context.Target;
+            context.Free();
+            (source as IDisposable)?.Dispose();
+        }
+        catch
+        {
+            // Nothing unwinds into the engine.
+        }
+    }
+}
+
+/// <summary>A file read at offsets.</summary>
+/// <remarks>
+/// Every read names its own offset to <see cref="RandomAccess"/> and none moves
+/// a cursor another shares. The length is the file's at open, which every
+/// offset in the document is measured against, so bytes appended later are
+/// never read, and a read past the end of a file that shrank answers with
+/// none, which is a range that is not here.
+/// </remarks>
+internal sealed class FileSource : IByteSource, IDisposable
+{
+    private readonly FileStream _file;
+    private readonly SafeFileHandle _handle;
+
+    private FileSource(FileStream file)
+    {
+        _file = file;
+        _handle = file.SafeFileHandle;
+        Length = file.Length;
+    }
+
+    public long Length { get; }
+
+    public int ReadAt(long offset, Span<byte> into) => RandomAccess.Read(_handle, into, offset);
+
+    public void Dispose() => _file.Dispose();
+
+    /// <summary>
+    /// <paramref name="path"/> opened on demand: the document's raw handle, or
+    /// zero when the streamed open failed.
     /// </summary>
     /// <remarks>
     /// Shared for reading, writing and deletion, as <c>std::fs::File</c>
@@ -1247,81 +1571,19 @@ internal sealed class FileSource
             Options = FileOptions.RandomAccess,
             BufferSize = 0,
         });
-        GCHandle context;
+        FileSource source;
         try
         {
-            context = GCHandle.Alloc(new FileSource(file));
+            source = new FileSource(file);
         }
         catch
         {
             file.Dispose();
             throw;
         }
-        // The engine owns the context from here: it calls `free` when the
-        // document is freed, or before this returns when the open fails.
         var status = Native.tpdf_document_open_streaming(
-            Vtable, GCHandle.ToIntPtr(context), out var raw);
+            HostSource.Vtable, HostSource.Context(source), out var raw);
         return status == 0 ? raw : IntPtr.Zero;
-    }
-
-    private static FileSource Of(IntPtr ctx) => (FileSource)GCHandle.FromIntPtr(ctx).Target!;
-
-    private static ulong Len(IntPtr ctx)
-    {
-        try
-        {
-            return (ulong)Of(ctx)._length;
-        }
-        catch
-        {
-            return 0;
-        }
-    }
-
-    private static long Read(IntPtr ctx, ulong offset, IntPtr output, ulong capacity)
-    {
-        try
-        {
-            var source = Of(ctx);
-            var length = (ulong)source._length;
-            var wanted = offset < length ? Math.Min(capacity, length - offset) : 0;
-            var done = 0UL;
-            while (done < wanted)
-            {
-                var count = (int)Math.Min(wanted - done, (ulong)int.MaxValue);
-                int read;
-                unsafe
-                {
-                    var into = new Span<byte>((byte*)output + done, count);
-                    read = RandomAccess.Read(source._handle, into, (long)(offset + done));
-                }
-                if (read <= 0)
-                {
-                    return -1;
-                }
-                done += (ulong)read;
-            }
-            return (long)done;
-        }
-        catch
-        {
-            return -1;
-        }
-    }
-
-    private static void Free(IntPtr ctx)
-    {
-        try
-        {
-            var context = GCHandle.FromIntPtr(ctx);
-            var source = (FileSource)context.Target!;
-            context.Free();
-            source._file.Dispose();
-        }
-        catch
-        {
-            // Nothing unwinds into the engine.
-        }
     }
 }
 

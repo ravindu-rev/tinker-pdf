@@ -3,6 +3,11 @@
 mod basics;
 mod carried;
 mod documents;
+mod font_seam;
+mod model;
+mod object_edits;
+mod scripts;
+mod sources;
 mod table;
 mod warnings;
 
@@ -22,6 +27,15 @@ pub fn default_of(of: u16, cx: &crate::Cx) -> Option<crate::Node> {
         44 => <tinker_pdf::Sanitise>::default().take(cx),
         45 => <tinker_pdf::SanitiseReport>::default().take(cx),
         47 => <tinker_pdf::ScriptPolicy>::default().take(cx),
+        58 => <tinker_pdf::CharacterCollection>::default().take(cx),
+        63 => <tinker_pdf::CryptFilterParams>::default().take(cx),
+        64 => <tinker_pdf::Dict>::default().take(cx),
+        68 => <tinker_pdf::EncryptParams>::default().take(cx),
+        69 => <tinker_pdf::FaceDescription>::default().take(cx),
+        72 => <tinker_pdf::FontRequest>::default().take(cx),
+        81 => <tinker_pdf::PdfString>::default().take(cx),
+        89 => <tinker_pdf::ScriptSummary>::default().take(cx),
+        94 => <tinker_pdf::StreamData>::default().take(cx),
         _ => return None,
     })
 }
@@ -29,7 +43,7 @@ pub fn default_of(of: u16, cx: &crate::Cx) -> Option<crate::Node> {
 #[allow(unused_imports)]
 mod prelude {
     pub(super) use crate::parts::{
-        lasting, no_arm, object, object_out, over, plain, record, set, set_lasting,
+        lasting, no_arm, object, object_out, over, plain, record, set, set_lasting, unfit,
     };
     pub(super) use crate::{field, Cx, Make, Mistake, Node, Object, Take};
 }
