@@ -1167,14 +1167,30 @@ pub fn decode_wide(
     max_output: usize,
     transform: JpegTransform,
 ) -> Result<JpegWide, JpegError> {
+    decode_wide_counted(data, max_output, transform).0
+}
+
+/// [`decode_wide`], and the steps it took, which are [`decode_counted`]'s: a
+/// sample of the image returned counts as a byte of one does there.
+pub(crate) fn decode_wide_counted(
+    data: &[u8],
+    max_output: usize,
+    transform: JpegTransform,
+) -> (Result<JpegWide, JpegError>, u64) {
+    let mut steps = 0u64;
     let full = |_, _| JpegScale::Full;
-    let scanned = scan_frame_counted(data, max_output, transform, &full, None, &mut 0)?;
-    finish_wide(scanned, max_output)
+    let scanned = scan_frame_counted(data, max_output, transform, &full, None, &mut steps);
+    let image = scanned.and_then(|scanned| finish_wide(scanned, max_output, &mut steps));
+    (image, steps)
 }
 
 /// Paints a frame's coefficients at full size and at its own precision, the
 /// image whole: [`decode_wide`]'s end.
-fn finish_wide(scanned: Scanned, max_output: usize) -> Result<JpegWide, JpegError> {
+fn finish_wide(
+    scanned: Scanned,
+    max_output: usize,
+    steps: &mut u64,
+) -> Result<JpegWide, JpegError> {
     let converts = scanned.converts();
     let Scanned {
         components,
@@ -1200,6 +1216,14 @@ fn finish_wide(scanned: Scanned, max_output: usize) -> Result<JpegWide, JpegErro
     {
         return Err(JpegError::ExceedsOutputLimit);
     }
+    let blocks = components.iter().map(|c| c.blocks_x * c.blocks_y);
+    let transformed = if lossless {
+        0
+    } else {
+        64 * blocks.sum::<usize>()
+    };
+    let returned = width * height * color.components();
+    *steps = steps.saturating_add((transformed + returned) as u64);
     let half = 1u16 << (precision - 1);
     let h_max = components.iter().map(|c| c.h).max().unwrap_or(1).max(1);
     let v_max = components.iter().map(|c| c.v).max().unwrap_or(1).max(1);
@@ -1253,7 +1277,7 @@ fn finish_wide(scanned: Scanned, max_output: usize) -> Result<JpegWide, JpegErro
             .copied()
             .unwrap_or(half)
     };
-    let mut samples = Vec::with_capacity(width * height * color.components());
+    let mut samples = Vec::with_capacity(returned);
     for i in 0..width * height {
         let coded = [at(0, i), at(1, i), at(2, i), at(3, i)];
         let pixel = converted(color, converts, coded, precision);
@@ -1313,7 +1337,7 @@ pub fn decode_counted(data: &[u8], max_output: usize) -> (Result<JpegImage, Jpeg
 
 /// [`decode_counted`] of a stream whose carrier says `transform` of its
 /// components.
-fn decode_counted_as(
+pub(crate) fn decode_counted_as(
     data: &[u8],
     max_output: usize,
     transform: JpegTransform,

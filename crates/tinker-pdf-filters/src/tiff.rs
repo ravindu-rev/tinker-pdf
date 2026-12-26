@@ -1457,10 +1457,13 @@ impl TiffScan<'_> {
         };
         let transform = self.jpeg_transform(stream);
         let decoded = if self.bits_per_sample == 8 {
-            jpeg::decode_as(stream, most, transform)
-                .map(|image| (image.data, 8, image.width, image.color, image.warnings))
+            let (image, steps) = jpeg::decode_counted_as(stream, most, transform);
+            w.step_by(steps);
+            image.map(|image| (image.data, 8, image.width, image.color, image.warnings))
         } else {
-            jpeg::decode_wide(stream, most, transform).map(|image| {
+            let (image, steps) = jpeg::decode_wide_counted(stream, most, transform);
+            w.step_by(steps);
+            image.map(|image| {
                 let samples = image.samples.iter();
                 let data = match self.segment_depth() {
                     8 => samples.map(|&s| s.min(0xFF) as u8).collect(),
@@ -1504,7 +1507,9 @@ impl TiffScan<'_> {
     fn jpx_segment(&self, coded: &[u8], most: usize, w: &mut Warnings) -> Option<Picture> {
         let mut warnings = Vec::new();
         let limits = Limits::new(most.max(1));
-        let image = match jpx::jpx_decode(coded, &limits, &mut warnings) {
+        let (image, steps) = jpx::jpx_decode_counted(coded, &limits, &mut warnings);
+        w.step_by(steps);
+        let image = match image {
             Ok(image) => image,
             Err(_) => {
                 for warning in warnings {

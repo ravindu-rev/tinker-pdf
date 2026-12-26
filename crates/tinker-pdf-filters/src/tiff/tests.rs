@@ -3385,6 +3385,59 @@ fn a_lossless_jpeg_strip_keeps_the_depth_its_frame_has() {
     }
 }
 
+/// **What a strip's own codec does is in the count**: a TIFF of one JPEG strip,
+/// of eight bits and of sixteen, and of one JPEG 2000 codestream, takes the
+/// steps that the strip takes by itself, one for the strip, and those of the
+/// raster, and a strip that stops half way takes fewer.
+#[test]
+fn a_strip_with_a_codec_of_its_own_counts_what_that_takes() {
+    use crate::{jpeg_decode_counted, jpx_decode_counted, tiff_decode_counted};
+    let eight = whole_jpeg(&[], &flat_jpeg(4, 4, |bx, by| (40 * bx + 9 * by) as u8));
+    let sixteen: &[u8] = include_bytes!("../../../../fuzz/corpus/jpeg/lossless-grey16.jpg");
+    let samples: Vec<u8> = (0..32 * 32u32).map(|n| (n * n % 251) as u8).collect();
+    let source = crate::JpxSource {
+        width: 32,
+        height: 32,
+        components: 1,
+        precision: 8,
+        signed: false,
+        colour: crate::JpxColour::Greyscale,
+        stride: 32,
+        data: &samples,
+    };
+    let codestream = crate::jpx_encode(&source, &crate::JpxOptions::default());
+    let codestream = codestream.expect("it encodes");
+    let own = |strip: &[u8], compression: u16, depth: u16| match (compression, depth) {
+        (7, 8) => jpeg_decode_counted(strip, 1 << 20).1,
+        (7, _) => jpeg::decode_wide_counted(strip, 1 << 20, crate::JpegTransform::Unstated).1,
+        _ => jpx_decode_counted(strip, &CAP, &mut Vec::new()).1,
+    };
+    for (strip, size, depth, compression) in [
+        (&eight[..], (32, 32), 8, 7),
+        (sixteen, (9, 7), 16, 7),
+        (&codestream, (32, 32), 8, 34712),
+    ] {
+        let shape = Simple {
+            little: true,
+            width: size.0,
+            height: size.1,
+            depth,
+            samples: 1,
+            photometric: 1,
+            compression,
+        };
+        let count = |strip: &[u8]| tiff_decode_counted(&image(shape, strip.to_vec()), &CAP);
+        let (decoded, steps) = count(strip);
+        let raster = decoded.expect("it decodes").data.len() as u64;
+        let what = format!("{compression} at {depth} bits");
+        let own = own(strip, compression, depth);
+        assert!(own > raster, "{what}: {own}");
+        assert_eq!(steps, own + 1 + raster, "{what}");
+        let (_, short) = count(&strip[..strip.len() / 2]);
+        assert!(short < steps, "{what}: {short} of {steps}");
+    }
+}
+
 /// **What the components of a JPEG strip are is what `PhotometricInterpretation`
 /// says of them** (TIFF Technical Note 2, "What data is being compressed?"):
 /// RGB is not converted, which three components by themselves would be — unless
