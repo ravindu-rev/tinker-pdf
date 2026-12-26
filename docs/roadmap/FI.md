@@ -285,7 +285,7 @@ it.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FI-11.2 | build | SGI LogLuv and ThunderScan. | `crates/tinker-pdf-filters/src/tiff.rs` | Unit tests: fixtures built from their descriptions decode to their known samples. | — |
+| FI-11.2 | build | SGI LogLuv and ThunderScan. *Note:* Missing is a published description of LogLuv's run-length packets and of the chromaticity table of its 24-bit form, and any description of ThunderScan. | `crates/tinker-pdf-filters/src/tiff.rs` | Unit tests: fixtures built from their descriptions decode to their known samples. | — |
 
 ## FI-12 — JPEG XR's named refusals
 
