@@ -264,7 +264,7 @@ pub(crate) fn may_be_told_last(head: &[u8], goes_on: bool) -> bool {
 }
 
 /// The first `len` of the bytes, or all of them.
-fn first(bytes: &[u8], len: usize) -> &[u8] {
+pub(crate) fn first(bytes: &[u8], len: usize) -> &[u8] {
     bytes.get(..len).unwrap_or(bytes)
 }
 

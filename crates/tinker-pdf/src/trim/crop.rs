@@ -118,6 +118,7 @@ fn cropped(
         outlines: Arc::default(),
         archive: None,
         gzip_layers: 0,
+        handled_by: None,
         cache: None,
     };
     let mut report = CropReport::default();

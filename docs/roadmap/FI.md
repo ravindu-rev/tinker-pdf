@@ -593,18 +593,6 @@ it.
 | FI-29.2 | build | The flow laid out at any width through the HTML path. | `crates/tinker-pdf/src/reflow.rs` (new), `crates/tinker-pdf/tests/reflow.rs` (new) | Reflow at two widths extracts the same text in the same order. | FI-29.1 |
 | FI-29.3 | build | `tpdf reflow --width` and a fingerprint of one reflowed page. | `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/content-and-text.md` | The command reflows `testdata/` fixtures to the facade's output; the fingerprint holds on every K-07 target. | FI-29.2, K-07 |
 
-## FI-30 — A custom document-handler seam
-
-**A custom document-handler seam**: a host registers a format the engine does not read, synthesised through the builder
-
-**Exit criterion.** a test handler's format opens through `Document::open`
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| FI-30.1 | build | A custom document-handler seam: a host registers a sniffing test and a synthesiser over the builder, consulted by `Document::open` after the built-in formats. | `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/src/standalone.rs`, `crates/tinker-pdf/tests/document_handlers.rs` (new), `docs/features/opening.md` | `document_handlers.rs` (new): a test handler's format opens through `Document::open`. | — |
-
 ## FI-31 — Files over 4 GiB
 
 **Files over 4 GiB**: 64-bit offsets in `ByteSource`, wide cross-reference fields, streaming paths that never hold the file

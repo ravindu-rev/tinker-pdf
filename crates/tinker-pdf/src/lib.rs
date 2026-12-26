@@ -62,6 +62,7 @@ mod compare;
 pub mod content_filter;
 mod copies;
 mod display;
+mod document_handlers;
 mod document_search;
 mod drawers;
 mod elements;
@@ -200,6 +201,9 @@ pub use cbz::{
     ArchiveRefusal, ArchiveReport, ArchiveWarning, ComicInfo, ComicInfoDefect, Container,
     PageDefect, PageOrigin,
 };
+/// A format this engine has no reader for, made into documents by the host
+/// ([`OpenOptions::handlers`]).
+pub use document_handlers::DocumentHandler;
 /// A document's text with its structure, headings, lists, tables and images in
 /// reading order: [`Document::export`] (`docs/design/markdown-export.md`).
 pub use export::{Export, ExportBlock, ExportOptions, ExportWarning};
@@ -2850,6 +2854,17 @@ pub struct OpenOptions {
     /// authenticated: [`Document::first_repair`] tells of it after that. A document
     /// of another format is read by the rules of that and ignores this.
     pub refuse_repair: bool,
+    /// The host's own makers of documents, asked in this order for a file that
+    /// nothing here opens ([`DocumentHandler`]): a format the engine does not read,
+    /// or a container it knows and refuses. The first that makes a document of it
+    /// has made this one, and [`Document::handled_by`] says which it was.
+    ///
+    /// None by default. [`Document::open_with`] and
+    /// [`Document::open_streaming_with`] ask them, and of a gzip file for what it
+    /// wraps before the file itself. What they make is opened as a PDF is: by
+    /// these options, and with no report of [`Document::archive`]'s, since nothing
+    /// was converted here.
+    pub handlers: Vec<Arc<dyn DocumentHandler>>,
 }
 
 impl Default for OpenOptions {
@@ -2863,6 +2878,7 @@ impl Default for OpenOptions {
             resources: None,
             address: None,
             refuse_repair: false,
+            handlers: Vec::new(),
         }
     }
 }
@@ -2923,6 +2939,14 @@ impl OpenOptions {
         self
     }
 
+    /// The same options with one more maker of documents, asked after those there
+    /// are ([`OpenOptions::handlers`]).
+    #[must_use]
+    pub fn with_handler(mut self, handler: Arc<dyn DocumentHandler>) -> OpenOptions {
+        self.handlers.push(handler);
+        self
+    }
+
     /// Refuses `inner` where these options do for what had to be repaired in it.
     fn check_repairs(&self, inner: &CosDocument) -> Result<(), OpenError> {
         if !self.refuse_repair {
@@ -2979,6 +3003,7 @@ impl core::fmt::Debug for OpenOptions {
             .field("resources", &self.resources.is_some())
             .field("address", &self.address)
             .field("refuse_repair", &self.refuse_repair)
+            .field("handlers", &self.handlers.len())
             .finish()
     }
 }
@@ -3009,6 +3034,8 @@ pub struct Document {
     archive: Option<Arc<ArchiveReport>>,
     /// See [`Document::gzip_layers`].
     gzip_layers: usize,
+    /// See [`Document::handled_by`].
+    handled_by: Option<usize>,
     /// What the document keeps across its renders, where its caller stated a
     /// budget ([`CacheLimits`]); shared by every clone and every page handed
     /// out. `None` keeps everything a render's own, as it always was.
@@ -3212,23 +3239,55 @@ impl Document {
     /// &OpenOptions::default())`, which is written that way rather than
     /// duplicated so the two can never drift.
     ///
+    /// A file that nothing here opens is offered to [`OpenOptions::handlers`],
+    /// which are the host's own makers of documents.
+    ///
     /// # Errors
     /// As [`Document::open`].
     pub fn open_with(
         bytes: impl Into<Arc<[u8]>>,
         options: &OpenOptions,
     ) -> Result<Document, OpenError> {
-        Document::open_bytes(bytes.into(), options, &mut Unwrapping::new())
+        let mut met = Vec::new();
+        let opened = Document::open_bytes(bytes.into(), options, &mut Unwrapping::new(), &mut met);
+        let refusal = match opened {
+            Err(
+                refusal @ (OpenError::NotAPdf
+                | OpenError::UnsupportedArchive(_)
+                | OpenError::Gzip(_)),
+            ) => refusal,
+            opened => return opened,
+        };
+        // What was wrapped last says what the file is, before what wraps it.
+        for (gzip_layers, bytes) in met.iter().enumerate().rev() {
+            if let Some((place, pdf)) = document_handlers::made(&options.handlers, bytes) {
+                // This repository's own writer made them a moment ago: see
+                // `Document::synthesised`.
+                let inner = CosDocument::open(pdf)
+                    .map_err(|_| OpenError::UnsupportedArchive(ArchiveRefusal::Damaged))?;
+                let mut document = Document::parsed(inner, options)?;
+                document.gzip_layers = gzip_layers;
+                document.handled_by = Some(place);
+                return Ok(document);
+            }
+        }
+        Err(refusal)
     }
 
-    /// [`Document::open_with`], with what it may yet take out of gzip files.
+    /// Opens what a reader here is for, by what may yet be taken out of gzip files;
+    /// and puts the bytes that were met on the way into `met`, the file's own first,
+    /// where the host has handlers to ask for them.
     fn open_bytes(
         bytes: Arc<[u8]>,
         options: &OpenOptions,
         wrappings: &mut Unwrapping,
+        met: &mut Vec<Arc<[u8]>>,
     ) -> Result<Document, OpenError> {
         if bytes.is_empty() {
             return Err(OpenError::Empty);
+        }
+        if !options.handlers.is_empty() {
+            met.push(Arc::clone(&bytes));
         }
 
         if let Some(container) = cbz::container(&bytes) {
@@ -3241,7 +3300,7 @@ impl Document {
         if let Some(unwrapped) = wrappings.unwrap(&bytes) {
             let opened = unwrapped
                 .map_err(OpenError::Gzip)
-                .and_then(|inner| Document::open_bytes(inner.into(), options, wrappings));
+                .and_then(|inner| Document::open_bytes(inner.into(), options, wrappings, met));
             return match opened {
                 Ok(mut document) => {
                     document.gzip_layers += 1;
@@ -3321,6 +3380,7 @@ impl Document {
             outlines: Arc::default(),
             archive: None,
             gzip_layers: 0,
+            handled_by: None,
             cache,
         })
     }
@@ -3346,6 +3406,7 @@ impl Document {
             outlines: Arc::default(),
             archive: Some(Arc::new(report)),
             gzip_layers: 0,
+            handled_by: None,
             cache,
         })
     }
@@ -3379,6 +3440,7 @@ impl Document {
             outlines: Arc::new(self.outlines.of_another()),
             archive: self.archive.clone(),
             gzip_layers: self.gzip_layers,
+            handled_by: self.handled_by,
             cache,
         }
     }
@@ -3476,29 +3538,44 @@ impl Document {
         // `sniff` answers `None` for it there, as it does buffered. A file that
         // may be one all the same once the parser has refused it is read whole
         // here, since the parser would have it whole before it refused, and
-        // opens as the bytes it is.
-        let standalone = !head.windows(5).any(|w| w == b"%PDF-") && {
-            let wider = filled(&*source, standalone::SNIFF_WINDOW as u64)?;
-            let goes_on = (wider.len() as u64) < source.len();
-            standalone::sniff_first(&wider).is_some()
-                || standalone::may_be_told_last(&wider, goes_on)
-        };
-        if cbz::container(&head).is_some() || is_gzip(&head) || standalone {
-            // Whole-file by contract, and the only honest way to read one.
-            let bytes = filled(&*source, source.len())?;
-            if bytes.len() as u64 != source.len() {
-                return Err(OpenError::NotAPdf);
-            }
-            return Document::open_with(bytes, options);
+        // opens as the bytes it is; and so is one that a handler of the host's
+        // knows by its beginning.
+        let is_whole = cbz::container(&head).is_some()
+            || is_gzip(&head)
+            || !head.windows(5).any(|w| w == b"%PDF-") && {
+                let wider = filled(&*source, standalone::SNIFF_WINDOW as u64)?;
+                let goes_on = (wider.len() as u64) < source.len();
+                standalone::sniff_first(&wider).is_some()
+                    || standalone::may_be_told_last(&wider, goes_on)
+                    || document_handlers::any_recognises(&options.handlers, &wider)
+            };
+        if is_whole {
+            return Document::open_whole(&*source, options);
         }
 
-        let inner = CosDocument::open_source(source).map_err(|error| match error {
-            tinker_pdf_cos::OpenError::SourceUnavailable(miss) => {
-                OpenError::SourceUnavailable(miss)
+        match CosDocument::open_source(Arc::clone(&source)) {
+            Ok(inner) => Document::parsed(inner, options),
+            Err(tinker_pdf_cos::OpenError::SourceUnavailable(miss)) => {
+                Err(OpenError::SourceUnavailable(miss))
             }
-            tinker_pdf_cos::OpenError::NoObjects => OpenError::NotAPdf,
-        })?;
-        Document::parsed(inner, options)
+            // Behind a PDF's header there may be a format of the host's.
+            Err(tinker_pdf_cos::OpenError::NoObjects) => {
+                let head = filled(&*source, standalone::SNIFF_WINDOW as u64)?;
+                if document_handlers::any_recognises(&options.handlers, &head) {
+                    return Document::open_whole(&*source, options);
+                }
+                Err(OpenError::NotAPdf)
+            }
+        }
+    }
+
+    /// Opens what is whole-file by contract, and the only honest way to read it.
+    fn open_whole(source: &dyn ByteSource, options: &OpenOptions) -> Result<Document, OpenError> {
+        let bytes = filled(source, source.len())?;
+        if bytes.len() as u64 != source.len() {
+            return Err(OpenError::NotAPdf);
+        }
+        Document::open_with(bytes, options)
     }
 
     /// Whether this document's bytes are fetched from a [`ByteSource`].
@@ -3549,6 +3626,16 @@ impl Document {
     #[must_use]
     pub fn gzip_layers(&self) -> usize {
         self.gzip_layers
+    }
+
+    /// Which of [`OpenOptions::handlers`] made this document, by its place among
+    /// them; `None` where a reader of the engine's opened it.
+    ///
+    /// The bytes it has ([`CosDocument::bytes`]) are of the PDF that was made, and
+    /// none of the file's.
+    #[must_use]
+    pub fn handled_by(&self) -> Option<usize> {
+        self.handled_by
     }
 
     /// Where this document's pages came from, when it was synthesised from a

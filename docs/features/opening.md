@@ -209,6 +209,22 @@ well-formed XML would stop the reader and lose the rest of the document. **A
 tag, read by the HTML parser and laid out as the same element in a book is
 ([design/mathml.md](../design/mathml.md), *Markdown*).
 
+**A format of the host's opens too.** `OpenOptions::handlers` (`with_handler`) is a
+list of `DocumentHandler`s, each the reader of a format that this engine has none for:
+it is asked whether a file may be its own by the first 4 096 bytes, and then, with all
+of them, for the document it is, made with a `DocumentBuilder`, or for nothing. **It is
+asked last**, for a file that would be refused — bytes no signature tells and no object
+is found in, and a container the engine knows and cannot open, a RAR 4 or a ZIP with no
+picture in it, as an office document is — so a handler takes nothing away from a reader
+that is there, and every PDF stays one, however damaged
+(`a_handler_is_asked_last_and_for_nothing_that_opens`). The first that makes a document
+has made this one, and `Document::handled_by` says which it was; where none does, the
+refusal is what it was without them. What a gzip file wraps is offered before the file
+that wraps it. What a handler makes is opened as a PDF is, by the same options, so
+everything that reads, draws, edits and saves a document takes it. A streamed open
+fetches a file whole for a handler that knows its beginning, and for no other. What a
+handler spends on an untrusted file is its own to bound.
+
 **What a document names outside itself is asked of its host.** The engine
 performs no I/O. A `ResourceProvider` in `OpenOptions::resources`
 (`with_resources`) is asked for the style sheets, `@import`s, pictures and
@@ -622,6 +638,11 @@ out of their definitions). What a translation had to do is
 pictures), `STYLESHEET` and `FB2_NAMESPACE`; `Standalone::Fb2` is the sniff's
 answer.
 
+`tinker_pdf::DocumentHandler` is the trait a host implements for a format of its own,
+`document(&[u8]) -> Option<DocumentBuilder>` and, where it can tell its files by how
+they begin, `recognises(&[u8]) -> bool`, which is true of every file unless it says
+otherwise; a function of the first's signature is one too (`a_function_is_a_handler`).
+
 The streaming seam adds `open_streaming(source)` and
 `open_streaming_with(source, &OpenOptions)`, the `ByteSource` trait with
 `SliceSource`, `CountingSource` and `ShreddedSource`, the `CHUNK_SIZE` the
@@ -838,6 +859,14 @@ The tests that cover opening ([verification](../verification.md)):
   makes of the same bytes; and wrappings are followed to their depth. The total an open
   inflates is a unit test in `src/gunzip.rs`, at a lowered number, and
   `hostile_input.rs` damages the documents and the wrappings.
+- **`crates/tinker-pdf/tests/document_handlers.rs`** — a format that the test makes up,
+  opened through its handler as exactly the document its builder makes: from a buffer,
+  from a source that answers a byte at a time, and out of a gzip file. Over every
+  committed file, whole and cut short, a handler that claims them all is asked once for
+  each that is refused, with all of it, and for none that opens, whose bytes are those
+  it opens to without one; a RAR 4 and a ZIP with no picture in it are handed over;
+  several are asked in their order; and a file that is still arriving names the part it
+  lacks.
 - **`crates/tinker-pdf/tests/sniffing.rs`** — what says little of itself: every
   committed BMP opened bare, with the pages, pixels and warnings it has as the one
   entry of a CBZ; an SVG, an XHTML file, tag soup and an FB2 behind each construct
